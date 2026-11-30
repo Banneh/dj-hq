@@ -81,6 +81,28 @@ test("a different version still loses to the right one", () => {
   assert.ok(!r.matched.has(6));
 });
 
+test("a WAV and an AIFF of one exact name under other file names: no file doubt, the AIFF with AIFF on", () => {
+  const t = track(8, "Get Funky [FREE DOWNLOAD]", "Ric Rodrigues", 358);
+  const wav = file("/m/a/Ric Rodrigues - Get Funky.wav", 359.2);
+  const aif = { ...file("/m/b/Get Funky.aif", 358.6), fmt: ["pcm_s16be", 44100, 16] };
+  const runC = (files, current) => matchFiles(files, [t], new Map(), new Map(), trackMatchNames([t]), new Map(), current);
+  core.STATE.settings = { ...(core.STATE.settings || {}), aiff_auto: true };
+  try {
+    for (const order of [[wav, aif], [aif, wav]]) {
+      const r = runC(order, new Map());
+      assert.strictEqual(r.matched.get(8)?.[0], aif.name, order.map((f) => f.base).join(" + "));
+      assert.ok(!r.doubt.has(8), JSON.stringify(r.doubt.get(8)));
+    }
+    // the file the track is matched to now stays
+    assert.strictEqual(runC([aif, wav], new Map([[8, wav.name]])).matched.get(8)?.[0], wav.name);
+    core.STATE.settings.aiff_auto = false;
+    assert.strictEqual(runC([wav, aif], new Map()).matched.get(8)?.[0], wav.name);   // the first, as before
+    // lengths more than 1 s apart: two different files, the doubt stays
+    const longer = { ...aif, dur: 360.5 };
+    assert.strictEqual(runC([wav, longer], new Map()).doubt.get(8)?.why, "file");
+  } finally { core.STATE.settings.aiff_auto = false; }
+});
+
 core.STATE && fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

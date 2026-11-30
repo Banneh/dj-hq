@@ -2680,9 +2680,11 @@ export function listAudioKeys(d: string, recursive: boolean, cap = 200000): stri
  *  doubt: the auto-matched tracks worth a look (see MATCH_DOUBT). `names`: what each track is
  *  compared with (trackMatchNames, built here when not given); `origin`:
  *  file key -> the track whose own Free DL brought that file (dlBound), which never asks about
- *  the length for that track. Pure: the folder change's preview uses it too. */
+ *  the length for that track; `current`: track id -> the file it is matched to now (the last
+ *  run), which two files of one recording keep (betterFile). Pure: the folder change's preview uses it too. */
 function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>> = new Map(),
-                    names: Map<number, string[]> = new Map(), origin: Map<string, number> = new Map()): MatchResult {
+                    names: Map<number, string[]> = new Map(), origin: Map<string, number> = new Map(),
+                    current: Map<number, string> = new Map()): MatchResult {
   const manualFiles = new Set([...manual.values()].filter(Boolean));
   const fmap = new Set(files.map((f) => f.name));
   const matched = new Map<number, [string, number]>(); // score -1 = manual
@@ -2718,10 +2720,15 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
     if (best && bestS >= 0.6) {
       const prev = matched.get(best.id);
       const prevF = prev ? byName.get(prev[0]) : undefined;
-      if (prev && prevF && sameRecording(prevF, f)) {
-        // the same recording twice (a WAV and its AIFF copy, a copy in another folder): no doubt,
-        // the track gets the better file of the two
-        const keep = betterFile(prevF, f);
+      // the same recording twice (a WAV and its AIFF copy, a copy in another folder, or two files
+      // whose names are both exactly this track's and whose lengths agree within 1 s, as a WAV
+      // and the AIFF made of it under another name): no doubt, the track gets the better file
+      // (the AIFF is preferred only for such a renamed pair: a WAV and its AIFF of one name keep the
+      // order they always had, so no existing match changes its file)
+      const same = !!prevF && sameRecording(prevF, f);
+      const exactTwice = !same && bestN >= 0.999 && (nameS.get(best.id) || 0) >= 0.999 && !!prevF && Math.abs(prevF.dur - f.dur) <= 1;
+      if (prev && prevF && (same || exactTwice)) {
+        const keep = betterFile(prevF, f, current.get(best.id), exactTwice && !!STATE.settings?.aiff_auto);
         matched.set(best.id, [keep.name, Math.round(Math.max(bestS, prev[1]) * 100) / 100]);
         nameS.set(best.id, Math.max(bestN, nameS.get(best.id) || 0));
         fdur.set(keep.name, keep.dur);
@@ -2767,11 +2774,18 @@ function sameRecording(a: LocalFile, b: LocalFile): boolean {
   return !!norm(a.base) && norm(a.base) === norm(b.base) && Math.abs(a.dur - b.dur) <= 2;
 }
 /** of two files of one recording, the one for the track: lossless over lossy, a WAV or AIFF over
- *  FLAC and ALAC (what every player reads), then the higher resolution; a tie keeps the first */
-function betterFile(a: LocalFile, b: LocalFile): LocalFile {
+ *  FLAC and ALAC (what every player reads), then the higher resolution. A tie keeps the file the
+ *  track is matched to now (`cur`: a match does not flip between equal files), else the AIFF when
+ *  "AIFF instead of WAV" is on (`aiffFirst`), else the first */
+function betterFile(a: LocalFile, b: LocalFile, cur?: string, aiffFirst = false): LocalFile {
   const rank = (f: LocalFile) => LOSSY.test(f.fmt[0]) ? 0 : f.fmt[0].startsWith("pcm") ? 2 : 1;
   const res = (f: LocalFile) => (f.fmt[1] || 0) * (f.fmt[2] || 0);
-  return rank(b) > rank(a) || (rank(b) === rank(a) && res(b) > res(a)) ? b : a;
+  if (rank(a) !== rank(b)) return rank(b) > rank(a) ? b : a;
+  if (res(a) !== res(b)) return res(b) > res(a) ? b : a;
+  if (cur === a.name || cur === b.name) return cur === b.name ? b : a;
+  const aif = (f: LocalFile) => /\.aiff?$/i.test(f.path);
+  if (aiffFirst && aif(a) !== aif(b)) return aif(b) ? b : a;
+  return a;
 }
 
 /** When an auto-match asks for a look ("Check file"): its score is under `score`, the file is
@@ -2817,7 +2831,9 @@ function matchLib(lib: Library, files: LocalFile[], tracks: PlTrack[], manual: M
     + "|" + [...origin].map(([k, v]) => k + ":" + v).sort().join("|");
   const hit = MATCH_CACHE.get(lib.id);
   if (hit && hit.ver === COLL_VERSION && hit.sig === sig) return hit;
-  const r = matchFiles(files, tracks, manual, rejected, names, origin);
+  // the last run's files (this session): two equal files of one recording don't swap on a rescan
+  const current = new Map([...(hit?.matched || [])].filter(([, [, s]]) => s >= 0).map(([k, [f]]) => [k, f] as [number, string]));
+  const r = matchFiles(files, tracks, manual, rejected, names, origin, current);
   MATCH_CACHE.set(lib.id, { ver: COLL_VERSION, sig, ...r });
   return r;
 }

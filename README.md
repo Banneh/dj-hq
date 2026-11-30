@@ -282,9 +282,11 @@ needs attention:
 preview: **This is it** confirms the file, **Not this file** keeps it from the
 track for good, **Pick another…** opens the file list. The same steps are under
 the Check file chip on Have and in the Tags card's ⋯ menu on Prepare for player.
-Two copies of one recording (a WAV and its AIFF, or the same file in two
-folders) don't count as a doubt: the track gets the better one, lossless before
-MP3 and WAV or AIFF before FLAC.
+Two copies of one recording (a WAV and its AIFF, the same file in two
+folders, or two files both named exactly like the track and no more than 1 s
+apart) don't count as a doubt: the track gets the better one, lossless before
+MP3 and WAV or AIFF before FLAC; between equals it keeps the file it has (and
+takes the AIFF of a renamed pair when AIFF instead of WAV is on).
 
 A row's **Undo** button names the kind of change it takes back (Undo rename,
 Undo match), and its tooltip says the change in full.

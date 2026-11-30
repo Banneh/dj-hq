@@ -288,8 +288,10 @@ odsłuchem: **To ten** potwierdza plik, **To nie ten plik** na stałe odsuwa go 
 utworu, **Wybierz inny…** otwiera listę plików. Te same kroki są pod filtrem
 Sprawdź plik na stronie Mam i w menu ⋯ karty Tagi na stronie Przygotuj na
 odtwarzacz. Dwie kopie tego samego nagrania (plik WAV i jego AIFF albo ten sam
-plik w dwóch folderach) nie są powodem do wątpliwości: utwór dostaje lepszą,
-bezstratną przed MP3, a WAV lub AIFF przed FLAC.
+plik w dwóch folderach albo dwa pliki nazwane dokładnie jak utwór, różniące się
+długością najwyżej o 1 s) nie są powodem do wątpliwości: utwór dostaje lepszą,
+bezstratną przed MP3, a WAV lub AIFF przed FLAC; spośród równych zostaje plik,
+który już ma (a przy włączonym AIFF zamiast WAV — AIFF z pary o różnych nazwach).
 
 Przycisk **Cofnij** w wierszu mówi, jaki rodzaj zmiany cofa (Cofnij zmianę
 nazwy, Cofnij dopasowanie), a jego podpowiedź opisuje tę zmianę w całości.
