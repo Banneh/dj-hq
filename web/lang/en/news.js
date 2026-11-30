@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_3_6': {
+      i1: '<b>Matching</b>: a file is also compared with the artist and title DJ HQ shows, your Check names edits included, so a track uploaded by a label no longer asks for a check.',
+      i2: '<b>Check file</b>: a file named exactly like its track asks only when it is a minute longer or shorter, and a file you got through the track’s own Free DL never asks about its length.',
+      i3: '<b>Copies</b>: an AIFF and a WAV of the same recording no longer ask which one is right. The track keeps the file it has, or takes the AIFF.',
+    },
     '3_3_5': {
       i1: '<b>Fixes</b>: small fixes and improvements under the hood.',
     },

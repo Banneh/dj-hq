@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_3_6': {
+      i1: '<b>Dopasowanie</b>: plik jest porównywany także z wykonawcą i tytułem, które pokazuje DJ HQ, razem z poprawkami ze Sprawdź nazwy, więc utwór wrzucony przez wytwórnię nie prosi już o sprawdzenie.',
+      i2: '<b>Sprawdź plik</b>: plik nazwany dokładnie jak utwór pyta dopiero wtedy, gdy jest o minutę dłuższy albo krótszy, a plik pobrany przez Free DL tego utworu nigdy nie pyta o długość.',
+      i3: '<b>Kopie</b>: AIFF i WAV tego samego nagrania nie pytają już, który jest właściwy. Utwór zostaje przy swoim pliku albo bierze AIFF.',
+    },
     '3_3_5': {
       i1: '<b>Poprawki</b>: drobne poprawki i usprawnienia w środku aplikacji.',
     },
