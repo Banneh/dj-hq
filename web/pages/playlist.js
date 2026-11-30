@@ -41,6 +41,24 @@ function linkBtn(r, kind) {
     icon(kind === 'free' ? 'download' : 'bag')}${esc(t(kind === 'free' ? 'tags.link.free' : 'tags.link.buy'))}</a>${   // the server's label is english
     kind === 'free' ? linkBadge(l) : ''}`;
 }
+/** a track you have as an MP3 whose shop sells it lossless (r.upgrade): one Upgrade button that opens
+ *  the shop, as Buy does. Its Free DL (often the same MP3) waits in the ⋯ menu (freeDlItem) */
+function upgradeBtn(r) {
+  const l = (r.links || []).find(x => x.kind === 'buy');
+  if (!l) return '';
+  const fmt = l.fmt === 'lossless' ? t('tags.link.fmtLossless') : l.fmt;
+  const tip = `${t('tags.link.upgradeTip')} · ${l.host}${fmt ? ' · ' + fmt : ''}${l.found ? ' · ' + t('tags.link.found') : ''}`;
+  return `<a class="btn btn-sm first" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(tip)}">${icon('arrowUp')}${esc(t('tags.link.upgrade'))}</a>`;
+}
+/** the ⋯ menu item that does what the row's Free DL button does (fetched right here when DJ HQ can) */
+function freeDlItem(r) {
+  const l = (r.links || []).find(x => x.kind === 'free');
+  if (!l) return null;
+  return { label: t('tags.menu.freeDl', { host: l.host }), icon: 'download', hint: t('tags.menu.freeDlHint'), onclick: async () => {
+    const own = ownFetch(l) && await freeDownload(l.url, null, { id: isDirect(l) ? r.id : '', track: r.id, name: [r.artist, r.title].filter(Boolean).join(' - ') });
+    if (!own) window.open(l.url, '_blank', 'noopener');
+  } };
+}
 /** the label an addon wants next to a Free DL: its own html (addonUI.linkBadge), else the plain
  *  badge it gave the link on the server */
 function linkBadge(l) {
@@ -225,7 +243,7 @@ function trackRow(r, opts = {}) {
       </div>
       <span class="dur">${esc(r.dur)}</span>
       ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
-      ${opts.get === false ? '' : `<div class="get">${!r.have || r.upgrade ? waitingBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
+      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
       <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
@@ -273,8 +291,11 @@ async function applyStatus(id, status) {
 }
 function rowMenu(anchor, id, withStatus) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
+  // an Upgrade row shows only the shop: its Free DL is here
+  const free = r.have && r.upgrade ? freeDlItem(r) : null;
   const items = [
     ...(withStatus ? [...statusItems(r), '-'] : []),
+    ...(free ? [free, '-'] : []),
     { label: t('playlist.menu.match'), icon: 'link', onclick: () => openAssign(id) },
     ...(r.file ? [{ label: t('playlist.assign.reject'), icon: 'x', hint: t('playlist.assign.rejectTip'), onclick: () => rejectFile(id, r.file) }] : []),
     ...(r.file && r.tagged === false ? [{ label: t('common.tagOne.now'), icon: 'tag', onclick: () => tagOne(r.file) }] : []),
@@ -607,7 +628,7 @@ const theadHtml = (opts = {}) => `<div class="thead">${opts.num ? '<span class="
  *  Get it holds: get-1 (one button), get-2 (Buy next to Free DL) or no-get (the column is not drawn) */
 const tableCls = (opts = {}) => `table${opts.num ? '' : ' no-num'}${opts.status === false ? ' no-status' : ''}${opts.get === false ? ' no-get' : opts.pair ? ' get-2' : ' get-1'}`;
 /** a row whose Get it cell holds Buy next to Free DL: the widest the cell gets */
-const getsPair = r => (!r.have || r.upgrade) && !waitingFile(r) && hasLink(r, 'buy') && hasLink(r, 'free');
+const getsPair = r => !r.have && !waitingFile(r) && hasLink(r, 'buy') && hasLink(r, 'free');
 /** opts: {num, status} (see trackRow), {upgrade} (see theadHtml) and {page}: every row of the page, before
  *  the search and the chips. Get it follows those rows, not the ones shown: its width (and, on Have, whether
  *  it is there at all) stays put while a search or a chip narrows the list.

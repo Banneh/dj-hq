@@ -71,6 +71,8 @@ Everything else builds on that:
   on the Discover page.
 - **Have** shows the file behind each track you own, and flags anything that
   still needs tags, conversion, or could be upgraded from MP3 to lossless.
+  Such a track gets one **Upgrade** button that opens the shop; its Free DL,
+  often the same MP3, is in the row's **⋯** menu.
 - **New** collects tracks added to the playlist and files that arrived in your
   folder since you last looked.
 - **Downloads** watches your Downloads folder and moves new files into your

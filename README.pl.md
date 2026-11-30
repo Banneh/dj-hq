@@ -65,7 +65,9 @@ którego utworu, porównując nazwy i długości. Wszystko inne opiera się na t
   kartę, gdy otworzysz utwór na stronie Discover.
 - **Mam** pokazuje plik każdego utworu, który masz, i oznacza
   wszystko, co jeszcze wymaga tagów, konwersji albo można podmienić z MP3 na
-  plik bezstratny.
+  plik bezstratny. Taki utwór ma jeden przycisk **Lepsza wersja**, który
+  otwiera sklep; darmowe pobieranie, często ten sam plik MP3, jest w menu
+  **⋯** wiersza.
 - **Nowe** zbiera utwory dodane do playlisty i pliki, które trafiły do twojego
   folderu od ostatniego razu.
 - **Pobrane** obserwuje twój folder Pobrane i jednym kliknięciem przenosi nowe
