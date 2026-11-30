@@ -157,7 +157,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   await test("addon post: the body is JSON of at most 512 KB", () => {
     const d = A.newDevice();
     const pad = (n) => "x".repeat(n - 2);   // a JSON string of n bytes
-    assert.strictEqual(A.ADDON_BODY_MAX, 512 * 1024);
+    assert.strictEqual(A.ADDON_BODY_MAX, 8 * 1024 * 1024);
     assert.strictEqual(A.addonRequest(d, "https://s.example", "/v1/addon/a", pad(A.ADDON_BODY_MAX), 1).body.length, A.ADDON_BODY_MAX);
     assert.throws(() => A.addonRequest(d, "https://s.example", "/v1/addon/a", pad(A.ADDON_BODY_MAX + 1), 1), /too large/);
     const cyc = {}; cyc.self = cyc;

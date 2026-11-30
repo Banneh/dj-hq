@@ -117,7 +117,7 @@ export function signRequest(dev: Device, method: string, urlPath: string, body: 
 /** The only paths an add-on may POST to on the key service. */
 export const ADDON_PATH = /^\/v1\/addon\/[a-z0-9-]+$/;
 /** The largest JSON body an add-on may send, in bytes. */
-export const ADDON_BODY_MAX = 512 * 1024;
+export const ADDON_BODY_MAX = 8 * 1024 * 1024;
 /** How long an add-on POST may take. */
 export const ADDON_TIMEOUT_MS = 20000;
 
