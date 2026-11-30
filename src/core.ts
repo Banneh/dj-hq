@@ -179,6 +179,10 @@ export interface AppState {
    *  the track whose link it came from. The inbox gives the file to that track instead of
    *  guessing by its name, and the move into the collection pins it there. */
   dl_origin?: Record<string, { track: number; url: string; at: number }>;
+  /** "Don't show" on a download that matches nothing (setInboxHidden): its key in the downloads folder
+   *  (inboxKey) -> its size then (the zip's, for audio inside a zip). It stays off Not in the playlist
+   *  and shows under Hidden; the entry goes when the file leaves the folder or changes size. */
+  inbox_hidden?: Record<string, { size: number; at: number }>;
   /** "Free DL doesn't work now": track id -> the free links hidden for it (setDlDead) */
   dl_dead?: Record<string, { urls: string[]; at: number }>;
   /** the last actions per track ("t:" + id) and per file ("f:" + key), with their Undo (logAction) */
@@ -4704,10 +4708,55 @@ async function scanInbox(dir: string): Promise<{ files: InboxFile[]; errors: str
   return { files: [...plain, ...zips.files], errors: zips.errors, error_items: zips.error_items };
 }
 
+/** a download's key in the downloads folder: its name, "<zip>|<entry name>" for audio inside a zip */
+const inboxKey = (f: { name: string; zip?: string | null }): string => f.zip ? f.zip + ZIP_SEP + f.name : f.name;
+/** the size that tells a hidden download from a new one of the same name: the file's, or its zip's; -1 when gone */
+function inboxSize(dir: string, f: { name: string; zip?: string | null }): number {
+  try { return fs.statSync(path.join(dir, f.zip || f.name)).size; } catch { return -1; }
+}
+/** the hidden downloads still in the folder, as they were hidden; the others are forgotten */
+function inboxHidden(dir: string, files: InboxFile[]): Set<string> {
+  const hid = STATE.inbox_hidden;
+  if (!hid) return new Set();
+  const byKey = new Map(files.map((f) => [inboxKey(f), f]));
+  let dirty = false;
+  for (const [k, v] of Object.entries(hid)) {
+    const f = byKey.get(k);
+    if (!f || inboxSize(dir, f) !== v.size) { delete hid[k]; dirty = true; }
+  }
+  if (dirty) { if (!Object.keys(hid).length) delete STATE.inbox_hidden; saveState(); }
+  return new Set(Object.keys(STATE.inbox_hidden || {}));
+}
+
+/** "Don't show" / "Show again" on a download that matches nothing in the playlist:
+ *  {file, zip?, hidden} → {key, hidden}. Hiding only keeps it off Not in the playlist: a file
+ *  that matches a track later shows under its match as usual. */
+export async function setInboxHidden(data: any): Promise<any> {
+  const name = path.basename(String(data.file || ""));
+  const zip = data.zip ? path.basename(String(data.zip)) : "";
+  if (!name) throw appError("bad_request", "no file given");
+  const dir = inboxDir();
+  const key = inboxKey({ name, zip });
+  if (data.hidden === false) {
+    if (STATE.inbox_hidden?.[key]) {
+      delete STATE.inbox_hidden[key];
+      if (!Object.keys(STATE.inbox_hidden).length) delete STATE.inbox_hidden;
+      saveState();
+    }
+    return { key, hidden: false };
+  }
+  const f = (await scanInbox(dir)).files.find((x) => x.name === name && (x.zip || "") === zip);
+  if (!f) throw appError("download_gone", `${name}: no longer in the downloads folder`, { name });
+  (STATE.inbox_hidden || (STATE.inbox_hidden = {}))[key] = { size: inboxSize(dir, f), at: Date.now() };
+  saveState();
+  return { key, hidden: true };
+}
+
 export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   const lib = requireLib();
   const dir = inboxDir();
-  const base = { dir, exists: fs.existsSync(dir), items: [] as any[], unmatched: [] as any[], others: 0, already: 0,
+  // hidden: downloads that match nothing and were hidden with Don't show (setInboxHidden)
+  const base = { dir, exists: fs.existsSync(dir), items: [] as any[], unmatched: [] as any[], hidden: [] as any[], others: 0, already: 0,
                  moved: [] as string[], moved_undo: [] as HistRef[], move_errors: [] as string[], zip_errors: [] as string[],
                  move_error_items: [] as ErrorItem[], zip_error_items: [] as ErrorItem[], aiff_kept: [] as ErrorItem[] };
   if (!base.exists || !lib.playlist) return base;
@@ -4723,6 +4772,7 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   base.zip_errors = scan.errors;
   base.zip_error_items = scan.error_items;
   const trackFor = inboxMatcher(dir, scan.files, lib.playlist.tracks);
+  const hidden = inboxHidden(dir, scan.files);
   for (const f of scan.files) {
     if (libNames.has(f.name)) { base.already++; continue; } // copied in already
     if (libStems.get(stemKey(f.name)) || (libStems.has(stemKey(f.name)) && LOSSY.test(f.fmt[0]))) { base.already++; continue; } // in another format
@@ -4731,7 +4781,8 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
     const lossy = LOSSY.test(f.fmt[0]);
     if (!t || !row || score < 0.6) {   // not in the playlist: can still be moved in, or looked up on SoundCloud first
       const [artist, title] = extraArtistTitle(f);
-      base.unmatched.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), lossy, artist, title, n: base.unmatched.length + 1 });
+      const list = hidden.has(inboxKey(f)) ? base.hidden : base.unmatched;
+      list.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), lossy, artist, title, n: list.length + 1 });
       continue;
     }
     let action: "move" | "upgrade" | null = null;

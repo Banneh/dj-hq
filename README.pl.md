@@ -423,6 +423,12 @@ Discover) utwór w tym samym kroku trafi na playlistę na SoundCloud, więc od
 razu pojawi się w Mam. Jeśli wynik jest już na playliście, plik zostaje
 dopasowany do tego utworu.
 
+Plik, którego nie chcesz tam widzieć, możesz ukryć: otwórz strzałkę obok
+**Przenieś** i wybierz **Nie pokazuj**. Ukryte pliki są w zwiniętej grupie
+**Ukryte** poniżej; **Pokaż ponownie** przywraca plik na listę. Plik zostaje
+w folderze Pobrane, a jeśli później będzie pasował do utworu z playlisty,
+pojawi się przy tym dopasowaniu jak zwykle.
+
 Zakupy z Bandcamp przychodzą jako archiwa zip; DJ HQ zagląda do nich,
 wypisuje utwory z playlisty (z oznaczeniem „z Album.zip”) i rozpakowuje tylko
 je, a archiwum zostaje na swoim miejscu. Niedokończone pobieranie jest

@@ -412,6 +412,12 @@ the box ticked (signed in on Discover), the track goes into the playlist on
 SoundCloud in the same step, so it lands in Have right away. If the candidate
 is already in the playlist, the file is matched to that track.
 
+A file you don't want to see there can be hidden: open the arrow next to
+**Move** and choose **Don't show**. Hidden files are listed under **Hidden**, a
+folded group below; **Show again** brings one back. The file stays in your
+Downloads folder, and if it later matches a playlist track it shows up with
+that match as usual.
+
 Bandcamp purchases arrive as zips; DJ HQ looks inside them, lists the tracks
 that belong to the playlist (tagged "from Album.zip") and unpacks only those,
 leaving the zip where it is. Unfinished downloads are ignored; let them finish,
@@ -976,9 +982,10 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/find` | `{file, q?}` | SoundCloud candidates for a local file (not a view) |
 | `POST /api/found` | `{file, track \| null}` | remember / forget the picked track |
 | `POST /api/find-all` | | search every unresolved file, accept sure matches |
-| `POST /api/inbox` | | downloads that match the playlist (`items`) and audio that matches nothing (`unmatched`), including tracks inside zips (not a view; carries `moved` when auto-move acted) |
+| `POST /api/inbox` | | downloads that match the playlist (`items`), audio that matches nothing (`unmatched`) and such audio hidden with Don't show (`hidden`), including tracks inside zips (not a view; carries `moved` when auto-move acted) |
 | `POST /api/inbox-move` · `/api/inbox-move-all` | `{file, id?, zip?, track?}` · | move downloads into the collection (unpacks from a zip when `zip` is given); without `id` the file is moved as it is, `track` (a search result) remembers it as found for that track |
 | `POST /api/inbox-find` | `{file, zip?, q?}` | search SoundCloud for an unmatched download, scored like `/api/find` |
+| `POST /api/inbox/hide` | `{file, zip?, hidden}` | Don't show (`hidden: true`) or Show again (`hidden: false`) for an unmatched download; a hidden one is listed in the inbox's `hidden` instead of `unmatched`, and the app forgets it once the file leaves the downloads folder |
 | `POST /api/export-xml` | | write `rekordbox.xml` (returns path and counts) |
 | `POST /api/reveal` · `/api/pick-folder` | `{path}` · | Electron only |
 | `POST /api/sc/status` | | Discover: who is signed in, what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view) (not a view; `available: false` headless) |

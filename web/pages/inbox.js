@@ -29,6 +29,10 @@ const ibDir = () => {   // "~/Downloads"; very long paths shrink to "…/last/tw
 };
 const ibMatches = (it, q) => !q || (it.artist + ' ' + it.title + ' ' + it.name).toLowerCase().includes(q);
 const ibUnmatched = () => (INBOX && INBOX.unmatched) || [];
+/** the downloads that match nothing and were hidden with Don't show (the Hidden group under Not in the playlist) */
+const ibHidden = () => (INBOX && INBOX.hidden) || [];
+/** the Hidden group is open (remembered with the app's other preferences); folded by default */
+const IB_HID_KEY = 'inboxHiddenOpen';
 
 /* ---------- row ---------- */
 function ibRow(it) {
@@ -171,9 +175,56 @@ function ibOtherRow(it) {
       <div class="cell r ib-acts">
         <button class="btn btn-sm btn-accent" onclick="ibFind(${i})" title="${esc(t('inbox.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>
         <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)" title="${esc(t('inbox.moveOtherTip', { dir: ibDestShort() }))}">${icon('folderIn')}${esc(t('inbox.move'))}</button>
-        <button class="btn btn-sm btn-ghost btn-icon" onclick="ibMoveTo(${i}, true, this)" title="${esc(t('inbox.moveToTip'))}">${icon('chevronDown')}</button>
+        <button class="btn btn-sm btn-ghost btn-icon" onclick="ibOtherMenu(${i}, this)" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>
       </div>
     </div>`;
+}
+/** the chevron of a download that matches nothing: move it to a folder of your choice, or hide it */
+function ibOtherMenu(i, anchor) {
+  showMenu(anchor, [
+    { label: t('inbox.moveToMenu'), icon: 'folder', hint: t('inbox.moveToTip'), onclick: () => ibMoveTo(i, true, anchor) },
+    '-',
+    { label: t('inbox.hide'), icon: 'minusCircle', hint: t('inbox.hideTip'), onclick: () => ibSetHidden(ibUnmatched()[i], true) },
+  ], { align: 'right' });
+}
+/** a hidden download: the same row without its actions, and Show again */
+function ibHiddenRow(it) {
+  const i = ibHidden().indexOf(it);
+  const tags = ibFileTags(it).filter(Boolean).join('');
+  return `
+    <div class="tr ib-row ib-other ib-hidden">
+      <span class="art none">${icon('music')}</span>
+      <div class="t-meta">
+        <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
+        <div class="t-sub">${esc(it.artist || '')}</div>
+        <div class="t-file">${(!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox')}${fileNameHtml(it.name, { title: it.name, tail: tags ? `<span class="tags">${tags}</span>` : '' })}</div>
+      </div>
+      <span class="dur">${esc(it.dur)}</span>
+      <div class="cell r ib-acts">
+        <button class="btn btn-sm btn-ghost" onclick="ibSetHidden(ibHidden()[${i}], false, this)" title="${esc(t('inbox.unhideTip'))}">${icon('eye')}${esc(t('inbox.unhide'))}</button>
+      </div>
+    </div>`;
+}
+/** Don't show (hidden: true) / Show again: the row changes lists at once, the app remembers it */
+async function ibSetHidden(it, hidden, btn) {
+  if (!it || !INBOX) return;
+  if (btn) btn.disabled = true;
+  const from = hidden ? INBOX.unmatched : INBOX.hidden, to = hidden ? (INBOX.hidden || (INBOX.hidden = [])) : INBOX.unmatched;
+  const k = (from || []).findIndex(x => x.name === it.name && (x.zip || '') === (it.zip || ''));
+  if (k >= 0) { to.push(from.splice(k, 1)[0]); INBOX.others = INBOX.unmatched.length; render(); }
+  try { await api('/api/inbox/hide', { file: it.name, zip: it.zip || undefined, hidden }); }
+  catch (e) { toast(t('common.error', { msg: errText(e) }), true); await loadInbox({ quiet: true }); return; }
+  if (k < 0) await loadInbox({ quiet: true });   // the list was read again meanwhile
+  if (hidden) toast(t('inbox.hiddenDone', { name: it.name }), false, 0, { label: t('common.undo'), onclick: () => ibSetHidden(it, false) });
+}
+/** the Hidden group: a heading that folds and unfolds, the rows under it when open */
+function ibHiddenSec(list) {
+  if (!list.length) return '';
+  const open = !!PREFS[IB_HID_KEY];
+  return `
+    <button class="section ib-hid-head" onclick="setPref(IB_HID_KEY, ${open ? 'false' : 'true'}); render()" aria-expanded="${open ? 'true' : 'false'}" title="${esc(t(open ? 'inbox.hiddenFold' : 'inbox.hiddenUnfold'))}">${
+      icon(open ? 'chevronDown' : 'chevronRight')}${esc(t('inbox.hiddenHead'))} ${badge(list.length)}<span class="hint">${esc(t('inbox.hiddenHint'))}</span></button>
+    ${open ? `<div class="table">${list.map(ibHiddenRow).join('')}</div>` : ''}`;
 }
 /** move an unmatched download in as it is (it lands on Not in playlist) */
 async function ibMoveOther(i, btn) {
@@ -319,9 +370,10 @@ function ibBody(q) {
   const otherSec = others.length ? `
     <div class="section">${esc(t('inbox.others'))} ${badge(others.length)}<span class="hint">${esc(t('inbox.othersHint'))}</span></div>
     <div class="table">${others.map(ibOtherRow).join('')}</div>` : '';
+  const hidSec = ibHiddenSec(ibHidden().filter(it => ibMatches(it, q)));
   if (!INBOX.items.length && !ibUnmatched().length) return frame(emptyHtml({ ico: 'inbox', kind: 'accent', title: th('inbox.emptyTitle'),
-    text: th('inbox.emptyText') + (INBOX.already ? `<br><span class="faint">${tnh('inbox.emptyAlready', INBOX.already, { dir: ibDir() })}</span>` : '') }));
-  if (!items.length && !others.length) return frame(emptyHtml(emptyOf('search', 'inbox.noMatchTitle', 'common.tryOtherSearch')));
-  if (!items.length) return (q ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec;
-  return frame(ibSorted(items).map(ibRow).join('')) + otherSec;
+    text: th('inbox.emptyText') + (INBOX.already ? `<br><span class="faint">${tnh('inbox.emptyAlready', INBOX.already, { dir: ibDir() })}</span>` : '') })) + hidSec;
+  if (!items.length && !others.length) return frame(emptyHtml(emptyOf('search', 'inbox.noMatchTitle', 'common.tryOtherSearch'))) + hidSec;
+  if (!items.length) return (q ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec + hidSec;
+  return frame(ibSorted(items).map(ibRow).join('')) + otherSec + hidSec;
 }

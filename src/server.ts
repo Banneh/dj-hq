@@ -465,6 +465,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/inbox":          return route(() => core.inboxView());
           case "/api/inbox-move":     return route(() => core.inboxMove(data));
           case "/api/inbox-find":     return route(() => core.inboxFind(data));
+          // Don't show / Show again on a download that matches nothing: {file, zip?, hidden}
+          case "/api/inbox/hide":     return route(() => core.setInboxHidden(data));
           case "/api/inbox-move-all": return route(() => core.inboxMoveAll());
           case "/api/export-xml":     return route(() => core.exportRekordboxXml());
           case "/api/cue-fix":        return route(() => cueFixRoute(core.doAllStatus().do_all.rb_xml, !!data.apply));
