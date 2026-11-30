@@ -1,0 +1,92 @@
+/* page-specific styles for pages/settings.js (tokens and components come from app.css) */
+
+.st-list { display: flex; flex-direction: column; gap: 14px; max-width: 900px; }
+
+/* card: icon · heading · text · controls */
+.st-card { display: flex; align-items: flex-start; gap: 16px; }
+.st-card .card-icon { margin-bottom: 0; flex-shrink: 0; }
+.st-body { flex: 1; min-width: 0; }
+.st-body p { margin-top: 3px; max-width: 640px; }
+.st-name { font-weight: 700; margin-left: 2px; }
+.st-controls { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* path rows */
+.st-path-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; }
+.st-path-row .path { flex: 1; min-width: 220px; }
+.st-path-row .path .tag { margin-left: auto; flex-shrink: 0; }
+.st-path-row.st-wide { margin-top: 4px; }
+.st-path-row .faint { font-size: 12px; flex-shrink: 0; }
+/* the note after a path nobody chose, "(first folder)": in the reading font (line-height 1, so the box stays as tall as its neighbours), wrapping as one piece */
+.st-path-row .path .st-src { font-family: var(--font); line-height: 1; white-space: nowrap; }
+.st-inboxrow { width: 100%; flex-wrap: wrap; }
+.st-inboxrow .input { flex: 1 1 260px; }
+
+/* toggle switch (a real checkbox underneath) */
+.st-switch { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; margin-top: 8px; cursor: pointer; }
+.st-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.st-track {
+  position: relative; width: 38px; height: 22px; flex-shrink: 0; margin-top: 1px; border-radius: 999px;
+  background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2); transition: background .15s, box-shadow .15s;
+}
+.st-track::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s;
+}
+.st-switch input:checked + .st-track { background: var(--accent); box-shadow: none; }
+.st-switch input:checked + .st-track::after { background: #fff; transform: translateX(16px); }
+.st-switch input:focus-visible + .st-track { box-shadow: var(--ring); }
+.st-switch:hover .st-track { box-shadow: inset 0 0 0 1px var(--text-3); }
+.st-switch:hover input:checked + .st-track { box-shadow: none; filter: brightness(1.06); }
+.st-lbl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-lbl b { font-weight: 600; }
+.st-lbl span { font-size: 12.5px; color: var(--text-2); line-height: 1.45; max-width: 640px; }
+
+/* misc */
+.st-select { min-width: 220px; }
+.st-size { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.st-controls .seg button { padding: 0 10px; }
+
+@media (max-width: 700px) {
+  .st-card { flex-direction: column; gap: 10px; }
+}
+
+/* SoundCloud account */
+.st-account { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; }
+.st-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
+.st-avatar.ph { display: grid; place-items: center; color: var(--text-3); }
+
+/* the sections' index: a sticky column on the left from 1100 px, a sticky row of segments below */
+.st-layout { display: grid; grid-template-columns: 168px minmax(0, 900px); gap: 24px; align-items: start; }
+.st-toc { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.st-toc button { height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2);
+  font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; }
+.st-toc button:hover { background: var(--surface-2); color: var(--text); }
+.st-toc button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.st-toc.st-toc-row { position: static; flex-direction: row; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 12px;
+  background: var(--sb-bg); box-shadow: inset 0 0 0 1px var(--line); }
+.st-toc.st-toc-row button { height: 28px; padding: 0 11px; font-size: 12.5px; }
+.st-toc.st-toc-row button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-1); }
+@media (min-width: 1100px) { .ph-tools:has(> .st-toc-row) { display: none; } }
+@media (max-width: 1099px) {
+  .st-layout { grid-template-columns: minmax(0, 1fr); }
+  .st-layout > .st-toc { display: none; }
+}
+.st-group { scroll-margin-top: 8px; }
+
+/* a collection folder in one row: path · Include subfolders · × */
+.st-root-row { flex-wrap: nowrap; }
+.st-root-row .path { min-width: 0; }
+.st-root-row .path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-root-row .st-switch { width: auto; margin-top: 0; align-items: center; flex-shrink: 0; }
+.st-root-row .st-lbl span { white-space: nowrap; }
+.st-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.st-link .ic { width: 14px; height: 14px; }
+.st-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* where this playlist's new tracks go: the folder and the setting it comes from, in one row */
+.st-dest { padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; }
+/* 224 = 200 plus the 24 px a leading folder icon and its gap took: in a narrow row (the playlist dialog) the buttons still move below at the same width */
+.st-dest-tx { flex: 1; min-width: 224px; }
+.st-dest-tx .faint { font-size: 12px; white-space: nowrap; }
+/* Remove this playlist: the end of the card, after a line, on the right */
+.st-danger-row { display: flex; justify-content: flex-end; width: 100%; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }

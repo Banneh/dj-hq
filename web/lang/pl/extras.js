@@ -1,0 +1,62 @@
+/* DJ HQ strings: extras, Polish. Owner: job B. */
+I18N.add('pl', 'extras', {
+  noArtist: 'Brak wykonawcy: dodaj go',
+  noArtistTip: 'Dodaj wykonawcę, aby wyszukiwanie i tagi były poprawne',
+  foundTip: 'Znaleziono na SoundCloud. Kliknij, aby wybrać inny utwór',
+  addToPlaylist: 'Dodaj do playlisty',
+  addTip: 'Dodaj utwór do playlisty na SoundCloud. Plik zostanie od razu dopasowany',
+  addOpenTip: 'Otwórz utwór na SoundCloud i dodaj go tam do playlisty. Plik zostanie potem dopasowany automatycznie',
+  findTip: 'Wyszukaj ten plik na SoundCloud',
+  resetTip: 'Przywróć wartości z nazwy pliku',
+  resetDone: 'Przywrócono wartości z nazwy pliku',
+  menu: {
+    pickOther: 'Wybierz inny utwór…',
+    find: 'Znajdź na SoundCloud…',
+    forget: 'Usuń to dopasowanie',
+    unpin: 'Odepnij od: {track} ({name})',
+    unpinHint: 'Ten plik to nie ten utwór. Zostaje w kolekcji jako osobny plik, a automat przestanie go do niego dopasowywać. Ręcznie nadal możesz go dopasować.',
+    searchSite: 'Szukaj na soundcloud.com',
+  },
+  find: {
+    sub: '<b>{name}</b>\u00a0· {dur}. Wybierz pasujący utwór, a potem dodaj go do playlisty na SoundCloud.',
+    browserTip: 'Szukaj zamiast tego w przeglądarce',
+    matched: 'Plik dopasowano do utworu #{num} z playlisty',
+    found: 'Znaleziono. Teraz dodaj go do playlisty na SoundCloud',
+  },
+  forgotten: 'Usunięto dopasowanie',
+  unpinned: 'Odpięto od: {track}',
+  findAll: {
+    found: {
+      one: 'Znaleziono {n} utwór',
+      few: 'Znaleziono {n} utwory',
+      many: 'Znaleziono {n} utworów',
+    },
+    none: 'Brak pewnych dopasowań',
+    inPlaylist: {
+      one: '{n} chyba już jest na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
+      few: '{n} chyba już są na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
+      many: '{n} chyba już jest na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
+    },
+    unsure: {
+      one: '{n} wymaga twojego wyboru',
+      few: '{n} wymagają twojego wyboru',
+      many: '{n} wymaga twojego wyboru',
+    },
+    notOnSc: 'brak na SoundCloud: {n}',
+    failed: 'z błędem: {n} ({err})',
+    button: 'Znajdź wszystkie',
+    tip: 'Wyszukaj na SoundCloud wszystkie pliki naraz. Pewne dopasowania zostaną uzupełnione, a reszta poczeka na twój wybór',
+  },
+  sub: {
+    allIn: 'Każdy plik z twojego folderu z muzyką jest na playliście',
+    some: {
+      one: '{n} plik lokalny nie jest na playliście. Znajdź go na SoundCloud i dodaj tam do playlisty. Plik zostanie potem dopasowany automatycznie.',
+      few: '{n} pliki lokalne nie są na playliście. Znajdź każdy z nich na SoundCloud i dodaj tam do playlisty. Każdy plik zostanie potem dopasowany automatycznie.',
+      many: '{n} plików lokalnych nie jest na playliście. Znajdź każdy z nich na SoundCloud i dodaj tam do playlisty. Każdy plik zostanie potem dopasowany automatycznie.',
+    },
+    found: 'Znalezione, czekają na dodanie: <b>{n}</b>.',
+  },
+  search: 'Szukaj plików…',
+  emptyTitle: 'Wszystko jest na playliście',
+  emptyText: 'Każdy plik z twojego folderu z muzyką pasuje do utworu z playlisty. Pliki, które nie pasują, pojawią się tutaj.',
+});

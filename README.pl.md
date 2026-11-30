@@ -1,0 +1,886 @@
+# DJ HQ
+
+[English](README.md) · **Polski**
+
+**Folder z muzyką zgodny z playlistą na SoundCloud, a utwory gotowe dla rekordbox i na klub.**
+
+**[Strona pobierania](https://banneh.github.io/dj-hq-site/)** wybiera instalator pasujący do twojego komputera i prowadzi przez pierwsze uruchomienie.
+
+![DJ HQ z listą Brakujące: każdy utwór, którego jeszcze potrzebujesz, z linkiem do pobrania albo do sklepu](docs/screens/missing-light.png)
+
+DJ HQ to darmowa aplikacja na komputer dla DJ-ów, którzy zbierają muzykę przez
+playlisty na SoundCloud. Porównuje playlistę z folderem, w którym trzymasz
+utwory, pokazuje, czego jeszcze brakuje i gdzie to zdobyć, poprawia tagi
+i konwertuje pliki, które już masz, tak żeby rekordbox i odtwarzacze Pioneer
+mogły je odczytać, i eksportuje playlistę rekordbox. Sam SoundCloud otwiera się
+w aplikacji na stronie **Discover**, gdzie możesz słuchać i jednym kliknięciem
+dodawać utwory do playlisty. Wszystko działa na twoim komputerze i nic nie
+jest nigdzie wysyłane.
+
+Aplikacja działa po polsku i po angielsku: domyślnie w języku twojego systemu,
+a zmienisz to w **Ustawienia > Język**.
+
+## Spis treści
+
+- [Co robi DJ HQ](#co-robi-dj-hq)
+- [Instalacja](#instalacja)
+  - [Pobieranie](#pobieranie)
+  - [Pierwsze uruchomienie](#pierwsze-uruchomienie)
+  - [Aktualizacje](#aktualizacje)
+- [Pierwsze kroki](#pierwsze-kroki)
+- [Korzystanie z DJ HQ](#korzystanie-z-dj-hq)
+  - [Brakujące: utwory, których jeszcze potrzebujesz](#brakujące-utwory-których-jeszcze-potrzebujesz)
+  - [Mam: utwory, które już są w twoim folderze](#mam-utwory-które-już-są-w-twoim-folderze)
+  - [Discover: SoundCloud w aplikacji](#discover-soundcloud-w-aplikacji)
+  - [Twoje polubienia](#twoje-polubienia)
+  - [Nowe: co się zmieniło od ostatniego razu](#nowe-co-się-zmieniło-od-ostatniego-razu)
+  - [Pobrane: nowe pliki do kolekcji](#pobrane-nowe-pliki-do-kolekcji)
+  - [Spoza playlisty: pliki, których SoundCloud nie zna](#spoza-playlisty-pliki-których-soundcloud-nie-zna)
+  - [Przygotuj na odtwarzacz: tagi, konwersja i rekordbox](#przygotuj-na-odtwarzacz-tagi-konwersja-i-rekordbox)
+  - [Wygląd, wyszukiwanie i pasek boczny](#wygląd-wyszukiwanie-i-pasek-boczny)
+  - [Ustawienia](#ustawienia)
+  - [Więcej niż jeden folder](#więcej-niż-jeden-folder)
+  - [AIFF zamiast WAV i przeniesienie folderu](#aiff-zamiast-wav-i-przeniesienie-folderu)
+  - [Więcej niż jedna playlista](#więcej-niż-jedna-playlista)
+  - [Inny komputer albo kopia zapasowa](#inny-komputer-albo-kopia-zapasowa)
+- [Wskazówki i rozwiązywanie problemów](#wskazówki-i-rozwiązywanie-problemów)
+- [Twoje pliki i twoje dane](#twoje-pliki-i-twoje-dane)
+- [Szczegóły techniczne (po angielsku)](README.md#technical-details)
+- [Licencja](#licencja)
+
+## Co robi DJ HQ
+
+*Kolekcja* to folder (albo foldery), w którym trzymasz muzykę. *Playlista* to
+podłączona playlista z SoundCloud: publiczna, prywatna przez link udostępniania
+albo twoja strona polubień. Każda playlista jest dopasowywana do całej
+kolekcji, więc utwór, który jest na trzech playlistach, to nadal jeden plik.
+Aplikacja wczytuje playlistę, skanuje foldery i ustala, który plik należy do
+którego utworu, porównując nazwy i długości. Wszystko inne opiera się na tym:
+
+- **Brakujące** wypisuje każdy utwór z playlisty, którego jeszcze nie ma
+  w twoim folderze, z przyciskiem **Za darmo** albo **Kup**, który otwiera
+  bramkę pobierania albo sklep. Linki są szukane w przycisku
+  pobierania utworu *i* w jego opisie. Niektórzy wgrywający dają link tylko
+  na karcie wydania w nowej stronie utworu SoundCloud; DJ HQ odczytuje tę
+  kartę, gdy otworzysz utwór na stronie Discover.
+- **Mam** pokazuje plik każdego utworu, który masz, i oznacza
+  wszystko, co jeszcze wymaga tagów, konwersji albo można podmienić z MP3 na
+  plik bezstratny.
+- **Nowe** zbiera utwory dodane do playlisty i pliki, które trafiły do twojego
+  folderu od ostatniego razu.
+- **Pobrane** obserwuje twój folder Pobrane i jednym kliknięciem przenosi nowe
+  pliki do kolekcji, bez zmiany nazw. DJ HQ zagląda do archiwów zip
+  z Bandcamp, a dokładne dopasowania mogą trafiać do kolekcji same.
+- **Spoza playlisty** znajduje utwór na SoundCloud dla plików, których jeszcze
+  nie ma na playliście, żeby można było je tam dodać.
+- **Przygotuj na odtwarzacz** zapisuje tagi wykonawcy i tytułu tak, jak czyta
+  je rekordbox, konwertuje pliki, których twój odtwarzacz Pioneer nie odtworzy
+  (w tym samym miejscu, więc punkty cue przetrwają), i eksportuje playlistę
+  rekordbox.
+- **Discover** to soundcloud.com w aplikacji: zaloguj się tam raz, słuchaj
+  tego, co proponuje SoundCloud, i jednym kliknięciem dodawaj do playlisty albo
+  polubień to, co ci się podoba. Kliknięcie okładki w dowolnym miejscu DJ HQ odtwarza tam utwór.
+- **Twoje polubienia** porównuje każdy utwór polubiony na SoundCloud z twoimi
+  folderami i pokazuje, co jeszcze trzeba zdobyć.
+- Każdy plik można **odsłuchać** w aplikacji, a twoją stronę **polubień**
+  na SoundCloud można podłączyć tak jak playlistę.
+
+Playlista jest sprawdzana ponownie co 15 minut, gdy okno jest otwarte, i za
+każdym razem, gdy klikniesz **Odśwież**. DJ HQ zapisuje coś na SoundCloud tylko
+wtedy, gdy poprosisz o to na stronie Discover, gdzie logujesz się na własne konto;
+cała reszta czyta tylko to, co widzi każdy z linkiem, i nie wymaga logowania.
+
+## Instalacja
+
+### Pobieranie
+
+Najprościej przez [stronę pobierania](https://banneh.github.io/dj-hq-site/):
+rozpoznaje twój komputer i proponuje właściwy plik. Możesz też pobrać najnowszą
+wersję ze [strony Releases](https://github.com/Banneh/playlist-app/releases):
+
+| Twój komputer | Plik do pobrania |
+| --- | --- |
+| Mac z Apple Silicon (M1 lub nowszy) | `DJ-HQ-<version>-mac-arm64.dmg` |
+| Mac z procesorem Intel | `DJ-HQ-<version>-mac-x64.dmg` |
+| Windows | `DJ-HQ-Setup-<version>.exe` |
+| Linux | `DJ-HQ-<version>.AppImage` |
+
+> [!TIP]
+> Nie wiesz, jakiego masz Maca? Otwórz menu Apple i wybierz **Ten Mac**. Jeśli widać
+> *Czip: Apple M…*, potrzebujesz pliku dla Apple Silicon; jeśli
+> *Procesor: Intel…*, pliku dla Intela.
+
+Nic więcej nie trzeba instalować; ffmpeg jest w zestawie.
+
+### Pierwsze uruchomienie
+
+Aplikacja DJ HQ nie jest podpisana certyfikatem dewelopera Apple ani Microsoftu (są
+płatne), więc komputer raz poprosi cię o potwierdzenie, że ufasz aplikacji.
+Terminal nie jest potrzebny.
+
+**macOS 15 (Sequoia) lub nowszy**
+
+1. Otwórz plik DMG, przeciągnij **DJ HQ** do folderu **Aplikacje** i kliknij dwa razy.
+   macOS powie, że nie może zweryfikować aplikacji. Kliknij **Gotowe**.
+2. Otwórz **Ustawienia systemowe > Prywatność i ochrona** i przewiń w dół do
+   sekcji *Ochrona*. Obok komunikatu o zablokowaniu „DJ HQ” kliknij **Otwórz
+   mimo to**.
+3. Potwierdź hasłem albo Touch ID. Od tej chwili aplikacja otwiera się jak
+   każda inna.
+
+**macOS 14 (Sonoma) lub starszy**
+
+Kliknij **DJ HQ** w folderze Aplikacje prawym przyciskiem (albo z klawiszem Control),
+wybierz **Otwórz**, a potem kliknij **Otwórz** w oknie. Wystarczy raz.
+
+**Windows**
+
+SmartScreen powie, że ochronił twój komputer. Kliknij **Więcej informacji**,
+a potem **Uruchom mimo to**.
+
+### Aktualizacje
+
+DJ HQ raz dziennie sprawdza w serwisie GitHub, czy jest nowsza wersja. Gdy jest, na
+dole paska bocznego pojawia się mała informacja z przyciskiem **Pobierz** dla
+twojego komputera. Zainstaluj nową wersję w miejsce starej; playlisty i ustawienia
+zostają tam, gdzie były. **⋯ > Sprawdź aktualizacje…** sprawdza od razu.
+
+Pierwsze uruchomienie po aktualizacji pokazuje, co się zmieniło, wersja po wersji,
+od tej, która była wcześniej. **⋯ > Co nowego…** (także w Ustawieniach) pokazuje całą
+listę w dowolnej chwili.
+
+## Pierwsze kroki
+
+![Ekran powitalny prosi o folder z muzyką i link do playlisty](docs/screens/welcome.png)
+
+1. Kliknij **Przeglądaj…** i wybierz folder, w którym trzymasz utwory (albo
+   wpisz ścieżkę).
+2. Wklej link do swojej playlisty na SoundCloud. Adres publicznej playlisty
+   działa bez zmian. Dla prywatnej playlisty otwórz na SoundCloud jej
+   udostępnianie (**Share**) i wklej ten link (kończy się na `/s-` i kodzie);
+   każdy, kto ma ten link, widzi playlistę, więc zachowaj go dla siebie. Jeśli
+   zamiast tego zbierasz muzykę przez polubienia, wklej adres swojej strony
+   polubień (`https://soundcloud.com/you/likes`); działa tak samo.
+3. Kliknij **Podłącz playlistę**.
+
+DJ HQ wczytuje playlistę, skanuje folder i dopasowuje pliki do utworów. Przy
+kilkuset utworach trwa to kilka sekund. Jeśli SoundCloud nie udostępni niektórych
+utworów (usuniętych, zablokowanych w twoim kraju albo prywatnych
+i nieudostępnionych przez link), wiersz stanu powie, ilu nie udało się odczytać.
+
+Żeby później zmienić link playlisty, na przykład po ustawieniu jej jako
+prywatnej, użyj **Ustawienia > Zmień link…**. Nowy link jest
+najpierw wczytywany; twoje dopasowania, zmienione nazwy i oznaczenia nowości zostają,
+a jeśli nowego linku nie da się odczytać, zostaje stary. Jeśli pod nowym
+linkiem brakuje utworów, które są teraz na playliście (inna playlista albo utwory,
+których nie da się odczytać), DJ HQ mówi, ilu, i pyta, zanim cokolwiek zmieni,
+bo te utwory znikną z playlisty razem z dopasowaniami.
+
+![Zanim zaczniemy: folder pobranych plików, docelowy odtwarzacz, podfoldery i wygląd, pytanie zadawane raz](docs/screens/setup.png)
+
+Za pierwszym razem ekran **Zanim zaczniemy** pyta o podstawy: do którego
+folderu trafiają pobrane pliki i czy dokładne dopasowania mogą same trafiać do
+kolekcji, na jakim odtwarzaczu grasz, czy foldery wewnątrz folderu z muzyką
+też się liczą, jasny czy ciemny wygląd i jaki język. Każde z tych pytań ma
+wartość domyślną, więc możesz od razu kliknąć **Zaczynamy**; wszystko można
+potem zmienić w Ustawieniach.
+
+Trafiasz na listę **Brakujące**, a pasek boczny pokazuje, jaka część playlisty
+jest już w twoim folderze.
+
+Za pierwszym razem DJ HQ proponuje minutowe oprowadzanie, które pokazuje, do
+czego służy każda lista. Działa na kilku przykładowych utworach, więc możesz
+je obejrzeć, zanim cokolwiek podłączysz (na ekranie powitalnym jest do tego
+przycisk), a twoje playlisty i pliki zostają nietknięte. Kliknij **Nie teraz**,
+żeby je pominąć; **⋯ > Oprowadź mnie** powtarza je w każdej chwili.
+
+![Oprowadzanie: krótka karta objaśnia każdą część aplikacji na przykładowych danych, a reszta jest przygaszona](docs/screens/tour.png)
+
+> [!NOTE]
+> Na tym etapie nic nie jest przemianowywane, przenoszone ani nadpisywane.
+> DJ HQ tylko czyta twój folder, dopóki nie poprosisz o zapisanie tagów,
+> konwersję pliku albo przeniesienie pobranego pliku.
+
+## Korzystanie z DJ HQ
+
+### Brakujące: utwory, których jeszcze potrzebujesz
+
+Na tej liście spędzisz najwięcej czasu: każdy utwór z playlisty, którego nie
+ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
+
+- **Za darmo** to darmowe pobieranie: bramka w stylu Hypeddit, plik
+  udostępniony na Dysku Google albo w Dropboksie, albo przycisk pobierania
+  samego SoundCloud. Niebieski przycisk pobiera od razu, bez przeglądarki:
+  pliki z Dysku i Dropboksa, linki wprost do pliku audio oraz przycisk
+  SoundCloud po zalogowaniu na Discover. Bramka pobierania otwiera się
+  w przeglądarce.
+- **Kup** to sklep: Bandcamp, Beatport, Juno, Traxsource i podobne. Gdy utwór
+  ma oba linki, „Kup” jest pierwszy, bo sklepy sprzedają pliki bezstratne,
+  a darmowe pobieranie to często MP3. Najedź na przycisk, żeby zobaczyć, dokąd
+  prowadzi.
+- **Szukanie na Bandcamp.** Gdy wgrywający nie podał linku do sklepu, DJ HQ
+  szuka utworu na Bandcamp w tle: najpierw strona wykonawcy, potem tytuł.
+  Liczą się tylko strony wykonawcy, wgrywającego i wytwórni, nigdy cudze.
+  Utwory bez żadnego linku idą pierwsze, postęp widać w okienku w rogu,
+  a przycisk pojawia się w wierszu od razu po znalezieniu linku. Do Bandcamp
+  wysyłany jest wykonawca i tytuł. W Ustawienia > Bandcamp wyłączysz szukanie,
+  ustawisz, jak często ponawiać je dla nieznalezionych utworów (od codziennie
+  do co miesiąc albo nigdy), i znajdziesz **Szukaj teraz**. **⋯ > Zły utwór
+  z Bandcamp** usuwa nietrafiony link, **⋯ > Szukaj na Bandcamp** szuka jednego
+  utworu ponownie.
+
+**Jak przejść przez listę**
+
+1. Zawęź listę filtrami nad nią: utwory z darmowym pobieraniem, z linkiem do
+   sklepu albo bez żadnego linku.
+2. Kliknij **Za darmo** albo **Kup**. Link otworzy się w przeglądarce
+   (niebieski przycisk pobiera sam); plik jak zwykle trafi do folderu Pobrane.
+3. Gdy pobierze się kilka plików, przejdź na pasku bocznym do **Pobrane**
+   i stamtąd przenieś je do kolekcji (zobacz niżej).
+
+**Długa lista po kolei**
+
+![Przejdź po kolei: jeden brakujący utwór naraz, z linkiem i obserwowaniem folderu Pobrane](docs/screens/work-through.png)
+
+**Przejdź po kolei** (w prawym górnym rogu) pokazuje listę po jednym utworze:
+okładka, linki i obserwowanie folderu Pobrane. Otwórz link, pobierz plik
+w przeglądarce, a gdy się pojawi, DJ HQ zaproponuje **Przenieś do kolekcji**
+i przejdzie do następnego utworu. Enter otwiera link, strzałki przechodzą
+między utworami, N odkłada utwór jako niedostępny, Esc zamyka.
+
+**Co jeszcze można tu zrobić**
+
+- **Kopiuj linki** kopiuje do schowka każdy utwór widoczny na ekranie, po
+  jednym w wierszu: wykonawca i tytuł, tabulator, a potem link. Przydaje się na zakupy.
+- Kliknij status utworu, żeby zmienić go ręcznie. **Teraz niedostępny na
+  SoundCloud** odkłada utwór do osobnej sekcji na dole; wraca sam, gdy tylko
+  pojawi się dla niego link. **Przywróć ustawienie automatyczne** cofa każdy status
+  ustawiony ręcznie.
+- **⋯** na końcu wiersza otwiera utwór na SoundCloud, kopiuje jego linki,
+  ręcznie dopasowuje plik albo pozwala poprawić wykonawcę i tytuł.
+- Kliknij okładkę, żeby posłuchać utworu na SoundCloud bez opuszczania listy.
+  Wiersz grającego utworu jest zaznaczony, a `N` i `P` odtwarzają następny
+  i poprzedni utwór z listy (zobacz [Discover](#discover-soundcloud-w-aplikacji)).
+
+<p align="center"><img src="docs/screens/status-menu.png" width="420" alt="Menu statusu: Mam, Brak, Teraz niedostępny na SoundCloud albo powrót do automatycznego"></p>
+
+### Mam: utwory, które już są w twoim folderze
+
+![Lista Mam pokazuje dopasowany plik pod każdym utworem, z oznaczeniami tego, czego jeszcze potrzebuje](docs/screens/have.png)
+
+Każdy utwór pokazuje plik, do którego go dopasowano, i małe oznaczenie, gdy
+coś wymaga uwagi:
+
+| Oznaczenie | Znaczenie |
+| --- | --- |
+| **Wymaga tagów** | Wykonawcy i tytułu w pliku brakuje albo różnią się od pokazanej nazwy, na przykład po zamianie lub edycji. |
+| **Do konwersji · 24 bity** (albo 88,2 kHz, …) | Wybrany odtwarzacz nie odtworzy tego pliku w tej postaci. |
+| **MP3** | Plik stratny. |
+| **Dostępny bezstratny** | Masz plik MP3, a link do sklepu prowadzi do wersji bezstratnej. |
+| **Dopasowany ręcznie** | Ten plik wybrano ręcznie. |
+| **Sprawdź nazwę** | Wykonawca i tytuł mogą być zamienione miejscami albo podzielone w złym miejscu. Widoczne na każdej liście, także przy utworach, których jeszcze nie masz. |
+
+Filtry **Wymaga tagów**, **Do konwersji** i **Dostępny bezstratny**
+nad listą pokazują tylko takie utwory, a liczniki na kartach strony Przygotuj
+na odtwarzacz otwierają te same filtry. Dopóki jakiś plik wymaga tagów,
+informacja nad playlistą mówi, ile ich jest, i od razu proponuje **Zapisz
+tagi**, więc nie trzeba w tym celu przechodzić do Przygotuj na odtwarzacz.
+Plik, który wymaga tego samego, ale nie jest na playliście, jest wymieniony
+pod listą, z linkiem do strony Spoza playlisty.
+
+Mały przycisk odtwarzania przed nazwą pliku włącza odsłuch w aplikacji; na
+dole pojawia się pasek odtwarzania z osią czasu, którą można kliknąć albo
+przeciągnąć, i wyciszeniem. To ten sam pasek, który pokazuje utwór grany na
+SoundCloud, więc odtwarzacz jest zawsze jeden. Ten sam przycisk jest w oknie
+dopasowania, więc niepewne dopasowanie można sprawdzić na słuch.
+
+![Odsłuch pliku: pasek odtwarzania na dole okna](docs/screens/preview.png)
+
+**Jak poprawić złe dopasowanie**
+
+1. Kliknij nazwę pliku pod utworem albo wybierz **⋯ > Dopasuj do pliku
+   lokalnego…**.
+2. Wybierz właściwy plik. Najbardziej prawdopodobne są na początku; pliki
+   dopasowane już do innego utworu są oznaczone, a wybranie takiego zwalnia
+   tamten utwór do ponownego dopasowania.
+3. Wybierz **Bez pliku**, jeśli utworu w ogóle nie ma w twoim folderze, albo
+   **Dopasuj automatycznie**, żeby plik został dobrany automatycznie od nowa.
+
+<p align="center"><img src="docs/screens/match-dialog.png" width="480" alt="Dopasuj do pliku lokalnego: pliki z twojego folderu, najbardziej prawdopodobne na początku"></p>
+
+### Discover: SoundCloud w aplikacji
+
+**Discover** to soundcloud.com w DJ HQ. Zaloguj się tam raz, tak jak
+w przeglądarce (sesja należy do SoundCloud i zostaje na tym komputerze),
+słuchaj tego, co proponuje SoundCloud, i dodawaj do playlisty to, co ci się podoba,
+z paska nad stroną, bez wyskakującego okna przy każdym utworze.
+
+Pasek pokazuje utwór, który gra w odtwarzaczu SoundCloud, z okładką, długością
+i informacją, czy jest już na playliście:
+
+- **Dodaj do playlisty** dodaje go do playlisty na SoundCloud, więc od razu
+  trafia na stronę Brakujące. Gdy playlista śledzi twoje polubienia, Dodaj
+  zamiast tego dodaje utwór do polubień.
+- **Serce** dodaje utwór do polubień albo cofa polubienie. Gdy w Ustawieniach
+  jest włączone **Dodawaj też do polubień utwory dodawane do playlisty**, dodany utwór trafia
+  też do polubień, więc zostaje w nich ślad wszystkiego, co wybrano.
+- **Podobne utwory** otwiera to, co SoundCloud proponuje po nim. **Wstecz**,
+  **Główna** i **Playlista** poruszają się po stronie.
+
+Odtwarzacz z paska reaguje też na klawiaturę, niezależnie od tego, czy
+ostatnio kliknięto pasek, czy stronę SoundCloud (o ile nie piszesz w polu
+tekstowym):
+
+| Klawisz | Działanie |
+| --- | --- |
+| `Spacja` | odtwórz / pauza |
+| `←` `→` | 10 sekund wstecz / do przodu |
+| `N` `P` | następny / poprzedni utwór: na Discover w kolejce SoundCloud, a dla utworu uruchomionego z listy na liście widocznej na ekranie |
+| `A` | dodaj grający utwór do playlisty (do polubień, gdy playlista je śledzi) |
+| `L` | polub go / cofnij polubienie |
+
+Odtwarzacz z Discover obsługuje też resztę aplikacji. Kliknij okładkę utworu
+na dowolnej liście, a zacznie grać na SoundCloud, podczas gdy ty zostajesz na
+liście; pasek na dole okna pokazuje utwór z przyciskami odtwórz/pauza,
+poprzedni i następny, sercem i **Dodaj do playlisty**, a jego przycisk
+**Discover** otwiera stronę, na której jest utwór. Działają tam te same
+klawisze, a następny i poprzedni trzymają się listy, na którą patrzysz:
+wiersz grającego utworu jest zaznaczony, `N` odtwarza wiersz pod nim, a `P`
+wiersz nad nim, w kolejności, w jakiej lista jest teraz wyświetlona. Gdy tego
+utworu nie ma na stronie, przechodzą po kolejce SoundCloud.
+Wyjście z Discover w trakcie odtwarzania nie przerywa muzyki,
+a sterowanie przejmuje pasek; jego **×** pauzuje i ukrywa odtwarzanie. Menu
+**⋯** wiersza ma też **Odtwórz**, **Otwórz na Discover** i **Podobne utwory na
+Discover**. Mała strzałka, która pojawia się obok tytułu po najechaniu,
+otwiera utwór w przeglądarce. Żeby wszystko otwierać w przeglądarce, przełącz
+**Otwieranie utworów** w Ustawieniach; strzałka zmieni się wtedy w przycisk
+odtwarzania na SoundCloud w aplikacji.
+
+Po zalogowaniu **Dodaj do playlisty** na stronie Spoza playlisty też
+działa jednym kliknięciem, bez otwierania strony SoundCloud. **Wyloguj się…**
+w Ustawieniach usuwa sesję.
+
+Od czasu do czasu ochrona SoundCloud przed botami prosi o udowodnienie, że
+jesteś człowiekiem, i pokazuje na stronie weryfikację (captcha). Dopóki nie
+zostanie rozwiązana, nic, co idzie przez Discover, nie działa: utwory nie
+startują z twoich list, a Dodaj i serce zawodzą. DJ HQ to zauważa i na każdej
+innej stronie pokazuje informację z przyciskiem **Otwórz Discover**; rozwiąż
+tam weryfikację, a informacja sama zniknie. W tym czasie te działania od razu
+o tym mówią, zamiast czekać.
+
+Discover wymaga aplikacji na komputer. W karcie przeglądarki (tryb headless)
+strona o tym mówi, a soundcloud.com otwierasz wtedy obok DJ HQ.
+
+### Twoje polubienia
+
+Każdy utwór polubiony przez zalogowane konto SoundCloud, porównany z plikami
+w twojej kolekcji. **Do zdobycia** wypisuje polubione utwory,
+których nie ma w żadnym z twoich folderów, z tymi samymi linkami Za darmo
+i Kup co na stronie Brakujące. **W twoich folderach** to te, które już masz:
+przez playlistę, przez znaleziony plik albo przez plik o tej samej nazwie
+i długości gdziekolwiek w kolekcji. **Spoza playlisty** to te, których brakuje
+na aktywnej playliście, każdy z przyciskiem **Dodaj**. Lista jest
+przechowywana przez kilka minut; **Odśwież** czyta ją ponownie z SoundCloud.
+Playlista, która śledzi twoje polubienia, z definicji jest tą listą, więc
+gdy jest aktywna, przycisk Dodaj jest ukryty.
+
+### Nowe: co się zmieniło od ostatniego razu
+
+![Lista Nowe: utwory dodane do playlisty i pliki, które trafiły do twojego folderu](docs/screens/new.png)
+
+Utwory dodane do playlisty (**Nowy**) i pliki, które trafiły do twojego
+folderu (**Nowy plik**), zbierają się tutaj, dopóki nie klikniesz **Oznacz
+wszystko jako przejrzane**. Traktuj to jako listę zadań: zapisanie tagów,
+konwersja i import do rekordbox. Gdy odświeżanie znajdzie zmiany, krótka
+informacja mówi, ile utworów dodano albo usunięto.
+
+### Pobrane: nowe pliki do kolekcji
+
+![Lista Pobrane: pliki pasujące do utworów z playlisty, każdy z przyciskiem Przenieś do kolekcji](docs/screens/downloads.png)
+
+DJ HQ obserwuje twój folder Pobrane. Pliki audio w nim są porównywane
+z playlistą tak samo jak pliki w twojej kolekcji, a te, które pasują do utworu,
+pojawiają się tutaj.
+
+1. Sprawdź wiersz: pokazuje, do którego utworu należy plik, czy zgadza się
+   długość i czy jest to plik MP3.
+2. Kliknij **Przenieś do kolekcji**. Plik jest przenoszony bez zmian, bez
+   zmiany nazwy, i łączony z utworem. Znika ze strony Brakujące i pojawia się na stronie Mam.
+3. Dla bezstratnego pliku do utworu, który był tylko w MP3, przycisk brzmi
+   **Podmień na bezstratny**. Stary plik MP3 trafia do folderu kopii
+   zapasowych, nie do kosza.
+4. **Przenieś wszystkie** przenosi całą listę naraz, po informacji, ile z tych
+   plików to podmiany na bezstratne.
+
+Pliki audio, które nie pasują do żadnego utworu z playlisty, są wypisane
+niżej, w sekcji **Spoza playlisty**. **Przenieś** przenosi taki plik bez zmian
+do twojej kolekcji; pojawia się na stronie Kolekcja. **Znajdź na
+SoundCloud** najpierw szuka utworu: wybierz właściwy wynik, a plik trafi do
+kolekcji dopasowany do niego, a przy zaznaczonym polu (po zalogowaniu na
+Discover) utwór w tym samym kroku trafi na playlistę na SoundCloud, więc od
+razu pojawi się w Mam. Jeśli wynik jest już na playliście, plik zostaje
+dopasowany do tego utworu.
+
+Zakupy z Bandcamp przychodzą jako archiwa zip; DJ HQ zagląda do nich,
+wypisuje utwory z playlisty (z oznaczeniem „z Album.zip”) i rozpakowuje tylko
+je, a archiwum zostaje na swoim miejscu. Niedokończone pobieranie jest
+pomijane; poczekaj, aż się skończy, i kliknij **Skanuj**. Pliki,
+które są już w twojej kolekcji pod tą samą nazwą, są policzone, ale nie są
+wypisane.
+
+Gdy w Ustawieniach jest włączone **Automatycznie przenoś dokładne dopasowania
+do kolekcji**, pobrany plik, którego nazwa i długość dokładnie pasują do
+utworu, sam trafia do kolekcji w ciągu minuty, a aplikacja o tym informuje.
+Przybliżone dopasowania i podmiany na bezstratne zawsze czekają na twoje
+kliknięcie.
+
+### Spoza playlisty: pliki, których SoundCloud nie zna
+
+![Lista Spoza playlisty z przyciskiem Znajdź na SoundCloud przy każdym pliku](docs/screens/not-in-playlist.png)
+
+Utwory w twoim folderze, które nie pasują do niczego na playliście. Chodzi
+o to, żeby dodać je do playlisty, tak aby playlista nadal obejmowała wszystkie
+twoje utwory.
+
+1. Kliknij **Znajdź wszystkie**, żeby wyszukać na SoundCloud wszystkie pliki
+   naraz. Pewne dopasowania są od razu przyjmowane, reszta czeka na twój
+   wybór.
+2. Dla pozostałych kliknij **Znajdź na SoundCloud**. Wyniki są wypisane
+   z długością i stopniem dopasowania; wynik, który już jest na playliście,
+   jest oznaczony, a jego wybór łączy plik z tym utworem. Jeśli nic nie pasuje,
+   zmień wyszukiwany tekst: krótszy działa lepiej, więc usuń część z remiksem.
+3. Wybierz wynik. Wiersz pokazuje teraz znaleziony utwór i przycisk **Dodaj do
+   playlisty**, który otwiera go na SoundCloud, żeby można było samodzielnie
+   dodać go do playlisty.
+4. Przy następnym odświeżeniu plik zostanie automatycznie dopasowany do
+   utworu i zniknie z tej listy.
+
+<p align="center"><img src="docs/screens/find-dialog.png" width="480" alt="Znajdź na SoundCloud: wyniki z długością i dopasowaniem"></p>
+
+Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
+pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi
+biorą twoje wartości.
+
+### Przygotuj na odtwarzacz: tagi, konwersja i rekordbox
+
+![Strona Przygotuj na odtwarzacz: docelowy odtwarzacz, tagi, zgodność, eksport do rekordbox i pliki, które jeszcze czegoś wymagają](docs/screens/prepare.png)
+
+1. **Wybierz swój odtwarzacz** na górze. Kroki poniżej zależą od tego, co on
+   odtwarza, według instrukcji Pioneera (dla XDJ-700 obowiązuje 16 bitów: w
+   praktyce odrzuca pliki 24-bitowe):
+
+   | Odtwarzacz | WAV, AIFF | FLAC | ALAC | Najwyższa częstotliwość |
+   | --- | --- | --- | --- | --- |
+   | XDJ-700 / XDJ-1000 / CDJ-2000NXS | 16 bitów | nie | nie | 48 kHz |
+   | XDJ-XZ / XDJ-RX3 | do 24 bitów | tak | nie | 48 kHz |
+   | XDJ-1000MK2 | do 24 bitów | tak | tak | 48 kHz |
+   | CDJ-2000NXS2 | do 24 bitów | tak | tak | 96 kHz |
+   | CDJ-3000 / OPUS-QUAD | do 24 bitów | tak | tak | 96 kHz |
+   | CDJ-3000X | do 32 bitów | tak | tak | 96 kHz |
+
+   MP3 i AAC grają na każdym z nich przy 32, 44,1 albo 48 kHz. Odtwarzacze
+   Pioneer aż po CDJ-3000 często odrzucają plik WAV z nagłówkiem WAVE_FORMAT_EXTENSIBLE
+   (częstym w 24-bitowych plikach, także z Bandcampu), choć sam dźwięk jest
+   w porządku: taki plik dostaje znacznik **nagłówek WAV**. Każdy plik WAV,
+   który zapisuje DJ HQ, dostaje zwykły nagłówek.
+2. **Zapisz tagi** zapisuje wykonawcę i tytuł tak, jak odczytuje je rekordbox
+   (przy plikach WAV jest wymagający), w każdym pliku, w którym ich brakuje
+   albo różnią się od nazw pokazywanych przez DJ HQ. Gatunkiem staje się
+   nazwa playlisty. Cała reszta tagów pliku zostaje: tonacja i energia,
+   komentarze i okładka. Tonacja jest widoczna obok nazwy pliku i trafia do
+   eksportu rekordbox. Plik WAV liczy się jako otagowany dopiero wtedy, gdy
+   nazwy są w jego bloku RIFF INFO, który czyta rekordbox; sam tag ID3 nie
+   wystarcza.
+
+   Gdy plik ma już tę samą nazwę zapisaną inaczej (wielkie litery,
+   interpunkcja), zostaje pisownia z pliku. Gdy ma w tagach innego wykonawcę
+   lub tytuł, **Zapisz tagi** najpierw wypisuje te pliki, każdy z tym, co jest
+   teraz w tagach, i tym, co zostałoby zapisane, a ty wybierasz dla całej listy:
+   - **Zostaw tagi z plików**: wykonawca i tytuł w tagach zostają, a DJ HQ też
+     będzie je odtąd pokazywać. Brakujący wykonawca lub tytuł zostanie
+     uzupełniony, a gatunkiem stanie się nazwa playlisty.
+   - **Zapisz tagi z DJ HQ**: wykonawca, tytuł i gatunek z DJ HQ zastąpią te w
+     tagach.
+   - **Anuluj**: nic nie zostanie zapisane.
+
+   Zmieniają się tylko tagi, pliki na dysku nigdy nie zmieniają nazwy ani
+   miejsca. Aby decydować o każdym osobno, użyj najpierw okna **Sprawdź
+   nazwy**. Nazwy wpisane przez ciebie są
+   zapisywane dokładnie tak, jak je wpisano, bez pytania. Tak samo nazwa
+   zostawiona w oknie **Sprawdź nazwy**, gdy pokazywało ono inną nazwę z pliku.
+
+   **Zapisz we wszystkich plikach**, pod tymi przyciskami, zapisuje nazwy
+   jeszcze raz w każdym pliku z playlisty, także w tych, które już liczą się
+   jako otagowane: to naprawa na wypadek, gdy inna aplikacja uszkodziła albo
+   usunęła tagi, a DJ HQ tego nie zauważył. Obowiązują te same zasady, dźwięk
+   zostaje nietknięty, a przycisk na bieżąco liczy pliki. Nazwy, które plik już
+   ma, zostają w nim tak, jak są. Otagowany plik, w którym zapis straciłby coś
+   innego (FLAC, M4A, OGG, niektóre tagi ID3v2.4 i pola INFO), zostaje bez
+   zmian. Potem zaznacz utwory w rekordbox, kliknij je prawym przyciskiem
+   i wybierz *Reload Tag*.
+
+   **Dodaj okładki**, pod nim, zapisuje w każdym pliku okładkę jego utworu
+   z SoundCloud jako przednią okładkę, jeśli plik nie ma jeszcze obrazka.
+   Okładka jest pobierana w rozmiarze 500 x 500 pikseli, mniejszym tylko
+   wtedy, gdy SoundCloud nie ma takiego (zwykłe pobranie publicznego obrazka,
+   bez logowania). Obrazek, który plik już ma, nigdy nie jest zastępowany;
+   nowy trafia do tagu ID3 pliku, a pozostałe tagi, bloki i dźwięk zostają
+   co do bajtu. Okładkę dostają tylko otagowane pliki WAV, MP3 i AIFF z tagiem
+   ID3v2.3 albo v2.4; potwierdzenie wymienia pozostałe i mówi dlaczego. Gdy
+   pobieranie ciągle się nie udaje (brak sieci), DJ HQ przerywa i zostawia
+   resztę na kolejną próbę. rekordbox może nie pokazywać obrazków
+   w plikach WAV, a wtedy odtwarzacze też ich nie pokażą; w MP3 i AIFF je
+   pokazuje. Potem użyj *Reload Tag* w rekordbox, co zastępuje też nazwy
+   zmienione tam tymi z plików.
+
+   Wykonawca i tytuł pochodzą z tytułu na SoundCloud: wykonawca przed
+   myślnikiem, tytuł po nim. „Premiere:”, numer katalogowy albo strona winylu
+   na początku i „Free DL” w dowolnej pisowni są pomijane, a półpauza liczy się
+   jako myślnik. Gdy nazwa wgrywającego (albo pole wykonawcy na SoundCloud)
+   stoi po prawej stronie myślnika, obie części są zamieniane. Remiks zachowuje
+   oryginalnego wykonawcę; autor remiksu zostaje w tytule. Gdy nic nie
+   potwierdza kolejności, utwór dostaje oznaczenie **Sprawdź nazwę**,
+   a **Sprawdź nazwy** na karcie Tagi przechodzi przez te nazwy po kolei:
+   **Zostaw** (Enter), **Zamień** (S), **Edytuj** (E), pomijanie albo powrót
+   strzałkami. Trafia tam też plik, który ma już inną nazwę: okno pokazuje ją
+   w wierszu **Teraz w pliku**, a **Weź z pliku** (F) ją przejmuje. Przełącz na
+   **Wszystkie nazwy**, żeby przejść przez całą playlistę. Twoje wybory są zapamiętywane i mają pierwszeństwo przed tym, co
+   odczytuje DJ HQ; **Zapisz tagi** zapisuje je potem w plikach. **⋯ > Zamień
+   wykonawcę z tytułem** w wierszu robi to samo dla jednego utworu.
+3. **Konwertuj** zamienia pliki, których twój odtwarzacz nie odtworzy, na
+   takie, które odtworzy, w tym samym miejscu: ta sama nazwa pliku, ta sama
+   długość, więc rekordbox zachowuje twoje punkty hot cue i siatki beatów.
+   Plik WAV, któremu przeszkadza tylko nagłówek, dostaje zwykły nagłówek, a
+   dźwięk jest kopiowany bajt w bajt. Plik FLAC albo ALAC o głębi lub
+   częstotliwości, której odtwarzacz nie przyjmie, zostaje w swoim formacie.
+   Format, którego odtwarzacz w ogóle nie czyta (na niektórych FLAC, ALAC
+   albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF z tymi
+   samymi nazwami, tonacją i okładką; ponieważ zmienia się nazwa pliku, potem
+   zaktualizuj eksport rekordbox przyciskiem **Zaktualizuj eksport z
+   rekordbox…** w Ustawienia > AIFF zamiast WAV. Oryginały są najpierw
+   zapisywane w kopii zapasowej, a **Przywróć oryginały** przywraca je, kiedy
+   chcesz.
+4. **Eksportuj XML…** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
+   plikami i pokazuje, jak ją zaimportować. W rekordbox: *Preferences >
+   Advanced > Database > rekordbox xml*, raz wskaż ten plik; w drzewie pojawi
+   się pozycja *rekordbox xml*, a kliknięcie tam playlisty prawym przyciskiem
+   da opcję **Import Playlist**. Utwory, które już są w twojej kolekcji rekordbox,
+   zachowują punkty cue i siatki. Eksportuj ponownie przy każdej zmianie
+   playlisty; ścieżka pliku się nie zmienia.
+
+<p align="center"><img src="docs/screens/export-dialog.png" width="480" alt="Okno eksportu ze ścieżką pliku i trzema krokami importu w rekordbox"></p>
+
+**Popraw cue…**, obok Eksportuj XML, jest dla punktów cue, które Mixed In Key
+zapisał w pliku XML rekordbox o jedno uderzenie za późno, na „2” taktu
+rekordbox. Porównuje je z siatkami bitów utworów, które rekordbox już
+przeanalizował, pokazuje, ile z nich się przesunie, i przesuwa każdy o jedno
+uderzenie wcześniej, na „1”. Punkty cue na innych uderzeniach zostają na
+miejscu, a plik sprzed zmiany zostaje obok. Potem zaimportuj utwory z węzła
+*rekordbox xml* jeszcze raz (*Import To Collection*, odpowiedz **Yes**).
+
+Lista **Pliki wymagające uwagi** poniżej pokazuje pliki, które wciąż wymagają
+tagów albo konwersji, każdy z okładką i przyciskiem odtwarzania.
+
+### Wygląd, wyszukiwanie i pasek boczny
+
+![DJ HQ w trybie ciemnym](docs/screens/missing-dark.png)
+
+![Przewodnik: panel po prawej szczegółowo objaśnia stronę Brakujące](docs/screens/guide.png)
+
+- Przycisk ze słońcem i księżycem na dole paska bocznego przełącza między
+  trybem jasnym, ciemnym i „jak w systemie”.
+- Pole wyszukiwania filtruje bieżącą listę po wykonawcy, tytule albo nazwie
+  pliku. Naciśnij `/`, żeby do niego przejść.
+- Przycisk **?** w prawym górnym rogu otwiera Przewodnik po stronie, na której
+  jesteś: co znaczy każdy wiersz, oznaczenie, przycisk i filtr oraz co z nimi
+  zrobić, dokładniej niż oprowadzanie. To samo daje naciśnięcie `?`.
+- Karta na górze paska bocznego pokazuje aktywną playlistę i to, ile jej utworów
+  jest w twojej kolekcji; liczniki przy każdej liście aktualizują się na bieżąco.
+  **Wszystkie utwory** to cała playlista, a **Brakujące** i **Mam** dzielą ją
+  na dwie części.
+- Przycisk **⋯** na dole paska bocznego otwiera playlistę na SoundCloud,
+  ponownie skanuje folder z muzyką, eksportuje plik XML rekordbox, powtarza
+  oprowadzanie, sprawdza aktualizacje oraz dodaje i usuwa playlisty. Zębatka
+  obok otwiera Ustawienia.
+
+### Ustawienia
+
+![Ustawienia: foldery kolekcji, folder na nowe utwory i obserwowany folder pobranych z automatycznym przenoszeniem](docs/screens/settings.png)
+
+Zębatka na dole paska bocznego. Karty są podzielone na cztery grupy.
+**Kolekcja**: foldery kolekcji i folder na nowe utwory, obserwowany folder
+pobranych i przełącznik automatycznego przenoszenia dokładnych dopasowań, AIFF
+zamiast WAV (zobacz [niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)) oraz
+kopie zapasowe (ile miejsca zajmują oryginały przekonwertowanych plików
+i zastąpione pliki MP3, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz
+pewność, że nie będą potrzebne). **Ta playlista**: link aktywnej playlisty,
+jej własny folder na nowe utwory i **Usuń tę playlistę…**. **Integracje**,
+między innymi: konto SoundCloud zalogowane na Discover (wylogowanie
+i przełącznik, który dodaje do polubień każdy dodany utwór), gdzie otwierają
+się utwory (Discover albo przeglądarka) oraz przenoszenie i kopia konfiguracji
+(**Eksportuj konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak
+często sprawdzana jest playlista, wygląd, język i aktualizacje.
+
+**Język.** DJ HQ działa po angielsku i po polsku. Przy ustawieniu
+**Automatycznie** aplikacja używa języka twojego komputera: po polsku
+w polskim systemie, po angielsku w każdym innym. **English** albo **Polski**
+ustawia język na stałe. Zmiana działa od razu, bez ponownego uruchamiania,
+i obejmuje też Przewodnik, oprowadzanie i okna wyboru plików. Nazwy utworów,
+wykonawców i plików oraz komunikaty samego SoundCloud zostają takie, jakie są.
+
+**Klucz dostępu.** Jeśli masz klucz dostępu, wklej go w karcie **Klucz
+dostępu** na dole Ustawień i naciśnij **Odblokuj**. Klucz działa na jednym
+komputerze naraz. Karta daje potem **Sprawdź teraz** i **Usuń z tego
+komputera**; usunięcie klucza zwalnia go, więc można go użyć na innym
+komputerze. Bez klucza nic się nie zmienia i nic nie jest nigdzie wysyłane.
+
+### Więcej niż jeden folder
+
+Twoje utwory mogą być rozrzucone po kilku folderach albo posortowane
+w podfoldery. Oba przypadki działają:
+
+- **Dodaj folder** na karcie Foldery kolekcji w Ustawieniach dodaje folder do
+  kolekcji. Każda playlista jest dopasowywana do plików we wszystkich folderach
+  kolekcji. Przycisk **×** obok folderu przestaje go obserwować; jego pliki
+  zostają na miejscu. **Nowe utwory trafiają do** to folder, do którego
+  przenoszone są pobrane pliki.
+- **Uwzględnij podfoldery** przy każdym folderze skanuje też foldery wewnątrz
+  niego. Domyślnie jest włączone.
+
+Gdy w kolekcji jest więcej niż jeden folder, każdy plik jest wypisany z nazwą
+swojego folderu na początku, na przykład `Deep/Artist - Title.wav` albo
+`Vinyl rips/Artist - Title.wav`, żeby było widać, gdzie leży każdy z nich.
+Tagi, konwersja, kopie zapasowe i przywracanie działają tak samo w każdym
+folderze.
+
+### AIFF zamiast WAV i przeniesienie folderu
+
+rekordbox pokazuje okładki plików AIFF, a plików WAV nie, dlatego DJ HQ może
+zamieniać pliki WAV na pliki AIFF z tym samym dźwiękiem, tą samą
+częstotliwością próbkowania i głębią bitową: włącz **Konwertuj nowe pliki WAV
+do AIFF** w Ustawienia > AIFF zamiast WAV dla nowych pobranych plików albo użyj
+tam przycisku **Konwertuj pliki WAV do AIFF…** dla plików, które już masz.
+Każda kopia jest porównywana z plikiem WAV, zanim plik WAV trafi do kopii
+zapasowych. **Przywróć oryginały** na stronie Przygotuj to cofa: plik WAV
+wraca, a plik AIFF trafia do kopii zapasowych. rekordbox widzi
+potem nowe pliki bez punktów cue: wyeksportuj kolekcję w rekordbox przez Plik >
+Eksportuj kolekcję w formacie xml, wybierz ten plik przyciskiem **Zaktualizuj
+eksport z rekordbox…** i zaimportuj z nowego pliku, który DJ HQ zapisuje obok,
+playlisty, które wymienia (utwory spoza playlist trafiają do kolekcji rekordbox przez
+Wszystkie utwory). Jeśli folder kolekcji został
+przeniesiony albo zmieniono jego nazwę, dodaj go w nowym miejscu przyciskiem
+**Dodaj folder** w Ustawienia > Foldery kolekcji, a potem usuń stary wiersz
+przyciskiem **×**. Żadne pliki nie są przenoszone, a utwór dopasowany do pliku
+w starym folderze zachowa dopasowanie, gdy w kolekcji jest plik o tej samej
+nazwie, także z innym rozszerzeniem. Dzięki temu, gdy kopie AIFF są w innym
+folderze kolekcji, możesz usunąć folder z plikami WAV.
+
+### Więcej niż jedna playlista
+
+Kliknij **+ Dodaj playlistę** na pasku bocznym, żeby połączyć kolejną
+playlistę SoundCloud z kolekcją, a między playlistami przełączaj się, klikając
+nazwę na górze. Dopasowanie i zmieniona nazwa należą do utworu, więc są
+wspólne dla wszystkich playlist, na których jest ten utwór; tylko oznaczenia
+nowości każda playlista ma własne.
+
+### Inny komputer albo kopia zapasowa
+
+**Ustawienia > Przenoszenie i kopia konfiguracji > Eksportuj konfigurację…**
+zapisuje jeden plik, `DJ HQ config <date>.djhq.json`, ze wszystkim, co DJ HQ
+wie o twoich playlistach i kolekcji: link SoundCloud i listę utworów każdej playlisty,
+jej dopasowania (ręczne i automatyczne), edytowane nazwy, oznaczenia Mam / Brak
+/ niedostępny, nowości i twoje ustawienia (częstotliwość odświeżania,
+automatyczne przenoszenie, wygląd, docelowy odtwarzacz). Zapisz go na
+pamięci USB albo w folderze w chmurze (dla DJ HQ folder w chmurze to zwykły
+folder na dysku) i zaimportuj na drugim komputerze, na komputerze z Windows albo
+znowu na tym, jako kopię zapasową.
+
+Czego nie ma w pliku: samej muzyki, oryginałów z kopii zapasowej (więc
+*Przywróć oryginały* nie ma czego przywrócić na nowym komputerze), logowania
+do SoundCloud, ustawienia języka i ścieżek z tego komputera: folder Pobrane
+jest tam wyszukiwany od nowa. Pliki są zapisywane pod nazwą wewnątrz folderu
+kolekcji, nigdy pełną ścieżką, więc plik z Maca da się zaimportować na
+Windows i na odwrót.
+
+Link udostępniania prywatnej playlisty działa jak hasło. Gdy playlista ma taki
+link, eksport o tym mówi i proponuje **Nie zapisuj linków**; playlista trafia
+wtedy na nowy komputer bez linku, mówi o tym na każdej stronie i nie jest
+sprawdzana pod kątem zmian, dopóki nie wkleisz linku ponownie przez **Zmień
+link…**. Cała reszta działa na podstawie listy utworów z pliku.
+
+**Importuj konfigurację…** (także na ekranie powitalnym świeżej instalacji)
+działa krokami i nic się nie zmienia przed ostatnim:
+
+1. Wybierz plik. DJ HQ go czyta i sprawdza; plik z nowszej wersji DJ HQ, plik
+   uszkodzony albo ucięty, a także plik z nazwami plików wskazującymi poza
+   folder kolekcji, jest odrzucany.
+2. Co jest w środku: dla każdej playlisty utwory, dopasowania (ręczne
+   i znalezione przez DJ HQ), edytowane nazwy i oznaczenia oraz to, co import
+   zastąpi na tym komputerze.
+3. Foldery z muzyką: dla każdego folderu kolekcji folder na tym komputerze
+   (Przeglądaj… albo wpisz ścieżkę). DJ HQ liczy, ile plików tego folderu tam
+   znajduje, zanim cokolwiek zmieni. Pliki są znajdowane po nazwie, także gdy
+   kopia zmieniła wielkość liter albo sposób zapisu liter z akcentami, oraz po
+   nazwie pliku, która występuje w folderze dokładnie raz, gdziekolwiek (wtedy
+   włącza się *Uwzględnij podfoldery*). Nazwa, która występuje dwa razy,
+   zostaje bez dopasowania, zamiast zgadywania.
+4. Potwierdź. Dopasowania, których pliku nie ma w folderze, są usuwane. Gdy
+   nie ma tam jeszcze żadnego pliku z playlisty (nowy komputer, muzyka jeszcze
+   nieskopiowana), nadal możesz ją zaimportować: playlista czeka wtedy na
+   swoje pliki, zachowuje wszystkie dopasowania i wskazuje każdy plik, gdy się
+   pojawi, dopóki nie klikniesz **Kopiowanie zakończone**. Nic, co wcześniej
+   nie było nowe, nie pokaże się jako nowy plik.
+
+Import zastępuje playlisty i foldery kolekcji na tym komputerze (dodawanie playlisty obok
+istniejących pojawi się później). Zanim cokolwiek zapisze, robi kopię bieżących
+danych (`<time>-before-import.djhq.db`) w `backups/` w folderze danych
+(zachowywanych jest pięć ostatnich kopii i każda kopia z ostatniego tygodnia).
+Żeby wrócić: zamknij DJ HQ, usuń `djhq.db-journal`, jeśli istnieje, i skopiuj
+kopię zapasową na miejsce `djhq.db`. Kopia zrobiona przez DJ HQ 1.7 lub
+starszy (`…-before-import.state.json`): zamknij DJ HQ, przenieś `djhq.db` poza
+folder danych, skopiuj tam kopię zapasową jako `state.json` (a także
+`…-before-import.prefs.json` z tego samego czasu, jeśli jest, jako
+`prefs.json`, dla ustawień wyglądu) i uruchom DJ HQ; aplikacja przeniesie je do
+nowej bazy danych.
+
+## Wskazówki i rozwiązywanie problemów
+
+- **Dopasowanie jest złe.** Kliknij nazwę pliku pod utworem i wybierz
+  właściwy plik albo *Bez pliku*. Status pozwala ręcznie ustawić Mam albo
+  Brak.
+- **Utwór nie ma przycisku Za darmo ani Kup.** Wgrywający nie ustawił linku do
+  zakupu i nie podał go w opisie, a na Bandcamp utworu nie znaleziono. Jeśli SoundCloud
+  pokazuje na stronie utworu przycisk Free DL, otwórz utwór raz na stronie Discover, a przycisk
+  pojawi się też w DJ HQ. Menu **⋯** nadal otwiera utwór na
+  SoundCloud.
+- **Znajdź na SoundCloud nic nie znajduje.** Spróbuj krótszego tekstu i usuń
+  część z remiksem. Niektórych wersji w ogóle nie ma na SoundCloud; **⋯ >
+  Szukaj na soundcloud.com** otwiera wyszukiwarkę samej strony.
+- **Kliknięcie okładki otwiera Discover, ale nic nie gra.** SoundCloud wymaga
+  zalogowania, zanim cokolwiek odtworzy. Zaloguj się raz na stronie Discover;
+  sesja zostaje zapamiętana.
+- **„SoundCloud chce sprawdzić, czy jesteś człowiekiem”.** Ochrona SoundCloud
+  przed botami pokazała weryfikację (captcha) na stronie Discover. Otwórz
+  Discover, rozwiąż ją, a odtwarzanie, Dodaj i serce znowu zadziałają.
+- **Pobrany plik się nie pojawia.** Archiwa zip i niedokończone pobieranie są
+  pomijane: rozpakuj, poczekaj, aż pobieranie się skończy, i kliknij
+  **Skanuj**. Plik, którego nazwa już istnieje w twoim folderze,
+  liczy się jako „już w kolekcji”.
+- **rekordbox po konwersji wciąż pokazuje starą głębię bitową.** Ta kolumna
+  jest zapamiętana. Kliknij utwór prawym przyciskiem i wybierz *Analyze Track*
+  (punkty hot cue przetrwają) albo to zignoruj: odtwarzanie używa prawdziwego
+  pliku.
+- **Tagi nie są widoczne przy utworach, które już są w rekordbox.** Zaznacz
+  je, kliknij prawym przyciskiem i wybierz *Reload Tag*.
+- **Playlista XML się zaimportowała, ale utwory wyglądają tak samo.** To
+  kaprys rekordbox: import playlisty nie aktualizuje utworów, które już są
+  w kolekcji. Kliknij prawym przyciskiem utwory w gałęzi *rekordbox xml*
+  i zaimportuj także je.
+- **„Nie można odczytać folderu z muzyką: operation not permitted” (macOS).** Daj
+  aplikacji dostęp do folderu z muzyką: Ustawienia systemowe > Prywatność
+  i ochrona > Pliki i foldery.
+- **macOS mówi, że aplikacja jest „uszkodzona” i należy ją przenieść do
+  Kosza.** Dzieje się tak, gdy narzędzie do pobierania usunie podpis aplikacji.
+  Pobierz plik DMG ponownie przez Safari albo Chrome. Jeśli nadal widać
+  komunikat o uszkodzeniu, jednorazowa poprawka w Terminalu to
+  `xattr -cr "/Applications/DJ HQ.app"`.
+
+## Twoje pliki i twoje dane
+
+**DJ HQ ostrożnie obchodzi się z twoimi plikami.** Zapis tagów kopiuje dźwięk
+bit w bit i sprawdza go przed zastąpieniem pliku; przy jakiejkolwiek
+wątpliwości oryginał zostaje nietknięty. Konwersja najpierw zapisuje oryginał
+w kopii zapasowej, a potem sprawdza długość, i kopie zapasowe nigdy nie są
+usuwane. Pobrany plik jest przenoszony, a nie kopiowany: w folderze Pobrane
+nic po nim nie zostaje. Mimo to rób własne kopie zapasowe.
+
+**Gdzie co jest.** Aplikacja trzyma dane w systemowym folderze danych
+użytkownika: `~/Library/Application Support/DJ HQ` na macOS
+i `%APPDATA%\DJ HQ` w Windows. Uruchomiona ze źródeł używa zamiast tego
+folderu projektu. W środku:
+
+| | |
+| --- | --- |
+| `djhq.db` | baza danych: playlisty i ich kopie, foldery kolekcji, ręczne dopasowania, zmienione nazwy, oznaczenia nowości, ustawienia i wygląd (`djhq.db-journal` leży obok, gdy DJ HQ działa) |
+| `originals/<playlist>/` | oryginały zapisane przed konwersją (`<playlist>` to wewnętrzny identyfikator playlisty) |
+| `originals/<playlist>/replaced/` | pliki MP3 zastąpione przez pobrane pliki bezstratne |
+| `rekordbox.xml` | ostatni eksport rekordbox |
+| `backups/` | kopie `djhq.db` sprzed każdego importu konfiguracji (ostatnie pięć i wszystkie z ostatniego tygodnia) |
+| `state.json.imported-<time>` | `state.json` z DJ HQ 1.7 lub starszego, taki, jaki był w chwili przeniesienia do `djhq.db` (zachowany, nigdy więcej nie czytany; tak samo `prefs.json`) |
+| `Partitions/` | sesja logowania do SoundCloud dla Discover (Ustawienia > Wyloguj się ją usuwa) |
+
+Każdy zapis to jedna transakcja SQLite, która zapisuje tylko to, co się
+zmieniło, i trafia na dysk, zanim DJ HQ pójdzie dalej, więc awaria albo zanik
+zasilania zostawia dane z ostatniego zakończonego zapisu. Jeśli bazy danych
+nie da się odczytać przy starcie, DJ HQ odkłada ją na bok jako
+`djhq.db.unreadable-<time>`, zaczyna od nowa i o tym mówi, zamiast ją
+nadpisać. Dane zapisane przez nowszą wersję DJ HQ są pokazywane, ale starsza
+wersja nigdy ich nie zapisuje. Z jednego folderu danych może naraz korzystać
+tylko jedna kopia DJ HQ (okno albo serwer headless); druga o tym mówi i się
+zamyka.
+
+Trzymaj folder danych na lokalnym dysku, nie w iCloud Drive, Dropboksie,
+OneDrive ani na Dysku Google: klient synchronizacji, który kopiuje bazę danych
+i jej dziennik w różnych chwilach, może ją uszkodzić. Żeby przenieść dane,
+użyj **Eksportuj konfigurację** (zobacz wyżej).
+
+**Powrót do starszej wersji.** DJ HQ 2.0 i nowsze trzymają dane w `djhq.db`;
+pierwsze uruchomienie przenosi do niej `state.json` i `prefs.json` i zachowuje
+te pliki jako `state.json.imported-<time>` (obok leży `state.json.README.txt`,
+który mówi to samo). DJ HQ 1.7 i starsze nie czytają `djhq.db` i startują
+puste. Żeby zabrać do takiej wersji bieżące dane: gdy DJ HQ jeszcze działa,
+zapisz je przez **Ustawienia > Eksportuj surowe dane (JSON)** (albo
+`GET /api/state/raw` w trybie headless); zamknij DJ HQ; umieść ten plik
+w folderze danych jako `state.json`. Zmiana nazwy
+`state.json.imported-<time>` z powrotem na `state.json` też działa, ale to są
+dane sprzed aktualizacji. Surowy eksport pomija ustawienia wyglądu (motyw,
+obejrzane oprowadzanie): żeby je zachować, zmień nazwę
+`prefs.json.imported-<time>` z powrotem na `prefs.json`.
+
+**Ponowne przejście na nowszą wersję.** Dopóki `djhq.db` zawiera dane,
+DJ HQ 2.0 i nowsze dalej jej używają i nigdy więcej nie czytają `state.json`:
+plik zapisany po przeniesieniu (przez starszą wersję DJ HQ albo przywrócony
+surowy eksport) zostaje bez zmian, a informacja mówi, że nie jest używany.
+Żeby zamiast tego pracować dalej na tym pliku: zamknij DJ HQ, przenieś
+`djhq.db` poza folder danych i uruchom DJ HQ; aplikacja przeniesie `state.json` do
+nowej bazy danych. Żeby zachować bazę danych, przenieś `state.json` poza folder
+danych.
+
+Gdy folderu kolekcji nie ma (odłączony dysk, folder w chmurze, który się
+jeszcze nie zsynchronizował, folder o zmienionej nazwie), aplikacja o tym mówi
+i niczego nie zapomina: ręczne dopasowania i oznaczenia nowości wracają razem
+z folderem.
+
+**O SoundCloud.** Nie ma klucza API: aplikacja czyta te same publiczne
+adresy, których używa odtwarzacz SoundCloud w przeglądarce. Dziś to działa,
+ale może przestać, gdy tylko SoundCloud zmieni swoją stronę. Działają
+publiczne playlisty, a prywatne przez link udostępniania, który DJ HQ trzyma
+w `djhq.db`. Aplikacja zapisuje coś na SoundCloud tylko z Discover, gdzie
+logujesz się na własne konto, i tylko wtedy, gdy dodajesz albo usuwasz utwór lub
+klikasz serce (nie zmieni playlisty, której nie widzi w całości, bo zapis usunąłby
+utwory, których nie widzi); DJ HQ nigdy nie widzi twojego hasła, bo logowanie
+odbywa się na soundcloud.com w aplikacji. Playlista jest wczytywana przy
+starcie, co 15 minut, gdy okno jest otwarte, i gdy klikniesz Odśwież;
+wyszukiwanie utworów działa tylko wtedy, gdy używasz Znajdź na SoundCloud albo
+Znajdź wszystkie.
+
+## Poza zakresem
+
+Playlisty ze Spotify i Apple Music oraz prywatne playlisty czytane przez
+logowanie do SoundCloud zamiast przez link udostępniania. Bramka pobierania
+otwiera się w przeglądarce. Do bazy rekordbox DJ HQ tylko dopisuje: z włączonym **Dopisuj
+przeniesione pliki do rekordboxa** (Ustawienia > Integracje) utwory przeniesione
+do kolekcji trafiają do niej, gdy rekordbox jest zamknięty, po zrobieniu kopii
+bazy. Niczego, co już jest w rekordbox, nie zmienia ani nie usuwa. Zgłoszenia
+i PR-y mile widziane.
+
+## Szczegóły techniczne
+
+Uruchamianie ze źródeł, tryb headless, budowa projektu, tłumaczenia (jak dodać
+kolejny język), HTTP API i wydania są opisane po angielsku w README.md,
+w rozdziale [Technical details](README.md#technical-details); o językach
+w rozdziale [Languages](README.md#languages).
+
+## Licencja
+
+MIT, zobacz [LICENSE](LICENSE).

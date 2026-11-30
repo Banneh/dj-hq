@@ -1,0 +1,515 @@
+/** The access key and the signed, encrypted addon build.
+ *
+ *  A key is 18 bytes (a key number and a 16-byte secret) and works on one computer at a time.
+ *  The key service binds it to this computer's own device key on the first unlock, hands back the
+ *  content key of the newest build for this app, and is asked again in the background. The build
+ *  itself sits next to a signed index as static files; the signature is checked against keys
+ *  pinned in the app, so the service can never make the app run anything else. "Remove from this
+ *  computer" tells the service to let go of the key, so it can be used on another computer.
+ *
+ *  The device key is an Ed25519 pair made on this computer. The service only ever sees its public
+ *  half; nothing else about the computer is sent.
+ *
+ *  The first half of this file is pure (bytes in, verdict out; the signers are passed in), so it
+ *  can be tested offline. The second half keeps the files in <userData>/addons/ and talks to the
+ *  key service through whatever `request` it is handed. It never loads anything itself: it hands
+ *  the decrypted files to the caller (src/addons.ts). */
+import * as fs from "fs";
+import * as path from "path";
+import * as crypto from "crypto";
+
+// ---------------- the key ----------------
+
+export const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const KEY_BYTES = 18;
+const BODY_CHARS = 29;   // 144 bits and one zero bit of padding
+const CHECK_CHARS = 3;   // the first 15 bits of sha256 of the 18 bytes
+
+export interface AccessKey { keyNo: number; secret: Buffer; raw: Buffer }
+
+/** MSB-first bits of `bytes`, `nbits` of them (zero padded), as Crockford characters. */
+function toBase32(bytes: Buffer, nbits: number): string {
+  let out = "";
+  for (let i = 0; i < nbits; i += 5) {
+    let v = 0;
+    for (let j = 0; j < 5; j++) {
+      const bit = i + j;
+      const b = bit < bytes.length * 8 ? (bytes[bit >> 3] >> (7 - (bit & 7))) & 1 : 0;
+      v = (v << 1) | b;
+    }
+    out += CROCKFORD[v];
+  }
+  return out;
+}
+
+const sha256 = (b: Buffer | string) => crypto.createHash("sha256").update(b).digest();
+const checkOf = (raw: Buffer) => toBase32(sha256(raw).subarray(0, 2), 15);
+
+/** The 32 characters of a key in groups of 4. */
+export function formatKey(raw: Buffer): string {
+  if (raw.length !== KEY_BYTES) throw new Error("a key is 18 bytes");
+  const s = toBase32(raw, BODY_CHARS * 5) + checkOf(raw);
+  return (s.match(/.{4}/g) || []).join("-");
+}
+
+/** A pasted key, or null when it is not one. Case does not matter, O reads as 0, I and L as 1,
+ *  spaces and dashes are dropped. */
+export function parseKey(text: string): AccessKey | null {
+  const s = String(text || "").toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  if (s.length !== BODY_CHARS + CHECK_CHARS) return null;
+  const vals: number[] = [];
+  for (const c of s) { const v = CROCKFORD.indexOf(c); if (v < 0) return null; vals.push(v); }
+  const raw = Buffer.alloc(KEY_BYTES);
+  let bit = 0;
+  for (let i = 0; i < BODY_CHARS; i++) {
+    for (let j = 4; j >= 0; j--, bit++) {
+      const b = (vals[i] >> j) & 1;
+      if (bit >= KEY_BYTES * 8) { if (b) return null; continue; }   // the padding bit must be 0
+      if (b) raw[bit >> 3] |= 1 << (7 - (bit & 7));
+    }
+  }
+  if (checkOf(raw) !== s.slice(BODY_CHARS)) return null;
+  const keyNo = raw.readUInt16BE(0);
+  if (keyNo < 1) return null;
+  return { keyNo, secret: raw.subarray(2), raw };
+}
+
+// ---------------- the device key and signed requests ----------------
+
+export interface Device { priv: crypto.KeyObject; pub: Buffer; id: string }
+
+/** The raw 32-byte Ed25519 public key: the last 32 bytes of its SPKI DER. */
+export const rawPublicKey = (k: crypto.KeyObject): Buffer =>
+  Buffer.from((k.export({ type: "spki", format: "der" }) as Buffer).subarray(-32));
+
+/** base64url(sha256(raw public key)), the first 22 characters. */
+export const deviceIdOf = (pubRaw: Buffer): string => sha256(pubRaw).toString("base64url").slice(0, 22);
+
+/** A device from its private key PEM; null when the PEM is not an Ed25519 private key. */
+export function deviceFromPem(pem: string | Buffer): Device | null {
+  try {
+    const priv = crypto.createPrivateKey(pem);
+    if (priv.asymmetricKeyType !== "ed25519") return null;
+    const pub = rawPublicKey(crypto.createPublicKey(priv));
+    return { priv, pub, id: deviceIdOf(pub) };
+  } catch { return null; }
+}
+
+/** A new device key; `pem` is what goes to device.pem. */
+export function newDevice(): Device & { pem: string } {
+  const { privateKey } = crypto.generateKeyPairSync("ed25519");
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  return { ...deviceFromPem(pem)!, pem };
+}
+
+/** What a request signature covers. */
+export const signingString = (method: string, urlPath: string, time: number, body: Buffer): string =>
+  `djhq-req/1\n${method}\n${urlPath}\n${time}\n${sha256(body).toString("hex")}`;
+
+/** The headers of a signed request. `time` is in unix seconds. */
+export function signRequest(dev: Device, method: string, urlPath: string, body: Buffer, time: number): Record<string, string> {
+  const sig = crypto.sign(null, Buffer.from(signingString(method, urlPath, time, body), "utf8"), dev.priv);
+  return { "X-Device": dev.id, "X-Time": String(time), "X-Sig": sig.toString("base64") };
+}
+
+// ---------------- the grant ----------------
+
+export interface Grant { seq: number | null; ck: Buffer | null; minApp: string; checkedAt: number }
+
+const isInt = (n: unknown, min = 0) => Number.isSafeInteger(n) && (n as number) >= min;
+
+/** A grant from the key service; null when it is not one. `seq` null: no build for this app. */
+export function parseGrant(g: any): Grant | null {
+  if (!g || typeof g !== "object") return null;
+  if (g.seq === null) return { seq: null, ck: null, minApp: "", checkedAt: Number(g.checkedAt) || 0 };
+  if (!isInt(g.seq, 1) || typeof g.ck !== "string") return null;
+  const ck = Buffer.from(g.ck, "base64");
+  if (ck.length !== 32) return null;
+  return { seq: g.seq, ck, minApp: typeof g.minApp === "string" ? g.minApp : "", checkedAt: Number(g.checkedAt) || 0 };
+}
+const grantJson = (g: Grant) => JSON.stringify({ seq: g.seq, ck: g.ck ? g.ck.toString("base64") : null, minApp: g.minApp, checkedAt: g.checkedAt });
+
+// ---------------- the index and the build ----------------
+
+export interface IndexBody {
+  v: 2;
+  addon: string;
+  seq: number;
+  api: { major: number; minor: number };
+  minApp: string;
+  file: string;
+  size: number;
+  sha256: string;
+}
+
+/** Why a file was not used. */
+export type Problem = "bad_build" | "update_app" | "old";
+
+export class AccessError extends Error {
+  constructor(public code: Problem, why: string) { super(why); }
+}
+const fail = (code: Problem, why: string): never => { throw new AccessError(code, why); };
+
+/** Check the signature of an index file against the pinned signers and parse its body. Throws
+ *  `bad_build` for anything that is not a well-formed, validly signed index. */
+export function verifyIndex(text: string | Buffer, signers: Readonly<Record<string, string>>): IndexBody {
+  let outer: any;
+  try { outer = JSON.parse(String(text)); } catch { fail("bad_build", "index is not json"); }
+  if (!outer || typeof outer !== "object" || typeof outer.kid !== "string" || typeof outer.sig !== "string" || typeof outer.body !== "string")
+    fail("bad_build", "index has the wrong shape");
+  const pem = Object.hasOwn(signers, outer.kid) ? signers[outer.kid] : "";
+  if (!pem) fail("bad_build", "unknown signer");
+  let ok = false;
+  try {
+    ok = crypto.verify(null, Buffer.from("addon-index/1\n" + outer.body, "utf8"), pem, Buffer.from(outer.sig, "base64"));
+  } catch { ok = false; }
+  if (!ok) fail("bad_build", "bad signature");
+  let b: any;
+  try { b = JSON.parse(outer.body); } catch { fail("bad_build", "body is not json"); }
+  if (!b || b.v !== 2 || typeof b.addon !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.addon) || !isInt(b.seq, 1)
+      || !b.api || !isInt(b.api.major) || !isInt(b.api.minor) || typeof b.minApp !== "string"
+      || typeof b.file !== "string" || !isInt(b.size, 1) || typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(b.sha256))
+    fail("bad_build", "body has the wrong shape");
+  if (b.file !== `module-${b.seq}.bin`) fail("bad_build", "file name does not match seq");
+  return b as IndexBody;
+}
+
+/** x.y.z of a version, a prerelease counted as its base version. */
+const xyz = (v: string) => String(v).replace(/^v/, "").split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
+/** a >= b by x.y.z, numerically */
+export function versionAtLeast(a: string, b: string): boolean {
+  const x = xyz(a), y = xyz(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return true;
+}
+
+/** Whether this app may use a verified body: `old` below the seq threshold, `bad_build` when it
+ *  is not the build the grant is for, `update_app` when it wants another host API or a newer app. */
+export function acceptBody(b: IndexBody, o: { api: { major: number; minor: number }; appVersion: string; minSeq: number; grantSeq: number | null }): Problem | null {
+  if (b.seq < o.minSeq) return "old";
+  if (b.seq !== o.grantSeq) return "bad_build";
+  if (b.api.major !== o.api.major || b.api.minor > o.api.minor) return "update_app";
+  if (!versionAtLeast(o.appVersion, b.minApp)) return "update_app";
+  return null;
+}
+
+/** iv(12) || ciphertext || tag(16) under AES-256-GCM; null when it does not open. */
+function gcmOpen(key: Buffer, blob: Buffer, aad: string): Buffer | null {
+  if (blob.length < 12 + 16) return null;
+  try {
+    const d = crypto.createDecipheriv("aes-256-gcm", key, blob.subarray(0, 12));
+    d.setAAD(Buffer.from(aad, "utf8"));
+    d.setAuthTag(blob.subarray(blob.length - 16));
+    return Buffer.concat([d.update(blob.subarray(12, blob.length - 16)), d.final()]);
+  } catch { return null; }
+}
+
+export interface BuildFiles { main: string; ui: string; css: string }
+
+/** Size and sha256 of a downloaded build, before anything else touches it. */
+export function checkBin(bin: Buffer, b: IndexBody): void {
+  if (bin.length !== b.size) fail("bad_build", "size does not match");
+  if (sha256(bin).toString("hex") !== b.sha256.toLowerCase()) fail("bad_build", "sha256 does not match");
+}
+
+/** Check and decrypt a build with the content key from the grant. Throws `bad_build`. */
+export function openBuild(bin: Buffer, b: IndexBody, ck: Buffer): BuildFiles {
+  checkBin(bin, b);
+  const plain = gcmOpen(ck, bin, `addon/1|${b.addon}|${b.seq}`);
+  if (!plain) fail("bad_build", "does not decrypt");
+  let j: any;
+  try { j = JSON.parse(plain!.toString("utf8")); } catch { fail("bad_build", "not json"); }
+  const f = j && j.files;
+  if (!f || typeof f["main.js"] !== "string") fail("bad_build", "no main.js");
+  const text = (n: string) => (typeof f[n] === "string" ? Buffer.from(f[n], "base64").toString("utf8") : "");
+  return { main: text("main.js"), ui: text("ui.js"), css: text("ui.css") };
+}
+
+// ---------------- the key service ----------------
+
+/** The key service: the static files and the key API on one host. Nothing is sent there until
+ *  a key is pasted. */
+// owner picks the domain
+export const BASE = "https://addons.invalid";
+
+/** The key service's address without a trailing slash. DJHQ_ADDON_URL replaces it (https, or
+ *  http to this computer only). The signature protects the files wherever they come from. */
+export function serviceUrl(env: NodeJS.ProcessEnv): string {
+  let base = BASE;
+  const o = String(env.DJHQ_ADDON_URL || "").trim();
+  if (o) {
+    try {
+      const u = new URL(o);
+      const local = u.protocol === "http:" && /^(127\.0\.0\.1|localhost)$/i.test(u.hostname);
+      if (u.protocol === "https:" || local) base = o;
+    } catch { /* keep the default */ }
+  }
+  return base.replace(/\/+$/, "");
+}
+
+/** DJHQ_ADDON_CHANNEL=staging reads the trial builds. */
+export const channelOf = (env: NodeJS.ProcessEnv): "stable" | "staging" => (env.DJHQ_ADDON_CHANNEL === "staging" ? "staging" : "stable");
+
+// ---------------- the store ----------------
+
+const DAY = 24 * 60 * 60 * 1000;
+/** how long the build keeps loading without a successful check */
+export const OFFLINE_DAYS = 14;
+
+export interface AccessState {
+  /** the lowest seq this computer still accepts; it rises when a newer build is loaded */
+  seqThreshold: number;
+  /** ms of the last check the key service answered with a grant */
+  lastOk: number;
+  /** seq -> how often the build crashed */
+  crashes: Record<string, number>;
+  /** what the last check left for the card: "", "bad_build" or "update_app" */
+  note: string;
+}
+
+export interface Response { status: number; bytes(): Promise<Buffer> }
+
+export interface StoreCtx {
+  /** <userData>/addons */
+  dir: string;
+  /** serviceUrl() */
+  base: string;
+  channel: "stable" | "staging";
+  signers: Readonly<Record<string, string>>;
+  api: { major: number; minor: number };
+  appVersion: string;
+  /** one HTTP request; network trouble throws */
+  request(url: string, init: { method: "GET" | "POST"; headers?: Record<string, string>; body?: Buffer }): Promise<Response>;
+  writeAtomic(p: string, data: string | Buffer, mode: number): void;
+  now?: () => number;
+}
+
+export interface Opened { body: IndexBody; files: BuildFiles }
+
+/** What a refusal from the key service means for the card. */
+export type Refusal = "not_accepted" | "revoked" | "in_use" | "released" | "too_many";
+
+/** The files in <userData>/addons/ and the conversation with the key service. */
+export function store(ctx: StoreCtx) {
+  const now = () => (ctx.now ? ctx.now() : Date.now());
+  const file = (n: string) => path.join(ctx.dir, n);
+  const write = (n: string, data: string | Buffer) => {
+    fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
+    ctx.writeAtomic(file(n), data, 0o600);
+  };
+  const read = (n: string): Buffer | null => { try { return fs.readFileSync(file(n)); } catch { return null; } };
+  const indexPath = () => `/a/${ctx.api.major}/${ctx.channel === "staging" ? "staging/" : ""}`;
+
+  const hasKey = () => fs.existsSync(file("key"));
+  const key = (): AccessKey | null => { const b = read("key"); return b ? parseKey(b.toString("utf8")) : null; };
+  const device = (): Device | null => { const b = read("device.pem"); return b ? deviceFromPem(b) : null; };
+  const state = (): AccessState => {
+    let s: any = null;
+    try { s = JSON.parse(String(read("state.json"))); } catch {}
+    return {
+      seqThreshold: isInt(s?.seqThreshold) ? s.seqThreshold : 0,
+      lastOk: Number(s?.lastOk) || 0,
+      crashes: s?.crashes && typeof s.crashes === "object" ? s.crashes : {},
+      note: typeof s?.note === "string" ? s.note : "",
+    };
+  };
+  const saveState = (s: AccessState) => write("state.json", JSON.stringify(s));
+  /** the grant of the stored build (only ever saved together with that build) */
+  const storedGrant = (): Grant | null => { try { return parseGrant(JSON.parse(String(read("grant.json")))); } catch { return null; } };
+  const storedIndex = (): IndexBody | null => {
+    const b = read("index.json");
+    if (!b) return null;
+    try { return verifyIndex(b, ctx.signers); } catch { return null; }
+  };
+
+  /** A JSON POST to the key service, signed by `dev` when given. Null on network trouble. */
+  async function post(p: string, body: object, dev: Device | null): Promise<{ status: number; json: any } | null> {
+    const url = ctx.base + p;
+    const raw = Buffer.from(JSON.stringify(body), "utf8");
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (dev) Object.assign(headers, signRequest(dev, "POST", new URL(url).pathname, raw, Math.floor(now() / 1000)));
+    try {
+      const r = await ctx.request(url, { method: "POST", headers, body: raw });
+      let json: any = null;
+      try { json = JSON.parse((await r.bytes()).toString("utf8")); } catch {}
+      return { status: r.status, json };
+    } catch { return null; }
+  }
+  async function get(name: string): Promise<Buffer | null> {
+    try {
+      const r = await ctx.request(ctx.base + indexPath() + name, { method: "GET" });
+      if (r.status !== 200) return null;
+      return await r.bytes();
+    } catch { return null; }
+  }
+
+  /** The build a grant is for: index and file fetched and checked from scratch. `offline` when a
+   *  file could not be fetched; nothing is saved here. */
+  async function fetchBuild(g: Grant, minSeq: number): Promise<{ text: Buffer; bin: Buffer; opened: Opened } | { problem: "offline" | "bad_build" | "update_app" }> {
+    const text = await get("index.json");
+    if (!text) return { problem: "offline" };
+    let b: IndexBody;
+    try { b = verifyIndex(text, ctx.signers); } catch { return { problem: "bad_build" }; }
+    const no = acceptBody(b, { api: ctx.api, appVersion: ctx.appVersion, minSeq, grantSeq: g.seq });
+    if (no) return { problem: no === "update_app" ? "update_app" : "bad_build" };
+    const bin = await get(b.file);
+    if (!bin) return { problem: "offline" };
+    try { return { text, bin, opened: { body: b, files: openBuild(bin, b, g.ck!) } }; }
+    catch { return { problem: "bad_build" }; }
+  }
+  /** keep only these builds */
+  const prune = (keep: number[]) => {
+    try {
+      for (const n of fs.readdirSync(ctx.dir)) {
+        const m = /^module-(\d+)\.bin$/.exec(n);
+        if (m && !keep.includes(Number(m[1]))) fs.rmSync(file(n), { force: true });
+      }
+    } catch {}
+  };
+  const saveBuild = (g: Grant, f: { text: Buffer; bin: Buffer; opened: Opened }) => {
+    write(f.opened.body.file, f.bin);
+    write("index.json", f.text);
+    write("grant.json", grantJson(g));
+  };
+  const refusal = (r: { status: number; json: any }): Refusal | null => {
+    const e = r.json && typeof r.json.error === "string" ? r.json.error : "";
+    if (r.status === 409 || e === "in_use") return "in_use";
+    if (r.status === 429) return "too_many";
+    if (e === "revoked") return "revoked";
+    if (e === "released" || e === "unknown_device") return "released";
+    if (r.status === 403 || e === "not_accepted") return "not_accepted";
+    return null;
+  };
+
+  return {
+    hasKey,
+    key,
+    state,
+    saveState,
+
+    /** The stored build, checked from scratch, ready to load; or why not. Never touches the network. */
+    open(): Opened | { problem: "lapsed" | "crashed" | "bad_build" | "update_app" | "none" } {
+      const k = key();
+      if (!k) return { problem: "none" };
+      const s = state();
+      if (now() - s.lastOk > OFFLINE_DAYS * DAY) return { problem: "lapsed" };
+      const g = storedGrant();
+      const b = storedIndex();
+      if (!g || !g.seq || !g.ck || !b) return { problem: s.note === "update_app" ? "update_app" : "bad_build" };
+      const no = acceptBody(b, { api: ctx.api, appVersion: ctx.appVersion, minSeq: s.seqThreshold, grantSeq: g.seq });
+      if (no === "update_app") return { problem: "update_app" };
+      if (no) return { problem: "bad_build" };
+      if ((s.crashes[String(b.seq)] || 0) >= 2) return { problem: "crashed" };
+      const bin = read(b.file);
+      if (!bin) return { problem: "bad_build" };
+      try { return { body: b, files: openBuild(bin, b, g.ck) }; } catch { return { problem: "bad_build" }; }
+    },
+
+    /** A build is running: it is the lowest this computer accepts from now on. */
+    loaded(seq: number): void {
+      const s = state();
+      if (seq > s.seqThreshold) { s.seqThreshold = seq; saveState(s); }
+      prune([seq, storedIndex()?.seq || seq]);
+    },
+
+    /** Count a crash against a build. */
+    crashed(seq: number): void {
+      const s = state();
+      s.crashes[String(seq)] = (s.crashes[String(seq)] || 0) + 1;
+      saveState(s);
+    },
+
+    /** Unlock with a pasted key: activate this computer, then fetch and check the build of the
+     *  grant. A refusal leaves nothing behind. Once the service has accepted the key, the key is
+     *  kept even when the build cannot be used yet (`kept`), so the background check retries. */
+    async unlock(text: string): Promise<{ error: string; kept?: boolean } | Opened> {
+      const k = parseKey(text);
+      if (!k) return { error: "bad_format" };
+      // the device key is written before the request, so an answer lost on the way is not a lost binding
+      let dev = device();
+      if (!dev) { const d = newDevice(); write("device.pem", d.pem); dev = d; }
+      const r = await post("/v1/activate", {
+        key: formatKey(k.raw), pub: dev.pub.toString("base64"), app: ctx.appVersion, api: ctx.api, channel: ctx.channel,
+      }, null);
+      if (!r) return { error: "offline" };
+      const g = r.status === 200 && r.json ? parseGrant(r.json.grant) : null;
+      if (!g) {
+        const no = refusal(r);
+        if (no && no !== "too_many") fs.rmSync(ctx.dir, { recursive: true, force: true });
+        return { error: no || "offline" };
+      }
+      for (const n of ["key", "index.json", "grant.json", "state.json"]) fs.rmSync(file(n), { force: true });
+      prune([]);
+      const s: AccessState = { seqThreshold: 0, lastOk: now(), crashes: {}, note: "" };
+      write("key", formatKey(k.raw) + "\n");
+      if (g.seq === null) { s.note = "update_app"; saveState(s); return { error: "update_app", kept: true }; }
+      const f = await fetchBuild(g, 0);
+      if ("problem" in f) {
+        s.note = f.problem === "offline" ? "" : f.problem;
+        saveState(s);
+        return { error: f.problem, kept: true };
+      }
+      saveBuild(g, f);
+      saveState(s);
+      return f.opened;
+    },
+
+    /** The background check. `offline`: nothing changed. `revoked` / `released`: the key no longer
+     *  works on this computer; the caller stops the addon and calls remove(). `updated`: a newer
+     *  build is stored for the next start. */
+    async check(): Promise<{ result: "offline" | "revoked" | "released" | "ok" | "updated" | "bad_build" | "update_app" | "none" }> {
+      if (!key()) return { result: "none" };
+      const dev = device();
+      if (!dev) return { result: "released" };   // without its device key this computer cannot prove anything
+      const r = await post("/v1/refresh", { app: ctx.appVersion, channel: ctx.channel }, dev);
+      if (!r) return { result: "offline" };
+      const g = r.status === 200 && r.json ? parseGrant(r.json.grant) : null;
+      if (!g) {
+        const no = refusal(r);
+        if (no === "revoked" || no === "released") return { result: no };
+        return { result: "offline" };   // anything else the service says changes nothing here
+      }
+      const s = state();
+      s.lastOk = now();
+      s.note = "";
+      if (g.seq === null) { s.note = "update_app"; saveState(s); return { result: "update_app" }; }
+      const have = storedGrant();
+      const stored = storedIndex();
+      // the stored build is the grant's, or the grant is older than what this computer accepts
+      if ((have && have.seq === g.seq && stored && stored.seq === g.seq && read(stored.file)) || g.seq < s.seqThreshold) {
+        saveState(s);
+        return { result: "ok" };
+      }
+      saveState(s);
+      const f = await fetchBuild(g, s.seqThreshold);
+      if ("problem" in f) {
+        if (f.problem === "offline") return { result: "ok" };
+        s.note = f.problem; saveState(s);
+        return { result: f.problem };
+      }
+      saveBuild(g, f);
+      return { result: "updated" };
+    },
+
+    /** Remove from this computer: tell the key service to let go of the key (best effort), then
+     *  delete the folder. `released`: the service confirmed it, the key is free for another computer. */
+    async release(): Promise<{ released: boolean }> {
+      const dev = device();
+      let released = false;
+      if (dev && key()) {
+        const r = await post("/v1/release", {}, dev);
+        released = !!r && r.status === 200;
+      }
+      fs.rmSync(ctx.dir, { recursive: true, force: true });
+      return { released };
+    },
+
+    /** Delete the folder without asking the key service. */
+    remove(): void { fs.rmSync(ctx.dir, { recursive: true, force: true }); },
+
+    /** The seq of the stored build (the build the next start loads). */
+    storedSeq: (): number => (storedGrant()?.seq === storedIndex()?.seq ? storedIndex()?.seq || 0 : 0),
+  };
+}
+
+export type Store = ReturnType<typeof store>;

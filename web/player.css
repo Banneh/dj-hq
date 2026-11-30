@@ -1,0 +1,64 @@
+/* The player bar (player.js): one bar at the bottom of the main area for a file from disk
+   or a SoundCloud track, and the small round play buttons in the lists. Tokens come from app.css, so both themes work. */
+
+.player {
+  position: fixed; left: var(--sb-w); right: 0; bottom: 0; z-index: 60;
+  padding: 10px 28px; background: var(--surface); border-top: 1px solid var(--line-2);
+  box-shadow: 0 -8px 28px rgba(16, 24, 40, .10);
+}
+[data-mode="dark"] .player { box-shadow: 0 -8px 28px rgba(0, 0, 0, .45); }
+[data-mode="light"] .player { box-shadow: 0 -8px 28px rgba(16, 24, 40, .10); }
+.player audio { display: none; }
+.pl-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pl-inner > .btn { flex-shrink: 0; }
+.pl-toggle { width: 36px; height: 36px; border-radius: 50%; }
+.pl-toggle .spin { width: 14px; height: 14px; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); }
+.pl-art { width: 36px; height: 36px; border-radius: 7px; background: var(--surface-3); color: var(--text-3); flex-shrink: 0; margin-left: 4px; display: grid; place-items: center; overflow: hidden; }
+.pl-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pl-art .ic { width: 16px; height: 16px; }
+.pl-meta { min-width: 80px; flex: 0 1 260px; display: flex; flex-direction: column; gap: 1px; }
+.pl-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; min-width: 0; }
+.pl-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pl-sub { font-size: 12px; color: var(--text-2); }
+.pl-time { font-size: 12px; color: var(--text-2); flex-shrink: 0; min-width: 34px; text-align: center; }
+.pl-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.pl-acts:empty { display: none; }
+/* the seek line: a tall hit area around a thin track, with a knob that shows on hover and while dragging */
+.pl-bar { position: relative; flex: 1 1 160px; min-width: 80px; height: 20px; cursor: pointer; touch-action: none; }
+.pl-bar.off { cursor: default; }
+.pl-track { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.pl-track i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+.pl-bar b { position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); opacity: 0; transform: scale(.6); transition: left .25s linear, opacity .12s, transform .12s; pointer-events: none; }
+.pl-bar:hover:not(.off) b, .pl-bar.dragging b { opacity: 1; transform: none; }
+.pl-bar:hover:not(.off) .pl-track, .pl-bar.dragging .pl-track { height: 6px; margin-top: -3px; border-radius: 3px; }
+.pl-bar.dragging .pl-track i, .pl-bar.dragging b { transition: opacity .12s, transform .12s; }
+/* what each source has: previous / next and a link to Discover for SoundCloud, mute for a file */
+.player[data-src="file"] .pl-sc, .player[data-src="sc"] .pl-file { display: none; }
+.player[data-src="sc"] .pl-meta { cursor: pointer; }
+.player[data-src="sc"] .pl-meta:hover .pl-title > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
+
+/* the page keeps its last rows above the bar; the toast moves up too */
+body.has-player .page-body { padding-bottom: 110px; }
+body.has-player .toast { bottom: 84px; }
+body.has-player .welcome { padding-bottom: 80px; }
+
+/* play buttons in the lists: compact so the file line keeps its height */
+.btn.play-btn {
+  width: 22px; height: 22px; padding: 0; border-radius: 50%; flex-shrink: 0;
+  color: var(--text-2); vertical-align: middle; cursor: pointer;
+}
+.btn.play-btn .ic { width: 12px; height: 12px; }
+.btn.play-btn:hover { color: var(--accent-text); background: var(--accent-soft); }
+.btn.play-btn.is-playing { color: var(--on-accent); background: var(--accent); }
+.btn.play-btn.is-playing:hover { background: var(--accent-hover); }
+.t-file .play-btn { margin-right: -2px; }
+/* line 2 of a row clips at its 20 px: there the button is 20 px too, and its focus ring goes inside it (dark on the playing one) */
+.t-sub .btn.play-btn { width: 20px; height: 20px; }
+.t-sub .play-btn:focus-visible { outline-offset: -3px; }
+.t-sub .play-btn.is-playing:focus-visible { outline-color: var(--on-accent); }
+.opt .play-btn.lead { margin-left: -4px; }
+@media (max-width: 1040px) {
+  .player { padding-left: 22px; padding-right: 22px; }
+  .pl-meta { flex-basis: 180px; }
+  .pl-acts .btn:not(.btn-icon) { padding-left: 8px; padding-right: 8px; }
+}

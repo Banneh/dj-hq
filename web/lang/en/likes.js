@@ -1,0 +1,46 @@
+/* DJ HQ strings: likes, English (the source). Owner: job B.
+   The Your Likes page. */
+I18N.add('en', 'likes', {
+  inLib: 'In collection',
+  inLibTip: 'The file is in your collection',
+  matchTip: 'Matched by file name and length',
+  inPlaylist: 'In playlist',
+  inOther: 'In {name}',
+  inPlaylistTip: 'Playlists with this track: {list}',
+  add: 'Add',
+  addTip: 'Add to the playlist on SoundCloud',
+  head: 'Liked track',
+  sub: {
+    web: 'Which of the tracks you liked on SoundCloud are already in your collection.',
+    signedOut: 'Sign in on the Discover page to check your Likes against your collection.',
+    reading: 'Reading your Likes…',
+    idle: 'Which of the tracks you liked are already in your collection.',
+    failed: 'Couldn’t read your Likes',
+    total: {
+      one: '{n} liked track',
+      other: '{n} liked tracks',
+    },
+    have: '<b>{n}</b> in your collection',
+    missing: '<b>{n}</b> still to get',
+    likesLib: 'this playlist follows your Likes, so Missing already lists them',
+  },
+  refreshTip: 'Read your Likes from SoundCloud again',
+  readingShort: 'Reading…',
+  search: 'Search liked tracks…',
+  chip: {
+    missing: 'Still to get',
+    have: 'In your collection',
+    notIn: 'Not in the playlist',
+  },
+  empty: {
+    appTitle: 'Your Likes needs the desktop app',
+    appText: 'Checking your SoundCloud Likes against your collection uses the Discover sign-in, which is part of the DJ HQ app for Mac, Windows and Linux.',
+    signInTitle: 'Sign in to SoundCloud first',
+    signInText: 'DJ HQ reads the Likes of the account signed in on the Discover page and checks every one against the files in your collection.',
+    readingText: 'Fetching the liked tracks and checking them against your collection. A long list takes a few seconds.',
+    noneTitle: 'No likes yet',
+    noneText: 'Tracks you like on SoundCloud show up here, with a note on which ones are already in your collection.',
+    allTitle: 'You have every track you liked',
+    allText: 'Each liked track has a file in your collection.',
+  },
+});
