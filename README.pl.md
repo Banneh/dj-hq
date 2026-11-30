@@ -281,7 +281,7 @@ coś wymaga uwagi:
 | **Dostępny bezstratny** | Masz plik MP3, a link do sklepu prowadzi do wersji bezstratnej. |
 | **Dopasowany ręcznie** | Ten plik wybrano ręcznie. |
 | **Sprawdź nazwę** | Wykonawca i tytuł mogą być zamienione miejscami albo podzielone w złym miejscu. Widoczne na każdej liście, także przy utworach, których jeszcze nie masz. |
-| **Sprawdź plik** | Plik dopasowano automatycznie, ale bez pewności. Po najechaniu widać powód: inny plik lub utwór pasuje prawie tak samo, długość różni się o ponad 10 s albo nazwa jest tylko częściowo podobna. |
+| **Sprawdź plik** | Plik dopasowano automatycznie, ale bez pewności. Po najechaniu widać powód: inny plik lub utwór pasuje prawie tak samo, długość różni się o ponad 10 s (o ponad 60 s, gdy nazwa jest dokładnie nazwą utworu; nigdy przy pliku, który przyszedł z Free DL tego utworu) albo nazwa jest tylko częściowo podobna. Plik jest porównywany z tytułem z SoundCloud, nazwą konta + tytułem oraz wykonawcą – tytułem widocznym w wierszu (z poprawkami ze Sprawdź nazwę). |
 
 **Sprawdź plik** pokazuje niepewne dopasowania jedno po drugim, z powodem i
 odsłuchem: **To ten** potwierdza plik, **To nie ten plik** na stałe odsuwa go od

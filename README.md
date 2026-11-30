@@ -276,7 +276,7 @@ needs attention:
 | **Lossless available** | You have the MP3, and the shop link sells a lossless version. |
 | **Matched by hand** | You picked this file yourself. |
 | **Check name** | Artist and title may be the wrong way round, or split in the wrong place. Shown on every list, also for tracks you don't have yet. |
-| **Check file** | The file was matched automatically but not with certainty. Hover over it to see why: another file or track fits almost as well, the length is more than 10 s off, or the name is only partly alike. |
+| **Check file** | The file was matched automatically but not with certainty. Hover over it to see why: another file or track fits almost as well, the length is more than 10 s off (60 s when the name is exactly the track's; never for a file the track's own Free DL brought), or the name is only partly alike. A file is compared with the SoundCloud title, the uploader + title and the artist – title the row shows (your Check names edits included). |
 
 **Check file** opens the uncertain matches one at a time, with the reason and a
 preview: **This is it** confirms the file, **Not this file** keeps it from the

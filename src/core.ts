@@ -177,7 +177,9 @@ export interface AppState {
   match_ok: Record<string, string>;
   /** files a Free DL saved into the downloads folder: absolute path (the file, or the zip) ->
    *  the track whose link it came from. The inbox gives the file to that track instead of
-   *  guessing by its name, and the move into the collection pins it there. */
+   *  guessing by its name, and the move into the collection pins it there. The move keeps the
+   *  record under the file's collection path (dropped when that file is gone): the auto-match
+   *  never asks about the length of a file its track's own Free DL brought (MATCH_DOUBT). */
   dl_origin?: Record<string, { track: number; url: string; at: number }>;
   /** "Don't show" on a download that matches nothing (setInboxHidden): its key in the downloads folder
    *  (inboxKey) -> its size then (the zip's, for audio inside a zip). It stays off Not in the playlist
@@ -1243,12 +1245,13 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
     if (fnd && ids.has(fnd.id)) { if (!have.has(fnd.id)) have.set(fnd.id, { lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score: null }); }
     else loose.push(f);
   }
-  const toks = tracks.map((t) => new Set(norm(`${t.user} ${t.title}`).split(" ").filter(Boolean)));
+  const tnames = trackMatchNames(tracks);
+  const toks = tracks.map((t) => nameToks(tnames.get(t.id)!));
   for (const f of loose) {
     const ft = norm(f.base).split(" ").filter(Boolean);
     const cands = tracks.filter((t, i) => !have.has(t.id) && ft.some((w) => toks[i].has(w)));
     if (!cands.length) continue;
-    const [t, score] = bestTrackNames([f.base], f.dur, cands);
+    const [t, score] = bestTrackNames([f.base], f.dur, cands, tnames);
     if (t && score >= 0.6) have.set(t.id, { lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score: Math.min(1, score) });
   }
   const active = activeLib();
@@ -1746,6 +1749,11 @@ function nameLook(nm: Named, ed: AppState["edits"][string] | undefined, hand: bo
 const nameSig = (artist: string, title: string) => `${artist}\t${title}`;
 /** A hand edit: values typed in or swapped (an entry with only `ok` is a confirmation) */
 const handEdit = (ed: AppState["edits"][string] | undefined) => !!ed && !!(ed.artist || ed.title);
+/** The artist and title a playlist row shows: its derived name (libraryNames) with the fields
+ *  the user typed or swapped in Check names over it. The matcher compares files with it too. */
+function shownName(nm: Named, ed: AppState["edits"][string] | undefined): { artist: string; title: string } {
+  return handEdit(ed) ? { artist: ed!.artist || nm.artist, title: ed!.title || nm.title } : { artist: nm.artist, title: nm.title };
+}
 
 /** the same name apart from case, punctuation and junk words; a name made only of what
  *  norm() strips (non-Latin script, "The Edit") is compared as written, case aside, so it
@@ -2526,6 +2534,8 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       const ok = "x:" + oldPath, nk = "x:" + newPath;
       if (ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
+    const o = STATE.dl_origin;
+    if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
     if (oldPath in STATE.dur_cache) { delete STATE.dur_cache[oldPath]; changed = true; }
   }
   return changed;
@@ -2580,6 +2590,16 @@ function followRenamed(files: LocalFile[], byPath: Map<string, LocalFile>): void
       delete map[k];
       changed = true;
     }
+  }
+  // a Free DL record of a collection file (not one of the downloads folder: inboxMatcher's)
+  const o = STATE.dl_origin || {}, idir = inboxDir();
+  for (const k of Object.keys(o)) {
+    if (byPath.has(k) || !rootOf(k) || sameDir(path.dirname(k), idir)) continue;
+    const c = follow(k, (f) => f.path in o);
+    if (!c) continue;
+    o[c.path] = o[k];
+    delete o[k];
+    changed = true;
   }
   if (changed) saveState();
 }
@@ -2657,15 +2677,19 @@ export function listAudioKeys(d: string, recursive: boolean, cap = 200000): stri
  *  first, then every other file to the playlist track its name and length are closest to
  *  (sim), never to a track the user said it is not (`rejected`). matched: track id -> [file key,
  *  score] (score -1: a pin); fileHit: the files that went to a track (the rest are extras);
- *  doubt: the auto-matched tracks worth a look (see MATCH_DOUBT). Pure: the folder change's
- *  preview uses it too. */
-function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>> = new Map()): MatchResult {
+ *  doubt: the auto-matched tracks worth a look (see MATCH_DOUBT). `names`: what each track is
+ *  compared with (trackMatchNames, built here when not given); `origin`:
+ *  file key -> the track whose own Free DL brought that file (dlBound), which never asks about
+ *  the length for that track. Pure: the folder change's preview uses it too. */
+function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>> = new Map(),
+                    names: Map<number, string[]> = new Map(), origin: Map<string, number> = new Map()): MatchResult {
   const manualFiles = new Set([...manual.values()].filter(Boolean));
   const fmap = new Set(files.map((f) => f.name));
   const matched = new Map<number, [string, number]>(); // score -1 = manual
   const fileHit = new Set<string>();
   const close = new Map<number, string>();   // another file ("f:" + key) or another track ("t:" + id) scored nearly as high
   const fdur = new Map<string, number>();
+  const nameS = new Map<number, number>();   // the name part of a match's score (before the length bonus)
   const byName = new Map(files.map((f) => [f.name, f]));
   const tById = new Map(tracks.map((t) => [t.id, t]));
   // A file and a track with no normalised word in common can never reach the 0.6 bar
@@ -2673,24 +2697,23 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
   // only scored against the tracks it shares a word with. The collection can hold tens
   // of thousands of files; comparing each with every track would not scale.
   const byToken = new Map<string, number[]>();
-  const trackToks: Set<string>[] = tracks.map((t, i) => {
-    const toks = new Set([...norm(t.title).split(" "), ...norm(`${t.user} ${t.title}`).split(" ")].filter(Boolean));
-    for (const w of toks) byToken.set(w, [...(byToken.get(w) || []), i]);
-    return toks;
+  const tn = names.size ? names : trackMatchNames(tracks);
+  const cands: string[][] = tracks.map((t) => tn.get(t.id) || trackMatchNames([t]).get(t.id)!);
+  tracks.forEach((t, i) => {
+    for (const w of nameToks(cands[i])) byToken.set(w, [...(byToken.get(w) || []), i]);
   });
   for (const f of files) {
     if (manualFiles.has(f.name)) { fileHit.add(f.name); continue; }
     const cand = new Set<number>();
     for (const w of norm(f.base).split(" ")) if (w) for (const i of byToken.get(w) || []) cand.add(i);
-    let best: PlTrack | null = null, bestS = 0, second = 0, secondT: PlTrack | null = null;
+    let best: PlTrack | null = null, bestS = 0, bestN = 0, second = 0, secondT: PlTrack | null = null;
     for (const i of cand) {
       const t = tracks[i];
       if (manual.has(t.id)) continue; // manually decided, don't steal / re-fill
       if (rejected.get(t.id)?.has(f.name)) continue; // "Not this file"
-      let s = Math.max(sim(f.base, t.title), sim(f.base, `${t.user} ${t.title}`));
-      const dd = Math.abs(f.dur - t.dur);
-      s += dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0;
-      if (s > bestS) { second = bestS; secondT = best; best = t; bestS = s; } else if (s > second) { second = s; secondT = t; }
+      const n = nameScore([f.base], cands[i]);
+      const s = n + durBonus(f.dur, t.dur);
+      if (s > bestS) { second = bestS; secondT = best; best = t; bestS = s; bestN = n; } else if (s > second) { second = s; secondT = t; }
     }
     if (best && bestS >= 0.6) {
       const prev = matched.get(best.id);
@@ -2700,11 +2723,13 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
         // the track gets the better file of the two
         const keep = betterFile(prevF, f);
         matched.set(best.id, [keep.name, Math.round(Math.max(bestS, prev[1]) * 100) / 100]);
+        nameS.set(best.id, Math.max(bestN, nameS.get(best.id) || 0));
         fdur.set(keep.name, keep.dur);
       } else if (!prev || bestS > prev[1]) {
         // the file this one beats was nearly as good: either may be the right one
         if (prev && bestS - prev[1] < MATCH_DOUBT.close) close.set(best.id, "f:" + prev[0]); else if (prev) close.delete(best.id);
         matched.set(best.id, [f.name, Math.round(bestS * 100) / 100]);
+        nameS.set(best.id, bestN);
         // another track fits this file nearly as well
         if (second >= 0.6 && bestS - second < MATCH_DOUBT.close && secondT) close.set(best.id, "t:" + secondT.id);
         fdur.set(f.name, f.dur);
@@ -2723,7 +2748,10 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
     // the reason the Check file dialog gives: a near tie first (the strongest hint), then the length, then the name
     if (c && c.startsWith("f:")) doubt.set(tid, { why: "file", other: c.slice(2) });
     else if (c) { const o = tById.get(Number(c.slice(2))); doubt.set(tid, { why: "track", other: o ? `${o.user} - ${o.title}` : "" }); }
-    else if (Math.abs(dd) > MATCH_DOUBT.dur) doubt.set(tid, { why: dd > 0 ? "longer" : "shorter", secs: Math.abs(dd) });
+    // the length: never for a file the track's own Free DL brought; a name that is the track's
+    // exactly (after norm) may be off by up to `durExact` (an extended or radio cut of the same name)
+    else if (origin.get(fname) !== tid && Math.abs(dd) > ((nameS.get(tid) || 0) >= 0.999 ? MATCH_DOUBT.durExact : MATCH_DOUBT.dur))
+      doubt.set(tid, { why: dd > 0 ? "longer" : "shorter", secs: Math.abs(dd) });
     else if (s < MATCH_DOUBT.score) doubt.set(tid, { why: "name" });
   }
   return { matched, fileHit, doubt };
@@ -2747,18 +2775,49 @@ function betterFile(a: LocalFile, b: LocalFile): LocalFile {
 }
 
 /** When an auto-match asks for a look ("Check file"): its score is under `score`, the file is
- *  more than `dur` seconds off the track, or a second file or track came within `close`. */
-const MATCH_DOUBT = { score: 0.85, dur: 10, close: 0.05 };
+ *  more than `dur` seconds off the track (`durExact` when the name is the track's exactly, after
+ *  norm; never for a file the track's own Free DL brought), or a second file or track came within `close`. */
+const MATCH_DOUBT = { score: 0.85, dur: 10, durExact: 60, close: 0.05 };
+
+/** The names a file is compared with for each track: its SoundCloud title, the uploader + title
+ *  (the uploader is often the artist) and the artist - title the row shows (libraryNames with the
+ *  user's Check names edit, shownName): a track uploaded by a label or a repost channel is found
+ *  by the artist's name too. Built once per match run. */
+function trackMatchNames(tracks: PlTrack[]): Map<number, string[]> {
+  const shown = libraryNames(tracks);
+  return new Map(tracks.map((t) => {
+    const { artist, title } = shownName(shown.get(t.id)!, STATE.edits[String(t.id)]);
+    return [t.id, [...new Set([t.title, `${t.user} ${t.title}`, artist ? `${artist} - ${title}` : title].filter(Boolean))]];
+  }));
+}
+/** every normalised word of a track's names: a file sharing none of them is never a candidate */
+const nameToks = (names: string[]): Set<string> => new Set(names.flatMap((n) => norm(n).split(" ")).filter(Boolean));
+/** the name part of a match score: the best sim of any of a file's names with any of a track's */
+function nameScore(fileNames: string[], trackNames: string[]): number {
+  let s = 0;
+  for (const a of fileNames) for (const b of trackNames) s = Math.max(s, sim(a, b));
+  return s;
+}
+/** the length part: +0.15 within 3 s, +0.07 within 10 s */
+const durBonus = (a: number, b: number): number => { const dd = Math.abs(a - b); return dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0; };
+/** dl_origin as matchFiles' `origin`: file path -> the track whose Free DL brought it */
+function dlBound(): Map<string, number> {
+  return new Map(Object.entries(STATE.dl_origin || {}).map(([k, o]) => [k, o.track] as [string, number]));
+}
 
 /** matchFiles for a library against the collection, memoised: the result holds until the
  *  collection changes (COLL_VERSION), the playlist's tracks change or the pins change. */
 const MATCH_CACHE = new Map<string, { ver: number; sig: string } & MatchResult>();
 function matchLib(lib: Library, files: LocalFile[], tracks: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>>): MatchResult {
+  // the names (Check names edits change them) and the Free DL records are part of the input too
+  const names = trackMatchNames(tracks), origin = dlBound();
   const sig = tracks.map((t) => t.id).join(",") + "|" + [...manual].map(([k, v]) => k + ":" + v).sort().join("|")
-    + "|" + [...rejected].map(([k, v]) => k + ":" + [...v].join("/")).sort().join("|");
+    + "|" + [...rejected].map(([k, v]) => k + ":" + [...v].join("/")).sort().join("|")
+    + "|" + [...names].map(([k, v]) => k + ":" + v.join("/")).join("|")
+    + "|" + [...origin].map(([k, v]) => k + ":" + v).sort().join("|");
   const hit = MATCH_CACHE.get(lib.id);
   if (hit && hit.ver === COLL_VERSION && hit.sig === sig) return hit;
-  const r = matchFiles(files, tracks, manual, rejected);
+  const r = matchFiles(files, tracks, manual, rejected, names, origin);
   MATCH_CACHE.set(lib.id, { ver: COLL_VERSION, sig, ...r });
   return r;
 }
@@ -2837,6 +2896,12 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
         if (kept.length !== v.length) { if (kept.length) map[k] = kept; else delete map[k]; assignedDirty = true; }
       } else if (!fmap.has(v)) { delete map[k]; assignedDirty = true; }
     }
+  // a Free DL record of a collection file that is gone (the downloads folder's own: inboxMatcher)
+  if (!keep && STATE.dl_origin) {
+    const idir = inboxDir();
+    for (const k of Object.keys(STATE.dl_origin))
+      if (rootOf(k) && !byPath.has(k) && !sameDir(path.dirname(k), idir)) { delete STATE.dl_origin[k]; assignedDirty = true; }
+  }
   // local files whose SoundCloud match has since been added to the playlist:
   // pin the file to that track (unless the track already has a manual file)
   for (const k of Object.keys(STATE.found)) {
@@ -2888,10 +2953,9 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   const names = libraryNames(pl.tracks);
   const rows = pl.tracks.map((t, i) => {
     const nm = names.get(t.id)!;
-    let a = nm.artist, ti = nm.title;
     const ed = STATE.edits[String(t.id)];
     const hand = handEdit(ed);
-    if (hand) { a = ed!.artist || a; ti = ed!.title || ti; }
+    const { artist: a, title: ti } = shownName(nm, ed);
     const confirmed = !hand && !!ed?.ok && ed.ok === nameSig(a, ti);
     const m = matched.get(t.id);
     let have = !!m;
@@ -4699,30 +4763,30 @@ function inboxMatcher(dir: string, files: InboxFile[], tracks: PlTrack[]): (f: I
   for (const k of Object.keys(orig)) if (sameDir(path.dirname(k), dir) && !fs.existsSync(k)) { delete orig[k]; dirty = true; }
   if (dirty) saveState();
   const byId = new Map(tracks.map((t) => [t.id, t]));
+  const tnames = trackMatchNames(tracks);
   const zipPick = new Map<string, [string, number]>();   // zip path -> [entry path, score] for its track
   for (const f of files) {
     if (!f.zip) continue;
     const o = orig[path.join(dir, f.zip)], t = o && byId.get(o.track);
     if (!t) continue;
-    const [, s] = bestTrackNames(f.matchNames, f.dur, [t]);
+    const [, s] = bestTrackNames(f.matchNames, f.dur, [t], tnames);
     const prev = zipPick.get(f.zip);
     if (!prev || s > prev[1]) zipPick.set(f.zip, [f.path, s]);
   }
   return (f) => {
     const o = orig[f.zip ? path.join(dir, f.zip) : f.path], t = o && byId.get(o.track);
     if (t && (!f.zip || zipPick.get(f.zip)?.[0] === f.path)) return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true];
-    const [bt, s] = bestTrackNames(f.matchNames, f.dur, tracks);
+    const [bt, s] = bestTrackNames(f.matchNames, f.dur, tracks, tnames);
     return [bt, s, false];
   };
 }
 
-function bestTrackNames(names: string[], dur: number, tracks: PlTrack[]): [PlTrack | null, number] {
+/** the track a file's names fit best, scored like matchFiles; `tnames`: trackMatchNames of the
+ *  tracks (built once by the caller; a track missing from it is built here) */
+function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<number, string[]>): [PlTrack | null, number] {
   let best: PlTrack | null = null, bestS = 0;
   for (const t of tracks) {
-    let s = 0;
-    for (const n of names) s = Math.max(s, sim(n, t.title), sim(n, `${t.user} ${t.title}`));
-    const dd = Math.abs(dur - t.dur);
-    s += dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0;
+    const s = nameScore(names, tnames?.get(t.id) || trackMatchNames([t]).get(t.id)!) + durBonus(dur, t.dur);
     if (s > bestS) { best = t; bestS = s; }
   }
   return [best, Math.round(bestS * 100) / 100];
@@ -4965,7 +5029,7 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
     catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
   }
   // the history line: what the records were, so Undo can take the file back out
-  const pairs: [string, string][] = [["found", "x:" + at]];
+  const pairs: [string, string][] = [["found", "x:" + at], ["dl_origin", at]];
   if (tid) pairs.push(...trackPairs(tid));
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) pairs.push(["assigned", a], ["by_hand", a]);
   const snap = snapOf(pairs);
@@ -4979,6 +5043,9 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
     delete STATE.by_hand[tid];
     delete STATE.overrides[tid];
     delete STATE.na[tid];
+    // the track's own Free DL: the record follows the file into the collection (dl_origin keyed by
+    // its collection path), so the matcher still knows it is that track's file if the pin goes
+    if (fromDl && origin) (STATE.dl_origin || (STATE.dl_origin = {}))[at] = origin;
   } else if (found && found.url) {   // not in the playlist yet: Not in playlist shows it as found, one Add away
     STATE.found["x:" + at] = { id: Number(found.id), url: String(found.url), title: String(found.title || ""),
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
@@ -5062,3 +5129,7 @@ export async function setEdit(data: any): Promise<any> {
   saveState();
   return { ...(await buildView()), undo_ref: ref };
 }
+
+/** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
+ *  loaded (they only read STATE.edits), nothing is scanned or written */
+export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT };
