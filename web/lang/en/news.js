@@ -6,6 +6,10 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_3_3': {
+      i1: '<b>Upgrade</b>: a track you have as an MP3 that a shop sells as a lossless file shows one Upgrade button. Its Free DL moved into the row’s ⋯ menu.',
+      i2: '<b>Downloads</b>: Don’t show in a row’s menu hides a file from Not in the playlist. Hidden files wait in a folded Hidden list, where Show again brings them back.',
+    },
     '3_3_2': {
       i1: '<b>Settings</b>: the Access key card now shows its icon.',
     },
