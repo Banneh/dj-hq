@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_3_4': {
+      i1: '<b>Check file</b>: two copies of one recording, like a WAV and an AIFF, no longer ask for a check. The track takes the better file. A real doubt now says why in one sentence.',
+      i2: '<b>Check one by one</b>: go through every Check file track in a row, listen, and confirm it, reject it or pick another file. Enter, N and P do it from the keyboard.',
+      i3: '<b>Undo</b> on a row now says what it undoes, like Undo rename.',
+    },
     '3_3_3': {
       i1: '<b>Upgrade</b>: a track you have as an MP3 that a shop sells as a lossless file shows one Upgrade button. Its Free DL moved into the row’s ⋯ menu.',
       i2: '<b>Downloads</b>: Don’t show in a row’s menu hides a file from Not in the playlist. Hidden files wait in a folded Hidden list, where Show again brings them back.',

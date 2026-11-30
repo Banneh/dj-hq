@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_3_4': {
+      i1: '<b>Sprawdź plik</b>: dwie kopie tego samego nagrania, np. WAV i AIFF, nie wymagają już sprawdzenia. Utwór dostaje lepszy plik. Prawdziwa wątpliwość mówi teraz jednym zdaniem, skąd się wzięła.',
+      i2: '<b>Sprawdź po kolei</b>: przejdź przez wszystkie utwory do sprawdzenia jeden po drugim, odsłuchaj i potwierdź, odrzuć albo wybierz inny plik. Enter, N i P robią to z klawiatury.',
+      i3: '<b>Cofnij</b> w wierszu mówi teraz, co cofa, np. Cofnij zmianę nazwy.',
+    },
     '3_3_3': {
       i1: '<b>Lepsza wersja</b>: utwór, który masz jako MP3, a sklep sprzedaje go jako plik bezstratny, ma jeden przycisk Lepsza wersja. Jego Free DL jest teraz w menu ⋯ wiersza.',
       i2: '<b>Pobrane</b>: Nie pokazuj w menu wiersza ukrywa plik ze Spoza playlisty. Ukryte pliki czekają na zwiniętej liście Ukryte, a Pokaż ponownie je przywraca.',
