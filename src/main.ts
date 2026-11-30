@@ -615,7 +615,7 @@ function addonDataDir(id: string): string | null {
 }
 
 /** The host the addon gets: everything it may use from the app, and nothing else. */
-function addonHost(id: string, dir: string): addons.AddonHost {
+function addonHost(id: string, dir: string, keys: access.Store | null): addons.AddonHost {
   const file = path.join(dir, "settings.json");
   let cache: Record<string, unknown> | null = null;
   const read = (): Record<string, unknown> => {
@@ -655,14 +655,21 @@ function addonHost(id: string, dir: string): addons.AddonHost {
     error: (code, text, vars) => core.appError(code, text, vars),
     reveal: (p) => shell.showItemInFolder(p),
     log: (m) => console.log(`[addon:${id}] ${m}`),
+    // only with a key on this computer; nothing is sent unless the addon asks
+    service: keys && keys.hasKey() ? { post: (p, body) => keys.addonPost(p, body) } : undefined,
   };
 }
 
 /** The packaged app's key and build store in <userData>/addons/ (src/access.ts). */
 function accessStore(): access.Store | null {
   if (!app.isPackaged) return null;
+  return accessStoreAt(path.join(app.getPath("userData"), "addons"));
+}
+
+/** The key store in `dir`. Reading it never touches the network. */
+function accessStoreAt(dir: string): access.Store {
   return access.store({
-    dir: path.join(app.getPath("userData"), "addons"),
+    dir,
     base: access.serviceUrl(process.env),
     channel: access.channelOf(process.env),
     signers: addons.SIGNERS,
@@ -671,7 +678,7 @@ function accessStore(): access.Store | null {
     // the key service only, through the system's proxy and certificates; a POST never follows a redirect
     request: async (url, init) => {
       const r = await net.fetch(url, {
-        method: init.method, headers: init.headers, body: init.body as any,
+        method: init.method, headers: init.headers, body: init.body as any, signal: init.signal,
         cache: "no-store", redirect: init.method === "GET" ? "follow" : "error",
       });
       return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
@@ -687,14 +694,21 @@ app.whenReady().then(async () => {
   let server: Awaited<ReturnType<typeof startServer>>;
   // the addon loads before the server starts and never waits for the network; a failure here
   // never keeps the app from starting
+  const keys = accessStore();
   await addons.init({
     hostFor: (id) => {
       const dir = addonDataDir(id);
       if (!dir) throw new Error("no data folder for the addon: set DJHQ_DATA_DIR or DJHQ_ADDON_DIR");
       fs.mkdirSync(dir, { recursive: true });
-      return addonHost(id, dir);
+      // an unpackaged run uses a key and device key only when they are in its own dev data
+      let svc = keys;
+      if (!app.isPackaged) {
+        const dev = accessStoreAt(path.dirname(dir));
+        svc = dev.hasKey() && dev.hasDevice() ? dev : null;
+      }
+      return addonHost(id, dir, svc);
     },
-    store: accessStore(),
+    store: keys,
     relaunch: () => { app.relaunch(); app.quit(); },
   }, !app.isPackaged).catch((e) => console.error("[addon] not loaded:", e));
   try {

@@ -20,7 +20,7 @@ import * as core from "./core";
 import * as access from "./access";
 
 /** Bumped when the host object changes: a new field is a minor, a removed or changed one a major. */
-export const HOST_API = { major: 1, minor: 0 } as const;
+export const HOST_API = { major: 1, minor: 1 } as const;
 
 /** Pinned signing keys of the build index, by id: PEM (SPKI) Ed25519 public keys. Both are here
  *  from the first release, so losing one is survivable. An empty one verifies nothing.
@@ -69,6 +69,9 @@ export interface AddonHost {
   error(code: string, text: string, vars?: Record<string, unknown>): Error;
   reveal(p: string): void;
   log(msg: string): void;
+  /** A signed POST from this computer to the key service, for the add-on's own routes. Only while a key
+   *  is active; path must start with "/v1/addon/". Resolves with the status and parsed JSON (null if none). */
+  service?: { post(path: string, body: unknown): Promise<{ status: number; json: any }> };
 }
 
 export interface Addon {

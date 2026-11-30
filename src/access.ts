@@ -112,6 +112,29 @@ export function signRequest(dev: Device, method: string, urlPath: string, body: 
   return { "X-Device": dev.id, "X-Time": String(time), "X-Sig": sig.toString("base64") };
 }
 
+// ---------------- the add-on's own routes ----------------
+
+/** The only paths an add-on may POST to on the key service. */
+export const ADDON_PATH = /^\/v1\/addon\/[a-z0-9-]+$/;
+/** The largest JSON body an add-on may send, in bytes. */
+export const ADDON_BODY_MAX = 512 * 1024;
+/** How long an add-on POST may take. */
+export const ADDON_TIMEOUT_MS = 20000;
+
+/** The signed request an add-on POST becomes. Throws (and nothing is sent) on a path outside
+ *  /v1/addon/<name>, a body that is not JSON or one over ADDON_BODY_MAX. `time` is in unix seconds. */
+export function addonRequest(dev: Device, base: string, urlPath: string, body: unknown, time: number): { url: string; headers: Record<string, string>; body: Buffer } {
+  if (typeof urlPath !== "string" || !ADDON_PATH.test(urlPath)) throw new Error("addon path not allowed");
+  let text: string | undefined;
+  try { text = JSON.stringify(body === undefined ? null : body); } catch { text = undefined; }
+  if (typeof text !== "string") throw new Error("addon body is not JSON");
+  const raw = Buffer.from(text, "utf8");
+  if (raw.length > ADDON_BODY_MAX) throw new Error("addon body too large");
+  const url = base + urlPath;
+  const headers = { "Content-Type": "application/json", ...signRequest(dev, "POST", new URL(url).pathname, raw, time) };
+  return { url, headers, body: raw };
+}
+
 // ---------------- the grant ----------------
 
 export interface Grant { seq: number | null; ck: Buffer | null; minApp: string; checkedAt: number }
@@ -278,7 +301,7 @@ export interface StoreCtx {
   api: { major: number; minor: number };
   appVersion: string;
   /** one HTTP request; network trouble throws */
-  request(url: string, init: { method: "GET" | "POST"; headers?: Record<string, string>; body?: Buffer }): Promise<Response>;
+  request(url: string, init: { method: "GET" | "POST"; headers?: Record<string, string>; body?: Buffer; signal?: AbortSignal }): Promise<Response>;
   writeAtomic(p: string, data: string | Buffer, mode: number): void;
   now?: () => number;
 }
@@ -382,6 +405,8 @@ export function store(ctx: StoreCtx) {
 
   return {
     hasKey,
+    /** this computer's device key is there */
+    hasDevice: (): boolean => !!device(),
     key,
     state,
     saveState,
@@ -501,6 +526,20 @@ export function store(ctx: StoreCtx) {
       }
       fs.rmSync(ctx.dir, { recursive: true, force: true });
       return { released };
+    },
+
+    /** A signed POST for the add-on's own routes (/v1/addon/<name>), only while a key is
+     *  stored. Rejects without sending on a bad path, a body over the limit or no key; network
+     *  trouble and the time limit reject too. `json` is null when the answer is not JSON. */
+    async addonPost(urlPath: string, body: unknown): Promise<{ status: number; json: any }> {
+      if (typeof urlPath !== "string" || !ADDON_PATH.test(urlPath)) throw new Error("addon path not allowed");
+      const dev = device();
+      if (!dev || !key()) throw new Error("no access key on this computer");
+      const req = addonRequest(dev, ctx.base, urlPath, body, Math.floor(now() / 1000));
+      const r = await ctx.request(req.url, { method: "POST", headers: req.headers, body: req.body, signal: AbortSignal.timeout(ADDON_TIMEOUT_MS) });
+      let json: any = null;
+      try { json = JSON.parse((await r.bytes()).toString("utf8")); } catch {}
+      return { status: r.status, json };
     },
 
     /** Delete the folder without asking the key service. */

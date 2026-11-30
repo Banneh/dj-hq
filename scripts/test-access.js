@@ -129,6 +129,46 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     assert.ok(!ok("POST", "/v1/refresh", 1764500001, body));
     assert.ok(!ok("POST", "/v1/refresh", 1764500000, Buffer.from("{}")));
   });
+  await test("addon post: the request is signed over the contract string for its path and body", () => {
+    const d = A.newDevice();
+    const r = A.addonRequest(d, "https://svc.example", "/v1/addon/ping-2", { a: 1, b: "x" }, 1764500000);
+    assert.strictEqual(r.url, "https://svc.example/v1/addon/ping-2");
+    assert.ok(r.body.equals(Buffer.from('{"a":1,"b":"x"}')));
+    assert.strictEqual(r.headers["Content-Type"], "application/json");
+    assert.strictEqual(r.headers["X-Device"], d.id);
+    assert.strictEqual(r.headers["X-Time"], "1764500000");
+    const pub = pubFromRaw(d.pub);
+    const ok = (p, t, b) => crypto.verify(null, Buffer.from(reference("POST", p, t, b)), pub, Buffer.from(r.headers["X-Sig"], "base64"));
+    assert.ok(ok("/v1/addon/ping-2", 1764500000, r.body));
+    assert.ok(!ok("/v1/addon/ping", 1764500000, r.body));
+    assert.ok(!ok("/v1/addon/ping-2", 1764500000, Buffer.from("{}")));
+    // a base with a path prefix signs the full path the service sees
+    const r2 = A.addonRequest(d, "http://127.0.0.1:9/p", "/v1/addon/x", undefined, 1764500000);
+    assert.ok(r2.body.equals(Buffer.from("null")));
+    assert.ok(crypto.verify(null, Buffer.from(reference("POST", "/p/v1/addon/x", 1764500000, r2.body)), pub, Buffer.from(r2.headers["X-Sig"], "base64")));
+  });
+  await test("addon post: only /v1/addon/<name> paths", () => {
+    const d = A.newDevice();
+    const bad = ["/v1/refresh", "/v1/release", "/v1/activate", "/v1/addon/", "/v1/addon", "/v1/addon/a/b", "/v1/addon/../refresh",
+      "/v1/addon/A", "/v1/addon/a?x=1", "/v1/addon/a#x", "v1/addon/a", "//evil.example/v1/addon/a", "/v1/addon/a\n", "/v1/addon/a b", "", null, 5];
+    for (const p of bad) assert.throws(() => A.addonRequest(d, "https://svc.example", p, {}, 1), /path not allowed/, String(p));
+    for (const p of ["/v1/addon/a", "/v1/addon/ping-2", "/v1/addon/0-9"]) assert.ok(A.addonRequest(d, "https://svc.example", p, {}, 1));
+  });
+  await test("addon post: the body is JSON of at most 512 KB", () => {
+    const d = A.newDevice();
+    const pad = (n) => "x".repeat(n - 2);   // a JSON string of n bytes
+    assert.strictEqual(A.ADDON_BODY_MAX, 512 * 1024);
+    assert.strictEqual(A.addonRequest(d, "https://s.example", "/v1/addon/a", pad(A.ADDON_BODY_MAX), 1).body.length, A.ADDON_BODY_MAX);
+    assert.throws(() => A.addonRequest(d, "https://s.example", "/v1/addon/a", pad(A.ADDON_BODY_MAX + 1), 1), /too large/);
+    const cyc = {}; cyc.self = cyc;
+    assert.throws(() => A.addonRequest(d, "https://s.example", "/v1/addon/a", cyc, 1), /not JSON/);
+    assert.throws(() => A.addonRequest(d, "https://s.example", "/v1/addon/a", () => 1, 1), /not JSON/);
+  });
+  await test("a build for host api minor 0 still loads on minor 1", () => {
+    assert.strictEqual(code(() => load(makeBuild({ api: { major: 1, minor: 0 } }), { api: { major: 1, minor: 1 } })), null);
+    assert.strictEqual(code(() => load(makeBuild({ api: { major: 1, minor: 1 } }), { api: { major: 1, minor: 1 } })), null);
+    assert.strictEqual(code(() => load(makeBuild({ api: { major: 1, minor: 2 } }), { api: { major: 1, minor: 1 } })), "update_app");
+  });
   await test("grant: seq null, a short ck or a bad seq", () => {
     assert.deepStrictEqual(A.parseGrant({ seq: null }).seq, null);
     assert.strictEqual(A.parseGrant({ seq: 3, ck: crypto.randomBytes(16).toString("base64") }), null);
@@ -217,6 +257,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     requests: 0,
     up: true,
     failedActivate: 0,
+    addonPosts: 0,
   };
   const addKey = (k) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, deviceId: null, devicePub: null });
   const ship = (b, channel = "stable", serveBin = b.bin) => svc.builds.push({ seq: b.seq, ck: b.ck, minApp: b.minApp, channel, index: b.index, bin: serveBin });
@@ -277,6 +318,8 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
         return send(200, { keyNo, grant: grantFor(body.app, body.channel) });
       }
       if (url.pathname === "/v1/release") { row.deviceId = null; row.devicePub = null; return send(200, { ok: true }); }
+      if (url.pathname === "/v1/addon/echo") { svc.addonPosts++; return send(200, { keyNo, got: body }); }
+      if (url.pathname === "/v1/addon/empty") { svc.addonPosts++; res.writeHead(204); return res.end(); }
       return send(404, { error: "not_found" });
     });
   });
@@ -288,7 +331,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     dir, base, channel: o.channel || "stable", signers: SIGNERS, api: API, appVersion: o.app || "3.3.0",
     request: async (url, init) => {
       if (!svc.up) throw new Error("offline");
-      const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, redirect: init.method === "GET" ? "follow" : "error" });
+      const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: init.method === "GET" ? "follow" : "error" });
       return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
     },
     writeAtomic: (p, data, mode) => { fs.writeFileSync(p + ".tmp", data, { mode }); fs.renameSync(p + ".tmp", p); },
@@ -450,6 +493,23 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       const st4 = makeStore(path.join(tmp, "staging"), { channel: "staging" });
       assert.strictEqual((await st4.unlock(key.text)).body.seq, 9);
       await st4.release();
+    });
+    await test("store: an addon post is signed, needs a key and sends nothing it refuses", async () => {
+      const sa = makeStore(path.join(tmp, "addon-post"));
+      const before = svc.requests;
+      await assert.rejects(sa.addonPost("/v1/addon/echo", { a: 1 }), /no access key/);
+      assert.strictEqual(svc.requests, before);
+      assert.ok(!("problem" in (await sa.unlock(key.text))));
+      const n = svc.requests;
+      assert.deepStrictEqual(await sa.addonPost("/v1/addon/echo", { a: 1 }), { status: 200, json: { keyNo: 12, got: { a: 1 } } });
+      assert.deepStrictEqual(await sa.addonPost("/v1/addon/empty", {}), { status: 204, json: null });
+      await assert.rejects(sa.addonPost("/v1/refresh", {}), /path not allowed/);
+      await assert.rejects(sa.addonPost("/v1/addon/echo", "x".repeat(A.ADDON_BODY_MAX)), /too large/);
+      assert.strictEqual(svc.requests, n + 2);
+      assert.strictEqual(svc.addonPosts, 2);
+      await sa.release();
+      await assert.rejects(sa.addonPost("/v1/addon/echo", {}), /no access key/);
+      assert.strictEqual(svc.addonPosts, 2);
     });
     await test("store: ten failed activations in a row are rate limited", async () => {
       for (let i = 0; svc.failedActivate < 10; i++) await st.unlock(makeKey(100 + i).text);
