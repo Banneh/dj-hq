@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_3_5': {
+      i1: '<b>Poprawki</b>: drobne poprawki i usprawnienia w środku aplikacji.',
+    },
     '3_3_4': {
       i1: '<b>Sprawdź plik</b>: dwie kopie tego samego nagrania, np. WAV i AIFF, nie wymagają już sprawdzenia. Utwór dostaje lepszy plik. Prawdziwa wątpliwość mówi teraz jednym zdaniem, skąd się wzięła.',
       i2: '<b>Sprawdź po kolei</b>: przejdź przez wszystkie utwory do sprawdzenia jeden po drugim, odsłuchaj i potwierdź, odrzuć albo wybierz inny plik. Enter, N i P robią to z klawiatury.',
