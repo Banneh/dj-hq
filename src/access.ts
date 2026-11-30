@@ -229,8 +229,7 @@ export function openBuild(bin: Buffer, b: IndexBody, ck: Buffer): BuildFiles {
 
 /** The key service: the static files and the key API on one host. Nothing is sent there until
  *  a key is pasted. */
-// owner picks the domain
-export const BASE = "https://addons.invalid";
+export const BASE = "https://api.thisisyourdjhq.download";
 
 /** The key service's address without a trailing slash. DJHQ_ADDON_URL replaces it (https, or
  *  http to this computer only). The signature protects the files wherever they come from. */
