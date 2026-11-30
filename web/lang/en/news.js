@@ -6,6 +6,9 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_3_1': {
+      i1: '<b>Access key</b>: a key now unlocks on this computer. A key works on one computer at a time, and Remove from this computer frees it for another one.',
+    },
     '3_3_0': {
       i1: '<b>Access key</b>: if you have one, paste it in the Access key card at the bottom of Settings. Without a key nothing changes, and a Free DL that DJ HQ can’t fetch itself opens in your browser as before.',
       i2: '<b>Free DL</b>: Drive and Dropbox files, links straight to an audio file and SoundCloud’s own download button still download right here, also from Work through.',

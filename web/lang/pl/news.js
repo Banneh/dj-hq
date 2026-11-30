@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_3_1': {
+      i1: '<b>Klucz dostępu</b>: klucz odblokowuje teraz funkcje na tym komputerze. Działa na jednym komputerze naraz, a Usuń z tego komputera zwalnia go dla innego.',
+    },
     '3_3_0': {
       i1: '<b>Klucz dostępu</b>: jeśli go masz, wklej go w karcie Klucz dostępu na dole Ustawień. Bez klucza nic się nie zmienia, a Free DL, którego DJ HQ nie pobierze samo, otwiera się w przeglądarce, jak dotąd.',
       i2: '<b>Free DL</b>: pliki z Dysku Google i Dropboksa, linki wprost do pliku audio i przycisk pobierania samego SoundCloud dalej pobierają się od razu tutaj, także z Przejdź po kolei.',
