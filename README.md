@@ -276,6 +276,18 @@ needs attention:
 | **Lossless available** | You have the MP3, and the shop link sells a lossless version. |
 | **Matched by hand** | You picked this file yourself. |
 | **Check name** | Artist and title may be the wrong way round, or split in the wrong place. Shown on every list, also for tracks you don't have yet. |
+| **Check file** | The file was matched automatically but not with certainty. Hover over it to see why: another file or track fits almost as well, the length is more than 10 s off, or the name is only partly alike. |
+
+**Check file** opens the uncertain matches one at a time, with the reason and a
+preview: **This is it** confirms the file, **Not this file** keeps it from the
+track for good, **Pick another…** opens the file list. The same steps are under
+the Check file chip on Have and in the Tags card's ⋯ menu on Prepare for player.
+Two copies of one recording (a WAV and its AIFF, or the same file in two
+folders) don't count as a doubt: the track gets the better one, lossless before
+MP3 and WAV or AIFF before FLAC.
+
+A row's **Undo** button names the kind of change it takes back (Undo rename,
+Undo match), and its tooltip says the change in full.
 
 The **Needs tags**, **Needs convert** and **Lossless available** chips above
 the list show only those tracks, and the counts on the Prepare for player cards

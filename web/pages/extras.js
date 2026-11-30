@@ -110,7 +110,7 @@ function exRow(f, i) {
   const base = f.path.split(/[\\/]/).pop() || f.disp;
   // the folder before the file name only when "In" shows everything and there is more than one folder
   const root = !CIN && COLL.roots.length > 1 ? (coRoots().find(r => r.id === 'root:' + f.root) || {}).name : '';
-  const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t(f.pn ? 'tags.keyTipPn' : 'tags.keyTip'), label: f.key }] : [])], 'compact');
+  const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t('tags.keyTip'), label: f.key }] : [])], 'compact');
   return `
     <div class="tr ex-row">
       ${coArt(f)}

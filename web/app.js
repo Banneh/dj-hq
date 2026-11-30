@@ -397,11 +397,12 @@ async function openHistory(id, file, title) {
     open(dlg, done) { dlg.querySelectorAll('[data-k]').forEach(b => b.onclick = () => done({ key: b.dataset.k, at: Number(b.dataset.at) })); },
   }).then(async r => { if (r && r.key) { await undoRefs([r]); openHistory(id, file, title); } });
 }
-/** a row's own Undo: the last change of this track or file (last_undo from the server), in the title line */
+/** a row's own Undo: the last change of this track or file (last_undo from the server), in the title line;
+ *  its label names the kind of change (Undo rename), the tooltip the change itself */
 function undoChip(lu) {
   if (!lu) return '';
   const what = t('common.history.kind.' + lu.kind, lu.vars || {});
-  return `<button class="row-undo" data-k="${esc(lu.key)}" data-at="${lu.at}" onclick="event.stopPropagation();undoRefs([{ key: this.dataset.k, at: Number(this.dataset.at) }])" title="${esc(t('common.undoWhat', { what }))}">${icon('undo')}<span>${esc(t('common.undo'))}</span></button>`;
+  return `<button class="row-undo" data-k="${esc(lu.key)}" data-at="${lu.at}" onclick="event.stopPropagation();undoRefs([{ key: this.dataset.k, at: Number(this.dataset.at) }])" title="${esc(t('common.undoWhat', { what }))}">${icon('undo')}<span>${esc(I18N.has('common.undoShort.' + lu.kind) ? t('common.undoShort.' + lu.kind) : t('common.undo'))}</span></button>`;
 }
 /** Write tags in one file, from its row: a file whose own name would be replaced goes to Prepare,
  *  where that is decided; a file with nothing to write says so */

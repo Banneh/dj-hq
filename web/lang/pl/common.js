@@ -80,6 +80,13 @@ I18N.add('pl', 'common', {
   undone: 'Cofnięto',
   undoFailed: 'Nie udało się cofnąć: {msg}',
   undoWhat: 'Cofnij: {what}',
+  undoShort: {
+    rename: 'Cofnij zmianę nazwy', pin: 'Cofnij dopasowanie', nofile: 'Cofnij brak pliku', auto: 'Cofnij autodopasowanie',
+    reject: 'Cofnij odrzucenie pliku', confirm: 'Cofnij potwierdzenie',
+    status_have: 'Cofnij status', status_missing: 'Cofnij status', status_na: 'Cofnij status', status_auto: 'Cofnij status',
+    name: 'Cofnij nazwę', name_reset: 'Cofnij nazwę', name_ok: 'Cofnij nazwę', move: 'Cofnij przeniesienie',
+    dl_dead: 'Cofnij oznaczenie Free DL', dl_alive: 'Cofnij oznaczenie Free DL', found: 'Cofnij dopasowanie z SoundCloud', found_forget: 'Cofnij dopasowanie z SoundCloud',
+  },
   rename: {
     title: 'Zmień nazwy plików',
     sub: 'Nazwy biorą się z wykonawcy i tytułu, które pokazuje DJ HQ. Pliki już tak nazwane zostają bez zmian.',

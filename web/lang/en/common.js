@@ -80,6 +80,14 @@ I18N.add('en', 'common', {
   undone: 'Undone',
   undoFailed: 'Couldn’t undo: {msg}',
   undoWhat: 'Undo: {what}',
+  // a row's Undo button: what kind of change it takes back (the tooltip says the change in full)
+  undoShort: {
+    rename: 'Undo rename', pin: 'Undo match', nofile: 'Undo no file', auto: 'Undo auto-match',
+    reject: 'Undo not this file', confirm: 'Undo confirm',
+    status_have: 'Undo status', status_missing: 'Undo status', status_na: 'Undo status', status_auto: 'Undo status',
+    name: 'Undo name', name_reset: 'Undo name', name_ok: 'Undo name', move: 'Undo move',
+    dl_dead: 'Undo Free DL mark', dl_alive: 'Undo Free DL mark', found: 'Undo SoundCloud match', found_forget: 'Undo SoundCloud match',
+  },
   rename: {
     title: 'Rename files',
     sub: 'The names come from the artist and title DJ HQ shows. Files already named this way are left as they are.',

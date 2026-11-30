@@ -34,3 +34,12 @@
 .tr-new { color: var(--text); font-weight: 600; }
 .tr-head { margin: 16px 0 8px; font-size: 12.5px; }
 @media (max-width: 640px) { .nc-lbl { flex-basis: 72px; } }
+
+/* Check file (pages/checkfile.js): the playlist entry and the file, one line each, in the same card */
+.cf-line { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13.5px; padding: 4px 0; }
+.cf-line .cf-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cf-line .dur { flex: 0 0 auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cf-line .play-btn { margin: -4px -4px -4px 0; }
+.cf-file + .nc-why { margin-top: 10px; }
+/* Done sits in the top row as a small close button, so the five actions fit one line in every language */
+.wt-top .cf-close { margin: -6px -8px -6px 0; flex-shrink: 0; }

@@ -281,6 +281,18 @@ coś wymaga uwagi:
 | **Dostępny bezstratny** | Masz plik MP3, a link do sklepu prowadzi do wersji bezstratnej. |
 | **Dopasowany ręcznie** | Ten plik wybrano ręcznie. |
 | **Sprawdź nazwę** | Wykonawca i tytuł mogą być zamienione miejscami albo podzielone w złym miejscu. Widoczne na każdej liście, także przy utworach, których jeszcze nie masz. |
+| **Sprawdź plik** | Plik dopasowano automatycznie, ale bez pewności. Po najechaniu widać powód: inny plik lub utwór pasuje prawie tak samo, długość różni się o ponad 10 s albo nazwa jest tylko częściowo podobna. |
+
+**Sprawdź plik** pokazuje niepewne dopasowania jedno po drugim, z powodem i
+odsłuchem: **To ten** potwierdza plik, **To nie ten plik** na stałe odsuwa go od
+utworu, **Wybierz inny…** otwiera listę plików. Te same kroki są pod filtrem
+Sprawdź plik na stronie Mam i w menu ⋯ karty Tagi na stronie Przygotuj na
+odtwarzacz. Dwie kopie tego samego nagrania (plik WAV i jego AIFF albo ten sam
+plik w dwóch folderach) nie są powodem do wątpliwości: utwór dostaje lepszą,
+bezstratną przed MP3, a WAV lub AIFF przed FLAC.
+
+Przycisk **Cofnij** w wierszu mówi, jaki rodzaj zmiany cofa (Cofnij zmianę
+nazwy, Cofnij dopasowanie), a jego podpowiedź opisuje tę zmianę w całości.
 
 Filtry **Wymaga tagów**, **Do konwersji** i **Dostępny bezstratny**
 nad listą pokazują tylko takie utwory, a liczniki na kartach strony Przygotuj

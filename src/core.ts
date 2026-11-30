@@ -2664,8 +2664,9 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
   const fmap = new Set(files.map((f) => f.name));
   const matched = new Map<number, [string, number]>(); // score -1 = manual
   const fileHit = new Set<string>();
-  const close = new Set<number>();      // another file or another track scored nearly as high
+  const close = new Map<number, string>();   // another file ("f:" + key) or another track ("t:" + id) scored nearly as high
   const fdur = new Map<string, number>();
+  const byName = new Map(files.map((f) => [f.name, f]));
   const tById = new Map(tracks.map((t) => [t.id, t]));
   // A file and a track with no normalised word in common can never reach the 0.6 bar
   // (without the Jaccard part the most a pair can score is 0.4 + 0.15), so each file is
@@ -2681,7 +2682,7 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
     if (manualFiles.has(f.name)) { fileHit.add(f.name); continue; }
     const cand = new Set<number>();
     for (const w of norm(f.base).split(" ")) if (w) for (const i of byToken.get(w) || []) cand.add(i);
-    let best: PlTrack | null = null, bestS = 0, second = 0;
+    let best: PlTrack | null = null, bestS = 0, second = 0, secondT: PlTrack | null = null;
     for (const i of cand) {
       const t = tracks[i];
       if (manual.has(t.id)) continue; // manually decided, don't steal / re-fill
@@ -2689,33 +2690,62 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
       let s = Math.max(sim(f.base, t.title), sim(f.base, `${t.user} ${t.title}`));
       const dd = Math.abs(f.dur - t.dur);
       s += dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0;
-      if (s > bestS) { second = bestS; best = t; bestS = s; } else if (s > second) second = s;
+      if (s > bestS) { second = bestS; secondT = best; best = t; bestS = s; } else if (s > second) { second = s; secondT = t; }
     }
     if (best && bestS >= 0.6) {
       const prev = matched.get(best.id);
-      if (!prev || bestS > prev[1]) {
+      const prevF = prev ? byName.get(prev[0]) : undefined;
+      if (prev && prevF && sameRecording(prevF, f)) {
+        // the same recording twice (a WAV and its AIFF copy, a copy in another folder): no doubt,
+        // the track gets the better file of the two
+        const keep = betterFile(prevF, f);
+        matched.set(best.id, [keep.name, Math.round(Math.max(bestS, prev[1]) * 100) / 100]);
+        fdur.set(keep.name, keep.dur);
+      } else if (!prev || bestS > prev[1]) {
         // the file this one beats was nearly as good: either may be the right one
-        if (prev && bestS - prev[1] < MATCH_DOUBT.close) close.add(best.id); else if (prev) close.delete(best.id);
+        if (prev && bestS - prev[1] < MATCH_DOUBT.close) close.set(best.id, "f:" + prev[0]); else if (prev) close.delete(best.id);
         matched.set(best.id, [f.name, Math.round(bestS * 100) / 100]);
         // another track fits this file nearly as well
-        if (second >= 0.6 && bestS - second < MATCH_DOUBT.close) close.add(best.id);
+        if (second >= 0.6 && bestS - second < MATCH_DOUBT.close && secondT) close.set(best.id, "t:" + secondT.id);
         fdur.set(f.name, f.dur);
-      } else if (prev[1] - bestS < MATCH_DOUBT.close) close.add(best.id);
+      } else if (prev[1] - bestS < MATCH_DOUBT.close) close.set(best.id, "f:" + f.name);
       fileHit.add(f.name);
     }
   }
   for (const [tid, fname] of manual)
     if (fname && fmap.has(fname)) matched.set(tid, [fname, -1]); // a pin into a folder that's away stays, without a file
-  const doubt = new Set<number>();
+  const doubt = new Map<number, MatchDoubt>();
   for (const [tid, [fname, s]] of matched) {
     if (s < 0) continue;
     const t = tById.get(tid), fd = fdur.get(fname) || 0;
-    const dd = t && t.dur && fd ? Math.abs(fd - t.dur) : 0;
-    if (s < MATCH_DOUBT.score || dd > MATCH_DOUBT.dur || close.has(tid)) doubt.add(tid);
+    const dd = t && t.dur && fd ? Math.round(fd - t.dur) : 0;
+    const c = close.get(tid);
+    // the reason the Check file dialog gives: a near tie first (the strongest hint), then the length, then the name
+    if (c && c.startsWith("f:")) doubt.set(tid, { why: "file", other: c.slice(2) });
+    else if (c) { const o = tById.get(Number(c.slice(2))); doubt.set(tid, { why: "track", other: o ? `${o.user} - ${o.title}` : "" }); }
+    else if (Math.abs(dd) > MATCH_DOUBT.dur) doubt.set(tid, { why: dd > 0 ? "longer" : "shorter", secs: Math.abs(dd) });
+    else if (s < MATCH_DOUBT.score) doubt.set(tid, { why: "name" });
   }
   return { matched, fileHit, doubt };
 }
-interface MatchResult { matched: Map<number, [string, number]>; fileHit: Set<string>; doubt: Set<number>; }
+/** why an auto-match asks for a look: another file or another track nearly as close (`other`
+ *  names it), the file `secs` longer or shorter than the track, or a name only partly alike */
+interface MatchDoubt { why: "file" | "track" | "longer" | "shorter" | "name"; other?: string; secs?: number; }
+interface MatchResult { matched: Map<number, [string, number]>; fileHit: Set<string>; doubt: Map<number, MatchDoubt>; }
+/** two files of one recording: the same name apart from the format (stemKey of the file name),
+ *  or the same name as the matcher reads it (norm) and the same length within 2 s */
+function sameRecording(a: LocalFile, b: LocalFile): boolean {
+  if (stemKey(a.base) === stemKey(b.base)) return Math.abs(a.dur - b.dur) <= 2 || !a.dur || !b.dur;
+  return !!norm(a.base) && norm(a.base) === norm(b.base) && Math.abs(a.dur - b.dur) <= 2;
+}
+/** of two files of one recording, the one for the track: lossless over lossy, a WAV or AIFF over
+ *  FLAC and ALAC (what every player reads), then the higher resolution; a tie keeps the first */
+function betterFile(a: LocalFile, b: LocalFile): LocalFile {
+  const rank = (f: LocalFile) => LOSSY.test(f.fmt[0]) ? 0 : f.fmt[0].startsWith("pcm") ? 2 : 1;
+  const res = (f: LocalFile) => (f.fmt[1] || 0) * (f.fmt[2] || 0);
+  return rank(b) > rank(a) || (rank(b) === rank(a) && res(b) > res(a)) ? b : a;
+}
+
 /** When an auto-match asks for a look ("Check file"): its score is under `score`, the file is
  *  more than `dur` seconds off the track, or a second file or track came within `close`. */
 const MATCH_DOUBT = { score: 0.85, dur: 10, close: 0.05 };
@@ -2916,6 +2946,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              pinned: manual.has(t.id), manual_match: manual.has(t.id) && !!STATE.by_hand[t.id],
              // an uncertain auto-match the user has not confirmed yet ("Check file")
              check_match: !!m && m[1] >= 0 && doubt.has(t.id) && STATE.match_ok[String(t.id)] !== m[0] && o !== "have",
+             ...(m && m[1] >= 0 && doubt.has(t.id) ? { match_why: doubt.get(t.id) } : {}),
              match_ok: !!m && m[1] >= 0 && STATE.match_ok[String(t.id)] === m[0],
              last_undo: lastUndo(["t:" + t.id, ...(m ? ["f:" + m[0]] : [])]),
              rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,

@@ -122,8 +122,10 @@ function ppDevicePop(anchor) {
 function ppMore(anchor, which) {
   const files = DATA.local_count || 0, nc = DATA.name_checks || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
   const free = !PP_ALL && !PP_ALL_ASKING;
+  const cm = (DATA.tracks || []).filter(r => r.check_match).length;   // Check file, one at a time (pages/checkfile.js)
   const items = which === 'tags' ? [
     { label: t('names.title') + (nc ? ` (${I18N.num(nc)})` : ''), icon: 'listMusic', hint: t(nc ? 'prepare.tags.checkTip' : 'prepare.tags.checkAllTip'), onclick: () => openCheckNames(nc ? 'check' : 'all') },
+    ...(cm ? [{ label: t('playlist.check.menu') + ` (${I18N.num(cm)})`, icon: 'link', hint: t('playlist.check.menuTip'), onclick: () => openCheckMatch() }] : []),
     ...(files && free ? [{ label: t('prepare.tags.all'), icon: 'refresh', hint: t('prepare.tags.allTip'), onclick: ppTagAll }] : []),
     ...(na && free ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
   ] : which === 'compat' ? [

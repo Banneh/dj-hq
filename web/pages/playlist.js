@@ -125,7 +125,7 @@ function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '' 
 function fileIssues(r, opts = {}) {
   const out = [];
   // an uncertain auto-match first: everything else on the line is about a file that may be the wrong one
-  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: t('tags.checkMatchTip'), click: `openCheckMatch(${r.id})` });
+  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${r.id})` });
   if (opts.convert && r.incompat) out.push({ kind: 'convert', label: t('tags.issue.convert'), fact: incompatFact(r.incompat),
     tip: r.incompat === 'WAV header' ? t('tags.wavHeaderTip') : `${opts.convertTip || t('tags.convertTip')} (${incompatText(r.incompat)})` });
   // "Needs tags" opens its menu (write them now, or Prepare) where the row knows its file
@@ -133,7 +133,7 @@ function fileIssues(r, opts = {}) {
     click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${r.id})` : '') });
   if (opts.name && r.check_name) out.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: opts.name });
   if (r.upgrade) out.push({ kind: 'lossless', label: t('tags.issue.lossless'), tip: t('tags.losslessTip') });
-  if (r.key) out.push({ html: keyTag(r), tip: t(r.pn ? 'tags.keyTipPn' : 'tags.keyTip'), label: r.key });
+  if (r.key) out.push({ html: keyTag(r), tip: t('tags.keyTip'), label: r.key });
   if (!r.manual_match && r.score != null && r.score < 0.995) {
     const pct = t('tags.pctMatch', { pct: Math.round(r.score * 100) });
     out.push({ html: tag(pct, 'outline', '', t('tags.pctMatchTip')), tip: t('tags.pctMatchTip'), label: pct });
@@ -169,7 +169,7 @@ function issuePop(btn) {
 function fileIssueTags(r, convertTip) {
   return fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade }, { convert: true, convertTip }).map(it => issueHtml(it, 'full'));
 }
-const keyTag = r => r.key ? tag(r.key, 'outline', '', t(r.pn ? 'tags.keyTipPn' : 'tags.keyTip')) : '';
+const keyTag = r => r.key ? tag(r.key, 'outline', '', t('tags.keyTip')) : '';
 
 /** the file part of a row: play · name · labels. It sits on the artist's line (subLine), so every
  *  row is 60 px. Labels come twice, full (word and fact) and compact (icon and fact): the css
@@ -370,39 +370,7 @@ async function applyAssign(id, body, msg) {
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 const rejectFile = (id, file) => applyAssign(id, { reject: file }, t('playlist.assign.rejectDone'));
-/** "Check file": the playlist entry next to the file the auto-match picked, to say yes or no */
-function openCheckMatch(id) {
-  const tr = DATA.tracks.find(x => x.id === id); if (!tr || !tr.file) return;
-  const f = (DATA.local_files || []).find(x => x.name === tr.file) || { name: tr.file, dur: '' };
-  const name = (tr.artist ? tr.artist + ' - ' : '') + tr.title;
-  const pct = tr.score != null ? Math.round(tr.score * 100) : null;
-  dialog({
-    title: th('playlist.check.title'),
-    sub: th('playlist.check.sub'),
-    body: `<div class="optlist">
-        <div class="opt cur" style="cursor:default">${icon('music', 'lead')}<span class="opt-main"><span class="fn">${esc(name)}</span>
-          <span class="fi">${tag(t('playlist.check.track'), '')}</span></span><span class="dur">${esc(tr.dur)}</span></div>
-        <div class="opt" style="cursor:default">${playBtn(filePath(f, f.name), name, '').replace('play-btn', 'play-btn lead') || icon('music', 'lead')}
-          <span class="opt-main"><span class="fn" title="${esc(f.name)}">${esc(tr.file_disp || f.name)}</span>
-          <span class="fi">${tag(t('playlist.check.file'), '')}${pct != null ? tag(t('tags.pctMatch', { pct }), 'outline') : ''}</span></span>
-          <span class="dur">${esc(f.dur || '')}</span></div>
-      </div>`,
-    foot: `<button class="btn btn-ghost" data-a="other">${icon('link')}${esc(t('playlist.check.other'))}</button>
-           <span class="spacer"></span>
-           <button class="btn" data-a="no">${icon('xCircle')}${esc(t('playlist.check.no'))}</button>
-           <button class="btn btn-primary" data-a="yes">${icon('check')}${esc(t('playlist.check.yes'))}</button>`,
-    open(dlg, done) {
-      dlg.querySelector('[data-a=yes]').onclick = () => done({ yes: true });
-      dlg.querySelector('[data-a=no]').onclick = () => done({ no: true });
-      dlg.querySelector('[data-a=other]').onclick = () => done({ other: true });
-    },
-  }).then(r => {
-    if (!r) return;
-    if (r.yes) return applyAssign(id, { confirm: tr.file }, t('playlist.check.yesDone'));
-    if (r.no) return rejectFile(id, tr.file);
-    openAssign(id);
-  });
-}
+/* "Check file" (openCheckMatch) lives in pages/checkfile.js: the uncertain matches one at a time */
 const normName = s => String(s || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 function nameScore(a, b) {
   const A = new Set(normName(a).split(' ').filter(Boolean)), B = new Set(normName(b).split(' ').filter(Boolean));
@@ -410,14 +378,15 @@ function nameScore(a, b) {
   let n = 0; for (const w of A) if (B.has(w)) n++;
   return n / Math.max(A.size, B.size);
 }
+/** the file list for a track; resolves once the dialog is closed and its choice applied */
 function openAssign(id) {
-  const tr = DATA.tracks.find(x => x.id === id); if (!tr) return;
+  const tr = DATA.tracks.find(x => x.id === id); if (!tr) return Promise.resolve();
   const fileTo = {};   // file name -> track currently holding it
   DATA.tracks.forEach(x => { if (x.file) fileTo[x.file] = x; });
   const want = `${tr.artist} ${tr.title}`;
   const files = (DATA.local_files || []).map(f => ({ ...f, disp: f.disp || f.name, s: nameScore(f.disp || f.name, want) + (tr.file === f.name ? 2 : 0) }))
     .sort((a, b) => b.s - a.s || (a.disp).localeCompare(b.disp));
-  dialog({
+  return dialog({
     title: th('playlist.assign.title'),
     sub: th('playlist.assign.sub', { name: (tr.artist ? tr.artist + ' - ' : '') + tr.title, dur: tr.dur }),
     body: `<div class="search" style="width:100%"><span>${icon('search')}</span><input id="af-q" type="search" placeholder="${esc(t('playlist.assign.filter'))}" spellcheck="false"></div>
@@ -712,13 +681,17 @@ PAGES.have = {
     // tracks without a file have names to check too: the review covers them all
     const nameLine = HFILTER === 'names' && DATA.name_checks ? `<div class="note-line"><span>${
       tnh('playlist.have.names', DATA.name_checks)}</span><button class="btn btn-sm btn-ghost" onclick="openCheckNames('check')">${icon('alert')}${esc(t('names.title'))}</button></div>` : '';
+    const nMatch = DATA.tracks.filter(r => r.check_match).length;
+    const matchLine = HFILTER === 'match' && nMatch ? `<div class="note-line"><span>${
+      tnh('playlist.have.matches', nMatch)}</span><button class="btn btn-sm btn-ghost" onclick="openCheckMatch()">${icon('link')}${esc(t('playlist.check.oneByOne'))}</button></div>` : '';
     const empty = q ? emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch')
+      : HFILTER === 'match' ? emptyOf('checkCircle', 'playlist.check.noneLeft', 'playlist.check.noneText', 'green')
       : HFILTER === 'tags' ? emptyOf('checkCircle', 'playlist.have.taggedTitle', 'playlist.have.taggedText', 'green')
       : HFILTER === 'convert' ? emptyOf('checkCircle', 'playlist.have.playsTitle', 'playlist.have.playsText', 'green')
       : HFILTER === 'upgrade' ? emptyOf('checkCircle', 'playlist.have.noUpgradesTitle', 'playlist.have.noUpgradesText', 'green')
       : HFILTER === 'names' ? emptyOf('checkCircle', 'names.none', 'playlist.have.noNamesText', 'green')
       : emptyOf('folder', 'playlist.have.noneTitle', 'playlist.have.noneText');
-    return tagNote() + trackTable(rows, empty, { status: false, upgrade: true, page: DATA.tracks.filter(r => r.have) }) + strayLine + nameLine;
+    return tagNote() + matchLine + trackTable(rows, empty, { status: false, upgrade: true, page: DATA.tracks.filter(r => r.have) }) + strayLine + nameLine;
   },
 };
 
