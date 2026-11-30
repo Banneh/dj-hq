@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_3_2': {
+      i1: '<b>Ustawienia</b>: karta Klucz dostępu ma już swoją ikonę.',
+    },
     '3_3_1': {
       i1: '<b>Klucz dostępu</b>: klucz odblokowuje teraz funkcje na tym komputerze. Działa na jednym komputerze naraz, a Usuń z tego komputera zwalnia go dla innego.',
     },

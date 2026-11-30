@@ -6,6 +6,9 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_3_2': {
+      i1: '<b>Settings</b>: the Access key card now shows its icon.',
+    },
     '3_3_1': {
       i1: '<b>Access key</b>: a key now unlocks on this computer. A key works on one computer at a time, and Remove from this computer frees it for another one.',
     },
