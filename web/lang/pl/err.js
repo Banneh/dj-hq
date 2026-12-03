@@ -119,7 +119,7 @@ I18N.add('pl', 'err', {
   tag_too_large: 'tagi są za duże, żeby je zapisać',
   not_wav_aiff: 'to nie jest plik WAV ani AIFF, choć tak wskazuje nazwa',
   file_too_large: 'plik byłby większy, niż pozwala jego format (4 GB)',
-  reveal_not_exported: 'DJ HQ pokazuje tylko pliki, które sam wyeksportował',
+  reveal_not_exported: 'DJ HQ pokazuje tylko pliki z kolekcji albo te, które sam wyeksportował',
 
   bad_request: 'DJ HQ nie rozpoznaje tego żądania ({text})',
 

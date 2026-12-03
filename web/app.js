@@ -426,6 +426,11 @@ async function tagOne(key) {
     else toast(t('common.tagOne.done'), false, 0, undoAction(rep.undo));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
+/** Show in folder for a row's file (Finder, Explorer or the Linux file manager; the desktop app only): a menu item, or none */
+function revealItem(p) {
+  if (!p || !DATA || !DATA.can_reveal) return null;
+  return { label: t('common.showInFolder'), icon: 'folder', onclick: () => api('/api/reveal', { path: p }).catch(e => toast(t('common.error', { msg: errText(e) }), true)) };
+}
 /** the menu under a "Needs tags" label: write them now, or go to Prepare */
 function tagMenu(anchor, key) {
   showMenu(anchor, [

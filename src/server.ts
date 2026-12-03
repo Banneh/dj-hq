@@ -510,7 +510,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/reveal": {
             if (!opts.reveal) return json({ unsupported: true });
             const p = path.resolve(String(data.path || ""));
-            if (p !== core.rekordboxXmlPath() && !(savedConfig && p === savedConfig)) return json({ error: "can only reveal the exported file", code: "reveal_not_exported" }, 400);
+            const exported = p === core.rekordboxXmlPath() || !!(savedConfig && p === savedConfig);
+            // Show in folder on a row: a file that is there, inside one of the collection's folders; nothing else
+            let inCollection = false;
+            try { inCollection = !!core.rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone: refused below */ }
+            if (!exported && !inCollection) return json({ error: "can only reveal the exported file or a file of the collection", code: "reveal_not_exported" }, 400);
             opts.reveal(p);
             return json({ ok: true });
           }

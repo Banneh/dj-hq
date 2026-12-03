@@ -177,6 +177,8 @@ function exMenu(anchor, i) {
   // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off
   for (const u of f.in || []) if (u.id != null)
     items.push('-', { label: t('extras.menu.unpin', { track: u.track, name: u.name }), icon: 'x', hint: t('extras.menu.unpinHint'), onclick: () => exUnpin(i, u) });
+  const rv = revealItem(f.path);
+  if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(null, f.name, [f.artist, f.title].filter(Boolean).join(' - ') || f.name) });
   showMenu(anchor, items, { align: 'right' });
 }

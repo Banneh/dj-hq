@@ -120,7 +120,7 @@ I18N.add('en', 'err', {
   tag_too_large: 'the tags are too large to write',
   not_wav_aiff: 'this isn’t a WAV or AIFF file, whatever its name says',
   file_too_large: 'the file would be larger than its format allows (4 GB)',
-  reveal_not_exported: 'DJ HQ only shows files it exported itself',
+  reveal_not_exported: 'DJ HQ only shows files of your collection or ones it exported itself',
 
   bad_request: 'DJ HQ didn’t understand this request ({text})',
 
