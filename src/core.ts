@@ -5128,7 +5128,8 @@ function cleanCues(list: any): TrackCue[] {
 }
 /** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
  *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
-const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || ""]));
+const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "",
+  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0]));
 const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
 
 /** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and
@@ -5167,12 +5168,14 @@ export async function rbWriteCues(data: any): Promise<any> {
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
   if (sameCues(now.cues, cues)) return { unchanged: true };
-  const r = await RB_TRACK.write(p, cues);
+  // a new hot cue without a colour gets its pad's colour, so rekordbox shows what DJ HQ showed
+  const slotCols = cueColors();
+  const r = await RB_TRACK.write(p, cues.map((c) => c.kind === "hot" && !c.color && !c.rb_color ? { ...c, color: slotCols[c.slot ?? 0] } : c));
   // what rekordbox holds now (with the colours it gave new cues) is what Undo checks against;
   // DJ HQ's own colours stay on the draft
   const after: TrackCue[] = (RB_TRACK.info(p).cues || []).map((c: TrackCue) => {
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
-    return mine && mine.color ? { ...c, color: mine.color } : c;
+    return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
   cueMap()[p] = after;
   const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after });
@@ -5188,8 +5191,31 @@ async function undoRbCues(u: any): Promise<void> {
   cueMap()[String(u.file)] = cleanCues(u.before || []);
 }
 
-/** the colours of hot cues A–H (Settings; rekordbox-like defaults) */
-export const CUE_COLORS = ["#28d24a", "#ff3d8b", "#3b82ff", "#ff9a1f", "#b76bff", "#19d3e6", "#f2d024", "#ff4d4d"];
+/** rekordbox's cue colour palette: djmdCue.ColorTableIndex 1–62 → RGB (0 = no colour). From the public
+ *  reverse-engineering of rekordbox (Deep Symmetry, beat-link); it matches the colours rekordbox writes into its XML. */
+export const RB_PALETTE: Record<number, string> = {
+  1: "#305aff", 2: "#5073ff", 3: "#508cff", 4: "#50a0ff", 5: "#50b4ff", 6: "#50b0f2", 7: "#50aee8", 8: "#45acdb",
+  9: "#00e0ff", 10: "#19daf0", 11: "#32d2e6", 12: "#21b4b9", 13: "#20aaa0", 14: "#1fa392", 15: "#19a08c", 16: "#14a584",
+  17: "#14aa7d", 18: "#10b176", 19: "#30d26e", 20: "#37de5a", 21: "#3ceb50", 22: "#28e214", 23: "#7dc13d", 24: "#8cc832",
+  25: "#9bd723", 26: "#a5e116", 27: "#a5dc0a", 28: "#aad208", 29: "#b4c805", 30: "#b4be04", 31: "#bab404", 32: "#c3af04",
+  33: "#e1aa00", 34: "#ffa000", 35: "#ff9600", 36: "#ff8c00", 37: "#ff7500", 38: "#e0641b", 39: "#e0461e", 40: "#e0301e",
+  41: "#e02823", 42: "#e62828", 43: "#ff376f", 44: "#ff2d6f", 45: "#ff127b", 46: "#f51e8c", 47: "#eb2da0", 48: "#e637b4",
+  49: "#de44cf", 50: "#de448d", 51: "#e630b4", 52: "#e619dc", 53: "#e600ff", 54: "#dc00ff", 55: "#cc00ff", 56: "#b432ff",
+  57: "#b93cff", 58: "#c542ff", 59: "#aa5aff", 60: "#aa72ff", 61: "#8272ff", 62: "#6473ff",
+};
+/** the palette index nearest to a colour */
+export function rbColorIndex(hex: string): number {
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = rgb(hex);
+  let best = 0, bd = Infinity;
+  for (const [i, h] of Object.entries(RB_PALETTE)) {
+    const [r2, g2, b2] = rgb(h), d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < bd) { bd = d; best = Number(i); }
+  }
+  return best;
+}
+/** the colours of hot cues A–H (Settings): rekordbox's defaults */
+export const CUE_COLORS = ["#ff376f", "#45acdb", "#7dc13d", "#aa72ff", "#30d26e", "#e0641b", "#305aff", "#c3af04"];
 export function cueColors(): string[] {
   const c = STATE.settings?.cue_colors;
   return Array.isArray(c) && c.length === 8 && c.every((x) => /^#[0-9a-f]{6}$/i.test(String(x))) ? c : CUE_COLORS;

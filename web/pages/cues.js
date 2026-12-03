@@ -7,9 +7,11 @@
    TEMPO for files rekordbox has not analysed; rekordbox's own grids are only read. */
 
 const KC_HOT = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-const KC_DEF = ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d'];
+const KC_DEF = ['#ff376f', '#45acdb', '#7dc13d', '#aa72ff', '#30d26e', '#e0641b', '#305aff', '#c3af04'];
 /** the colours a cue can take (rekordbox-like: 16) */
-const KC_SWATCH = ['#ff3d8b', '#ff4d4d', '#ff9a1f', '#f2d024', '#a6e22e', '#28d24a', '#19c39a', '#19d3e6', '#3b82ff', '#5b5bff', '#b76bff', '#ff6fd8', '#c0c0c0', '#ffffff', '#8a6d3b', '#ff7314'];
+// colours from rekordbox's own cue palette, so they land in rekordbox exactly as chosen
+const KC_SWATCH = ['#ff376f', '#ff127b', '#e62828', '#e0641b', '#ff8c00', '#e1aa00', '#c3af04', '#a5e116',
+  '#7dc13d', '#30d26e', '#20aaa0', '#00e0ff', '#45acdb', '#305aff', '#aa72ff', '#e600ff'];
 const KC_MEM = '#e8373c', KC_CLASSIC = { hot: '#28d24a', mem: '#e8373c', loop: '#ff9a1f' };
 const kcView = () => (DATA && DATA.settings && DATA.settings.cue_view) || 'color';
 const kcSlotCols = () => (DATA && DATA.settings && Array.isArray(DATA.settings.cue_colors) && DATA.settings.cue_colors.length === 8) ? DATA.settings.cue_colors : KC_DEF;
@@ -351,7 +353,14 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     for (let i = 0; b && i < 400; i++) {
       const px = x(b.ms);
       if (px > DW) break;
-      if (px >= 0) { dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH); }
+      if (px >= 0) {
+        dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH);
+        // the beat's number in the bar (1 2 3 4), when there is room for it
+        if (b.len / span * DW > 16 && b.n) {
+          dc.font = `${b.n === 1 ? 700 : 500} ${Math.round(Math.max(10, DH * .085))}px system-ui, sans-serif`; dc.textBaseline = 'bottom';
+          dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.6)'; dc.fillText(String(b.n), Math.round(px) + 3, DH - 3);
+        }
+      }
       b = kcBeatAt(b.ms + b.len + 1);
     }
   }

@@ -424,9 +424,10 @@ const cueRows = (db: any, id: string) => db.prepare("SELECT * FROM djmdCue WHERE
 function toCue(r: any): Cue | null {
   const k = Number(r.Kind), out = Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null;
   const rb_color: [number, number] = [r.Color == null ? -1 : Number(r.Color), r.ColorTableIndex == null ? 0 : Number(r.ColorTableIndex)];
-  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color };
+  const hex = core.RB_PALETTE[rb_color[1]], color = hex ? { color: hex } : {};
+  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color, ...color };
   const slot = HOT_KIND.indexOf(k);
-  return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color };
+  return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color, ...color };
 }
 /** the colour this rekordbox gives a new cue of a kind: the one most of its own cues of that kind
  *  carry ([Color, ColorTableIndex]); none yet: no colour (-1, 0), as rekordbox writes it */
@@ -497,7 +498,8 @@ export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]
         const ms = Math.max(0, Math.round(q.ms)), out = q.out && q.out > ms ? Math.round(q.out) : null;
         const kind = q.kind === "hot" ? HOT_KIND[q.slot ?? 0] : 0;
         if (!colors.has(kind)) colors.set(kind, slotColor(db, kind));
-        const col = q.rb_color || colors.get(kind)!;
+        // DJ HQ's colour as rekordbox's nearest palette colour; else the cue's own; else this rekordbox's usual
+        const col: [number, number] = q.color ? [255, core.rbColorIndex(q.color)] : q.rb_color || colors.get(kind)!;
         ins.run(freeId(), String(c.ID), ms, frames(ms), out ?? -1, out ? frames(out) : 0, kind, col[0], col[1], q.comment || null,
           String(c.UUID || ""), uuid4(), usn, now, now);
       }

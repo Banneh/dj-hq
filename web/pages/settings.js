@@ -88,7 +88,7 @@ PAGES.settings = {
          <div class="select-wrap st-select"><select id="st-cueview" aria-label="${esc(t('settings.keys.cueView'))}" onchange="stSave({ cue_view: this.value }, t('settings.keys.saved'))">${
            ['color', 'classic'].map(v => `<option value="${v}"${(S.cue_view || 'color') === v ? ' selected' : ''}>${esc(t('keys.cue.view.' + v))}</option>`).join('')}</select></div></div>
        <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueColors'))}</span>
-         <span class="st-cuecols">${(S.cue_colors || ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d']).map((c, i) =>
+         <span class="st-cuecols">${(S.cue_colors || ['#ff376f', '#45acdb', '#7dc13d', '#aa72ff', '#30d26e', '#e0641b', '#305aff', '#c3af04']).map((c, i) =>
            `<label title="${'ABCDEFGH'[i]}"><input type="color" value="${esc(c)}" data-i="${i}" onchange="stCueColor()"><b>${'ABCDEFGH'[i]}</b></label>`).join('')}
            <button class="btn btn-sm btn-ghost" onclick="stCueColor(true)">${esc(t('settings.keys.cueColorsReset'))}</button></span></div>`);
 
@@ -745,7 +745,7 @@ function stRbResult(r) {
 
 /** the eight pad colours from Settings > Keys (reset: the defaults) */
 async function stCueColor(reset) {
-  const def = ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d'];
+  const def = ['#ff376f', '#45acdb', '#7dc13d', '#aa72ff', '#30d26e', '#e0641b', '#305aff', '#c3af04'];
   const cols = reset ? def : [...document.querySelectorAll('.st-cuecols input[type=color]')].map(x => x.value.toLowerCase());
   await stSave({ cue_colors: cols }, t('settings.keys.saved'));
   if (reset) document.querySelectorAll('.st-cuecols input[type=color]').forEach((x, i) => { x.value = def[i]; });

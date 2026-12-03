@@ -146,7 +146,7 @@ PAGES.keys = {
     if (!mount || !slot) return;
     mount.appendChild(kpBuild());
     slot.appendChild(KP.deckEl);
-    kpDeck(); kpPaint(); kpWaveFit();
+    kpTab(); kpDeck(); kpPaint(); kpWaveFit();
     const sel = document.querySelector('.kp-row.on');
     if (sel && !sel.dataset.seen) { sel.dataset.seen = 1; sel.scrollIntoView({ block: 'nearest' }); }
   },
@@ -204,6 +204,8 @@ function kpBuild() {
         <span class="spacer"></span>
         <span class="kp-steps"><button class="btn btn-sm btn-icon" id="kp-prev" title="${esc(t('keys.prevTrack'))}" aria-label="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}</button><button class="btn btn-sm btn-icon" id="kp-next" title="${esc(t('keys.nextTrack'))}" aria-label="${esc(t('keys.nextTrack'))}">${icon('arrowDown')}</button></span>
       </div>
+      <div class="seg kp-tabs" role="tablist" id="kp-tabs">
+        <button role="tab" data-tab="key">${esc(t('keys.tabs.key'))}</button><button role="tab" data-tab="cue">${esc(t('keys.tabs.cue'))}</button></div>
       <div class="kc" id="kc"></div>
       <div class="kp-compare" id="kp-compare"></div>
     </div>
@@ -241,6 +243,7 @@ function kpBuild() {
     <div class="kp-keys-help faint">${t('keys.help')}</div>`;
   KP.el = el;
   KP.deckEl = el.querySelector('.kp-deck');
+  KP.deckEl.querySelector('#kp-tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) kpTab(b.dataset.tab); };
   // the keyboard
   const kb = el.querySelector('#kp-kb'), whites = [];
   for (let m = K_LO; m <= K_HI; m++) if (!kIsB(m)) whites.push(m);
@@ -292,6 +295,15 @@ function kpBuild() {
   return el;
 }
 
+/** the two parts of the page: the key (piano) or the grid and cues; the player and the list stay for both */
+function kpTab(v) {
+  if (v) { KP.tab = v; try { localStorage.setItem('djhq.keys.tab', v); } catch {} }
+  if (!KP.tab) { try { KP.tab = localStorage.getItem('djhq.keys.tab'); } catch {} }
+  const cue = KP.tab === 'cue';
+  if (KP.deckEl) { KP.deckEl.classList.toggle('tab-cue', cue); KP.deckEl.classList.toggle('tab-key', !cue);
+    KP.deckEl.querySelectorAll('#kp-tabs [data-tab]').forEach(b => { const on = b.dataset.tab === (cue ? 'cue' : 'key'); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
+  if (KP.el) KP.el.hidden = cue;
+}
 /** the close-up's width in seconds: 3 … 48 */
 const KP_ZOOMS = [3, 6, 12, 24, 48];
 function kpZoom(d) {

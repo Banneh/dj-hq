@@ -80,6 +80,7 @@ I18N.add('en', 'keys', {
     one: 'The “one” is here', oneTip: 'The first beat of a bar is where the track plays now', nudge: 'Move the grid by 5 ms',
     reset: 'Back to the found one', handHint: 'rekordbox has not analysed this yet: this grid goes into the XML.',
   },
+  tabs: { key: 'Key', cue: 'Grid & cues' },
   zoomTip: 'Waveform zoom: how many seconds show (mouse wheel on the waveform or Alt+− / Alt+=)',
   wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
   ninfo: {

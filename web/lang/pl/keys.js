@@ -80,6 +80,7 @@ I18N.add('pl', 'keys', {
     one: 'Tu jest „raz”', oneTip: 'Pierwszy beat taktu jest tam, gdzie teraz gra utwór', nudge: 'Przesuń grid o 5 ms',
     reset: 'Przywróć wykryty', handHint: 'rekordbox jeszcze tego nie przeanalizował: ten grid trafi do XML.',
   },
+  tabs: { key: 'Klucz', cue: 'Grid i cue' },
   zoomTip: 'Powiększenie waveformu: ile sekund widać (kółko myszy na waveformie albo Alt+− / Alt+=)',
   wstyle: { label: 'Waveform', tip: 'Wygląd waveformu, jak w rekordboxie', '3band': '3 pasma', rgb: 'RGB', blue: 'Niebieski' },
   ninfo: {
