@@ -87,6 +87,7 @@ I18N.add('en', 'common', {
     status_have: 'Undo status', status_missing: 'Undo status', status_na: 'Undo status', status_auto: 'Undo status',
     name: 'Undo name', name_reset: 'Undo name', name_ok: 'Undo name', move: 'Undo move',
     dl_dead: 'Undo Free DL mark', dl_alive: 'Undo Free DL mark', found: 'Undo SoundCloud match', found_forget: 'Undo SoundCloud match',
+    no_sc: 'Undo SoundCloud mark', no_sc_off: 'Undo SoundCloud mark',
   },
   rename: {
     title: 'Rename files',
@@ -146,6 +147,8 @@ I18N.add('en', 'common', {
       rename: 'Renamed from {from}',
       found: 'Found on SoundCloud: {name}',
       found_forget: 'Forgot the SoundCloud match: {name}',
+      no_sc: 'Marked as not on SoundCloud',
+      no_sc_off: 'Marked to look for on SoundCloud again',
     },
   },
   dlDead: {

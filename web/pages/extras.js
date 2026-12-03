@@ -103,6 +103,7 @@ function coPlaylists(f, i) {
       : `<button class="btn btn-sm btn-accent" onclick="scOpen('${esc(fd.url)}')" title="${esc(t('extras.addOpenTip'))}">${icon('external')}${esc(t('extras.addToPlaylist'))}</button>`;
     return `${add}<span class="co-found link" onclick="openFind(${i})" title="${esc(t('extras.foundTip'))}">${esc(t('coll.found', { name: fd.user + ' - ' + fd.title }))}</span>`;
   }
+  if (f.no_sc) return tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip'));   // marked: no Find; ⋯ takes the mark off
   return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>`;
 }
 /** one playlist: open it; several: list them, each opens its playlist */
@@ -169,6 +170,10 @@ function exMenu(anchor, i) {
     ...scMenuItems(f.found.url, { title: f.found.title, artist: f.found.user }, false),
     { label: t('extras.menu.forget'), icon: 'xCircle', onclick: () => clearFound(i) });
   else items.push('-', { label: t('extras.menu.searchSite'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', onclick: () => scOpen(scSearch(f.artist + ' ' + f.title)) });
+  // in no playlist: mark it as not on SoundCloud (Find all skips it), or take the mark off
+  if (!(f.in || []).length) items.push(f.no_sc
+    ? { label: t('extras.noSc.unmark'), icon: 'cloud', onclick: () => markNoSc(i, false) }
+    : { label: t('extras.noSc.mark'), icon: 'cloudOff', hint: t('extras.noSc.markHint'), onclick: () => markNoSc(i, true) });
   // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off
   for (const u of f.in || []) if (u.id != null)
     items.push('-', { label: t('extras.menu.unpin', { track: u.track, name: u.name }), icon: 'x', hint: t('extras.menu.unpinHint'), onclick: () => exUnpin(i, u) });
@@ -220,9 +225,11 @@ function openFind(i) {
     sub: th('extras.find.sub', { name: f.disp, dur: f.dur }),
     body: findBoxHtml(q0),
     foot: `<a class="btn btn-ghost" href="${scSearch(q0)}" target="_blank" rel="noopener" title="${esc(t('extras.find.browserTip'))}">${icon('external')}${esc(t('extras.menu.searchSite'))}</a>
+           ${!(f.in || []).length && !f.no_sc ? `<button class="btn btn-ghost" data-nosc title="${esc(t('extras.noSc.markHint'))}">${icon('cloudOff')}${esc(t('extras.noSc.mark'))}</button>` : ''}
            <span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
     open(dlg, done) {
       const list = dlg.querySelector('#flist'), qin = dlg.querySelector('#fq'), go = dlg.querySelector('#fgo');
+      const ns = dlg.querySelector('[data-nosc]'); if (ns) ns.onclick = () => done({ noSc: true });
       const search = async () => {
         go.disabled = true;
         list.innerHTML = `<div class="empty ex-wait">${spin(t('common.searching'))}</div>`;
@@ -241,6 +248,7 @@ function openFind(i) {
     },
   }).then(async c => {
     if (!c) return;
+    if (c.noSc) return markNoSc(i, true);
     try {
       const v = await api('/api/found', { file: f.name, track: c }), same = v.unchanged; delete v.unchanged; delete v.undo_ref;
       DATA = v;
@@ -249,6 +257,16 @@ function openFind(i) {
       if (!same) toast(c.in_playlist ? t('extras.find.matched', { num: c.in_playlist }) : t('extras.find.found'));
     } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
   });
+}
+/** "Not on SoundCloud" (on) / look for it again (off): Find all skips a marked file, its row shows the mark */
+async function markNoSc(i, on) {
+  const f = COLL && COLL.files[i]; if (!f) return;
+  try {
+    const v = await api('/api/no-sc', { file: f.name, on });
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
+    DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
+    if (!same) toast(on ? t('extras.noSc.done', { name: f.title || f.base }) : t('extras.noSc.undone'), false, 0, undoAction(ref));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function clearFound(i) {
   try {
@@ -353,7 +371,7 @@ PAGES.collection = {
     return factsHtml(parts);
   },
   actions: () => {
-    const todo = COLL && !COLL.error ? COLL.files.filter(f => f.unmatched && !f.found).length : 0;
+    const todo = COLL && !COLL.error ? COLL.files.filter(f => f.unmatched && !f.found && !f.no_sc).length : 0;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
       + (todo ? `<button class="btn btn-primary" id="btn-findall" onclick="findAll()" title="${esc(t('extras.findAll.tip'))}">${icon('search')}${esc(t('extras.findAll.button'))}${badge(todo)}</button>` : '');

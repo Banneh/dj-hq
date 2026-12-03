@@ -17,6 +17,15 @@ I18N.add('pl', 'extras', {
     unpinHint: 'Ten plik to nie ten utwór. Zostaje w kolekcji jako osobny plik, a automat przestanie go do niego dopasowywać. Ręcznie nadal możesz go dopasować.',
     searchSite: 'Szukaj na soundcloud.com',
   },
+  noSc: {
+    mark: 'Nie ma na SoundCloud',
+    markHint: '„Znajdź wszystkie” pominie ten plik, a jego wiersz przestanie proponować wyszukiwanie. Plik zostaje w kolekcji.',
+    unmark: 'Szukaj go znów na SoundCloud',
+    tag: 'Nie ma na SoundCloud',
+    tagTip: 'Oznaczony jako niedostępny na SoundCloud: „Znajdź wszystkie” go pomija. Oznaczenie zdejmiesz w menu ⋯.',
+    done: 'Oznaczono jako niedostępny na SoundCloud: {name}',
+    undone: 'Plik będzie znów wyszukiwany na SoundCloud',
+  },
   find: {
     sub: '<b>{name}</b>\u00a0· {dur}. Wybierz pasujący utwór, a potem dodaj go do playlisty na SoundCloud.',
     browserTip: 'Szukaj zamiast tego w przeglądarce',

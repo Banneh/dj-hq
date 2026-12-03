@@ -187,6 +187,9 @@ export interface AppState {
   inbox_hidden?: Record<string, { size: number; at: number }>;
   /** "Free DL doesn't work now": track id -> the free links hidden for it (setDlDead) */
   dl_dead?: Record<string, { urls: string[]; at: number }>;
+  /** "Not on SoundCloud" on a collection file in no playlist (setNoSc): "x:" + its path -> when.
+   *  Find all skips it and its row stops offering Find; finding a track for it takes the mark off. */
+  no_sc?: Record<string, { at: number }>;
   /** the last actions per track ("t:" + id) and per file ("f:" + key), with their Undo (logAction) */
   history?: Record<string, HistEntry[]>;
   /** SoundCloud track picked for a local file that isn't in the playlist, keyed "x:" + path */
@@ -2936,6 +2939,11 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     delete STATE.found[k];
     assignedDirty = true;
   }
+  // "Not on SoundCloud" marks of files no longer in the collection
+  if (STATE.no_sc && !keep) {
+    for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
+    if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
+  }
   if (assignedDirty) saveState();
   const manual = new Map<number, string>(); // track id -> file name ("" = no file)
   for (const [k, fname] of Object.entries(STATE.assigned)) {
@@ -3121,7 +3129,8 @@ export async function collectionView(): Promise<any> {
              key: f.key ?? null, pn: f.pn ?? null,
              in: used.map(({ lib, name, track, row }) => ({ lib, name, track, id: row.id, pinned: !!row.pinned })),
              unmatched: !used.length,   // in no playlist, also when found on SoundCloud but not added yet
-             found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null };
+             found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null,
+             no_sc: !used.length && !!STATE.no_sc?.["x:" + f.path] };
   });
   const coll = collection();
   return {
@@ -4185,7 +4194,7 @@ export async function setOverride(data: any): Promise<any> {
 /** What an action changed in the saved records, as it was before: [STATE map, key, the value or
  *  null when there was none]. Undo writes these back. Only these maps can be named. */
 type Snap = [string, string, any][];
-const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin"]);
+const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc"]);
 const TRACK_MAPS = ["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead"];
 function snapOf(pairs: [string, string][]): Snap {
   const out: Snap = [];
@@ -4265,7 +4274,7 @@ async function answerWith(ref: HistRef | null): Promise<any> {
  *  file) that can be undone now, made in the last day. Runs over many files (tags, cover art,
  *  convert) stay in the history only: their Undo on every row would hide the ones that matter. */
 const ROW_UNDO_KINDS = new Set(["rename", "pin", "nofile", "auto", "reject", "confirm", "status_have", "status_missing", "status_na", "status_auto",
-  "name", "name_reset", "name_ok", "move", "dl_dead", "dl_alive", "found", "found_forget"]);
+  "name", "name_reset", "name_ok", "move", "dl_dead", "dl_alive", "found", "found_forget", "no_sc", "no_sc_off"]);
 const ROW_UNDO_MS = 24 * 3600 * 1000;
 export function lastUndo(keys: string[]): { key: string; at: number; kind: string; vars: Record<string, string | number> } | null {
   let best: { key: string; at: number; kind: string; vars: Record<string, string | number> } | null = null;
@@ -4642,9 +4651,31 @@ export async function setFound(data: any): Promise<any> {
     return answerWith(ref);
   }
   if ((lib.playlist?.tracks || []).some((p) => p.id === t.id)) { delete STATE.found[key]; return setAssign({ id: t.id, file: data.file }); }
-  const ref = logSnap(fkey, "found", { name: `${t.user || ""} - ${t.title || ""}` }, snapOf([["found", key]]));
+  const ref = logSnap(fkey, "found", { name: `${t.user || ""} - ${t.title || ""}` }, snapOf([["found", key], ["no_sc", key]]));
+  if (STATE.no_sc?.[key]) { delete STATE.no_sc[key]; if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc; }
   STATE.found[key] = { id: Number(t.id), url: String(t.url), title: String(t.title || ""),
                        user: String(t.user || ""), dur: Number(t.dur) || 0 };
+  saveState();
+  return answerWith(ref);
+}
+
+/** "Not on SoundCloud" on a collection file ({file, on}; on: false takes it off): Find all skips the
+ *  file and its row stops offering Find. A SoundCloud track found for it before is forgotten. */
+export async function setNoSc(data: any): Promise<any> {
+  const lib = requireLib();
+  const name = String(data.file || "");
+  if (!name) throw appError("bad_request", "no file given");
+  const key = "x:" + libPath(lib, name);
+  const on = data.on !== false;
+  const ref = logSnap("f:" + name, on ? "no_sc" : "no_sc_off", {}, snapOf([["no_sc", key], ["found", key]]));
+  if (on) {
+    const marks = STATE.no_sc || (STATE.no_sc = {});
+    if (!marks[key]) marks[key] = { at: Date.now() };   // marked already: as it was
+    delete STATE.found[key];
+  } else if (STATE.no_sc?.[key]) {
+    delete STATE.no_sc[key];
+    if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
+  }
   saveState();
   return answerWith(ref);
 }
@@ -4656,7 +4687,7 @@ export async function findAll(): Promise<any> {
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
   let found = 0, in_playlist = 0, unsure = 0, none = 0, left = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
-  const todo = (cv.files || []).filter((e: any) => e.unmatched && !e.found);
+  const todo = (cv.files || []).filter((e: any) => e.unmatched && !e.found && !e.no_sc);
   left = Math.max(0, todo.length - FIND_ALL_CAP);
   for (const e of todo.slice(0, FIND_ALL_CAP)) {
     const f = fmap.get(e.name);

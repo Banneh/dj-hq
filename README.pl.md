@@ -479,6 +479,11 @@ twoje utwory.
 
 <p align="center"><img src="docs/screens/find-dialog.png" width="480" alt="Znajdź na SoundCloud: wyniki z długością i dopasowaniem"></p>
 
+Plik, którego w ogóle nie ma na SoundCloud, oznaczysz przez **⋯ > Nie ma na
+SoundCloud** (albo tym samym przyciskiem w oknie wyszukiwania): „Znajdź wszystkie”
+odtąd go pomija, a w wierszu zamiast przycisku wyszukiwania widać oznaczenie.
+**⋯ > Szukaj go znów na SoundCloud** zdejmuje oznaczenie.
+
 Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
 pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi
 biorą twoje wartości.

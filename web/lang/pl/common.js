@@ -86,6 +86,7 @@ I18N.add('pl', 'common', {
     status_have: 'Cofnij status', status_missing: 'Cofnij status', status_na: 'Cofnij status', status_auto: 'Cofnij status',
     name: 'Cofnij nazwę', name_reset: 'Cofnij nazwę', name_ok: 'Cofnij nazwę', move: 'Cofnij przeniesienie',
     dl_dead: 'Cofnij oznaczenie Free DL', dl_alive: 'Cofnij oznaczenie Free DL', found: 'Cofnij dopasowanie z SoundCloud', found_forget: 'Cofnij dopasowanie z SoundCloud',
+    no_sc: 'Cofnij oznaczenie SoundCloud', no_sc_off: 'Cofnij oznaczenie SoundCloud',
   },
   rename: {
     title: 'Zmień nazwy plików',
@@ -145,6 +146,8 @@ I18N.add('pl', 'common', {
       rename: 'Zmieniono nazwę z {from}',
       found: 'Znaleziono na SoundCloud: {name}',
       found_forget: 'Usunięto dopasowanie z SoundCloud: {name}',
+      no_sc: 'Oznaczono: nie ma na SoundCloud',
+      no_sc_off: 'Oznaczono: szukaj znów na SoundCloud',
     },
   },
   dlDead: {

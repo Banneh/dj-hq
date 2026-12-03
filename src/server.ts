@@ -419,6 +419,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/override": return route(() => core.setOverride(data));
           case "/api/edit":     return route(() => core.setEdit(data));
           case "/api/assign":   return route(() => core.setAssign(data));
+          // "Not on SoundCloud" on a collection file: {file, on}
+          case "/api/no-sc":    return route(() => core.setNoSc(data));
           // the history of a track (and its file) or a file, and Undo of its lines
           case "/api/history":  return route(async () => core.historyOf(data));
           case "/api/undo":     return route(() => core.historyUndo(data));

@@ -464,6 +464,11 @@ them to the playlist, so that the playlist keeps listing all your tracks.
 
 <p align="center"><img src="docs/screens/find-dialog.png" width="480" alt="Find on SoundCloud: candidates with their length and match"></p>
 
+A file that isn't on SoundCloud at all can be marked with **⋯ > Not on
+SoundCloud** (or the same button in the Find dialog): Find all skips it from then
+on and its row shows the mark instead of Find. **⋯ > Look for it on SoundCloud
+again** takes the mark off.
+
 If a file's artist or title is wrong (DJ HQ reads them from the file name),
 click **⋯ > Edit artist / title** first; the search and the tags use your
 values.
