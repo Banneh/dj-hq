@@ -305,7 +305,7 @@ function kpTab(v) {
   if (KP.el) KP.el.hidden = cue;
 }
 /** the close-up's width in seconds: 3 … 48 */
-const KP_ZOOMS = [0.25, 0.5, 1, 2, 3, 6, 12, 24, 48];
+const KP_ZOOMS = [0.1, 0.25, 0.5, 1, 2, 3, 6, 12, 24, 48];
 /** close zoom (≤ 6 s) draws the fine waveform: one value per millisecond, fetched when first needed */
 const KP_FINE_AT = 6;
 const kpZoomText = z => (z < 1 ? String(z).replace('.', I18N.lang === 'pl' ? ',' : '.') : String(z)) + ' s';
@@ -326,7 +326,8 @@ async function kpFineLoad() {
     if (KP.wavePath !== p) return;
     const b = atob(r.bands), u = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
-    KP.fine = { path: p, n: r.n, d: u };
+    KP.fine = { path: p, n: r.n, d: u, step: r.step || 1 };
+    if (typeof kcCheckDraw === 'function') kcCheckDraw(true);
     kpDraw();
   } catch {} finally { if (KP.fineBusy === p) KP.fineBusy = ''; }
 }
@@ -480,7 +481,7 @@ function kpDraw() {
   // close-up: 12 s around the play head
   const Z = KP.zoom || 12, DW = det.width, DH = det.height, win = Z / dur * w.n;
   const fine = Z <= KP_FINE_AT && KP.fine && KP.fine.path === KP.wavePath ? KP.fine : null;
-  if (fine) kpBars(dc, fine, at * 1000 - Z * 500, at * 1000 + Z * 500, 0, DW, DH, false);
+  if (fine) kpBars(dc, fine, (at * 1000 - Z * 500) / fine.step, (at * 1000 + Z * 500) / fine.step, 0, DW, DH, false);
   else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
   if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
   if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / Z * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / Z * DW, DH); }

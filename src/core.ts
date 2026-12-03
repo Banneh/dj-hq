@@ -5304,8 +5304,23 @@ export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; 
   let best = 0, bpm0 = 0;
   for (let bpm = 70; bpm <= 185; bpm += .5) { const v = bpmAc(bpm); if (v > best) { best = v; bpm0 = bpm; } }
   if (!bpm0) return null;
-  // a half-tempo answer: the double fits too in drum & bass, dubstep, footwork
-  if (bpm0 < 90 && bpmAc(bpm0 * 2) > best * .5) bpm0 *= 2;
+  // the click's fit of a tempo: how well it repeats (autocorrelation), and how strong it is on the
+  // beats of the best phase, per beat (so a faster tempo is not favoured by having more beats)
+  const acH = (bpm: number) => { const lag = 60 * FPS / bpm; let s = 0; for (let f = 0; f + lag + 1 < F; f++) s += oh[f] * atH(f + lag); return s / (F - lag); };
+  const onBeat = (bpm: number) => {
+    const per = 60 * FPS / bpm; let top = 0;
+    for (let p0 = 0; p0 < per; p0 += 1) { let s = 0, n = 0; for (let t = p0; t < F - 1; t += per) { s += atH(t); n++; } if (n) top = Math.max(top, s / n); }
+    return top;
+  };
+  // a half-tempo answer: the double fits too (rolling basses, drum & bass, dubstep, footwork)
+  if (bpm0 < 90) {
+    const d = bpm0 * 2, h0 = acH(bpm0) || 1e-9, b0 = onBeat(bpm0) || 1e-9;
+    if (bpmAc(d) > best * .5 || acH(d) / h0 >= .6 || onBeat(d) / b0 >= .85) bpm0 = d;
+  } else if (bpm0 < 125 && bpm0 * 1.5 >= 130 && bpm0 * 1.5 <= 190) {
+    // a 3-3-2 rhythm (hard techno, bounce) repeats every one and a half beats: 2/3 of the tempo
+    const u = bpm0 * 1.5;
+    if (acH(u) / (acH(bpm0) || 1e-9) >= .8 && onBeat(u) / (onBeat(bpm0) || 1e-9) >= .95) bpm0 = u;
+  }
   // the tempo and phase whose beats land on the most onset
   const score = (bpm: number) => {
     const per = 60 * FPS / bpm; let top = 0, ph = 0;
@@ -5378,25 +5393,36 @@ async function rawOf(p: string): Promise<Buffer> {
   return raw;
 }
 const FINE = new Map<string, { stamp: string; v: any }>();
-/** the close-zoom waveform: the same three bands, one value per millisecond (8 samples at 8 kHz) */
+/** the close-zoom waveform: the same three bands, one value per half millisecond (4 samples at 8 kHz) */
 export async function peaksFine(p: string): Promise<{ n: number; step: number; bands: string }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = FINE.get(p);
   if (hit && hit.stamp === stamp) return hit.v;
-  const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2), per = 8, n = Math.ceil(len / per);
+  const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2), per = 4, n = Math.ceil(len / per);
+  // the envelope, not the wave: each value is the loudness of a few ms around it (bass 6 ms,
+  // middle 3 ms, top 1 ms), so a kick shows as a wall that starts where the kick starts
   const a1 = 1 - Math.exp(-2 * Math.PI * 200 / SR), a2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR);
-  const sums = new Float32Array(n * 3);
+  const cum = [new Float64Array(len + 1), new Float64Array(len + 1), new Float64Array(len + 1)];
   let l1 = 0, l2 = 0;
   for (let i = 0; i < len; i++) {
     const x = raw.readInt16LE(i * 2);
     l1 += a1 * (x - l1); l2 += a2 * (x - l2);
-    const c = Math.floor(i / per) * 3, m = l2 - l1, h = x - l2;
-    sums[c] += l1 * l1; sums[c + 1] += m * m; sums[c + 2] += h * h;
+    const m = l2 - l1, h = x - l2;
+    cum[0][i + 1] = cum[0][i] + l1 * l1; cum[1][i + 1] = cum[1][i] + m * m; cum[2][i + 1] = cum[2][i] + h * h;
   }
+  const half = [24, 12, 4];
+  const sums = new Float32Array(n * 3);
   let max = 1;
-  for (let c = 0; c < n * 3; c++) { sums[c] = Math.sqrt(sums[c] / per); if (sums[c] > max) max = sums[c]; }
+  for (let k = 0; k < n; k++) {
+    const mid = k * per + per / 2;
+    for (let b = 0; b < 3; b++) {
+      const lo = Math.max(0, Math.floor(mid - half[b])), hi = Math.min(len, Math.ceil(mid + half[b]));
+      const v = Math.sqrt((cum[b][hi] - cum[b][lo]) / Math.max(1, hi - lo));
+      sums[k * 3 + b] = v; if (v > max) max = v;
+    }
+  }
   const out = Buffer.alloc(n * 3);
   for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
-  const v = { n, step: 1, bands: out.toString("base64") };
+  const v = { n, step: per / SR * 1000, bands: out.toString("base64") };
   FINE.set(p, { stamp, v });
   while (FINE.size > 3) FINE.delete(FINE.keys().next().value!);
   return v;

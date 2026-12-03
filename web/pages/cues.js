@@ -299,7 +299,9 @@ function kcRender() {
       <button class="btn btn-sm${KC.drag ? ' on' : ''}" id="kc-drag" title="${esc(t('keys.grid.dragTip'))}">${esc(t('keys.grid.drag'))}</button>
       <button class="btn btn-sm" id="kc-tap" title="${esc(t('keys.grid.tapTip'))}">${esc(t('keys.grid.tap'))} <span class="faint" id="kc-tapn"></span></button>
       ${g.src === 'hand' ? `<button class="btn btn-sm btn-ghost" data-g="reset">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.resetRb' : 'keys.grid.reset'))}</button>` : ''}
-      <span class="faint kc-ghint">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.handRbHint' : 'keys.grid.handHint'))}</span>` : `<span class="faint">${esc(t('keys.grid.wait'))}</span>`}</div>` : ''}
+      <span class="faint kc-ghint">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.handRbHint' : 'keys.grid.handHint'))}</span>` : `<span class="faint">${esc(t('keys.grid.wait'))}</span>`}
+      ${g ? `<div class="kc-check"><div class="kc-check-h"><b>${esc(t('keys.grid.check'))}</b> <span class="faint">${esc(t('keys.grid.checkHint'))}</span></div>
+        <canvas id="kc-check" title="${esc(t('keys.grid.checkTip'))}"></canvas></div>` : ''}</div>` : ''}
     ${mems ? `<div class="kc-mems">${mems}</div>` : ''}
     <div class="kc-row kc-save">
       <span class="faint kc-state">${esc(rbState)}</span>
@@ -337,6 +339,13 @@ function kcRender() {
     const z = e.target.closest('[data-z]'); if (z) { if (z.dataset.z === 'max') { KP.zoom = 0.5; kpZoom(0); } else kpZoom(+z.dataset.z); }
   };
   const dt = q('#kc-detect'); if (dt) dt.onclick = kcDetect;
+  const ck = q('#kc-check');
+  if (ck) {
+    ck.onclick = e => { const r = ck.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * KC_CHECK), b = (KC.checkBeats || [])[i];
+      if (b != null) { kpSeek(b / 1000); if ((KP.zoom || 12) > 1) { KP.zoom = 0.5; kpZoom(0); } } };
+    if (typeof kpFineLoad === 'function') kpFineLoad();
+    kcCheckDraw(true);
+  }
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
   q('#kc-xml').onclick = e => showMenu(e.currentTarget, [
@@ -377,8 +386,53 @@ async function kcSetView(v) {
 
 /* ---------- on the waveform ---------- */
 /** grid lines, the loop and the cues on the close-up (centre = play head, `span` ms wide) and on the overview */
+/** the beat check: the "one" of 12 bars spread over the track, each a close-up (−40 … +80 ms)
+ *  with the grid line in the middle. When every kick starts on its line, the grid holds all through. */
+const KC_CHECK = 12, KC_CHECK_PRE = 40, KC_CHECK_POST = 80;
+function kcCheckDraw(force) {
+  const cv = $('#kc-check'); if (!cv || !KC.path || KC.path !== KSEL) return;
+  const g = kcGrid(), f = KP.fine && KP.fine.path === KC.path ? KP.fine : null, a = kpAudio();
+  const durMs = (a && isFinite(a.duration) && a.duration > 0 ? a.duration : KP.wave && KP.wave.dur || 0) * 1000;
+  const sig = JSON.stringify([g && g.src, g && g.bpm, g && (g.ms ?? (g.beats && g.beats[0].ms)), !!f, durMs, kWave(), cv.clientWidth]);
+  if (!force && sig === KC.checkSig) return;
+  KC.checkSig = sig;
+  const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
+  const c = cv.getContext('2d'); c.clearRect(0, 0, W, H);
+  c.fillStyle = '#0d0e11'; c.fillRect(0, 0, W, H);
+  KC.checkBeats = [];
+  if (!g || !durMs) return;
+  const cw = W / KC_CHECK;
+  for (let i = 0; i < KC_CHECK; i++) {
+    let b = kcBeatAt(durMs * (i + .5) / KC_CHECK); if (!b) continue;
+    const one = b.ms - (b.n - 1) * b.len;              // the bar's "one"
+    KC.checkBeats.push(one);
+    const x0 = i * cw, x1 = x0 + cw - 2 * dpr;
+    if (f) {
+      // each box stretched to its own quiet … loud, so the kick's attack stands out over a steady bass
+      const i0 = Math.max(0, Math.floor((one - KC_CHECK_PRE) / f.step)), i1 = Math.min(f.n, Math.ceil((one + KC_CHECK_POST) / f.step));
+      if (i1 > i0) {
+        const m = i1 - i0, d = new Uint8Array(m * 3);
+        for (let band = 0; band < 3; band++) {
+          let lo = 255, hi = 0;
+          for (let k = i0; k < i1; k++) { const v = f.d[k * 3 + band]; if (v < lo) lo = v; if (v > hi) hi = v; }
+          const r = Math.max(8, hi - lo);
+          for (let k = 0; k < m; k++) d[k * 3 + band] = Math.round(255 * Math.pow((f.d[(i0 + k) * 3 + band] - lo) / r, 1.5));
+        }
+        kpBars(c, { n: m, d }, 0, m, x0, x1, H, false);
+      }
+    }
+    const lx = x0 + (x1 - x0) * KC_CHECK_PRE / (KC_CHECK_PRE + KC_CHECK_POST);
+    c.fillStyle = 'rgba(255,115,20,.95)'; c.fillRect(Math.round(lx), 0, Math.max(1, dpr), H);
+    c.fillStyle = 'rgba(255,255,255,.75)'; c.font = `600 ${Math.round(9.5 * dpr)}px system-ui, sans-serif`; c.textBaseline = 'top';
+    c.fillText(plTime(one / 1000), x0 + 3 * dpr, 3 * dpr);
+    c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(x1, 0, 2 * dpr, H);
+  }
+  if (!f) { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText(t('keys.grid.checkWait'), 10 * dpr, H / 2); }
+}
 function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   if (!KSEL || KC.path !== KSEL) return;
+  if (KC.grid) kcCheckDraw(false);
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
   // grid: a thin line each beat, a bright one each bar
   if (kcGrid()) {
@@ -388,14 +442,29 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
       if (px > DW) break;
       if (px >= 0) {
         dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH);
-        // the beat's number in the bar (1 2 3 4), when there is room for it
-        if (b.len / span * DW > 16 && b.n) {
-          dc.font = `${b.n === 1 ? 700 : 500} ${Math.round(Math.max(10, DH * .085))}px system-ui, sans-serif`; dc.textBaseline = 'bottom';
-          dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.6)'; dc.fillText(String(b.n), Math.round(px) + 3, DH - 3);
+        // a tag at the bottom of each beat: the bar's number on the "one" (orange), 2 3 4 after it
+        const room = b.len / span * DW;
+        if (b.n && (room > 22 || (b.n === 1 && room * 4 > 34))) {
+          const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), one = b.n === 1;
+          const label = one ? String(Math.floor((b.ms + 1) / (4 * b.len)) + 1) : String(b.n);
+          dc.font = `${one ? 800 : 650} ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
+          const tw = dc.measureText(label).width, bw = tw + fs * .7, bh = fs * 1.35, bx = Math.round(px), by = DH - bh - 2;
+          dc.fillStyle = one ? '#ff7314' : 'rgba(255,255,255,.22)'; dc.fillRect(bx, by, bw, bh);
+          dc.fillStyle = one ? '#000' : 'rgba(255,255,255,.92)'; dc.fillText(label, bx + fs * .35, by + bh / 2 + 1);
         }
       }
       b = kcBeatAt(b.ms + b.len + 1);
     }
+  }
+  // where the play head is: bar and beat (the close zoom may show no beat line at all)
+  const here = kcGrid() && kcBeatAt(atMs);
+  if (here) {
+    const txt = t('keys.grid.here', { bar: Math.floor((here.ms - (here.n - 1) * here.len + 1) / (4 * here.len)) + 1, n: here.n });
+    const fs = Math.round(Math.max(11, Math.min(14, DH * .09)));
+    dc.font = `700 ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
+    const tw = dc.measureText(txt).width, x0 = DW / 2 + 6, y0 = DH - fs * 1.35 - 2 - fs * 1.6;
+    dc.fillStyle = 'rgba(0,0,0,.7)'; dc.fillRect(x0, y0, tw + fs, fs * 1.4);
+    dc.fillStyle = '#ffb27a'; dc.fillText(txt, x0 + fs / 2, y0 + fs * .7 + 1);
   }
   const mark = (ctx, px, h, col, label, top) => {
     ctx.fillStyle = col; ctx.fillRect(Math.round(px), 0, 2, h);
