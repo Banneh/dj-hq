@@ -469,6 +469,14 @@ SoundCloud** (or the same button in the Find dialog): Find all skips it from the
 on and its row shows the mark instead of Find. **⋯ > Look for it on SoundCloud
 again** takes the mark off.
 
+**Duplicates** on the Collection page lists the copies of one recording: the
+same name in another format (a WAV and an AIFF), the same name and length, or
+the very same file under another name. Each copy names the others; the one a
+playlist uses (else the best file) is the one that stays. **Delete unmatched
+copies** deletes the others that no playlist uses, after showing the list, and
+**⋯ > Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
+backups, so Undo puts them back; emptying the backups removes them for good.
+
 If a file's artist or title is wrong (DJ HQ reads them from the file name),
 click **⋯ > Edit artist / title** first; the search and the tags use your
 values.

@@ -421,6 +421,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/assign":   return route(() => core.setAssign(data));
           // "Not on SoundCloud" on a collection file: {file, on}
           case "/api/no-sc":    return route(() => core.setNoSc(data));
+          // delete files no playlist uses (to the backups, with Undo): {files: [name]}
+          case "/api/collection/delete": return idle(() => core.deleteFiles(data));
           // the history of a track (and its file) or a file, and Undo of its lines
           case "/api/history":  return route(async () => core.historyOf(data));
           case "/api/undo":     return route(() => core.historyUndo(data));

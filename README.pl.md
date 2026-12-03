@@ -484,6 +484,15 @@ SoundCloud** (albo tym samym przyciskiem w oknie wyszukiwania): „Znajdź wszys
 odtąd go pomija, a w wierszu zamiast przycisku wyszukiwania widać oznaczenie.
 **⋯ > Szukaj go znów na SoundCloud** zdejmuje oznaczenie.
 
+Filtr **Duplikaty** w Kolekcji pokazuje kopie jednego nagrania: tę samą nazwę
+w innym formacie (WAV i AIFF), tę samą nazwę i długość albo identyczny plik pod
+inną nazwą. Każda kopia wymienia pozostałe; zostaje ta z playlisty, a jeśli
+żadna nie jest w playliście, najlepszy plik. **Usuń niedopasowane kopie** usuwa
+pozostałe, których nie używa żadna playlista (najpierw pokazuje listę), a
+**⋯ > Usuń plik…** usuwa dowolny plik spoza playlist. Usunięte pliki trafiają do
+kopii zapasowych DJ HQ, więc Cofnij je przywraca; opróżnienie kopii usuwa je na
+dobre.
+
 Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
 pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi
 biorą twoje wartości.

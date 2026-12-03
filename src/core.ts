@@ -7,6 +7,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import * as crypto from "crypto";
 import { execFile, ChildProcess } from "child_process";
 import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, copyAfterTag, readKeyInfo, id3Version, infoFields, id3Names, rewriteLosses,
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
@@ -2791,6 +2792,59 @@ function betterFile(a: LocalFile, b: LocalFile, cur?: string, aiffFirst = false)
   return a;
 }
 
+/** sha1 of a file's bytes, kept per size and mtime: only files of one size are ever compared (dupGroups) */
+const HASHES = new Map<string, [number, number, string]>();
+function fileHash(p: string): string | null {
+  try {
+    const st = fs.statSync(p), c = HASHES.get(p);
+    if (c && c[0] === st.size && c[1] === st.mtimeMs) return c[2];
+    const h = crypto.createHash("sha1"), buf = Buffer.alloc(1 << 20), fd = fs.openSync(p, "r");
+    try { for (let n = 0; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n)); }
+    finally { fs.closeSync(fd); }
+    const d = h.digest("hex");
+    HASHES.set(p, [st.size, st.mtimeMs, d]);
+    return d;
+  } catch { return null; }
+}
+/** Copies of one recording in the collection: the same name apart from the format, or the same name as
+ *  the matcher reads it, at one length (sameRecording), or the very same bytes under another name.
+ *  File name -> its group's number, for the files that have a copy only. */
+function dupGroups(files: LocalFile[]): Map<string, number> {
+  const parent = files.map((_, i) => i);
+  const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]));
+  const buckets = new Map<string, number[]>();
+  const put = (k: string, i: number) => { const l = buckets.get(k); if (l) l.push(i); else buckets.set(k, [i]); };
+  files.forEach((f, i) => {
+    put("s:" + stemKey(f.base), i);
+    const n = norm(f.base);
+    if (n) put("n:" + n, i);
+    const size = STATE.dur_cache[f.path]?.[0];
+    if (typeof size === "number" && size > 0) put("b:" + size, i);
+  });
+  for (const [k, l] of buckets) {
+    if (l.length < 2 || l.length > 50) continue;   // a name very many files share says nothing
+    for (let a = 0; a < l.length; a++) for (let b = a + 1; b < l.length; b++) {
+      const x = find(l[a]), y = find(l[b]);
+      if (x === y) continue;
+      const fa = files[l[a]], fb = files[l[b]];
+      const same = k.startsWith("b:")
+        ? Math.abs(fa.dur - fb.dur) <= 1 && (() => { const h = fileHash(fa.path); return !!h && h === fileHash(fb.path); })()
+        : sameRecording(fa, fb);
+      if (same) parent[y] = x;
+    }
+  }
+  const size = new Map<number, number>();
+  files.forEach((_, i) => size.set(find(i), (size.get(find(i)) || 0) + 1));
+  const out = new Map<string, number>(), num = new Map<number, number>();
+  files.forEach((f, i) => {
+    const r = find(i);
+    if ((size.get(r) || 0) < 2) return;
+    if (!num.has(r)) num.set(r, num.size + 1);
+    out.set(f.name, num.get(r)!);
+  });
+  return out;
+}
+
 /** When an auto-match asks for a look ("Check file"): its score is under `score`, the file is
  *  more than `dur` seconds off the track (`durExact` when the name is the track's exactly, after
  *  norm; never for a file the track's own Free DL brought), or a second file or track came within `close`. */
@@ -3132,8 +3186,26 @@ export async function collectionView(): Promise<any> {
              found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null,
              no_sc: !used.length && !!STATE.no_sc?.["x:" + f.path] };
   });
+  // copies of one recording: each row names the others, and which copy stays (the ones a playlist
+  // uses, else the best file of them) when the unmatched copies are deleted
+  const groups = new Map<number, number[]>();
+  const dg = dupGroups(files);
+  files.forEach((f, i) => { const g = dg.get(f.name); if (g !== undefined) { const l = groups.get(g); if (l) l.push(i); else groups.set(g, [i]); } });
+  for (const [g, ix] of groups) {
+    let keep = ix.filter((i) => rows[i].in.length);
+    if (!keep.length) {
+      // of equal files the one without a copy's mark (" (2)", " copy") stays: betterFile keeps the first on a tie
+      const copyMark = (f: LocalFile) => /(\s\(\d{1,2}\)|[\s_-]+copy(\s*\d+)?)$/i.test(stemKey(f.base)) ? 1 : 0;
+      const order = [...ix].sort((a, b) => copyMark(files[a]) - copyMark(files[b]));
+      let best = order[0];
+      for (const i of order.slice(1)) if (betterFile(files[best], files[i]) === files[i]) best = i;
+      keep = [best];
+    }
+    for (const i of ix) (rows[i] as any).dup = { group: g, n: ix.length, keep: keep.includes(i), others: ix.filter((j) => j !== i).map((j) => rows[j].disp) };
+  }
   const coll = collection();
   return {
+    dups: groups.size,
     roots: coll.roots.map((r) => ({ id: r.id, path: r.path, subfolders: !!r.subfolders })),
     folders_away: away,
     files: rows,
@@ -4334,6 +4406,7 @@ async function undoOne(r: HistRef): Promise<void> {
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file));
   else if (u.type === "rename") renameOne(String(u.to), String(u.from));
+  else if (u.type === "deleted") undoDelete(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
 }
@@ -4678,6 +4751,48 @@ export async function setNoSc(data: any): Promise<any> {
   }
   saveState();
   return answerWith(ref);
+}
+
+/** Delete files of the collection no playlist uses ({files: names}): each goes to the backups
+ *  (originals/<lib>/replaced/, which Clean backups empties) with its history line, and Undo puts it
+ *  back where it was. A file a playlist uses is refused; what DJ HQ remembers of a deleted file goes. */
+export async function deleteFiles(data: any): Promise<any> {
+  const lib = requireLib();
+  const names: string[] = (Array.isArray(data.files) ? data.files : [data.file]).filter(Boolean).map(String);
+  if (!names.length) throw appError("bad_request", "no file given");
+  const byName = new Map<string, any>(((await collectionView()).files || []).map((r: any) => [r.name, r]));
+  const undo: HistRef[] = [], errors: string[] = [], error_items: ErrorItem[] = [];
+  let done = 0;
+  for (const n of names) {
+    const r = byName.get(n);
+    try {
+      if (!r || !fs.existsSync(r.path)) throw appError("delete_gone", `${path.basename(n)}: no longer in the collection`, { name: path.basename(n) });
+      if (r.in.length) throw appError("delete_used", `${r.disp}: a playlist uses this file`, { name: r.disp });
+      const p: string = r.path, key = "x:" + p;
+      const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["dl_origin", p]]);
+      const at = replacedName(lib, path.basename(p));
+      backupMove(p, at);
+      delete STATE.found[key]; delete STATE.edits[key];
+      if (STATE.no_sc) delete STATE.no_sc[key];
+      if (STATE.dl_origin) delete STATE.dl_origin[p];
+      delete STATE.dur_cache[p];
+      undo.push(logAction("f:" + n, "delete", { file: r.disp }, { type: "deleted", from: p, at, snap }));
+      done++;
+    } catch (e: any) { errors.push(e.message); error_items.push(errItem(r?.disp || path.basename(n), e)); }
+  }
+  saveState();
+  const view = await buildView();
+  view.delete_report = { done, undo, errors, error_items };
+  return view;
+}
+/** Undo of a delete: the file back where it was, and what DJ HQ remembered of it */
+function undoDelete(u: any): void {
+  const from = String(u.from), at = String(u.at);
+  if (!fs.existsSync(at)) throw appError("undo_file_gone", `${path.basename(at)}: no longer in the backups`, { name: path.basename(at) });
+  if (fs.existsSync(from)) throw appError("undo_taken", `${path.basename(from)}: a file of that name is there again`, { name: path.basename(from) });
+  fs.mkdirSync(path.dirname(from), { recursive: true });
+  backupMove(at, from);
+  putSnap(u.snap as Snap);
 }
 
 const FIND_ALL_CAP = 300;

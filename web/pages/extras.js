@@ -27,7 +27,10 @@ const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' '
   + ' ' + (f.in || []).map(u => u.track + ' ' + u.name).join(' ')).toLowerCase().includes(q);
 const coState = (f, st = CSTATE) => st === 'all' ? true
   : st === 'unmatched' ? f.unmatched
+  : st === 'dups' ? !!f.dup
   : f.tagged === false;
+/** a copy of a recording that a delete of the unmatched copies takes: no playlist uses it, another copy stays */
+const coSpare = f => !!f.dup && !f.dup.keep && !(f.in || []).length;
 /** a file's path inside its collection folder ("Deep/Artist - Title.wav"); disp has the folder's name in front when there are several */
 const coRel = f => { const d = f.disp || f.base || ''; return COLL && COLL.roots.length > 1 ? d.slice(d.indexOf('/') + 1) : d; };
 /** the subfolder a file sits in inside its collection folder ("Deep/2024"), '' at the top */
@@ -141,6 +144,8 @@ function exRow(f, i) {
       <div class="t-meta">
         <div class="t-title"><span title="${esc(f.title)}">${esc(f.title)}</span>${
           f.edited ? `<span class="co-edited" title="${esc(t('tags.editedTip'))}">${esc(t('tags.edited'))}</span>` : ''}${
+          f.dup ? tag(tn('coll.dup.tag', f.dup.n), f.dup.keep ? 'outline' : 'warn', 'copy',
+            t(f.dup.keep ? 'coll.dup.tipKeep' : 'coll.dup.tip', { list: f.dup.others.join(' · ') })) : ''}${
           f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `openCheckNames('check', COLL.files[${i}].name)` }) : ''}${
           undoChip(f.last_undo)}</div>
         <div class="t-sub co-sub">${f.artist ? `<span class="co-artist">${esc(f.artist)}</span>`
@@ -179,6 +184,8 @@ function exMenu(anchor, i) {
     items.push('-', { label: t('extras.menu.unpin', { track: u.track, name: u.name }), icon: 'x', hint: t('extras.menu.unpinHint'), onclick: () => exUnpin(i, u) });
   const rv = revealItem(f.path);
   if (rv) items.push('-', rv);
+  // a file no playlist uses can go (to the backups, with Undo)
+  if (!(f.in || []).length) items.push('-', { label: t('coll.del.menu'), icon: 'trash', hint: t('coll.del.menuHint'), onclick: () => coDelete([f]) });
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(null, f.name, [f.artist, f.title].filter(Boolean).join(' - ') || f.name) });
   showMenu(anchor, items, { align: 'right' });
 }
@@ -270,6 +277,31 @@ async function markNoSc(i, on) {
     if (!same) toast(on ? t('extras.noSc.done', { name: f.title || f.base }) : t('extras.noSc.undone'), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
+/** Delete files no playlist uses, after a look at the list: they go to the backups, and Undo puts them back */
+async function coDelete(fs) {
+  fs = fs.filter(f => f && !(f.in || []).length);
+  if (!fs.length) return;
+  const ok = await dialog({
+    title: th(fs.length === 1 ? 'coll.del.titleOne' : 'coll.del.title', { n: I18N.num(fs.length) }),
+    sub: th('coll.del.sub'),
+    body: `<div class="optlist co-del-list">${fs.map(f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(f.path)}">${esc(f.disp)}</span>${
+      f.dup ? `<span class="fi">${esc(t('coll.del.keeps', { list: f.dup.others.join(' · ') }))}</span>` : ''}</span><span class="dur">${esc(f.dur)}</span></div>`).join('')}</div>`,
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
+           <button class="btn btn-danger" data-a="go">${icon('trash')}${esc(tn('coll.del.go', fs.length))}</button>`,
+    open(dlg, done) { dlg.querySelector('[data-a=go]').onclick = () => done(true); },
+  });
+  if (!ok) return;
+  try {
+    const v = await api('/api/collection/delete', { files: fs.map(f => f.name) });
+    const rep = v.delete_report || {}; delete v.delete_report;
+    DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
+    const errs = rep.error_items || [];
+    if (errs.length) toast(t('coll.del.failed', { n: I18N.num(errs.length), err: errLine(errs[0]) }), true, 0, undoAction(rep.undo));
+    else toast(tn('coll.del.done', rep.done || 0), false, 0, undoAction(rep.undo));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+}
+/** the unmatched copies of the duplicates the list shows now (the search and "In" apply) */
+const coSpares = () => COLL.files.filter(f => coSpare(f) && coMatches(f, Q.trim().toLowerCase()) && coIn(f));
 async function clearFound(i) {
   try {
     const v = await api('/api/found', { file: COLL.files[i].name, track: null });
@@ -376,6 +408,10 @@ PAGES.collection = {
   },
   actions: () => {
     const todo = COLL && !COLL.error ? COLL.files.filter(f => f.unmatched && !f.found && !f.no_sc).length : 0;
+    // on Duplicates: delete the copies no playlist uses, keeping one of each recording
+    const spares = COLL && !COLL.error && CSTATE === 'dups' ? coSpares().length : 0;
+    if (spares) return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? 'disabled' : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
+      + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
       + (todo ? `<button class="btn btn-primary" id="btn-findall" onclick="findAll()" title="${esc(t('extras.findAll.tip'))}">${icon('search')}${esc(t('extras.findAll.button'))}${badge(todo)}</button>` : '');
@@ -386,8 +422,8 @@ PAGES.collection = {
     const q = Q.trim().toLowerCase();
     // the rail's counts follow "In" and the search
     const fs = COLL.files.filter(f => coMatches(f, q) && coIn(f));
-    if (!['all', 'unmatched', 'tags'].includes(CSTATE)) CSTATE = 'all';
-    const st = ['all', 'unmatched', 'tags'].map(k => [k, fs.filter(f => coState(f, k)).length]);
+    if (!['all', 'unmatched', 'tags', 'dups'].includes(CSTATE)) CSTATE = 'all';
+    const st = ['all', 'unmatched', 'tags', 'dups'].map(k => [k, fs.filter(f => coState(f, k)).length]);
     return '<div class="chips co-rail" role="radiogroup">' + st.map(([k, n]) =>
       `<button class="chip${CSTATE === k ? ' on' : ''}" role="radio" aria-checked="${CSTATE === k}" ${n || CSTATE === k ? '' : 'disabled'} onclick="CSTATE='${k}';renderTop()">${esc(t('coll.state.' + k))}<span class="n">${n}</span></button>`).join('')
       + '</div>' + coInButton(q);
@@ -400,6 +436,8 @@ PAGES.collection = {
     if (!COLL.roots.length) return `<div class="table">${emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText'),
       acts: `<button class="btn btn-primary" onclick="go('settings')">${icon('settings')}${esc(t('app.libMenu.settings'))}</button>` })}</div>`;
     const xs = COLL.files.map((f, i) => ({ f, i })).filter(({ f }) => coMatches(f, q) && coFilter(f));
+    // Duplicates: the copies of one recording next to each other, the one that stays first
+    if (CSTATE === 'dups') xs.sort((a, b) => a.f.dup.group - b.f.dup.group || (b.f.dup.keep - a.f.dup.keep));
     const rows = xs.map(({ f, i }) => exRow(f, i)).join('');
     const empty = COLL.files.length
       ? emptyHtml(emptyOf('search', 'tags.empty.noFiles', q ? 'common.tryOtherSearch' : 'tags.empty.filter'))

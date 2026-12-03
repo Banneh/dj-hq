@@ -131,6 +131,9 @@ I18N.add('en', 'err', {
   undo_gone: 'this change can no longer be undone',
   undo_done: 'this change was undone already',
   undo_newer: 'undo the later change of this item first',
+  delete_gone: '{name} is no longer in the collection',
+  delete_used: 'A playlist uses {name}, so it was not deleted',
+  undo_taken: 'A file named {name} is there again, so the deleted one was not put back',
   undo_file_gone: '{name} is no longer in the collection',
   undo_no_backup: 'there is no backup of {name}',
 });

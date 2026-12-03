@@ -130,6 +130,9 @@ I18N.add('pl', 'err', {
   undo_gone: 'tej zmiany nie da się już cofnąć',
   undo_done: 'ta zmiana jest już cofnięta',
   undo_newer: 'najpierw cofnij późniejszą zmianę tej pozycji',
+  delete_gone: '{name} nie ma już w kolekcji',
+  delete_used: 'Plik {name} jest w playliście, więc go nie usunięto',
+  undo_taken: 'Plik o nazwie {name} znów tam jest, więc usuniętego nie przywrócono',
   undo_file_gone: '{name} nie ma już w kolekcji',
   undo_no_backup: 'nie ma kopii zapasowej pliku {name}',
 });
