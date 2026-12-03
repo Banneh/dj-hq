@@ -420,6 +420,7 @@ function openAssign(id) {
     if (r.auto) return applyAssign(id, { file: null }, t('playlist.assign.autoDone'));
     if (r.none) return applyAssign(id, { file: '' }, t('playlist.assign.noneDone'));
     if (r.reject) return rejectFile(id, tr.file);
+    if (r.file === tr.file) return;   // the current match picked again: nothing changes, so no save, toast or Undo
     applyAssign(id, { file: r.file }, t('playlist.assign.fileDone'));
   });
 }

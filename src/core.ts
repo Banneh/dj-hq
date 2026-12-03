@@ -4376,6 +4376,8 @@ export async function setAssign(data: any): Promise<any> {
   }
   // file: name = pin this file to the track, "" = force no file, null = back to auto
   const file = data.file;
+  // the file pinned to this track already: nothing changes, so no history entry and no Undo
+  if (file && STATE.assigned[tid] === file && STATE.by_hand[tid]) return buildView();
   const pairs = trackPairs(tid);
   if (file) for (const k of Object.keys(STATE.assigned)) if (k !== tid && STATE.assigned[k] === file) pairs.push(["assigned", k], ["by_hand", k]);
   const kind = file === null || file === undefined ? "auto" : file ? "pin" : "nofile";
