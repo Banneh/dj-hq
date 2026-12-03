@@ -498,8 +498,8 @@ dobre.
 ### Klucze
 
 Zakładka **Klucze** pokazuje kolekcję z kluczem z tagu każdego pliku obok klucza
-i BPM znalezionych przez Rekordboxa (odczytanych z jego bazy, nic tam nie jest
-zapisywane), więc możesz przejrzeć utwory przeanalizowane przez Rekordboxa i
+i BPM znalezionych przez rekordboxa (odczytanych z jego bazy, nic tam nie jest
+zapisywane), więc możesz przejrzeć utwory przeanalizowane przez rekordboxa i
 sprawdzić je na słuch albo znaleźć klucz pliku, który go nie ma. Wybierz utwór:
 zagra z dużym waveformem (kliknij albo przeciągnij; **Pętla 8 s** powtarza
 fragment, kiedy słuchasz), a pianino ustawi się na jego klucz: bourdon na prymie,

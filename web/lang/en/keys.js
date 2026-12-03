@@ -41,23 +41,25 @@ I18N.add('en', 'keys', {
   },
   saved: 'Key {key} written: {file}',
   same: 'The tag says {key} already',
-  piano: { octave: 'Octave', sustain: 'Sustain', drone: 'Drone', names: 'Names', volume: 'Piano' },
+  piano: { octave: 'Octave', sustain: 'Sustain', sustainTip: 'Notes keep ringing after you let go, as with the sustain pedal down',
+    drone: 'Drone', droneTip: 'A steady tone of the chosen root (and its octave and fifth) under the track. When it is the track’s root it blends in and sounds at rest; a wrong one rubs against the music.',
+    names: 'Names', volume: 'Piano volume' },
   names: {
     pl: 'Cis / H', plTip: 'Polish: C D E F G A H, Cis / Des, B for B flat',
     us: 'C♯ / B', usTip: 'English: C D E F G A B, C♯ / D♭',
     hybrid: 'Cis / B', hybridTip: 'Mixed: English letters (B), Polish sharps and flats (Fis, Des, Bes)',
     both: 'Both', bothTip: 'Polish names with the English ones under them',
   },
-  legend: { prima: 'prima', triad: 'tercja and kwinta of the triad', gama: 'rest of the gama', marked: 'marked by you' },
-  step1: { title: '1. Find the prima', hint: 'Turn the drone on (Q) and step through the notes ([ ]) until one feels like home under the track. Or play it on the keyboard and press Enter.' },
-  step2: { title: '2. Dur or moll?', hint: 'Same prima and kwinta, only the tercja differs. Tap each to hear it over the track: bright is dur, sad is moll.', compare: 'Compare both' },
-  step3: { title: '3. The gama', play: 'Play the gama', pattern: '{key}: steps {steps} (in semitones: 2 is a whole tone, 1 a half tone).' },
+  legend: { prima: 'root', triad: 'third and fifth of the chord', out: 'not in the scale', marked: 'marked by you' },
+  step1: { title: '1. Find the root', hint: 'Turn the drone on (Q) and step through the notes ([ ]) until one feels like home under the track. Or play it on the keyboard and press Enter.' },
+  step2: { title: '2. Major or minor?', hint: 'Same root and fifth, only the third differs. Tap each to hear it over the track: bright is major, sad is minor.', compare: 'Compare both' },
+  step3: { title: '3. The scale', play: 'Play the scale', cadence: 'I – IV – V – I', pattern: '{key}: steps {steps} (in semitones: 2 is a whole tone, 1 a half tone).' },
   marks: {
     title: 'Not sure? Mark the notes that fit',
     hint: 'Play along and press M (or tap below) on every note that sounds right with the track. The keys that hold them all appear on the right.',
     clear: 'Clear marks', none: 'No notes marked yet.', closest: 'No key holds all {n}; the closest:',
   },
-  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> drone</div><div><b>[ ]</b> previous / next prima</div><div><b>Enter</b> last note is the prima</div><div><b>M</b> mark the last note</div><div><b>1 / 2</b> hear dur / moll</div><div><b>Space</b> play / pause the track</div><div><b>← →</b> 10 s back / forward</div>',
+  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> drone</div><div><b>[ ]</b> previous / next root</div><div><b>Enter</b> last note is the root</div><div><b>M</b> mark the last note</div><div><b>1 / 2</b> hear major / minor</div><div><b>Space</b> play / pause the track</div><div><b>← →</b> 10 s back / forward</div>',
 });
 I18N.add('en', 'app', { nav: { keys: 'Keys' } });
 I18N.add('en', 'settings', {

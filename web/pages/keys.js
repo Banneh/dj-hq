@@ -27,8 +27,8 @@ const K_MAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 1
 const K_LO = 36, K_HI = 84;
 const kIsB = m => [1, 3, 6, 8, 10].includes(m % 12);
 
-/** the naming chosen in Settings: pl | us | hybrid | both */
-const kNames = () => (KEYS && KEYS.names) || (DATA && DATA.settings && DATA.settings.key_names) || 'both';
+/** the naming chosen in Settings: pl | us | hybrid | both; none chosen: the UI's language */
+const kNames = () => (KEYS && KEYS.names) || (DATA && DATA.settings && DATA.settings.key_names) || (I18N.lang === 'pl' ? 'pl' : 'us');
 /** the style the main name is in (both: Polish, with the US one beside it) */
 const kStyle = () => ({ us: 'us', hybrid: 'hy' })[kNames()] || 'pl';
 function kSp(li, acc, style) {
@@ -202,15 +202,14 @@ function kpBuild() {
     <div class="kp-case">
       <div class="kp-bar">
         <span class="kp-pill">${esc(t('keys.piano.octave'))} <b id="kp-oct">C3</b>
-          <button class="kp-dk" id="kp-od">Z −</button><button class="kp-dk" id="kp-ou">X +</button></span>
-        <button class="kp-dk" id="kp-sus">${esc(t('keys.piano.sustain'))} (Tab)</button>
-        <button class="kp-dk" id="kp-drone">${esc(t('keys.piano.drone'))} (Q)</button>
-        <span class="kp-pill">${esc(t('keys.piano.names'))} <span class="kp-seg" id="kp-ntb">${['pl', 'us', 'hybrid', 'both'].map(n => `<button class="kp-dk" data-nt="${n}" title="${esc(t('keys.names.' + n + 'Tip'))}">${esc(t('keys.names.' + n))}</button>`).join('')}</span></span>
+          <button class="btn btn-sm" id="kp-od">Z −</button><button class="btn btn-sm" id="kp-ou">X +</button></span>
+        <button class="btn btn-sm" id="kp-sus" title="${esc(t('keys.piano.sustainTip'))}">${esc(t('keys.piano.sustain'))} (Tab)</button>
+        <button class="btn btn-sm" id="kp-drone" title="${esc(t('keys.piano.droneTip'))}">${esc(t('keys.piano.drone'))} (Q)</button>
+        <span class="kp-pill">${esc(t('keys.piano.names'))} <span class="seg kp-seg" id="kp-ntb">${['pl', 'us', 'hybrid', 'both'].map(n => `<button data-nt="${n}" title="${esc(t('keys.names.' + n + 'Tip'))}">${esc(t('keys.names.' + n))}</button>`).join('')}</span></span>
         <span class="kp-pill">${esc(t('keys.piano.volume'))} <input id="kp-vol" type="range" min="0" max="1" step="0.01" value="${KP.vol}"></span>
-        <span class="kp-felt" aria-hidden="true"></span>
       </div>
       <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb"><div class="kp-win" id="kp-win"></div></div></div>
-      <div class="kp-legend"><span><i style="background:#c8323a"></i>${esc(t('keys.legend.prima'))}</span><span><i style="background:#5f8be0"></i>${esc(t('keys.legend.triad'))}</span><span><i style="background:#f6d9d6"></i>${esc(t('keys.legend.gama'))}</span><span><i style="background:#e0a93a;border-radius:50%"></i>${esc(t('keys.legend.marked'))}</span></div>
+      <div class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-out"></i>${esc(t('keys.legend.out'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></div>
     </div>
     <div class="kp-grid">
       <section class="card kp-panel"><h3>${esc(t('keys.step1.title'))}</h3><p class="faint">${esc(t('keys.step1.hint'))}</p>
@@ -220,7 +219,7 @@ function kpBuild() {
         <div class="kp-row2"><button class="btn btn-sm" id="kp-cmp">${esc(t('keys.step2.compare'))}</button></div></section>
       <section class="card kp-panel"><h3>${esc(t('keys.step3.title'))}</h3><p class="faint" id="kp-pat"></p>
         <div class="kp-gama" id="kp-gama"></div>
-        <div class="kp-row2"><button class="btn btn-sm" id="kp-scale">${esc(t('keys.step3.play'))}</button><button class="btn btn-sm" id="kp-cad">T – S – D – T</button></div>
+        <div class="kp-row2"><button class="btn btn-sm" id="kp-scale">${esc(t('keys.step3.play'))}</button><button class="btn btn-sm" id="kp-cad">${esc(t('keys.step3.cadence'))}</button></div>
         <div class="kp-chords" id="kp-chords"></div></section>
     </div>
     <section class="card kp-panel kp-helper">
@@ -499,7 +498,7 @@ function kpKeyLabel(m) {
     return n === 'both' ? main + '<i class="u">' + K_SH.us[pc] + '</i><i class="u">' + K_FL.us[pc] + '</i>' : main;
   }
   let s = (st === 'pl' ? K_WH.pl : K_WH.us)[pc];
-  if (n === 'both' && K_WH.pl[pc] !== K_WH.us[pc]) s += '<br><small class="u">' + K_WH.us[pc] + ' (US)</small>';
+  if (n === 'both' && K_WH.pl[pc] !== K_WH.us[pc]) s += '<br><small class="u">' + K_WH.us[pc] + '</small>';
   if (pc === 0) s += '<br><small>' + o + '</small>';
   return s;
 }
@@ -511,7 +510,7 @@ function kpPaint() {
   const pcBtn = p => kPc(p) + (n === 'both' && kPc(p, 'pl') !== kPc(p, 'us') ? `<small class="us">${kPc(p, 'us')}</small>` : '');
   q('#kp-roots').innerHTML = [...Array(12).keys()].map(p => `<button class="${p === KP.root ? 'sel' : ''}">${pcBtn(p)}</button>`).join('');
   q('#kp-marks').innerHTML = [...Array(12).keys()].map(p => `<button class="${KP.marks.has(p) ? 'mk' : ''}">${pcBtn(p)}</button>`).join('');
-  [...q('#kp-ntb').children].forEach(b => b.classList.toggle('sel', b.dataset.nt === n));
+  [...q('#kp-ntb').children].forEach(b => b.classList.toggle('on', b.dataset.nt === n));
   for (let m = K_LO; m <= K_HI; m++) {
     const e = KP.keys[m], pc = m % 12;
     e.querySelector('.k').innerHTML = kpKeyLabel(m);

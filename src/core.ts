@@ -5014,8 +5014,9 @@ export async function findAll(): Promise<any> {
 // ---------------- the Keys page: find a track's key by ear, check rekordbox's, write it into the tag ----------------
 
 export const keyFormat = (): KeyFormat => KEY_FORMATS.includes(STATE.settings?.key_format as KeyFormat) ? STATE.settings!.key_format! : "camelot";
-export const keyNames = (): "pl" | "us" | "hybrid" | "both" =>
-  (["pl", "us", "hybrid", "both"] as const).find((x) => x === STATE.settings?.key_names) || "both";
+/** the note names chosen in Settings, or null: the page then names them in the UI's language */
+export const keyNames = (): "pl" | "us" | "hybrid" | "both" | null =>
+  (["pl", "us", "hybrid", "both"] as const).find((x) => x === STATE.settings?.key_names) || null;
 /** a path as rekordbox's FolderPath is compared with it (Windows: no case, one kind of slash) */
 export const rbPathKey = (p: string) => process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p);
 
