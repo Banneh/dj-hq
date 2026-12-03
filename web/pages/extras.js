@@ -181,18 +181,18 @@ async function saveExtra(i) {
   const file = COLL.files[i].name;
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();
   EDIT_ID = null;
-  try { DATA = await api('/api/edit', { file, artist, title }); await loadCollection({ quiet: true }); render(); toast(t('tags.saved')); }
+  try { const v = await api('/api/edit', { file, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function exSwap(i) {
   const f = COLL.files[i]; if (!f) return;
-  try { DATA = await api('/api/edit', { file: f.name, artist: f.title, title: f.artist }); await loadCollection({ quiet: true }); render(); toast(t('tags.swapped')); }
+  try { const v = await api('/api/edit', { file: f.name, artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function resetExtra(i) {
   const file = COLL.files[i].name;
   EDIT_ID = null;
-  try { DATA = await api('/api/edit', { file, artist: '', title: '' }); await loadCollection({ quiet: true }); render(); toast(t('extras.resetDone')); }
+  try { const v = await api('/api/edit', { file, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 
@@ -242,18 +242,19 @@ function openFind(i) {
   }).then(async c => {
     if (!c) return;
     try {
-      DATA = await api('/api/found', { file: f.name, track: c });
+      const v = await api('/api/found', { file: f.name, track: c }), same = v.unchanged; delete v.unchanged; delete v.undo_ref;
+      DATA = v;
       await loadCollection({ quiet: true });
       render(); inboxChanged();
-      toast(c.in_playlist ? t('extras.find.matched', { num: c.in_playlist }) : t('extras.find.found'));
+      if (!same) toast(c.in_playlist ? t('extras.find.matched', { num: c.in_playlist }) : t('extras.find.found'));
     } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
   });
 }
 async function clearFound(i) {
   try {
     const v = await api('/api/found', { file: COLL.files[i].name, track: null });
-    const ref = v.undo_ref; delete v.undo_ref;
-    DATA = v; await loadCollection({ quiet: true }); render(); toast(t('extras.forgotten'), false, 0, undoAction(ref)); inboxChanged();
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
+    DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.forgotten'), false, 0, undoAction(ref)); inboxChanged();
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 /** take a file off the playlist track it was matched to ("Not this file" for that track): the file
@@ -262,9 +263,9 @@ async function exUnpin(i, u) {
   const f = COLL && COLL.files[i]; if (!f) return;
   try {
     const v = await api('/api/assign', { id: u.id, reject: f.name });
-    const ref = v.undo_ref; delete v.undo_ref;
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
-    toast(t('extras.unpinned', { track: u.track }), false, 0, undoAction(ref));
+    if (!same) toast(t('extras.unpinned', { track: u.track }), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function findAll() {

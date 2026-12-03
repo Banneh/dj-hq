@@ -284,9 +284,9 @@ function statusMenu(anchor, id) {
 async function applyStatus(id, status) {
   try {
     const v = await api('/api/override', { id, status });
-    const ref = v.undo_ref; delete v.undo_ref;
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render(); inboxChanged();
-    toast(t('common.history.statusDone'), false, 0, undoAction(ref));
+    if (!same) toast(t('common.history.statusDone'), false, 0, undoAction(ref));   // the status it had already: nothing to say
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 function rowMenu(anchor, id, withStatus) {
@@ -339,8 +339,8 @@ async function bandcampReject(id) {
 /* ---------- inline edit ---------- */
 async function editWithUndo(body, msg) {
   const v = await api('/api/edit', body);
-  const ref = v.undo_ref; delete v.undo_ref;
-  DATA = v; render(); toast(msg, false, 0, undoAction(ref));
+  const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
+  DATA = v; render(); if (!same) toast(msg, false, 0, undoAction(ref));   // the same name saved: nothing changed
 }
 async function saveEdit(id) {
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();
@@ -364,9 +364,9 @@ async function resetEdit(id) {
 async function applyAssign(id, body, msg) {
   try {
     const v = await api('/api/assign', { id, ...body });
-    const ref = v.undo_ref; delete v.undo_ref;
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render(); inboxChanged();
-    toast(msg, false, 0, undoAction(ref));
+    if (!same) toast(msg, false, 0, undoAction(ref));   // changed nothing: no toast, no Undo
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 const rejectFile = (id, file) => applyAssign(id, { reject: file }, t('playlist.assign.rejectDone'));

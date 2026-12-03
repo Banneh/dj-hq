@@ -485,9 +485,9 @@ async function openRename(keys) {
 async function markDlDead(id, url, dead = true) {
   try {
     const v = await api('/api/dl-dead', { id, url, dead });
-    const ref = v.undo_ref; delete v.undo_ref;
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render();
-    toast(t(dead ? 'common.dlDead.done' : 'common.dlDead.alive'), false, 0, undoAction(ref));
+    if (!same) toast(t(dead ? 'common.dlDead.done' : 'common.dlDead.alive'), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 

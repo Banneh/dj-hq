@@ -61,7 +61,7 @@ async function cfSave(body, stayIfNew) {
   cf.busy = true; cfRender();
   try {
     const v = await api('/api/assign', { id: r.id, ...body });
-    delete v.undo_ref;
+    delete v.undo_ref; delete v.unchanged;
     DATA = v; inboxChanged();
     if (cf !== CF) { render(); return; }
     cf.busy = false;

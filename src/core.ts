@@ -4167,15 +4167,17 @@ export async function setDevice(device: string): Promise<any> {
 export async function setOverride(data: any): Promise<any> {
   const tid = String(data.id), status = data.status;
   const ref = logSnap("t:" + tid, "status_" + (["have", "missing", "na"].includes(status) ? status : "auto"), {}, snapOf(trackPairs(tid)));
+  const wasNa = STATE.na[tid];
   delete STATE.overrides[tid];
   delete STATE.na[tid];
   if (status === "have" || status === "missing") STATE.overrides[tid] = status;
   else if (status === "na") { // hidden from Missing until its links change
     const t = activeLib()?.playlist?.tracks.find((x) => String(x.id) === tid);
-    STATE.na[tid] = { sig: linksSig(t ? trackLinks(t) : []), at: Date.now() };
+    const sig = linksSig(t ? trackLinks(t) : []);
+    STATE.na[tid] = wasNa && wasNa.sig === sig ? wasNa : { sig, at: Date.now() };   // N/A already: as it was
   }
   saveState();
-  return { ...(await buildView()), undo_ref: ref };
+  return answerWith(ref);
 }
 
 // ---------------- history: the last actions per track and per file, and their Undo ----------------
@@ -4227,6 +4229,37 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
 let histSave: ReturnType<typeof setTimeout> | null = null;
 const logSnap = (key: string, kind: string, vars: Record<string, string | number>, snap: Snap) =>
   logAction(key, kind, vars, { type: "snap", snap });
+/** the same value, whatever the order of an object's keys */
+function sameValue(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => k in b && sameValue(a[k], b[k]));
+}
+/** An action whose records are as they were before it (the file it had picked again, the same name
+ *  saved, a status it had already…) changed nothing: its history line goes, so it offers no Undo.
+ *  Called after the change and before the view is built, so no row shows that Undo either. */
+function keptRef(ref: HistRef | null): HistRef | null {
+  if (!ref) return null;
+  const list = STATE.history?.[ref.key];
+  const i = list ? list.findIndex((e) => e.at === ref.at) : -1;
+  const e = i >= 0 ? list![i] : null;
+  if (!e || e.undo?.type !== "snap") return ref;
+  const same = (e.undo.snap as Snap).every(([m, k, v]) => {
+    const map = (STATE as any)[m] || {};
+    return sameValue(k in map ? map[k] : null, v);
+  });
+  if (!same) return ref;
+  list!.splice(i, 1);
+  if (!list!.length) delete STATE.history![ref.key];
+  saveState();
+  return null;
+}
+/** the answer of an action with a history line: the view, and its Undo, or `unchanged` when it changed nothing */
+async function answerWith(ref: HistRef | null): Promise<any> {
+  const r = keptRef(ref);
+  return { ...(await buildView()), ...(r ? { undo_ref: r } : { unchanged: true }) };
+}
 
 /** the change a row offers Undo for right on it: the newest one of these items (a track and its
  *  file) that can be undone now, made in the last day. Runs over many files (tags, cover art,
@@ -4343,14 +4376,14 @@ export async function setDlDead(data: any): Promise<any> {
     const urls = cur.filter((u) => u !== url);
     if (urls.length) dead[tid] = { urls, at: dead[tid].at }; else delete dead[tid];
   } else {
-    dead[tid] = { urls: [...new Set([...cur, url])], at: Date.now() };
+    dead[tid] = { urls: [...new Set([...cur, url])], at: cur.includes(url) ? dead[tid].at : Date.now() };   // marked already: as it was
     // not found on Bandcamp before: look again now, not after the days from Settings
     const b = STATE.bandcamp?.[tid];
     if (b && !b.url) b.at = 0;
   }
   const ref = logSnap("t:" + tid, data.dead === false ? "dl_alive" : "dl_dead", { host: link.host }, snap);
   saveState();
-  return { ...(await buildView()), undo_ref: ref };
+  return answerWith(ref);
 }
 
 export async function setAssign(data: any): Promise<any> {
@@ -4360,7 +4393,7 @@ export async function setAssign(data: any): Promise<any> {
     const ref = logSnap("t:" + tid, "confirm", { file: collDisplay(data.confirm) }, snapOf(trackPairs(tid)));
     STATE.match_ok[tid] = data.confirm;
     saveState();
-    return { ...(await buildView()), undo_ref: ref };
+    return answerWith(ref);
   }
   // reject: file = "Not this file": the auto-match never gives this file to this track again;
   // a pin of that file to it goes too, and the track looks for another file by itself
@@ -4372,20 +4405,20 @@ export async function setAssign(data: any): Promise<any> {
     if (STATE.match_ok[tid] === f) delete STATE.match_ok[tid];
     if (STATE.overrides[tid] === "have") delete STATE.overrides[tid];
     saveState();
-    return { ...(await buildView()), undo_ref: ref };
+    return answerWith(ref);
   }
   // file: name = pin this file to the track, "" = force no file, null = back to auto
   const file = data.file;
   // the file pinned to this track already: nothing changes, so no history entry and no Undo
-  if (file && STATE.assigned[tid] === file && STATE.by_hand[tid]) return buildView();
+  if (file && STATE.assigned[tid] === file && STATE.by_hand[tid]) return { ...(await buildView()), unchanged: true };
   const pairs = trackPairs(tid);
   if (file) for (const k of Object.keys(STATE.assigned)) if (k !== tid && STATE.assigned[k] === file) pairs.push(["assigned", k], ["by_hand", k]);
   const kind = file === null || file === undefined ? "auto" : file ? "pin" : "nofile";
   const ref = logSnap("t:" + tid, kind, file ? { file: collDisplay(file) } : {}, snapOf(pairs));
-  const view = await assignFile(tid, file);
-  return { ...view, undo_ref: ref };
+  assignFile(tid, file);
+  return answerWith(ref);
 }
-async function assignFile(tid: string, file: any): Promise<any> {
+function assignFile(tid: string, file: any): void {
   if (file === null || file === undefined) {
     delete STATE.assigned[tid]; delete STATE.by_hand[tid];
   } else {
@@ -4403,7 +4436,6 @@ async function assignFile(tid: string, file: any): Promise<any> {
     delete STATE.na[tid];
   }
   saveState();
-  return buildView();
 }
 
 // ---------------- file names: one pattern for the playlist's files ----------------
@@ -4607,14 +4639,14 @@ export async function setFound(data: any): Promise<any> {
     const was = STATE.found[key];
     const ref = was ? logSnap(fkey, "found_forget", { name: `${was.user} - ${was.title}` }, snapOf([["found", key]])) : null;
     delete STATE.found[key]; saveState();
-    return { ...(await buildView()), ...(ref ? { undo_ref: ref } : {}) };
+    return answerWith(ref);
   }
   if ((lib.playlist?.tracks || []).some((p) => p.id === t.id)) { delete STATE.found[key]; return setAssign({ id: t.id, file: data.file }); }
   const ref = logSnap(fkey, "found", { name: `${t.user || ""} - ${t.title || ""}` }, snapOf([["found", key]]));
   STATE.found[key] = { id: Number(t.id), url: String(t.url), title: String(t.title || ""),
                        user: String(t.user || ""), dur: Number(t.dur) || 0 };
   saveState();
-  return { ...(await buildView()), undo_ref: ref };
+  return answerWith(ref);
 }
 
 const FIND_ALL_CAP = 300;
@@ -5128,6 +5160,12 @@ export async function setEdit(data: any): Promise<any> {
   const lib = requireLib();
   const key = data.file ? "x:" + libPath(lib, String(data.file)) : String(data.id);
   const a = (data.artist || "").trim(), ti = (data.title || "").trim();
+  if (!data.confirm && (a || ti)) {
+    // the name on screen saved as it is: nothing changes, and no hand edit that only repeats it
+    const v = await buildView(lib);
+    const r = data.file ? (v.extras || []).find((x: any) => x.name === String(data.file)) : (v.tracks || []).find((x: any) => String(x.id) === key);
+    if (r && (r.artist || "") === a && (r.title || "") === ti) return { ...v, unchanged: true };
+  }
   const ref = logSnap(data.file ? "f:" + String(data.file) : "t:" + key,
     data.confirm ? "name_ok" : a || ti ? "name" : "name_reset", a || ti ? { artist: a, title: ti } : {}, snapOf([["edits", key]]));
   if (data.confirm) {
@@ -5145,7 +5183,7 @@ export async function setEdit(data: any): Promise<any> {
   } else if (a || ti) STATE.edits[key] = { artist: a, title: ti };
   else delete STATE.edits[key];
   saveState();
-  return { ...(await buildView()), undo_ref: ref };
+  return answerWith(ref);
 }
 
 /** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
