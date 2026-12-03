@@ -7,7 +7,6 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import * as crypto from "crypto";
 import { execFile, ChildProcess } from "child_process";
 import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, copyAfterTag, readKeyInfo, id3Version, infoFields, id3Names, rewriteLosses,
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
@@ -2792,64 +2791,157 @@ function betterFile(a: LocalFile, b: LocalFile, cur?: string, aiffFirst = false)
   return a;
 }
 
-/** sha1 of a file's bytes, kept per size and mtime: only files of one size are ever compared (dupGroups) */
-const HASHES = new Map<string, [number, number, string]>();
-function fileHash(p: string): string | null {
-  try {
-    const st = fs.statSync(p), c = HASHES.get(p);
-    if (c && c[0] === st.size && c[1] === st.mtimeMs) return c[2];
-    const h = crypto.createHash("sha1"), buf = Buffer.alloc(1 << 20), fd = fs.openSync(p, "r");
-    try { for (let n = 0; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n)); }
-    finally { fs.closeSync(fd); }
-    const d = h.digest("hex");
-    HASHES.set(p, [st.size, st.mtimeMs, d]);
-    return d;
-  } catch { return null; }
-}
 /** a copy's mark at the end of a file name: " (2)", " copy", "-copy 3" (a year such as "(2024)" is not one) */
 const COPY_MARK = /(\s\(\d{1,2}\)|[\s_-]+copy(\s*\d+)?)$/i;
-/** Copies of one recording in the collection: the same name apart from the format, or apart from a
- *  copy's mark (" (5)", " copy") at one length, or the same name as
- *  the matcher reads it, at one length (sameRecording), or the very same bytes under another name.
- *  File name -> its group's number, for the files that have a copy only. */
-function dupGroups(files: LocalFile[]): Map<string, number> {
+
+// ---------------- duplicates: the same audio, whatever the name, tags or format ----------------
+// A file's fingerprint: three 15 s windows (at 25, 50 and 75 % of it), each as the loudness of three
+// bands (bass, middle, top) over 100 ms every 50 ms (overlapping, so a lossy file's few ms of encoder
+// delay barely count). Two files of one length (within 1 s) whose windows line up within 2 s with a
+// correlation of FP_SAME or more are copies of one recording. Measured on a real collection of 538
+// files: copies under other names and tags 0.998-1, a 128 kbps MP3 of an AIFF 0.85-0.93, the closest
+// two different tracks 0.47.
+const FP_SR = 16000, FP_FRAME = FP_SR / 20, FP_WIN = 15, FP_LAG = 40, FP_SAME = 0.75;
+type Fingerprint = Uint8Array[][];   // [window][band] -> one byte per 50 ms frame
+const FP = new Map<string, { size: number; mtime: number; fp: Fingerprint }>();
+let FP_LOADED = false, FP_SAVE: ReturnType<typeof setTimeout> | null = null;
+const fpFile = () => path.join(DATA_DIR, "fingerprints.json");
+function fpLoad(): void {
+  if (FP_LOADED) return;
+  FP_LOADED = true;
+  try {
+    const j = JSON.parse(fs.readFileSync(fpFile(), "utf8"));
+    for (const [p, v] of Object.entries<any>(j))
+      FP.set(p, { size: v.size, mtime: v.mtime, fp: v.fp.map((w: string[]) => w.map((b) => new Uint8Array(Buffer.from(b, "base64")))) });
+  } catch { /* none yet */ }
+}
+function fpSaveSoon(): void {
+  if (FP_SAVE) return;
+  FP_SAVE = setTimeout(() => {
+    FP_SAVE = null;
+    const j: Record<string, any> = {};
+    for (const [p, v] of FP) j[p] = { size: v.size, mtime: v.mtime, fp: v.fp.map((w) => w.map((b) => Buffer.from(b).toString("base64"))) };
+    try { fs.writeFileSync(fpFile(), JSON.stringify(j)); } catch { /* computed again next time */ }
+  }, 2000);
+  FP_SAVE.unref?.();
+}
+/** the fingerprint kept for a file as it is now (same size and mtime), else null */
+function fpOf(p: string): Fingerprint | null {
+  fpLoad();
+  const c = FP.get(p);
+  if (!c) return null;
+  try { const st = fs.statSync(p); if (st.size === c.size && Math.floor(st.mtimeMs) === c.mtime) return c.fp; } catch { /* gone */ }
+  return null;
+}
+/** ffmpeg's raw output (the decoded PCM) */
+function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
+      CHILDREN.delete(child);
+      resolve(Buffer.isBuffer(out) ? out : Buffer.alloc(0));
+    });
+    CHILDREN.add(child);
+  });
+}
+async function fingerprintFile(p: string, dur: number): Promise<void> {
+  const st = fs.statSync(p);
+  const lp = (x: Float32Array, fc: number) => {
+    const a = 1 - Math.exp(-2 * Math.PI * fc / FP_SR), y = new Float32Array(x.length);
+    let v = 0;
+    for (let i = 0; i < x.length; i++) { v += a * (x[i] - v); y[i] = v; }
+    return y;
+  };
+  const fp: Fingerprint = [];
+  for (const at of [0.25, 0.5, 0.75].map((x) => Math.max(0, dur * x - FP_WIN / 2))) {
+    const raw = await runRaw(["-v", "error", "-nostdin", "-ss", at.toFixed(2), "-t", String(FP_WIN), "-i", p, "-map", "0:a:0",
+      "-ac", "1", "-ar", String(FP_SR), "-f", "s16le", "-"], 60000);
+    const n0 = Math.floor(raw.length / 2), x = new Float32Array(n0);
+    for (let i = 0; i < n0; i++) x[i] = raw.readInt16LE(i * 2);
+    const low = lp(lp(x, 150), 150), l300 = lp(x, 300), l2k = lp(x, 2000), l3k = lp(x, 3000);
+    const n = Math.max(0, Math.floor(n0 / FP_FRAME) - 1), bands = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
+    for (let k = 0; k < n; k++) {
+      let eL = 0, eM = 0, eH = 0;
+      for (let j = k * FP_FRAME; j < (k + 2) * FP_FRAME; j++) {   // 100 ms, every 50 ms
+        const m = l2k[j] - l300[j], h = x[j] - l3k[j];
+        eL += low[j] * low[j]; eM += m * m; eH += h * h;
+      }
+      [eL, eM, eH].forEach((e, ch) => { bands[ch][k] = Math.min(255, Math.round(25 * Math.log10(1 + e / FP_FRAME))); });
+    }
+    fp.push(bands);
+  }
+  FP.set(p, { size: st.size, mtime: Math.floor(st.mtimeMs), fp });
+  fpSaveSoon();
+}
+function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
+  let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+  for (let i = 0; i < a.length; i++) {
+    const j = i + lag;
+    if (j < 0 || j >= b.length) continue;
+    const x = a[i], y = b[j];
+    n++; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y;
+  }
+  if (n < 50) return 0;
+  const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+  return va <= 1e-9 || vb <= 1e-9 ? 0 : (sab - sa * sb / n) / Math.sqrt(va * vb);
+}
+/** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
+function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
+  let worst = 1;
+  for (let w = 0; w < 3; w++) {
+    let best = -1;
+    for (let lag = -FP_LAG; lag <= FP_LAG; lag++)
+      best = Math.max(best, (fpCorr(A[w][0], B[w][0], lag) + fpCorr(A[w][1], B[w][1], lag) + fpCorr(A[w][2], B[w][2], lag)) / 3);
+    worst = Math.min(worst, best);
+  }
+  return worst;
+}
+const FP_PAIRS = new Map<string, number>();   // "a|size|mtime b|size|mtime" -> similarity
+/** Fingerprint the files that need one, a few at a time, while the collection is shown (DUP_JOB counts them). */
+export const DUP_JOB = { running: false, done: 0, total: 0 };
+function fpQueue(todo: LocalFile[]): void {
+  if (DUP_JOB.running || !todo.length) return;
+  Object.assign(DUP_JOB, { running: true, done: 0, total: todo.length });
+  const list = [...todo];
+  const worker = async () => {
+    for (let f = list.shift(); f; f = list.shift()) {
+      try { await fingerprintFile(f.path, f.dur); } catch { /* unreadable: left out */ }
+      DUP_JOB.done++;
+    }
+  };
+  Promise.all([worker(), worker(), worker()]).finally(() => { DUP_JOB.running = false; });
+}
+/** Copies of one recording in the collection, by their audio alone: files of one length (within 1 s)
+ *  with matching fingerprints. File name -> its group's number, for the files that have a copy; and
+ *  how many files still wait for a fingerprint (they are being made in the background). */
+function dupGroups(files: LocalFile[]): { groups: Map<string, number>; pending: number } {
+  const order = files.map((_, i) => i).filter((i) => files[i].dur > 20).sort((a, b) => files[a].dur - files[b].dur);
+  const pairs: [number, number][] = [];
+  for (let x = 0; x < order.length; x++)
+    for (let y = x + 1; y < order.length && files[order[y]].dur - files[order[x]].dur <= 1; y++) pairs.push([order[x], order[y]]);
+  const need = new Set<number>();
+  for (const [a, b] of pairs) { if (!fpOf(files[a].path)) need.add(a); if (!fpOf(files[b].path)) need.add(b); }
+  if (need.size) fpQueue([...need].map((i) => files[i]));
   const parent = files.map((_, i) => i);
   const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]));
-  const buckets = new Map<string, number[]>();
-  const put = (k: string, i: number) => { const l = buckets.get(k); if (l) l.push(i); else buckets.set(k, [i]); };
-  files.forEach((f, i) => {
-    put("s:" + stemKey(f.base), i);
-    const bare = stemKey(f.base).replace(COPY_MARK, "");
-    if (bare && bare !== stemKey(f.base)) put("c:" + bare, i);   // a marked copy joins the unmarked name's bucket
-    else put("c:" + stemKey(f.base), i);
-    const n = norm(f.base);
-    if (n) put("n:" + n, i);
-    const size = STATE.dur_cache[f.path]?.[0];
-    if (typeof size === "number" && size > 0) put("b:" + size, i);
-  });
-  for (const [k, l] of buckets) {
-    if (l.length < 2 || l.length > 50) continue;   // a name very many files share says nothing
-    for (let a = 0; a < l.length; a++) for (let b = a + 1; b < l.length; b++) {
-      const x = find(l[a]), y = find(l[b]);
-      if (x === y) continue;
-      const fa = files[l[a]], fb = files[l[b]];
-      const same = k.startsWith("c:") ? Math.abs(fa.dur - fb.dur) <= 1 && !!fa.dur
-        : k.startsWith("b:")
-        ? Math.abs(fa.dur - fb.dur) <= 1 && (() => { const h = fileHash(fa.path); return !!h && h === fileHash(fb.path); })()
-        : sameRecording(fa, fb);
-      if (same) parent[y] = x;
-    }
+  for (const [a, b] of pairs) {
+    const A = fpOf(files[a].path), B = fpOf(files[b].path);
+    if (!A || !B) continue;
+    const ca = FP.get(files[a].path)!, cb = FP.get(files[b].path)!;
+    const key = `${files[a].path}|${ca.size}|${ca.mtime} ${files[b].path}|${cb.size}|${cb.mtime}`;
+    let sim = FP_PAIRS.get(key);
+    if (sim === undefined) { sim = fpSimilarity(A, B); FP_PAIRS.set(key, sim); }
+    if (sim >= FP_SAME) { const x = find(a), y = find(b); if (x !== y) parent[y] = x; }
   }
   const size = new Map<number, number>();
   files.forEach((_, i) => size.set(find(i), (size.get(find(i)) || 0) + 1));
-  const out = new Map<string, number>(), num = new Map<number, number>();
+  const groups = new Map<string, number>(), num = new Map<number, number>();
   files.forEach((f, i) => {
     const r = find(i);
     if ((size.get(r) || 0) < 2) return;
     if (!num.has(r)) num.set(r, num.size + 1);
-    out.set(f.name, num.get(r)!);
+    groups.set(f.name, num.get(r)!);
   });
-  return out;
+  return { groups, pending: need.size };
 }
 
 /** When an auto-match asks for a look ("Check file"): its score is under `score`, the file is
@@ -3196,7 +3288,7 @@ export async function collectionView(): Promise<any> {
   // copies of one recording: each row names the others, and which copy stays (the ones a playlist
   // uses, else the best file of them) when the unmatched copies are deleted
   const groups = new Map<number, number[]>();
-  const dg = dupGroups(files);
+  const { groups: dg, pending: dupsPending } = dupGroups(files);
   files.forEach((f, i) => { const g = dg.get(f.name); if (g !== undefined) { const l = groups.get(g); if (l) l.push(i); else groups.set(g, [i]); } });
   for (const [g, ix] of groups) {
     let keep = ix.filter((i) => rows[i].in.length);
@@ -3213,6 +3305,8 @@ export async function collectionView(): Promise<any> {
   const coll = collection();
   return {
     dups: groups.size,
+    // files still being fingerprinted in the background: the page asks again until none are left
+    dups_pending: dupsPending ? Math.max(1, DUP_JOB.total - DUP_JOB.done) : 0,
     roots: coll.roots.map((r) => ({ id: r.id, path: r.path, subfolders: !!r.subfolders })),
     folders_away: away,
     files: rows,

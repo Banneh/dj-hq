@@ -6,6 +6,7 @@ I18N.add('pl', 'coll', {
     failed: 'Nie udało się odczytać kolekcji',
     files: { one: '<b>{n}</b> plik w kolekcji', few: '<b>{n}</b> pliki w kolekcji', many: '<b>{n}</b> plików w kolekcji', other: '<b>{n}</b> pliku w kolekcji' },
     unmatched: '<b>{n}</b> poza playlistami',
+    dupsPending: 'Szukam duplikatów po dźwięku… zostało {n} plików',
   },
   search: 'Szukaj w kolekcji…',
   rescanTip: 'Przeczytaj foldery kolekcji jeszcze raz',
@@ -13,8 +14,8 @@ I18N.add('pl', 'coll', {
   state: { all: 'Wszystkie', unmatched: 'Bez playlisty', tags: 'Tagi', dups: 'Duplikaty' },
   dup: {
     tag: { one: '{n} kopie', few: '{n} kopie', many: '{n} kopii', other: '{n} kopii' },
-    tip: 'Inna kopia tego nagrania: {list}. Ta nie jest w żadnej playliście, więc „Usuń niedopasowane kopie” ją usunie.',
-    tipKeep: 'Inne kopie tego nagrania: {list}. Ta zostaje.',
+    tip: 'Ten sam dźwięk co: {list}. Ta nie jest w żadnej playliście, więc „Usuń niedopasowane kopie” ją usunie.',
+    tipKeep: 'Ten sam dźwięk co: {list}. Ta kopia zostaje.',
   },
   del: {
     menu: 'Usuń plik…',

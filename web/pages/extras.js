@@ -21,7 +21,11 @@ async function loadCollection({ quiet = false } = {}) {
   catch (e) { COLL = { error: e.message, err: e, files: [], roots: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0 }; }
   COLL_BUSY = false;
   if (PAGE === 'collection') render();
+  // duplicates are found by the files' audio, fingerprinted in the background: ask again until that is done
+  clearTimeout(COLL_DUPS_T);
+  if (COLL && COLL.dups_pending && PAGE === 'collection') COLL_DUPS_T = setTimeout(() => { if (PAGE === 'collection' && !COLL_BUSY) loadCollection({ quiet: true }); }, 3000);
 }
+let COLL_DUPS_T = null;
 
 const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' ' + (f.found ? f.found.user + ' ' + f.found.title : '')
   + ' ' + (f.in || []).map(u => u.track + ' ' + u.name).join(' ')).toLowerCase().includes(q);
@@ -408,6 +412,7 @@ PAGES.collection = {
     if (COLL.error) return th('coll.sub.failed');
     const parts = [tnh('coll.sub.files', COLL.total)];
     if (COLL.unmatched) parts.push(th('coll.sub.unmatched', { n: I18N.num(COLL.unmatched) }));
+    if (COLL.dups_pending) parts.push(th('coll.sub.dupsPending', { n: I18N.num(COLL.dups_pending) }));
     return factsHtml(parts);
   },
   actions: () => {

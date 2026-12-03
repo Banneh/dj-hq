@@ -7,6 +7,7 @@ I18N.add('en', 'coll', {
     failed: 'The collection could not be read',
     files: { one: '<b>{n}</b> file in the collection', other: '<b>{n}</b> files in the collection' },
     unmatched: '<b>{n}</b> in no playlist',
+    dupsPending: 'Listening for duplicates… {n} files left',
   },
   search: 'Search the collection…',
   rescanTip: 'Read the collection folders again',
@@ -14,8 +15,8 @@ I18N.add('en', 'coll', {
   state: { all: 'All', unmatched: 'No playlist', tags: 'Tags', dups: 'Duplicates' },
   dup: {
     tag: { one: '{n} copies', other: '{n} copies' },
-    tip: 'Another copy of this recording: {list}. No playlist uses this one, so Delete unmatched copies takes it.',
-    tipKeep: 'Other copies of this recording: {list}. This is the one that stays.',
+    tip: 'The same audio as: {list}. No playlist uses this one, so Delete unmatched copies takes it.',
+    tipKeep: 'The same audio as: {list}. This is the copy that stays.',
   },
   del: {
     menu: 'Delete file…',

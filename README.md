@@ -469,9 +469,11 @@ SoundCloud** (or the same button in the Find dialog): Find all skips it from the
 on and its row shows the mark instead of Find. **⋯ > Look for it on SoundCloud
 again** takes the mark off.
 
-**Duplicates** on the Collection page lists the copies of one recording: the
-same name in another format (a WAV and an AIFF), the same name and length, or
-the very same file under another name. Each copy names the others; the one a
+**Duplicates** on the Collection page lists the copies of one recording, found
+by their audio, whatever their names, tags or formats: files of one length whose
+sound matches (three short bits of each, compared band by band). The first look
+at a collection fingerprints its files in the background, which takes a while.
+Each copy names the others; the one a
 playlist uses (else the best file) is the one that stays. **Delete unmatched
 copies** deletes the others that no playlist uses, after showing the list, and
 **⋯ > Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
