@@ -413,7 +413,7 @@ async function kpWaveLoad(p) {
     const b = atob(r.bands), u = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     KP.wave = { n: r.n, dur: r.dur, d: u };
-    if (typeof KC !== 'undefined' && KC.path === p) { KC.auto = r.auto || null; kcRender(); }
+    if (typeof KC !== 'undefined' && KC.path === p) { KC.auto = r.auto || null; kcCompare(); kcRender(); }
   } catch (e) { if (KP.wavePath === p) KP.wave = { error: errText(e) }; }
   if (KP.waveBusy === p) KP.waveBusy = '';
   kpWaveFit();

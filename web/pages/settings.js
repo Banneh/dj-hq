@@ -84,6 +84,11 @@ PAGES.settings = {
        <div class="st-path-row st-wide"><span>${esc(t('keys.wstyle.label'))}</span>
          <div class="select-wrap st-select"><select id="st-wstyle" aria-label="${esc(t('keys.wstyle.label'))}" onchange="stSave({ wave_style: this.value }, t('settings.keys.saved')).then(() => { if (typeof KP !== 'undefined') KP.wstyle = this.value; })">${
            ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${(S.wave_style || '3band') === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div></div>
+       <label class="st-switch">
+         <input type="checkbox" id="st-ground" ${S.grid_round !== false ? 'checked' : ''} onchange="stToggleRound(this)">
+         <span class="st-track" aria-hidden="true"></span>
+         <span class="st-lbl"><b>${esc(t('settings.keys.round'))}</b><span>${esc(t('settings.keys.roundHint'))}</span></span>
+       </label>
        <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueView'))}</span>
          <div class="select-wrap st-select"><select id="st-cueview" aria-label="${esc(t('settings.keys.cueView'))}" onchange="stSave({ cue_view: this.value }, t('settings.keys.saved'))">${
            ['color', 'classic'].map(v => `<option value="${v}"${(S.cue_view || 'color') === v ? ' selected' : ''}>${esc(t('keys.cue.view.' + v))}</option>`).join('')}</select></div></div>
@@ -749,4 +754,10 @@ async function stCueColor(reset) {
   const cols = reset ? def : [...document.querySelectorAll('.st-cuecols input[type=color]')].map(x => x.value.toLowerCase());
   await stSave({ cue_colors: cols }, t('settings.keys.saved'));
   if (reset) document.querySelectorAll('.st-cuecols input[type=color]').forEach((x, i) => { x.value = def[i]; });
+}
+
+/** Settings › round the tempo: the detected grids of the open file are asked for again */
+async function stToggleRound(el) {
+  const ok = await stSave({ grid_round: !!el.checked }, t('settings.keys.saved'));
+  if (ok && typeof KP !== 'undefined' && KP.wavePath && typeof KC !== 'undefined') { KC.cmp = null; kpWaveLoad(KP.wavePath); }
 }

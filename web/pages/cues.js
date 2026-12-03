@@ -68,7 +68,10 @@ function kcBeatsFrom(ms, beats) { const b = kcBeatAt(ms); return ms + beats * (b
 async function kcLoad(p) {
   const det = typeof kq === 'function' && kq('#kp-detail');
   if (det && !det._kcDrag) { det._kcDrag = true; kcGridDrag(det); }
-  KC.path = p; KC.cues = []; KC.rb = null; KC.hand = null; KC.loading = true; kcRender();
+  // the waveform's request brings this file's detected grid; until then no grid of the last file
+  KC.path = p; KC.cues = []; KC.rb = null; KC.hand = null; KC.cmp = null;
+  if (KP.wavePath !== p || !KP.wave) KC.auto = null;
+  KC.loading = true; kcRender();
   try {
     const r = await api('/api/track', { path: p });
     if (KC.path !== p) return;
@@ -76,8 +79,25 @@ async function kcLoad(p) {
     KC.cues = r.cues ? r.cues : (r.rb && r.rb.cues || []).map(c => ({ ...c }));
     KC.saved = JSON.stringify(r.cues || []);
   } catch (e) { if (KC.path === p) KC.rb = { error: e.code || 'rb_db_unreadable', cues: [] }; }
-  if (KC.path === p) { KC.loading = false; kcRender(); kpDraw(); }
+  if (KC.path === p) { KC.loading = false; kcCompare(); kcRender(); kpDraw(); }
 }
+/** rekordbox's grid against the one DJ HQ detected: how far apart they are (tempo, and where the
+ *  beats fall in the middle of the track). Which is right is for the ear: no measure here settles it. */
+function kcCompare() {
+  const rb = KC.rb && KC.rb.grid, a = KC.auto;
+  if (!rb || rb.length < 16 || !a) { KC.cmp = null; return; }
+  const mid = rb[Math.floor(rb.length / 2)], len = 60000 / a.bpm;
+  let d = ((mid.ms - a.ms) % len + len) % len; if (d > len / 2) d -= len;   // rekordbox's beat after DJ HQ's: d > 0
+  const db = a.bpm - mid.bpm;
+  KC.cmp = Math.abs(d) >= 8 || Math.abs(db) >= .05 ? { auto: { bpm: a.bpm, ms: a.ms }, ms: Math.round(-d), bpm: Math.round(db * 100) / 100 } : null;
+}
+function kcDiffText(c) {
+  const parts = [];
+  if (Math.abs(c.bpm) >= .05) parts.push(t('keys.grid.diffBpm', { bpm: c.auto.bpm.toFixed(2) }));
+  if (Math.abs(c.ms) >= 8) parts.push(t(c.ms < 0 ? 'keys.grid.diffEarly' : 'keys.grid.diffLate', { ms: Math.abs(c.ms) }));
+  return t('keys.grid.diff', { what: parts.join(', ') });
+}
+function kcUseAuto() { const c = KC.cmp; if (c && c.auto) kcSetGrid({ ...c.auto }); }
 /** keep the draft in DJ HQ (debounced) */
 function kcKeep() {
   clearTimeout(KC.timer);
@@ -290,6 +310,8 @@ function kcRender() {
       <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
       <button class="btn btn-sm" id="kc-detect" title="${esc(t('keys.grid.detectTip'))}"${KC.detecting ? ' disabled' : ''}>${esc(t(KC.detecting ? 'keys.grid.detecting' : 'keys.grid.detect'))}</button>
       <span class="kc-grp" title="${esc(t('keys.zoomTip'))}"><button class="btn btn-sm" data-z="1">−</button><span class="kc-v tnum">${esc(typeof kpZoomText === 'function' ? kpZoomText(KP.zoom || 12) : '')}</span><button class="btn btn-sm" data-z="-1">+</button><button class="btn btn-sm" data-z="max" title="${esc(t('keys.grid.closeTip'))}">${esc(t('keys.grid.close'))}</button></span>
+      ${KC.cmp && g && g.src === 'rb' ? `<div class="kc-better">${icon('info')}<span>${esc(kcDiffText(KC.cmp))}</span>
+        <button class="btn btn-sm" id="kc-useauto">${esc(t('keys.grid.useAuto'))}</button></div>` : ''}
       ${g && g.src === 'rb' ? `<button class="btn btn-sm" data-g="edit">${esc(t('keys.grid.edit'))}</button><span class="faint kc-ghint">${esc(t('keys.grid.rbHint'))}</span>` : g ? `
       <label class="kc-bpm">BPM <input id="kc-bpm" class="input tnum" value="${g.bpm.toFixed(2)}" inputmode="decimal"></label>
       <button class="btn btn-sm" data-g="half">÷2</button><button class="btn btn-sm" data-g="x2">×2</button>
@@ -339,6 +361,7 @@ function kcRender() {
     const z = e.target.closest('[data-z]'); if (z) { if (z.dataset.z === 'max') { KP.zoom = 0.5; kpZoom(0); } else kpZoom(+z.dataset.z); }
   };
   const dt = q('#kc-detect'); if (dt) dt.onclick = kcDetect;
+  const ua = q('#kc-useauto'); if (ua) ua.onclick = kcUseAuto;
   const ck = q('#kc-check');
   if (ck) {
     ck.onclick = e => { const r = ck.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * KC_CHECK), b = (KC.checkBeats || [])[i];

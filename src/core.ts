@@ -214,7 +214,7 @@ export interface AppState {
                /** the Keys page: how a key is written into a file's tag, and how notes are named */
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                wave_style?: "3band" | "rgb" | "blue";
-               cue_view?: "color" | "classic"; cue_colors?: string[];
+               cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
                /** what Convert does with a format the player can't read at all: a copy in this
                 *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
                convert_rules?: { flac?: string; alac?: string; other?: string };
@@ -468,7 +468,7 @@ export function getSettings(): any {
     aiff_auto: !!s.aiff_auto,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
-    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(),
+    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false,
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -662,6 +662,7 @@ export async function setSettings(data: any): Promise<any> {
     s.key_names = data.key_names;
   }
   if ("cue_view" in data) s.cue_view = data.cue_view === "classic" ? "classic" : "color";
+  if ("grid_round" in data) s.grid_round = !!data.grid_round;
   if ("cue_colors" in data) {
     if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
       throw appError("bad_request", "cue colours must be 8 colours like #28d24a");
@@ -5266,12 +5267,19 @@ export async function exportCuesXml(data: any): Promise<any> {
  *  bass, the middle and the top (one byte each, as rekordbox colours its waveform). Kept for the
  *  last files asked (by size and mtime). */
 const PEAKS = new Map<string, { stamp: string; v: any }>();
+/** Settings › "round the tempo": a detected grid at its whole BPM when there is one near */
+const gridRound = () => STATE.settings?.grid_round !== false;
+function pickGuess(g: GridGuess | null): { bpm: number; ms: number } | null {
+  if (!g) return null;
+  return gridRound() && g.round ? { ...g.round } : { bpm: g.bpm, ms: g.ms };
+}
 /** DJ HQ's own beat grid for a file rekordbox has not analysed: the tempo and the time of a beat.
  *  An onset curve (rises of the bass+mid energy, 200 per second) is autocorrelated for the period
  *  (70–180 BPM, a half-tempo answer is doubled when the double also fits), then the tempo is
  *  refined to 0.01 BPM and the phase found by summing the curve on every beat. A whole BPM wins
  *  when it scores nearly as well, as dance music mostly sits on one. */
-export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; ms: number } | null {
+export interface GridGuess { bpm: number; ms: number; round?: { bpm: number; ms: number } }
+export function guessGrid(raw: Buffer, len: number, SR: number): GridGuess | null {
   const FPS = 200, hop = SR / FPS, F = Math.floor(len / hop);
   if (F < 2000) return null;
   // two curves: the body (below 1.5 kHz) finds the tempo; the click (above 2 kHz) places the beats,
@@ -5337,21 +5345,28 @@ export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; 
   if (Math.abs(whole - bb) < .1 && ws.top >= bs.top * .95) { bb = whole; bs = ws; }
   bb = Math.round(bb * 100) / 100;
   // the beats where the clicks are (to a quarter of a frame, 1.25 ms)
-  const per = 60 * FPS / bb;
-  let top = -1, ph = 0;
-  for (let p0 = 0; p0 < per; p0 += .25) {
-    let s = 0;
-    for (let t = p0; t < F - 1; t += per) s += atH(t);
-    if (s > top) { top = s; ph = p0; }
-  }
-  if (!(top > 0)) ph = bs.ph;
-  return { bpm: bb, ms: Math.round(ph * 1000 / FPS * 10) / 10 };
+  const phaseOf = (bpm: number, fallback: number) => {
+    const per = 60 * FPS / bpm;
+    let top = -1, ph = 0;
+    for (let p0 = 0; p0 < per; p0 += .25) {
+      let s = 0;
+      for (let t = p0; t < F - 1; t += per) s += atH(t);
+      if (s > top) { top = s; ph = p0; }
+    }
+    return Math.round((top > 0 ? ph : fallback) * 1000 / FPS * 10) / 10;
+  };
+  const out: GridGuess = { bpm: bb, ms: phaseOf(bb, bs.ph) };
+  // the same at the nearest whole BPM (most dance music is made at one), its beats placed anew,
+  // for the "round the tempo" setting; not when the tempo is more than half a BPM from it
+  const whole2 = Math.round(bb);
+  if (whole2 !== bb && Math.abs(whole2 - bb) < .5) out.round = { bpm: whole2, ms: phaseOf(whole2, bs.ph) };
+  return out;
 }
 
 export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
   const hit = PEAKS.get(p);
-  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return hit.v; }
+  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto) }; }
   const SR = 8000;
   const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
   const len = Math.floor(raw.length / 2);
@@ -5375,7 +5390,7 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   PEAKS.set(p, { stamp, v });
   keepRaw(p, stamp, raw);
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
-  return v;
+  return { ...v, auto: pickGuess(v.auto) };
 }
 
 /** the decoded audio (8 kHz mono) of the last few files, for the close zoom and grid detection */
@@ -5433,9 +5448,10 @@ export async function detectGrid(p: string, from: number): Promise<{ bpm: number
   const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2);
   let a = Math.max(0, Math.floor((Number(from) || 0) / 1000 * SR)), b = Math.min(len, a + 40 * SR);
   if (b - a < 20 * SR) { a = Math.max(0, b - 40 * SR); }
-  const g = guessGrid(raw.subarray(a * 2, b * 2), b - a, SR);
+  const g = pickGuess(guessGrid(raw.subarray(a * 2, b * 2), b - a, SR));
   return g ? { bpm: g.bpm, ms: Math.round((g.ms + a / SR * 1000) * 10) / 10 } : null;
 }
+
 
 // ---------------- rekordbox xml ----------------
 
