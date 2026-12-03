@@ -7,20 +7,30 @@
    TEMPO for files rekordbox has not analysed; rekordbox's own grids are only read. */
 
 const KC_HOT = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-const KC_COL = ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d'];
-const KC_MEM = '#e8373c';
+const KC_DEF = ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d'];
+/** the colours a cue can take (rekordbox-like: 16) */
+const KC_SWATCH = ['#ff3d8b', '#ff4d4d', '#ff9a1f', '#f2d024', '#a6e22e', '#28d24a', '#19c39a', '#19d3e6', '#3b82ff', '#5b5bff', '#b76bff', '#ff6fd8', '#c0c0c0', '#ffffff', '#8a6d3b', '#ff7314'];
+const KC_MEM = '#e8373c', KC_CLASSIC = { hot: '#28d24a', mem: '#e8373c', loop: '#ff9a1f' };
+const kcView = () => (DATA && DATA.settings && DATA.settings.cue_view) || 'color';
+const kcSlotCols = () => (DATA && DATA.settings && Array.isArray(DATA.settings.cue_colors) && DATA.settings.cue_colors.length === 8) ? DATA.settings.cue_colors : KC_DEF;
+/** the colour a cue is drawn in: classic (hot green, memory red, loops orange, as on older players) or its own */
+function kcColor(c) {
+  if (kcView() === 'classic') return c.out ? KC_CLASSIC.loop : c.kind === 'hot' ? KC_CLASSIC.hot : KC_CLASSIC.mem;
+  return c.color || (c.kind === 'hot' ? kcSlotCols()[c.slot] : KC_MEM);
+}
 const KC_JUMPS = [1, 2, 4, 8, 16, 32];
 const KC_LOOPS = [.25, .5, 1, 2, 4, 8, 16, 32];
 const KC_QRES = [.25, .5, 1, 4];   // a quarter beat, half a beat, a beat, a bar
 /** KC: the open file's cue state. quant / qres / jump / loopBeats are remembered for the session. */
 const KC = { path: null, cues: [], rb: null, hand: null, auto: null, loading: false, saved: '[]',
-  quant: true, qres: 1, jump: 4, loopBeats: 4, timer: null, grid: false };
+  quant: true, qres: 1, jump: 4, loopBeats: 4, timer: null, grid: false, drag: false, metro: false, taps: [], next: 0 };
 
 /* ---------- the grid ---------- */
 /** the grid used: rekordbox's beats, a hand-set one, or DJ HQ's guess; null when none yet */
 function kcGrid() {
+  if (KC.hand) return { src: 'hand', bpm: KC.hand.bpm, ms: KC.hand.ms };
   if (KC.rb && KC.rb.grid && KC.rb.grid.length > 1) return { src: 'rb', beats: KC.rb.grid, bpm: KC.rb.grid[0].bpm };
-  const g = KC.hand || KC.auto;
+  const g = KC.auto;
   return g ? { src: KC.hand ? 'hand' : 'auto', bpm: g.bpm, ms: g.ms } : null;
 }
 /** the beat at or before `ms`: its time, length and number in the bar (1–4) */
@@ -54,6 +64,8 @@ function kcBeatsFrom(ms, beats) { const b = kcBeatAt(ms); return ms + beats * (b
 
 /* ---------- loading and keeping ---------- */
 async function kcLoad(p) {
+  const det = typeof kq === 'function' && kq('#kp-detail');
+  if (det && !det._kcDrag) { det._kcDrag = true; kcGridDrag(det); }
   KC.path = p; KC.cues = []; KC.rb = null; KC.hand = null; KC.loading = true; kcRender();
   try {
     const r = await api('/api/track', { path: p });
@@ -128,9 +140,16 @@ async function kcSetGrid(g) {
   KC.hand = g; kcRender(); kpDraw();
   try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); }
 }
+/** a grid of one tempo to edit: the current one; rekordbox's from its first bar */
+function kcFlat() {
+  const g = kcGrid(); if (!g) return null;
+  if (!g.beats) return { bpm: g.bpm, ms: g.ms };
+  const one = g.beats.find(b => b.n === 1) || g.beats[0];
+  return { bpm: one.bpm, ms: one.ms };
+}
 function kcGridEdit(op) {
-  const g = kcGrid(); if (!g || g.src === 'rb') return;
-  const base = { bpm: g.bpm, ms: g.ms };
+  const base = kcFlat(); if (!base) return;
+  if (op === 'edit') { kcSetGrid(base); return; }
   if (op === 'x2') base.bpm = Math.min(300, base.bpm * 2);
   else if (op === 'half') base.bpm = Math.max(40, base.bpm / 2);
   else if (op === 'one') base.ms = Math.round(kcNow());
@@ -140,9 +159,49 @@ function kcGridEdit(op) {
   kcSetGrid({ bpm: Math.round(base.bpm * 100) / 100, ms: base.ms });
 }
 function kcGridBpm(v) {
-  const bpm = parseFloat(String(v).replace(',', '.')), g = kcGrid();
-  if (!(bpm >= 40 && bpm <= 300) || !g || g.src === 'rb') { kcRender(); return; }
+  const bpm = parseFloat(String(v).replace(',', '.')), g = kcFlat();
+  if (!(bpm >= 40 && bpm <= 300) || !g) { kcRender(); return; }
   kcSetGrid({ bpm: Math.round(bpm * 100) / 100, ms: g.ms });
+}
+/** tap tempo: the mean of the last taps (a pause of 2 s starts over); the grid's "one" goes to the first tap */
+function kcTap() {
+  const now = performance.now(), a = kpAudio(), pos = a ? a.currentTime * 1000 : 0;
+  if (KC.taps.length && now - KC.taps[KC.taps.length - 1].t > 2000) KC.taps = [];
+  KC.taps.push({ t: now, pos });
+  if (KC.taps.length > 12) KC.taps.shift();
+  const n = KC.taps.length;
+  if (n >= 4) {
+    const bpm = 60000 * (n - 1) / (KC.taps[n - 1].t - KC.taps[0].t);
+    if (bpm >= 40 && bpm <= 300) kcSetGrid({ bpm: Math.round(bpm * 100) / 100, ms: Math.round(KC.taps[0].pos) });
+  }
+  const v = $('#kc-tapn'); if (v) v.textContent = n >= 4 ? '' : String(4 - n);
+}
+/** the metronome: a click on every beat of the grid (the bar's first louder), a little ahead of time */
+function kcTick() {
+  const a = kpAudio();
+  if (!KC.metro || !a || a.paused || !kcGrid()) { KC.next = 0; return; }
+  const ac = kpAC(), now = a.currentTime * 1000;
+  let b = kcBeatAt(now); if (!b) return;
+  if (b.ms < now - 5) b = kcBeatAt(b.ms + b.len + 1);
+  if (!b || b.ms === KC.next || b.ms - now > 120) return;
+  KC.next = b.ms;
+  const at = ac.currentTime + Math.max(0, (b.ms - now) / 1000), o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = b.n === 1 ? 1760 : 1175; o.type = 'square';
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(b.n === 1 ? .35 : .2, at + .002); g.gain.exponentialRampToValueAtTime(.0001, at + .05);
+  o.connect(g); g.connect(KP.master || ac.destination); o.start(at); o.stop(at + .06);
+}
+/** drag the grid on the close-up (while "Drag the grid" is on): it moves with the mouse */
+function kcGridDrag(det) {
+  det.addEventListener('pointerdown', e => {
+    if (!KC.drag || e.button !== 0) return;
+    const base = kcFlat(); if (!base) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    try { det.setPointerCapture(e.pointerId); } catch {}
+    const x0 = e.clientX, wpx = det.getBoundingClientRect().width, span = (KP.zoom || 12) * 1000;
+    const move = ev => { KC.hand = { bpm: base.bpm, ms: Math.round(base.ms + (ev.clientX - x0) / wpx * span) }; kpDraw(); };
+    const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); if (KC.hand) kcSetGrid(KC.hand); };
+    det.addEventListener('pointermove', move); det.addEventListener('pointerup', up);
+  }, true);
 }
 
 /* saving */
@@ -180,11 +239,11 @@ function kcRender() {
   if (!box) return;
   if (!KSEL) { box.innerHTML = ''; return; }
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
-  const pads = KC_HOT.map((L, i) => { const c = hot(i);
-    return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${KC_COL[i]}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
+  const pads = KC_HOT.map((L, i) => { const c = hot(i), col = c ? kcColor(c) : kcView() === 'classic' ? KC_CLASSIC.hot : kcSlotCols()[i];
+    return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
       <b>${L}</b><span class="tnum">${c ? kcTime(c.ms) + (c.out ? ' ⟲' : '') : '—'}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
   const mems = KC.cues.map((c, i) => c.kind !== 'memory' ? '' :
-    `<span class="kc-mem" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span><b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
+    `<span class="kc-mem" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i style="border-top-color:${kcColor(c)}"></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span><b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
   const src = g ? t('keys.grid.src.' + g.src) : t('keys.grid.none');
   const loopOn = !!KP.loop;
   const rbState = KC.loading ? t('keys.cue.loading') : rb.error ? errText({ code: rb.error, message: rb.error })
@@ -197,15 +256,20 @@ function kcRender() {
       <span class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><button class="btn btn-sm btn-icon" id="kc-jb">${icon('arrowLeft')}</button><span class="kc-v tnum">${KC.jump}</span><button class="btn btn-sm btn-icon" id="kc-jf">${icon('arrowRight')}</button></span>
       <span class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q">${esc(t('keys.cue.quant'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></span>
       <span class="spacer"></span>
+      <button class="btn btn-sm" id="kc-view" title="${esc(t('keys.cue.viewTip'))}">${esc(t('keys.cue.view.' + kcView()))}</button>
       <button class="btn btn-sm${KC.grid ? ' on' : ''}" id="kc-gridb" title="${esc(t('keys.grid.tip'))}">${esc(t('keys.grid.label'))}: <b class="tnum">${g ? g.bpm.toFixed(2) : '—'}</b> <span class="faint">${esc(src)}</span></button>
     </div>
-    ${KC.grid ? `<div class="kc-row kc-gridrow">${g && g.src === 'rb' ? `<span class="faint">${esc(t('keys.grid.rbHint'))}</span>` : g ? `
+    ${KC.grid ? `<div class="kc-row kc-gridrow">
+      <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
+      ${g && g.src === 'rb' ? `<button class="btn btn-sm" data-g="edit">${esc(t('keys.grid.edit'))}</button><span class="faint kc-ghint">${esc(t('keys.grid.rbHint'))}</span>` : g ? `
       <label class="kc-bpm">BPM <input id="kc-bpm" class="input tnum" value="${g.bpm.toFixed(2)}" inputmode="decimal"></label>
       <button class="btn btn-sm" data-g="half">÷2</button><button class="btn btn-sm" data-g="x2">×2</button>
       <button class="btn btn-sm" data-g="one" title="${esc(t('keys.grid.oneTip'))}">${esc(t('keys.grid.one'))}</button>
       <button class="btn btn-sm btn-icon" data-g="left" title="${esc(t('keys.grid.nudge'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" data-g="right" title="${esc(t('keys.grid.nudge'))}">${icon('arrowRight')}</button>
-      ${g.src === 'hand' ? `<button class="btn btn-sm btn-ghost" data-g="reset">${esc(t('keys.grid.reset'))}</button>` : ''}
-      <span class="faint kc-ghint">${esc(t('keys.grid.handHint'))}</span>` : `<span class="faint">${esc(t('keys.grid.wait'))}</span>`}</div>` : ''}
+      <button class="btn btn-sm${KC.drag ? ' on' : ''}" id="kc-drag" title="${esc(t('keys.grid.dragTip'))}">${esc(t('keys.grid.drag'))}</button>
+      <button class="btn btn-sm" id="kc-tap" title="${esc(t('keys.grid.tapTip'))}">${esc(t('keys.grid.tap'))} <span class="faint" id="kc-tapn"></span></button>
+      ${g.src === 'hand' ? `<button class="btn btn-sm btn-ghost" data-g="reset">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.resetRb' : 'keys.grid.reset'))}</button>` : ''}
+      <span class="faint kc-ghint">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.handRbHint' : 'keys.grid.handHint'))}</span>` : `<span class="faint">${esc(t('keys.grid.wait'))}</span>`}</div>` : ''}
     ${mems ? `<div class="kc-mems">${mems}</div>` : ''}
     <div class="kc-row kc-save">
       <span class="faint kc-state">${esc(rbState)}</span>
@@ -219,11 +283,13 @@ function kcRender() {
     const d = e.target.closest('[data-delhot]'); if (d) { e.stopPropagation(); kcDelHot(+d.dataset.delhot); return; }
     const b = e.target.closest('[data-hot]'); if (b) { b.blur(); kcHot(+b.dataset.hot); }
   };
-  box.querySelector('.kc-pads').oncontextmenu = e => { const b = e.target.closest('[data-hot]'); if (b) { e.preventDefault(); kcDelHot(+b.dataset.hot); } };
+  box.querySelector('.kc-pads').oncontextmenu = e => { const b = e.target.closest('[data-hot]'); if (!b) return; e.preventDefault();
+    const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
   const mm = q('.kc-mems'); if (mm) mm.onclick = e => {
     const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
     const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
   };
+  if (mm) mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
   q('#kc-mem').onclick = e => { e.currentTarget.blur(); kcMemory(); };
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
   q('#kc-lh').onclick = () => kcLoopSize(-1); q('#kc-ld').onclick = () => kcLoopSize(1);
@@ -231,6 +297,10 @@ function kcRender() {
   q('#kc-q').onclick = () => { KC.quant = !KC.quant; kcRender(); };
   q('#kc-qres').onchange = e => { KC.qres = +e.target.value; e.target.blur(); };
   q('#kc-gridb').onclick = () => { KC.grid = !KC.grid; kcRender(); };
+  q('#kc-view').onclick = () => kcSetView(kcView() === 'classic' ? 'color' : 'classic');
+  const mt = q('#kc-metro'); if (mt) mt.onclick = () => { KC.metro = !KC.metro; kcRender(); };
+  const dg = q('#kc-drag'); if (dg) dg.onclick = () => { KC.drag = !KC.drag; kcRender(); };
+  const tp = q('#kc-tap'); if (tp) tp.onclick = e => { e.currentTarget.blur(); kcTap(); };
   const gr = q('.kc-gridrow'); if (gr) gr.onclick = e => { const b = e.target.closest('[data-g]'); if (b) kcGridEdit(b.dataset.g); };
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
@@ -239,6 +309,35 @@ function kcRender() {
     { label: t('keys.cue.xmlAll'), onclick: () => kcXml(true) },
   ]);
   const rbb = q('#kc-rb'); if (rbb) rbb.onclick = kcToRb;
+}
+
+/** right-click on a cue: its colour (16, or the default) and delete */
+function kcCueMenu(anchor, c) {
+  closeMenu && closeMenu();
+  const m = document.createElement('div'); m.className = 'menu kc-colmenu';
+  m.innerHTML = `<div class="menu-label">${esc(t('keys.cue.color'))}</div><div class="kc-sw">${KC_SWATCH.map(x => `<button style="--c:${x}" data-c="${x}" class="${c.color === x ? 'on' : ''}"></button>`).join('')}</div>
+    <button class="menu-item" data-a="def"><span class="ic"></span><span>${esc(t('keys.cue.colorDef'))}</span></button>
+    <button class="menu-item danger" data-a="del"><span class="ic"></span><span>${esc(t('keys.cue.del'))}</span></button>`;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.min(window.innerWidth - m.offsetWidth - 8, r.left) + 'px'; m.style.top = (r.bottom + 6 + m.offsetHeight > window.innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6) + 'px';
+  requestAnimationFrame(() => m.classList.add('show'));
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
+  const away = e => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', away, true));
+  m.onclick = e => {
+    const s = e.target.closest('[data-c]'), a = e.target.closest('[data-a]');
+    if (s) c.color = s.dataset.c;
+    else if (a && a.dataset.a === 'def') delete c.color;
+    else if (a && a.dataset.a === 'del') { const i = KC.cues.indexOf(c); if (i >= 0) KC.cues.splice(i, 1); }
+    else return;
+    close(); kcChanged();
+  };
+}
+async function kcSetView(v) {
+  if (DATA && DATA.settings) DATA.settings.cue_view = v;
+  kcRender(); kpDraw();
+  try { DATA = await api('/api/settings', { cue_view: v }); } catch (e) { toast(errText(e), true); }
 }
 
 /* ---------- on the waveform ---------- */
@@ -263,7 +362,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     else { ctx.beginPath(); ctx.moveTo(px - 5, 0); ctx.lineTo(px + 7, 0); ctx.lineTo(px + 1, 8); ctx.fill(); }
   };
   for (const c of KC.cues) {
-    const col = c.kind === 'hot' ? KC_COL[c.slot] : KC_MEM, lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
+    const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
     if (c.out) {
       dc.fillStyle = col + '33'; dc.fillRect(x(c.ms), 0, (c.out - c.ms) / span * DW, DH);
       oc.fillStyle = col + '44'; oc.fillRect(W * c.ms / durMs, 0, Math.max(1, W * (c.out - c.ms) / durMs), H);
@@ -291,6 +390,10 @@ document.addEventListener('keydown', e => {
   else if (e.altKey && !e.shiftKey && c === 'BracketLeft') kcLoopSize(-1);
   else if (e.altKey && !e.shiftKey && c === 'BracketRight') kcLoopSize(1);
   else if (e.altKey && !e.shiftKey && c === 'KeyQ') { KC.quant = !KC.quant; kcRender(); }
+  else if (e.altKey && !e.shiftKey && c === 'KeyT') { if (!e.repeat) kcTap(); }
+  else if (e.altKey && !e.shiftKey && c === 'KeyK') { KC.metro = !KC.metro; kcRender(); }
+  else if (e.altKey && !e.shiftKey && c === 'Minus') kpZoom(1);
+  else if (e.altKey && !e.shiftKey && c === 'Equal') kpZoom(-1);
   else done = false;
   if (done) { e.preventDefault(); e.stopPropagation(); }
 }, true);

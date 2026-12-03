@@ -214,6 +214,7 @@ export interface AppState {
                /** the Keys page: how a key is written into a file's tag, and how notes are named */
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                wave_style?: "3band" | "rgb" | "blue";
+               cue_view?: "color" | "classic"; cue_colors?: string[];
                /** what Convert does with a format the player can't read at all: a copy in this
                 *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
                convert_rules?: { flac?: string; alac?: string; other?: string };
@@ -467,6 +468,7 @@ export function getSettings(): any {
     aiff_auto: !!s.aiff_auto,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
+    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(),
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -658,6 +660,12 @@ export async function setSettings(data: any): Promise<any> {
   if ("key_names" in data) {
     if (!["pl", "us", "hybrid", "both"].includes(data.key_names)) throw appError("bad_request", "note names must be pl, us, hybrid or both");
     s.key_names = data.key_names;
+  }
+  if ("cue_view" in data) s.cue_view = data.cue_view === "classic" ? "classic" : "color";
+  if ("cue_colors" in data) {
+    if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
+      throw appError("bad_request", "cue colours must be 8 colours like #28d24a");
+    s.cue_colors = data.cue_colors.map((c: string) => c.toLowerCase());
   }
   if ("wave_style" in data) {
     if (!["3band", "rgb", "blue"].includes(data.wave_style)) throw appError("bad_request", "the waveform must be 3band, rgb or blue");
@@ -5080,7 +5088,9 @@ async function undoKey(u: any): Promise<void> {
 // ---------------- track analysis: cues and grids ----------------
 
 /** a cue as Track analysis keeps it (the same shape rekordbox.ts reads and writes) */
-export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; }
+export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string;
+  /** DJ HQ's colour (#rrggbb; shown, and written into the xml) */ color?: string;
+  /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
 let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null }> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
@@ -5105,15 +5115,21 @@ function cleanCues(list: any): TrackCue[] {
     if (!isFinite(ms) || ms < 0) continue;
     const loop = out0 != null && isFinite(out0) && out0 > ms ? out0 : null;
     const comment = String(c?.comment || "").slice(0, 120);
+    const extra: Partial<TrackCue> = {};
+    if (/^#[0-9a-f]{6}$/i.test(String(c?.color || ""))) extra.color = String(c.color).toLowerCase();
+    if (Array.isArray(c?.rb_color) && c.rb_color.length === 2 && c.rb_color.every((x: any) => Number.isInteger(x))) extra.rb_color = [c.rb_color[0], c.rb_color[1]];
     if (c?.kind === "hot") {
       const slot = Math.round(Number(c.slot));
       if (!(slot >= 0 && slot < 8) || used.has(slot)) continue;
-      used.add(slot); out.push({ kind: "hot", slot, ms, out: loop, comment });
-    } else out.push({ kind: "memory", ms, out: loop, comment });
+      used.add(slot); out.push({ kind: "hot", slot, ms, out: loop, comment, ...extra });
+    } else out.push({ kind: "memory", ms, out: loop, comment, ...extra });
   }
   return out.sort((a, b) => a.ms - b.ms);
 }
-const sameCues = (a: TrackCue[], b: TrackCue[]) => JSON.stringify(cleanCues(a)) === JSON.stringify(cleanCues(b));
+/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
+ *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
+const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || ""]));
+const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
 
 /** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and
  *  what rekordbox has (cues, grid, in_rb, error) */
@@ -5152,8 +5168,14 @@ export async function rbWriteCues(data: any): Promise<any> {
   if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
   if (sameCues(now.cues, cues)) return { unchanged: true };
   const r = await RB_TRACK.write(p, cues);
-  cueMap()[p] = cues;
-  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after: cues });
+  // what rekordbox holds now (with the colours it gave new cues) is what Undo checks against;
+  // DJ HQ's own colours stay on the draft
+  const after: TrackCue[] = (RB_TRACK.info(p).cues || []).map((c: TrackCue) => {
+    const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
+    return mine && mine.color ? { ...c, color: mine.color } : c;
+  });
+  cueMap()[p] = after;
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
@@ -5164,6 +5186,13 @@ async function undoRbCues(u: any): Promise<void> {
   if (!sameCues(now.cues, u.after || [])) throw appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
   await RB_TRACK.write(String(u.file), u.before || []);
   cueMap()[String(u.file)] = cleanCues(u.before || []);
+}
+
+/** the colours of hot cues A–H (Settings; rekordbox-like defaults) */
+export const CUE_COLORS = ["#28d24a", "#ff3d8b", "#3b82ff", "#ff9a1f", "#b76bff", "#19d3e6", "#f2d024", "#ff4d4d"];
+export function cueColors(): string[] {
+  const c = STATE.settings?.cue_colors;
+  return Array.isArray(c) && c.length === 8 && c.every((x) => /^#[0-9a-f]{6}$/i.test(String(x))) ? c : CUE_COLORS;
 }
 
 /** where Export XML writes */
@@ -5182,14 +5211,19 @@ export async function exportCuesXml(data: any): Promise<any> {
     const f = files.get(p);
     if (!f) continue;
     const cues = cueMap()[p] || [];
-    const g = gridMap()[p] || (data.grids && data.grids[p]) || null;
+    const hand = gridMap()[p] || null, g = hand || (data.grids && data.grids[p]) || null;
     const rb = RB_TRACK ? RB_TRACK.info(p) : null;
     const [artist, title] = f.tags || ["", ""];
     const lines = [`    <TRACK TrackID="${++id}" Name="${xmlAttr(title || path.parse(f.base).name)}" Artist="${xmlAttr(artist || "")}" TotalTime="${Math.round(f.dur || 0)}"`
       + (g ? ` AverageBpm="${g.bpm.toFixed(2)}"` : "") + ` Location="${xmlAttr(rbLocation(p))}">`];
-    if (g && !(rb && rb.grid)) lines.push(`      <TEMPO Inizio="${sec(((g.ms % (60000 / g.bpm)) + 60000 / g.bpm) % (60000 / g.bpm))}" Bpm="${g.bpm.toFixed(2)}" Metro="4/4" Battito="1"/>`);
-    for (const c of cues) lines.push(`      <POSITION_MARK Name="${xmlAttr(c.comment || "")}" Type="${c.out ? 4 : 0}" Start="${sec(c.ms)}"`
-      + (c.out ? ` End="${sec(c.out)}"` : "") + ` Num="${c.kind === "hot" ? c.slot : -1}"/>`);
+    if (g && (hand || !(rb && rb.grid))) lines.push(`      <TEMPO Inizio="${sec(((g.ms % (60000 / g.bpm)) + 60000 / g.bpm) % (60000 / g.bpm))}" Bpm="${g.bpm.toFixed(2)}" Metro="4/4" Battito="1"/>`);
+    const slotCols = cueColors();
+    for (const c of cues) {
+      const hex = c.kind === "hot" ? (c.color || slotCols[c.slot ?? 0]) : "";
+      const rgb = hex ? ` Red="${parseInt(hex.slice(1, 3), 16)}" Green="${parseInt(hex.slice(3, 5), 16)}" Blue="${parseInt(hex.slice(5, 7), 16)}"` : "";
+      lines.push(`      <POSITION_MARK Name="${xmlAttr(c.comment || "")}" Type="${c.out ? 4 : 0}" Start="${sec(c.ms)}"`
+        + (c.out ? ` End="${sec(c.out)}"` : "") + ` Num="${c.kind === "hot" ? c.slot : -1}"${rgb}/>`);
+    }
     lines.push("    </TRACK>");
     tracks.push(lines.join("\n"));
   }

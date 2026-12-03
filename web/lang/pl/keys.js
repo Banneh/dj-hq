@@ -53,8 +53,9 @@ I18N.add('pl', 'keys', {
     both: 'Obie', bothTip: 'Polskie nazwy, a pod nimi angielskie',
   },
   cue: {
-    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik albo × usuwa',
-    del: 'Usuń', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania (Alt+M); gdy gra pętla, zapisuje pętlę', memGo: 'Skocz do tego memory cue',
+    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik: kolor albo usuń',
+    del: 'Usuń', color: 'Kolor', colorDef: 'Kolor domyślny pada',
+    view: { color: 'Kolorowe', classic: 'Klasyczne' }, viewTip: 'Kolorowe: każdy hot cue w swoim kolorze. Klasyczne: hot cue zielone, memory cue czerwone, pętle pomarańczowe, jak na starszych odtwarzaczach.', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania (Alt+M); gdy gra pętla, zapisuje pętlę', memGo: 'Skocz do tego memory cue',
     loop: 'Pętla', loopTip: 'Pętla o tylu beatach od miejsca odtwarzania (Alt+L); − / + albo Alt+[ / Alt+] zmienia jej długość',
     jumpTip: 'Beat jump: skok o tyle beatów wstecz / naprzód (Shift+← / Shift+→; Shift+↑ / Shift+↓ zmienia o ile)',
     quant: 'Kwantyzacja', quantTip: 'Cue i pętle trafiają w grid utworu (Alt+Q włącza i wyłącza)', quantRes: 'Dokładność kwantyzacji',
@@ -71,10 +72,15 @@ I18N.add('pl', 'keys', {
   grid: {
     label: 'Grid', tip: 'Grid utworu: według niego działa kwantyzacja, pętle i beat jump. Kliknij, żeby go poprawić.',
     src: { rb: 'z rekordboxa', auto: 'wykryty przez DJ HQ', hand: 'ustawiony ręcznie' }, none: 'brak', wait: 'Wykrywam tempo…',
-    rbHint: 'To grid z analizy rekordboxa. Poprawisz go w rekordboxie; DJ HQ go tylko czyta.',
+    rbHint: 'To grid z analizy rekordboxa. DJ HQ go nie zmienia w rekordboxie; poprawka w DJ HQ trafia do XML.',
+    edit: 'Popraw w DJ HQ', resetRb: 'Wróć do gridu rekordboxa', handRbHint: 'Poprawka gridu rekordboxa: działa w DJ HQ i trafia do XML; analiza w rekordboxie zostaje bez zmian.',
+    metro: 'Metronom', metroTip: 'Kliknięcie na każdym beacie gridu (Alt+K): od razu słychać, czy grid siedzi w utworze',
+    drag: 'Przeciągnij grid', dragTip: 'Gdy włączone, przeciąganie po powiększonym waveformie przesuwa grid zamiast utworu',
+    tap: 'Tap', tapTip: 'Stukaj w rytm (Alt+T): po 4 uderzeniach DJ HQ ustawi tempo, a pierwsze uderzenie to „raz”',
     one: 'Tu jest „raz”', oneTip: 'Pierwszy beat taktu jest tam, gdzie teraz gra utwór', nudge: 'Przesuń grid o 5 ms',
     reset: 'Przywróć wykryty', handHint: 'rekordbox jeszcze tego nie przeanalizował: ten grid trafi do XML.',
   },
+  zoomTip: 'Powiększenie waveformu: ile sekund widać (kółko myszy na waveformie albo Alt+− / Alt+=)',
   wstyle: { label: 'Waveform', tip: 'Wygląd waveformu, jak w rekordboxie', '3band': '3 pasma', rgb: 'RGB', blue: 'Niebieski' },
   ninfo: {
     btn: 'Skąd różne nazwy nut?',
@@ -93,7 +99,7 @@ I18N.add('pl', 'keys', {
     hint: 'Graj na pianinie razem z utworem i przy każdej nucie, która brzmi dobrze, naciśnij M (albo kliknij ją poniżej). Po prawej zobaczysz klucze, w których są wszystkie te nuty.',
     clear: 'Wyczyść', none: 'Nie oznaczono jeszcze żadnej nuty.', closest: 'Żaden klucz nie ma wszystkich {n}; najbliższe:',
   },
-  help: '<div><b>A … \'</b> białe klawisze</div><div><b>W E T Y U O P</b> czarne klawisze</div><div><b>Z / X</b> oktawa niżej / wyżej</div><div><b>Tab</b> pedał</div><div><b>Q</b> trzymaj nutę „domową”</div><div><b>[ ]</b> poprzednia / następna nuta „domowa”</div><div><b>Enter</b> ostatnio zagrana nuta staje się „domową”</div><div><b>M</b> oznacz ostatnio zagraną nutę</div><div><b>1 / 2</b> posłuchaj: wesoło / smutno</div><div><b>Spacja</b> odtwarzaj / pauza</div><div><b>Alt+1…8</b> hot cue A–H (z Shift: usuń)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> pętla, <b>Alt+[ ]</b> jej długość</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> o ile</div><div><b>Alt+Q</b> kwantyzacja</div><div><b>← →</b> 10 s wstecz / naprzód</div>',
+  help: '<div><b>A … \'</b> białe klawisze</div><div><b>W E T Y U O P</b> czarne klawisze</div><div><b>Z / X</b> oktawa niżej / wyżej</div><div><b>Tab</b> pedał</div><div><b>Q</b> trzymaj nutę „domową”</div><div><b>[ ]</b> poprzednia / następna nuta „domowa”</div><div><b>Enter</b> ostatnio zagrana nuta staje się „domową”</div><div><b>M</b> oznacz ostatnio zagraną nutę</div><div><b>1 / 2</b> posłuchaj: wesoło / smutno</div><div><b>Spacja</b> odtwarzaj / pauza</div><div><b>Alt+1…8</b> hot cue A–H (z Shift: usuń)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> pętla, <b>Alt+[ ]</b> jej długość</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> o ile</div><div><b>Alt+Q</b> kwantyzacja</div><div><b>Alt+T</b> tap tempo, <b>Alt+K</b> metronom</div><div><b>Alt+− =</b> zoom waveformu</div><div><b>← →</b> 10 s wstecz / naprzód</div>',
 });
 I18N.add('pl', 'app', { nav: { keys: 'Analiza utworu' } });
 I18N.add('pl', 'settings', {
@@ -103,6 +109,7 @@ I18N.add('pl', 'settings', {
     format: 'Format klucza w tagach',
     formats: { camelot: 'Camelot (8A)', musical: 'Muzyczny (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Nazwy nut',
+    cueView: 'Hot cue', cueColors: 'Kolory padów A–H', cueColorsReset: 'Domyślne',
     nameOpts: { pl: 'Polskie (H, Cis, Des)', us: 'Angielskie (B, C♯, D♭)', hybrid: 'Hybryda (B, Fis, Des, Bes)', both: 'Polskie i angielskie' },
     saved: 'Zapisano',
   },

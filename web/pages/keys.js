@@ -200,6 +200,7 @@ function kpBuild() {
         <span class="tnum kp-time" id="kp-time">0:00 / 0:00</span>
         <div class="select-wrap kp-wsel" title="${esc(t('keys.wstyle.tip'))}"><select id="kp-wstyle" aria-label="${esc(t('keys.wstyle.label'))}">${
           ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${kWave() === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div>
+        <span class="kc-grp" title="${esc(t('keys.zoomTip'))}"><button class="btn btn-sm btn-icon" id="kp-zout">−</button><span class="kc-v tnum" id="kp-zv">12 s</span><button class="btn btn-sm btn-icon" id="kp-zin">+</button></span>
         <span class="spacer"></span>
         <span class="kp-steps"><button class="btn btn-sm btn-icon" id="kp-prev" title="${esc(t('keys.prevTrack'))}" aria-label="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}</button><button class="btn btn-sm btn-icon" id="kp-next" title="${esc(t('keys.nextTrack'))}" aria-label="${esc(t('keys.nextTrack'))}">${icon('arrowDown')}</button></span>
       </div>
@@ -281,6 +282,8 @@ function kpBuild() {
     const v = e.target.value; KP.wstyle = v; kpDraw();
     try { DATA = await api('/api/settings', { wave_style: v }); } catch (err) { toast(errText(err), true); }
   };
+  q('#kp-zout').onclick = () => kpZoom(1); q('#kp-zin').onclick = () => kpZoom(-1);
+  q('#kp-detail').addEventListener('wheel', e => { if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return; e.preventDefault(); kpZoom(e.deltaY > 0 ? 1 : -1); }, { passive: false });
   q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
   q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
   kpWaveEvents(q('#kp-over'), q('#kp-detail'));
@@ -289,6 +292,14 @@ function kpBuild() {
   return el;
 }
 
+/** the close-up's width in seconds: 3 … 48 */
+const KP_ZOOMS = [3, 6, 12, 24, 48];
+function kpZoom(d) {
+  const i = KP_ZOOMS.indexOf(KP.zoom || 12);
+  KP.zoom = KP_ZOOMS[Math.max(0, Math.min(KP_ZOOMS.length - 1, i + d))];
+  const v = kq('#kp-zv'); if (v) v.textContent = KP.zoom + ' s';
+  kpDraw();
+}
 /** an element of the deck or of the piano part (the deck is mounted apart, above) */
 const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel));
 /** the previous / next file of the list as it is shown */
@@ -436,10 +447,10 @@ function kpDraw() {
   if (KP.loop) { oc.fillStyle = 'rgba(255,115,20,.28)'; oc.fillRect(W * KP.loop.from / dur, 0, W * KP.loop.len / dur, H); }
   oc.fillStyle = '#ff7314'; oc.fillRect(Math.round(px) - 1, 0, 2, H);
   // close-up: 12 s around the play head
-  const DW = det.width, DH = det.height, win = 12 / dur * w.n;
+  const Z = KP.zoom || 12, DW = det.width, DH = det.height, win = Z / dur * w.n;
   kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
-  if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, 12000, dur * 1000);
-  if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / 12 * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / 12 * DW, DH); }
+  if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
+  if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / Z * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / Z * DW, DH); }
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
   const s = kq('#kp-time');
@@ -462,7 +473,7 @@ function kpWaveEvents(over, det) {
     try { det.setPointerCapture(e.pointerId); } catch {}
     const x0 = e.clientX, t0 = a.currentTime, wpx = det.getBoundingClientRect().width;
     KP.scrub = t0;
-    const move = ev => { KP.scrub = Math.max(0, Math.min(dur(), t0 - (ev.clientX - x0) / wpx * 12)); kpDraw(); };
+    const move = ev => { KP.scrub = Math.max(0, Math.min(dur(), t0 - (ev.clientX - x0) / wpx * (KP.zoom || 12))); kpDraw(); };
     const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); const s = KP.scrub; KP.scrub = null; if (s != null) kpSeek(s); };
     det.addEventListener('pointermove', move); det.addEventListener('pointerup', up);
   });
@@ -474,6 +485,7 @@ function kpLoop() {
     if (PAGE !== 'keys') { KP.raf = 0; return; }
     const a = kpAudio();
     if (a && KP.loop && a.currentTime >= KP.loop.from + KP.loop.len) a.currentTime = KP.loop.from;
+    if (typeof kcTick === 'function') kcTick();
     kpDraw(); kpPlayBtn();
     KP.raf = requestAnimationFrame(tick);
   };

@@ -396,7 +396,7 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
 // ---------------- cues (Track analysis) ----------------
 
 /** a cue as DJ HQ keeps it: a hot cue (slot 0–7 = A–H) or a memory cue; a loop has `out` */
-export interface Cue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; }
+export interface Cue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; color?: string; rb_color?: [number, number] | null; }
 /** djmdCue.Kind of hot cues A–H (4 is not used by rekordbox); memory cues are 0 */
 const HOT_KIND = [1, 2, 3, 5, 6, 7, 8, 9];
 /** rekordbox counts positions in frames of 1/150 s besides milliseconds */
@@ -423,9 +423,16 @@ function contentOf(db: any, p: string): any | null {
 const cueRows = (db: any, id: string) => db.prepare("SELECT * FROM djmdCue WHERE ContentID = ? AND rb_local_deleted = 0 ORDER BY InMsec").all(id) as any[];
 function toCue(r: any): Cue | null {
   const k = Number(r.Kind), out = Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null;
-  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "" };
+  const rb_color: [number, number] = [r.Color == null ? -1 : Number(r.Color), r.ColorTableIndex == null ? 0 : Number(r.ColorTableIndex)];
+  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color };
   const slot = HOT_KIND.indexOf(k);
-  return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "" };
+  return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color };
+}
+/** the colour this rekordbox gives a new cue of a kind: the one most of its own cues of that kind
+ *  carry ([Color, ColorTableIndex]); none yet: no colour (-1, 0), as rekordbox writes it */
+function slotColor(db: any, kind: number): [number, number] {
+  const r = db.prepare("SELECT Color, ColorTableIndex, count(*) n FROM djmdCue WHERE Kind = ? AND rb_local_deleted = 0 AND ColorTableIndex IS NOT NULL GROUP BY Color, ColorTableIndex ORDER BY n DESC LIMIT 1").get(kind) as any;
+  return r ? [Number(r.Color), Number(r.ColorTableIndex)] : [-1, 0];
 }
 
 /** What rekordbox has for one file: its cues and its beat grid (from the ANLZ .DAT file).
@@ -484,11 +491,14 @@ export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]
         OutMpegFrame, OutMpegAbs, Kind, Color, ColorTableIndex, ActiveLoop, Comment, BeatLoopSize, CueMicrosec,
         InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, rb_data_status, rb_local_data_status, rb_local_deleted,
         rb_local_synced, usn, rb_local_usn, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, -1, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+      const colors = new Map<number, [number, number]>();
       for (const q of cues) {
         const ms = Math.max(0, Math.round(q.ms)), out = q.out && q.out > ms ? Math.round(q.out) : null;
         const kind = q.kind === "hot" ? HOT_KIND[q.slot ?? 0] : 0;
-        ins.run(freeId(), String(c.ID), ms, frames(ms), out ?? -1, out ? frames(out) : 0, kind, q.comment || null,
+        if (!colors.has(kind)) colors.set(kind, slotColor(db, kind));
+        const col = q.rb_color || colors.get(kind)!;
+        ins.run(freeId(), String(c.ID), ms, frames(ms), out ?? -1, out ? frames(out) : 0, kind, col[0], col[1], q.comment || null,
           String(c.UUID || ""), uuid4(), usn, now, now);
       }
       db.prepare("UPDATE djmdContent SET updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(now, usn, String(c.ID));

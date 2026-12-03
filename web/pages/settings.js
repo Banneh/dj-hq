@@ -83,7 +83,14 @@ PAGES.settings = {
            ['pl', 'us', 'hybrid', 'both'].map(v => `<option value="${v}"${(S.key_names || (I18N.lang === 'pl' ? 'pl' : 'us')) === v ? ' selected' : ''}>${esc(t('settings.keys.nameOpts.' + v))}</option>`).join('')}</select></div></div>
        <div class="st-path-row st-wide"><span>${esc(t('keys.wstyle.label'))}</span>
          <div class="select-wrap st-select"><select id="st-wstyle" aria-label="${esc(t('keys.wstyle.label'))}" onchange="stSave({ wave_style: this.value }, t('settings.keys.saved')).then(() => { if (typeof KP !== 'undefined') KP.wstyle = this.value; })">${
-           ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${(S.wave_style || '3band') === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div></div>`);
+           ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${(S.wave_style || '3band') === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div></div>
+       <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueView'))}</span>
+         <div class="select-wrap st-select"><select id="st-cueview" aria-label="${esc(t('settings.keys.cueView'))}" onchange="stSave({ cue_view: this.value }, t('settings.keys.saved'))">${
+           ['color', 'classic'].map(v => `<option value="${v}"${(S.cue_view || 'color') === v ? ' selected' : ''}>${esc(t('keys.cue.view.' + v))}</option>`).join('')}</select></div></div>
+       <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueColors'))}</span>
+         <span class="st-cuecols">${(S.cue_colors || ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d']).map((c, i) =>
+           `<label title="${'ABCDEFGH'[i]}"><input type="color" value="${esc(c)}" data-i="${i}" onchange="stCueColor()"><b>${'ABCDEFGH'[i]}</b></label>`).join('')}
+           <button class="btn btn-sm btn-ghost" onclick="stCueColor(true)">${esc(t('settings.keys.cueColorsReset'))}</button></span></div>`);
 
     const refresh = stCard('refresh', '', esc(t('settings.refresh.title')),
       th('settings.refresh.text'),
@@ -734,4 +741,12 @@ function stRbResult(r) {
     foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
     open(dlg) { dlg.querySelector('[data-close]').focus(); },
   });
+}
+
+/** the eight pad colours from Settings > Keys (reset: the defaults) */
+async function stCueColor(reset) {
+  const def = ['#28d24a', '#ff3d8b', '#3b82ff', '#ff9a1f', '#b76bff', '#19d3e6', '#f2d024', '#ff4d4d'];
+  const cols = reset ? def : [...document.querySelectorAll('.st-cuecols input[type=color]')].map(x => x.value.toLowerCase());
+  await stSave({ cue_colors: cols }, t('settings.keys.saved'));
+  if (reset) document.querySelectorAll('.st-cuecols input[type=color]').forEach((x, i) => { x.value = def[i]; });
 }

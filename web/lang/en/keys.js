@@ -53,8 +53,9 @@ I18N.add('en', 'keys', {
     both: 'Both', bothTip: 'Polish names with the English ones under them',
   },
   cue: {
-    padEmpty: 'Hot cue {l} (Alt+{n}): set it at the play head', padSet: 'Hot cue {l} (Alt+{n}): jump here. Right-click or × deletes it',
-    del: 'Delete', mem: 'Memory cue', memTip: 'A memory cue at the play head (Alt+M); while a loop plays it keeps the loop', memGo: 'Jump to this memory cue',
+    padEmpty: 'Hot cue {l} (Alt+{n}): set it at the play head', padSet: 'Hot cue {l} (Alt+{n}): jump here. Right-click: colour or delete',
+    del: 'Delete', color: 'Colour', colorDef: 'The pad’s default colour',
+    view: { color: 'Coloured', classic: 'Classic' }, viewTip: 'Coloured: each hot cue in its own colour. Classic: hot cues green, memory cues red, loops orange, as on older players.', mem: 'Memory cue', memTip: 'A memory cue at the play head (Alt+M); while a loop plays it keeps the loop', memGo: 'Jump to this memory cue',
     loop: 'Loop', loopTip: 'A loop of this many beats from the play head (Alt+L); − / + or Alt+[ / Alt+] change its length',
     jumpTip: 'Beat jump: this many beats back / forward (Shift+← / Shift+→; Shift+↑ / Shift+↓ change how many)',
     quant: 'Quantize', quantTip: 'Cues and loops land on the track’s grid (Alt+Q turns it on and off)', quantRes: 'Quantize to',
@@ -71,10 +72,15 @@ I18N.add('en', 'keys', {
   grid: {
     label: 'Grid', tip: 'The track’s beat grid: quantize, loops and beat jump follow it. Click to correct it.',
     src: { rb: 'from rekordbox', auto: 'found by DJ HQ', hand: 'set by hand' }, none: 'none', wait: 'Finding the tempo…',
-    rbHint: 'This grid is rekordbox’s analysis. Correct it in rekordbox; DJ HQ only reads it.',
+    rbHint: 'This grid is rekordbox’s analysis. DJ HQ does not change it in rekordbox; a correction in DJ HQ goes into the XML.',
+    edit: 'Correct in DJ HQ', resetRb: 'Back to rekordbox’s grid', handRbHint: 'A correction of rekordbox’s grid: used in DJ HQ and written into the XML; the analysis in rekordbox stays as it is.',
+    metro: 'Metronome', metroTip: 'A click on every beat of the grid (Alt+K): you hear right away whether the grid sits on the track',
+    drag: 'Drag the grid', dragTip: 'While on, dragging the close-up waveform moves the grid instead of the track',
+    tap: 'Tap', tapTip: 'Tap along (Alt+T): after 4 taps DJ HQ sets the tempo, and the first tap is the “one”',
     one: 'The “one” is here', oneTip: 'The first beat of a bar is where the track plays now', nudge: 'Move the grid by 5 ms',
     reset: 'Back to the found one', handHint: 'rekordbox has not analysed this yet: this grid goes into the XML.',
   },
+  zoomTip: 'Waveform zoom: how many seconds show (mouse wheel on the waveform or Alt+− / Alt+=)',
   wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
   ninfo: {
     btn: 'Why do notes have different names?',
@@ -93,7 +99,7 @@ I18N.add('en', 'keys', {
     hint: 'Play the piano along with the track and press M (or click the note below) on every note that sounds right. On the right you see the keys that hold all of them.',
     clear: 'Clear marks', none: 'No notes marked yet.', closest: 'No key holds all {n}; the closest:',
   },
-  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> hold the home note</div><div><b>[ ]</b> previous / next home note</div><div><b>Enter</b> the last note played becomes the home note</div><div><b>M</b> mark the last note played</div><div><b>1 / 2</b> hear happy / sad</div><div><b>Space</b> play / pause the track</div><div><b>Alt+1…8</b> hot cue A–H (with Shift: delete)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> loop, <b>Alt+[ ]</b> its length</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> how far</div><div><b>Alt+Q</b> quantize</div><div><b>← →</b> 10 s back / forward</div>',
+  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> hold the home note</div><div><b>[ ]</b> previous / next home note</div><div><b>Enter</b> the last note played becomes the home note</div><div><b>M</b> mark the last note played</div><div><b>1 / 2</b> hear happy / sad</div><div><b>Space</b> play / pause the track</div><div><b>Alt+1…8</b> hot cue A–H (with Shift: delete)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> loop, <b>Alt+[ ]</b> its length</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> how far</div><div><b>Alt+Q</b> quantize</div><div><b>Alt+T</b> tap tempo, <b>Alt+K</b> metronome</div><div><b>Alt+− =</b> waveform zoom</div><div><b>← →</b> 10 s back / forward</div>',
 });
 I18N.add('en', 'app', { nav: { keys: 'Track analysis' } });
 I18N.add('en', 'settings', {
@@ -103,6 +109,7 @@ I18N.add('en', 'settings', {
     format: 'Key format in tags',
     formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Note names',
+    cueView: 'Hot cues', cueColors: 'Pad colours A–H', cueColorsReset: 'Defaults',
     nameOpts: { pl: 'Polish (H, Cis, Des)', us: 'English (B, C♯, D♭)', hybrid: 'Mixed (B, Fis, Des, Bes)', both: 'Polish and English' },
     saved: 'Saved',
   },

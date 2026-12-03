@@ -337,7 +337,12 @@ the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in 
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed, backup once per session, old djmdCue rows marked
 rb_local_deleted, new ones inserted, Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H, frames = ms*0.15; Undo type `rbcues`),
-`/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK + TEMPO for unanalysed files).
+`/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
+unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. Colours: DJ HQ's `color` (#hex: shown,
+xml); rekordbox's own `rb_color` [Color, ColorTableIndex] read and written back unchanged; a new cue gets the colour
+this user's rekordbox uses most for that Kind (`slotColor`) — the ColorTableIndex→RGB table is unknown, so DJ HQ
+colours never go into the database. Settings `cue_view` color|classic, `cue_colors` (8 hex). Close-up zoom
+`KP.zoom` 3–48 s; metronome `kcTick` from kpLoop; tap tempo; drag grid.
 
 ## Gotchas
 
