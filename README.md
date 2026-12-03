@@ -479,6 +479,20 @@ copies** deletes the others that no playlist uses, after showing the list, and
 **⋯ > Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
 backups, so Undo puts them back; emptying the backups removes them for good.
 
+### Keys
+
+The **Keys** page lists the collection with the key in each file's tag next to
+the key and BPM rekordbox found (read from rekordbox's database, nothing is
+written there), so you can go through the tracks rekordbox analysed and check
+them by ear, or find the key of a file that has none. Choose a track: it plays
+with a big waveform (click or drag it; **Loop 8 s** repeats a bit while you
+listen), and the ear piano goes to its key: a drone on the prima, dur or moll,
+the gama, the chords, and marking the notes that fit to see which keys hold them.
+**Write** puts the key into the file's tag (WAV, AIFF, MP3; the audio stays
+bit-for-bit the same) and Undo puts the old one back. Settings › Keys chooses the
+format written (Camelot, musical, Open Key) and the note names (Polish, English,
+mixed: English letters with Polish sharps and flats, or both).
+
 If a file's artist or title is wrong (DJ HQ reads them from the file name),
 click **⋯ > Edit artist / title** first; the search and the tags use your
 values.

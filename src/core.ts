@@ -11,6 +11,7 @@ import { execFile, ChildProcess } from "child_process";
 import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, copyAfterTag, readKeyInfo, id3Version, infoFields, id3Names, rewriteLosses,
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
 import { listEntries, extractEntry, ZipEntry } from "./zip";
+import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
 import * as store from "./store";
 
@@ -210,6 +211,8 @@ export interface AppState {
   settings?: { auto_move?: boolean; refresh_min?: number; like_on_add?: boolean; sc_open?: "discover" | "browser"; do_all?: DoAll;
                /** WAV files DJ HQ moves into a library become AIFF files (wavToAiff); off by default */
                aiff_auto?: boolean;
+               /** the Keys page: how a key is written into a file's tag, and how notes are named */
+               key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                /** what Convert does with a format the player can't read at all: a copy in this
                 *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
                convert_rules?: { flac?: string; alac?: string; other?: string };
@@ -461,6 +464,7 @@ export function getSettings(): any {
     like_on_add: !!s.like_on_add,
     sc_open: s.sc_open === "browser" ? "browser" : "discover",
     aiff_auto: !!s.aiff_auto,
+    key_format: keyFormat(), key_names: keyNames(),
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -645,6 +649,14 @@ export async function setSettings(data: any): Promise<any> {
   }
   if ("bandcamp" in data) { if (data.bandcamp) delete s.bandcamp; else s.bandcamp = false; }
   if ("sc_open" in data) s.sc_open = data.sc_open === "browser" ? "browser" : "discover";
+  if ("key_format" in data) {
+    if (!KEY_FORMATS.includes(data.key_format)) throw appError("bad_request", "the key format must be one of " + KEY_FORMATS.join(", "));
+    s.key_format = data.key_format;
+  }
+  if ("key_names" in data) {
+    if (!["pl", "us", "hybrid", "both"].includes(data.key_names)) throw appError("bad_request", "note names must be pl, us, hybrid or both");
+    s.key_names = data.key_names;
+  }
   if ("do_all" in data) patchDoAll(data.do_all);
   if ("refresh_min" in data) {
     const n = Number(data.refresh_min);
@@ -2212,9 +2224,13 @@ function metaArgs(artist: string, title: string, genre: string): string[] {
 /** The file's ID3 tag with title, artist and genre replaced (the given ones) and
  *  every other frame kept: Mixed In Key's key and energy, comments, cover art,
  *  Serato data, Platinum Notes' marker. ID3v2.3/UTF-16, which rekordbox reads. */
-function mergedTag(p: string, artist: string, title: string, genre: string): Buffer {
+function mergedTag(p: string, artist: string, title: string, genre: string, key?: string | null): Buffer {
   const set = ([["TPE1", artist], ["TIT2", title], ["TCON", genre]] as const).filter(([, v]) => v).map(([id]) => id);
-  return buildId3v23(artist, title, genre, carriedFrames(p, set));
+  if (key === undefined) return buildId3v23(artist, title, genre, carriedFrames(p, set));
+  // a new key (or none): the old TKEY goes, the new one is a plain Latin-1 text frame
+  const keep = carriedFrames(p, [...set, "TKEY"]);
+  if (key) keep.push({ id: "TKEY", data: Buffer.concat([Buffer.from([0]), Buffer.from(key, "latin1")]) });
+  return buildId3v23(artist, title, genre, keep);
 }
 
 const ID3_EXT = [".wav", ".mp3", ".aiff", ".aif"];
@@ -2232,7 +2248,7 @@ const ID3_EXT = [".wav", ".mp3", ".aiff", ".aif"];
  *  frame): Write tags in every file. The file keeps its mode, birth date and extended
  *  attributes (Finder tags), since the new copy replaces it by rename. */
 async function writeTags(p: string, artist: string, title: string, genre: string,
-                         same?: (v: string, i: 0 | 1) => boolean): Promise<void> {
+                         same?: (v: string, i: 0 | 1) => boolean, newKey?: string | null): Promise<void> {
   const ext = path.extname(p).toLowerCase();
   const own = ext === ".wav" || (ID3_EXT.includes(ext) && id3Version(p) >= 3); // DJ HQ writes the ID3 tag
   const md5 = await audioMd5(p);
@@ -2257,8 +2273,9 @@ async function writeTags(p: string, artist: string, title: string, genre: string
     if (ext === ".mp3") args.push("-id3v2_version", "3");
     if (ext === ".aiff" || ext === ".aif") args.push("-write_id3v2", "1", "-id3v2_version", "3");
     // ffmpeg would keep a v2.2 key only as TXXX "TKE", which readKeyInfo doesn't read
-    const key = ID3_EXT.includes(ext) ? readKeyInfo(p).key : null;
+    const key = newKey !== undefined ? newKey : ID3_EXT.includes(ext) ? readKeyInfo(p).key : null;
     if (key) args.push("-metadata", `TKEY=${key}`);
+    else if (newKey === null) args.push("-metadata", "TKEY=");
   }
   args.push(tmp);
   // a field whose own ID3 frame says the name already is carried (mergedTag gets "")
@@ -2270,12 +2287,14 @@ async function writeTags(p: string, artist: string, title: string, genre: string
   try {
     if (raw) copyAfterTag(p, tmp);
     if (r.code !== 0) throw appError("ffmpeg_failed", "ffmpeg: " + r.stderr.slice(0, 200), { error: r.stderr.slice(0, 200) });
-    if (own && ext === ".mp3") prependTag(tmp, mergedTag(p, ia, it, genre));
+    if (own && ext === ".mp3") prependTag(tmp, mergedTag(p, ia, it, genre, newKey));
     else if (own)
-      appendChunks(tmp, [{ id: ext === ".wav" ? "id3 " : "ID3 ", data: mergedTag(p, ia, it, genre) },
+      appendChunks(tmp, [{ id: ext === ".wav" ? "id3 " : "ID3 ", data: mergedTag(p, ia, it, genre, newKey) },
                          ...carriedChunks(p, true, true)]);
     if (ext === ".wav") plainWav(tmp);
     if ((await audioMd5(tmp)) !== md5) throw appError("audio_would_change", "audio data would change, left untouched");
+    if (newKey !== undefined && (readKeyInfo(tmp).key || null) !== (newKey || null))
+      throw appError("key_not_written", "the key did not come out in the file's tag, so the file was left as it was");
     await keepFileMeta(p, tmp);
     fs.renameSync(tmp, p);   // in here: a rename that fails (a locked file) leaves no copy behind
   } catch (e) {
@@ -2836,7 +2855,7 @@ function fpOf(p: string): Fingerprint | null {
 /** ffmpeg's raw output (the decoded PCM) */
 function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
   return new Promise((resolve) => {
-    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
+    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
       CHILDREN.delete(child);
       resolve(Buffer.isBuffer(out) ? out : Buffer.alloc(0));
     });
@@ -4508,6 +4527,7 @@ async function undoOne(r: HistRef): Promise<void> {
   else if (u.type === "original") restoreOriginal(String(u.file));
   else if (u.type === "rename") renameOne(String(u.to), String(u.from));
   else if (u.type === "deleted") undoDelete(u);
+  else if (u.type === "key") await undoKey(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
 }
@@ -4989,6 +5009,97 @@ export async function findAll(): Promise<any> {
   const view = await buildView();
   view.find_report = { found, in_playlist, unsure, none, left, errors, error_items };
   return view;
+}
+
+// ---------------- the Keys page: find a track's key by ear, check rekordbox's, write it into the tag ----------------
+
+export const keyFormat = (): KeyFormat => KEY_FORMATS.includes(STATE.settings?.key_format as KeyFormat) ? STATE.settings!.key_format! : "camelot";
+export const keyNames = (): "pl" | "us" | "hybrid" | "both" =>
+  (["pl", "us", "hybrid", "both"] as const).find((x) => x === STATE.settings?.key_names) || "both";
+/** a path as rekordbox's FolderPath is compared with it (Windows: no case, one kind of slash) */
+export const rbPathKey = (p: string) => process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p);
+
+/** Every collection file with the key in its tag and rekordbox's analysis of it (key, BPM), where
+ *  rekordbox has the file. `rb`: rekordbox's rows by rbPathKey, or null with why it can't be read. */
+export async function keysList(rb: Map<string, { key: string; bpm: number }> | null, rbError: string | null): Promise<any> {
+  const files = await scanCollection();
+  const cam = (k: string | null | undefined) => { const x = parseKey(k); return x ? formatKey(x, "camelot") : null; };
+  return {
+    format: keyFormat(), names: keyNames(),
+    rb: rb ? { on: true, n: rb.size } : { on: false, error: rbError },
+    files: files.map((f) => {
+      const r = rb?.get(rbPathKey(f.path)) || null;
+      const ext = path.extname(f.path).toLowerCase();
+      const k = parseKey(f.key), rk = r ? parseKey(r.key) : null;
+      return { name: f.name, path: f.path, disp: collDisplay(f.path), base: f.base, dur: Math.round(f.dur), ext: ext.slice(1),
+        key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
+        rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm } : null,
+        differ: !!k && !!rk && !sameKey(k, rk) };
+    }),
+  };
+}
+
+/** POST /api/keys/set {file: a collection file's path, key: any notation, or "" to take the key
+ *  out}: the key goes into the file's tag in the format chosen in Settings (WAV, AIFF, MP3;
+ *  bit-perfect, as Write tags). Undo puts the key it had back. */
+export async function setFileKey(data: any): Promise<any> {
+  const p = path.resolve(String(data.file || ""));
+  let isFile = false;
+  try { isFile = !!rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone */ }
+  if (!isFile) throw appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
+  const ext = path.extname(p).toLowerCase();
+  if (!ID3_EXT.includes(ext)) throw appError("key_format_unsupported", "DJ HQ writes keys into WAV, AIFF and MP3 files", { ext: ext.slice(1).toUpperCase() });
+  const raw = String(data.key ?? "").trim();
+  const k = raw ? parseKey(raw) : null;
+  if (raw && !k) throw appError("key_unreadable", "that is not a key DJ HQ can read", { key: raw });
+  const fmt: KeyFormat = KEY_FORMATS.includes(data.format) ? data.format : keyFormat();
+  const want = k ? formatKey(k, fmt) : null;
+  const before = readKeyInfo(p).key || null;
+  if (before === want) return { unchanged: true, key: before };
+  await writeTags(p, "", "", "", undefined, want);
+  const ref = logAction("f:" + p, want ? "key" : "key_off", { key: want || "", file: collDisplay(p) }, { type: "key", file: p, before, after: want });
+  saveState();
+  return { key: want, cam: k ? formatKey(k, "camelot") : null, undo: [ref] };
+}
+async function undoKey(u: any): Promise<void> {
+  const p = String(u.file);
+  if (!fs.existsSync(p)) throw appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
+  if ((readKeyInfo(p).key || null) !== (u.after || null))
+    throw appError("undo_key_changed", "the file's key was changed since, so it stays", { name: path.basename(p) });
+  await writeTags(p, "", "", "", undefined, u.before || null);
+}
+
+/** A track's waveform for the Keys page: `n` columns over its length, each the loudness of the
+ *  bass, the middle and the top (one byte each, as rekordbox colours its waveform). Kept for the
+ *  last files asked (by size and mtime). */
+const PEAKS = new Map<string, { stamp: string; v: any }>();
+export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string }> {
+  const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
+  const hit = PEAKS.get(p);
+  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return hit.v; }
+  const SR = 8000;
+  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
+  const len = Math.floor(raw.length / 2);
+  if (!len) throw appError("peaks_failed", "the file's audio could not be read");
+  const n = Math.min(2400, Math.max(1, Math.floor(len / 80)));
+  const per = len / n;
+  const a1 = 1 - Math.exp(-2 * Math.PI * 200 / SR), a2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR);
+  const sums = new Float64Array(n * 3);
+  let l1 = 0, l2 = 0;
+  for (let i = 0; i < len; i++) {
+    const x = raw.readInt16LE(i * 2);
+    l1 += a1 * (x - l1); l2 += a2 * (x - l2);
+    const c = Math.min(n - 1, Math.floor(i / per)) * 3, m = l2 - l1, h = x - l2;
+    sums[c] += l1 * l1; sums[c + 1] += m * m; sums[c + 2] += h * h;
+  }
+  let max = 1;
+  for (let c = 0; c < n * 3; c++) { sums[c] = Math.sqrt(sums[c] / per); if (sums[c] > max) max = sums[c]; }
+  const out = Buffer.alloc(n * 3);
+  for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
+  const v = { n, dur: len / SR, bands: out.toString("base64") };
+  PEAKS.set(p, { stamp, v });
+  while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
+  return v;
 }
 
 // ---------------- rekordbox xml ----------------

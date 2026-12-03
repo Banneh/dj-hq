@@ -1,0 +1,344 @@
+# DJ HQ — project notes for Claude
+
+Electron + Node/TypeScript desktop app for DJs (macOS, Windows, Linux). It reconciles SoundCloud
+playlists with a local music collection: matches files to tracks, finds downloads (free DL, Bandcamp,
+Downloads inbox), tags files for rekordbox (bit-perfect, MD5-verified), converts formats for Pioneer
+players, exports rekordbox XML and writes moved-in files straight into rekordbox's master.db.
+Pages: New, Discover, Likes, Missing, Inbox (Downloads), All/Have, Collection, Prepare, Do everything,
+Settings. Every change of a track/file is in a per-item history with Undo.
+
+Use this file as the map; open the cited file/function instead of re-reading the codebase.
+Line numbers drift: search by function name (`/usr/bin/grep -n "function name" src/core.ts`).
+For "where/how does X work" questions, the `djhq-explorer` subagent (.claude/agents/) starts from here.
+
+## Working rules (from experience)
+
+- **Reply to the user in Polish**, with correct diacritics (ą ć ę ł ń ó ś ź ż). Code, comments and
+  commit messages stay English.
+- **Always cross-platform.** No mac-only APIs or paths in shared code. Platform specifics go behind an
+  interface (src/extapps.ts has macOS and Windows implementations). Show in folder = Electron
+  `shell.showItemInFolder` (src/main.ts, passed as `opts.reveal`); headless has none, so the view's
+  `DATA.can_reveal` is false and `revealItem()` returns null.
+- **A confirmed no-op must not create an Undo.** Actions log a snapshot (`logSnap`) and answer through
+  `answerWith(ref)`; `keptRef` drops the history line when the records are unchanged and the answer
+  carries `unchanged: true` instead of `undo_ref`. New actions must follow the same pattern.
+- **Every UI string in both languages**: web/lang/en/*.js and web/lang/pl/*.js (same keys).
+- Shell: the `grep` alias is broken in the user's zsh → use `/usr/bin/grep`. zsh quirks: quote globs and
+  `?`/`[]` in URLs, no `**` without setopt, `for f in …; do …; done` loops with ffmpeg need `-nostdin`.
+- Worktrees: `npm install` scripts are blocked there (ffmpeg-static download), so `node_modules` may lack
+  binaries. Don't run `npm install` in a worktree; build betas in the main checkout
+  `/Users/janbany/source/DJ-Apps/playlist-app`.
+- Never touch the user's real music files in tests. Make synthetic audio with
+  `node_modules/ffmpeg-static/ffmpeg -nostdin -f lavfi -i "sine=f=440:d=30" …`.
+- The user's collection keys are mostly Camelot ("8A"); key parsing must accept every notation
+  (src/keys.ts `parseKey`/`formatKey`, mirrored as `kParse`/`kFormat` in web/pages/keys.js).
+
+## Build, run, test
+
+| Command | What |
+| --- | --- |
+| `npm run build` | `tsc` src/ → dist/ (prebuild wipes dist/). No bundler; web/ has no build step |
+| `npm start` | build + Electron |
+| `npm run headless` | build + `node dist/server.js` on http://localhost:8765 |
+| `npm run test:match` | scripts/test-match.js: offline checks of `matchFiles` / Check-file doubts (fresh temp state) |
+| `npm run test:access` | scripts/test-access.js (access key / addon build) |
+| `npm run screens` | scripts/screenshots.js: README screenshots from a synthetic home (scripts/sample-home.js) |
+
+**Beta build (mac, in the main checkout):**
+`npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.extraMetadata.version=3.3.7-beta.N`
+→ `release/DJ HQ-<ver>-mac-arm64.dmg`. Real releases: push a `v*` tag (.github/workflows/release.yml);
+before that add the version to `NEWS` in web/news.js + web/lang/{en,pl}/news.js and bump package.json
+and package-lock.json.
+
+**Headless testing against real-shaped data:**
+- Live data dir: `~/Library/Application Support/DJ HQ/` (Electron `userData`). `djhq.db` is opened in
+  exclusive lock mode while the app runs (`db_in_use`) → `cp -R` the dir to a temp copy and use the COPY.
+- `DJHQ_DATA_DIR=<copy> DJHQ_PORT=8799 node dist/server.js`. Without `DJHQ_DATA_DIR` the data dir is the
+  repo root (`path.resolve(__dirname, "..")`), both headless and unpackaged Electron.
+- Requests: `Host` must be `127.0.0.1:<port>`/`localhost:<port>`; POST needs
+  `Content-Type: application/json` (else 415) and no foreign `Origin`. From node:
+  `await (await fetch("http://127.0.0.1:8799/api/collection/view", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json()`.
+- Errors come back as `{error, code?, vars?}` with HTTP 500.
+- Other env: `DJHQ_RB_DB` (master.db path, unpackaged only), `DJHQ_FAKE_APPS` (stand-in PN/MIK),
+  `DJHQ_PIPE_POLL_MS`, `DJHQ_TEST_*` (store failure injection), `DJHQ_ADDON_*`, `DJHQ_SCREENS_*`.
+- Node ≥ 22.13 (headless uses built-in `node:sqlite`).
+
+## Layout
+
+```
+src/main.ts        Electron entry: data dir, single-instance lock, window, Discover WebContentsView
+                   (session persist:soundcloud), dialogs (pickFolder/pickFile/saveFile), reveal, addons dir
+src/server.ts      HTTP server: static web/, JSON API, request queue; standalone when run directly
+src/core.ts        ~5.5k lines: state + everything the API does (sections below)
+src/store.ts       djhq.db (node:sqlite): row diff save, schema, state.json import, snapshots. ALL SQL lives here
+src/id3.ts         ID3v2.3/2.4 reader (key, PN marker), v2.3 UTF-16 builder carrying other frames, RIFF/AIFF chunks
+src/keys.ts        musical keys: parseKey (Camelot, Open Key, Am/F#m/Bbmaj/Fis-moll) and formatKey
+src/rekordbox.ts   master.db bridge (SQLCipher): add moved-in files, rename paths, backups
+src/rbxml.ts       merge tracks/keys into the user's own rekordbox XML as text (Do everything)
+src/aiff.ts        remap a rekordbox collection export after WAV→AIFF / folder moves (remapExport)
+src/aifplay.ts     aifAsWav: stream an AIFF as WAV for the preview player
+src/cuefix.ts      MIK cue points one beat late → fix from rekordbox ANLZ beatgrids (/api/cue-fix)
+src/pipeline.ts    "Do everything" job (move → tag → Platinum Notes → Mixed In Key → XML), outside the queue
+src/extapps.ts     PN / MIK detection, launch, quit (macOS + Windows implementations)
+src/bandcamp.ts    Bandcamp lookup over HTTP (bandcamp.RUN progress)
+src/directdl.ts    Drive / Dropbox / direct audio / SoundCloud download button fetches; dlstop.ts = Stop all
+src/config.ts      configuration export/import (.djhq.json), import plan/probe/apply
+src/watch.ts       fs.watch on collection roots → core.collDirty(); sync() after collection changes
+src/zip.ts         minimal zip reader (inbox zips)
+src/lang.ts        the few main-process strings (dialogs) in en/pl
+src/access.ts, addons.ts, partitions.ts   access key, signed addon loader, session partitions
+web/index.html     loads css, i18n.js, every lang/en then lang/pl file, app.js, pages, player.js, then boot()
+web/app.js         shell: DATA, PAGES, NAV, go(), api(), toast, menus/dialogs, queue, history/Undo, theme
+web/i18n.js        I18N runtime; web/lang/{en,pl}/<area>.js strings
+web/player.js      preview player bar
+web/pages/*.js     pages (+ .css). Collection page = pages/extras.js (PAGES.collection)
+web/guide.js, tour.js, demo.js, news.js, addons.js   Guide panel, tour + sample data, What's new, addon UI
+scripts/           test-match.js, test-access.js, screenshots.js, review-screens.js, sample-home.js,
+                   afterPack.js/beforePack.js (packaging), mac-l10n, entitlements.plist, windows-probe.ps1
+README.md / README.pl.md   user manual; README "Technical details" has an HTTP API table (may lag the code)
+```
+
+## core.ts map (sections are `// ---------------- name ----------------` comments)
+
+**ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
+timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
+
+**state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+`Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
+are legacy pre-collection fields), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+`rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
+`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
+`DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
+history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
+model (`libPath` still resolves old relative keys via `legacyLibPath`).
+- `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
+  → `migrateToCollection()` (one-time: library folders → collection roots).
+- `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),
+  `writeFileAtomic`, `getPrefs/setPrefs`, `backupDb`.
+- `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
+  error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
+  area's `code.*`); the UI resolves it with `errText` (see i18n).
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; do_all via `patchDoAll`),
+  `doAllStatus`, `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- `activeLib()`, `libName()`, `requireLib()` (throws `no_library`).
+
+**the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
+`"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
+root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
+rescan), `addRoot`, `moveTargets`, `moveDest`.
+
+**soundcloud / account / likes** — `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
+`withClientId`; Discover (`scMe`, `scNow`, `scCanWrite`, `scSetInPlaylist`, `ScTransport` via
+`setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
+
+**local scan** — `LocalFile {name, base, path, dur, fmt:[codec,sr,bits], tags:[artist,title,genre], key, pn,
+pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfolders per root), caches in
+`COLL_CACHE` while `watch.ts` reports all roots watched (`setWatching`, `collDirty`), bumps `COLL_VERSION`.
+`scanLocal()` = scanCollection (library arg historic). `scanFolder` probes new/changed files
+(`refreshCache` → `probe` via ffprobe) and prunes `dur_cache`; skips dotfiles and `*.tmp.<ext>`
+(removes stale ones >15 min, `staleTmp`). `folderTrouble`/`driveMissing` → `folders_away`.
+`compatReason(fmt, device, wext)` = why a player can't read a file (`DEVICES`).
+- **dur_cache** (`CacheEntry`, keyed by absolute path):
+  `[size, mtimeSec, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, tagVer, wext]]`
+  (older entries shorter; scanFolder fills the 6th element from tags without re-probing).
+
+**matching** — `norm` (lowercase, NFKD, strips ext and words like mix/edit/feat/free/dl), `ratio`
+(difflib port), `sim` (0.6 Jaccard + 0.4 ratio of norm'd strings), `cleanTitle` (free-DL junk in
+brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
+(names for files in no playlist), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
+`stemKey(key)` (rule E: extension-less NFC lowercase — "X.wav" ≡ "x.AIF"), `moveRecords`/`renameRecords`/
+`followRenamed` (records follow renamed files), `matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds →
+"Check file"), `sameRecording(a,b)` (same stem or norm name, dur ±2 s), `betterFile(a,b,cur,aiffFirst)`
+(lossless > lossy, PCM > FLAC/ALAC, higher res, keep current, AIFF if aiff_auto), `COPY_MARK`
+(" (2)", " copy"), `trackMatchNames`, `matchLib`.
+
+**purchase / free-download links** — `extractLinks`, `classify`, `trackLinks`, `linksOf`, `isPresave`,
+`directKind`, `scCardSeen`, `scDownloadUrl`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+
+**tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded
+audio), `writeTags(p, artist, title, genre, same?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV gets
+INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag` = id3.ts `buildId3v23` with
+`carriedFrames` so MIK key, PN marker, GEOB, COMM, cover survive; flac/m4a/ogg native tags),
+`keepFileMeta` (mode, birthtime, xattrs). Cover art: `fetchArt`, `writePicture`, `artCounts`.
+
+**view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
+replaced MP3s, deleted files, AIFFs undone. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+`aiffOfBackup`, `restorable(lib)`, `restorableCount`.
+
+**rule E** (extension does not matter) — `stemKey`, `moveRecords`, `renameRecords`, `matchKeys`,
+`listAudioKeys`, `matchFiles`.
+
+**duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
+FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
+`fpSaveSoon`, `fpOf` checks size+mtime); `fingerprintFile` (ffmpeg raw s16le), `fpSimilarity`
+(worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
+(3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
+union-find) → `{groups, pending}`.
+
+**buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
+counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules` …).
+Restarts if `STATE_GEN` changed (state import). `collectionView()`: every file with `in` (playlists using
+it, built by calling buildView per library), names, `tagged`, `incompat`, `found`, `no_sc`, `last_undo`,
+`dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals `dups`,
+`dups_pending`.
+
+**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report}`,
+`tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind)`,
+`tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
+Convert: `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy next to it
+for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for preview),
+`coverFile`.
+
+**WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
+(rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
+`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+(POST /api/library ops), `refresh`, `setDevice`, `setOverride`.
+
+**history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
+(max 10 per item, 5000 items, debounced save), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
+captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overrides, na, rejected, match_ok,
+edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef` / `answerWith`
+(no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
+<24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
+`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
+(`undoDelete`). History kind labels: `common.history.kind.<kind>` and `common.undoShort.<kind>` in
+web/lang/*/common.js — add both languages for a new kind.
+Other row actions here: `setDlDead`, `setAssign`/`assignFile`, `renameFiles`/`renameOne`/`renamePlanOf`.
+
+**soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
+number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),
+`surePlaylistHit`, `searchCandidates(lib, f, q, {broad, local})` (bracket-free query first, merged),
+`confident`, `findTrack` (/api/find), `setFound` (/api/found; a track already in the playlist becomes a
+pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
+`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
+`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, cap 300,
+skips found/no_sc).
+
+**rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
+
+**downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
+`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxFind`, `setInboxHidden`,
+`noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`; also `markSeen`, `setEdit` (/api/edit).
+
+**keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
+`key_names` pl|us|hybrid|both), `keysList(rbMap, rbError)` (every collection file: tag key, rekordbox key/BPM,
+`differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)` writes only TKEY,
+verified; history kind `key`/`key_off`, undo type `key` → `undoKey` writes the old key back), `peaks(p)`
+(POST /api/peaks: 3-band waveform, ≤2400 columns, base64, in-memory LRU of 40), `rbPathKey`.
+`writeTags`' 6th arg `newKey` (undefined = keep the key) and `mergedTag`'s `key` replace the TKEY frame.
+
+## store.ts (djhq.db)
+
+SQLite via `node:sqlite` `DatabaseSync`, rollback journal, synchronous FULL, exclusive locking
+(`db_in_use`). Tables: `meta`, `kv` (other top-level STATE keys as JSON), `prefs`, `libraries`, `tracks`,
+and one table per map in `MAPS` (assigned, by_hand, overrides, edits, found, na, acquired, dur_cache,
+zip_cache). Maps not in `MAPS` (history, rejected, no_sc, …) are stored whole in `kv`. `save(state)` diffs
+against an in-memory string shadow and writes only changed rows in one transaction. `open()` imports
+legacy state.json/prefs.json once; damaged DB moved aside (`djhq.db.unreadable-*`); `snapshot(dst)`;
+pre-upgrade snapshots in `<data>/backups/`. A new migration = new `vN` function + `SCHEMA_VERSION`.
+
+Other files in the data dir: `fingerprints.json`, `originals/<lib>/` (+ `replaced/`), `rekordbox.xml`,
+`rekordbox-backups/`, `backups/`, `addons/`.
+
+## server.ts
+
+`startServer(opts)` → `core.init`, `watch.start()`, `rekordbox.init()`, `pipeline.init`. Wrappers inside
+the POST handler:
+- `route(fn)` — queued (`enqueue`: file-mutating calls run one at a time), JSON answer or `errBody` 500.
+- `idle(fn)` — `core.tagIdle()` first (refused during an every-file run), then `route`.
+- `direct(fn)` — not queued (status/polls, things that wait long or don't touch files).
+- `doAll(fn)` — direct, only when `core.DO_ALL_FEATURE`.
+`/api/sc/*` → `scRoute` (Discover's embedded SoundCloud view; `available:false` headless).
+`/api/addon/<id>/<name>` → addons.route (POST only).
+
+GET: `/` (index.html), `/api/state` (buildView), `/api/prefs`, `/api/app` (version, platform, packaged,
+sc, do_all, addons), `/api/do-all/status`, `/api/tag/progress` (`TAG_RUN`), `/api/bandcamp/progress`,
+`/api/state/raw`, `/api/config/export`, `/api/cover?path=` (embedded cover, `allowedDirs` only),
+`/api/file?path=` (preview stream with Range support, `allowedDirs` only; `.m4a` → `core.previewAs` WAV;
+AIFF served as `audio/wav` via `aifAsWav` since the player has no AIFF decoder), static `web/` files.
+
+POST (one line each):
+- `refresh` fetch playlist · `rescan` rebuild view · `library` libraryOp · `collection` collectionOp + watch.sync ·
+  `collection/view` collectionView · `collection/delete` deleteFiles (idle) · `move-targets` folders for Move
+- `tag` / `art` / `convert` / `aiff` every-file runs (claimTagRun; progress GET /api/tag/progress) ·
+  `aiff/rekordbox` remapExport · `restore` restoreAll (idle) · `clean-backups` (idle) · `rename` renameFiles
+  (preview queued, run idle) · `device` · `settings`
+- `override` status · `edit` names · `assign` pin file · `no-sc` setNoSc · `dl-dead` · `seen` markSeen ·
+  `history` historyOf · `undo` historyUndo
+- `find` findTrack · `found` setFound · `find-all` findAll
+- `inbox` inboxView · `inbox-move` · `inbox-move-all` · `inbox-find` · `inbox/hide`
+- `export-xml` rekordbox.xml · `cue-fix` · `rekordbox` rekordbox.op {op: status|set|flush|restore}
+- `do-all/detect|start|control|access` pipeline · `bandcamp/start|find|reject` · `fetch-link` directdl ·
+  `free-download/stop`
+- `config/export-info|export|import/plan|import/probe|import/apply`, `state/raw` · `prefs` (not queued)
+- `access/unlock|check|remove|restart` addons · `pick-file` · `pick-folder` · `reveal` (Electron only;
+  only `rekordboxXmlPath()`, the last saved config, or an existing file under a collection root, else
+  400 `reveal_not_exported`)
+
+## rekordbox.ts (master.db bridge)
+
+master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
+null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (`DJHQ_RB_DB` override when
+unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns).
+Writes only while rekordbox isn't running (`isRunning`), after `backupMaster()` once per session
+(`<data>/rekordbox-backups/`, keep 5; `restoreBackup`). `addPaths` = INSERT into `djmdContent`
+(pyrekordbox add_content fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath.
+Queue: `queueAdd`/`queueRename` (wired in `init()` via `core.setRbHook` / `setRbRenameHook`), persisted in
+`settings.rekordbox.pending`/`renames`; `scheduleSweep` → `sweep(manual)` (errors `rb_off`, `rb_running`).
+Tables touched: djmdContent, djmdDevice, djmdMenuItems. `analysis()` reads (read-only open) djmdContent
+⨝ djmdKey for the Keys page: key (ScaleName, mixed notations) and BPM/100 by `core.rbPathKey(FolderPath)`,
+cached by master.db size+mtime.
+
+## web (plain JS, no framework, all globals; inline onclick handlers)
+
+- **app.js**: `DATA` (last view; every mutating call returns a fresh one — assign `DATA = v; render()`),
+  `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
+  body(q), search, after, onShow, onHide, onCover, toast), `NAV` (sidebar entries; label keys
+  `app.nav.*`, `when`, `count`, `kind`), `go(page)`, `render()`, `api(path, body?)` (POST when body given;
+  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs)` (toast
+  Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
+  `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, queue panel
+  `qTask`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
+  `shortPath`, `fileNameHtml`, `badge`, `noteHtml`, `emptyHtml`, `spin`.
+- **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
+  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll`); strings
+  `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads
+  COLL if present.
+- Other pages: playlist.js (missing/have/all/new + track row), inbox.js, prepare.js, discover.js, likes.js,
+  settings.js, setup.js, welcome.js, workthrough.js, names.js (Check names), checkfile.js (Check file),
+  doall.js, config.js.
+- **player.js**: `PLAYER` state, `playFile(path, label, sub)`, `playBtn`, `togglePlay`, `stopPlayer`,
+  `plSeekTo(secs)`; local files via `/api/file?path=`, SoundCloud via the Discover view.
+- **i18n.js**: `I18N.add(lang, area, obj)` (nested → dotted keys; `{one,few,many,other}` = plural),
+  `t(key, vars)` (plain), `th` (safe html, only `<b><i><kbd><br>`), `tn/tnh(key, n, vars)` (plural),
+  `I18N.num/time/date/list/bytes`, `I18N.has`, `I18N.lang`; errors: `errText(e, area)`, `errHtml`,
+  `errLine(item)` look up `<area>.code.<code>`, `err.<code>`, `doall.code.*`, `config.code.*`, falling back
+  to the English text. Never call `t()` at a script's top level.
+
+**Adding a page**: `web/pages/<id>.js` registering `PAGES.<id>` (+ `<id>.css`); add `<script>` and
+`<link>` in web/index.html (pages load after app.js); strings in BOTH `web/lang/en/<area>.js` and
+`web/lang/pl/<area>.js` with script tags (en block, then pl block); a `NAV` entry in app.js with label
+`app.nav.<id>` in lang/*/app.js; optionally a Guide entry (web/guide.js, lang/*/guide.js).
+**Adding an endpoint**: function in core.ts returning `buildView()`/`answerWith(ref)`; `case` in
+server.ts with the right wrapper (route/idle/direct); new error codes in lang/{en,pl}/err.js; update the
+README HTTP API table if user-visible.
+
+## Keys page (web/pages/keys.js, keys.css, lang/*/keys.js)
+Nav `keys` (Crate). Left: list from POST /api/keys (filters all|nokey|differ|rb|norb). Right: one persistent
+element `KP.el` built once by `kpBuild()` and re-appended into `#kp-mount` on every render (keeps piano state).
+Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a
+rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
+Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
+[ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
+
+## Gotchas
+
+- Every action answers the full view; the page replaces `DATA` from it. Reports ride along as
+  `*_report` fields (`tag_report`, `delete_report`, `undo_report`, `find_report` …).
+- File rewrites always go temp file → verify (audio MD5 / PCM MD5 / duration) → rename, originals to
+  `originals/<lib>/` first for converts. Never write a library file in place.
+- `scanFolder` ignores `*.tmp.<ext>`; a write must register its temp with `liveTmp`/`staleGone`/`doneTmp`.
+- A state import bumps `STATE_GEN`; long builders check it and restart.
+- `dur_cache` keys are absolute paths; renames/moves must carry records (`moveRecords`) and drop cache.
+- Headless has no folder picker, reveal, Discover or save dialogs: routes answer `{unsupported: true}`.

@@ -495,6 +495,21 @@ pozostałe, których nie używa żadna playlista (najpierw pokazuje listę), a
 kopii zapasowych DJ HQ, więc Cofnij je przywraca; opróżnienie kopii usuwa je na
 dobre.
 
+### Klucze
+
+Zakładka **Klucze** pokazuje kolekcję z kluczem z tagu każdego pliku obok klucza
+i BPM znalezionych przez Rekordboxa (odczytanych z jego bazy, nic tam nie jest
+zapisywane), więc możesz przejrzeć utwory przeanalizowane przez Rekordboxa i
+sprawdzić je na słuch albo znaleźć klucz pliku, który go nie ma. Wybierz utwór:
+zagra z dużym waveformem (kliknij albo przeciągnij; **Pętla 8 s** powtarza
+fragment, kiedy słuchasz), a pianino ustawi się na jego klucz: bourdon na prymie,
+dur czy moll, gama, akordy i oznaczanie pasujących nut, żeby zobaczyć, które
+klucze je zawierają. **Zapisz** wpisuje klucz do tagu pliku (WAV, AIFF, MP3;
+dźwięk zostaje bit w bit taki sam), a Cofnij przywraca poprzedni. Ustawienia ›
+Klucze wybierają zapisywany format (Camelot, muzyczny, Open Key) i nazwy nut
+(polskie, angielskie, hybryda: litery angielskie z polskimi krzyżykami i
+bemolami, albo obie).
+
 Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
 pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi
 biorą twoje wartości.

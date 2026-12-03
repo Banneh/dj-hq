@@ -1,0 +1,85 @@
+/* DJ HQ strings: the Keys page (pages/keys.js) and its setting, English (the source). */
+I18N.add('en', 'keys', {
+  sub: {
+    loading: 'Reading the collection and rekordbox…',
+    failed: 'The list could not be read',
+    files: { one: '<b>{n}</b> file', other: '<b>{n}</b> files' },
+    rb: '<b>{n}</b> analysed by rekordbox',
+    noRb: 'rekordbox’s analysis can’t be read on this computer',
+    differ: '<b>{n}</b> with another key in rekordbox',
+  },
+  failed: 'The list could not be read',
+  reloadTip: 'Read the collection and rekordbox’s analysis again',
+  search: 'Search the collection…',
+  listLabel: 'Files',
+  more: '{n} more: search to narrow the list',
+  emptyTitle: 'No files here',
+  emptyText: 'Choose another filter above.',
+  state: {
+    all: 'All', allTip: 'Every file in the collection',
+    nokey: 'No key', nokeyTip: 'Files whose tag has no key',
+    differ: 'Not as rekordbox', differTip: 'The key in the tag is not the one rekordbox found',
+    rb: 'Analysed', rbTip: 'Files rekordbox has analysed: check its key by ear',
+    norb: 'Not in rekordbox', norbTip: 'Files rekordbox has no key for',
+  },
+  tagTip: 'The key in the file’s tag',
+  noTagTip: 'The file’s tag has no key',
+  rbTip: 'The key rekordbox found',
+  pickTitle: 'Choose a track on the left',
+  pickText: 'It plays here, with its waveform, and the piano goes to its key.',
+  back: 'Back 10 s (←)',
+  fwd: 'Forward 10 s (→)',
+  loop: 'Loop 8 s',
+  loopTip: 'Play the next 8 seconds over and over while you find the notes',
+  wave: { loading: 'Drawing the waveform…', failed: 'No waveform: {msg}' },
+  cmp: {
+    tag: 'In the tag', rb: 'rekordbox', ear: 'On the piano',
+    none: 'No key', rbNone: 'Not analysed', rbOff: 'Can’t be read',
+    useRb: 'Write this one', inTag: 'Already in the tag',
+    write: 'Write {key}', writeTip: '{key} goes into the file’s tag. The audio stays as it is, and Undo puts the old key back.',
+    cantWrite: 'DJ HQ writes keys into WAV, AIFF and MP3 files, not {ext}',
+  },
+  saved: 'Key {key} written: {file}',
+  same: 'The tag says {key} already',
+  piano: { octave: 'Octave', sustain: 'Sustain', drone: 'Drone', names: 'Names', volume: 'Piano' },
+  names: {
+    pl: 'Cis / H', plTip: 'Polish: C D E F G A H, Cis / Des, B for B flat',
+    us: 'C♯ / B', usTip: 'English: C D E F G A B, C♯ / D♭',
+    hybrid: 'Cis / B', hybridTip: 'Mixed: English letters (B), Polish sharps and flats (Fis, Des, Bes)',
+    both: 'Both', bothTip: 'Polish names with the English ones under them',
+  },
+  legend: { prima: 'prima', triad: 'tercja and kwinta of the triad', gama: 'rest of the gama', marked: 'marked by you' },
+  step1: { title: '1. Find the prima', hint: 'Turn the drone on (Q) and step through the notes ([ ]) until one feels like home under the track. Or play it on the keyboard and press Enter.' },
+  step2: { title: '2. Dur or moll?', hint: 'Same prima and kwinta, only the tercja differs. Tap each to hear it over the track: bright is dur, sad is moll.', compare: 'Compare both' },
+  step3: { title: '3. The gama', play: 'Play the gama', pattern: '{key}: steps {steps} (in semitones: 2 is a whole tone, 1 a half tone).' },
+  marks: {
+    title: 'Not sure? Mark the notes that fit',
+    hint: 'Play along and press M (or tap below) on every note that sounds right with the track. The keys that hold them all appear on the right.',
+    clear: 'Clear marks', none: 'No notes marked yet.', closest: 'No key holds all {n}; the closest:',
+  },
+  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> drone</div><div><b>[ ]</b> previous / next prima</div><div><b>Enter</b> last note is the prima</div><div><b>M</b> mark the last note</div><div><b>1 / 2</b> hear dur / moll</div><div><b>Space</b> play / pause the track</div><div><b>← →</b> 10 s back / forward</div>',
+});
+I18N.add('en', 'app', { nav: { keys: 'Keys' } });
+I18N.add('en', 'settings', {
+  keys: {
+    title: 'Keys',
+    text: 'How the Keys page writes a key into a file’s tag, and how it names the notes. rekordbox and Mixed In Key read all three formats.',
+    format: 'Key format in tags',
+    formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
+    names: 'Note names',
+    nameOpts: { pl: 'Polish (H, Cis, Des)', us: 'English (B, C♯, D♭)', hybrid: 'Mixed (B, Fis, Des, Bes)', both: 'Polish and English' },
+    saved: 'Saved',
+  },
+});
+I18N.add('en', 'common', {
+  undoShort: { key: 'Undo key', key_off: 'Undo key' },
+  history: { kind: { key: 'Key written: {key}', key_off: 'Key taken out of the tag' } },
+});
+I18N.add('en', 'err', {
+  key_file_gone: '{name} is no longer in the collection',
+  key_format_unsupported: 'DJ HQ writes keys into WAV, AIFF and MP3 files, not {ext}',
+  key_unreadable: '“{key}” is not a key DJ HQ can read',
+  key_not_written: 'the key did not come out in the file’s tag, so the file was left as it was',
+  undo_key_changed: 'the key of {name} was changed since, so it stays',
+  peaks_failed: 'the file’s audio could not be read',
+});

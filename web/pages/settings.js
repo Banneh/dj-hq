@@ -73,6 +73,15 @@ PAGES.settings = {
        <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.wav && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('image') + esc(t('settings.aiff.convert'))}</button>
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
 
+    const keys = stCard('key', '', esc(t('settings.keys.title')),
+      th('settings.keys.text'),
+      `<div class="st-path-row st-wide"><span>${esc(t('settings.keys.format'))}</span>
+         <div class="select-wrap st-select"><select id="st-keyfmt" aria-label="${esc(t('settings.keys.format'))}" onchange="stSave({ key_format: this.value }, t('settings.keys.saved'))">${
+           ['camelot', 'musical', 'openkey'].map(v => `<option value="${v}"${(S.key_format || 'camelot') === v ? ' selected' : ''}>${esc(t('settings.keys.formats.' + v))}</option>`).join('')}</select></div></div>
+       <div class="st-path-row st-wide"><span>${esc(t('settings.keys.names'))}</span>
+         <div class="select-wrap st-select"><select id="st-keynames" aria-label="${esc(t('settings.keys.names'))}" onchange="stSave({ key_names: this.value }, t('settings.keys.saved')).then(() => { if (typeof KEYS !== 'undefined' && KEYS) KEYS.names = this.value; })">${
+           ['pl', 'us', 'hybrid', 'both'].map(v => `<option value="${v}"${(S.key_names || 'both') === v ? ' selected' : ''}>${esc(t('settings.keys.nameOpts.' + v))}</option>`).join('')}</select></div></div>`);
+
     const refresh = stCard('refresh', '', esc(t('settings.refresh.title')),
       th('settings.refresh.text'),
       `<div class="select-wrap st-select"><select id="st-interval" aria-label="${esc(t('settings.refresh.label'))}" onchange="stSetInterval(this.value)">${
@@ -151,7 +160,7 @@ PAGES.settings = {
     // the sections' index: sticky on the left from 1100 px, a row of segments above the cards below that
     const toc = stTocHtml('');
     return `<div class="st-layout">${toc}<div class="st-list">
-      ${group('collection')}${collection}${downloads}${addonCollection}${aiff}${backups}
+      ${group('collection')}${collection}${downloads}${addonCollection}${aiff}${keys}${backups}
       ${group('playlist')}${playlist}
       ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}
       ${group('app')}${refresh}${appearance}${language}${about}${accessCard}</div></div>`;

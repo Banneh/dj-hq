@@ -357,3 +357,25 @@ export function init(): void {
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   if (isOn() && (pendingList().length || renameList().length)) scheduleSweep();
 }
+
+/** rekordbox's own analysis of its tracks: key (as rekordbox shows it) and BPM, by core.rbPathKey
+ *  of the file. Read only, and only again when master.db changed. Works whether or not the
+ *  collection connection is switched on: nothing is written. */
+let ANALYSIS: { stamp: string; map: Map<string, { key: string; bpm: number }> } | null = null;
+export function analysis(): { map: Map<string, { key: string; bpm: number }> | null; error: string | null } {
+  let stamp = "";
+  try { const st = fs.statSync(masterDbPath()); stamp = st.size + ":" + st.mtimeMs; } catch { return { map: null, error: "rb_db_missing" }; }
+  if (ANALYSIS && ANALYSIS.stamp === stamp) return { map: ANALYSIS.map, error: null };
+  let db: any;
+  try { db = openDb(true); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const rows = db.prepare(`SELECT c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
+      LEFT JOIN djmdKey k ON k.ID = c.KeyID WHERE c.rb_local_deleted = 0 AND c.FolderPath IS NOT NULL`).all() as any[];
+    const map = new Map<string, { key: string; bpm: number }>();
+    for (const r of rows) map.set(core.rbPathKey(String(r.p)), { key: r.key ? String(r.key) : "", bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0 });
+    ANALYSIS = { stamp, map };
+    return { map, error: null };
+  } catch (e: any) {
+    return { map: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}

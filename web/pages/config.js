@@ -105,24 +105,24 @@ function cfSavedNote(p) {
 }
 
 /* ---------- import ---------- */
-const CF = { imp: null };
+const CFG = { imp: null };
 const CF_STEPS = ['file', 'summary', 'folders', 'confirm', 'done'];
 
 function cfImport() {
-  if (cfDemo() || CF.imp) return;
+  if (cfDemo() || CFG.imp) return;
   modal((dlg, done) => {
-    CF.imp = { dlg, done, i: 0, busy: false, err: '', sum: null, fileName: '', dirs: [], skip: [], probes: [], seq: 0,
+    CFG.imp = { dlg, done, i: 0, busy: false, err: '', sum: null, fileName: '', dirs: [], skip: [], probes: [], seq: 0,
                replaceOk: false, noFiles: {}, machine: false, result: null, html: '', headless: false };
     cfPaint();
   }, { wide: true }).then(() => {
-    const R = CF.imp; CF.imp = null;
+    const R = CFG.imp; CFG.imp = null;
     if (R && R.result) cfAfterImport();
   });
 }
 
-/** the whole dialog, drawn from CF.imp */
+/** the whole dialog, drawn from CFG.imp */
 function cfPaint() {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   const typed = [];
   R.dlg.querySelectorAll('input[data-dir]').forEach(el => {
     const [l, f] = el.dataset.dir.split(':').map(Number);
@@ -132,7 +132,7 @@ function cfPaint() {
     const p = R.probes[l][f], v = el.value.trim();
     if (v && (!p || (!p.busy && p.asked !== v && p.dir !== v))) typed.push([l, f, v]);
   });
-  if (typed.length) setTimeout(() => typed.forEach(([l, f, v]) => { if (CF.imp === R && String(R.dirs[l][f] || '').trim() === v) cfProbe(l, f, v); }), 0);
+  if (typed.length) setTimeout(() => typed.forEach(([l, f, v]) => { if (CFG.imp === R && String(R.dirs[l][f] || '').trim() === v) cfProbe(l, f, v); }), 0);
   const n = CF_STEPS.length, step = CF_STEPS[R.i];
   const head = `<div class="dlg-head">
       <div class="wt-top"><span class="wt-step">${th('common.stepOf', { i: R.i + 1, n })}</span><span class="wt-bar"><i style="width:${Math.round(100 * (R.i + 1) / n)}%"></i></span></div>
@@ -167,7 +167,7 @@ function cfPaint() {
 }
 
 function cfGo(i) {
-  const R = CF.imp; if (!R || R.busy) return;
+  const R = CFG.imp; if (!R || R.busy) return;
   R.err = '';
   R.i = Math.max(0, Math.min(i, CF_STEPS.length - 1));
   if (CF_STEPS[R.i] === 'file') { R.sum = null; R.html = ''; }
@@ -184,36 +184,36 @@ function cfFileHtml(R) {
   return `<p class="cf-p">${cfT('imFileSub')}</p><div class="cf-pick">${pick}</div><p class="cf-p faint">${cfT('imPickHint')}</p>`;
 }
 async function cfPickFile() {
-  const R = CF.imp; if (!R || R.busy) return;
+  const R = CFG.imp; if (!R || R.busy) return;
   R.busy = true; R.err = ''; cfPaint();
   try {
     const r = await api('/api/config/import/plan', { pick: true });
-    if (CF.imp !== R) return;
+    if (CFG.imp !== R) return;
     R.busy = false;
     if (r.unsupported) { R.headless = true; return cfPaint(); }
     if (r.canceled) return cfPaint();
     cfPlanned(r, r.file_name || '');
   } catch (e) {
-    if (CF.imp !== R) return;
+    if (CFG.imp !== R) return;
     R.busy = false; R.err = cfErr(e); cfPaint();
   }
 }
 function cfReadFile(file) {
-  const R = CF.imp; if (!R || !file) return;
+  const R = CFG.imp; if (!R || !file) return;
   R.busy = true; R.err = ''; cfPaint();
   const rd = new FileReader();
   rd.onload = async () => {
     try {
       const r = await api('/api/config/import/plan', { text: String(rd.result || '') });
-      if (CF.imp !== R) return;
+      if (CFG.imp !== R) return;
       R.busy = false; cfPlanned(r, file.name);
-    } catch (e) { if (CF.imp === R) { R.busy = false; R.err = cfErr(e); cfPaint(); } }
+    } catch (e) { if (CFG.imp === R) { R.busy = false; R.err = cfErr(e); cfPaint(); } }
   };
-  rd.onerror = () => { if (CF.imp === R) { R.busy = false; R.err = esc(String(rd.error || t('config.readError'))); cfPaint(); } };
+  rd.onerror = () => { if (CFG.imp === R) { R.busy = false; R.err = esc(String(rd.error || t('config.readError'))); cfPaint(); } };
   rd.readAsText(file);
 }
 function cfPlanned(sum, fileName) {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   R.sum = sum; R.fileName = fileName;
   // a v2 file maps the collection's roots (one group); a v1 file maps each library's folders
   const groups = sum.v2 ? [sum.roots] : sum.libraries.map(l => l.folders);
@@ -297,23 +297,23 @@ function cfCountHtml(p, f) {
   const good = !zero && (!p.pins.total || p.pins.found === p.pins.total);
   return `<p class="cf-count ${zero ? 'cf-bad' : good ? 'cf-good' : 'cf-warn'}">${icon(zero ? 'alert' : good ? 'checkCircle' : 'info')}<span>${lines.join(' ')}</span></p>`;
 }
-function cfSkip(li, fi, on) { const R = CF.imp; if (R) { R.skip[li][fi] = !!on; cfPaint(); } }
+function cfSkip(li, fi, on) { const R = CFG.imp; if (R) { R.skip[li][fi] = !!on; cfPaint(); } }
 function cfProbeInput(li, fi) {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   const el = R.dlg.querySelector(`[data-dir="${li}:${fi}"]`);
   cfProbe(li, fi, el ? el.value : R.dirs[li][fi]);
 }
 async function cfBrowse(li, fi) {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   try {
     const r = await api('/api/pick-folder', {});
-    if (CF.imp !== R || !r.path) return;
+    if (CFG.imp !== R || !r.path) return;
     cfProbe(li, fi, r.path);
-  } catch (e) { if (CF.imp === R) { R.err = cfErr(e); cfPaint(); } }
+  } catch (e) { if (CFG.imp === R) { R.err = cfErr(e); cfPaint(); } }
 }
 /** count what the folder holds of the library's files (names only; nothing changes) */
 async function cfProbe(li, fi, dir) {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   dir = String(dir || '').trim();
   R.dirs[li][fi] = dir;
   if (!dir) { R.probes[li][fi] = null; return cfPaint(); }
@@ -322,14 +322,14 @@ async function cfProbe(li, fi, dir) {
   let p;
   try { p = await api('/api/config/import/probe', R.sum.v2 ? { plan: R.sum.plan, root: fi, dir } : { plan: R.sum.plan, lib: li, folder: fi, dir }); }
   catch (e) { p = { error: cfErr(e) }; }
-  if (CF.imp !== R || (R.probes[li][fi] && R.probes[li][fi].seq !== seq)) return;
+  if (CFG.imp !== R || (R.probes[li][fi] && R.probes[li][fi].seq !== seq)) return;
   if (p.dir) R.dirs[li][fi] = p.dir;   // the server's form of the path (~ expanded)
   p.asked = dir;
   R.probes[li][fi] = p;
   cfPaint();
 }
 function cfProbeAll() {
-  const R = CF.imp; if (!R) return;
+  const R = CFG.imp; if (!R) return;
   if (R.sum.v2) {
     R.sum.roots.forEach(f => { if (R.dirs[0][f.i] && !R.probes[0][f.i]) cfProbe(0, f.i, R.dirs[0][f.i]); });
     return;
@@ -411,13 +411,13 @@ function cfCanApply(R) {
   if (R.sum.v2) return !cfRootCounts(R).zero || R.noFilesAll;
   return R.sum.libraries.every(l => !cfLibCounts(R, l).zero || R.noFiles[l.i]);
 }
-function cfSetNoFilesAll(on) { const R = CF.imp; if (R) { R.noFilesAll = !!on; cfPaint(); } }
-function cfSetReplace(on) { const R = CF.imp; if (R) { R.replaceOk = !!on; cfPaint(); } }
-function cfSetNoFiles(i, on) { const R = CF.imp; if (R) { R.noFiles[i] = !!on; cfPaint(); } }
-function cfSetMachine(on) { const R = CF.imp; if (R) { R.machine = !!on; cfPaint(); } }
+function cfSetNoFilesAll(on) { const R = CFG.imp; if (R) { R.noFilesAll = !!on; cfPaint(); } }
+function cfSetReplace(on) { const R = CFG.imp; if (R) { R.replaceOk = !!on; cfPaint(); } }
+function cfSetNoFiles(i, on) { const R = CFG.imp; if (R) { R.noFiles[i] = !!on; cfPaint(); } }
+function cfSetMachine(on) { const R = CFG.imp; if (R) { R.machine = !!on; cfPaint(); } }
 
 async function cfApply() {
-  const R = CF.imp; if (!R || R.busy || !cfCanApply(R)) return;
+  const R = CFG.imp; if (!R || R.busy || !cfCanApply(R)) return;
   R.busy = true; R.err = ''; cfPaint();
   try {
     const view = await api('/api/config/import/apply', R.sum.v2 ? {
@@ -433,7 +433,7 @@ async function cfApply() {
       no_files: Object.keys(R.noFiles).filter(k => R.noFiles[k]).map(Number),
       machine: !!R.machine,
     });
-    if (CF.imp !== R) {   // the dialog was closed meanwhile: the import still happened
+    if (CFG.imp !== R) {   // the dialog was closed meanwhile: the import still happened
       delete view.import_report; DATA = view; cfAfterImport();
       return toast(t('config.imDone'));
     }
@@ -443,7 +443,7 @@ async function cfApply() {
     R.busy = false; R.i = CF_STEPS.indexOf('done');
     cfPaint();
   } catch (e) {
-    if (CF.imp !== R) return toast(t('config.imFailed', { error: errText(e, 'config') }), true);
+    if (CFG.imp !== R) return toast(t('config.imFailed', { error: errText(e, 'config') }), true);
     R.busy = false;
     // a plan that is used up or too old: back to the start
     if (e.code === 'config_plan_gone') { R.i = 0; R.sum = null; }

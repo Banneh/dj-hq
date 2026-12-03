@@ -1,0 +1,85 @@
+/* DJ HQ strings: the Keys page (pages/keys.js) and its setting, Polish. */
+I18N.add('pl', 'keys', {
+  sub: {
+    loading: 'Czytam kolekcję i Rekordboxa…',
+    failed: 'Nie udało się odczytać listy',
+    files: { one: '<b>{n}</b> plik', few: '<b>{n}</b> pliki', many: '<b>{n}</b> plików', other: '<b>{n}</b> pliku' },
+    rb: '<b>{n}</b> przeanalizowanych przez Rekordboxa',
+    noRb: 'na tym komputerze nie da się odczytać analizy Rekordboxa',
+    differ: '<b>{n}</b> z innym kluczem w Rekordboxie',
+  },
+  failed: 'Nie udało się odczytać listy',
+  reloadTip: 'Przeczytaj ponownie kolekcję i analizę Rekordboxa',
+  search: 'Szukaj w kolekcji…',
+  listLabel: 'Pliki',
+  more: 'Jeszcze {n}: zawęź listę wyszukiwaniem',
+  emptyTitle: 'Brak plików',
+  emptyText: 'Wybierz inny filtr powyżej.',
+  state: {
+    all: 'Wszystkie', allTip: 'Wszystkie pliki z kolekcji',
+    nokey: 'Bez klucza', nokeyTip: 'Pliki bez klucza w tagu',
+    differ: 'Inny niż w Rekordboxie', differTip: 'Klucz w tagu różni się od tego, który znalazł Rekordbox',
+    rb: 'Przeanalizowane', rbTip: 'Pliki przeanalizowane przez Rekordboxa: sprawdź jego klucz na słuch',
+    norb: 'Poza Rekordboxem', norbTip: 'Pliki, dla których Rekordbox nie ma klucza',
+  },
+  tagTip: 'Klucz w tagu pliku',
+  noTagTip: 'Tag pliku nie ma klucza',
+  rbTip: 'Klucz znaleziony przez Rekordboxa',
+  pickTitle: 'Wybierz utwór po lewej',
+  pickText: 'Zagra tutaj razem z waveformem, a pianino ustawi się na jego klucz.',
+  back: '10 s wstecz (←)',
+  fwd: '10 s naprzód (→)',
+  loop: 'Pętla 8 s',
+  loopTip: 'Odtwarzaj w kółko kolejne 8 sekund, kiedy szukasz nut',
+  wave: { loading: 'Rysuję waveform…', failed: 'Brak waveformu: {msg}' },
+  cmp: {
+    tag: 'W tagu', rb: 'Rekordbox', ear: 'Na pianinie',
+    none: 'Brak klucza', rbNone: 'Nie przeanalizowano', rbOff: 'Nie da się odczytać',
+    useRb: 'Zapisz ten', inTag: 'Już jest w tagu',
+    write: 'Zapisz {key}', writeTip: '{key} trafi do tagu pliku. Dźwięk zostaje bez zmian, a Cofnij przywraca poprzedni klucz.',
+    cantWrite: 'DJ HQ zapisuje klucze w plikach WAV, AIFF i MP3, nie w {ext}',
+  },
+  saved: 'Zapisano klucz {key}: {file}',
+  same: 'Tag ma już {key}',
+  piano: { octave: 'Oktawa', sustain: 'Sustain', drone: 'Bourdon', names: 'Nazwy', volume: 'Pianino' },
+  names: {
+    pl: 'Cis / H', plTip: 'Polskie: C D E F G A H, Cis / Des, B to H z bemolem',
+    us: 'C♯ / B', usTip: 'Angielskie: C D E F G A B, C♯ / D♭',
+    hybrid: 'Cis / B', hybridTip: 'Hybryda: litery angielskie (B), polskie krzyżyki i bemole (Fis, Des, Bes)',
+    both: 'Obie', bothTip: 'Polskie nazwy, a pod nimi angielskie',
+  },
+  legend: { prima: 'prima', triad: 'tercja i kwinta trójdźwięku', gama: 'reszta gamy', marked: 'oznaczone przez ciebie' },
+  step1: { title: '1. Znajdź primę', hint: 'Włącz bourdon (Q) i przechodź po nutach ([ ]), aż któraś zabrzmi jak „dom” pod utworem. Albo zagraj ją na klawiaturze i naciśnij Enter.' },
+  step2: { title: '2. Dur czy moll?', hint: 'Ta sama prima i kwinta, różni się tylko tercja. Kliknij każdy i posłuchaj z utworem: jasno to dur, smutno to moll.', compare: 'Porównaj oba' },
+  step3: { title: '3. Gama', play: 'Zagraj gamę', pattern: '{key}: kroki {steps} (w półtonach: 2 to cały ton, 1 to półton).' },
+  marks: {
+    title: 'Nie wiesz? Oznacz nuty, które pasują',
+    hint: 'Graj razem z utworem i naciśnij M (albo kliknij poniżej) przy każdej nucie, która dobrze brzmi. Klucze zawierające je wszystkie pojawią się po prawej.',
+    clear: 'Wyczyść', none: 'Nie oznaczono jeszcze żadnej nuty.', closest: 'Żaden klucz nie ma wszystkich {n}; najbliższe:',
+  },
+  help: '<div><b>A … \'</b> białe klawisze</div><div><b>W E T Y U O P</b> czarne klawisze</div><div><b>Z / X</b> oktawa niżej / wyżej</div><div><b>Tab</b> sustain</div><div><b>Q</b> bourdon</div><div><b>[ ]</b> poprzednia / następna prima</div><div><b>Enter</b> ostatnia nuta to prima</div><div><b>M</b> oznacz ostatnią nutę</div><div><b>1 / 2</b> posłuchaj dur / moll</div><div><b>Spacja</b> odtwarzaj / pauza</div><div><b>← →</b> 10 s wstecz / naprzód</div>',
+});
+I18N.add('pl', 'app', { nav: { keys: 'Klucze' } });
+I18N.add('pl', 'settings', {
+  keys: {
+    title: 'Klucze',
+    text: 'Jak zakładka Klucze zapisuje klucz w tagu pliku i jak nazywa nuty. Rekordbox i Mixed In Key czytają wszystkie trzy formaty.',
+    format: 'Format klucza w tagach',
+    formats: { camelot: 'Camelot (8A)', musical: 'Muzyczny (Am, F#m)', openkey: 'Open Key (1m)' },
+    names: 'Nazwy nut',
+    nameOpts: { pl: 'Polskie (H, Cis, Des)', us: 'Angielskie (B, C♯, D♭)', hybrid: 'Hybryda (B, Fis, Des, Bes)', both: 'Polskie i angielskie' },
+    saved: 'Zapisano',
+  },
+});
+I18N.add('pl', 'common', {
+  undoShort: { key: 'Cofnij klucz', key_off: 'Cofnij klucz' },
+  history: { kind: { key: 'Zapisano klucz: {key}', key_off: 'Usunięto klucz z tagu' } },
+});
+I18N.add('pl', 'err', {
+  key_file_gone: '{name} nie ma już w kolekcji',
+  key_format_unsupported: 'DJ HQ zapisuje klucze w plikach WAV, AIFF i MP3, nie w {ext}',
+  key_unreadable: '„{key}” to nie jest klucz, który DJ HQ potrafi odczytać',
+  key_not_written: 'klucz nie trafił do tagu pliku, więc plik został bez zmian',
+  undo_key_changed: 'klucz pliku {name} zmienił się w międzyczasie, więc zostaje',
+  peaks_failed: 'nie udało się odczytać dźwięku pliku',
+});
