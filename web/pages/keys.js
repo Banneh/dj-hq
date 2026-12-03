@@ -174,6 +174,7 @@ function kpSelect(p) {
     if (k) { KP.root = k.pc; KP.mode = k.minor ? 'moll' : 'dur'; kpReDrone(); }
     KP.loop = null;
     kpWaveLoad(p);
+    if (typeof kcLoad === 'function') kcLoad(p);
   }
   playFile(p, f.base, (f.disp || '').split('/').slice(0, -1).join('/'));
   kpDeck(); kpPaint(); kpLoop();
@@ -197,12 +198,12 @@ function kpBuild() {
         <button class="btn btn-primary btn-icon kp-play" id="kp-play"></button>
         <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
         <span class="tnum kp-time" id="kp-time">0:00 / 0:00</span>
-        <button class="btn btn-sm" id="kp-loop" title="${esc(t('keys.loopTip'))}">${icon('refresh')}<span>${esc(t('keys.loop'))}</span></button>
         <div class="select-wrap kp-wsel" title="${esc(t('keys.wstyle.tip'))}"><select id="kp-wstyle" aria-label="${esc(t('keys.wstyle.label'))}">${
           ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${kWave() === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div>
         <span class="spacer"></span>
         <span class="kp-steps"><button class="btn btn-sm btn-icon" id="kp-prev" title="${esc(t('keys.prevTrack'))}" aria-label="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}</button><button class="btn btn-sm btn-icon" id="kp-next" title="${esc(t('keys.nextTrack'))}" aria-label="${esc(t('keys.nextTrack'))}">${icon('arrowDown')}</button></span>
       </div>
+      <div class="kc" id="kc"></div>
       <div class="kp-compare" id="kp-compare"></div>
     </div>
     <div class="kp-case">
@@ -282,7 +283,6 @@ function kpBuild() {
   };
   q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
   q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
-  q('#kp-loop').onclick = () => { const a = kpAudio(); KP.loop = KP.loop || !a ? null : { from: a.currentTime, len: 8 }; kpDeck(); };
   kpWaveEvents(q('#kp-over'), q('#kp-detail'));
   new ResizeObserver(() => kpWaveFit()).observe(q('#kp-wave-box'));
   requestAnimationFrame(() => kpOct(KP.oct, true));
@@ -308,15 +308,13 @@ function kpSeek(secs) {
   if (!KSEL) return;
   if (!kpAudio()) { kpSelect(KSEL); const a = PLAYER.audio; a && a.addEventListener('loadedmetadata', () => plSeekTo(secs), { once: true }); return; }
   plSeekTo(secs);
-  if (KP.loop) KP.loop.from = secs;
+  if (KP.loop && !KP.loop.beats) KP.loop.from = secs;
 }
 
 /** the head of the deck and the three keys side by side, with the buttons that write one */
 function kpDeck() {
   if (!KP.el) return;
   const f = kSel(), head = kq('#kp-head'), cmp = kq('#kp-compare');
-  const loopBtn = kq('#kp-loop');
-  loopBtn.classList.toggle('on', !!KP.loop);
   if (!f) {
     head.innerHTML = `<div class="kp-title"><b>${esc(t('keys.pickTitle'))}</b><span class="faint">${esc(t('keys.pickText'))}</span></div>`;
     cmp.innerHTML = '';
@@ -339,6 +337,7 @@ function kpDeck() {
         : `<button class="btn btn-primary btn-sm" onclick="kpWrite('${pick}')" title="${esc(t('keys.cmp.writeTip', { key: pick }))}">${icon('tag')}${esc(t('keys.cmp.write', { key: pick }))}</button>`)
         : `<span class="faint">${esc(t('keys.cmp.cantWrite', { ext: (f.ext || '').toUpperCase() }))}</span>`);
   kpPlayBtn();
+  if (typeof kcRender === 'function') kcRender();
 }
 function kpPlayBtn() {
   if (!KP.el) return;
@@ -371,6 +370,7 @@ async function kpWaveLoad(p) {
     const b = atob(r.bands), u = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     KP.wave = { n: r.n, dur: r.dur, d: u };
+    if (typeof KC !== 'undefined' && KC.path === p) { KC.auto = r.auto || null; kcRender(); }
   } catch (e) { if (KP.wavePath === p) KP.wave = { error: errText(e) }; }
   if (KP.waveBusy === p) KP.waveBusy = '';
   kpWaveFit();
@@ -438,6 +438,8 @@ function kpDraw() {
   // close-up: 12 s around the play head
   const DW = det.width, DH = det.height, win = 12 / dur * w.n;
   kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
+  if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, 12000, dur * 1000);
+  if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / 12 * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / 12 * DW, DH); }
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
   const s = kq('#kp-time');

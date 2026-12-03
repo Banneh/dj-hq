@@ -423,6 +423,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/no-sc":    return route(() => core.setNoSc(data));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
+          // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
+          // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
+          case "/api/track": return direct(async () => core.trackOf(data));
+          case "/api/track/cues": return route(async () => core.setTrackCues(data));
+          case "/api/track/grid": return route(async () => core.setTrackGrid(data));
+          case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
+          case "/api/track/xml": return route(() => core.exportCuesXml(data));
           case "/api/peaks": return direct(async () => {
             const p = path.resolve(String(data.path || ""));
             if (!core.allowedDirs().some((d) => p.startsWith(d + path.sep)) || !fs.existsSync(p)) throw core.appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
@@ -519,7 +526,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/reveal": {
             if (!opts.reveal) return json({ unsupported: true });
             const p = path.resolve(String(data.path || ""));
-            const exported = p === core.rekordboxXmlPath() || !!(savedConfig && p === savedConfig);
+            const exported = p === core.rekordboxXmlPath() || p === core.cuesXmlPath() || !!(savedConfig && p === savedConfig);
             // Show in folder on a row: a file that is there, inside one of the collection's folders; nothing else
             let inCollection = false;
             try { inCollection = !!core.rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone: refused below */ }

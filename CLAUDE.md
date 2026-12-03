@@ -331,6 +331,13 @@ Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); wavef
 rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
 [ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
+**Cues** (web/pages/cues.js, `KC`): hot cues A–H + memory cues (loops when `out`), quantize (1/4, 1/2, 1 beat, bar),
+beat loops, beat jump; keys with Shift/Alt only (Alt+1…8, Alt+M, Alt+L, Alt+[ ], Alt+Q, Shift+arrows) so the piano keeps
+the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
+(`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
+`/api/track/rb-write` (rekordbox.writeCues: rekordbox closed, backup once per session, old djmdCue rows marked
+rb_local_deleted, new ones inserted, Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H, frames = ms*0.15; Undo type `rbcues`),
+`/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK + TEMPO for unanalysed files).
 
 ## Gotchas
 

@@ -9,7 +9,9 @@
  *  only while rekordbox itself is not running (the rekordboxAgent background process does
  *  not count, as in pyrekordbox); before the first write of a session master.db (and its
  *  WAL) is copied to <data>/rekordbox-backups/, and the last few backups are kept; only
- *  additive inserts, never an update or delete of existing rows; the schema is checked
+ *  additive inserts of tracks (a renamed file's path is the one update), and a file's cues only
+ *  when the user saves them on Track analysis (old cue rows marked deleted, new ones inserted,
+ *  see writeCues); the schema is checked
  *  before anything is written, so an unknown future rekordbox fails softly; and any failure
  *  leaves the paths in the pending queue, never blocks a move. Rekordbox 6 and 7 share the
  *  database format and key; rekordbox 5 does not and is not supported. */
@@ -18,6 +20,7 @@ import * as os from "os";
 import * as path from "path";
 import { execFile } from "child_process";
 import * as core from "./core";
+import { readAnlz } from "./cuefix";
 
 /** the known master.db key, XORed with a fixed pad (never written to disk or logs) */
 const KEY_OB = "cHp6N0RXV14PVltMWFgNE0cDDQ5KAgQNQENVFlBXVlETElZQGVcHVgV1fyw3FwJXXVtWURVYCQgUQVNbV0ZdVQ==";
@@ -147,6 +150,15 @@ const NEEDED = ["ID", "UUID", "ContentLink", "DateCreated", "DeviceID", "FileNam
 function checkSchema(db: any): void {
   const cols = new Set((db.prepare("PRAGMA table_info(djmdContent)").all() as any[]).map((c) => String(c.name)));
   const missing = NEEDED.filter((c) => !cols.has(c));
+  if (missing.length) throw core.appError("rb_schema_changed", "this rekordbox version keeps its collection differently; DJ HQ leaves it alone", { missing: missing.join(", ") });
+}
+const CUE_NEEDED = ["ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpegAbs", "OutMsec", "OutFrame", "OutMpegFrame",
+  "OutMpegAbs", "Kind", "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize", "CueMicrosec", "InPointSeekInfo",
+  "OutPointSeekInfo", "ContentUUID", "UUID", "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced",
+  "usn", "rb_local_usn", "created_at", "updated_at"];
+function checkCueSchema(db: any): void {
+  const cols = new Set((db.prepare("PRAGMA table_info(djmdCue)").all() as any[]).map((c) => String(c.name)));
+  const missing = CUE_NEEDED.filter((c) => !cols.has(c));
   if (missing.length) throw core.appError("rb_schema_changed", "this rekordbox version keeps its collection differently; DJ HQ leaves it alone", { missing: missing.join(", ") });
 }
 
@@ -353,6 +365,7 @@ export async function op(data: any): Promise<any> {
 
 /** Wire the module in: core calls the hook for every file a move put in place. */
 export function init(): void {
+  core.setRbTrack({ info: trackInfo, write: writeCues });
   core.setRbHook((p) => queueAdd(p));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   if (isOn() && (pendingList().length || renameList().length)) scheduleSweep();
@@ -377,5 +390,110 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
     return { map, error: null };
   } catch (e: any) {
     return { map: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+// ---------------- cues (Track analysis) ----------------
+
+/** a cue as DJ HQ keeps it: a hot cue (slot 0–7 = A–H) or a memory cue; a loop has `out` */
+export interface Cue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; }
+/** djmdCue.Kind of hot cues A–H (4 is not used by rekordbox); memory cues are 0 */
+const HOT_KIND = [1, 2, 3, 5, 6, 7, 8, 9];
+/** rekordbox counts positions in frames of 1/150 s besides milliseconds */
+const frames = (ms: number) => Math.round(ms * 0.15);
+
+/** rekordbox's analysis files: "share" beside master.db (or the installed rekordbox's, when a
+ *  test points DJHQ_RB_DB at a copy) */
+const shareDir = () => {
+  const own = path.join(path.dirname(masterDbPath()), "share");
+  if (fs.existsSync(own)) return own;
+  const base = process.platform === "win32" ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Pioneer", "rekordbox")
+    : path.join(os.homedir(), "Library", "Pioneer", "rekordbox");
+  return path.join(base, "share");
+};
+
+/** the djmdContent row of a file, or null when rekordbox has no such file */
+function contentOf(db: any, p: string): any | null {
+  const key = core.rbPathKey(p);
+  const rows = db.prepare("SELECT ID, UUID, FolderPath, AnalysisDataPath FROM djmdContent WHERE rb_local_deleted = 0 AND FileNameL = ?").all(path.basename(p)) as any[];
+  return rows.find((r) => core.rbPathKey(String(r.FolderPath)) === key)
+    || (db.prepare("SELECT ID, UUID, FolderPath, AnalysisDataPath FROM djmdContent WHERE rb_local_deleted = 0").all() as any[])
+      .find((r) => core.rbPathKey(String(r.FolderPath)) === key) || null;
+}
+const cueRows = (db: any, id: string) => db.prepare("SELECT * FROM djmdCue WHERE ContentID = ? AND rb_local_deleted = 0 ORDER BY InMsec").all(id) as any[];
+function toCue(r: any): Cue | null {
+  const k = Number(r.Kind), out = Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null;
+  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "" };
+  const slot = HOT_KIND.indexOf(k);
+  return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "" };
+}
+
+/** What rekordbox has for one file: its cues and its beat grid (from the ANLZ .DAT file).
+ *  Read-only; `error` says why it can't be read (no database, no driver, unknown format). */
+export function trackInfo(p: string): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string } {
+  let db: any;
+  try { db = openDb(true); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const c = contentOf(db, p);
+    if (!c) return { in_rb: false, cues: [], grid: null };
+    const cues = cueRows(db, String(c.ID)).map(toCue).filter(Boolean) as Cue[];
+    let grid = null;
+    if (c.AnalysisDataPath) {
+      try {
+        const g = readAnlz(fs.readFileSync(path.join(shareDir(), String(c.AnalysisDataPath))));
+        if (g) grid = g.beats;
+      } catch { /* not analysed yet, or the file is elsewhere */ }
+    }
+    return { in_rb: true, cues, grid };
+  } catch (e: any) {
+    return { in_rb: false, cues: [], grid: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+/** Replace a file's cues in rekordbox with `cues`. Only while rekordbox is closed, after a backup
+ *  of master.db (once per session); one transaction: the old rows are marked deleted (as
+ *  rekordbox does, so its sync sees it) and the new ones inserted, under one new update number.
+ *  Returns the cues rekordbox had before (for Undo). Errors: rb_running, rb_not_in_collection,
+ *  rb_db_* from openDb. */
+export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]; backup: string | null }> {
+  if (await isRunning()) throw core.appError("rb_running", "close rekordbox first: it keeps its database open");
+  const probe = openDb(true);
+  let found: any;
+  try { checkSchema(probe); checkCueSchema(probe); found = contentOf(probe, p); } finally { try { probe.close(); } catch { /* ignore */ } }
+  if (!found) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+  let backup: string | null = null;
+  if (!BACKED_UP_SESSION) { backup = backupMaster(); BACKED_UP_SESSION = true; }
+  const db = openDb(false);
+  try {
+    const c = contentOf(db, p);
+    const before = cueRows(db, String(c.ID)).map(toCue).filter(Boolean) as Cue[];
+    const crypto = require("crypto") as typeof import("crypto");
+    const freeId = () => {
+      for (;;) {
+        const id = String(crypto.randomBytes(4).readUInt32BE(0) >>> 1);
+        if (!db.prepare("SELECT 1 FROM djmdCue WHERE ID = ?").get(id)) return id;
+      }
+    };
+    db.transaction(() => {
+      const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
+      const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
+      const now = rbNow();
+      db.prepare("UPDATE djmdCue SET rb_local_deleted = 1, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ContentID = ? AND rb_local_deleted = 0")
+        .run(usn, now, String(c.ID));
+      const ins = db.prepare(`INSERT INTO djmdCue (ID, ContentID, InMsec, InFrame, InMpegFrame, InMpegAbs, OutMsec, OutFrame,
+        OutMpegFrame, OutMpegAbs, Kind, Color, ColorTableIndex, ActiveLoop, Comment, BeatLoopSize, CueMicrosec,
+        InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, rb_data_status, rb_local_data_status, rb_local_deleted,
+        rb_local_synced, usn, rb_local_usn, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, -1, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+      for (const q of cues) {
+        const ms = Math.max(0, Math.round(q.ms)), out = q.out && q.out > ms ? Math.round(q.out) : null;
+        const kind = q.kind === "hot" ? HOT_KIND[q.slot ?? 0] : 0;
+        ins.run(freeId(), String(c.ID), ms, frames(ms), out ?? -1, out ? frames(out) : 0, kind, q.comment || null,
+          String(c.UUID || ""), uuid4(), usn, now, now);
+      }
+      db.prepare("UPDATE djmdContent SET updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(now, usn, String(c.ID));
+      if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+    })();
+    return { before, backup };
   } finally { try { db.close(); } catch { /* ignore */ } }
 }

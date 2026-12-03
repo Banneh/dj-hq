@@ -52,6 +52,29 @@ I18N.add('en', 'keys', {
     hybrid: 'Cis / B', hybridTip: 'Mixed: English letters (B), Polish sharps and flats (Fis, Des, Bes)',
     both: 'Both', bothTip: 'Polish names with the English ones under them',
   },
+  cue: {
+    padEmpty: 'Hot cue {l} (Alt+{n}): set it at the play head', padSet: 'Hot cue {l} (Alt+{n}): jump here. Right-click or × deletes it',
+    del: 'Delete', mem: 'Memory cue', memTip: 'A memory cue at the play head (Alt+M); while a loop plays it keeps the loop', memGo: 'Jump to this memory cue',
+    loop: 'Loop', loopTip: 'A loop of this many beats from the play head (Alt+L); − / + or Alt+[ / Alt+] change its length',
+    jumpTip: 'Beat jump: this many beats back / forward (Shift+← / Shift+→; Shift+↑ / Shift+↓ change how many)',
+    quant: 'Quantize', quantTip: 'Cues and loops land on the track’s grid (Alt+Q turns it on and off)', quantRes: 'Quantize to',
+    res: { '0_25': '1/4 beat', '0_5': '1/2 beat', '1': '1 beat', '4': '1 bar' },
+    loading: 'Reading the cues in rekordbox…', notInRb: 'This file is not in rekordbox’s collection: export the cues as XML',
+    rbIs: 'The same as in rekordbox', rbDiff: 'Not as in rekordbox (it has {n})',
+    fromRb: 'Take rekordbox’s', fromRbTip: 'Replace the cues here with the ones rekordbox has',
+    xml: 'Export XML', xmlTip: 'Write the cues (and the grid of files rekordbox has not analysed) into a rekordbox XML to import',
+    xmlOne: 'This track', xmlAll: 'Every track with cues in DJ HQ',
+    xmlSaved: { one: 'XML with {n} track saved. In rekordbox: Preferences › View › rekordbox xml, then import from the rekordbox xml tree.', other: 'XML with {n} tracks saved. In rekordbox: Preferences › View › rekordbox xml, then import from the rekordbox xml tree.' },
+    rb: 'Save in rekordbox', rbTip: 'Write these cues straight into rekordbox’s database. rekordbox must be closed; DJ HQ backs the database up before the first write, and Undo puts the old cues back.',
+    rbSaved: 'Cues saved in rekordbox: {n}.', rbBackup: 'A copy of the database is in the rekordbox-backups folder.', rbSame: 'rekordbox has exactly these cues already',
+  },
+  grid: {
+    label: 'Grid', tip: 'The track’s beat grid: quantize, loops and beat jump follow it. Click to correct it.',
+    src: { rb: 'from rekordbox', auto: 'found by DJ HQ', hand: 'set by hand' }, none: 'none', wait: 'Finding the tempo…',
+    rbHint: 'This grid is rekordbox’s analysis. Correct it in rekordbox; DJ HQ only reads it.',
+    one: 'The “one” is here', oneTip: 'The first beat of a bar is where the track plays now', nudge: 'Move the grid by 5 ms',
+    reset: 'Back to the found one', handHint: 'rekordbox has not analysed this yet: this grid goes into the XML.',
+  },
   wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
   ninfo: {
     btn: 'Why do notes have different names?',
@@ -70,7 +93,7 @@ I18N.add('en', 'keys', {
     hint: 'Play the piano along with the track and press M (or click the note below) on every note that sounds right. On the right you see the keys that hold all of them.',
     clear: 'Clear marks', none: 'No notes marked yet.', closest: 'No key holds all {n}; the closest:',
   },
-  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> hold the home note</div><div><b>[ ]</b> previous / next home note</div><div><b>Enter</b> the last note played becomes the home note</div><div><b>M</b> mark the last note played</div><div><b>1 / 2</b> hear happy / sad</div><div><b>Space</b> play / pause the track</div><div><b>← →</b> 10 s back / forward</div>',
+  help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> hold the home note</div><div><b>[ ]</b> previous / next home note</div><div><b>Enter</b> the last note played becomes the home note</div><div><b>M</b> mark the last note played</div><div><b>1 / 2</b> hear happy / sad</div><div><b>Space</b> play / pause the track</div><div><b>Alt+1…8</b> hot cue A–H (with Shift: delete)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> loop, <b>Alt+[ ]</b> its length</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> how far</div><div><b>Alt+Q</b> quantize</div><div><b>← →</b> 10 s back / forward</div>',
 });
 I18N.add('en', 'app', { nav: { keys: 'Track analysis' } });
 I18N.add('en', 'settings', {
@@ -85,8 +108,8 @@ I18N.add('en', 'settings', {
   },
 });
 I18N.add('en', 'common', {
-  undoShort: { key: 'Undo key', key_off: 'Undo key' },
-  history: { kind: { key: 'Key written: {key}', key_off: 'Key taken out of the tag' } },
+  undoShort: { key: 'Undo key', key_off: 'Undo key', rb_cues: 'Undo cues' },
+  history: { kind: { key: 'Key written: {key}', key_off: 'Key taken out of the tag', rb_cues: 'Cues saved in rekordbox: {n}' } },
 });
 I18N.add('en', 'err', {
   key_file_gone: '{name} is no longer in the collection',
@@ -95,4 +118,12 @@ I18N.add('en', 'err', {
   key_not_written: 'the key did not come out in the file’s tag, so the file was left as it was',
   undo_key_changed: 'the key of {name} was changed since, so it stays',
   peaks_failed: 'the file’s audio could not be read',
+  rb_running: 'close rekordbox first: it keeps its database open',
+  rb_not_in_collection: '{name} is not in rekordbox’s collection yet',
+  rb_db_missing: 'there is no rekordbox database on this computer (is rekordbox 6 or 7 installed?)',
+  rb_driver_missing: 'this build of DJ HQ can’t open rekordbox’s database',
+  rb_db_unreadable: 'rekordbox’s database could not be read',
+  rb_schema_changed: 'this rekordbox version keeps its collection differently; DJ HQ leaves it alone',
+  cues_none: 'no file here has cues to export',
+  undo_cues_changed: 'the cues of {name} were changed in rekordbox since, so they stay',
 });

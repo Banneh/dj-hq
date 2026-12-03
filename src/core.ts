@@ -4534,6 +4534,7 @@ async function undoOne(r: HistRef): Promise<void> {
   else if (u.type === "rename") renameOne(String(u.to), String(u.from));
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
+  else if (u.type === "rbcues") await undoRbCues(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
 }
@@ -5076,11 +5077,185 @@ async function undoKey(u: any): Promise<void> {
   await writeTags(p, "", "", "", undefined, u.before || null);
 }
 
+// ---------------- track analysis: cues and grids ----------------
+
+/** a cue as Track analysis keeps it (the same shape rekordbox.ts reads and writes) */
+export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; }
+/** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
+let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null }> } | null = null;
+export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
+
+/** DJ HQ's cues of every file (by absolute path) and the beat grids set by hand
+ *  ({bpm, ms}: the tempo and the time of a first beat of a bar), in STATE (kv rows) */
+const cueMap = (): Record<string, TrackCue[]> => (STATE as any).cues || ((STATE as any).cues = {});
+const gridMap = (): Record<string, { bpm: number; ms: number }> => (STATE as any).grids || ((STATE as any).grids = {});
+
+function trackFile(data: any): string {
+  const p = path.resolve(String(data.path || data.file || ""));
+  let ok = false;
+  try { ok = !!rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone */ }
+  if (!ok) throw appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
+  return p;
+}
+function cleanCues(list: any): TrackCue[] {
+  if (!Array.isArray(list)) throw appError("bad_request", "cues must be a list");
+  const out: TrackCue[] = [], used = new Set<number>();
+  for (const c of list.slice(0, 200)) {
+    const ms = Math.round(Number(c?.ms)), out0 = c?.out == null ? null : Math.round(Number(c.out));
+    if (!isFinite(ms) || ms < 0) continue;
+    const loop = out0 != null && isFinite(out0) && out0 > ms ? out0 : null;
+    const comment = String(c?.comment || "").slice(0, 120);
+    if (c?.kind === "hot") {
+      const slot = Math.round(Number(c.slot));
+      if (!(slot >= 0 && slot < 8) || used.has(slot)) continue;
+      used.add(slot); out.push({ kind: "hot", slot, ms, out: loop, comment });
+    } else out.push({ kind: "memory", ms, out: loop, comment });
+  }
+  return out.sort((a, b) => a.ms - b.ms);
+}
+const sameCues = (a: TrackCue[], b: TrackCue[]) => JSON.stringify(cleanCues(a)) === JSON.stringify(cleanCues(b));
+
+/** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and
+ *  what rekordbox has (cues, grid, in_rb, error) */
+export function trackOf(data: any): any {
+  const p = trackFile(data);
+  const rb = RB_TRACK ? RB_TRACK.info(p) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
+  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, rb };
+}
+/** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */
+export function setTrackCues(data: any): any {
+  const p = trackFile(data);
+  if (data.cues === null) delete cueMap()[p]; else cueMap()[p] = cleanCues(data.cues);
+  saveState();
+  return { cues: cueMap()[p] || null };
+}
+/** the grid of a file set by hand: {bpm, ms}, or reset (null) back to rekordbox's or DJ HQ's guess */
+export function setTrackGrid(data: any): any {
+  const p = trackFile(data);
+  if (data.grid === null) delete gridMap()[p];
+  else {
+    const bpm = Number(data.grid?.bpm), ms = Number(data.grid?.ms);
+    if (!(bpm >= 40 && bpm <= 300) || !isFinite(ms)) throw appError("bad_request", "the grid needs a tempo of 40–300 BPM and a time");
+    gridMap()[p] = { bpm: Math.round(bpm * 100) / 100, ms: Math.round(ms * 10) / 10 };
+  }
+  saveState();
+  return { grid: gridMap()[p] || null };
+}
+/** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
+ *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. */
+export async function rbWriteCues(data: any): Promise<any> {
+  if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  const p = trackFile(data);
+  const cues = cleanCues(data.cues);
+  const now = RB_TRACK.info(p);
+  if (now.error) throw appError(now.error, "the rekordbox database could not be read");
+  if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+  if (sameCues(now.cues, cues)) return { unchanged: true };
+  const r = await RB_TRACK.write(p, cues);
+  cueMap()[p] = cues;
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after: cues });
+  saveState();
+  return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
+}
+async function undoRbCues(u: any): Promise<void> {
+  if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  const now = RB_TRACK.info(String(u.file));
+  if (now.error) throw appError(now.error, "the rekordbox database could not be read");
+  if (!sameCues(now.cues, u.after || [])) throw appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
+  await RB_TRACK.write(String(u.file), u.before || []);
+  cueMap()[String(u.file)] = cleanCues(u.before || []);
+}
+
+/** where Export XML writes */
+export const cuesXmlPath = () => path.join(DATA_DIR, "rekordbox-cues.xml");
+/** A rekordbox XML with DJ HQ's cues of the given files (or every file that has some): a TRACK per
+ *  file with its POSITION_MARKs (Num -1 = memory cue, 0–7 = hot cue A–H; Type 4 = loop) and, for a
+ *  file rekordbox has no grid of, the grid as TEMPO, and a playlist "DJ HQ cues" holding them.
+ *  rekordbox: Preferences > View > rekordbox xml, then import the tracks from the xml tree. */
+export async function exportCuesXml(data: any): Promise<any> {
+  const want: string[] = Array.isArray(data.paths) && data.paths.length ? data.paths.map((x: any) => path.resolve(String(x))) : Object.keys(cueMap());
+  const files = new Map((await scanCollection()).map((f) => [f.path, f]));
+  const tracks: string[] = [];
+  let id = 0;
+  const sec = (ms: number) => (ms / 1000).toFixed(3);
+  for (const p of want) {
+    const f = files.get(p);
+    if (!f) continue;
+    const cues = cueMap()[p] || [];
+    const g = gridMap()[p] || (data.grids && data.grids[p]) || null;
+    const rb = RB_TRACK ? RB_TRACK.info(p) : null;
+    const [artist, title] = f.tags || ["", ""];
+    const lines = [`    <TRACK TrackID="${++id}" Name="${xmlAttr(title || path.parse(f.base).name)}" Artist="${xmlAttr(artist || "")}" TotalTime="${Math.round(f.dur || 0)}"`
+      + (g ? ` AverageBpm="${g.bpm.toFixed(2)}"` : "") + ` Location="${xmlAttr(rbLocation(p))}">`];
+    if (g && !(rb && rb.grid)) lines.push(`      <TEMPO Inizio="${sec(((g.ms % (60000 / g.bpm)) + 60000 / g.bpm) % (60000 / g.bpm))}" Bpm="${g.bpm.toFixed(2)}" Metro="4/4" Battito="1"/>`);
+    for (const c of cues) lines.push(`      <POSITION_MARK Name="${xmlAttr(c.comment || "")}" Type="${c.out ? 4 : 0}" Start="${sec(c.ms)}"`
+      + (c.out ? ` End="${sec(c.out)}"` : "") + ` Num="${c.kind === "hot" ? c.slot : -1}"/>`);
+    lines.push("    </TRACK>");
+    tracks.push(lines.join("\n"));
+  }
+  if (!tracks.length) throw appError("cues_none", "no file here has cues to export");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<DJ_PLAYLISTS Version="1.0.0">\n  <PRODUCT Name="DJ HQ" Version="${xmlAttr(APP_VERSION)}" Company="DJ HQ"/>\n`
+    + `  <COLLECTION Entries="${tracks.length}">\n${tracks.join("\n")}\n  </COLLECTION>\n  <PLAYLISTS>\n    <NODE Type="0" Name="ROOT" Count="1">\n`
+    + `      <NODE Name="DJ HQ cues" Type="1" KeyType="0" Entries="${tracks.length}">\n`
+    + tracks.map((_, i) => `        <TRACK Key="${i + 1}"/>`).join("\n") + `\n      </NODE>\n    </NODE>\n  </PLAYLISTS>\n</DJ_PLAYLISTS>\n`;
+  writeFileAtomic(cuesXmlPath(), xml);
+  return { path: cuesXmlPath(), tracks: tracks.length };
+}
+
 /** A track's waveform for the Keys page: `n` columns over its length, each the loudness of the
  *  bass, the middle and the top (one byte each, as rekordbox colours its waveform). Kept for the
  *  last files asked (by size and mtime). */
 const PEAKS = new Map<string, { stamp: string; v: any }>();
-export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string }> {
+/** DJ HQ's own beat grid for a file rekordbox has not analysed: the tempo and the time of a beat.
+ *  An onset curve (rises of the bass+mid energy, 200 per second) is autocorrelated for the period
+ *  (70–180 BPM, a half-tempo answer is doubled when the double also fits), then the tempo is
+ *  refined to 0.01 BPM and the phase found by summing the curve on every beat. A whole BPM wins
+ *  when it scores nearly as well, as dance music mostly sits on one. */
+export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; ms: number } | null {
+  const FPS = 200, hop = SR / FPS, F = Math.floor(len / hop);
+  if (F < 2000) return null;
+  const a = 1 - Math.exp(-2 * Math.PI * 1500 / SR);
+  const e = new Float64Array(F);
+  let l = 0;
+  for (let f = 0; f < F; f++) {
+    let sum = 0;
+    const i0 = Math.floor(f * hop), i1 = Math.floor((f + 1) * hop);
+    for (let i = i0; i < i1; i++) { l += a * (raw.readInt16LE(i * 2) - l); sum += l * l; }
+    e[f] = Math.log(1 + Math.sqrt(sum / Math.max(1, i1 - i0)));
+  }
+  const o = new Float64Array(F);
+  for (let f = 1; f < F; f++) o[f] = Math.max(0, e[f] - e[f - 1]);
+  // take away the slow part, keep the hits
+  const W = 100, avg = new Float64Array(F);
+  let run = 0;
+  for (let f = 0; f < F; f++) { run += o[f] - (f >= W ? o[f - W] : 0); avg[f] = run / Math.min(f + 1, W); }
+  for (let f = 0; f < F; f++) o[f] = Math.max(0, o[f] - avg[f]);
+  const at = (t: number) => { const k = Math.floor(t), x = t - k; return k + 1 < F ? o[k] * (1 - x) + o[k + 1] * x : 0; };
+  const ac = (lag: number) => { let s = 0; for (let f = 0; f + lag + 1 < F; f++) s += o[f] * at(f + lag); return s / (F - lag); };
+  const bpmAc = (bpm: number) => ac(60 * FPS / bpm);
+  let best = 0, bpm0 = 0;
+  for (let bpm = 70; bpm <= 185; bpm += .5) { const v = bpmAc(bpm); if (v > best) { best = v; bpm0 = bpm; } }
+  if (!bpm0) return null;
+  // a half-tempo answer: the double fits too in drum & bass, dubstep, footwork
+  if (bpm0 < 90 && bpmAc(bpm0 * 2) > best * .5) bpm0 *= 2;
+  // the tempo and phase whose beats land on the most onset
+  const score = (bpm: number) => {
+    const per = 60 * FPS / bpm; let top = 0, ph = 0;
+    for (let p0 = 0; p0 < per; p0 += .5) {
+      let s = 0;
+      for (let t = p0; t < F - 1; t += per) s += at(t);
+      if (s > top) { top = s; ph = p0; }
+    }
+    return { top, ph };
+  };
+  let bb = bpm0, bs = score(bpm0);
+  for (let b = bpm0 - 1; b <= bpm0 + 1; b += .01) { const r = score(b); if (r.top > bs.top) { bs = r; bb = b; } }
+  const whole = Math.round(bb), ws = score(whole);
+  if (Math.abs(whole - bb) < .1 && ws.top >= bs.top * .95) { bb = whole; bs = ws; }
+  return { bpm: Math.round(bb * 100) / 100, ms: Math.round(bs.ph * 1000 / FPS) };
+}
+
+export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
   const hit = PEAKS.get(p);
   if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return hit.v; }
@@ -5103,7 +5278,7 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   for (let c = 0; c < n * 3; c++) { sums[c] = Math.sqrt(sums[c] / per); if (sums[c] > max) max = sums[c]; }
   const out = Buffer.alloc(n * 3);
   for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
-  const v = { n, dur: len / SR, bands: out.toString("base64") };
+  const v = { n, dur: len / SR, bands: out.toString("base64"), auto: guessGrid(raw, len, SR) };
   PEAKS.set(p, { stamp, v });
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
   return v;

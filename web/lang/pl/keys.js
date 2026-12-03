@@ -52,6 +52,29 @@ I18N.add('pl', 'keys', {
     hybrid: 'Cis / B', hybridTip: 'Hybryda: litery angielskie (B), polskie krzyżyki i bemole (Fis, Des, Bes)',
     both: 'Obie', bothTip: 'Polskie nazwy, a pod nimi angielskie',
   },
+  cue: {
+    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik albo × usuwa',
+    del: 'Usuń', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania (Alt+M); gdy gra pętla, zapisuje pętlę', memGo: 'Skocz do tego memory cue',
+    loop: 'Pętla', loopTip: 'Pętla o tylu beatach od miejsca odtwarzania (Alt+L); − / + albo Alt+[ / Alt+] zmienia jej długość',
+    jumpTip: 'Beat jump: skok o tyle beatów wstecz / naprzód (Shift+← / Shift+→; Shift+↑ / Shift+↓ zmienia o ile)',
+    quant: 'Kwantyzacja', quantTip: 'Cue i pętle trafiają w grid utworu (Alt+Q włącza i wyłącza)', quantRes: 'Dokładność kwantyzacji',
+    res: { '0_25': '1/4 beatu', '0_5': '1/2 beatu', '1': '1 beat', '4': '1 takt' },
+    loading: 'Czytam cue z rekordboxa…', notInRb: 'Tego pliku nie ma w kolekcji rekordboxa: cue zapiszesz w XML',
+    rbIs: 'Tak samo jak w rekordboxie', rbDiff: 'Inaczej niż w rekordboxie (tam: {n})',
+    fromRb: 'Wczytaj z rekordboxa', fromRbTip: 'Zastąp cue tutaj tymi, które ma rekordbox',
+    xml: 'Eksport XML', xmlTip: 'Zapisz cue (i grid dla plików bez analizy rekordboxa) w pliku rekordbox XML do zaimportowania',
+    xmlOne: 'Ten utwór', xmlAll: 'Wszystkie utwory z cue z DJ HQ',
+    xmlSaved: { one: 'Zapisano XML z {n} utworem. W rekordboxie: Preferencje › Widok › rekordbox xml, potem zaimportuj z drzewa rekordbox xml.', few: 'Zapisano XML z {n} utworami. W rekordboxie: Preferencje › Widok › rekordbox xml, potem zaimportuj z drzewa rekordbox xml.', many: 'Zapisano XML z {n} utworami. W rekordboxie: Preferencje › Widok › rekordbox xml, potem zaimportuj z drzewa rekordbox xml.', other: 'Zapisano XML z {n} utworu.' },
+    rb: 'Zapisz w rekordboxie', rbTip: 'Zapisz te cue prosto w bazie rekordboxa. rekordbox musi być zamknięty; przed pierwszym zapisem DJ HQ robi kopię bazy, a Cofnij przywraca poprzednie cue.',
+    rbSaved: 'Zapisano cue w rekordboxie: {n}.', rbBackup: 'Kopia bazy jest w folderze rekordbox-backups.', rbSame: 'rekordbox ma już dokładnie te cue',
+  },
+  grid: {
+    label: 'Grid', tip: 'Grid utworu: według niego działa kwantyzacja, pętle i beat jump. Kliknij, żeby go poprawić.',
+    src: { rb: 'z rekordboxa', auto: 'wykryty przez DJ HQ', hand: 'ustawiony ręcznie' }, none: 'brak', wait: 'Wykrywam tempo…',
+    rbHint: 'To grid z analizy rekordboxa. Poprawisz go w rekordboxie; DJ HQ go tylko czyta.',
+    one: 'Tu jest „raz”', oneTip: 'Pierwszy beat taktu jest tam, gdzie teraz gra utwór', nudge: 'Przesuń grid o 5 ms',
+    reset: 'Przywróć wykryty', handHint: 'rekordbox jeszcze tego nie przeanalizował: ten grid trafi do XML.',
+  },
   wstyle: { label: 'Waveform', tip: 'Wygląd waveformu, jak w rekordboxie', '3band': '3 pasma', rgb: 'RGB', blue: 'Niebieski' },
   ninfo: {
     btn: 'Skąd różne nazwy nut?',
@@ -70,7 +93,7 @@ I18N.add('pl', 'keys', {
     hint: 'Graj na pianinie razem z utworem i przy każdej nucie, która brzmi dobrze, naciśnij M (albo kliknij ją poniżej). Po prawej zobaczysz klucze, w których są wszystkie te nuty.',
     clear: 'Wyczyść', none: 'Nie oznaczono jeszcze żadnej nuty.', closest: 'Żaden klucz nie ma wszystkich {n}; najbliższe:',
   },
-  help: '<div><b>A … \'</b> białe klawisze</div><div><b>W E T Y U O P</b> czarne klawisze</div><div><b>Z / X</b> oktawa niżej / wyżej</div><div><b>Tab</b> pedał</div><div><b>Q</b> trzymaj nutę „domową”</div><div><b>[ ]</b> poprzednia / następna nuta „domowa”</div><div><b>Enter</b> ostatnio zagrana nuta staje się „domową”</div><div><b>M</b> oznacz ostatnio zagraną nutę</div><div><b>1 / 2</b> posłuchaj: wesoło / smutno</div><div><b>Spacja</b> odtwarzaj / pauza</div><div><b>← →</b> 10 s wstecz / naprzód</div>',
+  help: '<div><b>A … \'</b> białe klawisze</div><div><b>W E T Y U O P</b> czarne klawisze</div><div><b>Z / X</b> oktawa niżej / wyżej</div><div><b>Tab</b> pedał</div><div><b>Q</b> trzymaj nutę „domową”</div><div><b>[ ]</b> poprzednia / następna nuta „domowa”</div><div><b>Enter</b> ostatnio zagrana nuta staje się „domową”</div><div><b>M</b> oznacz ostatnio zagraną nutę</div><div><b>1 / 2</b> posłuchaj: wesoło / smutno</div><div><b>Spacja</b> odtwarzaj / pauza</div><div><b>Alt+1…8</b> hot cue A–H (z Shift: usuń)</div><div><b>Alt+M</b> memory cue</div><div><b>Alt+L</b> pętla, <b>Alt+[ ]</b> jej długość</div><div><b>Shift+← →</b> beat jump, <b>Shift+↑ ↓</b> o ile</div><div><b>Alt+Q</b> kwantyzacja</div><div><b>← →</b> 10 s wstecz / naprzód</div>',
 });
 I18N.add('pl', 'app', { nav: { keys: 'Analiza utworu' } });
 I18N.add('pl', 'settings', {
@@ -85,8 +108,8 @@ I18N.add('pl', 'settings', {
   },
 });
 I18N.add('pl', 'common', {
-  undoShort: { key: 'Cofnij klucz', key_off: 'Cofnij klucz' },
-  history: { kind: { key: 'Zapisano klucz: {key}', key_off: 'Usunięto klucz z tagu' } },
+  undoShort: { key: 'Cofnij klucz', key_off: 'Cofnij klucz', rb_cues: 'Cofnij cue' },
+  history: { kind: { key: 'Zapisano klucz: {key}', key_off: 'Usunięto klucz z tagu', rb_cues: 'Zapisano cue w rekordboxie: {n}' } },
 });
 I18N.add('pl', 'err', {
   key_file_gone: '{name} nie ma już w kolekcji',
@@ -95,4 +118,12 @@ I18N.add('pl', 'err', {
   key_not_written: 'klucz nie trafił do tagu pliku, więc plik został bez zmian',
   undo_key_changed: 'klucz pliku {name} zmienił się w międzyczasie, więc zostaje',
   peaks_failed: 'nie udało się odczytać dźwięku pliku',
+  rb_running: 'zamknij najpierw rekordboxa: trzyma swoją bazę otwartą',
+  rb_not_in_collection: '{name} nie ma jeszcze w kolekcji rekordboxa',
+  rb_db_missing: 'na tym komputerze nie ma bazy rekordboxa (czy rekordbox 6 albo 7 jest zainstalowany?)',
+  rb_driver_missing: 'ta wersja DJ HQ nie potrafi otworzyć bazy rekordboxa',
+  rb_db_unreadable: 'nie udało się odczytać bazy rekordboxa',
+  rb_schema_changed: 'ta wersja rekordboxa przechowuje kolekcję inaczej; DJ HQ jej nie rusza',
+  cues_none: 'żaden plik nie ma tu cue do eksportu',
+  undo_cues_changed: 'cue pliku {name} zmieniły się w rekordboxie, więc zostają',
 });
