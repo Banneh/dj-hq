@@ -310,6 +310,7 @@ function kpTab(v) {
   if (KP.deckEl) { KP.deckEl.classList.toggle('tab-cue', cue); KP.deckEl.classList.toggle('tab-key', !cue);
     KP.deckEl.querySelectorAll('#kp-tabs [data-tab]').forEach(b => { const on = b.dataset.tab === (cue ? 'cue' : 'key'); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
   if (KP.el) KP.el.hidden = cue;
+  if (cue && KP.drone) kpDroneOff();   // Q can't stop it on the Cues tab
 }
 /** the close-up's width in seconds: 3 … 48 */
 const KP_ZOOMS = [0.1, 0.25, 0.5, 1, 2, 3, 6, 12, 24, 48];
@@ -541,10 +542,16 @@ function kpLoop() {
     if (PAGE !== 'keys') { KP.raf = 0; return; }
     const a = kpAudio();
     if (a && KP.loop) {
-      const end = KP.loop.from + KP.loop.len, ct = a.currentTime;
-      // past the end by a frame or two: back to the start; far outside (a jump): the loop ends
-      if (ct >= end && ct < end + .25) a.currentTime = KP.loop.from;
-      else if (ct >= end + .25 || ct < KP.loop.from - .05) { KP.loop = null; kpDeck(); if (typeof kcRender === 'function') kcRender(); }
+      const L = KP.loop, end = L.from + L.len, ct = a.currentTime;
+      // a jump (the play head moved far between two frames) that lands outside the loop ends it;
+      // played into the end (or a shorter loop now behind the play head): back inside the loop
+      const jumped = L.lastCt != null && Math.abs(ct - L.lastCt) > .3;
+      if (jumped && (ct < L.from - .05 || ct >= end + .05)) { KP.loop = null; kpDeck(); if (typeof kcRender === 'function') kcRender(); }
+      else if (ct >= end) {
+        a.currentTime = ct < end + .25 ? L.from : L.from + ((ct - L.from) % L.len);
+        if (typeof KC !== 'undefined') KC.next = 0;   // the metronome clicks the loop's first beat again
+      }
+      if (KP.loop) L.lastCt = a.currentTime;
     }
     if (typeof kcTick === 'function') kcTick();
     kpDraw(); kpPlayBtn();

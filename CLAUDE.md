@@ -335,8 +335,12 @@ Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y
 beat loops, beat jump; keys with Shift/Alt only (Alt+1…8, Alt+M, Alt+L, Alt+[ ], Alt+Q, Shift+arrows) so the piano keeps
 the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
-`/api/track/rb-write` (rekordbox.writeCues: rekordbox closed, backup once per session, old djmdCue rows marked
-rb_local_deleted, new ones inserted, Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H, frames = ms*0.15; Undo type `rbcues`),
+`/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
+session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
+change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
+(0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
+Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H. Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
+every column, inserted removed, colours back; refused if any row changed since),
 `/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
 unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. Colours: DJ HQ's `color` (#hex: shown,
 xml); rekordbox's own `rb_color` [Color, ColorTableIndex] read and written back unchanged; a new cue gets the colour

@@ -144,5 +144,6 @@ I18N.add('en', 'err', {
   rb_db_unreadable: 'rekordbox’s database could not be read',
   rb_schema_changed: 'this rekordbox version keeps its collection differently; DJ HQ leaves it alone',
   cues_none: 'no file here has cues to export',
+  rb_cue_unknown: 'a cue of {name} holds data DJ HQ can\'t keep, so it is left as it is',
   undo_cues_changed: 'the cues of {name} were changed in rekordbox since, so they stay',
 });

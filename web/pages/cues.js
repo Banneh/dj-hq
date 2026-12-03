@@ -53,16 +53,23 @@ function kcBeatAt(ms) {
 /** the number of the bar a beat is in (1 = the first whole bar of the track), null before it.
  *  rekordbox's grid: counted along its beats (tempo changes included); a flat grid: from its first
  *  "one" at or after the track's start. */
+/** a tempo for the page: 2 decimals, with the language's decimal mark */
+const kcNum = v => Number(v).toLocaleString(document.documentElement.lang || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function kcBarOf(b) {
   const g = kcGrid(); if (!g || !b) return null;
   const one = b.ms - (b.n - 1) * b.len;
   if (g.beats) {
-    const bs = g.beats;
-    if (!bs._bars) { let k = 0; bs._bars = bs.map(x => (x.n === 1 ? ++k : k)); bs._first = bs.findIndex(x => x.n === 1); }
+    const bs = g.beats, last = bs[bs.length - 1];
+    if (!bs._bars) { let k = 0; bs._bars = bs.map(x => (x.n === 1 ? ++k : k)); }
+    if (b.ms > last.ms + 1) {
+      // past rekordbox's last beat: bars of the last tempo, from the first "one" after it
+      const nextOne = last.ms + ((5 - last.n) % 4) * b.len, base = bs._bars[bs.length - 1] + (last.n === 1 ? 0 : 1);
+      return base + Math.round((one - (last.n === 1 ? last.ms : nextOne)) / (4 * b.len));
+    }
+    // the beat itself is one of rekordbox's: its bar is counted along them
     let lo = 0, hi = bs.length - 1;
-    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bs[m].ms <= one + 1) lo = m; else hi = m - 1; }
-    if (one < bs[0].ms - 1) return null;
-    if (one > bs[bs.length - 1].ms + 1) return bs._bars[bs.length - 1] + Math.round((one - bs[bs.length - 1].ms) / (4 * b.len)) + (bs[bs.length - 1].n === 1 ? 0 : 1);
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bs[m].ms <= b.ms + 1) lo = m; else hi = m - 1; }
+    if (b.ms < bs[0].ms - 1) return null;
     return bs._bars[lo] || null;
   }
   const bar = 4 * b.len, first = g.ms - Math.floor(g.ms / bar) * bar;   // the first "one" at or after 0
@@ -113,7 +120,7 @@ function kcCompare() {
 }
 function kcDiffText(c) {
   const parts = [];
-  if (Math.abs(c.bpm) >= .05) parts.push(t('keys.grid.diffBpm', { bpm: c.auto.bpm.toFixed(2) }));
+  if (Math.abs(c.bpm) >= .05) parts.push(t('keys.grid.diffBpm', { bpm: kcNum(c.auto.bpm) }));
   if (Math.abs(c.ms) >= 8) parts.push(t(c.ms < 0 ? 'keys.grid.diffEarly' : 'keys.grid.diffLate', { ms: Math.abs(c.ms) }));
   return t('keys.grid.diff', { what: parts.join(', ') });
 }
@@ -175,15 +182,21 @@ function kcLoop() {
 }
 function kcLoopSize(d) {
   const i = KC_LOOPS.indexOf(KC.loopBeats); KC.loopBeats = KC_LOOPS[Math.max(0, Math.min(KC_LOOPS.length - 1, i + d))];
-  if (KP.loop && kcGrid()) { const from = KP.loop.from * 1000; KP.loop.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; KP.loop.beats = KC.loopBeats; }
+  if (KP.loop && kcGrid()) {
+    const from = KP.loop.from * 1000; KP.loop.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; KP.loop.beats = KC.loopBeats;
+    // a shorter loop now behind the play head: the play head goes to the same place in the new loop
+    const a = kpAudio(), L = KP.loop;
+    if (a && a.currentTime >= L.from + L.len) { a.currentTime = L.from + ((a.currentTime - L.from) % L.len); L.lastCt = a.currentTime; }
+  }
   kcRender(); kpDraw();
 }
 
 /* the grid by hand (files rekordbox has no grid of) */
 async function kcSetGrid(g) {
-  const p = KC.path; if (!p || !kcReady()) return;
+  const p = KC.path; if (!p || !kcReady()) return false;
   KC.hand = g; kcRender(); kpDraw();
-  try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); }
+  try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); return false; }
+  return true;
 }
 /** a grid of one tempo to edit: the current one; rekordbox's from its first bar */
 function kcFlat() {
@@ -224,7 +237,7 @@ async function kcDetect() {
     const r = await api('/api/track/grid-detect', { path: p, from: kcNow() });
     if (KC.path !== p) return;
     if (!r.grid) toast(t('keys.grid.detectNone'), true);
-    else { await kcSetGrid(r.grid); toast(t('keys.grid.detected', { bpm: r.grid.bpm.toFixed(2) })); }
+    else if (await kcSetGrid(r.grid)) toast(t('keys.grid.detected', { bpm: kcNum(r.grid.bpm) }));
   } catch (e) { if (KC.path === p) toast(errText(e), true); }
   finally { KC.detecting = false; kcRender(); }
 }

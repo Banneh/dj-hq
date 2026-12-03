@@ -5093,7 +5093,7 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** DJ HQ's colour (#rrggbb; shown, and written into the xml) */ color?: string;
   /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
-let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
+let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
 
@@ -5172,11 +5172,13 @@ export async function rbWriteCues(data: any): Promise<any> {
   if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
   if (sameCues(now.cues, cues)) return { unchanged: true };
   // a new hot cue without a colour gets its pad's colour, so rekordbox shows what DJ HQ showed
-  const slotCols = cueColors();
-  const r = await RB_TRACK.write(p, cues.map((c) => c.kind === "hot" && !c.color && !c.rb_color ? { ...c, color: slotCols[c.slot ?? 0] } : c));
+  const r = await RB_TRACK.write(p, cues, cueColors());
   // what rekordbox holds now (with the colours it gave new cues) is what Undo checks against;
   // DJ HQ's own colours stay on the draft
-  const after: TrackCue[] = (RB_TRACK.info(p).cues || []).map((c: TrackCue) => {
+  let read = RB_TRACK.info(p);
+  if (read.error || !Array.isArray(read.cues)) read = RB_TRACK.info(p);
+  const held: TrackCue[] = !read.error && Array.isArray(read.cues) ? read.cues : cues;
+  const after: TrackCue[] = held.map((c: TrackCue) => {
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
@@ -5434,6 +5436,8 @@ const FINE = new Map<string, { stamp: string; v: any }>();
 export async function peaksFine(p: string): Promise<{ n: number; step: number; bands: string }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = FINE.get(p);
   if (hit && hit.stamp === stamp) return hit.v;
+  const known = STATE.dur_cache[p];
+  if (known && known[0] === st.size && Number(known[2]) > FINE_MAX_S) throw appError("fine_too_long", "the close-zoom waveform is only made for files up to 20 minutes");
   const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2), per = 4, n = Math.ceil(len / per);
   if (len > FINE_MAX_S * SR) throw appError("fine_too_long", "the close-zoom waveform is only made for files up to 20 minutes");
   // the envelope, not the wave: each value is the loudness of a few ms around it (bass 6 ms,
@@ -5473,7 +5477,19 @@ export async function peaksFine(p: string): Promise<{ n: number; step: number; b
 /** detect the grid from a place in the file: about 40 s of audio from `from` ms (the whole file when
  *  it is short); the beat found there anchors the grid, so it sits right where the DJ listens */
 export async function detectGrid(p: string, from: number): Promise<{ bpm: number; ms: number } | null> {
-  const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2);
+  const SR = 8000, st = fs.statSync(p), known = STATE.dur_cache[p], hit = RAW.get(p);
+  const long = !(hit && hit.stamp === st.size + ":" + Math.floor(st.mtimeMs)) && known && known[0] === st.size && Number(known[2]) > FINE_MAX_S;
+  if (long) {
+    // a long file (a mix): only the 40 s from the play head are decoded
+    const dur = Number(known![2]) * 1000;
+    const at = Math.max(0, Math.min(Number(from) || 0, dur - 40000)) / 1000;
+    const clip = await runRaw(["-v", "error", "-nostdin", "-ss", at.toFixed(3), "-i", p, "-t", "40", "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000);
+    const n = Math.floor(clip.length / 2);
+    if (n < 4 * SR) return null;
+    const g0 = pickGuess(guessGrid(clip, n, SR));
+    return g0 ? { bpm: g0.bpm, ms: Math.round((g0.ms + at * 1000) * 10) / 10 } : null;
+  }
+  const raw = await rawOf(p), len = Math.floor(raw.length / 2);
   let a = Math.max(0, Math.floor((Number(from) || 0) / 1000 * SR)), b = Math.min(len, a + 40 * SR);
   if (b - a < 20 * SR) { a = Math.max(0, b - 40 * SR); }
   const g = pickGuess(guessGrid(raw.subarray(a * 2, b * 2), b - a, SR));

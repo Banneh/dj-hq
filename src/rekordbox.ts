@@ -125,7 +125,7 @@ export function latestBackup(): string | null {
 export async function restoreBackup(): Promise<{ restored: string }> {
   const src = latestBackup();
   if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
-  if (await isRunning()) throw core.appError("rb_running", "close rekordbox first, then try again");
+  if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first, then try again");
   const dst = masterDbPath();
   fs.copyFileSync(src, dst);
   for (const sfx of ["-wal", "-shm"]) {
@@ -309,7 +309,7 @@ export async function sweep(manual = false): Promise<AddResult | null> {
   if (!pending.length && !renames.length) return { added: [], skipped: [], errors: [] };
   SWEEPING = true;
   try {
-    if (await isRunning()) {
+    if ((await runningState()) !== false) {
       if (manual) throw core.appError("rb_running", "close rekordbox first, then try again");
       return null;   // the queue waits; the next move or a manual Add now tries again
     }
@@ -489,7 +489,7 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  and every column DJ HQ doesn't know; only its colour changes when DJ HQ's differs. Cues no longer
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
-export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
+export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
   if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first: it keeps its database open");
   const probe = openDb(true);
   let found: any;
@@ -522,6 +522,9 @@ export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]
       plan.push({ q, kind, ms, out, row });
     }
     const gone = free.filter((r) => !keep.has(r));
+    // a deleted row is kept for Undo as JSON: only plain values survive that
+    if (gone.some((r) => Object.values(r).some((v) => v !== null && typeof v === "object")))
+      throw core.appError("rb_cue_unknown", "a cue of {name} holds data DJ HQ can't keep, so it is left as it is", { name: path.basename(p) });
     const colors = new Map<number, [number, number]>();
     const colourOf = (q: Cue, kind: number): [number, number] => {
       if (q.color) {
@@ -529,6 +532,9 @@ export async function writeCues(p: string, cues: Cue[]): Promise<{ before: Cue[]
         return q.rb_color && q.rb_color[1] === idx ? q.rb_color : [255, idx];
       }
       if (q.rb_color) return q.rb_color;
+      // a new hot cue: its pad's colour in DJ HQ, so rekordbox shows what DJ HQ showed
+      const pad = q.kind === "hot" && pads ? pads[q.slot ?? 0] : null;
+      if (pad && /^#[0-9a-f]{6}$/i.test(pad)) return [255, core.rbColorIndex(pad)];
       if (!colors.has(kind)) colors.set(kind, slotColor(db, kind));
       return colors.get(kind)!;
     };
@@ -575,20 +581,30 @@ function touch(db: any, cid: string, usn: number | null, now: string) {
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
   if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first: it keeps its database open");
   const changed = () => core.appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(p) });
+  const probe = openDb(true);
+  let found: any;
+  try { checkSchema(probe); checkCueSchema(probe); found = contentOf(probe, p); } finally { try { probe.close(); } catch { /* ignore */ } }
+  // the record must be about this track's rows
+  if (!found || String(found.ID) !== String(u.content) || !Array.isArray(u.inserted) || !Array.isArray(u.deleted) || !Array.isArray(u.recolored)
+    || u.deleted.some((r: any) => !r || String(r.ContentID) !== String(u.content))) throw changed();
+  if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
   const db = openDb(false);
   try {
-    const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(id) as any;
-    for (const id of u.inserted) { const r = one(id); if (!r || Number(r.rb_local_deleted)) throw changed(); }
+    const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(String(id)) as any;
+    const mine = (r: any) => r && String(r.ContentID) === String(u.content);
+    for (const id of u.inserted) { const r = one(id); if (!mine(r) || Number(r.rb_local_deleted)) throw changed(); }
     for (const r of u.deleted) if (one(String(r.ID))) throw changed();
-    for (const x of u.recolored) { const r = one(x.id); if (!r || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
+    for (const x of u.recolored) { const r = one(x.id); if (!mine(r) || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
+    // only columns the table has now (a later rekordbox may have dropped one)
+    const cols0 = new Set((db.prepare("SELECT name FROM pragma_table_info('djmdCue')").all() as any[]).map((c) => c.name));
     db.transaction(() => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
       const now = rbNow();
-      for (const id of u.inserted) db.prepare("DELETE FROM djmdCue WHERE ID = ?").run(id);
+      for (const id of u.inserted) db.prepare("DELETE FROM djmdCue WHERE ID = ? AND ContentID = ?").run(String(id), String(u.content));
       for (const r of u.deleted) {
         const row = { ...r, rb_local_usn: usn ?? r.rb_local_usn, updated_at: now };
-        const cols = Object.keys(row);
+        const cols = Object.keys(row).filter((k) => cols0.has(k));
         db.prepare(`INSERT INTO djmdCue (${cols.map((k) => `"${k.replace(/"/g, "")}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((k) => row[k]));
       }
       for (const x of u.recolored)
