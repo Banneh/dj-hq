@@ -5093,7 +5093,8 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** DJ HQ's colour (#rrggbb; shown, and written into the xml) */ color?: string;
   /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
-let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null }> } | null = null;
+let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
+  undo: (p: string, u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
 
 /** DJ HQ's cues of every file (by absolute path) and the beat grids set by hand
@@ -5115,7 +5116,7 @@ function cleanCues(list: any): TrackCue[] {
     const ms = Math.round(Number(c?.ms)), out0 = c?.out == null ? null : Math.round(Number(c.out));
     if (!isFinite(ms) || ms < 0) continue;
     const loop = out0 != null && isFinite(out0) && out0 > ms ? out0 : null;
-    const comment = String(c?.comment || "").slice(0, 120);
+    const comment = String(c?.comment || "").slice(0, 255);   // rekordbox's column is VARCHAR(255)
     const extra: Partial<TrackCue> = {};
     if (/^#[0-9a-f]{6}$/i.test(String(c?.color || ""))) extra.color = String(c.color).toLowerCase();
     if (Array.isArray(c?.rb_color) && c.rb_color.length === 2 && c.rb_color.every((x: any) => Number.isInteger(x))) extra.rb_color = [c.rb_color[0], c.rb_color[1]];
@@ -5125,7 +5126,8 @@ function cleanCues(list: any): TrackCue[] {
       used.add(slot); out.push({ kind: "hot", slot, ms, out: loop, comment, ...extra });
     } else out.push({ kind: "memory", ms, out: loop, comment, ...extra });
   }
-  return out.sort((a, b) => a.ms - b.ms);
+  // one order for the same cues however they came: by time, then memory before hot, then pad
+  return out.sort((a, b) => a.ms - b.ms || (a.kind === b.kind ? 0 : a.kind === "memory" ? -1 : 1) || (a.slot ?? -1) - (b.slot ?? -1));
 }
 /** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
  *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
@@ -5179,7 +5181,8 @@ export async function rbWriteCues(data: any): Promise<any> {
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
   cueMap()[p] = after;
-  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after });
+  if (!r.undo) { saveState(); return { unchanged: true }; }
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
@@ -5188,7 +5191,9 @@ async function undoRbCues(u: any): Promise<void> {
   const now = RB_TRACK.info(String(u.file));
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   if (!sameCues(now.cues, u.after || [])) throw appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
-  await RB_TRACK.write(String(u.file), u.before || []);
+  // the row-level record brings back exactly what was there; an older record writes the cues back
+  if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
+  else await RB_TRACK.write(String(u.file), u.before || []);
   cueMap()[String(u.file)] = cleanCues(u.before || []);
 }
 
@@ -5238,12 +5243,15 @@ export async function exportCuesXml(data: any): Promise<any> {
     const f = files.get(p);
     if (!f) continue;
     const cues = cueMap()[p] || [];
-    const hand = gridMap()[p] || null, g = hand || (data.grids && data.grids[p]) || null;
+    const sent = data.grids && data.grids[p], sentOk = sent && Number(sent.bpm) >= 40 && Number(sent.bpm) <= 300 && isFinite(Number(sent.ms));
+    const hand = gridMap()[p] || null, g = hand || (sentOk ? { bpm: Number(sent.bpm), ms: Number(sent.ms) } : null);
     const rb = RB_TRACK ? RB_TRACK.info(p) : null;
     const [artist, title] = f.tags || ["", ""];
     const lines = [`    <TRACK TrackID="${++id}" Name="${xmlAttr(title || path.parse(f.base).name)}" Artist="${xmlAttr(artist || "")}" TotalTime="${Math.round(f.dur || 0)}"`
       + (g ? ` AverageBpm="${g.bpm.toFixed(2)}"` : "") + ` Location="${xmlAttr(rbLocation(p))}">`];
-    if (g && (hand || !(rb && rb.grid))) lines.push(`      <TEMPO Inizio="${sec(((g.ms % (60000 / g.bpm)) + 60000 / g.bpm) % (60000 / g.bpm))}" Bpm="${g.bpm.toFixed(2)}" Metro="4/4" Battito="1"/>`);
+    // the grid's "one" (ms is a bar's first beat): the first bar start at or after the track's start
+    const bar = g ? 4 * 60000 / g.bpm : 0;
+    if (g && (hand || !(rb && rb.grid))) lines.push(`      <TEMPO Inizio="${sec(((g.ms % bar) + bar) % bar)}" Bpm="${g.bpm.toFixed(2)}" Metro="4/4" Battito="1"/>`);
     const slotCols = cueColors();
     for (const c of cues) {
       const hex = c.kind === "hot" ? (c.color || slotCols[c.slot ?? 0]) : "";
@@ -5267,6 +5275,16 @@ export async function exportCuesXml(data: any): Promise<any> {
  *  bass, the middle and the top (one byte each, as rekordbox colours its waveform). Kept for the
  *  last files asked (by size and mtime). */
 const PEAKS = new Map<string, { stamp: string; v: any }>();
+/** the grid of a whole file; a long one (over 10 min, a mix) from 4 minutes a third of the way in,
+ *  so the detection stays quick and doesn't hold up the app */
+function guessGridOf(raw: Buffer, len: number, SR: number): GridGuess | null {
+  if (len <= 10 * 60 * SR) return guessGrid(raw, len, SR);
+  const a = Math.floor(len / 3), b = Math.min(len, a + 4 * 60 * SR), off = a / SR * 1000;
+  const g = guessGrid(raw.subarray(a * 2, b * 2), b - a, SR);
+  if (!g) return null;
+  const at = (x: { bpm: number; ms: number }) => ({ bpm: x.bpm, ms: Math.round((x.ms + off) * 10) / 10 });
+  return { ...at(g), ...(g.round ? { round: at(g.round) } : {}) };
+}
 /** Settings › "round the tempo": a detected grid at its whole BPM when there is one near */
 const gridRound = () => STATE.settings?.grid_round !== false;
 function pickGuess(g: GridGuess | null): { bpm: number; ms: number } | null {
@@ -5386,17 +5404,21 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   for (let c = 0; c < n * 3; c++) { sums[c] = Math.sqrt(sums[c] / per); if (sums[c] > max) max = sums[c]; }
   const out = Buffer.alloc(n * 3);
   for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
-  const v = { n, dur: len / SR, bands: out.toString("base64"), auto: guessGrid(raw, len, SR) };
+  const v = { n, dur: len / SR, bands: out.toString("base64"), auto: guessGridOf(raw, len, SR) };
   PEAKS.set(p, { stamp, v });
   keepRaw(p, stamp, raw);
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
   return { ...v, auto: pickGuess(v.auto) };
 }
 
+/** files longer than this (a mix) get no close-zoom waveform and their audio is not kept */
+const FINE_MAX_S = 20 * 60;
 /** the decoded audio (8 kHz mono) of the last few files, for the close zoom and grid detection */
 const RAW = new Map<string, { stamp: string; raw: Buffer }>();
 function keepRaw(p: string, stamp: string, raw: Buffer) {
-  RAW.delete(p); RAW.set(p, { stamp, raw });
+  RAW.delete(p);
+  if (raw.length > FINE_MAX_S * 8000 * 2) return;
+  RAW.set(p, { stamp, raw });
   while (RAW.size > 3) RAW.delete(RAW.keys().next().value!);
 }
 async function rawOf(p: string): Promise<Buffer> {
@@ -5413,25 +5435,31 @@ export async function peaksFine(p: string): Promise<{ n: number; step: number; b
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = FINE.get(p);
   if (hit && hit.stamp === stamp) return hit.v;
   const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2), per = 4, n = Math.ceil(len / per);
+  if (len > FINE_MAX_S * SR) throw appError("fine_too_long", "the close-zoom waveform is only made for files up to 20 minutes");
   // the envelope, not the wave: each value is the loudness of a few ms around it (bass 6 ms,
-  // middle 3 ms, top 1 ms), so a kick shows as a wall that starts where the kick starts
+  // middle 3 ms, top 1 ms), so a kick shows as a wall that starts where the kick starts.
+  // Energy per bin first (n × 3 floats), then the sums over neighbouring bins.
   const a1 = 1 - Math.exp(-2 * Math.PI * 200 / SR), a2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR);
-  const cum = [new Float64Array(len + 1), new Float64Array(len + 1), new Float64Array(len + 1)];
+  const en = new Float32Array(n * 3);
   let l1 = 0, l2 = 0;
   for (let i = 0; i < len; i++) {
     const x = raw.readInt16LE(i * 2);
     l1 += a1 * (x - l1); l2 += a2 * (x - l2);
-    const m = l2 - l1, h = x - l2;
-    cum[0][i + 1] = cum[0][i] + l1 * l1; cum[1][i + 1] = cum[1][i] + m * m; cum[2][i + 1] = cum[2][i] + h * h;
+    const c = Math.floor(i / per) * 3, m = l2 - l1, h = x - l2;
+    en[c] += l1 * l1; en[c + 1] += m * m; en[c + 2] += h * h;
   }
-  const half = [24, 12, 4];
+  const half = [6, 3, 1];   // bins each side
   const sums = new Float32Array(n * 3);
   let max = 1;
-  for (let k = 0; k < n; k++) {
-    const mid = k * per + per / 2;
-    for (let b = 0; b < 3; b++) {
-      const lo = Math.max(0, Math.floor(mid - half[b])), hi = Math.min(len, Math.ceil(mid + half[b]));
-      const v = Math.sqrt((cum[b][hi] - cum[b][lo]) / Math.max(1, hi - lo));
+  for (let b = 0; b < 3; b++) {
+    const w = half[b];
+    let run = 0, cnt = 0;
+    for (let k = 0; k < Math.min(n, w); k++) { run += en[k * 3 + b]; cnt++; }
+    for (let k = 0; k < n; k++) {
+      const add = k + w, drop = k - w - 1;
+      if (add < n) { run += en[add * 3 + b]; cnt++; }
+      if (drop >= 0) { run -= en[drop * 3 + b]; cnt--; }
+      const v = Math.sqrt(Math.max(0, run) / (cnt * per));
       sums[k * 3 + b] = v; if (v > max) max = v;
     }
   }

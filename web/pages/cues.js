@@ -50,6 +50,25 @@ function kcBeatAt(ms) {
   const len = 60000 / g.bpm, k = Math.floor((ms - g.ms) / len);
   return { ms: g.ms + k * len, len, n: ((k % 4) + 4) % 4 + 1 };
 }
+/** the number of the bar a beat is in (1 = the first whole bar of the track), null before it.
+ *  rekordbox's grid: counted along its beats (tempo changes included); a flat grid: from its first
+ *  "one" at or after the track's start. */
+function kcBarOf(b) {
+  const g = kcGrid(); if (!g || !b) return null;
+  const one = b.ms - (b.n - 1) * b.len;
+  if (g.beats) {
+    const bs = g.beats;
+    if (!bs._bars) { let k = 0; bs._bars = bs.map(x => (x.n === 1 ? ++k : k)); bs._first = bs.findIndex(x => x.n === 1); }
+    let lo = 0, hi = bs.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bs[m].ms <= one + 1) lo = m; else hi = m - 1; }
+    if (one < bs[0].ms - 1) return null;
+    if (one > bs[bs.length - 1].ms + 1) return bs._bars[bs.length - 1] + Math.round((one - bs[bs.length - 1].ms) / (4 * b.len)) + (bs[bs.length - 1].n === 1 ? 0 : 1);
+    return bs._bars[lo] || null;
+  }
+  const bar = 4 * b.len, first = g.ms - Math.floor(g.ms / bar) * bar;   // the first "one" at or after 0
+  const k = Math.round((one - first) / bar);
+  return k >= 0 ? k + 1 : null;
+}
 /** `ms` moved to the nearest step of the quantize grid (res in beats; 4 = the bar) */
 function kcSnap(ms, res = KC.qres) {
   const b = kcBeatAt(ms); if (!b) return ms;
@@ -66,6 +85,7 @@ function kcBeatsFrom(ms, beats) { const b = kcBeatAt(ms); return ms + beats * (b
 
 /* ---------- loading and keeping ---------- */
 async function kcLoad(p) {
+  if (p !== KSEL) return;
   const det = typeof kq === 'function' && kq('#kp-detail');
   if (det && !det._kcDrag) { det._kcDrag = true; kcGridDrag(det); }
   // the waveform's request brings this file's detected grid; until then no grid of the last file
@@ -106,6 +126,8 @@ function kcKeep() {
 }
 const kcSort = () => KC.cues.sort((a, b) => a.ms - b.ms);
 function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); }
+/** a file's cues and grid can be changed once they have loaded (else the loaded ones would be lost) */
+const kcReady = () => !!(KSEL && KC.path === KSEL && !KC.loading);
 const kcNow = () => { const a = kpAudio(); return a ? a.currentTime * 1000 : 0; };
 const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues)) === JSON.stringify(kcNorm(KC.rb.cues || []));
 const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
@@ -115,6 +137,7 @@ const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.rou
 const kcLoopOut = from => KP.loop ? Math.round(from + KP.loop.len * 1000) : null;
 function kcHot(i) {
   if (!KSEL || !kpAudio()) { if (KSEL) kpToggle(); return; }
+  if (!kcReady()) return;
   const c = KC.cues.find(x => x.kind === 'hot' && x.slot === i);
   if (c) { kcGo(c); return; }
   const ms = Math.round(KP.loop ? KP.loop.from * 1000 : kcQ(kcNow()));
@@ -127,13 +150,13 @@ function kcGo(c) {
   kpDeck(); kpDraw();
 }
 function kcMemory() {
-  if (!KSEL || !kpAudio()) return;
+  if (!KSEL || !kpAudio() || !kcReady()) return;
   const ms = Math.round(KP.loop ? KP.loop.from * 1000 : kcQ(kcNow()));
   if (KC.cues.some(c => c.kind === 'memory' && Math.abs(c.ms - ms) < 5)) return;
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });
   kcChanged();
 }
-function kcDel(i) { KC.cues.splice(i, 1); kcChanged(); }
+function kcDel(i) { if (!kcReady()) return; KC.cues.splice(i, 1); kcChanged(); }
 function kcDelHot(slot) { const i = KC.cues.findIndex(c => c.kind === 'hot' && c.slot === slot); if (i >= 0) kcDel(i); }
 function kcJump(dir) {
   const a = kpAudio(); if (!a) return;
@@ -158,7 +181,7 @@ function kcLoopSize(d) {
 
 /* the grid by hand (files rekordbox has no grid of) */
 async function kcSetGrid(g) {
-  const p = KC.path; if (!p) return;
+  const p = KC.path; if (!p || !kcReady()) return;
   KC.hand = g; kcRender(); kpDraw();
   try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); }
 }
@@ -202,8 +225,8 @@ async function kcDetect() {
     if (KC.path !== p) return;
     if (!r.grid) toast(t('keys.grid.detectNone'), true);
     else { await kcSetGrid(r.grid); toast(t('keys.grid.detected', { bpm: r.grid.bpm.toFixed(2) })); }
-  } catch (e) { toast(errText(e), true); }
-  KC.detecting = false; kcRender();
+  } catch (e) { if (KC.path === p) toast(errText(e), true); }
+  finally { KC.detecting = false; kcRender(); }
 }
 function kcGridBpm(v) {
   const bpm = parseFloat(String(v).replace(',', '.')), g = kcFlat();
@@ -231,6 +254,7 @@ function kcTick() {
   let b = kcBeatAt(now); if (!b) return;
   if (b.ms < now - 5) b = kcBeatAt(b.ms + b.len + 1);
   if (!b || b.ms === KC.next || b.ms - now > 120) return;
+  if (KP.loop && b.ms >= (KP.loop.from + KP.loop.len) * 1000 - 1) return;
   KC.next = b.ms;
   const at = ac.currentTime + Math.max(0, (b.ms - now) / 1000), o = ac.createOscillator(), g = ac.createGain();
   o.frequency.value = b.n === 1 ? 1760 : 1175; o.type = 'square';
@@ -261,9 +285,9 @@ async function kcToRb() {
     else {
       const refs = r.undo;
       toast(t('keys.cue.rbSaved', { n: r.written }) + (r.backup ? ' ' + t('keys.cue.rbBackup') : ''), false, 0,
-        refs && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); kcLoad(p); } } : null);
+        refs && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); if (KSEL === p) kcLoad(p); } } : null);
     }
-    await kcLoad(p);
+    if (KSEL === p) await kcLoad(p);
   } catch (e) { toast(errText(e), true); if (btn) btn.disabled = false; }
 }
 function kcFromRb() { if (!KC.rb || !KC.rb.in_rb) return; KC.cues = (KC.rb.cues || []).map(c => ({ ...c })); kcChanged(); }
@@ -274,7 +298,7 @@ async function kcXml(all) {
     const g = kcGrid(), grids = g && g.src !== 'rb' && KC.path ? { [KC.path]: { bpm: g.bpm, ms: g.ms } } : {};
     const r = await api('/api/track/xml', { paths: all ? [] : [KC.path], grids });
     const show = revealItem(r.path);
-    toast(t('keys.cue.xmlSaved', { n: r.tracks }), false, 0, show);
+    toast(tn('keys.cue.xmlSaved', r.tracks), false, 0, show);
   } catch (e) { toast(errText(e), true); }
 }
 
@@ -414,9 +438,10 @@ async function kcSetView(v) {
 const KC_CHECK = 12, KC_CHECK_PRE = 40, KC_CHECK_POST = 80;
 function kcCheckDraw(force) {
   const cv = $('#kc-check'); if (!cv || !KC.path || KC.path !== KSEL) return;
-  const g = kcGrid(), f = KP.fine && KP.fine.path === KC.path ? KP.fine : null, a = kpAudio();
+  const g = kcGrid(), f = KP.fine && KP.fine.d && KP.fine.path === KC.path ? KP.fine : null, a = kpAudio();
+  const none = KP.fine && KP.fine.path === KC.path && KP.fine.none;
   const durMs = (a && isFinite(a.duration) && a.duration > 0 ? a.duration : KP.wave && KP.wave.dur || 0) * 1000;
-  const sig = JSON.stringify([g && g.src, g && g.bpm, g && (g.ms ?? (g.beats && g.beats[0].ms)), !!f, durMs, kWave(), cv.clientWidth]);
+  const sig = JSON.stringify([g && g.src, g && g.bpm, g && (g.ms ?? (g.beats && g.beats[0].ms)), !!f, none, durMs, kWave(), cv.clientWidth]);
   if (!force && sig === KC.checkSig) return;
   KC.checkSig = sig;
   const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
@@ -451,7 +476,7 @@ function kcCheckDraw(force) {
     c.fillText(plTime(one / 1000), x0 + 3 * dpr, 3 * dpr);
     c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(x1, 0, 2 * dpr, H);
   }
-  if (!f) { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText(t('keys.grid.checkWait'), 10 * dpr, H / 2); }
+  if (!f) { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText(t(none ? 'keys.grid.checkNone' : 'keys.grid.checkWait'), 10 * dpr, H / 2); }
 }
 function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   if (!KSEL || KC.path !== KSEL) return;
@@ -467,9 +492,10 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
         dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH);
         // a tag at the bottom of each beat: the bar's number on the "one" (orange), 2 3 4 after it
         const room = b.len / span * DW;
-        if (b.n && (room > 22 || (b.n === 1 && room * 4 > 34))) {
+        if (b.n && (room > 22 || (b.n === 1 && room * 4 > 34)) && !(b.n === 1 && !kcBarOf(b))) {
           const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), one = b.n === 1;
-          const label = one ? String(Math.floor((b.ms + 1) / (4 * b.len)) + 1) : String(b.n);
+          const barNo = one ? kcBarOf(b) : 0;
+          const label = one ? (barNo ? String(barNo) : '') : String(b.n);
           dc.font = `${one ? 800 : 650} ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
           const tw = dc.measureText(label).width, bw = tw + fs * .7, bh = fs * 1.35, bx = Math.round(px), by = DH - bh - 2;
           dc.fillStyle = one ? '#ff7314' : 'rgba(255,255,255,.22)'; dc.fillRect(bx, by, bw, bh);
@@ -481,8 +507,9 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   }
   // where the play head is: bar and beat (the close zoom may show no beat line at all)
   const here = kcGrid() && kcBeatAt(atMs);
-  if (here) {
-    const txt = t('keys.grid.here', { bar: Math.floor((here.ms - (here.n - 1) * here.len + 1) / (4 * here.len)) + 1, n: here.n });
+  if (here && kcBarOf(here)) {
+    const barNo = kcBarOf(here);
+    const txt = barNo ? t('keys.grid.here', { bar: barNo, n: here.n }) : '';
     const fs = Math.round(Math.max(11, Math.min(14, DH * .09)));
     dc.font = `700 ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
     const tw = dc.measureText(txt).width, x0 = DW / 2 + 6, y0 = DH - fs * 1.35 - 2 - fs * 1.6;

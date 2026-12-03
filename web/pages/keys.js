@@ -286,7 +286,14 @@ function kpBuild() {
     try { DATA = await api('/api/settings', { wave_style: v }); } catch (err) { toast(errText(err), true); }
   };
   q('#kp-zout').onclick = () => kpZoom(1); q('#kp-zin').onclick = () => kpZoom(-1);
-  q('#kp-detail').addEventListener('wheel', e => { if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return; e.preventDefault(); kpZoom(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+  // the wheel zooms one step per notch; a trackpad's many small events add up to a step
+  let wheelSum = 0;
+  q('#kp-detail').addEventListener('wheel', e => {
+    if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    wheelSum += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+    if (Math.abs(wheelSum) >= 80) { kpZoom(wheelSum > 0 ? 1 : -1); wheelSum = 0; }
+  }, { passive: false });
   q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
   q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
   kpWaveEvents(q('#kp-over'), q('#kp-detail'));
@@ -329,7 +336,10 @@ async function kpFineLoad() {
     KP.fine = { path: p, n: r.n, d: u, step: r.step || 1 };
     if (typeof kcCheckDraw === 'function') kcCheckDraw(true);
     kpDraw();
-  } catch {} finally { if (KP.fineBusy === p) KP.fineBusy = ''; }
+  } catch (e) {
+    // not made (a file over 20 minutes, or unreadable): the normal waveform is drawn, and not asked again
+    if (KP.wavePath === p) { KP.fine = { path: p, n: 0, d: null, step: 1, none: e.code || 'error' }; if (typeof kcCheckDraw === 'function') kcCheckDraw(true); }
+  } finally { if (KP.fineBusy === p) KP.fineBusy = ''; }
 }
 /** an element of the deck or of the piano part (the deck is mounted apart, above) */
 const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel));
@@ -435,6 +445,18 @@ const KP_COL = { low: '#2f6bff', mid: '#ffa31a', high: '#f4f1ea' };
     rgb (one bar coloured by its sound: red bass, green mids, blue highs) or blue (one colour, brighter where it is sharp) */
 const kWave = () => KP.wstyle || (DATA && DATA.settings && DATA.settings.wave_style) || '3band';
 function kpBars(ctx, w, from, to, x0, x1, H, dim) {
+  const cols = Math.max(1, Math.round(x1 - x0));
+  if (to - from > cols * 1.5) {
+    // more bins than pixels: one column per pixel, each the loudest of its bins
+    const d = new Uint8Array(cols * 3), per = (to - from) / cols, n = w.n;
+    for (let c = 0; c < cols; c++) {
+      const i0 = Math.max(0, Math.floor(from + c * per)), i1 = Math.min(n, Math.ceil(from + (c + 1) * per));
+      let a = 0, b = 0, h = 0;
+      for (let i = i0; i < i1; i++) { const k = i * 3; if (w.d[k] > a) a = w.d[k]; if (w.d[k + 1] > b) b = w.d[k + 1]; if (w.d[k + 2] > h) h = w.d[k + 2]; }
+      d[c * 3] = a; d[c * 3 + 1] = b; d[c * 3 + 2] = h;
+    }
+    w = { n: cols, d }; from = 0; to = cols;
+  }
   const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = H / 2, style = kWave();
   if (style !== '3band') {
     ctx.globalAlpha = dim ? .38 : 1;
@@ -480,7 +502,7 @@ function kpDraw() {
   oc.fillStyle = '#ff7314'; oc.fillRect(Math.round(px) - 1, 0, 2, H);
   // close-up: 12 s around the play head
   const Z = KP.zoom || 12, DW = det.width, DH = det.height, win = Z / dur * w.n;
-  const fine = Z <= KP_FINE_AT && KP.fine && KP.fine.path === KP.wavePath ? KP.fine : null;
+  const fine = Z <= KP_FINE_AT && KP.fine && KP.fine.d && KP.fine.path === KP.wavePath ? KP.fine : null;
   if (fine) kpBars(dc, fine, (at * 1000 - Z * 500) / fine.step, (at * 1000 + Z * 500) / fine.step, 0, DW, DH, false);
   else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
   if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
@@ -518,7 +540,12 @@ function kpLoop() {
   const tick = () => {
     if (PAGE !== 'keys') { KP.raf = 0; return; }
     const a = kpAudio();
-    if (a && KP.loop && a.currentTime >= KP.loop.from + KP.loop.len) a.currentTime = KP.loop.from;
+    if (a && KP.loop) {
+      const end = KP.loop.from + KP.loop.len, ct = a.currentTime;
+      // past the end by a frame or two: back to the start; far outside (a jump): the loop ends
+      if (ct >= end && ct < end + .25) a.currentTime = KP.loop.from;
+      else if (ct >= end + .25 || ct < KP.loop.from - .05) { KP.loop = null; kpDeck(); if (typeof kcRender === 'function') kcRender(); }
+    }
     if (typeof kcTick === 'function') kcTick();
     kpDraw(); kpPlayBtn();
     KP.raf = requestAnimationFrame(tick);
@@ -664,7 +691,7 @@ async function kpSetNames(n) {
    Space and ← → stay the player's (player.js). */
 const KP_DOWN = new Map();
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KP.el || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (PAGE !== 'keys' || !KP.el || KP.tab === 'cue' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;

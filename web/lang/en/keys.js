@@ -80,7 +80,7 @@ I18N.add('en', 'keys', {
     shrink: 'Narrow', shrinkTip: 'Beats closer together (tempo +0.01 BPM, with Shift +0.1). The beat where the track plays stays put.',
     widen: 'Widen', widenTip: 'Beats further apart (tempo −0.01 BPM, with Shift −0.1). The beat where the track plays stays put.',
     check: 'Beat check', checkHint: 'Each box is the “one” from a different part of the track; the orange line is the grid. With a good grid all boxes look alike and the kick starts on the line. When they differ and the hit drifts further from the line, fix the tempo (Narrow / Widen).',
-    checkTip: 'Click a box to go there, close up', checkWait: 'Loading the fine waveform…',
+    checkTip: 'Click a box to go there, close up', checkNone: 'The beat check is only for files up to 20 minutes.', checkWait: 'Loading the fine waveform…',
     here: 'bar {bar} · beat {n} of 4',
     diff: 'DJ HQ found a different grid than rekordbox: {what}. Which one lands is for the ear: turn the metronome on or look at the beat check, try DJ HQ’s grid and go back if it is worse.',
     diffBpm: 'tempo {bpm} BPM', diffEarly: 'DJ HQ’s beats {ms} ms earlier', diffLate: 'DJ HQ’s beats {ms} ms later', useAuto: 'Try DJ HQ’s grid',

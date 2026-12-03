@@ -80,7 +80,7 @@ I18N.add('pl', 'keys', {
     shrink: 'Zwęź', shrinkTip: 'Beaty bliżej siebie (tempo +0,01 BPM, z Shift +0,1). Beat w miejscu odtwarzania zostaje na miejscu.',
     widen: 'Rozszerz', widenTip: 'Beaty dalej od siebie (tempo −0,01 BPM, z Shift −0,1). Beat w miejscu odtwarzania zostaje na miejscu.',
     check: 'Kontrola beatów', checkHint: 'Każde okienko to „raz” z innego miejsca utworu, a pomarańczowa linia to grid. Gdy grid jest dobry, wszystkie okienka wyglądają tak samo, a stopa zaczyna się na linii. Gdy okienka się różnią i uderzenie ucieka od linii coraz dalej, popraw tempo (Zwęź / Rozszerz).',
-    checkTip: 'Kliknij okienko, żeby przejść w to miejsce z bliska', checkWait: 'Wczytuję dokładny waveform…',
+    checkTip: 'Kliknij okienko, żeby przejść w to miejsce z bliska', checkNone: 'Kontrola beatów jest tylko dla plików do 20 minut.', checkWait: 'Wczytuję dokładny waveform…',
     here: 'takt {bar} · beat {n} z 4',
     diff: 'DJ HQ wykrył inny grid niż rekordbox: {what}. Który trafia, rozstrzyga ucho: włącz metronom albo spójrz na kontrolę beatów, wypróbuj grid DJ HQ i wróć, jeśli gorszy.',
     diffBpm: 'tempo {bpm} BPM', diffEarly: 'beaty DJ HQ o {ms} ms wcześniej', diffLate: 'beaty DJ HQ o {ms} ms później', useAuto: 'Wypróbuj grid DJ HQ',
