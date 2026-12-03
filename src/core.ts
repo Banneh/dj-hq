@@ -5274,23 +5274,31 @@ const PEAKS = new Map<string, { stamp: string; v: any }>();
 export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; ms: number } | null {
   const FPS = 200, hop = SR / FPS, F = Math.floor(len / hop);
   if (F < 2000) return null;
-  const a = 1 - Math.exp(-2 * Math.PI * 1500 / SR);
-  const e = new Float64Array(F);
-  let l = 0;
+  // two curves: the body (below 1.5 kHz) finds the tempo; the click (above 2 kHz) places the beats,
+  // since a rolling bass between the kicks pulls the body's answer half a beat off
+  const a = 1 - Math.exp(-2 * Math.PI * 1500 / SR), a2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR);
+  const e = new Float64Array(F), eh = new Float64Array(F);
+  let l = 0, l2 = 0;
   for (let f = 0; f < F; f++) {
-    let sum = 0;
+    let sum = 0, sh = 0;
     const i0 = Math.floor(f * hop), i1 = Math.floor((f + 1) * hop);
-    for (let i = i0; i < i1; i++) { l += a * (raw.readInt16LE(i * 2) - l); sum += l * l; }
+    for (let i = i0; i < i1; i++) { const x = raw.readInt16LE(i * 2); l += a * (x - l); l2 += a2 * (x - l2); sum += l * l; sh += (x - l2) * (x - l2); }
     e[f] = Math.log(1 + Math.sqrt(sum / Math.max(1, i1 - i0)));
+    eh[f] = Math.log(1 + Math.sqrt(sh / Math.max(1, i1 - i0)));
   }
-  const o = new Float64Array(F);
-  for (let f = 1; f < F; f++) o[f] = Math.max(0, e[f] - e[f - 1]);
-  // take away the slow part, keep the hits
-  const W = 100, avg = new Float64Array(F);
-  let run = 0;
-  for (let f = 0; f < F; f++) { run += o[f] - (f >= W ? o[f - W] : 0); avg[f] = run / Math.min(f + 1, W); }
-  for (let f = 0; f < F; f++) o[f] = Math.max(0, o[f] - avg[f]);
-  const at = (t: number) => { const k = Math.floor(t), x = t - k; return k + 1 < F ? o[k] * (1 - x) + o[k + 1] * x : 0; };
+  // rises of the energy, the slow part taken away: the hits
+  const onsets = (en: Float64Array) => {
+    const o = new Float64Array(F);
+    for (let f = 1; f < F; f++) o[f] = Math.max(0, en[f] - en[f - 1]);
+    const W = 100, avg = new Float64Array(F);
+    let run = 0;
+    for (let f = 0; f < F; f++) { run += o[f] - (f >= W ? o[f - W] : 0); avg[f] = run / Math.min(f + 1, W); }
+    for (let f = 0; f < F; f++) o[f] = Math.max(0, o[f] - avg[f]);
+    return o;
+  };
+  const o = onsets(e), oh = onsets(eh);
+  const atOf = (c: Float64Array) => (t: number) => { const k = Math.floor(t), x = t - k; return k + 1 < F ? c[k] * (1 - x) + c[k + 1] * x : 0; };
+  const at = atOf(o), atH = atOf(oh);
   const ac = (lag: number) => { let s = 0; for (let f = 0; f + lag + 1 < F; f++) s += o[f] * at(f + lag); return s / (F - lag); };
   const bpmAc = (bpm: number) => ac(60 * FPS / bpm);
   let best = 0, bpm0 = 0;
@@ -5312,7 +5320,17 @@ export function guessGrid(raw: Buffer, len: number, SR: number): { bpm: number; 
   for (let b = bpm0 - 1; b <= bpm0 + 1; b += .01) { const r = score(b); if (r.top > bs.top) { bs = r; bb = b; } }
   const whole = Math.round(bb), ws = score(whole);
   if (Math.abs(whole - bb) < .1 && ws.top >= bs.top * .95) { bb = whole; bs = ws; }
-  return { bpm: Math.round(bb * 100) / 100, ms: Math.round(bs.ph * 1000 / FPS) };
+  bb = Math.round(bb * 100) / 100;
+  // the beats where the clicks are (to a quarter of a frame, 1.25 ms)
+  const per = 60 * FPS / bb;
+  let top = -1, ph = 0;
+  for (let p0 = 0; p0 < per; p0 += .25) {
+    let s = 0;
+    for (let t = p0; t < F - 1; t += per) s += atH(t);
+    if (s > top) { top = s; ph = p0; }
+  }
+  if (!(top > 0)) ph = bs.ph;
+  return { bpm: bb, ms: Math.round(ph * 1000 / FPS * 10) / 10 };
 }
 
 export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null }> {
@@ -5340,8 +5358,57 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
   const v = { n, dur: len / SR, bands: out.toString("base64"), auto: guessGrid(raw, len, SR) };
   PEAKS.set(p, { stamp, v });
+  keepRaw(p, stamp, raw);
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
   return v;
+}
+
+/** the decoded audio (8 kHz mono) of the last few files, for the close zoom and grid detection */
+const RAW = new Map<string, { stamp: string; raw: Buffer }>();
+function keepRaw(p: string, stamp: string, raw: Buffer) {
+  RAW.delete(p); RAW.set(p, { stamp, raw });
+  while (RAW.size > 3) RAW.delete(RAW.keys().next().value!);
+}
+async function rawOf(p: string): Promise<Buffer> {
+  const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = RAW.get(p);
+  if (hit && hit.stamp === stamp) return hit.raw;
+  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000);
+  if (raw.length < 2) throw appError("peaks_failed", "the file's audio could not be read");
+  keepRaw(p, stamp, raw);
+  return raw;
+}
+const FINE = new Map<string, { stamp: string; v: any }>();
+/** the close-zoom waveform: the same three bands, one value per millisecond (8 samples at 8 kHz) */
+export async function peaksFine(p: string): Promise<{ n: number; step: number; bands: string }> {
+  const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = FINE.get(p);
+  if (hit && hit.stamp === stamp) return hit.v;
+  const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2), per = 8, n = Math.ceil(len / per);
+  const a1 = 1 - Math.exp(-2 * Math.PI * 200 / SR), a2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR);
+  const sums = new Float32Array(n * 3);
+  let l1 = 0, l2 = 0;
+  for (let i = 0; i < len; i++) {
+    const x = raw.readInt16LE(i * 2);
+    l1 += a1 * (x - l1); l2 += a2 * (x - l2);
+    const c = Math.floor(i / per) * 3, m = l2 - l1, h = x - l2;
+    sums[c] += l1 * l1; sums[c + 1] += m * m; sums[c + 2] += h * h;
+  }
+  let max = 1;
+  for (let c = 0; c < n * 3; c++) { sums[c] = Math.sqrt(sums[c] / per); if (sums[c] > max) max = sums[c]; }
+  const out = Buffer.alloc(n * 3);
+  for (let c = 0; c < n * 3; c++) out[c] = Math.round(255 * Math.sqrt(sums[c] / max));
+  const v = { n, step: 1, bands: out.toString("base64") };
+  FINE.set(p, { stamp, v });
+  while (FINE.size > 3) FINE.delete(FINE.keys().next().value!);
+  return v;
+}
+/** detect the grid from a place in the file: about 40 s of audio from `from` ms (the whole file when
+ *  it is short); the beat found there anchors the grid, so it sits right where the DJ listens */
+export async function detectGrid(p: string, from: number): Promise<{ bpm: number; ms: number } | null> {
+  const SR = 8000, raw = await rawOf(p), len = Math.floor(raw.length / 2);
+  let a = Math.max(0, Math.floor((Number(from) || 0) / 1000 * SR)), b = Math.min(len, a + 40 * SR);
+  if (b - a < 20 * SR) { a = Math.max(0, b - 40 * SR); }
+  const g = guessGrid(raw.subarray(a * 2, b * 2), b - a, SR);
+  return g ? { bpm: g.bpm, ms: Math.round((g.ms + a / SR * 1000) * 10) / 10 } : null;
 }
 
 // ---------------- rekordbox xml ----------------

@@ -342,7 +342,9 @@ unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. 
 xml); rekordbox's own `rb_color` [Color, ColorTableIndex] read and written back unchanged; a new cue gets the colour
 this user's rekordbox uses most for that Kind (`slotColor`) — the ColorTableIndex→RGB table is unknown, so DJ HQ
 colours never go into the database. Settings `cue_view` color|classic, `cue_colors` (8 hex). Close-up zoom
-`KP.zoom` 3–48 s; metronome `kcTick` from kpLoop; tap tempo; drag grid.
+`KP.zoom` 0.25–48 s (≤ 6 s draws `/api/peaks/fine`, 1 ms bins from the cached 8 kHz audio); `/api/track/grid-detect`
+{path, from} detects ~40 s from the play head (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
+Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap tempo; drag grid.
 
 ## Gotchas
 

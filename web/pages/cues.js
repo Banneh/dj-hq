@@ -155,10 +155,35 @@ function kcGridEdit(op) {
   if (op === 'x2') base.bpm = Math.min(300, base.bpm * 2);
   else if (op === 'half') base.bpm = Math.max(40, base.bpm / 2);
   else if (op === 'one') base.ms = Math.round(kcNow());
-  else if (op === 'left') base.ms -= 5;
-  else if (op === 'right') base.ms += 5;
+  else if (op === 'left') base.ms -= kcNudge();
+  else if (op === 'right') base.ms += kcNudge();
   else if (op === 'reset') { kcSetGrid(null); return; }
   kcSetGrid({ bpm: Math.round(base.bpm * 100) / 100, ms: base.ms });
+}
+/** how far ← → move the grid: finer the closer the zoom (1 ms at a second or less) */
+const kcNudge = () => { const z = KP.zoom || 12; return z <= 1 ? 1 : z <= 3 ? 2 : 5; };
+/** widen / narrow the grid around where the track plays: the beat there stays put, the others
+ *  move apart (lower tempo) or together; 0.01 BPM a click, 0.1 with Shift */
+function kcGridStretch(dir, big) {
+  const g = kcGrid(); if (!g) return;
+  const now = kcNow(); let b = kcBeatAt(now); if (!b) return;
+  if (now - b.ms > b.len / 2) b = kcBeatAt(b.ms + b.len + 1);
+  const bpm = Math.round((60000 / b.len - dir * (big ? .1 : .01)) * 100) / 100;
+  if (!(bpm >= 40 && bpm <= 300)) return;
+  const len = 60000 / bpm;
+  kcSetGrid({ bpm, ms: Math.round((b.ms - (b.n - 1) * len) * 10) / 10 });
+}
+/** detect the grid from where the track plays (about 40 s of it) */
+async function kcDetect() {
+  const p = KC.path; if (!p) return;
+  KC.detecting = true; kcRender();
+  try {
+    const r = await api('/api/track/grid-detect', { path: p, from: kcNow() });
+    if (KC.path !== p) return;
+    if (!r.grid) toast(t('keys.grid.detectNone'), true);
+    else { await kcSetGrid(r.grid); toast(t('keys.grid.detected', { bpm: r.grid.bpm.toFixed(2) })); }
+  } catch (e) { toast(errText(e), true); }
+  KC.detecting = false; kcRender();
 }
 function kcGridBpm(v) {
   const bpm = parseFloat(String(v).replace(',', '.')), g = kcFlat();
@@ -263,11 +288,14 @@ function kcRender() {
     </div>
     ${KC.grid ? `<div class="kc-row kc-gridrow">
       <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
+      <button class="btn btn-sm" id="kc-detect" title="${esc(t('keys.grid.detectTip'))}"${KC.detecting ? ' disabled' : ''}>${esc(t(KC.detecting ? 'keys.grid.detecting' : 'keys.grid.detect'))}</button>
+      <span class="kc-grp" title="${esc(t('keys.zoomTip'))}"><button class="btn btn-sm" data-z="1">−</button><span class="kc-v tnum">${esc(typeof kpZoomText === 'function' ? kpZoomText(KP.zoom || 12) : '')}</span><button class="btn btn-sm" data-z="-1">+</button><button class="btn btn-sm" data-z="max" title="${esc(t('keys.grid.closeTip'))}">${esc(t('keys.grid.close'))}</button></span>
       ${g && g.src === 'rb' ? `<button class="btn btn-sm" data-g="edit">${esc(t('keys.grid.edit'))}</button><span class="faint kc-ghint">${esc(t('keys.grid.rbHint'))}</span>` : g ? `
       <label class="kc-bpm">BPM <input id="kc-bpm" class="input tnum" value="${g.bpm.toFixed(2)}" inputmode="decimal"></label>
       <button class="btn btn-sm" data-g="half">÷2</button><button class="btn btn-sm" data-g="x2">×2</button>
       <button class="btn btn-sm" data-g="one" title="${esc(t('keys.grid.oneTip'))}">${esc(t('keys.grid.one'))}</button>
-      <button class="btn btn-sm btn-icon" data-g="left" title="${esc(t('keys.grid.nudge'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" data-g="right" title="${esc(t('keys.grid.nudge'))}">${icon('arrowRight')}</button>
+      <button class="btn btn-sm btn-icon" data-g="left" title="${esc(t('keys.grid.nudge', { ms: kcNudge() }))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" data-g="right" title="${esc(t('keys.grid.nudge', { ms: kcNudge() }))}">${icon('arrowRight')}</button>
+      <button class="btn btn-sm" data-st="-1" title="${esc(t('keys.grid.shrinkTip'))}">${esc(t('keys.grid.shrink'))}</button><button class="btn btn-sm" data-st="1" title="${esc(t('keys.grid.widenTip'))}">${esc(t('keys.grid.widen'))}</button>
       <button class="btn btn-sm${KC.drag ? ' on' : ''}" id="kc-drag" title="${esc(t('keys.grid.dragTip'))}">${esc(t('keys.grid.drag'))}</button>
       <button class="btn btn-sm" id="kc-tap" title="${esc(t('keys.grid.tapTip'))}">${esc(t('keys.grid.tap'))} <span class="faint" id="kc-tapn"></span></button>
       ${g.src === 'hand' ? `<button class="btn btn-sm btn-ghost" data-g="reset">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.resetRb' : 'keys.grid.reset'))}</button>` : ''}
@@ -303,7 +331,12 @@ function kcRender() {
   const mt = q('#kc-metro'); if (mt) mt.onclick = () => { KC.metro = !KC.metro; kcRender(); };
   const dg = q('#kc-drag'); if (dg) dg.onclick = () => { KC.drag = !KC.drag; kcRender(); };
   const tp = q('#kc-tap'); if (tp) tp.onclick = e => { e.currentTarget.blur(); kcTap(); };
-  const gr = q('.kc-gridrow'); if (gr) gr.onclick = e => { const b = e.target.closest('[data-g]'); if (b) kcGridEdit(b.dataset.g); };
+  const gr = q('.kc-gridrow'); if (gr) gr.onclick = e => {
+    const b = e.target.closest('[data-g]'); if (b) kcGridEdit(b.dataset.g);
+    const s = e.target.closest('[data-st]'); if (s) kcGridStretch(+s.dataset.st, e.shiftKey);
+    const z = e.target.closest('[data-z]'); if (z) { if (z.dataset.z === 'max') { KP.zoom = 0.5; kpZoom(0); } else kpZoom(+z.dataset.z); }
+  };
+  const dt = q('#kc-detect'); if (dt) dt.onclick = kcDetect;
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
   q('#kc-xml').onclick = e => showMenu(e.currentTarget, [

@@ -430,9 +430,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
           case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
           case "/api/track/xml": return route(() => core.exportCuesXml(data));
-          case "/api/peaks": return direct(async () => {
+          // the waveform (whole file), its close-zoom version (1 ms), the grid detected from a place
+          case "/api/peaks": case "/api/peaks/fine": case "/api/track/grid-detect": return direct(async () => {
             const p = path.resolve(String(data.path || ""));
             if (!core.allowedDirs().some((d) => p.startsWith(d + path.sep)) || !fs.existsSync(p)) throw core.appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
+            if (req.url === "/api/peaks/fine") return core.peaksFine(p);
+            if (req.url === "/api/track/grid-detect") return { grid: await core.detectGrid(p, Number(data.from) || 0) };
             return core.peaks(p);
           });
           // delete files no playlist uses (to the backups, with Undo): {files: [name]}

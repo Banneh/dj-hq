@@ -305,12 +305,30 @@ function kpTab(v) {
   if (KP.el) KP.el.hidden = cue;
 }
 /** the close-up's width in seconds: 3 … 48 */
-const KP_ZOOMS = [3, 6, 12, 24, 48];
+const KP_ZOOMS = [0.25, 0.5, 1, 2, 3, 6, 12, 24, 48];
+/** close zoom (≤ 6 s) draws the fine waveform: one value per millisecond, fetched when first needed */
+const KP_FINE_AT = 6;
+const kpZoomText = z => (z < 1 ? String(z).replace('.', I18N.lang === 'pl' ? ',' : '.') : String(z)) + ' s';
 function kpZoom(d) {
   const i = KP_ZOOMS.indexOf(KP.zoom || 12);
   KP.zoom = KP_ZOOMS[Math.max(0, Math.min(KP_ZOOMS.length - 1, i + d))];
-  const v = kq('#kp-zv'); if (v) v.textContent = KP.zoom + ' s';
+  const v = kq('#kp-zv'); if (v) v.textContent = kpZoomText(KP.zoom);
+  if (KP.zoom <= KP_FINE_AT) kpFineLoad();
   kpDraw();
+  if (typeof kcRender === 'function' && typeof KC !== 'undefined' && KC.grid) kcRender();
+}
+async function kpFineLoad() {
+  const p = KP.wavePath;
+  if (!p || (KP.fine && KP.fine.path === p) || KP.fineBusy === p) return;
+  KP.fineBusy = p;
+  try {
+    const r = await api('/api/peaks/fine', { path: p });
+    if (KP.wavePath !== p) return;
+    const b = atob(r.bands), u = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    KP.fine = { path: p, n: r.n, d: u };
+    kpDraw();
+  } catch {} finally { if (KP.fineBusy === p) KP.fineBusy = ''; }
 }
 /** an element of the deck or of the piano part (the deck is mounted apart, above) */
 const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel));
@@ -387,6 +405,7 @@ async function kpWrite(key) {
 /* ---------- the waveform ---------- */
 async function kpWaveLoad(p) {
   KP.wave = null; KP.wavePath = p; KP.waveBusy = p; kpWaveFit();
+  if ((KP.zoom || 12) <= KP_FINE_AT) kpFineLoad();
   try {
     const r = await api('/api/peaks', { path: p });
     if (KP.wavePath !== p) return;
@@ -460,7 +479,9 @@ function kpDraw() {
   oc.fillStyle = '#ff7314'; oc.fillRect(Math.round(px) - 1, 0, 2, H);
   // close-up: 12 s around the play head
   const Z = KP.zoom || 12, DW = det.width, DH = det.height, win = Z / dur * w.n;
-  kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
+  const fine = Z <= KP_FINE_AT && KP.fine && KP.fine.path === KP.wavePath ? KP.fine : null;
+  if (fine) kpBars(dc, fine, at * 1000 - Z * 500, at * 1000 + Z * 500, 0, DW, DH, false);
+  else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
   if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
   if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / Z * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / Z * DW, DH); }
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
