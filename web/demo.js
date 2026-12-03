@@ -141,7 +141,7 @@ function demoCollection() {
       in: [{ lib: 'demo', name: t('demo.library'), track: (x.artist ? x.artist + ' - ' : '') + x.title }], unmatched: false, found: null });
   }
   for (const f of v.extras || [])
-    files.push({ ...f, disp: f.name, base: f.name, path: root + '/' + f.name, root: 'r1', key: null, pn: null, in: [], unmatched: !f.found });
+    files.push({ ...f, disp: f.name, base: f.name, path: root + '/' + f.name, root: 'r1', key: null, pn: null, in: [], unmatched: true });
   files.forEach((f, i) => { f.n = i + 1; });
   return { roots: [{ id: 'r1', path: root, subfolders: false }], folders_away: [], files,
     total: files.length, unmatched: files.filter(f => f.unmatched).length,

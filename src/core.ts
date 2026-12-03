@@ -3120,7 +3120,7 @@ export async function collectionView(): Promise<any> {
              ...named,
              key: f.key ?? null, pn: f.pn ?? null,
              in: used.map(({ lib, name, track, row }) => ({ lib, name, track, id: row.id, pinned: !!row.pinned })),
-             unmatched: !used.length && !fnd,
+             unmatched: !used.length,   // in no playlist, also when found on SoundCloud but not added yet
              found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null };
   });
   const coll = collection();
