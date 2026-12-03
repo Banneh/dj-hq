@@ -80,7 +80,10 @@ PAGES.settings = {
            ['camelot', 'musical', 'openkey'].map(v => `<option value="${v}"${(S.key_format || 'camelot') === v ? ' selected' : ''}>${esc(t('settings.keys.formats.' + v))}</option>`).join('')}</select></div></div>
        <div class="st-path-row st-wide"><span>${esc(t('settings.keys.names'))}</span>
          <div class="select-wrap st-select"><select id="st-keynames" aria-label="${esc(t('settings.keys.names'))}" onchange="stSave({ key_names: this.value }, t('settings.keys.saved')).then(() => { if (typeof KEYS !== 'undefined' && KEYS) KEYS.names = this.value; })">${
-           ['pl', 'us', 'hybrid', 'both'].map(v => `<option value="${v}"${(S.key_names || (I18N.lang === 'pl' ? 'pl' : 'us')) === v ? ' selected' : ''}>${esc(t('settings.keys.nameOpts.' + v))}</option>`).join('')}</select></div></div>`);
+           ['pl', 'us', 'hybrid', 'both'].map(v => `<option value="${v}"${(S.key_names || (I18N.lang === 'pl' ? 'pl' : 'us')) === v ? ' selected' : ''}>${esc(t('settings.keys.nameOpts.' + v))}</option>`).join('')}</select></div></div>
+       <div class="st-path-row st-wide"><span>${esc(t('keys.wstyle.label'))}</span>
+         <div class="select-wrap st-select"><select id="st-wstyle" aria-label="${esc(t('keys.wstyle.label'))}" onchange="stSave({ wave_style: this.value }, t('settings.keys.saved')).then(() => { if (typeof KP !== 'undefined') KP.wstyle = this.value; })">${
+           ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${(S.wave_style || '3band') === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div></div>`);
 
     const refresh = stCard('refresh', '', esc(t('settings.refresh.title')),
       th('settings.refresh.text'),

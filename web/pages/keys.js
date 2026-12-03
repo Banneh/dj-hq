@@ -198,9 +198,10 @@ function kpBuild() {
         <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
         <span class="tnum kp-time" id="kp-time">0:00 / 0:00</span>
         <button class="btn btn-sm" id="kp-loop" title="${esc(t('keys.loopTip'))}">${icon('refresh')}<span>${esc(t('keys.loop'))}</span></button>
+        <div class="select-wrap kp-wsel" title="${esc(t('keys.wstyle.tip'))}"><select id="kp-wstyle" aria-label="${esc(t('keys.wstyle.label'))}">${
+          ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${kWave() === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div>
         <span class="spacer"></span>
-        <button class="btn btn-sm" id="kp-prev" title="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}${esc(t('keys.prevShort'))}</button>
-        <button class="btn btn-sm" id="kp-next" title="${esc(t('keys.nextTrack'))}">${icon('chevronDown')}${esc(t('keys.nextShort'))}</button>
+        <span class="kp-steps"><button class="btn btn-sm btn-icon" id="kp-prev" title="${esc(t('keys.prevTrack'))}" aria-label="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}</button><button class="btn btn-sm btn-icon" id="kp-next" title="${esc(t('keys.nextTrack'))}" aria-label="${esc(t('keys.nextTrack'))}">${icon('arrowDown')}</button></span>
       </div>
       <div class="kp-compare" id="kp-compare"></div>
     </div>
@@ -210,9 +211,11 @@ function kpBuild() {
           <button class="btn btn-sm" id="kp-od">Z −</button><button class="btn btn-sm" id="kp-ou">X +</button></span>
         <button class="btn btn-sm" id="kp-sus" title="${esc(t('keys.piano.sustainTip'))}">${esc(t('keys.piano.sustain'))} (Tab)</button>
         <button class="btn btn-sm" id="kp-drone" title="${esc(t('keys.piano.droneTip'))}">${esc(t('keys.piano.drone'))} (Q)</button>
-        <span class="kp-pill">${esc(t('keys.piano.names'))} <span class="seg kp-seg" id="kp-ntb">${['pl', 'us', 'hybrid', 'both'].map(n => `<button data-nt="${n}" title="${esc(t('keys.names.' + n + 'Tip'))}">${esc(t('keys.names.' + n))}</button>`).join('')}</span></span>
+        <span class="kp-pill">${esc(t('keys.piano.names'))} <span class="seg kp-seg" id="kp-ntb">${['pl', 'us', 'hybrid', 'both'].map(n => `<button data-nt="${n}" title="${esc(t('keys.names.' + n + 'Tip'))}">${esc(t('keys.names.' + n))}</button>`).join('')}</span>
+          <button class="btn btn-sm btn-icon" id="kp-ninfo-b" title="${esc(t('keys.ninfo.btn'))}" aria-expanded="false" aria-controls="kp-ninfo">${icon('help')}</button></span>
         <span class="kp-pill">${esc(t('keys.piano.volume'))} <input id="kp-vol" type="range" min="0" max="1" step="0.01" value="${KP.vol}"></span>
       </div>
+      <div class="kp-ninfo" id="kp-ninfo" hidden>${th('keys.ninfo.text')}</div>
       <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb"><div class="kp-win" id="kp-win"></div></div></div>
       <div class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-out"></i>${esc(t('keys.legend.out'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></div>
     </div>
@@ -272,6 +275,11 @@ function kpBuild() {
   q('#kp-chords').onclick = e => { const b = e.target.closest('button'); if (b) kpSeq([kpTriad(+b.dataset.d)], 1.2); };
   // the player
   q('#kp-play').onclick = e => { e.currentTarget.blur(); kpToggle(); };
+  q('#kp-ninfo-b').onclick = e => { const box = q('#kp-ninfo'), b = e.currentTarget; box.hidden = !box.hidden; b.classList.toggle('sel', !box.hidden); b.setAttribute('aria-expanded', String(!box.hidden)); };
+  q('#kp-wstyle').onchange = async e => {
+    const v = e.target.value; KP.wstyle = v; kpDraw();
+    try { DATA = await api('/api/settings', { wave_style: v }); } catch (err) { toast(errText(err), true); }
+  };
   q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
   q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
   q('#kp-loop').onclick = () => { const a = kpAudio(); KP.loop = KP.loop || !a ? null : { from: a.currentTime, len: 8 }; kpDeck(); };
@@ -380,8 +388,29 @@ function kpWaveFit() {
 }
 const KP_COL = { low: '#2f6bff', mid: '#ffa31a', high: '#f4f1ea' };
 /** columns [from, to) of the waveform into the rectangle; each a bar up and down from the middle */
+/** the waveform style: 3band (low blue, mid orange, high white, like rekordbox's 3Band),
+    rgb (one bar coloured by its sound: red bass, green mids, blue highs) or blue (one colour, brighter where it is sharp) */
+const kWave = () => KP.wstyle || (DATA && DATA.settings && DATA.settings.wave_style) || '3band';
 function kpBars(ctx, w, from, to, x0, x1, H, dim) {
-  const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = H / 2;
+  const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = H / 2, style = kWave();
+  if (style !== '3band') {
+    ctx.globalAlpha = dim ? .38 : 1;
+    for (let i = Math.max(0, Math.floor(from)); i < Math.min(w.n, Math.ceil(to)); i++) {
+      const lo = d[i * 3], mi = d[i * 3 + 1], hi = d[i * 3 + 2], top = Math.max(lo, mi * .82, hi * .55) / 255;
+      const h = Math.max(1, top * mid * .96), x = x0 + (i - from) * cw, bw = Math.max(1, cw - (cw > 3 ? 1 : 0));
+      if (style === 'rgb') {
+        const m = Math.max(1, lo, mi, hi), k = 255 / m;
+        ctx.fillStyle = `rgb(${Math.round(lo * k)},${Math.round(mi * k * .9)},${Math.round(hi * k)})`;
+        ctx.fillRect(x, mid - h, bw, h * 2);
+      } else {
+        ctx.fillStyle = '#1f6fe0'; ctx.fillRect(x, mid - h, bw, h * 2);
+        const hh = Math.max(0, h * Math.min(1, hi / 255 * 1.4));
+        if (hh > 1) { ctx.fillStyle = '#bfe0ff'; ctx.fillRect(x, mid - hh * .5, bw, hh); }
+      }
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
   for (const [band, col, k] of [[0, KP_COL.low, 1], [1, KP_COL.mid, .82], [2, KP_COL.high, .55]]) {
     ctx.fillStyle = col; ctx.globalAlpha = dim ? .38 : 1;
     for (let i = Math.max(0, Math.floor(from)); i < Math.min(w.n, Math.ceil(to)); i++) {

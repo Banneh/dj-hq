@@ -6,6 +6,12 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_4_0': {
+      i1: '<b>Analiza utworu</b>: nowa zakładka. Duży odtwarzacz z waveformem (3 pasma, RGB albo niebieski), klucz z tagu obok klucza z rekordboxa i pianino, na którym sprawdzisz klucz na słuch, krok po kroku, bez znajomości teorii. Dobry klucz zapiszesz jednym kliknięciem, a Cofnij przywraca poprzedni.',
+      i2: '<b>Duplikaty po dźwięku</b>: Kolekcja szuka kopii tego samego nagrania po samym dźwięku, nie po nazwie, więc znajdzie też MP3 i WAV jednego utworu pod różnymi nazwami. Nieużywane kopie usuniesz z menu pliku.',
+      i3: '<b>Kolekcja</b>: podfoldery w ścieżce pliku, Pokaż w folderze, oznaczenie Nie ma na SoundCloud, a Znajdź najpierw szuka w aktywnej playliście.',
+      i4: '<b>Cofnij</b>: akcje, które niczego nie zmieniły, nie zostawiają wpisu w historii ani przycisku Cofnij.',
+    },
     '3_3_6': {
       i1: '<b>Dopasowanie</b>: plik jest porównywany także z wykonawcą i tytułem, które pokazuje DJ HQ, razem z poprawkami ze Sprawdź nazwy, więc utwór wrzucony przez wytwórnię nie prosi już o sprawdzenie.',
       i2: '<b>Sprawdź plik</b>: plik nazwany dokładnie jak utwór pyta dopiero wtedy, gdy jest o minutę dłuższy albo krótszy, a plik pobrany przez Free DL tego utworu nigdy nie pyta o długość.',

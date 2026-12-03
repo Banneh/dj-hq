@@ -479,19 +479,31 @@ copies** deletes the others that no playlist uses, after showing the list, and
 **⋯ > Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
 backups, so Undo puts them back; emptying the backups removes them for good.
 
-### Keys
+### Track analysis
 
-The **Keys** page lists the collection with the key in each file's tag next to
+The **Track analysis** page lists the collection with the key in each file's tag next to
 the key and BPM rekordbox found (read from rekordbox's database, nothing is
 written there), so you can go through the tracks rekordbox analysed and check
-them by ear, or find the key of a file that has none. Choose a track: it plays
-with a big waveform (click or drag it; **Loop 8 s** repeats a bit while you
-listen), and the ear piano goes to its key: a drone on the prima, dur or moll,
-the gama, the chords, and marking the notes that fit to see which keys hold them.
-**Write** puts the key into the file's tag (WAV, AIFF, MP3; the audio stays
-bit-for-bit the same) and Undo puts the old one back. Settings › Keys chooses the
-format written (Camelot, musical, Open Key) and the note names (Polish, English,
-mixed: English letters with Polish sharps and flats, or both).
+them by ear, or find the key of a file that has none. No music theory needed:
+the page explains each step in plain words.
+
+Choose a track (or step through the list with the arrows): it plays with a big
+waveform (click or drag it; **Loop 8 s** repeats a bit while you listen; the
+waveform can be 3 bands, RGB or blue, like in rekordbox). Below, the piano goes
+to its key:
+
+1. **Find the home note**: **Hold note** keeps one piano note sounding under the
+   track; step through the notes until one blends in and sounds calm.
+2. **Happy or sad?**: hear both keys on that note with the track (major or minor).
+3. **The notes of this key**: the 7 notes that fit, and its chords.
+
+Not sure? Mark the notes that sound right and the page lists the keys that hold
+them all. The **?** beside Names explains note names (C♯ = D♭, why the Polish H
+is the English B). **Write** puts the key into the file's tag (WAV, AIFF, MP3; the
+audio stays bit-for-bit the same) and Undo puts the old one back. Settings › Keys (Track analysis)
+chooses the format written (Camelot, musical, Open Key), the note names (Polish,
+English, mixed: English letters with Polish sharps and flats, or both) and the
+waveform.
 
 If a file's artist or title is wrong (DJ HQ reads them from the file name),
 click **⋯ > Edit artist / title** first; the search and the tags use your

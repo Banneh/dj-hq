@@ -36,7 +36,7 @@
 .kp-wave-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 13px; pointer-events: none; }
 .kp-wave-msg:empty { display: none; }
 
-.kp-transport { display: flex; align-items: center; gap: 8px; }
+.kp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; row-gap: 6px; }
 .kp-transport .kp-play { width: 40px; height: 40px; border-radius: 50%; }
 .kp-transport .kp-play .ic { width: 22px; height: 22px; }
 .kp-time { font-size: 14px; color: var(--text-2); min-width: 7.5em; }
@@ -127,3 +127,10 @@
 .kp-fit-all { grid-column: 1 / -1; font-size: 13px; }
 .kp-keys-help { font-size: 12.5px; columns: 3 220px; padding: 0 4px 8px; }
 .kp-keys-help b { color: var(--text); display: inline-block; min-width: 5.5em; }
+
+/* about note names: opened by the ? beside Names */
+.kp-ninfo { margin: 0 2px 12px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--text-2); }
+
+.kp-ninfo b { color: var(--text); }
+.kp-wsel select { min-width: 8.5em; height: 30px; font-size: 12.5px; padding-top: 0; padding-bottom: 0; }
+.kp-steps { display: inline-flex; gap: 4px; }

@@ -6,6 +6,12 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_4_0': {
+      i1: '<b>Track analysis</b>: a new page. A big player with a waveform (3 bands, RGB or blue), the key in the tag beside rekordbox’s, and a piano to check the key by ear, step by step, no music theory needed. Write the right key with one click; Undo puts the old one back.',
+      i2: '<b>Duplicates by sound</b>: the Collection finds copies of one recording by their audio, not their names, so an MP3 and a WAV of one track under different names are found too. Delete the unused copies from the file’s menu.',
+      i3: '<b>Collection</b>: subfolders in the file path, Show in folder, a Not on SoundCloud mark, and Find looks in the active playlist first.',
+      i4: '<b>Undo</b>: actions that changed nothing leave no history line and no Undo.',
+    },
     '3_3_6': {
       i1: '<b>Matching</b>: a file is also compared with the artist and title DJ HQ shows, your Check names edits included, so a track uploaded by a label no longer asks for a check.',
       i2: '<b>Check file</b>: a file named exactly like its track asks only when it is a minute longer or shorter, and a file you got through the track’s own Free DL never asks about its length.',

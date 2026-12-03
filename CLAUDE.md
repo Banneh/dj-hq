@@ -222,7 +222,7 @@ skips found/no_sc).
 `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`; also `markSeen`, `setEdit` (/api/edit).
 
 **keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
-`key_names` pl|us|hybrid|both), `keysList(rbMap, rbError)` (every collection file: tag key, rekordbox key/BPM,
+`key_names` pl|us|hybrid|both, `wave_style` 3band|rgb|blue), `keysList(rbMap, rbError)` (every collection file: tag key, rekordbox key/BPM,
 `differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)` writes only TKEY,
 verified; history kind `key`/`key_off`, undo type `key` → `undoKey` writes the old key back), `peaks(p)`
 (POST /api/peaks: 3-band waveform, ≤2400 columns, base64, in-memory LRU of 40), `rbPathKey`.
@@ -324,7 +324,7 @@ cached by master.db size+mtime.
 server.ts with the right wrapper (route/idle/direct); new error codes in lang/{en,pl}/err.js; update the
 README HTTP API table if user-visible.
 
-## Keys page (web/pages/keys.js, keys.css, lang/*/keys.js)
+## Track analysis page, id `keys` (web/pages/keys.js, keys.css, lang/*/keys.js)
 Nav `keys` (Crate). Left: list from POST /api/keys (filters all|nokey|differ|rb|norb). Right: one persistent
 element `KP.el` built once by `kpBuild()` and re-appended into `#kp-mount` on every render (keeps piano state).
 Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a

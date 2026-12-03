@@ -27,7 +27,7 @@ I18N.add('en', 'keys', {
   rbTip: 'The key rekordbox found',
   pickTitle: 'Choose a track from the list',
   pickText: 'It plays here, and the piano below goes to its key.',
-  prevTrack: 'Previous track in the list', nextTrack: 'Next track in the list', prevShort: 'Previous', nextShort: 'Next',
+  prevTrack: 'Previous track in the list', nextTrack: 'Next track in the list',
   back: 'Back 10 s (←)',
   fwd: 'Forward 10 s (→)',
   loop: 'Loop 8 s',
@@ -52,6 +52,14 @@ I18N.add('en', 'keys', {
     hybrid: 'Cis / B', hybridTip: 'Mixed: English letters (B), Polish sharps and flats (Fis, Des, Bes)',
     both: 'Both', bothTip: 'Polish names with the English ones under them',
   },
+  wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
+  ninfo: {
+    btn: 'Why do notes have different names?',
+    text: 'Notes are seven letters: <b>C D E F G A B</b>. The black keys sit between them and have no letters of their own: they are named after a neighbour.'
+      + '<br><br>A <b>sharp</b> (♯) is half a step up, a <b>flat</b> (♭) half a step down. So one black key has two names, <b>C♯</b> = <b>D♭</b>: they sound exactly the same. In Polish (and German) the sign becomes an ending: <b>Cis</b> is C♯, <b>Des</b> is D♭.'
+      + '<br><br>The trap: in Polish the note <b>B</b> is called <b>H</b>, and a Polish <b>B</b> is the black key below it (<b>B♭</b>). So a Polish “B-dur” is B♭ major, not B major.'
+      + '<br><br><b>Cis / H</b>: Polish names. <b>C♯ / B</b>: English, as in rekordbox and Mixed In Key. <b>Cis / B</b>: English letters with Polish endings (Bes is B♭). <b>Both</b>: the Polish name with the English one under it. This only changes the labels in DJ HQ; the key in the tag is written in the format chosen in Settings (like 8A).',
+  },
   legend: { prima: 'home note', triad: 'its chord', out: 'not in the key', marked: 'marked by you' },
   step1: { title: '1. Find the home note', hint: 'Every track circles around one note it keeps coming back to. Turn on Hold note (Q) and click the notes below (or [ ]) until one blends with the track and sounds calm. The musical term is the root.' },
   step2: { title: '2. Happy or sad?', hint: 'The same home note can make a happy key or a sad one. Click both and listen with the track: which one sounds more like it? The terms are major (happy) and minor (sad).', compare: 'Play both, one after the other' },
@@ -64,11 +72,11 @@ I18N.add('en', 'keys', {
   },
   help: '<div><b>A … \'</b> white keys</div><div><b>W E T Y U O P</b> black keys</div><div><b>Z / X</b> octave down / up</div><div><b>Tab</b> sustain</div><div><b>Q</b> hold the home note</div><div><b>[ ]</b> previous / next home note</div><div><b>Enter</b> the last note played becomes the home note</div><div><b>M</b> mark the last note played</div><div><b>1 / 2</b> hear happy / sad</div><div><b>Space</b> play / pause the track</div><div><b>← →</b> 10 s back / forward</div>',
 });
-I18N.add('en', 'app', { nav: { keys: 'Keys' } });
+I18N.add('en', 'app', { nav: { keys: 'Track analysis' } });
 I18N.add('en', 'settings', {
   keys: {
     title: 'Keys',
-    text: 'How the Keys page writes a key into a file’s tag, and how it names the notes. rekordbox and Mixed In Key read all three formats.',
+    text: 'How Track analysis writes a key into a file’s tag, names the notes and draws the waveform. rekordbox and Mixed In Key read all three formats.',
     format: 'Key format in tags',
     formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Note names',

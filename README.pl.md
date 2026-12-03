@@ -495,20 +495,32 @@ pozostałe, których nie używa żadna playlista (najpierw pokazuje listę), a
 kopii zapasowych DJ HQ, więc Cofnij je przywraca; opróżnienie kopii usuwa je na
 dobre.
 
-### Klucze
+### Analiza utworu
 
-Zakładka **Klucze** pokazuje kolekcję z kluczem z tagu każdego pliku obok klucza
+Zakładka **Analiza utworu** pokazuje kolekcję z kluczem z tagu każdego pliku obok klucza
 i BPM znalezionych przez rekordboxa (odczytanych z jego bazy, nic tam nie jest
 zapisywane), więc możesz przejrzeć utwory przeanalizowane przez rekordboxa i
-sprawdzić je na słuch albo znaleźć klucz pliku, który go nie ma. Wybierz utwór:
-zagra z dużym waveformem (kliknij albo przeciągnij; **Pętla 8 s** powtarza
-fragment, kiedy słuchasz), a pianino ustawi się na jego klucz: bourdon na prymie,
-dur czy moll, gama, akordy i oznaczanie pasujących nut, żeby zobaczyć, które
-klucze je zawierają. **Zapisz** wpisuje klucz do tagu pliku (WAV, AIFF, MP3;
-dźwięk zostaje bit w bit taki sam), a Cofnij przywraca poprzedni. Ustawienia ›
-Klucze wybierają zapisywany format (Camelot, muzyczny, Open Key) i nazwy nut
-(polskie, angielskie, hybryda: litery angielskie z polskimi krzyżykami i
-bemolami, albo obie).
+sprawdzić je na słuch albo znaleźć klucz pliku, który go nie ma. Nie trzeba znać
+teorii muzyki: każdy krok jest opisany prostymi słowami.
+
+Wybierz utwór (albo przechodź po liście strzałkami): zagra z dużym waveformem
+(kliknij albo przeciągnij; **Pętla 8 s** powtarza fragment, kiedy słuchasz;
+waveform może mieć 3 pasma, RGB albo być niebieski, jak w rekordboxie). Poniżej
+pianino ustawi się na jego klucz:
+
+1. **Znajdź nutę „domową”**: **Trzymaj nutę** gra jedną nutę pianina pod
+   utworem; przechodź po nutach, aż któraś zleje się z muzyką i zabrzmi spokojnie.
+2. **Wesoło czy smutno?**: posłuchaj obu kluczy na tej nucie razem z utworem (dur
+   albo moll).
+3. **Nuty tego klucza**: 7 pasujących nut i akordy.
+
+Nie wiesz? Oznacz nuty, które dobrze brzmią, a zakładka pokaże klucze, w których
+są wszystkie. **?** obok Nazw wyjaśnia nazwy nut (Cis = Des = C♯, czemu polskie H
+to angielskie B). **Zapisz** wpisuje klucz do tagu pliku (WAV, AIFF, MP3; dźwięk
+zostaje bit w bit taki sam), a Cofnij przywraca poprzedni. Ustawienia › Klucze
+wybierają zapisywany format (Camelot, muzyczny, Open Key), nazwy nut (polskie,
+angielskie, hybryda: litery angielskie z polskimi krzyżykami i bemolami, albo
+obie) i wygląd waveformu.
 
 Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
 pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi

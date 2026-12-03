@@ -213,6 +213,7 @@ export interface AppState {
                aiff_auto?: boolean;
                /** the Keys page: how a key is written into a file's tag, and how notes are named */
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
+               wave_style?: "3band" | "rgb" | "blue";
                /** what Convert does with a format the player can't read at all: a copy in this
                 *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
                convert_rules?: { flac?: string; alac?: string; other?: string };
@@ -465,6 +466,7 @@ export function getSettings(): any {
     sc_open: s.sc_open === "browser" ? "browser" : "discover",
     aiff_auto: !!s.aiff_auto,
     key_format: keyFormat(), key_names: keyNames(),
+    wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -656,6 +658,10 @@ export async function setSettings(data: any): Promise<any> {
   if ("key_names" in data) {
     if (!["pl", "us", "hybrid", "both"].includes(data.key_names)) throw appError("bad_request", "note names must be pl, us, hybrid or both");
     s.key_names = data.key_names;
+  }
+  if ("wave_style" in data) {
+    if (!["3band", "rgb", "blue"].includes(data.wave_style)) throw appError("bad_request", "the waveform must be 3band, rgb or blue");
+    s.wave_style = data.wave_style;
   }
   if ("do_all" in data) patchDoAll(data.do_all);
   if ("refresh_min" in data) {
