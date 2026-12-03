@@ -2806,7 +2806,10 @@ function fileHash(p: string): string | null {
     return d;
   } catch { return null; }
 }
-/** Copies of one recording in the collection: the same name apart from the format, or the same name as
+/** a copy's mark at the end of a file name: " (2)", " copy", "-copy 3" (a year such as "(2024)" is not one) */
+const COPY_MARK = /(\s\(\d{1,2}\)|[\s_-]+copy(\s*\d+)?)$/i;
+/** Copies of one recording in the collection: the same name apart from the format, or apart from a
+ *  copy's mark (" (5)", " copy") at one length, or the same name as
  *  the matcher reads it, at one length (sameRecording), or the very same bytes under another name.
  *  File name -> its group's number, for the files that have a copy only. */
 function dupGroups(files: LocalFile[]): Map<string, number> {
@@ -2816,6 +2819,9 @@ function dupGroups(files: LocalFile[]): Map<string, number> {
   const put = (k: string, i: number) => { const l = buckets.get(k); if (l) l.push(i); else buckets.set(k, [i]); };
   files.forEach((f, i) => {
     put("s:" + stemKey(f.base), i);
+    const bare = stemKey(f.base).replace(COPY_MARK, "");
+    if (bare && bare !== stemKey(f.base)) put("c:" + bare, i);   // a marked copy joins the unmarked name's bucket
+    else put("c:" + stemKey(f.base), i);
     const n = norm(f.base);
     if (n) put("n:" + n, i);
     const size = STATE.dur_cache[f.path]?.[0];
@@ -2827,7 +2833,8 @@ function dupGroups(files: LocalFile[]): Map<string, number> {
       const x = find(l[a]), y = find(l[b]);
       if (x === y) continue;
       const fa = files[l[a]], fb = files[l[b]];
-      const same = k.startsWith("b:")
+      const same = k.startsWith("c:") ? Math.abs(fa.dur - fb.dur) <= 1 && !!fa.dur
+        : k.startsWith("b:")
         ? Math.abs(fa.dur - fb.dur) <= 1 && (() => { const h = fileHash(fa.path); return !!h && h === fileHash(fb.path); })()
         : sameRecording(fa, fb);
       if (same) parent[y] = x;
@@ -3195,7 +3202,7 @@ export async function collectionView(): Promise<any> {
     let keep = ix.filter((i) => rows[i].in.length);
     if (!keep.length) {
       // of equal files the one without a copy's mark (" (2)", " copy") stays: betterFile keeps the first on a tie
-      const copyMark = (f: LocalFile) => /(\s\(\d{1,2}\)|[\s_-]+copy(\s*\d+)?)$/i.test(stemKey(f.base)) ? 1 : 0;
+      const copyMark = (f: LocalFile) => COPY_MARK.test(stemKey(f.base)) ? 1 : 0;
       const order = [...ix].sort((a, b) => copyMark(files[a]) - copyMark(files[b]));
       let best = order[0];
       for (const i of order.slice(1)) if (betterFile(files[best], files[i]) === files[i]) best = i;
@@ -4651,23 +4658,82 @@ async function scApi(lib: Library, pathAndQuery: string): Promise<any> {
   }
 }
 
+/** What a file's name says, fit for a search: no web addresses or "[label-site.com]", no studio words
+ *  (160BPM, 24BIT, 320 kbps, a glued MASTER, mastered, v51), no copy's "(2)", no track number or
+ *  Camelot key in front, and long glued words apart ("JustBounce" -> "Just Bounce"). */
+export function searchText(s: string): string {
+  return (" " + s + " ")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[\[(][^\])]*\b(?:www\.)?[\w-]+\.(?:com|net|org|io|co|me|fm|to|ru|de|pl|uk|nl|be)\b[^\])]*[\])]/gi, " ")
+    .replace(/\b(?:www\.)?[\w-]+\.(?:com|net|org|io|me|fm|ru|de|pl|nl)\b/gi, " ")
+    .replace(/(?<=[A-Za-z0-9])MASTER(?:ED)?|MASTER(?:ED)?(?=[A-Z0-9])/g, " ")   // glued to the name: "160BPMMASTER24BIT"
+    .replace(/\d{2,3}\s*bpm/gi, " ")
+    .replace(/(?:16|24|32)\s*-?\s*bits?/gi, " ")
+    .replace(/\b\d{3}\s*kbps\b/gi, " ")
+    .replace(/\b(?:pre-?master(?:ed)?|mastered|mastering|free[\s_-]*(?:dl|download))\b/gi, " ")
+    .replace(/(?<=[a-z])v\d{1,3}\b|\bv\d{1,3}\b/gi, " ")
+    .replace(/\(\s*\d{1,2}\s*\)\s*$/, " ")
+    .replace(/[A-Za-z]{8,}/g, (w) => w.replace(/([a-z])([A-Z])/g, "$1 $2"))   // long glued words only: McCoy stays
+    .replace(/_+/g, " ")
+    .replace(/^\s*\d{1,3}\s*[.)_-]\s*(?=\S)/, " ")
+    .replace(/^\s*\d{1,2}[AB]\s+-\s+/, " ")
+    .replace(/[\[(]\s*[\])]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
 function extraQuery(f: LocalFile): string {
   const [a, t] = extraArtistTitle(f);
-  return cleanTitle(`${a} ${t}`).replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  return searchText(cleanTitle(`${a} ${t}`)).replace(/^-\s*|\s*-$/g, "").trim();
+}
+
+/** The active playlist's tracks that may be this file, scored as SoundCloud's results are (by its
+ *  SoundCloud title, uploader + title, and the artist - title the playlist shows, and the length).
+ *  Tracks that share no word with the file are skipped before the (slower) scoring. */
+function playlistCandidates(lib: Library, f: LocalFile, mine: string[]): Candidate[] {
+  const tracks = lib.playlist?.tracks || [];
+  const names = libraryNames(tracks);
+  const words = new Set(mine.flatMap((m) => norm(m).split(" ")).filter((w) => w.length > 1));
+  const out: Candidate[] = [];
+  tracks.forEach((t, i) => {
+    const nm = names.get(t.id);
+    const theirs = [t.title, `${t.user} ${t.title}`, ...(nm ? [`${nm.artist} ${nm.title}`] : [])];
+    if (!theirs.some((x) => norm(x).split(" ").some((w) => words.has(w)))) return;
+    let name = 0;
+    for (const m of mine) for (const x of theirs) name = Math.max(name, sim(m, x));
+    if (name < 0.5) return;
+    const dd = Math.abs(f.dur - t.dur);
+    const score = name + (dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0);
+    out.push({ id: t.id, url: t.url, title: t.title, user: t.user, dur: t.dur,
+               score: Math.round(Math.min(1, score) * 100) / 100, name: Math.round(name * 100) / 100,
+               dur_diff: Math.round(t.dur - f.dur), in_playlist: i + 1 });
+  });
+  return out.sort((a, b) => b.score - a.score).slice(0, 4);
+}
+/** a playlist track that is surely this file: close name and length with a clear gap to the next one, or
+ *  an all but exact name with a big gap whatever the length (the extended file of the track's radio edit) */
+function surePlaylistHit(c: Candidate[]): boolean {
+  if (!c.length) return false;
+  const gap = c.length === 1 ? 1 : c[0].score - c[1].score;
+  return (c[0].score >= 0.85 && Math.abs(c[0].dur_diff) <= 10 && gap >= 0.08) || (c[0].name >= 0.9 && gap >= 0.2);
 }
 
 /** Search SoundCloud for a local file; candidates scored like the playlist
  *  matcher (name similarity + duration closeness), best first. Bracketed text
  *  such as "(Extended Mix)" makes SoundCloud's search return junk or nothing,
  *  so the bracket-free query goes first and the full one is merged in. */
-async function searchCandidates(lib: Library, f: LocalFile, q: string): Promise<Candidate[]> {
+async function searchCandidates(lib: Library, f: LocalFile, q: string, opts: { broad?: boolean; local?: boolean } = {}): Promise<Candidate[] & { sc_searched?: boolean }> {
+  const stem0 = f.base.replace(/\.[^.]+$/, "");
+  const [a0, t0] = extraArtistTitle(f);
+  // the active playlist first: a sure hit there needs no SoundCloud search (broad: search it anyway)
+  const local = opts.local ? playlistCandidates(lib, f, [stem0, `${a0} ${t0}`, searchText(stem0), q]) : [];
+  if (local.length && surePlaylistHit(local) && !opts.broad) return Object.assign(local, { sc_searched: false });
   const bare = q.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
   const queries = bare && bare !== q ? [bare, q] : [q];
   const inPl = new Map<number, number>();
   (lib.playlist?.tracks || []).forEach((t, i) => inPl.set(t.id, i + 1));
   const stem = f.base.replace(/\.[^.]+$/, "");
   const [a, t] = extraArtistTitle(f);
-  const mine = [stem, `${a} ${t}`];
+  const mine = [stem, `${a} ${t}`, searchText(stem)];
   const seen = new Set<number>();
   const out: Candidate[] = [];
   for (const qq of queries) {
@@ -4687,7 +4753,9 @@ async function searchCandidates(lib: Library, f: LocalFile, q: string): Promise<
                  dur_diff: Math.round(dur - f.dur), in_playlist: inPl.get(c.id) || null });
     }
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, 6);
+  // the playlist's own tracks on top, then SoundCloud's (a playlist track SoundCloud found too is listed once)
+  const sc = out.filter((c) => !local.some((l) => l.id === c.id)).sort((a, b) => b.score - a.score);
+  return Object.assign([...local, ...sc].slice(0, local.length + 6), { sc_searched: true });
 }
 
 /** Accept without asking when either: close name AND same length with a clear
@@ -4707,7 +4775,9 @@ export async function findTrack(data: any): Promise<any> {
   const f = (await scanLocal(lib)).find((x) => x.name === data.file);
   if (!f) throw appError("file_not_found", "file not found in the collection");
   const q = String(data.q || "").trim() || extraQuery(f);
-  return { q, candidates: await searchCandidates(lib, f, q) };
+  // the active playlist first; SoundCloud when nothing there is sure, or when asked (broad)
+  const c = await searchCandidates(lib, f, q, { local: true, broad: !!data.broad });
+  return { q, candidates: [...c], sc_searched: c.sc_searched !== false };
 }
 
 /** Remember the SoundCloud track picked for a file (null = forget). If the track
@@ -4808,7 +4878,7 @@ export async function findAll(): Promise<any> {
     const f = fmap.get(e.name);
     if (!f) continue;
     try {
-      const c = await searchCandidates(lib, f, extraQuery(f));
+      const c = await searchCandidates(lib, f, extraQuery(f), { local: true });
       if (confident(c)) {
         const { id, url, title, user, dur } = c[0];
         STATE.found["x:" + f.path] = { id, url, title, user, dur };

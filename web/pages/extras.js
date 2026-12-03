@@ -239,21 +239,25 @@ function openFind(i) {
     open(dlg, done) {
       const list = dlg.querySelector('#flist'), qin = dlg.querySelector('#fq'), go = dlg.querySelector('#fgo');
       const ns = dlg.querySelector('[data-nosc]'); if (ns) ns.onclick = () => done({ noSc: true });
-      const search = async () => {
+      // the first look checks the active playlist, and SoundCloud only when nothing there is sure;
+      // Search (and "Search SoundCloud too") always asks SoundCloud as well
+      const search = async (broad = true) => {
         go.disabled = true;
         list.innerHTML = `<div class="empty ex-wait">${spin(t('common.searching'))}</div>`;
         try {
-          const r = await api('/api/find', { file: f.name, q: qin.value });
-          list.innerHTML = r.candidates.length ? r.candidates.map(exCandidate).join('') : emptyHtml(emptyOf('search', 'common.noResults', 'tags.find.shorter'));
+          const r = await api('/api/find', { file: f.name, q: qin.value, broad });
+          list.innerHTML = (r.candidates.length ? r.candidates.map(exCandidate).join('') : emptyHtml(emptyOf('search', 'common.noResults', 'tags.find.shorter')))
+            + (r.sc_searched === false ? `<div class="ex-more"><span class="hint">${esc(t('extras.find.playlistOnly'))}</span><button class="btn btn-sm btn-ghost" data-broad>${icon('cloud')}${esc(t('extras.find.scToo'))}</button></div>` : '');
           list.querySelectorAll('.opt').forEach(b => b.onclick = () => done(r.candidates[+b.dataset.k]));
+          const more = list.querySelector('[data-broad]'); if (more) more.onclick = () => search(true);
         } catch (e) {
           list.innerHTML = emptyHtml({ ico: 'alert', title: th('tags.find.failed'), text: errHtml(e) });
         }
         go.disabled = false;
       };
-      go.onclick = search;
-      qin.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
-      search();
+      go.onclick = () => search(true);
+      qin.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(true); } };
+      search(false);
     },
   }).then(async c => {
     if (!c) return;

@@ -32,6 +32,8 @@ I18N.add('en', 'extras', {
     browserTip: 'Search in your browser instead',
     matched: 'File matched to playlist track #{num}',
     found: 'Found. Now add it to the playlist on SoundCloud',
+    playlistOnly: 'Found in this playlist, so SoundCloud wasn’t searched.',
+    scToo: 'Search SoundCloud too',
   },
   forgotten: 'Match forgotten',
   unpinned: 'Unmatched from {track}',

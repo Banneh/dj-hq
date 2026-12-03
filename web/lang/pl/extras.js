@@ -31,6 +31,8 @@ I18N.add('pl', 'extras', {
     browserTip: 'Szukaj zamiast tego w przeglądarce',
     matched: 'Plik dopasowano do utworu #{num} z playlisty',
     found: 'Znaleziono. Teraz dodaj go do playlisty na SoundCloud',
+    playlistOnly: 'Znaleziono w tej playliście, więc nie przeszukiwano SoundCloud.',
+    scToo: 'Szukaj też na SoundCloud',
   },
   forgotten: 'Usunięto dopasowanie',
   unpinned: 'Odpięto od: {track}',
