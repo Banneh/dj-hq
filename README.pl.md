@@ -675,6 +675,11 @@ swojego folderu na początku, na przykład `Deep/Artist - Title.wav` albo
 Tagi, konwersja, kopie zapasowe i przywracanie działają tak samo w każdym
 folderze.
 
+Pliki w podfolderach są wypisane razem z podfolderem, na przykład
+`2024/Artist - Title.wav`. Na stronie Kolekcja lista **W** pokazuje każdy folder
+i podfolder z plikami: wybierz jeden razem z filtrem **Bez playlisty**, żeby
+zobaczyć leżące tam pliki, które nie pasują do niczego w Twoich playlistach.
+
 ### AIFF zamiast WAV i przeniesienie folderu
 
 rekordbox pokazuje okładki plików AIFF, a plików WAV nie, dlatego DJ HQ może

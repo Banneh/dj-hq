@@ -2,7 +2,7 @@
    make of each one (matched to a track, found on SoundCloud, or unmatched). Two filters a file
    must pass both of: the state rail (CSTATE: all, in no playlist, needs tags; converting is
    Prepare's business, where the player is picked)
-   and "In" (CIN: everything, one playlist, or one collection folder). A file can be looked up on SoundCloud
+   and "In" (CIN: everything, one playlist, one collection folder or one of its subfolders). A file can be looked up on SoundCloud
    (Find dialog / Find all); once the user adds the track to the playlist there, the next
    refresh matches the file.
    Globals used by other code: COLL, loadCollection(), PAGES.collection, openFind(i),
@@ -11,7 +11,7 @@
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
 let CSTATE = 'all';   // 'all' | 'unmatched' | 'tags'
-let CIN = '';         // '' | 'lib:<id>' | 'root:<id>'
+let CIN = '';         // '' | 'lib:<id>' | 'root:<id>' | 'dir:<root id>/<subfolder>'
 
 async function loadCollection({ quiet = false } = {}) {
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;   // the tour shows sample data
@@ -28,15 +28,39 @@ const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' '
 const coState = (f, st = CSTATE) => st === 'all' ? true
   : st === 'unmatched' ? f.unmatched
   : f.tagged === false;
+/** a file's path inside its collection folder ("Deep/Artist - Title.wav"); disp has the folder's name in front when there are several */
+const coRel = f => { const d = f.disp || f.base || ''; return COLL && COLL.roots.length > 1 ? d.slice(d.indexOf('/') + 1) : d; };
+/** the subfolder a file sits in inside its collection folder ("Deep/2024"), '' at the top */
+const coSub = f => { const r = coRel(f), k = r.lastIndexOf('/'); return k < 0 ? '' : r.slice(0, k); };
+/** "dir:<root id>/<subfolder>": the files of that subfolder and the folders inside it */
+const coInDir = (f, v) => { const k = v.indexOf('/'), sub = coSub(f), want = v.slice(k + 1);
+  return f.root === v.slice(0, k) && (sub === want || sub.startsWith(want + '/')); };
 const coIn = (f, cin = CIN) => !cin ? true
   : cin.startsWith('lib:') ? (f.in || []).some(u => u.lib === cin.slice(4))
+  : cin.startsWith('dir:') ? coInDir(f, cin.slice(4))
   : f.root === cin.slice(5);
 const coFilter = f => coState(f) && coIn(f);
 /** the libraries and folders "In" can pick; a pick whose playlist or folder is gone goes back to All */
 const coLibs = () => (DATA && DATA.libraries || []).map(l => ({ id: 'lib:' + l.id, name: l.name, ico: 'listMusic' }));
 const coRoots = () => (COLL && COLL.roots || []).map(r => ({ id: 'root:' + r.id, name: r.path.split(/[\\/]/).filter(Boolean).pop() || r.path, path: r.path, ico: 'folder' }));
+/** the folders "In" lists: each collection folder (when there are several) followed by every subfolder
+ *  that holds files, at any depth, named by its path ("Vinyl rips/Deep/2024" with several folders, else "Deep/2024") */
+function coFolders() {
+  const out = [], many = COLL.roots.length > 1;
+  for (const r of coRoots()) {
+    const rid = r.id.slice(5), subs = new Set();
+    for (const f of COLL.files) if (f.root === rid) {
+      const s = coSub(f).split('/').filter(Boolean);
+      for (let k = 1; k <= s.length; k++) subs.add(s.slice(0, k).join('/'));
+    }
+    if (many) out.push(r);
+    for (const s of [...subs].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })))
+      out.push({ id: 'dir:' + rid + '/' + s, name: (many ? r.name + '/' : '') + s, path: r.path + '/' + s, ico: 'folder', sub: true });
+  }
+  return out;
+}
 function coInCheck() {
-  if (CIN && ![...coLibs(), ...coRoots()].some(x => x.id === CIN)) CIN = '';
+  if (CIN && ![...coLibs(), ...coFolders()].some(x => x.id === CIN)) CIN = '';
 }
 
 /* ---------- row: 60 px, one fact per column ----------
@@ -107,9 +131,8 @@ function exRow(f, i) {
       <span></span><!-- no art cell: the edit form takes the width -->
       ${editFormHtml(f, `saveExtra(${i})`, `resetExtra(${i})`, t('extras.resetTip'))}
     </div>`;
-  const base = f.path.split(/[\\/]/).pop() || f.disp;
-  // the folder before the file name only when "In" shows everything and there is more than one folder
-  const root = !CIN && COLL.roots.length > 1 ? (coRoots().find(r => r.id === 'root:' + f.root) || {}).name : '';
+  // the file with its subfolders; the collection folder's name in front too while "In" isn't one folder and there are several
+  const shown = CIN.startsWith('root:') || CIN.startsWith('dir:') ? coRel(f) : (f.disp || f.base);
   const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t('tags.keyTip'), label: f.key }] : [])], 'compact');
   return `
     <div class="tr ex-row">
@@ -121,7 +144,7 @@ function exRow(f, i) {
           undoChip(f.last_undo)}</div>
         <div class="t-sub co-sub">${f.artist ? `<span class="co-artist">${esc(f.artist)}</span>`
           : `<span class="ex-noartist" onclick="exEdit(${i})" title="${esc(t('extras.noArtistTip'))}">${icon('pencil')}${esc(t('extras.noArtist'))}</span>`}<span class="co-sep">·</span>${
-          fileNameHtml((root ? root + '/' : '') + base, { cls: 'co-fn', title: f.path })}${narrow ? `<span class="co-narrow">${narrow}</span>` : ''}</div>
+          fileNameHtml(shown, { cls: 'co-fn', title: f.path })}${narrow ? `<span class="co-narrow">${narrow}</span>` : ''}</div>
       </div>
       <span class="co-key">${f.key ? keyTag(f) : ''}</span>
       <span class="dur">${esc(f.dur)}</span>
@@ -275,19 +298,19 @@ const coHead = () => `<div class="thead ex-head"><span></span><span>${esc(t('col
 function coInCounts(q) {
   const fs = COLL.files.filter(f => coMatches(f, q));
   const n = { '': fs.length };
-  for (const x of [...coLibs(), ...coRoots()]) n[x.id] = fs.filter(f => coIn(f, x.id)).length;
+  for (const x of [...coLibs(), ...coFolders()]) n[x.id] = fs.filter(f => coIn(f, x.id)).length;
   return n;
 }
 function coInButton(q) {
-  const x = [...coLibs(), ...coRoots()].find(e => e.id === CIN);
+  const x = [...coLibs(), ...coFolders()].find(e => e.id === CIN);
   if (!x) return `<button class="co-in" id="co-in" onclick="coInOpen(this)" aria-haspopup="listbox"><span class="lbl">${esc(t('coll.in.label'))}</span>${esc(t('coll.in.all'))}${icon('chevronDown')}</button>`;
   const n = COLL.files.filter(f => coMatches(f, q) && coIn(f)).length;
   return `<span class="co-in on"><button onclick="coInOpen(this)" aria-haspopup="listbox" title="${esc(x.path || x.name)}">${icon(x.ico)}<span class="nm">${esc(x.name)}</span><span class="n">${n}</span></button><button class="x" onclick="CIN='';renderTop()" aria-label="${esc(t('coll.in.clear'))}" title="${esc(t('coll.in.clear'))}">${icon('x')}</button></span>`;
 }
 function coInOpen(anchor) {
   const q = Q.trim().toLowerCase(), counts = coInCounts(q);
-  const libs = coLibs(), roots = COLL.roots.length > 1 ? coRoots() : [];
-  const opt = (x, cls = '') => `<button class="menu-item co-opt${CIN === x.id ? ' checked' : ''}${counts[x.id] ? '' : ' co-none'}${cls}" role="option" aria-selected="${CIN === x.id}" data-id="${esc(x.id)}" data-q="${esc((x.name || '').toLowerCase())}" title="${esc(x.path || x.name)}">${
+  const libs = coLibs(), roots = coFolders();
+  const opt = (x, cls = '') => `<button class="menu-item co-opt${CIN === x.id ? ' checked' : ''}${counts[x.id] ? '' : ' co-none'}${x.sub ? ' co-sub' : ''}${cls}" role="option" aria-selected="${CIN === x.id}" data-id="${esc(x.id)}" data-q="${esc((x.name || '').toLowerCase())}" title="${esc(x.path || x.name)}">${
     x.ico ? icon(x.ico) : '<i class="led"></i>'}<span class="nm">${esc(x.name)}</span><span class="n">${counts[x.id] ? counts[x.id] : esc(t('coll.in.empty'))}</span></button>`;
   const group = (label, xs) => xs.length ? `<div class="co-grp" data-grp><span>${esc(label)}</span><span class="n">${xs.length}</span><i></i></div>${xs.map(x => opt(x)).join('')}` : '';
   const m = showPopover(anchor.closest('.co-in') || anchor, `<div class="co-find search">${icon('search')}<input type="search" placeholder="${esc(t('coll.in.find'))}" aria-label="${esc(t('coll.in.find'))}" spellcheck="false"></div>

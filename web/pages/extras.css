@@ -106,3 +106,6 @@ button.co-in:hover { background: var(--surface); }
 .dest-row:hover .dest-pick { opacity: 1; }
 .dest-row .dest-x { flex-shrink: 0; }
 .pl-dlg { display: flex; flex-wrap: wrap; gap: 8px; }
+/* a subfolder in the "In" list: the folder's path in a quieter colour, so the collection folders above stand out */
+.co-opt.co-sub .nm { color: var(--text-2); }
+.co-opt.co-sub.checked .nm { color: inherit; }

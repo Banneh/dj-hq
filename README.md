@@ -650,6 +650,11 @@ name in front, for example `Deep/Artist - Title.wav` or
 `Vinyl rips/Artist - Title.wav`, so you can see where each one lives. Tags,
 conversion, backups and restore work the same in every folder.
 
+Files in subfolders are listed with their subfolder too, for example
+`2024/Artist - Title.wav`. On the Collection page, **In** lists every folder and
+subfolder that holds files: pick one together with **No playlist** to see the
+files there that match nothing in your playlists.
+
 ### AIFF instead of WAV, and moving a folder
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
