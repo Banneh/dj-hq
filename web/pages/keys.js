@@ -133,16 +133,19 @@ PAGES.keys = {
     if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: th('keys.failed'), text: errHtml(KEYS.err),
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
     const xs = KEYS.files.filter(f => kMatches(f, q) && kState(f, KSTATE));
+    KP.order = xs.map(f => f.path);
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
-    return `<div class="kp-layout">
+    return `<div class="kp-top">
+      <div class="kp-deck-slot" id="kp-mount-deck"></div>
       <section class="kp-list" aria-label="${esc(t('keys.listLabel'))}">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</section>
-      <section class="kp-main" id="kp-mount"></section></div>`;
+    </div><div class="kp-main" id="kp-mount"></div>`;
   },
   after: () => {
-    const mount = $('#kp-mount');
-    if (!mount) return;
+    const mount = $('#kp-mount'), slot = $('#kp-mount-deck');
+    if (!mount || !slot) return;
     mount.appendChild(kpBuild());
+    slot.appendChild(KP.deckEl);
     kpDeck(); kpPaint(); kpWaveFit();
     const sel = document.querySelector('.kp-row.on');
     if (sel && !sel.dataset.seen) { sel.dataset.seen = 1; sel.scrollIntoView({ block: 'nearest' }); }
@@ -196,6 +199,8 @@ function kpBuild() {
         <span class="tnum kp-time" id="kp-time">0:00 / 0:00</span>
         <button class="btn btn-sm" id="kp-loop" title="${esc(t('keys.loopTip'))}">${icon('refresh')}<span>${esc(t('keys.loop'))}</span></button>
         <span class="spacer"></span>
+        <button class="btn btn-sm" id="kp-prev" title="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}${esc(t('keys.prevShort'))}</button>
+        <button class="btn btn-sm" id="kp-next" title="${esc(t('keys.nextTrack'))}">${icon('chevronDown')}${esc(t('keys.nextShort'))}</button>
       </div>
       <div class="kp-compare" id="kp-compare"></div>
     </div>
@@ -230,6 +235,7 @@ function kpBuild() {
     </section>
     <div class="kp-keys-help faint">${t('keys.help')}</div>`;
   KP.el = el;
+  KP.deckEl = el.querySelector('.kp-deck');
   // the keyboard
   const kb = el.querySelector('#kp-kb'), whites = [];
   for (let m = K_LO; m <= K_HI; m++) if (!kIsB(m)) whites.push(m);
@@ -266,12 +272,24 @@ function kpBuild() {
   q('#kp-chords').onclick = e => { const b = e.target.closest('button'); if (b) kpSeq([kpTriad(+b.dataset.d)], 1.2); };
   // the player
   q('#kp-play').onclick = e => { e.currentTarget.blur(); kpToggle(); };
+  q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
   q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
   q('#kp-loop').onclick = () => { const a = kpAudio(); KP.loop = KP.loop || !a ? null : { from: a.currentTime, len: 8 }; kpDeck(); };
   kpWaveEvents(q('#kp-over'), q('#kp-detail'));
   new ResizeObserver(() => kpWaveFit()).observe(q('#kp-wave-box'));
   requestAnimationFrame(() => kpOct(KP.oct, true));
   return el;
+}
+
+/** an element of the deck or of the piano part (the deck is mounted apart, above) */
+const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel));
+/** the previous / next file of the list as it is shown */
+function kpStep(d) {
+  const o = KP.order || [], i = o.indexOf(KSEL), p = o[i < 0 ? 0 : i + d];
+  if (!p) return;
+  kpSelect(p);
+  const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p);
+  if (row) row.scrollIntoView({ block: 'nearest' });
 }
 
 /** the audio element while it plays the chosen file (else null) */
@@ -288,8 +306,8 @@ function kpSeek(secs) {
 /** the head of the deck and the three keys side by side, with the buttons that write one */
 function kpDeck() {
   if (!KP.el) return;
-  const f = kSel(), head = KP.el.querySelector('#kp-head'), cmp = KP.el.querySelector('#kp-compare');
-  const loopBtn = KP.el.querySelector('#kp-loop');
+  const f = kSel(), head = kq('#kp-head'), cmp = kq('#kp-compare');
+  const loopBtn = kq('#kp-loop');
   loopBtn.classList.toggle('on', !!KP.loop);
   if (!f) {
     head.innerHTML = `<div class="kp-title"><b>${esc(t('keys.pickTitle'))}</b><span class="faint">${esc(t('keys.pickText'))}</span></div>`;
@@ -302,7 +320,7 @@ function kpDeck() {
   const pick = kFormat(KP.root, KP.mode), pickK = { pc: KP.root, minor: KP.mode === 'moll' };
   const tagK = kParse(f.key), rbK = f.rb ? kParse(f.rb.key) : null;
   const same = (a, b) => !!a && !!b && a.pc === b.pc && a.minor === b.minor;
-  const cell = (cls, label, body, extra = '') => `<div class="kp-cell ${cls}"><span class="kp-cl">${esc(label)}</span><div class="kp-cv">${body}</div>${extra}</div>`;
+  const cell = (cls, label, body, extra = '') => `<div class="kp-cell ${cls}"><span class="kp-cl">${esc(label)}</span><div class="kp-cv" title="${esc(t('keys.cmp.camelotTip'))}">${body}</div>${extra}</div>`;
   const canW = f.can_write;
   cmp.innerHTML =
     cell('kp-c-tag', t('keys.cmp.tag'), f.key ? kShow(f.key) + (f.key !== f.cam ? `<small class="faint">${esc(f.key)}</small>` : '') : `<span class="faint">${esc(t('keys.cmp.none'))}</span>`)
@@ -316,7 +334,7 @@ function kpDeck() {
 }
 function kpPlayBtn() {
   if (!KP.el) return;
-  const a = kpAudio(), b = KP.el.querySelector('#kp-play');
+  const a = kpAudio(), b = kq('#kp-play');
   const on = !!a && !a.paused, v = on ? 'pause' : 'play';
   if (b.dataset.v !== v) { b.dataset.v = v; b.innerHTML = v === 'pause' ? plIcon('pause') : icon('play'); b.title = t(on ? 'common.pause' : 'player.preview'); }
   b.disabled = !KSEL;
@@ -352,11 +370,11 @@ async function kpWaveLoad(p) {
 function kpWaveFit() {
   if (!KP.el) return;
   for (const id of ['#kp-over', '#kp-detail']) {
-    const c = KP.el.querySelector(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const c = kq(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     if (r.width && (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr))) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
   }
   KP.overImg = null;
-  const msg = KP.el.querySelector('#kp-wave-msg');
+  const msg = kq('#kp-wave-msg');
   msg.textContent = !KSEL ? '' : KP.waveBusy ? t('keys.wave.loading') : KP.wave && KP.wave.error ? t('keys.wave.failed', { msg: KP.wave.error }) : '';
   kpDraw();
 }
@@ -375,7 +393,7 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim) {
 }
 function kpDraw() {
   if (!KP.el) return;
-  const over = KP.el.querySelector('#kp-over'), det = KP.el.querySelector('#kp-detail');
+  const over = kq('#kp-over'), det = kq('#kp-detail');
   const oc = over.getContext('2d'), dc = det.getContext('2d'), W = over.width, H = over.height;
   oc.clearRect(0, 0, W, H); dc.clearRect(0, 0, det.width, det.height);
   const w = KP.wave;
@@ -393,7 +411,7 @@ function kpDraw() {
   kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
-  const s = KP.el.querySelector('#kp-time');
+  const s = kq('#kp-time');
   if (s) s.textContent = `${plTime(at)} / ${plTime(dur)}`;
 }
 function kpWaveEvents(over, det) {
@@ -462,21 +480,28 @@ function kpTone(m, t0, len) {
 function kpRel(v, t0) { t0 = t0 ?? KP.ac.currentTime; if (t0 >= v.end) return; v.g.gain.cancelScheduledValues(t0); v.g.gain.setTargetAtTime(0, t0, .08); v.os.forEach(o => { try { o.stop(t0 + .6); } catch {} }); }
 function kpDown(m) { if (m < K_LO || m > K_HI) return; kpAC(); if (KP.voices[m]) kpRel(KP.voices[m]); KP.voices[m] = kpTone(m); KP.last = m % 12; kpLight(m, true); }
 function kpUp(m) { kpLight(m, false); const v = KP.voices && KP.voices[m]; if (!v) return; delete KP.voices[m]; if (KP.sus) KP.held.push(v); else kpRel(v); }
-function kpSus(on) { KP.sus = on; KP.el && KP.el.querySelector('#kp-sus').classList.toggle('sel', on); if (!on && KP.held) { KP.held.forEach(v => kpRel(v)); KP.held = []; } }
+function kpSus(on) { KP.sus = on; KP.el && kq('#kp-sus').classList.toggle('sel', on); if (!on && KP.held) { KP.held.forEach(v => kpRel(v)); KP.held = []; } }
 function kpDroneOff() {
   if (!KP.drone) return;
   const d = KP.drone; KP.drone = null;
   d.g.gain.setTargetAtTime(0, KP.ac.currentTime, .15); d.os.forEach(o => o.stop(KP.ac.currentTime + 1));
-  KP.el && KP.el.querySelector('#kp-drone').classList.remove('sel');
+  if (d.m != null) kpLight(d.m, false);
+  KP.el && kq('#kp-drone').classList.remove('sel');
 }
+/** the drone: the home note as the piano plays it (same sound, same height as its key), held until turned off */
 function kpDrone() {
   if (KP.drone) return kpDroneOff();
-  const a = kpAC(), g = a.createGain();
-  g.gain.setValueAtTime(0, a.currentTime); g.gain.linearRampToValueAtTime(.16, a.currentTime + .4); g.connect(KP.master);
-  const r = 36 + KP.root;
-  const os = [[r, 1], [r + 12, .6], [r + 19, .25]].map(([m, amp]) => { const o = a.createOscillator(), og = a.createGain(); o.type = 'sine'; o.frequency.value = kpHz(m); og.gain.value = amp; o.connect(og); og.connect(g); o.start(); return o; });
-  KP.drone = { g, os };
-  KP.el.querySelector('#kp-drone').classList.add('sel');
+  const a = kpAC(), m = kpBase(), f = kpHz(m), g = a.createGain(), lp = a.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = Math.max(300, f * 4);
+  g.gain.setValueAtTime(0, a.currentTime); g.gain.linearRampToValueAtTime(.2, a.currentTime + .08);
+  const os = [[1, 1, 'triangle'], [2, .45, 'sine'], [3, .18, 'sine'], [4, .08, 'sine']].map(([h, amp, ty]) => {
+    const o = a.createOscillator(), og = a.createGain(); o.type = ty; o.frequency.value = f * h * (1 + .0004 * h * h); og.gain.value = amp;
+    o.connect(og); og.connect(lp); o.start(); return o;
+  });
+  lp.connect(g); g.connect(KP.master);
+  KP.drone = { g, os, m };
+  kpLight(m, true);
+  kq('#kp-drone').classList.add('sel');
 }
 function kpReDrone() { if (KP.drone) { kpDroneOff(); kpDrone(); } }
 function kpSeq(chs, step, t0) {
@@ -502,10 +527,9 @@ function kpKeyLabel(m) {
   if (pc === 0) s += '<br><small>' + o + '</small>';
   return s;
 }
-function kpFormula(mode) { const s = kSpell(KP.root, mode, kStyle()); return mode === 'dur' ? `${s[0]} <em>(+4)</em> → ${s[2]} <em>(+3)</em> → ${s[4]}` : `${s[0]} <em>(+3)</em> → ${s[2]} <em>(+4)</em> → ${s[4]}`; }
 function kpPaint() {
   if (!KP.el) return;
-  const q = s => KP.el.querySelector(s), n = kNames(), st = kStyle();
+  const q = s => kq(s), n = kNames(), st = kStyle();
   const sc = K_SC[KP.mode].map(i => (i + KP.root) % 12), tri = [sc[2], sc[4]];
   const pcBtn = p => kPc(p) + (n === 'both' && kPc(p, 'pl') !== kPc(p, 'us') ? `<small class="us">${kPc(p, 'us')}</small>` : '');
   q('#kp-roots').innerHTML = [...Array(12).keys()].map(p => `<button class="${p === KP.root ? 'sel' : ''}">${pcBtn(p)}</button>`).join('');
@@ -522,20 +546,22 @@ function kpPaint() {
   const win = q('#kp-win'); win.style.left = wi * wp + '%'; win.style.width = (wj - wi + 1) * wp + '%';
   q('#kp-oct').textContent = 'C' + KP.oct;
   const two = m => n === 'both' ? `${esc(kName(KP.root, m, 'pl'))} <em>· ${esc(kName(KP.root, m, 'us'))}</em>` : esc(kName(KP.root, m));
-  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${kpFormula('dur')}</span>`;
-  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${kpFormula('moll')}</span>`;
+  // each with its mood, its Camelot code and the three notes of its chord
+  const triNotes = m => { const x = kSpell(KP.root, m, st); return `${x[0]} – ${x[2]} – ${x[4]}`; };
+  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${esc(t('keys.mood.dur'))} · ${kCam(KP.root, 'dur')} · <em>${esc(triNotes('dur'))}</em></span>`;
+  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${esc(t('keys.mood.moll'))} · ${kCam(KP.root, 'moll')} · <em>${esc(triNotes('moll'))}</em></span>`;
   q('#kp-dur').classList.toggle('sel', KP.mode === 'dur'); q('#kp-moll').classList.toggle('sel', KP.mode === 'moll');
   const g = kSpell(KP.root, KP.mode, st), gu = kSpell(KP.root, KP.mode, 'us'), steps = KP.mode === 'dur' ? [2, 2, 1, 2, 2, 2, 1] : [2, 1, 2, 2, 1, 2, 2];
   q('#kp-pat').textContent = t('keys.step3.pattern', { key: kName(KP.root, KP.mode), steps: steps.join(' ') });
   q('#kp-gama').innerHTML = g.concat(g[0]).map((x, i) => esc(x) + (i < 7 ? `<span>+${steps[i]}</span>` : '')).join('') + (n === 'both' ? `<div class="gus">US: ${esc(gu.concat(gu[0]).join(' '))}</div>` : '');
-  const deg = KP.mode === 'dur' ? ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] : ['i', 'ii', 'III', 'iv', 'v', 'VI', 'VII'];
-  q('#kp-chords').innerHTML = deg.map((r, d) => { const tr = kpTriad(d), maj = tr[1] - tr[0] === 4, dim = tr[2] - tr[0] === 6;
-    return `<button data-d="${d}">${r}<small>${esc(maj ? g[d] : g[d].toLowerCase() + (dim ? '°' : ''))}</small></button>`; }).join('');
+  // the key's seven chords: the chord's note and its mood (happy, sad, tense)
+  q('#kp-chords').innerHTML = g.map((nm, d) => { const tr = kpTriad(d), maj = tr[1] - tr[0] === 4, dim = tr[2] - tr[0] === 6;
+    return `<button data-d="${d}" title="${esc(t('keys.step3.chordTip'))}">${esc(nm)}<small>${esc(t('keys.mood.' + (dim ? 'dim' : maj ? 'dur' : 'moll')))}</small></button>`; }).join('');
   kpFit();
   kpDeck();
 }
 function kpFit() {
-  const fit = KP.el.querySelector('#kp-fit');
+  const fit = kq('#kp-fit');
   if (!KP.marks.size) { fit.innerHTML = `<li class="faint">${esc(t('keys.marks.none'))}</li>`; return; }
   const rows = [];
   for (const mode of ['dur', 'moll']) for (let r = 0; r < 12; r++) { const s = K_SC[mode].map(i => (i + r) % 12); rows.push({ r, mode, hit: [...KP.marks].filter(p => s.includes(p)).length }); }
@@ -547,7 +573,7 @@ function kpFit() {
 function kpSetRoot(r) { KP.root = (r + 12) % 12; kpReDrone(); kpPaint(); if (!KP.drone) kpTone(kpBase(), undefined, 1.2); }
 function kpOct(o, quiet) {
   KP.oct = Math.max(2, Math.min(4, o)); kpPaint();
-  const el = KP.keys[12 * (KP.oct + 1)], kbs = KP.el.querySelector('#kp-kbs');
+  const el = KP.keys[12 * (KP.oct + 1)], kbs = kq('#kp-kbs');
   if (el && kbs) kbs.scrollTo({ left: el.offsetLeft - 40, behavior: quiet ? 'auto' : 'smooth' });
 }
 async function kpSetNames(n) {
@@ -577,8 +603,8 @@ document.addEventListener('keydown', e => {
   else if (k === '[') kpSetRoot(KP.root - 1);
   else if (k === 'enter' && !onBtn && KP.last != null) kpSetRoot(KP.last);
   else if (k === 'm' && KP.last != null) { KP.marks.add(KP.last); kpPaint(); }
-  else if (k === '1') KP.el.querySelector('#kp-dur').click();
-  else if (k === '2') KP.el.querySelector('#kp-moll').click();
+  else if (k === '1') kq('#kp-dur').click();
+  else if (k === '2') kq('#kp-moll').click();
 });
 document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (KP_DOWN.has(k)) { kpUp(KP_DOWN.get(k)); KP_DOWN.delete(k); } });
 window.addEventListener('blur', () => { KP_DOWN.forEach(m => kpUp(m)); KP_DOWN.clear(); });
