@@ -409,7 +409,13 @@ function undoChip(lu) {
 async function tagOne(key) {
   try {
     const p = await api('/api/tag', { preview: true, only: key });
-    if (!p.writes) return void toast(t('common.tagOne.nothing'));
+    if (!p.writes) {
+      // the Needs tags label was out of date (tags written since, by DJ HQ or another app): show the files as they are now
+      try { DATA = await api('/api/rescan', {}); } catch { /* the toast still says why */ }
+      if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+      render();
+      return void toast(t('common.tagOne.nothing'));
+    }
     if ((p.replaces || []).length) { toast(t('common.tagOne.ask')); return void go('prepare'); }
     const v = await api('/api/tag', { only: key });
     const rep = v.tag_report || {};

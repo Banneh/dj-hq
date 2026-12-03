@@ -113,7 +113,7 @@ I18N.add('en', 'common', {
     prepareHint: 'Tags, cover art and converting for every file of the playlist',
     openLib: 'Open {name} to write its tags',
     done: 'Tags written in the file',
-    nothing: 'This file has nothing to write. Its tags already match, or it belongs to another playlist.',
+    nothing: 'Nothing to write: this file’s tags already match (or it belongs to another playlist). The list now shows it as it is.',
     ask: 'The file has a name of its own in its tags. Prepare asks which one to keep.',
   },
   history: {

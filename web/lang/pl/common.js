@@ -112,7 +112,7 @@ I18N.add('pl', 'common', {
     prepareHint: 'Tagi, okładki i konwersja dla wszystkich plików playlisty',
     openLib: 'Otwórz {name}, żeby zapisać tagi',
     done: 'Zapisano tagi w pliku',
-    nothing: 'W tym pliku nie ma czego zapisać. Tagi już się zgadzają albo plik należy do innej playlisty.',
+    nothing: 'Nie ma czego zapisać: tagi w tym pliku już się zgadzają (albo plik należy do innej playlisty). Lista pokazuje teraz jego aktualny stan.',
     ask: 'Plik ma w tagach własną nazwę. W Przygotowaniu wybierzesz, którą zostawić.',
   },
   history: {

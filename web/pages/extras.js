@@ -362,7 +362,9 @@ function coInOpen(anchor) {
 }
 PAGES.collection = {
   title: () => t('app.nav.collection'),
-  onShow: () => { if (!COLL || COLL.error) loadCollection(); },
+  // the first visit scans; later ones show the last list at once and refresh it quietly (tags, matches and
+  // files may have changed on other pages or in other apps meanwhile)
+  onShow: () => { if (!COLL || COLL.error) loadCollection(); else if (!COLL_BUSY) loadCollection({ quiet: true }); },
   sub: () => {
     if (!COLL) return th('coll.sub.scanning');
     if (COLL.error) return th('coll.sub.failed');
