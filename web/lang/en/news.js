@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_6_0': {
+      i1: '<b>Track analysis, redesigned</b>: the tabs sit beside the title, the list of tracks stays on both tabs with title, artist, key and BPM, and a deck at the top keeps playing in view while you scroll, with where you are on the grid (BAR 24.4) and every shortcut under its ?.',
+      i2: '<b>Key</b>: three cards show the key in the tag, rekordbox’s and yours, with the button that writes it. The piano bar is slimmer, each key shows one note name, and the steps sit in tabs: on “Not sure?” every note you play is marked.',
+      i3: '<b>Grid & cues</b>: hot cue pads with their names, memory cues as a list, labelled Loop / Jump / Quantize, a Grid card with the tempo and where it comes from, and a bar at the bottom that says in one sentence where the cues go.',
+    },
     '3_5_0': {
       i1: '<b>Grid & cues</b>: a new tab in Track analysis. Hot cues A–H and up to 10 memory cues in two banks, loops, descriptions and colours, beat jump from 1 beat to 32 bars, quantize, and an auto loop that turns on when the track loads.',
       i2: '<b>Straight into rekordbox</b>: write the cues into rekordbox’s own database (rekordbox closed, backed up first); only what changed is touched and Undo puts it back exactly. A file that isn’t in rekordbox yet can be added to its collection from here.',

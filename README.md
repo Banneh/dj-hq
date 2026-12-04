@@ -485,19 +485,31 @@ written there), so you can go through the tracks rekordbox analysed and check
 them by ear, or find the key of a file that has none. No music theory needed:
 the page explains each step in plain words.
 
-Choose a track (or step through the list with the arrows): it plays with a big
-waveform (click or drag it; **Loop 8 s** repeats a bit while you listen; the
-waveform can be 3 bands, RGB or blue, like in rekordbox). Below, the piano goes
-to its key:
+The tabs **Key** and **Grid & cues** sit beside the page title; the list of
+tracks (title, artist, key and BPM) stays on the right on both. Its rekordbox
+filters show only when rekordbox's analysis can be read on this computer.
 
-1. **Find the home note**: **Hold note** keeps one piano note sounding under the
+Choose a track: it plays in the **deck** at the top, which stays in view while
+you scroll (the player bar at the bottom steps aside on this page). The deck
+shows the track, its key and BPM, its place in the list (◀ 5 / 10 ▶), a big
+waveform (click or drag it, the wheel zooms; **View** on the waveform chooses 3
+bands, RGB or blue and the cue colours) and where the play head is on the grid
+(BAR 24.4). The **?** in the deck lists every shortcut.
+
+On the **Key** tab three cards show the key in the tag, rekordbox's and the one
+you found on the piano, with the button that writes it. Below, the piano goes
+to the track's key, and the steps sit in tabs, one at a time:
+
+1. **Home note**: **Hold note** keeps one piano note sounding under the
    track; step through the notes until one blends in and sounds calm.
 2. **Happy or sad?**: hear both keys on that note with the track (major or minor).
-3. **The notes of this key**: the 7 notes that fit, and its chords.
+3. **The notes of the key**: the 7 notes that fit, and its chords.
 
-Not sure? Mark the notes that sound right and the page lists the keys that hold
-them all. The **?** beside Names explains note names (C♯ = D♭, why the Polish H
-is the English B). **Write** puts the key into the file's tag (WAV, AIFF, MP3; the
+**Not sure? Mark notes**: on this tab every note you play is marked, and the
+page lists the keys that hold them all. Each piano key shows one note name, the
+others in its tooltip; the computer keyboard's letters show while you play from
+it. The **?** on the piano explains note names (C♯ = D♭, why the Polish H is
+the English B). **Write** puts the key into the file's tag (WAV, AIFF, MP3; the
 audio stays bit-for-bit the same) and Undo puts the old one back. Settings › Keys (Track analysis)
 chooses the format written (Camelot, musical, Open Key), the note names (Polish,
 English, mixed: English letters with Polish sharps and flats, or both) and the
@@ -509,32 +521,33 @@ values.
 
 #### Grid & cues
 
-The **Grid & cues** tab of the same player sets cues and checks the beat grid,
+The **Grid & cues** tab of the same deck sets cues and checks the beat grid,
 the way rekordbox does, and writes them straight into rekordbox:
 
-- **Hot cues A–H** and **memory cues** (up to 10) sit in two banks. An empty pad
-  or place sets a cue where the track plays (Alt+1…8, Alt+M); a set one jumps
-  there. Any cue can be a loop, have a description (shown in rekordbox and on
+- **Hot cues A–H** are eight pads; an empty one sets a cue where the track plays
+  (Alt+1…8), a set one jumps there. **Memory cues** (up to 10) are a list of the
+  ones set, and **+ Memory cue** (Alt+M) adds one. Any cue can be a loop, have a description (shown in rekordbox and on
   the players) and a colour (right-click); one memory loop can be **AUTO**, so
   it turns on by itself when the track loads.
-- **Loop**, **beat jump** (1 beat to 32 bars, Shift+← / Shift+→, the length with
-  Shift+↑ / Shift+↓) and **quantize** snap to the grid.
-- **Grid**: rekordbox's own beat grid (read from its analysis files) with bar
+- **Loop**, **jump** (beat jump 1 beat to 32 bars, Shift+← / Shift+→, the length with
+  Shift+↑ / Shift+↓) and **quantize** are labelled groups and snap to the grid.
+- **Grid**: the card shows the tempo and where the grid comes from, with the
+  metronome; **Correct the grid** opens the tools. rekordbox's own beat grid (read from its analysis files) with bar
   numbers on every "1". Zoom in down to a tenth of a second, and the **beat
   check** strip lays a dozen beats from all over the track side by side: if the
   kick sits on the line in all of them, the grid holds. For a file rekordbox
   hasn't analysed DJ HQ guesses one; **Detect**, **Tap**, the metronome, ÷2 / ×2,
   "here is the 1" and **Narrow / Widen** fix it by hand. DJ HQ also says how far
   its own grid is from rekordbox's; the ear decides which to keep.
-- **Write to rekordbox** puts the cues into rekordbox's database (rekordbox
+- A bar at the bottom says in one sentence where the cues go, with one lit
+  button. **Save in rekordbox** puts the cues into rekordbox's database (rekordbox
   closed; master.db is backed up once a session first). Only what changed is
   touched, and Undo puts every row back as it was. A file that isn't in
   rekordbox yet gets **Add to rekordbox**. **Export XML** writes them as a
   rekordbox XML instead.
 
-The player at the bottom goes through the same list: previous / next
-(Alt+← / Alt+→, the media keys) and its queue as a menu (Alt+↑ or a right-click
-on the bar).
+The deck goes through the same list: previous / next (Alt+← / Alt+→, the media
+keys) and the queue as a menu (Alt+↑).
 
 ### Prepare for player: tags, conversion and rekordbox
 

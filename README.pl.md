@@ -501,20 +501,32 @@ zapisywane), więc możesz przejrzeć utwory przeanalizowane przez rekordboxa i
 sprawdzić je na słuch albo znaleźć klucz pliku, który go nie ma. Nie trzeba znać
 teorii muzyki: każdy krok jest opisany prostymi słowami.
 
-Wybierz utwór (albo przechodź po liście strzałkami): zagra z dużym waveformem
-(kliknij albo przeciągnij; **Pętla 8 s** powtarza fragment, kiedy słuchasz;
-waveform może mieć 3 pasma, RGB albo być niebieski, jak w rekordboxie). Poniżej
-pianino ustawi się na jego klucz:
+Zakładki **Klucz** oraz **Grid i cue** są obok tytułu strony; lista utworów
+(tytuł, wykonawca, klucz i BPM) zostaje po prawej na obu. Jej filtry rekordboxa
+widać tylko wtedy, gdy analizę rekordboxa da się odczytać na tym komputerze.
 
-1. **Znajdź nutę „domową”**: **Trzymaj nutę** gra jedną nutę pianina pod
-   utworem; przechodź po nutach, aż któraś zleje się z muzyką i zabrzmi spokojnie.
+Wybierz utwór: zagra w **decku** u góry, który zostaje na widoku, kiedy
+przewijasz (dolny pasek odtwarzacza na tej stronie się chowa). Deck pokazuje
+utwór, jego klucz i BPM, miejsce na liście (◀ 5 / 10 ▶), duży waveform (kliknij
+albo przeciągnij, kółko przybliża; **Widok** na waveformie wybiera 3 pasma, RGB
+albo niebieski i kolory cue) oraz miejsce głowicy na gridzie (TAKT 24.4). **?**
+w decku pokazuje wszystkie skróty.
+
+Na zakładce **Klucz** trzy karty pokazują klucz z tagu, klucz rekordboxa i ten
+znaleziony na pianinie, z przyciskiem, który go zapisuje. Niżej pianino ustawia
+się na klucz utworu, a kroki są w zakładkach, po jednym naraz:
+
+1. **Dźwięk główny**: **Trzymaj nutę** gra jedną nutę pianina pod utworem;
+   przechodź po nutach, aż któraś zleje się z muzyką i zabrzmi spokojnie.
 2. **Wesoło czy smutno?**: posłuchaj obu kluczy na tej nucie razem z utworem (dur
    albo moll).
-3. **Nuty tego klucza**: 7 pasujących nut i akordy.
+3. **Dźwięki klucza**: 7 pasujących nut i akordy.
 
-Nie wiesz? Oznacz nuty, które dobrze brzmią, a zakładka pokaże klucze, w których
-są wszystkie. **?** obok Nazw wyjaśnia nazwy nut (Cis = Des = C♯, czemu polskie H
-to angielskie B). **Zapisz** wpisuje klucz do tagu pliku (WAV, AIFF, MP3; dźwięk
+**Nie wiesz? Zaznacz dźwięki**: na tej zakładce każda zagrana nuta zostaje
+zaznaczona, a strona pokazuje klucze, w których są wszystkie. Każdy klawisz
+pianina ma jedną nazwę nuty, pozostałe są w podpowiedzi; litery klawiatury
+komputera widać, kiedy na niej grasz. **?** przy pianinie wyjaśnia nazwy nut
+(Cis = Des = C♯, czemu polskie H to angielskie B). **Zapisz** wpisuje klucz do tagu pliku (WAV, AIFF, MP3; dźwięk
 zostaje bit w bit taki sam), a Cofnij przywraca poprzedni. Ustawienia › Klucze
 wybierają zapisywany format (Camelot, muzyczny, Open Key), nazwy nut (polskie,
 angielskie, hybryda: litery angielskie z polskimi krzyżykami i bemolami, albo
@@ -526,32 +538,33 @@ biorą twoje wartości.
 
 #### Grid i cue
 
-Zakładka **Grid i cue** tego samego odtwarzacza ustawia cue i sprawdza grid,
+Zakładka **Grid i cue** tego samego decku ustawia cue i sprawdza grid,
 tak jak rekordbox, i zapisuje je prosto do rekordboxa:
 
-- **Hot cue A–H** i **memory cue** (do 10) są w dwóch bankach. Pusty pad albo
-  miejsce ustawia cue tam, gdzie gra utwór (Alt+1…8, Alt+M); ustawiony skacze
-  do niego. Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
+- **Hot cue A–H** to osiem padów; pusty ustawia cue tam, gdzie gra utwór
+  (Alt+1…8), ustawiony skacze do niego. **Memory cue** (do 10) to lista
+  ustawionych, a **+ Memory cue** (Alt+M) dodaje kolejne. Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
   odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
 - **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
-  Shift+↑ / Shift+↓) i **kwantyzacja** trzymają się gridu.
-- **Grid**: grid samego rekordboxa (z jego plików analizy) z numerami taktów na
+  Shift+↑ / Shift+↓) i **kwantyzacja** to opisane grupy i trzymają się gridu.
+- **Grid**: karta pokazuje tempo i skąd jest grid, z metronomem; **Popraw grid**
+  otwiera narzędzia. Grid samego rekordboxa (z jego plików analizy) z numerami taktów na
   każdym „1”. Zbliżenie do dziesiątej części sekundy, a pasek **kontroli
   beatów** kładzie obok siebie kilkanaście beatów z całego utworu: jeśli stopa
   wszędzie zaczyna się na linii, grid trzyma. Dla pliku, którego rekordbox nie
   przeanalizował, DJ HQ zgaduje grid; **Wykryj**, **Tap**, metronom, ÷2 / ×2,
   „tu jest 1” oraz **Zwęź / Rozszerz** poprawiają go ręcznie. DJ HQ mówi też, jak
   daleko jego grid jest od gridu rekordboxa; to ucho decyduje, który zostaje.
-- **Zapisz w rekordboxie** wpisuje cue do bazy rekordboxa (rekordbox zamknięty;
+- Pasek na dole mówi jednym zdaniem, dokąd trafią cue, i ma jeden podświetlony
+  przycisk. **Zapisz w rekordboxie** wpisuje cue do bazy rekordboxa (rekordbox zamknięty;
   przed pierwszą zmianą w sesji kopia master.db). Zmienia się tylko to, co
   zmieniłeś, a Cofnij przywraca każdy wiersz takim, jaki był. Plik, którego nie
   ma jeszcze w rekordboxie, ma **Dodaj do rekordboxa**. **Eksport XML** zapisuje
   cue jako XML rekordboxa.
 
-Dolny odtwarzacz przechodzi przez tę samą listę: poprzedni / następny
-(Alt+← / Alt+→, klawisze multimedialne) i kolejka jako menu (Alt+↑ albo prawy
-klik na pasku).
+Deck przechodzi przez tę samą listę: poprzedni / następny (Alt+← / Alt+→,
+klawisze multimedialne) i kolejka jako menu (Alt+↑).
 
 ### Przygotuj na odtwarzacz: tagi, konwersja i rekordbox
 

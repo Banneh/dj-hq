@@ -346,10 +346,17 @@ server.ts with the right wrapper (route/idle/direct); new error codes in lang/{e
 README HTTP API table if user-visible.
 
 ## Track analysis page, id `keys` (web/pages/keys.js, keys.css, lang/*/keys.js)
-Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`). Left: list
-from POST /api/keys (filters all|nokey|differ|rb|norb), hidden on the Grid & cues tab; the filtered list is
-handed to the player's queue (`plSetQueue`, `KP.order`). Right: one persistent
-element `KP.el` built once by `kpBuild()` and re-appended into `#kp-mount` on every render (keeps piano state).
+Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
+page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
+Layout `.ka`: work column `.ka-work` (own scroll; sticky deck slot at top) + list aside on the right on both tabs,
+from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; filters all|nokey, plus differ|rb|norb only
+when `KEYS.rb.on` — `kStates`); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
+`kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
+with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards
+`#kp-compare`, piano bar, step tabs `KP.step` 1|2|3|m via `kpSteps`/`kpStepTo`; on step m piano clicks mark notes;
+computer letters shown only while typing, `kpTyping`) and `KP.cueEl` (= `#kc`, filled by `kcRender`: pads, memory
+list, loop/jump/quantize card, grid card with `KC.grid` disclosure, sticky save bar `.kc-save`); `kq(sel)` searches
+all three. Re-appended into the mounts on every render (keeps piano and player state).
 Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a
 rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,

@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_6_0': {
+      i1: '<b>Nowa Analiza utworu</b>: zakładki są obok tytułu, lista utworów zostaje na obu zakładkach z tytułem, wykonawcą, kluczem i BPM, a deck u góry gra na widoku, kiedy przewijasz, i pokazuje miejsce na gridzie (TAKT 24.4) oraz wszystkie skróty pod ?.',
+      i2: '<b>Klucz</b>: trzy karty pokazują klucz z tagu, klucz rekordboxa i Twój, z przyciskiem, który go zapisuje. Pasek pianina jest węższy, każdy klawisz ma jedną nazwę nuty, a kroki są w zakładkach: w „Nie wiesz?” każda zagrana nuta zostaje zaznaczona.',
+      i3: '<b>Grid i cue</b>: pady hot cue z nazwami, memory cue jako lista, opisane grupy Pętla / Skok / Kwantyzacja, karta Grid z tempem i źródłem oraz pasek na dole, który jednym zdaniem mówi, dokąd trafią cue.',
+    },
     '3_5_0': {
       i1: '<b>Grid i cue</b>: nowa zakładka w Analizie utworu. Hot cue A–H i do 10 memory cue w dwóch bankach, pętle, opisy i kolory, beat jump od 1 beatu do 32 taktów, kwantyzacja i pętla AUTO, która włącza się sama po załadowaniu utworu.',
       i2: '<b>Prosto do rekordboxa</b>: cue zapiszesz w bazie samego rekordboxa (rekordbox zamknięty, najpierw kopia zapasowa); zmienia się tylko to, co zmieniłeś, a Cofnij przywraca dokładnie to, co było. Plik, którego nie ma jeszcze w rekordboxie, dodasz stąd do jego kolekcji.',
