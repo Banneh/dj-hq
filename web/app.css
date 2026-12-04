@@ -876,3 +876,6 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .pal-name .led { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
 .pal-card[aria-checked="true"] .pal-name .led { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .pal-desc { font-size: 11.5px; color: var(--text-3); line-height: 1.35; }
+.kb-combo { display: inline-flex; align-items: center; white-space: nowrap; }
+.kb-plus { color: var(--text-3); }
+.kp-keys-help .kb-plus, .kb-modrow .kb-plus { margin: 0 3px; }

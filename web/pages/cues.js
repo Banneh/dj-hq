@@ -510,7 +510,7 @@ function kcRender() {
       <div class="kc-pads">${pads}</div>
     </section>
     <section class="card kc-card kc-p-cue">
-      <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length}</span><span class="spacer"></span>
+      <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length} / ${KC_MEM_MAX}</span><span class="spacer"></span>
         <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} ${kbKbd('cue.memory')}</button></div>
       <div class="kc-mlist">${mems}</div>
     </section>
@@ -743,6 +743,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
       ctx.fillText(label, Math.round(lx) + s / 2, s / 2 + dpr * .5); ctx.textAlign = 'start'; }
     else { const t = (size < 14 ? 4 : 6) * dpr; ctx.beginPath(); ctx.moveTo(px - t, 0); ctx.lineTo(px + t + lw, 0); ctx.lineTo(px + lw / 2, t * 1.3); ctx.fill(); }
   };
+  if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue' && !kpKeyCues()) return;
   for (const c of KC.cues) {
     const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
     if (c.out) {

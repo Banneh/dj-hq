@@ -170,10 +170,11 @@ function kbComboText(c) {
   return [...p.map(kbModName), kbKeyName(code)].join('+');
 }
 const kbText = id => KB_BY_ID[id] && KB_BY_ID[id].mod ? kbGet(id).split('+').map(kbModName).join('+') : kbComboText(kbGet(id));
-/** <kbd>Alt</kbd><kbd>L</kbd>: each part on its own key cap */
-const kbComboKbd = c => c ? c.split('+').map((x, i, a) => `<kbd>${esc(i === a.length - 1 ? kbKeyName(x) : kbModName(x))}</kbd>`).join('') : '';
+/** <kbd>Alt</kbd>+<kbd>L</kbd>: each part on its own key cap, a plus between (reads "Alt+L" as plain text) */
+const KB_PLUS = '<span class="kb-plus">+</span>';
+const kbComboKbd = c => c ? `<span class="kb-combo">${c.split('+').map((x, i, a) => `<kbd>${esc(i === a.length - 1 ? kbKeyName(x) : kbModName(x))}</kbd>`).join(KB_PLUS)}</span>` : '';
 /** a delete modifier's caps: <kbd>Shift</kbd> */
-const kbModKbd = mods => String(mods || '').split('+').filter(Boolean).map(m => `<kbd>${esc(kbModName(m))}</kbd>`).join('');
+const kbModKbd = mods => String(mods || '').split('+').filter(Boolean).map(m => `<kbd>${esc(kbModName(m))}</kbd>`).join(KB_PLUS);
 const kbKbd = id => kbComboKbd(kbGet(id));
 
 /* ---------- changing a key ---------- */

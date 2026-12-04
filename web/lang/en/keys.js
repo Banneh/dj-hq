@@ -166,7 +166,7 @@ I18N.add('en', 'keys', {
   readoutTip: 'Where the play head is on the beat grid (bar.beat), then the time',
   waveHint: 'Click or drag the waveform to move; the wheel zooms.',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out',
-  view: { label: 'View', tip: 'How the waveform and the cues look', cues: 'Cue colours' },
+  view: { label: 'View', tip: 'How the waveform and the cues look', cues: 'Cue colours', keyCues: 'Cues on the Key tab', keyCuesBtn: 'Cues', keyCuesTip: 'Show the hot and memory cues on the waveform of the Key tab too (Grid & cues always shows them)' },
   sync: { off: 'rekordbox: not synced', turnOn: 'Turn on', at: 'rekordbox: copy {time}', none: 'rekordbox: no copy yet', now: 'Sync now' },
   list: { nTracks: { one: '{n} track', other: '{n} tracks' }, 
     show: 'Show',
