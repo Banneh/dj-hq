@@ -34,7 +34,7 @@ I18N.add('pl', 'discover', {
     openPlaylistHint: 'Otwórz playlistę na SoundCloud',
     nothing: 'Jeszcze nic nie gra',
     pressPlay: 'Włącz dowolny utwór poniżej albo naciśnij {space} · {keys}',
-    keys: '<kbd>←</kbd><kbd>→</kbd> 10 s · <kbd>N</kbd><kbd>P</kbd> następny / poprzedni · <kbd>A</kbd> dodaj · <kbd>L</kbd> polub',
+    keys: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> następny / poprzedni · <kbd>{k_dc_add}</kbd> dodaj · <kbd>{k_dc_like}</kbd> polub',
     space: 'Spacja',
     keysTitle: 'Klawisze',
     keysList: {
@@ -120,8 +120,8 @@ I18N.add('pl', 'discover', {
       },
       s2: {
         h: 'Klawisze',
-        t1: '<kbd>Spacja</kbd> odtwarza i wstrzymuje, <kbd>←</kbd> i <kbd>→</kbd> przeskakują o 10 sekund do tyłu lub do przodu, <kbd>N</kbd> i <kbd>P</kbd> przechodzą do następnego lub poprzedniego utworu w kolejce SoundCloud.',
-        t2: '<kbd>A</kbd> dodaje grający utwór do playlisty (albo do twoich polubień, gdy playlista je śledzi), <kbd>L</kbd> dodaje go do polubień albo cofa polubienie.',
+        t1: '<kbd>{k_dc_toggle}</kbd> odtwarza i wstrzymuje, <kbd>{k_dc_back}</kbd> i <kbd>{k_dc_fwd}</kbd> przeskakują o 10 sekund do tyłu lub do przodu, <kbd>{k_dc_next}</kbd> i <kbd>{k_dc_prev}</kbd> przechodzą do następnego lub poprzedniego utworu w kolejce SoundCloud.',
+        t2: '<kbd>{k_dc_add}</kbd> dodaje grający utwór do playlisty (albo do twoich polubień, gdy playlista je śledzi), <kbd>{k_dc_like}</kbd> dodaje go do polubień albo cofa polubienie.',
         t3: 'Działają niezależnie od tego, czy ostatnio kliknięto pasek, czy stronę SoundCloud, chyba że piszesz w polu tekstowym. Działają też na każdej innej stronie, gdy na dole widać pasek odtwarzania.',
       },
       s3: {
@@ -156,6 +156,6 @@ I18N.add('pl', 'discover', {
       name: 'Okładka',
       text: 'Kliknij ją, żeby posłuchać utworu: gra na SoundCloud w DJ HQ, a ty zostajesz na liście. Steruje nim pasek na dole. <b>Otwieranie utworów</b> w Ustawieniach przełącza to na przeglądarkę.',
     },
-    missingTip: 'Kliknij okładkę, żeby najpierw posłuchać utworu bez opuszczania listy. <kbd>N</kbd> i <kbd>P</kbd> odtwarzają potem następny i poprzedni utwór z listy. <b>Odtwórz</b> i <b>Otwórz na Discover</b> są też w menu ⋯ każdego wiersza.',
+    missingTip: 'Kliknij okładkę, żeby najpierw posłuchać utworu bez opuszczania listy. <kbd>{k_dc_next}</kbd> i <kbd>{k_dc_prev}</kbd> odtwarzają potem następny i poprzedni utwór z listy. <b>Odtwórz</b> i <b>Otwórz na Discover</b> są też w menu ⋯ każdego wiersza.',
   },
 });

@@ -60,6 +60,8 @@ export interface ScView {
   show(rect: ScRect, url?: string, play?: boolean): Promise<void>;
   hide(): void;
   setBounds(rect: ScRect): void;
+  /** the key combos Discover handles ('Alt+KeyL', as web/shortcuts.js makes them): forwarded from the SoundCloud page */
+  setKeys(keys: string[]): void;
   navigate(url: string, play?: boolean): void;
   back(): void;
   /** drive the SoundCloud player bar: "toggle" (play/pause), "pause", "next", "prev", "seek" by n seconds or "seekto" second n */
@@ -129,6 +131,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       case "show":   await sc.show(rect(data), data.url ? String(data.url) : undefined, !!data.play); return { ok: true };
       case "hide":   sc.hide(); return { ok: true };
       case "bounds": sc.setBounds(rect(data)); return { ok: true };
+      case "keys":   sc.setKeys(Array.isArray(data.keys) ? data.keys.filter((k: unknown) => typeof k === "string" && /^[A-Za-z0-9+]{1,40}$/.test(k)).slice(0, 20) : []); return { ok: true };
       case "nav": {
         if (data.action === "back") sc.back();
         else if (data.action === "signin") sc.navigate("https://soundcloud.com/signin");

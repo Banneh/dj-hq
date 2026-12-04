@@ -36,7 +36,7 @@ I18N.add('en', 'discover', {
     openPlaylistHint: 'Open the playlist on SoundCloud',
     nothing: 'Nothing playing yet',
     pressPlay: 'Press play on any track below, or {space} · {keys}',
-    keys: '<kbd>←</kbd><kbd>→</kbd> 10 s · <kbd>N</kbd><kbd>P</kbd> next / previous · <kbd>A</kbd> add · <kbd>L</kbd> like',
+    keys: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> next / previous · <kbd>{k_dc_add}</kbd> add · <kbd>{k_dc_like}</kbd> like',
     space: 'Space',
     keysTitle: 'Keys',
     keysList: {
@@ -122,8 +122,8 @@ I18N.add('en', 'discover', {
       },
       s2: {
         h: 'Keys',
-        t1: '<kbd>Space</kbd> plays and pauses, <kbd>←</kbd> and <kbd>→</kbd> jump 10 seconds back or forward, <kbd>N</kbd> and <kbd>P</kbd> go to the next or previous track in SoundCloud’s queue.',
-        t2: '<kbd>A</kbd> adds the playing track to the playlist (to your Likes when the playlist follows them), <kbd>L</kbd> likes or unlikes it.',
+        t1: '<kbd>{k_dc_toggle}</kbd> plays and pauses, <kbd>{k_dc_back}</kbd> and <kbd>{k_dc_fwd}</kbd> jump 10 seconds back or forward, <kbd>{k_dc_next}</kbd> and <kbd>{k_dc_prev}</kbd> go to the next or previous track in SoundCloud’s queue.',
+        t2: '<kbd>{k_dc_add}</kbd> adds the playing track to the playlist (to your Likes when the playlist follows them), <kbd>{k_dc_like}</kbd> likes or unlikes it.',
         t3: 'They work whether you last clicked the bar or the SoundCloud page, unless you are typing in a field. They also work on every other page while the bar at the bottom is up.',
       },
       s3: {
@@ -158,6 +158,6 @@ I18N.add('en', 'discover', {
       name: 'Artwork',
       text: 'Click it to hear the track: it plays on SoundCloud inside DJ HQ while you stay on the list. The bar at the bottom controls it. <b>Opening tracks</b> in Settings switches that to your browser.',
     },
-    missingTip: 'Click a cover to hear the track first, without leaving the list. <kbd>N</kbd> and <kbd>P</kbd> then play the next and the previous track of the list. <b>Play</b> and <b>Open on Discover</b> sit in every row’s ⋯ menu as well.',
+    missingTip: 'Click a cover to hear the track first, without leaving the list. <kbd>{k_dc_next}</kbd> and <kbd>{k_dc_prev}</kbd> then play the next and the previous track of the list. <b>Play</b> and <b>Open on Discover</b> sit in every row’s ⋯ menu as well.',
   },
 });

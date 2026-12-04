@@ -641,30 +641,29 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   }
 }
 
-/* ---------- keys: with Shift / Alt (Option), so the piano keeps the letters ---------- */
+/* ---------- keys (shortcuts.js, cue.*; by default with Shift / Alt (Option), so the piano keeps the letters) ---------- */
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KSEL || e.metaKey || e.ctrlKey || e.isComposing || !(e.altKey || e.shiftKey)) return;
+  if (PAGE !== 'keys' || !KSEL || e.metaKey || e.ctrlKey || e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  const c = e.code, digit = /^Digit([1-8])$/.exec(c);
-  let done = true;
-  if (e.shiftKey && !e.altKey && c === 'ArrowLeft') kcJump(-1);
-  else if (e.shiftKey && !e.altKey && c === 'ArrowRight') kcJump(1);
-  else if (e.shiftKey && !e.altKey && c === 'ArrowUp') kcJumpSize(1);
-  else if (e.shiftKey && !e.altKey && c === 'ArrowDown') kcJumpSize(-1);
-  else if (e.shiftKey && !e.altKey && c === 'BracketRight') kcJumpSize(1);
-  else if (e.shiftKey && !e.altKey && c === 'BracketLeft') kcJumpSize(-1);
-  else if (e.altKey && digit) { if (e.repeat) return; e.shiftKey ? kcDelHot(+digit[1] - 1) : kcHot(+digit[1] - 1); }
-  else if (e.altKey && !e.shiftKey && c === 'KeyM') kcMemory();
-  else if (e.altKey && !e.shiftKey && c === 'KeyL') { if (!e.repeat) kcLoop(); }
-  else if (e.altKey && !e.shiftKey && c === 'BracketLeft') kcLoopSize(-1);
-  else if (e.altKey && !e.shiftKey && c === 'BracketRight') kcLoopSize(1);
-  else if (e.altKey && !e.shiftKey && c === 'KeyQ') { KC.quant = !KC.quant; kcRender(); }
-  else if (e.altKey && !e.shiftKey && c === 'KeyT') { if (!e.repeat) kcTap(); }
-  else if (e.altKey && !e.shiftKey && c === 'KeyK') { KC.metro = !KC.metro; kcRender(); }
-  else if (e.altKey && !e.shiftKey && c === 'Minus') kpZoom(1);
-  else if (e.altKey && !e.shiftKey && c === 'Equal') kpZoom(-1);
-  else done = false;
-  if (done) { e.preventDefault(); e.stopPropagation(); }
+  const digit = e.altKey && /^Digit([1-8])$/.exec(e.code), id = digit ? '' : kbFind(e, 'cue.');
+  if (!digit && !id) return;
+  e.preventDefault(); e.stopPropagation();
+  if (digit) { if (!e.repeat) e.shiftKey ? kcDelHot(+digit[1] - 1) : kcHot(+digit[1] - 1); return; }   // hot cues A–H: fixed
+  switch (id) {
+    case 'cue.jumpBack': kcJump(-1); break;
+    case 'cue.jumpFwd': kcJump(1); break;
+    case 'cue.jumpMore': kcJumpSize(1); break;
+    case 'cue.jumpLess': kcJumpSize(-1); break;
+    case 'cue.memory': kcMemory(); break;
+    case 'cue.loop': if (!e.repeat) kcLoop(); break;
+    case 'cue.loopLess': kcLoopSize(-1); break;
+    case 'cue.loopMore': kcLoopSize(1); break;
+    case 'cue.quant': KC.quant = !KC.quant; kcRender(); break;
+    case 'cue.tap': if (!e.repeat) kcTap(); break;
+    case 'cue.metro': KC.metro = !KC.metro; kcRender(); break;
+    case 'cue.zoomOut': kpZoom(1); break;
+    case 'cue.zoomIn': kpZoom(-1); break;
+  }
 }, true);

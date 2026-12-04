@@ -200,12 +200,21 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-fit-all { grid-column: 1 / -1; font-size: 13px; }
 
 /* popovers: the shortcuts (the deck's ?) and why notes have different names */
-.kp-helppop, .kp-ninfopop { max-width: min(560px, 90vw); }
+.kp-ninfopop { max-width: min(560px, 90vw); }
+.menu.popover.kp-helppop { width: min(740px, 94vw); max-width: none; max-height: calc(100vh - 120px); overflow-y: auto; }
 .kp-help { padding: 10px 12px; }
-.kp-help-h { display: block; margin-bottom: 8px; font-size: 13px; }
-.kp-keys-help { font-size: 12px; columns: 2 220px; color: var(--text-2); }
-.kp-keys-help div { break-inside: avoid; margin-bottom: 3px; }
-.kp-keys-help b { color: var(--text); display: inline-block; min-width: 5.5em; font-family: var(--mono); font-size: 11.5px; }
+.kp-help-h { display: block; margin-bottom: 10px; font-size: 13px; }
+/* the ? list: three groups in two columns, each key on its own cap */
+.kp-help-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
+@media (max-width: 760px) { .kp-help-cols { grid-template-columns: minmax(0, 1fr); } }
+.kp-keys-help section + section { margin-top: 14px; }
+.kp-keys-help h5 { margin: 0 0 6px; padding-bottom: 5px; border-bottom: 1px solid var(--line); font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.kp-keys-help dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--text-2); }
+.kp-keys-help dt { display: flex; gap: 3px; white-space: nowrap; }
+.kp-keys-help .kp-notes-row { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.kp-keys-help .kp-notes-row span { display: flex; flex-wrap: wrap; gap: 3px; }
+.kp-keys-help dd { margin: 0; line-height: 1.3; }
+.kp-keys-help kbd { display: inline-block; min-width: 20px; padding: 3px 5px; border-radius: 5px; text-align: center; font: 600 11px/1 var(--mono); color: var(--text); background: var(--surface-2); border: 1px solid var(--line-2); box-shadow: 0 1px 0 var(--line-2); }
 .kp-ninfo { padding: 10px 14px; font-size: 13px; line-height: 1.5; color: var(--text-2); max-width: 460px; }
 .kp-ninfo b { color: var(--text); }
 .kp-ninfo p { margin: 10px 0 0; }

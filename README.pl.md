@@ -724,7 +724,20 @@ między innymi: konto SoundCloud zalogowane na Discover (wylogowanie
 i przełącznik, który dodaje do polubień każdy dodany utwór), gdzie otwierają
 się utwory (Discover albo przeglądarka) oraz przenoszenie i kopia konfiguracji
 (**Eksportuj konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak
-często sprawdzana jest playlista, wygląd, język i aktualizacje.
+często sprawdzana jest playlista, wygląd, język, skróty klawiszowe
+i aktualizacje.
+
+**Skróty klawiszowe.** **Zmień skróty…** otwiera wszystkie klawisze, które
+możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, Discover
+oraz pianino i cue w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy,
+sam albo z Shift lub Alt; Esc anuluje. Na górze jest pianino z literą na każdym
+klawiszu: kliknij klawisz pianina i naciśnij literę, która ma go grać. Klawisz,
+który ma już inna akcja, zamienia się z nią, a taki, którego nie da się
+zamienić (nuty nie zagrasz z Alt), zostaje odrzucony z wyjaśnieniem dlaczego.
+Hot cue A–H (Alt+1…8) są stałe. Każdy klawisz ma własny przycisk cofnięcia,
+a **Przywróć wszystkie domyślne** przywraca klawisze, z którymi przyszedł DJ HQ.
+Wszystkie podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz,
+a **?** w Analizie utworu wypisuje je w grupach.
 
 **Język.** DJ HQ działa po angielsku i po polsku. Przy ustawieniu
 **Automatycznie** aplikacja używa języka twojego komputera: po polsku

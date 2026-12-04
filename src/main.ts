@@ -143,7 +143,7 @@ function scEnsure(): WebContentsView {
   // player keys pressed while the SoundCloud page has the focus: a small listener in the page
   // reports them through the console (the view is sandboxed, with no preload), and they are
   // handed to the UI's dcKey(), the same place that handles keys pressed on the app's own page
-  wc.on("dom-ready", () => { scEval(SC_KEYS_JS); });
+  wc.on("dom-ready", () => { scEval(SC_KEYS_JS()); });
   // a track page opened (in the frame of the new page too): its release card may hold a link
   wc.on("did-navigate", scCardWatch);
   wc.on("did-navigate-in-page", scCardWatch);
@@ -373,18 +373,22 @@ function scCardWatch() {
   setTimeout(step, 1000);
 }
 
-/** keys the Discover page handles (see DC_KEYS in web/pages/discover.js): forwarded from the
- *  SoundCloud page when the focus is there and nothing is being typed; SoundCloud's own
- *  shortcuts (Shift+…) and everything else stay with the page */
-const SC_KEYS_JS = `(() => {
+/** keys the Discover page handles (dc.* in web/shortcuts.js, sent through setKeys): forwarded from
+ *  the SoundCloud page when the focus is there and nothing is being typed; everything else stays with
+ *  the page. A key is a combo as shortcuts.js makes it: 'Alt+Shift+KeyL' (e.code, Alt and Shift only) */
+let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "KeyL"];
+const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify(scKeys)});`;
+const SC_KEYS_JS = () => `(() => {
+  ${scKeysSetJs()}
   if (window.__djhqKeys) return; window.__djhqKeys = true;
-  const KEYS = new Set([' ', 'ArrowLeft', 'ArrowRight', 'n', 'N', 'p', 'P', 'a', 'A', 'l', 'L']);
   document.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !KEYS.has(e.key)) return;
+    if (e.isComposing || e.metaKey || e.ctrlKey || !e.code) return;
+    const combo = (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + e.code;
+    if (!window.__djhqKeySet.has(combo)) return;
     const el = document.activeElement, tag = el ? el.tagName : '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
     e.preventDefault(); e.stopPropagation();
-    console.log('djhq:key:' + e.key);
+    console.log('djhq:key:' + combo);
   }, true);
 })()`;
 /** the player bar at the bottom of soundcloud.com, driven from outside: play/pause, the
@@ -468,6 +472,7 @@ const sc: ScView = {
     if (win && scView && scShown) { win.contentView.removeChildView(scView); scShown = false; }
   },
   setBounds(rect: ScRect) { if (scView && scShown) { scView.setBounds(rect); scFit(scView, rect.width); } },
+  setKeys(keys: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); },
   navigate(url: string, play?: boolean) { scGo(scEnsure(), url, play); },
   back() { const h = scView?.webContents.navigationHistory; if (h && h.canGoBack()) h.goBack(); },
   async player(action: string, n?: number) {

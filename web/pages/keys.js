@@ -23,7 +23,6 @@ const K_WH = { pl: ['C', '', 'D', '', 'E', 'F', '', 'G', '', 'A', '', 'H'], us: 
 const K_SH = { pl: ['', 'Cis', '', 'Dis', '', '', 'Fis', '', 'Gis', '', 'Ais', ''], us: ['', 'C♯', '', 'D♯', '', '', 'F♯', '', 'G♯', '', 'A♯', ''] };
 const K_FL = { pl: ['', 'Des', '', 'Es', '', '', 'Ges', '', 'As', '', 'B', ''], us: ['', 'D♭', '', 'E♭', '', '', 'G♭', '', 'A♭', '', 'B♭', ''],
   hy: ['', 'Des', '', 'Es', '', '', 'Ges', '', 'As', '', 'Bes', ''] };
-const K_MAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16, "'": 17 };
 const K_LO = 36, K_HI = 84;
 const kIsB = m => [1, 3, 6, 8, 10].includes(m % 12);
 
@@ -244,7 +243,7 @@ function kpBuild() {
         <span class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></span>
         <button class="btn btn-sm btn-icon btn-ghost" id="kp-ninfo-b" title="${esc(t('keys.ninfo.btn'))}" aria-label="${esc(t('keys.ninfo.btn'))}" aria-haspopup="dialog">${icon('help')}</button>
       </div>
-      <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb" title="${esc(t('keys.piano.kbTip'))}"><div class="kp-win" id="kp-win"></div></div></div>
+      <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb" title="${esc(t('keys.piano.kbTip', kpLetters()))}"><div class="kp-win" id="kp-win"></div></div></div>
     </section>
     <section class="card kp-steps" aria-label="${esc(t('keys.steps.label'))}">
       <div class="kp-stabs" role="tablist" id="kp-stabs"></div>
@@ -345,8 +344,32 @@ function kpViewMenu(anchor) {
   ]);
 }
 /** the keys of the page, both tabs, in a popover from the deck's ? */
+/** the piano's letters as they are set now: the white keys' and the black keys' */
+function kpLetters() {
+  const black = [1, 3, 6, 8, 10, 13, 15], all = [...Array(18).keys()];
+  return { white: all.filter(i => !black.includes(i)).map(i => kbText('note.' + i)).join(' '), black: black.map(i => kbText('note.' + i)).join(' ') };
+}
+/** the ? list: every key of the page as set now (shortcuts.js), in three groups, each key on its own cap */
+function kpHelpHtml() {
+  const black = [1, 3, 6, 8, 10, 13, 15], all = [...Array(18).keys()];
+  const caps = ids => ids.map(kbKbd).join('');
+  const row = (keys, what) => `<dt>${keys}</dt><dd>${what}</dd>`;
+  const act = id => row(kbKbd(id), esc(t('shortcuts.act.' + id)));
+  const group = (title, rows) => `<section><h5>${esc(title)}</h5><dl>${rows.join('')}</dl></section>`;
+  const piano = group(t('shortcuts.help.piano'), [
+    `<div class="kp-notes-row">${esc(t('keys.helpWhite'))}<span>${caps(all.filter(i => !black.includes(i)).map(i => 'note.' + i))}</span></div>`,
+    `<div class="kp-notes-row">${esc(t('keys.helpBlack'))}<span>${caps(black.map(i => 'note.' + i))}</span></div>`,
+    ...['piano.octDown', 'piano.octUp', 'piano.sustain', 'piano.drone', 'piano.rootPrev', 'piano.rootNext', 'piano.rootLast', 'piano.mark', 'piano.dur', 'piano.moll'].map(act)]);
+  const player = group(t('shortcuts.help.player'), ['player.toggle', 'player.back', 'player.fwd'].map(act));
+  const cue = group(t('shortcuts.help.cue'), [
+    row('<kbd>Alt</kbd><kbd>1…8</kbd>', esc(t('shortcuts.help.hot'))),
+    row('<kbd>Alt</kbd><kbd>Shift</kbd><kbd>1…8</kbd>', esc(t('shortcuts.help.hotDel'))),
+    ...['cue.memory', 'cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
+  return `<div class="kp-help-cols"><div>${piano}${player}</div><div>${cue}</div></div>`
+    + `<button class="btn btn-sm kp-help-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`;
+}
 function kpHelp(anchor) {
-  showPopover(anchor, `<div class="kp-help"><b class="kp-help-h">${esc(t('keys.helpTitle'))}</b><div class="kp-keys-help">${t('keys.help')}</div></div>`, { align: 'right', cls: 'kp-helppop' });
+  showPopover(anchor, `<div class="kp-help"><b class="kp-help-h">${esc(t('keys.helpTitle'))}</b><div class="kp-keys-help">${kpHelpHtml()}</div></div>`, { align: 'right', cls: 'kp-helppop' });
 }
 /** why notes have different names, and where to choose them (Settings › Keys) */
 function kpNamesInfo(anchor) {
@@ -733,8 +756,8 @@ function kpPaint() {
     e.querySelector('.k').innerHTML = kpKeyLabel(m);
     e.title = kpKeyTip(m);
     e.classList.toggle('in', sc.includes(pc)); e.classList.toggle('root', pc === KP.root); e.classList.toggle('tri', tri.includes(pc)); e.classList.toggle('mk', KP.marks.has(pc));
-    const off = m - 12 * (KP.oct + 1), key = Object.keys(K_MAP).find(k => K_MAP[k] === off), l = e.querySelector('.l');
-    l.textContent = key ? key.toUpperCase() : '';
+    const off = m - 12 * (KP.oct + 1);
+    e.querySelector('.l').textContent = off >= 0 && off < 18 ? kbText('note.' + off) : '';   // the computer key that plays it (shortcuts.js)
   }
   const wp = 100 / KP.whites.length, lo = 12 * (KP.oct + 1), wi = KP.whites.indexOf(lo), wj = KP.whites.indexOf(Math.min(K_HI, lo + 17));
   const win = q('#kp-win'); win.style.left = wi * wp + '%'; win.style.width = (wj - wi + 1) * wp + '%';
@@ -742,8 +765,8 @@ function kpPaint() {
   const two = m => n === 'both' ? `${esc(kName(KP.root, m, 'pl'))} <em>· ${esc(kName(KP.root, m, 'us'))}</em>` : esc(kName(KP.root, m));
   // each with its mood, its Camelot code and the three notes of its chord
   const triNotes = m => { const x = kSpell(KP.root, m, st); return `${x[0]} – ${x[2]} – ${x[4]}`; };
-  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${esc(t('keys.mood.dur'))} · ${kCam(KP.root, 'dur')} · <em>${esc(triNotes('dur'))}</em></span><kbd>1</kbd>`;
-  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${esc(t('keys.mood.moll'))} · ${kCam(KP.root, 'moll')} · <em>${esc(triNotes('moll'))}</em></span><kbd>2</kbd>`;
+  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${esc(t('keys.mood.dur'))} · ${kCam(KP.root, 'dur')} · <em>${esc(triNotes('dur'))}</em></span>${kbKbd('piano.dur')}`;
+  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${esc(t('keys.mood.moll'))} · ${kCam(KP.root, 'moll')} · <em>${esc(triNotes('moll'))}</em></span>${kbKbd('piano.moll')}`;
   q('#kp-dur').classList.toggle('sel', KP.mode === 'dur'); q('#kp-moll').classList.toggle('sel', KP.mode === 'moll');
   const g = kSpell(KP.root, KP.mode, st), gu = kSpell(KP.root, KP.mode, 'us'), steps = KP.mode === 'dur' ? [2, 2, 1, 2, 2, 2, 1] : [2, 1, 2, 2, 1, 2, 2];
   q('#kp-pat').textContent = t('keys.step3.pattern', { key: kName(KP.root, KP.mode), steps: steps.join(' ') });
@@ -780,29 +803,34 @@ function kpTyping() {
   clearTimeout(KP.typeT); KP.typeT = setTimeout(() => kb.classList.remove('typing'), 4000);
 }
 
-/* keys while the page is shown: the piano (A … ', W E T Y U O P), Z / X octave, Tab sustain,
-   Q drone, [ ] prima, Enter: the last note is the prima, M marks it, 1 / 2 dur / moll.
-   Space and ← → stay the player's (player.js). */
+/* keys while the page is shown (shortcuts.js; by default): the piano (A … ', W E T Y U O P), Z / X octave,
+   Tab sustain, Q drone, [ ] prima, Enter: the last note is the prima, M marks it, 1 / 2 dur / moll.
+   Space and ← → stay the player's (player.js). A held note is known by its physical key (e.code). */
 const KP_DOWN = new Map();
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KP.el || KP.tab === 'cue' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (PAGE !== 'keys' || !KP.el || KP.tab === 'cue' || e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  const k = e.key.toLowerCase();
-  if (k in K_MAP) { e.preventDefault(); if (KP_DOWN.has(k)) return; const m = 12 * (KP.oct + 1) + K_MAP[k]; KP_DOWN.set(k, m); kpDown(m); kpTyping(); return; }
-  if (e.repeat) return;
-  const onBtn = tg === 'BUTTON';
-  if (k === 'z') { kpOct(KP.oct - 1); kpTyping(); }
-  else if (k === 'x') { kpOct(KP.oct + 1); kpTyping(); }
-  else if (k === 'tab') { e.preventDefault(); kpSus(!KP.sus); }
-  else if (k === 'q') kpDrone();
-  else if (k === ']') kpSetRoot(KP.root + 1);
-  else if (k === '[') kpSetRoot(KP.root - 1);
-  else if (k === 'enter' && !onBtn && KP.last != null) kpSetRoot(KP.last);
-  else if (k === 'm' && KP.last != null) { KP.marks.add(KP.last); kpPaint(); }
-  else if (k === '1') kq('#kp-dur').click();
-  else if (k === '2') kq('#kp-moll').click();
+  const n = kbNote(e);
+  if (n >= 0) { e.preventDefault(); if (KP_DOWN.has(e.code)) return; const m = 12 * (KP.oct + 1) + n; KP_DOWN.set(e.code, m); kpDown(m); kpTyping(); return; }
+  const id = kbFind(e, 'piano.');
+  if (!id || e.repeat) return;
+  if (id === 'piano.rootLast' && (tg === 'BUTTON' || KP.last == null)) return;   // Enter on a button presses the button
+  if (id === 'piano.mark' && KP.last == null) return;
+  e.preventDefault();
+  switch (id) {
+    case 'piano.octDown': kpOct(KP.oct - 1); kpTyping(); break;
+    case 'piano.octUp': kpOct(KP.oct + 1); kpTyping(); break;
+    case 'piano.sustain': kpSus(!KP.sus); break;
+    case 'piano.drone': kpDrone(); break;
+    case 'piano.rootNext': kpSetRoot(KP.root + 1); break;
+    case 'piano.rootPrev': kpSetRoot(KP.root - 1); break;
+    case 'piano.rootLast': kpSetRoot(KP.last); break;
+    case 'piano.mark': KP.marks.add(KP.last); kpPaint(); break;
+    case 'piano.dur': kq('#kp-dur').click(); break;
+    case 'piano.moll': kq('#kp-moll').click(); break;
+  }
 });
-document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (KP_DOWN.has(k)) { kpUp(KP_DOWN.get(k)); KP_DOWN.delete(k); } });
+document.addEventListener('keyup', e => { if (KP_DOWN.has(e.code)) { kpUp(KP_DOWN.get(e.code)); KP_DOWN.delete(e.code); } });
 window.addEventListener('blur', () => { KP_DOWN.forEach(m => kpUp(m)); KP_DOWN.clear(); });

@@ -699,7 +699,20 @@ playlist…**. **Integrations**, among others: the SoundCloud account signed in
 on Discover (sign out, and the switch that likes every track you add), where
 tracks open (Discover or your browser), and moving or backing up your setup
 (**Export configuration…** and **Import configuration…**). **Application**:
-how often the playlist is checked, appearance, language, and updates.
+how often the playlist is checked, appearance, language, keyboard shortcuts,
+and updates.
+
+**Keyboard shortcuts.** **Change shortcuts…** opens every key you can change:
+the player and its queue, search and the Guide, Discover, and the piano and the
+cues on Track analysis. Click a key, then press the new one, on its own or with
+Shift or Alt; Esc cancels. At the top is a piano with a letter on each key:
+click a key of the piano and press the letter that should play it. A key that
+another action already has swaps with it, and a key that would clash in a way
+that can't be swapped (a note can't be played with Alt) is refused with a word
+on why. Hot cues A–H (Alt+1…8) stay fixed. Each key has its own undo button,
+and **Restore all defaults** brings back the keys DJ HQ came with. Every hint
+in the app shows the keys as you set them, and the **?** on Track analysis
+lists them in groups.
 
 **Language.** DJ HQ comes in English and Polish. On **Automatic** it follows
 your computer's language: Polish on a Polish system, English on any other.
@@ -974,6 +987,7 @@ npm run dist        # build installers locally into release/
 | `web/tour.js` · `web/demo.js` | the guided tour and its sample data |
 | `web/news.js` | What's new: the list of versions and the dialog after an update; the texts are in `web/lang/*/news.js` |
 | `web/guide.js` | the Guide panel behind the ? button, one entry per page |
+| `web/shortcuts.js` | keyboard shortcuts: every changeable key, its default, yours (`PREFS.keys`), matching a keydown, and the editor in Settings |
 | `web/pages/setup.js` | the "Before we start" screen shown once after the first playlist |
 | `web/player.js` | the preview player |
 | `src/bandcamp.ts` | the Bandcamp search: artist pages first, then the title, over plain HTTP |

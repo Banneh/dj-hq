@@ -111,9 +111,9 @@ function closeGuide(instant) {
   ov.classList.remove('show');
   setTimeout(() => ov.remove(), 200);
 }
-/* ? anywhere outside a text field opens the guide for the page you are on */
+/* ? (app.guide) anywhere outside a text field opens the guide for the page you are on */
 document.addEventListener('keydown', e => {
-  if (e.key !== '?' || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) || document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
+  if (!kbIs(e, 'app.guide') || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) || document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
   if (!DATA || !DATA.ready || !(DATA.libraries || []).length || (typeof SETUP !== 'undefined' && SETUP)) return;
   e.preventDefault();
   GUIDE ? closeGuide() : openGuide();

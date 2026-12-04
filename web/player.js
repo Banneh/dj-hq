@@ -270,22 +270,21 @@ function plSync() {
     el.title = t(on ? 'common.pause' : 'player.preview');
   });
 }
-/* the queue's keys, on every page: Alt+← / Alt+→ previous / next track, Alt+↑ the queue */
+/* the queue's keys, on every page (shortcuts.js; Alt+← / Alt+→ previous / next track, Alt+↑ the queue) */
 document.addEventListener('keydown', e => {
-  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing || $('#player').hidden) return;
-  const k = e.key; if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'ArrowUp') return;
+  const id = kbFind(e, 'queue.');
+  if (!id || e.isComposing || $('#player').hidden) return;
   const el = document.activeElement, tag = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  if (k === 'ArrowUp') { if (!plQueue()) return; e.preventDefault(); plQueueMenu(); return; }
+  if (id === 'queue.menu') { if (!plQueue()) return; e.preventDefault(); plQueueMenu(); return; }
   if (PLAYER.path && !plQueue()) return;
-  e.preventDefault(); e.stopPropagation(); plStep(k === 'ArrowLeft' ? -1 : 1);
+  e.preventDefault(); e.stopPropagation(); plStep(id === 'queue.prev' ? -1 : 1);
 }, true);
-/* keys for a file in the bar: Space plays / pauses, ← → jump 10 s (SoundCloud's keys are in pages/discover.js) */
+/* keys for a file in the bar: Space plays / pauses, ← → jump 10 s (shortcuts.js; SoundCloud's keys are in pages/discover.js) */
 document.addEventListener('keydown', e => {
-  const seek = e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0;
-  if ((e.key !== ' ' && !seek) || !PLAYER.path || $('#player').hidden) return;
-  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  const id = kbFind(e, 'player.'), seek = id === 'player.back' ? -10 : id === 'player.fwd' ? 10 : 0;
+  if (!id || !PLAYER.path || $('#player').hidden || e.isComposing) return;
   const el = document.activeElement, tag = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
   if (seek) {

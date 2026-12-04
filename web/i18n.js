@@ -157,6 +157,8 @@ function i18nPick(key, n) {
 }
 function i18nVar(vars, k, html) {
   const v = vars[k];
+  // {k_cue_loop}: the key of an action, as it is set now (shortcuts.js)
+  if (v === undefined && /^k_\w+_\w+$/.test(k) && typeof kbText === 'function') { const s = kbText(k.slice(2).replace('_', '.')); return html ? I18N_ESC(s) : s; }
   if (v === undefined || v === null) return '';
   if (I18N.isRaw(v)) return html ? v.html : I18N_TEXT(v.html);
   return html ? I18N_ESC(v) : String(v);

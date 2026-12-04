@@ -107,6 +107,10 @@ web/index.html     loads css, i18n.js, every lang/en then lang/pl file, app.js, 
 web/app.js         shell: DATA, PAGES, NAV, go(), api(), toast, menus/dialogs, queue, history/Undo, theme
 web/i18n.js        I18N runtime; web/lang/{en,pl}/<area>.js strings
 web/player.js      preview player bar
+web/shortcuts.js   keyboard shortcuts: KB_DEF (id, default combo 'Alt+Shift+KeyL' = mods + e.code, ctx), user keys in
+                   PREFS.keys, kbIs/kbFind/kbNote for handlers, kbText/kbKbd for hints ({k_cue_loop} in any dictionary
+                   string), the Settings editor (piano for note letters, swap on clash); Discover's keys go to the
+                   SoundCloud page via POST /api/sc/keys → ScView.setKeys (main.ts). New key? add it to KB_DEF, never hard-code e.key
 web/pages/*.js     pages (+ .css). Collection page = pages/extras.js (PAGES.collection)
 web/guide.js, tour.js, demo.js, news.js, addons.js   Guide panel, tour + sample data, What's new, addon UI
 scripts/           test-match.js, test-access.js, screenshots.js, review-screens.js, sample-home.js,

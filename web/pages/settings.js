@@ -178,7 +178,7 @@ PAGES.settings = {
       ${group('collection')}${collection}${downloads}${addonCollection}${aiff}${keys}${backups}
       ${group('playlist')}${playlist}
       ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}
-      ${group('app')}${refresh}${appearance}${language}${about}${accessCard}</div></div>`;
+      ${group('app')}${refresh}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${about}${accessCard}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
   after: () => { stAiffResume(); stTocWatch(); },

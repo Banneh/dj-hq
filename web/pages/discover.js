@@ -6,7 +6,7 @@
    placeholder: this file reports the placeholder's position (POST /api/sc/show|bounds|hide),
    polls POST /api/sc/status while the page is open and renders the bar from it.
    The heart next to Add likes the playing track (a Likes library's Add already is a like).
-   Player keys (DC_KEYS) work on this page and, forwarded by the Electron side, on the SoundCloud page.
+   Player keys (dc.* in shortcuts.js) work on this page and, forwarded by the Electron side, on the SoundCloud page.
    The view keeps playing when you leave the page, and a cover clicked on any list starts a track
    there without leaving the list (scPlayBg): the player bar at the bottom (#player, shared with files
    from disk, see player.js) shows what SoundCloud is playing on every other page, with a seek line and the same keys.
@@ -63,13 +63,13 @@ function dcActsHtml(n, compact) {
   const related = compact ? '' : `<button class="btn btn-sm" onclick="scPost('nav',{url:scRelated('${esc(n.url)}')})" title="${esc(t('discover.bar.relatedHint'))}">${icon('sparkles')}${esc(t('discover.bar.related'))}</button>`;
   // the heart: like / unlike the playing track (not for a Likes library, where Add is the like)
   const heart = SC.signed_in && tr && !likes
-    ? `<button class="btn btn-sm btn-icon dc-heart${n.liked ? ' on' : ''}" ${DC.busy ? 'disabled' : ''} onclick="this.blur();dcLike('${esc(n.url)}',${n.liked ? 'false' : 'true'})" title="${esc(t(n.liked ? 'discover.bar.likedHint' : 'discover.bar.likeHint'))}" aria-label="${esc(t(n.liked ? 'discover.bar.unlike' : 'discover.bar.like'))}" aria-keyshortcuts="L">${icon('heart')}</button>`
+    ? `<button class="btn btn-sm btn-icon dc-heart${n.liked ? ' on' : ''}" ${DC.busy ? 'disabled' : ''} onclick="this.blur();dcLike('${esc(n.url)}',${n.liked ? 'false' : 'true'})" title="${esc(t(n.liked ? 'discover.bar.likedHint' : 'discover.bar.likeHint'))}" aria-label="${esc(t(n.liked ? 'discover.bar.unlike' : 'discover.bar.like'))}" aria-keyshortcuts="${esc(kbText('dc.like'))}">${icon('heart')}</button>`
     : '';
   if (!SC.signed_in) return `${related}${compact ? '' : dcSignin()}${keys}`;
   if (!dcCanSet()) return `${related}${heart}${keys}`;
   // Add's face; on the Discover page it ends in its key, from 1100 px up (discover.css)
   const addLabel = t(likes ? 'discover.bar.addLikes' : 'discover.bar.addPlaylist');
-  const addFace = `${icon('plus')}${esc(addLabel)}${compact ? '' : kbd('A')}`;
+  const addFace = `${icon('plus')}${esc(addLabel)}${compact ? '' : kbKbd('dc.add')}`;
   if (n.in_playlist) return `${related}${heart}<span class="dc-in"><span class="btn btn-sm btn-primary dc-ghost" aria-hidden="true">${addFace}</span>${
     dcInTag(likes)
     }<button class="btn btn-ghost btn-sm btn-icon" id="${compact ? 'pl-more' : 'dc-more'}" data-url="${esc(n.url)}" ${DC.busy ? 'disabled' : ''} onclick="dcMore(this, event)" aria-haspopup="menu" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button></span>${keys}`;
@@ -86,7 +86,7 @@ function dcBarHtml() {
   const n = SC.now, tr = n && n.track;
   let now;
   if (!n) {
-    now = `<div class="dc-text"><div class="dc-title muted">${esc(t('discover.bar.nothing'))}</div><div class="dc-sub dc-keys">${th('discover.bar.pressPlay', { space: I18N.raw(kbd(esc(t('discover.bar.space')))), keys: I18N.raw(dcKeysHtml()) })}</div></div>`;
+    now = `<div class="dc-text"><div class="dc-title muted">${esc(t('discover.bar.nothing'))}</div><div class="dc-sub dc-keys">${th('discover.bar.pressPlay', { space: I18N.raw(kbKbd('dc.toggle')), keys: I18N.raw(dcKeysHtml()) })}</div></div>`;
   } else {
     const title = tr ? tr.title : n.title, user = tr ? tr.user : n.artist;
     now = `<img class="dc-art" src="${esc(tr && tr.art ? tr.art.replace('-large', '-t120x120') : '')}" alt="" onerror="this.style.visibility='hidden'">
@@ -136,11 +136,12 @@ function dcMore(anchor, ev) {
 /** ? at the end of the bar: every player key, one a line; they go on working while the list is open (dcOnPage) */
 function dcKeysPop(anchor, ev) {
   const k = 'discover.bar.keysList.', title = t('discover.bar.keysTitle');
-  const rows = [[[t('discover.bar.space')], t(k + 'toggle')], [['←', '→'], t(k + 'seek')], [['N', 'P'], t(k + 'step')],
+  const rows = [[['dc.toggle'], t(k + 'toggle')], [['dc.back', 'dc.fwd'], t(k + 'seek')], [['dc.next', 'dc.prev'], t(k + 'step')],
     // a Likes link: Add is the like, so both keys add
-    ...(dcLikes() ? [[['A', 'L'], t('discover.bar.addLikes')]] : [[['A'], t('discover.bar.addPlaylist')], [['L'], t(k + 'like')]])];
+    ...(dcLikes() ? [[['dc.add', 'dc.like'], t('discover.bar.addLikes')]] : [[['dc.add'], t('discover.bar.addPlaylist')], [['dc.like'], t(k + 'like')]])];
   dcPopSetup(showPopover(anchor, `<div class="pop-title">${esc(title)}</div><dl class="dc-keys dc-keylist">${
-    rows.map(([ks, what]) => `<dt>${ks.map(x => kbd(esc(x))).join('')}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { align: 'right', cls: 'dc-keys-pop' }), ev, 'dialog', title);
+    rows.map(([ks, what]) => `<dt>${ks.map(kbKbd).join('')}</dt><dd>${esc(what)}</dd>`).join('')}</dl>
+    <button class="btn btn-sm btn-ghost dc-keys-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`, { align: 'right', cls: 'dc-keys-pop' }), ev, 'dialog', title);
 }
 /** what a menu or popover of the bar (m, null when the click closed it) gets on top of showMenu / showPopover:
  *  its role and name, and a way in for the keyboard. A click blurs the button, so Space stays with the player;
@@ -293,17 +294,17 @@ function scPlayBg(url, meta) {
    One layout for both places the focus can be: the app's page (listener below) and the SoundCloud
    page, where a listener the Electron side injects reports the same keys to dcKey() (SC_KEYS_JS in
    src/main.ts lists them too). Space and the arrows here yield to a file from disk when that is what the bar is playing. */
-const DC_KEYS = { ' ': 'toggle', ArrowLeft: 'back', ArrowRight: 'fwd', n: 'next', p: 'prev', a: 'add', l: 'like' };
 const kbd = k => `<kbd>${k}</kbd>`;
 const dcKeysHtml = () => th('discover.bar.keys');
-const dcKeyAction = key => DC_KEYS[key && key.length === 1 ? key.toLowerCase() : key];
+/** the action of a key combo (shortcuts.js: dc.toggle … dc.like), '' when none */
+const dcKeyAction = combo => kbFindCombo(combo, 'dc.').slice(3);
 // a menu or dialog over the page takes the keys away; the Keys popover does not, so a key can be tried from its list
 const dcOnPage = () => PAGE === 'discover' && DC.active && (!DC.covered || !!(MENU && MENU.classList.contains('dc-keys-pop')));
 /** a player key, wherever it was pressed (the Discover page, the SoundCloud page, or any page
  *  while the bottom bar is up); true when it was one of ours */
-function dcKey(key) {
+function dcKey(combo) {
   if (!dcOnPage() && !DC.barOn) return false;
-  const act = dcKeyAction(key); if (!act) return false;
+  const act = dcKeyAction(combo); if (!act) return false;
   const n = SC.now, tr = n && n.track;
   const likes = !!(SC.can && SC.can.likes);
   const needTrack = () => {
@@ -346,16 +347,18 @@ async function dcPlayer(action, n) {
 }
 document.addEventListener('keydown', e => {
   if ((!dcOnPage() && !DC.barOn) || (typeof TOUR !== 'undefined' && TOUR)) return;
-  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay')) return;
+  if (e.isComposing || document.querySelector('.overlay')) return;
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-  let key = e.key;
-  if (e.shiftKey) { key = key === 'ArrowLeft' ? 'p' : key === 'ArrowRight' ? 'n' : ''; }   // SoundCloud's own previous / next, for the same hands
-  if (!dcKeyAction(key)) return;
-  // a file in the bar at the bottom keeps Space and the arrows while SoundCloud is not the one playing (player.js)
-  if (/^( |ArrowLeft|ArrowRight)$/.test(key) && !e.shiftKey && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
+  let combo = kbCombo(e);
+  // SoundCloud's own previous / next (Shift+← →, fixed), for the same hands
+  if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbGet(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
+  const act = dcKeyAction(combo);
+  if (!act) return;
+  // a file in the bar at the bottom keeps the keys the two players share (Space, ← →) while SoundCloud is not the one playing (player.js)
+  if (/^(toggle|back|fwd)$/.test(act) && combo === kbGet('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
-  dcKey(key);
+  dcKey(combo);
 }, true);
 
 /* ---------- the native view ---------- */

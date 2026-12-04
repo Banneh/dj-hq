@@ -23,7 +23,7 @@ I18N.add('pl', 'guide', {
     },
     s2: {
       h: 'Warto wiedzieć',
-      t1: 'Naciśnij <kbd>/</kbd>, żeby szukać po wykonawcy, tytule albo nazwie pliku. Wyszukiwanie filtruje listę, na której jesteś.',
+      t1: 'Naciśnij <kbd>{k_app_search}</kbd>, żeby szukać po wykonawcy, tytule albo nazwie pliku. Wyszukiwanie filtruje listę, na której jesteś.',
       t2: 'Żółta informacja nad listą oznacza, że pliki wciąż wymagają tagów; <b>Zapisz tagi</b> naprawia je od razu w tym miejscu.',
       t3: 'Liczniki na pasku bocznym aktualizują się na bieżąco: Mam plus Brakujące to zawsze Wszystkie utwory.',
     },

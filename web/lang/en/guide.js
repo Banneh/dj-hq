@@ -23,7 +23,7 @@ I18N.add('en', 'guide', {
     },
     s2: {
       h: 'Good to know',
-      t1: 'Press <kbd>/</kbd> to search by artist, title or file name. The search filters whichever list you are on.',
+      t1: 'Press <kbd>{k_app_search}</kbd> to search by artist, title or file name. The search filters whichever list you are on.',
       t2: 'A yellow notice above the list means files still need tags; <b>Write tags</b> fixes them from right there.',
       t3: 'The counts in the sidebar are live: Have plus Missing is always All tracks.',
     },
