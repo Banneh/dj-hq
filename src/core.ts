@@ -4782,11 +4782,14 @@ function renamePlanOf(rows: any[], pattern: string, only?: Set<string>, disk = t
     const from = String(r.path);
     const n = renameTo(pattern, r, from);
     if ("why" in n) { skipped.push({ id: r.id, key: r.file, name: path.basename(from), why: n.why }); continue; }
-    if (n.to === from) continue;
-    const low = n.to.toLowerCase();
+    // names compare in one Unicode form: macOS hands out decomposed names (a + ¨), the pattern builds
+    // composed ones (ä); the same name in the other form is not a rename, and on disk it is this file
+    const nfc = (s: string) => s.normalize("NFC");
+    if (nfc(n.to) === nfc(from)) continue;
+    const low = nfc(n.to).toLowerCase();
     let conflict = "";
     if (taken.has(low)) conflict = "twice";
-    else if (disk && low !== from.toLowerCase() && fs.existsSync(n.to)) conflict = "exists";
+    else if (disk && low !== nfc(from).toLowerCase() && fs.existsSync(n.to)) conflict = "exists";
     taken.set(low, from);
     items.push({ id: r.id, key: r.file, from, to: n.to, from_name: path.basename(from), to_name: path.basename(n.to),
                  artist: r.artist, title: r.title, ...(conflict ? { conflict } : {}) });
