@@ -350,8 +350,9 @@ function kbPianoHtml() {
 function kbModRow(d, reset) {
   const have = new Set(kbGet(d.id).split('+')), first = d.id === 'mod.hotDel' ? 'hotDel.0' : 'memDel';
   const ex = kbDerived().find(x => x.id === first);
-  return `<dt>${esc(t('shortcuts.mod.' + d.id.slice(4)))}<small class="kb-ex">${th('shortcuts.modEx', { key: I18N.raw(kbComboKbd(ex.c)), what: kbLabel(ex.of) })}</small></dt>
-    <dd><span class="kb-mods" role="group" aria-label="${esc(t('shortcuts.mod.' + d.id.slice(4)))}">${KB_MOD_ORDER.map(m =>
+  const what = kbLabel(ex.of);
+  return `<dt class="kb-modrow">${esc(t('shortcuts.mod.' + d.id.slice(4)))}<small class="kb-ex">${th('shortcuts.modEx', { key: I18N.raw(kbComboKbd(ex.c)), what: what.charAt(0).toLowerCase() + what.slice(1) })}</small></dt>
+    <dd class="kb-modrow"><span class="kb-mods" role="group" aria-label="${esc(t('shortcuts.mod.' + d.id.slice(4)))}">${KB_MOD_ORDER.map(m =>
       `<button class="kb-mod${have.has(m) ? ' on' : ''}" data-mod="${d.id}" data-m="${m}" aria-pressed="${have.has(m)}">${esc(kbModName(m))}</button>`).join('')}</span>${reset(d.id)}</dd>`;
 }
 /** the swap question, over the editor: what the key does now, and what that action gets instead */

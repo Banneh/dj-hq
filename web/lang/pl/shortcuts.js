@@ -29,7 +29,7 @@ I18N.add('pl', 'shortcuts', {
     dc: 'Stałe: <b>Shift+← →</b> poprzedni / następny utwór SoundCloud.',
   },
   help: { piano: 'Pianino', player: 'Odtwarzacz', cue: 'Grid i cue', hot: 'Hot cue A–H', hotDel: 'Usuń: przytrzymaj, z jego klawiszem', memDel: 'Usuń memory cue' },
-  mod: { hotDel: 'Usuń hot cue: przytrzymaj', memDel: 'Usuń memory cue: przytrzymaj' },
+  mod: { hotDel: 'Usuń hot cue', memDel: 'Usuń memory cue' },
   modEx: '{key} usuwa {what}',
   modHint: 'Kliknij Ctrl, Option / Alt, Shift albo Cmd, żeby dodać albo zdjąć modyfikator: dowolny, także kilka naraz. Przytrzymany z klawiszem cue usuwa to cue; usuwany memory cue to ten w miejscu odtwarzania albo najbliższy przed nim.',
   group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue' },

@@ -29,7 +29,7 @@ I18N.add('en', 'shortcuts', {
     dc: 'Fixed: <b>Shift+← →</b> SoundCloud’s previous / next track.',
   },
   help: { piano: 'Piano', player: 'Player', cue: 'Grid & cues', hot: 'Hot cue A–H', hotDel: 'Delete it: hold, with its key', memDel: 'Delete memory cue' },
-  mod: { hotDel: 'Delete a hot cue: hold', memDel: 'Delete a memory cue: hold' },
+  mod: { hotDel: 'Delete a hot cue', memDel: 'Delete a memory cue' },
   modEx: '{key} deletes {what}',
   modHint: 'Click Ctrl, Option / Alt, Shift or Cmd to add or take it away: any of them, together too. Held with a cue’s key, it deletes that cue; the memory cue deleted is the one at the play head or the nearest before it.',
   group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues' },
