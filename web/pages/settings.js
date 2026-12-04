@@ -240,10 +240,30 @@ function stRbxCard() {
           <span>${th('settings.rbx.onHint')}</span></span>
       </label>
       ${s.on && s.pending ? `<button class="btn btn-sm" onclick="stRbxFlush(this)">${icon('folderIn')}${esc(t('settings.rbx.flush'))} ${badge(s.pending)}</button>` : ''}
-      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}">${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}`;
+      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}">${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
+      ${s.db_found ? stRbxSyncRow(s.sync || { min: 0 }) : ''}`;
   }
   return stCard('disc', 'blue', esc(t('settings.rbx.title')), th('settings.rbx.text'),
     `<div class="st-path-row st-wide"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
+}
+/** periodic sync: how often DJ HQ refreshes its copy of rekordbox's database, when it last did */
+function stRbxSyncRow(y) {
+  const opts = [0, 1, 5, 15, 30].map(m => `<option value="${m}"${y.min === m ? ' selected' : ''}>${esc(m ? tn('settings.rbx.syncEvery', m) : t('settings.rbx.syncOff'))}</option>`).join('');
+  const when = y.min && y.at ? t('settings.rbx.syncAt', { time: I18N.time(new Date(y.at)) }) : '';
+  const err = y.min && y.error ? errText({ code: y.error, message: y.error }) : '';
+  return `<div class="st-rbsync"><span class="st-rbsync-l"><b>${esc(t('settings.rbx.sync'))}</b><span class="faint">${esc(t('settings.rbx.syncHint'))}</span></span>
+    <span class="st-rbsync-c"><div class="select-wrap"><select onchange="stRbxSync(+this.value)" aria-label="${esc(t('settings.rbx.sync'))}">${opts}</select></div>
+    ${y.min ? `<button class="btn btn-sm" onclick="stRbxSyncNow(this)">${icon('refresh')}${esc(t('settings.rbx.syncNow'))}</button>` : ''}</span>
+    ${when || err ? `<span class="faint st-rbsync-s${err ? ' bad' : ''}">${esc(err || when)}</span>` : ''}</div>`;
+}
+async function stRbxSync(min) {
+  try { ST_RBX = await api('/api/rekordbox', { op: 'sync_set', min }); render(); toast(min ? tn('settings.rbx.syncToast', min) : t('settings.rbx.syncOffToast')); }
+  catch (e) { toast(t('common.saveFailed', { msg: errText(e) }), true); }
+}
+async function stRbxSyncNow(btn) {
+  btn.disabled = true;
+  try { ST_RBX = await api('/api/rekordbox', { op: 'sync' }); render(); if (ST_RBX.sync && ST_RBX.sync.error) toast(errText({ code: ST_RBX.sync.error, message: ST_RBX.sync.error }), true); else toast(t('settings.rbx.synced')); }
+  catch (e) { btn.disabled = false; toast(errText(e), true); }
 }
 async function stRbxToggle(el) {
   const on = !!el.checked;

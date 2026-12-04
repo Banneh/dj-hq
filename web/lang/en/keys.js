@@ -144,6 +144,7 @@ I18N.add('en', 'err', {
   rb_check_failed: 'DJ HQ couldn\'t check whether rekordbox is open, so it changed nothing; try again',
   rb_not_in_collection: '{name} is not in rekordbox’s collection yet',
   rb_db_missing: 'there is no rekordbox database on this computer (is rekordbox 6 or 7 installed?)',
+  rb_sync_busy: 'rekordbox was writing its database during the copy; the next round tries again',
   rb_driver_missing: 'this build of DJ HQ can’t open rekordbox’s database',
   rb_db_unreadable: 'rekordbox’s database could not be read',
   rb_schema_changed: 'this rekordbox version keeps its collection differently; DJ HQ leaves it alone',

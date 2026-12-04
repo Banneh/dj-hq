@@ -311,7 +311,11 @@ Queue: `queueAdd`/`queueRename` (wired in `init()` via `core.setRbHook` / `setRb
 rekordbox collection (codes `rb_add_gone`, `rb_add_format`). Cues: `writeCues` / `undoCues` (row-level,
 see Track analysis). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads (read-only open) djmdContent
 ⨝ djmdKey for the Keys page: key (ScaleName, mixed notations) and BPM/100 by `core.rbPathKey(FolderPath)`,
-cached by master.db size+mtime.
+cached by master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30, POST /api/rekordbox
+`sync_set` {min} / `sync`): `syncNow` copies master.db to `<data>/rekordbox-sync/master.db` (skipped while a
+-journal/-wal has data or the file changed during the copy; the copy must open) and every read (`analysis`,
+`trackInfo`) goes through `readPath()`; `afterWrite()` refreshes the copy after every write. Keys page polls
+status (`kRbWatch`) and reloads on a new `sync.n`.
 
 ## web (plain JS, no framework, all globals; inline onclick handlers)
 

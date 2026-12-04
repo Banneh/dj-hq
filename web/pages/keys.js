@@ -108,6 +108,15 @@ const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
    One deck that stays (sticky at the top of the work area: the track, its key and BPM, the waveform
    and the transport) on both tabs, Key | Grid & cues in the page head, and the list of tracks on the
    right on both tabs. The bottom player bar steps aside on this page: the deck is the player. */
+let K_COUNTS = {};
+/** the list's filter as a picker (as Collection's "In"): each state with its count */
+function kStateOpen(anchor) {
+  const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
+  const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.show'))}">${kStates().map(opt).join('')}</div>`, { cls: 'co-inpop ka-showpop' });
+  if (!m) return;
+  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { KSTATE = b.dataset.k; closeMenu(); render(); });
+  const on = m.querySelector('.checked') || m.querySelector('[data-k]'); if (on) on.focus();
+}
 /** the filters the list offers: rekordbox's only when its analysis can be read */
 const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
 /** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
@@ -120,8 +129,8 @@ function kTrack(f) {
 const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
-  onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); },
-  onHide: () => { document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); },
+  onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
+  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); },
   // the tabs sit under the page title: they switch the whole work area
   sub: () => `<div class="seg ka-tabs" role="tablist" aria-label="${esc(t('app.nav.keys'))}" id="ka-tabs">${['key', 'cue'].map(v =>
     `<button role="tab" data-tab="${v}" class="${kpTabNow() === v ? 'on' : ''}" aria-selected="${kpTabNow() === v}" onclick="kpTab('${v}')">${esc(t('keys.tabs.' + v))}</button>`).join('')}</div>`,
@@ -140,8 +149,9 @@ PAGES.keys = {
       open: p => { kpSelect(p); kpRowInView(p); } });
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
-    const chips = kStates().map(k => { const n = fs.filter(f => kState(f, k)).length;
-      return `<button class="chip${KSTATE === k ? ' on' : ''}" role="radio" aria-checked="${KSTATE === k}" ${n || KSTATE === k ? '' : 'disabled'} onclick="KSTATE='${k}';render()" title="${esc(t('keys.state.' + k + 'Tip'))}">${esc(t('keys.state.' + k))}<span class="n">${n}</span></button>`; }).join('');
+    const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
+    const chips = `<button class="co-in ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" title="${esc(t('keys.state.' + KSTATE + 'Tip'))}"><span class="lbl">${esc(t('keys.list.show'))}</span><span class="nm">${esc(t('keys.state.' + KSTATE))}</span><span class="n">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
+    K_COUNTS = counts;
     const note = KEYS.rb && KEYS.rb.on ? '' : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
     return `<div class="ka">
       <div class="ka-work">
@@ -149,7 +159,7 @@ PAGES.keys = {
         <div class="kp-main" id="kp-mount"></div>
       </div>
       <aside class="ka-list" aria-label="${esc(t('keys.listLabel'))}">
-        <div class="ka-list-h"><div class="chips" role="radiogroup" aria-label="${esc(t('keys.list.show'))}">${chips}</div>${note}</div>
+        <div class="ka-list-h">${chips}${note}</div>
         <div class="kp-list">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</div>
       </aside>
     </div>`;
@@ -168,6 +178,21 @@ PAGES.keys = {
 };
 function kpRowInView(p) { const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); }
 
+/** while the page is shown: a new copy of rekordbox's database (periodic sync) reloads the list quietly */
+let K_RBW = { timer: 0, n: null };
+function kRbWatch(on) {
+  clearInterval(K_RBW.timer); K_RBW.timer = 0;
+  if (!on) return;
+  const tick = async () => {
+    try {
+      const s = await api('/api/rekordbox', { op: 'status' }), n = s && s.sync && s.sync.min ? s.sync.n : null;
+      if (K_RBW.n != null && n != null && n !== K_RBW.n && PAGE === 'keys' && !KEYS_BUSY) loadKeys(true);
+      K_RBW.n = n;
+    } catch { /* headless or no rekordbox: nothing to watch */ }
+  };
+  tick();
+  K_RBW.timer = setInterval(tick, 30000);
+}
 /** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs */
 function kRow(f) {
   const lbl = w => `<small>${esc(t('keys.list.' + w))}</small>`;
@@ -361,7 +386,7 @@ function kpHelpHtml() {
     `<div class="kp-notes-row">${esc(t('keys.helpWhite'))}<span>${caps(all.filter(i => !black.includes(i)).map(i => 'note.' + i))}</span></div>`,
     `<div class="kp-notes-row">${esc(t('keys.helpBlack'))}<span>${caps(black.map(i => 'note.' + i))}</span></div>`,
     ...['piano.octDown', 'piano.octUp', 'piano.sustain', 'piano.drone', 'piano.rootPrev', 'piano.rootNext', 'piano.rootLast', 'piano.mark', 'piano.dur', 'piano.moll'].map(act)]);
-  const player = group(t('shortcuts.help.player'), ['player.toggle', 'player.back', 'player.fwd'].map(act));
+  const player = group(t('shortcuts.help.player'), ['player.toggle', 'player.back', 'player.fwd', 'queue.prev', 'queue.next', 'queue.menu'].map(act));
   const hots = [...Array(8).keys()];
   const cue = group(t('shortcuts.help.cue'), [
     `<div class="kp-notes-row">${esc(t('shortcuts.help.hot'))}<span>${hots.map(i => `<span class="kp-hk"><em>${'ABCDEFGH'[i]}</em>${kbKbd('hot.' + i)}</span>`).join('')}</span></div>`,

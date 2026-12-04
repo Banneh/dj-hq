@@ -113,6 +113,11 @@ I18N.add('en', 'settings', {
     restoreTitle: 'Restore rekordbox’s database?',
     restoreBody: 'The newest backup DJ HQ made replaces rekordbox’s current database. Tracks added or changed in rekordbox since that backup are lost. rekordbox must be closed.',
     restored: 'Backup {file} restored',
+    sync: 'Sync with rekordbox',
+    syncHint: 'DJ HQ reads keys, BPM, analysis and cues from its own copy of rekordbox’s database, refreshed this often (only when it changed)',
+    syncOff: 'Off', syncEvery: { one: 'Every minute', other: 'Every {n} minutes' },
+    syncNow: 'Sync now', syncAt: 'Last copy {time}', synced: 'rekordbox data refreshed',
+    syncToast: { one: 'rekordbox data will be refreshed every minute', other: 'rekordbox data will be refreshed every {n} minutes' }, syncOffToast: 'DJ HQ reads rekordbox’s database directly again',
   },
   group: {
     collection: 'Collection',

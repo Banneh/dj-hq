@@ -144,6 +144,7 @@ I18N.add('pl', 'err', {
   rb_check_failed: 'nie udało się sprawdzić, czy rekordbox jest otwarty, więc nic nie zmieniono; spróbuj jeszcze raz',
   rb_not_in_collection: '{name} nie ma jeszcze w kolekcji rekordboxa',
   rb_db_missing: 'na tym komputerze nie ma bazy rekordboxa (czy rekordbox 6 albo 7 jest zainstalowany?)',
+  rb_sync_busy: 'rekordbox zapisywał bazę w trakcie kopiowania; następna runda spróbuje znowu',
   rb_driver_missing: 'ta wersja DJ HQ nie potrafi otworzyć bazy rekordboxa',
   rb_db_unreadable: 'nie udało się odczytać bazy rekordboxa',
   rb_schema_changed: 'ta wersja rekordboxa przechowuje kolekcję inaczej; DJ HQ jej nie rusza',

@@ -142,10 +142,10 @@ export async function restoreBackup(): Promise<{ restored: string }> {
 }
 
 /** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable */
-function openDb(readonly: boolean): any {
+function openDb(readonly: boolean, file?: string): any {
   const Driver = loadDriver();
   if (!Driver) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
-  const p = masterDbPath();
+  const p = file || masterDbPath();
   if (!fs.existsSync(p)) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: p });
   const db = new Driver(p, { readonly });
   try {
@@ -339,7 +339,7 @@ export async function sweep(manual = false): Promise<AddResult | null> {
     LAST = { at: Date.now(), added: 0, skipped: 0, error: String(e?.message || e) };
     if (manual) throw e;
     return null;
-  } finally { SWEEPING = false; }
+  } finally { SWEEPING = false; afterWrite(); }
 }
 
 /** GET-ish status for the Settings card. */
@@ -357,6 +357,7 @@ export async function status(): Promise<any> {
     renames: renameList().length,
     backup: latestBackup() ? path.basename(latestBackup()!) : null,
     last: LAST,
+    sync: { min: syncMin(), at: SYNC.at, n: SYNC.n, error: SYNC.error, copy: syncMin() > 0 && fs.existsSync(syncPath()) },
   };
 }
 
@@ -369,6 +370,7 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   await assertClosed("close rekordbox first, then try again");
   if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
   const r = addPaths([p]);
+  afterWrite();
   if (r.errors.length) throw core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error: r.errors[0].error });
   // a file waiting in the queue is done now
   const pending = pendingList(), i = pending.indexOf(p);
@@ -392,6 +394,16 @@ export async function op(data: any): Promise<any> {
     return { ...(await status()), result: r };
   }
   if (what === "add") return addOne(String(data?.path || ""));
+  if (what === "sync_set") {
+    const m = Number(data?.min);
+    if (!SYNC_STEPS.includes(m)) throw core.appError("bad_request", "unknown sync interval");
+    if (m) rbSettings().sync_min = m; else delete rbSettings().sync_min;
+    core.saveState();
+    syncSchedule();
+    if (m) syncNow(true);
+    return status();
+  }
+  if (what === "sync") { syncNow(true); return status(); }
   if (what === "restore") {
     const r = await restoreBackup();
     return { ...(await status()), ...r };
@@ -405,7 +417,60 @@ export function init(): void {
   core.setRbHook((p) => queueAdd(p));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   if (isOn() && (pendingList().length || renameList().length)) scheduleSweep();
+  syncSchedule();
+  if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();
 }
+
+// ---------------- periodic sync from a copy of master.db ----------------
+
+/* With sync on (settings.rekordbox.sync_min: 1, 5, 15 or 30 minutes) DJ HQ reads rekordbox from its
+   own copy, <data>/rekordbox-sync/master.db, never from the file rekordbox has open: every few
+   minutes, when master.db changed, it is copied, the copy checked (the file didn't change while it
+   was copied, no journal of a write half done, the copy opens and reads) and only then put in place
+   of the last one. Every write DJ HQ makes to rekordbox refreshes the copy at once. */
+const SYNC_STEPS = [0, 1, 5, 15, 30];
+const SYNC: { at: number | null; n: number; error: string | null; stamp: string; timer: NodeJS.Timeout | null } = { at: null, n: 0, error: null, stamp: "", timer: null };
+const syncMin = (): number => { const m = Number(rbSettings().sync_min); return SYNC_STEPS.includes(m) ? m : 0; };
+const syncPath = () => path.join(core.dataDir(), "rekordbox-sync", "master.db");
+/** where reads go: the copy while sync is on and one exists, else master.db itself */
+function readPath(): string {
+  if (syncMin() && fs.existsSync(syncPath())) return syncPath();
+  return masterDbPath();
+}
+function syncSchedule(): void {
+  if (SYNC.timer) { clearInterval(SYNC.timer); SYNC.timer = null; }
+  const m = syncMin();
+  if (!m) return;
+  SYNC.timer = setInterval(() => syncNow(false), m * 60_000);
+  SYNC.timer.unref?.();
+}
+/** copy master.db now when it changed since the last copy (`force`: even if it didn't) */
+export function syncNow(force: boolean): void {
+  if (!syncMin()) return;
+  const src = masterDbPath(), dst = syncPath(), tmp = dst + ".tmp";
+  try {
+    if (!loadDriver()) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+    if (!fs.existsSync(src)) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: src });
+    const st = (p: string) => { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; };
+    const before = st(src);
+    if (!force && before === SYNC.stamp && fs.existsSync(dst)) return;
+    // a write in progress (rollback journal or WAL with data): wait for the next round
+    for (const j of ["-journal", "-wal"]) { try { if (fs.statSync(src + j).size > 0) throw core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again"); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; } }
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, tmp);
+    if (st(src) !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again"); }
+    const db = openDb(true, tmp);
+    try { db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
+    fs.renameSync(tmp, dst);
+    SYNC.stamp = before; SYNC.at = Date.now(); SYNC.n++; SYNC.error = null;
+    ANALYSIS = null;
+  } catch (e: any) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    SYNC.error = String(e?.code || "rb_db_unreadable");
+  }
+}
+/** after DJ HQ wrote to master.db: the copy follows at once, so reads see the write */
+function afterWrite(): void { if (syncMin()) syncNow(true); }
 
 /** rekordbox's own analysis of its tracks: key (as rekordbox shows it) and BPM, by core.rbPathKey
  *  of the file. Read only, and only again when master.db changed. Works whether or not the
@@ -413,10 +478,11 @@ export function init(): void {
 let ANALYSIS: { stamp: string; map: Map<string, { key: string; bpm: number }> } | null = null;
 export function analysis(): { map: Map<string, { key: string; bpm: number }> | null; error: string | null } {
   let stamp = "";
-  try { const st = fs.statSync(masterDbPath()); stamp = st.size + ":" + st.mtimeMs; } catch { return { map: null, error: "rb_db_missing" }; }
+  const src = readPath();
+  try { const st = fs.statSync(src); stamp = src + ":" + st.size + ":" + st.mtimeMs; } catch { return { map: null, error: "rb_db_missing" }; }
   if (ANALYSIS && ANALYSIS.stamp === stamp) return { map: ANALYSIS.map, error: null };
   let db: any;
-  try { db = openDb(true); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try { db = openDb(true, src); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
     const rows = db.prepare(`SELECT c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
       LEFT JOIN djmdKey k ON k.ID = c.KeyID WHERE c.rb_local_deleted = 0 AND c.FolderPath IS NOT NULL`).all() as any[];
@@ -477,7 +543,7 @@ function slotColor(db: any, kind: number): [number, number] {
  *  Read-only; `error` says why it can't be read (no database, no driver, unknown format). */
 export function trackInfo(p: string): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string } {
   let db: any;
-  try { db = openDb(true); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try { db = openDb(true, readPath()); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
     const c = contentOf(db, p);
     if (!c) return { in_rb: false, cues: [], grid: null };
@@ -600,7 +666,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
       touch(db, cid, usn, now);
     })();
     return { before, backup, undo };
-  } finally { try { db.close(); } catch { /* ignore */ } }
+  } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }
 /** the track and the update counter, after a change to its cues */
 function touch(db: any, cid: string, usn: number | null, now: string) {
@@ -648,5 +714,5 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
           .run(x.from, usn, now, x.id);
       touch(db, u.content, usn, now);
     })();
-  } finally { try { db.close(); } catch { /* ignore */ } }
+  } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }

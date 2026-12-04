@@ -126,6 +126,13 @@
 .kb-press { font-size: 12px; font-weight: 600; color: var(--accent-text); animation: kb-blink 1s ease-in-out infinite; }
 .kb-key.flash kbd, .kb-pk.flash b { animation: kb-flash .7s ease-out; }
 .kb-undo { width: 26px; height: 26px; }
+/* rekordbox: periodic sync row */
+.st-rbsync { flex-basis: 100%; display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--line); }
+.st-rbsync-l { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.st-rbsync-l .faint { font-size: 12px; }
+.st-rbsync-c { display: inline-flex; gap: 8px; align-items: center; }
+.st-rbsync-s { grid-column: 1 / -1; font-size: 12px; }
+.st-rbsync-s.bad { color: var(--amber-text, #b45309); }
 /* the swap question, over the editor */
 .dialog.kb-dlg { position: relative; }
 .kb-ask-ov { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 12, 18, .35); border-radius: inherit; }

@@ -566,7 +566,17 @@ tak jak rekordbox, i zapisuje je prosto do rekordboxa:
   cue jako XML rekordboxa.
 
 Deck przechodzi przez tę samą listę: poprzedni / następny (Alt+← / Alt+→,
-klawisze multimedialne) i kolejka jako menu (Alt+↑).
+klawisze multimedialne) i kolejka jako menu (Alt+↑). Filtr listy (wszystkie, bez
+klucza, inny niż w rekordboxie, przeanalizowane, poza rekordboxem) to rozwijany
+wybór z liczbą przy każdej pozycji.
+
+**Synchronizacja z rekordboxem** (Ustawienia › Kolekcja rekordbox): wyłączona albo
+co 1, 5, 15 lub 30 minut. Gdy jest włączona, DJ HQ czyta klucze, BPM, analizę i
+cue z własnej kopii bazy rekordboxa, robionej według tego harmonogramu, gdy baza
+się zmieniła (i od razu po każdym zapisie DJ HQ do rekordboxa). Kopia zrobiona w
+trakcie zapisu rekordboxa jest odrzucana, a następna runda próbuje znowu, więc
+dane w DJ HQ są zawsze całe; otwarta Analiza utworu sama przeładuje się po nowej
+kopii. **Synchronizuj teraz** robi kopię od razu.
 
 ### Przygotuj na odtwarzacz: tagi, konwersja i rekordbox
 

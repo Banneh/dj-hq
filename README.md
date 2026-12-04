@@ -549,7 +549,16 @@ the way rekordbox does, and writes them straight into rekordbox:
   rekordbox XML instead.
 
 The deck goes through the same list: previous / next (Alt+← / Alt+→, the media
-keys) and the queue as a menu (Alt+↑).
+keys) and the queue as a menu (Alt+↑). The list's filter (all, no key, differs
+from rekordbox, analysed, not in rekordbox) is a picker with each one's count.
+
+**Sync with rekordbox** (Settings › rekordbox collection): off, or every 1, 5, 15
+or 30 minutes. With it on, DJ HQ reads keys, BPM, analysis and cues from its own
+copy of rekordbox's database, taken again on that schedule when the database
+changed (and at once after DJ HQ writes to rekordbox). A copy made while
+rekordbox was writing is thrown away and the next round tries again, so the
+data DJ HQ shows is always whole; an open Track analysis page reloads by itself
+after a new copy. **Sync now** takes one at once.
 
 ### Prepare for player: tags, conversion and rekordbox
 

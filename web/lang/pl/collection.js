@@ -112,6 +112,11 @@ I18N.add('pl', 'settings', {
     restoreTitle: 'Przywrócić bazę rekordboxa?',
     restoreBody: 'Najnowsza kopia zrobiona przez DJ HQ zastąpi obecną bazę rekordboxa. Utwory dodane lub zmienione w rekordboxie po tej kopii przepadną. rekordbox musi być zamknięty.',
     restored: 'Kopia {file} przywrócona',
+    sync: 'Synchronizacja z rekordboxem',
+    syncHint: 'DJ HQ czyta klucze, BPM, analizę i cue z własnej kopii bazy rekordboxa, odświeżanej tak często (tylko gdy baza się zmieniła)',
+    syncOff: 'Wyłączona', syncEvery: { one: 'Co minutę', few: 'Co {n} minuty', many: 'Co {n} minut', other: 'Co {n} minuty' },
+    syncNow: 'Synchronizuj teraz', syncAt: 'Ostatnia kopia {time}', synced: 'Dane z rekordboxa odświeżone',
+    syncToast: { one: 'Dane z rekordboxa będą odświeżane co minutę', few: 'Dane z rekordboxa będą odświeżane co {n} minuty', many: 'Dane z rekordboxa będą odświeżane co {n} minut', other: 'Dane z rekordboxa będą odświeżane co {n} minuty' }, syncOffToast: 'DJ HQ znów czyta bazę rekordboxa bezpośrednio',
   },
   group: {
     collection: 'Kolekcja',
