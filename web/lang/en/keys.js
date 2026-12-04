@@ -151,3 +151,52 @@ I18N.add('en', 'err', {
   rb_cue_unknown: 'a cue of {name} holds data DJ HQ can\'t keep, so it is left as it is',
   undo_cues_changed: 'the cues of {name} were changed in rekordbox since, so they stay',
 });
+
+/* the redesigned page: deck, list, steps, Grid & cues cards and the save bar */
+I18N.add('en', 'keys', {
+  deck: 'Deck: the track that plays',
+  helpTitle: 'Keyboard shortcuts',
+  readout: 'BAR {bar}.{n}',
+  readoutTip: 'Where the play head is on the beat grid (bar.beat), then the time',
+  waveHint: 'Click or drag the waveform to move; the wheel zooms.',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out',
+  view: { label: 'View', tip: 'How the waveform and the cues look', cues: 'Cue colours' },
+  list: {
+    show: 'Show',
+    rbOff: 'rekordbox’s analysis can’t be read here, so its filters are off.',
+    rbKey: 'rekordbox: {key}',
+  },
+  cmp: { label: 'The key: in the tag, rekordbox’s and yours', noneLong: 'no key in the tag', rbOffLong: 'Can’t be read on this computer' },
+  piano: { label: 'Piano', octDown: 'Octave down (Z)', octUp: 'Octave up (X)', droneOn: 'Hold note {note}',
+    kbTip: 'Click the keys or play them from the computer keyboard (A … \' and W E T Y U O P)' },
+  steps: { label: 'Find the key step by step', s1: 'Home note', s2: 'Happy or sad?', s3: 'The notes of the key', mark: 'Not sure? Mark notes' },
+  ninfo: { settings: 'Choose how notes are named in Settings › Keys' },
+  cue: {
+    hotHint: 'An empty pad sets a cue at the play head (Alt+1…8). Right-click: colour, name, loop.',
+    memNone: 'No memory cues yet. Add one where the track plays.',
+    loopCue: 'loop',
+    gLoop: 'Loop', gJump: 'Jump', gQuant: 'Quantize',
+    loopLess: 'Shorter loop (Alt+[)', loopMore: 'Longer loop (Alt+])',
+    on: 'On', off: 'Off',
+  },
+  grid: {
+    correct: 'Correct the grid',
+    inside: 'Inside: Detect, Tap, ÷2 / ×2, the “one”, Narrow / Widen and the beat check.',
+    why: {
+      rb: 'from rekordbox’s analysis',
+      hand: 'set by hand in DJ HQ',
+      auto: 'found by DJ HQ · rekordbox hasn’t analysed this file',
+      autoIn: 'found by DJ HQ · rekordbox has no grid for it yet',
+    },
+  },
+  save: {
+    differ: { one: '{n} cue here, rekordbox has {m}: write them to make it the same.', other: '{n} cues here, rekordbox has {m}: write them to make it the same.' },
+    notIn: { one: '{n} cue. This file is not in rekordbox’s collection yet: add it, or export the cues as XML.', other: '{n} cues. This file is not in rekordbox’s collection yet: add it, or export the cues as XML.' },
+    noDb: { one: '{n} cue. rekordbox can’t be used here ({why}), so it goes out as a rekordbox XML.', other: '{n} cues. rekordbox can’t be used here ({why}), so they go out as a rekordbox XML.' },
+    noRb: { one: '{n} cue. rekordbox isn’t installed on this computer, so it goes out as a rekordbox XML.', other: '{n} cues. rekordbox isn’t installed on this computer, so they go out as a rekordbox XML.' },
+    noRbNone: 'rekordbox isn’t installed on this computer: cues you set go out as a rekordbox XML.',
+    noDbNone: 'rekordbox can’t be used here ({why}). Cues you set go out as a rekordbox XML.',
+    howTo: 'How to import',
+    howToText: 'In rekordbox: <b>Preferences › View</b>, turn on <b>rekordbox xml</b>. Then in <b>Preferences › Advanced › Database</b> choose the saved XML, and import the tracks from the <b>rekordbox xml</b> tree on the left.',
+  },
+});

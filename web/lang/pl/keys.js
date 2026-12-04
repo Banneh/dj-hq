@@ -151,3 +151,52 @@ I18N.add('pl', 'err', {
   rb_cue_unknown: 'cue pliku {name} ma dane, których DJ HQ nie umie przechować, więc zostają bez zmian',
   undo_cues_changed: 'cue pliku {name} zmieniły się w rekordboxie, więc zostają',
 });
+
+/* nowy układ strony: deck, lista, kroki, karty Grid i cue oraz pasek zapisu */
+I18N.add('pl', 'keys', {
+  deck: 'Deck: utwór, który gra',
+  helpTitle: 'Skróty klawiszowe',
+  readout: 'TAKT {bar}.{n}',
+  readoutTip: 'Gdzie na gridzie jest głowica (takt.uderzenie), a obok czas',
+  waveHint: 'Kliknij albo przeciągnij waveform, żeby przewinąć; kółko przybliża.',
+  zoomIn: 'Przybliż', zoomOut: 'Oddal',
+  view: { label: 'Widok', tip: 'Jak wygląda waveform i cue', cues: 'Kolory cue' },
+  list: {
+    show: 'Pokaż',
+    rbOff: 'Analizy rekordboxa nie da się tu odczytać, więc jej filtry są wyłączone.',
+    rbKey: 'rekordbox: {key}',
+  },
+  cmp: { label: 'Klucz: w tagu, z rekordboxa i Twój', noneLong: 'w tagu nie ma klucza', rbOffLong: 'Nie da się go odczytać na tym komputerze' },
+  piano: { label: 'Pianino', octDown: 'Oktawa niżej (Z)', octUp: 'Oktawa wyżej (X)', droneOn: 'Trzymaj nutę {note}',
+    kbTip: 'Klikaj klawisze albo graj z klawiatury komputera (A … \' oraz W E T Y U O P)' },
+  steps: { label: 'Znajdź klucz krok po kroku', s1: 'Dźwięk główny', s2: 'Wesoło czy smutno?', s3: 'Dźwięki klucza', mark: 'Nie wiesz? Zaznacz dźwięki' },
+  ninfo: { settings: 'Sposób nazywania dźwięków wybierzesz w Ustawieniach › Klucze' },
+  cue: {
+    hotHint: 'Pusty pad ustawia cue w miejscu głowicy (Alt+1…8). Prawy klik: kolor, nazwa, pętla.',
+    memNone: 'Nie ma jeszcze memory cue. Dodaj pierwsze tam, gdzie gra utwór.',
+    loopCue: 'pętla',
+    gLoop: 'Pętla', gJump: 'Skok', gQuant: 'Kwantyzacja',
+    loopLess: 'Krótsza pętla (Alt+[)', loopMore: 'Dłuższa pętla (Alt+])',
+    on: 'Wł.', off: 'Wył.',
+  },
+  grid: {
+    correct: 'Popraw grid',
+    inside: 'W środku: Wykryj, Tap, ÷2 / ×2, „raz”, Zwęź / Rozszerz i Kontrola beatów.',
+    why: {
+      rb: 'z analizy rekordboxa',
+      hand: 'ustawiona ręcznie w DJ HQ',
+      auto: 'znaleziona przez DJ HQ · rekordbox nie przeanalizował tego pliku',
+      autoIn: 'znaleziona przez DJ HQ · rekordbox nie ma jeszcze dla niego gridu',
+    },
+  },
+  save: {
+    differ: { one: 'Tu jest {n} cue, w rekordboxie {m}: zapisz, żeby było tak samo.', few: 'Tu są {n} cue, w rekordboxie {m}: zapisz, żeby było tak samo.', many: 'Tu jest {n} cue, w rekordboxie {m}: zapisz, żeby było tak samo.', other: 'Tu jest {n} cue, w rekordboxie {m}: zapisz, żeby było tak samo.' },
+    notIn: { one: '{n} cue. Tego pliku nie ma jeszcze w kolekcji rekordboxa: dodaj go albo zapisz cue w XML.', other: '{n} cue. Tego pliku nie ma jeszcze w kolekcji rekordboxa: dodaj go albo zapisz cue w XML.' },
+    noDb: { one: '{n} cue. Z rekordboxa nie da się tu skorzystać ({why}), więc trafi do pliku rekordbox XML.', other: '{n} cue. Z rekordboxa nie da się tu skorzystać ({why}), więc trafią do pliku rekordbox XML.' },
+    noRb: { one: '{n} cue. Na tym komputerze nie ma rekordboxa, więc trafi do pliku rekordbox XML.', other: '{n} cue. Na tym komputerze nie ma rekordboxa, więc trafią do pliku rekordbox XML.' },
+    noRbNone: 'Na tym komputerze nie ma rekordboxa: ustawione cue trafią do pliku rekordbox XML.',
+    noDbNone: 'Z rekordboxa nie da się tu skorzystać ({why}). Ustawione cue trafią do pliku rekordbox XML.',
+    howTo: 'Jak zaimportować',
+    howToText: 'W rekordboxie: <b>Preferencje › Widok</b>, włącz <b>rekordbox xml</b>. Potem w <b>Preferencje › Zaawansowane › Baza danych</b> wskaż zapisany XML i zaimportuj utwory z drzewa <b>rekordbox xml</b> po lewej.',
+  },
+});

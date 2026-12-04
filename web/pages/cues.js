@@ -359,82 +359,121 @@ async function kcXml(all) {
 const kcTime = ms => { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
 const kcLen = beats => beats < 1 ? '1/' + (1 / beats) : String(beats);
 function kcRender() {
-  const box = typeof kq === 'function' && kq('#kc');
+  const box = KP.cueEl;
   if (!box) return;
   if (!KSEL) { box.innerHTML = ''; return; }
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
+  // hot cues: eight pads, each its colour bar, the time and the name; an empty one says its key
   const pads = KC_HOT.map((L, i) => { const c = hot(i), col = c ? kcColor(c) : kcView() === 'classic' ? KC_CLASSIC.hot : kcSlotCols()[i];
     return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
-      <b>${L}</b><span class="tnum">${c ? kcTime(c.ms) + (c.out ? ' ⟲' : '') : '—'}</span>${c && c.comment ? `<span class="kc-pnote">${esc(c.comment)}</span>` : ''}${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
-  // the memory bank: 10 places, filled in time order (more only if rekordbox already had more)
-  const memIdx = KC.cues.map((c, i) => c.kind === 'memory' ? i : -1).filter(i => i >= 0);
-  const memSlots = Array.from({ length: Math.max(KC_MEM_MAX, memIdx.length) }, (_, k) => {
-    const i = memIdx[k], c = KC.cues[i];
-    if (!c) return `<div class="kc-pad kc-mslot" role="button" tabindex="0" data-mnew="1" style="--c:${KC_CLASSIC.mem}" title="${esc(t('keys.cue.memEmpty', { n: k + 1 }))}"><b>${k + 1}</b><span>—</span></div>`;
-    return `<div class="kc-pad kc-mslot set${c.active ? ' auto' : ''}" role="button" tabindex="0" data-go="${i}" style="--c:${kcColor(c)}" title="${esc(t('keys.cue.memGo'))}">
-      <b>${k + 1}</b><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span>${c.comment ? `<span class="kc-pnote" title="${esc(c.comment)}">${esc(c.comment)}</span>` : ''}
-      <span class="kc-mact"><em class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}</span>
-      <i data-del="${i}" title="${esc(t('keys.cue.del'))}">×</i></div>`;
-  }).join('');
-  const hotN = KC.cues.filter(c => c.kind === 'hot').length;
-  const src = g ? t('keys.grid.src.' + g.src) : t('keys.grid.none');
+      <b>${L}</b><span class="kc-pt">${c ? `<span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲' : ''}</span>${c.comment ? `<span class="kc-pnote">${esc(c.comment)}</span>` : ''}` : `<span class="kc-pkey">Alt+${i + 1}</span>`}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
+  // memory cues: the ones set, in time order, and a button that adds one at the play head
+  const memIdx = KC.cues.map((c, i) => c.kind === 'memory' ? i : -1).filter(i => i >= 0).sort((a, b) => KC.cues[a].ms - KC.cues[b].ms);
+  const mems = memIdx.map((i, k) => { const c = KC.cues[i];
+    return `<div class="kc-mrow${c.active ? ' auto' : ''}" role="button" tabindex="0" data-go="${i}" style="--c:${kcColor(c)}" title="${esc(t('keys.cue.memGo'))}">
+      <i class="kc-sq"></i><b class="tnum">${k + 1}</b><span class="tnum kc-mt">${kcTime(c.ms)}${c.out ? ' → ' + kcTime(c.out) : ''}</span>
+      <span class="kc-mname${c.comment ? '' : ' faint'}">${esc(c.comment || (c.out ? t('keys.cue.loopCue') : ''))}</span>
+      ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
+      <em class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
+      <em class="kc-mdel" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('');
+  const hotN = KC.cues.filter(c => c.kind === 'hot').length, memFull = memIdx.length >= KC_MEM_MAX;
   const loopOn = !!KP.loop;
-  const rbState = KC.loading ? t('keys.cue.loading') : rb.error ? errText({ code: rb.error, message: rb.error })
-    : !rb.in_rb ? t('keys.cue.notInRb') : kcRbSame() ? t('keys.cue.rbIs') : t('keys.cue.rbDiff', { n: (rb.cues || []).length });
+  // the grid: its tempo, where it comes from, and the corrections behind a disclosure
+  const gridWhy = !g ? t('keys.grid.wait') : g.src === 'rb' ? t('keys.grid.why.rb') : g.src === 'hand' ? t('keys.grid.why.hand')
+    : t(rb.in_rb ? 'keys.grid.why.autoIn' : 'keys.grid.why.auto');
+  // the save bar: one sentence and one lit button
+  const nCues = KC.cues.length, same = rb.in_rb && kcRbSame();
+  let say, lit = '', more = '', dirty = false;
+  if (KC.loading) { say = t('keys.cue.loading'); more = 'xml'; }
+  else if (rb.error) {
+    dirty = nCues > 0;
+    const why = errText({ code: rb.error, message: rb.error });
+    // no rekordbox here at all: say it plainly; another reason: name it
+    say = rb.error === 'rb_db_missing' ? (nCues ? tn('keys.save.noRb', nCues) : t('keys.save.noRbNone'))
+      : nCues ? tn('keys.save.noDb', nCues, { why }) : t('keys.save.noDbNone', { why });
+    lit = 'xml';
+  } else if (!rb.in_rb) {
+    dirty = nCues > 0;
+    say = tn('keys.save.notIn', nCues);
+    lit = 'rbadd'; more = 'xml';
+  } else if (same) { say = t('keys.cue.rbIs'); lit = 'rb'; more = 'xml'; }
+  else { dirty = true; say = tn('keys.save.differ', nCues, { m: (rb.cues || []).length }); lit = 'rb'; more = 'xml'; }
+  const btn = {
+    xml: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>`,
+    rbadd: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>`,
+    rb: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rb" title="${esc(t('keys.cue.rbTip'))}"${same ? ' disabled' : ''}>${icon('check')}${esc(t('keys.cue.rb'))}</button>`,
+  };
+  const fromRb = rb.in_rb && !same && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : '';
   box.innerHTML = `
-    <section class="kc-bank"><div class="kc-bank-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span></div><div class="kc-pads">${pads}</div></section>
-    <section class="kc-bank"><div class="kc-bank-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length} / ${KC_MEM_MAX}</span><span class="faint kc-bank-hint">${esc(t('keys.cue.memTip'))}</span></div><div class="kc-mslots">${memSlots}</div></section>
-    <div class="kc-row">
-      <span class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm btn-icon" id="kc-lh">−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld">+</button></span>
-      <span class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === KC_JUMPS[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === KC_JUMPS[KC_JUMPS.length - 1] ? ' disabled' : ''}>+</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></span>
-      <span class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q">${esc(t('keys.cue.quant'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></span>
-      <span class="spacer"></span>
-      <button class="btn btn-sm" id="kc-view" title="${esc(t('keys.cue.viewTip'))}">${esc(t('keys.cue.view.' + kcView()))}</button>
-      <button class="btn btn-sm${KC.grid ? ' on' : ''}" id="kc-gridb" title="${esc(t('keys.grid.tip'))}">${esc(t('keys.grid.label'))}: <b class="tnum">${g ? g.bpm.toFixed(2) : '—'}</b> <span class="faint">${esc(src)}</span></button>
-    </div>
-    ${KC.grid ? `<div class="kc-row kc-gridrow">
-      <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
+    <section class="card kc-card">
+      <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
+      <div class="kc-pads">${pads}</div>
+    </section>
+    <section class="card kc-card">
+      <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length}</span><span class="spacer"></span>
+        <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} <kbd>Alt+M</kbd></button></div>
+      ${mems ? `<div class="kc-mlist">${mems}</div>` : `<p class="faint kc-mnone">${esc(t('keys.cue.memNone'))}</p>`}
+    </section>
+    <section class="card kc-card kc-ctl">
+      <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
+        <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}">−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}">+</button></div>
+      <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJump'))}</span>
+        <button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === KC_JUMPS[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === KC_JUMPS[KC_JUMPS.length - 1] ? ' disabled' : ''}>+</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></div>
+      <div class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><span class="kc-gl">${esc(t('keys.cue.gQuant'))}</span>
+        <button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q" aria-pressed="${!!KC.quant}">${esc(t(KC.quant ? 'keys.cue.on' : 'keys.cue.off'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></div>
+    </section>
+    <section class="card kc-card kc-gridcard">
+      <div class="kc-gridhead">
+        <span class="kc-gl">${esc(t('keys.grid.label'))}</span>
+        <b class="kc-bpmv tnum">${g ? kcNum(g.bpm) + ' BPM' : '—'}</b>
+        <span class="faint kc-gwhy">${esc(gridWhy)}</span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" aria-pressed="${!!KC.metro}" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
+        <button class="btn btn-sm${KC.grid ? ' on' : ''}" id="kc-gridb" aria-expanded="${!!KC.grid}" title="${esc(t('keys.grid.tip'))}">${esc(t('keys.grid.correct'))}${icon(KC.grid ? 'chevronDown' : 'chevronRight')}</button>
+      </div>
+      ${KC.grid ? '' : `<p class="faint kc-ghint">${esc(t('keys.grid.inside'))}</p>`}
+      ${KC.grid ? `<div class="kc-gridrow">
       <button class="btn btn-sm" id="kc-detect" title="${esc(t('keys.grid.detectTip'))}"${KC.detecting ? ' disabled' : ''}>${esc(t(KC.detecting ? 'keys.grid.detecting' : 'keys.grid.detect'))}</button>
-      <span class="kc-grp" title="${esc(t('keys.zoomTip'))}"><button class="btn btn-sm" data-z="1">−</button><span class="kc-v tnum">${esc(typeof kpZoomText === 'function' ? kpZoomText(KP.zoom || 12) : '')}</span><button class="btn btn-sm" data-z="-1">+</button><button class="btn btn-sm" data-z="max" title="${esc(t('keys.grid.closeTip'))}">${esc(t('keys.grid.close'))}</button></span>
+      <button class="btn btn-sm" data-z="max" title="${esc(t('keys.grid.closeTip'))}">${esc(t('keys.grid.close'))}</button>
       ${KC.cmp && g && g.src === 'rb' ? `<div class="kc-better">${icon('info')}<span>${esc(kcDiffText(KC.cmp))}</span>
         <button class="btn btn-sm" id="kc-useauto">${esc(t('keys.grid.useAuto'))}</button></div>` : ''}
       ${g && g.src === 'rb' ? `<button class="btn btn-sm" data-g="edit">${esc(t('keys.grid.edit'))}</button><span class="faint kc-ghint">${esc(t('keys.grid.rbHint'))}</span>` : g ? `
       <label class="kc-bpm">BPM <input id="kc-bpm" class="input tnum" value="${g.bpm.toFixed(2)}" inputmode="decimal"></label>
+      <button class="btn btn-sm" id="kc-tap" title="${esc(t('keys.grid.tapTip'))}">${esc(t('keys.grid.tap'))} <span class="faint" id="kc-tapn"></span></button>
       <button class="btn btn-sm" data-g="half">÷2</button><button class="btn btn-sm" data-g="x2">×2</button>
       <button class="btn btn-sm" data-g="one" title="${esc(t('keys.grid.oneTip'))}">${esc(t('keys.grid.one'))}</button>
       <button class="btn btn-sm btn-icon" data-g="left" title="${esc(t('keys.grid.nudge', { ms: kcNudge() }))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" data-g="right" title="${esc(t('keys.grid.nudge', { ms: kcNudge() }))}">${icon('arrowRight')}</button>
       <button class="btn btn-sm" data-st="-1" title="${esc(t('keys.grid.shrinkTip'))}">${esc(t('keys.grid.shrink'))}</button><button class="btn btn-sm" data-st="1" title="${esc(t('keys.grid.widenTip'))}">${esc(t('keys.grid.widen'))}</button>
       <button class="btn btn-sm${KC.drag ? ' on' : ''}" id="kc-drag" title="${esc(t('keys.grid.dragTip'))}">${esc(t('keys.grid.drag'))}</button>
-      <button class="btn btn-sm" id="kc-tap" title="${esc(t('keys.grid.tapTip'))}">${esc(t('keys.grid.tap'))} <span class="faint" id="kc-tapn"></span></button>
       ${g.src === 'hand' ? `<button class="btn btn-sm btn-ghost" data-g="reset">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.resetRb' : 'keys.grid.reset'))}</button>` : ''}
-      <span class="faint kc-ghint">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.handRbHint' : 'keys.grid.handHint'))}</span>` : `<span class="faint">${esc(t('keys.grid.wait'))}</span>`}
+      <span class="faint kc-ghint">${esc(t(KC.rb && KC.rb.grid ? 'keys.grid.handRbHint' : 'keys.grid.handHint'))}</span>` : ''}
       ${g ? `<div class="kc-check"><div class="kc-check-h"><b>${esc(t('keys.grid.check'))}</b> <span class="faint">${esc(t('keys.grid.checkHint'))}</span></div>
         <canvas id="kc-check" title="${esc(t('keys.grid.checkTip'))}"></canvas></div>` : ''}</div>` : ''}
-    <div class="kc-row kc-save">
-      <span class="faint kc-state">${esc(rbState)}</span>
+    </section>
+    <div class="kc-save${dirty ? ' dirty' : ''}" role="status">
+      <i class="kc-dot" aria-hidden="true"></i><span class="kc-state">${esc(say)}${lit === 'xml' ? ` <a href="#" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}</span>
       <span class="spacer"></span>
-      ${rb.in_rb && !kcRbSame() && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : ''}
-      <button class="btn btn-sm" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>
-      ${!KC.loading && !rb.error && rb.in_rb === false ? `<button class="btn btn-sm btn-primary" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>` : ''}
-      ${rb.in_rb ? `<button class="btn btn-sm btn-primary" id="kc-rb" title="${esc(t('keys.cue.rbTip'))}"${kcRbSame() ? ' disabled' : ''}>${icon('check')}${esc(t('keys.cue.rb'))}</button>` : ''}
+      ${fromRb}${more ? btn[more](false) : ''}${lit ? btn[lit](true) : ''}
     </div>`;
   const q = s => box.querySelector(s);
-  box.querySelector('.kc-pads').onclick = e => {
+  q('.kc-pads').onclick = e => {
     const d = e.target.closest('[data-delhot]'); if (d) { e.stopPropagation(); kcDelHot(+d.dataset.delhot); return; }
     const b = e.target.closest('[data-hot]'); if (b) { b.blur(); kcHot(+b.dataset.hot); }
   };
-  box.querySelector('.kc-pads').oncontextmenu = e => { const b = e.target.closest('[data-hot]'); if (!b) return; e.preventDefault();
+  q('.kc-pads').oncontextmenu = e => { const b = e.target.closest('[data-hot]'); if (!b) return; e.preventDefault();
     const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
-  const mm = q('.kc-mslots'); if (mm) mm.onclick = e => {
-    if (e.target.closest('[data-mnew]')) { kcMemory(); return; }
-    const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
-    const au = e.target.closest('[data-auto]'); if (au) { kcAuto(+au.dataset.auto); return; }
-    const nb = e.target.closest('[data-note]'); if (nb) { kcCueMenu(nb.closest('.kc-mslot'), KC.cues[+nb.dataset.note], true); return; }
-    const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
-  };
-  if (mm) mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
-  if (mm) mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
-  if (mm) mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mnew]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
+  q('[data-mnew]').onclick = e => { e.currentTarget.blur(); kcMemory(); };
+  const mm = q('.kc-mlist'); if (mm) {
+    mm.onclick = e => {
+      const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
+      const au = e.target.closest('[data-auto]'); if (au) { kcAuto(+au.dataset.auto); return; }
+      const nb = e.target.closest('[data-note]'); if (nb) { kcCueMenu(nb.closest('.kc-mrow'), KC.cues[+nb.dataset.note], true); return; }
+      const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
+    };
+    mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
+    mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
+    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
+  }
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
   q('#kc-lh').onclick = () => kcLoopSize(-1); q('#kc-ld').onclick = () => kcLoopSize(1);
   q('#kc-jb').onclick = () => kcJump(-1); q('#kc-jf').onclick = () => kcJump(1);
@@ -442,14 +481,13 @@ function kcRender() {
   q('#kc-q').onclick = () => { KC.quant = !KC.quant; kcRender(); };
   q('#kc-qres').onchange = e => { KC.qres = +e.target.value; e.target.blur(); };
   q('#kc-gridb').onclick = () => { KC.grid = !KC.grid; kcRender(); };
-  q('#kc-view').onclick = () => kcSetView(kcView() === 'classic' ? 'color' : 'classic');
-  const mt = q('#kc-metro'); if (mt) mt.onclick = () => { KC.metro = !KC.metro; kcRender(); };
+  q('#kc-metro').onclick = () => { KC.metro = !KC.metro; kcRender(); };
   const dg = q('#kc-drag'); if (dg) dg.onclick = () => { KC.drag = !KC.drag; kcRender(); };
   const tp = q('#kc-tap'); if (tp) tp.onclick = e => { e.currentTarget.blur(); kcTap(); };
   const gr = q('.kc-gridrow'); if (gr) gr.onclick = e => {
     const b = e.target.closest('[data-g]'); if (b) kcGridEdit(b.dataset.g);
     const s = e.target.closest('[data-st]'); if (s) kcGridStretch(+s.dataset.st, e.shiftKey);
-    const z = e.target.closest('[data-z]'); if (z) { if (z.dataset.z === 'max') { KP.zoom = 0.5; kpZoom(0); } else kpZoom(+z.dataset.z); }
+    const z = e.target.closest('[data-z]'); if (z) { KP.zoom = 0.5; kpZoom(0); }
   };
   const dt = q('#kc-detect'); if (dt) dt.onclick = kcDetect;
   const ua = q('#kc-useauto'); if (ua) ua.onclick = kcUseAuto;
@@ -463,13 +501,16 @@ function kcRender() {
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
   const ra = q('#kc-rbadd'); if (ra) ra.onclick = kcRbAdd;
-  q('#kc-xml').onclick = e => showMenu(e.currentTarget, [
+  const hw = q('#kc-howto'); if (hw) hw.onclick = e => { e.preventDefault(); showPopover(hw, `<div class="kp-ninfo">${th('keys.save.howToText')}</div>`, { cls: 'kp-ninfopop' }); };
+  const xb = q('#kc-xml'); if (xb) xb.onclick = e => showMenu(e.currentTarget, [
     { label: t('keys.cue.xmlOne'), onclick: () => kcXml(false) },
     { label: t('keys.cue.xmlAll'), onclick: () => kcXml(true) },
   ]);
   const rbb = q('#kc-rb'); if (rbb) rbb.onclick = kcToRb;
+  // the tempo in the deck's head follows the grid
+  const chip = typeof kq === 'function' && kq('#kp-bpmchip'), f = kSel();
+  if (chip && g && !(f && f.rb && f.rb.bpm)) { chip.textContent = kcNum(g.bpm) + ' BPM'; chip.hidden = false; }
 }
-
 /** right-click on a cue: its colour (16, or the default) and delete */
 /** a cue's menu: its description (shown in rekordbox and on the players), colour, delete; `note`: the text field first */
 function kcCueMenu(anchor, c, note) {
@@ -582,17 +623,6 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
       }
       b = kcBeatAt(b.ms + b.len + 1);
     }
-  }
-  // where the play head is: bar and beat (the close zoom may show no beat line at all)
-  const here = kcGrid() && kcBeatAt(atMs);
-  if (here && kcBarOf(here)) {
-    const barNo = kcBarOf(here);
-    const txt = barNo ? t('keys.grid.here', { bar: barNo, n: here.n }) : '';
-    const fs = Math.round(Math.max(11, Math.min(14, DH * .09)));
-    dc.font = `700 ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
-    const tw = dc.measureText(txt).width, x0 = DW / 2 + 6, y0 = DH - fs * 1.35 - 2 - fs * 1.6;
-    dc.fillStyle = 'rgba(0,0,0,.7)'; dc.fillRect(x0, y0, tw + fs, fs * 1.4);
-    dc.fillStyle = '#ffb27a'; dc.fillText(txt, x0 + fs / 2, y0 + fs * .7 + 1);
   }
   const mark = (ctx, px, h, col, label, top) => {
     ctx.fillStyle = col; ctx.fillRect(Math.round(px), 0, 2, h);

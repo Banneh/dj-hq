@@ -12,7 +12,7 @@
 
 let KEYS = null, KEYS_BUSY = false, KSTATE = 'all', KSEL = '';
 const KP = { root: 9, mode: 'moll', oct: 3, sus: false, marks: new Set(), last: null, el: null,
-  wave: null, wavePath: '', waveBusy: '', raf: 0, loop: null, vol: 0.7, scrub: null };
+  wave: null, wavePath: '', waveBusy: '', raf: 0, loop: null, vol: 0.7, scrub: null, step: '1', stepSet: false, deckEl: null, cueEl: null };
 
 /* ---------- names and keys ---------- */
 const K_LET = ['C', 'D', 'E', 'F', 'G', 'A', 'H'], K_LPC = [0, 2, 4, 5, 7, 9, 11];
@@ -105,66 +105,79 @@ const kState = (f, k) => k === 'all' || (k === 'nokey' && !f.key) || (k === 'dif
   || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key));
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
-/* ---------- the page ---------- */
+/* ---------- the page ----------
+   One deck that stays (sticky at the top of the work area: the track, its key and BPM, the waveform
+   and the transport) on both tabs, Key | Grid & cues in the page head, and the list of tracks on the
+   right on both tabs. The bottom player bar steps aside on this page: the deck is the player. */
+/** the filters the list offers: rekordbox's only when its analysis can be read */
+const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
+/** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
+function kTrack(f) {
+  if (f.title) return { title: f.title, artist: f.artist || '' };
+  const b = (f.base || '').replace(/\.[a-z0-9]{2,5}$/i, ''), m = /^(.+?) - (.+)$/.exec(b);
+  return m ? { title: m[2], artist: m[1] } : { title: b, artist: f.artist || '' };
+}
+/** the key a file comes with: rekordbox's, else the tag's */
+const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
-  onShow: () => { if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); },
-  onHide: () => { cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); },
-  sub: () => {
-    if (!KEYS) return th('keys.sub.loading');
-    if (KEYS.error) return th('keys.sub.failed');
-    const parts = [tnh('keys.sub.files', KEYS.files.length)];
-    parts.push(KEYS.rb && KEYS.rb.on ? th('keys.sub.rb', { n: I18N.num(KEYS.files.filter(f => f.rb && f.rb.key).length) }) : th('keys.sub.noRb'));
-    const d = KEYS.files.filter(f => f.differ).length;
-    if (d) parts.push(th('keys.sub.differ', { n: I18N.num(d) }));
-    return factsHtml(parts);
-  },
+  onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); },
+  onHide: () => { document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); },
+  // the tabs sit under the page title: they switch the whole work area
+  sub: () => `<div class="seg ka-tabs" role="tablist" aria-label="${esc(t('app.nav.keys'))}" id="ka-tabs">${['key', 'cue'].map(v =>
+    `<button role="tab" data-tab="${v}" class="${kpTabNow() === v ? 'on' : ''}" aria-selected="${kpTabNow() === v}" onclick="kpTab('${v}')">${esc(t('keys.tabs.' + v))}</button>`).join('')}</div>`,
   actions: () => `<button class="btn" onclick="loadKeys()" ${KEYS_BUSY ? 'disabled' : ''} title="${esc(t('keys.reloadTip'))}">${KEYS_BUSY ? '<span class="spin ib-scanning"></span>' : icon('refresh')}${esc(t('common.rescan'))}</button>`,
-  tools: () => {
-    if (!KEYS || KEYS.error) return '';
-    const q = Q.trim().toLowerCase(), fs = KEYS.files.filter(f => kMatches(f, q));
-    const states = ['all', 'nokey', 'differ', 'rb', 'norb'];
-    return '<div class="chips" role="radiogroup">' + states.map(k => { const n = fs.filter(f => kState(f, k)).length;
-      return `<button class="chip${KSTATE === k ? ' on' : ''}" role="radio" aria-checked="${KSTATE === k}" ${n || KSTATE === k ? '' : 'disabled'} onclick="KSTATE='${k}';render()" title="${esc(t('keys.state.' + k + 'Tip'))}">${esc(t('keys.state.' + k))}<span class="n">${n}</span></button>`; }).join('') + '</div>';
-  },
   get search() { return t('keys.search'); },
   body: q => {
     if (!KEYS) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('keys.sub.loading')}</p></div></div>`;
     if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: th('keys.failed'), text: errHtml(KEYS.err),
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
-    const xs = KEYS.files.filter(f => kMatches(f, q) && kState(f, KSTATE));
+    if (!kStates().includes(KSTATE)) KSTATE = 'all';
+    const fs = KEYS.files.filter(f => kMatches(f, q)), xs = fs.filter(f => kState(f, KSTATE));
     KP.order = xs.map(f => f.path);
-    // the bottom player goes through the same list: previous / next, its queue menu, Alt+← / Alt+→
+    // the player goes through the same list: the deck's ◀ ▶, Alt+← / Alt+→ and the queue menu (Alt+↑)
     const byPath = new Map(xs.map(f => [f.path, f]));
-    plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); return f ? { label: f.base, sub: (f.disp || '').split('/').slice(0, -1).join('/') } : null; },
-      open: p => { kpSelect(p); const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); } });
+    plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); if (!f) return null; const k = kTrack(f); return { label: k.title, sub: k.artist }; },
+      open: p => { kpSelect(p); kpRowInView(p); } });
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
-    return `<div class="kp-top">
-      <div class="kp-deck-slot" id="kp-mount-deck"></div>
-      <section class="kp-list" aria-label="${esc(t('keys.listLabel'))}">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</section>
-    </div><div class="kp-main" id="kp-mount"></div>`;
+    const chips = kStates().map(k => { const n = fs.filter(f => kState(f, k)).length;
+      return `<button class="chip${KSTATE === k ? ' on' : ''}" role="radio" aria-checked="${KSTATE === k}" ${n || KSTATE === k ? '' : 'disabled'} onclick="KSTATE='${k}';render()" title="${esc(t('keys.state.' + k + 'Tip'))}">${esc(t('keys.state.' + k))}<span class="n">${n}</span></button>`; }).join('');
+    const note = KEYS.rb && KEYS.rb.on ? '' : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
+    return `<div class="ka">
+      <div class="ka-work">
+        <div class="kp-deck-slot" id="kp-mount-deck"></div>
+        <div class="kp-main" id="kp-mount"></div>
+      </div>
+      <aside class="ka-list" aria-label="${esc(t('keys.listLabel'))}">
+        <div class="ka-list-h"><div class="chips" role="radiogroup" aria-label="${esc(t('keys.list.show'))}">${chips}</div>${note}</div>
+        <div class="kp-list">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</div>
+      </aside>
+    </div>`;
   },
   after: () => {
     const mount = $('#kp-mount'), slot = $('#kp-mount-deck');
     if (!mount || !slot) return;
-    mount.appendChild(kpBuild());
+    kpBuild();
     slot.appendChild(KP.deckEl);
+    mount.appendChild(KP.el); mount.appendChild(KP.cueEl);
     kpTab(); kpDeck(); kpPaint(); kpWaveFit();
     if (typeof kcRender === 'function') kcRender();
     const sel = document.querySelector('.kp-row.on');
     if (sel && !sel.dataset.seen) { sel.dataset.seen = 1; sel.scrollIntoView({ block: 'nearest' }); }
   },
 };
+function kpRowInView(p) { const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); }
 
+/** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs */
 function kRow(f) {
-  const rb = f.rb && f.rb.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.rbTip'))}">${icon('disc')}${esc(f.rb.cam || f.rb.key)}</span>` : '';
-  const bpm = f.rb && f.rb.bpm ? `<span class="kp-bpm tnum">${esc(String(f.rb.bpm))}</span>` : '';
-  const tagk = f.key ? `<span class="kp-k" title="${esc(t('keys.tagTip'))}">${icon('tag')}${esc(f.cam || f.key)}</span>` : `<span class="kp-k none" title="${esc(t('keys.noTagTip'))}">${icon('tag')}–</span>`;
-  const dir = (f.disp || '').split('/').slice(0, -1).join('/');
-  return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)">
-    <span class="kp-name"><b class="trunc">${esc(f.base)}</b><span class="trunc faint">${esc(dir)}</span></span>
-    <span class="kp-keys">${tagk}${rb}${bpm}</span></button>`;
+  const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-bpm tnum">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
+  const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
+  const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip') + rbTip)}">${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
+    : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
+  return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
+    <span class="kp-name"><b class="trunc">${esc(k.title)}</b><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span></span>
+    <span class="kp-keys">${key}${bpm}</span></button>`;
 }
 
 /** choose a file: it plays, its waveform loads, and the piano goes to its key (rekordbox's, else the tag's) */
@@ -181,78 +194,74 @@ function kpSelect(p) {
     kpWaveLoad(p);
     if (typeof kcLoad === 'function') kcLoad(p);
   }
-  playFile(p, f.base, (f.disp || '').split('/').slice(0, -1).join('/'));
+  const tr = kTrack(f);
+  playFile(p, tr.title, tr.artist || (f.disp || '').split('/').slice(0, -1).join('/'));
+  // a key known from the file: step 2 (happy or sad?) is next; none: start with the home note
+  if (changed && !KP.stepSet) KP.step = k0(f) ? '2' : '1';
   kpDeck(); kpPaint(); kpLoop();
 }
 
 /* ---------- the deck: what plays, its waveform and its key ---------- */
+/** the deck (KP.deckEl), the Key tab (KP.el: the three keys, the piano and the steps) and the
+ *  Grid & cues tab (KP.cueEl, filled by cues.js): built once and kept, so the player and the piano
+ *  live on while the page redraws; again only when the language changed, so their labels follow. */
 function kpBuild() {
-  // built once and kept (the player and the piano live on); again only when the language changed,
-  // so its labels follow (also when the language was settled after the page was first drawn)
   if (KP.el && KP.elLang === I18N.lang) return KP.el;
-  if (KP.el) { KP.el.remove(); if (KP.deckEl) KP.deckEl.remove(); KP.el = KP.deckEl = null; }
+  if (KP.el) { for (const k of ['el', 'deckEl', 'cueEl']) { if (KP[k]) KP[k].remove(); KP[k] = null; } }
   KP.elLang = I18N.lang;
+  const deck = document.createElement('section');
+  deck.className = 'card kp-deck'; deck.setAttribute('aria-label', t('keys.deck'));
+  deck.innerHTML = `
+    <div class="kp-head" id="kp-head"></div>
+    <div class="kp-wave" id="kp-wave-box">
+      <div class="kp-dwrap"><canvas id="kp-detail" class="kp-detail" aria-hidden="true"></canvas>
+        <div class="kp-wtools">
+          <button class="kp-wbtn" id="kp-view" aria-haspopup="menu" title="${esc(t('keys.view.tip'))}">${icon('sliders')}${esc(t('keys.view.label'))}</button>
+          <span class="kp-wbtn kp-zoom" title="${esc(t('keys.zoomTip'))}"><button id="kp-zout" aria-label="${esc(t('keys.zoomOut'))}">−</button><span class="tnum" id="kp-zv">12 s</span><button id="kp-zin" aria-label="${esc(t('keys.zoomIn'))}">+</button></span>
+        </div></div>
+      <canvas id="kp-over" class="kp-over" role="slider" aria-label="${esc(t('player.seek'))}"></canvas>
+      <div class="kp-wave-msg faint" id="kp-wave-msg"></div>
+    </div>
+    <div class="kp-transport">
+      <button class="btn btn-ghost btn-icon" id="kp-back" title="${esc(t('keys.back'))}" aria-label="${esc(t('keys.back'))}">${icon('skipBack')}</button>
+      <button class="btn btn-primary btn-icon kp-play" id="kp-play"></button>
+      <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}" aria-label="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
+      <span class="kp-readout tnum" title="${esc(t('keys.readoutTip'))}"><b id="kp-bar"></b><span id="kp-time">0:00 / 0:00</span></span>
+      <span class="spacer"></span>
+      <span class="kp-thint faint">${esc(t('keys.waveHint'))}</span>
+    </div>`;
   const el = document.createElement('div');
-  el.className = 'kp-deck-wrap';
+  el.className = 'kp-keytab';
   el.innerHTML = `
-    <div class="card kp-deck">
-      <div class="kp-head" id="kp-head"></div>
-      <div class="kp-wave" id="kp-wave-box">
-        <canvas id="kp-detail" class="kp-detail" aria-hidden="true"></canvas>
-        <canvas id="kp-over" class="kp-over" role="slider" aria-label="${esc(t('player.seek'))}"></canvas>
-        <div class="kp-wave-msg faint" id="kp-wave-msg"></div>
-      </div>
-      <div class="kp-transport">
-        <button class="btn btn-ghost btn-icon" id="kp-back" title="${esc(t('keys.back'))}">${icon('skipBack')}</button>
-        <button class="btn btn-primary btn-icon kp-play" id="kp-play"></button>
-        <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
-        <span class="tnum kp-time" id="kp-time">0:00 / 0:00</span>
-        <div class="select-wrap kp-wsel" title="${esc(t('keys.wstyle.tip'))}"><select id="kp-wstyle" aria-label="${esc(t('keys.wstyle.label'))}">${
-          ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${kWave() === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div>
-        <span class="kc-grp" title="${esc(t('keys.zoomTip'))}"><button class="btn btn-sm btn-icon" id="kp-zout">−</button><span class="kc-v tnum" id="kp-zv">12 s</span><button class="btn btn-sm btn-icon" id="kp-zin">+</button></span>
-        <span class="spacer"></span>
-        <span class="kp-steps"><button class="btn btn-sm btn-icon" id="kp-prev" title="${esc(t('keys.prevTrack'))}" aria-label="${esc(t('keys.prevTrack'))}">${icon('arrowUp')}</button><button class="btn btn-sm btn-icon" id="kp-next" title="${esc(t('keys.nextTrack'))}" aria-label="${esc(t('keys.nextTrack'))}">${icon('arrowDown')}</button></span>
-      </div>
-      <div class="seg kp-tabs" role="tablist" id="kp-tabs">
-        <button role="tab" data-tab="key">${esc(t('keys.tabs.key'))}</button><button role="tab" data-tab="cue">${esc(t('keys.tabs.cue'))}</button></div>
-      <div class="kc" id="kc"></div>
-      <div class="kp-compare" id="kp-compare"></div>
-    </div>
-    <div class="kp-case">
+    <section class="kp-compare" id="kp-compare" aria-label="${esc(t('keys.cmp.label'))}"></section>
+    <section class="card kp-case" aria-label="${esc(t('keys.piano.label'))}">
       <div class="kp-bar">
-        <span class="kp-pill">${esc(t('keys.piano.octave'))} <b id="kp-oct">C3</b>
-          <button class="btn btn-sm" id="kp-od">Z −</button><button class="btn btn-sm" id="kp-ou">X +</button></span>
-        <button class="btn btn-sm" id="kp-sus" title="${esc(t('keys.piano.sustainTip'))}">${esc(t('keys.piano.sustain'))} (Tab)</button>
-        <button class="btn btn-sm" id="kp-drone" title="${esc(t('keys.piano.droneTip'))}">${esc(t('keys.piano.drone'))} (Q)</button>
-        <span class="kp-pill">${esc(t('keys.piano.names'))} <span class="seg kp-seg" id="kp-ntb">${['pl', 'us', 'hybrid', 'both'].map(n => `<button data-nt="${n}" title="${esc(t('keys.names.' + n + 'Tip'))}">${esc(t('keys.names.' + n))}</button>`).join('')}</span>
-          <button class="btn btn-sm btn-icon" id="kp-ninfo-b" title="${esc(t('keys.ninfo.btn'))}" aria-expanded="false" aria-controls="kp-ninfo">${icon('help')}</button></span>
-        <span class="kp-pill">${esc(t('keys.piano.volume'))} <input id="kp-vol" type="range" min="0" max="1" step="0.01" value="${KP.vol}"></span>
+        <span class="kp-pill">${esc(t('keys.piano.octave'))}<span class="kp-stepper"><button id="kp-od" title="${esc(t('keys.piano.octDown'))}" aria-label="${esc(t('keys.piano.octDown'))}">−</button><b id="kp-oct" class="tnum">C3</b><button id="kp-ou" title="${esc(t('keys.piano.octUp'))}" aria-label="${esc(t('keys.piano.octUp'))}">+</button></span></span>
+        <button class="btn btn-sm" id="kp-sus" aria-pressed="false" title="${esc(t('keys.piano.sustainTip'))} (Tab)">${esc(t('keys.piano.sustain'))}</button>
+        <button class="btn btn-sm kp-dronebtn" id="kp-drone" aria-pressed="false" title="${esc(t('keys.piano.droneTip'))} (Q)"><i class="kp-led"></i><span id="kp-drone-l">${esc(t('keys.piano.drone'))}</span></button>
+        <label class="kp-pill">${esc(t('keys.piano.volume'))}<input id="kp-vol" type="range" min="0" max="1" step="0.01" value="${KP.vol}"></label>
+        <span class="spacer"></span>
+        <span class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></span>
+        <button class="btn btn-sm btn-icon btn-ghost" id="kp-ninfo-b" title="${esc(t('keys.ninfo.btn'))}" aria-label="${esc(t('keys.ninfo.btn'))}" aria-haspopup="dialog">${icon('help')}</button>
       </div>
-      <div class="kp-ninfo" id="kp-ninfo" hidden>${th('keys.ninfo.text')}</div>
-      <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb"><div class="kp-win" id="kp-win"></div></div></div>
-      <div class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-out"></i>${esc(t('keys.legend.out'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></div>
-    </div>
-    <div class="kp-grid">
-      <section class="card kp-panel"><h3>${esc(t('keys.step1.title'))}</h3><p class="faint">${esc(t('keys.step1.hint'))}</p>
-        <div class="kp-roots" id="kp-roots"></div></section>
-      <section class="card kp-panel"><h3>${esc(t('keys.step2.title'))}</h3><p class="faint">${esc(t('keys.step2.hint'))}</p>
-        <div class="kp-tri"><button id="kp-dur"></button><button id="kp-moll"></button></div>
-        <div class="kp-row2"><button class="btn btn-sm" id="kp-cmp">${esc(t('keys.step2.compare'))}</button></div></section>
-      <section class="card kp-panel"><h3>${esc(t('keys.step3.title'))}</h3><p class="faint" id="kp-pat"></p>
-        <div class="kp-gama" id="kp-gama"></div>
+      <div class="kp-kbs" id="kp-kbs"><div class="kp-kb" id="kp-kb" title="${esc(t('keys.piano.kbTip'))}"><div class="kp-win" id="kp-win"></div></div></div>
+    </section>
+    <section class="card kp-steps" aria-label="${esc(t('keys.steps.label'))}">
+      <div class="kp-stabs" role="tablist" id="kp-stabs"></div>
+      <div class="kp-sp" data-step="1" role="tabpanel"><p class="faint">${esc(t('keys.step1.hint'))}</p><div class="kp-roots" id="kp-roots"></div></div>
+      <div class="kp-sp" data-step="2" role="tabpanel"><div class="kp-s2"><div class="kp-tri"><button id="kp-dur"></button><button id="kp-moll"></button></div>
+        <div class="kp-s2side"><button class="btn btn-sm" id="kp-cmp">${esc(t('keys.step2.compare'))}</button><p class="faint">${esc(t('keys.step2.hint'))}</p></div></div></div>
+      <div class="kp-sp" data-step="3" role="tabpanel"><p class="faint" id="kp-pat"></p><div class="kp-gama" id="kp-gama"></div>
         <div class="kp-row2"><button class="btn btn-sm" id="kp-scale">${esc(t('keys.step3.play'))}</button><button class="btn btn-sm" id="kp-cad">${esc(t('keys.step3.cadence'))}</button></div>
-        <div class="kp-chords" id="kp-chords"></div></section>
-    </div>
-    <section class="card kp-panel kp-helper">
-      <div><h3>${esc(t('keys.marks.title'))}</h3><p class="faint">${esc(t('keys.marks.hint'))}</p>
+        <div class="kp-chords" id="kp-chords"></div></div>
+      <div class="kp-sp" data-step="m" role="tabpanel"><div class="kp-helper"><div><p class="faint">${esc(t('keys.marks.hint'))}</p>
         <div class="kp-roots kp-marks" id="kp-marks"></div>
         <div class="kp-row2"><button class="btn btn-sm" id="kp-clr">${esc(t('keys.marks.clear'))}</button></div></div>
-      <ul class="kp-fit" id="kp-fit"></ul>
-    </section>
-    <div class="kp-keys-help faint">${t('keys.help')}</div>`;
-  KP.el = el;
-  KP.deckEl = el.querySelector('.kp-deck');
-  KP.deckEl.querySelector('#kp-tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) kpTab(b.dataset.tab); };
+        <ul class="kp-fit" id="kp-fit"></ul></div></div>
+    </section>`;
+  const cue = document.createElement('div');
+  cue.className = 'kc'; cue.id = 'kc';
+  KP.el = el; KP.deckEl = deck; KP.cueEl = cue;
   // the keyboard
   const kb = el.querySelector('#kp-kb'), whites = [];
   for (let m = K_LO; m <= K_HI; m++) if (!kIsB(m)) whites.push(m);
@@ -266,17 +275,20 @@ function kpBuild() {
     kb.appendChild(k); KP.keys[m] = k;
   }
   const ptr = {};
-  kb.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (!k) return; try { kb.setPointerCapture(e.pointerId); } catch {} ptr[e.pointerId] = +k.dataset.m; kpDown(+k.dataset.m); });
+  // on the "Not sure?" step a click on a key also marks its note (the computer keys: M)
+  const press = m => { kpDown(m); if (KP.step === 'm') { const pc = m % 12; KP.marks.has(pc) ? KP.marks.delete(pc) : KP.marks.add(pc); kpPaint(); } };
+  kb.addEventListener('pointerdown', e => { const k = e.target.closest('[data-m]'); if (!k) return; try { kb.setPointerCapture(e.pointerId); } catch {} ptr[e.pointerId] = +k.dataset.m; press(+k.dataset.m); });
   kb.addEventListener('pointermove', e => { if (!(e.pointerId in ptr)) return; const k = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-m]'); if (!k) return; const m = +k.dataset.m; if (m !== ptr[e.pointerId]) { kpUp(ptr[e.pointerId]); ptr[e.pointerId] = m; kpDown(m); } });
   const endP = e => { if (e.pointerId in ptr) { kpUp(ptr[e.pointerId]); delete ptr[e.pointerId]; } };
   kb.addEventListener('pointerup', endP); kb.addEventListener('pointercancel', endP);
-  // the controls
+  // the piano's controls
   const q = s => el.querySelector(s);
   q('#kp-od').onclick = () => kpOct(KP.oct - 1); q('#kp-ou').onclick = () => kpOct(KP.oct + 1);
   q('#kp-sus').onclick = () => kpSus(!KP.sus);
   q('#kp-drone').onclick = kpDrone;
   q('#kp-vol').oninput = e => { KP.vol = +e.target.value; if (KP.master) KP.master.gain.value = KP.vol; };
-  q('#kp-ntb').onclick = e => { const b = e.target.closest('button'); if (b) kpSetNames(b.dataset.nt); };
+  q('#kp-ninfo-b').onclick = e => kpNamesInfo(e.currentTarget);
+  q('#kp-stabs').onclick = e => { const b = e.target.closest('[data-step]'); if (b) kpStepTo(b.dataset.step); };
   q('#kp-roots').onclick = e => { const b = e.target.closest('button'); if (b) kpSetRoot([...b.parentNode.children].indexOf(b)); };
   q('#kp-marks').onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = [...b.parentNode.children].indexOf(b); KP.marks.has(i) ? KP.marks.delete(i) : KP.marks.add(i); kpPaint(); };
   q('#kp-fit').onclick = e => { const b = e.target.closest('button[data-r]'); if (!b) return; KP.mode = b.dataset.mode; kpSetRoot(+b.dataset.r); };
@@ -287,39 +299,58 @@ function kpBuild() {
   q('#kp-scale').onclick = () => { const b = kpBase(); kpSeq([...K_SC[KP.mode], 12].map(i => [b + i]), .32); };
   q('#kp-cad').onclick = () => kpSeq([kpTriad(0), kpTriad(3), kpTriad(4), kpTriad(0)].map(c => [c[0] - 12, ...c]), .7);
   q('#kp-chords').onclick = e => { const b = e.target.closest('button'); if (b) kpSeq([kpTriad(+b.dataset.d)], 1.2); };
-  // the player
-  q('#kp-play').onclick = e => { e.currentTarget.blur(); kpToggle(); };
-  q('#kp-ninfo-b').onclick = e => { const box = q('#kp-ninfo'), b = e.currentTarget; box.hidden = !box.hidden; b.classList.toggle('sel', !box.hidden); b.setAttribute('aria-expanded', String(!box.hidden)); };
-  q('#kp-wstyle').onchange = async e => {
-    const v = e.target.value; KP.wstyle = v; kpDraw();
-    try { DATA = await api('/api/settings', { wave_style: v }); } catch (err) { toast(errText(err), true); }
-  };
-  q('#kp-zout').onclick = () => kpZoom(1); q('#kp-zin').onclick = () => kpZoom(-1);
+  // the deck
+  const d = s => deck.querySelector(s);
+  d('#kp-play').onclick = e => { e.currentTarget.blur(); kpToggle(); };
+  d('#kp-view').onclick = e => kpViewMenu(e.currentTarget);
+  d('#kp-zout').onclick = () => kpZoom(1); d('#kp-zin').onclick = () => kpZoom(-1);
   // the wheel zooms one step per notch; a trackpad's many small events add up to a step
   let wheelSum = 0;
-  q('#kp-detail').addEventListener('wheel', e => {
+  d('#kp-detail').addEventListener('wheel', e => {
     if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
     e.preventDefault();
     wheelSum += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
     if (Math.abs(wheelSum) >= 80) { kpZoom(wheelSum > 0 ? 1 : -1); wheelSum = 0; }
   }, { passive: false });
-  q('#kp-prev').onclick = () => kpStep(-1); q('#kp-next').onclick = () => kpStep(1);
-  q('#kp-back').onclick = () => kpSeekBy(-10); q('#kp-fwd').onclick = () => kpSeekBy(10);
-  kpWaveEvents(q('#kp-over'), q('#kp-detail'));
-  new ResizeObserver(() => kpWaveFit()).observe(q('#kp-wave-box'));
+  d('#kp-back').onclick = () => kpSeekBy(-10); d('#kp-fwd').onclick = () => kpSeekBy(10);
+  kpWaveEvents(d('#kp-over'), d('#kp-detail'));
+  new ResizeObserver(() => kpWaveFit()).observe(d('#kp-wave-box'));
   requestAnimationFrame(() => kpOct(KP.oct, true));
   return el;
 }
 
-/** the two parts of the page: the key (piano) or the grid and cues; the player and the list stay for both */
+/** the tab shown: Key (the piano) or Grid & cues; the deck and the list stay for both */
+const kpTabNow = () => { if (!KP.tab) { try { KP.tab = localStorage.getItem('djhq.keys.tab'); } catch {} } return KP.tab === 'cue' ? 'cue' : 'key'; };
 function kpTab(v) {
   if (v) { KP.tab = v; try { localStorage.setItem('djhq.keys.tab', v); } catch {} }
-  if (!KP.tab) { try { KP.tab = localStorage.getItem('djhq.keys.tab'); } catch {} }
-  const cue = KP.tab === 'cue';
-  if (KP.deckEl) { KP.deckEl.classList.toggle('tab-cue', cue); KP.deckEl.classList.toggle('tab-key', !cue);
-    KP.deckEl.querySelectorAll('#kp-tabs [data-tab]').forEach(b => { const on = b.dataset.tab === (cue ? 'cue' : 'key'); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
+  const now = kpTabNow(), cue = now === 'cue';
+  document.querySelectorAll('#ka-tabs [data-tab]').forEach(b => { const on = b.dataset.tab === now; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  if (KP.deckEl) KP.deckEl.classList.toggle('tab-cue', cue);
   if (KP.el) KP.el.hidden = cue;
+  if (KP.cueEl) KP.cueEl.hidden = !cue;
   if (cue && KP.drone) kpDroneOff();   // Q can't stop it on the Cues tab
+  kpWaveFit();
+}
+/** the waveform's look and the cue colours: once-chosen settings, in a menu on the waveform */
+function kpViewMenu(anchor) {
+  const ws = kWave(), cv = typeof kcView === 'function' ? kcView() : 'color';
+  const setW = async v => { KP.wstyle = v; kpDraw(); if (typeof kcCheckDraw === 'function') kcCheckDraw(true);
+    try { DATA = await api('/api/settings', { wave_style: v }); } catch (err) { toast(errText(err), true); } };
+  showMenu(anchor, [
+    { header: true, label: t('keys.wstyle.label') },
+    ...['3band', 'rgb', 'blue'].map(v => ({ label: t('keys.wstyle.' + v), checked: ws === v, onclick: () => setW(v) })),
+    '-',
+    { header: true, label: t('keys.view.cues') },
+    ...['color', 'classic'].map(v => ({ label: t('keys.cue.view.' + v), hint: t('keys.cue.viewTip'), checked: cv === v, onclick: () => kcSetView(v) })),
+  ]);
+}
+/** the keys of the page, both tabs, in a popover from the deck's ? */
+function kpHelp(anchor) {
+  showPopover(anchor, `<div class="kp-help"><b class="kp-help-h">${esc(t('keys.helpTitle'))}</b><div class="kp-keys-help">${t('keys.help')}</div></div>`, { align: 'right', cls: 'kp-helppop' });
+}
+/** why notes have different names, and where to choose them (Settings › Keys) */
+function kpNamesInfo(anchor) {
+  showPopover(anchor, `<div class="kp-ninfo">${th('keys.ninfo.text')}<p><a href="#" onclick="closeMenu();go('settings');return false">${esc(t('keys.ninfo.settings'))}</a></p></div>`, { align: 'right', cls: 'kp-ninfopop' });
 }
 /** the close-up's width in seconds: 3 … 48 */
 const KP_ZOOMS = [0.1, 0.25, 0.5, 1, 2, 3, 6, 12, 24, 48];
@@ -351,15 +382,14 @@ async function kpFineLoad() {
     if (KP.wavePath === p) { KP.fine = { path: p, n: 0, d: null, step: 1, none: e.code || 'error' }; if (typeof kcCheckDraw === 'function') kcCheckDraw(true); }
   } finally { if (KP.fineBusy === p) KP.fineBusy = ''; }
 }
-/** an element of the deck or of the piano part (the deck is mounted apart, above) */
-const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel));
+/** an element of the deck, the Key tab or the Grid & cues tab (each mounted apart) */
+const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel)) || (KP.cueEl && KP.cueEl.querySelector(sel));
 /** the previous / next file of the list as it is shown */
 function kpStep(d) {
   const o = KP.order || [], i = o.indexOf(KSEL), p = o[i < 0 ? 0 : i + d];
   if (!p) return;
   kpSelect(p);
-  const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p);
-  if (row) row.scrollIntoView({ block: 'nearest' });
+  kpRowInView(p);
 }
 
 /** the audio element while it plays the chosen file (else null) */
@@ -374,31 +404,48 @@ function kpSeek(secs) {
   plSeekTo(secs);
 }
 
-/** the head of the deck and the three keys side by side, with the buttons that write one */
+/** the track's tempo: rekordbox's, else the grid the Grid & cues tab uses (DJ HQ's or one by hand) */
+function kpBpm(f) {
+  if (f && f.rb && f.rb.bpm) return f.rb.bpm;
+  const g = typeof kcGrid === 'function' && typeof KC !== 'undefined' && KC.path === KSEL ? kcGrid() : null;
+  return g ? g.bpm : null;
+}
+/** the deck's head (the track, its key and tempo, its place in the list) and the Key tab's three keys */
 function kpDeck() {
   if (!KP.el) return;
   const f = kSel(), head = kq('#kp-head'), cmp = kq('#kp-compare');
+  const o = KP.order || [], i = f ? o.indexOf(f.path) : -1;
+  const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${i <= 0 ? ' disabled' : ''}>${icon('arrowLeft')}</button>`
+    + `<span class="kp-pos tnum">${i >= 0 ? `${i + 1} / ${o.length}` : `– / ${o.length}`}</span>`
+    + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i < 0 ? '' : i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
+    + `<button class="btn btn-sm btn-icon" onclick="kpHelp(this)" title="${esc(t('keys.helpTitle'))}" aria-label="${esc(t('keys.helpTitle'))}" aria-haspopup="dialog">?</button></span>`;
   if (!f) {
-    head.innerHTML = `<div class="kp-title"><b>${esc(t('keys.pickTitle'))}</b><span class="faint">${esc(t('keys.pickText'))}</span></div>`;
+    head.innerHTML = `<div class="kp-title"><b>${esc(t('keys.pickTitle'))}</b><span class="faint">${esc(t('keys.pickText'))}</span></div>${nav}`;
     cmp.innerHTML = '';
     kpPlayBtn();
     return;
   }
-  head.innerHTML = `<div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(f.base)}</b><span class="faint trunc">${esc((f.disp || '').split('/').slice(0, -1).join('/'))}</span></div>
-    ${f.rb && f.rb.bpm ? `<div class="kp-bpm-big tnum"><b>${esc(String(f.rb.bpm))}</b><span>BPM</span></div>` : ''}`;
+  const k = kTrack(f), ini = ((k.artist || k.title).split(/[\s&,.-]+/).filter(Boolean).map(w => w[0]).join('') || '♪').slice(0, 2).toUpperCase();
+  const bpm = kpBpm(f);
+  const keyChip = f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}">${esc(f.cam || f.key)}</span>`
+    : `<span class="kp-chip none" title="${esc(t('keys.noTagTip'))}"><i></i>${esc(t('keys.cmp.none'))}</span>`;
+  head.innerHTML = `<span class="kp-art" aria-hidden="true"><span>${esc(ini)}</span><img src="/api/cover?path=${encodeURIComponent(f.path)}" alt="" onerror="this.remove()"></span>
+    <div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(k.title)}</b><span class="trunc">${esc(k.artist)}${k.artist ? ' · ' : ''}<span class="faint">${esc(f.base)}</span></span></div>
+    <span class="kp-chips">${keyChip}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) + ' BPM' : ''}</span></span>${nav}`;
+  // the three keys: in the tag, rekordbox's, and the answer found on the piano (with the button that writes it)
   const pick = kFormat(KP.root, KP.mode), pickK = { pc: KP.root, minor: KP.mode === 'moll' };
   const tagK = kParse(f.key), rbK = f.rb ? kParse(f.rb.key) : null;
   const same = (a, b) => !!a && !!b && a.pc === b.pc && a.minor === b.minor;
-  const cell = (cls, label, body, extra = '') => `<div class="kp-cell ${cls}"><span class="kp-cl">${esc(label)}</span><div class="kp-cv" title="${esc(t('keys.cmp.camelotTip'))}">${body}</div>${extra}</div>`;
-  const canW = f.can_write;
+  const cell = (cls, label, body, extra = '') => `<div class="kp-cell ${cls}"><div class="kp-cbody"><span class="kp-cl">${esc(label)}</span><div class="kp-cv" title="${esc(t('keys.cmp.camelotTip'))}">${body}</div></div>${extra}</div>`;
+  const canW = f.can_write, rbOn = KEYS.rb && KEYS.rb.on;
   cmp.innerHTML =
-    cell('kp-c-tag', t('keys.cmp.tag'), f.key ? kShow(f.key) + (f.key !== f.cam ? `<small class="faint">${esc(f.key)}</small>` : '') : `<span class="faint">${esc(t('keys.cmp.none'))}</span>`)
-    + cell('kp-c-rb' + (f.differ ? ' warn' : ''), t('keys.cmp.rb'), f.rb && f.rb.key ? kShow(f.rb.key) : `<span class="faint">${esc(t(KEYS.rb && KEYS.rb.on ? 'keys.cmp.rbNone' : 'keys.cmp.rbOff'))}</span>`,
+    cell('kp-c-tag', t('keys.cmp.tag'), f.key ? kShow(f.key) + (f.key !== f.cam ? `<small class="faint">${esc(f.key)}</small>` : '') : `<b class="faint">—</b> <span>${esc(t('keys.cmp.noneLong'))}</span>`)
+    + cell('kp-c-rb' + (f.differ ? ' warn' : '') + (rbOn ? '' : ' off'), t('keys.cmp.rb'), f.rb && f.rb.key ? kShow(f.rb.key) : `<span class="kp-cnote">${esc(t(rbOn ? 'keys.cmp.rbNone' : 'keys.cmp.rbOffLong'))}</span>`,
       rbK && !same(rbK, tagK) && canW ? `<button class="btn btn-sm" onclick="kpWrite('${esc(f.rb.cam || f.rb.key)}')">${icon('check')}${esc(t('keys.cmp.useRb'))}</button>` : '')
     + cell('kp-c-ear', t('keys.cmp.ear'), `<b>${kCam(KP.root, KP.mode)}</b> <span>${esc(kName(KP.root, KP.mode))}</span>`,
       canW ? (same(pickK, tagK) ? `<span class="kp-same faint">${icon('check')}${esc(t('keys.cmp.inTag'))}</span>`
-        : `<button class="btn btn-primary btn-sm" onclick="kpWrite('${pick}')" title="${esc(t('keys.cmp.writeTip', { key: pick }))}">${icon('tag')}${esc(t('keys.cmp.write', { key: pick }))}</button>`)
-        : `<span class="faint">${esc(t('keys.cmp.cantWrite', { ext: (f.ext || '').toUpperCase() }))}</span>`);
+        : `<button class="btn btn-primary" onclick="kpWrite('${pick}')" title="${esc(t('keys.cmp.writeTip', { key: pick }))}">${icon('tag')}${esc(t('keys.cmp.write', { key: pick }))}</button>`)
+        : `<span class="faint kp-cnote">${esc(t('keys.cmp.cantWrite', { ext: (f.ext || '').toUpperCase() }))}</span>`);
   kpPlayBtn();
   if (typeof kcRender === 'function') kcRender();
 }
@@ -406,10 +453,9 @@ function kpPlayBtn() {
   if (!KP.el) return;
   const a = kpAudio(), b = kq('#kp-play');
   const on = !!a && !a.paused, v = on ? 'pause' : 'play';
-  if (b.dataset.v !== v) { b.dataset.v = v; b.innerHTML = v === 'pause' ? plIcon('pause') : icon('play'); b.title = t(on ? 'common.pause' : 'player.preview'); }
+  if (b.dataset.v !== v) { b.dataset.v = v; b.innerHTML = v === 'pause' ? plIcon('pause') : icon('play'); b.title = t(on ? 'common.pause' : 'player.preview') + ' (Space)'; }
   b.disabled = !KSEL;
 }
-
 async function kpWrite(key) {
   const f = kSel(); if (!f) return;
   try {
@@ -522,6 +568,13 @@ function kpDraw() {
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
   const s = kq('#kp-time');
   if (s) s.textContent = `${plTime(at)} / ${plTime(dur)}`;
+  // where the play head is on the grid, as a player shows it: BAR 64.2
+  const bEl = kq('#kp-bar');
+  if (bEl) {
+    const here = typeof kcGrid === 'function' && KC.path === KSEL && kcGrid() ? kcBeatAt(at * 1000) : null, bar = here && kcBarOf(here);
+    const txt = bar ? t('keys.readout', { bar, n: here.n }) : '';
+    if (bEl.textContent !== txt) bEl.textContent = txt;
+  }
 }
 function kpWaveEvents(over, det) {
   const frac = (e, c) => { const r = c.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
@@ -601,13 +654,17 @@ function kpTone(m, t0, len) {
 function kpRel(v, t0) { t0 = t0 ?? KP.ac.currentTime; if (t0 >= v.end) return; v.g.gain.cancelScheduledValues(t0); v.g.gain.setTargetAtTime(0, t0, .08); v.os.forEach(o => { try { o.stop(t0 + .6); } catch {} }); }
 function kpDown(m) { if (m < K_LO || m > K_HI) return; kpAC(); if (KP.voices[m]) kpRel(KP.voices[m]); KP.voices[m] = kpTone(m); KP.last = m % 12; kpLight(m, true); }
 function kpUp(m) { kpLight(m, false); const v = KP.voices && KP.voices[m]; if (!v) return; delete KP.voices[m]; if (KP.sus) KP.held.push(v); else kpRel(v); }
-function kpSus(on) { KP.sus = on; KP.el && kq('#kp-sus').classList.toggle('sel', on); if (!on && KP.held) { KP.held.forEach(v => kpRel(v)); KP.held = []; } }
+/** a toggle button's look and state */
+function kpPress(id, on) { const b = KP.el && kq(id); if (b) { b.classList.toggle('sel', on); b.setAttribute('aria-pressed', String(on)); } }
+/** Hold note names the note it holds: Hold note A */
+function kpDroneLabel() { const l = KP.el && kq('#kp-drone-l'); if (l) l.textContent = KP.drone ? t('keys.piano.droneOn', { note: kPc(KP.root).split('/')[0] }) : t('keys.piano.drone'); }
+function kpSus(on) { KP.sus = on; kpPress('#kp-sus', on); if (!on && KP.held) { KP.held.forEach(v => kpRel(v)); KP.held = []; } }
 function kpDroneOff() {
   if (!KP.drone) return;
   const d = KP.drone; KP.drone = null;
   d.g.gain.setTargetAtTime(0, KP.ac.currentTime, .15); d.os.forEach(o => o.stop(KP.ac.currentTime + 1));
   if (d.m != null) kpLight(d.m, false);
-  KP.el && kq('#kp-drone').classList.remove('sel');
+  kpPress('#kp-drone', false); kpDroneLabel();
 }
 /** the drone: the home note as the piano plays it (same sound, same height as its key), held until turned off */
 function kpDrone() {
@@ -622,7 +679,7 @@ function kpDrone() {
   lp.connect(g); g.connect(KP.master);
   KP.drone = { g, os, m };
   kpLight(m, true);
-  kq('#kp-drone').classList.add('sel');
+  kpPress('#kp-drone', true); kpDroneLabel();
 }
 function kpReDrone() { if (KP.drone) { kpDroneOff(); kpDrone(); } }
 function kpSeq(chs, step, t0) {
@@ -637,31 +694,47 @@ const kpHear = mode => { const tr = kpTriad(0, mode); return kpSeq([[tr[0]], [tr
 function kpLight(m, on) { KP.keys && KP.keys[m] && KP.keys[m].classList.toggle('on', on); }
 
 /* ---------- the piano's picture ---------- */
+/** a key's one name (the style chosen in Settings), the octave on each C; every other name goes into its tooltip */
 function kpKeyLabel(m) {
-  const pc = m % 12, o = Math.floor(m / 12) - 1, n = kNames(), st = kStyle();
-  if (kIsB(m)) {
-    const main = st === 'us' ? K_SH.us[pc] + '<i>' + K_FL.us[pc] + '</i>' : K_SH.pl[pc] + '<i>' + K_FL[st === 'hy' ? 'hy' : 'pl'][pc] + '</i>';
-    return n === 'both' ? main + '<i class="u">' + K_SH.us[pc] + '</i><i class="u">' + K_FL.us[pc] + '</i>' : main;
-  }
-  let s = (st === 'pl' ? K_WH.pl : K_WH.us)[pc];
-  if (n === 'both' && K_WH.pl[pc] !== K_WH.us[pc]) s += '<br><small class="u">' + K_WH.us[pc] + '</small>';
-  if (pc === 0) s += '<br><small>' + o + '</small>';
+  const pc = m % 12, o = Math.floor(m / 12) - 1, st = kStyle();
+  let s = kIsB(m) ? (st === 'us' ? K_SH.us[pc] : K_SH.pl[pc]) : (st === 'pl' ? K_WH.pl : K_WH.us)[pc];
+  if (pc === 0) s += '<small>' + o + '</small>';
   return s;
+}
+function kpKeyTip(m) {
+  const pc = m % 12;
+  const all = kIsB(m) ? [K_SH.us[pc], K_FL.us[pc], K_SH.pl[pc], K_FL.pl[pc], K_FL.hy[pc]] : [K_WH.us[pc], K_WH.pl[pc]];
+  return [...new Set(all)].join(' · ');
+}
+/** the steps of finding a key: one panel at a time */
+const KP_STEPS = ['1', '2', '3', 'm'];
+function kpStepTo(s) { KP.step = s; KP.stepSet = true; kpSteps(); }
+function kpSteps() {
+  const tabs = kq('#kp-stabs');
+  if (!tabs) return;
+  const now = KP_STEPS.includes(KP.step) ? KP.step : '1', f = kSel(), known = f && k0(f);
+  tabs.innerHTML = KP_STEPS.map(s => {
+    const done = s === '1' && (known || now !== '1') && now !== '1';
+    const n = s === 'm' ? '?' : done ? icon('check') : s;
+    return `<button role="tab" data-step="${s}" class="${s === now ? 'on' : ''}${s === 'm' ? ' kp-st-m' : ''}" aria-selected="${s === now}"><i>${n}</i>${esc(t(s === 'm' ? 'keys.steps.mark' : 'keys.steps.s' + s))}</button>`;
+  }).join('');
+  KP.el.querySelectorAll('.kp-sp').forEach(p => { p.hidden = p.dataset.step !== now; });
+  KP.el.classList.toggle('marking', now === 'm');
 }
 function kpPaint() {
   if (!KP.el) return;
   const q = s => kq(s), n = kNames(), st = kStyle();
   const sc = K_SC[KP.mode].map(i => (i + KP.root) % 12), tri = [sc[2], sc[4]];
   const pcBtn = p => kPc(p) + (n === 'both' && kPc(p, 'pl') !== kPc(p, 'us') ? `<small class="us">${kPc(p, 'us')}</small>` : '');
-  q('#kp-roots').innerHTML = [...Array(12).keys()].map(p => `<button class="${p === KP.root ? 'sel' : ''}">${pcBtn(p)}</button>`).join('');
+  q('#kp-roots').innerHTML = [...Array(12).keys()].map(p => `<button class="${p === KP.root ? 'sel' : ''}${sc.includes(p) ? ' in' : ''}">${pcBtn(p)}</button>`).join('');
   q('#kp-marks').innerHTML = [...Array(12).keys()].map(p => `<button class="${KP.marks.has(p) ? 'mk' : ''}">${pcBtn(p)}</button>`).join('');
-  [...q('#kp-ntb').children].forEach(b => b.classList.toggle('on', b.dataset.nt === n));
   for (let m = K_LO; m <= K_HI; m++) {
     const e = KP.keys[m], pc = m % 12;
     e.querySelector('.k').innerHTML = kpKeyLabel(m);
+    e.title = kpKeyTip(m);
     e.classList.toggle('in', sc.includes(pc)); e.classList.toggle('root', pc === KP.root); e.classList.toggle('tri', tri.includes(pc)); e.classList.toggle('mk', KP.marks.has(pc));
     const off = m - 12 * (KP.oct + 1), key = Object.keys(K_MAP).find(k => K_MAP[k] === off), l = e.querySelector('.l');
-    l.textContent = key ? key.toUpperCase() : ''; l.style.visibility = key ? 'visible' : 'hidden';
+    l.textContent = key ? key.toUpperCase() : '';
   }
   const wp = 100 / KP.whites.length, lo = 12 * (KP.oct + 1), wi = KP.whites.indexOf(lo), wj = KP.whites.indexOf(Math.min(K_HI, lo + 17));
   const win = q('#kp-win'); win.style.left = wi * wp + '%'; win.style.width = (wj - wi + 1) * wp + '%';
@@ -669,8 +742,8 @@ function kpPaint() {
   const two = m => n === 'both' ? `${esc(kName(KP.root, m, 'pl'))} <em>· ${esc(kName(KP.root, m, 'us'))}</em>` : esc(kName(KP.root, m));
   // each with its mood, its Camelot code and the three notes of its chord
   const triNotes = m => { const x = kSpell(KP.root, m, st); return `${x[0]} – ${x[2]} – ${x[4]}`; };
-  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${esc(t('keys.mood.dur'))} · ${kCam(KP.root, 'dur')} · <em>${esc(triNotes('dur'))}</em></span>`;
-  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${esc(t('keys.mood.moll'))} · ${kCam(KP.root, 'moll')} · <em>${esc(triNotes('moll'))}</em></span>`;
+  q('#kp-dur').innerHTML = `<b>${two('dur')}</b><span class="f">${esc(t('keys.mood.dur'))} · ${kCam(KP.root, 'dur')} · <em>${esc(triNotes('dur'))}</em></span><kbd>1</kbd>`;
+  q('#kp-moll').innerHTML = `<b>${two('moll')}</b><span class="f">${esc(t('keys.mood.moll'))} · ${kCam(KP.root, 'moll')} · <em>${esc(triNotes('moll'))}</em></span><kbd>2</kbd>`;
   q('#kp-dur').classList.toggle('sel', KP.mode === 'dur'); q('#kp-moll').classList.toggle('sel', KP.mode === 'moll');
   const g = kSpell(KP.root, KP.mode, st), gu = kSpell(KP.root, KP.mode, 'us'), steps = KP.mode === 'dur' ? [2, 2, 1, 2, 2, 2, 1] : [2, 1, 2, 2, 1, 2, 2];
   q('#kp-pat').textContent = t('keys.step3.pattern', { key: kName(KP.root, KP.mode), steps: steps.join(' ') });
@@ -678,6 +751,8 @@ function kpPaint() {
   // the key's seven chords: the chord's note and its mood (happy, sad, tense)
   q('#kp-chords').innerHTML = g.map((nm, d) => { const tr = kpTriad(d), maj = tr[1] - tr[0] === 4, dim = tr[2] - tr[0] === 6;
     return `<button data-d="${d}" title="${esc(t('keys.step3.chordTip'))}">${esc(nm)}<small>${esc(t('keys.mood.' + (dim ? 'dim' : maj ? 'dur' : 'moll')))}</small></button>`; }).join('');
+  kpDroneLabel();
+  kpSteps();
   kpFit();
   kpDeck();
 }
@@ -697,10 +772,12 @@ function kpOct(o, quiet) {
   const el = KP.keys[12 * (KP.oct + 1)], kbs = kq('#kp-kbs');
   if (el && kbs) kbs.scrollTo({ left: el.offsetLeft - 40, behavior: quiet ? 'auto' : 'smooth' });
 }
-async function kpSetNames(n) {
-  if (KEYS) KEYS.names = n;
-  kpPaint();
-  try { DATA = await api('/api/settings', { key_names: n }); } catch (e) { toast(errText(e), true); }
+/** the computer's letters show on the keys only while the piano is played from the keyboard */
+function kpTyping() {
+  const kb = KP.el && kq('#kp-kb');
+  if (!kb) return;
+  kb.classList.add('typing');
+  clearTimeout(KP.typeT); KP.typeT = setTimeout(() => kb.classList.remove('typing'), 4000);
 }
 
 /* keys while the page is shown: the piano (A … ', W E T Y U O P), Z / X octave, Tab sustain,
@@ -713,11 +790,11 @@ document.addEventListener('keydown', e => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
   const k = e.key.toLowerCase();
-  if (k in K_MAP) { e.preventDefault(); if (KP_DOWN.has(k)) return; const m = 12 * (KP.oct + 1) + K_MAP[k]; KP_DOWN.set(k, m); kpDown(m); return; }
+  if (k in K_MAP) { e.preventDefault(); if (KP_DOWN.has(k)) return; const m = 12 * (KP.oct + 1) + K_MAP[k]; KP_DOWN.set(k, m); kpDown(m); kpTyping(); return; }
   if (e.repeat) return;
   const onBtn = tg === 'BUTTON';
-  if (k === 'z') kpOct(KP.oct - 1);
-  else if (k === 'x') kpOct(KP.oct + 1);
+  if (k === 'z') { kpOct(KP.oct - 1); kpTyping(); }
+  else if (k === 'x') { kpOct(KP.oct + 1); kpTyping(); }
   else if (k === 'tab') { e.preventDefault(); kpSus(!KP.sus); }
   else if (k === 'q') kpDrone();
   else if (k === ']') kpSetRoot(KP.root + 1);

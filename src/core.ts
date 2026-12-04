@@ -5049,6 +5049,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number }> | n
       const ext = path.extname(f.path).toLowerCase();
       const k = parseKey(f.key), rk = r ? parseKey(r.key) : null;
       return { name: f.name, path: f.path, disp: collDisplay(f.path), base: f.base, dur: Math.round(f.dur), ext: ext.slice(1),
+        artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
         rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm } : null,
         differ: !!k && !!rk && !sameKey(k, rk) };
