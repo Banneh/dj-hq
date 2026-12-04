@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_1': {
+      i1: '<b>Reguły konwersji plików</b>: Ustawienia › Reguły konwersji plików to jedna reguła na format: WAV na AIFF, AIFF na WAV, FLAC i ALAC zawsze albo tylko gdy odtwarzacz ich nie czyta, MP3 / AAC / OGG tylko wtedy. Reguły „zawsze” działają przy przenoszeniu pliku do kolekcji i po kliknięciu Zastosuj teraz. Oryginały po konwersji: zostają w kopiach zapasowych (działa Cofnij), trafiają do Kosza albo są usuwane.',
+      i2: '<b>Kopie zapasowe</b>: gdy kopie zapasowe DJ HQ przekroczą 1 GB, co jakiś czas proponuje ich wyczyszczenie.',
+      i3: '<b>Ustawienia na nowo pogrupowane</b>: Kolekcja, Playlisty, Pliki, Analiza utworu, Integracje i Aplikacja, każda grupa w jednym pudełku; spis po lewej przewija się razem ze stroną, a każda karta, także ostatnia, dojeżdża na samą górę. Karta z wersją nazywa się teraz O aplikacji.',
+    },
     '3_7_0': {
       i1: '<b>Własne skróty klawiszowe</b>: Ustawienia › Skróty klawiszowe zmieniają każdy klawisz, każdy hot cue i memory cue ma swój, a litery pianina ustawisz na narysowanym pianinie; zajęty klawisz pyta, zanim się zamieni. Skróty zapisujemy jak Option+M.',
       i2: '<b>Analiza utworu, jedno pudełko na zakładkę</b>: pętla, skok i kwantyzacja są w decku pod waveformem i świecą, gdy są włączone; Cue i pętle oraz Grid dzielą jedno pudełko z przełącznikiem u góry; dziesięć slotów memory cue (3 / 10), więc nic nie skacze; gładszy waveform w zbliżeniu, wyższy podgląd całości z literami cue obok siebie, a przycisk Cue na pasku pianina ukrywa je na zakładce Klucz.',

@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_1': {
+      i1: '<b>File conversion rules</b>: Settings › File conversion rules sets one rule per format: WAV to AIFF, AIFF to WAV, FLAC and ALAC always or only when the player can’t read them, MP3 / AAC / OGG only then. Always-rules work when a file moves into the collection and with Apply now. Originals after conversion: keep them in the backups (Undo works), move them to the trash, or delete them.',
+      i2: '<b>Backups</b>: when DJ HQ’s backups grow past 1 GB, it offers now and then to clean them up.',
+      i3: '<b>Settings, regrouped</b>: Collection, Playlists, Files, Track analysis, Integrations and Application, each in one box; the index on the left follows the page and every card, the last ones too, scrolls to the top. The version card is now About DJ HQ.',
+    },
     '3_7_0': {
       i1: '<b>Your own keyboard shortcuts</b>: Settings › Keyboard shortcuts changes every key, each hot cue and memory cue its own, the piano’s letters on a drawn piano; a key that is taken asks before it swaps. Shortcuts read like Option+M.',
       i2: '<b>Track analysis, one box per tab</b>: the loop, jump and quantize controls sit in the deck under the waveform and light up when on; Cues & loops and Grid share one box with a switch on top; ten memory cue slots (3 / 10) so nothing jumps; a smoother close-up waveform, a taller overview with cue letters side by side, and Cues on the piano bar hides them on the Key tab.',
