@@ -91,6 +91,7 @@ I18N.add('pl', 'keys', {
     reset: 'Przywróć wykryty', handHint: 'rekordbox jeszcze tego nie przeanalizował: ten grid trafi do XML.',
   },
   tabs: { key: 'Klucz', cue: 'Grid i cue' },
+  parts: { cue: 'Cue i pętle', grid: 'Grid' },
   zoomTip: 'Powiększenie waveformu: ile sekund widać (kółko myszy na waveformie albo {k_cue_zoomOut} / {k_cue_zoomIn})',
   wstyle: { label: 'Waveform', tip: 'Wygląd waveformu, jak w rekordboxie', '3band': '3 pasma', rgb: 'RGB', blue: 'Niebieski' },
   ninfo: {

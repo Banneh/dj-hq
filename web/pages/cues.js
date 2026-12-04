@@ -390,6 +390,13 @@ async function kcXml(all) {
 /* ---------- the panel under the transport ---------- */
 const kcTime = ms => { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
 const kcLen = beats => beats < 1 ? '1/' + (1 / beats) : String(beats);
+/** which part of the Grid & cues tab shows: 'cue' (hot cues, memory cues, loop / jump) or 'grid' */
+function kcPart() { const v = localStorage.getItem('djhq.keys.part'); return v === 'grid' ? 'grid' : 'cue'; }
+function kcPartSet(v) {
+  localStorage.setItem('djhq.keys.part', v === 'grid' ? 'grid' : 'cue');
+  kcRender();
+  if (kcPart() === 'grid' && KC.grid && typeof kcCheckDraw === 'function') kcCheckDraw(true);
+}
 function kcRender() {
   const box = KP.cueEl;
   if (!box) return;
@@ -436,17 +443,21 @@ function kcRender() {
     rb: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rb" title="${esc(t('keys.cue.rbTip'))}"${same ? ' disabled' : ''}>${icon('check')}${esc(t('keys.cue.rb'))}</button>`,
   };
   const fromRb = rb.in_rb && !same && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : '';
+  const part = kcPart();
+  box.dataset.part = part;
   box.innerHTML = `
-    <section class="card kc-card">
+    <div class="seg kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
+      `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
+    <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
       <div class="kc-pads">${pads}</div>
     </section>
-    <section class="card kc-card">
+    <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length}</span><span class="spacer"></span>
         <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} ${kbKbd('cue.memory')}</button></div>
       ${mems ? `<div class="kc-mlist">${mems}</div>` : `<p class="faint kc-mnone">${esc(t('keys.cue.memNone'))}</p>`}
     </section>
-    <section class="card kc-card kc-ctl">
+    <section class="card kc-card kc-ctl kc-p-cue">
       <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
         <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}"${KC.loopBeats === kcLoops()[0] ? ' disabled' : ''}>−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}"${KC.loopBeats === kcLoops()[kcLoops().length - 1] ? ' disabled' : ''}>+</button></div>
       <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJump'))}</span>
@@ -455,7 +466,7 @@ function kcRender() {
       <div class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><span class="kc-gl">${esc(t('keys.cue.gQuant'))}</span>
         <button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q" aria-pressed="${!!KC.quant}">${esc(t(KC.quant ? 'keys.cue.on' : 'keys.cue.off'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></div>
     </section>
-    <section class="card kc-card kc-gridcard">
+    <section class="card kc-card kc-gridcard kc-p-grid">
       <div class="kc-gridhead">
         <span class="kc-gl">${esc(t('keys.grid.label'))}</span>
         <b class="kc-bpmv tnum">${g ? kcNum(g.bpm) + ' BPM' : '—'}</b>
@@ -496,6 +507,7 @@ function kcRender() {
   q('.kc-pads').oncontextmenu = e => { const b = e.target.closest('[data-hot]'); if (!b) return; e.preventDefault();
     const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
   q('[data-mnew]').onclick = e => { e.currentTarget.blur(); kcMemory(); };
+  box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => kcPartSet(b.dataset.part); });
   const mm = q('.kc-mlist'); if (mm) {
     mm.onclick = e => {
       const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
@@ -660,12 +672,12 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   }
   const dpr = window.devicePixelRatio || 1;
   // size: the letter's square in CSS pixels (a hot cue), else a small triangle (a memory cue)
-  const mark = (ctx, px, h, col, label, size) => {
+  const mark = (ctx, px, h, col, label, size, lx = px) => {
     const lw = Math.max(1, Math.round((size < 14 ? 1 : 2) * dpr));
     ctx.fillStyle = col; ctx.fillRect(Math.round(px), 0, lw, h);
-    if (label) { const s = Math.round(size * dpr); ctx.fillRect(Math.round(px), 0, s, s);
+    if (label) { const s = Math.round(size * dpr); ctx.fillRect(Math.round(lx), 0, s, s);
       ctx.fillStyle = '#000'; ctx.font = `800 ${Math.round(s * .7)}px system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      ctx.fillText(label, Math.round(px) + s / 2, s / 2 + dpr * .5); ctx.textAlign = 'start'; }
+      ctx.fillText(label, Math.round(lx) + s / 2, s / 2 + dpr * .5); ctx.textAlign = 'start'; }
     else { const t = (size < 14 ? 4 : 6) * dpr; ctx.beginPath(); ctx.moveTo(px - t, 0); ctx.lineTo(px + t + lw, 0); ctx.lineTo(px + lw / 2, t * 1.3); ctx.fill(); }
   };
   for (const c of KC.cues) {
@@ -675,7 +687,15 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
       kpLoopBox(oc, W * c.ms / durMs, Math.max(2, W * (c.out - c.ms) / durMs), H, col, dpr, true);
     }
     const px = x(c.ms); if (px >= -40 && px <= DW + 40) mark(dc, px, DH, col, lab, 17);
-    mark(oc, W * c.ms / durMs, H, col, lab, 11);
+  }
+  // the overview: a whole track in a few hundred pixels, so cues close together would hide each
+  // other's letter: the line stays at the cue, the letter moves right until it is clear
+  let end = -1e9;
+  for (const c of [...KC.cues].sort((a, b) => a.ms - b.ms)) {
+    const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '', px = W * c.ms / durMs;
+    const lx = lab ? Math.min(W - Math.round(11 * dpr), Math.max(px, end + dpr)) : px;
+    mark(oc, px, H, col, lab, 11, lx);
+    if (lab) end = lx + Math.round(11 * dpr);
   }
 }
 

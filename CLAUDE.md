@@ -369,7 +369,7 @@ Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); wavef
 rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
 [ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
-**Cues** (web/pages/cues.js, `KC`): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
+**Cues** (web/pages/cues.js, `KC`; a switch on top shows Cues & loops or Grid, `kcPart`, localStorage `djhq.keys.part`): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
 cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's auto switch), beat jump with sizes
 `KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
 (hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)

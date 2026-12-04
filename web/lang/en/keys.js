@@ -91,6 +91,7 @@ I18N.add('en', 'keys', {
     reset: 'Back to the found one', handHint: 'rekordbox has not analysed this yet: this grid goes into the XML.',
   },
   tabs: { key: 'Key', cue: 'Grid & cues' },
+  parts: { cue: 'Cues & loops', grid: 'Beat grid' },
   zoomTip: 'Waveform zoom: how many seconds show (mouse wheel on the waveform or {k_cue_zoomOut} / {k_cue_zoomIn})',
   wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
   ninfo: {

@@ -249,6 +249,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 /* ---------- Grid & cues tab (pages/cues.js) ---------- */
 .kc { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
 .kc:empty { display: none; }
+.kc-part { align-self: flex-start; }
+.kc-part button { height: 28px; padding: 0 14px; font-size: 12.5px; }
+.kc[data-part="cue"] .kc-p-grid, .kc[data-part="grid"] .kc-p-cue { display: none; }
 .kc-card { padding: 10px 14px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 8px; }
 .kc-h { display: flex; align-items: center; gap: 8px; font: 700 11px var(--font); text-transform: uppercase; letter-spacing: .06em; min-width: 0; }
 .kc-h .faint { text-transform: none; letter-spacing: 0; font-weight: 500; }
