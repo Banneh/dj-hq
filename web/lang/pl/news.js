@@ -6,6 +6,10 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_2': {
+      i1: '<b>Analiza utworu, zbliżenie</b>: numery taktów stoją w jednej linii u góry waveformu, jak na odtwarzaczu; na dole każdy bit taktu ma swoje pudełko, jedynka na czerwono.',
+      i2: '<b>Cue na zakładce Klucz</b>: przełącznik jest teraz tylko w menu Widok, pasek pianina jest czystszy.',
+    },
     '3_7_1': {
       i1: '<b>Reguły konwersji plików</b>: Ustawienia › Reguły konwersji plików to jedna reguła na format: WAV na AIFF, AIFF na WAV, FLAC i ALAC zawsze albo tylko gdy odtwarzacz ich nie czyta, MP3 / AAC / OGG tylko wtedy. Reguły „zawsze” działają przy przenoszeniu pliku do kolekcji i po kliknięciu Zastosuj teraz. Oryginały po konwersji: zostają w kopiach zapasowych (działa Cofnij), trafiają do Kosza albo są usuwane.',
       i2: '<b>Kopie zapasowe</b>: gdy kopie zapasowe DJ HQ przekroczą 1 GB, co jakiś czas proponuje ich wyczyszczenie.',

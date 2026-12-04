@@ -6,6 +6,10 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_2': {
+      i1: '<b>Track analysis, the close-up</b>: bar numbers sit on one line at the top of the waveform, like on a player; at the bottom each beat of the bar has its chip, the 1 in red.',
+      i2: '<b>Cues on the Key tab</b>: the switch is only in the View menu now, the piano bar is tidier.',
+    },
     '3_7_1': {
       i1: '<b>File conversion rules</b>: Settings › File conversion rules sets one rule per format: WAV to AIFF, AIFF to WAV, FLAC and ALAC always or only when the player can’t read them, MP3 / AAC / OGG only then. Always-rules work when a file moves into the collection and with Apply now. Originals after conversion: keep them in the backups (Undo works), move them to the trash, or delete them.',
       i2: '<b>Backups</b>: when DJ HQ’s backups grow past 1 GB, it offers now and then to clean them up.',
