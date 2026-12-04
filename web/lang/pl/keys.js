@@ -53,9 +53,9 @@ I18N.add('pl', 'keys', {
     both: 'Obie', bothTip: 'Polskie nazwy, a pod nimi angielskie',
   },
   cue: {
-    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik: kolor albo usuń',
+    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik: opis, kolor albo usuń',
     del: 'Usuń', color: 'Kolor', colorDef: 'Kolor domyślny pada',
-    view: { color: 'Kolorowe', classic: 'Klasyczne' }, viewTip: 'Kolorowe: każdy hot cue w swoim kolorze. Klasyczne: hot cue zielone, memory cue czerwone, pętle pomarańczowe, jak na starszych odtwarzaczach.', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania (Alt+M); gdy gra pętla, zapisuje pętlę', auto: 'auto', autoTip: 'Pętla włącza się sama po załadowaniu utworu (Active Loop w rekordboxie): odtwarzanie dochodzi do niej i ją kręci, dopóki nie wyjdziesz. Tylko jedna w utworze; kliknij jeszcze raz, żeby wyłączyć.', memGo: 'Skocz do tego memory cue',
+    view: { color: 'Kolorowe', classic: 'Klasyczne' }, viewTip: 'Kolorowe: każdy hot cue w swoim kolorze. Klasyczne: hot cue zielone, memory cue czerwone, pętle pomarańczowe, jak na starszych odtwarzaczach.', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania (Alt+M); gdy gra pętla, zapisuje pętlę', auto: 'auto', autoTip: 'Pętla włącza się sama po załadowaniu utworu (Active Loop w rekordboxie): odtwarzanie dochodzi do niej i ją kręci, dopóki nie wyjdziesz. Tylko jedna w utworze; kliknij jeszcze raz, żeby wyłączyć.', note: 'Opis', noteTip: 'Dopisz opis (np. wejście wokalu); widać go w rekordboxie i na odtwarzaczach. Także dwuklik albo prawy klik.', notePh: 'np. wejście wokalu', memGo: 'Skocz do tego memory cue',
     loop: 'Pętla', loopTip: 'Pętla o tylu beatach od miejsca odtwarzania (Alt+L); − / + albo Alt+[ / Alt+] zmienia jej długość',
     jumpTip: 'Beat jump: skok o tyle beatów wstecz / naprzód (Shift+← / Shift+→; Shift+↑ / Shift+↓ zmienia o ile)',
     quant: 'Kwantyzacja', quantTip: 'Cue i pętle trafiają w grid utworu (Alt+Q włącza i wyłącza)', quantRes: 'Dokładność kwantyzacji',

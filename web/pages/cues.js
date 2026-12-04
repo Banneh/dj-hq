@@ -137,7 +137,7 @@ function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); }
 const kcReady = () => !!(KSEL && KC.path === KSEL && !KC.loading);
 const kcNow = () => { const a = kpAudio(); return a ? a.currentTime * 1000 : 0; };
 const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues)) === JSON.stringify(kcNorm(KC.rb.cues || []));
-const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
+const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0, (c.comment || '').trim()]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
 /* ---------- actions ---------- */
 /** the active loop as a cue's out point (ms), when one plays */
@@ -344,9 +344,9 @@ function kcRender() {
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
   const pads = KC_HOT.map((L, i) => { const c = hot(i), col = c ? kcColor(c) : kcView() === 'classic' ? KC_CLASSIC.hot : kcSlotCols()[i];
     return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
-      <b>${L}</b><span class="tnum">${c ? kcTime(c.ms) + (c.out ? ' ⟲' : '') : '—'}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
+      <b>${L}</b><span class="tnum">${c ? kcTime(c.ms) + (c.out ? ' ⟲' : '') : '—'}</span>${c && c.comment ? `<span class="kc-pnote">${esc(c.comment)}</span>` : ''}${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
   const mems = KC.cues.map((c, i) => c.kind !== 'memory' ? '' :
-    `<span class="kc-mem${c.active ? ' auto' : ''}" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i style="border-top-color:${kcColor(c)}"></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span>${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}<b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
+    `<span class="kc-mem${c.active ? ' auto' : ''}" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i style="border-top-color:${kcColor(c)}"></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span>${c.comment ? `<span class="kc-mnote" title="${esc(c.comment)}">${esc(c.comment)}</span>` : ''}<b class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</b>${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}<b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
   const src = g ? t('keys.grid.src.' + g.src) : t('keys.grid.none');
   const loopOn = !!KP.loop;
   const rbState = KC.loading ? t('keys.cue.loading') : rb.error ? errText({ code: rb.error, message: rb.error })
@@ -398,8 +398,10 @@ function kcRender() {
   const mm = q('.kc-mems'); if (mm) mm.onclick = e => {
     const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
     const au = e.target.closest('[data-auto]'); if (au) { kcAuto(+au.dataset.auto); return; }
+    const nb = e.target.closest('[data-note]'); if (nb) { kcCueMenu(nb.closest('.kc-mem'), KC.cues[+nb.dataset.note], true); return; }
     const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
   };
+  if (mm) mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
   if (mm) mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
   q('#kc-mem').onclick = e => { e.currentTarget.blur(); kcMemory(); };
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
@@ -436,24 +438,34 @@ function kcRender() {
 }
 
 /** right-click on a cue: its colour (16, or the default) and delete */
-function kcCueMenu(anchor, c) {
+/** a cue's menu: its description (shown in rekordbox and on the players), colour, delete; `note`: the text field first */
+function kcCueMenu(anchor, c, note) {
+  if (!c || !kcReady()) return;
   closeMenu && closeMenu();
   const m = document.createElement('div'); m.className = 'menu kc-colmenu';
-  m.innerHTML = `<div class="menu-label">${esc(t('keys.cue.color'))}</div><div class="kc-sw">${KC_SWATCH.map(x => `<button style="--c:${x}" data-c="${x}" class="${c.color === x ? 'on' : ''}"></button>`).join('')}</div>
+  m.innerHTML = `<div class="menu-label">${esc(t('keys.cue.note'))}</div>
+    <div class="kc-note-row"><input class="input kc-note-in" maxlength="255" placeholder="${esc(t('keys.cue.notePh'))}" value="${esc(c.comment || '')}" aria-label="${esc(t('keys.cue.note'))}"></div>
+    <div class="menu-label">${esc(t('keys.cue.color'))}</div><div class="kc-sw">${KC_SWATCH.map(x => `<button style="--c:${x}" data-c="${x}" class="${c.color === x ? 'on' : ''}"></button>`).join('')}</div>
     <button class="menu-item" data-a="def"><span class="ic"></span><span>${esc(t('keys.cue.colorDef'))}</span></button>
     <button class="menu-item danger" data-a="del"><span class="ic"></span><span>${esc(t('keys.cue.del'))}</span></button>`;
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.min(window.innerWidth - m.offsetWidth - 8, r.left) + 'px'; m.style.top = (r.bottom + 6 + m.offsetHeight > window.innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6) + 'px';
   requestAnimationFrame(() => m.classList.add('show'));
-  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
+  const inp = m.querySelector('.kc-note-in');
+  // the description is kept when it changes: Enter, leaving the field, or closing the menu
+  const keepNote = () => { const v = inp.value.trim(); if (v !== (c.comment || '')) { if (v) c.comment = v; else delete c.comment; kcChanged(); } };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { inp.value = c.comment || ''; close(); } e.stopPropagation(); };
+  if (note) setTimeout(() => { inp.focus(); inp.select(); });
+  const close = () => { keepNote(); m.remove(); document.removeEventListener('pointerdown', away, true); };
   const away = e => { if (!m.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('pointerdown', away, true));
   m.onclick = e => {
+    if (e.target === inp) return;
     const s = e.target.closest('[data-c]'), a = e.target.closest('[data-a]');
     if (s) c.color = s.dataset.c;
     else if (a && a.dataset.a === 'def') delete c.color;
-    else if (a && a.dataset.a === 'del') { const i = KC.cues.indexOf(c); if (i >= 0) KC.cues.splice(i, 1); }
+    else if (a && a.dataset.a === 'del') { inp.value = c.comment || ''; const i = KC.cues.indexOf(c); if (i >= 0) KC.cues.splice(i, 1); }
     else return;
     close(); kcChanged();
   };

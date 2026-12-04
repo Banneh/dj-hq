@@ -166,6 +166,13 @@
 .kc-auto:hover { color: var(--text); }
 .kc-auto.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .kc-mem.auto { border-color: var(--accent); }
+.kc-mnote { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-2); }
+.kc-noteb { display: inline-flex; color: var(--text-3); opacity: .55; }
+.kc-mem:hover .kc-noteb { opacity: 1; }
+.kc-noteb .ic { width: 12px; height: 12px; }
+.kc-pad .kc-pnote { font-size: 10.5px; font-weight: 500; color: var(--text-2); }
+.kc-note-row { padding: 2px 8px 6px; }
+.kc-note-in { width: 100%; min-width: 15em; box-sizing: border-box; }
 .kc-save { border-top: 1px solid var(--line); padding-top: 6px; }
 .kc-state { font-size: 12px; }
 @media (max-width: 1150px) { .kc-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
