@@ -775,6 +775,12 @@ document.addEventListener('keydown', e => {
   const hot = kbHot(e), mem = hot ? '' : kbMem(e), id = hot || mem ? '' : kbFind(e, 'cue.');
   if (!hot && !mem && !id) return;
   e.preventDefault(); e.stopPropagation();
+  // with the beat check open, the hot cue keys go to its boxes: 1–8, with the delete modifier 9–12
+  if (hot && kcPart() === 'grid' && KC.grid && kq('#kc-check')) {
+    const b = (KC.checkBeats || [])[hot.slot + (hot.del ? 8 : 0)];
+    if (b != null && !e.repeat) kpSeek(b / 1000);
+    return;
+  }
   if (hot) { if (!e.repeat) hot.del ? kcDelHot(hot.slot) : kcHot(hot.slot); return; }
   if (mem) { if (!e.repeat) mem === 'del' ? kcDelMemory() : kcMemory(); return; }
   switch (id) {
