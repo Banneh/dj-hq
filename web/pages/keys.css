@@ -157,18 +157,21 @@
 .kc-bpm { display: inline-flex; align-items: center; gap: 5px; font: 600 12px var(--font); }
 .kc-bpm input { width: 6em; height: 28px; padding: 0 6px; }
 .kc-ghint { flex-basis: 100%; font-size: 11.5px; }
-.kc-mems { display: flex; flex-wrap: wrap; gap: 5px; }
-.kc-mem { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 7px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface-2); cursor: pointer; font: 600 11.5px var(--font); }
-.kc-mem i { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid #e8373c; }
-.kc-mem b { padding: 0 4px; color: var(--text-3); font-weight: 600; }
-.kc-mem b:hover { color: var(--red, #d33); }
+.kc-bank { display: flex; flex-direction: column; gap: 5px; padding: 7px 8px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.kc-bank-h { display: flex; align-items: baseline; gap: 8px; font: 600 12px var(--font); }
+.kc-bank-h b { font-weight: 700; }
+.kc-bank-hint { margin-left: auto; font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.kc-bank .kc-pad { background: var(--surface); }
+.kc-bank .kc-pad.set { background: color-mix(in srgb, var(--c) 18%, var(--surface)); }
+.kc-mslots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+@media (max-width: 1300px) { .kc-mslots { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.kc-mslot.auto { box-shadow: 0 0 0 2px var(--accent); }
+.kc-mact { display: flex; align-items: center; gap: 4px; min-height: 16px; }
 .kc-auto { font: 700 9.5px var(--font); font-style: normal; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--text-3); }
 .kc-auto:hover { color: var(--text); }
 .kc-auto.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.kc-mem.auto { border-color: var(--accent); }
-.kc-mnote { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-2); }
 .kc-noteb { display: inline-flex; color: var(--text-3); opacity: .55; }
-.kc-mem:hover .kc-noteb { opacity: 1; }
+.kc-mslot:hover .kc-noteb { opacity: 1; }
 .kc-noteb .ic { width: 12px; height: 12px; }
 .kc-pad .kc-pnote { font-size: 10.5px; font-weight: 500; color: var(--text-2); }
 .kc-note-row { padding: 2px 8px 6px; }
