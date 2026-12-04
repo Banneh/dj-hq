@@ -10,14 +10,19 @@
  *  A phrase lasts until the next one starts; the last one until the end beat.
  *  rekordbox 6 can XOR-mask the section after the entry count; such a section is read, never written.
  *
- *  An edit only moves where phrases start and leaves some out (merged into the one before): every
- *  entry that stays keeps all its bytes but its index, its first beat and its fill-in. */
+ *  An edit moves where phrases start, leaves some out (merged into the one before), splits one (the
+ *  same phrase twice in a row) and changes a phrase's kind: every entry keeps all its bytes but its
+ *  index, its first beat, its fill-in and, when its kind changes, the kind and its variants (k1–k3,
+ *  taken from a phrase of that kind in the file, else none). */
 import * as crypto from "crypto";
 
 export interface PhraseEntry { beat: number; kind: number; k1: number; k2: number; k3: number; fill: boolean; beat_fill: number }
 export interface PhraseInfo { mood: number; end_beat: number; bank: number; list: PhraseEntry[]; masked: boolean; sha: string }
-/** one phrase of an edit: where it starts and which of the file's phrases (1-based) it continues */
-export interface PhraseEdit { beat: number; from: number }
+/** one phrase of an edit: where it starts, which of the file's phrases (1-based) it continues
+ *  (the same one twice in a row: split), and optionally another kind */
+export interface PhraseEdit { beat: number; from: number; kind?: number }
+/** the kinds a phrase can have in each mood (1 high, 2 mid, 3 low) */
+export const KINDS: Record<number, number[]> = { 1: [1, 2, 3, 5, 6], 2: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
 
 const MASK = [0xcb, 0xe1, 0xee, 0xfa, 0xe5, 0xee, 0xad, 0xee, 0xe9, 0xd2, 0xe9, 0xeb, 0xe1, 0xe9, 0xf3, 0xe8, 0xe9, 0xf4, 0xe1];
 const BODY = 18;   // where the masked part starts: after the entry count
@@ -90,8 +95,9 @@ export function editPhrases(b: Buffer, edits: PhraseEdit[]): Buffer {
   for (let i = 0; i < edits.length; i++) {
     const e = edits[i];
     if (!Number.isInteger(e.beat) || !Number.isInteger(e.from) || e.from < 1 || e.from > old.length) throw bad("a phrase is not one of the file's");
-    if (i && (e.from <= edits[i - 1].from || e.beat <= edits[i - 1].beat)) throw bad("phrases out of order");
+    if (i && (e.from < edits[i - 1].from || e.beat <= edits[i - 1].beat)) throw bad("phrases out of order");
     if (e.beat < 1 || e.beat >= end) throw bad("a phrase starts outside the track");
+    if (e.kind != null && !(KINDS[info.mood] || []).includes(e.kind)) throw bad("not a phrase kind of this mood");
   }
   if (edits[0].from !== 1 || edits[0].beat !== old[0].beat) throw bad("the first phrase starts where it started");
   const m = edits.length;
@@ -104,10 +110,15 @@ export function editPhrases(b: Buffer, edits: PhraseEdit[]): Buffer {
     f.tag.copy(out, o, f.hl + (e.from - 1) * f.le, f.hl + e.from * f.le);
     out.writeUInt16BE(i + 1, o);
     out.writeUInt16BE(e.beat, o + 2);
+    if (e.kind != null && e.kind !== old[e.from - 1].kind) {
+      out.writeUInt16BE(e.kind, o + 4);
+      const like = old.find((x) => x.kind === e.kind);
+      out[o + 7] = like ? like.k1 : 0; out[o + 9] = like ? like.k2 : 0; out[o + 19] = like ? like.k3 : 0;
+    }
     // the fill-in (+21 flag, +22 beat: rekordbox keeps the beat even with the flag off): a phrase
     // that spans what it spanned keeps its bytes; one that took others in, or moved, gets the
     // fill-in of the last phrase it ends with, when that one still falls inside it
-    const next = i + 1 < m ? edits[i + 1].beat : end, lastFrom = i + 1 < m ? edits[i + 1].from - 1 : old.length;
+    const next = i + 1 < m ? edits[i + 1].beat : end, lastFrom = i + 1 < m ? Math.max(e.from, edits[i + 1].from - 1) : old.length;
     const oldNext = lastFrom < old.length ? old[lastFrom].beat : end;
     if (lastFrom === e.from && e.beat === old[e.from - 1].beat && next === oldNext) continue;
     const src = f.hl + (lastFrom - 1) * f.le, fb = f.tag.readUInt16BE(src + 22);
@@ -117,7 +128,7 @@ export function editPhrases(b: Buffer, edits: PhraseEdit[]): Buffer {
   const res = Buffer.concat([b.subarray(0, f.at), out, b.subarray(f.at + f.len)]);
   res.writeUInt32BE(res.length, 8);   // the file's own length, in its PMAI header
   const back = readPhrases(res);
-  if (!back || back.list.length !== m || back.list.some((x, i) => x.beat !== edits[i].beat || x.kind !== old[edits[i].from - 1].kind))
+  if (!back || back.list.length !== m || back.list.some((x, i) => x.beat !== edits[i].beat || x.kind !== (edits[i].kind ?? old[edits[i].from - 1].kind)))
     throw bad("the changed phrases did not read back");
   return res;
 }

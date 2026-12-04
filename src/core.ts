@@ -5184,7 +5184,7 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
 let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void>;
-  phrases?: (p: string, edits: { beat: number; from: number }[], sha: string) => Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }>;
+  phrases?: (p: string, edits: { beat: number; from: number; kind?: number }[], sha: string) => Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }>;
   phrasesUndo?: (u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
 
@@ -5297,7 +5297,7 @@ export async function rbWritePhrases(data: any): Promise<any> {
   const p = trackFile(data);
   const list = Array.isArray(data.phrases) ? data.phrases : null;
   if (!list || !list.length) throw appError("bad_request", "no phrases");
-  const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)) }));
+  const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)), ...(x?.kind != null ? { kind: Math.round(Number(x.kind)) } : {}) }));
   const r = await RB_TRACK.phrases(p, edits, String(data.sha || ""));
   const now = RB_TRACK.info(p);
   if (r.unchanged) return { unchanged: true, phrases: now.phrases || null };

@@ -27,8 +27,31 @@ function kphList() {
   const info = kphInfo(); if (!info) return [];
   if (KPH.path !== KC.path) kphReset();
   const ed = KPH.edit || info.list.map((x, i) => ({ beat: x.beat, from: i + 1 }));
-  return ed.map((e, i) => ({ beat: e.beat, from: e.from, kind: kphKind(info.mood, info.list[e.from - 1].kind), end: i + 1 < ed.length ? ed[i + 1].beat : info.end_beat }));
+  return ed.map((e, i) => { const k = e.kind != null ? e.kind : info.list[e.from - 1].kind;
+    return { beat: e.beat, from: e.from, k, kind: kphKind(info.mood, k), end: i + 1 < ed.length ? ed[i + 1].beat : info.end_beat }; });
 }
+/** the edit as sent: a kind only where it differs from the phrase it continues */
+function kphEdits(L) {
+  const info = kphInfo();
+  return L.map(p => p.k !== info.list[p.from - 1].kind ? { beat: p.beat, from: p.from, kind: p.k } : { beat: p.beat, from: p.from });
+}
+/** the kinds a phrase can be in this mood: [kind number, name] (low mood: Verse 1 is 2–4, Verse 2 is 5–7 in rekordbox) */
+function kphKinds(mood) {
+  const ks = mood === 1 ? [1, 2, 3, 5, 6] : mood === 3 ? [1, 2, 5, 8, 9, 10] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  return ks.map(k => [k, kphName(kphKind(mood, k))]);
+}
+/** the grid beat nearest a time; `fine` false: the nearest "one" of a bar (rekordbox's grid) */
+function kphSnap(ms, fine) {
+  const b = kphBeatAt(ms); if (fine) return b;
+  const g = KC.rb.grid;
+  let best = b, d = 1e9;
+  for (let i = Math.max(0, b - 4); i < Math.min(g.length, b + 3); i++)
+    if (g[i].n === 1 && Math.abs(g[i].ms - ms) < d) { d = Math.abs(g[i].ms - ms); best = i + 1; }
+  return best;
+}
+/** where phrase s may start: after the one before, before the one after */
+function kphRoom(L, s) { const info = kphInfo(); return [s > 0 ? L[s - 1].beat + 1 : 1, (s + 1 < L.length ? L[s + 1].beat : info.end_beat) - 1]; }
+function kphSet(ed) { KPH.edit = ed; }
 function kphDirty() { return !!KPH.edit && kphInfo() && JSON.stringify(KPH.edit) !== JSON.stringify(kphInfo().list.map((x, i) => ({ beat: x.beat, from: i + 1 }))); }
 
 /** a beat of rekordbox's grid (1-based) → ms; past its last beat at its last tempo */
@@ -57,6 +80,7 @@ function kphAt(ms, L) { let k = 0; for (let i = 0; i < L.length; i++) if (kphMs(
 
 /* ---------- drawing (from kcDraw) ---------- */
 function kphDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
+  kphHook(oc.canvas); kphHook(dc.canvas);
   const L = kphList(); if (!L.length) return;
   const dpr = window.devicePixelRatio || 1, bandH = Math.max(Math.round(7 * dpr), Math.round(H * .2));
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
@@ -76,7 +100,7 @@ function kphDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     if (d1 < 0 || d0 > DW) return;
     dc.globalAlpha = .1; dc.fillStyle = col; dc.fillRect(d0, 0, d1 - d0, DH); dc.globalAlpha = 1;
     if (d0 >= -2 && d0 <= DW) {
-      dc.fillStyle = col; dc.fillRect(Math.round(d0) - 1, 0, Math.round(2 * dpr), DH);
+      dc.fillStyle = kcPart() === 'phr' && i === KPH.sel && i > 0 ? '#fff' : col; dc.fillRect(Math.round(d0) - 1, 0, Math.round(2 * dpr), DH);
       const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), bh = fs * 1.35, y = 2 + bh + 3;
       dc.font = `800 ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
       const bw = dc.measureText(lab).width + fs * .7;
@@ -116,7 +140,13 @@ function kphCard() {
         <button class="btn btn-sm" data-pa="mprev" title="${esc(t('keys.phr.mergePrevTip'))}"${dis(first)}>${esc(t('keys.phr.mergePrev'))}</button>
         <button class="btn btn-sm" data-pa="mnext" title="${esc(t('keys.phr.mergeNextTip'))}"${dis(last)}>${esc(t('keys.phr.mergeNext'))}</button>
       </div>
-      <p class="faint kc-ghint">${esc(t('keys.phr.hint'))}</p>
+      <div class="kc-gridrow kph-tools">
+        <span class="kc-gl">${esc(t('keys.phr.kindL'))}</span>
+        <div class="select-wrap kc-sel"><select id="kph-kind" aria-label="${esc(t('keys.phr.kindL'))}"${dis(false)}>${kphKinds(info.mood).map(([k, name]) =>
+          `<option value="${k}"${k === L[s].k ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
+        <button class="btn btn-sm" data-pa="split" title="${esc(t('keys.phr.splitTip'))}"${dis(false)}>${esc(t('keys.phr.split'))}</button>
+      </div>
+      <p class="faint kc-ghint">${esc(t('keys.phr.hint'))} ${esc(t('keys.phr.dragHint'))}</p>
       <div class="kph-save">
         <span class="faint">${esc(t(kphDirty() ? 'keys.phr.dirty' : 'keys.phr.clean'))}</span><span class="spacer"></span>
         <button class="btn btn-sm btn-ghost" data-pa="revert"${kphDirty() && !KPH.saving ? '' : ' disabled'}>${esc(t('keys.phr.revert'))}</button>
@@ -138,29 +168,111 @@ function kphBind(box) {
     b.blur();
     kphAct(b.dataset.pa, e.shiftKey);
   };
+  const ks = card.querySelector('#kph-kind'); if (ks) ks.onchange = () => { ks.blur(); kphAct('kind', false, +ks.value); };
 }
 /** an edit of the selected phrase; `fine`: by one beat instead of one bar */
-function kphAct(a, fine) {
+/** an edit of the selected phrase; `fine`: by one beat instead of one bar; `arg`: the kind (kind),
+ *  the beat to split at (split; default the play head) */
+function kphAct(a, fine, arg) {
   const info = kphInfo(); if (!info) return;
   if (a === 'save') return kphSave();
   if (a === 'revert') { KPH.edit = null; kcRender(); kpDraw(); return; }
   if (!info.editable) return;
-  const L = kphList(), s = KPH.sel;
-  const ed = L.map(p => ({ beat: p.beat, from: p.from }));
-  const lo = s > 0 ? ed[s - 1].beat + 1 : 1, hi = (s + 1 < ed.length ? ed[s + 1].beat : info.end_beat) - 1;
+  const L = kphList(), s = KPH.sel, head = kphBeatAt((kpAudio() ? kpAudio().currentTime : 0) * 1000);
+  const [lo, hi] = kphRoom(L, s);
   let say = '';
   if (a === 'earlier' || a === 'later' || a === 'here') {
     if (s === 0) return;
-    const nb = a === 'here' ? kphBeatAt((kpAudio() ? kpAudio().currentTime : 0) * 1000) : ed[s].beat + (a === 'earlier' ? -1 : 1) * (fine ? 1 : 4);
+    const nb = a === 'here' ? head : L[s].beat + (a === 'earlier' ? -1 : 1) * (fine ? 1 : 4);
     if (nb < lo || nb > hi) { toast(t('keys.phr.noRoom'), true); return; }
-    ed[s].beat = nb;
+    L[s].beat = nb;
     if (a === 'here') say = t('keys.phr.movedHere');
-  } else if (a === 'mprev' && s > 0) { ed.splice(s, 1); KPH.sel = s - 1; }
-  else if (a === 'mnext' && s + 1 < ed.length) ed.splice(s + 1, 1);
-  else return;
-  KPH.edit = ed;
+  } else if (a === 'mprev' && s > 0) { L.splice(s, 1); KPH.sel = s - 1; }
+  else if (a === 'mnext' && s + 1 < L.length) L.splice(s + 1, 1);
+  else if (a === 'kind') { L[s].k = +arg; }
+  else if (a === 'split') {
+    const b = arg != null ? arg : head;
+    if (!(b > L[s].beat && b < L[s].end)) { toast(t('keys.phr.splitOut'), true); return; }
+    L.splice(s + 1, 0, { ...L[s], beat: b });
+    KPH.sel = s + 1; say = t('keys.phr.splitDone');
+  } else return;
+  kphSet(kphEdits(L));
   if (say) toast(say);
   kcRender(); kpDraw();
+}
+
+/* ---------- on the waveform: drag a phrase's start, right-click for a menu (Phrases part only) ---------- */
+/** the canvases' geometry in CSS pixels: the time at x, the x of a time */
+function kphGeo(c) {
+  const r = c.getBoundingClientRect(), a = kpAudio(), dur = (a && isFinite(a.duration) && a.duration > 0 ? a.duration : KP.wave && KP.wave.dur || 0) * 1000;
+  if (c.id === 'kp-over') {
+    const p = KP_OVER_PAD.x, w = Math.max(1, r.width - 2 * p);
+    return { r, dur, ms: x => (x - r.left - p) / w * dur, x: ms => r.left + p + ms / dur * w };
+  }
+  const at = (KP.scrub != null ? KP.scrub : a ? a.currentTime : 0) * 1000, Z = (KP.zoom || 12) * 1000;
+  return { r, dur, ms: x => at + (x - r.left - r.width / 2) / r.width * Z, x: ms => r.left + r.width / 2 + (ms - at) / Z * r.width };
+}
+/** the phrase start (index ≥ 1) within 6 px of x, else -1 */
+function kphEdgeAt(c, x) {
+  const L = kphList(), g = kphGeo(c);
+  let best = -1, d = 7;
+  for (let i = 1; i < L.length; i++) { const dx = Math.abs(g.x(kphMs(L[i].beat)) - x); if (dx < d) { d = dx; best = i; } }
+  return best;
+}
+/** on the overview only its band along the bottom takes phrase clicks */
+function kphInBand(c, y) {
+  if (c.id !== 'kp-over') return true;
+  const r = c.getBoundingClientRect(), H = r.height - KP_OVER_PAD.top - KP_OVER_PAD.bottom, band = Math.max(7, H * .2);
+  return y >= r.top + KP_OVER_PAD.top + H - band - 3;
+}
+function kphOn() { return kcPart() === 'phr' && kpTabNow() === 'cue' && !!kphInfo(); }
+function kphHook(c) {
+  if (!c || c._kph) return; c._kph = true;
+  c.addEventListener('pointermove', e => {
+    if (e.buttons || !kphOn() || !kphInfo().editable) { if (c._kphCur) { c.style.cursor = ''; c._kphCur = false; } return; }
+    const on = kphInBand(c, e.clientY) && kphEdgeAt(c, e.clientX) > 0;
+    if (on !== !!c._kphCur) { c.style.cursor = on ? 'ew-resize' : ''; c._kphCur = on; }
+  });
+  c.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !kphOn() || !kphInBand(c, e.clientY)) return;
+    const i = kphInfo().editable ? kphEdgeAt(c, e.clientX) : -1;
+    if (i < 0) {
+      // the overview's band: a click picks the phrase and goes there
+      if (c.id !== 'kp-over') return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const L = kphList(), ms = kphGeo(c).ms(e.clientX); KPH.sel = kphAt(ms, L);
+      kpSeek(kphMs(L[KPH.sel].beat) / 1000); kcRender(); kpDraw(); return;
+    }
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { c.setPointerCapture(e.pointerId); } catch {}
+    KPH.sel = i; KPH.drag = true;
+    const move = ev => {
+      const L = kphList(), [lo, hi] = kphRoom(L, i);
+      const b = Math.max(lo, Math.min(hi, kphSnap(kphGeo(c).ms(ev.clientX), ev.shiftKey)));
+      if (b !== L[i].beat) { L[i].beat = b; kphSet(kphEdits(L)); kpDraw(); }
+    };
+    const up = () => { c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); KPH.drag = false; kcRender(); kpDraw(); };
+    c.addEventListener('pointermove', move); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  }, true);
+  c.addEventListener('contextmenu', e => {
+    if (!kphOn() || !kphInBand(c, e.clientY)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    kphMenu(c, e.clientX, e.clientY);
+  }, true);
+}
+/** the menu of the phrase under the pointer: its kind, split it here, merge */
+function kphMenu(c, x, y) {
+  const info = kphInfo(), L = kphList(), ms = kphGeo(c).ms(x), s = kphAt(ms, L), p = L[s];
+  KPH.sel = s; kcRender(); kpDraw();
+  const ro = !info.editable, at = kphSnap(ms, false);
+  const items = [{ header: true, label: kphName(p.kind) + ' · ' + t('keys.phr.bars', { from: kphBar(p.beat), to: kphBar(p.end - 1) }) },
+    ...kphKinds(info.mood).map(([k, name]) => ({ label: name, checked: k === p.k, disabled: ro, onclick: () => kphAct('kind', false, k) })),
+    '-',
+    { label: t('keys.phr.splitHere', { bar: kphBar(at) }), icon: 'plus', disabled: ro || !(at > p.beat && at < p.end), onclick: () => kphAct('split', false, at) },
+    { label: t('keys.phr.mergePrev'), disabled: ro || s === 0, onclick: () => kphAct('mprev') },
+    { label: t('keys.phr.mergeNext'), disabled: ro || s === L.length - 1, onclick: () => kphAct('mnext') }];
+  const anchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }), setAttribute() {}, removeAttribute() {} };
+  showMenu(anchor, items);
 }
 async function kphSave() {
   const info = kphInfo(), p = KC.path; if (!info || !KPH.edit || KPH.saving) return;

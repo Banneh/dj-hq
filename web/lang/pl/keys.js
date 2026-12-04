@@ -249,3 +249,9 @@ I18N.add('pl', 'err', {
   rb_phrases_changed: 'rekordbox zmienił frazy {name}, odkąd zostały odczytane; otwórz plik jeszcze raz',
   undo_phrases_changed: 'frazy zmieniono od tamtej pory w rekordboxie, więc zostają',
 });
+
+I18N.add('pl', 'keys', { phr: {
+  kindL: 'Typ', split: 'Podziel w miejscu głowicy', splitTip: 'Zaznaczona fraza staje się dwiema: druga zaczyna się na beacie najbliżej głowicy',
+  splitHere: 'Podziel tutaj (takt {bar})', splitOut: 'Miejsce podziału musi być wewnątrz zaznaczonej frazy', splitDone: 'Fraza podzielona na dwie',
+  dragHint: 'Na waveformie: przeciągnij początek frazy (przyciąga do taktów, z Shift do beatów), prawy klik na frazie: typ, podział, łączenie.',
+} });

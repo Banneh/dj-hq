@@ -249,3 +249,9 @@ I18N.add('en', 'err', {
   rb_phrases_changed: 'rekordbox changed the phrases of {name} since they were read; open the file again',
   undo_phrases_changed: 'the phrases were changed in rekordbox since, so they stay',
 });
+
+I18N.add('en', 'keys', { phr: {
+  kindL: 'Kind', split: 'Split at the play head', splitTip: 'The selected phrase becomes two: the second one starts at the beat nearest the play head',
+  splitHere: 'Split here (bar {bar})', splitOut: 'The split point has to be inside the selected phrase', splitDone: 'Phrase split in two',
+  dragHint: 'On the waveform: drag a phrase’s start (it snaps to bars, Shift: to beats), right-click a phrase for its kind, split and merge.',
+} });
