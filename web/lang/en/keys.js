@@ -106,7 +106,7 @@ I18N.add('en', 'keys', {
   },
   legend: { prima: 'home note', triad: 'its chord', out: 'not in the key', marked: 'marked by you' },
   step1: { title: '1. Find the home note', hint: 'Every track circles around one note it keeps coming back to. Turn on Hold note ({k_piano_drone}) and click the notes below (or {k_piano_rootPrev} {k_piano_rootNext}) until one blends with the track and sounds calm. The musical term is the root.' },
-  step2: { title: '2. Happy or sad?', hint: 'The same home note can make a happy key or a sad one. Click both and listen with the track: which one sounds more like it? The terms are major (happy) and minor (sad).', compare: 'Play both, one after the other' },
+  step2: { title: '2. Happy or sad?', hint: 'The same home note can make a happy key or a sad one. Hold each one down (the chord sounds while you hold it) and listen with the track: which one sounds more like it? The terms are major (happy) and minor (sad).', compare: 'Play both, one after the other' },
   step3: { title: '3. The notes of this key', play: 'Play them in a row', cadence: 'Play the usual chords', chordTip: 'Play this chord: three notes of the key at once', pattern: '{key}: these 7 notes fit the track, the others will clash. The term is the scale.' },
   mood: { dur: 'happy', moll: 'sad', dim: 'tense' },
   marks: {

@@ -131,7 +131,7 @@ const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
   onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
-  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); },
+  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); KP.chordKey = null; kpChordUp(); },
   // the tabs sit under the page title: they switch the whole work area
   sub: () => `<div class="seg ka-tabs" role="tablist" aria-label="${esc(t('app.nav.keys'))}" id="ka-tabs">${['key', 'cue'].map(v =>
     `<button role="tab" data-tab="${v}" class="${kpTabNow() === v ? 'on' : ''}" aria-selected="${kpTabNow() === v}" onclick="kpTab('${v}')">${esc(t('keys.tabs.' + v))}</button>`).join('')}</div>`,
@@ -342,9 +342,14 @@ function kpBuild() {
   q('#kp-roots').onclick = e => { const b = e.target.closest('button'); if (b) kpSetRoot([...b.parentNode.children].indexOf(b)); };
   q('#kp-marks').onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = [...b.parentNode.children].indexOf(b); KP.marks.has(i) ? KP.marks.delete(i) : KP.marks.add(i); kpPaint(); };
   q('#kp-fit').onclick = e => { const b = e.target.closest('button[data-r]'); if (!b) return; KP.mode = b.dataset.mode; kpSetRoot(+b.dataset.r); };
-  q('#kp-dur').onclick = () => { KP.mode = 'dur'; kpPaint(); kpHear('dur'); };
-  q('#kp-moll').onclick = () => { KP.mode = 'moll'; kpPaint(); kpHear('moll'); };
-  q('#kp-cmp').onclick = () => { const tt = kpHear('dur'); const a = kpTriad(0, 'moll'); kpSeq([[a[0]], [a[1]], [a[2]], a], .4, tt + .4); };
+  // dur / moll: the whole chord at once, as long as the button is held
+  for (const mode of ['dur', 'moll']) {
+    const b = q('#kp-' + mode);
+    b.addEventListener('pointerdown', e => { if (e.button) return; try { b.setPointerCapture(e.pointerId); } catch {} kpChordDown(mode); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, kpChordUp);
+    b.onclick = e => { if (e.detail === 0) kpChordTap(mode); };   // the keyboard's Enter / Space on the button
+  }
+  q('#kp-cmp').onclick = () => kpSeq([kpTriad(0, 'dur'), kpTriad(0, 'moll')], 1.2);
   q('#kp-clr').onclick = () => { KP.marks.clear(); kpPaint(); };
   q('#kp-scale').onclick = () => { const b = kpBase(); kpSeq([...K_SC[KP.mode], 12].map(i => [b + i]), .32); };
   q('#kp-cad').onclick = () => kpSeq([kpTriad(0), kpTriad(3), kpTriad(4), kpTriad(0)].map(c => [c[0] - 12, ...c]), .7);
@@ -759,15 +764,17 @@ function kpAC() {
   return KP.ac;
 }
 const kpHz = m => 440 * 2 ** ((m - 69) / 12);
-function kpTone(m, t0, len) {
+function kpTone(m, t0, len, hold) {
   const a = kpAC(); t0 = t0 ?? a.currentTime;
   const f = kpHz(m), g = a.createGain(), lp = a.createBiquadFilter();
   lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(9000, f * 10), t0); lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 2), t0 + 1.5);
-  const dec = Math.max(1.2, 5 - (m - 40) * .06);
-  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.32, t0 + .006); g.gain.exponentialRampToValueAtTime(.12, t0 + .25); g.gain.exponentialRampToValueAtTime(.0008, t0 + dec);
+  // hold: sounds until released (a chord held down), settling at a quiet level instead of dying away
+  const dec = hold ? Infinity : Math.max(1.2, 5 - (m - 40) * .06);
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.32, t0 + .006); g.gain.exponentialRampToValueAtTime(.12, t0 + .25);
+  if (hold) g.gain.setTargetAtTime(.07, t0 + .25, 1.2); else g.gain.exponentialRampToValueAtTime(.0008, t0 + dec);
   const os = [[1, 1, 'triangle'], [2, .45, 'sine'], [3, .18, 'sine'], [4, .08, 'sine']].map(([h, amp, ty]) => {
     const o = a.createOscillator(), og = a.createGain(); o.type = ty; o.frequency.value = f * h * (1 + .0004 * h * h); og.gain.value = amp;
-    o.connect(og); og.connect(lp); o.start(t0); o.stop(t0 + dec + .1); return o;
+    o.connect(og); og.connect(lp); o.start(t0); if (!hold) o.stop(t0 + dec + .1); return o;
   });
   lp.connect(g); g.connect(KP.master);
   const v = { g, os, end: t0 + dec };
@@ -813,7 +820,29 @@ function kpSeq(chs, step, t0) {
 }
 const kpBase = () => 48 + KP.root - (KP.root > 7 ? 12 : 0);
 function kpTriad(d, mode = KP.mode) { const s = K_SC[mode], b = kpBase(); return [0, 2, 4].map(i => b + s[(d + i) % 7] + 12 * Math.floor((d + i) / 7)); }
-const kpHear = mode => { const tr = kpTriad(0, mode); return kpSeq([[tr[0]], [tr[1]], [tr[2]], tr], .4); };
+/** the home chord (dur or moll) all at once, held while its button or key is down; with sustain on it rings on like a note */
+function kpChordDown(mode) {
+  kpChordUp();
+  KP.mode = mode; kpPaint();
+  const tr = kpTriad(0, mode);
+  KP.chord = tr.map(m => ({ m, v: kpTone(m, undefined, undefined, true) }));
+  tr.forEach(m => kpLight(m, true));
+}
+function kpChordUp() {
+  const c = KP.chord; if (!c) return;
+  KP.chord = null;
+  const now = KP.ac.currentTime;
+  c.forEach(({ m, v }) => {
+    kpLight(m, false);
+    if (!KP.sus) return kpRel(v);
+    // sustain: it rings on and dies away like a struck chord (a held tone alone would never end)
+    v.g.gain.cancelScheduledValues(now); v.g.gain.setTargetAtTime(0, now, 1.4);
+    v.os.forEach(o => { try { o.stop(now + 8); } catch {} });
+    v.end = now + 8; KP.held.push(v);
+  });
+}
+/** a chord for a moment (Enter or Space on a focused button) */
+const kpChordTap = mode => { KP.mode = mode; kpPaint(); kpSeq([kpTriad(0, mode)], 1.2); };
 function kpLight(m, on) { KP.keys && KP.keys[m] && KP.keys[m].classList.toggle('on', on); }
 
 /* ---------- the piano's picture ---------- */
@@ -928,9 +957,9 @@ document.addEventListener('keydown', e => {
     case 'piano.rootPrev': kpSetRoot(KP.root - 1); break;
     case 'piano.rootLast': kpSetRoot(KP.last); break;
     case 'piano.mark': KP.marks.add(KP.last); kpPaint(); break;
-    case 'piano.dur': kq('#kp-dur').click(); break;
-    case 'piano.moll': kq('#kp-moll').click(); break;
+    case 'piano.dur': KP.chordKey = e.code; kpChordDown('dur'); break;
+    case 'piano.moll': KP.chordKey = e.code; kpChordDown('moll'); break;
   }
 });
-document.addEventListener('keyup', e => { if (KP_DOWN.has(e.code)) { kpUp(KP_DOWN.get(e.code)); KP_DOWN.delete(e.code); } });
+document.addEventListener('keyup', e => { if (KP.chordKey && e.code === KP.chordKey) { KP.chordKey = null; kpChordUp(); } if (KP_DOWN.has(e.code)) { kpUp(KP_DOWN.get(e.code)); KP_DOWN.delete(e.code); } });
 window.addEventListener('blur', () => { KP_DOWN.forEach(m => kpUp(m)); KP_DOWN.clear(); });

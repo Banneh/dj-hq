@@ -106,7 +106,7 @@ I18N.add('pl', 'keys', {
   },
   legend: { prima: 'nuta „domowa”', triad: 'jej akord', out: 'nie pasuje do klucza', marked: 'oznaczone przez ciebie' },
   step1: { title: '1. Znajdź nutę „domową”', hint: 'Każdy utwór krąży wokół jednej nuty, do której „wraca”. Włącz „Trzymaj nutę” ({k_piano_drone}) i klikaj kolejne nuty poniżej (albo {k_piano_rootPrev} {k_piano_rootNext}), aż któraś zleje się z utworem i zabrzmi spokojnie. Fachowo: prima.' },
-  step2: { title: '2. Wesoło czy smutno?', hint: 'Ta sama nuta „domowa” może dać klucz wesoły albo smutny. Kliknij oba i posłuchaj z utworem: który brzmi bardziej jak on? Fachowo: dur (wesoły) i moll (smutny).', compare: 'Zagraj oba po kolei' },
+  step2: { title: '2. Wesoło czy smutno?', hint: 'Ta sama nuta „domowa” może dać klucz wesoły albo smutny. Przytrzymaj każdy (akord brzmi, dopóki trzymasz) i posłuchaj z utworem: który brzmi bardziej jak on? Fachowo: dur (wesoły) i moll (smutny).', compare: 'Zagraj oba po kolei' },
   step3: { title: '3. Nuty tego klucza', play: 'Zagraj je po kolei', cadence: 'Zagraj typowe akordy', chordTip: 'Zagraj ten akord: trzy nuty klucza naraz', pattern: '{key}: te 7 nut pasuje do utworu, pozostałe będą zgrzytać. Fachowo: gama.' },
   mood: { dur: 'wesoły', moll: 'smutny', dim: 'napięty' },
   marks: {
