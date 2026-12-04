@@ -620,11 +620,18 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim, up) {
   }
   ctx.globalAlpha = 1;
 }
+/** the overview's breathing room, in CSS pixels: the track sits inside it, not on the edges */
+const KP_OVER_PAD = { x: 12, top: 8, bottom: 6 };
 function kpDraw() {
   if (!KP.el) return;
-  const over = kq('#kp-over'), det = kq('#kp-detail');
-  const oc = over.getContext('2d'), dc = det.getContext('2d'), W = over.width, H = over.height;
-  oc.clearRect(0, 0, W, H); dc.clearRect(0, 0, det.width, det.height);
+  const over = kq('#kp-over'), det = kq('#kp-detail'), dpr = window.devicePixelRatio || 1;
+  const oc = over.getContext('2d'), dc = det.getContext('2d');
+  oc.setTransform(1, 0, 0, 1, 0, 0);
+  oc.clearRect(0, 0, over.width, over.height); dc.clearRect(0, 0, det.width, det.height);
+  // everything on the overview is drawn into its inner box
+  const PX = Math.round(KP_OVER_PAD.x * dpr), PT = Math.round(KP_OVER_PAD.top * dpr), PB = Math.round(KP_OVER_PAD.bottom * dpr);
+  const W = Math.max(1, over.width - 2 * PX), H = Math.max(1, over.height - PT - PB);
+  oc.translate(PX, PT);
   const w = KP.wave;
   if (!w || !w.n) return;
   const a = kpAudio(), dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : w.dur;
@@ -641,6 +648,7 @@ function kpDraw() {
   if (fine) kpBars(dc, fine, (at * 1000 - Z * 500) / fine.step, (at * 1000 + Z * 500) / fine.step, 0, DW, DH, false);
   else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
   if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
+  oc.setTransform(1, 0, 0, 1, 0, 0);
   if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / Z * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / Z * DW, DH); }
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
@@ -655,7 +663,8 @@ function kpDraw() {
   }
 }
 function kpWaveEvents(over, det) {
-  const frac = (e, c) => { const r = c.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  // the overview's track starts KP_OVER_PAD.x in from each edge
+  const frac = (e, c) => { const r = c.getBoundingClientRect(), p = c === over ? KP_OVER_PAD.x : 0; return Math.max(0, Math.min(1, (e.clientX - r.left - p) / Math.max(1, r.width - 2 * p))); };
   const dur = () => { const a = kpAudio(); return a && isFinite(a.duration) && a.duration > 0 ? a.duration : KP.wave && KP.wave.dur || 0; };
   over.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !dur()) return;
