@@ -169,3 +169,18 @@
 .st-toc .st-sub button:hover { color: var(--text); }
 .st-toc .st-sub button.on { background: none; color: var(--accent-text); font-weight: 600; }
 .st-anchor { scroll-margin-top: 8px; }
+
+/* the index, refined: group names as small labels, each card with its icon, the one read marked */
+.st-layout > .st-toc { gap: 0; padding-right: 4px; }
+.st-layout > .st-toc > button[data-sec] { height: 26px; margin-top: 10px; padding: 0 10px; font: 700 10.5px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); background: none; }
+.st-layout > .st-toc > button[data-sec]:first-child { margin-top: 0; }
+.st-layout > .st-toc > button[data-sec]:hover { color: var(--text); background: none; }
+.st-layout > .st-toc > button[data-sec].on { background: none; color: var(--accent-text); font-weight: 700; }
+.st-sub { margin: 0 0 2px; padding-left: 0; border-left: 0; gap: 1px; }
+.st-toc .st-sub button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--text-2); position: relative; }
+.st-toc .st-sub button span { overflow: hidden; text-overflow: ellipsis; }
+.st-toc .st-sub button svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+.st-toc .st-sub button:hover { background: var(--surface-2); color: var(--text); }
+.st-toc .st-sub button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line), var(--shadow-1); }
+.st-toc .st-sub button.on svg { color: var(--accent); }
+.st-toc .st-sub button.on::before { content: ""; position: absolute; left: -1px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--accent); }

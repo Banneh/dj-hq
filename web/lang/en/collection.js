@@ -121,7 +121,9 @@ I18N.add('en', 'settings', {
   },
   group: {
     collection: 'Collection',
-    playlist: 'This playlist',
+    playlist: 'Playlists',
+    files: 'Files',
+    analysis: 'Track analysis',
     integrations: 'Integrations',
     app: 'Application',
   },

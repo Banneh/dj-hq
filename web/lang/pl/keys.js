@@ -119,11 +119,12 @@ I18N.add('pl', 'keys', {
 I18N.add('pl', 'app', { nav: { keys: 'Analiza utworu' } });
 I18N.add('pl', 'settings', {
   keys: {
-    title: 'Klucze',
+    title: 'Klucz i waveform',
     text: 'Jak Analiza utworu zapisuje klucz w tagu pliku, jak nazywa nuty i jak rysuje waveform. rekordbox i Mixed In Key czytają wszystkie trzy formaty.',
     format: 'Format klucza w tagach',
     formats: { camelot: 'Camelot (8A)', musical: 'Muzyczny (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Nazwy nut',
+    cuesTitle: 'Cue', cuesText: 'Jak Analiza utworu pokazuje hot cue i memory cue i czy sama zapisuje je w rekordboxie.',
     autosave: 'Zapisuj cue w rekordboxie samo', autosaveHint: 'Zmiana w Analizie utworu trafia do rekordboxa chwilę później, bez przycisku Zapisz (rekordbox musi być zamknięty; gdy jest otwarty, zapis czeka). Każdy zapis ma swoje Cofnij.',
     round: 'Zaokrąglaj tempo do pełnych BPM', roundHint: 'Wykryte tempo bliżej niż pół BPM od pełnej wartości (np. 143,16) staje się pełne (143), a beaty są ustawiane na nowo. Wyłącz dla nagrań bez stałego tempa: starych, z winyla, granych na żywo.',
     cueView: 'Hot cue', cueColors: 'Kolory padów A–H', cueColorsReset: 'Domyślne',

@@ -120,7 +120,9 @@ I18N.add('pl', 'settings', {
   },
   group: {
     collection: 'Kolekcja',
-    playlist: 'Ta playlista',
+    playlist: 'Playlisty',
+    files: 'Pliki',
+    analysis: 'Analiza utworu',
     integrations: 'Integracje',
     app: 'Aplikacja',
   },

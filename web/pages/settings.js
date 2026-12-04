@@ -88,8 +88,9 @@ PAGES.settings = {
          <input type="checkbox" id="st-ground" ${S.grid_round !== false ? 'checked' : ''} onchange="stToggleRound(this)">
          <span class="st-track" aria-hidden="true"></span>
          <span class="st-lbl"><b>${esc(t('settings.keys.round'))}</b><span>${esc(t('settings.keys.roundHint'))}</span></span>
-       </label>
-       <label class="st-switch">
+       </label>`);
+    const cueCard = stCard('pin', 'amber', esc(t('settings.keys.cuesTitle')), th('settings.keys.cuesText'),
+      `<label class="st-switch">
          <input type="checkbox" id="st-cueauto" ${S.cue_autosave ? 'checked' : ''} onchange="stCueAuto(this)">
          <span class="st-track" aria-hidden="true"></span>
          <span class="st-lbl"><b>${esc(t('settings.keys.autosave'))}</b><span>${esc(t('settings.keys.autosaveHint'))}</span></span>
@@ -164,8 +165,8 @@ PAGES.settings = {
       `<div class="st-size">${stBytes(bytes)}</div>
        <button class="btn btn-sm" onclick="stCleanBackups()" ${bytes ? '' : 'disabled'} title="${esc(t(bytes ? 'settings.backups.cleanHint' : 'settings.backups.nothingHint'))}">${icon('trash')}${esc(t('settings.backups.clean'))}</button>`);
 
-    const about = stCard('info', '', `DJ HQ ${esc(APP.version || '')}`,
-      th('settings.about.text'),
+    const about = stCard('info', '', esc(t('settings.about.title')),
+      th('settings.about.versionText', { v: APP.version || '' }) + ' ' + th('settings.about.text'),
       `<button class="btn btn-sm" onclick="checkForUpdates({ manual: true })">${icon('refresh')}${esc(t('settings.about.checkUpdates'))}</button>
        <button class="btn btn-sm" onclick="openNews()">${icon('history')}${esc(t('news.menu'))}</button>
        <button class="btn btn-sm" onclick="startTour()" title="${esc(t('common.showMeAroundHint'))}">${icon('sparkles')}${esc(t('common.showMeAround'))}</button>
@@ -180,17 +181,19 @@ PAGES.settings = {
     // the sections' index: sticky on the left from 1100 px, a row of segments above the cards below that
     const toc = stTocHtml('');
     return `<div class="st-layout">${toc}<div class="st-list">
-      ${group('collection')}${collection}${downloads}${addonCollection}${aiff}${keys}${backups}
-      ${group('playlist')}${playlist}
-      ${group('app')}${refresh}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${about}${accessCard}
-      ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}</div></div>`;
+      ${group('collection')}${collection}${downloads}${addonCollection}
+      ${group('playlist')}${playlist}${refresh}
+      ${group('files')}${aiff}${backups}
+      ${group('analysis')}${keys}${cueCard}
+      ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}
+      ${group('app')}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${config}${about}${accessCard}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
 /* ---------- the sections' index ---------- */
-const ST_SECTIONS = ['collection', 'playlist', 'app', 'integrations'];
+const ST_SECTIONS = ['collection', 'playlist', 'files', 'analysis', 'integrations', 'app'];
 const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('settings.toc'))}">${ST_SECTIONS.map(k =>
   `<button class="${ST_SEC === k ? 'on' : ''}" data-sec="${k}" onclick="stJump('${k}')">${esc(t('settings.group.' + k))}</button>`).join('')}</nav>`;
 let ST_SEC = 'collection', ST_TOC_ON = false;
@@ -207,13 +210,14 @@ function stTocSubs() {
     const h = el.matches('.card') && el.querySelector('h3');
     if (!grp || !h) continue;
     el.id = 'st-card-' + (++n); el.classList.add('st-anchor');
-    subs[grp].push({ id: el.id, label: h.textContent.trim() });
+    const ic = el.querySelector('.card-icon svg');
+    subs[grp].push({ id: el.id, label: h.textContent.trim(), ic: ic ? ic.outerHTML : '' });
   }
   for (const k of ST_SECTIONS) {
     const b = nav.querySelector(`button[data-sec="${k}"]`); if (!b || !(subs[k] || []).length) continue;
     const box = document.createElement('div');
     box.className = 'st-sub';
-    box.innerHTML = subs[k].map(s => `<button class="${ST_CARD === s.id ? 'on' : ''}" data-card="${s.id}" title="${esc(s.label)}">${esc(s.label)}</button>`).join('');
+    box.innerHTML = subs[k].map(s => `<button class="${ST_CARD === s.id ? 'on' : ''}" data-card="${s.id}" title="${esc(s.label)}">${s.ic}<span>${esc(s.label)}</span></button>`).join('');
     box.onclick = e => { const c = e.target.closest('[data-card]'); if (c) stJumpCard(c.dataset.card, k); };
     b.after(box);
   }
@@ -226,8 +230,8 @@ function stJumpCard(id, k) {
   stTocMark(k, id);
 }
 /** a click in the index says what is read: the scroll it starts does not light another entry */
-let ST_TOC_LOCK = 0;
-function stTocLock() { clearTimeout(ST_TOC_LOCK); ST_TOC_LOCK = setTimeout(() => { ST_TOC_LOCK = 0; }, 1200); }
+let ST_TOC_LOCK = 0, ST_TOC_CLICKED = false;
+function stTocLock() { clearTimeout(ST_TOC_LOCK); ST_TOC_CLICKED = true; ST_TOC_LOCK = setTimeout(() => { ST_TOC_LOCK = 0; }, 1200); }
 function stJump(k) {
   const h = $('#st-sec-' + k), body = $('#page-body');
   if (!h || !body) return;
@@ -247,6 +251,8 @@ function stTocWatch() {
   if (ST_TOC_ON) return;
   const body = $('#page-body'); if (!body) return;
   ST_TOC_ON = true;
+  // scrolling by hand (wheel, keys, touch, the scroll bar) ends a click's hold on the index
+  for (const ev of ['wheel', 'keydown', 'touchstart', 'mousedown']) body.addEventListener(ev, () => { ST_TOC_CLICKED = false; }, { passive: true });
   body.addEventListener('scroll', () => {
     if (PAGE !== 'settings' || ST_TOC_LOCK) return;
     const top = body.getBoundingClientRect().top + 90;
@@ -254,10 +260,10 @@ function stTocWatch() {
     for (const k of ST_SECTIONS) { const h = $('#st-sec-' + k); if (h && h.getBoundingClientRect().top <= top) cur = k; }
     let card = '';
     for (const c of document.querySelectorAll('.st-list > .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
-    // at the very bottom the last cards can't reach the top: one already lit and in view stays lit
+    // at the very bottom the last cards can't reach the top: scrolled there by hand, the last card
+    // lights; after a click in the index the card clicked stays lit
     if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) {
-      const lit = ST_CARD && document.getElementById(ST_CARD), r = lit && lit.getBoundingClientRect(), br = body.getBoundingClientRect();
-      if (r && r.top < br.bottom && r.bottom > br.top) { card = ST_CARD; cur = ST_SEC; }
+      if (ST_TOC_CLICKED && ST_CARD) { card = ST_CARD; cur = ST_SEC; }
       else { cur = ST_SECTIONS[ST_SECTIONS.length - 1]; const all = document.querySelectorAll('.st-list > .st-anchor'); if (all.length) card = all[all.length - 1].id; }
     }
     if (cur !== ST_SEC || card !== ST_CARD) stTocMark(cur, card);

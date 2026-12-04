@@ -147,6 +147,7 @@ I18N.add('en', 'settings', {
 
   // the About card
   about: {
+    title: 'About DJ HQ', versionText: 'Version {v}.',
     text: 'Keeps your music folders in sync with your SoundCloud playlists and gets your tracks ready for rekordbox.',
     checkUpdates: 'Check for updates',
     dataFolder: 'Data folder',

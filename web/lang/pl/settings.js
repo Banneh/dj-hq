@@ -147,6 +147,7 @@ I18N.add('pl', 'settings', {
 
   // the About card
   about: {
+    title: 'O aplikacji', versionText: 'Wersja {v}.',
     text: 'Synchronizuje twoje foldery z muzyką z playlistami na SoundCloud i przygotowuje utwory do rekordbox.',
     checkUpdates: 'Sprawdź aktualizacje',
     dataFolder: 'Folder danych',

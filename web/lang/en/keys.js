@@ -119,11 +119,12 @@ I18N.add('en', 'keys', {
 I18N.add('en', 'app', { nav: { keys: 'Track analysis' } });
 I18N.add('en', 'settings', {
   keys: {
-    title: 'Keys',
+    title: 'Key and waveform',
     text: 'How Track analysis writes a key into a file’s tag, names the notes and draws the waveform. rekordbox and Mixed In Key read all three formats.',
     format: 'Key format in tags',
     formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Note names',
+    cuesTitle: 'Cues', cuesText: 'How Track analysis shows hot cues and memory cues, and whether it saves them into rekordbox by itself.',
     autosave: 'Save cues into rekordbox by themselves', autosaveHint: 'A change on Track analysis goes into rekordbox a moment later, without the Save button (rekordbox must be closed; it waits while it is open). Every save keeps its Undo.',
     round: 'Round the tempo to whole BPM', roundHint: 'A detected tempo within half a BPM of a whole one (e.g. 143.16) becomes whole (143), its beats placed anew. Turn off for recordings without a steady tempo: old, from vinyl, played live.',
     cueView: 'Hot cues', cueColors: 'Pad colours A–H', cueColorsReset: 'Defaults',
