@@ -13,6 +13,8 @@ For "where/how does X work" questions, the `djhq-explorer` subagent (.claude/age
 
 ## Working rules (from experience)
 
+Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; read it too.
+
 - **Reply to the user in Polish**, with correct diacritics (ą ć ę ł ń ó ś ź ż). Code, comments and
   commit messages stay English.
 - **Always cross-platform.** No mac-only APIs or paths in shared code. Platform specifics go behind an
@@ -25,9 +27,10 @@ For "where/how does X work" questions, the `djhq-explorer` subagent (.claude/age
 - **Every UI string in both languages**: web/lang/en/*.js and web/lang/pl/*.js (same keys).
 - Shell: the `grep` alias is broken in the user's zsh → use `/usr/bin/grep`. zsh quirks: quote globs and
   `?`/`[]` in URLs, no `**` without setopt, `for f in …; do …; done` loops with ffmpeg need `-nostdin`.
-- Worktrees: `npm install` scripts are blocked there (ffmpeg-static download), so `node_modules` may lack
-  binaries. Don't run `npm install` in a worktree; build betas in the main checkout
-  `/Users/janbany/source/DJ-Apps/playlist-app`.
+- **Git: local branches in the main checkout** `/Users/janbany/source/DJ-Apps/playlist-app`; worktrees only
+  when several agents share the repo at once (there `npm install` scripts are blocked — ffmpeg-static
+  download — so `node_modules` may lack binaries; don't run `npm install` in a worktree). Betas are built
+  only in the main checkout. Merge to `main` only when the user asks.
 - Never touch the user's real music files in tests. Make synthetic audio with
   `node_modules/ffmpeg-static/ffmpeg -nostdin -f lavfi -i "sine=f=440:d=30" …`.
 - The user's collection keys are mostly Camelot ("8A"); key parsing must accept every notation
@@ -45,10 +48,22 @@ For "where/how does X work" questions, the `djhq-explorer` subagent (.claude/age
 | `npm run screens` | scripts/screenshots.js: README screenshots from a synthetic home (scripts/sample-home.js) |
 
 **Beta build (mac, in the main checkout):**
-`npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.extraMetadata.version=3.3.7-beta.N`
-→ `release/DJ HQ-<ver>-mac-arm64.dmg`. Real releases: push a `v*` tag (.github/workflows/release.yml);
-before that add the version to `NEWS` in web/news.js + web/lang/{en,pl}/news.js and bump package.json
-and package-lock.json.
+`npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
+→ `release/DJ HQ-<ver>-mac-arm64.dmg`. First eject the previous beta (`hdiutil detach` any mounted
+`/Volumes/DJ HQ*`) and delete older beta dmgs from `release/`: only the newest beta stays.
+
+**Releasing** (on the release branch, main checkout):
+1. What's new: `NEWS` in web/news.js + strings in web/lang/{en,pl}/news.js.
+2. `npm version X --no-git-tag-version --ignore-scripts` (package.json + package-lock.json).
+3. README.md + README.pl.md.
+4. `npm run build && npm run test:match`.
+5. Commit "Version X: …"; when the user approves, fast-forward `main`.
+6. `git tag vX && git push origin vX` → .github/workflows/release.yml builds mac arm64/x64 dmg, AppImage,
+   exe and publishes. `gh run watch`, then `gh release view vX`.
+7. Update the website (../dj-hq-site, EN `index.html` + PL `pl/index.html`), push it. Patch (x.y.Z): only
+   What's new (`<section class="new">`: `<span class="v">` + `<div class="news">` items). Minor/major: ASK
+   the user what becomes new site content (chapter, screenshots, specs). Private addon changes never go
+   on the site. Screenshots only from the synthetic sample home (scripts/sample-home.js).
 
 **Headless testing against real-shaped data:**
 - Live data dir: `~/Library/Application Support/DJ HQ/` (Electron `userData`). `djhq.db` is opened in
@@ -268,7 +283,7 @@ POST (one line each):
   `history` historyOf · `undo` historyUndo
 - `find` findTrack · `found` setFound · `find-all` findAll
 - `inbox` inboxView · `inbox-move` · `inbox-move-all` · `inbox-find` · `inbox/hide`
-- `export-xml` rekordbox.xml · `cue-fix` · `rekordbox` rekordbox.op {op: status|set|flush|restore}
+- `export-xml` rekordbox.xml · `cue-fix` · `rekordbox` rekordbox.op {op: status|set|flush|add|restore}
 - `do-all/detect|start|control|access` pipeline · `bandcamp/start|find|reject` · `fetch-link` directdl ·
   `free-download/stop`
 - `config/export-info|export|import/plan|import/probe|import/apply`, `state/raw` · `prefs` (not queued)
@@ -282,11 +297,14 @@ master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loade
 null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (`DJHQ_RB_DB` override when
 unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns).
 Writes only while rekordbox isn't running (`isRunning`), after `backupMaster()` once per session
-(`<data>/rekordbox-backups/`, keep 5; `restoreBackup`). `addPaths` = INSERT into `djmdContent`
+(`<data>/rekordbox-backups/`, keep 5; `restoreBackup`). `runningState()` → true/false/null (check failed);
+`assertClosed()` guards every write (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent`
 (pyrekordbox add_content fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath.
 Queue: `queueAdd`/`queueRename` (wired in `init()` via `core.setRbHook` / `setRbRenameHook`), persisted in
 `settings.rekordbox.pending`/`renames`; `scheduleSweep` → `sweep(manual)` (errors `rb_off`, `rb_running`).
-Tables touched: djmdContent, djmdDevice, djmdMenuItems. `analysis()` reads (read-only open) djmdContent
+`op(data)` (POST /api/rekordbox): status|set|flush|add|restore; `add` = `addOne(path)` adds one file to the
+rekordbox collection (codes `rb_add_gone`, `rb_add_format`). Cues: `writeCues` / `undoCues` (row-level,
+see Track analysis). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads (read-only open) djmdContent
 ⨝ djmdKey for the Keys page: key (ScaleName, mixed notations) and BPM/100 by `core.rbPathKey(FolderPath)`,
 cached by master.db size+mtime.
 
@@ -309,7 +327,9 @@ cached by master.db size+mtime.
   settings.js, setup.js, welcome.js, workthrough.js, names.js (Check names), checkfile.js (Check file),
   doall.js, config.js.
 - **player.js**: `PLAYER` state, `playFile(path, label, sub)`, `playBtn`, `togglePlay`, `stopPlayer`,
-  `plSeekTo(secs)`; local files via `/api/file?path=`, SoundCloud via the Discover view.
+  `plSeekTo(secs)`; local files via `/api/file?path=`, SoundCloud via the Discover view. Queue for files:
+  `plSetQueue({paths, info(p), open(p)})` (a page hands its list over), `plStep(±1)`, `plQueueMenu`,
+  `plMediaKeys` (system media keys); Alt+←/→ prev/next, Alt+↑ or right-click on the bar = queue menu.
 - **i18n.js**: `I18N.add(lang, area, obj)` (nested → dotted keys; `{one,few,many,other}` = plural),
   `t(key, vars)` (plain), `th` (safe html, only `<b><i><kbd><br>`), `tn/tnh(key, n, vars)` (plural),
   `I18N.num/time/date/list/bytes`, `I18N.has`, `I18N.lang`; errors: `errText(e, area)`, `errHtml`,
@@ -325,15 +345,19 @@ server.ts with the right wrapper (route/idle/direct); new error codes in lang/{e
 README HTTP API table if user-visible.
 
 ## Track analysis page, id `keys` (web/pages/keys.js, keys.css, lang/*/keys.js)
-Nav `keys` (Crate). Left: list from POST /api/keys (filters all|nokey|differ|rb|norb). Right: one persistent
+Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`). Left: list
+from POST /api/keys (filters all|nokey|differ|rb|norb), hidden on the Grid & cues tab; the filtered list is
+handed to the player's queue (`plSetQueue`, `KP.order`). Right: one persistent
 element `KP.el` built once by `kpBuild()` and re-appended into `#kp-mount` on every render (keeps piano state).
 Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a
 rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
 [ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
-**Cues** (web/pages/cues.js, `KC`): hot cues A–H + memory cues (loops when `out`), quantize (1/4, 1/2, 1 beat, bar),
-beat loops, beat jump; keys with Shift/Alt only (Alt+1…8, Alt+M, Alt+L, Alt+[ ], Alt+Q, Shift+arrows) so the piano keeps
-the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
+**Cues** (web/pages/cues.js, `KC`): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
+cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's auto switch), beat jump with sizes
+`KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
+(Alt+1…8, Alt+M, Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
+so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
@@ -348,8 +372,9 @@ unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. 
 xml); rekordbox's own `rb_color` [Color, ColorTableIndex] read and written back unchanged; a new cue gets the colour
 this user's rekordbox uses most for that Kind (`slotColor`) — the ColorTableIndex→RGB table is unknown, so DJ HQ
 colours never go into the database. Settings `cue_view` color|classic, `cue_colors` (8 hex). Close-up zoom
-`KP.zoom` 0.25–48 s (≤ 6 s draws `/api/peaks/fine`, 1 ms bins from the cached 8 kHz audio); `/api/track/grid-detect`
-{path, from} detects ~40 s from the play head (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
+`KP.zoom` 0.1–48 s (≤ 6 s draws `/api/peaks/fine`, 1 ms bins from the cached 8 kHz audio; only files up to
+`FINE_MAX_S` = 20 min, else `fine_too_long`); `/api/track/grid-detect` {path, from} detects on a ~40 s window from
+the play head (so long files work too) (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
 Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap tempo; drag grid.
 
 ## Gotchas
