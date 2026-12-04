@@ -360,6 +360,22 @@ export async function status(): Promise<any> {
   };
 }
 
+/** One file into the rekordbox collection now, on the user's click (Track analysis): rekordbox closed,
+ *  master.db backed up once a session first. rekordbox analyses it itself on its next start. */
+async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }> {
+  const p = path.resolve(p0);
+  if (!p0 || !fs.existsSync(p) || !fs.statSync(p).isFile()) throw core.appError("rb_add_gone", "{name} is not there any more", { name: path.basename(p) });
+  if (!FILE_TYPE[path.extname(p).toLowerCase()]) throw core.appError("rb_add_format", "rekordbox can't take {name}: it doesn't play this format", { name: path.basename(p) });
+  await assertClosed("close rekordbox first, then try again");
+  if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+  const r = addPaths([p]);
+  if (r.errors.length) throw core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error: r.errors[0].error });
+  // a file waiting in the queue is done now
+  const pending = pendingList(), i = pending.indexOf(p);
+  if (i >= 0) { pending.splice(i, 1); core.saveState(); }
+  return r.added.length ? { added: true } : { added: false, skipped: "already" };
+}
+
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "flush"} · {op: "restore"} */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
@@ -375,6 +391,7 @@ export async function op(data: any): Promise<any> {
     const r = await sweep(true);
     return { ...(await status()), result: r };
   }
+  if (what === "add") return addOne(String(data?.path || ""));
   if (what === "restore") {
     const r = await restoreBackup();
     return { ...(await status()), ...r };

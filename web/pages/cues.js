@@ -311,6 +311,17 @@ function kcGridDrag(det) {
 }
 
 /* saving */
+/** the file into rekordbox's collection (rekordbox closed); then its cues can be written there */
+async function kcRbAdd() {
+  const p = KC.path; if (!p) return;
+  const btn = $('#kc-rbadd'); if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/rekordbox', { op: 'add', path: p });
+    toast(t(r.added ? 'keys.cue.rbAdded' : 'keys.cue.rbAddedAlready', { name: p.split(/[\\/]/).pop() }));
+    if (KSEL === p) await kcLoad(p);
+    if (typeof loadKeys === 'function') loadKeys(true);
+  } catch (e) { toast(errText(e), true); if (btn) btn.disabled = false; }
+}
 async function kcToRb() {
   const p = KC.path; if (!p) return;
   const btn = $('#kc-rb'); if (btn) btn.disabled = true;
@@ -397,6 +408,7 @@ function kcRender() {
       <span class="spacer"></span>
       ${rb.in_rb && !kcRbSame() && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : ''}
       <button class="btn btn-sm" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>
+      ${!KC.loading && !rb.error && rb.in_rb === false ? `<button class="btn btn-sm btn-primary" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>` : ''}
       ${rb.in_rb ? `<button class="btn btn-sm btn-primary" id="kc-rb" title="${esc(t('keys.cue.rbTip'))}"${kcRbSame() ? ' disabled' : ''}>${icon('check')}${esc(t('keys.cue.rb'))}</button>` : ''}
     </div>`;
   const q = s => box.querySelector(s);
@@ -442,6 +454,7 @@ function kcRender() {
   }
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
+  const ra = q('#kc-rbadd'); if (ra) ra.onclick = kcRbAdd;
   q('#kc-xml').onclick = e => showMenu(e.currentTarget, [
     { label: t('keys.cue.xmlOne'), onclick: () => kcXml(false) },
     { label: t('keys.cue.xmlAll'), onclick: () => kcXml(true) },
