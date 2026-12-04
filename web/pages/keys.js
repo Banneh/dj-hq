@@ -219,14 +219,14 @@ function kRbWatch(on) {
 }
 /** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs */
 function kRow(f) {
-  const lbl = w => `<small>${esc(t('keys.list.' + w))}</small>`;
-  const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum">${lbl('bpmLbl')}${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
+  // the title has the whole first line; the artist, the key and the BPM share the second
+  const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum" title="${esc(t('keys.list.bpmLbl'))}">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
-  const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip') + rbTip)}">${lbl('keyLbl')}${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
+  const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.list.keyLbl') + ' · ' + t('keys.tagTip') + rbTip)}">${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
     : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
   return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
-    <span class="kp-name"><b class="trunc">${esc(k.title)}</b><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span></span>
-    <span class="kp-keys">${key}${bpm}</span></button>`;
+    <b class="kp-rt trunc">${esc(k.title)}</b>
+    <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${key}${bpm}</span></span></button>`;
 }
 
 /** choose a file: it plays, its waveform loads, and the piano goes to its key (rekordbox's, else the tag's) */
@@ -278,7 +278,8 @@ function kpBuild() {
         <button class="kp-wbtn" id="kp-view" aria-haspopup="menu" title="${esc(t('keys.view.tip'))}">${icon('sliders')}${esc(t('keys.view.label'))}</button>
         <span class="kp-wbtn kp-zoom" title="${esc(t('keys.zoomTip'))}"><button id="kp-zout" aria-label="${esc(t('keys.zoomOut'))}">−</button><span class="tnum" id="kp-zv">12 s</span><button id="kp-zin" aria-label="${esc(t('keys.zoomIn'))}">+</button></span>
       </span>
-    </div>`;
+    </div>
+    <div class="kp-cuebar" id="kp-cuebar"></div>`;
   const el = document.createElement('div');
   el.className = 'kp-keytab';
   el.innerHTML = `

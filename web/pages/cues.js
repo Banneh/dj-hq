@@ -407,7 +407,7 @@ function kcPartSet(v) {
 function kcRender() {
   const box = KP.cueEl;
   if (!box) return;
-  if (!KSEL) { box.innerHTML = ''; return; }
+  if (!KSEL) { box.innerHTML = ''; const cb = typeof kq === 'function' && kq('#kp-cuebar'); if (cb) cb.replaceChildren(); return; }
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
   // hot cues: eight pads, each its colour bar, the time and the name; an empty one says its key
   const pads = KC_HOT.map((L, i) => { const c = hot(i), col = c ? kcColor(c) : kcView() === 'classic' ? KC_CLASSIC.hot : kcSlotCols()[i];
@@ -570,6 +570,9 @@ function kcRender() {
     { label: t('keys.cue.xmlAll'), onclick: () => kcXml(true) },
   ]);
   const rbb = q('#kc-rb'); if (rbb) rbb.onclick = kcToRb;
+  // loop / jump / quantize live in the deck, under the transport: always at hand next to the waveform
+  const bar = typeof kq === 'function' && kq('#kp-cuebar'), ctl = q('.kc-ctl');
+  if (bar && ctl) { ctl.classList.remove('card', 'kc-card', 'kc-p-cue'); bar.replaceChildren(ctl); }
   // the tempo in the deck's head follows the grid
   const chip = typeof kq === 'function' && kq('#kp-bpmchip'), f = kSel();
   if (chip && g && !(f && f.rb && f.rb.bpm)) { chip.innerHTML = `<small>${esc(t('keys.list.bpmLbl'))}</small>${esc(kcNum(g.bpm))}`; chip.hidden = false; }
