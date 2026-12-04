@@ -509,7 +509,7 @@ function kcRender() {
   const rbb = q('#kc-rb'); if (rbb) rbb.onclick = kcToRb;
   // the tempo in the deck's head follows the grid
   const chip = typeof kq === 'function' && kq('#kp-bpmchip'), f = kSel();
-  if (chip && g && !(f && f.rb && f.rb.bpm)) { chip.textContent = kcNum(g.bpm) + ' BPM'; chip.hidden = false; }
+  if (chip && g && !(f && f.rb && f.rb.bpm)) { chip.innerHTML = `<small>${esc(t('keys.list.bpmLbl'))}</small>${esc(kcNum(g.bpm))}`; chip.hidden = false; }
 }
 /** right-click on a cue: its colour (16, or the default) and delete */
 /** a cue's menu: its description (shown in rekordbox and on the players), colour, delete; `note`: the text field first */

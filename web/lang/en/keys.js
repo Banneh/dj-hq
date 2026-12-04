@@ -165,6 +165,7 @@ I18N.add('en', 'keys', {
     show: 'Show',
     rbOff: 'rekordbox’s analysis can’t be read here, so its filters are off.',
     rbKey: 'rekordbox: {key}',
+    keyLbl: 'Key:', bpmLbl: 'BPM:',
   },
   cmp: { label: 'The key: in the tag, rekordbox’s and yours', noneLong: 'no key in the tag', rbOffLong: 'Can’t be read on this computer' },
   piano: { label: 'Piano', octDown: 'Octave down ({k_piano_octDown})', octUp: 'Octave up ({k_piano_octUp})', droneOn: 'Hold note {note}',

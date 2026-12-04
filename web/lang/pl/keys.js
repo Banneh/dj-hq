@@ -165,6 +165,7 @@ I18N.add('pl', 'keys', {
     show: 'Pokaż',
     rbOff: 'Analizy rekordboxa nie da się tu odczytać, więc jej filtry są wyłączone.',
     rbKey: 'rekordbox: {key}',
+    keyLbl: 'Klucz:', bpmLbl: 'BPM:',
   },
   cmp: { label: 'Klucz: w tagu, z rekordboxa i Twój', noneLong: 'w tagu nie ma klucza', rbOffLong: 'Nie da się go odczytać na tym komputerze' },
   piano: { label: 'Pianino', octDown: 'Oktawa niżej ({k_piano_octDown})', octUp: 'Oktawa wyżej ({k_piano_octUp})', droneOn: 'Trzymaj nutę {note}',

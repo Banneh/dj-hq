@@ -170,9 +170,10 @@ function kpRowInView(p) { const row = [...document.querySelectorAll('.kp-row')].
 
 /** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs */
 function kRow(f) {
-  const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-bpm tnum">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
+  const lbl = w => `<small>${esc(t('keys.list.' + w))}</small>`;
+  const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum">${lbl('bpmLbl')}${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
-  const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip') + rbTip)}">${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
+  const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip') + rbTip)}">${lbl('keyLbl')}${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
     : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
   return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
     <span class="kp-name"><b class="trunc">${esc(k.title)}</b><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span></span>
@@ -450,11 +451,11 @@ function kpDeck() {
   }
   const k = kTrack(f), ini = ((k.artist || k.title).split(/[\s&,.-]+/).filter(Boolean).map(w => w[0]).join('') || '♪').slice(0, 2).toUpperCase();
   const bpm = kpBpm(f);
-  const keyChip = f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}">${esc(f.cam || f.key)}</span>`
+  const keyChip = f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}"><small>${esc(t('keys.list.keyLbl'))}</small>${esc(f.cam || f.key)}</span>`
     : `<span class="kp-chip none" title="${esc(t('keys.noTagTip'))}"><i></i>${esc(t('keys.cmp.none'))}</span>`;
   head.innerHTML = `<span class="kp-art" aria-hidden="true"><span>${esc(ini)}</span><img src="/api/cover?path=${encodeURIComponent(f.path)}" alt="" onerror="this.remove()"></span>
     <div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(k.title)}</b><span class="trunc">${esc(k.artist)}${k.artist ? ' · ' : ''}<span class="faint">${esc(f.base)}</span></span></div>
-    <span class="kp-chips">${keyChip}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) + ' BPM' : ''}</span></span>${nav}`;
+    <span class="kp-chips">${keyChip}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? `<small>${esc(t('keys.list.bpmLbl'))}</small>` + esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) : ''}</span></span>${nav}`;
   // the three keys: in the tag, rekordbox's, and the answer found on the piano (with the button that writes it)
   const pick = kFormat(KP.root, KP.mode), pickK = { pc: KP.root, minor: KP.mode === 'moll' };
   const tagK = kParse(f.key), rbK = f.rb ? kParse(f.rb.key) : null;
