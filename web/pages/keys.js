@@ -147,6 +147,7 @@ PAGES.keys = {
     mount.appendChild(kpBuild());
     slot.appendChild(KP.deckEl);
     kpTab(); kpDeck(); kpPaint(); kpWaveFit();
+    if (typeof kcRender === 'function') kcRender();
     const sel = document.querySelector('.kp-row.on');
     if (sel && !sel.dataset.seen) { sel.dataset.seen = 1; sel.scrollIntoView({ block: 'nearest' }); }
   },
@@ -182,7 +183,11 @@ function kpSelect(p) {
 
 /* ---------- the deck: what plays, its waveform and its key ---------- */
 function kpBuild() {
-  if (KP.el) return KP.el;
+  // built once and kept (the player and the piano live on); again only when the language changed,
+  // so its labels follow (also when the language was settled after the page was first drawn)
+  if (KP.el && KP.elLang === I18N.lang) return KP.el;
+  if (KP.el) { KP.el.remove(); if (KP.deckEl) KP.deckEl.remove(); KP.el = KP.deckEl = null; }
+  KP.elLang = I18N.lang;
   const el = document.createElement('div');
   el.className = 'kp-deck-wrap';
   el.innerHTML = `
