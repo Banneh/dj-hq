@@ -163,60 +163,44 @@
 /* the edit button under a list of keys (Discover's Keys, the piano's ?) */
 .dc-keys-edit, .kp-help-edit { margin-top: 10px; width: 100%; justify-content: center; }
 
-/* subsections: each card of a group, indented under its name, the one being read lit */
-.st-sub { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px 10px; padding-left: 8px; border-left: 1px solid var(--line); }
-.st-toc .st-sub button { height: 26px; padding: 0 8px; font-size: 12.5px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
-.st-toc .st-sub button:hover { color: var(--text); }
-.st-toc .st-sub button.on { background: none; color: var(--accent-text); font-weight: 600; }
-.st-anchor { scroll-margin-top: 8px; }
-
-/* the index, refined: group names as small labels, each card with its icon, the one read marked */
-.st-layout > .st-toc { gap: 0; padding-right: 4px; }
-.st-layout > .st-toc > button[data-sec] { height: 26px; margin-top: 10px; padding: 0 10px; font: 700 10.5px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); background: none; }
-.st-layout > .st-toc > button[data-sec]:first-child { margin-top: 0; }
-.st-layout > .st-toc > button[data-sec]:hover { color: var(--text); background: none; }
-.st-layout > .st-toc > button[data-sec].on { background: none; color: var(--accent-text); font-weight: 700; }
-.st-sub { margin: 0 0 2px; padding-left: 0; border-left: 0; gap: 1px; }
-.st-toc .st-sub button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--text-2); position: relative; }
-.st-toc .st-sub button span { overflow: hidden; text-overflow: ellipsis; }
-.st-toc .st-sub button svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
-.st-toc .st-sub button:hover { background: var(--surface-2); color: var(--text); }
-.st-toc .st-sub button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line), var(--shadow-1); }
-.st-toc .st-sub button.on svg { color: var(--accent); }
-.st-toc .st-sub button.on::before { content: ""; position: absolute; left: -1px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--accent); }
-
 /* file conversion rules: one row per format */
 .st-rules { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.st-rule > span:first-child { min-width: 170px; }
 .st-rule > span:first-child { flex: 0 0 190px; min-width: 0; }
 .st-rule .st-select { flex: 0 1 360px; width: 360px; max-width: 100%; }
 .st-rule .st-select select { width: 100%; }
 .st-rule-orig { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 
-/* the index in its own box; even spacing between groups; no focus ring from a click */
-.st-layout > .st-toc { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 8px; box-shadow: var(--shadow-1); }
-.st-layout > .st-toc > button[data-sec] { height: 20px; margin: 14px 0 4px; }
-.st-layout > .st-toc > button[data-sec]:first-child { margin-top: 2px; }
-.st-sub { margin: 0; }
-.st-toc .st-sub button.on { background: var(--accent-soft, var(--surface-2)); box-shadow: none; color: var(--accent-text); }
-.st-toc .st-sub button.on::before { left: 0; }
+/* the sections' index (left column, from 1100 px): no box of its own, set off from the cards by a
+   vertical line; group names as small dark labels, each card with its icon, the one being read lit
+   in the accent. Its own scroll, never taller than the window, fading out where there is more. */
+.st-layout > .st-toc { gap: 0; padding: 19px 16px 0 0; border-right: 1px solid var(--line); background: none;
+  max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.st-layout > .st-toc::-webkit-scrollbar { display: none; }
+.st-layout > .st-toc.st-more-down { mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
+.st-layout > .st-toc.st-more-up { mask-image: linear-gradient(to top, #000 calc(100% - 48px), transparent); }
+.st-layout > .st-toc.st-more-up.st-more-down { mask-image: linear-gradient(to bottom, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+.st-layout > .st-toc > button[data-sec] { height: 20px; margin: 18px 0 4px; padding: 0 10px; font: 700 10.5px var(--font); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--text); background: none; }
+.st-layout > .st-toc > button[data-sec]:first-child { margin-top: 0; }
+.st-layout > .st-toc > button[data-sec]:hover, .st-layout > .st-toc > button[data-sec].on { color: var(--text); background: none; }
+.st-sub { display: flex; flex-direction: column; gap: 1px; margin: 0; }
+.st-toc .st-sub button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 400;
+  color: var(--text-2); background: none; position: relative; overflow: hidden; }
+.st-toc .st-sub button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-toc .st-sub button svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+.st-toc .st-sub button:hover { background: none; color: var(--text); }
+.st-toc .st-sub button:hover svg { color: var(--text-2); }
+.st-toc .st-sub button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.st-toc .st-sub button.on svg { color: var(--accent); }
+.st-toc .st-sub button.on::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--accent); }
 .st-toc button:focus { outline: none; }
 .st-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-anchor { scroll-margin-top: 8px; }
 
-/* each group's cards in one box, divided by lines (the cards keep their icons) */
+/* each group: one box, its name as the box's title above a line, its cards under it divided by lines */
+.st-list { gap: 18px; }
 .st-box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-1); overflow: clip; }
+.st-box > .st-group { margin: 0; padding: 16px 18px 14px; font: 600 15px var(--font); letter-spacing: 0; text-transform: none; color: var(--text);
+  opacity: 1; background: none; border-bottom: 1px solid var(--line); }
 .st-box > .card { background: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; scroll-margin-top: 8px; }
 .st-box > .card + .card { border-top: 1px solid var(--line); }
-.st-list > .st-group { margin: 10px 0 -4px; }
-.st-list > .st-group:first-child { margin-top: 0; }
-/* the index: group names as dark as the entries (bold, small caps), entries a step lighter */
-.st-layout > .st-toc > button[data-sec] { color: var(--text); }
-.st-toc .st-sub button { color: var(--text-2); }
-
-/* the group's name is the box's head: dark, above a divider */
-.st-box > .st-group { margin: 0; padding: 14px 18px 12px; font: 700 11.5px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--text); border-bottom: 1px solid var(--line); background: var(--surface-2); }
-.st-box > .st-group + .card { border-top: 0; }
-.st-list { gap: 18px; }
-/* the index: its own scroll, never taller than the window */
-.st-layout > .st-toc { max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.st-box > .st-group { opacity: 1; background: var(--surface-2); }

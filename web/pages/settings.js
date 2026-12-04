@@ -186,7 +186,7 @@ PAGES.settings = {
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
@@ -224,6 +224,16 @@ function stTocSubs() {
     box.onclick = e => { const c = e.target.closest('[data-card]'); if (c) stJumpCard(c.dataset.card, k); };
     b.after(box);
   }
+  if (!ST_CARD || !document.getElementById(ST_CARD)) { const first = list.querySelector('.st-anchor'); if (first) stTocMark(ST_SEC, first.id); }
+  // a name's tooltip only when the entry cuts it off
+  for (const btn of nav.querySelectorAll('.st-sub button')) { const sp = btn.querySelector('span'); if (sp && sp.scrollWidth <= sp.clientWidth) btn.removeAttribute('title'); }
+  stTocFade(nav);
+  if (!nav._fade) { nav._fade = true; nav.addEventListener('scroll', () => stTocFade(nav), { passive: true }); }
+}
+/** the index fades out at an edge it can still scroll past */
+function stTocFade(nav) {
+  nav.classList.toggle('st-more-up', nav.scrollTop > 2);
+  nav.classList.toggle('st-more-down', nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2);
 }
 /** Empty room under the list, just enough for the last card to reach the top of the page: every card
  *  can be scrolled to the top, by a click in the index or by hand, and the one at the top is the one lit. */
@@ -269,6 +279,7 @@ function stTocMark(k, card) {
     // the lit entry in the middle: at the top of the page the index is at its start, at the bottom at its end
     const nr = nav.getBoundingClientRect(), r = lit.getBoundingClientRect();
     nav.scrollTop += (r.top + r.height / 2) - (nr.top + nr.height / 2);
+    stTocFade(nav);
   }
 }
 /** light the section being read while the page scrolls (one listener, for good) */
@@ -282,8 +293,9 @@ function stTocWatch() {
     const top = body.getBoundingClientRect().top + 90;
     let cur = ST_SECTIONS[0];
     for (const k of ST_SECTIONS) { const h = $('#st-sec-' + k); if (h && h.getBoundingClientRect().top <= top) cur = k; }
-    let card = '';
-    for (const c of document.querySelectorAll('.st-list .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
+    const anchors = document.querySelectorAll('.st-list .st-anchor');
+    let card = anchors.length ? anchors[0].id : '';   // at the very top the first card is the one read
+    for (const c of anchors) { if (c.getBoundingClientRect().top <= top) card = c.id; }
     if (cur !== ST_SEC || card !== ST_CARD) stTocMark(cur, card);
   }, { passive: true });
 }
