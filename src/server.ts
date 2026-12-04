@@ -31,6 +31,8 @@ export interface ServerOpts {
   saveFile?: (defaultName: string, text: string, kind?: "config" | "raw") => Promise<string | null>;
   /** show a file in the OS file manager (Electron only) */
   reveal?: (p: string) => void;
+  /** move a file to the system's trash (Electron's shell.trashItem); none headless */
+  trash?: (p: string) => Promise<void>;
   /** macOS desktop app: is it trusted for Accessibility (Do everything's "Press Start for me").
    *  prompt: ask macOS to ask the user, or open the list in System Settings (Electron only) */
   axTrusted?: (prompt: boolean) => boolean;
@@ -85,6 +87,7 @@ export interface ScView {
 
 export function startServer(opts: ServerOpts): Promise<http.Server> {
   core.init(opts.dataDir, !!opts.pickFolder, !!opts.reveal);
+  core.setTrash(opts.trash || null);
   core.setScTransport(opts.sc ? opts.sc.api : null);
   watch.start();
   rekordbox.init();

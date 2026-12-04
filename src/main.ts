@@ -754,6 +754,7 @@ app.whenReady().then(async () => {
       saveFile,
       ...(process.platform === "darwin" ? { axTrusted } : {}),
       reveal: (p) => shell.showItemInFolder(p),
+      trash: (p) => shell.trashItem(p),
       packaged: app.isPackaged,
       sc,
       prefsChanged: buildMenu,

@@ -138,6 +138,7 @@ I18N.add('en', 'settings', {
 
   // the Backups card
   backups: {
+    nag: 'DJ HQ’s backups of replaced and converted files take {size}. Clean them up?',
     title: 'Backups',
     text: 'Before a file is converted, the untouched original is kept here, together with MP3s that a lossless download replaced. That is what Restore originals copies back.',
     cleanHint: 'Delete every backup of this playlist’s files',
@@ -266,6 +267,36 @@ I18N.add('en', 'settings', {
   },
 
   // the AIFF instead of WAV card
+  conv: {
+    title: 'File conversion rules',
+    text: 'What DJ HQ turns each format into. An <b>always</b> rule works when a file is moved into the collection and with Apply now; <b>when the player can’t read it</b> works in Prepare › Convert. A converted file replaces its original only after its sound has been compared, and keeps its tags and cover.',
+    fmt: { wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', alac: 'ALAC (Apple Lossless)', other: 'MP3, AAC, OGG' },
+    opt: { keep: 'Leave as it is', alwaysAiff: 'Always to AIFF', alwaysWav: 'Always to WAV', autoAiff: 'To AIFF when the player can’t read it', autoWav: 'To WAV when the player can’t read it' },
+    saved: 'Rule saved',
+    originals: 'Originals after conversion',
+    orig: { keep: 'Keep in the backups (Undo works)', trash: 'Move to the trash', delete: 'Delete' },
+    origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted' },
+    delAsk: { title: 'Delete originals after conversion?', body: 'A converted file replaces its original only once the sound matches, but the original is then gone for good: no Undo and no Restore originals.', ok: 'Delete originals' },
+    todo: { one: 'These rules would convert {n} file of this playlist', other: 'These rules would convert {n} files of this playlist' },
+    todoNone: 'Nothing on this playlist for these rules to convert',
+    apply: 'Apply now…',
+    none: 'No files for these rules to convert',
+    done: { one: '{n} file converted', other: '{n} files converted' },
+    ask: {
+      title: { one: 'Convert {n} file?', other: 'Convert {n} files?' },
+      p1: 'Each file is written in its new format at the same sample rate and bit depth, with its tags and cover. The sound of the copy is compared with the original, and the copy takes its place only when they match.',
+      keep: 'The originals go to the backups ({size}). Restore originals on the Prepare page puts them back; Settings › Backups frees the space later.',
+      trash: 'The originals go to the trash.',
+      delete: 'The originals are <b>deleted</b>: no Undo and no Restore originals.',
+      skip: { one: '{n} file stays as it is (its format can’t be converted, or a file with the new name is there):', other: '{n} files stay as they are (their format can’t be converted, or a file with the new name is there):' },
+      p3: 'rekordbox sees converted files as new tracks. Afterwards, use Update a rekordbox export… to keep cue points and playlists.',
+      ok: 'Convert',
+    },
+    report: {
+      keptHead: { one: '{n} file stays as it is:', other: '{n} files stay as they are:' },
+      failedHead: { one: '{n} file could not be converted and stays as it is:', other: '{n} files could not be converted and stay as they are:' },
+    },
+  },
   aiff: {
     title: 'AIFF instead of WAV',
     text: 'rekordbox shows cover art for AIFF files and not for WAV files. AIFF holds the same uncompressed audio at the same size. Nothing about the sound changes.',

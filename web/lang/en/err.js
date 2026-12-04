@@ -82,6 +82,7 @@ I18N.add('en', 'err', {
   aiff_float: 'this file holds {bits}-bit float audio, which most players cannot play, so it was left as WAV. If Prepare for player lists it as not playable, use Convert there first, then convert to AIFF again',
   aiff_exists: 'an AIFF file with this name is already there, so this file was left alone',
   aiff_check_failed: 'the AIFF copy did not match the original, so the original was kept',
+  original_drop_failed: 'the original could not be moved to the trash or deleted ({error}), so it was kept and the converted copy was removed',
   aiff_backup_failed: 'the original could not be moved to the backups, so it was kept and the AIFF copy was removed',
   rb_export_not_rekordbox: 'this file is not a collection exported from rekordbox',
   rb_export_taken: 'a file with the new name turned up meanwhile; try again',

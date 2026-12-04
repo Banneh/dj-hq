@@ -659,7 +659,7 @@ after a new copy. **Sync now** takes one at once.
    all (FLAC, ALAC or OGG on some players, an MP3 at an odd rate) becomes an
    AIFF file with the same names, key and cover; since its name changes,
    update your rekordbox export afterwards with **Update a rekordbox export…**
-   in Settings > AIFF instead of WAV. The originals are backed up first, and
+   in Settings > File conversion rules. The originals are backed up first, and
    **Restore originals** puts them back whenever you like.
 4. **Export XML…** writes a rekordbox playlist with every matched file and
    shows you how to import it. In rekordbox: *Preferences > Advanced >
@@ -782,6 +782,13 @@ subfolder that holds files: pick one together with **No playlist** to see the
 files there that match nothing in your playlists.
 
 ### AIFF instead of WAV, and moving a folder
+
+Settings > **File conversion rules** sets one rule per format: WAV → AIFF, AIFF → WAV, FLAC and ALAC
+always to AIFF or WAV or only when the player can't read them (Prepare › Convert), and MP3 / AAC / OGG
+only when the player can't read them. An "always" rule works when a file is moved into the collection
+and with **Apply now…**. **Originals after conversion** keeps the originals in the backups (Undo and
+Restore originals work), moves them to the trash, or deletes them. Now and then DJ HQ offers to clean
+up backups that have grown past 1 GB.
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
 turn WAV files into AIFF files with the same audio at the same sample rate and

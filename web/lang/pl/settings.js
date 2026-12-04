@@ -138,6 +138,7 @@ I18N.add('pl', 'settings', {
 
   // the Backups card
   backups: {
+    nag: 'Kopie zapasowe zastąpionych i skonwertowanych plików zajmują {size}. Wyczyścić je?',
     title: 'Kopie zapasowe',
     text: 'Zanim plik zostanie przekonwertowany, jego nietknięty oryginał trafia tutaj, razem z plikami MP3 zastąpionymi przez bezstratne pobrane pliki. Te pliki przywraca „Przywróć oryginały”.',
     cleanHint: 'Usuń wszystkie kopie zapasowe plików z tej playlisty',
@@ -275,6 +276,36 @@ I18N.add('pl', 'settings', {
   },
 
   // karta AIFF zamiast WAV
+  conv: {
+    title: 'Reguły konwersji plików',
+    text: 'Na jaki format DJ HQ zamienia każdy format. Reguła <b>zawsze</b> działa przy przenoszeniu pliku do kolekcji i po kliknięciu Zastosuj teraz; <b>gdy odtwarzacz nie czyta</b> działa w Przygotuj › Konwertuj. Przekonwertowany plik zastępuje oryginał dopiero po porównaniu dźwięku i zachowuje tagi oraz okładkę.',
+    fmt: { wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', alac: 'ALAC (Apple Lossless)', other: 'MP3, AAC, OGG' },
+    opt: { keep: 'Zostaw bez zmian', alwaysAiff: 'Zawsze na AIFF', alwaysWav: 'Zawsze na WAV', autoAiff: 'Na AIFF, gdy odtwarzacz go nie czyta', autoWav: 'Na WAV, gdy odtwarzacz go nie czyta' },
+    saved: 'Reguła zapisana',
+    originals: 'Oryginały po konwersji',
+    orig: { keep: 'Zachowaj w kopiach zapasowych (działa Cofnij)', trash: 'Przenieś do Kosza', delete: 'Usuń' },
+    origSaved: { keep: 'Oryginały zostaną w kopiach zapasowych', trash: 'Oryginały trafią do Kosza', delete: 'Oryginały będą usuwane' },
+    delAsk: { title: 'Usuwać oryginały po konwersji?', body: 'Przekonwertowany plik zastępuje oryginał dopiero wtedy, gdy dźwięk się zgadza, ale oryginał znika wtedy na dobre: bez Cofnij i bez Przywróć oryginały.', ok: 'Usuwaj oryginały' },
+    todo: { one: 'Te reguły skonwertują {n} plik tej playlisty', few: 'Te reguły skonwertują {n} pliki tej playlisty', many: 'Te reguły skonwertują {n} plików tej playlisty', other: 'Te reguły skonwertują {n} pliku tej playlisty' },
+    todoNone: 'Na tej playliście nie ma nic do konwersji według tych reguł',
+    apply: 'Zastosuj teraz…',
+    none: 'Nie ma plików do konwersji według tych reguł',
+    done: { one: '{n} plik skonwertowany', few: '{n} pliki skonwertowane', many: '{n} plików skonwertowanych', other: '{n} pliku skonwertowanego' },
+    ask: {
+      title: { one: 'Skonwertować {n} plik?', few: 'Skonwertować {n} pliki?', many: 'Skonwertować {n} plików?', other: 'Skonwertować {n} pliku?' },
+      p1: 'Każdy plik jest zapisywany w nowym formacie z tą samą częstotliwością próbkowania i głębią bitową, z tagami i okładką. Dźwięk kopii jest porównywany z oryginałem, a kopia zajmuje jego miejsce tylko wtedy, gdy są identyczne.',
+      keep: 'Oryginały trafiają do kopii zapasowych ({size}). Przywróć oryginały na stronie Przygotuj przywraca je; miejsce zwolnisz później w Ustawienia › Kopie zapasowe.',
+      trash: 'Oryginały trafiają do Kosza.',
+      delete: 'Oryginały są <b>usuwane</b>: bez Cofnij i bez Przywróć oryginały.',
+      skip: { one: '{n} plik zostaje bez zmian (jego formatu nie da się skonwertować albo jest już plik o nowej nazwie):', few: '{n} pliki zostają bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', many: '{n} plików zostaje bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', other: '{n} pliku zostaje bez zmian:' },
+      p3: 'rekordbox widzi przekonwertowane pliki jako nowe utwory. Potem użyj Zaktualizuj eksport z rekordbox…, aby zachować punkty cue i playlisty.',
+      ok: 'Konwertuj',
+    },
+    report: {
+      keptHead: { one: '{n} plik zostaje bez zmian:', few: '{n} pliki zostają bez zmian:', many: '{n} plików zostaje bez zmian:', other: '{n} pliku zostaje bez zmian:' },
+      failedHead: { one: 'Nie udało się skonwertować {n} pliku, zostaje bez zmian:', few: 'Nie udało się skonwertować {n} plików, zostają bez zmian:', many: 'Nie udało się skonwertować {n} plików, zostają bez zmian:', other: 'Nie udało się skonwertować {n} pliku, zostaje bez zmian:' },
+    },
+  },
   aiff: {
     title: 'AIFF zamiast WAV',
     text: 'rekordbox pokazuje okładki plików AIFF, a plików WAV nie. AIFF to ten sam nieskompresowany dźwięk w tym samym rozmiarze. W brzmieniu nic się nie zmienia.',

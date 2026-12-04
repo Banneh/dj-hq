@@ -1310,6 +1310,7 @@ async function boot() {
     if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
     if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
     setTimeout(() => checkForUpdates(), 4000);
+    setTimeout(() => { if (typeof stBackupNag === 'function') stBackupNag(); }, 12000);   // pages/settings.js
     setInterval(() => checkForUpdates(), 24 * 60 * 60 * 1000);
     await refreshPlaylist({ manual: !DATA.ready });   // first run with no snapshot: report errors loudly
     setInterval(() => { if (Date.now() - LAST_OK >= refreshMs()) refreshPlaylist(); }, 60 * 1000);

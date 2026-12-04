@@ -216,9 +216,13 @@ export interface AppState {
                wave_style?: "3band" | "rgb" | "blue";
                cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
                /** Track analysis: cue changes go into rekordbox by themselves (rekordbox closed) */ cue_autosave?: boolean;
-               /** what Convert does with a format the player can't read at all: a copy in this
-                *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
-               convert_rules?: { flac?: string; alac?: string; other?: string };
+               /** the file conversion rules (convertRules): flac / alac "auto" | "aiff" | "wav" | "keep",
+                *  other (lossy, only when the player can't read it) "aiff" | "wav" | "keep", aiff "keep" | "wav";
+                *  v: 2 once saved by the rules card (older values meant "only when the player can't read it") */
+               convert_rules?: { flac?: string; alac?: string; other?: string; aiff?: string; v?: number };
+               /** what happens to the original a conversion replaced: "keep" (the backups; the default),
+                *  "trash" (the system's trash) or "delete" */
+               originals?: string;
                /** look for missing tracks on Bandcamp in the background; on unless false */
                bandcamp?: boolean;
                /** days until a track not found there is looked up again; 0 = never (default 14) */
@@ -467,6 +471,7 @@ export function getSettings(): any {
     like_on_add: !!s.like_on_add,
     sc_open: s.sc_open === "browser" ? "browser" : "discover",
     aiff_auto: !!s.aiff_auto,
+    convert_rules: convertRules(), originals: originalsPolicy(), can_trash: !!TRASH,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
     cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave,
@@ -641,12 +646,21 @@ export async function setSettings(data: any): Promise<any> {
   if ("like_on_add" in data) s.like_on_add = !!data.like_on_add;
   if ("aiff_auto" in data) s.aiff_auto = !!data.aiff_auto;
   if ("convert_rules" in data) {
+    // the rules card sends every rule; a value it doesn't know keeps the rule as it is
     const src = data.convert_rules && typeof data.convert_rules === "object" ? data.convert_rules : {};
-    const out: { flac?: string; alac?: string; other?: string } = {};
-    for (const k of ["flac", "alac", "other"] as const)
-      if (["aiff", "wav", "skip"].includes(src[k])) out[k] = src[k];
+    const cur = convertRules();
+    const out: any = { flac: cur.flac, alac: cur.alac, other: cur.other, aiff: cur.aiff, v: 2 };
+    for (const k of ["flac", "alac"] as const) if (["auto", "aiff", "wav", "keep"].includes(src[k])) out[k] = src[k];
+    if (["aiff", "wav", "keep", "skip"].includes(src.other)) out.other = src.other === "skip" ? "keep" : src.other;
+    if (["keep", "wav"].includes(src.aiff)) out.aiff = src.aiff;
+    if (["keep", "aiff"].includes(src.wav)) s.aiff_auto = src.wav === "aiff";
     s.convert_rules = out;
   }
+  // WAV to AIFF and AIFF to WAV together would turn the files back and forth: the one set last wins
+  if (s.convert_rules?.aiff === "wav" && s.aiff_auto) {
+    if (data.convert_rules?.aiff === "wav") s.aiff_auto = false; else s.convert_rules.aiff = "keep";
+  }
+  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) s.originals = data.originals;
   if ("bandcamp_days" in data) {
     const n = Number(data.bandcamp_days);
     if (!BANDCAMP_DAYS.includes(n)) throw appError("bad_request", "the Bandcamp interval must be one of " + BANDCAMP_DAYS.join(", ") + " days");
@@ -3259,7 +3273,8 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     incompatible: matchedFiles.filter((f) => convertWould(f, dev)).length,
     local_count: files.length,
     art: artCounts(rows, 0),
-    aiff: { on: !!STATE.settings?.aiff_auto, wav: matchedFiles.filter((f) => path.extname(f.path).toLowerCase() === ".wav").length },
+    aiff: { on: !!STATE.settings?.aiff_auto, wav: matchedFiles.filter((f) => path.extname(f.path).toLowerCase() === ".wav").length,
+            todo: matchedFiles.filter((f) => alwaysTarget(f.name, f.fmt[0] || "")).length },
     convert_rules: convertRules(),
   };
 }
@@ -3627,19 +3642,59 @@ export async function unprocessedFiles(): Promise<string[]> {
   return (await matchedFilesOf(lib)).filter((f) => f.pn === false || !f.key).map((f) => f.name);
 }
 
-/** What Convert does with a format the player can't read at all (FLAC, ALAC, OGG, an odd-rate
- *  MP3 or AAC): a copy next to the file as "aiff" (the default) or "wav", or "skip" to leave the
- *  file alone. In-place fixes (depth, rate, the WAV header) keep the format and are not a rule. */
-export type ConvertTarget = "aiff" | "wav" | "skip";
-export function convertRules(): { flac: ConvertTarget; alac: ConvertTarget; other: ConvertTarget } {
-  const r = STATE.settings?.convert_rules || {};
-  const pick = (v: any): ConvertTarget => (v === "wav" || v === "skip" ? v : "aiff");
-  return { flac: pick(r.flac), alac: pick(r.alac), other: pick(r.other) };
+/** The file conversion rules (Settings › File conversion rules), one per format:
+ *  - wav: "aiff" turns every WAV into an AIFF (stored as aiff_auto), "keep" leaves it;
+ *  - aiff: "wav" turns every AIFF into a WAV, "keep" leaves it;
+ *  - flac, alac: "auto" (the default) an AIFF copy only when the player can't read the file
+ *    (Prepare › Convert), "aiff" / "wav" always, "keep" never;
+ *  - other (OGG, an odd-rate MP3 or AAC): only when the player can't read it, "aiff" (the default),
+ *    "wav" or "keep" — a lossy file gains nothing as a lossless one.
+ *  "Always" rules run when a file is moved into the collection and with Apply now (rulesAll). In-place
+ *  fixes for the player (depth, rate, the WAV header) keep the format and are not a rule. */
+export type ConvertRule = "auto" | "aiff" | "wav" | "keep";
+export function convertRules(): { wav: "keep" | "aiff"; aiff: "keep" | "wav"; flac: ConvertRule; alac: ConvertRule; other: "aiff" | "wav" | "keep" } {
+  const s = STATE.settings || {}, r: any = s.convert_rules || {};
+  // before the rules card (no v) every value meant "only when the player can't read it"
+  const lossless = (x: any): ConvertRule => x === "skip" || x === "keep" ? "keep" : r.v === 2 && (x === "aiff" || x === "wav") ? x : "auto";
+  const wav = s.aiff_auto ? "aiff" : "keep";
+  return { wav, aiff: wav === "keep" && r.aiff === "wav" ? "wav" : "keep", flac: lossless(r.flac), alac: lossless(r.alac),
+           other: r.other === "wav" ? "wav" : r.other === "skip" || r.other === "keep" ? "keep" : "aiff" };
 }
-const ruleFor = (codec: string): ConvertTarget => {
-  const r = convertRules();
-  return codec === "flac" ? r.flac : codec === "alac" ? r.alac : r.other;
+/** What Convert makes of a file the player can't read at all: "skip" when its rule keeps it. */
+const ruleFor = (codec: string): "aiff" | "wav" | "skip" => {
+  const r = convertRules(), x = codec === "flac" ? r.flac : codec === "alac" ? r.alac : r.other;
+  return x === "keep" ? "skip" : x === "wav" ? "wav" : "aiff";
 };
+/** The format an "always" rule turns this file into (null: none does), from its extension and codec. */
+export function alwaysTarget(name: string, codec: string): "aiff" | "wav" | null {
+  const r = convertRules(), ext = path.extname(name).toLowerCase();
+  if (ext === ".wav") return r.wav === "aiff" ? "aiff" : null;
+  if (ext === ".aif" || ext === ".aiff") return r.aiff === "wav" && codec.startsWith("pcm") ? "wav" : null;
+  const x = codec === "flac" ? r.flac : codec === "alac" ? r.alac : "keep";
+  return x === "aiff" || x === "wav" ? x : null;
+}
+
+// ---------------- originals ----------------
+
+/** Moves a file to the system's trash (Electron's shell.trashItem); none headless. */
+let TRASH: ((p: string) => Promise<void>) | null = null;
+export function setTrash(fn: ((p: string) => Promise<void>) | null): void { TRASH = fn; }
+/** What happens to the original a conversion replaced: kept in the backups (Undo and Restore
+ *  originals work), moved to the trash, or deleted. "trash" without a trash keeps it. */
+export function originalsPolicy(): "keep" | "trash" | "delete" {
+  const v = STATE.settings?.originals;
+  return v === "delete" ? "delete" : v === "trash" && TRASH ? "trash" : "keep";
+}
+/** The original of a finished, checked conversion goes to the trash or away (originalsPolicy not "keep"). */
+async function dropOriginal(p: string): Promise<void> {
+  try {
+    if (originalsPolicy() === "trash") await TRASH!(p);
+    else fs.unlinkSync(p);
+  } catch (e: any) {
+    throw appError("original_drop_failed", "the original could not be moved to the trash or deleted, so it was kept and the converted copy was removed: " + String(e?.message || e), { error: String(e?.code || e?.message || e) });
+  }
+  COLL_DIRTY = true;
+}
 /** Convert would touch this file: it won't play as it is, and no "leave it alone" rule covers it. */
 function convertWould(f: LocalFile, devKey: string): boolean {
   if (!compatReason(f.fmt, devKey, f.wext)) return false;
@@ -3712,10 +3767,13 @@ async function convertRun(): Promise<any> {
       continue;
     }
     const tmp = liveTmp(f.path + ".tmp" + ext);
+    const keepOrig = originalsPolicy() === "keep";
     try {
-      const bpath = path.join(bdir, ...backupKeyFor(f.path).split("/"));
-      fs.mkdirSync(path.dirname(bpath), { recursive: true });
-      if (!fs.existsSync(bpath)) copyPreservingTimes(f.path, bpath);
+      if (keepOrig) {
+        const bpath = path.join(bdir, ...backupKeyFor(f.path).split("/"));
+        fs.mkdirSync(path.dirname(bpath), { recursive: true });
+        if (!fs.existsSync(bpath)) copyPreservingTimes(f.path, bpath);
+      }
       if (why === "WAV header") {
         // only the header: the samples and every chunk byte for byte
         if (!plainPcmCopy(f.path, tmp)) throw appError("convert_header_failed", "the WAV header could not be rewritten");
@@ -3751,9 +3809,10 @@ async function convertRun(): Promise<any> {
         if (!isAiff) plainWav(tmp);
       }
       await keepFileMeta(f.path, tmp);
+      if (originalsPolicy() === "trash") await dropOriginal(f.path);   // "delete": the rename replaces it
       fs.renameSync(tmp, f.path);
       await refreshCache(f.path);
-      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name });
+      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, keepOrig ? { type: "original", file: f.name } : undefined);
       done++;
     } catch (e: any) {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
@@ -3762,7 +3821,7 @@ async function convertRun(): Promise<any> {
   }
   saveState();
   const view = await buildView();
-  view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir };
+  view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: originalsPolicy() === "keep" ? bdir : "" };
   return view;
 }
 
@@ -3886,10 +3945,14 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     throw e;
   } finally { LIVE_TMP.delete(tmp); }
   try {
-    const bpath = path.join(backupDir(lib), ...backupKeyFor(src).split("/"));
-    fs.mkdirSync(path.dirname(bpath), { recursive: true });
-    backupMove(src, fs.existsSync(bpath) ? replacedName(lib, path.basename(src)) : bpath);
+    if (originalsPolicy() !== "keep") await dropOriginal(src);
+    else {
+      const bpath = path.join(backupDir(lib), ...backupKeyFor(src).split("/"));
+      fs.mkdirSync(path.dirname(bpath), { recursive: true });
+      backupMove(src, fs.existsSync(bpath) ? replacedName(lib, path.basename(src)) : bpath);
+    }
   } catch (e: any) {
+    if (e?.code === "original_drop_failed") { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
     throw appError("aiff_backup_failed", `the original could not be moved to the backups, so it was kept and the ${label} copy was removed: ` + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
@@ -3936,6 +3999,15 @@ const isRiffWave = (p: string) => {
 const aiffKey = (key: string) => key.replace(/\.wav$/i, ".aif");
 const aiffThere = (p: string) => [".aif", ".aiff", ".AIF", ".AIFF"].some((e) => fs.existsSync(p.replace(/\.wav$/i, e)));
 /** Why a WAV of the library can't become an AIFF now (null: it can): its format, or an AIFF with its name. */
+const isWav = (f: LocalFile) => path.extname(f.name).toLowerCase() === ".wav";
+/** Why a file an "always" rule names stays as it is (null: it can be converted). */
+function ruleSkip(f: LocalFile): "format" | "exists" | null {
+  if (isWav(f)) return aiffSkip(f);
+  if (!f.fmt[0]) return "format";
+  const t = alwaysTarget(f.name, f.fmt[0]);
+  const there = t === "wav" ? [".wav", ".WAV"].some((e) => fs.existsSync(f.path.replace(/\.[^./]+$/, e))) : asAiffThere(f.path);
+  return there ? "exists" : null;
+}
 function aiffSkip(f: LocalFile): "format" | "exists" | null {
   if (!AIFF_CODEC[f.fmt[0]]) return "format";
   return aiffThere(f.path) ? "exists" : null;
@@ -4035,7 +4107,8 @@ export async function wavToAiff(lib: Library, key: string): Promise<string> {
   //   (Restore originals puts that original back) and this WAV goes to replaced/.
   try {
     const bpath = path.join(backupDir(lib), ...backupKeyFor(src).split("/"));
-    if (!fs.existsSync(bpath)) {
+    if (originalsPolicy() !== "keep") await dropOriginal(src);
+    else if (!fs.existsSync(bpath)) {
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
       backupMove(src, bpath);
     } else if (srcMd5 && (await pcmMd5(bpath, md5As)) === srcMd5) fs.unlinkSync(src);
@@ -4046,6 +4119,7 @@ export async function wavToAiff(lib: Library, key: string): Promise<string> {
     } else backupMove(src, replacedName(lib, path.basename(src)));
   } catch (e: any) {
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
+    if (e?.code === "original_drop_failed") throw e;
     throw appError("aiff_backup_failed", "the WAV could not be moved to the backups, so it was kept and the AIFF copy was removed: " + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
   renameRecords(lib, key, newKey);
@@ -4072,17 +4146,17 @@ export async function aiffAll(opts: { preview?: boolean } = {}): Promise<any> {
 }
 async function aiffRun(preview: boolean): Promise<any> {
   const lib = requireLib();
-  const wavs = (await matchedFilesOf(lib)).filter((f) => path.extname(f.name).toLowerCase() === ".wav");
+  const wavs = (await matchedFilesOf(lib)).filter((f) => alwaysTarget(f.name, f.fmt[0] || ""));
   const bdir = backupDir(lib);
   if (preview) {
     const skip = { format: 0, exists: 0 };
-    const kept: ErrorItem[] = [];   // which files stay WAV and why (at most 200)
+    const kept: ErrorItem[] = [];   // which files stay as they are and why (at most 200)
     let convert = 0, bytes = 0;
     for (const f of wavs) {
-      const why = aiffSkip(f);
+      const why = ruleSkip(f);
       if (why) {
         skip[why]++;
-        if (kept.length < 200) kept.push(errItem(f.name, why === "format" ? aiffFormatError(f.fmt[0] || "unknown") : aiffExistsError()));
+        if (kept.length < 200) kept.push(errItem(f.name, why === "format" ? (isWav(f) ? aiffFormatError(f.fmt[0] || "unknown") : appError("convert_manual_unknown", "this format can't be read, so it was left as it is")) : isWav(f) ? aiffExistsError() : appError("aiff_exists", "a file with the new name is already there, so the file was left alone")));
         continue;
       }
       convert++;
@@ -4090,7 +4164,7 @@ async function aiffRun(preview: boolean): Promise<any> {
     }
     let free: number | null = null;
     try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); free = Number(st.bavail) * Number(st.bsize); } catch { /* unknown */ }
-    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir };
+    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir, originals: originalsPolicy() };
   }
   TAG_RUN.total = wavs.length;
   const stamps = new Map(wavs.map((f) => [f.path, fileStamp(f.path, true)]));
@@ -4098,11 +4172,21 @@ async function aiffRun(preview: boolean): Promise<any> {
   const kept: ErrorItem[] = [], errors: string[] = [], error_items: ErrorItem[] = [], changed: string[] = [];
   for (const f of wavs) {
     const stamp = stamps.get(f.path);
-    try { const t = aiffKey(f.path) + ".tmp.aif"; if (!LIVE_TMP.has(t)) fs.unlinkSync(t); } catch { /* none: a run cut off before leaves one */ }
+    if (isWav(f)) try { const t = aiffKey(f.path) + ".tmp.aif"; if (!LIVE_TMP.has(t)) fs.unlinkSync(t); } catch { /* none: a run cut off before leaves one */ }
+    const target = alwaysTarget(f.name, f.fmt[0] || "");
     if (fileStamp(f.path) !== stamp) changed.push(f.name);
-    else try {
-      const nk = await wavToAiff(lib, f.name);
-      logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, { type: "original", file: nk });
+    else if (target) try {
+      const keepOrig = originalsPolicy() === "keep";
+      if (isWav(f)) {
+        const nk = await wavToAiff(lib, f.name);
+        logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, keepOrig ? { type: "original", file: nk } : undefined);
+      } else {
+        const why = ruleSkip(f);
+        if (why === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
+        const [codec, sr, bits] = f.fmt;
+        const nk = await toCopy(lib, f, sr || 44100, /^(pcm|flac|alac)/.test(codec) ? bits || 16 : 16, target);
+        logAction("f:" + nk, "convert", { to: target.toUpperCase() });
+      }
       done++;
     } catch (e: any) {
       if (e?.code === "aiff_format" || e?.code === "aiff_float" || e?.code === "aiff_exists") kept.push(errItem(f.name, e));
@@ -5859,7 +5943,7 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
   const dst = path.join(dest.dir, name);
   if (fs.existsSync(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
   // the WAV would become an AIFF that is there already
-  const toAiff = !!STATE.settings?.aiff_auto && path.extname(name).toLowerCase() === ".wav";
+  const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
   if (toAiff && aiffThere(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
   const found = data.track && typeof data.track === "object" ? data.track : null;
   const inList = (id: any) => !!lib.playlist?.tracks.some((t) => String(t.id) === String(id));
@@ -5906,6 +5990,17 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
   if (toAiff) {
     try { key = await wavToAiff(lib, dst); at = key; aiff = { ok: true }; }
     catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
+  } else if (/\.(aiff?|flac|m4a)$/i.test(name)) {   // the other "always" rules: AIFF to WAV, FLAC / ALAC to AIFF or WAV
+    const pa = await probeAudio(dst);
+    const target = pa ? alwaysTarget(name, pa.codec) : null;
+    if (pa && target) {
+      try {
+        const f = { name: dst, path: dst, fmt: [pa.codec, pa.sr, pa.bits] } as unknown as LocalFile;
+        if (ruleSkip(f) === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
+        key = await toCopy(lib, f, pa.sr || 44100, /^(pcm|flac|alac)/.test(pa.codec) ? pa.bits || 16 : 16, target); at = key; aiff = { ok: true };
+        logAction("f:" + key, "convert", { to: target.toUpperCase() });
+      } catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
+    }
   }
   // the history line: what the records were, so Undo can take the file back out
   const pairs: [string, string][] = [["found", "x:" + at], ["dl_origin", at]];

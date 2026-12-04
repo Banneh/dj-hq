@@ -112,6 +112,8 @@ I18N.add('en', 'prepare', {
     one: '{n} file was left alone by your convert rules.',
     other: '{n} files were left alone by your convert rules.',
   },
+  rulesLink: 'What Convert makes of a format the player can’t read is set in <b>Settings › File conversion rules</b>.',
+  rulesOpen: 'Conversion rules',
   rules: {
     title: 'Convert rules',
     text: 'A format the player can’t read at all gets a copy in the chosen format next to the file; the original goes to the backups and everything DJ HQ remembers follows the copy. Bit-depth, sample-rate and WAV-header fixes always happen in place, whatever the rule says.',

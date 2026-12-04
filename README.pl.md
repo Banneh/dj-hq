@@ -683,7 +683,7 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF z tymi
    samymi nazwami, tonacją i okładką; ponieważ zmienia się nazwa pliku, potem
    zaktualizuj eksport rekordbox przyciskiem **Zaktualizuj eksport z
-   rekordbox…** w Ustawienia > AIFF zamiast WAV. Oryginały są najpierw
+   rekordbox…** w Ustawienia > Reguły konwersji plików. Oryginały są najpierw
    zapisywane w kopii zapasowej, a **Przywróć oryginały** przywraca je, kiedy
    chcesz.
 4. **Eksportuj XML…** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
@@ -811,10 +811,17 @@ zobaczyć leżące tam pliki, które nie pasują do niczego w Twoich playlistach
 
 ### AIFF zamiast WAV i przeniesienie folderu
 
+Ustawienia > **Reguły konwersji plików** to jedna reguła na format: WAV → AIFF, AIFF → WAV, FLAC i ALAC
+zawsze na AIFF lub WAV albo tylko wtedy, gdy odtwarzacz ich nie czyta (Przygotuj › Konwertuj), oraz
+MP3 / AAC / OGG tylko wtedy, gdy odtwarzacz ich nie czyta. Reguła „zawsze” działa przy przenoszeniu
+pliku do kolekcji i po kliknięciu **Zastosuj teraz…**. **Oryginały po konwersji** zostają w kopiach
+zapasowych (działa Cofnij i Przywróć oryginały), trafiają do Kosza albo są usuwane. Co jakiś czas DJ HQ
+proponuje wyczyszczenie kopii zapasowych, gdy przekroczą 1 GB.
+
 rekordbox pokazuje okładki plików AIFF, a plików WAV nie, dlatego DJ HQ może
 zamieniać pliki WAV na pliki AIFF z tym samym dźwiękiem, tą samą
 częstotliwością próbkowania i głębią bitową: włącz **Konwertuj nowe pliki WAV
-do AIFF** w Ustawienia > AIFF zamiast WAV dla nowych pobranych plików albo użyj
+do AIFF** w Ustawienia > Reguły konwersji plików dla nowych pobranych plików albo użyj
 tam przycisku **Konwertuj pliki WAV do AIFF…** dla plików, które już masz.
 Każda kopia jest porównywana z plikiem WAV, zanim plik WAV trafi do kopii
 zapasowych. **Przywróć oryginały** na stronie Przygotuj to cofa: plik WAV

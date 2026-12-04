@@ -91,25 +91,18 @@ PAGES.prepare = {
       <div class="section">${esc(t('prepare.attention'))}</div>
       <div class="table">${emptyHtml({ ico: 'checkCircle', kind: 'green', title: ppOn('prepare.readyTitle', 'prepare.readyTitleAny', true),
         text: th('prepare.readyText') })}</div>`;
-    // last, folded: what a format the player can't read at all becomes
-    const R = DATA.convert_rules || {};
-    const rules = `
-      <details class="card pp-rules"${PP_RULES_OPEN ? ' open' : ''} ontoggle="PP_RULES_OPEN = this.open">
-        <summary><span class="pp-rules-h">${esc(t('prepare.rules.title'))}</span><span class="pp-rules-sum">${
-          esc(['flac', 'alac', 'other'].map(k => t('prepare.rules.short.' + k) + ' → ' + t('prepare.rules.shortTo.' + (R[k] || 'aiff'))).join(' · '))}</span>${icon('chevronDown', 'pp-rules-chev')}</summary>
-        <p>${th('prepare.rules.text')}</p>
-        ${['flac', 'alac', 'other'].map(k => {
-          const v = R[k] || 'aiff';
-          return `<div class="pp-rule"><span class="lbl">${esc(t('prepare.rules.' + k))}</span>
-            <div class="select-wrap"><select aria-label="${esc(t('prepare.rules.' + k))}" onchange="ppSetRule('${k}', this.value)">${
-              ['aiff', 'wav', 'skip'].map(o => `<option value="${o}"${v === o ? ' selected' : ''}>${esc(t('prepare.rules.to.' + o))}</option>`).join('')}</select></div></div>`;
-        }).join('')}
-      </details>`;
+    // what a format the player can't read becomes: Settings › File conversion rules
+    const rules = `<p class="faint pp-rules-link">${icon('swap')}<span>${th('prepare.rulesLink')}</span>
+      <button class="btn btn-sm btn-ghost" onclick="ppOpenRules()">${esc(t('prepare.rulesOpen'))}</button></p>`;
     const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';   // Do everything (pages/doall.js); nothing while it is switched off
     return doAll + cards + list + rules;
   },
 };
-let PP_RULES_OPEN = false;   // the Convert rules stay open across a redraw
+/** Settings, at the file conversion rules card */
+function ppOpenRules() {
+  go('settings');
+  setTimeout(() => { const c = [...document.querySelectorAll('.st-list > .card')].find(x => x.querySelector('#st-aiff-convert')); if (c) c.scrollIntoView({ block: 'start' }); }, 50);
+}
 /** Change next to the player's name: the list of players in a small popover */
 function ppDevicePop(anchor) {
   const m = showPopover(anchor, `<div class="pop-title">${esc(t('prepare.device.title'))}</div>
@@ -142,12 +135,6 @@ async function ppSetDevice(id) {
     DATA = await api('/api/device', { device: id });
     render();
     toast(ppOn('prepare.checking', 'prepare.checkingAny'));
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); render(); }
-}
-async function ppSetRule(k, v) {
-  try {
-    DATA = await api('/api/settings', { convert_rules: { ...(DATA.convert_rules || {}), [k]: v } });
-    render();
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); render(); }
 }
 function ppBusy(id, text) {

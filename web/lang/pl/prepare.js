@@ -120,6 +120,8 @@ I18N.add('pl', 'prepare', {
     few: '{n} pliki zostały zostawione w spokoju zgodnie z regułami konwersji.',
     many: '{n} plików zostało zostawionych w spokoju zgodnie z regułami konwersji.',
   },
+  rulesLink: 'Co Konwertuj robi z formatem, którego odtwarzacz nie czyta, ustawisz w <b>Ustawienia › Reguły konwersji plików</b>.',
+  rulesOpen: 'Reguły konwersji',
   rules: {
     title: 'Reguły konwersji',
     text: 'Format, którego odtwarzacz w ogóle nie czyta, dostaje obok pliku kopię w wybranym formacie; oryginał trafia do kopii zapasowych, a wszystko, co DJ HQ pamięta, podąża za kopią. Poprawki głębi bitowej, częstotliwości i nagłówka WAV zawsze odbywają się w miejscu, niezależnie od reguły.',

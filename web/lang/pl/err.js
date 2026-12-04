@@ -81,6 +81,7 @@ I18N.add('pl', 'err', {
   aiff_float: 'ten plik zawiera dźwięk zmiennoprzecinkowy {bits} bit, którego większość odtwarzaczy nie odtwarza, więc został jako WAV. Jeśli strona Przygotuj na odtwarzacz pokazuje go jako nieodtwarzalny, użyj tam najpierw Konwertuj, a potem ponów konwersję do AIFF',
   aiff_exists: 'plik AIFF o tej nazwie już istnieje, więc ten plik został bez zmian',
   aiff_check_failed: 'kopia AIFF nie zgadzała się z oryginałem, więc oryginał został',
+  original_drop_failed: 'nie udało się przenieść oryginału do Kosza ani go usunąć ({error}), więc został, a przekonwertowana kopia została usunięta',
   aiff_backup_failed: 'nie udało się przenieść oryginału do kopii zapasowych, więc został, a kopia AIFF została usunięta',
   rb_export_not_rekordbox: 'ten plik nie jest kolekcją wyeksportowaną z rekordbox',
   rb_export_taken: 'w międzyczasie pojawił się plik o nowej nazwie; spróbuj ponownie',
