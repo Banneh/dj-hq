@@ -522,11 +522,13 @@ values.
 #### Grid & cues
 
 The **Grid & cues** tab of the same deck sets cues and checks the beat grid,
-the way rekordbox does, and writes them straight into rekordbox:
+the way rekordbox does, and writes them straight into rekordbox. Its box has two
+parts, **Cues & loops** and **Grid**; the loop, jump and quantize controls sit in
+the deck under the waveform, and what is on lights up:
 
 - **Hot cues A–H** are eight pads; an empty one sets a cue where the track plays
-  (Alt+1…8 unless you changed them), a set one jumps there. **Memory cues** (up to 10) are a list of the
-  ones set, and **+ Memory cue** (Alt+M) adds one. Any cue can be a loop, have a description (shown in rekordbox and on
+  (Alt+1…8 unless you changed them), a set one jumps there. **Memory cues** (up to 10) are ten slots,
+  the empty ones dashed (a click on one, or **+ Memory cue**, Alt+M, adds one). Any cue can be a loop, have a description (shown in rekordbox and on
   the players) and a colour (right-click); one memory loop can be **AUTO**, so
   it turns on by itself when the track loads.
 - **Loop**, **jump** (beat jump 1 beat to 32 bars, Shift+← / Shift+→, the length with
@@ -546,7 +548,14 @@ the way rekordbox does, and writes them straight into rekordbox:
   closed; master.db is backed up once a session first). Only what changed is
   touched, and Undo puts every row back as it was. A file that isn't in
   rekordbox yet gets **Add to rekordbox**. **Export XML** writes them as a
-  rekordbox XML instead.
+  rekordbox XML instead. With **Settings › Keys › Save cues into rekordbox by
+  themselves** a change goes in a moment later without the button (it waits while
+  rekordbox is open; each save keeps its Undo).
+- When rekordbox has the same recording under another path (a backup copy, say),
+  a card lists those paths with their cues and **Take these cues** copies them.
+
+The deck's head shows the file's whole path. On the Key tab, **Cues** on the
+piano bar (also in **View**) hides the cues on its waveform.
 
 The deck goes through the same list: previous / next (Alt+← / Alt+→, the media
 keys) and the queue as a menu (Alt+↑). The list's filter (all, no key, differs
@@ -698,7 +707,8 @@ need tags or conversion, each with its artwork and a play button.
 
 ![Settings: the collection folders, the folder for new tracks, and the watched downloads folder with auto-move](docs/screens/settings.png)
 
-The gear at the bottom of the sidebar. The cards are in four groups.
+The gear at the bottom of the sidebar. The cards are in four groups; the index on
+the left lists each group's cards and lights the one you are reading.
 **Collection**: the collection folders and the folder for new tracks, the
 watched downloads folder and the switch for moving exact matches
 automatically, AIFF instead of WAV (see

@@ -539,11 +539,13 @@ biorą twoje wartości.
 #### Grid i cue
 
 Zakładka **Grid i cue** tego samego decku ustawia cue i sprawdza grid,
-tak jak rekordbox, i zapisuje je prosto do rekordboxa:
+tak jak rekordbox, i zapisuje je prosto do rekordboxa. Jej pudełko ma dwie
+części, **Cue i pętle** oraz **Grid**; pętla, skok i kwantyzacja są w decku pod
+waveformem, a to, co włączone, się podświetla:
 
 - **Hot cue A–H** to osiem padów; pusty ustawia cue tam, gdzie gra utwór
-  (Alt+1…8, o ile ich nie zmienisz), ustawiony skacze do niego. **Memory cue** (do 10) to lista
-  ustawionych, a **+ Memory cue** (Alt+M) dodaje kolejne. Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
+  (Alt+1…8, o ile ich nie zmienisz), ustawiony skacze do niego. **Memory cue** (do 10) to dziesięć
+  slotów, puste z przerywaną ramką (klik w pusty albo **+ Memory cue**, Alt+M, dodaje cue). Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
   odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
 - **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
@@ -563,7 +565,14 @@ tak jak rekordbox, i zapisuje je prosto do rekordboxa:
   przed pierwszą zmianą w sesji kopia master.db). Zmienia się tylko to, co
   zmieniłeś, a Cofnij przywraca każdy wiersz takim, jaki był. Plik, którego nie
   ma jeszcze w rekordboxie, ma **Dodaj do rekordboxa**. **Eksport XML** zapisuje
-  cue jako XML rekordboxa.
+  cue jako XML rekordboxa. Z **Ustawienia › Klucze › Zapisuj cue w rekordboxie
+  samo** zmiana trafia tam chwilę później, bez przycisku (czeka, gdy rekordbox jest
+  otwarty; każdy zapis ma swoje Cofnij).
+- Gdy rekordbox ma to samo nagranie pod inną ścieżką (np. kopię zapasową), karta
+  pokazuje te ścieżki z ich cue, a **Weź te cue** je przenosi.
+
+Nagłówek decku pokazuje całą ścieżkę pliku. Na zakładce Klucz przycisk **Cue** na
+pasku pianina (także w **Widok**) ukrywa cue na jej waveformie.
 
 Deck przechodzi przez tę samą listę: poprzedni / następny (Alt+← / Alt+→,
 klawisze multimedialne) i kolejka jako menu (Alt+↑). Filtr listy (wszystkie, bez
@@ -724,7 +733,8 @@ tagów albo konwersji, każdy z okładką i przyciskiem odtwarzania.
 
 ![Ustawienia: foldery kolekcji, folder na nowe utwory i obserwowany folder pobranych z automatycznym przenoszeniem](docs/screens/settings.png)
 
-Zębatka na dole paska bocznego. Karty są podzielone na cztery grupy.
+Zębatka na dole paska bocznego. Karty są podzielone na cztery grupy; spis po lewej
+pokazuje karty każdej grupy i podświetla tę, którą czytasz.
 **Kolekcja**: foldery kolekcji i folder na nowe utwory, obserwowany folder
 pobranych i przełącznik automatycznego przenoszenia dokładnych dopasowań, AIFF
 zamiast WAV (zobacz [niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)) oraz

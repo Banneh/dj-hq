@@ -6,6 +6,12 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_0': {
+      i1: '<b>Własne skróty klawiszowe</b>: Ustawienia › Skróty klawiszowe zmieniają każdy klawisz, każdy hot cue i memory cue ma swój, a litery pianina ustawisz na narysowanym pianinie; zajęty klawisz pyta, zanim się zamieni. Skróty zapisujemy jak Option+M.',
+      i2: '<b>Analiza utworu, jedno pudełko na zakładkę</b>: pętla, skok i kwantyzacja są w decku pod waveformem i świecą, gdy są włączone; Cue i pętle oraz Grid dzielą jedno pudełko z przełącznikiem u góry; dziesięć slotów memory cue (3 / 10), więc nic nie skacze; gładszy waveform w zbliżeniu, wyższy podgląd całości z literami cue obok siebie, a przycisk Cue na pasku pianina ukrywa je na zakładce Klucz.',
+      i3: '<b>rekordbox</b>: synchronizacja kopii bazy rekordboxa co 1–30 minut (z najnowszymi zmianami), Ustawienia › Zapisuj cue w rekordboxie samo, a gdy rekordbox ma to samo nagranie pod inną ścieżką, Weź te cue je przenosi. Deck pokazuje całą ścieżkę pliku.',
+      i4: '<b>Ustawienia</b>: spis po lewej pokazuje każdą kartę każdej grupy i podświetla tę, którą czytasz.',
+    },
     '3_6_0': {
       i1: '<b>Nowa Analiza utworu</b>: zakładki są obok tytułu, lista utworów zostaje na obu zakładkach z tytułem, wykonawcą, kluczem i BPM, a deck u góry gra na widoku, kiedy przewijasz, i pokazuje miejsce na gridzie (TAKT 24.4) oraz wszystkie skróty pod ?.',
       i2: '<b>Klucz</b>: trzy karty pokazują klucz z tagu, klucz rekordboxa i Twój, z przyciskiem, który go zapisuje. Pasek pianina jest węższy, każdy klawisz ma jedną nazwę nuty, a kroki są w zakładkach: w „Nie wiesz?” każda zagrana nuta zostaje zaznaczona.',

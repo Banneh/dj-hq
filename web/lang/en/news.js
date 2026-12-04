@@ -6,6 +6,12 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_0': {
+      i1: '<b>Your own keyboard shortcuts</b>: Settings › Keyboard shortcuts changes every key, each hot cue and memory cue its own, the piano’s letters on a drawn piano; a key that is taken asks before it swaps. Shortcuts read like Option+M.',
+      i2: '<b>Track analysis, one box per tab</b>: the loop, jump and quantize controls sit in the deck under the waveform and light up when on; Cues & loops and Grid share one box with a switch on top; ten memory cue slots (3 / 10) so nothing jumps; a smoother close-up waveform, a taller overview with cue letters side by side, and Cues on the piano bar hides them on the Key tab.',
+      i3: '<b>rekordbox</b>: sync DJ HQ’s copy of rekordbox’s database every 1–30 minutes (newest changes included), Settings › Save cues into rekordbox by themselves, and when rekordbox has the same recording under another path, Take these cues copies them over. The deck shows the file’s whole path.',
+      i4: '<b>Settings</b>: the index on the left lists every card of each group and lights the one you are reading.',
+    },
     '3_6_0': {
       i1: '<b>Track analysis, redesigned</b>: the tabs sit beside the title, the list of tracks stays on both tabs with title, artist, key and BPM, and a deck at the top keeps playing in view while you scroll, with where you are on the grid (BAR 24.4) and every shortcut under its ?.',
       i2: '<b>Key</b>: three cards show the key in the tag, rekordbox’s and yours, with the button that writes it. The piano bar is slimmer, each key shows one note name, and the steps sit in tabs: on “Not sure?” every note you play is marked.',
