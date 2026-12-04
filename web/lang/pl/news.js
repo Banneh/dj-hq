@@ -6,6 +6,12 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_5_0': {
+      i1: '<b>Grid i cue</b>: nowa zakładka w Analizie utworu. Hot cue A–H i do 10 memory cue w dwóch bankach, pętle, opisy i kolory, beat jump od 1 beatu do 32 taktów, kwantyzacja i pętla AUTO, która włącza się sama po załadowaniu utworu.',
+      i2: '<b>Prosto do rekordboxa</b>: cue zapiszesz w bazie samego rekordboxa (rekordbox zamknięty, najpierw kopia zapasowa); zmienia się tylko to, co zmieniłeś, a Cofnij przywraca dokładnie to, co było. Plik, którego nie ma jeszcze w rekordboxie, dodasz stąd do jego kolekcji.',
+      i3: '<b>Grid</b>: grid rekordboxa z numerami taktów, zbliżenie do dziesiątej części sekundy, pasek kontroli beatów, wykrywanie gridu, tap tempo, metronom oraz Zwęź / Rozszerz do poprawienia gridu, który się rozjeżdża. DJ HQ pokazuje, jak daleko jego grid jest od gridu rekordboxa; decyduje ucho.',
+      i4: '<b>Odtwarzacz</b>: poprzedni / następny i kolejka w menu także dla plików (Alt+← / Alt+→, Alt+↑, klawisze multimedialne), więc przejdziesz przez utwory bez listy.',
+    },
     '3_4_0': {
       i1: '<b>Analiza utworu</b>: nowa zakładka. Duży odtwarzacz z waveformem (3 pasma, RGB albo niebieski), klucz z tagu obok klucza z rekordboxa i pianino, na którym sprawdzisz klucz na słuch, krok po kroku, bez znajomości teorii. Dobry klucz zapiszesz jednym kliknięciem, a Cofnij przywraca poprzedni.',
       i2: '<b>Duplikaty po dźwięku</b>: Kolekcja szuka kopii tego samego nagrania po samym dźwięku, nie po nazwie, więc znajdzie też MP3 i WAV jednego utworu pod różnymi nazwami. Nieużywane kopie usuniesz z menu pliku.',

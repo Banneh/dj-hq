@@ -526,6 +526,35 @@ Jeśli wykonawca albo tytuł pliku się nie zgadza (DJ HQ odczytuje je z nazwy
 pliku), najpierw kliknij **⋯ > Edytuj wykonawcę / tytuł**; wyszukiwanie i tagi
 biorą twoje wartości.
 
+#### Grid i cue
+
+Zakładka **Grid i cue** tego samego odtwarzacza ustawia cue i sprawdza grid,
+tak jak rekordbox, i zapisuje je prosto do rekordboxa:
+
+- **Hot cue A–H** i **memory cue** (do 10) są w dwóch bankach. Pusty pad albo
+  miejsce ustawia cue tam, gdzie gra utwór (Alt+1…8, Alt+M); ustawiony skacze
+  do niego. Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
+  odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
+  **AUTO**, czyli włącza się sama po załadowaniu utworu.
+- **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
+  Shift+↑ / Shift+↓) i **kwantyzacja** trzymają się gridu.
+- **Grid**: grid samego rekordboxa (z jego plików analizy) z numerami taktów na
+  każdym „1”. Zbliżenie do dziesiątej części sekundy, a pasek **kontroli
+  beatów** kładzie obok siebie kilkanaście beatów z całego utworu: jeśli stopa
+  wszędzie zaczyna się na linii, grid trzyma. Dla pliku, którego rekordbox nie
+  przeanalizował, DJ HQ zgaduje grid; **Wykryj**, **Tap**, metronom, ÷2 / ×2,
+  „tu jest 1” oraz **Zwęź / Rozszerz** poprawiają go ręcznie. DJ HQ mówi też, jak
+  daleko jego grid jest od gridu rekordboxa; to ucho decyduje, który zostaje.
+- **Zapisz w rekordboxie** wpisuje cue do bazy rekordboxa (rekordbox zamknięty;
+  przed pierwszą zmianą w sesji kopia master.db). Zmienia się tylko to, co
+  zmieniłeś, a Cofnij przywraca każdy wiersz takim, jaki był. Plik, którego nie
+  ma jeszcze w rekordboxie, ma **Dodaj do rekordboxa**. **Eksport XML** zapisuje
+  cue jako XML rekordboxa.
+
+Dolny odtwarzacz przechodzi przez tę samą listę: poprzedni / następny
+(Alt+← / Alt+→, klawisze multimedialne) i kolejka jako menu (Alt+↑ albo prawy
+klik na pasku).
+
 ### Przygotuj na odtwarzacz: tagi, konwersja i rekordbox
 
 ![Strona Przygotuj na odtwarzacz: docelowy odtwarzacz, tagi, zgodność, eksport do rekordbox i pliki, które jeszcze czegoś wymagają](docs/screens/prepare.png)

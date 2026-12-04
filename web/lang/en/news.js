@@ -6,6 +6,12 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_5_0': {
+      i1: '<b>Grid & cues</b>: a new tab in Track analysis. Hot cues A–H and up to 10 memory cues in two banks, loops, descriptions and colours, beat jump from 1 beat to 32 bars, quantize, and an auto loop that turns on when the track loads.',
+      i2: '<b>Straight into rekordbox</b>: write the cues into rekordbox’s own database (rekordbox closed, backed up first); only what changed is touched and Undo puts it back exactly. A file that isn’t in rekordbox yet can be added to its collection from here.',
+      i3: '<b>Beat grid</b>: see rekordbox’s grid with bar numbers, zoom in to a tenth of a second, a beat check strip, Detect grid, tap tempo, metronome, and Narrow / Widen to fix a drifting grid. DJ HQ says how far its own grid is from rekordbox’s; your ear decides.',
+      i4: '<b>Player</b>: previous / next and a queue menu for files too (Alt+← / Alt+→, Alt+↑, the media keys), so you can go through the tracks without the list.',
+    },
     '3_4_0': {
       i1: '<b>Track analysis</b>: a new page. A big player with a waveform (3 bands, RGB or blue), the key in the tag beside rekordbox’s, and a piano to check the key by ear, step by step, no music theory needed. Write the right key with one click; Undo puts the old one back.',
       i2: '<b>Duplicates by sound</b>: the Collection finds copies of one recording by their audio, not their names, so an MP3 and a WAV of one track under different names are found too. Delete the unused copies from the file’s menu.',

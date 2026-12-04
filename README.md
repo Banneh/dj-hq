@@ -509,6 +509,35 @@ If a file's artist or title is wrong (DJ HQ reads them from the file name),
 click **⋯ > Edit artist / title** first; the search and the tags use your
 values.
 
+#### Grid & cues
+
+The **Grid & cues** tab of the same player sets cues and checks the beat grid,
+the way rekordbox does, and writes them straight into rekordbox:
+
+- **Hot cues A–H** and **memory cues** (up to 10) sit in two banks. An empty pad
+  or place sets a cue where the track plays (Alt+1…8, Alt+M); a set one jumps
+  there. Any cue can be a loop, have a description (shown in rekordbox and on
+  the players) and a colour (right-click); one memory loop can be **AUTO**, so
+  it turns on by itself when the track loads.
+- **Loop**, **beat jump** (1 beat to 32 bars, Shift+← / Shift+→, the length with
+  Shift+↑ / Shift+↓) and **quantize** snap to the grid.
+- **Grid**: rekordbox's own beat grid (read from its analysis files) with bar
+  numbers on every "1". Zoom in down to a tenth of a second, and the **beat
+  check** strip lays a dozen beats from all over the track side by side: if the
+  kick sits on the line in all of them, the grid holds. For a file rekordbox
+  hasn't analysed DJ HQ guesses one; **Detect**, **Tap**, the metronome, ÷2 / ×2,
+  "here is the 1" and **Narrow / Widen** fix it by hand. DJ HQ also says how far
+  its own grid is from rekordbox's; the ear decides which to keep.
+- **Write to rekordbox** puts the cues into rekordbox's database (rekordbox
+  closed; master.db is backed up once a session first). Only what changed is
+  touched, and Undo puts every row back as it was. A file that isn't in
+  rekordbox yet gets **Add to rekordbox**. **Export XML** writes them as a
+  rekordbox XML instead.
+
+The player at the bottom goes through the same list: previous / next
+(Alt+← / Alt+→, the media keys) and its queue as a menu (Alt+↑ or a right-click
+on the bar).
+
 ### Prepare for player: tags, conversion and rekordbox
 
 ![The Prepare for player page: target player, tags, compatibility, rekordbox export and the files that still need something](docs/screens/prepare.png)
