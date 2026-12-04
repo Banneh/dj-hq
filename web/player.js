@@ -20,6 +20,8 @@ function plSetQueue(q) {
 const plQueue = () => (PLAYER.queue && PLAYER.path && PLAYER.queue.paths.includes(PLAYER.path) ? PLAYER.queue : null);
 /** previous / next in the queue (a file) or on SoundCloud */
 function plStep(d) {
+  // Track analysis: the deck's own ◀ ▶ (with nothing chosen, next is the first)
+  if (typeof PAGE !== 'undefined' && PAGE === 'keys' && typeof kpStep === 'function') return kpStep(d);
   if (!PLAYER.path) { if (typeof dcStep === 'function') dcStep(d); return; }
   const q = plQueue(); if (!q) return;
   const i = q.paths.indexOf(PLAYER.path), p = q.paths[i + d];
@@ -273,10 +275,13 @@ function plSync() {
 /* the queue's keys, on every page (shortcuts.js; Alt+← / Alt+→ previous / next track, Alt+↑ the queue) */
 document.addEventListener('keydown', e => {
   const id = kbFind(e, 'queue.');
-  if (!id || e.isComposing || $('#player').hidden) return;
+  if (!id || e.isComposing) return;
   const el = document.activeElement, tag = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
+  // Track analysis: the deck plays (the bar stays hidden), and previous / next work before anything is chosen
+  if (PAGE === 'keys' && id !== 'queue.menu' && typeof kpStep === 'function') { e.preventDefault(); e.stopPropagation(); kpStep(id === 'queue.prev' ? -1 : 1); return; }
+  if ($('#player').hidden) return;
   if (id === 'queue.menu') { if (!plQueue()) return; e.preventDefault(); plQueueMenu(); return; }
   if (PLAYER.path && !plQueue()) return;
   e.preventDefault(); e.stopPropagation(); plStep(id === 'queue.prev' ? -1 : 1);

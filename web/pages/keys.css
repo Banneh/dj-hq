@@ -85,7 +85,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-dwrap { position: relative; }
 .kp-detail { width: 100%; height: clamp(120px, 18vh, 240px); display: block; cursor: grab; border-bottom: 1px solid #222; }
 .kp-detail:active { cursor: grabbing; }
-.kp-over { width: 100%; height: 26px; display: block; cursor: pointer; }
+.kp-over { width: 100%; height: 48px; display: block; cursor: pointer; }
 .kp-wave-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 13px; pointer-events: none; }
 .kp-wave-msg:empty { display: none; }
 .kp-wtools { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; z-index: 2; }
@@ -108,7 +108,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 /* a short window: the deck folds to a slim close-up so the work under it keeps room */
 @media (max-height: 650px) {
   .kp-detail { height: 64px; }
-  .kp-over { height: 18px; }
+  .kp-over { height: 30px; }
   .kp-deck { gap: 6px; padding: 8px 12px; }
   .kp-art { display: none; }
   .kp-transport .kp-play { width: 32px; height: 32px; }

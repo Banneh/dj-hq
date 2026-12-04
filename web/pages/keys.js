@@ -462,7 +462,8 @@ async function kpFineLoad() {
 const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel)) || (KP.cueEl && KP.cueEl.querySelector(sel));
 /** the previous / next file of the list as it is shown */
 function kpStep(d) {
-  const o = KP.order || [], i = o.indexOf(KSEL), p = o[i < 0 ? 0 : i + d];
+  // nothing chosen yet (or not in this list): next starts at the first, previous at the last
+  const o = KP.order || [], i = o.indexOf(KSEL), p = o[i < 0 ? (d > 0 ? 0 : o.length - 1) : i + d];
   if (!p) return;
   kpSelect(p);
   kpRowInView(p);
@@ -491,7 +492,7 @@ function kpDeck() {
   if (!KP.el) return;
   const f = kSel(), head = kq('#kp-head'), cmp = kq('#kp-compare');
   const o = KP.order || [], i = f ? o.indexOf(f.path) : -1;
-  const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${i <= 0 ? ' disabled' : ''}>${icon('arrowLeft')}</button>`
+  const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${i === 0 || !o.length ? ' disabled' : ''}>${icon('arrowLeft')}</button>`
     + `<span class="kp-pos tnum">${i >= 0 ? `${i + 1} / ${o.length}` : `– / ${o.length}`}</span>`
     + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i < 0 ? '' : i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
     + `<button class="btn btn-sm btn-icon" onclick="kpHelp(this)" title="${esc(t('keys.helpTitle'))}" aria-label="${esc(t('keys.helpTitle'))}" aria-haspopup="dialog">?</button></span>`;
@@ -577,7 +578,7 @@ const KP_COL = { low: '#2f6bff', mid: '#ffa31a', high: '#f4f1ea' };
 /** the waveform style: 3band (low blue, mid orange, high white, like rekordbox's 3Band),
     rgb (one bar coloured by its sound: red bass, green mids, blue highs) or blue (one colour, brighter where it is sharp) */
 const kWave = () => KP.wstyle || (DATA && DATA.settings && DATA.settings.wave_style) || '3band';
-function kpBars(ctx, w, from, to, x0, x1, H, dim) {
+function kpBars(ctx, w, from, to, x0, x1, H, dim, up) {
   const cols = Math.max(1, Math.round(x1 - x0));
   if (to - from > cols * 1.5) {
     // more bins than pixels: one column per pixel, each the loudest of its bins
@@ -590,7 +591,8 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim) {
     }
     w = { n: cols, d }; from = 0; to = cols;
   }
-  const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = H / 2, style = kWave();
+  // up: bars stand on the bottom edge (the overview); else they grow both ways from the middle
+  const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = up ? H : H / 2, style = kWave(), k2 = up ? 1 : 2;
   if (style !== '3band') {
     ctx.globalAlpha = dim ? .38 : 1;
     for (let i = Math.max(0, Math.floor(from)); i < Math.min(w.n, Math.ceil(to)); i++) {
@@ -599,11 +601,11 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim) {
       if (style === 'rgb') {
         const m = Math.max(1, lo, mi, hi), k = 255 / m;
         ctx.fillStyle = `rgb(${Math.round(lo * k)},${Math.round(mi * k * .9)},${Math.round(hi * k)})`;
-        ctx.fillRect(x, mid - h, bw, h * 2);
+        ctx.fillRect(x, mid - h, bw, h * k2);
       } else {
-        ctx.fillStyle = '#1f6fe0'; ctx.fillRect(x, mid - h, bw, h * 2);
+        ctx.fillStyle = '#1f6fe0'; ctx.fillRect(x, mid - h, bw, h * k2);
         const hh = Math.max(0, h * Math.min(1, hi / 255 * 1.4));
-        if (hh > 1) { ctx.fillStyle = '#bfe0ff'; ctx.fillRect(x, mid - hh * .5, bw, hh); }
+        if (hh > 1) { ctx.fillStyle = '#bfe0ff'; ctx.fillRect(x, up ? mid - hh : mid - hh * .5, bw, up ? hh : hh); }
       }
     }
     ctx.globalAlpha = 1;
@@ -613,7 +615,7 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim) {
     ctx.fillStyle = col; ctx.globalAlpha = dim ? .38 : 1;
     for (let i = Math.max(0, Math.floor(from)); i < Math.min(w.n, Math.ceil(to)); i++) {
       const v = d[i * 3 + band] / 255 * k, h = Math.max(1, v * mid * .96), x = x0 + (i - from) * cw;
-      ctx.fillRect(x, mid - h, Math.max(1, cw - (cw > 3 ? 1 : 0)), h * 2);
+      ctx.fillRect(x, mid - h, Math.max(1, cw - (cw > 3 ? 1 : 0)), h * k2);
     }
   }
   ctx.globalAlpha = 1;
@@ -629,7 +631,7 @@ function kpDraw() {
   const at = KP.scrub != null ? KP.scrub : a ? a.currentTime : 0;
   const px = W * at / dur, col = at / dur * w.n;
   // overview: played part dimmed, the play head, the loop
-  kpBars(oc, w, 0, w.n, 0, W, H, false);
+  kpBars(oc, w, 0, w.n, 0, W, H, false, true);
   oc.fillStyle = 'rgba(0,0,0,.45)'; oc.fillRect(0, 0, px, H);
   if (KP.loop) { oc.fillStyle = 'rgba(255,115,20,.28)'; oc.fillRect(W * KP.loop.from / dur, 0, W * KP.loop.len / dur, H); }
   oc.fillStyle = '#ff7314'; oc.fillRect(Math.round(px) - 1, 0, 2, H);
