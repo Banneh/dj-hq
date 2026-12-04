@@ -167,7 +167,7 @@ I18N.add('pl', 'keys', {
   readoutTip: 'Gdzie na gridzie jest głowica (takt.uderzenie), a obok czas',
   waveHint: 'Kliknij albo przeciągnij waveform, żeby przewinąć; kółko przybliża.',
   zoomIn: 'Przybliż', zoomOut: 'Oddal',
-  view: { label: 'Widok', tip: 'Jak wygląda waveform i cue', cues: 'Kolory cue', keyCues: 'Cue na zakładce Klucz', keyCuesBtn: 'Cue', keyCuesTip: 'Pokazuj hot cue i memory cue na waveformie także na zakładce Klucz (Cue i pętle pokazuje je zawsze)' },
+  view: { label: 'Widok', tip: 'Jak wygląda waveform i cue', cues: 'Kolory cue', keyCues: 'Cue na zakładce Klucz', keyCuesTip: 'Pokazuj hot cue i memory cue na waveformie także na zakładce Klucz (Cue i pętle pokazuje je zawsze)' },
   sync: { off: 'rekordbox: bez synchronizacji', turnOn: 'Włącz', at: 'rekordbox: kopia {time}', none: 'rekordbox: jeszcze bez kopii', now: 'Synchronizuj' },
   list: { nTracks: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' }, 
     show: 'Pokaż',

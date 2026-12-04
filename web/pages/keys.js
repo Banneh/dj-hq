@@ -289,7 +289,6 @@ function kpBuild() {
         <span class="kp-pill">${esc(t('keys.piano.octave'))}<span class="kp-stepper"><button id="kp-od" title="${esc(t('keys.piano.octDown'))}" aria-label="${esc(t('keys.piano.octDown'))}">−</button><b id="kp-oct" class="tnum">C3</b><button id="kp-ou" title="${esc(t('keys.piano.octUp'))}" aria-label="${esc(t('keys.piano.octUp'))}">+</button></span></span>
         <button class="btn btn-sm" id="kp-sus" aria-pressed="false" title="${esc(t('keys.piano.sustainTip'))} (Tab)">${esc(t('keys.piano.sustain'))}</button>
         <button class="btn btn-sm kp-dronebtn" id="kp-drone" aria-pressed="false" title="${esc(t('keys.piano.droneTip'))} (Q)"><i class="kp-led"></i><span id="kp-drone-l">${esc(t('keys.piano.drone'))}</span></button>
-        <button class="btn btn-sm${kpKeyCues() ? ' sel' : ''}" id="kp-kcues" aria-pressed="${kpKeyCues()}" title="${esc(t('keys.view.keyCuesTip'))}" onclick="this.blur();kpKeyCuesSet(!kpKeyCues())">${esc(t('keys.view.keyCuesBtn'))}</button>
         <label class="kp-pill">${esc(t('keys.piano.volume'))}<input id="kp-vol" type="range" min="0" max="1" step="0.01" value="${KP.vol}"></label>
         <span class="spacer"></span>
         <span class="kp-legend"><span><i class="lg-root"></i>${esc(t('keys.legend.prima'))}</span><span><i class="lg-tri"></i>${esc(t('keys.legend.triad'))}</span><span><i class="lg-mk"></i>${esc(t('keys.legend.marked'))}</span></span>
@@ -387,7 +386,6 @@ function kpTab(v) {
 const kpKeyCues = () => { try { return localStorage.getItem('djhq.keys.keyCues') !== '0'; } catch { return true; } };
 function kpKeyCuesSet(on) {
   try { localStorage.setItem('djhq.keys.keyCues', on ? '1' : '0'); } catch {}
-  const b = kq('#kp-kcues'); if (b) { b.classList.toggle('sel', on); b.setAttribute('aria-pressed', String(on)); }
   kpDraw();
 }
 function kpViewMenu(anchor) {
