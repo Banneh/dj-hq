@@ -229,7 +229,7 @@ function stRbxCard() {
   else {
     if (!s.driver) lines.push(esc(t('settings.rbx.noDriver')));
     else if (!s.db_found) lines.push(esc(t('settings.rbx.noDb')));
-    else lines.push(esc(t(s.running ? 'settings.rbx.dbRunning' : 'settings.rbx.dbFound')));
+    else lines.push(esc(t(s.running ? 'settings.rbx.dbRunning' : s.running === null ? 'settings.rbx.dbUnknown' : 'settings.rbx.dbFound')));
     if (s.on && s.pending) lines.push(esc(tn('settings.rbx.pending', s.pending)));
     if (s.on && s.last) lines.push(esc(s.last.error ? t('settings.rbx.lastFailed', { msg: s.last.error }) : tn('settings.rbx.lastAdded', s.last.added)));
     // not in this build: the note alone, no switch that can't be switched

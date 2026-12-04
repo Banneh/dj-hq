@@ -138,6 +138,7 @@ I18N.add('pl', 'err', {
   undo_key_changed: 'klucz pliku {name} zmienił się w międzyczasie, więc zostaje',
   peaks_failed: 'nie udało się odczytać dźwięku pliku',
   rb_running: 'zamknij najpierw rekordboxa: trzyma swoją bazę otwartą',
+  rb_check_failed: 'nie udało się sprawdzić, czy rekordbox jest otwarty, więc nic nie zmieniono; spróbuj jeszcze raz',
   rb_not_in_collection: '{name} nie ma jeszcze w kolekcji rekordboxa',
   rb_db_missing: 'na tym komputerze nie ma bazy rekordboxa (czy rekordbox 6 albo 7 jest zainstalowany?)',
   rb_driver_missing: 'ta wersja DJ HQ nie potrafi otworzyć bazy rekordboxa',

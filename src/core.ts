@@ -5177,7 +5177,9 @@ export async function rbWriteCues(data: any): Promise<any> {
   // DJ HQ's own colours stay on the draft
   let read = RB_TRACK.info(p);
   if (read.error || !Array.isArray(read.cues)) read = RB_TRACK.info(p);
-  const held: TrackCue[] = !read.error && Array.isArray(read.cues) ? read.cues : cues;
+  const pads = cueColors();
+  const held: TrackCue[] = !read.error && Array.isArray(read.cues) ? read.cues
+    : cues.map((c) => c.kind === "hot" && !c.color && !c.rb_color ? { ...c, rb_color: [255, rbColorIndex(pads[c.slot ?? 0])] as [number, number] } : c);
   const after: TrackCue[] = held.map((c: TrackCue) => {
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
@@ -5480,10 +5482,10 @@ export async function detectGrid(p: string, from: number): Promise<{ bpm: number
   const SR = 8000, st = fs.statSync(p), known = STATE.dur_cache[p], hit = RAW.get(p);
   const long = !(hit && hit.stamp === st.size + ":" + Math.floor(st.mtimeMs)) && known && known[0] === st.size && Number(known[2]) > FINE_MAX_S;
   if (long) {
-    // a long file (a mix): only the 40 s from the play head are decoded
+    // a long file (a mix): only the 40 s from the play head are kept (-ss after -i: exact, even in a VBR mp3)
     const dur = Number(known![2]) * 1000;
     const at = Math.max(0, Math.min(Number(from) || 0, dur - 40000)) / 1000;
-    const clip = await runRaw(["-v", "error", "-nostdin", "-ss", at.toFixed(3), "-i", p, "-t", "40", "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000);
+    const clip = await runRaw(["-v", "error", "-nostdin", "-i", p, "-ss", at.toFixed(3), "-t", "40", "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000);
     const n = Math.floor(clip.length / 2);
     if (n < 4 * SR) return null;
     const g0 = pickGuess(guessGrid(clip, n, SR));

@@ -97,6 +97,7 @@ I18N.add('pl', 'settings', {
     noDb: 'Brak bazy rekordboxa 6 lub 7 na tym komputerze',
     dbFound: 'Baza rekordboxa znaleziona',
     dbRunning: 'rekordbox jest uruchomiony; nowe pliki poczekają, aż go zamkniesz',
+    dbUnknown: 'nie udało się sprawdzić, czy rekordbox jest uruchomiony; zapis poczeka, aż to się uda',
     pending: { one: '{n} plik czeka', few: '{n} pliki czekają', many: '{n} plików czeka', other: '{n} pliku czeka' },
     lastAdded: { one: 'ostatni zapis dodał {n} utwór', few: 'ostatni zapis dodał {n} utwory', many: 'ostatni zapis dodał {n} utworów', other: 'ostatni zapis dodał {n} utworu' },
     lastFailed: 'ostatni zapis się nie udał: {msg}',

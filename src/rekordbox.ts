@@ -88,6 +88,12 @@ export function runningState(): Promise<boolean | null> {
     }
   });
 }
+/** a write goes ahead only when rekordbox is known to be closed */
+async function assertClosed(msg = "close rekordbox first: it keeps its database open"): Promise<void> {
+  const st = await runningState();
+  if (st === true) throw core.appError("rb_running", msg);
+  if (st === null) throw core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
+}
 export function isRunning(): Promise<boolean> {
   return new Promise((resolve) => {
     if (process.platform === "win32") {
@@ -125,7 +131,7 @@ export function latestBackup(): string | null {
 export async function restoreBackup(): Promise<{ restored: string }> {
   const src = latestBackup();
   if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
-  if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first, then try again");
+  await assertClosed("close rekordbox first, then try again");
   const dst = masterDbPath();
   fs.copyFileSync(src, dst);
   for (const sfx of ["-wal", "-shm"]) {
@@ -310,7 +316,7 @@ export async function sweep(manual = false): Promise<AddResult | null> {
   SWEEPING = true;
   try {
     if ((await runningState()) !== false) {
-      if (manual) throw core.appError("rb_running", "close rekordbox first, then try again");
+      if (manual) await assertClosed("close rekordbox first, then try again");
       return null;   // the queue waits; the next move or a manual Add now tries again
     }
     if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
@@ -346,7 +352,7 @@ export async function status(): Promise<any> {
     driver,
     db_found: fs.existsSync(dbp),
     db_path: dbp,
-    running: found ? await isRunning() : false,
+    running: found ? await runningState() : false,   // null: couldn't tell
     pending: pendingList().length + renameList().length,
     renames: renameList().length,
     backup: latestBackup() ? path.basename(latestBackup()!) : null,
@@ -490,7 +496,7 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
 export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
-  if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first: it keeps its database open");
+  await assertClosed();
   const probe = openDb(true);
   let found: any;
   try { checkSchema(probe); checkCueSchema(probe); found = contentOf(probe, p); } finally { try { probe.close(); } catch { /* ignore */ } }
@@ -579,7 +585,7 @@ function touch(db: any, cid: string, usn: number | null, now: string) {
 /** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
  *  colours go back. Refused when the cues were changed in rekordbox since (a row missing or altered). */
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
-  if ((await runningState()) !== false) throw core.appError("rb_running", "close rekordbox first: it keeps its database open");
+  await assertClosed();
   const changed = () => core.appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(p) });
   const probe = openDb(true);
   let found: any;

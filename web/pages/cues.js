@@ -151,8 +151,14 @@ function kcHot(i) {
   KC.cues.push({ kind: 'hot', slot: i, ms, out: kcLoopOut(ms) });
   kcChanged();
 }
+/** a jump to `s` (seconds) outside the loop ends it */
+function kcLeaveLoop(s) {
+  const L = KP.loop;
+  if (L && (s < L.from - .05 || s >= L.from + L.len + .05)) { KP.loop = null; kcRender(); }
+}
 function kcGo(c) {
   if (c.out) KP.loop = { from: c.ms / 1000, len: (c.out - c.ms) / 1000, beats: -1 };
+  else kcLeaveLoop(c.ms / 1000);
   plSeekTo(c.ms / 1000);
   kpDeck(); kpDraw();
 }

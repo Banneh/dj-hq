@@ -360,8 +360,9 @@ function kpSeekBy(s) { const a = kpAudio(); if (a) plSeekTo(a.currentTime + s); 
 function kpSeek(secs) {
   if (!KSEL) return;
   if (!kpAudio()) { kpSelect(KSEL); const a = PLAYER.audio; a && a.addEventListener('loadedmetadata', () => plSeekTo(secs), { once: true }); return; }
-  plSeekTo(secs);
   if (KP.loop && !KP.loop.beats) KP.loop.from = secs;
+  else if (typeof kcLeaveLoop === 'function') kcLeaveLoop(secs);
+  plSeekTo(secs);
 }
 
 /** the head of the deck and the three keys side by side, with the buttons that write one */

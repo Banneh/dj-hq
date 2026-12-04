@@ -138,6 +138,7 @@ I18N.add('en', 'err', {
   undo_key_changed: 'the key of {name} was changed since, so it stays',
   peaks_failed: 'the file’s audio could not be read',
   rb_running: 'close rekordbox first: it keeps its database open',
+  rb_check_failed: 'DJ HQ couldn\'t check whether rekordbox is open, so it changed nothing; try again',
   rb_not_in_collection: '{name} is not in rekordbox’s collection yet',
   rb_db_missing: 'there is no rekordbox database on this computer (is rekordbox 6 or 7 installed?)',
   rb_driver_missing: 'this build of DJ HQ can’t open rekordbox’s database',

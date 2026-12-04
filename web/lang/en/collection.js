@@ -98,6 +98,7 @@ I18N.add('en', 'settings', {
     noDb: 'No rekordbox 6 or 7 database on this computer',
     dbFound: 'rekordbox database found',
     dbRunning: 'rekordbox is running; new files wait until it closes',
+    dbUnknown: 'couldn\'t check whether rekordbox is running; writing waits until that works',
     pending: { one: '{n} file waiting', other: '{n} files waiting' },
     lastAdded: { one: 'last run added {n} track', other: 'last run added {n} tracks' },
     lastFailed: 'last run failed: {msg}',
