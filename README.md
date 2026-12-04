@@ -66,9 +66,7 @@ Everything else builds on that:
 
 - **Missing** lists every playlist track that isn't in your folder yet, with a
   **Free DL** or **Buy** button that opens the download gate or the shop. Links are found in the track's download button *and* in its
-  description. Some uploaders put the link only on the release card of
-  SoundCloud's new track page; DJ HQ reads that card when you open the track
-  on the Discover page.
+  description.
 - **Have** shows the file behind each track you own, and flags anything that
   still needs tags, conversion, or could be upgraded from MP3 to lossless.
   Such a track gets one **Upgrade** button that opens the shop; its Free DL,

@@ -42,8 +42,8 @@ I18N.add('en', 'news', {
       i1: '<b>Access key</b>: a key now unlocks on this computer. A key works on one computer at a time, and Remove from this computer frees it for another one.',
     },
     '3_3_0': {
-      i1: '<b>Access key</b>: if you have one, paste it in the Access key card at the bottom of Settings. Without a key nothing changes, and a Free DL that DJ HQ can’t fetch itself opens in your browser as before.',
-      i2: '<b>Free DL</b>: Drive and Dropbox files, links straight to an audio file and SoundCloud’s own download button still download right here, also from Work through.',
+      i1: '<b>Access key</b>: if you have one, paste it in the Access key card at the bottom of Settings.',
+      i2: '<b>Free DL</b>: Drive and Dropbox files, links straight to an audio file and SoundCloud’s own download button download right here, also from Work through.',
       i3: '<b>Local server</b>: it now also checks the port, so only DJ HQ’s own window can send it changes.',
     },
     '3_2_2': {
@@ -65,9 +65,8 @@ I18N.add('en', 'news', {
       i5: '<b>Prepare for player</b> puts the work first, and its file list starts with the track. <b>Tasks</b> opens a bulk action into its tracks, and a download that brought no file can be opened in the browser or tried again. Settings has an index of its sections, and on a Mac the window moves by the strip across its top.',
     },
     '3_1_0': {
-      i1: '<b>Free DL from the release card</b>: some uploaders put their free download only on the release card of SoundCloud’s new track page. Open such a track on the Discover page once and its Free DL button shows up in DJ HQ too.',
-      i2: 'A Bandcamp link is always <b>Buy</b>, name your price releases included, and a pre-save link is no longer shown as Free DL or Buy.',
-      i3: 'The Collection page is tidier: shorter rows and the filters in two groups. Convert shows only in Prepare.',
+      i1: 'A Bandcamp link is always <b>Buy</b>, name your price releases included, and a pre-save link is no longer shown as Free DL or Buy.',
+      i2: 'The Collection page is tidier: shorter rows and the filters in two groups. Convert shows only in Prepare.',
     },
     '3_0_0': {
       i1: '<b>One collection, many playlists</b>: DJ HQ now watches a set of folders of your choice and every playlist matches its tracks against all of them. Folders no longer belong to a playlist, so several playlists can share one music folder tree, and files can lie wherever you keep them. Your folders and matches moved over by themselves, with a backup made first.',

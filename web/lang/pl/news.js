@@ -42,8 +42,8 @@ I18N.add('pl', 'news', {
       i1: '<b>Klucz dostępu</b>: klucz odblokowuje teraz funkcje na tym komputerze. Działa na jednym komputerze naraz, a Usuń z tego komputera zwalnia go dla innego.',
     },
     '3_3_0': {
-      i1: '<b>Klucz dostępu</b>: jeśli go masz, wklej go w karcie Klucz dostępu na dole Ustawień. Bez klucza nic się nie zmienia, a Free DL, którego DJ HQ nie pobierze samo, otwiera się w przeglądarce, jak dotąd.',
-      i2: '<b>Free DL</b>: pliki z Dysku Google i Dropboksa, linki wprost do pliku audio i przycisk pobierania samego SoundCloud dalej pobierają się od razu tutaj, także z Przejdź po kolei.',
+      i1: '<b>Klucz dostępu</b>: jeśli go masz, wklej go w karcie Klucz dostępu na dole Ustawień.',
+      i2: '<b>Free DL</b>: pliki z Dysku Google i Dropboksa, linki wprost do pliku audio i przycisk pobierania samego SoundCloud pobierają się od razu tutaj, także z Przejdź po kolei.',
       i3: '<b>Lokalny serwer</b>: sprawdza teraz także port, więc zmiany może do niego wysyłać tylko okno samego DJ HQ.',
     },
     '3_2_2': {
@@ -65,9 +65,8 @@ I18N.add('pl', 'news', {
       i5: '<b>Przygotuj na odtwarzacz</b> zaczyna od tego, co jest do zrobienia, a lista plików zaczyna się od utworu. <b>Zadania</b> rozwijają zbiorczą akcję na jej utwory, a pobieranie, które nie przyniosło pliku, można otworzyć w przeglądarce albo powtórzyć. Ustawienia mają spis swoich sekcji, a na Macu okno przesuwa się za pasek na jego górze.',
     },
     '3_1_0': {
-      i1: '<b>Free DL z karty wydania</b>: niektórzy wgrywający dają darmowe pobieranie tylko na karcie wydania w nowej stronie utworu SoundCloud. Otwórz taki utwór raz na stronie Discover, a przycisk Free DL pojawi się też w DJ HQ.',
-      i2: 'Link do Bandcamp to zawsze <b>Kup</b>, także przy wydaniach „zapłać, ile chcesz”, a link do pre-save nie pokazuje się już jako Free DL ani Kup.',
-      i3: 'Strona Kolekcja jest bardziej uporządkowana: niższe wiersze i filtry w dwóch grupach. Konwertuj jest tylko w Przygotuj.',
+      i1: 'Link do Bandcamp to zawsze <b>Kup</b>, także przy wydaniach „zapłać, ile chcesz”, a link do pre-save nie pokazuje się już jako Free DL ani Kup.',
+      i2: 'Strona Kolekcja jest bardziej uporządkowana: niższe wiersze i filtry w dwóch grupach. Konwertuj jest tylko w Przygotuj.',
     },
     '3_0_0': {
       i1: '<b>Jedna kolekcja, wiele playlist</b>: DJ HQ obserwuje teraz wybrane przez Ciebie foldery, a każda playlista dopasowuje swoje utwory do wszystkich plików, które w nich są. Foldery nie należą już do playlisty, więc kilka playlist może dzielić jedno drzewo folderów, a pliki mogą leżeć tam, gdzie je trzymasz. Twoje foldery i dopasowania przeniosły się same, z kopią zapasową zrobioną wcześniej.',

@@ -60,9 +60,7 @@ którego utworu, porównując nazwy i długości. Wszystko inne opiera się na t
 - **Brakujące** wypisuje każdy utwór z playlisty, którego jeszcze nie ma
   w twoim folderze, z przyciskiem **Za darmo** albo **Kup**, który otwiera
   bramkę pobierania albo sklep. Linki są szukane w przycisku
-  pobierania utworu *i* w jego opisie. Niektórzy wgrywający dają link tylko
-  na karcie wydania w nowej stronie utworu SoundCloud; DJ HQ odczytuje tę
-  kartę, gdy otworzysz utwór na stronie Discover.
+  pobierania utworu *i* w jego opisie.
 - **Mam** pokazuje plik każdego utworu, który masz, i oznacza
   wszystko, co jeszcze wymaga tagów, konwersji albo można podmienić z MP3 na
   plik bezstratny. Taki utwór ma jeden przycisk **Lepsza wersja**, który
