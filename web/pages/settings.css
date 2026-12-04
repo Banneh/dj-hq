@@ -202,3 +202,13 @@
 .st-toc .st-sub button.on::before { left: 0; }
 .st-toc button:focus { outline: none; }
 .st-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* each group's cards in one box, divided by lines (the cards keep their icons) */
+.st-box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-1); overflow: clip; }
+.st-box > .card { background: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; scroll-margin-top: 8px; }
+.st-box > .card + .card { border-top: 1px solid var(--line); }
+.st-list > .st-group { margin: 10px 0 -4px; }
+.st-list > .st-group:first-child { margin-top: 0; }
+/* the index: group names as dark as the entries (bold, small caps), entries a step lighter */
+.st-layout > .st-toc > button[data-sec] { color: var(--text); }
+.st-toc .st-sub button { color: var(--text-2); }

@@ -174,18 +174,20 @@ PAGES.settings = {
     const config = typeof cfSettingsCard === 'function' ? cfSettingsCard() : '';  // pages/config.js: export / import
     const rekordbox = stRbxCard();
 
-    const group = key => `<h3 class="st-group" id="st-sec-${key}">${esc(t('settings.group.' + key))}</h3>`;
+    // a group: its name, then its cards in one box, divided by lines
+    const group = (key, ...cards) => `<h3 class="st-group" id="st-sec-${key}">${esc(t('settings.group.' + key))}</h3>${
+      cards.join('').trim() ? `<div class="st-box">${cards.join('')}</div>` : ''}`;
     // the sections' index: sticky on the left from 1100 px, a row of segments above the cards below that
     const toc = stTocHtml('');
     return `<div class="st-layout">${toc}<div class="st-list">
-      ${group('collection')}${collection}${downloads}${addonCollection}
-      ${group('playlist')}${playlist}${refresh}
-      ${group('files')}${aiff}${backups}
-      ${group('analysis')}${keys}${cueCard}
-      ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}
-      ${group('app')}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${config}${about}${accessCard}</div></div>`;
+      ${group('collection', collection, downloads, addonCollection)}
+      ${group('playlist', playlist, refresh)}
+      ${group('files', aiff, backups)}
+      ${group('analysis', keys, cueCard)}
+      ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
+      ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_PAD = 0; stRbxLoad(); },
+  onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
@@ -202,7 +204,8 @@ function stTocSubs() {
   if (!nav || !list) return;
   let grp = null, n = 0;
   const subs = {};
-  for (const el of list.children) {
+  const els = [...list.children].flatMap(el => el.matches('.st-box') ? [...el.children] : [el]);
+  for (const el of els) {
     if (el.matches('.st-group')) { grp = el.id.replace('st-sec-', ''); subs[grp] = []; continue; }
     const h = el.matches('.card') && el.querySelector('h3');
     if (!grp || !h) continue;
@@ -210,7 +213,8 @@ function stTocSubs() {
     const ic = el.querySelector('.card-icon svg');
     subs[grp].push({ id: el.id, label: h.textContent.trim(), ic: ic ? ic.outerHTML : '' });
   }
-  if (ST_PAD) list.style.paddingBottom = ST_PAD + 'px';   // the room a click made stays across a redraw
+  stTocRoom();
+  if (window.ResizeObserver && !list._ro) { list._ro = new ResizeObserver(() => stTocRoom()); list._ro.observe(list); }
   // a click must not leave focus on the entry: a later key (Shift) would draw the focus ring
   nav.onmousedown = e => { if (e.target.closest('button')) e.preventDefault(); };
   for (const k of ST_SECTIONS) {
@@ -222,16 +226,22 @@ function stTocSubs() {
     b.after(box);
   }
 }
-/** Scroll so `el` sits at the top of the page; for the last cards, empty room is added under the
- *  list first (ST_PAD, kept until the page is left), so they can get there too. */
-let ST_PAD = 0;
-function stScrollTo(el, gap) {
+/** Empty room under the list, just enough for the last card to reach the top of the page: every card
+ *  can be scrolled to the top, by a click in the index or by hand, and the one at the top is the one lit. */
+function stTocRoom() {
   const body = $('#page-body'), list = $('.st-list');
+  const all = document.querySelectorAll('.st-list .st-anchor'), last = all[all.length - 1];
+  if (!body || !list || !last || PAGE !== 'settings') return;
+  const pad = parseFloat(list.style.paddingBottom) || 0;
+  const lastTop = last.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+  const need = Math.max(0, Math.ceil(lastTop - 8 + body.clientHeight - (body.scrollHeight - pad)));
+  if (Math.abs(need - pad) > 1) list.style.paddingBottom = need + 'px';
+}
+function stScrollTo(el, gap) {
+  const body = $('#page-body');
   if (!el || !body) return;
-  const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - gap;
-  const short = top - (body.scrollHeight - body.clientHeight);
-  if (short > 0 && list) { ST_PAD += Math.ceil(short); list.style.paddingBottom = ST_PAD + 'px'; }
-  body.scrollTo({ top, behavior: 'smooth' });
+  stTocRoom();
+  body.scrollTo({ top: el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - gap, behavior: 'smooth' });
 }
 function stJumpCard(id, k) {
   stTocLock();
@@ -260,18 +270,14 @@ function stTocWatch() {
   if (ST_TOC_ON) return;
   const body = $('#page-body'); if (!body) return;
   ST_TOC_ON = true;
+  window.addEventListener('resize', () => stTocRoom());
   body.addEventListener('scroll', () => {
     if (PAGE !== 'settings' || ST_TOC_LOCK) return;
     const top = body.getBoundingClientRect().top + 90;
     let cur = ST_SECTIONS[0];
     for (const k of ST_SECTIONS) { const h = $('#st-sec-' + k); if (h && h.getBoundingClientRect().top <= top) cur = k; }
     let card = '';
-    for (const c of document.querySelectorAll('.st-list > .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
-    // scrolled to the very bottom by hand (no room added by a click), the last card can't reach the top: it lights
-    if (!ST_PAD && body.scrollTop + body.clientHeight >= body.scrollHeight - 4) {
-      cur = ST_SECTIONS[ST_SECTIONS.length - 1];
-      const all = document.querySelectorAll('.st-list > .st-anchor'); if (all.length) card = all[all.length - 1].id;
-    }
+    for (const c of document.querySelectorAll('.st-list .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
     if (cur !== ST_SEC || card !== ST_CARD) stTocMark(cur, card);
   }, { passive: true });
 }

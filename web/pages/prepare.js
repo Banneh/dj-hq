@@ -101,7 +101,7 @@ PAGES.prepare = {
 /** Settings, at the file conversion rules card */
 function ppOpenRules() {
   go('settings');
-  setTimeout(() => { const c = [...document.querySelectorAll('.st-list > .card')].find(x => x.querySelector('#st-aiff-convert')); if (c) c.scrollIntoView({ block: 'start' }); }, 50);
+  setTimeout(() => { const c = [...document.querySelectorAll('.st-list .card')].find(x => x.querySelector('#st-aiff-convert')); if (c) c.scrollIntoView({ block: 'start' }); }, 50);
 }
 /** Change next to the player's name: the list of players in a small popover */
 function ppDevicePop(anchor) {
