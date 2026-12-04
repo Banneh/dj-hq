@@ -18,8 +18,17 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; flex: 1; }
 .ka-list { min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-1); overflow: hidden; margin-bottom: 20px; }
 .ka-list-h { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-.ka-show { width: 100%; justify-content: flex-start; background: var(--surface-2); cursor: pointer; font: inherit; font-size: 13px; color: var(--text); }
-.ka-show .nm { font-weight: 600; flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-bar { display: flex; align-items: center; gap: 10px; }
+.ka-show { max-width: 100%; min-width: 0; background: var(--surface); cursor: pointer; font: inherit; font-size: 13px; color: var(--text); }
+.ka-show .nm { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-cnt { margin-left: auto; font-size: 11.5px; white-space: nowrap; }
+.ka-sync { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11.5px; line-height: 1.4; }
+.ka-sync .ic { width: 13px; height: 13px; flex: none; }
+.ka-sync span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-sync a { margin-left: auto; flex: none; color: var(--accent-text); text-decoration: none; font-weight: 600; }
+.ka-sync a:hover { text-decoration: underline; }
+.ka-sync a.busy { opacity: .5; pointer-events: none; }
+.ka-sync.bad span { color: var(--amber-text, #b45309); }
 .ka-show .n { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
 .ka-show.set { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .ka-show.set .n, .ka-show.set .lbl { color: inherit; }

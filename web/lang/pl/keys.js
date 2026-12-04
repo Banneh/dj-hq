@@ -162,7 +162,8 @@ I18N.add('pl', 'keys', {
   waveHint: 'Kliknij albo przeciągnij waveform, żeby przewinąć; kółko przybliża.',
   zoomIn: 'Przybliż', zoomOut: 'Oddal',
   view: { label: 'Widok', tip: 'Jak wygląda waveform i cue', cues: 'Kolory cue' },
-  list: {
+  sync: { off: 'rekordbox: bez synchronizacji', turnOn: 'Włącz', at: 'rekordbox: kopia {time}', none: 'rekordbox: jeszcze bez kopii', now: 'Synchronizuj' },
+  list: { nTracks: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' }, 
     show: 'Pokaż',
     rbOff: 'Analizy rekordboxa nie da się tu odczytać, więc jej filtry są wyłączone.',
     rbKey: 'rekordbox: {key}',

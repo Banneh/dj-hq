@@ -150,7 +150,7 @@ PAGES.keys = {
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
     const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
-    const chips = `<button class="co-in ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" title="${esc(t('keys.state.' + KSTATE + 'Tip'))}"><span class="lbl">${esc(t('keys.list.show'))}</span><span class="nm">${esc(t('keys.state.' + KSTATE))}</span><span class="n">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
+    const chips = `<div class="ka-bar"><button class="co-in ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox"><span class="lbl">${esc(t('keys.list.show'))}</span><span class="nm">${esc(t('keys.state.' + KSTATE))}</span>${KSTATE === 'all' ? '' : `<span class="n">${counts[KSTATE]}</span>`}${icon('chevronDown')}</button><span class="ka-cnt faint tnum">${esc(tn('keys.list.nTracks', xs.length))}</span></div>`;
     K_COUNTS = counts;
     const note = KEYS.rb && KEYS.rb.on ? '' : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
     return `<div class="ka">
@@ -159,7 +159,7 @@ PAGES.keys = {
         <div class="kp-main" id="kp-mount"></div>
       </div>
       <aside class="ka-list" aria-label="${esc(t('keys.listLabel'))}">
-        <div class="ka-list-h">${chips}${note}</div>
+        <div class="ka-list-h">${chips}<div id="ka-sync">${kSyncHtml()}</div>${note}</div>
         <div class="kp-list">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</div>
       </aside>
     </div>`;
@@ -179,7 +179,30 @@ PAGES.keys = {
 function kpRowInView(p) { const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); }
 
 /** while the page is shown: a new copy of rekordbox's database (periodic sync) reloads the list quietly */
-let K_RBW = { timer: 0, n: null };
+let K_RBW = { timer: 0, n: null, s: null };
+/** the list's line about rekordbox sync: when the copy was made and Sync now, or that it is off */
+function kSyncHtml() {
+  const s = K_RBW.s;
+  if (!s || !s.db_found || !s.driver) return '';
+  const y = s.sync || { min: 0 };
+  if (!y.min) return `<p class="ka-sync faint">${icon('disc')}<span>${esc(t('keys.sync.off'))}</span><a href="#" onclick="kSyncSettings();return false">${esc(t('keys.sync.turnOn'))}</a></p>`;
+  const when = y.at ? t('keys.sync.at', { time: I18N.time(new Date(y.at)) }) : t('keys.sync.none');
+  const err = y.error ? ' · ' + errText({ code: y.error, message: y.error }) : '';
+  return `<p class="ka-sync faint${y.error ? ' bad' : ''}" title="${esc(tn('settings.rbx.syncEvery', y.min))}">${icon('disc')}<span>${esc(when + err)}</span><a href="#" onclick="kSyncNow(this);return false">${esc(t('keys.sync.now'))}</a></p>`;
+}
+function kSyncPaint() { const el = document.getElementById('ka-sync'); if (el) el.innerHTML = kSyncHtml(); }
+/** Settings, scrolled to the rekordbox card */
+function kSyncSettings() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
+async function kSyncNow(a) {
+  a.classList.add('busy');
+  try {
+    const s = await api('/api/rekordbox', { op: 'sync' });
+    K_RBW.s = s; K_RBW.n = s.sync ? s.sync.n : K_RBW.n;
+    if (s.sync && s.sync.error) toast(errText({ code: s.sync.error, message: s.sync.error }), true);
+    else { toast(t('settings.rbx.synced')); loadKeys(true); }
+  } catch (e) { toast(errText(e), true); }
+  kSyncPaint();
+}
 function kRbWatch(on) {
   clearInterval(K_RBW.timer); K_RBW.timer = 0;
   if (!on) return;
@@ -187,7 +210,7 @@ function kRbWatch(on) {
     try {
       const s = await api('/api/rekordbox', { op: 'status' }), n = s && s.sync && s.sync.min ? s.sync.n : null;
       if (K_RBW.n != null && n != null && n !== K_RBW.n && PAGE === 'keys' && !KEYS_BUSY) loadKeys(true);
-      K_RBW.n = n;
+      K_RBW.n = n; K_RBW.s = s; kSyncPaint();
     } catch { /* headless or no rekordbox: nothing to watch */ }
   };
   tick();

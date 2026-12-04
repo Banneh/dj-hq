@@ -162,7 +162,8 @@ I18N.add('en', 'keys', {
   waveHint: 'Click or drag the waveform to move; the wheel zooms.',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out',
   view: { label: 'View', tip: 'How the waveform and the cues look', cues: 'Cue colours' },
-  list: {
+  sync: { off: 'rekordbox: not synced', turnOn: 'Turn on', at: 'rekordbox: copy {time}', none: 'rekordbox: no copy yet', now: 'Sync now' },
+  list: { nTracks: { one: '{n} track', other: '{n} tracks' }, 
     show: 'Show',
     rbOff: 'rekordbox’s analysis can’t be read here, so its filters are off.',
     rbKey: 'rekordbox: {key}',
