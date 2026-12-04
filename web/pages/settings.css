@@ -56,8 +56,8 @@
 .st-avatar.ph { display: grid; place-items: center; color: var(--text-3); }
 
 /* the sections' index: a sticky column on the left from 1100 px, a sticky row of segments below */
-.st-layout { display: grid; grid-template-columns: 168px minmax(0, 900px); gap: 24px; align-items: start; }
-.st-toc { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.st-layout { display: grid; grid-template-columns: 220px minmax(0, 900px); gap: 24px; align-items: start; }
+.st-toc { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; max-height: calc(100vh - 140px); overflow-y: auto; }
 .st-toc button { height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2);
   font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; }
 .st-toc button:hover { background: var(--surface-2); color: var(--text); }
@@ -162,3 +162,10 @@
 @media (prefers-reduced-motion: reduce) { .kb-pk.wait b, .kb-press, .kb-key.flash kbd, .kb-pk.flash b { animation: none; } }
 /* the edit button under a list of keys (Discover's Keys, the piano's ?) */
 .dc-keys-edit, .kp-help-edit { margin-top: 10px; width: 100%; justify-content: center; }
+
+/* subsections: each card of a group, indented under its name, the one being read lit */
+.st-sub { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px 10px; padding-left: 8px; border-left: 1px solid var(--line); }
+.st-toc .st-sub button { height: 26px; padding: 0 8px; font-size: 12.5px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.st-toc .st-sub button:hover { color: var(--text); }
+.st-toc .st-sub button.on { background: none; color: var(--accent-text); font-weight: 600; }
+.st-anchor { scroll-margin-top: 8px; }

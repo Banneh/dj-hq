@@ -186,7 +186,7 @@ PAGES.settings = {
       ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
-  after: () => { stAiffResume(); stTocWatch(); },
+  after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
 /* ---------- the sections' index ---------- */
@@ -194,15 +194,53 @@ const ST_SECTIONS = ['collection', 'playlist', 'app', 'integrations'];
 const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('settings.toc'))}">${ST_SECTIONS.map(k =>
   `<button class="${ST_SEC === k ? 'on' : ''}" data-sec="${k}" onclick="stJump('${k}')">${esc(t('settings.group.' + k))}</button>`).join('')}</nav>`;
 let ST_SEC = 'collection', ST_TOC_ON = false;
+/** the index's subsections: each card of a group, by its heading, under the group's name (left column).
+ *  Built from the page after each render, so every card is in it, also the ones from addons and other pages. */
+let ST_CARD = '';
+function stTocSubs() {
+  const nav = $('.st-layout > .st-toc'), list = $('.st-list');
+  if (!nav || !list) return;
+  let grp = null, n = 0;
+  const subs = {};
+  for (const el of list.children) {
+    if (el.matches('.st-group')) { grp = el.id.replace('st-sec-', ''); subs[grp] = []; continue; }
+    const h = el.matches('.card') && el.querySelector('h3');
+    if (!grp || !h) continue;
+    el.id = 'st-card-' + (++n); el.classList.add('st-anchor');
+    subs[grp].push({ id: el.id, label: h.textContent.trim() });
+  }
+  for (const k of ST_SECTIONS) {
+    const b = nav.querySelector(`button[data-sec="${k}"]`); if (!b || !(subs[k] || []).length) continue;
+    const box = document.createElement('div');
+    box.className = 'st-sub';
+    box.innerHTML = subs[k].map(s => `<button class="${ST_CARD === s.id ? 'on' : ''}" data-card="${s.id}" title="${esc(s.label)}">${esc(s.label)}</button>`).join('');
+    box.onclick = e => { const c = e.target.closest('[data-card]'); if (c) stJumpCard(c.dataset.card, k); };
+    b.after(box);
+  }
+}
+function stJumpCard(id, k) {
+  const el = document.getElementById(id), body = $('#page-body');
+  if (!el || !body) return;
+  stTocLock();
+  body.scrollTo({ top: el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8, behavior: 'smooth' });
+  stTocMark(k, id);
+}
+/** a click in the index says what is read: the scroll it starts does not light another entry */
+let ST_TOC_LOCK = 0;
+function stTocLock() { clearTimeout(ST_TOC_LOCK); ST_TOC_LOCK = setTimeout(() => { ST_TOC_LOCK = 0; }, 1200); }
 function stJump(k) {
   const h = $('#st-sec-' + k), body = $('#page-body');
   if (!h || !body) return;
+  stTocLock();
   body.scrollTo({ top: h.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 4, behavior: 'smooth' });
-  stTocMark(k);
+  const first = document.querySelector(`.st-sub button[data-card]`) && h.nextElementSibling && h.nextElementSibling.id;
+  stTocMark(k, first || '');
 }
-function stTocMark(k) {
+function stTocMark(k, card) {
   ST_SEC = k;
-  document.querySelectorAll('.st-toc button').forEach(b => b.classList.toggle('on', b.dataset.sec === k));
+  if (card !== undefined) ST_CARD = card;
+  document.querySelectorAll('.st-toc button[data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === k));
+  document.querySelectorAll('.st-sub button').forEach(b => b.classList.toggle('on', b.dataset.card === ST_CARD));
 }
 /** light the section being read while the page scrolls (one listener, for good) */
 function stTocWatch() {
@@ -210,12 +248,19 @@ function stTocWatch() {
   const body = $('#page-body'); if (!body) return;
   ST_TOC_ON = true;
   body.addEventListener('scroll', () => {
-    if (PAGE !== 'settings') return;
+    if (PAGE !== 'settings' || ST_TOC_LOCK) return;
     const top = body.getBoundingClientRect().top + 90;
     let cur = ST_SECTIONS[0];
     for (const k of ST_SECTIONS) { const h = $('#st-sec-' + k); if (h && h.getBoundingClientRect().top <= top) cur = k; }
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) cur = ST_SECTIONS[ST_SECTIONS.length - 1];
-    if (cur !== ST_SEC) stTocMark(cur);
+    let card = '';
+    for (const c of document.querySelectorAll('.st-list > .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
+    // at the very bottom the last cards can't reach the top: one already lit and in view stays lit
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) {
+      const lit = ST_CARD && document.getElementById(ST_CARD), r = lit && lit.getBoundingClientRect(), br = body.getBoundingClientRect();
+      if (r && r.top < br.bottom && r.bottom > br.top) { card = ST_CARD; cur = ST_SEC; }
+      else { cur = ST_SECTIONS[ST_SECTIONS.length - 1]; const all = document.querySelectorAll('.st-list > .st-anchor'); if (all.length) card = all[all.length - 1].id; }
+    }
+    if (cur !== ST_SEC || card !== ST_CARD) stTocMark(cur, card);
   }, { passive: true });
 }
 
