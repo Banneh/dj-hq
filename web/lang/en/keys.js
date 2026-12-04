@@ -53,7 +53,7 @@ I18N.add('en', 'keys', {
     both: 'Both', bothTip: 'Polish names with the English ones under them',
   },
   cue: {
-    padEmpty: 'Hot cue {l} (Alt+{n}): set it at the play head', padSet: 'Hot cue {l} (Alt+{n}): jump here. Right-click: description, colour or delete',
+    padEmpty: 'Hot cue {l} ({key}): set it at the play head', padSet: 'Hot cue {l} ({key}): jump here; {del} deletes it. Right-click: description, colour or delete',
     del: 'Delete', color: 'Colour', colorDef: 'The pad’s default colour',
     view: { color: 'Coloured', classic: 'Classic' }, viewTip: 'Coloured: each hot cue in its own colour. Classic: hot cues green, memory cues red, loops orange, as on older players.', mem: 'Memory cue', memTip: 'A memory cue at the play head ({k_cue_memory}); while a loop plays it keeps the loop', auto: 'auto', autoTip: 'The loop turns on by itself when the track loads (Active Loop in rekordbox): playback reaches it and keeps looping until you leave it. One per track; click again to turn it off.', note: 'Description', noteTip: 'Add a description (e.g. vocal comes in); rekordbox and the players show it. Also double-click or right-click.', notePh: 'e.g. vocal comes in', bankHot: 'Hot cues', bankMem: 'Memory cues', memEmpty: 'Memory cue {n}: set it at the play head ({k_cue_memory})', memFull: 'At most {n} memory cues in a track. Delete one to add a new one.', rbAdd: 'Add to rekordbox', rbAddTip: 'Adds the file to the rekordbox collection (rekordbox must be closed). rekordbox analyses it itself on its next start; then you can write cues straight into it from here.', rbAdded: '{name} is in the rekordbox collection. rekordbox analyses it on its next start.', rbAddedAlready: '{name} was in the rekordbox collection already.', memGo: 'Jump to this memory cue',
     loop: 'Loop', loopTip: 'A loop of this many beats from the play head ({k_cue_loop}); − / + or {k_cue_loopLess} / {k_cue_loopMore} change its length',
@@ -173,7 +173,8 @@ I18N.add('en', 'keys', {
   steps: { label: 'Find the key step by step', s1: 'Home note', s2: 'Happy or sad?', s3: 'The notes of the key', mark: 'Not sure? Mark notes' },
   ninfo: { settings: 'Choose how notes are named in Settings › Keys' },
   cue: {
-    hotHint: 'An empty pad sets a cue at the play head (Alt+1…8). Right-click: colour, name, loop.',
+    hotHint: 'An empty pad sets a cue at the play head (its key is on the pad). Right-click: colour, name, loop.',
+    memNoneBefore: 'No memory cue at the play head or before it.',
     memNone: 'No memory cues yet. Add one where the track plays.',
     loopCue: 'loop',
     gLoop: 'Loop', gJump: 'Jump', gQuant: 'Quantize',

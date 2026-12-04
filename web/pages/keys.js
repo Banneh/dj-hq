@@ -362,10 +362,13 @@ function kpHelpHtml() {
     `<div class="kp-notes-row">${esc(t('keys.helpBlack'))}<span>${caps(black.map(i => 'note.' + i))}</span></div>`,
     ...['piano.octDown', 'piano.octUp', 'piano.sustain', 'piano.drone', 'piano.rootPrev', 'piano.rootNext', 'piano.rootLast', 'piano.mark', 'piano.dur', 'piano.moll'].map(act)]);
   const player = group(t('shortcuts.help.player'), ['player.toggle', 'player.back', 'player.fwd'].map(act));
+  const hots = [...Array(8).keys()];
   const cue = group(t('shortcuts.help.cue'), [
-    row('<kbd>Alt</kbd><kbd>1…8</kbd>', esc(t('shortcuts.help.hot'))),
-    row('<kbd>Alt</kbd><kbd>Shift</kbd><kbd>1…8</kbd>', esc(t('shortcuts.help.hotDel'))),
-    ...['cue.memory', 'cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
+    `<div class="kp-notes-row">${esc(t('shortcuts.help.hot'))}<span>${hots.map(i => `<span class="kp-hk"><em>${'ABCDEFGH'[i]}</em>${kbKbd('hot.' + i)}</span>`).join('')}</span></div>`,
+    row(kbModKbd(kbGet('mod.hotDel')) + '<kbd>…</kbd>', esc(t('shortcuts.help.hotDel'))),
+    act('cue.memory'),
+    row(kbComboKbd(kbDerived().find(x => x.id === 'memDel').c), esc(t('shortcuts.help.memDel'))),
+    ...['cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
   return `<div class="kp-help-cols"><div>${piano}${player}</div><div>${cue}</div></div>`
     + `<button class="btn btn-sm kp-help-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`;
 }

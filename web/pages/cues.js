@@ -187,6 +187,15 @@ function kcArmAuto() {
   if (c && !KP.loop && kpAudio()) { KP.loop = { from: c.ms / 1000, len: (c.out - c.ms) / 1000, beats: -1 }; kpDeck(); }
 }
 function kcDel(i) { if (!kcReady()) return; KC.cues.splice(i, 1); kcChanged(); }
+/** delete the memory cue at the play head, or the nearest one before it */
+function kcDelMemory() {
+  if (!KSEL || !kpAudio() || !kcReady()) return;
+  const now = kcNow() + 50;
+  let at = -1;
+  KC.cues.forEach((c, i) => { if (c.kind === 'memory' && c.ms <= now && (at < 0 || c.ms > KC.cues[at].ms)) at = i; });
+  if (at < 0) return void toast(t('keys.cue.memNoneBefore'), true);
+  kcDel(at);
+}
 function kcDelHot(slot) { const i = KC.cues.findIndex(c => c.kind === 'hot' && c.slot === slot); if (i >= 0) kcDel(i); }
 function kcJump(dir) {
   const a = kpAudio(); if (!a) return;
@@ -365,8 +374,8 @@ function kcRender() {
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
   // hot cues: eight pads, each its colour bar, the time and the name; an empty one says its key
   const pads = KC_HOT.map((L, i) => { const c = hot(i), col = c ? kcColor(c) : kcView() === 'classic' ? KC_CLASSIC.hot : kcSlotCols()[i];
-    return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
-      <b>${L}</b><span class="kc-pt">${c ? `<span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲' : ''}</span>${c.comment ? `<span class="kc-pnote">${esc(c.comment)}</span>` : ''}` : `<span class="kc-pkey">Alt+${i + 1}</span>`}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
+    return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, key: kbText('hot.' + i), del: kbComboText(kbDerived().find(x => x.id === 'hotDel.' + i).c) }))}">
+      <b>${L}</b><span class="kc-pt">${c ? `<span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲' : ''}</span>${c.comment ? `<span class="kc-pnote">${esc(c.comment)}</span>` : ''}` : `<span class="kc-pkey">${esc(kbText('hot.' + i))}</span>`}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
   // memory cues: the ones set, in time order, and a button that adds one at the play head
   const memIdx = KC.cues.map((c, i) => c.kind === 'memory' ? i : -1).filter(i => i >= 0).sort((a, b) => KC.cues[a].ms - KC.cues[b].ms);
   const mems = memIdx.map((i, k) => { const c = KC.cues[i];
@@ -643,20 +652,22 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
 
 /* ---------- keys (shortcuts.js, cue.*; by default with Shift / Alt (Option), so the piano keeps the letters) ---------- */
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KSEL || e.metaKey || e.ctrlKey || e.isComposing) return;
+  if (PAGE !== 'keys' || !KSEL || e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  const digit = e.altKey && /^Digit([1-8])$/.exec(e.code), id = digit ? '' : kbFind(e, 'cue.');
-  if (!digit && !id) return;
+  // on the Key tab the piano's letters come first
+  if (kpTabNow() !== 'cue' && (kbNote(e) >= 0 || kbFind(e, 'piano.'))) return;
+  const hot = kbHot(e), mem = hot ? '' : kbMem(e), id = hot || mem ? '' : kbFind(e, 'cue.');
+  if (!hot && !mem && !id) return;
   e.preventDefault(); e.stopPropagation();
-  if (digit) { if (!e.repeat) e.shiftKey ? kcDelHot(+digit[1] - 1) : kcHot(+digit[1] - 1); return; }   // hot cues A–H: fixed
+  if (hot) { if (!e.repeat) hot.del ? kcDelHot(hot.slot) : kcHot(hot.slot); return; }
+  if (mem) { if (!e.repeat) mem === 'del' ? kcDelMemory() : kcMemory(); return; }
   switch (id) {
     case 'cue.jumpBack': kcJump(-1); break;
     case 'cue.jumpFwd': kcJump(1); break;
     case 'cue.jumpMore': kcJumpSize(1); break;
     case 'cue.jumpLess': kcJumpSize(-1); break;
-    case 'cue.memory': kcMemory(); break;
     case 'cue.loop': if (!e.repeat) kcLoop(); break;
     case 'cue.loopLess': kcLoopSize(-1); break;
     case 'cue.loopMore': kcLoopSize(1); break;

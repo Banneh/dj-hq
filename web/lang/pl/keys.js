@@ -53,7 +53,7 @@ I18N.add('pl', 'keys', {
     both: 'Obie', bothTip: 'Polskie nazwy, a pod nimi angielskie',
   },
   cue: {
-    padEmpty: 'Hot cue {l} (Alt+{n}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} (Alt+{n}): skocz tutaj. Prawy klik: opis, kolor albo usuń',
+    padEmpty: 'Hot cue {l} ({key}): ustaw w miejscu odtwarzania', padSet: 'Hot cue {l} ({key}): skocz tutaj; {del} usuwa. Prawy klik: opis, kolor albo usuń',
     del: 'Usuń', color: 'Kolor', colorDef: 'Kolor domyślny pada',
     view: { color: 'Kolorowe', classic: 'Klasyczne' }, viewTip: 'Kolorowe: każdy hot cue w swoim kolorze. Klasyczne: hot cue zielone, memory cue czerwone, pętle pomarańczowe, jak na starszych odtwarzaczach.', mem: 'Memory cue', memTip: 'Memory cue w miejscu odtwarzania ({k_cue_memory}); gdy gra pętla, zapisuje pętlę', auto: 'auto', autoTip: 'Pętla włącza się sama po załadowaniu utworu (Active Loop w rekordboxie): odtwarzanie dochodzi do niej i ją kręci, dopóki nie wyjdziesz. Tylko jedna w utworze; kliknij jeszcze raz, żeby wyłączyć.', note: 'Opis', noteTip: 'Dopisz opis (np. wejście wokalu); widać go w rekordboxie i na odtwarzaczach. Także dwuklik albo prawy klik.', notePh: 'np. wejście wokalu', bankHot: 'Hot cue', bankMem: 'Memory cue', memEmpty: 'Memory cue {n}: ustaw w miejscu odtwarzania ({k_cue_memory})', memFull: 'Najwięcej {n} memory cue w utworze. Usuń któryś, żeby dodać nowy.', rbAdd: 'Dodaj do rekordboxa', rbAddTip: 'Dodaje plik do kolekcji rekordboxa (rekordbox musi być zamknięty). rekordbox przeanalizuje go sam przy następnym uruchomieniu; potem zapiszesz tu cue prosto do niego.', rbAdded: '{name} jest w kolekcji rekordboxa. Przy następnym uruchomieniu rekordbox go przeanalizuje.', rbAddedAlready: '{name} już był w kolekcji rekordboxa.', memGo: 'Skocz do tego memory cue',
     loop: 'Pętla', loopTip: 'Pętla o tylu beatach od miejsca odtwarzania ({k_cue_loop}); − / + albo {k_cue_loopLess} / {k_cue_loopMore} zmienia jej długość',
@@ -173,7 +173,8 @@ I18N.add('pl', 'keys', {
   steps: { label: 'Znajdź klucz krok po kroku', s1: 'Dźwięk główny', s2: 'Wesoło czy smutno?', s3: 'Dźwięki klucza', mark: 'Nie wiesz? Zaznacz dźwięki' },
   ninfo: { settings: 'Sposób nazywania dźwięków wybierzesz w Ustawieniach › Klucze' },
   cue: {
-    hotHint: 'Pusty pad ustawia cue w miejscu głowicy (Alt+1…8). Prawy klik: kolor, nazwa, pętla.',
+    hotHint: 'Pusty pad ustawia cue w miejscu głowicy (jego klawisz jest na padzie). Prawy klik: kolor, nazwa, pętla.',
+    memNoneBefore: 'Nie ma memory cue w miejscu odtwarzania ani przed nim.',
     memNone: 'Nie ma jeszcze memory cue. Dodaj pierwsze tam, gdzie gra utwór.',
     loopCue: 'pętla',
     gLoop: 'Pętla', gJump: 'Skok', gQuant: 'Kwantyzacja',

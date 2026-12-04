@@ -542,7 +542,7 @@ Zakładka **Grid i cue** tego samego decku ustawia cue i sprawdza grid,
 tak jak rekordbox, i zapisuje je prosto do rekordboxa:
 
 - **Hot cue A–H** to osiem padów; pusty ustawia cue tam, gdzie gra utwór
-  (Alt+1…8), ustawiony skacze do niego. **Memory cue** (do 10) to lista
+  (Alt+1…8, o ile ich nie zmienisz), ustawiony skacze do niego. **Memory cue** (do 10) to lista
   ustawionych, a **+ Memory cue** (Alt+M) dodaje kolejne. Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
   odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
@@ -732,9 +732,16 @@ możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, Discove
 oraz pianino i cue w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy,
 sam albo z Shift lub Alt; Esc anuluje. Na górze jest pianino z literą na każdym
 klawiszu: kliknij klawisz pianina i naciśnij literę, która ma go grać. Klawisz,
-który ma już inna akcja, zamienia się z nią, a taki, którego nie da się
-zamienić (nuty nie zagrasz z Alt), zostaje odrzucony z wyjaśnieniem dlaczego.
-Hot cue A–H (Alt+1…8) są stałe. Każdy klawisz ma własny przycisk cofnięcia,
+który ma już inna akcja, zamienia się z nią po potwierdzeniu (małe okno mówi,
+która akcja go teraz ma i jaki klawisz dostanie w zamian), a taki, którego nie
+da się zamienić (nuty nie zagrasz z Alt), zostaje odrzucony z wyjaśnieniem
+dlaczego. Każdy hot cue A–H ma własny klawisz (na start Alt+1…8), tak samo
+memory cue (Alt+M). Usuwanie to modyfikator, który wybierasz spośród Ctrl,
+Option / Alt, Shift i Cmd, pojedynczo albo razem: przytrzymany z klawiszem cue
+usuwa to cue (przy hot cue na 1, W, 2, 3, E i Shift jako modyfikatorze usuwania
+Shift+1 usuwa hot cue A, Shift+W hot cue B). Usuwany memory cue to ten w miejscu
+odtwarzania albo najbliższy przed nim. Na zakładce Klucz pierwszeństwo mają
+litery pianina, na zakładce Grid i cue klawisze cue. Każdy klawisz ma własny przycisk cofnięcia,
 a **Przywróć wszystkie domyślne** przywraca klawisze, z którymi przyszedł DJ HQ.
 Wszystkie podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz,
 a **?** w Analizie utworu wypisuje je w grupach.

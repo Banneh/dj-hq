@@ -218,6 +218,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-keys-help dt { display: flex; gap: 3px; white-space: nowrap; }
 .kp-keys-help .kp-notes-row { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
 .kp-keys-help .kp-notes-row span { display: flex; flex-wrap: wrap; gap: 3px; }
+.kp-keys-help .kp-hk { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.kp-keys-help .kp-hk em { font: 600 10px var(--mono); font-style: normal; color: var(--text-3); }
 .kp-keys-help dd { margin: 0; line-height: 1.3; }
 .kp-keys-help kbd { display: inline-block; min-width: 20px; padding: 3px 5px; border-radius: 5px; text-align: center; font: 600 11px/1 var(--mono); color: var(--text); background: var(--surface-2); border: 1px solid var(--line-2); box-shadow: 0 1px 0 var(--line-2); }
 .kp-ninfo { padding: 10px 14px; font-size: 13px; line-height: 1.5; color: var(--text-2); max-width: 460px; }

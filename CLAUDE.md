@@ -368,7 +368,7 @@ Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y
 **Cues** (web/pages/cues.js, `KC`): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
 cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's auto switch), beat jump with sizes
 `KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
-(Alt+1…8, Alt+M, Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
+(hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
 so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per

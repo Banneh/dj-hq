@@ -525,7 +525,7 @@ The **Grid & cues** tab of the same deck sets cues and checks the beat grid,
 the way rekordbox does, and writes them straight into rekordbox:
 
 - **Hot cues A–H** are eight pads; an empty one sets a cue where the track plays
-  (Alt+1…8), a set one jumps there. **Memory cues** (up to 10) are a list of the
+  (Alt+1…8 unless you changed them), a set one jumps there. **Memory cues** (up to 10) are a list of the
   ones set, and **+ Memory cue** (Alt+M) adds one. Any cue can be a loop, have a description (shown in rekordbox and on
   the players) and a colour (right-click); one memory loop can be **AUTO**, so
   it turns on by itself when the track loads.
@@ -707,9 +707,16 @@ the player and its queue, search and the Guide, Discover, and the piano and the
 cues on Track analysis. Click a key, then press the new one, on its own or with
 Shift or Alt; Esc cancels. At the top is a piano with a letter on each key:
 click a key of the piano and press the letter that should play it. A key that
-another action already has swaps with it, and a key that would clash in a way
-that can't be swapped (a note can't be played with Alt) is refused with a word
-on why. Hot cues A–H (Alt+1…8) stay fixed. Each key has its own undo button,
+another action already has swaps with it once you confirm (a small window says
+which action has it now and which key it gets instead), and a key that would
+clash in a way that can't be swapped (a note can't be played with Alt) is
+refused with a word on why. Each hot cue A–H has its own key (Alt+1…8 to start
+with), and so has the memory cue (Alt+M). Their delete is a modifier you choose
+from Ctrl, Option / Alt, Shift and Cmd, alone or together: held with the cue's
+key it deletes that cue (with hot cues on 1, W, 2, 3, E and Shift as the delete
+modifier, Shift+1 deletes hot cue A, Shift+W hot cue B). The memory cue deleted
+is the one at the play head or the nearest before it. On the Key tab the piano's
+letters come first; on Grid & cues the cue keys do. Each key has its own undo button,
 and **Restore all defaults** brings back the keys DJ HQ came with. Every hint
 in the app shows the keys as you set them, and the **?** on Track analysis
 lists them in groups.
