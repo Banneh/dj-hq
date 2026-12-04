@@ -712,23 +712,35 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
   // grid: a thin line each beat, a bright one each bar
   if (kcGrid()) {
+    // where the cues' letters (hot cues) and triangles (memory cues) sit at the top: a bar number moves under them
+    const gdpr = window.devicePixelRatio || 1;
+    const showCues = typeof kpTabNow !== 'function' || kpTabNow() === 'cue' || kpKeyCues();
+    const cueTops = showCues ? KC.cues.map(c => ({ px: x(c.ms), w: (c.kind === 'hot' ? 17 : 7) * gdpr, h: (c.kind === 'hot' ? 17 : 9) * gdpr })) : [];
     let b = kcBeatAt(atMs - span / 2);
     for (let i = 0; b && i < 400; i++) {
       const px = x(b.ms);
       if (px > DW) break;
       if (px >= 0) {
         dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH);
-        // a tag at the bottom of each beat: the bar's number on the "one" (orange), 2 3 4 after it
-        const room = b.len / span * DW;
-        if (b.n && (room > 22 || (b.n === 1 && room * 4 > 34)) && !(b.n === 1 && !kcBarOf(b))) {
-          const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), one = b.n === 1;
-          const barNo = one ? kcBarOf(b) : 0;
-          const label = one ? (barNo ? String(barNo) : '') : String(b.n);
-          dc.font = `${one ? 800 : 650} ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
-          const tw = dc.measureText(label).width, bw = tw + fs * .7, bh = fs * 1.35, bx = Math.round(px), by = DH - bh - 2;
-          dc.fillStyle = one ? '#ff7314' : 'rgba(255,255,255,.22)'; dc.fillRect(bx, by, bw, bh);
-          dc.fillStyle = one ? '#000' : 'rgba(255,255,255,.92)'; dc.fillText(label, bx + fs * .35, by + bh / 2 + 1);
+        // the bar's number at the top on the "one" (orange); at the bottom each beat's place in the bar, 1 2 3 4, the 1 red
+        const room = b.len / span * DW, one = b.n === 1;
+        const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), bh = fs * 1.35, bx = Math.round(px);
+        const chip = (label, by, bg, fg, weight) => {
+          dc.font = `${weight} ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
+          const bw = dc.measureText(label).width + fs * .7;
+          dc.fillStyle = bg; dc.fillRect(bx, by, bw, bh);
+          dc.fillStyle = fg; dc.fillText(label, bx + fs * .35, by + bh / 2 + 1);
+        };
+        const barNo = one ? kcBarOf(b) : 0;
+        if (barNo && room * 4 > 34) {
+          const label = String(barNo);
+          dc.font = `800 ${fs}px system-ui, sans-serif`;
+          const bw = dc.measureText(label).width + fs * .7;
+          let top = 2;
+          for (const c of cueTops) if (c.px < bx + bw && c.px + c.w > bx) top = Math.max(top, c.h + 2 * gdpr);
+          chip(label, top, '#ff7314', '#000', 800);
         }
+        if (b.n && room > 22) chip(String(b.n), DH - bh - 2, one ? '#e5262d' : 'rgba(255,255,255,.22)', one ? '#fff' : 'rgba(255,255,255,.92)', one ? 800 : 650);
       }
       b = kcBeatAt(b.ms + b.len + 1);
     }
