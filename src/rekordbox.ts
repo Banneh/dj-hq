@@ -451,21 +451,32 @@ export function syncNow(force: boolean): void {
   try {
     if (!loadDriver()) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
     if (!fs.existsSync(src)) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: src });
-    const st = (p: string) => { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; };
-    const before = st(src);
+    // a running rekordbox keeps its newest changes (a track just added, its cues) in master.db-wal
+    // until it closes: the copy takes the WAL along and folds it in, else it would miss them
+    const wal = src + "-wal";
+    const st = (p: string) => { try { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; } catch { return "-"; } };
+    const stamp = () => st(src) + "|" + st(wal);
+    const busy = () => core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again");
+    const before = stamp();
     if (!force && before === SYNC.stamp && fs.existsSync(dst)) return;
-    // a write in progress (rollback journal or WAL with data): wait for the next round
-    for (const j of ["-journal", "-wal"]) { try { if (fs.statSync(src + j).size > 0) throw core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again"); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; } }
+    // a rollback journal with data is a write half done: wait for the next round
+    try { if (fs.statSync(src + "-journal").size > 0) throw busy(); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; }
     fs.mkdirSync(path.dirname(dst), { recursive: true });
+    const drop = (base: string) => { for (const x of ["-wal", "-shm", "-journal"]) { try { fs.unlinkSync(base + x); } catch { /* none */ } } };
+    drop(tmp);
     fs.copyFileSync(src, tmp);
-    if (st(src) !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again"); }
-    const db = openDb(true, tmp);
-    try { db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
+    try { if (fs.statSync(wal).size > 0) fs.copyFileSync(wal, tmp + "-wal"); } catch { /* no WAL */ }
+    if (stamp() !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } drop(tmp); throw busy(); }
+    // our own copy: open it writable once to fold the WAL into the file, so it stands alone
+    const db = openDb(false, tmp);
+    try { db.pragma("wal_checkpoint(TRUNCATE)"); db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
+    drop(tmp); drop(dst);
     fs.renameSync(tmp, dst);
     SYNC.stamp = before; SYNC.at = Date.now(); SYNC.n++; SYNC.error = null;
     ANALYSIS = null;
   } catch (e: any) {
     try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    for (const x of ["-wal", "-shm", "-journal"]) { try { fs.unlinkSync(tmp + x); } catch { /* none */ } }
     SYNC.error = String(e?.code || "rb_db_unreadable");
   }
 }
@@ -541,12 +552,37 @@ function slotColor(db: any, kind: number): [number, number] {
 
 /** What rekordbox has for one file: its cues and its beat grid (from the ANLZ .DAT file).
  *  Read-only; `error` says why it can't be read (no database, no driver, unknown format). */
-export function trackInfo(p: string): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string } {
+/** a title or artist compared loosely: case, accents and punctuation do not count */
+const looseName = (s: unknown) => String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+type Other = { path: string; exists: boolean; cues: Cue[] };
+/** rekordbox entries of the same recording at other paths (another copy of the file, a backup):
+ *  same title and artist as the file's tags and the same length (±2 s); at most five */
+function othersOf(db: any, p: string, hint?: { artist?: string; title?: string; dur?: number }): Other[] {
+  const title = looseName(hint?.title), artist = looseName(hint?.artist), dur = Number(hint?.dur) || 0;
+  if (!title) return [];
+  const key = core.rbPathKey(p), out: Other[] = [];
+  let rows: any[];
+  try {
+    rows = db.prepare("SELECT c.ID, c.FolderPath, c.Title, c.Length, a.Name AS Artist FROM djmdContent c LEFT JOIN djmdArtist a ON a.ID = c.ArtistID WHERE c.rb_local_deleted = 0").all() as any[];
+  } catch { return []; }   // an older schema without djmdArtist: no guess
+  for (const r of rows) {
+    if (looseName(r.Title) !== title) continue;
+    if (artist && r.Artist && looseName(r.Artist) !== artist) continue;
+    if (dur && Number(r.Length) > 0 && Math.abs(Number(r.Length) - dur) > 2) continue;
+    const fp = String(r.FolderPath || "");
+    if (!fp || core.rbPathKey(fp) === key) continue;
+    out.push({ path: fp, exists: fs.existsSync(fp), cues: cueRows(db, String(r.ID)).map(toCue).filter(Boolean) as Cue[] });
+    if (out.length >= 5) break;
+  }
+  // the ones with cues first
+  return out.sort((a, b) => b.cues.length - a.cues.length);
+}
+export function trackInfo(p: string, hint?: { artist?: string; title?: string; dur?: number }): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string; others?: Other[] } {
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
     const c = contentOf(db, p);
-    if (!c) return { in_rb: false, cues: [], grid: null };
+    if (!c) return { in_rb: false, cues: [], grid: null, others: othersOf(db, p, hint) };
     const cues = cueRows(db, String(c.ID)).map(toCue).filter(Boolean) as Cue[];
     let grid = null;
     if (c.AnalysisDataPath) {

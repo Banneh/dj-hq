@@ -92,6 +92,9 @@ I18N.add('pl', 'keys', {
   },
   tabs: { key: 'Klucz', cue: 'Grid i cue' },
   parts: { cue: 'Cue i pętle', grid: 'Grid' },
+  other: { title: 'W rekordboxie pod inną ścieżką', hint: 'Ten sam utwór (tytuł, artysta, długość) jest w rekordboxie jako inny plik, więc jego cue nie należą do tego pliku.',
+    cues: { one: '{n} cue', few: '{n} cue', many: '{n} cue', other: '{n} cue' }, gone: 'pliku brak', take: 'Weź te cue', takeTip: 'Użyj cue, które rekordbox ma dla tamtej kopii, jako cue tego pliku (wersja robocza: potem zapisz albo wyeksportuj)',
+    taken: 'Wzięte cue: {n}. Zapisz je do rekordboxa albo wyeksportuj XML' },
   zoomTip: 'Powiększenie waveformu: ile sekund widać (kółko myszy na waveformie albo {k_cue_zoomOut} / {k_cue_zoomIn})',
   wstyle: { label: 'Waveform', tip: 'Wygląd waveformu, jak w rekordboxie', '3band': '3 pasma', rgb: 'RGB', blue: 'Niebieski' },
   ninfo: {

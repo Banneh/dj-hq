@@ -312,9 +312,11 @@ rekordbox collection (codes `rb_add_gone`, `rb_add_format`). Cues: `writeCues` /
 see Track analysis). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads (read-only open) djmdContent
 ⨝ djmdKey for the Keys page: key (ScaleName, mixed notations) and BPM/100 by `core.rbPathKey(FolderPath)`,
 cached by master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30, POST /api/rekordbox
-`sync_set` {min} / `sync`): `syncNow` copies master.db to `<data>/rekordbox-sync/master.db` (skipped while a
--journal/-wal has data or the file changed during the copy; the copy must open) and every read (`analysis`,
-`trackInfo`) goes through `readPath()`; `afterWrite()` refreshes the copy after every write. Keys page polls
+`sync_set` {min} / `sync`): `syncNow` copies master.db to `<data>/rekordbox-sync/master.db` together with
+master.db-wal (a running rekordbox keeps its newest changes there), folded in with a checkpoint on the copy;
+skipped while a -journal has data or either file changed during the copy) and every read (`analysis`,
+`trackInfo`) goes through `readPath()`; `afterWrite()` refreshes the copy after every write. `trackInfo(p, hint)` also lists `others`: the same recording (title,
+artist from the file's tags, length ±2 s) under other paths, with their cues (Track analysis: "Take these cues"). Keys page polls
 status (`kRbWatch`) and reloads on a new `sync.n`.
 
 ## web (plain JS, no framework, all globals; inline onclick handlers)

@@ -375,6 +375,13 @@ async function kcToRb() {
     if (KSEL === p) await kcLoad(p);
   } catch (e) { toast(errText(e), true); if (btn) btn.disabled = false; }
 }
+/** the cues rekordbox keeps for the same recording at another path become this file's draft */
+function kcFromOther(i) {
+  const o = KC.rb && (KC.rb.others || [])[i]; if (!o) return;
+  KC.cues = (o.cues || []).map(c => ({ ...c }));
+  kcChanged();
+  toast(t('keys.other.taken', { n: KC.cues.length }));
+}
 function kcFromRb() { if (!KC.rb || !KC.rb.in_rb) return; KC.cues = (KC.rb.cues || []).map(c => ({ ...c })); kcChanged(); }
 async function kcXml(all) {
   try {
@@ -445,9 +452,18 @@ function kcRender() {
   const fromRb = rb.in_rb && !same && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : '';
   const part = kcPart();
   box.dataset.part = part;
+  // not in rekordbox under this path, but the same recording is there under another one
+  const others = !rb.in_rb && !rb.error ? (rb.others || []) : [];
+  const otherHtml = others.length ? `<section class="card kc-card kc-other">
+      <div class="kc-h"><b>${esc(t('keys.other.title'))}</b><span class="faint kc-hint">${esc(t('keys.other.hint'))}</span></div>
+      ${others.map((o, i) => `<div class="kc-orow"><span class="kc-opath${o.exists ? '' : ' gone'}" title="${esc(o.path)}">${esc(shortPath(o.path))}</span>
+        <span class="faint tnum">${esc(tn('keys.other.cues', o.cues.length))}${o.exists ? '' : ' · ' + esc(t('keys.other.gone'))}</span><span class="spacer"></span>
+        ${o.cues.length ? `<button class="btn btn-sm" data-other="${i}" title="${esc(t('keys.other.takeTip'))}">${esc(t('keys.other.take'))}</button>` : ''}</div>`).join('')}
+    </section>` : '';
   box.innerHTML = `
     <div class="seg kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
       `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
+    ${otherHtml}
     <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
       <div class="kc-pads">${pads}</div>
@@ -508,6 +524,7 @@ function kcRender() {
     const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
   q('[data-mnew]').onclick = e => { e.currentTarget.blur(); kcMemory(); };
   box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => kcPartSet(b.dataset.part); });
+  box.querySelectorAll('[data-other]').forEach(b => { b.onclick = () => kcFromOther(+b.dataset.other); });
   const mm = q('.kc-mlist'); if (mm) {
     mm.onclick = e => {
       const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }

@@ -5095,7 +5095,7 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null;
   /** a memory cue's loop that turns on by itself when the track is loaded (rekordbox's Active Loop; one per track) */ active?: boolean; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
-let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
+let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
 
@@ -5145,7 +5145,10 @@ const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
  *  what rekordbox has (cues, grid, in_rb, error) */
 export function trackOf(data: any): any {
   const p = trackFile(data);
-  const rb = RB_TRACK ? RB_TRACK.info(p) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
+  // the file's tags and length, so rekordbox can name the same recording kept under another path
+  const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
+  const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
+  const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
   return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, rb };
 }
 /** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */

@@ -92,6 +92,9 @@ I18N.add('en', 'keys', {
   },
   tabs: { key: 'Key', cue: 'Grid & cues' },
   parts: { cue: 'Cues & loops', grid: 'Beat grid' },
+  other: { title: 'In rekordbox under another path', hint: 'The same track (title, artist, length) is in rekordbox as another file, so its cues are not this file’s.',
+    cues: { one: '{n} cue', other: '{n} cues' }, gone: 'file missing', take: 'Take these cues', takeTip: 'Use the cues rekordbox has for that copy as this file’s (a draft: save or export it after)',
+    taken: 'Took {n} cues: save them to rekordbox or export XML' },
   zoomTip: 'Waveform zoom: how many seconds show (mouse wheel on the waveform or {k_cue_zoomOut} / {k_cue_zoomIn})',
   wstyle: { label: 'Waveform', tip: 'How the waveform looks, as in rekordbox', '3band': '3 bands', rgb: 'RGB', blue: 'Blue' },
   ninfo: {
