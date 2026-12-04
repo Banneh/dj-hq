@@ -590,6 +590,18 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim, up) {
       d[c * 3] = a; d[c * 3 + 1] = b; d[c * 3 + 2] = h;
     }
     w = { n: cols, d }; from = 0; to = cols;
+  } else if (to - from < cols / 1.5) {
+    // zoomed in, fewer bins than pixels: one column per pixel, eased between neighbouring bins,
+    // so the shape flows instead of standing in wide blocks
+    const d = new Uint8Array(cols * 3), span = to - from, n = w.n, s = w.d;
+    for (let c = 0; c < cols; c++) {
+      const p = from + (c + .5) / cols * span - .5, i = Math.floor(p), t = p - i;
+      const a = Math.min(n - 1, Math.max(0, i)), b = Math.min(n - 1, Math.max(0, i + 1));
+      if (i + 1 < 0 || i >= n) continue;   // before the start / after the end: silence
+      const e = t * t * (3 - 2 * t);
+      for (let k = 0; k < 3; k++) d[c * 3 + k] = s[a * 3 + k] + (s[b * 3 + k] - s[a * 3 + k]) * e;
+    }
+    w = { n: cols, d }; from = 0; to = cols;
   }
   // up: bars stand on the bottom edge (the overview); else they grow both ways from the middle
   const d = w.d, span = to - from, cw = (x1 - x0) / span, mid = up ? H : H / 2, style = kWave(), k2 = up ? 1 : 2;
