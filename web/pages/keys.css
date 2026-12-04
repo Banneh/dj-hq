@@ -177,6 +177,9 @@
 .kp-tabs { display: flex; width: max-content; margin: 10px 0 2px; }
 .kp-tabs button { height: 32px; padding: 0 18px; font-size: 13px; font-weight: 650; }
 .kp-deck.tab-key .kc, .kp-deck.tab-cue .kp-compare { display: none; }
+/* Grid & cues: the deck takes the whole width (the waveform is the work area), the track list goes under it */
+.kp-top:has(.kp-deck.tab-cue) { grid-template-columns: minmax(0, 1fr); }
+.kp-top:has(.kp-deck.tab-cue) .kp-list { contain: none; min-height: 0; max-height: 300px; }
 .kp-deck-wrap[hidden] { display: none !important; }
 
 .kc-check { flex-basis: 100%; margin-top: 4px; }
