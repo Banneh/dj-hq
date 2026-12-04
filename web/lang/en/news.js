@@ -6,6 +6,14 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_3': {
+      i1: '<b>Phrases</b>: Track analysis › Grid & cues has a third part, Phrases. rekordbox’s phrase analysis (Intro, Up, Down, Chorus, Outro, Verse, Bridge) shows as a band under the overview and on the close-up. Drag a phrase’s start on the waveform (it snaps to bars, Shift to beats), right-click a phrase to change its kind, split or merge it, then Save to rekordbox: rekordbox closed, the old analysis file backed up, Undo brings it back.',
+      i2: '<b>Beat check by keyboard</b>: with the beat check open, the hot cue keys (Option+1…8) go to boxes 1–8, with Shift to 9–12.',
+      i3: '<b>Chords on the piano</b>: the dur / moll chord sounds all at once, for as long as you hold it.',
+      i4: '<b>Space</b> plays and pauses anywhere on Track analysis; a click on a beat check box no longer changes the deck’s zoom.',
+      i5: '<b>SoundCloud</b>: you stay signed in without opening Discover first; DJ HQ renews the session itself.',
+      i6: '<b>Rename files</b> no longer counts names with accented letters (ä, ç, ę …) that are already right, and doesn’t show them as clashing with themselves. The AUTO chip of a memory loop fits its row.',
+    },
     '3_7_2': {
       i1: '<b>Track analysis, the close-up</b>: bar numbers sit on one line at the top of the waveform, like on a player; at the bottom each beat of the bar has its chip, the 1 in red.',
       i2: '<b>Cues on the Key tab</b>: the switch is only in the View menu now, the piano bar is tidier.',

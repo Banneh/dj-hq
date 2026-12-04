@@ -539,8 +539,8 @@ biorą twoje wartości.
 #### Grid i cue
 
 Zakładka **Grid i cue** tego samego decku ustawia cue i sprawdza grid,
-tak jak rekordbox, i zapisuje je prosto do rekordboxa. Jej pudełko ma dwie
-części, **Cue i pętle** oraz **Grid**; pętla, skok i kwantyzacja są w decku pod
+tak jak rekordbox, i zapisuje je prosto do rekordboxa. Jej pudełko ma trzy
+części, **Cue i pętle**, **Grid** oraz **Frazy**; pętla, skok i kwantyzacja są w decku pod
 waveformem, a to, co włączone, się podświetla:
 
 - **Hot cue A–H** to osiem padów; pusty ustawia cue tam, gdzie gra utwór
@@ -570,9 +570,19 @@ waveformem, a to, co włączone, się podświetla:
   otwarty; każdy zapis ma swoje Cofnij).
 - Gdy rekordbox ma to samo nagranie pod inną ścieżką (np. kopię zapasową), karta
   pokazuje te ścieżki z ich cue, a **Weź te cue** je przenosi.
+- **Frazy**: analiza fraz rekordboxa (Intro, Up, Down, Chorus, Outro, Verse,
+  Bridge, z nastrojem utworu) jako pasek pod overview i podkolorowanie z nazwami na
+  zbliżeniu, do tego lista z taktami każdej frazy. Fraza może zacząć się takt
+  wcześniej lub później (Shift: beat), w miejscu głowicy, zmienić typ, zostać
+  podzielona na dwie albo połączona z sąsiednią; na waveformie przeciągnij początek
+  frazy (przyciąga do taktów, z Shift do beatów), a prawy klik na frazie daje to
+  samo menu. **Zapisz w rekordboxie** wpisuje je do pliku analizy utworu w
+  rekordboxie (rekordbox zamknięty; stary plik najpierw trafia do
+  `rekordbox-backups/anlz/`, Cofnij go przywraca). rekordbox nie ma edytora fraz,
+  a jego XML fraz nie przenosi; ponowna analiza utworu w rekordboxie je zastąpi.
 
-Nagłówek decku pokazuje całą ścieżkę pliku. Na zakładce Klucz przycisk **Cue** na
-pasku pianina (także w **Widok**) ukrywa cue na jej waveformie.
+Nagłówek decku pokazuje całą ścieżkę pliku. Na zakładce Klucz **Cue** w **Widok**
+ukrywa cue na jej waveformie.
 
 Deck przechodzi przez tę samą listę: poprzedni / następny (Alt+← / Alt+→,
 klawisze multimedialne) i kolejka jako menu (Alt+↑). Filtr listy (wszystkie, bez

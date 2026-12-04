@@ -6,6 +6,14 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_3': {
+      i1: '<b>Frazy</b>: Analiza utworu › Grid i cue ma trzecią część, Frazy. Analiza fraz rekordboxa (Intro, Up, Down, Chorus, Outro, Verse, Bridge) widać jako pasek pod overview i na zbliżeniu. Przeciągnij początek frazy na waveformie (przyciąga do taktów, z Shift do beatów), prawym klikiem zmień typ frazy, podziel ją albo połącz, potem Zapisz w rekordboxie: rekordbox zamknięty, stary plik analizy idzie do kopii, Cofnij go przywraca.',
+      i2: '<b>Kontrola beatów z klawiatury</b>: gdy jest otwarta, klawisze hot cue (Option+1…8) przenoszą do okienek 1–8, z Shift do 9–12.',
+      i3: '<b>Akordy na pianinie</b>: akord dur / moll brzmi cały naraz i tak długo, jak go trzymasz.',
+      i4: '<b>Spacja</b> gra i pauzuje w całej Analizie utworu; kliknięcie okienka kontroli beatów nie zmienia już zoomu decku.',
+      i5: '<b>SoundCloud</b>: jesteś zalogowany bez wcześniejszego wchodzenia na Odkrywaj; DJ HQ sam odnawia sesję.',
+      i6: '<b>Zmiana nazw plików</b> nie liczy już nazw z literami z akcentami (ä, ç, ę …), które są już dobre, i nie pokazuje ich jako kolidujących same ze sobą. Chip AUTO pętli memory mieści się w wierszu.',
+    },
     '3_7_2': {
       i1: '<b>Analiza utworu, zbliżenie</b>: numery taktów stoją w jednej linii u góry waveformu, jak na odtwarzaczu; na dole każdy bit taktu ma swoje pudełko, jedynka na czerwono.',
       i2: '<b>Cue na zakładce Klucz</b>: przełącznik jest teraz tylko w menu Widok, pasek pianina jest czystszy.',

@@ -522,8 +522,8 @@ values.
 #### Grid & cues
 
 The **Grid & cues** tab of the same deck sets cues and checks the beat grid,
-the way rekordbox does, and writes them straight into rekordbox. Its box has two
-parts, **Cues & loops** and **Grid**; the loop, jump and quantize controls sit in
+the way rekordbox does, and writes them straight into rekordbox. Its box has three
+parts, **Cues & loops**, **Grid** and **Phrases**; the loop, jump and quantize controls sit in
 the deck under the waveform, and what is on lights up:
 
 - **Hot cues A–H** are eight pads; an empty one sets a cue where the track plays
@@ -553,9 +553,19 @@ the deck under the waveform, and what is on lights up:
   rekordbox is open; each save keeps its Undo).
 - When rekordbox has the same recording under another path (a backup copy, say),
   a card lists those paths with their cues and **Take these cues** copies them.
+- **Phrases**: rekordbox's phrase analysis (Intro, Up, Down, Chorus, Outro, Verse,
+  Bridge, with the track's mood) as a band under the overview and a tint with names
+  on the close-up, and a list with each phrase's bars. A phrase can start a bar
+  earlier or later (Shift: a beat), at the play head, change its kind, be split in
+  two or merged with its neighbour; on the waveform drag a phrase's start (it snaps
+  to bars, Shift to beats) and right-click a phrase for the same menu. **Save to
+  rekordbox** writes them into rekordbox's analysis file of the track (rekordbox
+  closed; the old file goes to `rekordbox-backups/anlz/` first, Undo brings it
+  back). rekordbox has no phrase editor and its XML carries no phrases; analysing
+  the track again in rekordbox replaces them.
 
-The deck's head shows the file's whole path. On the Key tab, **Cues** on the
-piano bar (also in **View**) hides the cues on its waveform.
+The deck's head shows the file's whole path. On the Key tab, **Cues** in **View**
+hides the cues on its waveform.
 
 The deck goes through the same list: previous / next (Alt+← / Alt+→, the media
 keys) and the queue as a menu (Alt+↑). The list's filter (all, no key, differs
