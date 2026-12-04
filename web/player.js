@@ -6,7 +6,46 @@
    starting SoundCloud unloads the file. The seek line can be clicked or dragged for both.
    Globals: playFile(path, label, sub), togglePlay(), stopPlayer(), playBtn(path, label, sub), plRender(). */
 
-const PLAYER = { audio: null, path: '', label: '', sub: '', since: 0, drag: null, tick: null, ui: {} };
+const PLAYER = { audio: null, path: '', label: '', sub: '', since: 0, drag: null, tick: null, ui: {}, queue: null };
+
+/* ---------- the queue: what previous / next go through for a file ----------
+   A page that plays files from a list hands it over: plSetQueue({ paths, info(p) → {label, sub},
+   open(p) }). open() plays the file the page's own way (Track analysis selects it). The queue stays
+   while what plays is one of its files; a file started from elsewhere ends it. */
+function plSetQueue(q) {
+  PLAYER.queue = q && Array.isArray(q.paths) && q.paths.length ? q : null;
+  plRender();
+}
+/** the queue, when the file in the bar is one of it */
+const plQueue = () => (PLAYER.queue && PLAYER.path && PLAYER.queue.paths.includes(PLAYER.path) ? PLAYER.queue : null);
+/** previous / next in the queue (a file) or on SoundCloud */
+function plStep(d) {
+  if (!PLAYER.path) { if (typeof dcStep === 'function') dcStep(d); return; }
+  const q = plQueue(); if (!q) return;
+  const i = q.paths.indexOf(PLAYER.path), p = q.paths[i + d];
+  if (p) q.open(p);
+}
+/** the queue as a menu over the bar: every file in order, the one playing marked; a click plays it */
+function plQueueMenu() {
+  const q = plQueue(), btn = $('#pl-queue'); if (!q || !btn) return;
+  const i0 = q.paths.indexOf(PLAYER.path), MAX = 600, from = Math.max(0, Math.min(i0 - 100, q.paths.length - MAX));
+  const rows = q.paths.slice(from, from + MAX).map((p, k) => {
+    const n = from + k, f = q.info(p) || {};
+    return `<button class="menu-item pl-qrow${n === i0 ? ' on' : ''}" data-q="${n}"><span class="pl-qn tnum">${n + 1}</span><span class="pl-qt"><b class="trunc">${esc(f.label || p.split(/[\\/]/).pop())}</b>${f.sub ? `<span class="trunc faint">${esc(f.sub)}</span>` : ''}</span></button>`;
+  }).join('');
+  const m = showPopover(btn, `<div class="menu-label">${esc(t('player.queue'))} · ${I18N.num(i0 + 1)} / ${I18N.num(q.paths.length)}</div><div class="pl-qlist">${rows}</div>`, { cls: 'pl-qmenu', align: 'right' });
+  if (!m) return;
+  m.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; closeMenu(); q.open(q.paths[+b.dataset.q]); };
+  const on = m.querySelector('.pl-qrow.on'); if (on) on.scrollIntoView({ block: 'center' });
+}
+/** the system's media keys (and the Now Playing widget) go through the same queue */
+function plMediaKeys() {
+  const ms = navigator.mediaSession; if (!ms) return;
+  try {
+    ms.setActionHandler('previoustrack', plQueue() ? () => plStep(-1) : null);
+    ms.setActionHandler('nexttrack', plQueue() ? () => plStep(1) : null);
+  } catch {}
+}
 
 const PL_PATHS = {
   pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
@@ -58,6 +97,7 @@ function plEnsure() {
       <div class="pl-bar" id="pl-bar" role="slider" ${at('aria-label', 'player.seek')} aria-valuemin="0" ${at('title', 'player.seekHint')}><div class="pl-track"><i id="pl-fill"></i></div><b id="pl-knob"></b></div>
       <span class="pl-time tnum" id="pl-dur">0:00</span>
       <div class="pl-acts" id="pl-acts"></div>
+      <button class="btn btn-ghost btn-sm btn-icon pl-q" id="pl-queue" ${at('title', 'player.queueTip')}>${icon('listMusic')}</button>
       <button class="btn btn-ghost btn-sm btn-icon pl-file" id="pl-mute" title="${esc(t('player.mute'))}">${plIcon('volume')}</button>
       <button class="btn btn-ghost btn-sm btn-icon" id="pl-close" ${at('title', 'common.close')}>${icon('x')}</button>
     </div>`;
@@ -78,8 +118,11 @@ function plEnsure() {
   const isSc = () => !PLAYER.path;
   const blur = fn => e => { e.currentTarget.blur(); fn(); };   // Space stays with the player, not the button
   box.querySelector('#pl-toggle').onclick = blur(() => isSc() ? dcPlayer('toggle') : togglePlay());
-  box.querySelector('#pl-prev').onclick = blur(() => dcStep(-1));
-  box.querySelector('#pl-next').onclick = blur(() => dcStep(1));
+  box.querySelector('#pl-prev').onclick = blur(() => plStep(-1));
+  box.querySelector('#pl-next').onclick = blur(() => plStep(1));
+  box.querySelector('#pl-queue').onclick = () => plQueueMenu();
+  // a right click on the bar shows the queue too
+  box.addEventListener('contextmenu', e => { if (!plQueue() || e.target.closest('input, textarea')) return; e.preventDefault(); plQueueMenu(); });
   box.querySelector('#pl-close').onclick = () => isSc() ? scBarClose() : stopPlayer();
   box.querySelector('#pl-meta').onclick = () => { if (isSc()) go('discover'); };
   box.querySelector('#pl-mute').onclick = () => { a.muted = !a.muted; plMute(); };
@@ -145,6 +188,13 @@ function plRender() {
   plEnsure();
   const put = (k, v, fn) => { if (PLAYER.ui[k] !== v) { PLAYER.ui[k] = v; fn(v); } };
   put('src', m.src, v => { box.dataset.src = v; });
+  const q = m.src === 'file' ? plQueue() : null, qi = q ? q.paths.indexOf(PLAYER.path) : -1;
+  put('queue', q ? `${qi}/${q.paths.length}` : '', v => {
+    box.dataset.queue = v ? '1' : '';
+    $('#pl-prev').disabled = !!q && qi <= 0; $('#pl-next').disabled = !!q && qi >= q.paths.length - 1;
+    if (!q) { $('#pl-prev').disabled = $('#pl-next').disabled = false; }
+    plMediaKeys();
+  });
   put('toggle', m.loading ? 'load' : m.playing ? 'pause' : 'play', v => {
     const b = $('#pl-toggle');
     b.innerHTML = v === 'load' ? '<span class="spin"></span>' : v === 'pause' ? plIcon('pause') : icon('play');
@@ -173,6 +223,7 @@ function playFile(filePath, label, sub) {
   const a = plEnsure();
   if (PLAYER.path === filePath) return togglePlay();
   if (typeof scYield === 'function') scYield();   // one thing plays at a time: SoundCloud pauses and hands the bar over
+  if (PLAYER.queue && !PLAYER.queue.paths.includes(filePath)) PLAYER.queue = null;   // started from elsewhere
   PLAYER.path = filePath; PLAYER.label = label || filePath.split(/[\\/]/).pop(); PLAYER.sub = sub || '';
   PLAYER.since = Date.now();
   a.src = '/api/file?path=' + encodeURIComponent(filePath);
@@ -219,6 +270,17 @@ function plSync() {
     el.title = t(on ? 'common.pause' : 'player.preview');
   });
 }
+/* the queue's keys, on every page: Alt+← / Alt+→ previous / next track, Alt+↑ the queue */
+document.addEventListener('keydown', e => {
+  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing || $('#player').hidden) return;
+  const k = e.key; if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'ArrowUp') return;
+  const el = document.activeElement, tag = (el && el.tagName) || '';
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
+  if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
+  if (k === 'ArrowUp') { if (!plQueue()) return; e.preventDefault(); plQueueMenu(); return; }
+  if (PLAYER.path && !plQueue()) return;
+  e.preventDefault(); e.stopPropagation(); plStep(k === 'ArrowLeft' ? -1 : 1);
+}, true);
 /* keys for a file in the bar: Space plays / pauses, ← → jump 10 s (SoundCloud's keys are in pages/discover.js) */
 document.addEventListener('keydown', e => {
   const seek = e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0;

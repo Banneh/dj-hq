@@ -134,6 +134,10 @@ PAGES.keys = {
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
     const xs = KEYS.files.filter(f => kMatches(f, q) && kState(f, KSTATE));
     KP.order = xs.map(f => f.path);
+    // the bottom player goes through the same list: previous / next, its queue menu, Alt+← / Alt+→
+    const byPath = new Map(xs.map(f => [f.path, f]));
+    plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); return f ? { label: f.base, sub: (f.disp || '').split('/').slice(0, -1).join('/') } : null; },
+      open: p => { kpSelect(p); const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); } });
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
     return `<div class="kp-top">

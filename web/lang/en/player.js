@@ -1,8 +1,10 @@
 /* DJ HQ strings: player, English (the source). Owner: job A. */
 I18N.add('en', 'player', {
   preview: 'Preview',
-  prev: 'Previous track (P)',
-  next: 'Next track (N)',
+  prev: 'Previous track (Alt+←)',
+  next: 'Next track (Alt+→)',
+  queue: 'Queue',
+  queueTip: 'Play queue (Alt+↑ or right-click the bar)',
   toggle: 'Play / pause (Space)',
   playSpace: 'Play (Space)',
   pauseSpace: 'Pause (Space)',

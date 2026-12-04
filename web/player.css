@@ -33,7 +33,17 @@
 .pl-bar:hover:not(.off) .pl-track, .pl-bar.dragging .pl-track { height: 6px; margin-top: -3px; border-radius: 3px; }
 .pl-bar.dragging .pl-track i, .pl-bar.dragging b { transition: opacity .12s, transform .12s; }
 /* what each source has: previous / next and a link to Discover for SoundCloud, mute for a file */
-.player[data-src="file"] .pl-sc, .player[data-src="sc"] .pl-file { display: none; }
+.player[data-src="file"]:not([data-queue="1"]) .pl-sc, .player[data-src="sc"] .pl-file, .player:not([data-queue="1"]) .pl-q { display: none; }
+/* the queue as a menu over the bar */
+.pl-qmenu { width: 360px; padding: 4px; }
+.pl-qlist { max-height: min(60vh, 460px); overflow-y: auto; }
+.pl-qrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.pl-qrow .pl-qn { min-width: 2.4em; text-align: right; color: var(--text-3); font-size: 11px; }
+.pl-qt { display: flex; flex-direction: column; min-width: 0; }
+.pl-qt b { font-weight: 600; }
+.pl-qt .faint { font-size: 11px; }
+.pl-qrow.on { background: var(--accent-soft); }
+.pl-qrow.on .pl-qn { color: var(--accent); font-weight: 700; }
 .player[data-src="sc"] .pl-meta { cursor: pointer; }
 .player[data-src="sc"] .pl-meta:hover .pl-title > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
 

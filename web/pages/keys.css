@@ -150,6 +150,7 @@
 .kc-pad i:hover { color: var(--red, #d33); }
 .kc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 5px; }
 .kc-grp { display: inline-flex; align-items: center; gap: 3px; }
+.kc-jv { min-width: 9.5em; font-size: 12px; }
 .kc-v { min-width: 2.2em; text-align: center; font: 700 12.5px var(--font); }
 .kc .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .kc-sel select { height: 30px; font-size: 12px; padding-top: 0; padding-bottom: 0; min-width: 7.5em; }
@@ -193,7 +194,8 @@
 .kp-deck.tab-key .kc, .kp-deck.tab-cue .kp-compare { display: none; }
 /* Grid & cues: the deck takes the whole width (the waveform is the work area), the track list goes under it */
 .kp-top:has(.kp-deck.tab-cue) { grid-template-columns: minmax(0, 1fr); }
-.kp-top:has(.kp-deck.tab-cue) .kp-list { contain: none; min-height: 0; max-height: 300px; }
+/* … and without the track list: tracks change with the player (↑ ↓ here, the bar's ⏮ ⏭, Alt+← / Alt+→) and its queue (Alt+↑) */
+.kp-top:has(.kp-deck.tab-cue) .kp-list { display: none; }
 .kp-deck-wrap[hidden] { display: none !important; }
 
 .kc-check { flex-basis: 100%; margin-top: 4px; }

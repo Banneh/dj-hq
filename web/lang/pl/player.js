@@ -1,8 +1,10 @@
 /* DJ HQ strings: player, Polish. Owner: job A. */
 I18N.add('pl', 'player', {
   preview: 'Odsłuchaj',
-  prev: 'Poprzedni utwór (P)',
-  next: 'Następny utwór (N)',
+  prev: 'Poprzedni utwór (Alt+←)',
+  next: 'Następny utwór (Alt+→)',
+  queue: 'Kolejka',
+  queueTip: 'Kolejka odtwarzania (Alt+↑ albo prawy klik na pasku)',
   toggle: 'Odtwórz / pauza (Spacja)',
   playSpace: 'Odtwórz (Spacja)',
   pauseSpace: 'Pauza (Spacja)',
