@@ -57,10 +57,11 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 2. `npm version X --no-git-tag-version --ignore-scripts` (package.json + package-lock.json).
 3. README.md + README.pl.md.
 4. `npm run build && npm run test:match`.
-5. Commit "Version X: …"; when the user approves, fast-forward `main`.
+5. Commit "Version X: …", then ALWAYS fast-forward `main` to it and push `main` BEFORE tagging.
 6. `git tag vX && git push origin vX` → .github/workflows/release.yml builds mac arm64/x64 dmg, AppImage,
    exe and publishes. `gh run watch`, then `gh release view vX`.
-7. Update the website (../dj-hq-site, EN `index.html` + PL `pl/index.html`), push it. Patch (x.y.Z): only
+7. Update the website (../dj-hq-site, EN `index.html` + PL `pl/index.html`); push it only AFTER the
+   release build has finished and its files are on the release. Patch (x.y.Z): only
    What's new (`<section class="new">`: `<span class="v">` + `<div class="news">` items). Minor/major: ASK
    the user what becomes new site content (chapter, screenshots, specs). Private addon changes never go
    on the site. Screenshots only from the synthetic sample home (scripts/sample-home.js).
