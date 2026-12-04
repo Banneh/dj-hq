@@ -114,6 +114,7 @@ function kStateOpen(anchor) {
   const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
   const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.show'))}">${kStates().map(opt).join('')}</div>`, { cls: 'co-inpop ka-showpop' });
   if (!m) return;
+  m.style.width = anchor.offsetWidth + 'px'; m.style.minWidth = '0'; m.style.left = anchor.getBoundingClientRect().left + 'px';   // as wide as the button, under it
   m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { KSTATE = b.dataset.k; closeMenu(); render(); });
   const on = m.querySelector('.checked') || m.querySelector('[data-k]'); if (on) on.focus();
 }
@@ -150,7 +151,7 @@ PAGES.keys = {
     const rows = xs.slice(0, 600).map(kRow).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
     const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
-    const chips = `<div class="ka-bar"><button class="co-in ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox"><span class="lbl">${esc(t('keys.list.show'))}</span><span class="nm">${esc(t('keys.state.' + KSTATE))}</span>${KSTATE === 'all' ? '' : `<span class="n">${counts[KSTATE]}</span>`}${icon('chevronDown')}</button><span class="ka-cnt faint tnum">${esc(tn('keys.list.nTracks', xs.length))}</span></div>`;
+    const chips = `<button class="ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + t('keys.state.' + KSTATE) + ', ' + counts[KSTATE])}"><i class="led"></i><span class="nm">${esc(t('keys.state.' + KSTATE))}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
     K_COUNTS = counts;
     const note = KEYS.rb && KEYS.rb.on ? '' : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
     return `<div class="ka">
