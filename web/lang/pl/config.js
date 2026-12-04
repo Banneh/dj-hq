@@ -1,6 +1,6 @@
 /* DJ HQ strings: config, Polish. Owner: job D. */
 I18N.add('pl', 'config', {
-  cardTitle: 'Przenoszenie i kopia konfiguracji',
+  cardTitle: 'Kopia konfiguracji',
   cardText: 'Zapisz playlisty, dopasowania, zmienione nazwy i ustawienia w jednym pliku, a potem wczytaj go na innym komputerze, na komputerze z Windows albo znowu tutaj. Pliki muzyczne, zachowane oryginały i logowanie do SoundCloud nie trafiają do pliku.',
   exportBtn: 'Eksportuj konfigurację…',
   importBtn: 'Importuj konfigurację…',

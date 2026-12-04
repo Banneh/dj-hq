@@ -52,7 +52,7 @@ I18N.add('pl', 'settings', {
 
   // the Watched downloads folder card
   inbox: {
-    title: 'Obserwowany folder pobranych',
+    title: 'Pobieranie',
     text: 'DJ HQ obserwuje ten folder i wyszukuje w nim świeżo pobrane pliki, które pasują do utworów z playlisty.',
     resetHint: 'Wróć do {dir}',
     reset: 'Użyj domyślnego folderu',

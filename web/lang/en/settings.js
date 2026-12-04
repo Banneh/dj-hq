@@ -52,7 +52,7 @@ I18N.add('en', 'settings', {
 
   // the Watched downloads folder card
   inbox: {
-    title: 'Watched downloads folder',
+    title: 'Downloads',
     text: 'DJ HQ watches this folder for fresh downloads that match a track in the playlist.',
     resetHint: 'Back to {dir}',
     reset: 'Use the default folder',

@@ -799,7 +799,7 @@ has it; only the "new" marks are per playlist.
 
 ### Moving to another computer, or a backup
 
-**Settings > Move or back up your setup > Export configuration…** saves one
+**Settings > Back up your setup > Export configuration…** saves one
 file, `DJ HQ config <date>.djhq.json`, with everything DJ HQ knows about your
 playlists and your collection: each playlist's SoundCloud link and track list, its matches (by hand
 and automatic), the names you edited, Have / Missing / not available marks,

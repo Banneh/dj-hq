@@ -1,7 +1,7 @@
 /* DJ HQ strings: config, English (the source). Owner: job D.
    Export configuration / Import configuration (pages/config.js) and the server's config codes (src/config.ts). */
 I18N.add('en', 'config', {
-  cardTitle: 'Move or back up your setup',
+  cardTitle: 'Back up your setup',
   cardText: 'Save your playlists, matches, edits and settings to one file, and load it on another computer, on the Windows PC, or here again. The music files, the backed-up originals and the SoundCloud sign-in are not in the file.',
   exportBtn: 'Export configuration…',
   importBtn: 'Import configuration…',

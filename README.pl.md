@@ -831,7 +831,7 @@ nowości każda playlista ma własne.
 
 ### Inny komputer albo kopia zapasowa
 
-**Ustawienia > Przenoszenie i kopia konfiguracji > Eksportuj konfigurację…**
+**Ustawienia > Kopia konfiguracji > Eksportuj konfigurację…**
 zapisuje jeden plik, `DJ HQ config <date>.djhq.json`, ze wszystkim, co DJ HQ
 wie o twoich playlistach i kolekcji: link SoundCloud i listę utworów każdej playlisty,
 jej dopasowania (ręczne i automatyczne), edytowane nazwy, oznaczenia Mam / Brak
