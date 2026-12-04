@@ -463,6 +463,7 @@ function kcRender() {
   box.innerHTML = `
     <div class="seg kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
       `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
+    <div class="card kc-box">
     ${otherHtml}
     <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
@@ -514,6 +515,7 @@ function kcRender() {
       <i class="kc-dot" aria-hidden="true"></i><span class="kc-state">${esc(say)}${lit === 'xml' ? ` <a href="#" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}</span>
       <span class="spacer"></span>
       ${fromRb}${more ? btn[more](false) : ''}${lit ? btn[lit](true) : ''}
+    </div>
     </div>`;
   const q = s => box.querySelector(s);
   q('.kc-pads').onclick = e => {

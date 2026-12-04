@@ -281,7 +281,7 @@ function kpBuild() {
     </div>
     <div class="kp-cuebar" id="kp-cuebar"></div>`;
   const el = document.createElement('div');
-  el.className = 'kp-keytab';
+  el.className = 'kp-keytab card';
   el.innerHTML = `
     <section class="kp-compare" id="kp-compare" aria-label="${esc(t('keys.cmp.label'))}"></section>
     <section class="card kp-case" aria-label="${esc(t('keys.piano.label'))}">
