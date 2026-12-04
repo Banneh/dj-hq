@@ -3,9 +3,10 @@
    (a piano for the note letters, then a list of actions).
 
    A key is a combo string: 'Ctrl+Alt+Shift+Meta+KeyL' (the modifiers it has, in that order, then the
-   physical key, KeyboardEvent.code), so Alt+L is the same key on every OS and keyboard layout. An
-   action's own key takes Alt (Option) and Shift only: Cmd / Ctrl stay the system's. What a key shows
-   is the letter the layout puts on it.
+   physical key, KeyboardEvent.code), so Alt+L is the same key on every OS and keyboard layout. Any
+   modifier may be in a key, Cmd and Ctrl too, except the combos the app's menu and text editing
+   need (KB_SYSTEM: Cmd+Q, Cmd+C …, with Ctrl off a Mac). What a key shows is the letter the
+   layout puts on it.
 
    Hot cues A–H and the memory cue have a delete modifier each (type 'mod', e.g. 'Shift' or
    'Ctrl+Alt'; any of Ctrl, Alt, Shift, Cmd): held with the cue's key it deletes (hot.0 = 1 and
@@ -69,6 +70,16 @@ const KB_DEF = [
 /* keys that stay as they are, and no shortcut may take: SoundCloud's own previous / next on Discover (Shift+← →) */
 const KB_FIXED = [{ k: 'Shift+ArrowLeft', ctx: 'dc', what: 'sc' }, { k: 'Shift+ArrowRight', ctx: 'dc', what: 'sc' }];
 const KB_MOD_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+/* what stays the app's and the system's, with Cmd on a Mac and Ctrl elsewhere: quit, close, undo /
+   redo, cut / copy / paste / select all, Cmd+Tab, Cmd+Space, Cmd+`. The menu's other keys (Cmd+M
+   minimise, Cmd+H hide, Cmd+R reload, zoom, full screen, developer tools) may be taken: main.ts
+   then stops registering that menu item's key (kbTell sends `taken`) */
+const KB_SYSTEM = ['KeyQ', 'KeyW', 'KeyZ', 'KeyY', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'Tab', 'Space', 'Backquote'];
+/** a key the menu or the system keeps (any key with the primary modifier and only Shift / Alt more) */
+function kbSystem(c) {
+  const p = c.split('+'), code = p.pop(), prim = /Mac/i.test(navigator.platform || '') ? 'Meta' : 'Ctrl';
+  return p.includes(prim) && KB_SYSTEM.includes(code);
+}
 const KB_BY_ID = Object.fromEntries(KB_DEF.map(d => [d.id, d]));
 const KB_MODS = new Set(['ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn', 'OSLeft', 'OSRight']);
 const KB = { map: null, layout: null };
@@ -185,7 +196,7 @@ function kbConflict(map, id) {
 function kbRefuse(d, c) {
   if (!c || c === 'Escape' || /\+Escape$/.test(c)) return 'none';
   // a note: a letter, digit or punctuation key, on its own
-  if (/^(Ctrl|Meta)\+|\+(Ctrl|Meta)\+/.test(c)) return 'cmd';
+  if (kbSystem(c)) return 'system';
   if (d.g === 'note' && !/^(Key[A-Z]|Digit\d|Semicolon|Quote|Comma|Period|Slash|Backslash|Backquote|BracketLeft|BracketRight|Minus|Equal|IntlBackslash)$/.test(c)) return 'noteKey';
   const f = KB_FIXED.find(x => x.k === c && kbOverlap(x.ctx, d.ctx));
   return f ? 'fixed.' + f.what : '';
@@ -199,6 +210,8 @@ function kbSet(id, c, ask) {
   const map = Object.assign({}, KB.map, { [id]: c });
   // a delete modifier the key already holds deletes nothing (Shift+1 with Shift)
   const self = m => kbDerived(m).find(x => KB_BY_ID[x.of] && x.c === m[x.of]);
+  const sys = kbDerived(map).find(x => kbSystem(x.c));
+  if (sys) return { system: sys };
   const clash = kbConflict(map, id);
   if (!clash) { const s = self(map); if (s) return { same: s }; kbSave(map); return {}; }
   const [a, b] = clash;
@@ -235,7 +248,7 @@ const kbChanged = () => KB_DEF.filter(d => kbGet(d.id) !== d.k);
 /** the SoundCloud page learns Discover's keys (at start and after a change) */
 function kbTell() {
   if (typeof APP === 'object' && APP && APP.sc)
-    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos() }) }).catch(() => {});
+    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => x.c).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
 }
 
 /* ---------- the editor (Settings › Keyboard shortcuts) ---------- */
@@ -280,6 +293,7 @@ function kbCapture(e) {
 function kbApply(id, c) {
   const r = kbSet(id, c, true);
   if (r.ask) { KBE.ask = Object.assign({ id }, r.ask); KBE.msg = ''; return kbRender(); }
+  if (r.system) { KBE.msg = t('shortcuts.why.systemDel', { key: kbComboText(r.system.c), what: kbLabel(r.system.id) }); return kbRender(); }
   if (r.same) { KBE.msg = t('shortcuts.why.same', { key: kbComboText(r.same.c), what: kbLabel(r.same.id) }); return kbRender(); }
   if (r.clash) {
     const [a, b] = r.clash;

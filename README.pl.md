@@ -730,7 +730,11 @@ i aktualizacje.
 **Skróty klawiszowe.** **Zmień skróty…** otwiera wszystkie klawisze, które
 możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, Discover
 oraz pianino i cue w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy,
-sam albo z Shift lub Alt; Esc anuluje. Na górze jest pianino z literą na każdym
+sam albo z dowolnymi z: Shift, Alt / Option, Ctrl, Cmd (np. Cmd+→ dla beat jump);
+odrzucone są tylko klawisze, bez których aplikacja i system się nie obejdą (Cmd+Q,
+Cmd+W, Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; na Windows i Linuksie
+z Ctrl). Klawisz z menu, który zajmiesz (Cmd+M minimalizuj, Cmd+H ukryj, Cmd+R
+przeładuj, powiększenie, pełny ekran), robi wtedy Twój skrót. Esc anuluje. Na górze jest pianino z literą na każdym
 klawiszu: kliknij klawisz pianina i naciśnij literę, która ma go grać. Klawisz,
 który ma już inna akcja, zamienia się z nią po potwierdzeniu (małe okno mówi,
 która akcja go teraz ma i jaki klawisz dostanie w zamian), a taki, którego nie

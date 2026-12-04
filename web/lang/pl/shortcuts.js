@@ -4,7 +4,7 @@ I18N.add('pl', 'shortcuts', {
   text: 'Ustaw własne klawisze odtwarzacza, Discover, pianina i cue oraz litery, którymi grasz na pianinie.',
   open: 'Zmień skróty…',
   nChanged: { one: 'Zmieniony {n} klawisz', few: 'Zmienione {n} klawisze', many: 'Zmienionych {n} klawiszy' },
-  sub: 'Kliknij klawisz, a potem naciśnij nowy: sam albo z <b>Shift</b> lub <b>Alt</b>. <b>Esc</b> anuluje. Klawisz, który ma już inna akcja, zamieni się z nią.',
+  sub: 'Kliknij klawisz, a potem naciśnij nowy: sam albo z dowolnymi z: <b>Shift</b>, <b>Alt</b>, <b>Ctrl</b>, <b>Cmd</b>. <b>Esc</b> anuluje. Klawisz, który ma już inna akcja, zamieni się z nią.',
   space: 'Spacja',
   press: 'Naciśnij klawisz…',
   clickTip: 'Kliknij, potem naciśnij nowy klawisz',
@@ -16,7 +16,8 @@ I18N.add('pl', 'shortcuts', {
   note: 'Nuta {note}',
   noteHint: 'Litery, którymi grasz na pianinie w Analizie utworu. Kliknij klawisz pianina, a potem naciśnij jego nową literę.',
   why: {
-    cmd: 'Cmd i Ctrl mogą być tylko w modyfikatorze usuwania: sam klawisz akcji jest bez nich, sam albo z Shift lub Alt.',
+    systemDel: '„{what}” byłby {key}, a ten klawisz zajmuje menu aplikacji albo system. Wybierz inny modyfikator albo klawisz.',
+    system: '{key} zajmuje menu aplikacji albo system (zakończ, zamknij, kopiuj, wklej, cofnij …). Wybierz inny klawisz.',
     modEmpty: 'Modyfikator usuwania musi mieć przynajmniej jeden z: Ctrl, Option / Alt, Shift, Cmd.',
     same: '{key} to ten sam klawisz, więc niczego by nie usuwał: wybierz modyfikator, którego klawisz jeszcze nie ma.',
     clash: '{key} byłby jednocześnie „{a}” i „{b}”. Najpierw zmień jedno z nich.',

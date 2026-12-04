@@ -42,11 +42,27 @@ function uiLang(): Lang {
 
 /** The application menu in the app's language (Electron's default one is English only):
  *  role items with our own labels, rebuilt when Settings → Language changes. */
-let menuLang: Lang | null = null;
+let menuLang: Lang | null = null, menuFreed = "";
+/** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say):
+ *  their accelerator is not registered, so the key reaches the page */
+let freedRoles = new Set<string>();
+const MENU_KEYS: Record<string, string[]> = {
+  KeyH: ["hide", "hideOthers"], KeyM: ["minimize"], KeyR: ["reload"], KeyI: ["toggleDevTools"],
+  Digit0: ["resetZoom"], Equal: ["zoomIn"], Minus: ["zoomOut"], KeyF: ["togglefullscreen"],
+};
+function freeMenuKeys(combos: string[]) {
+  const prim = process.platform === "darwin" ? "Meta" : "Ctrl", roles = new Set<string>();
+  for (const c of combos) {
+    const p = c.split("+"), code = p.pop() || "";
+    if (p.includes(prim)) for (const r of MENU_KEYS[code] || []) roles.add(r);
+  }
+  freedRoles = roles;
+  buildMenu();
+}
 function buildMenu() {
-  const lang = uiLang();
-  if (lang === menuLang) return;
-  menuLang = lang;
+  const lang = uiLang(), freed = [...freedRoles].sort().join(",");
+  if (lang === menuLang && freed === menuFreed) return;
+  menuLang = lang; menuFreed = freed;
   const m = (key: Parameters<typeof mt>[1]) => mt(lang, key);
   const mac = process.platform === "darwin";
   const tpl: Electron.MenuItemConstructorOptions[] = [
@@ -72,6 +88,13 @@ function buildMenu() {
               : [{ role: "close", label: m("menu.close") }] as Electron.MenuItemConstructorOptions[]),
     ] },
   ];
+  const free = (items: Electron.MenuItemConstructorOptions[]) => {
+    for (const it of items) {
+      if (it.role && freedRoles.has(it.role)) it.registerAccelerator = false;
+      if (Array.isArray(it.submenu)) free(it.submenu as Electron.MenuItemConstructorOptions[]);
+    }
+  };
+  free(tpl);
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 
@@ -382,8 +405,8 @@ const SC_KEYS_JS = () => `(() => {
   ${scKeysSetJs()}
   if (window.__djhqKeys) return; window.__djhqKeys = true;
   document.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.metaKey || e.ctrlKey || !e.code) return;
-    const combo = (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + e.code;
+    if (e.isComposing || !e.code) return;
+    const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
     if (!window.__djhqKeySet.has(combo)) return;
     const el = document.activeElement, tag = el ? el.tagName : '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
@@ -472,7 +495,7 @@ const sc: ScView = {
     if (win && scView && scShown) { win.contentView.removeChildView(scView); scShown = false; }
   },
   setBounds(rect: ScRect) { if (scView && scShown) { scView.setBounds(rect); scFit(scView, rect.width); } },
-  setKeys(keys: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); },
+  setKeys(keys: string[], taken: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); freeMenuKeys(taken); },
   navigate(url: string, play?: boolean) { scGo(scEnsure(), url, play); },
   back() { const h = scView?.webContents.navigationHistory; if (h && h.canGoBack()) h.goBack(); },
   async player(action: string, n?: number) {

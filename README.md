@@ -705,7 +705,11 @@ and updates.
 **Keyboard shortcuts.** **Change shortcuts…** opens every key you can change:
 the player and its queue, search and the Guide, Discover, and the piano and the
 cues on Track analysis. Click a key, then press the new one, on its own or with
-Shift or Alt; Esc cancels. At the top is a piano with a letter on each key:
+any of Shift, Alt / Option, Ctrl and Cmd (e.g. Cmd+→ for a beat jump); only the
+keys the app and the system can't do without (Cmd+Q, Cmd+W, Cmd+C, Cmd+V, Cmd+X,
+Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; Ctrl on Windows and Linux) are refused. A menu
+key you take (Cmd+M minimise, Cmd+H hide, Cmd+R reload, zoom, full screen) then
+does your shortcut instead. Esc cancels. At the top is a piano with a letter on each key:
 click a key of the piano and press the letter that should play it. A key that
 another action already has swaps with it once you confirm (a small window says
 which action has it now and which key it gets instead), and a key that would

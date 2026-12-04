@@ -4,7 +4,7 @@ I18N.add('en', 'shortcuts', {
   text: 'Choose your own keys for the player, Discover, the piano and the cues, and the letters the piano plays.',
   open: 'Change shortcuts…',
   nChanged: { one: '{n} key changed', other: '{n} keys changed' },
-  sub: 'Click a key, then press the new one: on its own or with <b>Shift</b> or <b>Alt</b>. <b>Esc</b> cancels. A key another action already has swaps with it.',
+  sub: 'Click a key, then press the new one: on its own or with any of <b>Shift</b>, <b>Alt</b>, <b>Ctrl</b> and <b>Cmd</b>. <b>Esc</b> cancels. A key another action already has swaps with it.',
   space: 'Space',
   press: 'Press a key…',
   clickTip: 'Click, then press the new key',
@@ -16,7 +16,8 @@ I18N.add('en', 'shortcuts', {
   note: 'Note {note}',
   noteHint: 'The letters that play the piano on Track analysis. Click a key of the piano, then press its new letter.',
   why: {
-    cmd: 'Cmd and Ctrl go only into a delete modifier: a key itself is on its own, with Shift or with Alt.',
+    systemDel: '“{what}” would be {key}, which the app’s menu or the system keeps. Pick another modifier or key.',
+    system: '{key} is kept by the app’s menu or the system (quit, close, copy, paste, undo …). Pick another key.',
     modEmpty: 'A delete modifier needs at least one of Ctrl, Option / Alt, Shift and Cmd.',
     same: '{key} would be that key itself, so it couldn’t delete anything: pick a modifier the key doesn’t hold.',
     clash: '{key} would be both “{a}” and “{b}”. Change one of them first.',
