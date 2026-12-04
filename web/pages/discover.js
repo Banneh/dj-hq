@@ -436,7 +436,13 @@ async function dcPoll() {
   try {
     const s = await scPost('status');
     // answers can overtake each other: only the newest one asked for counts, and none from before the last play
-    if (s && s.available && epoch === (DC.epoch || 0) && seq >= (DC.pollDone || 0)) { DC.pollDone = seq; SC = s; DC.posAt = Date.now(); }
+    if (s && s.available && epoch === (DC.epoch || 0) && seq >= (DC.pollDone || 0)) {
+      const who = x => x.signed_in ? String((x.me && x.me.id) || 'yes') : '';
+      const changed = who(SC) !== who(s);
+      DC.pollDone = seq; SC = s; DC.posAt = Date.now();
+      // signed in or out (or as someone else): the other pages that show it (Settings, Likes) draw again
+      if (changed && PAGE !== 'discover') render();
+    }
   } catch {}
   dcRenderBar();
 }
