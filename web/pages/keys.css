@@ -359,3 +359,10 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-cuebar .kc-jv { min-width: 0; padding: 0 2px; }
 .kp-cuebar .kc-sel select { height: 26px; font-size: 12px; padding-top: 0; padding-bottom: 0; }
 .kp-cuebar .kc-link { font-size: 12px; }
+/* the deck's cue bar: what is on lights up (the loop playing, quantize on, loop = jump) */
+.kp-cuebar .btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.kp-cuebar .btn.on .ic { color: inherit; }
+.kp-cuebar .kc-grp:has(.btn.on), .kp-cuebar .kc-link:has(input:checked) {
+  border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.kp-cuebar .kc-grp:has(.btn.on) .kc-gl, .kp-cuebar .kc-link:has(input:checked) span { color: var(--accent-text); }
+.kp-cuebar .kc-grp, .kp-cuebar .btn { transition: background-color .12s, border-color .12s, box-shadow .12s, color .12s; }
