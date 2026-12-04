@@ -83,7 +83,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 
 .kp-wave { position: relative; background: #0d0d10; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
 .kp-dwrap { position: relative; }
-.kp-detail { width: 100%; height: clamp(120px, 18vh, 240px); display: block; cursor: grab; border-bottom: 1px solid #222; }
+.kp-detail { width: 100%; height: clamp(120px, 18vh, 240px); display: block; cursor: grab; border-bottom: 1px solid rgba(255, 255, 255, .2); }
 .kp-detail:active { cursor: grabbing; }
 .kp-over { width: 100%; height: 56px; display: block; cursor: pointer; }
 .kp-wave-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 13px; pointer-events: none; }
