@@ -149,20 +149,26 @@ async function scCookieToken(): Promise<string | null> {
   if (!live.length) return null;
   return live.sort((a, b) => scTokenExp(b) - scTokenExp(a))[0];
 }
-/** SoundCloud's token lives a day, its cookie a year: after a day without a soundcloud.com page
- *  the cookie holds a dead token, and every call with it answers 401 (shown as signed out on
- *  Settings, Likes, everywhere) until a page has loaded and renewed it. So an expired token
- *  makes the hidden view load a page (only when it has none: a page it already shows is left
- *  alone, it may be playing) and waits for the new one. One wait at a time; a wait that got
- *  nothing is not repeated for a minute. */
+/** Whether the session can still be renewed: SoundCloud's lasting sign-in is the refresh token
+ *  (half a year); the page trades it for a new oauth_token when it loads. */
+async function scCanRenew(): Promise<boolean> {
+  const c = await session.fromPartition(SC_PARTITION).cookies.get({ name: "oauth_refresh_token", domain: "soundcloud.com" }).catch(() => []);
+  return c.some((x) => !!x.value);
+}
+/** SoundCloud's token lives a day, its cookie a year, and SoundCloud may drop the cookie
+ *  altogether, keeping only the refresh token: after a day without a soundcloud.com page there
+ *  is a dead token or none, and every call answers 401 or is never made (shown as signed out on
+ *  Settings, Likes, everywhere) until a page has loaded and renewed it. So an expired or missing
+ *  token (with a refresh token left) makes the hidden view load a page (only when it has none: a
+ *  page it already shows is left alone, it may be playing) and waits for the new one. One wait at
+ *  a time; a wait that got nothing is not repeated for a minute. */
 const SC_RENEW_MS = 20000;
 let scRenewing: Promise<string | null> | null = null;
 let scRenewFailedAt = 0;
 async function scFreshToken(): Promise<string | null> {
   const tok = await scCookieToken();
-  if (!tok) return null;
-  const exp = scTokenExp(tok);
-  if (!exp || exp > Date.now() / 1000 + 60) return tok;
+  if (tok) { const exp = scTokenExp(tok); if (!exp || exp > Date.now() / 1000 + 60) return tok; }
+  else if (!(await scCanRenew())) return null;   // signed out: nothing to renew
   if (Date.now() - scRenewFailedAt < 60000) return tok;
   return scRenewing ||= (async () => {
     try {
