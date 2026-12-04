@@ -174,9 +174,8 @@ PAGES.settings = {
     const config = typeof cfSettingsCard === 'function' ? cfSettingsCard() : '';  // pages/config.js: export / import
     const rekordbox = stRbxCard();
 
-    // a group: its name, then its cards in one box, divided by lines
-    const group = (key, ...cards) => `<h3 class="st-group" id="st-sec-${key}">${esc(t('settings.group.' + key))}</h3>${
-      cards.join('').trim() ? `<div class="st-box">${cards.join('')}</div>` : ''}`;
+    // a group: one box, its name on top, its cards under it, divided by lines
+    const group = (key, ...cards) => `<div class="st-box"><h3 class="st-group" id="st-sec-${key}">${esc(t('settings.group.' + key))}</h3>${cards.join('')}</div>`;
     // the sections' index: sticky on the left from 1100 px, a row of segments above the cards below that
     const toc = stTocHtml('');
     return `<div class="st-layout">${toc}<div class="st-list">
@@ -255,7 +254,7 @@ function stJump(k) {
   const h = $('#st-sec-' + k);
   if (!h) return;
   stTocLock();
-  stScrollTo(h, 4);
+  stScrollTo(h.closest('.st-box') || h, 8);
   const first = document.querySelector(`.st-sub button[data-card]`) && h.nextElementSibling && h.nextElementSibling.id;
   stTocMark(k, first || '');
 }
@@ -264,6 +263,13 @@ function stTocMark(k, card) {
   if (card !== undefined) ST_CARD = card;
   document.querySelectorAll('.st-toc button[data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === k));
   document.querySelectorAll('.st-sub button').forEach(b => b.classList.toggle('on', b.dataset.card === ST_CARD));
+  // the index follows the page: the lit entry is kept in view inside it (the index scrolls, the page does not)
+  const nav = $('.st-layout > .st-toc'), lit = nav && (nav.querySelector('.st-sub button.on') || nav.querySelector('button[data-sec].on'));
+  if (lit) {
+    // the lit entry in the middle: at the top of the page the index is at its start, at the bottom at its end
+    const nr = nav.getBoundingClientRect(), r = lit.getBoundingClientRect();
+    nav.scrollTop += (r.top + r.height / 2) - (nr.top + nr.height / 2);
+  }
 }
 /** light the section being read while the page scrolls (one listener, for good) */
 function stTocWatch() {

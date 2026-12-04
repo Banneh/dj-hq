@@ -212,3 +212,11 @@
 /* the index: group names as dark as the entries (bold, small caps), entries a step lighter */
 .st-layout > .st-toc > button[data-sec] { color: var(--text); }
 .st-toc .st-sub button { color: var(--text-2); }
+
+/* the group's name is the box's head: dark, above a divider */
+.st-box > .st-group { margin: 0; padding: 14px 18px 12px; font: 700 11.5px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--text); border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.st-box > .st-group + .card { border-top: 0; }
+.st-list { gap: 18px; }
+/* the index: its own scroll, never taller than the window */
+.st-layout > .st-toc { max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.st-box > .st-group { opacity: 1; background: var(--surface-2); }
