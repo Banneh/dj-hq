@@ -263,11 +263,7 @@ function kpBuild() {
   deck.innerHTML = `
     <div class="kp-head" id="kp-head"></div>
     <div class="kp-wave" id="kp-wave-box">
-      <div class="kp-dwrap"><canvas id="kp-detail" class="kp-detail" aria-hidden="true"></canvas>
-        <div class="kp-wtools">
-          <button class="kp-wbtn" id="kp-view" aria-haspopup="menu" title="${esc(t('keys.view.tip'))}">${icon('sliders')}${esc(t('keys.view.label'))}</button>
-          <span class="kp-wbtn kp-zoom" title="${esc(t('keys.zoomTip'))}"><button id="kp-zout" aria-label="${esc(t('keys.zoomOut'))}">−</button><span class="tnum" id="kp-zv">12 s</span><button id="kp-zin" aria-label="${esc(t('keys.zoomIn'))}">+</button></span>
-        </div></div>
+      <div class="kp-dwrap"><canvas id="kp-detail" class="kp-detail" aria-hidden="true"></canvas></div>
       <canvas id="kp-over" class="kp-over" role="slider" aria-label="${esc(t('player.seek'))}"></canvas>
       <div class="kp-wave-msg faint" id="kp-wave-msg"></div>
     </div>
@@ -278,6 +274,10 @@ function kpBuild() {
       <span class="kp-readout tnum" title="${esc(t('keys.readoutTip'))}"><b id="kp-bar"></b><span id="kp-time">0:00 / 0:00</span></span>
       <span class="spacer"></span>
       <span class="kp-thint faint">${esc(t('keys.waveHint'))}</span>
+      <span class="kp-wtools">
+        <button class="kp-wbtn" id="kp-view" aria-haspopup="menu" title="${esc(t('keys.view.tip'))}">${icon('sliders')}${esc(t('keys.view.label'))}</button>
+        <span class="kp-wbtn kp-zoom" title="${esc(t('keys.zoomTip'))}"><button id="kp-zout" aria-label="${esc(t('keys.zoomOut'))}">−</button><span class="tnum" id="kp-zv">12 s</span><button id="kp-zin" aria-label="${esc(t('keys.zoomIn'))}">+</button></span>
+      </span>
     </div>`;
   const el = document.createElement('div');
   el.className = 'kp-keytab';
@@ -620,6 +620,14 @@ function kpBars(ctx, w, from, to, x0, x1, H, dim, up) {
   }
   ctx.globalAlpha = 1;
 }
+/** a loop on a waveform: a light tint, solid edges and a bar along the top (the beat tags keep the bottom), so it shows
+ *  on the bright orange bars as well as on the dark background */
+function kpLoopBox(ctx, x, w, h, col, dpr, thin) {
+  const e = Math.max(1, Math.round((thin ? 1 : 2) * dpr)), bar = Math.round((thin ? 3 : 5) * dpr);
+  ctx.fillStyle = col + '30'; ctx.fillRect(x, 0, w, h);
+  ctx.fillStyle = col; ctx.fillRect(x, 0, w, bar);
+  ctx.fillRect(Math.round(x), 0, e, h); ctx.fillRect(Math.round(x + w) - e, 0, e, h);
+}
 /** the overview's breathing room, in CSS pixels: the track sits inside it, not on the edges */
 const KP_OVER_PAD = { x: 12, top: 8, bottom: 6 };
 function kpDraw() {
@@ -640,16 +648,23 @@ function kpDraw() {
   // overview: played part dimmed, the play head, the loop
   kpBars(oc, w, 0, w.n, 0, W, H, false, true);
   oc.fillStyle = 'rgba(0,0,0,.45)'; oc.fillRect(0, 0, px, H);
-  if (KP.loop) { oc.fillStyle = 'rgba(255,115,20,.28)'; oc.fillRect(W * KP.loop.from / dur, 0, W * KP.loop.len / dur, H); }
+  if (KP.loop) kpLoopBox(oc, W * KP.loop.from / dur, Math.max(2, W * KP.loop.len / dur), H, '#ffc21a', window.devicePixelRatio || 1, true);
   oc.fillStyle = '#ff7314'; oc.fillRect(Math.round(px) - 1, 0, 2, H);
   // close-up: 12 s around the play head
   const Z = KP.zoom || 12, DW = det.width, DH = det.height, win = Z / dur * w.n;
   const fine = Z <= KP_FINE_AT && KP.fine && KP.fine.d && KP.fine.path === KP.wavePath ? KP.fine : null;
-  if (fine) kpBars(dc, fine, (at * 1000 - Z * 500) / fine.step, (at * 1000 + Z * 500) / fine.step, 0, DW, DH, false);
-  else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, DH, false);
+  // the bars keep clear of the edges: a little room on top, and with the grid shown a band at the
+  // bottom for the beat tags (kcDraw draws them DH - tag - 2), so the tags never sit on the waveform
+  const tags = typeof kcGrid === 'function' && KC.path === KSEL && !!kcGrid();
+  const tagH = Math.max(11, Math.min(15, DH * .1)) * 1.35 + 2;
+  const DT = Math.round(6 * dpr), DB = tags ? Math.round(tagH + 4 * dpr) : Math.round(6 * dpr), BH = Math.max(1, DH - DT - DB);
+  dc.save(); dc.translate(0, DT);
+  if (fine) kpBars(dc, fine, (at * 1000 - Z * 500) / fine.step, (at * 1000 + Z * 500) / fine.step, 0, DW, BH, false);
+  else kpBars(dc, w, col - win / 2, col + win / 2, 0, DW, BH, false);
+  dc.restore();
   if (typeof kcDraw === 'function') kcDraw(oc, W, H, dc, DW, DH, at * 1000, Z * 1000, dur * 1000);
   oc.setTransform(1, 0, 0, 1, 0, 0);
-  if (KP.loop) { const lx = DW / 2 + (KP.loop.from - at) / Z * DW; dc.fillStyle = 'rgba(255,115,20,.22)'; dc.fillRect(lx, 0, KP.loop.len / Z * DW, DH); }
+  if (KP.loop) kpLoopBox(dc, DW / 2 + (KP.loop.from - at) / Z * DW, KP.loop.len / Z * DW, DH, '#ffc21a', dpr);
   dc.fillStyle = 'rgba(0,0,0,.35)'; dc.fillRect(0, 0, DW / 2, DH);
   dc.fillStyle = '#ff7314'; dc.fillRect(Math.round(DW / 2) - 1, 0, 2, DH);
   const s = kq('#kp-time');

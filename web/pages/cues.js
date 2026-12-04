@@ -658,20 +658,24 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
       b = kcBeatAt(b.ms + b.len + 1);
     }
   }
-  const mark = (ctx, px, h, col, label, top) => {
-    ctx.fillStyle = col; ctx.fillRect(Math.round(px), 0, 2, h);
-    if (label) { const s = Math.max(12, h * .16); ctx.fillRect(Math.round(px), top ? 0 : h - s, s, s);
-      ctx.fillStyle = '#000'; ctx.font = `700 ${Math.round(s * .72)}px system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.fillText(label, Math.round(px) + s * .22, (top ? 0 : h - s) + s / 2 + 1); }
-    else { ctx.beginPath(); ctx.moveTo(px - 5, 0); ctx.lineTo(px + 7, 0); ctx.lineTo(px + 1, 8); ctx.fill(); }
+  const dpr = window.devicePixelRatio || 1;
+  // size: the letter's square in CSS pixels (a hot cue), else a small triangle (a memory cue)
+  const mark = (ctx, px, h, col, label, size) => {
+    const lw = Math.max(1, Math.round((size < 14 ? 1 : 2) * dpr));
+    ctx.fillStyle = col; ctx.fillRect(Math.round(px), 0, lw, h);
+    if (label) { const s = Math.round(size * dpr); ctx.fillRect(Math.round(px), 0, s, s);
+      ctx.fillStyle = '#000'; ctx.font = `800 ${Math.round(s * .7)}px system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.fillText(label, Math.round(px) + s / 2, s / 2 + dpr * .5); ctx.textAlign = 'start'; }
+    else { const t = (size < 14 ? 4 : 6) * dpr; ctx.beginPath(); ctx.moveTo(px - t, 0); ctx.lineTo(px + t + lw, 0); ctx.lineTo(px + lw / 2, t * 1.3); ctx.fill(); }
   };
   for (const c of KC.cues) {
     const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
     if (c.out) {
-      dc.fillStyle = col + '33'; dc.fillRect(x(c.ms), 0, (c.out - c.ms) / span * DW, DH);
-      oc.fillStyle = col + '44'; oc.fillRect(W * c.ms / durMs, 0, Math.max(1, W * (c.out - c.ms) / durMs), H);
+      kpLoopBox(dc, x(c.ms), (c.out - c.ms) / span * DW, DH, col, dpr);
+      kpLoopBox(oc, W * c.ms / durMs, Math.max(2, W * (c.out - c.ms) / durMs), H, col, dpr, true);
     }
-    const px = x(c.ms); if (px >= -20 && px <= DW + 20) mark(dc, px, DH, col, lab, true);
-    mark(oc, W * c.ms / durMs, H, col, lab ? '' : '', false);
+    const px = x(c.ms); if (px >= -40 && px <= DW + 40) mark(dc, px, DH, col, lab, 17);
+    mark(oc, W * c.ms / durMs, H, col, lab, 11);
   }
 }
 

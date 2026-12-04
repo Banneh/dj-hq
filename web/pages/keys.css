@@ -88,22 +88,23 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-over { width: 100%; height: 56px; display: block; cursor: pointer; }
 .kp-wave-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 13px; pointer-events: none; }
 .kp-wave-msg:empty { display: none; }
-.kp-wtools { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; z-index: 2; }
-.kp-wbtn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.14); background: rgba(13,13,16,.78); color: #ddd; font: 600 11.5px var(--font); cursor: pointer; backdrop-filter: blur(4px); }
-.kp-wbtn:hover { color: #fff; border-color: rgba(255,255,255,.3); }
+.kp-wtools { display: flex; gap: 6px; flex: none; }
+.kp-wbtn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text-2); font: 600 12px var(--font); cursor: pointer; }
+.kp-wbtn:hover { color: var(--text); border-color: var(--text-3); }
 .kp-wbtn .ic { width: 13px; height: 13px; }
 .kp-zoom { padding: 0 2px; gap: 0; cursor: default; }
 .kp-zoom button { width: 22px; height: 22px; border: 0; background: none; color: inherit; font: 700 14px var(--font); cursor: pointer; border-radius: 4px; }
-.kp-zoom button:hover { background: rgba(255,255,255,.12); }
+.kp-zoom button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .kp-zoom span { min-width: 3.4em; text-align: center; font-family: var(--mono); }
 
-.kp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 6px; }
+.kp-transport { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
+.kp-transport > :not(.kp-thint):not(.spacer) { flex: none; }
 .kp-transport .kp-play { width: 40px; height: 40px; border-radius: 50%; }
 .kp-transport .kp-play .ic { width: 20px; height: 20px; }
 .kp-readout { display: inline-flex; align-items: baseline; gap: 10px; margin-left: 6px; font: 500 13px var(--mono); color: var(--text-2); }
 .kp-readout b { font-weight: 700; color: var(--text); letter-spacing: .02em; }
 .kp-readout b:empty { display: none; }
-.kp-thint { font-size: 11.5px; }
+.kp-thint { font-size: 11.5px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1250px) { .kp-thint { display: none; } }
 /* a short window: the deck folds to a slim close-up so the work under it keeps room */
 @media (max-height: 650px) {
@@ -246,16 +247,18 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-ninfo p { margin: 10px 0 0; }
 
 /* ---------- Grid & cues tab (pages/cues.js) ---------- */
-.kc { display: flex; flex-direction: column; gap: 12px; }
+.kc { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
 .kc:empty { display: none; }
 .kc-card { padding: 10px 14px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 8px; }
 .kc-h { display: flex; align-items: center; gap: 8px; font: 700 11px var(--font); text-transform: uppercase; letter-spacing: .06em; min-width: 0; }
 .kc-h .faint { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.kc-h > b, .kc-h > .tnum { white-space: nowrap; flex: none; }
 .kc-hint { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .kc-h .btn { text-transform: none; letter-spacing: 0; }
 .kc-h kbd, .kc-pkey { font: 500 10.5px var(--mono); color: var(--text-3); }
 .kc-pads { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
-@media (max-width: 1150px) { .kc-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 900px) { .kc-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 460px) { .kc-pads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kc-pad { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; height: 48px; padding: 0 8px 0 10px; border-radius: 9px;
   border: 1px solid var(--line-2); border-left: 4px solid var(--c); background: var(--surface-2); color: var(--text-3); cursor: pointer; font: 600 11.5px var(--font); text-align: left; }
 .kc-pad b { font-size: 15px; color: var(--text-2); }
