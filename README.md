@@ -531,6 +531,8 @@ the way rekordbox does, and writes them straight into rekordbox:
   it turns on by itself when the track loads.
 - **Loop**, **jump** (beat jump 1 beat to 32 bars, Shift+← / Shift+→, the length with
   Shift+↑ / Shift+↓) and **quantize** are labelled groups and snap to the grid.
+  Tick **Loop = jump** and the loop and the beat jump share one length (a quarter
+  beat to 32 bars): changing either changes both, a playing loop at once.
 - **Grid**: the card shows the tempo and where the grid comes from, with the
   metronome; **Correct the grid** opens the tools. rekordbox's own beat grid (read from its analysis files) with bar
   numbers on every "1". Zoom in down to a tenth of a second, and the **beat

@@ -177,15 +177,15 @@ PAGES.settings = {
     return `<div class="st-layout">${toc}<div class="st-list">
       ${group('collection')}${collection}${downloads}${addonCollection}${aiff}${keys}${backups}
       ${group('playlist')}${playlist}
-      ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}
-      ${group('app')}${refresh}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${about}${accessCard}</div></div>`;
+      ${group('app')}${refresh}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${about}${accessCard}
+      ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}${config}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
   after: () => { stAiffResume(); stTocWatch(); },
 };
 
 /* ---------- the sections' index ---------- */
-const ST_SECTIONS = ['collection', 'playlist', 'integrations', 'app'];
+const ST_SECTIONS = ['collection', 'playlist', 'app', 'integrations'];
 const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('settings.toc'))}">${ST_SECTIONS.map(k =>
   `<button class="${ST_SEC === k ? 'on' : ''}" data-sec="${k}" onclick="stJump('${k}')">${esc(t('settings.group.' + k))}</button>`).join('')}</nav>`;
 let ST_SEC = 'collection', ST_TOC_ON = false;

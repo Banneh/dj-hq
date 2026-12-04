@@ -177,6 +177,8 @@ I18N.add('en', 'keys', {
     memNoneBefore: 'No memory cue at the play head or before it.',
     memNone: 'No memory cues yet. Add one where the track plays.',
     loopCue: 'loop',
+    jfrac: '{n} beat',
+    link: 'Loop = jump', linkTip: 'One length for the loop and the beat jump: changing either changes both',
     gLoop: 'Loop', gJump: 'Jump', gQuant: 'Quantize',
     loopLess: 'Shorter loop ({k_cue_loopLess})', loopMore: 'Longer loop ({k_cue_loopMore})',
     on: 'On', off: 'Off',

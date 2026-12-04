@@ -548,6 +548,8 @@ tak jak rekordbox, i zapisuje je prosto do rekordboxa:
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
 - **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
   Shift+↑ / Shift+↓) i **kwantyzacja** to opisane grupy i trzymają się gridu.
+  Po zaznaczeniu **Pętla = skok** pętla i beat jump mają jedną długość (od 1/4
+  beatu do 32 taktów): zmiana jednej zmienia obie, grająca pętla od razu.
 - **Grid**: karta pokazuje tempo i skąd jest grid, z metronomem; **Popraw grid**
   otwiera narzędzia. Grid samego rekordboxa (z jego plików analizy) z numerami taktów na
   każdym „1”. Zbliżenie do dziesiątej części sekundy, a pasek **kontroli

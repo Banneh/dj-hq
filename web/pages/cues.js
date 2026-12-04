@@ -23,10 +23,15 @@ function kcColor(c) {
 /** beat jump sizes in beats: 1–32 beats, then 16 and 32 bars (4 and 8 bars are 16 and 32 beats) */
 const KC_JUMPS = [1, 2, 4, 8, 16, 32, 64, 128];
 const KC_LOOPS = [.25, .5, 1, 2, 4, 8, 16, 32];
-const KC_QRES = [.25, .5, 1, 4];   // a quarter beat, half a beat, a beat, a bar
+const KC_QRES = [.25, .5, 1, 4];
+/** "loop = jump": one length for both, a quarter beat up to 32 bars (localStorage djhq.keys.loopjump) */
+const KC_LINKED = [.25, .5, 1, 2, 4, 8, 16, 32, 64, 128];
+const kcLinked = () => { try { return localStorage.getItem('djhq.keys.loopjump') === '1'; } catch { return false; } };
+const kcJumps = () => KC.link ? KC_LINKED : KC_JUMPS;
+const kcLoops = () => KC.link ? KC_LINKED : KC_LOOPS;   // a quarter beat, half a beat, a beat, a bar
 /** KC: the open file's cue state. quant / qres / jump / loopBeats are remembered for the session. */
 const KC = { path: null, cues: [], rb: null, hand: null, auto: null, loading: false, saved: '[]',
-  quant: true, qres: 1, jump: (() => { try { const v = +localStorage.getItem('djhq.keys.jump'); return KC_JUMPS.includes(v) ? v : 4; } catch { return 4; } })(), loopBeats: 4, timer: null, grid: false, drag: false, metro: false, taps: [], next: 0 };
+  quant: true, qres: 1, jump: (() => { try { const v = +localStorage.getItem('djhq.keys.jump'); return (kcLinked() ? KC_LINKED : KC_JUMPS).includes(v) ? v : 4; } catch { return 4; } })(), link: kcLinked(), loopBeats: 4, timer: null, grid: false, drag: false, metro: false, taps: [], next: 0 };
 
 /* ---------- the grid ---------- */
 /** the grid used: rekordbox's beats, a hand-set one, or DJ HQ's guess; null when none yet */
@@ -204,12 +209,23 @@ function kcJump(dir) {
   plSeekTo(to / 1000); kpDraw();
 }
 function kcJumpSize(d) {
-  const i = KC_JUMPS.indexOf(KC.jump); KC.jump = KC_JUMPS[Math.max(0, Math.min(KC_JUMPS.length - 1, (i < 0 ? 2 : i) + d))];
-  try { localStorage.setItem('djhq.keys.jump', String(KC.jump)); } catch {}
+  const L = kcJumps(), i = L.indexOf(KC.jump);
+  kcSetJump(L[Math.max(0, Math.min(L.length - 1, (i < 0 ? L.indexOf(4) : i) + d))]);
+  if (KC.link) return kcSetLoop(KC.jump);
   kcRender();
 }
+function kcSetJump(n) { KC.jump = n; try { localStorage.setItem('djhq.keys.jump', String(n)); } catch {} }
+/** "loop = jump" on or off: on, the loop takes the jump's length; off, each goes back to its own steps */
+function kcLinkSet(on) {
+  KC.link = on;
+  try { localStorage.setItem('djhq.keys.loopjump', on ? '1' : '0'); } catch {}
+  if (on) return kcSetLoop(KC.jump);
+  const near = (L, v) => L.reduce((a, b) => Math.abs(Math.log2(b / v)) < Math.abs(Math.log2(a / v)) ? b : a);
+  kcSetJump(near(KC_JUMPS, KC.jump));
+  if (!KC_LOOPS.includes(KC.loopBeats)) kcSetLoop(near(KC_LOOPS, KC.loopBeats)); else kcRender();
+}
 /** a jump size in words: beats, with bars beside from 4 beats on; past 32 beats bars only */
-const kcJumpText = n => n > 32 ? tn('keys.cue.jbars', n / 4) : tn('keys.cue.jbeats', n) + (n >= 4 ? ' · ' + tn('keys.cue.jbars', n / 4) : '');
+const kcJumpText = n => n < 1 ? t('keys.cue.jfrac', { n: kcLen(n) }) : n > 32 ? tn('keys.cue.jbars', n / 4) : tn('keys.cue.jbeats', n) + (n >= 4 ? ' · ' + tn('keys.cue.jbars', n / 4) : '');
 /** a loop of KC.loopBeats beats from the (quantized) play head; again: off */
 function kcLoop() {
   const a = kpAudio(); if (!a) { if (KSEL) kpToggle(); return; }
@@ -219,7 +235,14 @@ function kcLoop() {
   kpDeck(); kcRender(); kpDraw();
 }
 function kcLoopSize(d) {
-  const i = KC_LOOPS.indexOf(KC.loopBeats); KC.loopBeats = KC_LOOPS[Math.max(0, Math.min(KC_LOOPS.length - 1, i + d))];
+  const L = kcLoops(), i = L.indexOf(KC.loopBeats);
+  const n = L[Math.max(0, Math.min(L.length - 1, (i < 0 ? L.indexOf(4) : i) + d))];
+  if (KC.link) kcSetJump(n);
+  kcSetLoop(n);
+}
+/** the loop's length in beats; a loop that plays now takes it at once */
+function kcSetLoop(n) {
+  KC.loopBeats = n;
   if (KP.loop && kcGrid()) {
     const from = KP.loop.from * 1000; KP.loop.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; KP.loop.beats = KC.loopBeats;
     // a shorter loop now behind the play head: the play head goes to the same place in the new loop
@@ -420,14 +443,15 @@ function kcRender() {
     </section>
     <section class="card kc-card">
       <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length}</span><span class="spacer"></span>
-        <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} <kbd>Alt+M</kbd></button></div>
+        <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} ${kbKbd('cue.memory')}</button></div>
       ${mems ? `<div class="kc-mlist">${mems}</div>` : `<p class="faint kc-mnone">${esc(t('keys.cue.memNone'))}</p>`}
     </section>
     <section class="card kc-card kc-ctl">
       <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
-        <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}">−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}">+</button></div>
+        <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}"${KC.loopBeats === kcLoops()[0] ? ' disabled' : ''}>−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}"${KC.loopBeats === kcLoops()[kcLoops().length - 1] ? ' disabled' : ''}>+</button></div>
       <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJump'))}</span>
-        <button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === KC_JUMPS[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === KC_JUMPS[KC_JUMPS.length - 1] ? ' disabled' : ''}>+</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></div>
+        <button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === kcJumps()[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === kcJumps()[kcJumps().length - 1] ? ' disabled' : ''}>+</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></div>
+      <label class="kc-grp kc-link" title="${esc(t('keys.cue.linkTip'))}"><input type="checkbox" id="kc-link"${KC.link ? ' checked' : ''}>${icon('link')}<span>${esc(t('keys.cue.link'))}</span></label>
       <div class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><span class="kc-gl">${esc(t('keys.cue.gQuant'))}</span>
         <button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q" aria-pressed="${!!KC.quant}">${esc(t(KC.quant ? 'keys.cue.on' : 'keys.cue.off'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></div>
     </section>
@@ -487,6 +511,7 @@ function kcRender() {
   q('#kc-lh').onclick = () => kcLoopSize(-1); q('#kc-ld').onclick = () => kcLoopSize(1);
   q('#kc-jb').onclick = () => kcJump(-1); q('#kc-jf').onclick = () => kcJump(1);
   q('[id="kc-js-"]').onclick = () => kcJumpSize(-1); q('[id="kc-js+"]').onclick = () => kcJumpSize(1);
+  q('#kc-link').onchange = e => { e.target.blur(); kcLinkSet(e.target.checked); };
   q('#kc-q').onclick = () => { KC.quant = !KC.quant; kcRender(); };
   q('#kc-qres').onchange = e => { KC.qres = +e.target.value; e.target.blur(); };
   q('#kc-gridb').onclick = () => { KC.grid = !KC.grid; kcRender(); };
