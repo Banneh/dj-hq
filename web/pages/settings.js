@@ -185,7 +185,7 @@ PAGES.settings = {
       ${group('integrations')}${addonIntegrations}${rekordbox}${account}${links}${bandcamp}${doAll}
       ${group('app')}${appearance}${language}${typeof kbSettingsCard === 'function' ? kbSettingsCard() : ''}${config}${about}${accessCard}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; stRbxLoad(); },
+  onShow: () => { ST_SEC = 'collection'; ST_PAD = 0; stRbxLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
@@ -210,6 +210,9 @@ function stTocSubs() {
     const ic = el.querySelector('.card-icon svg');
     subs[grp].push({ id: el.id, label: h.textContent.trim(), ic: ic ? ic.outerHTML : '' });
   }
+  if (ST_PAD) list.style.paddingBottom = ST_PAD + 'px';   // the room a click made stays across a redraw
+  // a click must not leave focus on the entry: a later key (Shift) would draw the focus ring
+  nav.onmousedown = e => { if (e.target.closest('button')) e.preventDefault(); };
   for (const k of ST_SECTIONS) {
     const b = nav.querySelector(`button[data-sec="${k}"]`); if (!b || !(subs[k] || []).length) continue;
     const box = document.createElement('div');
@@ -219,21 +222,30 @@ function stTocSubs() {
     b.after(box);
   }
 }
-function stJumpCard(id, k) {
-  const el = document.getElementById(id), body = $('#page-body');
+/** Scroll so `el` sits at the top of the page; for the last cards, empty room is added under the
+ *  list first (ST_PAD, kept until the page is left), so they can get there too. */
+let ST_PAD = 0;
+function stScrollTo(el, gap) {
+  const body = $('#page-body'), list = $('.st-list');
   if (!el || !body) return;
+  const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - gap;
+  const short = top - (body.scrollHeight - body.clientHeight);
+  if (short > 0 && list) { ST_PAD += Math.ceil(short); list.style.paddingBottom = ST_PAD + 'px'; }
+  body.scrollTo({ top, behavior: 'smooth' });
+}
+function stJumpCard(id, k) {
   stTocLock();
-  body.scrollTo({ top: el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8, behavior: 'smooth' });
+  stScrollTo(document.getElementById(id), 8);
   stTocMark(k, id);
 }
 /** a click in the index says what is read: the scroll it starts does not light another entry */
-let ST_TOC_LOCK = 0, ST_TOC_CLICKED = false;
-function stTocLock() { clearTimeout(ST_TOC_LOCK); ST_TOC_CLICKED = true; ST_TOC_LOCK = setTimeout(() => { ST_TOC_LOCK = 0; }, 1200); }
+let ST_TOC_LOCK = 0;
+function stTocLock() { clearTimeout(ST_TOC_LOCK); ST_TOC_LOCK = setTimeout(() => { ST_TOC_LOCK = 0; }, 1200); }
 function stJump(k) {
-  const h = $('#st-sec-' + k), body = $('#page-body');
-  if (!h || !body) return;
+  const h = $('#st-sec-' + k);
+  if (!h) return;
   stTocLock();
-  body.scrollTo({ top: h.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 4, behavior: 'smooth' });
+  stScrollTo(h, 4);
   const first = document.querySelector(`.st-sub button[data-card]`) && h.nextElementSibling && h.nextElementSibling.id;
   stTocMark(k, first || '');
 }
@@ -248,8 +260,6 @@ function stTocWatch() {
   if (ST_TOC_ON) return;
   const body = $('#page-body'); if (!body) return;
   ST_TOC_ON = true;
-  // scrolling by hand (wheel, keys, touch, the scroll bar) ends a click's hold on the index
-  for (const ev of ['wheel', 'keydown', 'touchstart', 'mousedown']) body.addEventListener(ev, () => { ST_TOC_CLICKED = false; }, { passive: true });
   body.addEventListener('scroll', () => {
     if (PAGE !== 'settings' || ST_TOC_LOCK) return;
     const top = body.getBoundingClientRect().top + 90;
@@ -257,11 +267,10 @@ function stTocWatch() {
     for (const k of ST_SECTIONS) { const h = $('#st-sec-' + k); if (h && h.getBoundingClientRect().top <= top) cur = k; }
     let card = '';
     for (const c of document.querySelectorAll('.st-list > .st-anchor')) { if (c.getBoundingClientRect().top <= top) card = c.id; }
-    // at the very bottom the last cards can't reach the top: scrolled there by hand, the last card
-    // lights; after a click in the index the card clicked stays lit
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) {
-      if (ST_TOC_CLICKED && ST_CARD) { card = ST_CARD; cur = ST_SEC; }
-      else { cur = ST_SECTIONS[ST_SECTIONS.length - 1]; const all = document.querySelectorAll('.st-list > .st-anchor'); if (all.length) card = all[all.length - 1].id; }
+    // scrolled to the very bottom by hand (no room added by a click), the last card can't reach the top: it lights
+    if (!ST_PAD && body.scrollTop + body.clientHeight >= body.scrollHeight - 4) {
+      cur = ST_SECTIONS[ST_SECTIONS.length - 1];
+      const all = document.querySelectorAll('.st-list > .st-anchor'); if (all.length) card = all[all.length - 1].id;
     }
     if (cur !== ST_SEC || card !== ST_CARD) stTocMark(cur, card);
   }, { passive: true });
