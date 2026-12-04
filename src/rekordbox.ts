@@ -415,7 +415,7 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
 // ---------------- cues (Track analysis) ----------------
 
 /** a cue as DJ HQ keeps it: a hot cue (slot 0–7 = A–H) or a memory cue; a loop has `out` */
-export interface Cue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; color?: string; rb_color?: [number, number] | null; }
+export interface Cue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string; color?: string; rb_color?: [number, number] | null; active?: boolean; }
 /** djmdCue.Kind of hot cues A–H (4 is not used by rekordbox); memory cues are 0 */
 const HOT_KIND = [1, 2, 3, 5, 6, 7, 8, 9];
 /** rekordbox counts positions in frames of 1/150 s besides milliseconds */
@@ -445,7 +445,7 @@ function toCue(r: any): Cue | null {
   const k = Number(r.Kind), out = Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null;
   const rb_color: [number, number] = [r.Color == null ? -1 : Number(r.Color), r.ColorTableIndex == null ? 0 : Number(r.ColorTableIndex)];
   const hex = core.RB_PALETTE[rb_color[1]], color = hex ? { color: hex } : {};
-  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color, ...color };
+  if (k === 0) return { kind: "memory", ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color, ...color, ...(out && Number(r.ActiveLoop) === 1 ? { active: true } : {}) };
   const slot = HOT_KIND.indexOf(k);
   return slot < 0 ? null : { kind: "hot", slot, ms: Number(r.InMsec), out, comment: r.Comment || "", rb_color, ...color };
 }
@@ -485,7 +485,8 @@ export function trackInfo(p: string): { in_rb: boolean; cues: Cue[]; grid: { ms:
  *  rb_db_* from openDb. */
 /** what a write changed, for an exact Undo: the rows it deleted (every column, as they were),
  *  the IDs it inserted, and the colours it changed in place */
-export interface CueUndo { content: string; deleted: any[]; inserted: string[]; recolored: { id: string; from: [any, any]; to: [number, number] }[] }
+export interface CueUndo { content: string; deleted: any[]; inserted: string[]; recolored: { id: string; from: [any, any]; to: [number, number] }[];
+  /** memory loops whose "turns on by itself" (ActiveLoop) was changed in place */ reactive?: { id: string; from: any; to: number }[] }
 
 /** a cue as rekordbox stores it, for matching a row: kind, in, out (-1: no loop), comment */
 const rowKey = (kind: number, ms: number, out: number | null, comment: string) => `${kind}|${ms}|${out && out > ms ? out : -1}|${comment}`;
@@ -515,7 +516,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
         if (!db.prepare("SELECT 1 FROM djmdCue WHERE ID = ?").get(id)) return id;
       }
     };
-    const undo: CueUndo = { content: cid, deleted: [], inserted: [], recolored: [] };
+    const undo: CueUndo = { content: cid, deleted: [], inserted: [], recolored: [], reactive: [] };
+    const activeOf = (q: Cue) => (q.kind === "memory" && q.active && q.out ? 1 : 0);
     // pair each wanted cue with a row that already holds it
     const free = rows.filter((r) => Number(r.Kind) === 0 || HOT_KIND.includes(Number(r.Kind)));
     const keep = new Set<any>(), plan: { q: Cue; kind: number; ms: number; out: number | null; row: any }[] = [];
@@ -545,7 +547,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
       return colors.get(kind)!;
     };
     const work = plan.filter((x) => !x.row).length + gone.length
-      + plan.filter((x) => x.row && x.q.color && core.rbColorIndex(x.q.color) !== Number(x.row.ColorTableIndex ?? 0)).length;
+      + plan.filter((x) => x.row && x.q.color && core.rbColorIndex(x.q.color) !== Number(x.row.ColorTableIndex ?? 0)).length
+      + plan.filter((x) => x.row && x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)).length;
     if (!work) return { before, backup, undo: null };
     db.transaction(() => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
@@ -556,9 +559,14 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
         OutMpegFrame, OutMpegAbs, Kind, Color, ColorTableIndex, ActiveLoop, Comment, BeatLoopSize, CueMicrosec,
         InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, rb_data_status, rb_local_data_status, rb_local_deleted,
         rb_local_synced, usn, rb_local_usn, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, ?, ?, 0, ?, 0, 0, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
       for (const x of plan) {
         if (x.row) {
+          if (x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)) {
+            undo.reactive!.push({ id: String(x.row.ID), from: x.row.ActiveLoop, to: activeOf(x.q) });
+            db.prepare("UPDATE djmdCue SET ActiveLoop = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
+              .run(activeOf(x.q), usn, now, String(x.row.ID));
+          }
           if (!x.q.color) continue;
           const to = colourOf(x.q, x.kind);
           if (to[1] === Number(x.row.ColorTableIndex ?? 0)) continue;
@@ -569,7 +577,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
         }
         const col = colourOf(x.q, x.kind), id = freeId();
         undo.inserted.push(id);
-        ins.run(id, cid, x.ms, frames(x.ms), x.out ?? -1, x.out ? frames(x.out) : 0, x.kind, col[0], col[1], x.q.comment || "",
+        ins.run(id, cid, x.ms, frames(x.ms), x.out ?? -1, x.out ? frames(x.out) : 0, x.kind, col[0], col[1], activeOf(x.q), x.q.comment || "",
           String(c.UUID || ""), uuid4(), usn, now, now);
       }
       touch(db, cid, usn, now);
@@ -601,6 +609,8 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
     for (const id of u.inserted) { const r = one(id); if (!mine(r) || Number(r.rb_local_deleted)) throw changed(); }
     for (const r of u.deleted) if (one(String(r.ID))) throw changed();
     for (const x of u.recolored) { const r = one(x.id); if (!mine(r) || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
+    const reactive = Array.isArray(u.reactive) ? u.reactive : [];
+    for (const x of reactive) { const r = one(x.id); if (!mine(r) || (Number(r.ActiveLoop) === 1 ? 1 : 0) !== x.to) throw changed(); }
     // only columns the table has now (a later rekordbox may have dropped one)
     const cols0 = new Set((db.prepare("SELECT name FROM pragma_table_info('djmdCue')").all() as any[]).map((c) => c.name));
     db.transaction(() => {
@@ -616,6 +626,9 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
       for (const x of u.recolored)
         db.prepare("UPDATE djmdCue SET Color = ?, ColorTableIndex = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
           .run(x.from[0], x.from[1], usn, now, x.id);
+      for (const x of reactive)
+        db.prepare("UPDATE djmdCue SET ActiveLoop = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
+          .run(x.from, usn, now, x.id);
       touch(db, u.content, usn, now);
     })();
   } finally { try { db.close(); } catch { /* ignore */ } }

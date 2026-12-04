@@ -5091,7 +5091,8 @@ async function undoKey(u: any): Promise<void> {
 /** a cue as Track analysis keeps it (the same shape rekordbox.ts reads and writes) */
 export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; out?: number | null; comment?: string;
   /** DJ HQ's colour (#rrggbb; shown, and written into the xml) */ color?: string;
-  /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null; }
+  /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null;
+  /** a memory cue's loop that turns on by itself when the track is loaded (rekordbox's Active Loop; one per track) */ active?: boolean; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
 let RB_TRACK: { info: (p: string) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void> } | null = null;
@@ -5124,7 +5125,11 @@ function cleanCues(list: any): TrackCue[] {
       const slot = Math.round(Number(c.slot));
       if (!(slot >= 0 && slot < 8) || used.has(slot)) continue;
       used.add(slot); out.push({ kind: "hot", slot, ms, out: loop, comment, ...extra });
-    } else out.push({ kind: "memory", ms, out: loop, comment, ...extra });
+    } else {
+      // only a loop can turn on by itself, and only one per track
+      if (c?.active === true && loop && !out.some((x) => x.active)) extra.active = true;
+      out.push({ kind: "memory", ms, out: loop, comment, ...extra });
+    }
   }
   // one order for the same cues however they came: by time, then memory before hot, then pad
   return out.sort((a, b) => a.ms - b.ms || (a.kind === b.kind ? 0 : a.kind === "memory" ? -1 : 1) || (a.slot ?? -1) - (b.slot ?? -1));
@@ -5132,7 +5137,7 @@ function cleanCues(list: any): TrackCue[] {
 /** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
  *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
 const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "",
-  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0]));
+  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0, c.active ? 1 : 0]));
 const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
 
 /** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and

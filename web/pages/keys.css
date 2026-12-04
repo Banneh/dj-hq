@@ -162,6 +162,10 @@
 .kc-mem i { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid #e8373c; }
 .kc-mem b { padding: 0 4px; color: var(--text-3); font-weight: 600; }
 .kc-mem b:hover { color: var(--red, #d33); }
+.kc-auto { font: 700 9.5px var(--font); font-style: normal; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--text-3); }
+.kc-auto:hover { color: var(--text); }
+.kc-auto.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kc-mem.auto { border-color: var(--accent); }
 .kc-save { border-top: 1px solid var(--line); padding-top: 6px; }
 .kc-state { font-size: 12px; }
 @media (max-width: 1150px) { .kc-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

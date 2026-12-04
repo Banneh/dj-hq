@@ -55,7 +55,7 @@ I18N.add('en', 'keys', {
   cue: {
     padEmpty: 'Hot cue {l} (Alt+{n}): set it at the play head', padSet: 'Hot cue {l} (Alt+{n}): jump here. Right-click: colour or delete',
     del: 'Delete', color: 'Colour', colorDef: 'The pad’s default colour',
-    view: { color: 'Coloured', classic: 'Classic' }, viewTip: 'Coloured: each hot cue in its own colour. Classic: hot cues green, memory cues red, loops orange, as on older players.', mem: 'Memory cue', memTip: 'A memory cue at the play head (Alt+M); while a loop plays it keeps the loop', memGo: 'Jump to this memory cue',
+    view: { color: 'Coloured', classic: 'Classic' }, viewTip: 'Coloured: each hot cue in its own colour. Classic: hot cues green, memory cues red, loops orange, as on older players.', mem: 'Memory cue', memTip: 'A memory cue at the play head (Alt+M); while a loop plays it keeps the loop', auto: 'auto', autoTip: 'The loop turns on by itself when the track loads (Active Loop in rekordbox): playback reaches it and keeps looping until you leave it. One per track; click again to turn it off.', memGo: 'Jump to this memory cue',
     loop: 'Loop', loopTip: 'A loop of this many beats from the play head (Alt+L); − / + or Alt+[ / Alt+] change its length',
     jumpTip: 'Beat jump: this many beats back / forward (Shift+← / Shift+→; Shift+↑ / Shift+↓ change how many)',
     quant: 'Quantize', quantTip: 'Cues and loops land on the track’s grid (Alt+Q turns it on and off)', quantRes: 'Quantize to',

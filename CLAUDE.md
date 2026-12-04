@@ -339,7 +339,8 @@ the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in 
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
 (0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
-Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H. Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
+Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H; a memory loop's `active` (one per track, the "auto" switch on its chip)
+= ActiveLoop 1, changed in place, armed as KP.loop when the track loads. Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
 every column, inserted removed, colours back; refused if any row changed since),
 `/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
 unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. Colours: DJ HQ's `color` (#hex: shown,

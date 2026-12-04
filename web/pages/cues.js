@@ -106,7 +106,7 @@ async function kcLoad(p) {
     KC.cues = r.cues ? r.cues : (r.rb && r.rb.cues || []).map(c => ({ ...c }));
     KC.saved = JSON.stringify(r.cues || []);
   } catch (e) { if (KC.path === p) KC.rb = { error: e.code || 'rb_db_unreadable', cues: [] }; }
-  if (KC.path === p) { KC.loading = false; kcCompare(); kcRender(); kpDraw(); }
+  if (KC.path === p) { KC.loading = false; kcArmAuto(); kcCompare(); kcRender(); kpDraw(); }
 }
 /** rekordbox's grid against the one DJ HQ detected: how far apart they are (tempo, and where the
  *  beats fall in the middle of the track). Which is right is for the ear: no measure here settles it. */
@@ -137,7 +137,7 @@ function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); }
 const kcReady = () => !!(KSEL && KC.path === KSEL && !KC.loading);
 const kcNow = () => { const a = kpAudio(); return a ? a.currentTime * 1000 : 0; };
 const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues)) === JSON.stringify(kcNorm(KC.rb.cues || []));
-const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
+const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
 /* ---------- actions ---------- */
 /** the active loop as a cue's out point (ms), when one plays */
@@ -168,6 +168,19 @@ function kcMemory() {
   if (KC.cues.some(c => c.kind === 'memory' && Math.abs(c.ms - ms) < 5)) return;
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });
   kcChanged();
+}
+/** a memory loop that turns on by itself when the track loads: one per track, a second click turns it off */
+function kcAuto(i) {
+  const c = KC.cues[i]; if (!c || !c.out || !kcReady()) return;
+  const on = !c.active;
+  for (const x of KC.cues) delete x.active;
+  if (on) c.active = true;
+  kcChanged();
+}
+/** the track's auto loop, set (not jumped to) when it loads: it starts when playback reaches it */
+function kcArmAuto() {
+  const c = KC.cues.find(x => x.active && x.out);
+  if (c && !KP.loop && kpAudio()) { KP.loop = { from: c.ms / 1000, len: (c.out - c.ms) / 1000, beats: -1 }; kpDeck(); }
 }
 function kcDel(i) { if (!kcReady()) return; KC.cues.splice(i, 1); kcChanged(); }
 function kcDelHot(slot) { const i = KC.cues.findIndex(c => c.kind === 'hot' && c.slot === slot); if (i >= 0) kcDel(i); }
@@ -333,7 +346,7 @@ function kcRender() {
     return `<button class="kc-pad${c ? ' set' : ''}" style="--c:${col}" data-hot="${i}" title="${esc(t(c ? 'keys.cue.padSet' : 'keys.cue.padEmpty', { l: L, n: i + 1 }))}">
       <b>${L}</b><span class="tnum">${c ? kcTime(c.ms) + (c.out ? ' ⟲' : '') : '—'}</span>${c ? `<i data-delhot="${i}" title="${esc(t('keys.cue.del'))}">×</i>` : ''}</button>`; }).join('');
   const mems = KC.cues.map((c, i) => c.kind !== 'memory' ? '' :
-    `<span class="kc-mem" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i style="border-top-color:${kcColor(c)}"></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span><b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
+    `<span class="kc-mem${c.active ? ' auto' : ''}" data-go="${i}" title="${esc(t('keys.cue.memGo'))}"><i style="border-top-color:${kcColor(c)}"></i><span class="tnum">${kcTime(c.ms)}${c.out ? ' ⟲ ' + kcTime(c.out) : ''}</span>${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}<b data-del="${i}" title="${esc(t('keys.cue.del'))}">×</b></span>`).join('');
   const src = g ? t('keys.grid.src.' + g.src) : t('keys.grid.none');
   const loopOn = !!KP.loop;
   const rbState = KC.loading ? t('keys.cue.loading') : rb.error ? errText({ code: rb.error, message: rb.error })
@@ -384,6 +397,7 @@ function kcRender() {
     const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
   const mm = q('.kc-mems'); if (mm) mm.onclick = e => {
     const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
+    const au = e.target.closest('[data-auto]'); if (au) { kcAuto(+au.dataset.auto); return; }
     const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
   };
   if (mm) mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
