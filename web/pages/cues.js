@@ -712,10 +712,6 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
   // grid: a thin line each beat, a bright one each bar
   if (kcGrid()) {
-    // where the cues' letters (hot cues) and triangles (memory cues) sit at the top: a bar number moves under them
-    const gdpr = window.devicePixelRatio || 1;
-    const showCues = typeof kpTabNow !== 'function' || kpTabNow() === 'cue' || kpKeyCues();
-    const cueTops = showCues ? KC.cues.map(c => ({ px: x(c.ms), w: (c.kind === 'hot' ? 17 : 7) * gdpr, h: (c.kind === 'hot' ? 17 : 9) * gdpr })) : [];
     let b = kcBeatAt(atMs - span / 2);
     for (let i = 0; b && i < 400; i++) {
       const px = x(b.ms);
@@ -732,14 +728,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
           dc.fillStyle = fg; dc.fillText(label, bx + fs * .35, by + bh / 2 + 1);
         };
         const barNo = one ? kcBarOf(b) : 0;
-        if (barNo && room * 4 > 34) {
-          const label = String(barNo);
-          dc.font = `800 ${fs}px system-ui, sans-serif`;
-          const bw = dc.measureText(label).width + fs * .7;
-          let top = 2;
-          for (const c of cueTops) if (c.px < bx + bw && c.px + c.w > bx) top = Math.max(top, c.h + 2 * gdpr);
-          chip(label, top, '#ff7314', '#000', 800);
-        }
+        if (barNo && room * 4 > 34) chip(String(barNo), 2, '#ff7314', '#000', 800);
         if (b.n && room > 22) chip(String(b.n), DH - bh - 2, one ? '#e5262d' : 'rgba(255,255,255,.22)', one ? '#fff' : 'rgba(255,255,255,.92)', one ? 800 : 650);
       }
       b = kcBeatAt(b.ms + b.len + 1);
