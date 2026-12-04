@@ -600,7 +600,7 @@ function kcRender() {
   const ck = q('#kc-check');
   if (ck) {
     ck.onclick = e => { const r = ck.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * KC_CHECK), b = (KC.checkBeats || [])[i];
-      if (b != null) { kpSeek(b / 1000); if ((KP.zoom || 12) > 1) { KP.zoom = 0.5; kpZoom(0); } } };
+      if (b != null) kpSeek(b / 1000); };   // only moves the play head: the deck's zoom stays as it is
     if (typeof kpFineLoad === 'function') kpFineLoad();
     kcCheckDraw(true);
   }

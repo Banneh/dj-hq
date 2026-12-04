@@ -289,15 +289,20 @@ document.addEventListener('keydown', e => {
 /* keys for a file in the bar: Space plays / pauses, ← → jump 10 s (shortcuts.js; SoundCloud's keys are in pages/discover.js) */
 document.addEventListener('keydown', e => {
   const id = kbFind(e, 'player.'), seek = id === 'player.back' ? -10 : id === 'player.fwd' ? 10 : 0;
-  if (!id || !PLAYER.path || $('#player').hidden || e.isComposing) return;
+  // Track analysis hides the bar (its deck plays the file) and is all buttons and switches: there
+  // Space plays / pauses whatever has the focus, except a field you type in
+  const deck = PAGE === 'keys';
+  if (!id || !PLAYER.path || ($('#player').hidden && !deck) || e.isComposing) return;
   const el = document.activeElement, tag = (el && el.tagName) || '';
-  if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
+  const typing = /^(SELECT|TEXTAREA)$/.test(tag) || (tag === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/i.test(el.type)) || (el && el.isContentEditable);
+  if (typing || (!deck && tag === 'INPUT')) return;
   if (seek) {
     // dialogs and the tour use the arrows themselves
     if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
     e.preventDefault(); plSeekTo(PLAYER.audio.currentTime + seek); plPaint();
     return;
   }
-  if (tag === 'BUTTON' || (el && el.classList && el.classList.contains('play-btn'))) return;
+  if (!deck && (tag === 'BUTTON' || (el && el.classList && el.classList.contains('play-btn')))) return;
+  if (deck && el && el !== document.body && typeof el.blur === 'function') el.blur();   // so the button does not press itself on keyup
   e.preventDefault(); togglePlay();
 });
