@@ -21,6 +21,7 @@ import * as path from "path";
 import { execFile } from "child_process";
 import * as core from "./core";
 import { readAnlz } from "./cuefix";
+import * as phrases from "./phrases";
 
 /** the known master.db key, XORed with a fixed pad (never written to disk or logs) */
 const KEY_OB = "cHp6N0RXV14PVltMWFgNE0cDDQ5KAgQNQENVFlBXVlETElZQGVcHVgV1fyw3FwJXXVtWURVYCQgUQVNbV0ZdVQ==";
@@ -413,7 +414,7 @@ export async function op(data: any): Promise<any> {
 
 /** Wire the module in: core calls the hook for every file a move put in place. */
 export function init(): void {
-  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues });
+  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
   core.setRbHook((p) => queueAdd(p));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   if (isOn() && (pendingList().length || renameList().length)) scheduleSweep();
@@ -577,7 +578,17 @@ function othersOf(db: any, p: string, hint?: { artist?: string; title?: string; 
   // the ones with cues first
   return out.sort((a, b) => b.cues.length - a.cues.length);
 }
-export function trackInfo(p: string, hint?: { artist?: string; title?: string; dur?: number }): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string; others?: Other[] } {
+/** the phrases of a file's .EXT analysis, as the page shows them; null when it has none */
+function phrasesOf(ext: string | null): any {
+  if (!ext) return null;
+  let b: Buffer;
+  try { b = fs.readFileSync(ext); } catch { return null; }
+  const r = phrases.readPhrases(b);
+  return r ? { mood: r.mood, end_beat: r.end_beat, list: r.list, editable: !r.masked, sha: r.sha } : null;
+}
+/** where rekordbox keeps a track's phrase analysis: the .EXT next to its .DAT */
+const extOf = (c: any): string | null => c && c.AnalysisDataPath ? path.join(shareDir(), String(c.AnalysisDataPath)).replace(/\.DAT$/i, ".EXT") : null;
+export function trackInfo(p: string, hint?: { artist?: string; title?: string; dur?: number }): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string; others?: Other[]; phrases?: any } {
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
@@ -591,10 +602,64 @@ export function trackInfo(p: string, hint?: { artist?: string; title?: string; d
         if (g) grid = g.beats;
       } catch { /* not analysed yet, or the file is elsewhere */ }
     }
-    return { in_rb: true, cues, grid };
+    return { in_rb: true, cues, grid, phrases: phrasesOf(extOf(c)) };
   } catch (e: any) {
     return { in_rb: false, cues: [], grid: null, error: "rb_db_unreadable" };
   } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+/** Change a file's phrases in rekordbox's .EXT analysis (rekordbox closed): `edits` say where each
+ *  phrase starts and which of the file's phrases it continues (phrases left out are merged into the
+ *  one before). `sha` is the file as the page read it: a file changed since is not touched. The old
+ *  file goes to <data>/rekordbox-backups/anlz/ first; the new one is written next to it and renamed. */
+export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
+  await assertClosed();
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { throw core.appError(String(e?.code || "rb_db_unreadable"), "the rekordbox database could not be read"); }
+  let ext: string | null;
+  try {
+    const c = contentOf(db, p);
+    if (!c) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+    ext = extOf(c);
+  } finally { try { db.close(); } catch { /* ignore */ } }
+  if (!ext || !fs.existsSync(ext)) throw core.appError("rb_no_phrases", "rekordbox has no phrase analysis for {name}", { name: path.basename(p) });
+  const before = fs.readFileSync(ext);
+  if (phrases.shaOf(before) !== sha) throw core.appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
+  let after: Buffer;
+  try { after = phrases.editPhrases(before, edits); }
+  catch (e: any) { throw core.appError(String(e?.code || "rb_phrases_bad"), String(e?.message || e), { name: path.basename(p) }); }
+  if (after.equals(before)) return { unchanged: true };
+  const backup = backupAnlz(ext, before);
+  replaceFile(ext, after);
+  return { ext, backup, sha_before: phrases.shaOf(before), sha_after: phrases.shaOf(after) };
+}
+/** Put a phrase write back: the backed-up file returns, unless the file changed since the write. */
+export async function undoPhrases(u: { ext: string; backup: string; sha_before: string; sha_after: string }): Promise<void> {
+  await assertClosed();
+  let now: Buffer;
+  try { now = fs.readFileSync(u.ext); } catch { throw core.appError("undo_phrases_changed", "the phrases were changed in rekordbox since, so they stay"); }
+  if (phrases.shaOf(now) !== u.sha_after) throw core.appError("undo_phrases_changed", "the phrases were changed in rekordbox since, so they stay");
+  let old: Buffer;
+  try { old = fs.readFileSync(u.backup); } catch { throw core.appError("undo_gone", "this change can no longer be undone"); }
+  if (phrases.shaOf(old) !== u.sha_before) throw core.appError("undo_gone", "this change can no longer be undone");
+  replaceFile(u.ext, old);
+}
+/** a copy of an analysis file before DJ HQ changes it (they are small; all are kept) */
+function backupAnlz(file: string, bytes: Buffer): string {
+  const dir = path.join(core.dataDir(), "rekordbox-backups", "anlz");
+  fs.mkdirSync(dir, { recursive: true });
+  const rel = path.relative(shareDir(), file).split(path.sep).join("_").replace(/[^\w.-]+/g, "_");
+  const dst = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${rel}`);
+  fs.writeFileSync(dst, bytes);
+  return dst;
+}
+/** write next to the file, then rename over it (keeps its mode); the rename is the only change */
+function replaceFile(file: string, bytes: Buffer): void {
+  const tmp = file + ".djhq-tmp";
+  let mode: number | undefined;
+  try { mode = fs.statSync(file).mode & 0o777; } catch { /* new */ }
+  fs.writeFileSync(tmp, bytes, mode !== undefined ? { mode } : undefined);
+  try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* gone */ } throw e; }
 }
 
 /** Replace a file's cues in rekordbox with `cues`. Only while rekordbox is closed, after a backup

@@ -433,10 +433,10 @@ async function kcXml(all) {
 const kcTime = ms => { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
 const kcLen = beats => beats < 1 ? '1/' + (1 / beats) : String(beats);
 /** which part of the Grid & cues tab shows: 'cue' (hot cues, memory cues, loop / jump) or 'grid' */
-function kcPart() { const v = localStorage.getItem('djhq.keys.part'); return v === 'grid' ? 'grid' : 'cue'; }
+function kcPart() { const v = localStorage.getItem('djhq.keys.part'); return v === 'grid' || v === 'phr' ? v : 'cue'; }
 function kcPartSet(v) {
-  localStorage.setItem('djhq.keys.part', v === 'grid' ? 'grid' : 'cue');
-  kcRender();
+  localStorage.setItem('djhq.keys.part', v === 'grid' || v === 'phr' ? v : 'cue');
+  kcRender(); kpDraw();
   if (kcPart() === 'grid' && KC.grid && typeof kcCheckDraw === 'function') kcCheckDraw(true);
 }
 function kcRender() {
@@ -502,7 +502,7 @@ function kcRender() {
     </section>` : '';
   box.innerHTML = `
     <div class="card kc-box">
-    <div class="kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
+    <div class="kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid', 'phr'].map(v =>
       `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
     ${otherHtml}
     <section class="card kc-card kc-p-cue">
@@ -551,6 +551,7 @@ function kcRender() {
       ${g ? `<div class="kc-check"><div class="kc-check-h"><b>${esc(t('keys.grid.check'))}</b> <span class="faint">${esc(t('keys.grid.checkHint'))}</span></div>
         <canvas id="kc-check" title="${esc(t('keys.grid.checkTip'))}"></canvas></div>` : ''}</div>` : ''}
     </section>
+    ${typeof kphCard === 'function' ? kphCard() : ''}
     <div class="kc-save${dirty ? ' dirty' : ''}" role="status">
       <i class="kc-dot" aria-hidden="true"></i><span class="kc-state" title="${esc(say)}">${esc(say)}</span>${lit === 'xml' ? `<a href="#" class="kc-howto" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}
       <span class="spacer"></span>
@@ -566,6 +567,7 @@ function kcRender() {
     const c = hot(+b.dataset.hot); if (c) kcCueMenu(b, c); };
   q('[data-mnew]').onclick = e => { e.currentTarget.blur(); kcMemory(); };
   box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => kcPartSet(b.dataset.part); });
+  if (typeof kphBind === 'function') kphBind(box);
   box.querySelectorAll('[data-other]').forEach(b => { b.onclick = () => kcFromOther(+b.dataset.other); });
   const mm = q('.kc-mlist'); if (mm) {
     mm.onclick = e => {
@@ -709,6 +711,8 @@ function kcCheckDraw(force) {
 function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   if (!KSEL || KC.path !== KSEL) return;
   if (KC.grid) kcCheckDraw(false);
+  // rekordbox's phrases under everything else (Grid & cues tab)
+  if (typeof kphDraw === 'function' && (typeof kpTabNow !== 'function' || kpTabNow() === 'cue')) kphDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
   // grid: a thin line each beat, a bright one each bar
   if (kcGrid()) {

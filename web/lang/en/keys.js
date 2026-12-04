@@ -214,3 +214,38 @@ I18N.add('en', 'keys', {
     howToText: 'In rekordbox: <b>Preferences › View</b>, turn on <b>rekordbox xml</b>. Then in <b>Preferences › Advanced › Database</b> choose the saved XML, and import the tracks from the <b>rekordbox xml</b> tree on the left.',
   },
 });
+
+/* rekordbox's phrases (pages/phrases.js) */
+I18N.add('en', 'keys', {
+  parts: { phr: 'Phrases' },
+  phr: {
+    title: 'Phrases', sub: 'rekordbox’s phrase analysis: where the track’s parts start',
+    mood: { 1: 'Mood: high', 2: 'Mood: mid', 3: 'Mood: low' },
+    kind: { intro: 'Intro', up: 'Up', down: 'Down', chorus: 'Chorus', outro: 'Outro', verse: 'Verse', bridge: 'Bridge', other: 'Phrase' },
+    bars: 'bar {from}–{to}', len: { one: '{n} bar', other: '{n} bars' },
+    start: 'Start', earlierTip: 'Start one bar earlier (Shift: one beat)', laterTip: 'Start one bar later (Shift: one beat)',
+    here: 'Start at the play head', hereTip: 'The selected phrase starts at the beat nearest the play head',
+    mergePrev: 'Merge with previous', mergePrevTip: 'The selected phrase becomes part of the one before it',
+    mergeNext: 'Merge with next', mergeNextTip: 'The next phrase becomes part of the selected one',
+    hint: 'Click a phrase to select it and go there. The first phrase always starts where rekordbox put it.',
+    noRoom: 'No room: a phrase can’t start at or past its neighbours',
+    movedHere: 'The phrase starts at the play head now',
+    dirty: 'Changed: not in rekordbox yet', clean: 'As rekordbox has them',
+    revert: 'Revert', save: 'Save to rekordbox', saving: 'Saving…',
+    saveTip: 'Writes the phrases into rekordbox’s analysis file (rekordbox closed; the old file is backed up, Undo brings it back). Analysing the track again in rekordbox replaces them.',
+    saved: 'Phrases saved in rekordbox: {n}', same: 'rekordbox already has these phrases',
+    masked: 'This rekordbox stores the phrases in a form DJ HQ can show but not change.',
+    empty: { error: 'rekordbox’s database could not be read.', notInRb: 'This file is not in rekordbox’s collection.', noGrid: 'rekordbox has not analysed this file yet.', none: 'rekordbox has no phrases for this file (analyse it in rekordbox with phrase analysis on).' },
+  },
+});
+I18N.add('en', 'common', {
+  undoShort: { rb_phrases: 'Undo phrases' },
+  history: { kind: { rb_phrases: 'Phrases saved in rekordbox: {n}' } },
+});
+I18N.add('en', 'err', {
+  rb_no_phrases: 'rekordbox has no phrase analysis for {name}',
+  rb_phrases_masked: 'these phrases are stored in a form DJ HQ only reads',
+  rb_phrases_bad: 'these phrases don’t fit the track',
+  rb_phrases_changed: 'rekordbox changed the phrases of {name} since they were read; open the file again',
+  undo_phrases_changed: 'the phrases were changed in rekordbox since, so they stay',
+});

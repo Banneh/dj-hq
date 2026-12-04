@@ -214,3 +214,38 @@ I18N.add('pl', 'keys', {
     howToText: 'W rekordboxie: <b>Preferencje › Widok</b>, włącz <b>rekordbox xml</b>. Potem w <b>Preferencje › Zaawansowane › Baza danych</b> wskaż zapisany XML i zaimportuj utwory z drzewa <b>rekordbox xml</b> po lewej.',
   },
 });
+
+/* frazy rekordboxa (pages/phrases.js) */
+I18N.add('pl', 'keys', {
+  parts: { phr: 'Frazy' },
+  phr: {
+    title: 'Frazy', sub: 'analiza fraz rekordboxa: gdzie zaczynają się części utworu',
+    mood: { 1: 'Nastrój: high', 2: 'Nastrój: mid', 3: 'Nastrój: low' },
+    kind: { intro: 'Intro', up: 'Up', down: 'Down', chorus: 'Chorus', outro: 'Outro', verse: 'Verse', bridge: 'Bridge', other: 'Fraza' },
+    bars: 'takt {from}–{to}', len: { one: '{n} takt', few: '{n} takty', many: '{n} taktów', other: '{n} taktu' },
+    start: 'Początek', earlierTip: 'Początek o takt wcześniej (Shift: o beat)', laterTip: 'Początek o takt później (Shift: o beat)',
+    here: 'Początek w miejscu głowicy', hereTip: 'Zaznaczona fraza zaczyna się na beacie najbliżej głowicy',
+    mergePrev: 'Połącz z poprzednią', mergePrevTip: 'Zaznaczona fraza staje się częścią poprzedniej',
+    mergeNext: 'Połącz z następną', mergeNextTip: 'Następna fraza staje się częścią zaznaczonej',
+    hint: 'Kliknij frazę, żeby ją zaznaczyć i przejść do niej. Pierwsza fraza zawsze zaczyna się tam, gdzie postawił ją rekordbox.',
+    noRoom: 'Nie ma miejsca: fraza nie może zacząć się na sąsiedniej ani za nią',
+    movedHere: 'Fraza zaczyna się teraz w miejscu głowicy',
+    dirty: 'Zmienione: jeszcze nie w rekordboxie', clean: 'Tak jak w rekordboxie',
+    revert: 'Przywróć', save: 'Zapisz w rekordboxie', saving: 'Zapisuję…',
+    saveTip: 'Zapisuje frazy w pliku analizy rekordboxa (rekordbox zamknięty; stary plik idzie do kopii, Cofnij go przywraca). Ponowna analiza utworu w rekordboxie je zastąpi.',
+    saved: 'Zapisano frazy w rekordboxie: {n}', same: 'rekordbox ma już te frazy',
+    masked: 'Ten rekordbox trzyma frazy w formie, którą DJ HQ umie pokazać, ale nie zmienić.',
+    empty: { error: 'Nie udało się odczytać bazy rekordboxa.', notInRb: 'Tego pliku nie ma w kolekcji rekordboxa.', noGrid: 'rekordbox jeszcze nie przeanalizował tego pliku.', none: 'rekordbox nie ma fraz dla tego pliku (przeanalizuj go w rekordboxie z włączoną analizą fraz).' },
+  },
+});
+I18N.add('pl', 'common', {
+  undoShort: { rb_phrases: 'Cofnij frazy' },
+  history: { kind: { rb_phrases: 'Zapisano frazy w rekordboxie: {n}' } },
+});
+I18N.add('pl', 'err', {
+  rb_no_phrases: 'rekordbox nie ma analizy fraz dla {name}',
+  rb_phrases_masked: 'te frazy są zapisane w formie, którą DJ HQ tylko czyta',
+  rb_phrases_bad: 'te frazy nie pasują do utworu',
+  rb_phrases_changed: 'rekordbox zmienił frazy {name}, odkąd zostały odczytane; otwórz plik jeszcze raz',
+  undo_phrases_changed: 'frazy zmieniono od tamtej pory w rekordboxie, więc zostają',
+});

@@ -4630,6 +4630,7 @@ async function undoOne(r: HistRef): Promise<void> {
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
+  else if (u.type === "rbphrases") await undoRbPhrases(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
 }
@@ -5182,7 +5183,9 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** a memory cue's loop that turns on by itself when the track is loaded (rekordbox's Active Loop; one per track) */ active?: boolean; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
 let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
-  undo: (p: string, u: any) => Promise<void> } | null = null;
+  undo: (p: string, u: any) => Promise<void>;
+  phrases?: (p: string, edits: { beat: number; from: number }[], sha: string) => Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }>;
+  phrasesUndo?: (u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
 
 /** DJ HQ's cues of every file (by absolute path) and the beat grids set by hand
@@ -5284,6 +5287,28 @@ export async function rbWriteCues(data: any): Promise<any> {
   const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
+}
+/** Change a file's phrases in rekordbox's analysis (rekordbox closed, the old file backed up):
+ *  `phrases` = [{beat, from}] where each phrase starts and which of rekordbox's it continues (the
+ *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.
+ *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. */
+export async function rbWritePhrases(data: any): Promise<any> {
+  if (!RB_TRACK || !RB_TRACK.phrases) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  const p = trackFile(data);
+  const list = Array.isArray(data.phrases) ? data.phrases : null;
+  if (!list || !list.length) throw appError("bad_request", "no phrases");
+  const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)) }));
+  const r = await RB_TRACK.phrases(p, edits, String(data.sha || ""));
+  const now = RB_TRACK.info(p);
+  if (r.unchanged) return { unchanged: true, phrases: now.phrases || null };
+  const ref = logAction("f:" + p, "rb_phrases", { n: edits.length, file: collDisplay(p) },
+    { type: "rbphrases", file: p, ext: r.ext, backup: r.backup, sha_before: r.sha_before, sha_after: r.sha_after });
+  saveState();
+  return { written: edits.length, phrases: now.phrases || null, undo: [ref] };
+}
+async function undoRbPhrases(u: any): Promise<void> {
+  if (!RB_TRACK || !RB_TRACK.phrasesUndo) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  await RB_TRACK.phrasesUndo(u);
 }
 async function undoRbCues(u: any): Promise<void> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");

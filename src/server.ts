@@ -439,6 +439,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/track/cues": return route(async () => core.setTrackCues(data));
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
           case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
+          case "/api/track/phrases": return idle(() => core.rbWritePhrases(data));
           case "/api/track/xml": return route(() => core.exportCuesXml(data));
           // the waveform (whole file), its close-zoom version (1 ms), the grid detected from a place
           case "/api/peaks": case "/api/peaks/fine": case "/api/track/grid-detect": return direct(async () => {
