@@ -215,6 +215,7 @@ export interface AppState {
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                wave_style?: "3band" | "rgb" | "blue";
                cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
+               /** Track analysis: cue changes go into rekordbox by themselves (rekordbox closed) */ cue_autosave?: boolean;
                /** what Convert does with a format the player can't read at all: a copy in this
                 *  format next to the file ("aiff" is the default), or "skip" to leave it alone */
                convert_rules?: { flac?: string; alac?: string; other?: string };
@@ -468,7 +469,7 @@ export function getSettings(): any {
     aiff_auto: !!s.aiff_auto,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
-    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false,
+    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave,
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -663,6 +664,7 @@ export async function setSettings(data: any): Promise<any> {
   }
   if ("cue_view" in data) s.cue_view = data.cue_view === "classic" ? "classic" : "color";
   if ("grid_round" in data) s.grid_round = !!data.grid_round;
+  if ("cue_autosave" in data) s.cue_autosave = !!data.cue_autosave;
   if ("cue_colors" in data) {
     if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
       throw appError("bad_request", "cue colours must be 8 colours like #28d24a");

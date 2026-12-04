@@ -124,6 +124,7 @@ I18N.add('pl', 'settings', {
     format: 'Format klucza w tagach',
     formats: { camelot: 'Camelot (8A)', musical: 'Muzyczny (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Nazwy nut',
+    autosave: 'Zapisuj cue w rekordboxie samo', autosaveHint: 'Zmiana w Analizie utworu trafia do rekordboxa chwilę później, bez przycisku Zapisz (rekordbox musi być zamknięty; gdy jest otwarty, zapis czeka). Każdy zapis ma swoje Cofnij.',
     round: 'Zaokrąglaj tempo do pełnych BPM', roundHint: 'Wykryte tempo bliżej niż pół BPM od pełnej wartości (np. 143,16) staje się pełne (143), a beaty są ustawiane na nowo. Wyłącz dla nagrań bez stałego tempa: starych, z winyla, granych na żywo.',
     cueView: 'Hot cue', cueColors: 'Kolory padów A–H', cueColorsReset: 'Domyślne',
     nameOpts: { pl: 'Polskie (H, Cis, Des)', us: 'Angielskie (B, C♯, D♭)', hybrid: 'Hybryda (B, Fis, Des, Bes)', both: 'Polskie i angielskie' },
@@ -207,6 +208,8 @@ I18N.add('pl', 'keys', {
     noRbNone: 'Na tym komputerze nie ma rekordboxa: ustawione cue trafią do pliku rekordbox XML.',
     noDbNone: 'Z rekordboxa nie da się tu skorzystać ({why}). Ustawione cue trafią do pliku rekordbox XML.',
     howTo: 'Jak zaimportować',
+    autoOn: 'Zapisane w rekordboxie samo.', autoSoon: 'Zmienione: za chwilę trafi do rekordboxa…', autoSaving: 'Zapisuję w rekordboxie…',
+    autoWait: 'Czekam, aż zamkniesz rekordboxa: wtedy cue trafią tam same.', autoFail: 'Zapis sam nie wyszedł: {why}',
     howToText: 'W rekordboxie: <b>Preferencje › Widok</b>, włącz <b>rekordbox xml</b>. Potem w <b>Preferencje › Zaawansowane › Baza danych</b> wskaż zapisany XML i zaimportuj utwory z drzewa <b>rekordbox xml</b> po lewej.',
   },
 });

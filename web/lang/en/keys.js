@@ -124,6 +124,7 @@ I18N.add('en', 'settings', {
     format: 'Key format in tags',
     formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Note names',
+    autosave: 'Save cues into rekordbox by themselves', autosaveHint: 'A change on Track analysis goes into rekordbox a moment later, without the Save button (rekordbox must be closed; it waits while it is open). Every save keeps its Undo.',
     round: 'Round the tempo to whole BPM', roundHint: 'A detected tempo within half a BPM of a whole one (e.g. 143.16) becomes whole (143), its beats placed anew. Turn off for recordings without a steady tempo: old, from vinyl, played live.',
     cueView: 'Hot cues', cueColors: 'Pad colours A–H', cueColorsReset: 'Defaults',
     nameOpts: { pl: 'Polish (H, Cis, Des)', us: 'English (B, C♯, D♭)', hybrid: 'Mixed (B, Fis, Des, Bes)', both: 'Polish and English' },
@@ -207,6 +208,8 @@ I18N.add('en', 'keys', {
     noRbNone: 'rekordbox isn’t installed on this computer: cues you set go out as a rekordbox XML.',
     noDbNone: 'rekordbox can’t be used here ({why}). Cues you set go out as a rekordbox XML.',
     howTo: 'How to import',
+    autoOn: 'Saved into rekordbox by itself.', autoSoon: 'Changed: goes into rekordbox in a moment…', autoSaving: 'Saving into rekordbox…',
+    autoWait: 'Waiting for rekordbox to close: then the cues go in by themselves.', autoFail: 'Saving by itself failed: {why}',
     howToText: 'In rekordbox: <b>Preferences › View</b>, turn on <b>rekordbox xml</b>. Then in <b>Preferences › Advanced › Database</b> choose the saved XML, and import the tracks from the <b>rekordbox xml</b> tree on the left.',
   },
 });

@@ -402,3 +402,18 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-keytab .kp-sp { padding: 10px 14px 12px; }
 @media (max-width: 900px) { .kp-keytab .kp-cell + .kp-cell { border-left: 0; border-top: 1px solid var(--line); } }
 .kc-box > .kc-save { border-top: 1px solid var(--line); margin-top: -1px; }
+
+/* the Cue / Grid switch: the box's tab row (like the Key tab's steps) */
+.kc-box > .kc-part { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--line); align-self: stretch; }
+.kc-box > .kc-part button { height: auto; display: inline-flex; align-items: center; padding: 8px 12px 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+  color: var(--text-2); font: 600 13px var(--font); cursor: pointer; }
+.kc-box > .kc-part button:hover { color: var(--text); }
+.kc-box > .kc-part button.on { color: var(--text); border-bottom-color: var(--accent); }
+.kc-box > .kc-other:first-child, .kc-box > .kc-part + .kc-other { border-radius: 0; }
+/* memory cues: ten slots always, the empty ones quiet */
+.kc-mrow.kc-mempty { border-style: dashed; border-left: 1px dashed var(--line-2); background: transparent; color: var(--text-3); }
+.kc-mrow.kc-mempty:hover { border-color: var(--text-3); color: var(--text-2); }
+/* the save bar keeps one line */
+.kc-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-save .kc-state { flex: 0 1 auto; }
+.kc-howto { flex: none; font-size: 12.5px; color: var(--accent-text); white-space: nowrap; }

@@ -102,6 +102,7 @@ async function kcLoad(p) {
   const det = typeof kq === 'function' && kq('#kp-detail');
   if (det && !det._kcDrag) { det._kcDrag = true; kcGridDrag(det); }
   // the waveform's request brings this file's detected grid; until then no grid of the last file
+  if (KC.path !== p) { clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = ''; }
   KC.path = p; KC.cues = []; KC.rb = null; KC.hand = null; KC.cmp = null;
   if (KP.wavePath !== p || !KP.wave) KC.auto = null;
   KC.loading = true; kcRender();
@@ -138,7 +139,41 @@ function kcKeep() {
   KC.timer = setTimeout(() => api('/api/track/cues', { path: p, cues }).then(() => { KC.saved = JSON.stringify(cues); }).catch(e => toast(errText(e), true)), 400);
 }
 const kcSort = () => KC.cues.sort((a, b) => a.ms - b.ms);
-function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); }
+function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); kcAutoSoon(); }
+/* autosave (Settings › Save cues into rekordbox by themselves): a moment after the last change, the
+   open file's cues go into rekordbox as Save does, without a toast; Undo stays in the history.
+   rekordbox open: it waits and tries again. Only files rekordbox has; no rekordbox: nothing. */
+const kcAutoOn = () => !!(DATA && DATA.settings && DATA.settings.cue_autosave);
+function kcAutoSoon(ms = 1500) {
+  clearTimeout(KC.autoT); KC.autoT = null;
+  if (!kcAutoOn() || !KC.path || KC.loading) return;
+  const rb = KC.rb || {};
+  if (rb.error || !rb.in_rb || kcRbSame()) { if (KC.autoSay) { KC.autoSay = ''; kcRender(); } return; }
+  const p = KC.path;
+  if (KC.autoSay !== 'wait') KC.autoSay = 'soon';
+  KC.autoT = setTimeout(() => kcAutoRun(p), ms);
+}
+async function kcAutoRun(p) {
+  KC.autoT = null;
+  if (p !== KC.path || KC.loading || KC.autoBusy || !kcAutoOn()) return;
+  const rb = KC.rb || {};
+  if (rb.error || !rb.in_rb || kcRbSame()) return;
+  const sent = JSON.stringify(KC.cues);
+  KC.autoBusy = true; KC.autoSay = 'saving'; kcRender();
+  try {
+    clearTimeout(KC.timer);
+    await api('/api/track/rb-write', { path: p, cues: KC.cues });
+    KC.autoBusy = false;
+    if (p !== KC.path) return;
+    if (JSON.stringify(KC.cues) === sent) { await kcLoad(p); KC.autoSay = 'done'; kcRender(); }
+    else { KC.autoSay = 'soon'; kcAutoSoon(); }       // changed while saving: once more
+  } catch (e) {
+    KC.autoBusy = false;
+    if (p !== KC.path) return;
+    if (e.code === 'rb_running') { KC.autoSay = 'wait'; kcRender(); clearTimeout(KC.autoT); KC.autoT = setTimeout(() => kcAutoRun(p), 15000); }
+    else { KC.autoSay = 'fail'; KC.autoErr = errText(e); kcRender(); }
+  }
+}
 /** a file's cues and grid can be changed once they have loaded (else the loaded ones would be lost) */
 const kcReady = () => !!(KSEL && KC.path === KSEL && !KC.loading);
 const kcNow = () => { const a = kpAudio(); return a ? a.currentTime * 1000 : 0; };
@@ -421,7 +456,10 @@ function kcRender() {
       <span class="kc-mname${c.comment ? '' : ' faint'}">${esc(c.comment || (c.out ? t('keys.cue.loopCue') : ''))}</span>
       ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
       <em class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
-      <em class="kc-mdel" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('');
+      <em class="kc-mdel" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('')
+    // empty slots up to ten, so the list keeps its size; a click adds one at the play head
+    + Array.from({ length: Math.max(0, KC_MEM_MAX - memIdx.length) }, (_, k) =>
+      `<div class="kc-mrow kc-mempty" role="button" tabindex="0" data-mslot="1" title="${esc(t('keys.cue.memTip', { n: KC_MEM_MAX }))}"><b class="tnum">${memIdx.length + k + 1}</b><span class="kc-mname faint">—</span></div>`).join('');
   const hotN = KC.cues.filter(c => c.kind === 'hot').length, memFull = memIdx.length >= KC_MEM_MAX;
   const loopOn = !!KP.loop;
   // the grid: its tempo, where it comes from, and the corrections behind a disclosure
@@ -442,8 +480,10 @@ function kcRender() {
     dirty = nCues > 0;
     say = tn('keys.save.notIn', nCues);
     lit = 'rbadd'; more = 'xml';
-  } else if (same) { say = t('keys.cue.rbIs'); lit = 'rb'; more = 'xml'; }
-  else { dirty = true; say = tn('keys.save.differ', nCues, { m: (rb.cues || []).length }); lit = 'rb'; more = 'xml'; }
+  } else if (same) { say = KC.autoSay === 'done' && kcAutoOn() ? t('keys.save.autoOn') : t('keys.cue.rbIs'); lit = 'rb'; more = 'xml'; }
+  else { dirty = true; say = tn('keys.save.differ', nCues, { m: (rb.cues || []).length }); lit = 'rb'; more = 'xml';
+    if (kcAutoOn()) say = KC.autoSay === 'wait' ? t('keys.save.autoWait') : KC.autoSay === 'saving' ? t('keys.save.autoSaving')
+      : KC.autoSay === 'fail' ? t('keys.save.autoFail', { why: KC.autoErr || '' }) : t('keys.save.autoSoon'); }
   const btn = {
     xml: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>`,
     rbadd: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>`,
@@ -461,9 +501,9 @@ function kcRender() {
         ${o.cues.length ? `<button class="btn btn-sm" data-other="${i}" title="${esc(t('keys.other.takeTip'))}">${esc(t('keys.other.take'))}</button>` : ''}</div>`).join('')}
     </section>` : '';
   box.innerHTML = `
-    <div class="seg kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
-      `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
     <div class="card kc-box">
+    <div class="kc-part" role="tablist" aria-label="${esc(t('app.nav.keys'))}">${['cue', 'grid'].map(v =>
+      `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
     ${otherHtml}
     <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
@@ -472,7 +512,7 @@ function kcRender() {
     <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length}</span><span class="spacer"></span>
         <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} ${kbKbd('cue.memory')}</button></div>
-      ${mems ? `<div class="kc-mlist">${mems}</div>` : `<p class="faint kc-mnone">${esc(t('keys.cue.memNone'))}</p>`}
+      <div class="kc-mlist">${mems}</div>
     </section>
     <section class="card kc-card kc-ctl kc-p-cue">
       <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
@@ -512,7 +552,7 @@ function kcRender() {
         <canvas id="kc-check" title="${esc(t('keys.grid.checkTip'))}"></canvas></div>` : ''}</div>` : ''}
     </section>
     <div class="kc-save${dirty ? ' dirty' : ''}" role="status">
-      <i class="kc-dot" aria-hidden="true"></i><span class="kc-state">${esc(say)}${lit === 'xml' ? ` <a href="#" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}</span>
+      <i class="kc-dot" aria-hidden="true"></i><span class="kc-state" title="${esc(say)}">${esc(say)}</span>${lit === 'xml' ? `<a href="#" class="kc-howto" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}
       <span class="spacer"></span>
       ${fromRb}${more ? btn[more](false) : ''}${lit ? btn[lit](true) : ''}
     </div>
@@ -532,11 +572,12 @@ function kcRender() {
       const d = e.target.closest('[data-del]'); if (d) { kcDel(+d.dataset.del); return; }
       const au = e.target.closest('[data-auto]'); if (au) { kcAuto(+au.dataset.auto); return; }
       const nb = e.target.closest('[data-note]'); if (nb) { kcCueMenu(nb.closest('.kc-mrow'), KC.cues[+nb.dataset.note], true); return; }
-      const g2 = e.target.closest('[data-go]'); if (g2) kcGo(KC.cues[+g2.dataset.go]);
+      const g2 = e.target.closest('[data-go]'); if (g2) { kcGo(KC.cues[+g2.dataset.go]); return; }
+      if (e.target.closest('[data-mslot]')) kcMemory();
     };
     mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
     mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
-    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
+    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mslot]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
   }
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
   q('#kc-lh').onclick = () => kcLoopSize(-1); q('#kc-ld').onclick = () => kcLoopSize(1);
