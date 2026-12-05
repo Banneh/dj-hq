@@ -42,6 +42,7 @@ The app speaks English and Polish: it follows your system language, and
   - [AIFF instead of WAV, and moving a folder](#aiff-instead-of-wav-and-moving-a-folder)
   - [More than one playlist](#more-than-one-playlist)
   - [Moving to another computer, or a backup](#moving-to-another-computer-or-a-backup)
+  - [Sync between computers](#sync-between-computers)
 - [Tips and troubleshooting](#tips-and-troubleshooting)
 - [Your files and your data](#your-files-and-your-data)
 - [Technical details](#technical-details)
@@ -88,6 +89,9 @@ Everything else builds on that:
   folders and shows what's still to get.
 - Every file can be **previewed** in the app, and your SoundCloud **Likes**
   page can be connected like a playlist.
+- **Sync between computers** keeps your settings, playlists and what DJ HQ
+  knows about your files the same on every computer you use, through a folder
+  of your cloud drive.
 
 The playlist is checked again every 15 minutes while the window is open, and
 whenever you press **Refresh**. DJ HQ writes to SoundCloud only when you ask it
@@ -731,7 +735,7 @@ on Discover (sign out, and the switch that likes every track you add), where
 tracks open (Discover or your browser), and moving or backing up your setup
 (**Export configuration…** and **Import configuration…**). **Application**:
 how often the playlist is checked, appearance, language, keyboard shortcuts,
-and updates.
+[sync between computers](#sync-between-computers), and updates.
 
 **Keyboard shortcuts.** **Change shortcuts…** opens every key you can change:
 the player and its queue, search and the Guide, Discover, and the piano and the
@@ -830,6 +834,9 @@ has it; only the "new" marks are per playlist.
 
 ### Moving to another computer, or a backup
 
+An export is your setup as it is at one moment. To keep two computers the same
+all the time, use [Sync between computers](#sync-between-computers) instead.
+
 **Settings > Back up your setup > Export configuration…** saves one
 file, `DJ HQ config <date>.djhq.json`, with everything DJ HQ knows about your
 playlists and your collection: each playlist's SoundCloud link and track list, its matches (by hand
@@ -884,6 +891,133 @@ quit DJ HQ, move `djhq.db` out of the data folder, copy the backup in as
 one, as `prefs.json`, for the appearance settings) and start DJ HQ, which moves
 them into a new database.
 
+### Sync between computers
+
+Use DJ HQ on more than one computer, say a studio Mac and a Windows laptop:
+your settings, playlists and what DJ HQ knows about your files stay the same
+on each, through a folder of a cloud drive you already use (Google Drive,
+Dropbox, iCloud Drive, OneDrive, Box, Nextcloud, or any folder another app
+keeps the same on your computers, like Syncthing or a network folder). DJ HQ
+keeps its own small files there, in a folder named `DJ HQ Sync`. It never puts
+its database there and never copies music files.
+
+**Turning it on.** **Settings > Sync between computers > Set up sync…** (in
+the Application group) goes in steps:
+
+1. The cloud folder. DJ HQ lists the cloud drives it finds on this computer;
+   **Another folder…** takes any other. A folder that can't hold the sync
+   folder (a whole disk, DJ HQ's own data folder, a folder in or around your
+   music folders) is refused with a word on why, and one that no cloud drive
+   DJ HQ knows keeps in sync gets a warning.
+2. What to sync (see below).
+3. Keep it on this computer: set the sync folder to keep its files on this
+   computer, so DJ HQ never waits for the drive to download them.
+
+On your other computer, choose the same cloud folder: in the same card, or
+with **Use my setup from a cloud folder** on the welcome screen of a fresh
+install. For each music folder of your setup you then say where it is on that
+computer. A folder in the cloud drive is proposed by its place there, a
+folder with the same name as one of the setup's by its name, and DJ HQ counts
+how many of its files it recognises before anything changes. **Not on this
+computer** leaves a folder out: its records wait, and you can choose the folder
+later in **Settings > Collection folders**. A file that more than one file
+there could be is asked about, never guessed. When that computer already has
+data of its own, you choose what happens where it differs from the setup:
+**Ask me about each**, **Keep this computer's**, or use the other computer's.
+The downloads folder and the rekordbox connection usually differ between
+computers; they are taken over only if you tick them.
+
+**What is synced.** Three parts, chosen on each computer when it starts
+syncing; whatever is off stays on that computer as it is:
+
+- **Settings**: appearance, language, keyboard shortcuts, key notation, the
+  player model, the conversion rules and the other app-wide choices.
+- **Playlists**: your SoundCloud playlists with the last copy of each, their
+  order, statuses, names you edited, and which file is which track.
+- **File records**: tracks found on SoundCloud, "Not on SoundCloud" marks, and
+  the cue points and beat grids you drafted.
+
+Only on each computer: where your music folders and your downloads folder are,
+the rekordbox connection, cue autosave, the history with Undo, and the
+originals DJ HQ kept. Files are recorded by their music folder and their path
+inside it, never by a full path, so the folders can be anywhere on each
+computer, on a Mac and a Windows PC alike. A file is found again when its name
+differs in upper and lower case or in how its accented letters are stored, by
+its name alone when its folder is laid out another way, and by its size and
+length when more than one file has that name.
+
+**Day to day.** DJ HQ syncs by itself: a few seconds after a change, when its
+window comes to the front, and when the cloud drive brings something new;
+**Sync now** does it at once. Changes from another computer show up without a
+restart ("Data changed on another computer — reloaded"). Without a connection
+everything works as usual, and the changes go out once the folder is back. The
+card shows how sync is doing (**Up to date**, **Syncing**, **Waiting for the
+drive**, **Not downloaded** …), when it last synced, and your other computers.
+
+**Differences.** When the same thing was changed in two different ways on two
+computers before they synced (each pinned another file to one track, say),
+nothing is overwritten: a note on top of the page says how many changes differ,
+and **Review** shows both versions and which computer made each. Pick one per
+difference, or one side for all of them; until then each computer keeps its
+own. A "conflicted copy" the cloud drive makes of DJ HQ's own files is merged
+the same way.
+
+**Private links.** A private playlist's share link works like a password, and
+the sync folder saves it as plain text. DJ HQ asks before it shares one:
+**Share them**, or **Keep them here**, and then your other computers get the
+playlist without its link (they show its last copy but can't refresh it). The
+card changes the choice later.
+
+**Nothing lost.** Before a sync changes anything on this computer, DJ HQ saves
+a copy of its database (`backups/<time>-before-sync.djhq.db` in the data
+folder; at most one every six hours, the last five kept). A file of the sync
+folder that isn't all there yet (still downloading, cut off) is never taken
+for deleted. When another computer uses a newer DJ HQ, sync pauses here (or
+only takes changes in) until you update; everything else works as usual. A data
+folder copied from a computer that already syncs (a restored backup, a cloned
+disk) makes DJ HQ ask **Is this a different computer?** and wait for the
+answer, so the two never write as one.
+
+**Stop syncing…** leaves everything on this computer as it is. It keeps the
+sync folder (your other computers go on syncing), also takes this computer off
+the folder's list, or deletes the whole sync folder for every computer (only
+DJ HQ's files go; anything else in the folder stays).
+
+**Music in a cloud drive.** DJ HQ doesn't copy music: if your music folder is
+in the cloud drive too, the drive brings the files to each computer and DJ HQ
+finds them there. In such a folder:
+
+- **Files only in the cloud.** A cloud drive may keep some files only online.
+  DJ HQ never downloads them to read them (a whole collection would come down at
+  once): such a file is marked **Only in the cloud**, its tags and format show
+  once it is on this computer, and writing tags, cover art and converting leave
+  it out and say so. Playing a file you pick works (the drive fetches that one).
+  The Collection page and Settings > Collection folders count such files, and
+  **How?** shows how to keep a folder's files on this computer in Google Drive,
+  Dropbox, iCloud Drive, OneDrive and Box.
+- **One computer at a time.** While sync is on, a computer that changes files
+  in such a folder (writing tags or cover art, renaming, converting, moving a
+  download in, deleting, restoring originals, writing a key, Undo) takes that
+  folder's turn first, through the sync folder. Another computer that tries
+  meanwhile is told which computer is at work and on what, and can try again
+  when it is done; playing and browsing go on. Without sync, a note warns that
+  DJ HQ on two computers could change one file at the same time.
+- **Renames follow.** A file renamed or converted on one computer keeps its
+  match, marks, cues and history on the others once the drive brings it there
+  (DJ HQ waits up to a week for that).
+- **Downloads go in whole.** A download moved into such a folder is copied
+  under a temporary name and renamed when complete, and an "always"
+  conversion rule converts it before it goes in, so the other computers never
+  get half a file or the version before conversion.
+- **Conflict copies.** When two computers changed one music file at once, the
+  drive may keep both, one under another name ("Track (Jan's conflicted
+  copy).mp3", "Track 2.mp3", "[Conflict] Track.mp3"). A note on the Collection
+  page lists them: **Keep both**, **Keep the original** or **Keep the copy**.
+  DJ HQ never deletes either by itself: the file that goes is kept in
+  `sync-conflicts/audio/` in the data folder, and Undo brings it back.
+- **Undo asks first** when the file was changed since, maybe on another
+  computer (**Undo anyway?**): undoing loses that later change.
+
 ## Tips and troubleshooting
 
 - **A match is wrong.** Click the file name under the track and pick the right
@@ -917,6 +1051,11 @@ them into a new database.
 - **"Couldn't read your music folder: operation not permitted" (macOS).** Give the
   app access to your music folder in System Settings > Privacy & Security >
   Files and Folders.
+- **Sync says "Waiting for the drive".** The sync folder isn't there: is the
+  cloud drive's app running and signed in? DJ HQ goes on working and syncs
+  when the folder is back. **"Not downloaded"**: the drive hasn't brought the
+  sync folder's files to this computer yet; set the folder to keep its files on
+  this computer.
 - **macOS says the app is "damaged" and should go in the Bin.** That happens
   when a download tool strips the app's signature. Download the DMG again with
   Safari or Chrome. If it still says damaged, the one-time Terminal fix is
@@ -940,7 +1079,10 @@ Windows. Running from source uses the project folder instead. In there:
 | `originals/<playlist>/` | originals backed up before a conversion (`<playlist>` is the playlist's internal id) |
 | `originals/<playlist>/replaced/` | MP3s replaced by a lossless download |
 | `rekordbox.xml` | the last rekordbox export |
-| `backups/` | copies of `djhq.db` from before each configuration import (the last five, and all of the past week) |
+| `backups/` | copies of `djhq.db` from before each configuration import (the last five, and all of the past week) and before a sync changed something here (`<time>-before-sync.djhq.db`, the last five) |
+| `sync-base/` | sync between computers: its settings on this computer, the last synced version of each of the sync folder's files (what a change is compared with), and which file here each file record was found as |
+| `sync-conflicts/` | the differences waiting for your choice, the sync folder's conflicted copies once merged, and in `audio/` the music files set aside from conflict copies |
+| `sync-music.json` | other computers' renames and conversions waiting for their files to arrive here, and the conflict copies kept with **Keep both** |
 | `state.json.imported-<time>` | the `state.json` of DJ HQ 1.7 or older, as it was when it was moved into `djhq.db` (kept, never read again; `prefs.json` likewise) |
 | `Partitions/` | the SoundCloud sign-in session behind Discover (Settings > Sign out clears it) |
 
@@ -955,7 +1097,8 @@ second one says so and quits.
 Keep the data folder on a local disk, not in iCloud Drive, Dropbox, OneDrive or
 Google Drive: a sync client that copies the database and its journal at
 different moments can damage it. To move your data, use **Export
-configuration** (see above).
+configuration** (see above); to use it on more than one computer, [Sync
+between computers](#sync-between-computers).
 
 **Going back to an older version.** DJ HQ 2.0 and later keep their data in
 `djhq.db`; the first start moves `state.json` and `prefs.json` into it and
@@ -1049,6 +1192,16 @@ npm run dist        # build installers locally into release/
 | `src/zip.ts` | minimal zip reader for Bandcamp downloads |
 | `src/config.ts` | configuration export and import: the file format, its checks, re-pointing the collection folders, the backup before an import |
 | `web/pages/config.js` | the Export / Import configuration dialogs and their Settings card |
+| `src/sync.ts` | sync between computers: a sync round (read the sync folder, merge, put the changes in place, write), the `/api/sync/*` routes, the differences waiting for a choice |
+| `src/syncdir.ts` | everything read from and written to the sync folder: files in an envelope with a checksum, atomic writes read back, cloud drives' placeholders and half-downloaded files |
+| `src/syncdocs.ts` | this computer's data as the sync folder's files and back; a file named by its music folder and its path inside it, and found again on each computer |
+| `src/syncmerge.ts` | the three-way merge, record by record |
+| `src/cloudroots.ts` | where the cloud drives keep their folders on macOS, Windows and Linux; whether a folder can hold the sync folder |
+| `src/syncmusic.ts` · `src/synclock.ts` · `src/syncfiles.ts` | music folders in a cloud drive: files only in the cloud, one computer at a time (leases in the sync folder), renames that follow, conflict copies |
+| `src/doccheck.ts` · `src/uid.ts` | the checks for files from outside the app (configuration files, the sync folder); the ids music folders and playlists keep on every computer |
+| `web/sync.js` | the sync screens: the Settings card, the set-up and join dialogs, the differences, the notes on top of the pages |
+| `docs/cloud-sync-*.md` | how sync works inside: the core, the HTTP API, the music side, the UI |
+| `scripts/test-sync*.js` | the sync tests (`npm run test:sync`, `test:sync-int`, `test:sync-music`, `test:sync-ui`, `test:sync-e2e`); the last ones run two DJ HQ servers on a pretend cloud drive |
 | `scripts/afterPack.js` | ad-hoc signs the macOS app after packaging when no Developer ID signs it |
 | `scripts/screenshots.js` | regenerates the README screenshots from sample data (`npm run screens`) |
 | `web/i18n.js` | the translation runtime: `t()` / `th()` / `tn()`, plural forms, number and date formats, the language choice |
@@ -1078,7 +1231,7 @@ page load without saving it.
 Every text lives in `web/lang/<language>/<area>.js`, one `I18N.add(lang, area,
 {…})` call per file: `common`, `err` (the server's error codes), `app`,
 `player`, `welcome`, `setup`, `tags`, `playlist`, `likes`, `inbox`, `extras`,
-`workthrough`, `names`, `prepare`, `settings`, `config`, `discover`,
+`workthrough`, `names`, `prepare`, `settings`, `config`, `sync`, `discover`,
 `guide`, `tour`, `news` and `demo`. Strings are plain text with `{placeholders}` and,
 where needed, `<b>`, `<i>`, `<kbd>` and `<br>` (nothing else is let through).
 A plural is an object of forms (`one`/`other` in English, `one`/`few`/`many`
@@ -1161,6 +1314,19 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/sc/like` | `{url, on}` | like / unlike a track (adds `sc_like`) |
 | `POST /api/sc/likes` | `{force?}` | the signed-in account's likes checked against the collection (not a view) |
 | `POST /api/sc/show` · `/hide` · `/bounds` · `/nav` · `/signout` | | the embedded SoundCloud view (Electron only) |
+| `GET /api/sync/status` | | sync between computers: `{enabled, folder, provider, state, error?, last_sync, machine, machines, new_computer, conflicts, scope, private_links, dormant, locks, cloud_only, …}`, `state` one of `off`, `synced`, `syncing`, `waiting_drive`, `not_downloaded`, `paused_update`, `read_only`, `conflicts`, `error`. The `/api/sync/*` calls answer no view; their errors are `{error, code, vars?, message}` with an HTTP status (400, 409, 423, 500). Every view carries `sync: {state, gen, conflicts}`: `gen` goes up when changes from another computer were put in place |
+| `POST /api/sync/detect` · `/api/sync/check` | · `{folder}` | the cloud drives found on this computer; whether a folder can hold the sync folder (`DJ HQ Sync` in it, or that folder itself) and the setup it holds (`profile`) |
+| `POST /api/sync/enable` | `{folder, scope: {settings, playlists, files}, private_links: "accepted" \| "declined"}` | turns sync on with a new setup in that folder (one that has a setup already: `sync_has_profile`, use join) |
+| `POST /api/sync/join/plan` · `/join/probe` · `/join/apply` | `{folder}` · `{uid, path}` · `{folder, roots: {uid: path \| null}, files: {key: path \| null}, scope, private_links, bulk}` | uses the setup in a folder: `plan` proposes where each music folder is here and lists the files to confirm; `probe` counts the setup's files in a folder; `apply` sets it all and turns sync on (`bulk`: `ask`, `keep_local` or `keep_remote`, for records that differ) |
+| `POST /api/sync/now` | | a sync round now |
+| `POST /api/sync/disable` | `{remove: "none" \| "machine" \| "all"}` | stops sync here; `machine` also takes this computer off the folder, `all` deletes DJ HQ's files from the sync folder for every computer (anything else in it stays) |
+| `GET /api/sync/conflicts` · `POST /api/sync/conflicts/resolve` | · `{items: [{id, pick: "local" \| "remote"}]}` | the differences between computers, with both values and which computer made each; resolve answers `{left}` |
+| `POST /api/sync/private-links` | `{accept}` | shares private playlist links through the sync folder, or stops sharing them |
+| `POST /api/sync/new-computer` | `{is_new}` | the answer to "Is this a different computer?" |
+| `POST /api/sync/roots/map` | `{uid, path \| null}` | where a synced music folder is on this computer (`null`: not here) |
+| `GET /api/collection/availability` | | per music folder (by uid) `{local, online_only, unknown, label, cloud, lease}`: files on this computer and only in the cloud, whether its file changes take turns with other computers; `scanning`, `unsynced_cloud` (not a view) |
+| `GET /api/sync/audio-conflicts` · `POST /api/sync/audio-conflicts/resolve` | · `{items: [{path, action: "keep_both" \| "keep_original" \| "keep_copy"}]}` | conflict copies of music files a cloud drive made; nothing is deleted (the file that goes is kept in `sync-conflicts/audio/` in the data folder) |
+| | | while another computer changes files in a music folder, a file operation there answers HTTP 423 `sync_locked` with `machine_name`, `op` and `since`; `POST /api/undo` takes `confirm_changed` to undo files changed since |
 
 ### Releases
 

@@ -417,10 +417,13 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
 - Two keys that resolve to one local file leave both dormant (`ambiguous`); duplicates of one
   recording with one name in two folders need the hint (size or length) to differ.
 - Windows was checked through injected platforms and file systems (paths, case, `EBUSY` / `EPERM` /
-  `EACCES` renames) and runs in CI after a merge; the integration test hard-stops servers there
-  (no signals), so the quit flush is tested on macOS and Linux only.
-- Moves end to end (a rename on one computer, records following on the other) need the music side
-  merged; `scripts/test-sync.js` drives the wiring with a fake.
+  `EACCES` renames and deletes, names Windows can't hold: `keyPath` gives null for them) and runs in
+  CI after a merge; the integration test hard-stops servers there (no signals), so the quit flush is
+  tested on macOS and Linux only. No run on a real Windows cloud client yet (OneDrive Files
+  On-Demand, Google Drive's G: drive).
+- Moves end to end (a rename on one computer, records following on the other) run in
+  `npm run test:sync-e2e` (`scripts/test-sync-e2e.js`, two servers with the music in the pretend
+  drive).
 
 ## Tests
 
@@ -436,5 +439,11 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
   merge's question), edits on both at once, the same record on both, shortcut sets of every format,
   documents deleted or renamed, conflicts surviving a restart, the quit flush, before-sync backups,
   switching off, `PRAGMA quick_check` of both databases and a backup.
-- CI (`.github/workflows/test.yml`): build, `test:match`, `test:sync`, `test:sync-int` on macOS,
-  Windows and Ubuntu, on merges to `main` and by hand (`workflow_dispatch`).
+- `npm run test:sync-e2e` (`scripts/test-sync-e2e.js`, the world in `scripts/lib/sync-world.js`):
+  the same two servers with a music folder in the pretend Google Drive and a crate outside it laid
+  out differently: join proposals, pins and cues on the other computer's files, leases, a rename
+  followed through `shared/moves.json`, a file only in the cloud, a music conflict copy; nothing
+  lost on either computer, no temp file left, `quick_check` of both databases.
+- CI (`.github/workflows/test.yml`): build, `test:match`, `test:shortcuts`, `test:sync`,
+  `test:sync-int`, `test:sync-music`, `test:sync-ui`, `test:sync-e2e` on macOS, Windows and
+  Ubuntu, on merges to `main` and by hand (`workflow_dispatch`).

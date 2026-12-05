@@ -43,6 +43,7 @@ a zmienisz to w **Ustawienia > Język**.
   - [AIFF zamiast WAV i przeniesienie folderu](#aiff-zamiast-wav-i-przeniesienie-folderu)
   - [Więcej niż jedna playlista](#więcej-niż-jedna-playlista)
   - [Inny komputer albo kopia zapasowa](#inny-komputer-albo-kopia-zapasowa)
+  - [Synchronizacja między komputerami](#synchronizacja-między-komputerami)
 - [Wskazówki i rozwiązywanie problemów](#wskazówki-i-rozwiązywanie-problemów)
 - [Twoje pliki i twoje dane](#twoje-pliki-i-twoje-dane)
 - [Szczegóły techniczne (po angielsku)](README.md#technical-details)
@@ -84,6 +85,9 @@ którego utworu, porównując nazwy i długości. Wszystko inne opiera się na t
   folderami i pokazuje, co jeszcze trzeba zdobyć.
 - Każdy plik można **odsłuchać** w aplikacji, a twoją stronę **polubień**
   na SoundCloud można podłączyć tak jak playlistę.
+- **Synchronizacja między komputerami** sprawia, że twoje ustawienia, playlisty
+  i to, co DJ HQ wie o twoich plikach, są takie same na każdym komputerze,
+  którego używasz, dzięki folderowi na twoim dysku w chmurze.
 
 Playlista jest sprawdzana ponownie co 15 minut, gdy okno jest otwarte, i za
 każdym razem, gdy klikniesz **Odśwież**. DJ HQ zapisuje coś na SoundCloud tylko
@@ -755,7 +759,8 @@ między innymi: konto SoundCloud zalogowane na Discover (wylogowanie
 i przełącznik, który dodaje do polubień każdy dodany utwór), gdzie otwierają
 się utwory (Discover albo przeglądarka) oraz przenoszenie i kopia konfiguracji
 (**Eksportuj konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak
-często sprawdzana jest playlista, wygląd, język, skróty klawiszowe
+często sprawdzana jest playlista, wygląd, język, skróty klawiszowe,
+[synchronizacja między komputerami](#synchronizacja-między-komputerami)
 i aktualizacje.
 
 **Skróty klawiszowe.** **Zmień skróty…** otwiera wszystkie klawisze, które
@@ -861,6 +866,10 @@ nowości każda playlista ma własne.
 
 ### Inny komputer albo kopia zapasowa
 
+Eksport to twoja konfiguracja z jednej chwili. Żeby dwa komputery były cały
+czas takie same, użyj zamiast tego
+[synchronizacji między komputerami](#synchronizacja-między-komputerami).
+
 **Ustawienia > Kopia konfiguracji > Eksportuj konfigurację…**
 zapisuje jeden plik, `DJ HQ config <date>.djhq.json`, ze wszystkim, co DJ HQ
 wie o twoich playlistach i kolekcji: link SoundCloud i listę utworów każdej playlisty,
@@ -919,6 +928,149 @@ folder danych, skopiuj tam kopię zapasową jako `state.json` (a także
 `prefs.json`, dla ustawień wyglądu) i uruchom DJ HQ; aplikacja przeniesie je do
 nowej bazy danych.
 
+### Synchronizacja między komputerami
+
+Korzystaj z DJ HQ na więcej niż jednym komputerze, na przykład na Macu
+w studiu i na laptopie z Windows: twoje ustawienia, playlisty i to, co DJ HQ
+wie o twoich plikach, są takie same na każdym z nich dzięki folderowi na dysku
+w chmurze, którego już używasz (Dysk Google, Dropbox, iCloud Drive, OneDrive,
+Box, Nextcloud albo dowolny folder, który inna aplikacja utrzymuje taki sam na
+twoich komputerach, na przykład Syncthing albo folder sieciowy). DJ HQ trzyma
+tam swoje małe pliki, w folderze o nazwie `DJ HQ Sync`. Nigdy nie umieszcza tam
+swojej bazy danych i nigdy nie kopiuje plików muzycznych.
+
+**Włączanie.** **Ustawienia > Synchronizacja między komputerami > Włącz
+synchronizację…** (w grupie Aplikacja) prowadzi przez kolejne kroki:
+
+1. Folder w chmurze. DJ HQ pokazuje dyski w chmurze, które znalazł na tym
+   komputerze; **Inny folder…** pozwala wybrać dowolny inny. Folder, w którym
+   nie może być folderu synchronizacji (cały dysk, folder danych DJ HQ, folder
+   wewnątrz twoich folderów z muzyką albo je zawierający), zostaje odrzucony
+   z wyjaśnieniem dlaczego, a przy folderze, którego nie synchronizuje żaden
+   znany DJ HQ dysk w chmurze, pojawia się ostrzeżenie.
+2. Co synchronizować (zobacz niżej).
+3. Trzymaj pliki na tym komputerze: ustaw folder synchronizacji tak, żeby
+   trzymał pliki na tym komputerze, wtedy DJ HQ nigdy nie czeka, aż dysk je
+   pobierze.
+
+Na drugim komputerze wybierz ten sam folder w chmurze: na tej samej karcie albo
+przez **Użyj mojej konfiguracji z folderu w chmurze** na ekranie powitalnym
+świeżej instalacji. Potem dla każdego folderu z muzyką z twojej konfiguracji
+wskazujesz, gdzie jest na tamtym komputerze. Folder na dysku w chmurze DJ HQ
+proponuje po jego miejscu na dysku, a folder o tej samej nazwie co któryś
+z konfiguracji po nazwie; zanim cokolwiek się zmieni, DJ HQ liczy, ile jego
+plików rozpoznaje. **Nie ma go na tym komputerze** pomija folder: jego
+informacje poczekają, a folder możesz wybrać później w **Ustawienia > Foldery
+kolekcji**. O plik, którym może być więcej niż jeden plik na tamtym
+komputerze, DJ HQ pyta, nigdy nie zgaduje. Jeśli tamten komputer ma już własne
+dane, wybierasz, co się dzieje tam, gdzie różnią się od konfiguracji: **Pytaj
+mnie o każdy**, **Zostaw wersje z tego komputera** albo weź wersje z drugiego
+komputera. Folder Pobrane i połączenie z rekordboxem zwykle są inne na każdym
+komputerze; zostają przejęte tylko wtedy, gdy je zaznaczysz.
+
+**Co jest synchronizowane.** Trzy części, wybierane na każdym komputerze, gdy
+zaczyna synchronizować; to, co wyłączysz, zostaje na tym komputerze takie,
+jakie jest:
+
+- **Ustawienia**: wygląd, język, skróty klawiszowe, zapis tonacji, model
+  odtwarzacza, reguły konwersji i inne ustawienia całej aplikacji.
+- **Playlisty**: twoje playlisty z SoundCloud z ostatnią kopią każdej, ich
+  kolejność, statusy, poprawione nazwy oraz to, który plik jest którym
+  utworem.
+- **Informacje o plikach**: utwory znalezione na SoundCloud, oznaczenia „Nie ma
+  na SoundCloud” oraz przygotowane punkty cue i siatki beatów.
+
+Tylko na danym komputerze: położenie folderów z muzyką i folderu Pobrane,
+połączenie z rekordboxem, automatyczny zapis cue, historia z Cofnij oraz
+oryginały zachowane przez DJ HQ. Pliki są zapisywane pod swoim folderem
+z muzyką i ścieżką wewnątrz niego, nigdy pełną ścieżką, więc foldery mogą
+leżeć gdziekolwiek na każdym komputerze, tak samo na Macu, jak i na komputerze
+z Windows. Plik zostaje odnaleziony także wtedy, gdy jego nazwa różni się
+wielkością liter albo sposobem zapisu liter z akcentami, po samej nazwie, gdy
+jego folder jest inaczej ułożony, a po rozmiarze i długości, gdy tę samą nazwę
+ma więcej niż jeden plik.
+
+**Na co dzień.** DJ HQ synchronizuje sam: kilka sekund po zmianie, gdy jego
+okno wraca na wierzch, i gdy dysk w chmurze przyniesie coś nowego;
+**Synchronizuj teraz** robi to od razu. Zmiany z innego komputera pojawiają się
+bez ponownego uruchamiania („Dane zmieniły się na innym komputerze — wczytano
+je ponownie”). Bez połączenia wszystko działa jak zwykle, a zmiany wychodzą,
+gdy folder wróci. Karta pokazuje stan synchronizacji (**Aktualna**, **W toku**,
+**Czeka na dysk**, **Nie pobrano** …), czas ostatniej synchronizacji i twoje
+inne komputery.
+
+**Różnice.** Gdy to samo zostało zmienione na dwa różne sposoby na dwóch
+komputerach, zanim się zsynchronizowały (na przykład każdy przypiął do jednego
+utworu inny plik), nic nie jest nadpisywane: informacja na górze strony mówi,
+ile zmian się różni, a **Przejrzyj** pokazuje obie wersje i komputer, na którym
+powstała każda z nich. Wybierz jedną przy każdej różnicy albo jedną stronę dla
+wszystkich; do tego czasu każdy komputer zachowuje swoją. „Kopię konfliktową”,
+którą dysk w chmurze zrobi z własnych plików DJ HQ, DJ HQ scala tak samo.
+
+**Prywatne linki.** Link udostępniania prywatnej playlisty działa jak hasło,
+a w folderze synchronizacji jest zapisany zwykłym tekstem. DJ HQ pyta, zanim
+go udostępni: **Udostępnij je** albo **Zostaw je tutaj**; wtedy twoje inne
+komputery dostaną playlistę bez linku (pokażą jej ostatnią kopię, ale nie
+odświeżą jej). Ten wybór można później zmienić na karcie.
+
+**Nic nie ginie.** Zanim synchronizacja cokolwiek zmieni na tym komputerze,
+DJ HQ zapisuje kopię swojej bazy danych (`backups/<time>-before-sync.djhq.db`
+w folderze danych; najwyżej jedną na sześć godzin, zachowywanych jest pięć
+ostatnich). Plik folderu synchronizacji, którego jeszcze nie ma w całości
+(wciąż się pobiera, jest ucięty), nigdy nie jest brany za usunięty. Gdy inny
+komputer używa nowszej wersji DJ HQ, synchronizacja na tym zostaje wstrzymana
+(albo tylko przyjmuje zmiany), dopóki nie zaktualizujesz DJ HQ; cała reszta
+działa jak zwykle. Gdy folder danych został skopiowany z komputera, który już
+synchronizuje (przywrócona kopia zapasowa, sklonowany dysk), DJ HQ pyta **Czy
+to inny komputer?** i czeka na odpowiedź, żeby te dwa komputery nigdy nie
+zapisywały jako jeden.
+
+**Wyłącz synchronizację…** zostawia wszystko na tym komputerze tak, jak jest.
+Do wyboru: zostawić folder synchronizacji (twoje inne komputery synchronizują
+dalej), usunąć też ten komputer z listy w folderze albo usunąć cały folder
+synchronizacji dla wszystkich komputerów (znikną tylko pliki DJ HQ; wszystko
+inne w tym folderze zostanie).
+
+**Muzyka na dysku w chmurze.** DJ HQ nie kopiuje muzyki: jeśli folder
+z muzyką też jest na dysku w chmurze, dysk przenosi pliki na każdy komputer,
+a DJ HQ je tam znajduje. W takim folderze:
+
+- **Pliki tylko w chmurze.** Dysk w chmurze może trzymać niektóre pliki tylko
+  online. DJ HQ nigdy ich nie pobiera, żeby je odczytać (pobrałaby się wtedy
+  cała kolekcja naraz): taki plik ma oznaczenie **Tylko w chmurze**, jego tagi
+  i format pokażą się, gdy będzie na tym komputerze, a zapis tagów, okładek
+  i konwersja go pomijają i o tym mówią. Odtworzenie wybranego pliku działa
+  (dysk pobierze ten jeden). Strona Kolekcja i Ustawienia > Foldery kolekcji
+  liczą takie pliki, a **Jak?** pokazuje, jak zatrzymać pliki folderu na tym
+  komputerze na Dysku Google, w Dropboksie, iCloud Drive, OneDrive i Box.
+- **Jeden komputer w danej chwili.** Gdy synchronizacja jest włączona,
+  komputer, który zmienia pliki w takim folderze (zapis tagów albo okładek,
+  zmiana nazw, konwersja, przeniesienie pobranego pliku, usuwanie,
+  przywracanie oryginałów, zapisanie tonacji w pliku, Cofnij), najpierw
+  rezerwuje ten folder przez folder synchronizacji. Inny komputer, który w tym
+  czasie spróbuje, dowie się, który komputer pracuje i nad czym, i może
+  spróbować ponownie, gdy tamten skończy; odtwarzanie i przeglądanie działają
+  dalej. Bez synchronizacji informacja ostrzega, że DJ HQ na dwóch komputerach
+  mógłby zmienić jeden plik w tym samym czasie.
+- **Zmiany nazw idą za plikami.** Plik, któremu zmieniono nazwę albo który
+  przekonwertowano na jednym komputerze, zachowuje na pozostałych dopasowanie,
+  oznaczenia, punkty cue i historię, gdy dysk go tam przyniesie (DJ HQ czeka na
+  to do tygodnia).
+- **Pobrane pliki trafiają w całości.** Pobrany plik przenoszony do takiego
+  folderu jest kopiowany pod tymczasową nazwą i dostaje swoją nazwę dopiero
+  w całości, a reguła konwersji „zawsze” konwertuje go, zanim trafi do
+  folderu, więc inne komputery nigdy nie dostaną połowy pliku ani wersji sprzed
+  konwersji.
+- **Kopie konfliktowe.** Gdy dwa komputery zmieniły jeden plik muzyczny naraz,
+  dysk może zachować obie wersje, jedną pod inną nazwą („Utwór (Jan's
+  conflicted copy).mp3”, „Utwór 2.mp3”, „[Conflict] Utwór.mp3”). Informacja na
+  stronie Kolekcja je wymienia: **Zostaw oba**, **Zostaw oryginał** albo
+  **Zostaw kopię**. DJ HQ nigdy sam nie usuwa żadnej z nich: plik, który
+  przestaje być potrzebny, trafia do `sync-conflicts/audio/` w folderze danych,
+  a Cofnij go przywraca.
+- **Cofnij najpierw pyta**, gdy plik zmienił się od tego czasu, może na innym
+  komputerze (**Cofnąć mimo to?**): cofnięcie utraci tę późniejszą zmianę.
+
 ## Wskazówki i rozwiązywanie problemów
 
 - **Dopasowanie jest złe.** Kliknij nazwę pliku pod utworem i wybierz
@@ -955,6 +1107,11 @@ nowej bazy danych.
 - **„Nie można odczytać folderu z muzyką: operation not permitted” (macOS).** Daj
   aplikacji dostęp do folderu z muzyką: Ustawienia systemowe > Prywatność
   i ochrona > Pliki i foldery.
+- **Synchronizacja pokazuje „Czeka na dysk”.** Folderu synchronizacji nie ma:
+  czy aplikacja dysku w chmurze działa i jest zalogowana? DJ HQ działa dalej
+  i zsynchronizuje, gdy folder wróci. **„Nie pobrano”**: dysk nie przeniósł
+  jeszcze plików folderu synchronizacji na ten komputer; ustaw folder tak, żeby
+  trzymał pliki na tym komputerze.
 - **macOS mówi, że aplikacja jest „uszkodzona” i należy ją przenieść do
   Kosza.** Dzieje się tak, gdy narzędzie do pobierania usunie podpis aplikacji.
   Pobierz plik DMG ponownie przez Safari albo Chrome. Jeśli nadal widać
@@ -981,7 +1138,10 @@ folderu projektu. W środku:
 | `originals/<playlist>/` | oryginały zapisane przed konwersją (`<playlist>` to wewnętrzny identyfikator playlisty) |
 | `originals/<playlist>/replaced/` | pliki MP3 zastąpione przez pobrane pliki bezstratne |
 | `rekordbox.xml` | ostatni eksport rekordbox |
-| `backups/` | kopie `djhq.db` sprzed każdego importu konfiguracji (ostatnie pięć i wszystkie z ostatniego tygodnia) |
+| `backups/` | kopie `djhq.db` sprzed każdego importu konfiguracji (ostatnie pięć i wszystkie z ostatniego tygodnia) oraz sprzed zmian wprowadzonych przez synchronizację (`<time>-before-sync.djhq.db`, ostatnie pięć) |
+| `sync-base/` | synchronizacja między komputerami: jej ustawienia na tym komputerze, ostatnia zsynchronizowana wersja każdego pliku folderu synchronizacji (z nią porównywana jest zmiana) i to, który plik na tym komputerze odpowiada każdej informacji o pliku |
+| `sync-conflicts/` | różnice czekające na twój wybór, kopie konfliktowe z folderu synchronizacji po scaleniu, a w `audio/` pliki muzyczne odłożone przy kopiach konfliktowych |
+| `sync-music.json` | zmiany nazw i konwersje z innych komputerów czekające, aż ich pliki tu dotrą, oraz kopie konfliktowe, przy których wybrano **Zostaw oba** |
 | `state.json.imported-<time>` | `state.json` z DJ HQ 1.7 lub starszego, taki, jaki był w chwili przeniesienia do `djhq.db` (zachowany, nigdy więcej nie czytany; tak samo `prefs.json`) |
 | `Partitions/` | sesja logowania do SoundCloud dla Discover (Ustawienia > Wyloguj się ją usuwa) |
 
@@ -998,7 +1158,9 @@ zamyka.
 Trzymaj folder danych na lokalnym dysku, nie w iCloud Drive, Dropboksie,
 OneDrive ani na Dysku Google: klient synchronizacji, który kopiuje bazę danych
 i jej dziennik w różnych chwilach, może ją uszkodzić. Żeby przenieść dane,
-użyj **Eksportuj konfigurację** (zobacz wyżej).
+użyj **Eksportuj konfigurację** (zobacz wyżej); żeby korzystać z nich na
+więcej niż jednym komputerze,
+[synchronizacji między komputerami](#synchronizacja-między-komputerami).
 
 **Powrót do starszej wersji.** DJ HQ 2.0 i nowsze trzymają dane w `djhq.db`;
 pierwsze uruchomienie przenosi do niej `state.json` i `prefs.json` i zachowuje

@@ -45,7 +45,17 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 | `npm run headless` | build + `node dist/server.js` on http://localhost:8765 |
 | `npm run test:match` | scripts/test-match.js: offline checks of `matchFiles` / Check-file doubts (fresh temp state) |
 | `npm run test:access` | scripts/test-access.js (access key / addon build) |
+| `npm run test:shortcuts` | scripts/test-shortcuts.js: stored key format (Mod), matching, editor warnings, per injected OS |
+| `npm run test:sync` | scripts/test-sync.js: sync core offline (merge, sync folder I/O on memFs, codec, resolver, cloud folder detection; every OS's paths via injected `platform`) |
+| `npm run test:sync-music` | scripts/test-sync-music.js: music folders in a cloud drive (leases in virtual time, availability, moves, conflict copies) |
+| `npm run test:sync-int` | scripts/test-sync-int.js: two headless servers on a pretend cloud drive (scripts/lib/fake-cloud.js), via /api/sync/* |
+| `npm run test:sync-e2e` | scripts/test-sync-e2e.js: the same with the music in the drive (scripts/lib/sync-world.js); asserts nothing is lost |
+| `npm run test:sync-ui` | scripts/test-sync-ui.js: web/sync.js in a node vm + fake DOM against scripts/lib/sync-mock.js; en/pl key parity |
 | `npm run screens` | scripts/screenshots.js: README screenshots from a synthetic home (scripts/sample-home.js) |
+| `npm run screens:sync` · `screens:sync-e2e` | sync UI screenshots for review (mock routes · two real engines, en/pl × light/dark) → `review-screens/` (git-ignored) |
+
+CI: .github/workflows/test.yml (merges to main + `gh workflow run test.yml --ref <branch>`) builds and runs the offline
+suites on macOS, Windows and Linux; release.yml builds releases from tags.
 
 **Beta build (mac, in the main checkout):**
 `npm run build && CSC_NAME="Jan Bany (9K3JNU368V)" npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
@@ -81,7 +91,9 @@ only the newest beta stays.
   `await (await fetch("http://127.0.0.1:8799/api/collection/view", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json()`.
 - Errors come back as `{error, code?, vars?}` with HTTP 500.
 - Other env: `DJHQ_RB_DB` (master.db path, unpackaged only), `DJHQ_FAKE_APPS` (stand-in PN/MIK),
-  `DJHQ_PIPE_POLL_MS`, `DJHQ_TEST_*` (store failure injection), `DJHQ_ADDON_*`, `DJHQ_SCREENS_*`.
+  `DJHQ_PIPE_POLL_MS`, `DJHQ_TEST_*` (store failure injection), `DJHQ_ADDON_*`, `DJHQ_SCREENS_*`; sync:
+  `DJHQ_SYNC_*` (timings, `LEASE_TIMING`, `LOG`, `MACHINE_NAME`, `TEST_HANG_FILE`), `DJHQ_CLOUD_ROOTS` (stand-in cloud
+  drives), `DJHQ_MACHINE_HW` (stand-in hardware id). A packaged app ignores all of these.
 - Node ≥ 22.13 (headless uses built-in `node:sqlite`).
 
 ## Layout
@@ -112,6 +124,8 @@ src/updater.ts     the app's own updates (electron-updater, packaged only): GET 
                    (scripts/merge-mac-yml.js). DJHQ_UPDATE_FEED = a local generic feed for testing. Careful: after
                    "Restart and update" the relaunched app has none of the test's env vars (real data dir!)
 src/access.ts, addons.ts, partitions.ts   access key, signed addon loader, session partitions
+src/sync*.ts, cloudroots.ts, doccheck.ts, uid.ts   sync between computers through a cloud folder (section below)
+src/shortcuts.ts   stored shortcut format 2: "Mod" = Cmd on a Mac, Ctrl elsewhere; migrateKeys (core.migrateKeyPrefs at init)
 web/index.html     loads css, i18n.js, every lang/en then lang/pl file, app.js, pages, player.js, then boot()
 web/app.js         shell: DATA, PAGES, NAV, go(), api(), toast, menus/dialogs, queue, history/Undo, theme
 web/i18n.js        I18N runtime; web/lang/{en,pl}/<area>.js strings
@@ -122,8 +136,11 @@ web/shortcuts.js   keyboard shortcuts: KB_DEF (id, default combo 'Alt+Shift+KeyL
                    SoundCloud page via POST /api/sc/keys → ScView.setKeys (main.ts). New key? add it to KB_DEF, never hard-code e.key
 web/pages/*.js     pages (+ .css). Collection page = pages/extras.js (PAGES.collection)
 web/guide.js, tour.js, demo.js, news.js, addons.js   Guide panel, tour + sample data, What's new, addon UI
-scripts/           test-match.js, test-access.js, screenshots.js, review-screens.js, sample-home.js,
-                   afterPack.js/beforePack.js (packaging), mac-l10n, entitlements.plist, windows-probe.ps1
+web/sync.js        the sync UI (+ sync.css, lang/*/sync.js), section below
+scripts/           test-*.js (table above), screenshots.js, review-screens.js, screens-sync*.js, sample-home.js,
+                   lib/ (fake-cloud.js, sync-world.js, sync-mock.js), afterPack.js/beforePack.js (packaging), mac-l10n,
+                   entitlements.plist, windows-probe.ps1
+docs/cloud-sync-*.md   the sync's detailed maps: core, api (HTTP contract + error codes), music, ui
 README.md / README.pl.md   user manual; README "Technical details" has an HTTP API table (may lag the code)
 ```
 
@@ -268,7 +285,9 @@ legacy state.json/prefs.json once; damaged DB moved aside (`djhq.db.unreadable-*
 pre-upgrade snapshots in `<data>/backups/`. A new migration = new `vN` function + `SCHEMA_VERSION`.
 
 Other files in the data dir: `fingerprints.json`, `originals/<lib>/` (+ `replaced/`), `rekordbox.xml`,
-`rekordbox-backups/`, `backups/`, `addons/`.
+`rekordbox-backups/`, `backups/` (also `<time>-before-sync.djhq.db`), `addons/`, sync's `sync-base/`, `sync-conflicts/`,
+`sync-music.json`. This computer's id for sync: `machineId()`/`machineInfo()` (UUID in `meta`, with hostname, platform and
+`hardwareKey()`, a hash of the OS's machine id: a data dir copied to another computer is noticed → "new computer").
 
 ## server.ts
 
@@ -279,13 +298,16 @@ the POST handler:
 - `direct(fn)` — not queued (status/polls, things that wait long or don't touch files).
 - `doAll(fn)` — direct, only when `core.DO_ALL_FEATURE`.
 `/api/sc/*` → `scRoute` (Discover's embedded SoundCloud view; `available:false` headless).
+`/api/sync/*` → `syncRoute` (direct, not queued: the engine puts its own apply into the queue; errors via `syncErrBody` with
+the error's HTTP status); `sync/audio-conflicts/resolve` is `idle`. Any `sync_locked` error answers 423 (`errStatus`).
 `/api/addon/<id>/<name>` → addons.route (POST only).
 
 GET: `/` (index.html), `/api/state` (buildView), `/api/prefs`, `/api/app` (version, platform, packaged,
 sc, do_all, addons), `/api/do-all/status`, `/api/tag/progress` (`TAG_RUN`), `/api/bandcamp/progress`,
 `/api/state/raw`, `/api/config/export`, `/api/cover?path=` (embedded cover, `allowedDirs` only),
 `/api/file?path=` (preview stream with Range support, `allowedDirs` only; `.m4a` → `core.previewAs` WAV;
-AIFF served as `audio/wav` via `aifAsWav` since the player has no AIFF decoder), static `web/` files.
+AIFF served as `audio/wav` via `aifAsWav` since the player has no AIFF decoder), static `web/` files; sync:
+`/api/sync/status`, `/api/sync/conflicts`, `/api/sync/audio-conflicts`, `/api/collection/availability`.
 
 POST (one line each):
 - `refresh` fetch playlist · `rescan` rebuild view · `library` libraryOp · `collection` collectionOp + watch.sync ·
@@ -301,6 +323,8 @@ POST (one line each):
 - `do-all/detect|start|control|access` pipeline · `bandcamp/start|find|reject` · `fetch-link` directdl ·
   `free-download/stop`
 - `config/export-info|export|import/plan|import/probe|import/apply`, `state/raw` · `prefs` (not queued)
+- `sync/status|detect|check|enable|join/plan|join/probe|join/apply|now|disable|conflicts|conflicts/resolve|
+  private-links|new-computer|roots/map` (sync.ts) · `sync/audio-conflicts/resolve` (syncmusic.ts)
 - `access/unlock|check|remove|restart` addons · `pick-file` · `pick-folder` · `reveal` (Electron only;
   only `rekordboxXmlPath()`, the last saved config, or an existing file under a collection root, else
   400 `reveal_not_exported`)
@@ -327,6 +351,55 @@ skipped while a -journal has data or either file changed during the copy) and ev
 `trackInfo`) goes through `readPath()`; `afterWrite()` refreshes the copy after every write. `trackInfo(p, hint)` also lists `others`: the same recording (title,
 artist from the file's tags, length ±2 s) under other paths, with their cues (Track analysis: "Take these cues"). Keys page polls
 status (`kRbWatch`) and reloads on a new `sync.n`.
+
+## Sync between computers (cloud folder)
+
+Settings, playlists and file records kept the same on several computers through "DJ HQ Sync/" in a folder the
+user's cloud drive syncs. The detailed maps are docs/cloud-sync-core.md (documents, path keys, resolver, merge),
+docs/cloud-sync-api.md (HTTP contract, error codes), docs/cloud-sync-music.md (music folders in a cloud drive) and
+docs/cloud-sync-ui.md (web/sync.js); start there.
+
+```
+src/sync.ts        the engine: runRound = A read (async, time-limited, outside the queue) → B merge + apply in ONE
+                   synchronous block inside the server queue (moves journal first, then per doc a 3-way merge with the
+                   base its lineage picks; one core.replaceState after backupBeforeSync) → C write (atomic, read back)
+                   + machines/<id>. Triggers: start, a save (debounce 5 s, max 60 s), Sync now, focus, 45 s stat poll,
+                   fs.watch hint, a bounded flush on quit. Differences queue (QItem: conflicts()/resolve(); the other
+                   side's writer kept while its value is unchanged), status(), enable, joinPlan/joinProbe/joinApply,
+                   disable (removeOwnFiles: only DJ HQ's files), rootsMap, privateLinks, newComputer, resolveKey
+                   (ALIASES ?? keyPath), publishMoves. Per computer: <data>/sync-base/ (config.json, base + lineage +
+                   carry per doc, aliases.json, moves.json), <data>/sync-conflicts/ (queue.json, merged copies)
+src/syncdir.ts     ALL I/O of the sync folder through an injectable SyncFs (nodeSyncFs; tests: memFs): async with time
+                   limits (placeholders can hang), envelopes {doc, format_version, rev, writer, written_at, sha256, data},
+                   writeDoc temp → rename (retried on EBUSY/EPERM/EACCES) → read back, manifest djhq-sync.json
+                   (min_reader/min_writer), listFolder (docs, conflict copies, stubs, temps), fileAvailability
+src/syncdocs.ts    codec state ⇄ docs: shared/settings|collection|tracks|files|moves, shared/playlists/<uid>,
+                   machines/<id>; validateDoc; path keys "@<root uid>/<rel>" ("/", NFC): pathKey/keyPath/relUnder/
+                   cmpPath take `platform` (path.win32 vs posix; caseless on win32/darwin; keyPath null on win32 for
+                   names Windows can't hold); resolveKeys works from folder listings (aliases → core.matchKeys in its
+                   folder → name/stem across roots with size/length hints → dormant); applyDoc; autoResolve; proposeRoot
+src/syncmerge.ts   pure 3-way merge per record (canonical JSON, flatten, merge3; `foreign` passes unknown records on)
+src/cloudroots.ts  cloud drive folders per OS (RULES, injected fs/env), CloudRef {provider, rel}, proposeRootPath,
+                   checkSyncFolder, within(inner, outer, platform)
+src/syncmusic.ts   music in cloud folders via core.setSyncHooks / fileLease: a lease per root for every file-changing
+                   op (423 sync_locked), availability()/cloudOnlyCounts(), moves out (publishMoves) and in
+                   (applyRemoteMoves: paths respelled as this computer has them; a case-only rename waits for the new
+                   spelling; pending ≤ 7 days in <data>/sync-music.json), audio conflict copies (resolveAudioConflicts)
+src/synclock.ts    LeaseManager: one claim file per computer, locks/<root uid>.<machine id>.json (settle, renew, ttl, linger)
+src/syncfiles.ts   pure: statAvailability (no blocks ⇒ only in the cloud), moves journal (appendMoves, collapsePairs,
+                   remapRecords: exact-key maps), findConflictCopies (name patterns per drive)
+src/syncaddon.ts   an addon's shared store (host.shared, host API 1.2), synced as shared/addon-<id>.json
+src/doccheck.ts    checks shared by config import and sync: relKeyOk, links, isPrivateLink/scrubSecrets
+src/uid.ts         newUid (16 hex) for roots and libraries; machine ids are UUIDs (store.machineId)
+web/sync.js        the whole sync UI: status poll, notes (app.js safetyNotesHtml → syncNotesHtml), Settings card
+                   (syncSettingsCard), Collection parts (syncRootTags, syncCollHtml), set-up/join wizard (syncSetup,
+                   syncJoin, syncWiz*), differences (syncReview, syncCfValHtml), syncStop, syncAudioReview, syncLocked
+```
+
+Never: a document that isn't all there read as deleted; djhq.db or another computer's paths in the shared documents;
+private links without the user's yes (scrubSecrets); a conflict settled without the user (except autoResolve kinds).
+Windows: compare paths with the injected platform's rules, never `p.startsWith(dir)`; a file another program holds
+(EBUSY/EPERM) is retried or reported, never dropped. Tests run in temp dirs only (fake drives, synthetic WAVs).
 
 ## web (plain JS, no framework, all globals; inline onclick handlers)
 
