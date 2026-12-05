@@ -80,6 +80,9 @@ function memFs(entries = {}, { win = false } = {}) {
   return x;
 }
 const dirE = { dir: true };
+/** a memFs in this computer's path flavour: for syncdir calls that join the sync folder's paths
+ *  with the host's path module (readDoc, writeDoc …), "/c/s" is "D:\\c\\s" on Windows */
+const hostFs = (entries) => memFs(entries, { win: process.platform === "win32" });
 
 // ======================= syncmerge: the three-way merge =======================
 
@@ -232,7 +235,7 @@ test("documents: atomic write read back, then every way a file can be wrong", as
   assert.deepStrictEqual(await D.readDoc(sync, DOC.tracks), { state: "foreign", why: "doc", doc: DOC.settings });
 });
 test("documents: a read that never ends is 'not downloaded', a held file is renamed again", async () => {
-  const f = memFs({ "/c/s/shared/tracks.json": { content: "x", hang: true }, "/c/s/machines": dirE });
+  const f = hostFs({ "/c/s/shared/tracks.json": { content: "x", hang: true }, "/c/s/machines": dirE });
   const t0 = Date.now();
   assert.deepStrictEqual(await D.readDoc("/c/s", DOC.tracks, { fs: f, timeoutMs: 60 }), { state: "not_downloaded", why: "timeout" });
   assert.ok(Date.now() - t0 < 2000);
@@ -809,7 +812,7 @@ test("uids: a new root gets one, a given one is kept unless taken; old states ge
     catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
   }
   try { core.shutdown(); } catch {}
-  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { console.log("(temp folder left: " + TMP + ")"); }
+  try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.log("(temp folder left: " + TMP + ")"); }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

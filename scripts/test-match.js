@@ -103,6 +103,9 @@ test("a WAV and an AIFF of one exact name under other file names: no file doubt,
   } finally { core.STATE.settings.aiff_auto = false; }
 });
 
-core.STATE && fs.rmSync(tmp, { recursive: true, force: true });
+// the database stays open (and locked) until shutdown: Windows can't delete it before
+core.shutdown();
+try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
+catch { console.log("(temp folder left: " + tmp + ")"); }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
