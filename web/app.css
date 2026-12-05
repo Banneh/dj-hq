@@ -408,10 +408,13 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .sb-status .trunc { flex: 1; }
 .sb-row { display: flex; align-items: center; gap: 6px; }
 .sb-update { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-soft-2); font-size: 12px; }
-.sb-update .row1 { display: flex; align-items: center; gap: 7px; }
-.sb-update .row1 .ic { color: var(--accent-text); flex-shrink: 0; }
-.sb-update .row1 b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-update .row1 .btn { width: 22px; height: 22px; }
+.sb-update .row1 { display: flex; align-items: flex-start; gap: 7px; }
+.sb-update .row1 .ic { color: var(--accent-text); flex-shrink: 0; margin-top: 1px; }
+/* the title and the action wrap: the sidebar is narrow and the Polish strings are long */
+.sb-update .row1 b { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.sb-update .row1 .btn { width: 22px; height: 22px; flex-shrink: 0; margin: -3px -3px 0 0; }
+.sb-update .btn-block { height: auto; min-height: var(--ctl-sm); padding: 6px 10px; white-space: normal; line-height: 1.25; text-align: center; }
+.sb-update .btn-block .ic { flex-shrink: 0; }
 .sb-update .sub { color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
 .sb-update .upd-bar { height: 4px; border-radius: 2px; background: var(--accent-soft-2); overflow: hidden; }
 .sb-update .upd-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
