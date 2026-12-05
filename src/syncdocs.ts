@@ -456,6 +456,13 @@ export interface CodecCtx {
   ownSecret?: (doc: string, key: FlatKey, value: unknown) => boolean;
   /** a local file's size and length when known (for hints), else null */
   info?: (abs: string) => Hint | null;
+  /** where the moves journal took the file of a path key (the key at the end of its moves:
+   *  renamed, moved, converted), else null. What was recorded under the old key went with the
+   *  file: a record of it this computer hasn't got (any more) is gone, not one it merely can't
+   *  see (applicable), and its hint isn't kept for it (encodeAll); while the move hasn't reached
+   *  this computer (the file still at the old place here, not at the new one) a deletion of what
+   *  it has there waits (applyDoc). See movedAway. */
+  moved?: (key: string) => string | null;
 }
 export interface Encoded {
   /** doc id -> data */
@@ -597,7 +604,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   }
   if (isObj(baseFiles.f)) for (const k of Object.keys(baseFiles.f)) {
     const bh = baseHint(k);
-    if (bh && !referenced.has(k) && baseRefs.has(k)) frec(k).hint = clone(bh);
+    if (bh && !referenced.has(k) && baseRefs.has(k) && !ctx.moved?.(k)) frec(k).hint = clone(bh);
   }
   docs.set(DOC.files, { f });
 
@@ -846,6 +853,27 @@ export interface ApplyEnv extends CodecCtx {
    *  known); they pass through */
   keysOk?: boolean;
 }
+/** the path key a record of a tracks or files document is about (a file's record, a track's
+ *  rejected file), else null */
+function recordFileKey(doc: string, p: string[]): string | null {
+  const kind = docKind(doc);
+  if (kind === "files" && p[0] === "f" && p.length === 3) return p[1];
+  if (kind === "tracks" && p[0] === "t" && p.length === 4 && p[2] === "rejected") return p[3];
+  return null;
+}
+/** The path keys the moves journal (oldest first) took elsewhere, each with where its file is now
+ *  (the end of its moves): every entry's `from`, unless a later entry brought a file back to it. */
+export function movedAway(entries: { from: string; to: string }[]): Map<string, string> {
+  const next = new Map<string, string>();
+  for (const e of entries) { next.set(e.from, e.to); next.delete(e.to); }
+  const out = new Map<string, string>();
+  for (const k of next.keys()) {
+    let to = next.get(k)!;
+    for (let i = 0; i < 100 && next.has(to) && to !== k; i++) to = next.get(to)!;
+    out.set(k, to);
+  }
+  return out;
+}
 const resolvedPath = (env: ApplyEnv, key: unknown): string | null => {
   if (!isStr(key)) return null;
   const r = env.resolved.get(key as string);
@@ -879,12 +907,12 @@ export function applicable(doc: string, st: AppState, p: string[], v: unknown, e
       if (p[0] !== "t" || !TID.test(p[1] || "")) return false;
       if (p.length === 3 && p[2] === "pin") return isObj(v) && ((v as any).file === "" || !!resolvedPath(env, (v as any).file));
       if (p.length === 3 && p[2] === "match_ok") return !!resolvedPath(env, v);
-      if (p.length === 4 && p[2] === "rejected") return !!resolvedPath(env, p[3]);
+      if (p.length === 4 && p[2] === "rejected") return !!resolvedPath(env, p[3]) || !!env.moved?.(p[3]);
       return p.length === 3 && TRACK_FIELDS.includes(p[2]) && p[2] !== "rejected";
     }
     case "files":
       if (p[0] !== "f" || p.length !== 3 || !FILE_FIELDS.includes(p[2])) return false;
-      return p[2] === "hint" || !!resolvedPath(env, p[1]);
+      return p[2] === "hint" || !!resolvedPath(env, p[1]) || !!env.moved?.(p[1]);
     case "playlist": {
       const uid = doc.slice(doc.lastIndexOf("/") + 1);
       if (!libByUid(st, uid) || p.length !== 1 || !PLAYLIST_FIELDS.includes(p[0])) return false;
@@ -934,6 +962,16 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
   const pathForDelete = (key: unknown): string | null => {
     if (!isStr(key)) return null;
     return env.origins?.get(key as string) ?? env.aliases.get(key as string) ?? resolvedPath(env, key) ?? keyPath(key as string, env.roots, env.platform);
+  };
+  /** another computer moved the file of this key (the moves journal) and deleted what was recorded
+   *  under the old key, but the move hasn't reached this computer: the file is still at the old
+   *  place here and not at the new one (the cloud client is still on it, or this computer's copy
+   *  isn't the one in the cloud). What it has stays: the music side takes it along when the file
+   *  moves here; the base keeps the record, so the deletion is found again (reconcileDoc). */
+  const moveWaits = (key: unknown): boolean => {
+    if (!isStr(key) || !env.moved) return false;
+    const to = env.moved(key as string);
+    return !!to && !!resolvedPath(env, key) && !resolvedPath(env, to);
   };
   const settingsObj = (): any => st.settings || (st.settings = {});
   /** this computer's set as format 2 (a set saved before formats as shortcuts.migrateKeys
@@ -1030,6 +1068,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
             if (!fp) { no(c); continue; }
             if (!list.includes(fp)) list.push(fp);
           } else {
+            if (moveWaits(p[3])) { no(c); continue; }
             const fp = pathForDelete(p[3]);
             const i = fp ? list.findIndex((x) => cmpPath(x, env.platform) === cmpPath(fp, env.platform)) : -1;
             if (i >= 0) list.splice(i, 1);
@@ -1051,6 +1090,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
         }
       } else if (kind === "files") {
         const key = p[1], field = p[2];
+        if (!c.has && moveWaits(key)) { no(c); continue; }
         if (field === "hint") { ok(c); continue; }   // the documents' own
         const fp = c.has ? pathForSet(key) : pathForDelete(key);
         if (!fp) { if (c.has) no(c); else ok(c); continue; }
@@ -1277,9 +1317,17 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   const keysAside = i.env.keysOk === false && docKind(i.doc) === "settings";
   const isKey = (k: FlatKey) => { const p = pathOf(k); return p[0] === "prefs" && p[1] === "keys"; };
   if (keysAside) for (const k of [...lf.keys()]) if (isKey(k)) lf.delete(k);
-  const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry: i.carry, resolutions: i.resolutions });
+  // a record carried for a key the moves journal took elsewhere isn't carried on: it went with the
+  // file (CodecCtx.moved), so this computer not having it is a deletion like any other
+  const carry = i.carry && i.env.moved
+    ? new Map([...i.carry].filter(([k]) => { const fk = recordFileKey(i.doc, pathOf(k)); return !fk || !i.env.moved!(fk); }))
+    : i.carry;
+  const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), i.env, unflatten(merge.local));
   const base = new Map(merge.base);
+  // a deletion this computer can't take yet (a move that hasn't reached it): the base keeps the
+  // record, so the next sync finds the same deletion again and nothing of it goes back out
+  if (bf) for (const k of apply.refused) if (!merge.local.has(k) && bf.has(k)) base.set(k, bf.get(k));
   if (keysAside) {
     for (const k of [...base.keys()]) if (isKey(k)) base.delete(k);
     for (const [k, v] of bf || []) if (isKey(k)) base.set(k, v);

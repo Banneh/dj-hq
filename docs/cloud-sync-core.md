@@ -62,6 +62,17 @@ document, so two computers adding moves at once lose none. The journal keeps the
 of the last 30 days, each once (`appendMoveEntries` = the music side's `syncfiles.appendMoves`); an
 entry that isn't one (`cleanMoveEntry`: two file keys that never leave their folder, a known kind) is
 dropped, never a reason to refuse the rest.
+The journal also tells the merge which keys are gone (`movedAway(entries)`: each key the journal took
+elsewhere, with where its file is now; `CodecCtx.moved`): what was recorded under the old key went
+with the file, so a record of it a computer hasn't got (any more) is deleted like any other, not
+passed through as one it can't see (`applicable`), its hint isn't kept for it (`encodeAll`), and a
+carried record of it isn't carried on (`reconcileDoc`). Without that the renaming computer would keep
+the old key's records in `files.json` for ever. On a computer the move hasn't reached yet (the file
+still at the old place here, not at the new one: the drive is still on it, or this computer's copy
+isn't the one in the drive) the deletion of what it has there waits: `applyDoc` refuses it, the
+base keeps the record (so the next sync finds the same deletion again and nothing goes back out),
+and the music side takes the records along once the file moved here. The journal's keys are resolved
+with the documents' (they don't count as files not here).
 
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
 `settings.rekordbox`, `do_all`, `cue_autosave`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
@@ -119,7 +130,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   applied). If the user changes that value here, this computer's value is the newer one and is
   merged as a change.
 - A computer deletes a file's records only when it can see the file: records of a missing file
-  pass through.
+  pass through, unless the moves journal took the key elsewhere (above).
 - Unknown keys (a newer DJ HQ) pass through untouched; `validateDoc` allows them.
 - Private links (decision 3): without `includePrivateLinks` every share-link secret is cut out of
   what this computer writes, a short `on.soundcloud.com` link isn't written at all, and a secret
@@ -331,7 +342,7 @@ matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_
 | `interface Hint`, `type ResolveHow`, `type Resolved`, `interface ResolveEnv`, `resolveKeys(keys, env)`, `resolveDir(key, roots, isDir, platform?)` | the resolver |
 | `comboToShared(c, platform?)`, `comboFromShared(s, platform?)` | shortcuts with `Mod` (null where a keyboard can't press it) |
 | `KEYS_V` (`"$v"`), `KEYS_FORMAT` (2), `keysFormat(keys)`, `neutralCombo(c, platform)`, `normalizeKeys(settingsDoc, writerPlatform)` → `{data, keys_ok}` | the shortcut set's format; a set without `"$v"` read with its writer's platform |
-| `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)` | the moves journal (the music side's rules) |
+| `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)`, `movedAway(entries)` | the moves journal (the music side's rules); the keys it took elsewhere |
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
 | `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |

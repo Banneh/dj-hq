@@ -585,10 +585,13 @@ function syncRound(m, folder, o = {}) {
   const out = { conflicts: [], published: [], refused: [], applied: [] };
   for (const [doc, data] of folder) S.validateDoc(doc, data);
   const ctx0 = ctxOf(m);
-  const resolved = S.resolveKeys(S.keysIn([[DOC.tracks, folder.get(DOC.tracks) || {}], [DOC.files, folder.get(DOC.files) || {}]]),
+  const moved = o.moves ? S.movedAway(o.moves) : null;
+  const keys = S.keysIn([[DOC.tracks, folder.get(DOC.tracks) || {}], [DOC.files, folder.get(DOC.files) || {}]]);
+  for (const [from, to] of moved || []) { keys.add(from); keys.add(to); }   // as the orchestrator: the journal's keys too
+  const resolved = S.resolveKeys(keys,
     { platform: m.platform, roots: ctx0.roots, list: (r) => m.files[r.uid] || [], hints: S.hintsOf(folder.get(DOC.files)), info: ctx0.info, aliases: m.aliases });
   const step = (doc) => {
-    const ctx = ctxOf(m);
+    const ctx = { ...ctxOf(m), ...(moved ? { moved: (k) => moved.get(k) ?? null } : {}) };
     const enc = S.encodeAll(m.st, m.prefs, ctx, m.bases);
     const remote = folder.has(doc) ? clone(folder.get(doc)) : null;
     const env = { ...ctx, resolved, origins: enc.origins, isDir: (p) => m.dirs.has(p), playlistData: (u) => folder.get(D.playlistDoc(u)) || null };
@@ -974,6 +977,81 @@ test("shortcut sets: format 2 here takes the document's keys as they are; a set 
     env: { ...ctx, resolved: new Map(), origins: e1.origins, keysLocal: null, keysOk: false } });
   assert.ok(!rw.apply.prefs || rw.apply.prefs.keys === undefined, JSON.stringify(rw.apply.prefs));
   assert.strictEqual(rw.publish, null, "nothing of them is overwritten");
+});
+test("moves: what was recorded under a key the journal moved goes with the file, also where nobody sees it; a computer the move hasn't reached keeps what it has", () => {
+  // the end of each key's moves; one moved back isn't away
+  assert.deepStrictEqual([...S.movedAway([{ from: "a", to: "b" }, { from: "b", to: "c" }])], [["a", "c"], ["b", "c"]]);
+  assert.deepStrictEqual([...S.movedAway([{ from: "a", to: "b" }, { from: "b", to: "a" }])], [["b", "a"]]);
+  const was = `@${R1}/In/Old Name.wav`, now = `@${R1}/In/New Name.wav`, moves = [{ from: was, to: now }];
+  const cue = [{ kind: "hot", slot: 0, ms: 1000, out: null, comment: "" }];
+  const A_DIR = "/Users/a/Drive/Music", B_DIR = "C:\\Users\\b\\Drive\\Music";
+  const setup = () => {
+    const A = machine("A", "darwin", { roots: [{ uid: R1, path: A_DIR, subfolders: true }],
+      files: { [R1]: ["In/Old Name.wav", "In/Other.wav"] }, info: { [A_DIR + "/In/Old Name.wav"]: { size: 4e6, dur: 200 } },
+      state: { libraries: [{ id: "lib1", uid: L1, dir: "", url: "https://soundcloud.com/dj/sets/one", playlist: pl("one", [1, 2]), snap_at: 1000 }], active: "lib1",
+               rejected: { "2": [A_DIR + "/In/Old Name.wav"] }, cues: { [A_DIR + "/In/Old Name.wav"]: clone(cue) } } });
+    const B = machine("B", "win32", { roots: [{ uid: R1, path: B_DIR, subfolders: true }],
+      files: { [R1]: ["In/Old Name.wav", "In/Other.wav"] }, info: { [B_DIR + "\\In\\Old Name.wav"]: { size: 4e6, dur: 200 } },
+      state: { libraries: [], settings: {} } });
+    const C = machine("C", "linux", { roots: [], state: { libraries: [], settings: {} } });   // no music folder mapped
+    const folder = new Map();
+    syncRound(A, folder);
+    for (const X of [B, C]) { const first = syncRound(X, folder); syncRound(X, folder, { resolutions: choose(first.conflicts, "remote") }); }
+    assert.deepStrictEqual([B.st.cues[B_DIR + "\\In\\Old Name.wav"], B.st.rejected["2"]], [cue, [B_DIR + "\\In\\Old Name.wav"]]);
+    // A renames the file in the cloud folder: its records follow (core), the journal says so
+    A.files[R1] = ["In/New Name.wav", "In/Other.wav"];
+    A.info[A_DIR + "/In/New Name.wav"] = A.info[A_DIR + "/In/Old Name.wav"];
+    A.st.cues = { [A_DIR + "/In/New Name.wav"]: clone(cue) };
+    A.st.rejected = { "2": [A_DIR + "/In/New Name.wav"] };
+    return { A, B, C, folder };
+  };
+  const recs = (folder) => [!!folder.get(DOC.files).f[was]?.cues, !!folder.get(DOC.files).f[now]?.cues,
+                            Object.keys(folder.get(DOC.tracks).t["2"].rejected).sort()];
+
+  // without the journal the old key is one A can't see: it passes through (never deleted)
+  { const { A, C, folder } = setup();
+    syncRound(A, folder); syncRound(C, folder);
+    assert.deepStrictEqual(recs(folder), [true, true, [now, was].sort()]); }
+
+  // with it: the renaming computer leaves nothing under the old key
+  { const { A, B, folder } = setup();
+    assert.deepStrictEqual(syncRound(A, folder, { moves }).conflicts, []);
+    assert.deepStrictEqual(recs(folder), [false, true, [now]]);
+    // B: the drive hasn't renamed its file yet. What it has stays, nothing of it goes back out,
+    // the next round finds the same (no churn)
+    const bp = B_DIR + "\\In\\Old Name.wav";
+    for (let i = 0; i < 2; i++) {
+      const r = syncRound(B, folder, { moves });
+      assert.deepStrictEqual([r.conflicts, r.published], [[], []], "round " + i);
+      assert.deepStrictEqual([B.st.cues[bp], B.st.rejected["2"]], [cue, [bp]], "B keeps its marks while the move is on its way (round " + i + ")");
+      assert.deepStrictEqual(recs(folder), [false, true, [now]]);
+    }
+    // the drive renames B's file and the music side takes B's records along (applyRemoteMoves)
+    const bn = B_DIR + "\\In\\New Name.wav";
+    B.files[R1] = ["In/New Name.wav", "In/Other.wav"];
+    B.info[bn] = B.info[bp];
+    B.st.cues = { [bn]: B.st.cues[bp] };
+    B.st.rejected = { "2": [bn] };
+    const r = syncRound(B, folder, { moves });
+    assert.deepStrictEqual(r.conflicts, []);
+    assert.deepStrictEqual([B.st.cues[bn], B.st.cues[bp], B.st.rejected["2"]], [cue, undefined, [bn]]);
+    assert.deepStrictEqual(recs(folder), [false, true, [now]]);
+    assert.ok(!folder.get(DOC.files).f[was], "not even its hint is left");
+    const again = syncRound(B, folder, { moves });
+    assert.deepStrictEqual([again.published, again.conflicts], [[], []], "B is stable");
+    assert.deepStrictEqual([syncRound(A, folder, { moves }).published, syncRound(B, folder, { moves }).published], [[], []], "and so is A");
+  }
+
+  // a round of A before the move was in the journal passes the old key through (and a computer
+  // that maps no folder carries it); A's next round leaves nothing of it, and nothing comes back
+  { const { A, C, folder } = setup();
+    syncRound(A, folder); syncRound(C, folder);
+    assert.deepStrictEqual(recs(folder)[0], true);
+    assert.deepStrictEqual(syncRound(A, folder, { moves }).conflicts, []);
+    assert.deepStrictEqual(recs(folder), [false, true, [now]]);
+    const r = syncRound(C, folder, { moves });
+    assert.deepStrictEqual([r.conflicts, r.published], [[], []], "C brings nothing of it back");
+    assert.deepStrictEqual(recs(folder), [false, true, [now]]); }
 });
 test("documents of wave 2: the moves journal, an addon's store; ids made safe", () => {
   assert.strictEqual(D.docKind(DOC.moves), "moves");

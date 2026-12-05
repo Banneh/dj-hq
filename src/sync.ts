@@ -1103,14 +1103,20 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     if (rm?.data) keyDocs.push([d, rm.data]);
     for (const c of copies.get(d) || []) keyDocs.push([d, c.data]);
   }
-  const resolved = S.resolveKeys(S.keysIn(keyDocs), { platform: PLATFORM, roots: ctx.roots, list: listing,
+  // the moves journal as merged above: where it took each path key's file. Its keys are resolved
+  // too: whether a move has reached this computer is read from where they are here (applyDoc)
+  const moved = S.movedAway(S.movesList(out.newMoves || MOVES));
+  const movedKey = (k: string): string | null => moved.get(k) ?? null;
+  const docKeys = S.keysIn(keyDocs), keys = new Set(docKeys);
+  for (const [from, to] of moved) { keys.add(from); keys.add(to); }
+  const resolved = S.resolveKeys(keys, { platform: PLATFORM, roots: ctx.roots, list: listing,
     hints: S.hintsOf(remotes.get(D.DOC.files)?.data), info: ctx.info, aliases: ALIASES });
-  const dc = S.dormantCounts(resolved);
+  const dc = S.dormantCounts(new Map([...resolved].filter(([k]) => docKeys.has(k))));
   DORMANT_FILES = dc.unmapped + dc.missing + dc.ambiguous;
   const playlistData = (u: string) => { const r = remotes.get(D.playlistDoc(u)); return r && r.kind === "ok" ? r.data : null; };
   let enc: S.Encoded | null = null;
-  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, codecCtx(st), basesMap()));
-  const env = (rm: Remote): S.ApplyEnv => ({ ...codecCtx(st), resolved, origins: encoded().origins, isDir, playlistData,
+  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, basesMap()));
+  const env = (rm: Remote): S.ApplyEnv => ({ ...codecCtx(st), moved: movedKey, resolved, origins: encoded().origins, isDir, playlistData,
                                             keysLocal: keysLocal(prefs), keysOk: rm.keysOk });
   const patchPrefs = (p: Record<string, unknown> | null) => {
     if (!p) return;
