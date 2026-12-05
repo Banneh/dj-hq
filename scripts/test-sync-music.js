@@ -237,7 +237,7 @@ function cloudPair(clock, lag) {
     const mine = sides[i], other = sides[1 - i];
     const send = (fn) => (lag > 0 ? clock.later(lag, fn) : fn());
     const f = {
-      files: mine, failWrite: null, failRename: 0,
+      files: mine, failWrite: null, failRename: 0, failUnlink: 0,
       async stat(p) { const v = mine.get(p); if (v === undefined) throw err("ENOENT", p); return { isFile: () => true, isDirectory: () => false, size: v.length, mtimeMs: 0, blocks: 1 }; },
       async readFile(p) { const v = mine.get(p); if (v === undefined) throw err("ENOENT", p); return Buffer.from(v); },
       async writeFile(p, d) { if (f.failWrite) throw err(f.failWrite, p); const v = String(d); mine.set(p, v); send(() => other.set(p, v)); },
@@ -248,7 +248,11 @@ function cloudPair(clock, lag) {
         mine.delete(a); mine.set(b, v);
         send(() => { other.delete(a); other.set(b, v); });
       },
-      async unlink(p) { if (!mine.delete(p)) throw err("ENOENT", p); send(() => other.delete(p)); },
+      async unlink(p) {
+        if (f.failUnlink > 0 && mine.has(p)) { f.failUnlink--; throw err("EBUSY", p); }
+        if (!mine.delete(p)) throw err("ENOENT", p);
+        send(() => other.delete(p));
+      },
       async mkdir() {},
       async readdir(d) { return [...mine.keys()].filter((k) => path.dirname(k) === d).map((k) => ({ name: path.basename(k), isFile: () => true, isDirectory: () => false })); },
     };
@@ -375,7 +379,7 @@ test("lease: renewed while the operation runs, it outlives the ttl and keeps its
   la.release();
   await clock.advance(0);
 });
-test("lease: one computer's operations share its claim; a sync folder that can't be written lets them go on; a busy rename is tried again", async () => {
+test("lease: one computer's operations share its claim; a sync folder that can't be written lets them go on; a busy rename or removal is tried again", async () => {
   const { clock, fa, A } = two(0);
   const [r1, r2] = await clock.run(A.acquire(ROOT1, "tags"), A.acquire(ROOT1, "rename"));
   const l1 = ok(r1), l2 = ok(r2);
@@ -398,8 +402,13 @@ test("lease: one computer's operations share its claim; a sync folder that can't
   const lb = ok((await clock.run(A.acquire(ROOT1, "tags")))[0]);
   assert.deepStrictEqual(lb.roots, [U1]);
   assert.ok(L.parseClaim(fa.files.get(claimPath(U1, MA))));
+  fa.failUnlink = 2;         // ... and holds the claim when it is released
   lb.release();
   await clock.advance(0);
+  assert.ok(fa.files.has(claimPath(U1, MA)), "held by another program: still there");
+  await clock.advance(600);
+  assert.strictEqual(fa.files.size, 0, "removed when tried again");
+  assert.strictEqual(fa.failUnlink, 0);
 });
 test("lease let go while an operation still holds it (sync switched off): its late release never removes a newer claim, and a renewal writing just then doesn't put the claim back", async () => {
   const { clock, fa, A } = two(0);

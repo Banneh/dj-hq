@@ -77,7 +77,9 @@ Taking a lease (`LeaseManager.acquire(roots, op, {wait?, maxWaitMs?, onWait?, ab
    **lost** and the operation stops at its next file (`check()`). A computer that overslept its
    own `expires` (asleep, hung) finds its lease lost too.
 5. Released when the operation ends (kept `lingerMs` for the next one, so a row of single-file
-   actions doesn't settle each time); removed synchronously when DJ HQ quits. Claims of a crash
+   actions doesn't settle each time); removed synchronously when DJ HQ quits. A claim file another
+   program holds for a moment (Windows: the cloud client, a virus scanner) is removed again after
+   a pause, as a claim being written is renamed into place again. Claims of a crash
    expire after `ttlMs`; leftovers of this computer are removed at the next start, other computers'
    claims dead for over a week too.
 
@@ -282,4 +284,6 @@ ffmpeg, skipped without), and Undo asking about a changed file.
 - Not following remote moves: `fingerprints.json`, backups (`originals/`), this computer's Undo lines
   naming the old path (their Undo reports the file gone), rekordbox for conversions.
 - Conflict names of Dropbox (and others) in languages other than English aren't detected yet.
+- OneDrive copies named after a computer are told by the name alone: `X-EDIT2.wav` beside `X.wav`
+  in OneDrive is listed too (the user keeps both once; nothing happens without asking).
 - Pipeline: the run's items are fixed before it waits for the lease.

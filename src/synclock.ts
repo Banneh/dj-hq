@@ -32,6 +32,9 @@ import { nodeSyncFs, SyncFs, writeAtomic } from "./syncdir";
 export const LOCKS_DIR = "locks";
 /** another computer's claim dead this long is removed (cleanOwn) */
 const STALE_CLAIM_MS = 7 * 24 * 3600 * 1000;
+/** removing a claim another program holds for a moment (Windows: the cloud client uploading it,
+ *  a virus scanner): tried again after these pauses, else it is left to expire */
+const UNLINK_RETRY_MS = [100, 400, 1500];
 export const LEASE_KIND = "djhq-lease";
 
 /** One computer's claim on one music folder, as its file holds it. Times are ms since 1970. */
@@ -326,7 +329,15 @@ export class LeaseManager {
     } catch { return false; }
   }
   private async remove(dir: string, rootUid: string, machine: string): Promise<void> {
-    try { await timed(this.f.unlink(absOf(dir, claimFile(rootUid, machine))), this.t.ioTimeoutMs); } catch { /* gone already */ }
+    const file = absOf(dir, claimFile(rootUid, machine));
+    for (let i = 0; ; i++) {
+      try { await timed(this.f.unlink(file), this.t.ioTimeoutMs); return; }
+      catch (e: any) {
+        // gone already, or a folder that can't be written: nothing to do (it expires)
+        if (i >= UNLINK_RETRY_MS.length || !["EBUSY", "EPERM", "EACCES"].includes(String(e?.code))) return;
+        await this.sleep(UNLINK_RETRY_MS[i]);
+      }
+    }
   }
 
   /** a held lease: a new expiry, and a look at the others (a claim that came late but earlier wins) */
