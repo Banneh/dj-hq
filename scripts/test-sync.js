@@ -1540,6 +1540,49 @@ test("private links: stop sharing after sharing them: the ones this computer sha
   } finally { E.restore(); }
 });
 
+test("the merge and the join plan list the music folders without blocking (async, before the merge); what they find is listAudioKeys'", async () => {
+  const E = await lineageEngine("list-async", {});
+  const syncList = core.listAudioKeys, asyncList = core.listAudioKeysAsync;
+  let syncCalls = 0, asyncCalls = 0;
+  try {
+    const music = tmpDir("list-music");
+    for (const rel of ["a.mp3", "sub/b.mp3", "sub/deep/c.aiff", "sub/notes.txt", ".hidden.mp3"]) {
+      fs.mkdirSync(path.dirname(path.join(music, rel)), { recursive: true });
+      fs.writeFileSync(path.join(music, rel), Buffer.alloc(512, 1));
+    }
+    assert.deepStrictEqual((await asyncList(music, true)).sort(), syncList(music, true).sort());
+    assert.deepStrictEqual((await asyncList(music, false)).sort(), syncList(music, false).sort());
+    await core.collectionOp({ op: "add_root", dir: music });
+    const R = core.collection().roots[0].uid;
+    core.listAudioKeys = (...a) => { syncCalls++; return syncList(...a); };
+    core.listAudioKeysAsync = (...a) => { asyncCalls++; return asyncList(...a); };
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    // another computer marked sub/b.mp3 "not on SoundCloud": found through the listing
+    const O = U.newMachineUuid();
+    const was = (await D.readDoc(E.dir, DOC.files)).env;
+    const f = clone(was.data); f.f = { ...(f.f || {}), [`@${R}/sub/b.mp3`]: { no_sc: { at: 5 } } };
+    await D.writeDoc(E.dir, D.makeEnvelope(DOC.files, f, { rev: was.rev + 1, writer: O, parents: D.parentsOf(was) }));
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.no_sc?.["x:" + path.join(music, "sub", "b.mp3")], { at: 5 });
+    assert.strictEqual(syncCalls, 0, "never the blocking listing");
+    assert.ok(asyncCalls >= 1);
+  } finally { core.listAudioKeys = syncList; core.listAudioKeysAsync = asyncList; E.restore(); }
+  // the join plan's match counts too
+  const J = await lineageEngine("list-async-join", {});
+  try {
+    const mine = path.join(tmpDir("list-join"), "Music");
+    for (const rel of ["x.mp3", "y/z.mp3"]) { fs.mkdirSync(path.dirname(path.join(mine, rel)), { recursive: true }); fs.writeFileSync(path.join(mine, rel), Buffer.alloc(256, 2)); }
+    await core.collectionOp({ op: "add_root", dir: mine });
+    const A = U.newMachineUuid(), RU = "a1b2c3d4e5f60718";
+    await folderOf(J.dir, A, { [DOC.collection]: { roots: { [RU]: { label: "Music" } }, playlists: {} },
+                               [DOC.files]: { f: { [`@${RU}/x.mp3`]: { no_sc: { at: 1 } }, [`@${RU}/y/z.mp3`]: { no_sc: { at: 2 } }, [`@${RU}/gone.mp3`]: { no_sc: { at: 3 } } } } }, true);
+    core.listAudioKeys = (...a) => { syncCalls++; return syncList(...a); };
+    const plan = await J.sync.joinPlan({ folder: J.cloud });
+    assert.deepStrictEqual(plan.roots.map((r) => [r.uid, r.proposed_path, r.match_count]), [[RU, mine, 2]]);
+    assert.strictEqual(syncCalls, 0);
+  } finally { core.listAudioKeys = syncList; J.restore(); }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

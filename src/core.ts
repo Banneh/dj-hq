@@ -2897,6 +2897,27 @@ export function listAudioKeys(d: string, recursive: boolean, cap = 200000): stri
   return out;
 }
 
+/** listAudioKeys without blocking: one directory read at a time (the sync engine lists the music
+ *  folders with it before a merge, src/sync.ts) */
+export async function listAudioKeysAsync(d: string, recursive: boolean, cap = 200000): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    let entries: fs.Dirent[];
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (out.length >= cap) return;
+      const f = e.name;
+      if (f.startsWith(".")) continue;
+      if (e.isDirectory()) { if (recursive) await walk(path.join(dir, f), rel + f + "/"); continue; }
+      if (!e.isFile() || !AUDIO_EXT.includes(path.extname(f).toLowerCase()) || /\.tmp\.[^.]+$/i.test(f)) continue;
+      out.push(rel + f);
+    }
+  };
+  await walk(d, "");
+  return out;
+}
+
 /** Which file goes with which track: the pins (`manual`: track id -> file key, "" = no file)
  *  first, then every other file to the playlist track its name and length are closest to
  *  (sim), never to a track the user said it is not (`rejected`). matched: track id -> [file key,

@@ -80,8 +80,11 @@ files), re-encoding after each apply:
    or `partial` as missing (every record would look deleted). Run `validateDoc(doc, env.data)` on
    every document read (remote and conflict copies); a `sync_invalid` document is not merged.
 3. Resolve the path keys of the folder's tracks and files documents once per round:
-   `resolveKeys(keysIn(...), {roots: localRoots(st), list: (r) => core.listAudioKeys(r.path, true),
-   hints: hintsOf(files), info: infoFromCache(st), aliases})`.
+   `resolveKeys(keysIn(...), {roots: localRoots(st), list, hints: hintsOf(files), info:
+   infoFromCache(st), aliases})`. `list` answers from listings made before the merge without
+   blocking (`core.listAudioKeysAsync`, kept `LIST_TTL_MS` and while no scan found the collection
+   changed, `core.COLL_VERSION`): the merge runs in the request queue and never walks a folder
+   tree itself (nor do the join's plan, probe and preview).
 4. `encodeAll(st, prefs, ctx, bases)` → this computer's data for every document, plus `origins`.
 5. `reconcileDoc({doc, st: <a copy of STATE>, prefs, base, local, remote, carry, resolutions, env})`
    → `publish` (data to write, or null), new `base`, new `carry`, `conflicts`, `apply`

@@ -482,15 +482,21 @@ function stateCopy(): AppState {
 const touchedSig = (st: any): string => JSON.stringify(TOUCHED.map((k) => st[k] ?? null));
 const prefsSig = (p: Record<string, unknown>): string => canonical([...S.SHARED_PREFS.map((k) => p[k] ?? null), p.keys ?? null]);
 
-/** the audio files under a root, from a short-lived cache (the resolver lists every root) */
-const LISTINGS = new Map<string, { at: number; keys: string[] }>();
-function listing(r: S.LocalRoot): string[] {
-  const hit = LISTINGS.get(r.path);
-  if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.keys;
-  const keys = core.listAudioKeys(r.path, true);
-  LISTINGS.set(r.path, { at: Date.now(), keys });
-  return keys;
+/** the audio files under a root (the resolver looks through every root): listed without
+ *  blocking before a merge (prelist), kept LIST_TTL_MS and while no scan of the collection found
+ *  it changed (core.COLL_VERSION) */
+const LISTINGS = new Map<string, { at: number; gen: number; keys: string[] }>();
+async function prelist(roots: S.LocalRoot[]): Promise<void> {
+  for (const r of roots) {
+    const hit = LISTINGS.get(r.path);
+    if (hit && Date.now() - hit.at < LIST_TTL_MS && hit.gen === core.COLL_VERSION) continue;
+    const gen = core.COLL_VERSION;
+    const keys = await core.listAudioKeysAsync(r.path, true);
+    LISTINGS.set(r.path, { at: Date.now(), gen, keys });
+  }
 }
+/** what prelist found under a root (one it hasn't listed: nothing this time, its records wait) */
+function listing(r: S.LocalRoot): string[] { return LISTINGS.get(r.path)?.keys ?? []; }
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 /** what this computer has to say per document now (for "did anything change since") */
@@ -870,6 +876,9 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     copies.set(cp.doc, list);
   }
   for (const l of copies.values()) l.sort((a, b) => a.env.written_at < b.env.written_at ? -1 : a.env.written_at > b.env.written_at ? 1 : 0);
+
+  // the music folders listed now (the merge finds the files the documents name in these)
+  if (cfg.scope.playlists || cfg.scope.files) await prelist(S.localRoots(core.STATE));
 
   // B. merge and apply, in the request queue (nothing else changes the state meanwhile)
   const b = await ENQUEUE(async () => phaseB(remotes, copies, me.id, R.waiting));
@@ -1678,11 +1687,12 @@ async function joinContext(folder: unknown): Promise<{ dir: string; profile: any
   return { dir: c.folder, profile: c.profile, coll, machines: await machinesIn(c.folder), keys, files, tracks };
 }
 const keysOf = (keys: Set<string>, uid: string) => [...keys].filter((k) => S.parsePathKey(k)?.uid === uid);
-function countMatches(uid: string, dir: string, keys: Set<string>, hints: (k: string) => S.Hint | undefined): number {
+async function countMatches(uid: string, dir: string, keys: Set<string>, hints: (k: string) => S.Hint | undefined): Promise<number> {
   const mine = keysOf(keys, uid);
   if (!mine.length || !isDir(dir)) return 0;
   const root: S.LocalRoot = { uid, path: path.resolve(dir), subfolders: true };
-  const r = S.resolveKeys(mine, { platform: PLATFORM, roots: [root], list: (x) => core.listAudioKeys(x.path, true), hints, info: S.infoFromCache(core.STATE) });
+  await prelist([root]);
+  const r = S.resolveKeys(mine, { platform: PLATFORM, roots: [root], list: listing, hints, info: S.infoFromCache(core.STATE) });
   return [...r.values()].filter((x) => "path" in x).length;
 }
 
@@ -1709,11 +1719,12 @@ export async function joinPlan(data: any): Promise<Record<string, unknown>> {
     if (!p && label) p = local.find((l) => !taken.has(l.path) && !Object.prototype.hasOwnProperty.call(remoteRoots, l.uid)
       && path.basename(l.path).normalize("NFC").toLowerCase() === label.normalize("NFC").toLowerCase())?.path ?? null;
     if (p) { proposed.set(uid, p); taken.add(p); }
-    roots.push({ uid, label, others, proposed_path: p, match_count: p ? countMatches(uid, p, j.keys, hints) : 0 });
+    roots.push({ uid, label, others, proposed_path: p, match_count: p ? await countMatches(uid, p, j.keys, hints) : 0 });
   }
   // files that more than one local file could be, with the folders as proposed
   const mapping: S.LocalRoot[] = [...proposed.entries()].map(([uid, p]) => ({ uid, path: path.resolve(p), subfolders: true }));
-  const resolved = S.resolveKeys(j.keys, { platform: PLATFORM, roots: mapping, list: (x) => core.listAudioKeys(x.path, true), hints, info: S.infoFromCache(core.STATE) });
+  await prelist(mapping);
+  const resolved = S.resolveKeys(j.keys, { platform: PLATFORM, roots: mapping, list: listing, hints, info: S.infoFromCache(core.STATE) });
   const ambiguous = [...resolved.entries()].filter(([, r]) => "dormant" in r && r.dormant === "ambiguous")
     .map(([key, r]) => ({ key, candidates: ("candidates" in r && r.candidates) || [] })).slice(0, 500);
   const machine = await machineOffer(j.machines, cloud);
@@ -1787,8 +1798,9 @@ async function previewConflicts(dir: string, proposed: Map<string, string>): Pro
   const docs = [D.DOC.settings, D.DOC.collection, D.DOC.tracks, D.DOC.files, ...[...enc.docs.keys()].filter((d) => D.docKind(d) === "playlist")];
   const remote = new Map<string, Record<string, unknown> | null>();
   for (const d of docs) remote.set(d, await read(d));
+  await prelist(ctx.roots);
   const resolved = S.resolveKeys(S.keysIn([[D.DOC.tracks, remote.get(D.DOC.tracks) || {}], [D.DOC.files, remote.get(D.DOC.files) || {}]]),
-    { platform: PLATFORM, roots: ctx.roots, list: (x) => core.listAudioKeys(x.path, true), hints: S.hintsOf(remote.get(D.DOC.files)), info: ctx.info, aliases: ALIASES });
+    { platform: PLATFORM, roots: ctx.roots, list: listing, hints: S.hintsOf(remote.get(D.DOC.files)), info: ctx.info, aliases: ALIASES });
   const env: S.ApplyEnv = { ...ctx, resolved, origins: enc.origins, isDir, keysLocal: keysLocal(prefs),
                             playlistData: (u) => remote.get(D.playlistDoc(u)) ?? null };
   let n = 0;
@@ -1811,7 +1823,7 @@ export async function joinProbe(data: any): Promise<Record<string, unknown>> {
     if (!folder) return { match_count: 0 };
     try { const j = await joinContext(folder); ctx = { folder, at: Date.now(), keys: j.keys, hints: S.hintsOf(j.files) }; } catch { return { match_count: 0 }; }
   }
-  return { match_count: countMatches(uid, p, ctx.keys, ctx.hints) };
+  return { match_count: await countMatches(uid, p, ctx.keys, ctx.hints) };
 }
 /** the file keys of the folder the join wizard planned last (join/probe has no folder) */
 let PROBE: { folder: unknown; at: number; keys: Set<string>; hints: (k: string) => S.Hint | undefined } | null = null;
