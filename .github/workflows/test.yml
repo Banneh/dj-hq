@@ -1,12 +1,11 @@
 name: Tests
 
-# Every push to a branch and every pull request: build and run the offline tests on the three
-# OSes DJ HQ ships for. Tag pushes (releases) are release.yml's (a `branches` filter alone
-# leaves tags out).
+# Only on merges to main (no pull requests in this repo), plus by hand for a branch:
+# `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the three OSes
+# DJ HQ ships for. Tag pushes (releases) are release.yml's (a `branches` filter leaves tags out).
 on:
   push:
-    branches: ["**"]
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
