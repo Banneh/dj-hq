@@ -38,6 +38,9 @@ export interface SyncProvider {
   publishMoves(entries: MoveEntry[]): unknown;
   /** the names of the user's computers (machines/*.json): conflict copies named after one */
   machineNames?(): string[];
+  /** the music folders (root uids) another computer has a folder for (its machine document): a
+   *  file operation on one takes the lease even where no cloud drive was detected here */
+  sharedRoots?(): string[];
 }
 const NONE: SyncProvider = { syncFolder: () => null, machineInfo: () => null, publishMoves: () => undefined };
 
@@ -179,12 +182,19 @@ function sharedFile(p: string): boolean { return !!cloudOfPath(p); }
 
 // ---------------- leases ----------------
 
-/** the leases a file operation on these paths needs: those of their roots in a cloud drive, while sync is on */
+/** the leases a file operation on these paths needs, while sync is on: those of their roots in a
+ *  cloud drive, and of the roots another computer has too (a drive this computer didn't detect,
+ *  a network share: its files may change under the other computer's hands as well) */
 function leaseRoots(paths: string[]): LeaseRoot[] {
   const out = new Map<string, LeaseRoot>();
+  let shared: Set<string> | null = null;
+  const elsewhere = (uid: string) => {
+    if (!shared) { try { shared = new Set(PROVIDER.sharedRoots?.() || []); } catch { shared = new Set(); } }
+    return shared.has(uid);
+  };
   for (const p of paths) {
     const r = rootFor(p);
-    if (!r || !r.uid || out.has(r.uid) || !cloudOf(r.path, CLOUD)) continue;
+    if (!r || !r.uid || out.has(r.uid) || !(cloudOf(r.path, CLOUD) || elsewhere(r.uid))) continue;
     out.set(r.uid, { uid: r.uid, label: path.basename(r.path) });
   }
   return [...out.values()];
@@ -218,11 +228,13 @@ export async function locksStatus(): Promise<LockInfo[]> {
 export function availability(): { roots: Record<string, { local: number; online_only: number; unknown: number; label: string; cloud: { provider: string; label: string } | null; lease: boolean }>; scanning: boolean; unsynced_cloud: string[] } {
   const files = core.lastScan();
   const on = syncOn();
+  let shared = new Set<string>();
+  if (on) try { shared = new Set(PROVIDER.sharedRoots?.() || []); } catch { /* none */ }
   const roots: ReturnType<typeof availability>["roots"] = {};
   for (const r of core.collRoots()) {
     if (!r.uid) continue;
     const c = cloudOf(r.path, CLOUD);
-    roots[r.uid] = { local: 0, online_only: 0, unknown: 0, label: path.basename(r.path), cloud: c ? { provider: c.provider, label: c.label } : null, lease: !!c && on };
+    roots[r.uid] = { local: 0, online_only: 0, unknown: 0, label: path.basename(r.path), cloud: c ? { provider: c.provider, label: c.label } : null, lease: on && (!!c || shared.has(r.uid)) };
   }
   for (const f of files || []) {
     const r = core.rootOf(f.path), x = r?.uid ? roots[r.uid] : undefined;

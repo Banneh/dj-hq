@@ -154,6 +154,7 @@ export interface SyncProvider {
   machineInfo(): { id: string; name: string; platform: string } | null;
   publishMoves(entries: MoveEntry[]): number;
   machineNames(): string[];
+  sharedRoots(): string[];
 }
 /** The music side as the engine uses it (src/syncmusic.ts): wired once at start with
  *  setMusicHooks(syncmusic, syncfiles); every part optional (none: no leases, no moves applied). */
@@ -1371,6 +1372,14 @@ export const syncState = (): SyncStateName => { computeState(); return STATE_NAM
  *  computer?" waits for an answer: the machine id may be another computer's too) */
 export const syncFolder = (): string | null => CFG?.enabled && !newComputerPending() ? CFG.dir : null;
 /** the names of the user's computers (machines/*.json, this one too) */
+/** the root uids another computer has a folder for (its machine document), while sync is on */
+export function sharedRoots(): string[] {
+  if (!syncFolder()) return [];
+  const me = myId(), out = new Set<string>();
+  for (const [id, m] of MACHINES) if (id !== me && isObj(m.data.roots))
+    for (const [u, r] of Object.entries(m.data.roots)) if (isUid(u) && isObj(r)) out.add(u);
+  return [...out];
+}
 export function machineNames(): string[] {
   const me = machineInfo();
   const names = new Set<string>(me && syncFolder() ? [me.name] : []);
@@ -1494,6 +1503,7 @@ const PROVIDER: SyncProvider = {
   machineInfo: () => machineInfo(),
   publishMoves: (entries) => publishMoves(entries),
   machineNames: () => machineNames(),
+  sharedRoots: () => sharedRoots(),
 };
 /** Wire the music side in (server.ts, once, after init): setMusicHooks(syncmusic, syncfiles).
  *  null: unwired (tests). It is told of sync on / off, the folder and the machine id from then on. */

@@ -35,6 +35,7 @@ interface SyncProvider {
   machineInfo(): { id: string; name?: string; hostname?: string } | null;   // id = store.machineId (UUID); name shown to others (hostname when none)
   publishMoves(entries: MoveEntry[]): unknown;       // append to shared/moves.json: appendMoves(current, entries), atomic write; may be async
   machineNames?(): string[];                         // names in machines/*.json: conflict copies named after a computer
+  sharedRoots?(): string[];                          // root uids another computer's machine document maps: leased too
 }
 ```
 
@@ -89,8 +90,10 @@ goes on without a lease (`unavailable`). `DEFAULT_TIMING`: settle 3 s, ttl 10 mi
 recheck 15 s, linger 15 s, poll 5 s, I/O timeout 10 s; all injectable (`LeaseEnv.timing`,
 `syncmusic.configure({timing})`).
 
-**When a lease is needed:** only for collection folders inside a detected cloud folder
-(`cloudroots.candidates`, refreshed every 10 min), and only while the provider's `syncFolder()` is set.
+**When a lease is needed:** for collection folders inside a detected cloud folder
+(`cloudroots.candidates`, refreshed every 10 min), and for the ones another computer has a folder for
+too (`sharedRoots()`: its machine document maps the uid; a drive not detected here, a network share),
+only while the provider's `syncFolder()` is set.
 A folder in a cloud drive while sync is off works as before; `availability().unsynced_cloud` lists
 such folders for a warning.
 

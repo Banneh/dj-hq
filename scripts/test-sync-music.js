@@ -492,7 +492,10 @@ const provider = {
   machineInfo: () => ({ id: MA, name: "Studio Mac" }),
   publishMoves: (list) => { published.push(...list); },
   machineNames: () => ["Studio Mac", "LAPTOP-7"],
+  /** the folders another computer's machine document maps (none until a test says) */
+  sharedRoots: () => SHARED_ROOTS,
 };
+let SHARED_ROOTS = [];
 const TIMING = { settleMs: 20, ttlMs: 60_000, renewMs: 0, recheckMs: 0, lingerMs: 0, pollMs: 20, ioTimeoutMs: 5000 };
 /** the other computer, on the same sync folder */
 const laptop = () => new L.LeaseManager({ folder: () => SYNCDIR, machine: () => ({ id: MB, name: "LAPTOP-7" }), timing: TIMING });
@@ -680,6 +683,24 @@ test("leases: another computer working in a cloud music folder blocks file opera
   assert.ok(ops.log.some(([op, , to]) => op === "rename" && to === ourClaim()), "a claim was written: " + JSON.stringify(ops.log));
   await sleep(50);
   assert.ok(!fs.existsSync(ourClaim()), "released after the move");
+});
+test("leases: a folder no cloud drive was found for takes the lease too when another computer has it (its machine document maps it)", async () => {
+  await app();
+  const H = wav(path.join(R2, "Junk H2.wav"), 1, 330);
+  core.collDirty();
+  const lb = await laptop().acquire([{ uid: RU2, label: "Local" }], "move");
+  try {
+    let r = await http("/api/collection/delete", { file: H });   // this computer alone has it: no lease
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const H2 = wav(path.join(R2, "Junk H3.wav"), 1, 340);
+    core.collDirty();
+    assert.strictEqual(syncmusic.availability().roots[RU2].lease, false);
+    SHARED_ROOTS = [RU2];   // the laptop maps it too (a network share, a drive not detected here)
+    assert.strictEqual(syncmusic.availability().roots[RU2].lease, true);
+    r = await http("/api/collection/delete", { file: H2 });
+    assert.strictEqual(r.status, 423, JSON.stringify(r.body));
+    assert.deepStrictEqual([r.body.machine_name, r.body.op, fs.existsSync(H2)], ["LAPTOP-7", "move", true]);
+  } finally { SHARED_ROOTS = []; lb.release(); await sleep(50); }
 });
 test("leases: this computer's claims go when sync is switched off; a crash's leftovers are removed when sync starts", async () => {
   await app();
