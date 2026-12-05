@@ -60,10 +60,15 @@
           local: { value: { artist: 'Faye Idris', title: 'Paper Lanterns' }, at: Date.now() - 2 * DAY, machine_name: SELF.name },
           remote: { value: { artist: 'Faye Idris', title: 'Paper Lanterns (Original Mix)' }, at: Date.now() - DAY, machine_name: STUDIO.name } },
       ],
+      // GET /api/sync/audio-conflicts items (docs/cloud-sync-music.md on the music branch); times in seconds
       audio: [
         { root_uid: R1, path: home + "/Music/Trance/Castellan - Orbital Drift (Club Mix) (Studio PC's conflicted copy 2026-12-03).wav",
-          original: home + '/Music/Trance/Castellan - Orbital Drift (Club Mix).wav', machine_hint: 'Studio PC' },
-        { root_uid: R1, path: home + '/Music/Trance/Aurelia Kane - Glasshouse-Laptop.wav', original: home + '/Music/Trance/Aurelia Kane - Glasshouse.wav', machine_hint: '' },
+          original: home + '/Music/Trance/Castellan - Orbital Drift (Club Mix).wav', machine_hint: 'Studio PC', pattern: 'conflicted_copy',
+          original_exists: true, size: 61834112, mtime: 1796280300, original_size: 61833984, original_mtime: 1796236200 },
+        { root_uid: R1, path: home + '/Music/Trance/Aurelia Kane - Glasshouse-Laptop.wav', original: home + '/Music/Trance/Aurelia Kane - Glasshouse.wav',
+          machine_hint: 'Laptop', pattern: 'machine_suffix', original_exists: true, size: 48211968, mtime: 1796290000, original_size: 48211968, original_mtime: 1796100000 },
+        { root_uid: R1, path: home + '/Music/Trance/Noor Vale - Tidewater (1).wav', original: home + '/Music/Trance/Noor Vale - Tidewater.wav',
+          machine_hint: '', pattern: 'numbered', original_exists: false, size: 52428800, mtime: 1796300000, original_size: null, original_mtime: null },
       ],
     };
   }
@@ -105,8 +110,17 @@
                    files: 37 },
         cloud_only: { [R1]: 12 },
       }),
-      availability: { roots: { [R1]: { local: 9, online_only: 12, unknown: 0 }, [R2]: { local: 2, online_only: 0, unknown: 0 } }, scanning: false },
+      availability: { roots: { [R1]: { local: 9, online_only: 12, unknown: 0, label: 'Trance', cloud: { provider: 'gdrive', label: 'Google Drive' }, lease: true },
+                               [R2]: { local: 2, online_only: 0, unknown: 0, label: 'Bandcamp purchases', cloud: null, lease: false } },
+                      scanning: false, unsynced_cloud: [] },
       audio: w.audio,
+    }),
+    // sync off, a music folder in Dropbox (availability's unsynced_cloud), some of its files only online
+    unsynced: (w) => ({
+      status: Object.assign(OFF(), { cloud_only: { [R1]: 3 } }),
+      availability: { roots: { [R1]: { local: 6, online_only: 3, unknown: 0, label: 'Trance', cloud: { provider: 'dropbox', label: 'Dropbox' }, lease: false },
+                               [R2]: { local: 2, online_only: 0, unknown: 0, label: 'Bandcamp purchases', cloud: null, lease: false } },
+                      scanning: false, unsynced_cloud: [R1] },
     }),
     // the engine stops with error sync_new_computer until the question is answered
     'new-computer': (w, now) => ({ status: Object.assign(ON(w, now), { new_computer: true, state: 'error', error: 'sync_new_computer' }) }),
@@ -129,7 +143,9 @@
     const S = {
       name, home, w, st: fx.status, profile: !!fx.profile, raceProfile: !!fx.raceProfile,
       conflicts: clone(fx.conflicts || []), audio: clone(fx.audio || []),
-      availability: clone(fx.availability || { roots: { [R1]: { local: 9, online_only: 0, unknown: 0 }, [R2]: { local: 2, online_only: 0, unknown: 0 } }, scanning: false }),
+      availability: clone(fx.availability || { roots: { [R1]: { local: 9, online_only: 0, unknown: 0, label: 'Trance', cloud: null, lease: false },
+                                                         [R2]: { local: 2, online_only: 0, unknown: 0, label: 'Bandcamp purchases', cloud: null, lease: false } },
+                                               scanning: false, unsynced_cloud: [] }),
       exportInfo: fx.exportInfo || null, locked: fx.locked || null,
       calls: [],   // [method, path, body]: what the page asked
     };
@@ -207,10 +223,20 @@
       },
       'GET /api/collection/availability': () => ok(clone(S.availability)),
       'GET /api/sync/audio-conflicts': () => ok({ items: clone(S.audio) }),
+      // {items: the copies left, report: {done, errors, error_items, undo}}; a copy no longer listed: conflict_gone
       'POST /api/sync/audio-conflicts/resolve': b => {
-        const done = new Set(((b && b.items) || []).map(x => x.path));
-        S.audio = S.audio.filter(x => !done.has(x.path));
-        return ok({ ok: true });
+        const asked = ((b && b.items) || []).filter(x => x && x.path);
+        const known = new Set(S.audio.map(x => x.path));
+        const done = asked.filter(x => known.has(x.path)), gone = asked.filter(x => !known.has(x.path));
+        S.audio = S.audio.filter(x => !done.some(d => d.path === x.path));
+        const base = p => String(p).split(/[\\/]/).pop();
+        return ok({ items: clone(S.audio), report: {
+          done: done.map(x => ({ path: x.path, action: x.action })),
+          errors: gone.map(x => base(x.path) + ' is no longer a conflict copy in the collection'),
+          // core.errItem: named only when the text starts with "<name>:"
+          error_items: gone.map(x => ({ name: base(x.path), code: 'conflict_gone', vars: { name: base(x.path) }, text: base(x.path) + ' is no longer a conflict copy in the collection' })),
+          undo: done.filter(x => x.action !== 'keep_both').map((x, i) => ({ key: 'f:' + x.path, at: 1796300000000 + i })),
+        } });
       },
     };
 
@@ -223,14 +249,14 @@
     }
     function handle(method, path, body) {
       S.calls.push([method, path, clone(body)]);
-      // a file action in a folder another computer holds: the shape of docs/cloud-sync-api.md ({error: code, …details}),
-      // or (S.locked.shape 'music', the default) the music branch's: {error: words, code, vars: {machine_name, machine, op, since, root_uid}}
+      // a file action in a folder another computer holds: the music side's answer (server.ts errBody,
+      // the default), or (S.locked.shape 'contract') the bare one of docs/cloud-sync-api.md
       if (S.locked && method === 'POST' && S.locked.paths.includes(path)) {
         const L = S.locked;
         return L.shape === 'contract'
           ? { status: 423, json: { error: 'sync_locked', machine_name: L.machine_name, op: L.op, since: L.since } }
-          : { status: 423, json: { error: `${L.machine_name} is working on this music folder (${L.op}); try again when it is done`, code: 'sync_locked',
-                                   vars: { machine_name: L.machine_name, machine: L.machine, op: L.op, since: L.since, root_uid: R1 } } };
+          : { status: 423, json: { error: 'sync_locked', code: 'sync_locked', machine_name: L.machine_name, op: L.op, since: L.since,
+                                   vars: { machine_name: L.machine_name, machine: L.machine, op: L.op, since: L.since, root_uid: R1, label: 'Trance' } } };
       }
       if (path === '/api/config/export-info' && S.exportInfo) return ok(clone(S.exportInfo));
       if (path === '/api/reveal') return ok({ ok: true });

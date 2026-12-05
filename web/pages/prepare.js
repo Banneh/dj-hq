@@ -11,7 +11,8 @@ function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
   const rows = [];
   for (const t of DATA.tracks) if (t.file && (t.tagged === false || t.incompat))
-    rows.push({ name: t.file, disp: t.file_disp || t.file, path: t.path, title: t.title, artist: t.artist, tagged: t.tagged, incompat: t.incompat, lossy: t.lossy, dur: durs.get(t.file) || '', art: t.art, url: t.url });
+    rows.push({ name: t.file, disp: t.file_disp || t.file, path: t.path, title: t.title, artist: t.artist, tagged: t.tagged, incompat: t.incompat, lossy: t.lossy, dur: durs.get(t.file) || '', art: t.art, url: t.url,
+                cloud_only: !!t.cloud_only, unprobed: !!t.unprobed });
   return rows;
 }
 function ppIssueTags(r) {
@@ -95,7 +96,11 @@ PAGES.prepare = {
     const rules = `<p class="faint pp-rules-link">${icon('swap')}<span>${th('prepare.rulesLink')}</span>
       <button class="btn btn-sm btn-ghost" onclick="ppOpenRules()">${esc(t('prepare.rulesOpen'))}</button></p>`;
     const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';   // Do everything (pages/doall.js); nothing while it is switched off
-    return doAll + cards + list + rules;
+    // this playlist's files a cloud drive keeps only online: every run here leaves them out (how to keep them: sync.js)
+    const co = Number(DATA.cloud_only) || 0;
+    const cloud = co ? noteHtml(tnh('prepare.cloudOnly', co), typeof syncKeepHelp === 'function'
+      ? `<button class="btn btn-sm" onclick="syncKeepHelp(syncMainProvider())">${icon('help')}${esc(t('sync.coll.how'))}</button>` : '', 'amber', 'cloud') : '';
+    return doAll + cloud + cards + list + rules;
   },
 };
 /** Settings, at the file conversion rules card */

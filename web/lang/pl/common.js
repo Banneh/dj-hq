@@ -80,6 +80,24 @@ I18N.add('pl', 'common', {
   undone: 'Cofnięto',
   undoFailed: 'Nie udało się cofnąć: {msg}',
   undoWhat: 'Cofnij: {what}',
+  undoChanged: {
+    title: 'Cofnąć mimo to?',
+    text: {
+      one: 'Plik <b>{name}</b> zmienił się od tamtej pory, może na innym komputerze. Cofnięcie przywróci go do stanu sprzed zmiany, więc ta późniejsza zmiana przepadnie.',
+      few: '<b>{n} pliki</b> zmieniły się od tamtej pory, może na innym komputerze: {names}. Cofnięcie przywróci je do stanu sprzed zmiany, więc te późniejsze zmiany przepadną.',
+      many: '<b>{n} plików</b> zmieniło się od tamtej pory, może na innym komputerze: {names}. Cofnięcie przywróci je do stanu sprzed zmiany, więc te późniejsze zmiany przepadną.',
+    },
+    ok: 'Cofnij mimo to',
+  },
+  cloud: {
+    label: 'Tylko w chmurze',
+    tip: 'Ten plik jest tylko w chmurze, nie na tym komputerze. DJ HQ pomija go w operacjach na plikach, dopóki nie będzie tu dostępny offline.',
+    tipUnread: 'Ten plik jest tylko w chmurze, więc DJ HQ go jeszcze nie odczytał: jego tagi i format pokażą się, gdy będzie dostępny offline na tym komputerze.',
+    left: { one: '{n} plik jest tylko w chmurze i został pominięty.', few: '{n} pliki są tylko w chmurze i zostały pominięte.', many: '{n} plików jest tylko w chmurze i zostało pominiętych.' },
+    leaves: { one: '{n} plik jest tylko w chmurze: zostanie pominięty, dopóki nie będzie na tym komputerze.', few: '{n} pliki są tylko w chmurze: zostaną pominięte, dopóki nie będą na tym komputerze.', many: '{n} plików jest tylko w chmurze: zostaną pominięte, dopóki nie będą na tym komputerze.' },
+    none: { one: 'Ten plik jest tylko w chmurze. Najpierw ustaw go jako dostępny offline na tym komputerze.', few: 'Te pliki ({n}) są tylko w chmurze. Najpierw ustaw je jako dostępne offline na tym komputerze.', many: 'Te pliki ({n}) są tylko w chmurze. Najpierw ustaw je jako dostępne offline na tym komputerze.' },
+  },
+  runStopped: 'Przerwano przed końcem: {msg}.',
   undoShort: {
     rename: 'Cofnij zmianę nazwy', pin: 'Cofnij dopasowanie', nofile: 'Cofnij brak pliku', auto: 'Cofnij autodopasowanie',
     reject: 'Cofnij odrzucenie pliku', confirm: 'Cofnij potwierdzenie',
@@ -87,6 +105,7 @@ I18N.add('pl', 'common', {
     name: 'Cofnij nazwę', name_reset: 'Cofnij nazwę', name_ok: 'Cofnij nazwę', move: 'Cofnij przeniesienie',
     dl_dead: 'Cofnij oznaczenie Free DL', dl_alive: 'Cofnij oznaczenie Free DL', found: 'Cofnij dopasowanie z SoundCloud', found_forget: 'Cofnij dopasowanie z SoundCloud',
     no_sc: 'Cofnij oznaczenie SoundCloud', no_sc_off: 'Cofnij oznaczenie SoundCloud', delete: 'Cofnij usunięcie',
+    conflict_keep_original: 'Cofnij wybór kopii', conflict_keep_copy: 'Cofnij wybór kopii',
   },
   rename: {
     title: 'Zmień nazwy plików',
@@ -149,6 +168,8 @@ I18N.add('pl', 'common', {
       no_sc: 'Oznaczono: nie ma na SoundCloud',
       no_sc_off: 'Oznaczono: szukaj znów na SoundCloud',
       delete: 'Usunięto (w kopiach zapasowych): {file}',
+      conflict_keep_original: 'Zostawiono oryginał, kopię konfliktową odłożono: {file}',
+      conflict_keep_copy: 'Kopia konfliktowa zastąpiła oryginał: {file}',
     },
   },
   dlDead: {

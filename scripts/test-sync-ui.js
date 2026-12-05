@@ -28,6 +28,8 @@ const { R1, R2 } = MOCK.uids;
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
+/** a value from the page's realm as a plain one of this realm (deepStrictEqual compares prototypes) */
+const plain = v => JSON.parse(JSON.stringify(v));
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
 // the page's scripts, in the order index.html loads them
@@ -244,8 +246,24 @@ test('the sync strings: plural forms, allowed tags, typography', () => {
   const codes = ['sync_invalid', 'sync_timeout', 'sync_folder_none', 'sync_folder_root', 'sync_folder_gvfs', 'sync_folder_data_dir',
     'sync_folder_in_collection', 'sync_folder_has_profile', 'sync_has_profile', 'sync_write_check', 'sync_move_out_missing',
     'sync_move_out_not_downloaded', 'sync_move_out_partial', 'sync_move_out_newer', 'sync_move_out_foreign', 'sync_move_out_error',
-    'sync_locked', 'store_closed'];
+    'sync_locked', 'store_closed',
+    // the engine's (origin/feature/cloud-sync-engine: src/sync.ts fail / ERROR) and the music side's (cloud-sync-music)
+    'sync_failed', 'sync_already_on', 'sync_backup_failed', 'sync_folder_error', 'sync_folder_not_found', 'sync_folder_not_ready',
+    'sync_folder_offline', 'sync_folder_missing', 'sync_manifest_missing', 'sync_new_computer', 'sync_no_profile', 'sync_other_profile',
+    'sync_root_taken', 'sync_update_needed', 'sync_write_failed', 'sync_waiting', 'store_blocked', 'undo_file_changed', 'conflict_gone'];
   for (const c of codes) for (const lang of ['en', 'pl']) assert.ok(D[lang].err[c], `${lang} err.${c}`);
+  // Do everything's step waiting for another computer, or stopped by it; what a lease says another computer does
+  for (const lang of ['en', 'pl']) {
+    for (const c of ['sync_waiting', 'sync_locked']) assert.ok(D[lang].doall['code.' + c], `${lang} doall.code.${c}`);
+    for (const op of ['tags', 'art', 'convert', 'aiff', 'rename', 'move', 'delete', 'restore', 'undo', 'key', 'do_all', 'conflicts', 'other'])
+      assert.ok(D[lang].sync['op.' + op], `${lang} sync.op.${op}`);
+    for (const k of ['conflict_keep_original', 'conflict_keep_copy']) {
+      assert.ok(/\{file\}/.test(D[lang].common['history.kind.' + k]), `${lang} common.history.kind.${k}`);
+      assert.ok(D[lang].common['undoShort.' + k], `${lang} common.undoShort.${k}`);
+    }
+    for (const p of ['conflicted_copy', 'sync_conflict', 'owncloud', 'gdrive_conflict', 'machine_suffix', 'number_suffix', 'numbered'])
+      assert.ok(D[lang].sync['audio.pattern.' + p], `${lang} sync.audio.pattern.${p}`);
+  }
   // the sync folder's states a status may name
   for (const s of ['offline', 'no_folder', 'manifest_missing', 'not_downloaded', 'partial', 'other_profile', 'update_needed', 'read_only', 'error'])
     for (const lang of ['en', 'pl']) assert.ok(D[lang].sync['folder.' + s], `${lang} sync.folder.${s}`);
@@ -364,11 +382,11 @@ test('the Collection parts: folders not here, files only in the cloud, conflict 
   let h = P.run('syncCollInner()');
   assert.ok((h.match(/Not on this computer — choose folder/g) || []).length === 2 && /syncMapRoot\(0\)/.test(h) && /syncMapRoot\(1\)/.test(h));
   assert.ok(/Studio PC: D:\\Music\\Techno/.test(seen(h).text) && /Studio PC: G:\\My Drive\\Vinyl rips \(Google Drive\)/.test(seen(h).text), seen(h).text);
-  assert.ok(/37 file records wait for folders on this computer/.test(h) && /2 conflict copies of music files/.test(h));
+  assert.ok(/37 file records wait for folders on this computer/.test(h) && /3 conflict copies of music files/.test(h));
   assert.ok(/12 only in the cloud/.test(P.run(`syncRootTagsInner('${R1}')`)));
   P.run(`PAGE = 'collection';`);
   h = P.run('syncNotesInner()');
-  assert.ok(/12 files are only in the cloud/.test(h) && /2 synced music folders aren’t on this computer/.test(h) && /made 2 conflict copies/.test(h), h);
+  assert.ok(/12 files are only in the cloud/.test(h) && /2 synced music folders aren’t on this computer/.test(h) && /made 3 conflict copies/.test(h), h);
   P.run(`PAGE = 'missing';`);
   assert.ok(!/only in the cloud/.test(P.run('syncNotesInner()')), 'only on the Collection page');
   // a view without root uids (an older server): the cloud-only count goes under the folders
@@ -430,17 +448,143 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
 /** the mock's differences, in the page's realm */
 function ctxItems(P) { P.ctx.__items = P.run('JSON').parse(JSON.stringify(P.mock.S.conflicts)); }
 
-test('the music conflict copies: three choices each, none preselected', () => {
+test('the music conflict copies: three choices each (two without the original), none preselected, why and when', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);
     P.fixture('dormant');
     const h = P.run('syncAudioBody(SYNC.audio, {})');
-    checkHtml(h, 'audio', lang);
-    assert.strictEqual((h.match(/data-act=/g) || []).length, 6);
+    const tx = checkHtml(h, 'audio', lang);
+    assert.strictEqual((h.match(/data-act=/g) || []).length, 3 + 3 + 2, 'the third copy has no original');
+    assert.ok(!/data-i="2" data-act="keep_original"/.test(h), 'no original to keep');
     assert.ok(!/aria-checked="true"/.test(h));
     assert.ok(/aria-checked="true"/.test(P.run(`syncAudioBody(SYNC.audio, { [SYNC.audio[0].path]: 'keep_both' })`)));
+    if (lang === 'en') {
+      assert.ok(/named as a conflicted copy · probably from Studio PC/.test(tx) && /a computer’s name added to its name · probably from Laptop/.test(tx), tx);
+      assert.ok(/a number added to its name/.test(tx) && /\(not there any more\)/.test(tx) && /Give it the original’s name/.test(tx) && /Leave it as it is/.test(tx), tx);
+      assert.ok(/59 MB · \S.*2026/.test(tx) && /46 MB · /.test(tx) && /Tidewater\.wav \(not there any more\) Copy/.test(tx), tx);
+    } else assert.ok(/nazwana jak kopia konfliktowa · pewnie z komputera Studio PC/.test(tx) && /\(już go nie ma\)/.test(tx) && /Nadaj jej nazwę oryginału/.test(tx), tx);
   }
 });
+
+test('the music conflict copies: applied, the copies left, a gone one named once, Undo in the toast', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = page(lang);
+    P.fixture('dormant');
+    P.run(`toast = (msg, isErr, ms, act) => { __P.toasts.push([String(msg), !!isErr, act ? act.label : '']); };`);
+    // keep the original of the first copy, keep both of a copy that is gone meanwhile (the dialog's buttons give such a list)
+    P.ctx.__first = P.mock.S.audio[0].path;
+    await P.run(`(async () => {
+      const list = [{ path: __first, action: 'keep_original' }, { path: '/Users/you/Music/Trance/Gone (1).wav', action: 'keep_both' }];
+      const r = await api('/api/sync/audio-conflicts/resolve', { items: list });
+      __r = r;
+    })()`);
+    const r = P.ctx.__r;
+    assert.strictEqual(r.items.length, 2, 'the copies left');
+    assert.deepStrictEqual(plain(r.report.done.map(d => d.action)), ['keep_original']);
+    // the toast the page makes of it
+    P.run(`(() => {
+      const rep = __r.report, errs = rep.error_items, done = rep.done.length, undo = undoAction(rep.undo);
+      toast((done ? tn('sync.audio.done', done) + '. ' : '') + tn('sync.audio.someFailed', errs.length, { err: syncFileErr(errs[0]) }), true, 0, undo);
+    })()`);
+    const [msg, err, act] = P.toasts.pop();
+    assert.ok(err && act === (lang === 'en' ? 'Undo' : 'Cofnij'), msg);
+    assert.strictEqual((msg.match(/Gone \(1\)\.wav/g) || []).length, 1, 'the file named once: ' + msg);
+    assert.ok(lang === 'en' ? /^1 copy dealt with\. 1 copy couldn’t be dealt with: Gone \(1\)\.wav is no longer a conflict copy in the collection$/.test(msg)
+                            : /^Gotowe: 1 kopia\. Nie udało się obsłużyć 1 kopii: Gone \(1\)\.wav: to już nie jest kopia konfliktowa w kolekcji$/.test(msg), msg);
+  }
+});
+
+test('Undo: a file changed since (maybe on another computer) is undone only after a yes', async () => {
+  for (const lang of ['en', 'pl']) for (const yes of [true, false]) {
+    const P = page(lang);
+    const bodies = [];
+    P.server['POST /api/undo'] = b => {
+      bodies.push(b);
+      const rep = b.confirm_changed ? { done: 1, errors: [], error_items: [] }
+        : { done: 0, errors: [], error_items: [], changed: [{ key: 'f:/m/Ida Lennox - Second Sun.wav', at: 5, name: 'Ida Lennox - Second Sun.wav' }] };
+      return { status: 200, json: Object.assign({}, P.view, { undo_report: rep }) };
+    };
+    P.run(`uiConfirm = o => { __P.asked = o; return Promise.resolve(${yes}); };`);
+    await P.run(`undoRefs([{ key: 'f:/m/Ida Lennox - Second Sun.wav', at: 5 }])`);
+    assert.ok(P.asked, 'asked first');
+    const body = checkHtml(P.asked.body, 'undo changed', lang);
+    assert.ok(/Ida Lennox - Second Sun\.wav/.test(body) && (lang === 'en' ? /maybe on another computer/.test(body) : /może na innym komputerze/.test(body)), body);
+    assert.strictEqual(P.asked.safe, true, 'Cancel is the default');
+    assert.strictEqual(bodies.length, yes ? 2 : 1);
+    assert.ok(!bodies[0].confirm_changed);
+    if (yes) {
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(bodies[1])), { refs: [{ key: 'f:/m/Ida Lennox - Second Sun.wav', at: 5 }], confirm_changed: true });
+      assert.deepStrictEqual(plain(P.toasts.pop()), [lang === 'en' ? 'Undone' : 'Cofnięto', false]);
+    } else assert.strictEqual(P.toasts.length, 0, 'nothing undone, nothing said');
+  }
+});
+
+/** a page with the page scripts the cloud-only labels and reports live in */
+function withPages(P) {
+  for (const f of ['pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
+  return P;
+}
+
+test('files only in the cloud: a label on rows, reports and previews say what was left out, a stopped run says why', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    // the labels: a cloud-only file, one not read yet (tagged / incompat null: no other label)
+    let items = P.run(`fileIssues({ cloud_only: true, unprobed: true, tagged: null, incompat: null }, { convert: true })`);
+    assert.deepStrictEqual(plain(items.map(i => i.kind)), ['cloud']);
+    assert.strictEqual(items[0].label, lang === 'en' ? 'Only in the cloud' : 'Tylko w chmurze');
+    assert.ok(lang === 'en' ? /hasn’t read it yet/.test(items[0].tip) : /jeszcze nie odczytał/.test(items[0].tip));
+    items = P.run(`fileIssues({ cloud_only: true, tagged: false, incompat: 'FLAC' }, { convert: true })`);
+    assert.deepStrictEqual(plain(items.map(i => i.kind)), ['cloud', 'convert', 'tags']);
+    checkHtml(P.run(`issueLine(fileIssues({ cloud_only: true, tagged: false }), 'compact')`), 'cloud row', lang);
+    checkHtml(P.run(`fileIssueTags({ cloud_only: true, unprobed: true }).join('')`), 'cloud prepare row', lang);
+    checkHtml(P.run(`kRow({ path: '/m/a.wav', base: 'a', disp: 'a.wav', key: '8A', cam: '8A', cloud_only: true, rb: null })`), 'cloud key row', lang);
+    assert.ok(/kp-cloud/.test(P.run(`kRow({ path: '/m/a.wav', base: 'a', disp: 'a.wav', key: null, cloud_only: true, rb: null })`)));
+    // a report: done, the cloud-only files left out, a stop by another computer (its words, its op)
+    const [msg, err] = P.run(`fileReport({ done: 3, errors: [], error_items: [], cloud_only: 2,
+      stopped: { code: 'sync_locked', text: 'Studio PC is working on this music folder (tags)', vars: { machine_name: 'Studio PC', op: 'tags', since: 1 } } }, 'tags.tagFailed', 'tags.tagDone')`);
+    assert.ok(err, 'a stop is shown as a problem');
+    assert.ok(lang === 'en'
+      ? /^Tagged 3 files\b.*\. 2 files are only in the cloud and were left out\. It stopped early: Studio PC is changing files in this music folder right now \(writing tags\); try again when it is done\.$/.test(msg)
+      : /2 pliki są tylko w chmurze i zostały pominięte\. Przerwano przed końcem: Studio PC zmienia teraz pliki w tym folderze z muzyką \(zapisywanie tagów\); spróbuj ponownie, gdy skończy\.$/.test(msg), msg);
+    assert.deepStrictEqual(plain(P.run(`fileReport({ done: 2 }, 'tags.tagFailed', 'tags.tagDone')`)), [P.run(`tn('tags.tagDone', 2)`), false], 'nothing added without them');
+    // Prepare: this playlist's files only in the cloud
+    P.run(`DATA = Object.assign({}, __P.view, { cloud_only: 4, untagged: 0, incompatible: 0, local_count: 9, backups: 0, art: { add: 0 }, renames: 0, name_checks: 0, devices: [] });`);
+    const prep = checkHtml(P.run(`PAGES.prepare.body()`), 'prepare', lang);
+    assert.ok(lang === 'en' ? /4 files of this playlist are only in the cloud\./.test(prep) : /4 pliki tej playlisty są tylko w chmurze\./.test(prep), prep);
+    P.run(`DATA = Object.assign({}, DATA, { cloud_only: 0 });`);
+    assert.ok(!/only in the cloud|tylko w chmurze/.test(P.run(`PAGES.prepare.body()`)));
+    P.run('DATA = __P.view;');
+    // Write tags in one file only in the cloud: said so, nothing rescanned
+    P.server['POST /api/tag'] = () => ({ status: 200, json: { writes: 0, cloud_only: 1, replaces: [] } });
+    await P.run(`tagOne('a.wav')`);
+    assert.deepStrictEqual(plain(P.toasts.pop()), [P.run(`tn('common.cloud.none', 1)`), true]);
+    assert.ok(!P.calls.some(c => c[1] === '/api/rescan'));
+  }
+});
+
+test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
+  for (const lang of ['en', 'pl']) {
+    const P = page(lang);
+    P.fixture('unsynced');
+    P.run(`PAGE = 'collection'; PREFS = {}; setPref = (k, v) => { PREFS[k] = v; };`);
+    let h = checkHtml(P.run('syncNotesInner()'), 'unsynced', lang);
+    assert.ok(lang === 'en' ? /Your music folder “Trance” is in a cloud drive\./.test(h) && /3 files are only in the cloud/.test(h)
+                            : /Twój folder z muzyką „Trance” jest na dysku w chmurze\./.test(h) && /3 pliki są tylko w chmurze/.test(h), h);
+    assert.ok(/syncSetup\(\)/.test(P.run('syncNotesInner()')));
+    assert.strictEqual(P.run(`syncRootProvider('${R1}')`), 'dropbox', 'the drive from availability');
+    P.run('syncUnsyncedOk()');
+    h = P.run('syncNotesInner()');
+    assert.ok(!/syncUnsyncedOk/.test(h) && /syncKeepHelp/.test(h), 'gone after Got it; the files only in the cloud stay');
+    // another folder joins the cloud: said again
+    P.run(`SYNC.avail = Object.assign({}, SYNC.avail, { unsynced_cloud: ['${R1}', '${R2}'] });`);
+    assert.ok(/syncUnsyncedOk/.test(P.run('syncNotesInner()')));
+    // sync on: never
+    P.fixture('dormant');
+    P.run(`SYNC.avail = Object.assign({}, SYNC.avail, { unsynced_cloud: ['${R1}'] });`);
+    assert.ok(!/syncUnsyncedOk/.test(P.run('syncNotesInner()')));
+  }
+});
+
 
 // ---------------- the set-up / join dialog, step by step ----------------
 

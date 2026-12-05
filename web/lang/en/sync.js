@@ -13,9 +13,10 @@ I18N.add('en', 'sync', {
   },
   // what another computer is doing in a music folder (a lock's op): "In “Techno”, Studio PC is writing tags."
   op: {
-    tags: 'writing tags', art: 'adding cover art', rename: 'renaming files', move: 'moving files', aiff: 'converting WAV to AIFF',
-    convert: 'converting files', do_all: 'running Do everything', inbox: 'moving downloads in', delete: 'deleting files',
-    restore: 'putting originals back', cues: 'writing cue points', other: 'changing files',
+    tags: 'writing tags', art: 'adding cover art', convert: 'converting files', aiff: 'converting WAV to AIFF',
+    rename: 'renaming files', move: 'moving downloads in', delete: 'deleting files', restore: 'putting originals back',
+    undo: 'undoing changes', key: 'writing keys', do_all: 'running Do everything', conflicts: 'sorting out conflict copies',
+    other: 'changing files',
   },
 
   // the notes on top of every page
@@ -292,6 +293,13 @@ I18N.add('en', 'sync', {
     cloudOnly: { one: '{n} only in the cloud', other: '{n} only in the cloud' },
     cloudOnlyHint: 'These files are only online: DJ HQ doesn’t download them to read them. Click to see how to keep them on this computer.',
     cloudOnlyAll: { one: '{n} file of your collection is only in the cloud.', other: '{n} files of your collection are only in the cloud.' },
+    // sync is off and a music folder is in a cloud drive: DJ HQ on two computers could change one file at once
+    unsynced: {
+      one: '<b>Your music folder “{name}” is in a cloud drive.</b> If DJ HQ on another computer changes the same files, a change can be lost. With sync between computers, they take turns.',
+      other: '<b>{n} of your music folders are in a cloud drive</b> ({names}). If DJ HQ on another computer changes the same files, a change can be lost. With sync between computers, they take turns.',
+    },
+    unsyncedSetUp: 'Set up sync',
+    unsyncedOk: 'Got it',
     cloudOnlyNote: {
       one: '<b>{n} file is only in the cloud.</b> DJ HQ doesn’t download it to read it. Set the folder to always keep on this device.',
       other: '<b>{n} files are only in the cloud.</b> DJ HQ doesn’t download them to read them. Set the folder to always keep on this device.',
@@ -332,6 +340,16 @@ I18N.add('en', 'sync', {
     done: { one: '{n} copy dealt with', other: '{n} copies dealt with' },
     failed: 'Couldn’t deal with the copies: {msg}',
     none: 'No conflict copies left',
+    gone: 'not there any more',
+    // how the copy is named (why DJ HQ takes it for a conflict copy)
+    pattern: {
+      conflicted_copy: 'named as a conflicted copy', sync_conflict: 'a Syncthing conflict copy', owncloud: 'an ownCloud or Nextcloud conflict copy',
+      gdrive_conflict: 'a Google Drive conflict copy', machine_suffix: 'a computer’s name added to its name',
+      number_suffix: 'a number added to its name', numbered: 'a number added to its name',
+    },
+    // the original is gone: the copy can stay as it is, or take the original's name
+    alone: { keep_both: 'Leave it as it is', keep_copy: 'Give it the original’s name' },
+    someFailed: { one: '{n} copy couldn’t be dealt with: {err}', other: '{n} copies couldn’t be dealt with: {err}' },
   },
 
   // the sync folder's states, when the status names one as its problem (the end of a sentence, like err.*)

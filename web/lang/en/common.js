@@ -80,6 +80,26 @@ I18N.add('en', 'common', {
   undone: 'Undone',
   undoFailed: 'Couldn’t undo: {msg}',
   undoWhat: 'Undo: {what}',
+  // Undo of a file in a cloud music folder that changed since (maybe on another computer): asked first
+  undoChanged: {
+    title: 'Undo anyway?',
+    text: {
+      one: '<b>{name}</b> was changed after this, maybe on another computer. Undo puts the file back as it was before, so that later change is lost.',
+      other: '<b>{n} files</b> were changed after this, maybe on another computer: {names}. Undo puts them back as they were before, so those later changes are lost.',
+    },
+    ok: 'Undo anyway',
+  },
+  // a file a cloud drive keeps only online: DJ HQ doesn't read it, and runs over files leave it out
+  cloud: {
+    label: 'Only in the cloud',
+    tip: 'This file is only in the cloud, not on this computer. DJ HQ leaves it out of runs over files until it is available offline here.',
+    tipUnread: 'This file is only in the cloud, so DJ HQ hasn’t read it yet: its tags and format show once it is available offline on this computer.',
+    left: { one: '{n} file is only in the cloud and was left out.', other: '{n} files are only in the cloud and were left out.' },
+    leaves: { one: '{n} file is only in the cloud: it is left out until it is on this computer.', other: '{n} files are only in the cloud: they are left out until they are on this computer.' },
+    none: { one: 'The file is only in the cloud. Make it available offline on this computer first.', other: 'These {n} files are only in the cloud. Make them available offline on this computer first.' },
+  },
+  // a run over files that stopped before its end (another computer took over the music folder)
+  runStopped: 'It stopped early: {msg}.',
   // a row's Undo button: what kind of change it takes back (the tooltip says the change in full)
   undoShort: {
     rename: 'Undo rename', pin: 'Undo match', nofile: 'Undo no file', auto: 'Undo auto-match',
@@ -88,6 +108,7 @@ I18N.add('en', 'common', {
     name: 'Undo name', name_reset: 'Undo name', name_ok: 'Undo name', move: 'Undo move',
     dl_dead: 'Undo Free DL mark', dl_alive: 'Undo Free DL mark', found: 'Undo SoundCloud match', found_forget: 'Undo SoundCloud match',
     no_sc: 'Undo SoundCloud mark', no_sc_off: 'Undo SoundCloud mark', delete: 'Undo delete',
+    conflict_keep_original: 'Undo copy choice', conflict_keep_copy: 'Undo copy choice',
   },
   rename: {
     title: 'Rename files',
@@ -150,6 +171,9 @@ I18N.add('en', 'common', {
       no_sc: 'Marked as not on SoundCloud',
       no_sc_off: 'Marked to look for on SoundCloud again',
       delete: 'Deleted (in the backups): {file}',
+      // a cloud drive's conflict copy of a music file ({file}: the copy's name)
+      conflict_keep_original: 'Original kept, conflict copy set aside: {file}',
+      conflict_keep_copy: 'Conflict copy kept instead of the original: {file}',
     },
   },
   dlDead: {

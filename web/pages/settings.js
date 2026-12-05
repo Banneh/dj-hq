@@ -739,11 +739,12 @@ function stAiffToast(r) {
   r = r || {};
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
   const kept = r.kept || [], changed = r.changed || [];
-  if (!items.length && !kept.length && !changed.length) return toast(tn('settings.conv.done', r.done || 0));
+  const more = typeof fileReportMore === 'function' ? fileReportMore(r) : '';   // files only in the cloud left out; a stop (pages/playlist.js)
+  if (!items.length && !kept.length && !changed.length && !r.stopped) return toast(tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
   const part = (key, arr) => arr.length ? `<p class="art-left-head">${tnh(key, arr.length)}</p>${stFileList(arr)}` : '';
   return dialog({
     title: esc(t('settings.aiff.report.title')), wide: true,
-    body: `<p>${tnh('settings.conv.done', r.done || 0)}.</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
+    body: `<p>${tnh('settings.conv.done', r.done || 0)}.${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
     foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
     open(dlg) { dlg.querySelector('[data-close]').focus(); },
   });
@@ -778,6 +779,7 @@ async function stAiffAsk() {
   catch (e) { toast(t('settings.aiff.failed', { msg: errText(e) }), true); return false; }
   const keptList = (pv.kept || []).length ? stFileList(pv.kept) : '';
   if (!pv.convert) {
+    if (!pv.wav && pv.cloud_only) { toast(tn('common.cloud.none', pv.cloud_only), true); return false; }
     if (!pv.wav) { toast(t('settings.conv.none')); return false; }
     await dialog({
       title: esc(t('settings.conv.title')), wide: true,
@@ -794,6 +796,7 @@ async function stAiffAsk() {
            ${pv.originals && pv.originals !== 'keep' ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
            <div class="path">${icon('folder')}<span title="${esc(pv.backup_dir || '')}">${esc(shortPath(pv.backup_dir || ''))}</span></div>`}
            ${skip ? `<p>${tnh('settings.conv.ask.skip', skip)}</p>${keptList}` : ''}
+           ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
            <p>${th('settings.conv.ask.p3')}</p>`,
     ok: t('settings.conv.ask.ok'), icon: 'swap', safe: pv.originals !== 'delete',
   }));

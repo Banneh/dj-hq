@@ -233,6 +233,8 @@ I18N.add('en', 'doall', {
   // the server's codes: setup gaps, blockers, errors, per-file results
   code: {
     do_all_off: 'Do everything is switched off in Settings.',
+    sync_waiting: '{machine_name} is working on files in this music folder ({op}). The run goes on when it is done.',
+    sync_locked: '{machine_name} is working on files in this music folder ({op}), so the run stopped. Try again when it is done.',
     pn_app_missing: 'Choose where Platinum Notes is installed.',
     pn_app_not_found: 'Platinum Notes is no longer where it was set up: {path}.',
     mik_app_missing: 'Mixed In Key isn’t set, so its step is skipped. Choose the app to use it.',

@@ -166,9 +166,10 @@ function syncRebase() {
 function syncSig() {
   const st = SYNC.st;
   return JSON.stringify([SYNC.none, I18N.lang, st && [st.enabled, st.state, st.error, st.folder, st.provider, st.new_computer, st.conflicts,
-    st.private_links, st.scope, st.dormant, st.locks, st.cloud_only, st.machine, syncAgo(st.last_sync),
+    st.private_links, st.private_links_count, st.scope, st.dormant, st.locks, st.cloud_only, st.machine, syncAgo(st.last_sync),
     (st.machines || []).map(m => m && [m.id, m.name, m.platform, m.app_version, m.self, syncAgo(m.last_seen)])],
-    SYNC.later, SYNC.avail, SYNC.audio, SYNC.whatOpen, (DATA && DATA.collection && DATA.collection.roots || []).map(r => r.uid)]);
+    SYNC.later, SYNC.avail, SYNC.audio, SYNC.whatOpen, (DATA && DATA.collection && DATA.collection.roots || []).map(r => r.uid),
+    typeof PREFS === 'object' && PREFS ? PREFS.syncUnsyncedSeen || '' : '']);
 }
 function syncPaint() {
   const sig = syncSig();
@@ -206,7 +207,10 @@ function syncNotesInner() {
   if (st.new_computer)
     out.push(noteHtml(th('sync.note.newComputer'), syncBtn('syncNewComputer(true)', t('sync.note.newYes'), { ico: 'monitor', kind: 'primary' })
       + syncBtn('syncNewComputer(false)', t('sync.note.newNo')), 'amber', 'monitor'));
-  if (!st.enabled) return out.join('');
+  if (!st.enabled) {   // sync off: on the Collection page, files only in the cloud and music folders in a cloud drive
+    if (PAGE === 'collection') out.push(syncCollPageInner());
+    return out.join('');
+  }
   const card = syncBtn('syncShowCard()', t('sync.note.open'), { ico: 'settings' });
   if (st.state === 'paused_update') out.push(noteHtml(th('sync.note.paused'), card, 'amber', 'alert'));
   else if (st.state === 'read_only') out.push(noteHtml(th('sync.note.readOnly'), card, 'amber', 'alert'));
@@ -1075,8 +1079,23 @@ function syncCloudOnlyTotal() {
   let n = 0; for (const u of uids) n += syncCloudOnly(u);
   return n;
 }
-/** the cloud drive a collection folder is on (from the cloud drives found on this computer), '' unknown */
+/** music folders in a cloud drive while sync is off (availability's unsynced_cloud): their names, none
+ *  once "Got it" was said to this set of folders (a preference: it outlives the window) */
+function syncUnsynced() {
+  const av = SYNC.avail, ids = av && Array.isArray(av.unsynced_cloud) ? av.unsynced_cloud.filter(u => typeof u === 'string') : [];
+  if (!ids.length || (SYNC.st && SYNC.st.enabled)) return [];
+  if (typeof PREFS === 'object' && PREFS && PREFS.syncUnsyncedSeen === [...ids].sort().join(',')) return [];
+  return ids.map(u => String((av.roots && av.roots[u] && av.roots[u].label) || '')).filter(Boolean);
+}
+function syncUnsyncedOk() {
+  const av = SYNC.avail, ids = av && Array.isArray(av.unsynced_cloud) ? av.unsynced_cloud.filter(u => typeof u === 'string') : [];
+  if (typeof setPref === 'function') setPref('syncUnsyncedSeen', [...ids].sort().join(','));
+  syncPaint();
+}
+/** the cloud drive a collection folder is on: availability says it; else the cloud drives found on this computer; '' unknown */
 function syncRootProvider(uid) {
+  const a = SYNC.avail && SYNC.avail.roots && SYNC.avail.roots[uid];
+  if (a && a.cloud && typeof a.cloud.provider === 'string' && a.cloud.provider) return a.cloud.provider;
   const r = ((DATA && DATA.collection && DATA.collection.roots) || []).find(x => x.uid === uid);
   const cands = (SYNC.det && SYNC.det.candidates) || [];
   if (!r) return '';
@@ -1086,7 +1105,9 @@ function syncRootProvider(uid) {
 }
 /** the drive of the folders with files only in the cloud, when they share one */
 function syncMainProvider() {
-  const ps = new Set(((DATA && DATA.collection && DATA.collection.roots) || []).filter(r => r.uid && syncCloudOnly(r.uid)).map(r => syncRootProvider(r.uid)));
+  const uids = new Set(((DATA && DATA.collection && DATA.collection.roots) || []).map(r => r.uid).filter(Boolean));
+  for (const u of Object.keys((SYNC.avail && SYNC.avail.roots) || {})) uids.add(u);   // the view's roots may come without uids
+  const ps = new Set([...uids].filter(u => syncCloudOnly(u)).map(syncRootProvider));
   return ps.size === 1 ? [...ps][0] : '';
 }
 /** in a collection folder's row (Settings): files only in the cloud, another computer at work there */
@@ -1151,6 +1172,9 @@ async function syncMapRoot(i) {
 function syncCollPageInner() {
   const st = SYNC.st; if (!st || syncTour()) return '';
   const out = [];
+  const un = syncUnsynced();
+  if (un.length) out.push(noteHtml(tnh('sync.coll.unsynced', un.length, { name: un[0], names: I18N.list(un) }),
+    syncBtn('syncSetup()', t('sync.coll.unsyncedSetUp'), { ico: 'cloud', kind: 'primary' }) + syncBtn('syncUnsyncedOk()', t('sync.coll.unsyncedOk')), 'amber', 'alert'));
   const n = syncCloudOnlyTotal();
   if (n) out.push(noteHtml(tnh('sync.coll.cloudOnlyNote', n), syncBtn('syncKeepHelp(syncMainProvider())', t('sync.coll.how'), { ico: 'help' }), 'amber', 'cloud'));
   const dorm = ((st.dormant && st.dormant.roots) || []).length;
@@ -1180,15 +1204,33 @@ async function syncLoadExtras() {
 }
 
 /* ---------- conflict copies of music files (a cloud drive's, never deleted by DJ HQ on its own) ---------- */
+/** a per-file error ({name, code?, vars?, text}) in the user's words, its file named once */
+function syncFileErr(it) {
+  if (!it || typeof it !== 'object') return errText(it, 'sync');
+  const s = errText(it, 'sync');
+  return it.name && !s.includes(it.name) ? t('err.fileLine', { name: it.name, msg: s }) : s;
+}
+/** the choices for a copy: with its original gone, it stays as it is or takes the original's name */
+const syncAudioActs = x => x && x.original_exists === false ? ['keep_both', 'keep_copy'] : ['keep_both', 'keep_original', 'keep_copy'];
+/** a file's size and time, "8.1 MB · 3 Dec 2026, 09:02" ('' when neither is known) */
+const syncAudioFacts = (size, mtime) => [Number(size) > 0 ? I18N.bytes(size) : '', syncMs(mtime) ? I18N.dateTime(syncMs(mtime)) : ''].filter(Boolean).join(' · ');
 function syncAudioBody(items, acts) {
-  return `<div class="sync-audio">${items.map((x, i) => `<div class="sync-audio-item">
+  return `<div class="sync-audio">${items.map((x, i) => {
+    const alone = x.original_exists === false, of = alone ? '' : syncAudioFacts(x.original_size, x.original_mtime), cf = syncAudioFacts(x.size, x.mtime);
+    // why it counts as a conflict copy (its name), and whose it may be
+    const why = [x.pattern && I18N.has('sync.audio.pattern.' + x.pattern) ? t('sync.audio.pattern.' + x.pattern) : '',
+                 x.machine_hint ? t('sync.audio.from', { machine: x.machine_hint }) : ''].filter(Boolean).join(' · ');
+    return `<div class="sync-audio-item">
       <div class="sync-audio-files">
-        <div title="${esc(x.original || '')}">${icon('music')}<span class="faint">${esc(t('sync.audio.original'))}</span> ${esc(syncBase(x.original))}</div>
-        <div title="${esc(x.path || '')}">${icon('copy')}<span class="faint">${esc(t('sync.audio.copy'))}</span> ${esc(syncBase(x.path))}${x.machine_hint ? ` <span class="faint">${esc(t('sync.audio.from', { machine: x.machine_hint }))}</span>` : ''}</div>
+        <div title="${esc(x.original || '')}">${icon('music')}<span class="faint">${esc(t('sync.audio.original'))}</span> <span class="${alone ? 'sync-audio-gone' : ''}">${esc(syncBase(x.original))}</span>${
+          alone ? ` <span class="faint">(${esc(t('sync.audio.gone'))})</span>` : of ? ` <span class="faint sync-audio-facts">${esc(of)}</span>` : ''}</div>
+        <div title="${esc(x.path || '')}">${icon('copy')}<span class="faint">${esc(t('sync.audio.copy'))}</span> ${esc(syncBase(x.path))}${cf ? ` <span class="faint sync-audio-facts">${esc(cf)}</span>` : ''}</div>
+        ${why ? `<div class="faint sync-audio-why">${esc(why)}</div>` : ''}
       </div>
-      <div class="seg" role="radiogroup" aria-label="${esc(syncBase(x.original || x.path))}">${['keep_both', 'keep_original', 'keep_copy'].map(a =>
-        `<button type="button" role="radio" aria-checked="${acts[x.path] === a}" class="${acts[x.path] === a ? 'on' : ''}" data-i="${i}" data-act="${a}">${esc(t('sync.audio.act.' + a))}</button>`).join('')}</div>
-    </div>`).join('')}</div>`;
+      <div class="seg" role="radiogroup" aria-label="${esc(syncBase(x.original || x.path))}">${syncAudioActs(x).map(a =>
+        `<button type="button" role="radio" aria-checked="${acts[x.path] === a}" class="${acts[x.path] === a ? 'on' : ''}" data-i="${i}" data-act="${a}">${esc(t((alone ? 'sync.audio.alone.' : 'sync.audio.act.') + a))}</button>`).join('')}</div>
+    </div>`;
+  }).join('')}</div>`;
 }
 async function syncAudioReview() {
   if (SYNC.audDlg || syncTour()) return;
@@ -1222,9 +1264,15 @@ async function syncAudioReview() {
   if (!ok) return;
   const list = items.filter(x => acts[x.path]).map(x => ({ path: x.path, action: acts[x.path] }));
   try {
+    // {items: the copies left, report: {done, errors, error_items, undo}}: each choice is in the history, with Undo
     const r = await api('/api/sync/audio-conflicts/resolve', { items: list });
     if (r && Array.isArray(r.tracks)) DATA = r;   // an answer with the view in it
-    toast(tn('sync.audio.done', list.length));
+    if (r && Array.isArray(r.items)) SYNC.audio = r.items;
+    const rep = (r && r.report) || {}, errs = Array.isArray(rep.error_items) ? rep.error_items : [];
+    const done = Array.isArray(rep.done) ? rep.done.length : errs.length ? 0 : list.length;
+    const undo = typeof undoAction === 'function' ? undoAction(rep.undo || []) : null;
+    if (errs.length) toast((done ? tn('sync.audio.done', done) + '. ' : '') + tn('sync.audio.someFailed', errs.length, { err: syncFileErr(errs[0]) }), true, 0, undo);
+    else toast(tn('sync.audio.done', done), false, 0, undo);
   } catch (e) { toast(t('sync.audio.failed', { msg: errText(e, 'sync') }), true); }
   SYNC.extrasAt = 0;
   await syncLoadExtras();

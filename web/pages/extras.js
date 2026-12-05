@@ -73,7 +73,7 @@ function coInCheck() {
 /* ---------- row: 60 px, one fact per column ----------
    cover (play on hover) · title + artist · file · key · length · to do · playlists · more.
    Narrow windows fold key and to do into the second line as compact labels. */
-const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged }, { tagClick: `tagMenuColl(this, ${i})` });
+const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
 /** the "Needs tags" menu of a collection file */
 function tagMenuColl(anchor, i) {
   const f = COLL && COLL.files[i]; if (!f) return;

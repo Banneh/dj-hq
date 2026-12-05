@@ -11,9 +11,10 @@ I18N.add('pl', 'sync', {
   },
   // what another computer is doing in a music folder: "W folderze „Techno” pracuje teraz Studio PC (zapisywanie tagów)."
   op: {
-    tags: 'zapisywanie tagów', art: 'dodawanie okładek', rename: 'zmiana nazw plików', move: 'przenoszenie plików', aiff: 'konwersja WAV do AIFF',
-    convert: 'konwersja plików', do_all: 'Zrób wszystko', inbox: 'przenoszenie pobranych plików', delete: 'usuwanie plików',
-    restore: 'przywracanie oryginałów', cues: 'zapisywanie punktów cue', other: 'zmiany w plikach',
+    tags: 'zapisywanie tagów', art: 'dodawanie okładek', convert: 'konwersja plików', aiff: 'konwersja WAV do AIFF',
+    rename: 'zmiana nazw plików', move: 'przenoszenie pobranych plików', delete: 'usuwanie plików', restore: 'przywracanie oryginałów',
+    undo: 'cofanie zmian', key: 'zapisywanie kluczy', do_all: 'przebieg Zrób wszystko', conflicts: 'porządkowanie kopii konfliktowych',
+    other: 'zmiany w plikach',
   },
 
   note: {
@@ -315,6 +316,13 @@ I18N.add('pl', 'sync', {
       few: '{n} pliki twojej kolekcji są tylko w chmurze.',
       many: '{n} plików twojej kolekcji jest tylko w chmurze.',
     },
+    unsynced: {
+      one: '<b>Twój folder z muzyką „{name}” jest na dysku w chmurze.</b> Jeśli DJ HQ na innym komputerze zmieni te same pliki, jakaś zmiana może przepaść. Przy synchronizacji między komputerami zmieniają je po kolei.',
+      few: '<b>{n} twoje foldery z muzyką są na dysku w chmurze</b> ({names}). Jeśli DJ HQ na innym komputerze zmieni te same pliki, jakaś zmiana może przepaść. Przy synchronizacji między komputerami zmieniają je po kolei.',
+      many: '<b>{n} twoich folderów z muzyką jest na dysku w chmurze</b> ({names}). Jeśli DJ HQ na innym komputerze zmieni te same pliki, jakaś zmiana może przepaść. Przy synchronizacji między komputerami zmieniają je po kolei.',
+    },
+    unsyncedSetUp: 'Skonfiguruj synchronizację',
+    unsyncedOk: 'Rozumiem',
     cloudOnlyNote: {
       one: '<b>{n} plik jest tylko w chmurze.</b> DJ HQ nie pobiera go, żeby go odczytać. Ustaw folder tak, żeby zawsze był dostępny na tym urządzeniu.',
       few: '<b>{n} pliki są tylko w chmurze.</b> DJ HQ nie pobiera ich, żeby je odczytać. Ustaw folder tak, żeby zawsze był dostępny na tym urządzeniu.',
@@ -366,6 +374,14 @@ I18N.add('pl', 'sync', {
     done: { one: 'Gotowe: {n} kopia', few: 'Gotowe: {n} kopie', many: 'Gotowe: {n} kopii' },
     failed: 'Nie udało się obsłużyć kopii: {msg}',
     none: 'Nie ma już kopii konfliktowych',
+    gone: 'już go nie ma',
+    pattern: {
+      conflicted_copy: 'nazwana jak kopia konfliktowa', sync_conflict: 'kopia konfliktowa Syncthing', owncloud: 'kopia konfliktowa ownCloud albo Nextcloud',
+      gdrive_conflict: 'kopia konfliktowa Dysku Google', machine_suffix: 'nazwa komputera dopisana do nazwy',
+      number_suffix: 'liczba dopisana do nazwy', numbered: 'liczba dopisana do nazwy',
+    },
+    alone: { keep_both: 'Zostaw bez zmian', keep_copy: 'Nadaj jej nazwę oryginału' },
+    someFailed: { one: 'Nie udało się obsłużyć {n} kopii: {err}', few: 'Nie udało się obsłużyć {n} kopii: {err}', many: 'Nie udało się obsłużyć {n} kopii: {err}' },
   },
 
   folder: {

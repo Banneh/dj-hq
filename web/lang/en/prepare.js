@@ -74,6 +74,10 @@ I18N.add('en', 'prepare', {
     export: 'Export XML…',
   },
   attention: 'Files needing attention',
+  cloudOnly: {
+    one: '<b>{n} file of this playlist is only in the cloud.</b> Writing tags, cover art and converting leave it out until it is on this computer.',
+    other: '<b>{n} files of this playlist are only in the cloud.</b> Writing tags, cover art and converting leave them out until they are on this computer.',
+  },
   needed: 'What’s needed',
   readyTitle: 'All files are ready for {player}',
   readyTitleAny: 'All files are ready for your player',

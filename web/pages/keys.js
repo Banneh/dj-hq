@@ -224,9 +224,11 @@ function kRow(f) {
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
   const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.list.keyLbl') + ' · ' + t('keys.tagTip') + rbTip)}">${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
     : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
+  // a file its cloud drive keeps only online: its key is as of its last read here
+  const cloud = f.cloud_only ? `<span class="kp-k kp-cloud" title="${esc(t('common.cloud.label') + ' · ' + t('common.cloud.tip'))}" aria-label="${esc(t('common.cloud.label'))}">${icon('cloud')}</span>` : '';
   return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
     <b class="kp-rt trunc">${esc(k.title)}</b>
-    <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${key}${bpm}</span></span></button>`;
+    <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
 }
 
 /** choose a file: it plays, its waveform loads, and the piano goes to its key (rekordbox's, else the tag's) */

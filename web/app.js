@@ -376,16 +376,28 @@ function undoAction(refs) {
   refs = (Array.isArray(refs) ? refs : [refs]).filter(Boolean);
   return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs) } : null;
 }
-async function undoRefs(refs) {
+async function undoRefs(refs, confirmChanged) {
   try {
-    const v = await api('/api/undo', { refs });
+    const v = await api('/api/undo', confirmChanged ? { refs, confirm_changed: true } : { refs });
     const rep = v.undo_report || {}; delete v.undo_report;
     DATA = v;
     // the collection page lists files from its own load: read it again so it shows the undone state
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render(); inboxChanged();
-    if ((rep.error_items || []).length) toast(t('common.undoFailed', { msg: errText(rep.error_items[0]) }), true);
-    else toast(t('common.undone'));
+    if ((rep.error_items || []).length) return void toast(t('common.undoFailed', { msg: errText(rep.error_items[0]) }), true);
+    // a file in a cloud music folder changed since (maybe on another computer): its line waits for a yes
+    const changed = confirmChanged ? [] : (Array.isArray(rep.changed) ? rep.changed : []).filter(c => c && c.key);
+    if (changed.length) {
+      const names = [...new Set(changed.map(c => String(c.name || '')).filter(Boolean))];
+      const yes = await uiConfirm({
+        title: t('common.undoChanged.title'),
+        body: `<p>${tnh('common.undoChanged.text', changed.length, { name: names[0] || '', names: I18N.list(names.slice(0, 5)) + (names.length > 5 ? ' …' : '') })}</p>`,
+        ok: t('common.undoChanged.ok'), icon: 'undo', safe: true,
+      });
+      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true);
+      if (!Number(rep.done)) return;   // nothing else was undone
+    }
+    toast(t('common.undone'));
   } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
 }
 /** a track's history (with its file's), or a file's: the last changes, Undo on the newest one */
@@ -420,6 +432,8 @@ function undoChip(lu) {
 async function tagOne(key) {
   try {
     const p = await api('/api/tag', { preview: true, only: key });
+    // only in the cloud: writing would download it (the row's label said so)
+    if (!p.writes && p.cloud_only) return void toast(tn('common.cloud.none', p.cloud_only), true);
     if (!p.writes) {
       // the Needs tags label was out of date (tags written since, by DJ HQ or another app): show the files as they are now
       try { DATA = await api('/api/rescan', {}); } catch { /* the toast still says why */ }
@@ -498,6 +512,8 @@ async function openRename(keys) {
       if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
       render();
       if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
+      // another computer took the music folder over meanwhile: the files done so far, and why it stopped
+      else if (rep.stopped) toast(tn('common.rename.done', rep.done || 0) + ' ' + t('common.runStopped', { msg: errText(rep.stopped) }), true, 0, undoAction(rep.undo));
       else toast(tn('common.rename.done', rep.done || 0) + (rep.rb_on && rep.done ? ' · ' + t('common.rename.rbQueued') : ''), false, 0, undoAction(rep.undo));
     } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
   });

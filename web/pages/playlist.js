@@ -96,7 +96,7 @@ function incompatText(s) {
    at most a short fact in mono ("24-BIT", "FLAC"); the sentence lives in the tooltip and in the
    +N list. Two sizes: full (word and fact, the To do column and Prepare) and compact (icon and
    fact, file lines). A file line shows at most two labels, most important first, then +N. */
-const ISSUE_ICON = { convert: 'sliders', tags: 'tag', name: 'alert', lossless: 'arrowUp', match: 'link' };
+const ISSUE_ICON = { convert: 'sliders', tags: 'tag', name: 'alert', lossless: 'arrowUp', match: 'link', cloud: 'cloud' };
 /** the short fact for a file's incompat reason ("24-bit" > 24-BIT, "X unsupported" > X) */
 function incompatFact(s) {
   let m = /^(\d+)-bit$/.exec(s); if (m) return m[1] + '-BIT';
@@ -126,6 +126,8 @@ function fileIssues(r, opts = {}) {
   const out = [];
   // an uncertain auto-match first: everything else on the line is about a file that may be the wrong one
   if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${r.id})` });
+  // a file its cloud drive keeps only online: not read (unprobed: its tags and format unknown), left out of every run
+  if (r.cloud_only) out.push({ kind: 'cloud', label: t('common.cloud.label'), tip: t(r.unprobed ? 'common.cloud.tipUnread' : 'common.cloud.tip') });
   if (opts.convert && r.incompat) out.push({ kind: 'convert', label: t('tags.issue.convert'), fact: incompatFact(r.incompat),
     tip: r.incompat === 'WAV header' ? t('tags.wavHeaderTip') : `${opts.convertTip || t('tags.convertTip')} (${incompatText(r.incompat)})` });
   // "Needs tags" opens its menu (write them now, or Prepare) where the row knows its file
@@ -167,7 +169,7 @@ function issuePop(btn) {
 }
 /** Prepare and older callers: the full-size labels of a file's problems and MP3 */
 function fileIssueTags(r, convertTip) {
-  return fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade }, { convert: true, convertTip }).map(it => issueHtml(it, 'full'));
+  return fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip }).map(it => issueHtml(it, 'full'));
 }
 const keyTag = r => r.key ? tag(r.key, 'outline', '', t('tags.keyTip')) : '';
 
@@ -449,8 +451,16 @@ function tagNote() {
 function fileReport(r, failedKey, doneKey) {
   r = r || {};
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
-  return items.length ? [tn(failedKey, items.length, { done: I18N.num(r.done || 0), err: errLine(items[0]) }), true]
-                      : [tn(doneKey, r.done || 0), false];
+  const [msg, err] = items.length ? [tn(failedKey, items.length, { done: I18N.num(r.done || 0), err: errLine(items[0]) }), true]
+                                  : [tn(doneKey, r.done || 0), false];
+  const more = fileReportMore(r);
+  return [more ? msg.replace(/[.!]?$/, '.') + ' ' + more : msg, err || !!r.stopped];
+}
+/** what a run over files on a cloud drive adds to its report: the files only in the cloud it left
+ *  out (cloud_only), and why it stopped before its end (stopped: another computer took the folder) */
+function fileReportMore(r) {
+  return [r && r.cloud_only ? tn('common.cloud.left', r.cloud_only) : '',
+          r && r.stopped ? t('common.runStopped', { msg: errText(r.stopped) }) : ''].filter(Boolean).join(' ');
 }
 async function tagFromList(btn) {
   if (btn) { btn.disabled = true; btn.innerHTML = spin(t('tags.writingTags')); }
@@ -470,8 +480,10 @@ async function writeTagsAsking(all, progress) {
   try {
     const pv = await api('/api/tag', { ...base, preview: true });
     const list = pv.replaces || [], ask = list.filter(x => !x.hand);
+    // files only in the cloud are left out (writing them would download them)
+    if (!pv.writes && pv.cloud_only && !pv.left) return void toast(tn('common.cloud.none', pv.cloud_only), true);
     if (all && !pv.writes) return void toast(pv.left ? tn('tags.all.left', pv.left) : t('tags.all.none'));
-    if (all && !await tagAllAsk(pv.writes, ask.length, list.length - ask.length, pv.left || 0)) return;
+    if (all && !await tagAllAsk(pv.writes, ask.length, list.length - ask.length, pv.left || 0, pv.cloud_only || 0)) return;
     let body = base;
     if (ask.length || (!all && list.length)) {
       const how = await tagReplaceAsk(list);
@@ -499,7 +511,7 @@ async function addArtAsking(progress) {
   let stop = null;
   try {
     const pv = await api('/api/art', { preview: true });
-    if (!pv.writes) return void toast(t('tags.art.none'));
+    if (!pv.writes) return void toast(pv.cloud_only ? tn('common.cloud.none', pv.cloud_only) : t('tags.art.none'), !!pv.cloud_only);
     if (!await artAsk(pv)) return;
     if (progress) stop = followRun(progress);
     DATA = await qTask(t('app.queue.art', { lib: qLib() }), () => api('/api/art', {}), { run: true });
@@ -519,6 +531,7 @@ function artAsk(pv) {
            ${pv.wav ? `<p>${tnh('tags.art.wav', pv.wav)}</p>` : ''}
            ${left.length ? `<p class="art-left-head">${th('tags.art.leftHead')}</p>
            <ul class="art-left">${left.map(k => `<li>${esc(tn(ART_LEFT_KEYS[k], pv.left[k]))}</li>`).join('')}</ul>` : ''}
+           ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
            <p>${th('tags.art.p3')}</p>`,
     ok: t('prepare.tags.art'), icon: 'image', safe: true,
   });
@@ -532,6 +545,8 @@ function artToast(r) {
     const items = r.error_items || [];
     msg = (r.done ? tn('tags.art.done', r.done) + ' ' : '')
       + tn('tags.art.offline', r.offline + items.length, { err: items.length ? errText(items[items.length - 1]) : '' });
+    const more = fileReportMore(r);
+    if (more) msg += ' ' + more;
     err = true;
   }
   const changed = (r.changed || []).length;
@@ -544,7 +559,7 @@ function tagToast(r) {
   r = r || {};
   let [msg, err] = fileReport(r, 'tags.tagFailed', r.all ? 'tags.all.done' : 'tags.tagDone');
   // nothing written because every file kept its own name: say that, not "Tagged 0 files"
-  if (r.kept_own && !r.done && !err) msg = tn('tags.keptOwn', r.kept_own);
+  if (r.kept_own && !r.done && !err) msg = [tn('tags.keptOwn', r.kept_own), fileReportMore(r)].filter(Boolean).join(' ');
   else if (r.kept_own) msg += ' ' + tn('tags.keptOwn', r.kept_own);
   const kept = (r.kept || []).length, changed = (r.changed || []).length;
   if (kept) msg += ' ' + tn('tags.keptNames', kept);
@@ -556,11 +571,11 @@ function tagToast(r) {
 /** the one confirmation before Write tags in every file: how many, what stays (names the user
     set count here: they get no list of their own), what is left, and Reload Tag in rekordbox.
     Cancel is the default: Enter alone must not start minutes of rewriting. */
-function tagAllAsk(n, differ, hand, left) {
+function tagAllAsk(n, differ, hand, left, cloud) {
   return uiConfirm({
     title: tn('tags.all.title', n),
     body: `<p>${th('tags.all.p1')}</p>
-           <p>${th('tags.all.p2')} ${hand ? tnh('tags.all.hand', hand) : th('tags.all.keep')}${differ ? ' ' + tnh('tags.all.differ', differ) : ''}${left ? ' ' + tnh('tags.all.leftAsk', left) : ''}</p>
+           <p>${th('tags.all.p2')} ${hand ? tnh('tags.all.hand', hand) : th('tags.all.keep')}${differ ? ' ' + tnh('tags.all.differ', differ) : ''}${left ? ' ' + tnh('tags.all.leftAsk', left) : ''}${cloud ? ' ' + tnh('common.cloud.leaves', cloud) : ''}</p>
            <p>${th('tags.all.p3')}</p>`,
     ok: t('tags.writeTags'), icon: 'tag', safe: true,
   });

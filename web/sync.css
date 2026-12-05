@@ -147,4 +147,7 @@
 .sync-audio-files { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; font-size: 12.5px; overflow-wrap: anywhere; }
 .sync-audio-files .ic { width: 13px; height: 13px; color: var(--text-3); vertical-align: -2px; margin-right: 5px; }
 .sync-audio-files .faint { margin-right: 2px; }
+.sync-audio-files .sync-audio-facts { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.sync-audio-files .sync-audio-why { padding-left: 18px; font-size: 11.5px; }
+.sync-audio-files .sync-audio-gone { text-decoration: line-through; color: var(--text-3); }
 .sync-audio .seg button { padding: 0 10px; font-size: 12px; }

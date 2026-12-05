@@ -174,4 +174,6 @@ I18N.add('en', 'err', {
   sync_write_failed: 'DJ HQ couldn’t write to the sync folder',
   store_blocked: 'DJ HQ can’t save right now',
   store_closed: 'DJ HQ’s database is closed (the app is quitting)',
+  undo_file_changed: '{name} was changed since, maybe on another computer',
+  conflict_gone: '{name} is no longer a conflict copy in the collection',
 });

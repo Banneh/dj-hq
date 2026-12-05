@@ -172,4 +172,6 @@ I18N.add('pl', 'err', {
   sync_write_failed: 'DJ HQ nie zdołał zapisać w folderze synchronizacji',
   store_blocked: 'DJ HQ nie może teraz zapisywać',
   store_closed: 'baza danych DJ HQ jest zamknięta (aplikacja się zamyka)',
+  undo_file_changed: '{name}: plik zmienił się od tamtej pory, może na innym komputerze',
+  conflict_gone: '{name}: to już nie jest kopia konfliktowa w kolekcji',
 });
