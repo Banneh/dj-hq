@@ -5,7 +5,9 @@
  * Everything is made here with throw-away keys: two signing keys, access keys, builds. The
  * signers are handed to the functions under test; the app's pinned ones are never touched. The
  * last part runs the store against a fake key service on 127.0.0.1 (it follows the contract:
- * activate, refresh, release and the static files) in a temp folder. Nothing leaves this computer. */
+ * activate, refresh, release and the static files; a key works on up to `max` computers, and a
+ * key marked `old` answers like the older service, one computer and 409 in_use) in a temp folder.
+ * Nothing leaves this computer. */
 const assert = require("assert");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -252,14 +254,15 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   // ---------------- the store, against a fake key service ----------------
   let clock = Date.parse("2026-11-30T12:00:00Z");
   const svc = {
-    keys: new Map(),   // keyNo -> { secretSha, revoked, deviceId, devicePub }
+    keys: new Map(),   // keyNo -> { secretSha, revoked, max, old, devices: Map deviceId -> raw pub }
     builds: [],        // { seq, ck, minApp, channel, index, bin }
     requests: 0,
     up: true,
     failedActivate: 0,
     addonPosts: 0,
   };
-  const addKey = (k) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, deviceId: null, devicePub: null });
+  const addKey = (k, o = {}) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, max: o.max ?? 3, old: !!o.old, devices: new Map() });
+  const on = (keyNo) => [...svc.keys.get(keyNo).devices.keys()].sort();
   const ship = (b, channel = "stable", serveBin = b.bin) => svc.builds.push({ seq: b.seq, ck: b.ck, minApp: b.minApp, channel, index: b.index, bin: serveBin });
   const xyz = (v) => v.split("-")[0].split(".").map(Number);
   const le = (a, b) => { const x = xyz(a), y = xyz(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return true; };
@@ -296,28 +299,33 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
         const pub = Buffer.from(String(body.pub || ""), "base64");
         if (pub.length !== 32) return send(400, { error: "bad_request" });
         const id = crypto.createHash("sha256").update(pub).digest("base64url").slice(0, 22);
-        if (row.deviceId && row.deviceId !== id) return send(409, { error: "in_use" });
-        row.deviceId = id; row.devicePub = pub;
+        const mine = row.devices.get(id);
+        if (!(mine && mine.equals(pub))) {
+          // a full key takes no other computer; a computer holds one key (it moves when there is room)
+          if ([...row.devices.keys()].filter((d) => d !== id).length >= (row.old ? 1 : row.max)) return send(409, { error: row.old ? "in_use" : "device_limit" });
+          for (const r of svc.keys.values()) r.devices.delete(id);
+          row.devices.set(id, pub);
+        }
         return send(200, { keyNo: k.keyNo, grant: grantFor(body.app, body.channel) });
       }
       // signed
       const t = Number(req.headers["x-time"]);
       if (!Number.isFinite(t) || Math.abs(Math.floor(clock / 1000) - t) > 300) return send(401, { error: "bad_time" });
       const dev = String(req.headers["x-device"] || "");
-      const entry = [...svc.keys.entries()].find(([, r]) => r.deviceId === dev);
+      const entry = [...svc.keys.entries()].find(([, r]) => r.devices.has(dev));
       if (!entry) {
         // a device the service once knew but whose key was reset
         if (svc.known.has(dev)) return send(403, { error: "released" });
         return send(401, { error: "unknown_device" });
       }
       const [keyNo, row] = entry;
-      const ok = crypto.verify(null, Buffer.from(reference("POST", url.pathname, t, raw)), pubFromRaw(row.devicePub), Buffer.from(String(req.headers["x-sig"] || ""), "base64"));
+      const ok = crypto.verify(null, Buffer.from(reference("POST", url.pathname, t, raw)), pubFromRaw(row.devices.get(dev)), Buffer.from(String(req.headers["x-sig"] || ""), "base64"));
       if (!ok) return send(401, { error: "bad_signature" });
       if (url.pathname === "/v1/refresh") {
         if (row.revoked) return send(403, { error: "revoked" });
         return send(200, { keyNo, grant: grantFor(body.app, body.channel) });
       }
-      if (url.pathname === "/v1/release") { row.deviceId = null; row.devicePub = null; return send(200, { ok: true }); }
+      if (url.pathname === "/v1/release") { row.devices.delete(dev); return send(200, { ok: true }); }   // this computer only
       if (url.pathname === "/v1/addon/echo") { svc.addonPosts++; return send(200, { keyNo, got: body }); }
       if (url.pathname === "/v1/addon/empty") { svc.addonPosts++; res.writeHead(204); return res.end(); }
       return send(404, { error: "not_found" });
@@ -339,12 +347,13 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   });
   const dir = path.join(tmp, "addons");
   const st = makeStore(dir);
-  const remember = () => { for (const r of svc.keys.values()) if (r.deviceId) svc.known.add(r.deviceId); };
+  const remember = () => { for (const r of svc.keys.values()) for (const d of r.devices.keys()) svc.known.add(d); };
 
-  const revokedKey = makeKey(7), takenKey = makeKey(8), unknownKey = makeKey(9);
-  addKey(key); addKey(revokedKey); addKey(takenKey);
+  const revokedKey = makeKey(7), takenKey = makeKey(8), unknownKey = makeKey(9), fullKey = makeKey(10);
+  addKey(key); addKey(revokedKey); addKey(takenKey, { old: true }); addKey(fullKey, { max: 2 });
   svc.keys.get(revokedKey.keyNo).revoked = true;
-  svc.keys.get(takenKey.keyNo).deviceId = "someOtherComputer00000";
+  svc.keys.get(takenKey.keyNo).devices.set("someOtherComputer00000", crypto.randomBytes(32));
+  for (const d of ["firstComputer000000000", "secondComputer00000000"]) svc.keys.get(fullKey.keyNo).devices.set(d, crypto.randomBytes(32));
   const b5 = makeBuild({ seq: 5 });
   ship(b5);
 
@@ -357,11 +366,14 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual(svc.requests, 0);
       assert.strictEqual(fs.existsSync(dir), false);
     });
-    await test("store: activate refuses an unknown key, a revoked key and a key in use, and leaves nothing", async () => {
+    await test("store: activate refuses an unknown key, a revoked key, a full key and (older service) a key in use, and leaves nothing", async () => {
       assert.deepStrictEqual(await st.unlock(unknownKey.text), { error: "not_accepted" });
       assert.strictEqual(fs.existsSync(dir), false);
       assert.deepStrictEqual(await st.unlock(revokedKey.text), { error: "revoked" });
       assert.strictEqual(fs.existsSync(dir), false);
+      assert.deepStrictEqual(await st.unlock(fullKey.text), { error: "device_limit" });
+      assert.strictEqual(fs.existsSync(dir), false);
+      assert.strictEqual(svc.keys.get(fullKey.keyNo).devices.size, 2);
       assert.deepStrictEqual(await st.unlock(takenKey.text), { error: "in_use" });
       assert.strictEqual(fs.existsSync(dir), false);
     });
@@ -378,7 +390,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
         assert.strictEqual(fs.statSync(path.join(dir, n)).mode & 0o777, 0o600, n);
       }
       const dev = A.deviceFromPem(fs.readFileSync(path.join(dir, "device.pem")));
-      assert.strictEqual(svc.keys.get(12).deviceId, dev.id);
+      assert.deepStrictEqual(on(12), [dev.id]);
       assert.ok(!fs.readFileSync(path.join(dir, "state.json"), "utf8").includes(key.text));
       svc.up = false;
       const o = st.open();
@@ -387,9 +399,27 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual(st.state().seqThreshold, 5);
       svc.up = true;
     });
-    await test("store: the same key again from another computer is in use", async () => {
-      const st2 = makeStore(path.join(tmp, "other"));
-      assert.deepStrictEqual(await st2.unlock(key.text), { error: "in_use" });
+    await test("store: the same key unlocks a second and a third computer, each with its own device key; a full key refuses the next", async () => {
+      const dirs = ["second", "third", "fourth"].map((n) => path.join(tmp, n));
+      const [st2, st3, st4] = dirs.map((d) => makeStore(d));
+      assert.strictEqual((await st2.unlock(key.text)).body.seq, 5);
+      assert.strictEqual((await st3.unlock(key.text)).body.seq, 5);
+      const ids = [dir, dirs[0], dirs[1]].map((d) => A.deviceFromPem(fs.readFileSync(path.join(d, "device.pem"))).id);
+      assert.strictEqual(new Set(ids).size, 3);
+      assert.deepStrictEqual(on(12), [...ids].sort());
+      assert.deepStrictEqual(await st4.unlock(key.text), { error: "device_limit" });
+      assert.strictEqual(fs.existsSync(dirs[2]), false);
+      // each computer checks in on its own; one that removes the key frees its place for the next
+      assert.strictEqual((await st2.check()).result, "ok");
+      assert.deepStrictEqual(await st3.release(), { released: true });
+      assert.deepStrictEqual(on(12), [ids[0], ids[1]].sort());
+      assert.strictEqual((await st2.check()).result, "ok");
+      assert.strictEqual((await st4.unlock(key.text)).body.seq, 5);
+      assert.deepStrictEqual(await st3.unlock(key.text), { error: "device_limit" });
+      // back to the first computer alone
+      assert.deepStrictEqual(await st2.release(), { released: true });
+      assert.deepStrictEqual(await st4.release(), { released: true });
+      assert.deepStrictEqual(on(12), [ids[0]]);
     });
     await test("store: refresh ok is signed and accepted", async () => {
       clock += 3600000;
@@ -448,8 +478,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     });
     await test("store: an owner reset turns the key off here (released)", async () => {
       remember();
-      const row = svc.keys.get(12);
-      row.deviceId = null; row.devicePub = null;
+      svc.keys.get(12).devices.clear();
       assert.strictEqual((await st.check()).result, "released");
       st.remove();
       assert.strictEqual(fs.existsSync(dir), false);
@@ -460,16 +489,19 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual((await st.check()).result, "revoked");
       st.remove();
       svc.keys.get(12).revoked = false;
-      svc.keys.get(12).deviceId = null;
+      svc.keys.get(12).devices.clear();
     });
-    await test("store: Remove from this computer frees the key for another computer", async () => {
+    await test("store: Remove from this computer frees its place for another computer", async () => {
+      svc.keys.get(12).max = 1;
       assert.ok((await st.unlock(key.text)).body);
+      const st2 = makeStore(path.join(tmp, "other"));
+      assert.deepStrictEqual(await st2.unlock(key.text), { error: "device_limit" });
       assert.deepStrictEqual(await st.release(), { released: true });
       assert.strictEqual(fs.existsSync(dir), false);
-      assert.strictEqual(svc.keys.get(12).deviceId, null);
-      const st2 = makeStore(path.join(tmp, "other"));
+      assert.deepStrictEqual(on(12), []);
       assert.ok((await st2.unlock(key.text)).body);
       assert.deepStrictEqual(await st2.release(), { released: true });
+      svc.keys.get(12).max = 3;
     });
     await test("store: Remove while offline still removes here, and says it was not freed", async () => {
       assert.ok((await st.unlock(key.text)).body);
@@ -477,8 +509,8 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.deepStrictEqual(await st.release(), { released: false });
       svc.up = true;
       assert.strictEqual(fs.existsSync(dir), false);
-      assert.ok(svc.keys.get(12).deviceId);
-      svc.keys.get(12).deviceId = null;
+      assert.strictEqual(on(12).length, 1);   // still counted until the owner frees it
+      svc.keys.get(12).devices.clear();
     });
     await test("store: activate with no build for this app keeps the key and asks for an update", async () => {
       const st3 = makeStore(path.join(tmp, "old-app"), { app: "3.2.0" });
