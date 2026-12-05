@@ -98,6 +98,16 @@ const syncOn = () => { try { return !!PROVIDER.syncFolder() && isMachineId(me().
 export function init(o: { dataDir: string; packaged?: boolean }): void {
   DATA_DIR = o.dataDir;
   PACKAGED = o.packaged !== false;
+  // tests of two servers: shorter lease times (DJHQ_SYNC_LEASE_TIMING, JSON of LeaseTiming's
+  // numbers); never read by a packaged app
+  if (!PACKAGED && process.env.DJHQ_SYNC_LEASE_TIMING) {
+    try {
+      const t = JSON.parse(process.env.DJHQ_SYNC_LEASE_TIMING), timing: Partial<LeaseTiming> = {};
+      for (const k of ["settleMs", "ttlMs", "renewMs", "recheckMs", "lingerMs", "pollMs", "ioTimeoutMs"] as const)
+        if (Number.isFinite(t?.[k]) && t[k] >= 0) timing[k] = t[k];
+      configure({ timing });
+    } catch { /* the defaults */ }
+  }
   load();
   core.setSyncHooks({ guard, moved, shared: sharedFile, undo: undoSync, finishFirst: (dir) => !!cloudOfPath(dir), holdGone });
   void refreshCloud();

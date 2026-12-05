@@ -19,6 +19,7 @@
     "test:match": "npm run build && node scripts/test-match.js",
     "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",
     "test:sync": "npm run build && node scripts/test-sync.js",
+    "test:sync-e2e": "npm run build && node scripts/test-sync-e2e.js",
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",

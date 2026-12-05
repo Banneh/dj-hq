@@ -8,9 +8,12 @@
  *     server's version replaces it here;
  *   - cut-off files (half the file first, the rest later), iCloud ".name.icloud" stubs in place
  *     of a file, reads that never end (the server's DJHQ_SYNC_TEST_HANG_FILE hook);
- *   - the folder vanishing for a while, the manifest arriving last, case-only renames.
+ *   - the folder vanishing for a while, the manifest arriving last, case-only renames;
+ *   - a file only in the cloud on one computer ("Free up space"): a sparse file of its size, no
+ *     blocks on disk (evict), which the client never uploads.
  *
- * Only temp folders; nothing here touches anything outside them. */
+ * FAKE_CLOUD_LOG=1 prints what it does as it goes; FAKE_CLOUD_VERBOSE=1 adds every upload and
+ * download. Only temp folders; nothing here touches anything outside them. */
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -106,6 +109,8 @@ class FakeCloud {
         const rr = rel ? rel + "/" + e.name : e.name;
         if (e.isDirectory()) { walk(path.join(d, e.name), rr); continue; }
         if (ourTemp(e.name) || /^\..+\.icloud$/.test(e.name) || r.inflight.has(rr)) continue;
+        // only in the cloud here: the client knows it is the server's version, nothing is read
+        if (r.evicted && r.evicted.has(rr)) { const s = this.server.get(rr); if (s && !s.deleted) out.push([rr, s.content]); continue; }
         try { out.push([rr, fs.readFileSync(path.join(d, e.name))]); } catch { /* gone meanwhile */ }
       }
     };
@@ -152,11 +157,20 @@ class FakeCloud {
       }
       this.server.set(rel, { content: b, ver: ++this.ver });
       r.known.set(rel, { ver: this.ver, hash: h });
+      if (process.env.FAKE_CLOUD_VERBOSE) this.note(`${r.name}: up ${rel} v${this.ver} (known before: ${k ? (k.deleted ? "deleted " : "") + "v" + k.ver : "none"})`);
     }
     for (const rel of gone) {
       const s = this.server.get(rel), k = r.known.get(rel);
-      if (s && !s.deleted && s.ver === k.ver) { this.server.set(rel, { deleted: true, ver: ++this.ver }); this.note(`${r.name}: deleted ${rel}`); }
-      r.known.set(rel, { deleted: true, ver: s ? s.ver : 0 });
+      if (s && !s.deleted && s.ver === k.ver) {
+        this.server.set(rel, { deleted: true, ver: ++this.ver });
+        this.note(`${r.name}: deleted ${rel}`);
+        r.known.set(rel, { deleted: true, ver: s.ver });
+        continue;
+      }
+      // deleted here while the server has a newer version: the deletion loses, as with a real
+      // client, and the newer version comes back down (known stays the old version)
+      if (process.env.FAKE_CLOUD_VERBOSE) this.note(`${r.name}: gone ${rel}, not deleted (server ${s ? (s.deleted ? "deleted " : "") + "v" + s.ver : "none"}, known v${k.ver})`);
+      r.known.set(rel, { deleted: true, ver: k.ver });
     }
   }
   download(r) {
@@ -236,9 +250,11 @@ class FakeCloud {
     const tmp = p + "." + process.pid + ".fake.tmp";
     fs.writeFileSync(tmp, s.content);
     renameSync(tmp, p);
+    if (r.evicted) r.evicted.delete(rel);   // a newer version brought down: on the disk again
     // a file system that ignores case keeps the spelling it had: the server's
     if (!exact(p)) { const was = otherCase(p); if (was) renameSync(path.join(path.dirname(p), was), p); }
     r.known.set(rel, { ver: s.ver, hash: hash(s.content) });
+    if (process.env.FAKE_CLOUD_VERBOSE) this.note(`${r.name}: down ${rel} v${s.ver}`);
   }
 
   /** the replica's sync folder goes away (an unmounted drive, a client re-syncing) */
@@ -254,6 +270,18 @@ class FakeCloud {
     renameSync(r.vanished, path.join(r.dir, "DJ HQ Sync"));
     r.vanished = null;
     this.note(`${n}: folder back`);
+  }
+  /** a file of a replica only in the cloud from now on ("Free up space"): a sparse file of the same
+   *  size (no blocks on disk; statAvailability says online_only), never uploaded. Not on Windows:
+   *  its stat has no block count there. */
+  evict(n, rel) {
+    const r = this.reps.get(n);
+    const p = path.join(r.dir, ...rel.split("/"));
+    const size = fs.statSync(p).size;
+    unlinkSync(p);
+    const fd = fs.openSync(p, "w");
+    try { fs.ftruncateSync(fd, size); } finally { fs.closeSync(fd); }
+    (r.evicted || (r.evicted = new Set())).add(rel);
   }
   /** a file straight into the server copy (another computer's write, made up by the test) */
   put(rel, content) { this.server.set(rel, { content: Buffer.from(content), ver: ++this.ver }); }

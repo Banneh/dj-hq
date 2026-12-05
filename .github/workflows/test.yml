@@ -47,3 +47,7 @@ jobs:
       - run: npm run test:sync-music
 
       - run: npm run test:sync-ui
+
+      # end to end: two headless DJ HQs with a music folder in the pretend drive (join, leases,
+      # a rename followed through moves.json, a file only in the cloud, a music conflict copy)
+      - run: npm run test:sync-e2e

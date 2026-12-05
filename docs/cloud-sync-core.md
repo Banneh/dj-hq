@@ -251,7 +251,9 @@ each) or `[old, new]` absolute paths, and is a no-op (0) while sync is off or do
 (60000), `_POLL_MS` (45000), `_TIMEOUT_MS` (10000, per file system call), `_GRACE_MS` (15 min),
 `_COPY_GRACE_MS` (1 h), `_BACKUP_EVERY_MS` (6 h), `_LIST_TTL_MS` (30000), `_WATCH_MS` (1500),
 `DJHQ_SYNC_MACHINE_NAME`, `DJHQ_SYNC_TEST_HANG_FILE` (a file holding a regular expression: reads of
-matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_CLOUD_ROOTS`.
+matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_CLOUD_ROOTS`,
+`DJHQ_SYNC_LEASE_TIMING` (JSON of the leases' `LeaseTiming` numbers: settleMs, ttlMs, renewMs,
+recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 
 ## API
 
