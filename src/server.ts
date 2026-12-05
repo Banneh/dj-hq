@@ -19,6 +19,8 @@ import * as watch from "./watch";
 import * as rekordbox from "./rekordbox";
 import * as addons from "./addons";
 import * as sync from "./sync";
+import * as syncmusic from "./syncmusic";
+import * as syncfiles from "./syncfiles";
 
 export interface ServerOpts {
   dataDir: string;
@@ -125,6 +127,7 @@ export interface ScView {
 
 export function startServer(opts: ServerOpts): Promise<http.Server> {
   core.init(opts.dataDir, !!opts.pickFolder, !!opts.reveal);
+  syncmusic.init({ dataDir: opts.dataDir, packaged: !!opts.packaged });
   core.setTrash(opts.trash || null);
   core.setScTransport(opts.sc ? opts.sc.api : null);
   watch.start();
@@ -147,6 +150,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   // the cloud-folder sync: its apply step runs in the queue, and waits while "Do everything" works
   sync.init({ dataDir: opts.dataDir, packaged: !!opts.packaged, enqueue,
               busy: () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); } });
+  // music folders in a cloud drive: leases, remote moves, files only in the cloud (syncmusic.ts)
+  sync.setMusicHooks(syncmusic, syncfiles);
 
   // UI preferences (theme, "tour seen", dismissed update) are kept in the database with the
   // rest: the window's origin changes with the port, so browser storage would forget them.
@@ -278,6 +283,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/sync/status") return void sync.status().then(json, (e) => json(syncErrBody(e), errStatus(e)));
       if (req.url === "/api/sync/conflicts") return json(sync.conflicts());
       if (req.url === "/api/do-all/status") return json(pipeline.status());   // never builds the view
+      // music folders in a cloud drive (syncmusic.ts): files only in the cloud, conflict copies
+      if (req.url === "/api/collection/availability") return json(syncmusic.availability());
+      if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
       if (req.url === "/api/bandcamp/progress") return json(bandcamp.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
@@ -522,6 +530,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // the history of a track (and its file) or a file, and Undo of its lines
           case "/api/history":  return route(async () => core.historyOf(data));
           case "/api/undo":     return route(() => core.historyUndo(data));
+          // a conflict copy of a music file (cloud sync): keep both, the original or the copy
+          case "/api/sync/audio-conflicts/resolve": return idle(() => syncmusic.resolveAudioConflicts(data));
           // Rename files: {preview, pattern, keys?} the plan; {pattern, keys?} the renames (not during a run over the files)
           case "/api/rename":   return data.preview ? route(() => core.renameFiles(data)) : idle(() => core.renameFiles(data));
           // "Free DL doesn't work now" (dead: false takes it off); the Bandcamp search looks for it to buy
