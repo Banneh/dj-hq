@@ -6,6 +6,12 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_8_0': {
+      i1: '<b>Synchronizacja między komputerami</b>: Ustawienia › Aplikacja › Synchronizacja między komputerami trzyma twoją konfigurację w folderze na Dysku Google, w Dropboxie, na iCloud Drive albo w OneDrive: ustawienia, playlisty, oznaczenia, przypięte pliki, cue i gridy. Drugi komputer dołącza przez <b>Użyj mojej konfiguracji z folderu w chmurze</b>; muzyka może tam leżeć w innych folderach, DJ HQ znajdzie pliki po nazwie. Gdy oba komputery zmieniły to samo, DJ HQ pyta, co zostawić, i nigdy nie nadpisuje bez ciebie.',
+      i2: '<b>Muzyka na dysku w chmurze</b>: folder z muzyką może leżeć na tym samym dysku. Zmiany nazw i przeniesienia z jednego komputera przenoszą przypięcia i cue na pozostałe; gdy jeden komputer zapisuje tagi albo konwertuje, inne czekają. Pliki tylko w chmurze są policzone i nieruszane, dopóki folder nie będzie trzymany na tym urządzeniu.',
+      i3: '<b>Skróty klawiszowe na każdym komputerze</b>: jeden zestaw działa na Macu, Windows i Linuksie (⌘ na Macu to Ctrl gdzie indziej), z ostrzeżeniem, gdy klawisz należy do systemu na innym z nich.',
+      i4: '<b>Bety</b> aktualizują się teraz do wydania, do którego prowadzą.',
+    },
     '3_7_7': {
       i1: 'Drobne usprawnienia i poprawki.',
     },

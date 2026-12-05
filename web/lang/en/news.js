@@ -6,6 +6,12 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_8_0': {
+      i1: '<b>Sync between computers</b>: Settings › App › Sync between computers keeps your setup in a folder on Google Drive, Dropbox, iCloud Drive or OneDrive: settings, playlists, marks, pinned files, cues and grids. Another computer joins with <b>Use my setup from a cloud folder</b>; its music may sit in other folders, DJ HQ finds the files by name. When both computers changed the same thing, DJ HQ asks which to keep and never overwrites without you.',
+      i2: '<b>Music in a cloud drive</b>: a music folder can live on the same cloud drive. Renames and moves made on one computer carry their pins and cues to the others; while one computer writes tags or converts, the others wait for it. Files that are only in the cloud are counted and left alone until the folder is kept on this device.',
+      i3: '<b>Keyboard shortcuts on every computer</b>: one set of keys works on Mac, Windows and Linux (⌘ on a Mac is Ctrl elsewhere), with a warning when a key belongs to the system on another one.',
+      i4: '<b>Betas</b> now update to the release they lead to.',
+    },
     '3_7_7': {
       i1: 'Small improvements and fixes.',
     },
