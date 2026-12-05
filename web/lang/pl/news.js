@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_5': {
+      i1: '<b>Automatyczne aktualizacje</b>: DJ HQ pobiera nową wersję w tle i pokazuje w pasku bocznym <b>Uruchom ponownie i zaktualizuj</b>; jeśli go nie klikniesz, aktualizacja zainstaluje się przy zamknięciu. Od tej wersji nie trzeba już niczego pobierać ręcznie.',
+    },
     '3_7_4': {
       i1: '<b>Podpis dla macOS</b>: DJ HQ na Maca jest teraz podpisany certyfikatem Apple Developer ID i notaryzowany przez Apple, więc otwiera się jak każda inna aplikacja, bez kroku „Otwórz mimo to”.',
     },
