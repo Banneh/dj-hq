@@ -194,11 +194,14 @@ class FakeCloud {
     if (local && k && !k.deleted && k.hash && hash(local) !== k.hash) return;
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const mode = /\.json$/.test(rel) && !/djhq-sync\.json$/.test(rel) ? r.o.mode : "normal";
+    let during = local;   // what the file is while the download runs
     if (mode === "truncate") {
-      fs.writeFileSync(p, s.content.subarray(0, Math.max(1, Math.floor(s.content.length / 2))));
+      during = s.content.subarray(0, Math.max(1, Math.floor(s.content.length / 2)));
+      fs.writeFileSync(p, during);
       await sleep(rnd(300, 900));
     } else if (mode === "stub") {
       try { fs.unlinkSync(p); } catch { /* none */ }
+      during = null;
       const st = path.join(r.dir, ...stubOf(rel).split("/"));
       fs.writeFileSync(st, "stub");
       await sleep(rnd(400, 1200));
@@ -209,7 +212,14 @@ class FakeCloud {
       await sleep(rnd(1500, 2500));
       fs.writeFileSync(r.hangFile, "");
     }
-    if (this.server.get(rel) !== s) return;
+    if (mode !== "normal") {
+      // written here meanwhile (from an older version): left for the upload, which makes it a conflict copy
+      let now = null;
+      if (exact(p)) { try { now = fs.readFileSync(p); } catch { /* none */ } }
+      if (during === null ? now !== null : now === null || Buffer.compare(now, during) !== 0) return;
+    }
+    // the download it began is finished even when a newer version came meanwhile (that one comes
+    // next): a client never leaves half a file or a stub behind for good
     const tmp = p + "." + process.pid + ".fake.tmp";
     fs.writeFileSync(tmp, s.content);
     fs.renameSync(tmp, p);

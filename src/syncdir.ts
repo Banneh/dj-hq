@@ -137,9 +137,10 @@ export interface Envelope<T = unknown> {
   writer: string; written_at: string;
   /** sha256 (hex) of canonical(data) */
   sha256: string;
-  /** the sha256 of the version this one was merged from, then that one's parents (newest first,
-   *  at most MAX_PARENTS): tells a writer whether a later version was built on its write or on
-   *  an older one (a write lost to another computer's at the same time). Missing: unknown. */
+  /** the versionId of the version this one was merged from (and of the conflicted copies merged
+   *  into it), then that one's parents (newest first, at most MAX_PARENTS): tells a writer whether
+   *  a later version was built on its write or on an older one (a write lost to another
+   *  computer's at the same time). Missing: unknown. */
   parents?: string[];
   data: T;
 }
@@ -154,9 +155,14 @@ export function makeEnvelope<T>(doc: string, data: T, o: { rev: number; writer: 
   return { doc, format_version: WRITE_VERSION, rev: Math.max(0, Math.floor(o.rev)), writer: o.writer,
            written_at: (o.now || new Date()).toISOString(), sha256: dataHash(data), ...(parents.length ? { parents } : {}), data };
 }
-/** The parents a write merged from `from` carries: from's hash, then its parents. */
+/** A version's identity, what the lineage (parents) names: the data's hash with the document,
+ *  writer, revision and time. Not the data's hash alone: a value set back makes the same data
+ *  again, and a computer that kept a base for the old version would pick it for the new one. */
+export const versionId = (env: Pick<Envelope, "doc" | "rev" | "writer" | "written_at" | "sha256">): string =>
+  sha256Hex(canonical([env.doc, env.rev, env.writer, env.written_at, env.sha256]));
+/** The parents a write merged from `from` carries: from's versionId, then its parents. */
 export const parentsOf = (from: Envelope | null | undefined): string[] =>
-  from ? [from.sha256, ...(from.parents || [])].slice(0, MAX_PARENTS) : [];
+  from ? [versionId(from), ...(from.parents || [])].slice(0, MAX_PARENTS) : [];
 /** the bytes of a document's file: canonical JSON and a newline (the same envelope is the same file) */
 export const envelopeText = (env: Envelope) => canonical(env) + "\n";
 

@@ -29,17 +29,19 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const DOC = D.DOC;
 
 /** An in-memory file system (syncdir.SyncFs), POSIX or Windows flavour. Entries: path -> text
- *  (a file), {dir: true}, or {size, blocks, noBlocks, content, hang, hangStat}. */
-function memFs(entries = {}, { win = false } = {}) {
+ *  (a file), {dir: true}, or {size, blocks, noBlocks, content, hang, hangStat}. `caseless`: names
+ *  compare without case (Windows always; macOS by default); `keepCase`: a rename that changes
+ *  only the case keeps the old spelling (some file systems do). */
+function memFs(entries = {}, { win = false, caseless = false } = {}) {
   const P = win ? path.win32 : path.posix;
-  const key = (p) => { let s = P.resolve(p); if (s.length > P.parse(s).root.length) s = s.replace(/[\\/]+$/, ""); return win ? s.toLowerCase() : s; };
+  const key = (p) => { let s = P.resolve(p); if (s.length > P.parse(s).root.length) s = s.replace(/[\\/]+$/, ""); return win || caseless ? s.toLowerCase() : s; };
   const m = new Map();
   const err = (code, p) => Object.assign(new Error(code + ": " + p), { code });
   const mkdirs = (d) => { for (;;) { const k = key(d); if (m.has(k)) return; m.set(k, { name: P.resolve(d), dir: true }); const up = P.dirname(d); if (up === d) return; d = up; } };
   const put = (p, e) => { mkdirs(P.dirname(P.resolve(p))); m.set(key(p), { ...e, name: P.resolve(p) }); };
   for (const [p, v] of Object.entries(entries)) put(p, typeof v === "string" ? { content: v } : v);
   const x = {
-    m, put, calls: [], failRename: 0, failRenameCode: "EBUSY",
+    m, put, calls: [], failRename: 0, failRenameCode: "EBUSY", keepCase: false,
     async stat(p) {
       x.calls.push(["stat", p]);
       const e = m.get(key(p));
@@ -63,6 +65,7 @@ function memFs(entries = {}, { win = false } = {}) {
       if (x.failRename > 0) { x.failRename--; throw err(x.failRenameCode, b); }
       const e = m.get(key(a));
       if (!e) throw err("ENOENT", a);
+      if (x.keepCase && key(a) === key(b)) return;
       m.delete(key(a)); put(b, e);
     },
     async unlink(p) { x.calls.push(["unlink", p]); if (!m.delete(key(p))) throw err("ENOENT", p); },
@@ -82,7 +85,7 @@ function memFs(entries = {}, { win = false } = {}) {
 const dirE = { dir: true };
 /** a memFs in this computer's path flavour: for syncdir calls that join the sync folder's paths
  *  with the host's path module (readDoc, writeDoc …), "/c/s" is "D:\\c\\s" on Windows */
-const hostFs = (entries) => memFs(entries, { win: process.platform === "win32" });
+const hostFs = (entries, o = {}) => memFs(entries, { win: process.platform === "win32", ...o });
 
 // ======================= syncmerge: the three-way merge =======================
 
@@ -803,6 +806,175 @@ test("uids: a new root gets one, a given one is kept unless taken; old states ge
   const data = core.dataDir();
   core.init(data, false);
   assert.deepStrictEqual(core.STATE.collection.roots.slice(-3).map((r) => r.uid), [r1.uid, r2.uid, r3.uid]);
+});
+
+// ======================= wave 2: what the orchestrator (src/sync.ts) builds on =======================
+
+test("shortcut sets: \"$v\" says the format; a set without it is read with its writer's platform, never guessed", () => {
+  assert.strictEqual(S.keysFormat(undefined), null);
+  assert.strictEqual(S.keysFormat({ "cue.loop": "Meta+KeyL" }), null);
+  assert.strictEqual(S.keysFormat({ $v: 2 }), 2);
+  assert.strictEqual(S.keysFormat({ $v: "2" }), 0);
+  assert.strictEqual(S.neutralCombo("Ctrl+Alt+KeyL", "win32"), "Mod+Alt+KeyL");
+  assert.strictEqual(S.neutralCombo("Alt+Meta+KeyL", "darwin"), "Mod+Alt+KeyL");
+  assert.strictEqual(S.neutralCombo("Ctrl+Meta+KeyP", "darwin"), "Mod+Ctrl+KeyP");
+  const doc = (keys) => ({ settings: { key_format: "camelot" }, prefs: { theme: "dark", keys } });
+  const win = S.normalizeKeys(doc({ "cue.loop": "Ctrl+KeyL", "play.toggle": "Ctrl+Meta+KeyP" }), "win32");
+  assert.deepStrictEqual([win.keys_ok, win.data.prefs.keys], [true, { $v: 2, "cue.loop": "Mod+KeyL", "play.toggle": "Mod+Meta+KeyP" }]);
+  assert.deepStrictEqual(S.normalizeKeys(doc({ "cue.loop": "Meta+KeyL" }), "darwin").data.prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" });
+  assert.deepStrictEqual(S.normalizeKeys(doc({ "cue.loop": "Ctrl+KeyL" }), "linux").data.prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" });
+  assert.strictEqual(S.normalizeKeys(doc({ "cue.loop": "Ctrl+KeyL" }), null).keys_ok, false, "a writer nobody knows: wait");
+  const two = doc({ $v: 2, "cue.loop": "Mod+KeyL" });
+  assert.deepStrictEqual(S.normalizeKeys(two, null), { data: two, keys_ok: true }, "format 2 as it is");
+  assert.strictEqual(S.normalizeKeys(doc({ $v: 3, "cue.loop": "Hyper+KeyL" }), "darwin").keys_ok, false, "a newer format is carried, not read");
+  assert.strictEqual(S.normalizeKeys({ settings: {} }, null).keys_ok, true, "no shortcuts at all");
+  assert.throws(() => S.validateDoc(DOC.settings, doc({ $v: 0 })), (e) => e.code === "sync_invalid");
+  assert.throws(() => S.validateDoc(DOC.settings, doc({ $v: "2" })), (e) => e.code === "sync_invalid");
+});
+test("shortcut sets: a DJ HQ that keeps \"Mod\" stores the document's set as it is; one that doesn't converts it", () => {
+  const st = core.withDefaults({});
+  const ctx = { platform: "linux", roots: [], aliases: new S.Aliases("linux"), includePrivateLinks: false, info: () => null };
+  const remoteOf = (local) => { const r = clone(local); r.prefs.keys = { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" }; return r; };
+  // format 2 here: carried untouched both ways
+  const p2 = { keys: { $v: 2, "cue.loop": "Mod+KeyL" } };
+  const e2 = S.encodeAll(st, p2, ctx);
+  assert.deepStrictEqual(e2.docs.get(DOC.settings).prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" });
+  const l2 = e2.docs.get(DOC.settings);
+  const r2 = S.reconcileDoc({ doc: DOC.settings, st, prefs: p2, base: clone(l2), local: clone(l2), remote: remoteOf(l2),
+    env: { ...ctx, resolved: new Map(), origins: e2.origins, keysLocal: 2, keysOk: true } });
+  assert.deepStrictEqual(r2.apply.prefs.keys, { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" });
+  assert.strictEqual(r2.publish, null);
+  // an empty set of a DJ HQ that keeps format 2 starts format 2
+  const r0 = S.reconcileDoc({ doc: DOC.settings, st, prefs: {}, base: { prefs: {} }, local: { prefs: {} }, remote: remoteOf({ prefs: {} }),
+    env: { ...ctx, resolved: new Map(), keysLocal: 2, keysOk: true } });
+  assert.deepStrictEqual(r0.apply.prefs.keys, { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" });
+  // format 1 here (physical modifiers, no "$v")
+  const p1 = { keys: { "cue.loop": "Ctrl+KeyL" } };
+  const e1 = S.encodeAll(st, p1, ctx);
+  assert.deepStrictEqual(e1.docs.get(DOC.settings).prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" }, "the documents hold format 2");
+  const l1 = e1.docs.get(DOC.settings);
+  const r1 = S.reconcileDoc({ doc: DOC.settings, st, prefs: p1, base: clone(l1), local: clone(l1), remote: remoteOf(l1),
+    env: { ...ctx, resolved: new Map(), origins: e1.origins, keysLocal: null, keysOk: true } });
+  assert.deepStrictEqual(r1.apply.prefs.keys, { "cue.loop": "Ctrl+Shift+KeyJ", "play.toggle": "Ctrl+KeyP" });
+  // the document's shortcuts can't be read yet (keys_ok false): none applied, none lost
+  const rw = S.reconcileDoc({ doc: DOC.settings, st, prefs: p1, base: clone(l1), local: clone(l1), remote: remoteOf(l1),
+    env: { ...ctx, resolved: new Map(), origins: e1.origins, keysLocal: null, keysOk: false } });
+  assert.ok(!rw.apply.prefs || rw.apply.prefs.keys === undefined, JSON.stringify(rw.apply.prefs));
+  assert.strictEqual(rw.publish, null, "nothing of them is overwritten");
+});
+test("documents of wave 2: the moves journal, an addon's store; ids made safe", () => {
+  assert.strictEqual(D.docKind(DOC.moves), "moves");
+  assert.strictEqual(D.docKind("shared/addon-my-addon"), "addon");
+  assert.strictEqual(D.docKind("shared/addon-My_Addon"), null);
+  assert.strictEqual(D.docKind("shared/addon-"), null);
+  assert.strictEqual(D.addonSid("My.Addon!"), "my-addon");
+  assert.strictEqual(D.addonSid("../../x"), "x");
+  assert.strictEqual(D.addonSid(""), "addon");
+  assert.strictEqual(D.addonDoc("Pro Tools"), "shared/addon-pro-tools");
+  assert.strictEqual(D.docOfFile("shared/addon-pro-tools.json"), "shared/addon-pro-tools");
+  const mv = { m: { a1: { from: `@${R1}/a.mp3`, to: `@${R1}/b/a.mp3`, at: 1, machine: "m" } } };
+  S.validateDoc(DOC.moves, mv);
+  assert.throws(() => S.validateDoc(DOC.moves, { m: { a1: { ...mv.m.a1, to: `@${R1}/../x.mp3` } } }), (e) => e.code === "sync_invalid");
+  assert.throws(() => S.validateDoc(DOC.moves, { m: { "A/1": mv.m.a1 } }), (e) => e.code === "sync_invalid");
+  assert.throws(() => S.validateDoc(DOC.moves, { m: { a1: { ...mv.m.a1, at: "1" } } }), (e) => e.code === "sync_invalid");
+  assert.deepStrictEqual([...S.flatDoc(DOC.moves, mv).keys()], [M.keyOf(["m", "a1"])], "one record per move");
+  S.validateDoc("shared/addon-x", { level: 3, list: [1, 2], nested: { a: "b" } });
+  assert.deepStrictEqual([...S.flatDoc("shared/addon-x", { a: { b: 1 }, c: 2 }).keys()].sort(), [M.keyOf(["a"]), M.keyOf(["c"])], "one record per top-level key");
+});
+test("envelopes: the lineage names versions (not data: a value set back is another version); bad lists dropped, never refused", () => {
+  const h = (c) => c.repeat(64);
+  const e = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 2, writer: "m", parents: [h("a"), "nope", h("b")] });
+  assert.deepStrictEqual(e.parents, [h("a"), h("b")]);
+  const back = D.parseEnvelope(D.envelopeText(e));
+  assert.deepStrictEqual(back.env.parents, [h("a"), h("b")]);
+  assert.deepStrictEqual(D.parentsOf(back.env), [D.versionId(e), h("a"), h("b")]);
+  assert.ok(!("parents" in D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m" })));
+  const many = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 2, writer: "m", parents: Array.from({ length: 30 }, (_, i) => i.toString(16).padStart(64, "0")) });
+  assert.strictEqual(many.parents.length, D.MAX_PARENTS);
+  assert.strictEqual(D.parentsOf(many).length, D.MAX_PARENTS);
+  const j = JSON.parse(D.envelopeText(e)); j.parents = ["zz"];
+  const odd = D.parseEnvelope(JSON.stringify(j));
+  assert.ok(odd.ok && !("parents" in odd.env), "a list that isn't one is left out");
+  // the same data written again later is another version
+  const t0 = new Date(1000), t1 = new Date(2000);
+  const v1 = D.makeEnvelope(DOC.tracks, { t: { 1: { override: "have" } } }, { rev: 1, writer: "m1", now: t0 });
+  const v3 = D.makeEnvelope(DOC.tracks, { t: { 1: { override: "have" } } }, { rev: 3, writer: "m2", now: t1 });
+  assert.strictEqual(v1.sha256, v3.sha256);
+  assert.notStrictEqual(D.versionId(v1), D.versionId(v3));
+  assert.strictEqual(D.versionId(D.parseEnvelope(D.envelopeText(v1)).env), D.versionId(v1), "the same file is the same version");
+});
+test("Windows and macOS file systems: a document renamed by case only is put back; a copy beside it stays a copy", async () => {
+  const man = D.newManifest({ machine: "m1" });
+  for (const keepCase of [false, true]) {
+    const f = hostFs({ "/c": dirE }, { caseless: true });
+    await D.createFolder("/c/s", man, { fs: f });
+    const env = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m1" });
+    assert.strictEqual((await D.writeDoc("/c/s", env, { fs: f })).state, "ok");
+    await f.rename(path.join("/c/s", "shared", "settings.json"), path.join("/c/s", "shared", "Settings.json"));
+    let l = await D.listFolder("/c/s", { fs: f });
+    assert.deepStrictEqual([l.docs.map((d) => d.doc), l.copies.length, l.variants], [[], 0, [{ doc: DOC.settings, file: "shared/Settings.json" }]]);
+    assert.strictEqual((await D.readDoc("/c/s", DOC.settings, { fs: f })).state, "ok", "a file system that ignores case reads it as itself");
+    f.keepCase = keepCase;
+    assert.strictEqual(await D.fixCase("/c/s", "shared/Settings.json", DOC.settings, { fs: f }), true);
+    l = await D.listFolder("/c/s", { fs: f });
+    assert.deepStrictEqual([l.docs.map((d) => d.doc), l.variants, l.copies.length], [[DOC.settings], [], 0], "keepCase " + keepCase);
+    assert.ok((await f.readdir(path.join("/c/s", "shared"))).some((e) => e.name === "settings.json"));
+  }
+  // a file system that tells case apart: both names are there, the other one is a copy
+  const g = hostFs({ "/c": dirE });
+  await D.createFolder("/c/s", man, { fs: g });
+  const e1 = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m1" }), e2 = D.makeEnvelope(DOC.settings, { a: 2 }, { rev: 1, writer: "m2" });
+  await D.writeDoc("/c/s", e1, { fs: g });
+  g.put(path.join("/c/s", "shared", "Settings.json"), { content: D.envelopeText(e2) });
+  const l = await D.listFolder("/c/s", { fs: g });
+  assert.deepStrictEqual([l.docs.map((d) => d.doc), l.copies.map((c) => c.file), l.variants], [[DOC.settings], ["shared/Settings.json"], []]);
+  assert.strictEqual(await D.fixCase("/c/s", "shared/Settings.json", DOC.settings, { fs: g }), false, "never over the document");
+});
+test("a sync folder that went away is never made again by a write; a held file is renamed again (EPERM, EACCES)", async () => {
+  const f = hostFs({ "/c": dirE });
+  const env = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m1" });
+  const w = await D.writeDoc("/c/s", env, { fs: f });
+  assert.deepStrictEqual([w.state, w.code], ["error", "sync_folder_missing"]);
+  assert.ok(![...f.m.values()].some((e) => /[\\/]s$/.test(e.name)), "no folder made");
+  await D.createFolder("/c/s", D.newManifest({ machine: "m1" }), { fs: f });
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    f.failRename = 1; f.failRenameCode = code;
+    assert.strictEqual((await D.writeDoc("/c/s", D.makeEnvelope(DOC.files, { f: {} }, { rev: 1, writer: code }), { fs: f })).state, "ok", code);
+  }
+});
+test("an addon's shared store: plain JSON in its own file, merged per key, told of changes, limited", () => {
+  const A = require("../dist/syncaddon");
+  const dir = tmpDir("addon");
+  let dirty = 0;
+  A.onDirty(() => dirty++);
+  const st = A.sharedStore("My Addon", path.join(dir, "shared.json"));
+  st.set(JSON.parse('{"a": 1, "b": {"c": [1, 2]}, "__proto__": {"x": 1}}'));
+  assert.deepStrictEqual(st.get(), { a: 1, b: { c: [1, 2] } });
+  assert.strictEqual(({}).x, undefined);
+  st.set({ a: undefined, d: new Date(0) });
+  assert.deepStrictEqual(st.get(), { b: { c: [1, 2] }, d: "1970-01-01T00:00:00.000Z" });
+  assert.strictEqual(dirty, 2);
+  assert.strictEqual(A.sharedStore("my-addon", "/elsewhere").get().b.c[1], 2, "one store per addon id");
+  const synced = A.stores().find((x) => x.sid === "my-addon");
+  let told = null;
+  const off = st.onChange((d) => { told = d; });
+  synced.replace({ z: true });
+  assert.deepStrictEqual([st.get(), told], [{ z: true }, { z: true }]);
+  off();
+  synced.replace({ y: 1 });
+  assert.deepStrictEqual(told, { z: true }, "stopped listening");
+  assert.throws(() => st.set({ big: "x".repeat(A.MAX_SHARED_BYTES) }), (e) => e.code === "shared_too_big");
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, "shared.json"), "utf8")), { y: 1 });
+  A.onDirty(null);
+});
+test("the orchestrator while sync is off: nothing published, state off", () => {
+  const sync = require("../dist/sync");
+  assert.strictEqual(sync.publishMoves([["/a/x.mp3", "/a/y.mp3"]]), 0);
+  assert.strictEqual(sync.syncFolder(), null);
+  assert.strictEqual(sync.syncState(), "off");
+  assert.deepStrictEqual(sync.readMoves(), []);
+  const e = sync.lockedError({ machine_name: "Laptop", op: "move", since: "2026-12-05T10:00:00Z" });
+  assert.deepStrictEqual([e.code, e.status, e.body], ["sync_locked", 423, { machine_name: "Laptop", op: "move", since: "2026-12-05T10:00:00Z" }]);
 });
 
 (async () => {

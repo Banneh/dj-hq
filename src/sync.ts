@@ -95,11 +95,11 @@ interface Config {
   last_sync: string | null;
   last_backup: number;
 }
-interface HistEntry { sha: string; base: Record<string, unknown>; }
+interface HistEntry { vid: string; base: Record<string, unknown>; }
 /** what this computer keeps per document */
 interface DocMem {
   /** newest first: hist[0].base is the merge base; each entry is the base that goes with one
-   *  version of the folder (by sha256), for a later version that names it in its lineage */
+   *  version of the folder (by syncdir.versionId), for a later version that names it in its lineage */
   hist: HistEntry[];
   carry: [FlatKey, string][];
   /** missing or unreadable since (ms): "not here yet" for GRACE_MS, then the base stands in */
@@ -226,7 +226,7 @@ function memOf(doc: string): DocMem {
   if (!m) {
     const j = readJson(docMemFile(doc));
     m = isObj(j) && Array.isArray(j.hist)
-      ? { hist: j.hist.filter((h: any) => isObj(h) && typeof h.sha === "string" && isObj(h.base)).slice(0, HIST_MAX),
+      ? { hist: j.hist.filter((h: any) => isObj(h) && typeof h.vid === "string" && isObj(h.base)).slice(0, HIST_MAX),
           carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null }
       : { hist: [], carry: [], trouble_since: null };
     MEM.set(doc, m);
@@ -394,18 +394,23 @@ function withQueue(doc: string, base: Record<string, unknown>): Record<string, u
   return S.unflatten(f);
 }
 /** The base for merging a version of the folder: the newest version of its lineage (its own
- *  sha256, then its parents) that this computer synced; undefined when none is known. */
+ *  versionId, then its parents) that this computer synced; undefined when none is known. */
 function lineageBase(doc: string, mem: DocMem, env: D.Envelope | null): Record<string, unknown> | undefined {
   if (!env) return undefined;
-  for (const sha of [env.sha256, ...(env.parents || [])]) {
-    const i = mem.hist.findIndex((h) => h.sha === sha);
+  for (const vid of [D.versionId(env), ...(env.parents || [])]) {
+    const i = mem.hist.findIndex((h) => h.vid === vid);
     if (i === 0) return mem.hist[0].base;
     if (i > 0) return withQueue(doc, mem.hist[i].base);
   }
   return undefined;
 }
+/** the parents of a write: the folder's version and the conflicted copies merged into it first,
+ *  then their own parents */
+function lineageOf(env: D.Envelope | null, copyVids: string[], copyParents: string[]): string[] {
+  return [...new Set([...(env ? [D.versionId(env)] : []), ...copyVids, ...(env?.parents || []), ...copyParents])].slice(0, D.MAX_PARENTS);
+}
 function pushHist(mem: DocMem, e: HistEntry): void {
-  mem.hist = [e, ...mem.hist.filter((h) => h.sha !== e.sha)].slice(0, HIST_MAX);
+  mem.hist = [e, ...mem.hist.filter((h) => h.vid !== e.vid)].slice(0, HIST_MAX);
 }
 /** a version's data with this round's conflicts at their base values (what the next merge must
  *  find again) */
@@ -512,33 +517,39 @@ export function runRound(reason: string): Promise<void> {
 }
 
 let LAST_FOLDER: D.FolderState | "skipped" = "skipped";
+/** what one round found (shown once the round is over: the state doesn't flicker while one runs) */
+interface RoundNote { err: string | null; detail: string | null; waiting: string[]; readOnly: boolean; folder: D.FolderState | "skipped"; }
 async function round(reason: string): Promise<void> {
+  const R: RoundNote = { err: null, detail: null, waiting: [], readOnly: false, folder: LAST_FOLDER };
+  try { await roundIn(reason, R); }
+  finally { ERROR = R.err; DETAIL = R.detail; WAITING_DOCS = R.waiting; READ_ONLY = R.readOnly; LAST_FOLDER = R.folder; }
+}
+async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const cfg = CFG!;
   const dir = cfg.dir;
   const t0 = Date.now();
-  ERROR = null; DETAIL = null; WAITING_DOCS = []; READ_ONLY = false;
-  if (newComputerPending()) { ERROR = "sync_new_computer"; return; }
+  if (newComputerPending()) { R.err = "sync_new_computer"; return; }
   const me = machineInfo();
-  if (!me) { ERROR = "store_blocked"; return; }
+  if (!me) { R.err = "store_blocked"; return; }
   if (cfg.machine_id !== me.id) { cfg.machine_id = me.id; saveConfig(); PRESENCE_DUE = true; }
 
   // A. the folder
   const fsr = await D.folderState(dir, { ...io(), profileId: cfg.profile_id });
-  LAST_FOLDER = fsr.state;
+  R.folder = fsr.state;
   if (fsr.state !== "ok" && fsr.state !== "read_only") {
-    if (fsr.state === "no_folder") DETAIL = "sync_folder_missing";
-    else if (fsr.state === "offline") DETAIL = "sync_folder_offline";
-    else if (fsr.state === "manifest_missing") ERROR = "sync_manifest_missing";
-    else if (fsr.state === "other_profile") ERROR = "sync_other_profile";
-    else if (fsr.state === "error") ERROR = "sync_folder_error";
+    if (fsr.state === "no_folder") R.detail = "sync_folder_missing";
+    else if (fsr.state === "offline") R.detail = "sync_folder_offline";
+    else if (fsr.state === "manifest_missing") R.err = "sync_manifest_missing";
+    else if (fsr.state === "other_profile") R.err = "sync_other_profile";
+    else if (fsr.state === "error") R.err = "sync_folder_error";
     note(`${reason}: folder ${fsr.state}`);
     return;
   }
-  READ_ONLY = fsr.state === "read_only";
+  R.readOnly = fsr.state === "read_only";
   let scan = await D.listFolder(dir, io());
   // a document a client renamed by letter case only ("Settings.json"): its name back first (a
   // file system that tells case apart would not find it, one that doesn't reads it as itself)
-  if (scan.variants.length && !READ_ONLY) {
+  if (scan.variants.length && !R.readOnly) {
     for (const v of scan.variants) {
       try { note(await D.fixCase(dir, v.file, v.doc, io()) ? `${v.file}: name put back` : `${v.file}: next to its document (a copy)`); }
       catch (e: any) { note(`${v.file}: name not put back (${e?.code || e})`); }
@@ -547,7 +558,7 @@ async function round(reason: string): Promise<void> {
   }
   // the folder as this round read it: a change that comes in while the round runs differs from
   // it, so the next poll merges it (one more round after this one's own writes, which finds nothing)
-  const sigAtRead = scanSig(scan);
+  const sigAtRead = scanSig(scan) + await manifestSig(dir);
   const now = Date.now();
   if (now - TEMPS_AT > 30 * 60000) { TEMPS_AT = now; void D.cleanTemps(dir, { ...io(), olderThanMs: 15 * 60000 }).catch(() => {}); }
 
@@ -579,7 +590,7 @@ async function round(reason: string): Promise<void> {
   // a document that stands in for its base only while the folder is otherwise healthy
   if (![...remotes.values()].some((r) => r.kind === "ok"))
     for (const r of remotes.values()) if (r.kind === "base") { r.kind = "skip"; r.data = null; }
-  WAITING_DOCS = [...remotes.values()].filter((r) => r.kind === "skip").map((r) => r.doc + ":" + r.why);
+  R.waiting = [...remotes.values()].filter((r) => r.kind === "skip").map((r) => r.doc + ":" + r.why);
 
   // conflict copies: this computer's own at once, another's after COPY_GRACE_MS (its writer
   // merges it itself, see docs); a copy of a machine document is only taken out
@@ -603,9 +614,9 @@ async function round(reason: string): Promise<void> {
   for (const l of copies.values()) l.sort((a, b) => a.env.written_at < b.env.written_at ? -1 : a.env.written_at > b.env.written_at ? 1 : 0);
 
   // B. merge and apply, in the request queue (nothing else changes the state meanwhile)
-  const b = await ENQUEUE(async () => phaseB(remotes, copies, me.id));
+  const b = await ENQUEUE(async () => phaseB(remotes, copies, me.id, R.waiting));
   if (b.deferred) {
-    DETAIL = "sync_deferred";
+    R.detail = "sync_deferred";
     note(`${reason}: apply deferred (busy)`);
     scheduleRetry(15000);
     return;
@@ -614,14 +625,14 @@ async function round(reason: string): Promise<void> {
   // C. write what is new, then keep what was synced; nothing at all when the folder went away
   // under the round (it is never made again: writeDoc refuses a missing folder too)
   let published = 0;
-  let writable = !READ_ONLY;
+  let writable = !R.readOnly;
   if (writable) {
     const m = await D.readManifest(dir, io());
     if (m.state !== "ok" || m.manifest.profile_id !== cfg.profile_id) {
       writable = false;
       for (const p of b.plans) if (p.publish) p.failed = "folder";
-      DETAIL = "sync_folder_missing";
-      LAST_FOLDER = m.state === "missing" ? "no_folder" : "not_downloaded";
+      R.detail = "sync_folder_missing";
+      R.folder = m.state === "missing" ? "no_folder" : "not_downloaded";
     }
   }
   if (writable && b.plans.some((p) => p.publish)) {
@@ -630,7 +641,7 @@ async function round(reason: string): Promise<void> {
         if (!p.publish) continue;
         const env = D.makeEnvelope(p.doc, p.publish, { rev: (p.remote.env?.rev ?? 0) + 1, writer: me.id, parents: p.parents });
         const w = await D.writeDoc(dir, env, io());
-        if (w.state === "ok") { p.written = env.sha256; published++; }
+        if (w.state === "ok") { p.written = D.versionId(env); published++; }
         else { p.failed = w.state === "changed" ? "changed" : w.code; note(`${p.doc}: write ${p.failed}`); }
       }
     }
@@ -639,12 +650,12 @@ async function round(reason: string): Promise<void> {
   for (const p of b.plans) {
     const mem = memOf(p.doc);
     if (p.written) {
-      if (p.baseR && p.remote.env) pushHist(mem, { sha: p.remote.env.sha256, base: p.baseR });
-      pushHist(mem, { sha: p.written, base: p.base });
+      if (p.baseR && p.remote.env) pushHist(mem, { vid: D.versionId(p.remote.env), base: p.baseR });
+      pushHist(mem, { vid: p.written, base: p.base });
       mem.trouble_since = null;
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
-      pushHist(mem, { sha: p.remote.env.sha256, base: p.publish ? p.baseR || p.base : p.base });
+      pushHist(mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base });
     }
     mem.carry = p.carry;
     saveMem(p.doc);
@@ -693,14 +704,14 @@ async function round(reason: string): Promise<void> {
   // done
   if (!failed.length) {
     cfg.synced_before = true;
-    if (cfg.bulk && b.plans.length && !WAITING_DOCS.length) cfg.bulk = null;
+    if (cfg.bulk && b.plans.length && !R.waiting.length) cfg.bulk = null;
     cfg.last_sync = nowIso();
     RETRIES = 0;
   } else if (failed.some((p) => p.failed === "changed")) {
     // another computer wrote meanwhile: merge again soon
     if (++RETRIES <= 3) AGAIN = true; else scheduleRetry(5000);
   } else {
-    ERROR = failed.some((p) => p.failed === "folder") ? null : "sync_write_failed";
+    R.err = failed.some((p) => p.failed === "folder") ? null : "sync_write_failed";
     scheduleRetry(30000);
   }
   saveConfig();
@@ -708,15 +719,16 @@ async function round(reason: string): Promise<void> {
   FOLDER_SIG = sigAtRead;
   try { LAST_LOCAL_SIG = localSig(); } catch { LAST_LOCAL_SIG = ""; }
   for (const fn of MOVE_LISTENERS) if (b.moves.length) { try { fn(b.moves); } catch (e) { console.error("[sync] a moves listener failed:", e); } }
-  note(`${reason}: ${b.plans.length} documents, ${published} written, ${QUEUE.items.length} conflicts, ${Date.now() - t0} ms` +
-       (b.applied ? ", changes applied" : "") + (WAITING_DOCS.length ? `, waiting: ${WAITING_DOCS.join(" ")}` : ""));
+  const wroteDocs = b.plans.filter((p) => p.written).map((p) => p.doc);
+  note(`${reason}: ${b.plans.length} documents, ${published} written${published ? " (" + wroteDocs.join(" ") + ")" : ""}, ${QUEUE.items.length} conflicts, ${Date.now() - t0} ms` +
+       (b.applied ? ", changes applied" : "") + (R.waiting.length ? `, waiting: ${R.waiting.join(" ")}` : ""));
 }
 
 /** busy: the apply waits (the merge and the reading still run, local changes still go out
  *  when nothing has to change here) */
 const busyNow = (): boolean => core.TAG_RUN.running || EXT_BUSY() || !core.canSave();
 
-function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: string): PhaseB {
+function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: string, waiting: string[]): PhaseB {
   const cfg = CFG!;
   DIRTY_AT = 0;
   const st = stateCopy();
@@ -755,11 +767,11 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   const stateDoc = (doc: string) => {
     const rm = remotes.get(doc);
     if (!rm || rm.kind === "skip") return;
-    if (rm.kind === "ok" && rm.keysOk === false && D.docKind(doc) === "settings") { WAITING_DOCS.push(doc + ":writer"); return; }
+    if (rm.kind === "ok" && rm.keysOk === false && D.docKind(doc) === "settings") { waiting.push(doc + ":writer"); return; }
     const mem = memOf(doc);
     const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
     // conflict copies first: what they say comes in as this computer's own change, then goes out
-    const cleanShas: string[] = [];
+    const cleanVids: string[] = [], cleanParents: string[] = [];
     for (const cp of copies.get(doc) || []) {
       const cbase = lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null);
       const local = encoded().docs.get(doc) ?? null;
@@ -770,7 +782,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       for (const c of r.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
       for (const k of r.merge.settled) plan.settled.push({ src: cp.file, key: k });
       plan.copies.push({ file: cp.file, clean: !r.conflicts.length });
-      if (!r.conflicts.length) cleanShas.push(cp.env.sha256, ...(cp.env.parents || []));
+      if (!r.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
     }
     const local = encoded().docs.get(doc) ?? null;
     if (!local && D.docKind(doc) === "playlist") return;   // the library went away meanwhile
@@ -798,7 +810,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     plan.carry = [...r.carry.entries()];
     for (const c of r.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
     for (const k of r.merge.settled) plan.settled.push({ src: "", key: k });
-    plan.parents = [...new Set([...(rm.env ? D.parentsOf(rm.env) : []), ...cleanShas])].slice(0, D.MAX_PARENTS);
+    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
     plans.push(plan);
   };
 
@@ -809,7 +821,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     const mem = memOf(doc);
     const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
     let cur = local;
-    const cleanShas: string[] = [];
+    const cleanVids: string[] = [], cleanParents: string[] = [];
     const merge = (base: Record<string, unknown> | null, remote: Record<string, unknown> | null, src: string) => {
       const m = S.mergeDoc(doc, base ? S.flatDoc(doc, base) : null, S.flatDoc(doc, cur), remote ? S.flatDoc(doc, remote) : null,
                            { applicable: () => true, resolutions: resolutionsFor(doc, src) });
@@ -824,7 +836,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       const m = merge(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null), cp.data, cp.file);
       for (const c of m.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
       plan.copies.push({ file: cp.file, clean: !m.conflicts.length });
-      if (!m.conflicts.length) cleanShas.push(cp.env.sha256, ...(cp.env.parents || []));
+      if (!m.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
     }
     const remote = rm.kind === "absent" ? null : rm.data;
     const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
@@ -834,7 +846,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     plan.publish = !remote || m.toRemote.length || rm.kind === "base" ? S.unflatten(m.merged) : null;
     plan.base = S.unflatten(m.base);
     plan.baseR = remote ? conflictBase(doc, remote, m.conflicts) : null;
-    plan.parents = [...new Set([...(rm.env ? D.parentsOf(rm.env) : []), ...cleanShas])].slice(0, D.MAX_PARENTS);
+    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
     if (canonical(cur) !== canonical(local)) set(cur);
     plans.push(plan);
   };
@@ -924,9 +936,17 @@ async function writeMachine(dir: string, id: string, published: boolean): Promis
 
 /** what the poll compares: names, sizes and times of the folder's files */
 const scanSig = (scan: D.FolderScan): string =>
-  JSON.stringify([scan.docs.map((d) => [d.file, d.size, d.mtimeMs]), scan.copies.map((c) => [c.file, c.env.sha256]), scan.stubs.map((s) => s.file),
+  JSON.stringify([scan.docs.map((d) => [d.file, d.size, d.mtimeMs]), scan.copies.map((c) => [c.file, D.versionId(c.env)]), scan.stubs.map((s) => s.file),
                   scan.unreadable.map((u) => u.file), scan.manifests.map((m) => m.file), scan.variants.map((v) => v.file)]);
-async function folderSig(dir: string): Promise<string> { return scanSig(await D.listFolder(dir, io())); }
+/** the manifest's size and time (the listing leaves it out): a manifest that goes away or comes back */
+async function manifestSig(dir: string): Promise<string> {
+  try {
+    const st = await Promise.race([FS.stat(path.join(dir, D.MANIFEST_FILE)),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), IO_TIMEOUT_MS).unref())]);
+    return `|${st.size}:${st.mtimeMs}`;
+  } catch (e: any) { return "|" + (e?.code || "?"); }
+}
+async function folderSig(dir: string): Promise<string> { return scanSig(await D.listFolder(dir, io())) + await manifestSig(dir); }
 
 // ---------------- state for the page ----------------
 
