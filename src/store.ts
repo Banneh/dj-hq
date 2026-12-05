@@ -13,9 +13,11 @@
  *  once, verified by reading them back inside the same transaction; the files are then
  *  renamed (never deleted). Every SQL statement of the app is in this file. */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as util from "util";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
+import { isMachineId, newMachineUuid } from "./uid";
 
 /** node:sqlite says it is experimental when loaded (Node 22-24): that one warning is dropped,
  *  every other one goes through. */
@@ -623,6 +625,71 @@ export function open(dataDir: string, withDefaults: (st: any) => any): OpenResul
   }
   blocked = false;
   return { state, problem, blocked: false };
+}
+
+// ---------------- this computer's id (sync) ----------------
+
+/** The computer as the app can tell it apart: its hostname and OS. */
+export interface HostInfo { hostname: string; platform: string; }
+export const thisHost = (): HostInfo => ({ hostname: os.hostname(), platform: process.platform });
+/** a hostname as compared: lower case, the first label ("Jans-MBP.local" is "jans-mbp") */
+const hostKey = (h: string) => String(h || "").trim().toLowerCase().split(".")[0];
+
+export interface MachineInfo {
+  /** random UUID, made once (machines/<id>.json in the sync folder) */
+  id: string;
+  /** the computer the id was made on (or last confirmed on, keepMachineId) */
+  hostname: string; platform: string; since: string;
+  /** what differs on the computer running now: the data folder was copied from another computer
+   *  (two computers would share one id), or this one was renamed. null when nothing does; the
+   *  UI asks "is this a new computer?" and calls newMachineId or keepMachineId. */
+  changed: { hostname?: { was: string; now: string }; platform?: { was: string; now: string } } | null;
+}
+
+function dbOpen(): void {
+  if (!db) throw Object.assign(new Error("the database isn't open"), { code: "store_closed" });
+}
+/** the id (when given) and the computer it belongs to, in one transaction */
+function writeMachine(host: HostInfo, id?: string): void {
+  if (!canSave()) throw Object.assign(new Error("DJ HQ can't save right now"), { code: "store_blocked" });
+  tx(() => {
+    if (id) metaSet("machine_id", id);
+    metaSet("machine_host", String(host.hostname || ""));
+    metaSet("machine_platform", String(host.platform || ""));
+    metaSet("machine_since", new Date().toISOString());
+  });
+}
+
+/** This computer's id and where it was made; the id is made (with the hostname and platform)
+ *  the first time it is asked for. Throws {code: "store_blocked"} when it doesn't exist yet and
+ *  nothing may be saved (an id that isn't kept would be another one next time). `host` is for
+ *  tests; by default the computer running now. */
+export function machineInfo(host: HostInfo = thisHost()): MachineInfo {
+  dbOpen();
+  let id = metaGet("machine_id");
+  if (!isMachineId(id)) { id = newMachineUuid(); writeMachine(host, id); }
+  const was = { hostname: metaGet("machine_host") ?? "", platform: metaGet("machine_platform") ?? "" };
+  const changed: NonNullable<MachineInfo["changed"]> = {};
+  if (hostKey(was.hostname) !== hostKey(host.hostname)) changed.hostname = { was: was.hostname, now: host.hostname };
+  if (was.platform !== host.platform) changed.platform = { was: was.platform, now: host.platform };
+  return { id, hostname: was.hostname, platform: was.platform, since: metaGet("machine_since") ?? "",
+           changed: Object.keys(changed).length ? changed : null };
+}
+/** This computer's id (see machineInfo). */
+export const machineId = (host: HostInfo = thisHost()): string => machineInfo(host).id;
+/** "This is a new computer": a new id, made on the computer running now. Returns it. */
+export function newMachineId(host: HostInfo = thisHost()): string {
+  dbOpen();
+  const id = newMachineUuid();
+  writeMachine(host, id);
+  return id;
+}
+/** "This is the same computer" (renamed, or the OS reports another name): the id stays, the
+ *  computer running now becomes the one it is compared with. */
+export function keepMachineId(host: HostInfo = thisHost()): MachineInfo {
+  machineInfo(host);   // made first if there is none yet
+  writeMachine(host);
+  return machineInfo(host);
 }
 
 /** A consistent copy of the whole database (state and preferences) in one new file. */
