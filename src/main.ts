@@ -14,6 +14,7 @@ import * as directdl from "./directdl";
 import { SC_PARTITION } from "./partitions";
 import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
+import { createUpdater } from "./updater";
 
 // Packaged app keeps its data (djhq.db) in the OS user-data dir; running from source uses
 // the project folder (same place the Python version kept state.json). Keep it on a local
@@ -802,6 +803,7 @@ app.whenReady().then(async () => {
       packaged: app.isPackaged,
       sc,
       prefsChanged: buildMenu,
+      updater: createUpdater() || undefined,
     });
   } catch (e: any) {
     if (e?.code !== "db_in_use") throw e;

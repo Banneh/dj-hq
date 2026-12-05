@@ -49,7 +49,8 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 
 **Beta build (mac, in the main checkout):**
 `npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
-→ `release/DJ HQ-<ver>-mac-arm64.dmg`. First eject the previous beta (`hdiutil detach` any mounted
+→ `release/DJ-HQ-<ver>-mac-arm64.dmg` (+ `.zip`; an ad-hoc signed beta can't update itself: Squirrel.Mac
+refuses it, so its notice falls back to the release link). First eject the previous beta (`hdiutil detach` any mounted
 `/Volumes/DJ HQ*`) and delete older beta dmgs from `release/`: only the newest beta stays.
 
 **Releasing** (on the release branch, main checkout):
@@ -102,6 +103,10 @@ src/config.ts      configuration export/import (.djhq.json), import plan/probe/a
 src/watch.ts       fs.watch on collection roots → core.collDirty(); sync() after collection changes
 src/zip.ts         minimal zip reader (inbox zips)
 src/lang.ts        the few main-process strings (dialogs) in en/pl
+src/updater.ts     the app's own updates (electron-updater, packaged only): GET /api/update, POST /api/update/check|install;
+                   mac needs the Developer ID signature + the zip target; CI merges the two Macs' latest-mac.yml
+                   (scripts/merge-mac-yml.js). DJHQ_UPDATE_FEED = a local generic feed for testing. Careful: after
+                   "Restart and update" the relaunched app has none of the test's env vars (real data dir!)
 src/access.ts, addons.ts, partitions.ts   access key, signed addon loader, session partitions
 web/index.html     loads css, i18n.js, every lang/en then lang/pl file, app.js, pages, player.js, then boot()
 web/app.js         shell: DATA, PAGES, NAV, go(), api(), toast, menus/dialogs, queue, history/Undo, theme

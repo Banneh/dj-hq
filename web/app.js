@@ -1193,9 +1193,13 @@ function libraryMenu(anchor) {
   ]);
 }
 
-/* ---------- updates: a daily look at the latest GitHub release ---------- */
-let APP = { version: '', platform: '', arch: '', packaged: false, do_all: false, dev_mode: false, addons: [] };
-let UPDATE = null;   // { version, url, page, asset } once a newer release is known
+/* ---------- updates: a daily look at the latest GitHub release ----------
+   The packaged app (APP.updater) updates itself: the main process downloads a newer release in the
+   background (/api/update/check, progress on GET /api/update) and installs it on "Restart and update"
+   or when the app quits. Without it, or when that fails, the notice links to the release instead. */
+let APP = { version: '', platform: '', arch: '', packaged: false, updater: false, do_all: false, dev_mode: false, addons: [] };
+let UPDATE = null;   // { version, url, page, asset } once a newer release is known; { version, auto: state } for the app's own update
+let UPD_POLL = null;
 const UPD_KEY = 'updateDismissed';
 const RELEASES_API = 'https://api.github.com/repos/Banneh/playlist-app/releases/latest';
 function verNewer(a, b) {
@@ -1211,6 +1215,43 @@ function assetPattern() {
   return null;
 }
 async function checkForUpdates({ manual = false } = {}) {
+  if (APP.updater) {
+    let s = null;
+    try { s = await api('/api/update/check', {}); } catch {}
+    if (s && s.supported && s.state !== 'error') return void updShow(s, manual);
+  }
+  return checkGithub(manual);
+}
+/** the app's own update: none (up to date), downloading, ready */
+function updShow(s, manual) {
+  if (s.state === 'downloading' || s.state === 'ready') {
+    const fresh = !UPDATE || UPDATE.version !== s.version;
+    UPDATE = { version: s.version, auto: s.state, percent: s.percent || 0 };
+    renderUpdate(manual || (fresh && s.state === 'ready'));
+    if (manual) toast(t('app.update.available', { version: s.version }));
+    if (s.state === 'downloading') updPoll();
+    return;
+  }
+  UPDATE = null; renderUpdate();
+  if (manual) toast(t('app.update.upToDate', { version: APP.version }));
+}
+function updPoll() {
+  if (UPD_POLL) return;
+  UPD_POLL = setInterval(async () => {
+    let s = null;
+    try { s = await (await fetch('/api/update')).json(); } catch { return; }
+    if (s.state === 'downloading' || s.state === 'ready') updShow(s, false);
+    if (s.state !== 'downloading') { clearInterval(UPD_POLL); UPD_POLL = null; }
+    if (s.state === 'error') checkGithub(false);   // the download failed: offer the release instead
+  }, 1500);
+}
+async function updInstall() {
+  let r = null;
+  try { r = await api('/api/update/install', {}); } catch (e) { return toast(t('app.update.failed', { msg: errText(e) }), true); }
+  if (r && r.ok) toast(t('app.update.restarting'), false, 10000);
+  else checkForUpdates({ manual: true });
+}
+async function checkGithub(manual) {
   try {
     const r = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) throw new Error(t('app.update.ghStatus', { status: r.status }));
@@ -1235,6 +1276,20 @@ function renderUpdate(force) {
   const box = $('#sb-update'); if (!box) return;
   const dismissed = PREFS[UPD_KEY] || '';
   if (!UPDATE || (!force && dismissed === UPDATE.version)) { box.hidden = true; return; }
+  const head = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}
+      <button class="btn btn-ghost btn-sm btn-icon" title="${esc(t('common.notNow'))}" onclick="dismissUpdate()">${icon('x')}</button></div>`;
+  if (UPDATE.auto === 'downloading') {
+    box.hidden = false;
+    box.innerHTML = `${head}<div class="sub">${esc(t('app.update.downloading', { percent: UPDATE.percent }))}</div>
+      <div class="upd-bar"><i style="width:${Math.max(2, UPDATE.percent)}%"></i></div>`;
+    return;
+  }
+  if (UPDATE.auto === 'ready') {
+    box.hidden = false;
+    box.innerHTML = `${head}<div class="sub">${th('app.update.readyText')}</div>
+      <button class="btn btn-primary btn-sm btn-block" onclick="updInstall()">${icon('refresh')}${esc(t('app.update.restart'))}</button>`;
+    return;
+  }
   const direct = APP.packaged && UPDATE.asset;
   box.hidden = false;
   box.innerHTML = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}

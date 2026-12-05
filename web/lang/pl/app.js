@@ -150,6 +150,10 @@ I18N.add('pl', 'app', {
     pageText: 'Zobacz, co się zmieniło, i pobierz nową wersję z GitHub.',
     download: 'Pobierz {version}',
     openPage: 'Otwórz stronę wydania',
+    downloading: 'Pobieram aktualizację… {percent}%',
+    readyText: 'Pobrana. Uruchom ponownie, żeby zainstalować ją teraz, albo zainstaluje się, gdy zamkniesz DJ HQ. Twoje playlisty i ustawienia zostaną zachowane.',
+    restart: 'Uruchom ponownie i zaktualizuj',
+    restarting: 'Uruchamiam ponownie, żeby zainstalować aktualizację…',
   },
 
   // copying to the clipboard

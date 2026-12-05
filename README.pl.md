@@ -132,10 +132,16 @@ a potem **Uruchom mimo to**.
 
 ### Aktualizacje
 
-DJ HQ raz dziennie sprawdza w serwisie GitHub, czy jest nowsza wersja. Gdy jest, na
-dole paska bocznego pojawia się mała informacja z przyciskiem **Pobierz** dla
-twojego komputera. Zainstaluj nową wersję w miejsce starej; playlisty i ustawienia
-zostają tam, gdzie były. **⋯ > Sprawdź aktualizacje…** sprawdza od razu.
+DJ HQ raz dziennie sprawdza w serwisie GitHub, czy jest nowsza wersja, i pobiera ją
+w tle (od wersji 3.7.5). Mała informacja na dole paska bocznego pokazuje pobieranie,
+a potem przycisk **Uruchom ponownie i zaktualizuj**: kliknij go, żeby zainstalować
+nową wersję od razu, albo pracuj dalej, a zainstaluje się, gdy zamkniesz DJ HQ.
+Playlisty i ustawienia zostają tam, gdzie były. **⋯ > Sprawdź aktualizacje…**
+sprawdza od razu.
+
+Jeśli aktualizacja nie może zainstalować się sama (wersje sprzed 3.7.5 albo aplikacja
+na Linuksa uruchomiona inaczej niż z pliku AppImage), informacja ma zamiast tego
+przycisk **Pobierz**: zainstaluj nową wersję w miejsce starej.
 
 Pierwsze uruchomienie po aktualizacji pokazuje, co się zmieniło, wersja po wersji,
 od tej, która była wcześniej. **⋯ > Co nowego…** (także w Ustawieniach) pokazuje całą

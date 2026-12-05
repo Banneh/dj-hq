@@ -28,7 +28,7 @@
       "owner": "Banneh",
       "repo": "playlist-app",
       "releaseType": "release",
-      "publishAutoUpdate": false
+      "publishAutoUpdate": true
     },
     "directories": {
       "output": "release"
@@ -45,10 +45,11 @@
     ],
     "mac": {
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "category": "public.app-category.music",
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "artifactName": "DJ-HQ-${version}-mac-${arch}.${ext}",
       "hardenedRuntime": true,
       "entitlements": "scripts/entitlements.plist",
       "entitlementsInherit": "scripts/entitlements.plist",
@@ -79,12 +80,14 @@
       ]
     },
     "nsis": {
-      "differentialPackage": false
+      "differentialPackage": false,
+      "artifactName": "DJ-HQ-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
         "AppImage"
-      ]
+      ],
+      "artifactName": "DJ-HQ-${version}.${ext}"
     },
     "beforePack": "scripts/beforePack.js",
     "afterPack": "scripts/afterPack.js"
@@ -97,6 +100,7 @@
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "^13.2.0",
+    "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.3.0",
     "ffprobe-static": "^3.1.0"
   },

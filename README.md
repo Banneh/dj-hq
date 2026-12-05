@@ -136,10 +136,15 @@ SmartScreen says it protected your PC. Click **More info**, then
 
 ### Updating
 
-DJ HQ looks for a newer version on GitHub once a day. When there is one, a
-small notice appears at the bottom of the sidebar with a **Download** button
-for your computer. Install the new version over the old one; your playlists and
+DJ HQ looks for a newer version on GitHub once a day and downloads it in the
+background (since 3.7.5). A small notice at the bottom of the sidebar shows the
+download, then **Restart and update**: click it to install the new version right
+away, or just keep working and it installs when you quit DJ HQ. Your playlists and
 settings stay where they are. **⋯ > Check for updates…** checks right away.
+
+If the update can't be installed by itself (versions before 3.7.5, or the Linux
+app run from somewhere other than its AppImage), the notice has a **Download**
+button instead: install the new version over the old one.
 
 The first start after an update lists what changed, version by version, since the
 one you had. **⋯ > What's new…** (also in Settings) shows the whole list any time.

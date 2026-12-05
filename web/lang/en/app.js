@@ -146,6 +146,10 @@ I18N.add('en', 'app', {
     pageText: 'See what changed and download the new version on GitHub.',
     download: 'Download {version}',
     openPage: 'Open release page',
+    downloading: 'Downloading the update… {percent}%',
+    readyText: 'Downloaded. Restart to install it now, or it installs when you quit DJ HQ. Your playlists and settings stay.',
+    restart: 'Restart and update',
+    restarting: 'Restarting to install the update…',
   },
 
   // copying to the clipboard

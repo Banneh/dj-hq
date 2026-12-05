@@ -40,6 +40,8 @@ export interface ServerOpts {
   packaged?: boolean;
   /** the embedded SoundCloud view behind the Discover page (Electron only) */
   sc?: ScView;
+  /** the app's own updates (packaged desktop app only, see updater.ts) */
+  updater?: Updater;
   /** called after the page saved its prefs (Electron: the menu follows Settings → Language) */
   prefsChanged?: () => void;
 }
@@ -54,6 +56,23 @@ const errBody = (e: any) => ({ error: String(e?.message || e),
   ...(typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? { code: e.code }
       : String(e?.message || e) === core.SC_CAPTCHA ? { code: "sc_captcha" } : {}),
   ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}) });
+
+/** where the app's own update is: checking, none (up to date), downloading (percent), ready
+ *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
+export interface UpdState {
+  supported: boolean;
+  state: "idle" | "checking" | "none" | "downloading" | "ready" | "error";
+  version?: string;
+  percent?: number;
+  error?: string;
+}
+export interface Updater {
+  status(): UpdState;
+  /** look for a newer release; a newer one starts downloading by itself */
+  check(): Promise<UpdState>;
+  /** quit and install the downloaded update; false when none is ready */
+  install(): boolean;
+}
 
 export interface ScRect { x: number; y: number; width: number; height: number; }
 export interface ScView {
@@ -224,6 +243,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/state")
         return void core.buildView().then(json, (e) => json(errBody(e), 500));
       if (req.url === "/api/prefs") return json(readPrefs());
+      if (req.url === "/api/update") return json(opts.updater ? opts.updater.status() : { supported: false, state: "idle" });
       // the running addon's page side, from memory, never cached
       {
         const m = /^\/addons\/([A-Za-z0-9_-]+)\/(ui\.js|ui\.css)$/.exec(req.url || "");
@@ -297,7 +317,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/app") {
         let version = "";
         try { version = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version || ""; } catch {}
-        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, do_all: core.DO_ALL_FEATURE, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
+        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, updater: !!opts.updater, do_all: core.DO_ALL_FEATURE, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
       }
       // the addon's routes take a JSON POST only
       if (/^\/api\/addon\//.test(req.url || "")) return send(405, "text/plain", "method not allowed");
@@ -420,6 +440,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/do-all/detect":  return doAll(() => pipeline.detect());
           case "/api/do-all/start":   return doAll(async () => { core.tagIdle(); return pipeline.start(data); });
           case "/api/do-all/control": return direct(() => pipeline.controlJob(data));
+          case "/api/update/check": {
+            const up = opts.updater;
+            return up ? direct(() => up.check()) : json({ supported: false, state: "idle" });
+          }
+          case "/api/update/install": return json({ ok: !!opts.updater?.install() });
           case "/api/do-all/access":  return doAll(() => pipeline.accessibility(data));
           case "/api/collection":      return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
           case "/api/collection/view": return route(() => core.collectionView());
