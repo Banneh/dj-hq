@@ -789,10 +789,11 @@ i obejmuje też Przewodnik, oprowadzanie i okna wyboru plików. Nazwy utworów,
 wykonawców i plików oraz komunikaty samego SoundCloud zostają takie, jakie są.
 
 **Klucz dostępu.** Jeśli masz klucz dostępu, wklej go w karcie **Klucz
-dostępu** na dole Ustawień i naciśnij **Odblokuj**. Klucz działa na jednym
-komputerze naraz. Karta daje potem **Sprawdź teraz** i **Usuń z tego
-komputera**; usunięcie klucza zwalnia go, więc można go użyć na innym
-komputerze. Bez klucza nic się nie zmienia i nic nie jest nigdzie wysyłane.
+dostępu** na dole Ustawień i naciśnij **Odblokuj**. Klucz działa naraz na
+ograniczonej liczbie komputerów, a każdy komputer odblokowuje się osobno.
+Karta daje potem **Sprawdź teraz** i **Usuń z tego komputera**; usunięcie
+klucza zwalnia miejsce tego komputera, więc może je zająć inny komputer. Bez
+klucza nic się nie zmienia i nic nie jest nigdzie wysyłane.
 
 ### Więcej niż jeden folder
 

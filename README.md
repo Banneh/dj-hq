@@ -763,10 +763,11 @@ restart, and covers the Guide, the tour and the file dialogs too. Track,
 artist and file names, and messages from SoundCloud itself, stay as they are.
 
 **Access key.** If you have an access key, paste it into the **Access key**
-card at the bottom of Settings and press **Unlock**. A key works on one
-computer at a time. The card then offers **Check now** and **Remove from this
-computer**; removing the key frees it, so it can be used on another computer.
-Without a key nothing changes and nothing is sent anywhere.
+card at the bottom of Settings and press **Unlock**. A key works on a limited
+number of computers at a time, and each computer is unlocked on its own. The
+card then offers **Check now** and **Remove from this computer**; removing the
+key frees this computer's place, so another computer can use it. Without a key
+nothing changes and nothing is sent anywhere.
 
 ### More than one folder
 
