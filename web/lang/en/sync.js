@@ -57,6 +57,7 @@ I18N.add('en', 'sync', {
   stateText: {
     synced: 'Your settings, playlists and file records are the same on every computer that syncs through this folder.',
     syncing: 'Syncing with the folder…',
+    deferred: 'Changes from another computer wait until what runs here now is done (writing tags, Do everything).',
     waiting_drive: 'The sync folder isn’t there right now. Is the cloud drive app running and signed in? DJ HQ keeps working here and syncs when the folder is back.',
     not_downloaded: 'The cloud drive hasn’t brought the sync folder’s files to this computer yet. Set the folder to always keep on this device; DJ HQ syncs as soon as they are here.',
     paused_update: 'Another computer uses a newer DJ HQ. Update DJ HQ on this computer to sync again; until then everything works here as usual.',
@@ -161,6 +162,7 @@ I18N.add('en', 'sync', {
     apply: { one: 'Apply {n} choice', other: 'Apply {n} choices' },
     here: 'This computer',
     unset: 'not set',
+    deleted: 'deleted',
     on: 'On',
     off: 'Off',
     empty: 'empty',
@@ -198,6 +200,8 @@ I18N.add('en', 'sync', {
     checkFailedAny: 'DJ HQ can’t use this folder.',
     detectFailed: 'Couldn’t look for cloud drives: {msg}',
     folderOk: 'This folder works. DJ HQ will keep its files in {dir}.',
+    notCloud: '<b>This folder isn’t in a cloud drive DJ HQ knows.</b> That is fine when another app keeps it the same on your computers (Syncthing, Nextcloud, a network folder…); if nothing does, your other computers never see the changes.',
+    hasSetup: 'Has a DJ HQ setup',
     dataDirInCloud: '<b>DJ HQ’s own data folder is inside a cloud drive.</b> Its database must not be synced by the drive: two computers writing it would damage it. Keep the data folder out of the cloud drive; sync works through the folder you choose here.',
     rootsInCloud: { one: '{n} of your music folders is on a cloud drive: on your other computers DJ HQ proposes it by itself.', other: '{n} of your music folders are on a cloud drive: on your other computers DJ HQ proposes them by itself.' },
     hasProfile: {

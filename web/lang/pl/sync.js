@@ -55,6 +55,7 @@ I18N.add('pl', 'sync', {
   stateText: {
     synced: 'Twoje ustawienia, playlisty i informacje o plikach są takie same na każdym komputerze, który synchronizuje przez ten folder.',
     syncing: 'Synchronizuję z folderem…',
+    deferred: 'Zmiany z innego komputera czekają, aż skończy się to, co właśnie tu działa (zapis tagów, „Zrób wszystko”).',
     waiting_drive: 'Folderu synchronizacji teraz nie ma. Czy aplikacja dysku w chmurze działa i jest zalogowana? DJ HQ działa tu dalej i zsynchronizuje, gdy folder wróci.',
     not_downloaded: 'Dysk w chmurze nie pobrał jeszcze plików folderu synchronizacji na ten komputer. Ustaw folder tak, żeby zawsze był dostępny na tym urządzeniu; DJ HQ zsynchronizuje, gdy tylko pliki tu będą.',
     paused_update: 'Inny komputer ma nowszą wersję DJ HQ. Zaktualizuj DJ HQ na tym komputerze, żeby znowu synchronizować; do tego czasu wszystko działa tu jak zwykle.',
@@ -163,6 +164,7 @@ I18N.add('pl', 'sync', {
     apply: { one: 'Zastosuj {n} wybór', few: 'Zastosuj {n} wybory', many: 'Zastosuj {n} wyborów' },
     here: 'Ten komputer',
     unset: 'nie ustawiono',
+    deleted: 'usunięte',
     on: 'Włączone',
     off: 'Wyłączone',
     empty: 'puste',
@@ -201,6 +203,8 @@ I18N.add('pl', 'sync', {
     checkFailedAny: 'DJ HQ nie może użyć tego folderu.',
     detectFailed: 'Nie udało się poszukać dysków w chmurze: {msg}',
     folderOk: 'Ten folder się nadaje. DJ HQ będzie trzymać swoje pliki w {dir}.',
+    notCloud: '<b>Ten folder nie jest na dysku w chmurze, który DJ HQ zna.</b> To w porządku, jeśli inna aplikacja utrzymuje go takim samym na twoich komputerach (Syncthing, Nextcloud, folder sieciowy…); jeśli żadna, twoje pozostałe komputery nie zobaczą zmian.',
+    hasSetup: 'Ma konfigurację DJ HQ',
     dataDirInCloud: '<b>Folder danych DJ HQ jest na dysku w chmurze.</b> Dysk nie może synchronizować jego bazy danych: dwa komputery zapisujące ją jednocześnie by ją uszkodziły. Trzymaj folder danych poza dyskiem w chmurze; synchronizacja działa przez folder, który wybierasz tutaj.',
     rootsInCloud: {
       one: '{n} z twoich folderów z muzyką jest na dysku w chmurze: na innych komputerach DJ HQ sam go zaproponuje.',

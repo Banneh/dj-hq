@@ -176,6 +176,8 @@ app.whenReady().then(async () => {
     await shot("setup-1-folder", ".dialog");
     await step(`syncWizPick('other'); document.querySelector('.dialog input[data-k=other]').value = '/'; syncWizCheckOther();`, 500);
     await shot("setup-1-refused", ".dialog");
+    await step(`document.querySelector('.dialog input[data-k=other]').value = '/Volumes/NAS/sync'; syncWizCheckOther();`, 500);
+    await shot("setup-1-not-cloud", ".dialog");
     await step(`syncWizPick(0);`, 500);
     await shot("setup-1-ok", ".dialog");
     await step(`await syncWizNext();`, 400);

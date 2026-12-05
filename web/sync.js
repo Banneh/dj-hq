@@ -277,7 +277,9 @@ function syncCardInner() {
       <button class="btn btn-sm btn-primary" onclick="syncSetup()">${icon('cloud')}${esc(t('sync.card.setUp'))}</button>
       ${syncWhatHtml(null)}</div></div>`;
 
-  const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error) }) : th('sync.stateText.errorAny')) : th('sync.stateText.' + state);
+  const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error) }) : th('sync.stateText.errorAny'))
+    : state === 'syncing' && st.detail === 'sync_deferred' ? th('sync.stateText.deferred')   // applying waits for a tag run or Do everything here
+    : th('sync.stateText.' + state);
   const folder = `<div class="st-path-row"><div class="path" title="${esc(st.folder || '')}">${icon('cloud')}<span>${esc(shortPath(st.folder || ''))}</span>${
       st.provider ? tag(syncProvName(st.provider), 'outline') : ''}</div>
     ${DATA && DATA.can_reveal && st.folder ? `<button class="btn btn-sm" onclick="syncReveal()">${icon('folder')}${esc(t('common.showInFolder'))}</button>` : ''}</div>`;
@@ -467,7 +469,8 @@ function syncCfItemHtml(R, x, i) {
     return `<label class="sync-side${pick === which ? ' on' : ''}"${which === 'local' && s.machine_name ? ` title="${esc(s.machine_name)}"` : ''}>
       <input type="radio" name="sync-cf-${i}" ${pick === which ? 'checked' : ''} onchange="syncRevPick(${i}, '${which}')">
       <span class="sync-side-head">${icon(which === 'local' ? 'monitor' : 'cloud')}<b>${esc(who)}</b>${at ? `<span class="faint" title="${esc(I18N.dateTime(at))}">${esc(syncAgo(at))}</span>` : ''}</span>
-      <span class="sync-val">${typeof s.text === 'string' && s.text ? esc(s.text) : syncValHtml(s.value)}</span></label>`;   // a server's own words for the value, when it sends them
+      <span class="sync-val">${s.absent === true ? `<span class="faint">${esc(t('sync.cf.deleted'))}</span>`   // deleted on that side
+        : typeof s.text === 'string' && s.text ? esc(s.text) : syncValHtml(s.value)}</span></label>`;   // a server's own words for the value, when it sends them
   };
   const kn = syncKindName(x.kind), kind = kn ? tag(kn, 'outline') : '';
   return `<div class="sync-cf-item${pick ? ' picked' : ''}"><div class="sync-cf-head"><span class="sync-cf-label" title="${esc(x.key || '')}">${esc(x.label || syncKeyName(x.key) || '')}</span>${kind}</div>
@@ -724,7 +727,8 @@ async function syncWizCheck() {
   try { r = await api('/api/sync/check', { folder }); }
   catch (e) { r = { ok: false, error: e }; }
   if (SYNC.wiz !== W || W.seq !== seq) return;
-  W.check = Object.assign({}, r, { folder, busy: false });
+  // the folder asked about stays `folder`; the server's sync folder ("…/DJ HQ Sync") is `sync_folder`
+  W.check = Object.assign({}, r, { folder, sync_folder: r && typeof r.folder === 'string' ? r.folder : '', busy: false });
   syncWizPaint();
 }
 const syncFolderReady = W => {
@@ -737,10 +741,11 @@ function syncFolderStepHtml(W) {
   if (!d) return intro + `<div class="da-wait">${spin()}<span>${esc(t('sync.setup.detecting'))}</span></div>`;
   const warn = (d.error ? noteHtml(d.error, '', 'red', 'alert') : '') + (d.data_dir_in_cloud ? noteHtml(th('sync.setup.dataDirInCloud'), '', 'amber', 'alert') : '');
   const cands = d.candidates || [];
-  const opt = (v, on, main, sub, ico, prov, isPath) => `<label class="sync-opt${on ? ' on' : ''}"><input type="radio" name="sync-folder" ${on ? 'checked' : ''} onchange="syncWizPick('${v}')">${icon(ico)}<span class="sync-opt-main"><b>${main}${prov ? ' ' + tag(prov, 'outline') : ''}</b>${sub ? `<span${isPath ? ' class="sync-path"' : ''}>${sub}</span>` : ''}</span></label>`;
+  const opt = (v, on, main, sub, ico, prov, isPath, more = '') => `<label class="sync-opt${on ? ' on' : ''}"><input type="radio" name="sync-folder" ${on ? 'checked' : ''} onchange="syncWizPick('${v}')">${icon(ico)}<span class="sync-opt-main"><b>${main}${prov ? ' ' + tag(prov, 'outline') : ''}${more}</b>${sub ? `<span${isPath ? ' class="sync-path"' : ''}>${sub}</span>` : ''}</span></label>`;
   // the drive's name as a tag when the folder's label doesn't say it already ("My Drive" → Google Drive)
   const provTag = c => { const p = syncProvName(c.provider); return c.label && !String(c.label).toLowerCase().includes(p.toLowerCase()) ? p : ''; };
-  const list = cands.map((c, i) => opt(i, W.pick === i, esc(c.label || syncProvName(c.provider)), esc(shortPath(c.path)), 'cloud', provTag(c), true)).join('')
+  const list = cands.map((c, i) => opt(i, W.pick === i, esc(c.label || syncProvName(c.provider)), esc(shortPath(c.path)), 'cloud', provTag(c), true,
+      c.has_profile ? ' ' + tag(t('sync.setup.hasSetup'), 'ok', 'checkCircle') : '')).join('')
     + opt('other', W.pick === 'other', esc(t('sync.setup.other')), W.pick === 'other' ? '' : esc(t('sync.setup.otherHint')), 'folder', '', false);
   const other = W.pick === 'other' ? `<div class="fieldrow sync-other">
       <input class="input" data-k="other" value="${esc(W.other)}" placeholder="${esc(t('sync.setup.otherPh'))}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="${esc(t('sync.setup.other'))}">
@@ -763,7 +768,9 @@ function syncCheckHtml(W) {
       + (p.writable === false ? noteHtml(th('sync.setup.profileReadOnly'), '', 'amber', 'alert') : '');
   }
   if (W.mode === 'join') return noteHtml(th('sync.join.noProfile'), '', 'amber', 'info');
-  return `<p class="cf-count cf-good">${icon('checkCircle')}<span>${th('sync.setup.folderOk', { dir: shortPath(syncSubfolder(c.folder)) })}</span></p>`;
+  // a folder picked by hand outside the drives DJ HQ knows: fine, when something keeps it in sync
+  const notCloud = Array.isArray(c.warnings) && c.warnings.includes('not_cloud') ? noteHtml(th('sync.setup.notCloud'), '', 'amber', 'info') : '';
+  return `<p class="cf-count cf-good">${icon('checkCircle')}<span>${th('sync.setup.folderOk', { dir: shortPath(c.sync_folder || syncSubfolder(c.folder)) })}</span></p>` + notCloud;
 }
 
 /* step: the music folders on this computer (a join) */

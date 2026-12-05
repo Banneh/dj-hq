@@ -869,6 +869,49 @@ test('set up on a folder that has a setup: it becomes a join (also on a 409)', a
   assert.ok(Q.mock.S.calls.some(c => c[1] === '/api/sync/join/plan'));
 });
 
+test('the engine’s additions: the sync folder and warnings of a check, a drive with a setup, a record deleted, a sync that waits', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = page(lang);
+    P.fixture('off');
+    P.run(`SYNC.wiz = syncWizState('enable');`);
+    await P.run('syncWizDetect()');
+    assert.ok(!/Has a DJ HQ setup|Ma konfigurację DJ HQ/.test(P.run('syncFolderStepHtml(SYNC.wiz)')), 'no drive holds a setup');
+    // a drive DJ HQ knows: the server's sync folder, no warning
+    P.run('syncWizPick(0)');
+    await tick(10);
+    assert.ok(/DJ HQ Sync$/.test(P.run('SYNC.wiz.check.sync_folder')) && P.run('SYNC.wiz.check.folder') === MOCK.S.w.gdrive);
+    let h = checkHtml(P.run('syncCheckHtml(SYNC.wiz)'), 'check ok', lang);
+    assert.ok(!/Syncthing/.test(h), h);
+    // a folder typed by hand that no known drive holds: fine, with a word
+    P.run(`SYNC.wiz.pick = 'other'; SYNC.wiz.other = '/Volumes/NAS/sync';`);
+    await P.run('syncWizCheck()');
+    h = checkHtml(P.run('syncCheckHtml(SYNC.wiz)'), 'check not cloud', lang);
+    const tx = seen(h).text;
+    assert.ok(/\/Volumes\/NAS\/sync\/DJ HQ Sync/.test(tx) && /Syncthing/.test(tx), tx);
+    if (lang === 'en') assert.ok(/This folder isn’t in a cloud drive DJ HQ knows\./.test(tx), tx);
+    assert.ok(P.run('syncFolderReady(SYNC.wiz)'), 'a warning, not a refusal');
+    // join: the drive whose sync folder holds a setup says so
+    const Q = page(lang);
+    Q.fixture('join');
+    Q.run(`SYNC.wiz = syncWizState('join');`);
+    await Q.run('syncWizDetect()');
+    assert.strictEqual(Q.run('SYNC.wiz.det.candidates.map(c => c.has_profile).join()'), 'true,false');
+    h = checkHtml(Q.run('syncFolderStepHtml(SYNC.wiz)'), 'detect has setup', lang);
+    assert.strictEqual((seen(h).text.match(lang === 'en' ? /Has a DJ HQ setup/g : /Ma konfigurację DJ HQ/g) || []).length, 1, seen(h).text);
+    // a difference whose record was deleted on one side
+    Q.ctx.__it = Q.run('JSON').parse(JSON.stringify({ id: 'd1', doc: 'shared/playlists/abc', key: '["url"]', kind: 'playlist_url', label: 'Warm-up',
+      local: { value: null, at: null, machine_name: 'MacBook Air', absent: true }, remote: { value: 'https://soundcloud.com/x/sets/warm-up', at: 5, machine_name: 'Studio PC', absent: false } }));
+    h = checkHtml(Q.run(`syncCfItemHtml({ picks: {} }, __it, 0)`), 'difference deleted', lang);
+    assert.ok((lang === 'en' ? /deleted/ : /usunięte/).test(seen(h).text) && /soundcloud\.com/.test(seen(h).text) && (lang === 'en' ? /Playlist link/ : /Link do playlisty/).test(seen(h).text), seen(h).text);
+    // syncing that waits for a tag run or Do everything here
+    P.fixture('syncing');
+    P.mock.S.st.detail = 'sync_deferred';
+    await P.run('syncPoll()');
+    h = checkHtml(P.run('syncCardInner()'), 'card deferred', lang);
+    assert.ok((lang === 'en' ? /wait until what runs here now is done/ : /czekają, aż skończy się to, co właśnie tu działa/).test(seen(h).text), seen(h).text);
+  }
+});
+
 test('join: folders here, counts, not here, a doubtful file, the first sync’s differences, this computer’s things', async () => {
   const P = page('en', { doAll: true });
   P.fixture('join');

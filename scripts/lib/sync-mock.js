@@ -159,15 +159,19 @@
 
     const routes = {
       'GET /api/sync/status': () => ok(status()),
-      'POST /api/sync/detect': () => ok(clone(w.det)),
+      // the engine adds has_profile (its DJ HQ Sync holds a setup) and, for some drives, account
+      'POST /api/sync/detect': () => ok(Object.assign(clone(w.det), { candidates: w.det.candidates.map(c => Object.assign(clone(c), { has_profile: !!hasProfile(c.path) })) })),
       'POST /api/sync/check': b => {
         const f = String(b && b.folder || '');
         if (!f || !/^(\/|[A-Za-z]:\\)/.test(f)) return ok({ ok: false, error: 'sync_folder_none' });
         if (f === '/' || /^[A-Za-z]:\\?$/.test(f)) return ok({ ok: false, error: 'sync_folder_root' });
         if (f.startsWith(home + '/Music')) return ok({ ok: false, error: 'sync_folder_in_collection' });
-        if (hasProfile(f)) return ok({ ok: true, profile: { machines: [{ id: STUDIO.id, name: STUDIO.name, platform: STUDIO.platform }, { id: LAPTOP.id, name: LAPTOP.name, platform: LAPTOP.platform }],
+        // the engine's additions: the sync folder itself, the drive, warnings (not_cloud: a folder no known drive holds)
+        const provider = f.startsWith(w.gdrive) ? 'gdrive' : f.startsWith(w.dropbox) ? 'dropbox' : null;
+        const base = { folder: subOf(f), provider, warnings: provider ? [] : ['not_cloud'] };
+        if (hasProfile(f)) return ok({ ok: true, ...base, profile: { machines: [{ id: STUDIO.id, name: STUDIO.name, platform: STUDIO.platform }, { id: LAPTOP.id, name: LAPTOP.name, platform: LAPTOP.platform }],
                                                           format_version: 1, readable: true, writable: true } });
-        return ok({ ok: true });
+        return ok({ ok: true, ...base, profile: null });
       },
       'POST /api/sync/enable': b => {
         if (hasProfile(b.folder) || S.raceProfile) { S.profile = true; S.raceProfile = false; return fail(409, 'sync_has_profile'); }

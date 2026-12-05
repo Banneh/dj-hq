@@ -121,9 +121,11 @@ Everything follows `docs/cloud-sync-api.md`. Additions are only read when presen
 ### Status: `GET /api/sync/status`
 
 - **Contract fields:** the UI reads all of them.
-- **Additions it reads:**
+- **Additions it reads** (the engine's, in `docs/cloud-sync-api.md` on `feature/cloud-sync`):
   - `data_gen`: the mark for data put in place from another computer.
   - `private_links_count`: 0 means there is nothing to ask.
+  - `detail: "sync_deferred"` while syncing: the card says changes wait until a tag run or Do everything here is done.
+- **Additions it doesn't read:** `data_changed_at`, `syncing`, `pending`, `read_only` (the state says it), `waiting`, `profile_id`, `log`, and `detail`'s `sync_folder_missing` / `sync_folder_offline` (the Waiting for the drive text covers both).
 - **`error`:** a code, said through `sync.folder.<code>` or `err.<code>`. Unknown words are shown as they come.
 - **`new_computer: true`:** the state is "Waiting for you", whatever `state` and `error` say.
 - **Unknown `state`:** shown as "On".
@@ -151,14 +153,14 @@ How `api()` reads them:
 
 | Route | What the UI sends and reads |
 | --- | --- |
-| `detect` | `candidates[{provider, label, path}]`, `data_dir_in_cloud`, `roots_in_cloud`. |
-| `check {folder}` | `ok`, `error`, `profile.machines`. The UI shows the folder it will use: `syncSubfolder()` adds "DJ HQ Sync" unless the folder is already named that, as the engine does. |
+| `detect` | `candidates[{provider, label, path, has_profile?}]`, `data_dir_in_cloud`, `roots_in_cloud`. A drive with `has_profile` gets a "Has a DJ HQ setup" tag. `account` isn't read: the engine's label already names it. |
+| `check {folder}` | `ok`, `error`, `profile.machines`, and the additions `folder` (the sync folder itself) and `warnings`. The UI says where DJ HQ will keep its files: the server's `folder`, else `syncSubfolder()`, which adds "DJ HQ Sync" as the engine does. `not_cloud` adds a note that the folder must be kept in sync by something; it doesn't block. The folder sent to `enable` and `join/*` is the one the user chose. |
 | `enable {folder, scope, private_links}` | A 409 `sync_has_profile` turns the dialog into a join. `private_links` is `declined` unless the user said yes, also when there is nothing private. |
 | `join/plan {folder}` | `roots[{uid, label, others, proposed_path, match_count}]`, `files_ambiguous`, `conflicts_preview`. Optional `machine: {machine_name?, inbox_dir?, rekordbox?, do_all?}`, see the hooks below. |
 | `join/probe {uid, path}` | `{match_count}`, and `path` when the server normalized it. |
 | `join/apply` | `{folder, roots, files, scope, private_links, bulk}`, plus `machine: {inbox_dir, rekordbox, do_all}` when the plan offered it. |
 | `now`, `disable {remove}`, `private-links {accept}`, `new-computer {is_new}`, `roots/map {uid, path}` | The UI reads the status that comes back. |
-| `conflicts` | `items[{id, doc, key, kind, label, local, remote}]`, where `local` and `remote` are `{value, at, machine_name, absent?, text?}`. `text` is optional: the server's own words for the value, used instead of the UI's rendering. Kinds come in both forms: the contract's (`pin`, `cues` …) and the engine's (`track_pin`, `file_cues`, `playlist_url`, `folder_label` …). `addon` and `other` get no kind tag. Add-on documents are grouped under "Other" and never named. |
+| `conflicts` | `items[{id, doc, key, kind, label, local, remote}]`, where `local` and `remote` are `{value, at, machine_name, absent?, text?}`. `absent: true` shows as "deleted". `text` is optional: the server's own words for the value, used instead of the UI's rendering. Kinds come in both forms: the contract's (`pin`, `cues` …) and the engine's (`track_pin`, `file_cues`, `playlist_url`, `folder_label` …). `addon` and `other` get no kind tag. Add-on documents are grouped under "Other" and never named. |
 | `conflicts/resolve {items[{id, pick}]}` | `{left}`. |
 | `GET /api/collection/availability` | `roots{[uid]: {local, online_only, unknown, label, cloud: {provider, label} or null, lease}}`, `scanning` (the UI asks again every 3 s), `unsynced_cloud[uid]`. |
 | `GET /api/sync/audio-conflicts` | `items[{root_uid, path, original, machine_hint, pattern, original_exists, size, mtime, original_size, original_mtime}]`. Times may be seconds, milliseconds or ISO. |
@@ -170,6 +172,7 @@ How `api()` reads them:
 - **Totals:** `cloud_only`.
 - **Previews and reports** of tags, cover art, convert and WAV → AIFF: `cloud_only` and `stopped {code, text, vars}`. Also `rename_report.stopped`.
 - **Undo:** `undo_report.changed[{key, at, name}]`, sent again with `confirm_changed: true`.
+- **`sync: {state, gen, conflicts}` in every view** isn't read: the status poll's `data_gen` does that job, within 5 s.
 
 ## Server hooks asked for
 
@@ -206,10 +209,11 @@ These are small, additive, and owned by other agents. Until each is done, the pa
   - the setup, join, differences and conflict-copy flows;
   - Undo of a changed file;
   - the files-only-in-the-cloud labels, reports, previews and Prepare note;
-  - the note for a music folder in a cloud drive while sync is off.
+  - the note for a music folder in a cloud drive while sync is off;
+  - the engine's additions: a check's sync folder and `not_cloud`, a drive with a setup, a record deleted on one side, a sync that waits.
 
   It uses no server, no data folder and no music file.
-- `npm run screens:sync` (`DJHQ_SCREENS_LANG=pl` for Polish) runs a hidden Electron window over this branch's server, on the throwaway home from `scripts/sample-home.js`, with the mock answering the sync routes. It writes `review-screens/sync-<lang>/{light,dark}/NN-name.png`, 51 pictures per theme. That folder is git-ignored.
+- `npm run screens:sync` (`DJHQ_SCREENS_LANG=pl` for Polish) runs a hidden Electron window over this branch's server, on the throwaway home from `scripts/sample-home.js`, with the mock answering the sync routes. It writes `review-screens/sync-<lang>/{light,dark}/NN-name.png`, 52 pictures per theme. That folder is git-ignored.
 
 ## Open issues
 
@@ -218,8 +222,8 @@ These are small, additive, and owned by other agents. Until each is done, the pa
 - **The join's per-computer things** (hook 2) aren't in the engine yet.
 - **View roots have no `uid`** (hook 1).
 - **The Polish cloud-app menu names** in the keep-offline help were written from the apps' documentation. They need checking in the Polish versions of OneDrive, Google Drive, Dropbox, iCloud and Box.
-- **The engine sends `local.at: null`,** so the differences dialog shows no time for this computer's side. Values that are absent on one side show as "not set".
-- **Not shown:** the status's `detail` (`sync_folder_missing`, `sync_folder_offline`, `sync_deferred`), because the Waiting for the drive and Syncing texts cover those cases; and the 423's `label`, because the sentence says "this music folder".
+- **The engine sends `local.at: null`,** so the differences dialog shows no time for this computer's side.
+- **Not shown:** the 423's `label`, because the sentence says "this music folder"; the status's `log` and `waiting` (a "recent activity" list could use them later).
 - **Do everything's waiting step** (`sync_waiting`) is drawn by `pages/doall.js` with the new strings. It is covered by the tests but not by a screenshot, because a real run is needed.
 - **The Collection page has no filter** for files that are only in the cloud; they carry the label only.
 - **The UI has only been run against the mock.** The next step is the merged branches.
