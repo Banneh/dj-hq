@@ -1,0 +1,412 @@
+/* Offline checks of the keyboard shortcuts' stored form, Mod = Cmd on a Mac and Ctrl on Windows and
+ * Linux: reading and writing keys, matching keydowns, recording, showing, the editor's model and its
+ * warnings for other systems (web/shortcuts.js), and the one-time rewrite of sets saved before Mod
+ * (src/shortcuts.ts, core.migrateKeyPrefs).
+ *
+ *   npm run test:shortcuts
+ *
+ * Every system is injected: the page's code runs in a sandbox per system with that system's
+ * navigator (and the real i18n with both languages), the server's gets the platform as an argument.
+ * The preferences are a fresh database in a temp folder; nothing of yours is read. */
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const vm = require("vm");
+const ks = require("../dist/shortcuts");
+const core = require("../dist/core");
+
+const ROOT = path.resolve(__dirname, "..");
+let failed = 0, passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log("ok   " + name); }
+  catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+}
+const OSES = ["darwin", "win32", "linux"];
+
+// ---------------- the page (web/shortcuts.js) in a sandbox per system ----------------
+const NAV = { darwin: { platform: "MacIntel" }, win32: { platform: "Win32" }, linux: { platform: "Linux x86_64" } };
+const PAGE_FILES = ["web/i18n.js", "web/lang/en/shortcuts.js", "web/lang/pl/shortcuts.js", "web/shortcuts.js"];
+const SOURCES = PAGE_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
+/** a fresh page on a system, with these saved keys (PREFS.keys; undefined = none) */
+function page(plat, keys, lang = "en") {
+  const sent = [];
+  const ctx = vm.createContext({
+    console,
+    navigator: NAV[plat],
+    PREFS: keys === undefined ? {} : { keys: JSON.parse(JSON.stringify(keys)) },
+    APP: { sc: true },
+    fetch: (url, o) => { sent.push({ url, body: JSON.parse(o.body) }); return Promise.resolve({}); },
+    esc: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
+    icon: () => "",
+  });
+  ctx.setPref = (k, v) => { ctx.PREFS[k] = v; };
+  for (const [f, src] of SOURCES) vm.runInContext(src, ctx, { filename: f });
+  // values from the sandbox come from another realm: copied, so deepStrictEqual compares them as plain data
+  const run = (code) => clone(vm.runInContext(code, ctx));
+  run(`I18N.init(${JSON.stringify(lang)})`);
+  const call = (fn, ...args) => run(`${fn}(...${JSON.stringify(args)})`);
+  return { ctx, run, call, sent, keys: () => clone(ctx.PREFS.keys) };
+}
+const clone = (v) => v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
+/** a keydown: 'Ctrl+Shift+KeyK' → { code, ctrlKey, shiftKey, … } */
+const key = (combo) => {
+  const p = combo.split("+"), code = p.pop();
+  return { code, ctrlKey: p.includes("Ctrl"), altKey: p.includes("Alt"), shiftKey: p.includes("Shift"), metaKey: p.includes("Meta") };
+};
+const ev = (pg, fn, combo, ...more) => pg.run(`${fn}(${JSON.stringify(key(combo))}${more.map((m) => ", " + JSON.stringify(m)).join("")})`);
+/** the physical primary modifier of a system, for the expectations */
+const PRIM = { darwin: "Meta", win32: "Ctrl", linux: "Ctrl" };
+
+test("the page knows its system from the navigator (and reads an unknown one as Linux)", () => {
+  const pg = page("linux");
+  const of = (nav) => pg.run(`kbPlatformOf(${JSON.stringify(nav)})`);
+  assert.strictEqual(of({ platform: "MacIntel" }), "darwin");
+  assert.strictEqual(of({ platform: "Win32" }), "win32");
+  assert.strictEqual(of({ platform: "Linux x86_64" }), "linux");
+  assert.strictEqual(of({ userAgentData: { platform: "macOS" }, platform: "" }), "darwin");
+  assert.strictEqual(of({ userAgentData: { platform: "Windows" } }), "win32");
+  assert.strictEqual(of({ userAgentData: { platform: "" }, platform: "MacIntel" }), "darwin");
+  assert.strictEqual(of({}), "linux");
+  assert.strictEqual(of(null), "linux");
+  for (const p of OSES) assert.strictEqual(page(p).run("KB_PLAT"), p);
+});
+
+test("Mod is Cmd on a Mac and Ctrl elsewhere: a stored key as each system presses it (kbPhys)", () => {
+  const pg = page("darwin");
+  const phys = (c, p) => pg.call("kbPhys", c, p);
+  assert.strictEqual(phys("Mod+KeyK", "darwin"), "Meta+KeyK");
+  assert.strictEqual(phys("Mod+KeyK", "win32"), "Ctrl+KeyK");
+  assert.strictEqual(phys("Mod+KeyK", "linux"), "Ctrl+KeyK");
+  assert.strictEqual(phys("Mod+Shift+KeyK", "darwin"), "Shift+Meta+KeyK");
+  assert.strictEqual(phys("Mod+Alt+Shift+ArrowLeft", "win32"), "Ctrl+Alt+Shift+ArrowLeft");
+  // Ctrl and Meta are the physical keys on every system
+  assert.strictEqual(phys("Ctrl+KeyK", "darwin"), "Ctrl+KeyK");
+  assert.strictEqual(phys("Meta+KeyK", "win32"), "Meta+KeyK");
+  // Mod and its physical key together are one key
+  assert.strictEqual(phys("Mod+Ctrl+KeyK", "win32"), "Ctrl+KeyK");
+  assert.strictEqual(phys("Mod+Ctrl+KeyK", "darwin"), "Ctrl+Meta+KeyK");
+  // a delete modifier is modifiers only
+  assert.strictEqual(phys("Mod+Alt", "darwin"), "Alt+Meta");
+  assert.strictEqual(phys("Mod", "linux"), "Ctrl");
+  assert.strictEqual(phys("Shift", "win32"), "Shift");
+  // keys without modifiers, and a modifier this version doesn't know (it never matches a keydown)
+  assert.strictEqual(phys("Space", "win32"), "Space");
+  assert.strictEqual(phys("Hyper+KeyK", "darwin"), "Hyper+KeyK");
+  assert.strictEqual(phys("", "darwin"), "");
+});
+
+test("a pressed key is stored with Mod for the system's primary modifier (kbNeutral, kbCanon)", () => {
+  const pg = page("darwin");
+  const neu = (c, p) => pg.call("kbNeutral", c, p), canon = (c, p) => pg.call("kbCanon", c, p);
+  assert.strictEqual(neu("Meta+KeyK", "darwin"), "Mod+KeyK");
+  assert.strictEqual(neu("Ctrl+KeyK", "darwin"), "Ctrl+KeyK");   // Control on a Mac stays itself
+  assert.strictEqual(neu("Ctrl+KeyK", "win32"), "Mod+KeyK");
+  assert.strictEqual(neu("Meta+KeyK", "linux"), "Meta+KeyK");    // the Super key stays itself
+  assert.strictEqual(neu("Ctrl+Alt+Shift+Meta+KeyL", "darwin"), "Mod+Ctrl+Alt+Shift+KeyL");
+  assert.strictEqual(neu("Ctrl+Alt+Shift+Meta+KeyL", "win32"), "Mod+Alt+Shift+Meta+KeyL");
+  assert.strictEqual(neu("Alt+Meta", "darwin"), "Mod+Alt");
+  // what another system stored, as this one would store it
+  assert.strictEqual(canon("Ctrl+KeyK", "win32"), "Mod+KeyK");
+  assert.strictEqual(canon("Ctrl+KeyK", "darwin"), "Ctrl+KeyK");
+  assert.strictEqual(canon("Meta+KeyK", "darwin"), "Mod+KeyK");
+  assert.strictEqual(canon("Meta+KeyK", "linux"), "Meta+KeyK");
+  // round trip: stored → pressed → stored, on every system, for keys stored there
+  for (const p of OSES)
+    for (const c of ["Mod+KeyK", "Mod+Alt+Shift+ArrowLeft", "Alt+Digit1", "Shift+Slash", "Space", "Mod", "Mod+Alt", "Shift", "Hyper+KeyK",
+      p === "darwin" ? "Ctrl+KeyK" : "Meta+KeyK", p === "darwin" ? "Mod+Ctrl+Shift+KeyK" : "Mod+Shift+Meta+KeyK"])
+      assert.strictEqual(neu(pg.call("kbPhys", c, p), p), c, `${p}: ${c}`);
+});
+
+test("the server's rewrite and the page's recording agree on every system", () => {
+  const pg = page("linux");
+  const pressed = ["KeyK", "Ctrl+KeyK", "Meta+KeyK", "Ctrl+Meta+KeyK", "Ctrl+Alt+Shift+Meta+KeyL", "Alt+Shift+Digit1", "Shift+ArrowLeft",
+    "Ctrl", "Meta", "Ctrl+Alt", "Alt+Shift+Meta", "Space", "Mod+KeyK"];
+  for (const p of OSES) for (const c of pressed) assert.strictEqual(ks.neutralCombo(c, p), pg.call("kbNeutral", c, p), `${p}: ${c}`);
+  for (const p of OSES) assert.strictEqual(ks.primaryMod(p), pg.call("kbPrim", p));
+});
+
+const MINE = { $v: 2, "cue.loop": "Mod+KeyL", "app.search": "Mod+Shift+KeyF", "hot.0": "Mod+Digit1", "mod.hotDel": "Alt", "dc.like": "Mod+KeyJ", "cue.memory": "Mod+KeyM", "mod.memDel": "Mod+Shift" };
+
+test("one stored set matches Cmd on a Mac and Ctrl on Windows and Linux", () => {
+  for (const p of OSES) {
+    const pg = page(p, MINE), prim = PRIM[p], other = p === "darwin" ? "Ctrl" : "Meta";
+    assert.strictEqual(ev(pg, "kbFind", `${prim}+KeyL`, "cue."), "cue.loop", p);
+    assert.strictEqual(ev(pg, "kbFind", `${other}+KeyL`, "cue."), "", p);
+    assert.strictEqual(ev(pg, "kbFind", "KeyL", "cue."), "", p);
+    assert.strictEqual(ev(pg, "kbIs", `${prim}+Shift+KeyF`, "app.search"), true, p);
+    assert.strictEqual(ev(pg, "kbIs", "Slash", "app.search"), false, p);
+    assert.deepStrictEqual(ev(pg, "kbHot", `${prim}+Digit1`), { slot: 0, del: false }, p);
+    assert.deepStrictEqual(ev(pg, "kbHot", `${prim}+Alt+Digit1`), { slot: 0, del: true }, p);
+    assert.deepStrictEqual(ev(pg, "kbHot", "Alt+Digit2"), { slot: 1, del: false }, p);   // a default
+    assert.strictEqual(ev(pg, "kbMem", `${prim}+KeyM`), "set", p);
+    assert.strictEqual(ev(pg, "kbMem", `${prim}+Shift+KeyM`), "del", p);
+    assert.strictEqual(ev(pg, "kbNote", "KeyA"), 0, p);
+    // the SoundCloud page gets this computer's keydowns, as the server checks them
+    const dc = pg.run("kbDiscoverCombos()");
+    assert.ok(dc.includes(`${prim}+KeyJ`), dc.join(" "));
+    assert.ok(dc.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c)), dc.join(" "));
+  }
+});
+
+test("a set saved before Mod still matches on the computer that saved it", () => {
+  const mac = page("darwin", { "cue.loop": "Meta+KeyL", "hot.0": "Ctrl+Digit1" });
+  assert.strictEqual(ev(mac, "kbFind", "Meta+KeyL", "cue."), "cue.loop");
+  assert.deepStrictEqual(ev(mac, "kbHot", "Ctrl+Digit1"), { slot: 0, del: false });
+  const win = page("win32", { "cue.loop": "Ctrl+KeyL", "hot.0": "Meta+Digit1" });
+  assert.strictEqual(ev(win, "kbFind", "Ctrl+KeyL", "cue."), "cue.loop");
+  assert.deepStrictEqual(ev(win, "kbHot", "Meta+Digit1"), { slot: 0, del: false });
+});
+
+test("a Mac's Control key is Ctrl on Windows; the system's own keys stay the system's there", () => {
+  const set = { $v: 2, "cue.loop": "Ctrl+KeyK", "cue.tap": "Ctrl+KeyC" };   // recorded on a Mac with Control
+  const mac = page("darwin", set);
+  assert.strictEqual(ev(mac, "kbFind", "Ctrl+KeyK", "cue."), "cue.loop");
+  assert.strictEqual(ev(mac, "kbFind", "Meta+KeyK", "cue."), "");
+  assert.strictEqual(ev(mac, "kbFind", "Ctrl+KeyC", "cue."), "cue.tap");   // Control+C is free on a Mac
+  for (const p of ["win32", "linux"]) {
+    const pg = page(p, set);
+    assert.strictEqual(ev(pg, "kbFind", "Ctrl+KeyK", "cue."), "cue.loop", p);
+    assert.strictEqual(ev(pg, "kbFind", "Ctrl+KeyC", "cue."), "", p);   // Ctrl+C copies there
+    assert.strictEqual(pg.call("kbKey", "cue.tap"), "", p);
+  }
+});
+
+test("recording stores the primary modifier as Mod and the other one as itself", () => {
+  const rec = (p, combo) => { const pg = page(p); return pg.run(`kbNeutral(kbCombo(${JSON.stringify(key(combo))}))`); };
+  assert.strictEqual(rec("darwin", "Meta+KeyK"), "Mod+KeyK");
+  assert.strictEqual(rec("darwin", "Ctrl+KeyK"), "Ctrl+KeyK");
+  assert.strictEqual(rec("darwin", "Alt+Shift+Meta+KeyK"), "Mod+Alt+Shift+KeyK");
+  assert.strictEqual(rec("win32", "Ctrl+KeyK"), "Mod+KeyK");
+  assert.strictEqual(rec("win32", "Meta+KeyK"), "Meta+KeyK");
+  assert.strictEqual(rec("linux", "Ctrl+Alt+KeyK"), "Mod+Alt+KeyK");
+  assert.strictEqual(rec("linux", "Meta+KeyK"), "Meta+KeyK");
+  for (const p of OSES) assert.strictEqual(page(p).run(`kbCombo(${JSON.stringify({ code: "ShiftLeft", shiftKey: true })})`), "", p);
+});
+
+test("the app's and the system's keys are refused with Mod on every system", () => {
+  for (const p of OSES) {
+    const pg = page(p), refuse = (id, c) => pg.run(`kbRefuse(KB_BY_ID[${JSON.stringify(id)}], ${JSON.stringify(c)})`);
+    assert.strictEqual(refuse("cue.loop", "Mod+KeyQ"), "system", p);
+    assert.strictEqual(refuse("cue.loop", "Mod+Shift+KeyC"), "system", p);
+    assert.strictEqual(refuse("cue.loop", "Mod+KeyK"), "", p);
+    assert.strictEqual(refuse("cue.loop", "Escape"), "none", p);
+    assert.strictEqual(refuse("note.0", "Mod+KeyK"), "noteKey", p);
+    assert.strictEqual(refuse("dc.next", "Shift+ArrowLeft"), "fixed.sc", p);
+    assert.strictEqual(refuse("cue.loop", "Ctrl+KeyQ"), p === "darwin" ? "" : "system", p);   // Control+Q is free on a Mac
+  }
+});
+
+test("setting a key saves the set with its format and keeps what this version doesn't know", () => {
+  for (const p of OSES) {
+    const pg = page(p, { $v: 2, "future.action": "Mod+KeyU", "cue.tap": "Alt+KeyY" });
+    assert.deepStrictEqual(pg.call("kbSet", "cue.loop", "Mod+KeyL"), {}, p);
+    assert.deepStrictEqual(pg.keys(), { $v: 2, "future.action": "Mod+KeyU", "cue.tap": "Alt+KeyY", "cue.loop": "Mod+KeyL" }, p);
+    pg.call("kbReset", ["cue.loop", "cue.tap"]);
+    assert.deepStrictEqual(pg.keys(), { $v: 2, "future.action": "Mod+KeyU" }, p);
+  }
+  // a set from before Mod that the start didn't rewrite: the next change rewrites it as the server would
+  for (const [p, old] of [["darwin", { "cue.loop": "Meta+KeyL", "cue.metro": "Ctrl+KeyK", "mod.hotDel": "Meta" }],
+    ["win32", { "cue.loop": "Ctrl+KeyL", "cue.metro": "Meta+KeyK", "mod.hotDel": "Ctrl+Alt" }]]) {
+    const pg = page(p, old);
+    pg.call("kbSet", "cue.tap", "Mod+KeyB");
+    assert.deepStrictEqual(pg.keys(), Object.assign({}, ks.migrateKeys(old, p).keys, { "cue.tap": "Mod+KeyB" }), p);
+    assert.strictEqual(pg.call("kbKey", "cue.loop"), PRIM[p] + "+KeyL", p);
+  }
+});
+
+test("the same keys again change nothing, a key from another computer included", () => {
+  const pg = page("win32", { $v: 2, "cue.loop": "Ctrl+KeyK" });   // a Mac's Control+K: Ctrl+K here
+  assert.deepStrictEqual(pg.call("kbSet", "cue.loop", "Mod+KeyK"), {});
+  assert.deepStrictEqual(pg.keys(), { $v: 2, "cue.loop": "Ctrl+KeyK" });   // the Mac keeps its Control+K
+});
+
+test("clashes are found by the keys this computer presses", () => {
+  const pg = page("win32", { $v: 2, "cue.loop": "Ctrl+KeyK" });
+  const r = pg.call("kbSet", "cue.tap", "Mod+KeyK", true);   // Ctrl+K here too
+  assert.ok(r.ask && r.ask.other === "cue.loop", JSON.stringify(r));
+  const mac = page("darwin", { $v: 2, "cue.loop": "Ctrl+KeyK" });
+  assert.deepStrictEqual(mac.call("kbSet", "cue.tap", "Mod+KeyK", true), {});   // ⌘K is not Control+K
+  // a delete modifier is checked with the keys it makes on this computer
+  assert.deepStrictEqual(page("linux").call("kbSet", "mod.memDel", "Mod"), {});   // the memory cue on Alt+M: Ctrl+Alt+M
+  const sys = page("win32", { $v: 2, "cue.memory": "KeyC" }).call("kbSet", "mod.memDel", "Mod");   // Ctrl+C: copy
+  assert.strictEqual(sys.system && sys.system.id, "memDel", JSON.stringify(sys));
+  assert.deepStrictEqual(page("darwin", { $v: 2, "cue.memory": "KeyC" }).call("kbSet", "mod.memDel", "Ctrl"), {});   // Control+C on a Mac
+});
+
+test("a key shows ⌘ on a Mac and Ctrl elsewhere, the Windows / Super key by name", () => {
+  const text = (p, c) => page(p).call("kbComboText", c);
+  assert.strictEqual(text("darwin", "Mod+Shift+KeyK"), "Shift+⌘+K");
+  assert.strictEqual(text("win32", "Mod+Shift+KeyK"), "Ctrl+Shift+K");
+  assert.strictEqual(text("linux", "Mod+Shift+KeyK"), "Ctrl+Shift+K");
+  assert.strictEqual(text("darwin", "Meta+KeyK"), "⌘+K");   // saved before Mod
+  assert.strictEqual(text("win32", "Meta+KeyK"), "Win+K");
+  assert.strictEqual(text("linux", "Meta+KeyK"), "Super+K");
+  assert.strictEqual(text("darwin", "Alt+KeyL"), "Option+L");
+  assert.strictEqual(text("win32", "Alt+ArrowLeft"), "Alt+←");
+  assert.strictEqual(text("darwin", "Ctrl+KeyK"), "Ctrl+K");
+  assert.strictEqual(text("win32", "Ctrl+KeyK"), "Ctrl+K");
+  assert.strictEqual(text("win32", "Space"), "Space");
+  // another system's names, from here
+  assert.strictEqual(page("darwin").call("kbComboText", "Mod+KeyK", "win32"), "Ctrl+K");
+  // a delete modifier, and its chips in the editor
+  assert.strictEqual(page("darwin", { $v: 2, "mod.hotDel": "Mod+Alt" }).call("kbText", "mod.hotDel"), "Option+⌘");
+  assert.strictEqual(page("win32", { $v: 2, "mod.hotDel": "Mod+Alt" }).call("kbText", "mod.hotDel"), "Ctrl+Alt");
+  const chips = (p) => { const pg = page(p); return pg.run("kbChips().map(m => m + '=' + kbModName(m))").join(" "); };
+  assert.strictEqual(chips("darwin"), "Ctrl=Ctrl Alt=Option Shift=Shift Mod=⌘");
+  assert.strictEqual(chips("win32"), "Mod=Ctrl Alt=Alt Shift=Shift Meta=Win");
+  assert.strictEqual(chips("linux"), "Mod=Ctrl Alt=Alt Shift=Shift Meta=Super");
+  assert.strictEqual(page("darwin").run("kbModsText()"), "Ctrl, Option, Shift, and ⌘");
+});
+
+test("a delete modifier's chip toggles what it is on this computer", () => {
+  const pg = page("win32", { $v: 2, "mod.hotDel": "Ctrl" });   // a Mac's Control: this computer's Ctrl chip is on
+  assert.ok(pg.run("[...new Set(kbParse(kbCanon(kbGet('mod.hotDel'))).mods)]").includes("Mod"));
+  pg.run("KBE = { wait: '', msg: '', note: '' }; kbRender = () => {}");   // the editor, without its dialog
+  pg.call("kbToggleMod", "mod.hotDel", "Shift");
+  assert.strictEqual(pg.keys()["mod.hotDel"], "Mod+Shift");   // changed here, so stored as this computer means it
+});
+
+test("the default keys work everywhere: no warnings on any system", () => {
+  for (const p of OSES) {
+    const pg = page(p);
+    const warned = pg.run("KB_DEF.filter(d => kbWarnings(d.id).length).map(d => d.id + ': ' + kbWarnings(d.id).join(' '))");
+    assert.deepStrictEqual(warned, [], p);
+  }
+});
+
+test("a key another system keeps for itself gets a note naming the system", () => {
+  const warn = (p, keys, id, lang) => page(p, Object.assign({ $v: 2 }, keys), lang).call("kbWarnings", id);
+  for (const p of OSES) {
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Alt+F4" }, "cue.loop"), ["Windows and Linux: Alt+F4 closes the window."], p);
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Mod+Alt+ArrowLeft" }, "cue.loop"), ["Linux: Ctrl+Alt+← switches workspaces."], p);
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Mod+Shift+Digit3" }, "cue.loop"), ["macOS: Shift+⌘+3 takes a screenshot."], p);
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Meta+KeyD" }, "cue.loop"),
+      ["Windows: Win+D is a Windows shortcut.", "Linux: Super+D is a desktop shortcut."], p);
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Ctrl+ArrowUp" }, "cue.loop"), ["macOS: Ctrl+↑ opens Mission Control."], p);
+    // a Mac's Control+C is Windows' and Linux' copy
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Ctrl+KeyC" }, "cue.loop"), ["Windows and Linux: the app’s menu or the system keeps Ctrl+C."], p);
+    assert.deepStrictEqual(warn(p, { "cue.loop": "Alt+F4" }, "cue.loop", "pl"), ["Windows i Linux: Alt+F4 zamyka okno."], p);
+  }
+  // the note the editor's foot shows after the key is set
+  assert.strictEqual(page("darwin", { $v: 2, "cue.loop": "Alt+F4" }).call("kbWarnText", "cue.loop"),
+    "This key may not work on every computer. Windows and Linux: Alt+F4 closes the window.");
+});
+
+test("two keys that are one key on another system get a note there", () => {
+  // recorded on a Mac: ⌘K and Control+K, both Ctrl+K on Windows and Linux
+  const pg = page("darwin", { $v: 2, "cue.loop": "Mod+KeyK", "cue.tap": "Ctrl+KeyK" });
+  assert.deepStrictEqual(pg.call("kbWarnings", "cue.tap"), ["Windows and Linux: Ctrl+K is also “Loop”."]);
+  assert.deepStrictEqual(pg.call("kbWarnings", "cue.loop"), ["Windows and Linux: Ctrl+K is also “Tap tempo”."]);
+  // keys of places that never meet (Discover, Track analysis) don't count
+  assert.deepStrictEqual(page("darwin", { $v: 2, "dc.like": "Mod+KeyK", "cue.tap": "Ctrl+KeyK" }).call("kbWarnings", "cue.tap"), []);
+  // every system's note, in order: a Windows key's Win+Q is ⌘Q, quit, on a Mac
+  assert.deepStrictEqual(page("win32", { $v: 2, "dc.like": "Meta+KeyQ" }).call("kbWarnings", "dc.like"),
+    ["macOS: the app’s menu or the system keeps ⌘+Q.", "Windows: Win+Q is a Windows shortcut.", "Linux: Super+Q is a desktop shortcut."]);
+});
+
+test("a delete modifier's note gives one of its keys per system", () => {
+  const pg = page("win32", { $v: 2, "mod.hotDel": "Meta" });   // Win held with Alt+1…8
+  assert.deepStrictEqual(pg.call("kbWarnings", "mod.hotDel"), ["Windows: Alt+Win+1 is a Windows shortcut.", "Linux: Alt+Super+1 is a desktop shortcut."]);
+});
+
+test("the SoundCloud page and the app menu learn this computer's keydowns", () => {
+  for (const p of OSES) {
+    const pg = page(p, Object.assign({}, MINE, { "cue.tap": "Ctrl+KeyC" }));
+    pg.run("kbTell()");
+    const b = pg.sent.find((s) => s.url === "/api/sc/keys").body, phys = (c) => pg.call("kbPhys", c);
+    assert.ok(b.keys.includes(phys("Mod+KeyJ")) && !b.keys.some((c) => c.includes("Mod")), JSON.stringify(b.keys));
+    for (const c of ["Mod+KeyL", "Mod+Alt+Digit1", "Mod+Shift+KeyF"]) assert.ok(b.taken.includes(phys(c)), `${p}: ${c} in ${JSON.stringify(b.taken)}`);
+    assert.strictEqual(b.taken.includes("Ctrl+KeyC"), p === "darwin", p);   // a Mac's Control+C; copy elsewhere, never taken there
+    assert.ok(b.taken.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c) && !c.includes("Mod")), JSON.stringify(b.taken));
+  }
+});
+
+test("both languages have every shortcut string, the warnings' included", () => {
+  const pg = page("darwin");
+  const keys = (lang) => pg.run(`Object.keys(I18N._dict.${lang}).filter(k => k.startsWith('shortcuts.')).sort()`);
+  assert.deepStrictEqual(keys("pl"), keys("en"));
+  const whats = pg.run("[...new Set(KB_OS.map(r => r.what)), 'app', 'clash']");
+  for (const w of whats) for (const lang of ["en", "pl"])
+    assert.ok(pg.run(`I18N._dict.${lang}['shortcuts.os.what.${w}']`), `${lang}: shortcuts.os.what.${w}`);
+  for (const lang of ["en", "pl"]) for (const p of OSES) assert.ok(pg.run(`I18N._dict.${lang}['shortcuts.os.name.${p}']`), `${lang}: ${p}`);
+});
+
+// ---------------- the one-time rewrite (src/shortcuts.ts, core.migrateKeyPrefs) ----------------
+const OLD = { "cue.loop": "Meta+KeyL", "cue.tap": "Ctrl+KeyT", "app.search": "Ctrl+Alt+Shift+Meta+KeyF", "mod.hotDel": "Meta", "mod.memDel": "Ctrl+Alt", "hot.0": "Alt+Digit1" };
+const NEW = {
+  darwin: { $v: 2, "cue.loop": "Mod+KeyL", "cue.tap": "Ctrl+KeyT", "app.search": "Mod+Ctrl+Alt+Shift+KeyF", "mod.hotDel": "Mod", "mod.memDel": "Ctrl+Alt", "hot.0": "Alt+Digit1" },
+  win32: { $v: 2, "cue.loop": "Meta+KeyL", "cue.tap": "Mod+KeyT", "app.search": "Mod+Alt+Shift+Meta+KeyF", "mod.hotDel": "Meta", "mod.memDel": "Mod+Alt", "hot.0": "Alt+Digit1" },
+};
+NEW.linux = NEW.win32;
+
+test("an old set gets Mod for the primary modifier of the computer that saved it", () => {
+  for (const p of OSES) {
+    const r = ks.migrateKeys(OLD, p);
+    assert.strictEqual(r.changed, true, p);
+    assert.deepStrictEqual(r.keys, NEW[p], p);
+    // and it still means the same keys there
+    const before = page(p, OLD), after = page(p, r.keys);
+    for (const id of Object.keys(OLD)) assert.strictEqual(after.call("kbKey", id), before.call("kbKey", id), `${p}: ${id}`);
+  }
+});
+
+test("the rewrite runs once: a marked set is never rewritten, also on another system", () => {
+  for (const p of OSES) {
+    const once = ks.migrateKeys(OLD, p).keys;
+    for (const q of OSES) {
+      const again = ks.migrateKeys(once, q);
+      assert.strictEqual(again.changed, false, `${p} → ${q}`);
+      assert.strictEqual(again.keys, once);
+    }
+  }
+  // a Mac's set with Control stays Control on Windows
+  const mac = { $v: 2, "cue.loop": "Ctrl+KeyK" };
+  assert.deepStrictEqual(ks.migrateKeys(mac, "win32"), { keys: mac, changed: false });
+});
+
+test("no set, a newer format or a value of another kind is left as it is", () => {
+  for (const v of [undefined, null, "Meta+KeyK", 5, [], ["Meta+KeyK"], { $v: 3, "cue.loop": "Meta+KeyL" }, { $v: "x" }])
+    for (const p of OSES) {
+      const r = ks.migrateKeys(v, p);
+      assert.strictEqual(r.changed, false, JSON.stringify(v));
+      assert.strictEqual(r.keys, v);
+    }
+  // in an old set, what isn't a key this format knows stays as it was
+  const r = ks.migrateKeys({ "cue.loop": "Hyper+KeyL", "cue.tap": 7, "cue.quant": "", "x.y": "Ctrl++", "cue.metro": "Meta+KeyK" }, "darwin");
+  assert.deepStrictEqual(r.keys, { $v: 2, "cue.loop": "Hyper+KeyL", "cue.tap": 7, "cue.quant": "", "x.y": "Ctrl++", "cue.metro": "Mod+KeyK" });
+  // an own "__proto__" stays an entry, the prototype untouched
+  const p = ks.migrateKeys(JSON.parse('{"__proto__":"Meta+KeyP","cue.loop":"Meta+KeyL"}'), "darwin").keys;
+  assert.strictEqual(Object.getPrototypeOf(p), Object.prototype);
+  assert.strictEqual(Object.getOwnPropertyDescriptor(p, "__proto__").value, "Mod+KeyP");
+  assert.strictEqual(JSON.parse(JSON.stringify(p))["cue.loop"], "Mod+KeyL");
+});
+
+test("starting the app rewrites the saved set once and keeps it (a temp database)", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-keys-"));
+  try {
+    core.init(tmp, false);
+    assert.strictEqual(core.getPrefs().keys, undefined);
+    assert.strictEqual(core.migrateKeyPrefs("darwin"), false);   // nothing saved, nothing written
+    assert.strictEqual(core.getPrefs().keys, undefined);
+    core.setPrefs({ keys: OLD });
+    assert.strictEqual(core.migrateKeyPrefs("win32"), true);
+    assert.deepStrictEqual(core.getPrefs().keys, NEW.win32);
+    assert.strictEqual(core.migrateKeyPrefs("darwin"), false);   // marked: a Mac leaves it
+    core.shutdown();
+    core.init(tmp, false);   // the next start (on whatever system runs this test) reads it back as it was
+    assert.deepStrictEqual(core.getPrefs().keys, NEW.win32);
+    // an old set found at start is rewritten for the system that runs
+    core.setPrefs({ keys: OLD });
+    core.shutdown();
+    core.init(tmp, false);
+    assert.deepStrictEqual(core.getPrefs().keys, ks.migrateKeys(OLD, process.platform).keys);
+    core.shutdown();
+  } finally {
+    try { core.shutdown(); } catch {}
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -779,7 +779,12 @@ odtwarzania albo najbliższy przed nim. Na zakładce Klucz pierwszeństwo mają
 litery pianina, na zakładce Grid i cue klawisze cue. Każdy klawisz ma własny przycisk cofnięcia,
 a **Przywróć wszystkie domyślne** przywraca klawisze, z którymi przyszedł DJ HQ.
 Wszystkie podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz,
-a **?** w Analizie utworu wypisuje je w grupach.
+a **?** w Analizie utworu wypisuje je w grupach. Klawisze są te same na każdym
+komputerze: klawisz z Cmd na Macu to ten sam klawisz z Ctrl na Windows
+i Linuksie (Ctrl na Macu zostaje Ctrl, a klawisz Windows / Super też się nie
+zmienia). Klawisz, który inny system zajmuje dla siebie (Alt+F4 na Windows
+i Linuksie, Ctrl+Alt+← na Linuksie, Shift+Cmd+3 na Macu), działa tutaj, a znak
+ostrzeżenia w edytorze mówi, gdzie może nie działać.
 
 **Język.** DJ HQ działa po angielsku i po polsku. Przy ustawieniu
 **Automatycznie** aplikacja używa języka twojego komputera: po polsku

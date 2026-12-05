@@ -13,6 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
+import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
 import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
@@ -310,9 +311,22 @@ export function init(dataDir: string, canPick: boolean, canReveal = false): void
   // needs them to last (sync) may run then.
   try { if (ensureUids(STATE) && !SAVE_BLOCKED) saveState(); }
   catch (e: any) { console.error("DJ HQ could not save the new folder and playlist uids: " + String(e?.message || e)); }
+  try { migrateKeyPrefs(); }
+  catch (e: any) { console.error("DJ HQ could not update its keyboard shortcuts: " + String(e?.message || e)); }
   if (!exitHooked) { exitHooked = true; process.on("exit", shutdown); }
 }
 let exitHooked = false;
+
+/** One-time: keyboard shortcuts saved by DJ HQ 3.7 and older name this computer's own primary
+ *  modifier (Cmd on a Mac, Ctrl elsewhere); it becomes Mod, so the set means the same on every
+ *  computer (src/shortcuts.ts). A set already marked with its format is left as it is, so this
+ *  runs once per set, also when the set came from a computer of another kind. While nothing may be
+ *  saved the change is only in memory and is made again at the next start. True when it changed. */
+export function migrateKeyPrefs(platform: string = process.platform): boolean {
+  const r = migrateKeys(getPrefs().keys, platform);
+  if (r.changed) setPrefs({ keys: r.keys });
+  return r.changed;
+}
 
 /** One-time move to the collection model: the libraries' folders become the collection's
  *  roots, every file key (pins, aiff_from) becomes the file's absolute path, and each
