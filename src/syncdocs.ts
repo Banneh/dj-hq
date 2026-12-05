@@ -182,7 +182,8 @@ function hintScore(h: Hint | undefined, i: Hint | null | undefined): number {
 /** Find the local files that shared path keys name. The ladder, for each key:
  *   1. the alias remembered for it (still listed),
  *   2. in its own folder, when mapped: core.matchKeys (exact, without case / composition, a name
- *      unique in the folder, the same name without the audio extension),
+ *      unique in the folder, the same name without the audio extension; the last two only when
+ *      the key has no hint or the hint agrees),
  *   3. by name, then by name without the extension, in every mapped folder (the layouts differ),
  *      a tie decided by the hint (same size, else length ±1 s); a single file of that name only
  *      when the key has no hint or the hint agrees (else: ambiguous, the user chooses),
@@ -190,6 +191,13 @@ function hintScore(h: Hint | undefined, i: Hint | null | undefined): number {
  *  One file answers at most one key: two keys after one file leave both ambiguous. */
 export function resolveKeys(keys: Iterable<string>, env: ResolveEnv): Map<string, Resolved> {
   const P = pathFor(env.platform), out = new Map<string, Resolved>();
+  /** the key's hint against a local file: none (no hint), agrees (same size, else length ±1 s),
+   *  unsure (it contradicts, or the file isn't known well enough here yet to tell) */
+  const hintOn = (key: string, abs: string): "none" | "agrees" | "unsure" => {
+    const h = env.hints?.(key);
+    if (!h || !((isNum(h.size) && h.size! > 0) || (isNum(h.dur) && h.dur! > 0))) return "none";
+    return hintScore(h, env.info?.(abs)) > 0 ? "agrees" : "unsure";
+  };
   const listing = new Map<string, { rels: string[]; abs: Set<string> }>();
   const listOf = (r: LocalRoot) => {
     let l = listing.get(r.uid);
@@ -226,7 +234,14 @@ export function resolveKeys(keys: Iterable<string>, env: ResolveEnv): Map<string
     if (!r) continue;
     const disk = listOf(r).rels.filter((x) => !isTaken(P.join(r.path, ...x.split("/"))));
     const m = core.matchKeys(ts.map((t) => t.rel), disk);
-    for (const t of ts) { const hit = m.map.get(t.rel); if (hit) take(t.key, P.join(r.path, ...hit.to.split("/")), hit.how); }
+    for (const t of ts) {
+      const hit = m.map.get(t.rel);
+      if (!hit) continue;
+      const abs = P.join(r.path, ...hit.to.split("/"));
+      // found by its name elsewhere in the folder: only when the hint agrees (else step 3 asks)
+      if ((hit.how === "base" || hit.how === "stem") && hintOn(t.key, abs) === "unsure") continue;
+      take(t.key, abs, hit.how);
+    }
   }
   rest = rest.filter((t) => !out.has(t.key));
   if (!rest.length) return out;
@@ -246,14 +261,13 @@ export function resolveKeys(keys: Iterable<string>, env: ResolveEnv): Map<string
     if (!cands.length) cands = (byStem.get(core.stemKey(base)) || []).filter((p) => !isTaken(p));
     cands = [...new Set(cands)];
     let one: string | null = null, how: ResolveHow = "search";
-    const h = env.hints?.(t.key);
-    const hinted = !!h && ((isNum(h.size) && h.size! > 0) || (isNum(h.dur) && h.dur! > 0));
     if (cands.length === 1) {
       // the one file of that name elsewhere: taken when there is no hint or the hint agrees; one it
       // contradicts (another size and length) or can't be checked against yet is the user's choice
-      if (!hinted) one = cands[0];
-      else if (hintScore(h, env.info?.(cands[0])) > 0) { one = cands[0]; how = "hint"; }
+      const on = hintOn(t.key, cands[0]);
+      if (on !== "unsure") { one = cands[0]; how = on === "agrees" ? "hint" : "search"; }
     } else if (cands.length > 1) {
+      const h = env.hints?.(t.key);
       const scored = cands.map((c) => ({ c, s: hintScore(h, env.info?.(c)) }));
       const best = Math.max(0, ...scored.map((x) => x.s));
       const top = scored.filter((x) => x.s === best);

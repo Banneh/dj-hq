@@ -133,7 +133,8 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
 
 A file is named `@<root uid>/<rel>` ("/", NFC). `resolveKeys` finds it here by: the remembered alias;
 in its own folder (when mapped) the `core.matchKeys` ladder (exact, without case and composition,
-a name unique in the folder, the same name without its audio extension); then by name, then by name
+a name unique in the folder, the same name without its audio extension: these last two only when the
+key has no hint or the hint agrees, as below); then by name, then by name
 without extension, in **every** mapped folder; ties decided by the hint (same size, else length
 ±1 s), and a single file of that name taken only when the key has no hint or the hint agrees (one
 it contradicts, or a file not probed here yet, is `ambiguous`: the user confirms); otherwise dormant: `unmapped` (folder not here), `missing`, or `ambiguous` (with up to 20

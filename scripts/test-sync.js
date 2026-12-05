@@ -484,6 +484,18 @@ test("resolver: the one file of that name elsewhere is taken only when the key's
     "Plain.wav": "search /other/w/Plain.wav",
     "Unknown.wav": "ambiguous /other/v/Unknown.wav",
   });
+  // in its own folder too: a file found by its name in another subfolder needs the hint to agree; the same place doesn't
+  const own = [{ uid: R1, path: "/mine" }];
+  const ownFiles = { [R1]: ["sub/Intro.wav", "Outro.wav", "deep/Edit.wav"] };
+  const ownInfo = { "/mine/sub/Intro.wav": { size: 9000, dur: 61 }, "/mine/Outro.wav": { size: 1, dur: 1 }, "/mine/deep/Edit.wav": { size: 7777, dur: 30.4 } };
+  const r2 = S.resolveKeys([`@${R1}/Intro.wav`, `@${R1}/Outro.wav`, `@${R1}/Edit.wav`],
+    { platform: "linux", roots: own, list: listOf(ownFiles), info: (p) => ownInfo[p] || null, hints: (k) => hints[k] });
+  const got2 = Object.fromEntries([...r2].map(([k, v]) => [k.slice(18), "path" in v ? v.how + " " + v.path : v.dormant + " " + (v.candidates || []).join(",")]));
+  assert.deepStrictEqual(got2, {
+    "Intro.wav": "ambiguous /mine/sub/Intro.wav",   // a name unique in the folder, but another file
+    "Outro.wav": "exact /mine/Outro.wav",            // the same place: the same file, whatever its size now
+    "Edit.wav": "base /mine/deep/Edit.wav",          // its length agrees
+  });
 });
 test("resolver: an alias first; two keys after one file get neither", () => {
   const roots = [{ uid: R1, path: "/m" }];
@@ -634,7 +646,8 @@ const A0 = () => machine("A", "darwin", {
 const B0 = () => machine("B", "win32", {
   roots: [{ uid: R1, path: "C:\\Users\\b\\Muzyka" }, { uid: R2, path: "D:\\Other" }],
   files: { [R1]: ["Artist - Track.wav", "other song.mp3"], [R2]: ["x/Same.mp3", "y/Same.mp3"] },
-  info: { "D:\\Other\\x\\Same.mp3": { size: 2000, dur: 120 }, "D:\\Other\\y\\Same.mp3": { size: 1000, dur: 100 } },
+  info: { "D:\\Other\\x\\Same.mp3": { size: 2000, dur: 120 }, "D:\\Other\\y\\Same.mp3": { size: 1000, dur: 100 },
+          "C:\\Users\\b\\Muzyka\\Artist - Track.wav": { size: 5e7, dur: 300 } },   // scanned here: its hint can be checked
   state: { libraries: [], settings: { rekordbox: { on: false } } },
   prefs: { lang: "en", newsSeen: "3.7.0" },
 });
