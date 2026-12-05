@@ -105,7 +105,7 @@ app.whenReady().then(async () => {
     await js(`setTheme('${theme}');`);
 
     // ---- the Settings card ----
-    for (const fx of ["off", "synced", "alone", "syncing", "conflicts", "private-unset", "error", "paused", "read-only", "waiting"]) {
+    for (const fx of ["off", "synced", "alone", "syncing", "conflicts", "private-unset", "error", "paused", "read-only", "waiting", "new-computer"]) {
       await fixture(fx, "settings");
       await sleep(200);
       await scrollTo("[data-sync-card]");
@@ -131,6 +131,38 @@ app.whenReady().then(async () => {
     await fixture("dormant", "collection");
     await sleep(800);
     await shot("collection-page");
+    // sync off, a music folder in a cloud drive (availability's unsynced_cloud)
+    await fixture("unsynced", "collection");
+    await sleep(800);
+    await shot("collection-unsynced", "#page-body > .sync-notes");
+
+    // ---- files only in the cloud (the music side's fields, put on this server's rows here) ----
+    const cloudRows = `for (const r of (DATA.tracks || []).filter(r => r.file).slice(0, 3)) Object.assign(r, { cloud_only: true, unprobed: true, tagged: null, incompat: null });
+      const t = (DATA.tracks || []).filter(r => r.file && !r.cloud_only)[0]; if (t) Object.assign(t, { cloud_only: true, tagged: false });
+      DATA.cloud_only = 4;`;
+    await fixture("synced", "prepare");
+    await step(cloudRows + ` render();`, 500);
+    await shot("cloud-prepare");
+    await step(`HFILTER = 'all'; go('have');`, 600);
+    await step(cloudRows + ` render();`, 500);
+    await shot("cloud-have");
+    await step(`go('collection');`, 1200);
+    await step(`if (COLL && COLL.files) { COLL.files.slice(0, 3).forEach(f => Object.assign(f, { cloud_only: true, unprobed: true, tagged: null, incompat: null })); COLL.cloud_only = 3; } render();`, 500);
+    await shot("cloud-collection");
+    await step(`go('keys');`, 1500);
+    await step(`if (KEYS && KEYS.files) { KEYS.files.slice(0, 3).forEach(f => { f.cloud_only = true; }); render(); }`, 500);
+    await shot("cloud-keys");
+    // a report: files left out, a run another computer stopped
+    await step(`go('prepare');`, 500);
+    await step(`toast(fileReport({ done: 3, errors: [], error_items: [], cloud_only: 2, stopped: { code: 'sync_locked', text: 'x', vars: { machine_name: 'Studio PC', op: 'tags', since: Date.now() } } }, 'tags.tagFailed', 'tags.tagDone')[0], true);`, 300);
+    await shot("cloud-report-toast", "#toast");
+    // Undo of a file another computer changed since: asked first (/api/undo answers with undo_report.changed)
+    await step(`const f0 = window.fetch; window.__f0 = f0;
+      window.fetch = async (u, i) => String(u).startsWith('/api/undo') ? new Response(JSON.stringify(Object.assign({}, DATA, { undo_report: { done: 0, errors: [], error_items: [],
+        changed: [{ key: 'f:x', at: 1, name: 'Ida Lennox - Second Sun (Extended Mix).wav' }] } })), { headers: { 'Content-Type': 'application/json' } }) : f0(u, i);
+      undoRefs([{ key: 'f:x', at: 1 }]);`, 700);
+    await shot("undo-changed", ".dialog");
+    await step(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); window.fetch = window.__f0;`, 400);
 
     // ---- the notes on top of the pages ----
     for (const fx of ["new-computer", "conflicts", "private-unset", "locked", "error", "paused"]) {
