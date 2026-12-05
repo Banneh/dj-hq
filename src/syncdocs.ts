@@ -292,7 +292,8 @@ export function comboToShared(c: string, platform?: string): string | null {
 }
 /** A shared shortcut on this computer, or null where its keyboard has no such key: a Mac's
  *  Control as a separate key (Ctrl) is the primary modifier elsewhere, and the Windows / Super
- *  key (Meta) is the primary one on a Mac. */
+ *  key (Meta) is the primary one on a Mac. For a set of shortcuts this computer keeps in format 1
+ *  (its physical modifiers, see KEYS_V). */
 export function comboFromShared(s: string, platform?: string): string | null {
   const p = comboParts(s);
   if (!p) return null;
@@ -301,6 +302,48 @@ export function comboFromShared(s: string, platform?: string): string | null {
   const mods = new Set([...p.mods].map((m) => m === "Mod" ? prim : m));
   const out = MOD_ORDER.filter((m) => mods.has(m));
   return [...out, ...(p.key ? [p.key] : [])].join("+") || null;
+}
+
+/** PREFS.keys["$v"]: the format of a set of shortcuts. 2 (DJ HQ with "Mod"): every key written
+ *  with "Mod" for the primary modifier, the same set on every computer. No "$v": format 1, the
+ *  physical modifiers of the computer that saved it ('Meta+KeyM' was Cmd+M on a Mac).
+ *  The documents always hold format 2 and say so ("$v" is a record of prefs.keys). This
+ *  computer's own set is written in its own format: a set with "$v" gets the shared keys as
+ *  they are (untouched), a set without one gets them as this computer presses them
+ *  (comboFromShared), which a DJ HQ with "Mod" turns into format 2 itself at its next start.
+ *  A set without "$v" in a document (a writer that kept its physical modifiers) is read with
+ *  the platform of the computer that wrote it, never this one's (normalizeKeys). */
+export const KEYS_V = "$v";
+export const KEYS_FORMAT = 2;
+/** a set's "$v" (0 when it isn't a format number), null when it has none (format 1 or no set) */
+export function keysFormat(keys: unknown): number | null {
+  if (!isObj(keys) || !Object.prototype.hasOwnProperty.call(keys, KEYS_V)) return null;
+  const v = (keys as any)[KEYS_V];
+  return Number.isInteger(v) && v >= 1 ? v : 0;
+}
+/** A key as format 2 writes it when `platform` pressed it: its primary modifier becomes Mod, the
+ *  modifiers in the order Mod, Ctrl, Alt, Shift, Meta (a "Mod" already there stays). null: not a key. */
+export function neutralCombo(c: string, platform: string): string | null {
+  const p = comboParts(c);
+  if (!p) return null;
+  const prim = primary(platform), have = new Set([...p.mods].map((m) => m === prim ? "Mod" : m));
+  return [...["Mod", ...MOD_ORDER].filter((m) => have.has(m)), ...(p.key ? [p.key] : [])].join("+") || null;
+}
+/** A settings document's shortcuts as format 2. A set without "$v" was written by a computer
+ *  that kept its own physical modifiers: read with that writer's platform (`writerPlatform`,
+ *  from its machine document), never this computer's; when that isn't known yet the set is not
+ *  applied (`keys_ok` false), and neither is a set of a newer format. Anything else is returned
+ *  as it is. */
+export function normalizeKeys(data: Record<string, unknown>, writerPlatform: string | null | undefined): { data: Record<string, unknown>; keys_ok: boolean } {
+  const prefs: any = isObj(data.prefs) ? data.prefs : null;
+  if (!prefs || !isObj(prefs.keys)) return { data, keys_ok: true };
+  const f = keysFormat(prefs.keys);
+  if (f !== null) return { data, keys_ok: f === KEYS_FORMAT };   // a newer format is carried, not read
+  if (!writerPlatform) return { data, keys_ok: false };
+  const keys: Record<string, unknown> = { [KEYS_V]: KEYS_FORMAT };
+  for (const [id, c] of Object.entries(prefs.keys as Record<string, unknown>))
+    Object.defineProperty(keys, id, { value: isStr(c) ? neutralCombo(c as string, writerPlatform) ?? c : c, enumerable: true, writable: true, configurable: true });
+  return { data: { ...data, prefs: { ...prefs, keys } }, keys_ok: true };
 }
 
 // ---------------- what is shared ----------------
@@ -350,7 +393,8 @@ export function leafRule(kind: DocKind): (p: string[]) => boolean {
     case "collection": return (p) => p.length === 1 ? p[0] !== "roots" && p[0] !== "playlists" : true;
     case "tracks": return (p) => p.length === 1 ? p[0] !== "t" : p.length === 2 ? false : !(p.length === 3 && p[2] === "rejected");
     case "files": return (p) => p.length === 1 ? p[0] !== "f" : p.length >= 3;
-    default: return () => true;
+    case "moves": return (p) => p.length === 1 ? p[0] !== "m" : true;
+    default: return () => true;   // machine documents; an addon's store: one record per top-level key
   }
 }
 /** A document's data as records. */
@@ -444,10 +488,17 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   for (const k of SHARED_SETTINGS) if (s[k] !== undefined) settings[k] = clone(s[k]);
   const sp: Record<string, unknown> = {};
   for (const k of SHARED_PREFS) if (prefs[k] !== undefined) sp[k] = clone(prefs[k]);
-  const keys: Record<string, string> = {};
-  if (isObj(prefs.keys)) for (const [id, c] of Object.entries(prefs.keys as Record<string, unknown>)) {
-    const sh = KEY_ID_RE.test(id) && isStr(c) && c ? comboToShared(c as string, ctx.platform) : null;
-    if (sh) keys[id] = sh; else localOnly++;
+  const keys: Record<string, unknown> = {};
+  if (isObj(prefs.keys)) {
+    // format 2 (or newer) goes as it is; format 1 with this computer's primary modifier as Mod
+    const fmt = keysFormat(prefs.keys);
+    for (const [id, c] of Object.entries(prefs.keys as Record<string, unknown>)) {
+      if (id === KEYS_V) continue;
+      const ok = KEY_ID_RE.test(id) && isStr(c) && c;
+      const sh = !ok ? null : fmt !== null ? (comboParts(c as string) ? c as string : null) : comboToShared(c as string, ctx.platform);
+      if (sh) keys[id] = sh; else localOnly++;
+    }
+    if (Object.keys(keys).length) keys[KEYS_V] = fmt !== null && fmt >= KEYS_FORMAT ? (prefs.keys as any)[KEYS_V] : KEYS_FORMAT;
   }
   if (Object.keys(keys).length) sp.keys = keys;
   docs.set(DOC.settings, { settings, ...(isStr(st.device) && st.device ? { device: st.device } : {}), prefs: sp });
@@ -712,6 +763,12 @@ export interface ApplyEnv extends CodecCtx {
   isDir?: (abs: string) => boolean;
   /** the merged data of shared/playlists/<uid>, when it is here and valid (a playlist to add) */
   playlistData?: (uid: string) => Record<string, unknown> | null;
+  /** the format of this computer's set of shortcuts: keysFormat(PREFS.keys), or 2 for an empty
+   *  set of a DJ HQ that keeps format 2; null or absent: format 1, physical modifiers */
+  keysLocal?: number | null;
+  /** false: the document's shortcuts can't be read yet (normalizeKeys: whose they are isn't
+   *  known); they pass through */
+  keysOk?: boolean;
 }
 const resolvedPath = (env: ApplyEnv, key: unknown): string | null => {
   if (!isStr(key)) return null;
@@ -729,7 +786,12 @@ export function applicable(doc: string, st: AppState, p: string[], v: unknown, e
       if (p.length === 1) return p[0] === "device" && isStr(v) && Object.prototype.hasOwnProperty.call(core.DEVICES, v as string);
       if (p[0] === "settings" && p.length === 2) return Object.prototype.hasOwnProperty.call(SETTING_OK, p[1]) && SETTING_OK[p[1]](v);
       if (p[0] === "prefs" && p.length === 2) return Object.prototype.hasOwnProperty.call(PREF_OK, p[1]) && PREF_OK[p[1]](v);
-      if (p[0] === "prefs" && p[1] === "keys" && p.length === 3) return KEY_ID_RE.test(p[2]) && isStr(v) && comboFromShared(v as string, env.platform) !== null;
+      if (p[0] === "prefs" && p[1] === "keys" && p.length === 3) {
+        // the set's format is each computer's own (it writes its set in it); a newer format's keys
+        // and keys whose writer isn't known yet pass through
+        if (p[2] === KEYS_V || !KEY_ID_RE.test(p[2]) || !isStr(v) || env.keysOk === false) return false;
+        return (env.keysLocal ?? 0) >= KEYS_FORMAT ? (env.keysLocal === KEYS_FORMAT && comboParts(v as string) !== null) : comboFromShared(v as string, env.platform) !== null;
+      }
       return false;
     case "collection":
       if (p[0] === "roots" && p.length === 2) return env.roots.some((r) => r.uid === p[1]);
@@ -817,10 +879,15 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           if (!res.prefs) res.prefs = {};
           res.prefs[p[1]] = c.has ? clone(c.value) : undefined;
           ok(c);
-        } else if (p[0] === "prefs" && p[1] === "keys" && p.length === 3 && KEY_ID_RE.test(p[2])) {
+        } else if (p[0] === "prefs" && p[1] === "keys" && p.length === 3 && p[2] !== KEYS_V && KEY_ID_RE.test(p[2])) {
+          // into this computer's set in its own format: format 2 keeps the shared key untouched
+          // (an empty set of a DJ HQ with "Mod" starts as format 2: env.keysLocal)
           const kp = keysPatch();
-          if (c.has) kp[p[2]] = comboFromShared(c.value as string, env.platform)!;
-          else delete kp[p[2]];
+          const two = (keysFormat(kp) ?? env.keysLocal ?? 0) === KEYS_FORMAT;
+          if (c.has) {
+            if (two && !Object.prototype.hasOwnProperty.call(kp, KEYS_V)) kp[KEYS_V] = KEYS_FORMAT;
+            kp[p[2]] = two ? c.value as string : comboFromShared(c.value as string, env.platform)!;
+          } else delete kp[p[2]];
           ok(c);
         } else no(c);
       } else if (kind === "collection") {
@@ -982,7 +1049,10 @@ export function validateDoc(doc: string, data: unknown): void {
       if (d.device !== undefined && !isStr(d.device)) throw bad("device");
       if (isObj(d.prefs) && d.prefs.keys !== undefined) {
         if (!isObj(d.prefs.keys)) throw bad("prefs.keys");
-        for (const [id, c] of Object.entries(d.prefs.keys)) if (!KEY_ID_RE.test(id) || !isStr(c) || (c as string).length > 80) throw bad("prefs.keys." + id);
+        for (const [id, c] of Object.entries(d.prefs.keys)) {
+          if (id === KEYS_V) { if (!Number.isInteger(c) || (c as number) < 1 || (c as number) > 1000) throw bad("prefs.keys." + id); continue; }
+          if (!KEY_ID_RE.test(id) || !isStr(c) || (c as string).length > 80) throw bad("prefs.keys." + id);
+        }
       }
     } else if (kind === "collection") {
       if (d.roots !== undefined) {
@@ -1041,6 +1111,10 @@ export function validateDoc(doc: string, data: unknown): void {
         if (r.cues !== undefined && (!Array.isArray(r.cues) || r.cues.length > 200 || !r.cues.every(cueOk))) throw bad(w + ".cues");
         if (r.grid !== undefined && (!isObj(r.grid) || !(Number(r.grid.bpm) >= 40 && Number(r.grid.bpm) <= 300) || !isNum(r.grid.ms))) throw bad(w + ".grid");
       }
+    } else if (kind === "moves") {
+      if (d.m !== undefined && !isObj(d.m)) throw bad("m");
+      for (const [id, e] of Object.entries((d.m || {}) as Record<string, any>))
+        if (!/^[a-z0-9-]{1,80}$/.test(id) || !isObj(e) || !fileKeyOk(e.from) || !fileKeyOk(e.to) || !isNum(e.at) || !isStr(e.machine) || e.machine.length > 64) throw bad("m." + id);
     } else if (kind === "machine") {
       if (!isStr(d.name) || d.name.length > 255 || !isStr(d.platform) || d.platform.length > 32) throw bad("name");
       if (d.roots !== undefined) {

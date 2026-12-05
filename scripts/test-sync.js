@@ -579,7 +579,7 @@ test("codec: the first computer's documents hold what is shared and nothing of t
   assert.deepStrictEqual(r.published.sort(), [DOC.collection, DOC.files, D.playlistDoc(L1), D.playlistDoc(L2), DOC.settings, DOC.tracks].sort());
   const s = folder.get(DOC.settings);
   assert.deepStrictEqual(Object.keys(s.settings).sort(), ["auto_move", "cue_colors", "key_format"]);
-  assert.deepStrictEqual(s.prefs, { theme: "dark", lang: "pl", keys: { "cue.loop": "Mod+KeyL" } });
+  assert.deepStrictEqual(s.prefs, { theme: "dark", lang: "pl", keys: { "$v": 2, "cue.loop": "Mod+KeyL" } });
   assert.strictEqual(s.device, "cdj-3000");
   const c = folder.get(DOC.collection);
   assert.deepStrictEqual(c, { roots: { [R1]: { label: "Music" }, [R3]: { label: "Sets" } }, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } }, move_target: `@${R1}/Techno` });

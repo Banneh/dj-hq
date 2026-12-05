@@ -44,16 +44,28 @@ export const DOC = {
   collection: "shared/collection",
   tracks: "shared/tracks",
   files: "shared/files",
+  /** a short journal of files moved or renamed by one computer (old key -> new key) */
+  moves: "shared/moves",
 } as const;
 export const playlistDoc = (libUid: string) => "shared/playlists/" + libUid;
 export const machineDoc = (machineId: string) => "machines/" + machineId;
-export type DocKind = "settings" | "collection" | "tracks" | "files" | "playlist" | "machine";
+/** an addon's id as a document name: lower case [a-z0-9-], at most 64 */
+export const ADDON_ID_RE = /^[a-z0-9-]{1,64}$/;
+export function addonSid(id: unknown): string {
+  const s = String(id ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  return s || "addon";
+}
+/** the shared store of an addon (host API 1.2), opaque to the host */
+export const addonDoc = (id: string) => "shared/addon-" + addonSid(id);
+export type DocKind = "settings" | "collection" | "tracks" | "files" | "moves" | "playlist" | "addon" | "machine";
 /** what kind of document an id names, null for anything else */
 export function docKind(doc: unknown): DocKind | null {
   if (typeof doc !== "string") return null;
   for (const [k, v] of Object.entries(DOC)) if (doc === v) return k as DocKind;
   const m = /^shared\/playlists\/(.+)$/.exec(doc);
   if (m) return isUid(m[1]) ? "playlist" : null;
+  const a = /^shared\/addon-(.+)$/.exec(doc);
+  if (a) return ADDON_ID_RE.test(a[1]) ? "addon" : null;
   const n = /^machines\/(.+)$/.exec(doc);
   if (n) return isMachineId(n[1]) ? "machine" : null;
   return null;
@@ -125,16 +137,26 @@ export interface Envelope<T = unknown> {
   writer: string; written_at: string;
   /** sha256 (hex) of canonical(data) */
   sha256: string;
+  /** the sha256 of the version this one was merged from, then that one's parents (newest first,
+   *  at most MAX_PARENTS): tells a writer whether a later version was built on its write or on
+   *  an older one (a write lost to another computer's at the same time). Missing: unknown. */
+  parents?: string[];
   data: T;
 }
+export const MAX_PARENTS = 16;
+const SHA_RE = /^[0-9a-f]{64}$/;
 export const sha256Hex = (s: string) => crypto.createHash("sha256").update(s, "utf8").digest("hex");
 export const dataHash = (data: unknown) => sha256Hex(canonical(data));
 
-export function makeEnvelope<T>(doc: string, data: T, o: { rev: number; writer: string; now?: Date }): Envelope<T> {
+export function makeEnvelope<T>(doc: string, data: T, o: { rev: number; writer: string; now?: Date; parents?: string[] }): Envelope<T> {
   if (!docKind(doc)) throw new Error("not a sync document: " + doc);
+  const parents = (o.parents || []).filter((x) => SHA_RE.test(x)).slice(0, MAX_PARENTS);
   return { doc, format_version: WRITE_VERSION, rev: Math.max(0, Math.floor(o.rev)), writer: o.writer,
-           written_at: (o.now || new Date()).toISOString(), sha256: dataHash(data), data };
+           written_at: (o.now || new Date()).toISOString(), sha256: dataHash(data), ...(parents.length ? { parents } : {}), data };
 }
+/** The parents a write merged from `from` carries: from's hash, then its parents. */
+export const parentsOf = (from: Envelope | null | undefined): string[] =>
+  from ? [from.sha256, ...(from.parents || [])].slice(0, MAX_PARENTS) : [];
 /** the bytes of a document's file: canonical JSON and a newline (the same envelope is the same file) */
 export const envelopeText = (env: Envelope) => canonical(env) + "\n";
 
@@ -158,7 +180,10 @@ export function parseEnvelope(text: string): EnvelopeParse {
       || typeof j.written_at !== "string" || j.written_at.length > 64
       || typeof j.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(j.sha256)) return { ok: false, state: "foreign", why: "envelope" };
   if (dataHash(j.data) !== j.sha256) return { ok: false, state: "partial", why: "sha256" };
-  return { ok: true, env: { doc: j.doc, format_version: j.format_version, rev: j.rev, writer: j.writer, written_at: j.written_at, sha256: j.sha256, data: j.data } };
+  // parents are a hint: a list that isn't one is left out, never a reason to refuse the document
+  const parents = Array.isArray(j.parents) && j.parents.length <= MAX_PARENTS && j.parents.every((x: unknown) => typeof x === "string" && SHA_RE.test(x)) ? j.parents as string[] : null;
+  return { ok: true, env: { doc: j.doc, format_version: j.format_version, rev: j.rev, writer: j.writer, written_at: j.written_at, sha256: j.sha256,
+                            ...(parents && parents.length ? { parents } : {}), data: j.data } };
 }
 
 // ---------------- the manifest ----------------
@@ -298,10 +323,16 @@ export type WriteResult =
    *  remote version in place): read it and merge again */
   | { state: "changed"; read: DocRead }
   | { state: "error"; code: string; message: string };
-/** Write a document (atomic, then read back and compared). Never throws. */
+/** Write a document (atomic, then read back and compared). Never throws. Refused (code
+ *  sync_folder_missing) when the sync folder itself isn't there: a write never makes it again
+ *  (an unmounted drive, a client that took the folder away; createFolder is the only maker). */
 export async function writeDoc(dir: string, env: Envelope, o: IoOptions = {}): Promise<WriteResult> {
   if (!docKind(env.doc)) return { state: "error", code: "bad_doc", message: "not a sync document: " + env.doc };
   const text = envelopeText(env);
+  try {
+    const st = await timed((o.fs || nodeSyncFs).stat(dir), o.timeoutMs ?? DEFAULT_TIMEOUT);
+    if (!st.isDirectory()) return { state: "error", code: "sync_folder_missing", message: "the sync folder is not a folder" };
+  } catch (e: any) { return { state: "error", code: codeOf(e) === TIMEOUT ? TIMEOUT : "sync_folder_missing", message: String(e?.message || e) }; }
   try { await writeAtomic(abs(dir, docFile(env.doc)), text, o); }
   catch (e: any) { return { state: "error", code: codeOf(e) || "EIO", message: String(e?.message || e) }; }
   const back = await readDoc(dir, env.doc, o);
@@ -370,6 +401,9 @@ export interface FolderScan {
   docs: { doc: string; file: string; size: number; mtimeMs: number }[];
   /** a document under another name (a cloud client's conflicted copy, whatever it called it) */
   copies: { doc: string; file: string; env: Envelope }[];
+  /** a document's own name in other letter case, with no file at the exact name next to it (a
+   *  client or a file system renamed it by case only): fixCase puts the name back */
+  variants: { doc: string; file: string }[];
   /** a manifest under another name */
   manifests: { file: string; manifest: Manifest }[];
   /** iCloud stubs: the file is in the cloud only (target: its real name) */
@@ -390,10 +424,11 @@ const SKIP_NAMES = /^(\.ds_store|desktop\.ini|thumbs\.db|icon\r?|\.dropbox.*|\.t
  *  exist are skipped. Never throws (a folder that can't be listed counts as empty). */
 export async function listFolder(dir: string, o: IoOptions = {}): Promise<FolderScan> {
   const f = o.fs || nodeSyncFs, ms = o.timeoutMs ?? DEFAULT_TIMEOUT;
-  const out: FolderScan = { docs: [], copies: [], manifests: [], stubs: [], temps: [], unknown: [], unreadable: [] };
+  const out: FolderScan = { docs: [], copies: [], variants: [], manifests: [], stubs: [], temps: [], unknown: [], unreadable: [] };
   for (const sub of SCAN_DIRS) {
     let ents: SyncDirent[];
     try { ents = await timed(f.readdir(sub ? abs(dir, sub) : dir), ms); } catch { continue; }
+    const names = new Set(ents.map((e) => e.name));
     for (const e of ents.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       if (!e.isFile()) continue;
       const rel = sub ? sub + "/" + e.name : e.name;
@@ -412,6 +447,10 @@ export async function listFolder(dir: string, o: IoOptions = {}): Promise<Folder
         catch { out.unreadable.push({ file: rel, state: "stat" }); }
         continue;
       }
+      // the name of a document in other letter case ("Settings.json"): the document itself, when
+      // nothing has the exact name (else a copy, read below: a file system that tells case apart)
+      const lower = docOfFile(sub ? sub + "/" + e.name.toLowerCase() : e.name.toLowerCase());
+      if (lower && !names.has(path.posix.basename(docFile(lower)))) { out.variants.push({ doc: lower, file: rel }); continue; }
       // any other .json name: read it, a copy is recognised by what it says it is (every client
       // keeps the extension: "settings (1).json", "settings 2.json", "… (conflicted copy …).json")
       if (!/\.json$/i.test(e.name)) { out.unknown.push(rel); continue; }
@@ -441,6 +480,25 @@ export async function listFolder(dir: string, o: IoOptions = {}): Promise<Folder
     }
   }
   return out;
+}
+
+/** Put a document renamed by letter case only back under its own name (listFolder's variants):
+ *  renamed straight, and when the file system kept the old spelling, through a passing name
+ *  ("settings.case-<hex>.json": a copy, if it is cut off there). Returns false when the exact name
+ *  is taken meanwhile (the variant is then a copy, merged as one). */
+export async function fixCase(dir: string, rel: string, doc: string, o: IoOptions = {}): Promise<boolean> {
+  const f = o.fs || nodeSyncFs, ms = o.timeoutMs ?? DEFAULT_TIMEOUT;
+  const want = docFile(doc), from = abs(dir, rel), to = abs(dir, want);
+  const parent = path.dirname(to), base = path.posix.basename(want);
+  const exact = async () => (await timed(f.readdir(parent), ms)).some((e) => e.name === base);
+  if (rel === want) return true;
+  if (await exact()) return false;
+  await timed(f.rename(from, to), ms);
+  if (await exact()) return true;
+  const mid = abs(dir, `${doc}.case-${crypto.randomBytes(4).toString("hex")}.json`);
+  await timed(f.rename(abs(dir, rel), mid), ms);
+  await timed(f.rename(mid, to), ms);
+  return exact();
 }
 
 /** Take a file out of the sync folder into a local folder (a conflict copy that was merged:
