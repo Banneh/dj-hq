@@ -121,7 +121,10 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
 - Private links (decision 3): without `includePrivateLinks` every share-link secret is cut out of
   what this computer writes, a short `on.soundcloud.com` link isn't written at all, and a secret
   another computer shared stays in the folder (`keepSecrets` on apply puts this computer's own
-  secrets back).
+  secrets back; a short link that became `""` too). The records this computer published with a
+  secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
+  sharing they leave the folder at the next write (cut out, a short link `""`); the other
+  computers keep what they got, and one that shares private links itself writes its own back.
 
 ### Files on a different layout (decision 2)
 
@@ -325,7 +328,7 @@ matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_
 | `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)` | the moves journal (the music side's rules) |
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
-| `hasPrivateLinks(state)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |
+| `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |
 | `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?)` | state → documents |
 | `stickyPos(order, base)` | playlist positions that don't churn |
 | `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?, synced?})`, `syncedOf(machineData, doc)`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |

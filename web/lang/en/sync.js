@@ -123,6 +123,10 @@ I18N.add('en', 'sync', {
     share: 'Share them',
     shared: 'Private links are shared with your other computers',
     kept: 'Private links stay on this computer',
+    stopTitle: 'Stop sharing private links',
+    stopText: 'At the next sync DJ HQ takes the private links this computer shared out of the sync folder. Your other computers keep the links they already got until you remove them there, and one that shares private links itself puts them back: stop sharing there too.',
+    stop: 'Stop sharing',
+    stopped: 'The private links this computer shared leave the sync folder',
   },
 
   // Stop syncing

@@ -1491,6 +1491,55 @@ test("a music folder is never added in or around the sync folder while sync is o
   } finally { J.restore(); }
 });
 
+test("private links: stop sharing after sharing them: the ones this computer shared leave the folder (later writes too); another computer's stay; this computer keeps its own", async () => {
+  const E = await lineageEngine("priv-stop", {});
+  try {
+    const secret = "https://soundcloud.com/dj-x/sets/promo/s-AbCdEf123", track = "https://soundcloud.com/dj-x/t/s-Zz9";
+    const short = "https://on.soundcloud.com/AbCd123";
+    core.STATE.libraries = [
+      { id: "lib1", dir: "", url: secret, playlist: { title: "Promo", url: secret, tracks: [{ id: 42, title: "T", user: "u", pub_artist: null, dur: 100, url: track, art: "" }] } },
+      { id: "lib2", dir: "", url: "https://soundcloud.com/dj-y/sets/b", playlist: null },
+      { id: "lib3", dir: "", url: short, playlist: null },
+    ];
+    core.STATE.active = "lib1";
+    core.ensureUids(core.STATE);
+    core.saveState();
+    const [u1, u2, u3] = core.STATE.libraries.map((l) => l.uid);
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "accepted" });
+    const pl = async (u) => (await D.readDoc(E.dir, D.playlistDoc(u))).env;
+    assert.deepStrictEqual([(await pl(u1)).data.url, (await pl(u1)).data.snapshot.playlist.tracks[0].url, (await pl(u3)).data.url], [secret, track, short]);
+    // another computer shares its own private link of playlist 2 (this one takes it)
+    const B = U.newMachineUuid(), bSecret = "https://soundcloud.com/dj-y/sets/b/s-BbBb1234";
+    const was = await pl(u2);
+    await D.writeDoc(E.dir, D.makeEnvelope(was.doc, { ...was.data, url: bSecret }, { rev: was.rev + 1, writer: B, parents: D.parentsOf(was) }));
+    await E.sync.now();
+    assert.strictEqual(core.STATE.libraries[1].url, bSecret);
+    // stop sharing: this computer's own go at the next sync
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    assert.deepStrictEqual([(await pl(u1)).data.url, (await pl(u1)).data.snapshot.playlist.tracks[0].url], ["https://soundcloud.com/dj-x/sets/promo", "https://soundcloud.com/dj-x/t"]);
+    assert.strictEqual((await pl(u3)).data.url, "", "a short link can't lose its secret: it goes");
+    assert.strictEqual((await pl(u2)).data.url, bSecret, "the other computer's stays (it shares it)");
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [secret, bSecret, short], "this computer keeps every link");
+    // a later edit here doesn't bring them back
+    const L = core.STATE.libraries[0];
+    L.playlist = { ...L.playlist, title: "Promo (renamed)", tracks: [...L.playlist.tracks, { id: 43, title: "T2", user: "u", pub_artist: null, dur: 120, url: "https://soundcloud.com/dj-x/t2/s-Qq1", art: "" }] };
+    L.snap_at = Date.now();
+    core.saveState();
+    await E.sync.now(); await E.sync.now();
+    const d = (await pl(u1)).data;
+    assert.ok(!JSON.stringify(d).includes("/s-") && d.snapshot.playlist.title === "Promo (renamed)", JSON.stringify(d));
+    // on another computer that had them: a link without its secret, or "" for a short link, never takes its own away
+    assert.strictEqual(S.keepSecrets("https://soundcloud.com/dj-x/sets/promo", secret), secret);
+    assert.strictEqual(S.keepSecrets("", short), short);
+    assert.strictEqual(S.keepSecrets("", "https://soundcloud.com/dj-x/sets/promo"), "", "a link without a secret: \"\" is \"\"");
+    // sharing again puts them back
+    await E.sync.privateLinks({ accept: true });
+    await E.sync.now();
+    assert.deepStrictEqual([(await pl(u1)).data.url, (await pl(u3)).data.url], [secret, short]);
+  } finally { E.restore(); }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

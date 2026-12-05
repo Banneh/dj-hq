@@ -295,7 +295,7 @@ function syncCardInner() {
   const playlists = !st.scope || st.scope.playlists !== false;
   const pl = st.private_links;
   const priv = playlists && (pl !== 'unset' || syncPrivAsk(st)) ? `<div class="sync-line">${icon(pl === 'accepted' ? 'link' : 'lock')}<span>${esc(t(pl === 'accepted' ? 'sync.card.privateOn' : pl === 'declined' ? 'sync.card.privateOff' : 'sync.card.privateUnset'))}</span>${
-    pl === 'accepted' ? syncBtn('syncPrivate(false)', t('sync.card.privateStop'), { kind: 'ghost' }) : syncBtn('syncPrivateAsk()', t('sync.card.privateShare'), { kind: 'ghost' })}</div>` : '';
+    pl === 'accepted' ? syncBtn('syncPrivateStop()', t('sync.card.privateStop'), { kind: 'ghost' }) : syncBtn('syncPrivateAsk()', t('sync.card.privateShare'), { kind: 'ghost' })}</div>` : '';
   const dorm = ((st.dormant && st.dormant.roots) || []).length;
   const away = dorm ? `<div class="sync-line">${icon('cloudOff')}<span>${esc(tn('sync.card.dormant', dorm))}</span>${syncBtn("stJump('collection')", t('sync.card.dormantGo'), { kind: 'ghost' })}</div>` : '';
   const n = Number(st.conflicts) || 0, running = st.state === 'syncing';
@@ -339,6 +339,13 @@ async function syncNewComputer(isNew) {
 }
 async function syncPrivate(accept) {
   try { syncTake(await api('/api/sync/private-links', { accept: !!accept })); toast(t(accept ? 'sync.priv.shared' : 'sync.priv.kept')); }
+  catch (e) { toast(t('common.error', { msg: errText(e, 'sync') }), true); }
+}
+/** "Stop sharing" on the card: what leaves the folder, and what the other computers keep */
+async function syncPrivateStop() {
+  const ok = await uiConfirm({ title: t('sync.priv.stopTitle'), body: `<p>${th('sync.priv.stopText')}</p>`, ok: t('sync.priv.stop'), icon: 'lock' });
+  if (!ok) return;
+  try { syncTake(await api('/api/sync/private-links', { accept: false })); toast(t('sync.priv.stopped')); }
   catch (e) { toast(t('common.error', { msg: errText(e, 'sync') }), true); }
 }
 /** "Share them…" on the card: the warning first; nothing private leaves this computer without a yes */

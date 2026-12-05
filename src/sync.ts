@@ -129,6 +129,9 @@ interface DocMem {
    *  value; null when it was there before this computer's first merge of the document]. For
    *  `local.at` in the conflicts list; the newest SEEN_MAX are kept. */
   seen?: Record<FlatKey, [string, number | null]>;
+  /** the records this computer published with a share-link secret (while the user shared private
+   *  links) → a hash of the value: when the user stops sharing, these leave the folder */
+  secrets?: Record<FlatKey, string>;
 }
 interface QItem {
   id: string; doc: string; key: FlatKey; path: string[];
@@ -293,7 +296,8 @@ function memOf(doc: string): DocMem {
       ? { hist: loadHist(doc, j.hist),
           carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null,
           ...(isObj(j.seen) ? { seen: Object.fromEntries(Object.entries(j.seen).filter(([, v]: [string, any]) =>
-            Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}) }
+            Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}),
+          ...(isObj(j.secrets) ? { secrets: Object.fromEntries(Object.entries(j.secrets).filter(([, v]) => typeof v === "string")) as Record<string, string> } : {}) }
       : { hist: [], carry: [], trouble_since: null };
     MEM.set(doc, m);
   }
@@ -500,7 +504,23 @@ function localSig(): string {
   return crypto.createHash("sha256").update(canonical([parts, extra, CFG.private_links])).digest("hex");
 }
 const codecCtx = (st: AppState): S.CodecCtx => ({ platform: PLATFORM, roots: S.localRoots(st), aliases: ALIASES,
-  includePrivateLinks: CFG?.private_links === "accepted", info: S.infoFromCache(st) });
+  includePrivateLinks: CFG?.private_links === "accepted", ownSecret, info: S.infoFromCache(st) });
+const secretHash = (v: unknown) => valueHash(canonical(v));
+/** the folder's value of a record is the one this computer published with its secret */
+function ownSecret(doc: string, key: FlatKey, value: unknown): boolean {
+  const h = memOf(doc).secrets?.[key];
+  return !!h && h === secretHash(value);
+}
+/** after a write: the records with a secret that this computer's write put there (sharing on);
+ *  the ones the document no longer holds as written here are forgotten */
+function noteSecrets(doc: string, mem: DocMem, published: Record<string, unknown>, before: Record<string, unknown> | null): void {
+  const pf = S.flatDoc(doc, published), bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
+  const out: Record<FlatKey, string> = {};
+  for (const [k, h] of Object.entries(mem.secrets || {})) if (pf.has(k) && secretHash(pf.get(k)) === h) out[k] = h;
+  if (CFG?.private_links === "accepted")
+    for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) out[k] = secretHash(v);
+  if (Object.keys(out).length) mem.secrets = out; else delete mem.secrets;
+}
 function basesMap(): Map<string, unknown> {
   const m = new Map<string, unknown>();
   for (const d of [D.DOC.collection, D.DOC.tracks, D.DOC.files]) { const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
@@ -891,6 +911,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
       if (p.baseR && p.remote.env) pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.baseR, w: p.remote.env.writer });
       pushHist(p.doc, mem, { vid: p.written, base: p.base, w: me.id });
       mem.trouble_since = null;
+      if (p.publish) noteSecrets(p.doc, mem, p.publish, p.remote.data);
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
       pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base, w: p.remote.env.writer });

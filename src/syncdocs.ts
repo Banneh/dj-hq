@@ -391,11 +391,19 @@ export function hasPrivateLinks(st: AppState): number {
   walk(st.sc_card); walk(st.dl_dead); walk(st.found);
   return n;
 }
+/** does a record value hold a share-link secret (or a short link that may hide one)? */
+export function hasSecret(v: unknown): boolean {
+  if (typeof v === "string") return isPrivateLink(v) || scrubSecrets(v) !== v;
+  if (Array.isArray(v)) return v.some(hasSecret);
+  if (isObj(v)) return Object.values(v as Record<string, unknown>).some(hasSecret);
+  return false;
+}
 /** A value from the documents with this computer's secrets put back: where the remote string is
  *  this computer's string without its secret (the other computer may not share them), this
  *  computer's stays. Lists of objects with an id are matched by id (playlist tracks). */
 export function keepSecrets<T>(remote: T, local: unknown): T {
-  if (typeof remote === "string") return (typeof local === "string" && local !== remote && scrubSecrets(local) === remote ? local : remote) as any;
+  // (a phone app's short link can't lose its secret: a computer that stops sharing it writes "")
+  if (typeof remote === "string") return (typeof local === "string" && local !== remote && (scrubSecrets(local) === remote || (remote === "" && isPrivateLink(local))) ? local : remote) as any;
   if (Array.isArray(remote)) {
     const loc = Array.isArray(local) ? local : [];
     const byId = new Map<unknown, unknown>();
@@ -421,6 +429,10 @@ export interface CodecCtx {
   /** the user accepted that private SoundCloud links go into the cloud folder (decision 3);
    *  without it they are written without their secrets */
   includePrivateLinks?: boolean;
+  /** a record value of the last synced documents (bases) that this computer published with its
+   *  secret (src/sync.ts keeps them): without includePrivateLinks it isn't kept (the user stopped
+   *  sharing them: they leave the folder), another computer's stays */
+  ownSecret?: (doc: string, key: FlatKey, value: unknown) => boolean;
   /** a local file's size and length when known (for hints), else null */
   info?: (abs: string) => Hint | null;
 }
@@ -497,7 +509,9 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     // isn't written (the folder keeps what it has, "" for a new playlist)
     const short = !ctx.includePrivateLinks && /^(https?:\/\/)?on\.soundcloud\.com\//i.test(String(l.url || "").trim());
     const baseUrl: any = (bases.get(playlistDoc(l.uid!)) as any)?.url;
-    const d: Record<string, unknown> = { url: short ? (isStr(baseUrl) ? baseUrl : "") : scrub(l.url || "") };
+    // (the one this computer shared itself leaves: the user stopped sharing private links)
+    const keepBase = isStr(baseUrl) && !ctx.ownSecret?.(playlistDoc(l.uid!), keyOf(["url"]), baseUrl);
+    const d: Record<string, unknown> = { url: short ? (keepBase ? baseUrl : "") : scrub(l.url || "") };
     if (l.playlist) d.snapshot = { at: l.snap_at || 0, playlist: scrub(l.playlist) };
     if (l.seen_mark) d.seen_mark = l.seen_mark;
     const t = dirKey(l.target);
@@ -561,7 +575,8 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   }
   docs.set(DOC.files, { f });
 
-  // a secret another computer shared stays when this one leaves secrets out (same record without it)
+  // a secret another computer shared stays when this one leaves secrets out (same record without
+  // it); one this computer shared itself goes (the user stopped sharing private links)
   if (!ctx.includePrivateLinks) for (const [doc, data] of docs) {
     const base = bases.get(doc);
     if (!base) continue;
@@ -570,7 +585,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     for (const [k, v] of lf) {
       if (!bf.has(k)) continue;
       const b = bf.get(k), cv = canonical(v);
-      if (canonical(b) !== cv && canonical(scrubSecrets(clone(b))) === cv) { lf.set(k, clone(b)); changed = true; }
+      if (canonical(b) !== cv && canonical(scrubSecrets(clone(b))) === cv && !ctx.ownSecret?.(doc, k, b)) { lf.set(k, clone(b)); changed = true; }
     }
     if (changed) docs.set(doc, unflatten(lf));
   }

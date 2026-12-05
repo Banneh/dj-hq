@@ -126,6 +126,10 @@ I18N.add('pl', 'sync', {
     share: 'Udostępnij je',
     shared: 'Prywatne linki są udostępniane twoim innym komputerom',
     kept: 'Prywatne linki zostają na tym komputerze',
+    stopTitle: 'Przestań udostępniać prywatne linki',
+    stopText: 'Przy następnej synchronizacji DJ HQ usunie z folderu synchronizacji prywatne linki, które udostępnił ten komputer. Twoje inne komputery zachowają linki, które już dostały, dopóki ich tam nie usuniesz, a komputer, który sam udostępnia prywatne linki, wstawi je z powrotem: tam też wyłącz udostępnianie.',
+    stop: 'Przestań udostępniać',
+    stopped: 'Prywatne linki udostępnione przez ten komputer znikną z folderu synchronizacji',
   },
 
   stop: {
