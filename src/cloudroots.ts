@@ -79,6 +79,9 @@ type Take =
   | "gdrive"
   /** the roots of drives (or volumes) that are Google Drive's: a My Drive / Shared drives inside */
   | "gdrive_volumes"
+  /** a "Google Drive" folder: Google Drive for desktop streaming into a folder (My Drive / Shared
+   *  drives inside: those), else Backup and Sync's folder (it is My Drive itself) */
+  | "gdrive_folder"
   /** Dropbox's info.json: the folders it names (personal, business) */
   | "dropbox_info"
   /** ~/Insync: <account>/<cloud folder> */
@@ -97,7 +100,7 @@ export const RULES: Rule[] = [
   { os: ["darwin", "win32", "linux"], where: { home: ["Dropbox"] }, take: "self", provider: "dropbox", label: "Dropbox" },
   // Google Drive: older macOS clients (a volume, or Backup and Sync's folder that is My Drive)
   { os: ["darwin"], where: { abs: "/Volumes" }, take: "gdrive_volumes" },
-  { os: ["darwin"], where: { home: ["Google Drive"] }, take: "self", provider: "gdrive", label: "Google Drive" },
+  { os: ["darwin"], where: { home: ["Google Drive"] }, take: "gdrive_folder", provider: "gdrive", label: "Google Drive" },
   // Windows: OneDrive's variables, iCloud for Windows, Google Drive's drive letter (G: by default) or mirror folder
   { os: ["win32"], where: { env: "OneDriveConsumer" }, take: "self", provider: "onedrive", label: "OneDrive" },
   { os: ["win32"], where: { env: "OneDriveCommercial" }, take: "self", provider: "onedrive", label: "OneDrive (work or school)" },
@@ -105,7 +108,7 @@ export const RULES: Rule[] = [
   { os: ["win32"], where: { home: ["iCloudDrive"] }, take: "self", provider: "icloud", label: "iCloud Drive" },
   { os: ["win32"], where: { drives: true }, take: "gdrive_volumes" },
   { os: ["win32"], where: { home: ["My Drive"] }, take: "self", provider: "gdrive", label: "Google Drive – My Drive" },
-  { os: ["win32"], where: { home: ["Google Drive"] }, take: "self", provider: "gdrive", label: "Google Drive" },
+  { os: ["win32"], where: { home: ["Google Drive"] }, take: "gdrive_folder", provider: "gdrive", label: "Google Drive" },
   // Linux: the common clients' default folders (rclone and other mounts: picked by hand)
   { os: ["linux"], where: { home: ["Insync"] }, take: "insync" },
   { os: ["linux"], where: { home: ["OneDrive"] }, take: "self", provider: "onedrive", label: "OneDrive" },
@@ -194,6 +197,15 @@ export async function candidates(o: DetectOptions = {}): Promise<CloudRoot[]> {
             else await add({ provider: "other", label: n, path: P.join(at, n) });
           }
         } else if (r.take === "gdrive") await gdrive(at);
+        else if (r.take === "gdrive_folder") {
+          const names = await dirs(at);
+          if (names.some((n) => isMyDrive(n) || isSharedDrives(n))) {
+            for (const n of names) {
+              if (isMyDrive(n)) await add({ provider: "gdrive", label: `Google Drive – ${n}`, path: P.join(at, n) });
+              else if (isSharedDrives(n)) await add({ provider: "gdrive-shared", label: `Google Drive – ${n}`, path: P.join(at, n) });
+            }
+          } else await add({ provider: "gdrive", label: r.label || "Google Drive", path: at });
+        }
         else if (r.take === "gdrive_volumes") {
           const list = "drives" in w ? await liveDrives(places, f, ms)
                                      : (await dirs(at)).filter((n) => /^GoogleDrive/i.test(n)).map((n) => P.join(at, n));

@@ -341,6 +341,15 @@ test("cloudroots: Windows Dropbox info.json, OneDrive variables, iCloud, Google 
     "onedrive C:\\Users\\jan\\OneDrive", "onedrive C:\\Users\\jan\\OneDrive - Firma",
   ]);
 });
+test("cloudroots: a \"Google Drive\" folder: streaming into a folder (My Drive / Shared drives inside) or Backup and Sync's (My Drive itself)", async () => {
+  const streamed = memFs({ "C:\\Users\\jan\\Google Drive\\My Drive\\Music": dirE, "C:\\Users\\jan\\Google Drive\\Shared drives\\Team": dirE }, { win: true });
+  assert.deepStrictEqual(short(await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: {}, fs: streamed })),
+    ["gdrive C:\\Users\\jan\\Google Drive\\My Drive", "gdrive-shared C:\\Users\\jan\\Google Drive\\Shared drives"]);
+  const mirrored = memFs({ "C:\\Users\\jan\\My Drive\\Music": dirE }, { win: true });
+  assert.deepStrictEqual(short(await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: {}, fs: mirrored })), ["gdrive C:\\Users\\jan\\My Drive"]);
+  const backup = memFs({ "/Users/jan/Google Drive/Music": dirE });
+  assert.deepStrictEqual(short(await C.candidates({ platform: "darwin", home: "/Users/jan", env: {}, fs: backup })), ["gdrive /Users/jan/Google Drive"]);
+});
 test("cloudroots: Windows drive letters one at a time; a letter that doesn't answer (a network drive gone) is skipped from then on, two per scan at most", async () => {
   C.forgetHungDrives();
   const wf = winFs();
