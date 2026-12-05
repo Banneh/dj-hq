@@ -872,11 +872,14 @@ test("documents of wave 2: the moves journal, an addon's store; ids made safe", 
   assert.strictEqual(D.addonSid(""), "addon");
   assert.strictEqual(D.addonDoc("Pro Tools"), "shared/addon-pro-tools");
   assert.strictEqual(D.docOfFile("shared/addon-pro-tools.json"), "shared/addon-pro-tools");
-  const mv = { m: { a1: { from: `@${R1}/a.mp3`, to: `@${R1}/b/a.mp3`, at: 1, machine: "m" } } };
+  const mv = { m: { a1: { from: `@${R1}/a.mp3`, to: `@${R1}/b/a.mp3`, kind: "move", at: 1, machine: "m" } } };
   S.validateDoc(DOC.moves, mv);
-  assert.throws(() => S.validateDoc(DOC.moves, { m: { a1: { ...mv.m.a1, to: `@${R1}/../x.mp3` } } }), (e) => e.code === "sync_invalid");
+  // the form is checked; an entry that isn't one is left out when read, never a reason to refuse the rest
+  S.validateDoc(DOC.moves, { m: { a1: { ...mv.m.a1, to: `@${R1}/../x.mp3` }, a2: { ...mv.m.a1, at: "1" } } });
+  assert.deepStrictEqual(S.movesList({ m: { a1: { ...mv.m.a1, to: `@${R1}/../x.mp3` }, a2: { ...mv.m.a1, at: "1" }, a3: mv.m.a1 } }), [mv.m.a1]);
   assert.throws(() => S.validateDoc(DOC.moves, { m: { "A/1": mv.m.a1 } }), (e) => e.code === "sync_invalid");
-  assert.throws(() => S.validateDoc(DOC.moves, { m: { a1: { ...mv.m.a1, at: "1" } } }), (e) => e.code === "sync_invalid");
+  assert.throws(() => S.validateDoc(DOC.moves, { m: { a1: "x" } }), (e) => e.code === "sync_invalid");
+  assert.throws(() => S.validateDoc(DOC.moves, { m: [] }), (e) => e.code === "sync_invalid");
   assert.deepStrictEqual([...S.flatDoc(DOC.moves, mv).keys()], [M.keyOf(["m", "a1"])], "one record per move");
   S.validateDoc("shared/addon-x", { level: 3, list: [1, 2], nested: { a: "b" } });
   assert.deepStrictEqual([...S.flatDoc("shared/addon-x", { a: { b: 1 }, c: 2 }).keys()].sort(), [M.keyOf(["a"]), M.keyOf(["c"])], "one record per top-level key");
@@ -975,6 +978,152 @@ test("the orchestrator while sync is off: nothing published, state off", () => {
   assert.deepStrictEqual(sync.readMoves(), []);
   const e = sync.lockedError({ machine_name: "Laptop", op: "move", since: "2026-12-05T10:00:00Z" });
   assert.deepStrictEqual([e.code, e.status, e.body], ["sync_locked", 423, { machine_name: "Laptop", op: "move", since: "2026-12-05T10:00:00Z" }]);
+});
+
+test("the moves journal: the music side's entries, checked as anything from the folder; the newest 500 of 30 days, each once", () => {
+  const k = (rel) => `@${R1}/${rel}`;
+  const e = (n, o = {}) => ({ from: k(`a${n}.mp3`), to: k(`b${n}.mp3`), kind: "rename", at: n, machine: "m1", ...o });
+  assert.deepStrictEqual(S.cleanMoveEntry(e(1, { size: 10 })), e(1, { size: 10 }));
+  assert.deepStrictEqual(S.cleanMoveEntry(e(1, { size: -1, extra: true })), e(1), "a size that isn't one and unknown fields go");
+  for (const bad of [e(1, { kind: "copy" }), e(1, { to: k("a1.mp3") }), e(1, { from: `@${R1}` }), e(1, { to: k("x/../../etc/passwd") }),
+                     e(1, { from: "/abs/path.mp3" }), e(1, { at: Infinity }), e(1, { machine: "" }), e(1, { machine: "x".repeat(65) }),
+                     e(1, { to: k("Café.mp3") }), e(1, { to: "@" + R1 + "\\a.mp3" }), null, "x"])
+    assert.strictEqual(S.cleanMoveEntry(bad), null, JSON.stringify(bad));
+  const now = 40 * 86400000;
+  const old = e(1), mid = e(now - 29 * 86400000), newest = e(now - 1000);
+  assert.deepStrictEqual(S.appendMoveEntries([newest, old, { junk: 1 }], [mid, mid], { now }), [mid, newest], "too old and twice: gone; oldest first");
+  const many = Array.from({ length: 510 }, (_, i) => e(now - 600 + i));
+  const kept = S.appendMoveEntries(many, [], { now });
+  assert.deepStrictEqual([kept.length, kept[0].at, kept[499].at], [500, now - 590, now - 91]);
+  // the same time: an order every computer agrees on
+  const t1 = e(5, { from: k("z.mp3") }), t2 = e(5, { from: k("y.mp3") });
+  assert.deepStrictEqual(S.appendMoveEntries([t1, t2], [], { now: 10 }), S.appendMoveEntries([t2, t1], [], { now: 10 }));
+  // the document: one record per entry, under an id every computer computes the same
+  const doc = S.movesDoc([old, newest]);
+  assert.deepStrictEqual(Object.keys(doc.m).sort(), [S.moveRecordId(old), S.moveRecordId(newest)].sort());
+  assert.ok(Object.keys(doc.m).every((id) => /^[0-9a-f]{32}$/.test(id)));
+  S.validateDoc(DOC.moves, doc);
+  assert.deepStrictEqual(S.movesList(doc), [old, newest]);
+  assert.notStrictEqual(S.moveRecordId(e(1)), S.moveRecordId(e(1, { machine: "m2" })));
+});
+test("the sync folder's locks/ (the music side's leases) and its claims are never documents, copies or unknown files", async () => {
+  const f = hostFs({ "/c": dirE });
+  await D.createFolder("/c/s", D.newManifest({ machine: "m1" }), { fs: f });
+  const claim = JSON.stringify({ kind: "djhq-lease", v: 1, root_uid: R1, machine: "m1", name: "Studio", op: "tags", since: 1, expires: 2 });
+  f.put(path.join("/c/s", "locks", `${R1}.m1.json`), { content: claim });
+  f.put(path.join("/c/s", "locks", `${R1}.m1 (1).json`), { content: claim });
+  await D.writeDoc("/c/s", D.makeEnvelope(DOC.moves, S.movesDoc([]), { rev: 1, writer: "m1" }), { fs: f });
+  const l = await D.listFolder("/c/s", { fs: f });
+  assert.deepStrictEqual([l.docs.map((d) => d.doc), l.copies, l.unknown, l.unreadable, l.variants], [[DOC.moves], [], [], [], []]);
+});
+test("the music side wired in (a fake): told of sync on and off, moves out through the journal, other computers' moves handed over before files.json is merged, its leases in the status", async () => {
+  const sync = require("../dist/sync");
+  core.shutdown();
+  const data = tmpDir("engine-data"), cloud = tmpDir("engine-cloud");
+  const root = path.join(cloud, "Music", "Techno");
+  fs.mkdirSync(root, { recursive: true });
+  const envBefore = process.env.DJHQ_CLOUD_ROOTS;
+  process.env.DJHQ_CLOUD_ROOTS = JSON.stringify([{ provider: "gdrive", path: cloud, label: "My Drive" }]);
+  try {
+    core.init(data, false);
+    await core.collectionOp({ op: "add_root", dir: root });
+    const R = core.STATE.collection.roots.find((r) => r.path === root).uid;
+    const k = (rel) => `@${R}/${rel}`, at = (rel) => path.join(root, ...rel.split("/"));
+    core.STATE.no_sc = { ["x:" + at("x.mp3")]: { at: 1 } };   // "not on SoundCloud", per file
+    core.saveState();
+    sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+
+    const calls = [];
+    const OTHER = U.newMachineUuid();
+    const fake = {
+      setSyncProvider: (p) => calls.push(["provider", p ? p.syncFolder() : "null"]),
+      locksStatus: async () => [{ root_uid: R, label: "Techno", machine: OTHER, machine_name: "Laptop", op: "tags", since: 5, expires: 9, self: false }],
+      cloudOnlyCounts: () => ({ [R]: 3 }),
+      applyRemoteMoves: (entries, o) => {
+        calls.push(["apply", entries.map((x) => `${x.from}>${x.to}`), entries.map((x) => o.resolve(x.to))]);
+        // what the music side does: the live state's records follow (and it saves)
+        for (const x of entries) {
+          const from = "x:" + o.resolve(x.from), to = "x:" + o.resolve(x.to);
+          if (core.STATE.no_sc[from]) { core.STATE.no_sc[to] = core.STATE.no_sc[from]; delete core.STATE.no_sc[from]; }
+        }
+        core.saveState();
+        return { applied: entries.length, deferred: 0, skipped: 0 };
+      },
+      releaseAll: async () => { calls.push(["release"]); },
+      flushMoves: () => { calls.push(["flush"]); },
+    };
+    sync.setMusicHooks(fake, { appendMoves: (l, a) => S.appendMoveEntries(l, a, { max: 3 }), cleanMove: (x) => x });
+    assert.deepStrictEqual(calls, [["provider", null]], "told at once: sync is off");
+    assert.strictEqual(sync.publishMoves([{ from: k("x.mp3"), to: k("y.mp3"), kind: "rename", at: 1, machine: "m" }]), 0, "off: nothing");
+
+    const on = await sync.enable({ folder: cloud, scope: { settings: true, playlists: true, files: true } });
+    const dir = path.join(cloud, "DJ HQ Sync");
+    assert.strictEqual(on.enabled, true);
+    assert.deepStrictEqual(calls.filter((c) => c[0] === "provider").map((c) => c[1]), [null, dir]);
+    assert.strictEqual(sync.syncFolder(), dir);
+    assert.ok(sync.machineNames().includes(sync.machineInfo().name));
+
+    // moves made here: the music side's entries (its machine id is this computer's), and old / new paths
+    const me = sync.machineInfo().id;
+    assert.strictEqual(sync.publishMoves([{ from: k("o.mp3"), to: k("p.mp3"), kind: "rename", at: 100, machine: me }]), 1, "taken…");
+    assert.deepStrictEqual(sync.readMoves(), [], "…and gone: older than 30 days");
+    assert.strictEqual(sync.publishMoves([{ from: k("p.mp3"), to: k("q.mp3"), kind: "rename", at: Date.now() - 1000, machine: "someone", size: 7 }]), 1);
+    assert.strictEqual(sync.publishMoves([[at("q.mp3"), at("sub/q.mp3")], [at("q.mp3"), "/elsewhere/q.mp3"], { from: k("a.mp3"), to: k("../a.mp3"), kind: "move", at: 1, machine: me }]), 1);
+    const mine = sync.readMoves();
+    assert.deepStrictEqual(mine.map((x) => [x.from, x.to, x.kind, x.machine]),
+      [[k("p.mp3"), k("q.mp3"), "rename", me], [k("q.mp3"), k("sub/q.mp3"), "move", me]]);
+    assert.strictEqual(mine[0].size, 7);
+    await sync.now();
+    assert.ok(calls.some((c) => c[0] === "flush"), "the music side's waiting moves go first");
+    const folderMoves = async () => S.movesList((await D.readDoc(dir, DOC.moves)).env.data);
+    assert.deepStrictEqual(await folderMoves(), mine);
+    assert.ok(!calls.some((c) => c[0] === "apply"), "nothing of the others' yet");
+
+    // another computer renamed x.mp3 to y.mp3 (its records followed there too) and changed a
+    // setting: one round brings all of it
+    const theirMove = { from: k("x.mp3"), to: k("y.mp3"), kind: "rename", at: Date.now(), machine: OTHER, size: 1234 };
+    const next = async (doc, edit) => {
+      const r = await D.readDoc(dir, doc);
+      const env = D.makeEnvelope(doc, edit(clone(r.env.data)), { rev: r.env.rev + 1, writer: OTHER, parents: D.parentsOf(r.env) });
+      assert.strictEqual((await D.writeDoc(dir, env)).state, "ok");
+    };
+    await next(DOC.moves, (d) => S.movesDoc([...S.movesList(d), theirMove]));
+    await next(DOC.files, (d) => { d.f[k("y.mp3")] = d.f[k("x.mp3")]; delete d.f[k("x.mp3")]; return d; });
+    const fmt = core.STATE.settings?.key_format === "musical" ? "openkey" : "musical";
+    await next(DOC.settings, (d) => { d.settings = { ...(d.settings || {}), key_format: fmt }; return d; });
+    await sync.now();
+    const applies = calls.filter((c) => c[0] === "apply");
+    assert.deepStrictEqual(applies, [["apply", [`${k("x.mp3")}>${k("y.mp3")}`], [at("y.mp3")]]], "only the other computer's entry");
+    assert.strictEqual(core.STATE.settings.key_format, fmt, "the setting came in");
+    assert.deepStrictEqual(Object.keys(core.STATE.no_sc), ["x:" + at("y.mp3")], "the records followed the move and stayed (the merge's copy is made after)");
+    const files = (await D.readDoc(dir, DOC.files)).env.data;
+    assert.deepStrictEqual(Object.keys(files.f), [k("y.mp3")], "files.json has them under the new name");
+    await sync.now();
+    assert.strictEqual(calls.filter((c) => c[0] === "apply").length, 1, "handed over once");
+
+    // the journal's rules are the music side's when it gives them (here: 3 entries at most)
+    sync.publishMoves([1, 2, 3].map((n) => ({ from: k(`m${n}.mp3`), to: k(`n${n}.mp3`), kind: "rename", at: Date.now() + n, machine: me })));
+    assert.deepStrictEqual(sync.readMoves().map((x) => x.from), [k("m1.mp3"), k("m2.mp3"), k("m3.mp3")]);
+    await sync.now();
+    assert.deepStrictEqual((await folderMoves()).map((x) => x.from), [k("m1.mp3"), k("m2.mp3"), k("m3.mp3")]);
+
+    // the status: the leases and the files only in the cloud
+    const st = await sync.status();
+    assert.deepStrictEqual([st.locks.map((l) => [l.machine_name, l.op]), st.cloud_only], [[["Laptop", "tags"]], { [R]: 3 }]);
+
+    // off: the leases go (while the folder is there), and the music side hears it
+    await sync.disable({ remove: "none" });
+    const rel = calls.findIndex((c) => c[0] === "release");
+    assert.ok(rel > 0, "released");
+    assert.deepStrictEqual(calls.filter((c) => c[0] === "provider").map((c) => c[1]), [null, dir, null]);
+    assert.strictEqual(sync.syncFolder(), null);
+    assert.deepStrictEqual((await sync.status()).locks, []);
+    sync.setMusicHooks(null);
+    assert.deepStrictEqual(calls[calls.length - 1], ["provider", "null"], "unwired: told so");
+  } finally {
+    if (envBefore === undefined) delete process.env.DJHQ_CLOUD_ROOTS; else process.env.DJHQ_CLOUD_ROOTS = envBefore;
+    try { sync.stop(); } catch {}
+  }
 });
 
 (async () => {

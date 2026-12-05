@@ -68,7 +68,6 @@ function readKnobs(): void {
 const BACKUP_KEEP = 5;
 /** versions per document whose base is kept (the lineage a later version may name) */
 const HIST_MAX = 4;
-const MOVES_KEEP = 500, MOVES_DAYS = 30;
 const APP_VERSION: string = (() => { try { return require("../package.json").version || "0"; } catch { return "0"; } })();
 const PLATFORM = process.platform;
 
@@ -115,13 +114,36 @@ interface QItem {
 }
 interface QRes { doc: string; key: FlatKey; src: string; pick: "local" | "remote"; local: string; remote: string; at: string; }
 interface Queue { v: 1; items: QItem[]; resolutions: QRes[]; }
-interface MovesData { m: Record<string, { from: string; to: string; at: number; machine: string }>; }
-export interface RemoteMove { from: string; to: string; from_path: string | null; to_path: string | null; at: number; machine: string; }
-export interface StatusHooks {
-  /** the leases the music side holds or sees (status.locks) */
-  locks?: () => unknown[];
-  /** online-only files per root uid (status.cloud_only) */
-  cloudOnly?: () => Record<string, number>;
+/** one line of the moves journal (the music side's syncfiles.MoveEntry) */
+export type MoveEntry = S.MoveEntry;
+interface MovesData { m: Record<string, MoveEntry>; }
+/** What the engine gives the music side (syncmusic.setSyncProvider): this module's functions. */
+export interface SyncProvider {
+  syncFolder(): string | null;
+  machineInfo(): { id: string; name: string; platform: string } | null;
+  publishMoves(entries: MoveEntry[]): number;
+  machineNames(): string[];
+}
+/** The music side as the engine uses it (src/syncmusic.ts): wired once at start with
+ *  setMusicHooks(syncmusic, syncfiles); every part optional (none: no leases, no moves applied). */
+export interface MusicHooks {
+  /** told whenever sync goes on or off, to another folder or another machine id */
+  setSyncProvider?(p: SyncProvider | null): void;
+  /** the live leases (status.locks); never throws */
+  locksStatus?(): Promise<unknown[]> | unknown[];
+  /** {root uid: files only in the cloud} (status.cloud_only) */
+  cloudOnlyCounts?(): Record<string, number>;
+  /** other computers' moves: the records here follow, before files.json is merged (idempotent) */
+  applyRemoteMoves?(entries: MoveEntry[], o: { resolve?: (key: string) => string | null }): unknown;
+  /** sync off: this computer's leases go */
+  releaseAll?(): Promise<void> | void;
+  /** the moves waiting to be published (300 ms batches) go now */
+  flushMoves?(): unknown;
+}
+/** the journal's rules (src/syncfiles.ts); the engine has the same built in (syncdocs) */
+export interface JournalHooks {
+  appendMoves?(list: unknown, add: MoveEntry[], o?: { now?: number }): MoveEntry[];
+  cleanMove?(e: unknown): MoveEntry | null;
 }
 export interface InitOptions {
   dataDir: string;
@@ -142,8 +164,13 @@ let ALIASES = new S.Aliases(PLATFORM);
 let MOVES: MovesData = { m: {} };
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
 let EXT_BUSY: () => boolean = () => false;
-let HOOKS: StatusHooks = {};
-const MOVE_LISTENERS = new Set<(m: RemoteMove[]) => void>();
+let MUSIC: MusicHooks = {};
+let JOURNAL: JournalHooks = {};
+/** what the music side was told last ([folder, machine id]) */
+let PROVIDER_SIG: string | null = null;
+/** the whole journal went to the music side once since the start (later rounds: what is new) */
+let MOVES_HANDED = false;
+let LAST_LOCKS: unknown[] = [];
 
 let STATE_NAME: SyncStateName = "off";
 let ERROR: string | null = null;
@@ -191,7 +218,7 @@ function fail(code: string, status = 500, vars?: Record<string, unknown>, text?:
 }
 /** A file operation refused because another computer holds the folder's lease: the routes
  *  answer 423 {error: "sync_locked", machine_name, op, since} (for the music side's leases). */
-export function lockedError(l: { machine_name: string; op: string; since: string }): Error {
+export function lockedError(l: { machine_name: string; op: string; since: string | number }): Error {
   const e: any = fail("sync_locked", 423, { machine_name: l.machine_name, op: l.op, since: l.since });
   e.body = { machine_name: l.machine_name, op: l.op, since: l.since };
   return e;
@@ -486,7 +513,8 @@ interface PhaseB {
   plans: Plan[];
   deferred: boolean;
   applied: boolean;
-  moves: RemoteMove[];
+  /** what the music side made of other computers' moves (applyRemoteMoves) */
+  moved: { applied: number; deferred: number; skipped: number } | null;
   addons: { sid: string; data: Record<string, unknown> }[];
   newMoves: MovesData | null;
 }
@@ -522,7 +550,7 @@ interface RoundNote { err: string | null; detail: string | null; waiting: string
 async function round(reason: string): Promise<void> {
   const R: RoundNote = { err: null, detail: null, waiting: [], readOnly: false, folder: LAST_FOLDER };
   try { await roundIn(reason, R); }
-  finally { ERROR = R.err; DETAIL = R.detail; WAITING_DOCS = R.waiting; READ_ONLY = R.readOnly; LAST_FOLDER = R.folder; }
+  finally { ERROR = R.err; DETAIL = R.detail; WAITING_DOCS = R.waiting; READ_ONLY = R.readOnly; LAST_FOLDER = R.folder; tellMusic(); }
 }
 async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const cfg = CFG!;
@@ -718,10 +746,10 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   LAST_ROUND_AT = Date.now();
   FOLDER_SIG = sigAtRead;
   try { LAST_LOCAL_SIG = localSig(); } catch { LAST_LOCAL_SIG = ""; }
-  for (const fn of MOVE_LISTENERS) if (b.moves.length) { try { fn(b.moves); } catch (e) { console.error("[sync] a moves listener failed:", e); } }
   const wroteDocs = b.plans.filter((p) => p.written).map((p) => p.doc);
+  const mv = b.moved && (b.moved.applied || b.moved.deferred) ? `, moves: ${b.moved.applied} applied, ${b.moved.deferred} waiting` : "";
   note(`${reason}: ${b.plans.length} documents, ${published} written${published ? " (" + wroteDocs.join(" ") + ")" : ""}, ${QUEUE.items.length} conflicts, ${Date.now() - t0} ms` +
-       (b.applied ? ", changes applied" : "") + (R.waiting.length ? `, waiting: ${R.waiting.join(" ")}` : ""));
+       (b.applied ? ", changes applied" : "") + mv + (R.waiting.length ? `, waiting: ${R.waiting.join(" ")}` : ""));
 }
 
 /** busy: the apply waits (the merge and the reading still run, local changes still go out
@@ -731,13 +759,80 @@ const busyNow = (): boolean => core.TAG_RUN.running || EXT_BUSY() || !core.canSa
 function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: string, waiting: string[]): PhaseB {
   const cfg = CFG!;
   DIRTY_AT = 0;
+  const plans: Plan[] = [];
+  const out: PhaseB = { plans, deferred: false, applied: false, moved: null, addons: [], newMoves: null };
+
+  // one document that isn't the state: the moves journal, an addon's store (`post`: the
+  // document's own rules on the merged data: the journal's length)
+  const dataDoc = (doc: string, local: Record<string, unknown>, set: (d: Record<string, unknown>) => void,
+                   post?: (d: Record<string, unknown>) => Record<string, unknown>) => {
+    const rm = remotes.get(doc);
+    if (!rm || rm.kind === "skip") return;
+    const mem = memOf(doc);
+    const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
+    let cur = local;
+    const cleanVids: string[] = [], cleanParents: string[] = [];
+    const merge = (base: Record<string, unknown> | null, remote: Record<string, unknown> | null, src: string) => {
+      const m = S.mergeDoc(doc, base ? S.flatDoc(doc, base) : null, S.flatDoc(doc, cur), remote ? S.flatDoc(doc, remote) : null,
+                           { applicable: () => true, resolutions: resolutionsFor(doc, src) });
+      if (m.toLocal.length) cur = S.unflatten(m.local);
+      for (const k of m.settled) plan.settled.push({ src, key: k });
+      return m;
+    };
+    for (const cp of copies.get(doc) || []) {
+      const m = merge(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null), cp.data, cp.file);
+      for (const c of m.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
+      plan.copies.push({ file: cp.file, clean: !m.conflicts.length });
+      if (!m.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
+    }
+    const remote = rm.kind === "absent" ? null : rm.data;
+    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
+    const base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
+    const m = merge(base, remote, "");
+    for (const c of m.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
+    let merged = S.unflatten(m.merged);
+    plan.base = S.unflatten(m.base);
+    if (post) {
+      cur = post(cur);
+      merged = post(merged);
+      plan.base = post(plan.base);
+    }
+    plan.publish = !remote || m.toRemote.length || rm.kind === "base" || (post && canonical(merged) !== canonical(remote)) ? merged : null;
+    plan.baseR = remote ? conflictBase(doc, remote, m.conflicts) : null;
+    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
+    if (canonical(cur) !== canonical(local)) set(cur);
+    plans.push(plan);
+  };
+
+  // the moves journal first: other computers' moves make the records here follow before
+  // files.json is merged (the music side changes the live state: the copy below is made after)
+  if (cfg.scope.files) {
+    const had = new Set(Object.keys(MOVES.m));
+    dataDoc(D.DOC.moves, clone(MOVES) as any, (d) => { out.newMoves = d as unknown as MovesData; },
+            (d) => S.movesDoc(journal(S.movesList(d), [])) as unknown as Record<string, unknown>);
+    // other computers' entries new here (after a start: all of them; the music side keeps what
+    // it applied and skips it); while "Do everything" works they wait for the next round
+    const theirs = S.movesList(out.newMoves || MOVES).filter((e) => e.machine !== me && (!MOVES_HANDED || !had.has(S.moveRecordId(e))));
+    if (MUSIC.applyRemoteMoves && !busyNow()) {
+      if (!theirs.length) MOVES_HANDED = true;
+      else {
+        backupBeforeSync();
+        APPLYING = true;
+        try {
+          const r: any = MUSIC.applyRemoteMoves(theirs, { resolve: resolveKey });
+          out.moved = { applied: Number(r?.applied) || 0, deferred: Number(r?.deferred) || 0, skipped: Number(r?.skipped) || 0 };
+          MOVES_HANDED = true;
+        } catch (e: any) { note(`moves not applied: ${e?.message || e}`); }
+        finally { APPLYING = false; }
+      }
+    }
+  }
+
   const st = stateCopy();
   const sigBefore = touchedSig(st);
   const prefs0 = core.getPrefs();
   const prefs: Record<string, unknown> = clone(prefs0);
   const prefsBefore = prefsSig(prefs);
-  const plans: Plan[] = [];
-  const out: PhaseB = { plans, deferred: false, applied: false, moves: [], addons: [], newMoves: null };
   /** playlists the collection's index brought in this round (made from their document) */
   const added = new Set<string>();
 
@@ -814,59 +909,13 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     plans.push(plan);
   };
 
-  // one document that isn't the state: the moves journal, an addon's store
-  const dataDoc = (doc: string, local: Record<string, unknown>, set: (d: Record<string, unknown>) => void, onNew?: (key: FlatKey, v: unknown) => void) => {
-    const rm = remotes.get(doc);
-    if (!rm || rm.kind === "skip") return;
-    const mem = memOf(doc);
-    const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
-    let cur = local;
-    const cleanVids: string[] = [], cleanParents: string[] = [];
-    const merge = (base: Record<string, unknown> | null, remote: Record<string, unknown> | null, src: string) => {
-      const m = S.mergeDoc(doc, base ? S.flatDoc(doc, base) : null, S.flatDoc(doc, cur), remote ? S.flatDoc(doc, remote) : null,
-                           { applicable: () => true, resolutions: resolutionsFor(doc, src) });
-      if (m.toLocal.length) {
-        cur = S.unflatten(m.local);
-        if (onNew) for (const k of m.toLocal) if (m.local.has(k)) onNew(k, m.local.get(k));
-      }
-      for (const k of m.settled) plan.settled.push({ src, key: k });
-      return m;
-    };
-    for (const cp of copies.get(doc) || []) {
-      const m = merge(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null), cp.data, cp.file);
-      for (const c of m.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
-      plan.copies.push({ file: cp.file, clean: !m.conflicts.length });
-      if (!m.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
-    }
-    const remote = rm.kind === "absent" ? null : rm.data;
-    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
-    const base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
-    const m = merge(base, remote, "");
-    for (const c of m.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
-    plan.publish = !remote || m.toRemote.length || rm.kind === "base" ? S.unflatten(m.merged) : null;
-    plan.base = S.unflatten(m.base);
-    plan.baseR = remote ? conflictBase(doc, remote, m.conflicts) : null;
-    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
-    if (canonical(cur) !== canonical(local)) set(cur);
-    plans.push(plan);
-  };
-
   if (cfg.scope.settings) stateDoc(D.DOC.settings);
   if (cfg.scope.playlists) {
     stateDoc(D.DOC.collection);
     for (const l of [...st.libraries]) if (isUid(l.uid)) stateDoc(D.playlistDoc(l.uid!));
     stateDoc(D.DOC.tracks);
   }
-  if (cfg.scope.files) {
-    stateDoc(D.DOC.files);
-    const roots = S.localRoots(st);
-    dataDoc(D.DOC.moves, clone(MOVES) as any, (d) => { out.newMoves = { m: isObj(d.m) ? d.m as any : {} }; }, (k, v: any) => {
-      const p = JSON.parse(k);
-      if (p.length !== 2 || !isObj(v) || v.machine === me) return;
-      out.moves.push({ from: v.from, to: v.to, at: v.at, machine: v.machine,
-                       from_path: ALIASES.get(v.from) ?? S.keyPath(v.from, roots, PLATFORM), to_path: S.keyPath(v.to, roots, PLATFORM) });
-    });
-  }
+  if (cfg.scope.files) stateDoc(D.DOC.files);
   if (cfg.scope.settings) for (const a of addonStore.stores())
     dataDoc(D.addonDoc(a.sid), a.get(), (d) => { out.addons.push({ sid: a.sid, data: d }); });
 
@@ -889,7 +938,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   }
   if (out.newMoves) { MOVES = out.newMoves; saveMoves(); }
   for (const a of out.addons) { const s = addonStore.stores().find((x) => x.sid === a.sid); if (s) { try { s.replace(a.data); } catch (e) { note(`addon store ${a.sid}: ${e}`); } } }
-  if (changed || prefsChanged || out.addons.length) {
+  if (changed || prefsChanged || out.addons.length || out.moved?.applied) {
     out.applied = true;
     DATA_GEN++;
     DATA_CHANGED_AT = nowIso();
@@ -976,8 +1025,20 @@ function unresolvedCount(): number {
   return QUEUE.items.filter((i) => !chosen.has(i.id)).length;
 }
 
+/** the music side's leases (status.locks): a slow sync folder never holds the status up (the
+ *  last answer stands in) */
+async function musicLocks(): Promise<unknown[]> {
+  if (!MUSIC.locksStatus || !syncFolder()) return (LAST_LOCKS = []);
+  try {
+    const r = await Promise.race([Promise.resolve(MUSIC.locksStatus()),
+      new Promise<null>((res) => setTimeout(() => res(null), Math.min(IO_TIMEOUT_MS, 1500)).unref())]);
+    if (Array.isArray(r)) LAST_LOCKS = r;
+  } catch { /* the last answer */ }
+  return LAST_LOCKS;
+}
 /** GET /api/sync/status (docs/cloud-sync-api.md) */
-export function status(): Record<string, unknown> {
+export async function status(): Promise<Record<string, unknown>> {
+  const locks = await musicLocks();
   computeState();
   const me = machineInfo();
   const enabled = !!CFG?.enabled;
@@ -1000,9 +1061,8 @@ export function status(): Record<string, unknown> {
     }
     dormantRoots.push({ uid, label: typeof r?.label === "string" ? r.label : "", hint });
   }
-  let locks: unknown[] = [], cloudOnly: Record<string, number> = {};
-  try { locks = HOOKS.locks?.() || []; } catch { /* none */ }
-  try { cloudOnly = HOOKS.cloudOnly?.() || {}; } catch { /* none */ }
+  let cloudOnly: Record<string, number> = {};
+  try { cloudOnly = (enabled && MUSIC.cloudOnlyCounts?.()) || {}; } catch { /* none */ }
   let links = 0;
   try { links = S.hasPrivateLinks(core.STATE); } catch { /* none */ }
   return {
@@ -1041,8 +1101,16 @@ function viewInfo(): Record<string, unknown> | null {
   return { state: STATE_NAME, gen: DATA_GEN, conflicts: unresolvedCount() };
 }
 export const syncState = (): SyncStateName => { computeState(); return STATE_NAME; };
-/** the sync folder ("…/DJ HQ Sync") while sync is on, else null */
-export const syncFolder = (): string | null => CFG?.enabled ? CFG.dir : null;
+/** the sync folder ("…/DJ HQ Sync") while sync is on, else null (also while "is this another
+ *  computer?" waits for an answer: the machine id may be another computer's too) */
+export const syncFolder = (): string | null => CFG?.enabled && !newComputerPending() ? CFG.dir : null;
+/** the names of the user's computers (machines/*.json, this one too) */
+export function machineNames(): string[] {
+  const me = machineInfo();
+  const names = new Set<string>(me && syncFolder() ? [me.name] : []);
+  if (syncFolder()) for (const [, m] of MACHINES) if (m.data.name) names.add(m.data.name);
+  return [...names];
+}
 
 // ---------------- triggers ----------------
 
@@ -1122,12 +1190,13 @@ export function init(o: InitOptions): void {
   const q = readJson(queueFile());
   QUEUE = isObj(q) && Array.isArray(q.items) && Array.isArray(q.resolutions) ? { v: 1, items: q.items, resolutions: q.resolutions } : { v: 1, items: [], resolutions: [] };
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
-  const mv = readJson(movesFile());
-  MOVES = isObj(mv) && isObj(mv.m) ? { m: mv.m } : { m: {} };
+  MOVES = S.movesDoc(S.movesList(readJson(movesFile())));
+  MOVES_HANDED = false;
   core.setSaveHook(markDirty);
   core.setSyncView(viewInfo);
   addonStore.onDirty(markDirty);
   computeState();
+  tellMusic();
   if (CFG?.enabled) {
     startTimers();
     PRESENCE_DUE = true;
@@ -1140,6 +1209,7 @@ export const wantsFlush = (): boolean => !!CFG?.enabled && (!!DIRTY_AT || !!RUNN
 /** The app quits: what changed goes out (and last_seen), at most `ms`. */
 export async function flush(ms = 3000): Promise<void> {
   if (!CFG?.enabled) return;
+  try { MUSIC.flushMoves?.(); } catch { /* none waiting */ }
   stopTimers();
   PRESENCE_DUE = true;
   const work = (async () => { if (RUNNING) await RUNNING; await runRound("quit"); })();
@@ -1149,39 +1219,94 @@ export function stop(): void { stopTimers(); }
 
 // ---------------- what other parts of the app use ----------------
 
-export function setStatusHooks(h: StatusHooks): void { HOOKS = { ...HOOKS, ...h }; }
-/** told the moves another computer made (old key -> new key, with this computer's paths when
- *  it has those folders); returns the way to stop listening */
-export function onMoves(fn: (m: RemoteMove[]) => void): () => void { MOVE_LISTENERS.add(fn); return () => { MOVE_LISTENERS.delete(fn); }; }
-/** the moves journal as this computer has it (shared/moves.json) */
-export function readMoves(): { from: string; to: string; at: number; machine: string }[] {
-  return Object.values(MOVES.m).sort((a, b) => a.at - b.at);
+/** this module as the music side's provider (syncmusic.SyncProvider) */
+const PROVIDER: SyncProvider = {
+  syncFolder: () => syncFolder(),
+  machineInfo: () => machineInfo(),
+  publishMoves: (entries) => publishMoves(entries),
+  machineNames: () => machineNames(),
+};
+/** Wire the music side in (server.ts, once, after init): setMusicHooks(syncmusic, syncfiles).
+ *  null: unwired (tests). It is told of sync on / off, the folder and the machine id from then on. */
+export function setMusicHooks(music: MusicHooks | null, journalRules?: JournalHooks | null): void {
+  if (MUSIC.setSyncProvider && MUSIC !== music) { try { MUSIC.setSyncProvider(null); } catch { /* gone */ } }
+  MUSIC = music || {};
+  JOURNAL = journalRules || {};
+  MOVES_HANDED = false;
+  LAST_LOCKS = [];
+  PROVIDER_SIG = null;
+  tellMusic();
 }
-/** Files this computer moved or renamed (absolute paths, old -> new): into the moves journal, so
- *  the other computers carry their own records along. A no-op while sync is off. */
-export function publishMoves(pairs: Array<[string, string] | { from: string; to: string }>): number {
-  if (!CFG?.enabled || !CFG.scope.files || !Array.isArray(pairs)) return 0;
+/** the music side follows sync on / off, another folder or machine id (syncmusic.setSyncProvider:
+ *  sync off lets go of this computer's leases, sync on clears its leftovers) */
+function tellMusic(): void {
+  if (!MUSIC.setSyncProvider) return;
+  const sig = JSON.stringify([syncFolder(), syncFolder() ? myId() : ""]);
+  if (sig === PROVIDER_SIG) return;
+  const was = PROVIDER_SIG;
+  PROVIDER_SIG = sig;
+  try {
+    // another folder or machine id while on: the leases taken before go first
+    if (was && JSON.parse(was)[0] && JSON.parse(sig)[0]) MUSIC.setSyncProvider(null);
+    MUSIC.setSyncProvider(PROVIDER);
+  } catch (e: any) { note(`music side: ${e?.message || e}`); }
+}
+/** the journal's rules: the music side's (syncfiles.appendMoves) when wired, the same built in */
+function journal(list: MoveEntry[], add: MoveEntry[]): MoveEntry[] {
+  const clean = (e: unknown): MoveEntry | null => {
+    const c = S.cleanMoveEntry(e);
+    if (!c || !JOURNAL.cleanMove) return c;
+    try { return JOURNAL.cleanMove(c) ? c : null; } catch { return null; }
+  };
+  const l = list.map(clean).filter((e): e is MoveEntry => !!e), a = add.map(clean).filter((e): e is MoveEntry => !!e);
+  if (JOURNAL.appendMoves) {
+    try { return JOURNAL.appendMoves(l, a).map(clean).filter((e): e is MoveEntry => !!e); } catch { /* the built-in rules */ }
+  }
+  return S.appendMoveEntries(l, a);
+}
+/** A path key's file on this computer (the music side's resolve): the file it was found as
+ *  (an alias), else the key's folder here + its rel; null when the folder isn't here. */
+function resolveKey(key: string): string | null {
+  return ALIASES.get(key) ?? S.keyPath(key, S.localRoots(core.STATE), PLATFORM);
+}
+/** the moves journal as this computer has it (shared/moves.json), oldest first */
+export function readMoves(): MoveEntry[] { return S.movesList(MOVES); }
+/** Moves of music files made here, into the moves journal (shared/moves.json) so the other
+ *  computers' records follow: the music side's entries (syncfiles.MoveEntry, path keys), or
+ *  [old, new] absolute paths. This computer's machine id goes on each; the journal's rules keep
+ *  it short (the newest 500 of 30 days, each once); pushed soon. A no-op (0) while sync is off or
+ *  doesn't share files; else how many entries it took. */
+export function publishMoves(entries: Array<MoveEntry | [string, string] | { from: string; to: string }>): number {
+  if (!syncFolder() || !CFG!.scope.files || !Array.isArray(entries)) return 0;
   const me = myId();
   if (!me) return 0;
-  const roots = S.localRoots(core.STATE);
-  let n = 0;
-  for (const p of pairs) {
-    const [from, to] = Array.isArray(p) ? p : [p?.from, p?.to];
-    if (typeof from !== "string" || typeof to !== "string") continue;
-    const fk = ALIASES.keyOf(from) ?? S.pathKey(from, roots, PLATFORM), tk = S.pathKey(to, roots, PLATFORM);
-    if (!fk || !tk || !S.fileKeyOk(fk) || !S.fileKeyOk(tk) || fk === tk) continue;
-    MOVES.m[crypto.randomBytes(8).toString("hex")] = { from: fk, to: tk, at: Date.now(), machine: me };
-    if (ALIASES.get(fk) !== undefined) ALIASES.delete(fk);
-    n++;
+  const roots = S.localRoots(core.STATE), P = PLATFORM === "win32" ? path.win32 : path.posix;
+  const add: MoveEntry[] = [];
+  let at = Date.now();
+  for (const x of entries) {
+    let e: MoveEntry | null;
+    const pair: unknown[] | null = Array.isArray(x) ? x : isObj(x) && typeof x.from === "string" && !x.from.startsWith("@") ? [x.from, x.to] : null;
+    if (pair) {
+      const [from, to] = pair;
+      if (typeof from !== "string" || typeof to !== "string") continue;
+      const fk = ALIASES.keyOf(from) ?? S.pathKey(from, roots, PLATFORM), tk = S.pathKey(to, roots, PLATFORM);
+      e = S.cleanMoveEntry({ from: fk, to: tk, kind: P.dirname(from) === P.dirname(to) ? "rename" : "move", at: at++, machine: me });
+    } else {
+      e = S.cleanMoveEntry(isObj(x) ? { ...x, machine: me } : x);
+      // the file is known to the others by another key (an alias here): that one moved
+      const was = e && S.keyPath(e.from, roots, PLATFORM), k = was ? ALIASES.keyOf(was) : undefined;
+      if (e && k && k !== e.to) e = { ...e, from: k };
+    }
+    if (!e) continue;
+    if (ALIASES.get(e.from) !== undefined) ALIASES.delete(e.from);
+    add.push(e);
   }
-  if (!n) return 0;
-  const cut = Date.now() - MOVES_DAYS * 86400000;
-  const keep = Object.entries(MOVES.m).filter(([, e]) => e.at >= cut).sort((a, b) => b[1].at - a[1].at).slice(0, MOVES_KEEP);
-  MOVES = { m: Object.fromEntries(keep) };
+  if (!add.length) return 0;
+  MOVES = S.movesDoc(journal(S.movesList(MOVES), add));
   saveMoves();
   saveAliases();
   markDirty();
-  return n;
+  return add.length;
 }
 
 // ---------------- the routes' work ----------------
@@ -1254,7 +1379,9 @@ function start(cfg: Config): void {
   CFG = cfg;
   saveConfig();
   ERROR = null; DETAIL = null; LAST_FOLDER = "skipped"; READ_ONLY = false; RETRIES = 0; PRESENCE_DUE = true;
+  MOVES_HANDED = false;
   startTimers();
+  tellMusic();
 }
 
 /** POST /api/sync/enable {folder, scope, private_links}: the first computer makes the folder */
@@ -1436,6 +1563,7 @@ export async function joinApply(data: any): Promise<Record<string, unknown>> {
 /** POST /api/sync/now */
 export async function now(): Promise<Record<string, unknown>> {
   if (!CFG?.enabled) return status();
+  try { MUSIC.flushMoves?.(); } catch { /* none waiting */ }
   if (RUNNING) await RUNNING;
   await runRound("now");
   return status();
@@ -1448,6 +1576,11 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
   const cfg = CFG, me = myId();
   stopTimers();
   if (RUNNING) { try { await RUNNING; } catch { /* done */ } }
+  // this computer's leases go while the folder is still there (at most a few seconds)
+  if (MUSIC.releaseAll) {
+    try { await Promise.race([Promise.resolve(MUSIC.releaseAll()), new Promise((r) => setTimeout(r, IO_TIMEOUT_MS).unref())]); }
+    catch { /* expire on their own */ }
+  }
   if (remove === "all") {
     const m = await D.readManifest(cfg.dir, io());
     if (m.state === "ok" && m.manifest.profile_id !== cfg.profile_id) throw fail("sync_other_profile", 409);
@@ -1461,6 +1594,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
   clearMemory();
   ERROR = null; DETAIL = null; READ_ONLY = false;
   computeState();
+  tellMusic();
   return status();
 }
 
@@ -1521,19 +1655,20 @@ export function resolve(data: any): { left: number } {
 }
 
 /** POST /api/sync/private-links {accept} */
-export function privateLinks(data: any): Record<string, unknown> {
+export async function privateLinks(data: any): Promise<Record<string, unknown>> {
   if (CFG) { CFG.private_links = data?.accept === true ? "accepted" : "declined"; saveConfig(); markDirty(); }
   return status();
 }
 
 /** POST /api/sync/new-computer {is_new} */
-export function newComputer(data: any): Record<string, unknown> {
+export async function newComputer(data: any): Promise<Record<string, unknown>> {
   if (data?.is_new === true) store.newMachineId();
   else store.keepMachineId();
   const me = machineInfo();
   if (CFG && me) { CFG.machine_id = me.id; saveConfig(); }
   ERROR = null;
   PRESENCE_DUE = true;
+  tellMusic();
   pull("new_computer");
   return status();
 }

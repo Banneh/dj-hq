@@ -53,15 +53,22 @@ export type PickKind = "pn_app" | "mik_app" | "mik_db" | "rb_xml" | "config" | "
 const PICK_KINDS: PickKind[] = ["pn_app", "mik_app", "mik_db", "rb_xml"];
 
 /** An error as JSON: the message, plus its stable code (and vars) when it has one; an error that
- *  carries `body` (an object) adds its fields at the top (sync_locked: machine_name, op, since). */
-const errBody = (e: any) => ({
-  ...(e?.body && typeof e.body === "object" && !Array.isArray(e.body) ? e.body : {}),
-  error: String(e?.message || e),
-  ...(typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? { code: e.code }
-      : String(e?.message || e) === core.SC_CAPTCHA ? { code: "sc_captcha" } : {}),
-  ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}) });
-/** the HTTP status of an error: its own `status` (400–599: sync_locked is 423), else 500 */
-const errStatus = (e: any): number => Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
+ *  carries `body` (an object) adds its fields at the top. A file operation another computer's
+ *  lease blocks (cloud sync) is {error: "sync_locked", machine_name, op, since} (+ code, vars). */
+const errBody = (e: any) => {
+  const vars = e?.vars && typeof e.vars === "object" ? e.vars : null;
+  const locked = e?.code === "sync_locked";
+  return {
+    ...(locked ? { machine_name: vars?.machine_name ?? "", op: vars?.op ?? "", since: vars?.since ?? 0 } : {}),
+    ...(e?.body && typeof e.body === "object" && !Array.isArray(e.body) ? e.body : {}),
+    error: locked ? "sync_locked" : String(e?.message || e),
+    ...(typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? { code: e.code }
+        : String(e?.message || e) === core.SC_CAPTCHA ? { code: "sc_captcha" } : {}),
+    ...(vars ? { vars } : {}) };
+};
+/** the HTTP status of an error: its own `status` (400–599), else 423 for sync_locked, else 500 */
+const errStatus = (e: any): number => Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status
+  : e?.code === "sync_locked" ? 423 : 500;
 /** the sync routes' errors (docs/cloud-sync-api.md): {error: <code>, code, vars?, message} */
 const syncErrBody = (e: any) => {
   const code = typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? e.code : "sync_failed";
@@ -268,7 +275,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           body, { "Cache-Control": "no-store" });
         if (m) return send(404, "text/plain", "not found");
       }
-      if (req.url === "/api/sync/status") return json(sync.status());
+      if (req.url === "/api/sync/status") return void sync.status().then(json, (e) => json(syncErrBody(e), errStatus(e)));
       if (req.url === "/api/sync/conflicts") return json(sync.conflicts());
       if (req.url === "/api/do-all/status") return json(pipeline.status());   // never builds the view
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
@@ -385,7 +392,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         }
         if ((req.url || "").startsWith("/api/sc/")) return void scRoute(req.url!.slice(8), data).then(json, (e) => json(errBody(e), 500));
         if ((req.url || "").startsWith("/api/sync/")) switch (req.url) {
-          case "/api/sync/status":           return syncRoute(async () => sync.status());
+          case "/api/sync/status":           return syncRoute(() => sync.status());
           case "/api/sync/detect":           return syncRoute(() => sync.detect());
           case "/api/sync/check":            return syncRoute(() => sync.check(data));
           case "/api/sync/enable":           return syncRoute(() => sync.enable(data));
@@ -396,8 +403,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sync/disable":          return syncRoute(() => sync.disable(data));
           case "/api/sync/conflicts":        return syncRoute(async () => sync.conflicts());
           case "/api/sync/conflicts/resolve": return syncRoute(async () => sync.resolve(data));
-          case "/api/sync/private-links":    return syncRoute(async () => sync.privateLinks(data));
-          case "/api/sync/new-computer":     return syncRoute(async () => sync.newComputer(data));
+          case "/api/sync/private-links":    return syncRoute(() => sync.privateLinks(data));
+          case "/api/sync/new-computer":     return syncRoute(() => sync.newComputer(data));
           case "/api/sync/roots/map":        return syncRoute(async () => { const r = await sync.rootsMap(data); watch.sync(); return r; });
         }
         switch (req.url) {

@@ -18,6 +18,8 @@
  *                          its own move target
  *    machines/<id>         one computer (written only by it): name, OS, version, last seen, where
  *                          it keeps each music folder (and the folder's place in its cloud drive)
+ *    shared/moves          the moves journal: music files renamed, moved or converted in a cloud
+ *                          folder, so the other computers' records follow (one record per entry)
  *  A file is named by a path key "@<root uid>/<rel>" ("/", NFC); this computer finds it by the
  *  folder map and the resolver ladder (resolveKeys), remembering what it found (Aliases).
  *
@@ -33,6 +35,7 @@
  *    what it can't see. */
 import * as path from "path";
 import * as core from "./core";
+import * as crypto from "crypto";
 import type { AppState, Library } from "./core";
 import { isObj, isStr, isNum, relKeyOk, TID, checkEdit, checkFound, checkPlaylist, linkOk, scrubSecrets, isPrivateLink } from "./doccheck";
 export { scrubSecrets, isPrivateLink } from "./doccheck";
@@ -678,6 +681,52 @@ export async function proposeRoot(uid: string, machines: unknown[], cloud: Cloud
   return out;
 }
 
+// ---------------- the moves journal (shared/moves) ----------------
+
+/** One move of a music file (the music side's src/syncfiles.ts MoveEntry): path keys, what it
+ *  was, when (ms), which computer, the file's size after. */
+export type MoveKind = "rename" | "move" | "convert";
+export interface MoveEntry { from: string; to: string; kind: MoveKind; at: number; machine: string; size?: number; }
+export const MOVE_KINDS: readonly MoveKind[] = ["rename", "move", "convert"];
+/** the journal keeps the newest MOVES_MAX entries of the last MOVES_MAX_AGE_MS (syncfiles.appendMoves) */
+export const MOVES_MAX = 500, MOVES_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
+/** An entry as read from the sync folder (nothing there is trusted), else null: syncfiles.cleanMove's
+ *  rules, with file keys as every document has them (no "..", NFC: a key never leaves its folder). */
+export function cleanMoveEntry(e: unknown): MoveEntry | null {
+  if (!isObj(e)) return null;
+  const x = e as Record<string, unknown>;
+  if (!fileKeyOk(x.from) || !fileKeyOk(x.to) || x.from === x.to || !MOVE_KINDS.includes(x.kind as MoveKind)) return null;
+  if (!isNum(x.at) || !isStr(x.machine) || !x.machine || (x.machine as string).length > 64) return null;
+  const size = isNum(x.size) && (x.size as number) >= 0 ? x.size as number : undefined;
+  return { from: x.from as string, to: x.to as string, kind: x.kind as MoveKind, at: x.at as number, machine: x.machine as string,
+           ...(size !== undefined ? { size } : {}) };
+}
+/** what makes an entry itself (syncfiles.moveId) */
+export const moveEntryId = (e: MoveEntry): string => `${e.machine}|${e.at}|${e.from}|${e.to}`;
+/** The journal with `add` appended (syncfiles.appendMoves): oldest first, entries older than
+ *  the age limit and beyond the newest MOVES_MAX dropped, one given twice kept once. */
+export function appendMoveEntries(list: unknown, add: MoveEntry[], o: { now?: number; max?: number; maxAgeMs?: number } = {}): MoveEntry[] {
+  const now = o.now ?? Date.now(), max = o.max ?? MOVES_MAX, age = o.maxAgeMs ?? MOVES_MAX_AGE_MS;
+  const all = [...(Array.isArray(list) ? list : []), ...add].map(cleanMoveEntry).filter((e): e is MoveEntry => !!e && now - e.at <= age);
+  const seen = new Set<string>();
+  const out = all.filter((e) => { const id = moveEntryId(e); if (seen.has(id)) return false; seen.add(id); return true; });
+  out.sort((a, b) => a.at - b.at || (moveEntryId(a) < moveEntryId(b) ? -1 : moveEntryId(a) > moveEntryId(b) ? 1 : 0));
+  return out.slice(Math.max(0, out.length - max));
+}
+/** an entry's record id in the document (the same on every computer) */
+export const moveRecordId = (e: MoveEntry): string => crypto.createHash("sha256").update(moveEntryId(e)).digest("hex").slice(0, 32);
+/** the moves document of a journal: {m: {<record id>: entry}} */
+export function movesDoc(list: MoveEntry[]): { m: Record<string, MoveEntry> } {
+  const m: Record<string, MoveEntry> = {};
+  for (const e of list) m[moveRecordId(e)] = e;
+  return { m };
+}
+/** the entries of a moves document, oldest first (those that aren't one are left out) */
+export function movesList(d: unknown): MoveEntry[] {
+  const m = isObj(d) && isObj((d as any).m) ? (d as any).m as Record<string, unknown> : {};
+  return Object.values(m).map(cleanMoveEntry).filter((e): e is MoveEntry => !!e).sort((a, b) => a.at - b.at);
+}
+
 // ---------------- merge one document ----------------
 
 /** Per computer: records whose remote value couldn't be used here, by key, with what this
@@ -1112,9 +1161,11 @@ export function validateDoc(doc: string, data: unknown): void {
         if (r.grid !== undefined && (!isObj(r.grid) || !(Number(r.grid.bpm) >= 40 && Number(r.grid.bpm) <= 300) || !isNum(r.grid.ms))) throw bad(w + ".grid");
       }
     } else if (kind === "moves") {
+      // the form only: an entry that isn't one (cleanMoveEntry) is left out when the journal is
+      // read and dropped when it is written again, never a reason to refuse the others
       if (d.m !== undefined && !isObj(d.m)) throw bad("m");
       for (const [id, e] of Object.entries((d.m || {}) as Record<string, any>))
-        if (!/^[a-z0-9-]{1,80}$/.test(id) || !isObj(e) || !fileKeyOk(e.from) || !fileKeyOk(e.to) || !isNum(e.at) || !isStr(e.machine) || e.machine.length > 64) throw bad("m." + id);
+        if (!/^[a-z0-9-]{1,80}$/.test(id) || !isObj(e)) throw bad("m." + id);
     } else if (kind === "machine") {
       if (!isStr(d.name) || d.name.length > 255 || !isStr(d.platform) || d.platform.length > 32) throw bad("name");
       if (d.roots !== undefined) {
