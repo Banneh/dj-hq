@@ -329,13 +329,9 @@ function newComputerPending(): boolean {
   try { return !!store.machineInfo().changed; } catch { return false; }
 }
 const myId = (): string => machineInfo()?.id || "";
-const keysV2Capable = () => typeof (core as any).migrateKeyPrefs === "function";
-function keysLocal(prefs: Record<string, unknown>): number | null {
-  const f = S.keysFormat(prefs.keys);
-  if (f !== null) return f;
-  const empty = !isObj(prefs.keys) || !Object.keys(prefs.keys).length;
-  return empty && keysV2Capable() ? S.KEYS_FORMAT : null;
-}
+/** the format of this computer's set of shortcuts (core.migrateKeyPrefs made it format 2 at start;
+ *  null: no set yet, or one without "$v", which applyDoc makes format 2 as a shared key goes in) */
+const keysLocal = (prefs: Record<string, unknown>): number | null => S.keysFormat(prefs.keys);
 const writerPlatform = (id: string): string | null =>
   MACHINES.get(id)?.data.platform || (id && id === myId() ? PLATFORM : null);
 const machineName = (id: string): string | null => id === myId() ? hostName() : MACHINES.get(id)?.data.name || null;
@@ -466,7 +462,10 @@ interface Remote {
   kind: "ok" | "absent" | "base" | "skip";
   env: D.Envelope | null;
   data: Record<string, unknown> | null;
+  /** its shortcuts can be read here (false: a newer format, or a writer not known yet) */
   keysOk: boolean;
+  /** its shortcuts wait for the writer's machine document (the document waits with them) */
+  keysWait?: boolean;
   why?: string;
 }
 interface Copy { file: string; doc: string; env: D.Envelope; data: Record<string, unknown>; own: boolean; }
@@ -479,9 +478,9 @@ async function readRemote(dir: string, doc: string, now: number): Promise<Remote
     try { S.validateDoc(doc, r.env.data); }
     catch (e: any) { note(`${doc} is damaged (${e?.vars?.what || "invalid"}): not merged`); return skip("sync_invalid"); }
     mem.trouble_since = null;
-    let data = r.env.data as Record<string, unknown>, keysOk = true;
-    if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; }
-    return { doc, kind: "ok", env: r.env, data, keysOk };
+    let data = r.env.data as Record<string, unknown>, keysOk = true, keysWait = false;
+    if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; keysWait = !!n.wait; }
+    return { doc, kind: "ok", env: r.env, data, keysOk, ...(keysWait ? { keysWait } : {}) };
   }
   if (r.state === "missing" && !mem.hist.length) return { doc, kind: "absent", env: null, data: null, keysOk: true };
   if (r.state === "newer") return skip("newer");
@@ -864,7 +863,9 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   const stateDoc = (doc: string) => {
     const rm = remotes.get(doc);
     if (!rm || rm.kind === "skip") return;
-    if (rm.kind === "ok" && rm.keysOk === false && D.docKind(doc) === "settings") { waiting.push(doc + ":writer"); return; }
+    // a set of shortcuts without "$v" whose writer isn't known yet: the document waits (never guessed);
+    // a newer format's set doesn't: the rest merges, the set passes through (reconcileDoc)
+    if (rm.kind === "ok" && rm.keysWait && D.docKind(doc) === "settings") { waiting.push(doc + ":writer"); return; }
     const mem = memOf(doc);
     const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
     // conflict copies first: what they say comes in as this computer's own change, then goes out
@@ -975,7 +976,7 @@ async function writeMachine(dir: string, id: string, published: boolean): Promis
   if (isObj(REMOTE_COLL?.roots)) for (const u of Object.keys(REMOTE_COLL!.roots)) if (isUid(u)) known.add(u);
   const settings: any = core.STATE.settings || {};
   const data = S.encodeMachine(core.STATE, { name: hostName(), platform: PLATFORM, app_version: APP_VERSION, known: [...known].sort(), cloud: CLOUD,
-    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: keysV2Capable(), addons: addonStore.stores().length > 0 } });
+    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: true, addons: addonStore.stores().length > 0 } });
   const sig = canonical({ ...data, last_seen: undefined });
   if (!PRESENCE_DUE && !published && sig === MACHINE_WRITTEN && MACHINES.has(id)) return;
   const doc = D.machineDoc(id);

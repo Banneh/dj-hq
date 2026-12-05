@@ -384,43 +384,58 @@ async function main() {
     assert.ok(kept.length >= 1, "a merged copy in sync-conflicts/");
   });
 
-  await step("shortcuts: \"Mod\" in the folder, each computer's own modifier, a set without \"$v\" read with its writer's platform", async () => {
+  await step("shortcuts: format 2 (\"Mod\") in the folder and on every computer, a set without \"$v\" read with its writer's platform", async () => {
+    // a set saved before formats (no "$v": this computer's physical modifiers) goes out as format 2
     await api("A", "/api/prefs", { keys: { "cue.loop": PRIM + "+KeyL" } });
-    await settle("B has A's shortcut", async () => ((await prefs("B")).keys || {})["cue.loop"] === PRIM + "+KeyL");
+    await settle("B has A's shortcut", async () => ((await prefs("B")).keys || {})["cue.loop"] === "Mod+KeyL");
     const env = await readFolderDoc("A", "shared/settings");
     assert.deepStrictEqual(env.data.prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" });
-    // a Windows computer of an older DJ HQ (no "$v": its physical modifiers) writes the set
+    assert.strictEqual((await prefs("B")).keys.$v, 2, "B keeps format 2");
+    // a computer of an older DJ HQ on ANOTHER system than this one writes its physical modifiers
+    // (no "$v"): read with ITS platform. Read with this computer's, its primary modifier would
+    // stay a plain Ctrl or Meta.
+    const other = process.platform === "darwin" ? { platform: "win32", prim: "Ctrl" } : { platform: "darwin", prim: "Meta" };
     const C = "c0c0c0c0-0000-4000-8000-00000000000c", DD = "d0d0d0d0-0000-4000-8000-00000000000d";
     const machine = (id, name, platform) => {
       const e = D.makeEnvelope("machines/" + id, { name, platform, app_version: "3.0.0", last_seen: new Date().toISOString(), roots: {}, capabilities: {} }, { rev: 1, writer: id });
       cloud.put(rel("machines", id + ".json"), D.envelopeText(e));
     };
-    const settingsBy = async (writer, keys) => {
+    const settingsBy = async (writer, keys, extra = {}) => {
       const cur = await readFolderDoc("A", "shared/settings");
       const data = JSON.parse(JSON.stringify(cur.data));
-      data.prefs = { ...(data.prefs || {}), keys };
+      data.prefs = { ...(data.prefs || {}), ...extra, keys };
       const e = D.makeEnvelope("shared/settings", data, { rev: cur.rev + 1, writer, parents: D.parentsOf(cur) });
       cloud.put(rel("shared", "settings.json"), D.envelopeText(e));
     };
-    machine(C, "Win-C", "win32");
-    await settle("C's machine document", async () => (await status("A")).machines.some((m) => m.name === "Win-C") && (await status("B")).machines.some((m) => m.name === "Win-C"));
-    await settingsBy(C, { "cue.loop": "Ctrl+KeyK" });
-    const want = S.comboFromShared("Mod+KeyK", process.platform);
-    await settle("C's set on both", async () => ((await prefs("A")).keys || {})["cue.loop"] === want && ((await prefs("B")).keys || {})["cue.loop"] === want);
+    const loopOn = async (n) => ((await prefs(n)).keys || {})["cue.loop"];
+    machine(C, "Old-C", other.platform);
+    await settle("C's machine document", async () => (await status("A")).machines.some((m) => m.name === "Old-C") && (await status("B")).machines.some((m) => m.name === "Old-C"));
+    await settingsBy(C, { "cue.loop": other.prim + "+KeyK" });
+    await settle("C's set on both, as format 2", async () => await loopOn("A") === "Mod+KeyK" && await loopOn("B") === "Mod+KeyK");
     // a format-2 set from C: "Mod" as it is
     await settingsBy(C, { $v: 2, "cue.loop": "Mod+Shift+KeyJ" });
-    const want2 = S.comboFromShared("Mod+Shift+KeyJ", process.platform);
-    await settle("C's format-2 set on both", async () => ((await prefs("A")).keys || {})["cue.loop"] === want2 && ((await prefs("B")).keys || {})["cue.loop"] === want2);
+    await settle("C's format-2 set on both", async () => await loopOn("A") === "Mod+Shift+KeyJ" && await loopOn("B") === "Mod+Shift+KeyJ");
     // a set without "$v" from a computer nobody knows the platform of: waits, never guessed
-    await settingsBy(DD, { "cue.loop": "Ctrl+KeyM" });
+    await settingsBy(DD, { "cue.loop": other.prim + "+KeyM" });
     await waitFor("both read D's version", async () => (await status("A")).waiting.some((w) => w === "shared/settings:writer")
       && (await status("B")).waiting.some((w) => w === "shared/settings:writer"), 15000);
     await sleep(1200);
-    assert.strictEqual(((await prefs("A")).keys || {})["cue.loop"], want2, "not read with A's platform");
-    assert.strictEqual(((await prefs("B")).keys || {})["cue.loop"], want2);
-    machine(DD, "Linux-D", "linux");
-    const want3 = S.comboFromShared("Mod+KeyM", process.platform);
-    await settle("D's set with D's platform", async () => ((await prefs("A")).keys || {})["cue.loop"] === want3 && ((await prefs("B")).keys || {})["cue.loop"] === want3);
+    assert.strictEqual(await loopOn("A"), "Mod+Shift+KeyJ", "not read with A's platform");
+    assert.strictEqual(await loopOn("B"), "Mod+Shift+KeyJ");
+    machine(DD, "Old-D", other.platform);
+    await settle("D's set with D's platform", async () => await loopOn("A") === "Mod+KeyM" && await loopOn("B") === "Mod+KeyM");
+    // a newer DJ HQ's set ("$v": 3): passes through untouched, the rest of the document still comes in
+    const theme = (await prefs("A")).theme === "dark" ? "light" : "dark";
+    await settingsBy(C, { $v: 3, "cue.loop": "Hyper+KeyL" }, { theme });
+    await settle("the theme comes in, the newer set doesn't", async () => (await prefs("A")).theme === theme && (await prefs("B")).theme === theme);
+    assert.strictEqual(await loopOn("A"), "Mod+KeyM");
+    assert.strictEqual(await loopOn("B"), "Mod+KeyM");
+    assert.ok(!(await status("A")).waiting.some((w) => w.startsWith("shared/settings")), "nothing waits for a newer set");
+    await sleep(1500);
+    assert.deepStrictEqual((await readFolderDoc("A", "shared/settings")).data.prefs.keys, { $v: 3, "cue.loop": "Hyper+KeyL" }, "never overwritten");
+    // and back to format 2 for the steps after this one
+    await settingsBy(C, { $v: 2, "cue.loop": "Mod+KeyL" });
+    await settle("format 2 again", async () => await loopOn("A") === "Mod+KeyL" && await loopOn("B") === "Mod+KeyL");
   });
 
   await step("cut-off files, iCloud stubs and reads that never end: \"not here yet\", never deleted", async () => {

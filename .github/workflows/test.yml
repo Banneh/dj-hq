@@ -36,6 +36,9 @@ jobs:
 
       - run: npm run test:match
 
+      # shortcuts with Mod (src/shortcuts.ts, web/shortcuts.js) on every system's keyboard
+      - run: npm run test:shortcuts
+
       - run: npm run test:sync
 
       # two headless DJ HQs syncing through a pretend cloud drive (scripts/lib/fake-cloud.js)

@@ -403,16 +403,17 @@ test("path keys: Windows and POSIX, case, NFD in, NFC out, nothing climbs out", 
   for (const bad of [`@${R1}/../x.mp3`, `@${R1}/a/../../x`, `@${R1}//x`, `@${R1}/./x`, `@${R1}/C:/x`, `@${R1}/a\\b`, "/etc/passwd", "@r1/x.mp3", `@${R1}/Bjo\u0308rk.wav`])
     assert.strictEqual(S.parsePathKey(bad), null, bad);
 });
-test("shortcuts: the primary modifier as Mod; a key a keyboard can't press is not applied", () => {
-  assert.strictEqual(S.comboToShared("Alt+Shift+Meta+KeyL", "darwin"), "Mod+Alt+Shift+KeyL");
-  assert.strictEqual(S.comboToShared("Ctrl+Alt+KeyL", "win32"), "Mod+Alt+KeyL");
-  assert.strictEqual(S.comboFromShared("Mod+Alt+Shift+KeyL", "win32"), "Ctrl+Alt+Shift+KeyL");
-  assert.strictEqual(S.comboFromShared("Mod+Alt+Shift+KeyL", "darwin"), "Alt+Shift+Meta+KeyL");
-  assert.strictEqual(S.comboToShared("Ctrl+Meta+KeyP", "darwin"), "Mod+Ctrl+KeyP");
-  assert.strictEqual(S.comboFromShared("Mod+Ctrl+KeyP", "linux"), null, "a Mac's Control as a key of its own");
-  assert.strictEqual(S.comboFromShared(S.comboToShared("Ctrl+Meta+KeyP", "win32"), "darwin"), null, "the Windows key");
-  assert.strictEqual(S.comboFromShared(S.comboToShared("Ctrl+Alt", "linux"), "darwin"), "Alt+Meta", "a delete modifier");
-  assert.strictEqual(S.comboToShared("<img src=x>", "darwin"), null);
+test("shortcuts: the documents carry src/shortcuts.ts's format 2 (Mod), never a key of another shape", () => {
+  // the engine reuses src/shortcuts.ts: Mod is the primary modifier of the computer that pressed the key
+  assert.strictEqual(S.neutralCombo("Alt+Shift+Meta+KeyL", "darwin"), "Mod+Alt+Shift+KeyL");
+  assert.strictEqual(S.neutralCombo("Ctrl+Alt+KeyL", "win32"), "Mod+Alt+KeyL");
+  assert.strictEqual(S.neutralCombo("Ctrl+Meta+KeyP", "darwin"), "Mod+Ctrl+KeyP", "a Mac's Control as a key of its own");
+  assert.strictEqual(S.neutralCombo("Ctrl+Meta+KeyP", "win32"), "Mod+Meta+KeyP", "the Windows key");
+  assert.strictEqual(S.neutralCombo("Ctrl+Alt", "linux"), "Mod+Alt", "a delete modifier");
+  assert.strictEqual(S.KEYS_V, "$v");
+  assert.strictEqual(S.KEYS_FORMAT, 2);
+  for (const ok of ["Mod+KeyL", "Mod+Ctrl+KeyP", "Alt", "Mod+Alt", "Digit1"]) assert.ok(S.sharedKeyOk(ok), ok);
+  for (const bad of ["<img src=x>", "Mod+Mod+KeyL", "", "Hyper+KeyL", 7, null, "Mod+" + "K".repeat(90)]) assert.ok(!S.sharedKeyOk(bad), String(bad));
 });
 
 const listOf = (files) => (r) => files[r.uid] || [];
@@ -617,7 +618,7 @@ test("codec: a second computer with another layout gets every mark on its own fi
   const st = B.st;
   assert.deepStrictEqual(st.libraries.map((l) => [l.uid, l.playlist.title]), [[L1, "one"], [L2, "two"]]);
   assert.strictEqual(st.libraries[1].url, "https://soundcloud.com/dj/sets/two");
-  assert.deepStrictEqual([st.device, B.prefs.lang, B.prefs.theme, B.prefs.keys["cue.loop"], B.prefs.newsSeen], ["cdj-3000", "pl", "dark", "Ctrl+KeyL", "3.7.0"]);
+  assert.deepStrictEqual([st.device, B.prefs.lang, B.prefs.theme, B.prefs.keys["cue.loop"], B.prefs.newsSeen], ["cdj-3000", "pl", "dark", "Mod+KeyL", "3.7.0"]);
   assert.deepStrictEqual([st.settings.auto_move, st.settings.key_format, st.settings.rekordbox], [true, "camelot", { on: false }]);
   assert.strictEqual(st.assigned["1"], "C:\\Users\\b\\Muzyka\\Artist - Track.wav");
   assert.deepStrictEqual([st.by_hand["1"], st.assigned["2"], st.overrides["2"]], [true, "", "have"]);
@@ -685,18 +686,19 @@ test("codec: a folder mapped later brings its marks; a computer never deletes wh
   syncRound(B, folder);
   assert.ok(!B.st.cues["C:\\Users\\b\\Muzyka\\other song.mp3"]);
 });
-test("codec: a shortcut a keyboard can't press is carried, not overwritten, until changed there", () => {
+test("codec: a shortcut goes to every computer as the documents hold it (format 2; the page reads Mod as that computer's key)", () => {
   const { A, B, folder } = joined();
-  B.prefs.keys["play.toggle"] = "Ctrl+Meta+KeyP";
+  assert.deepStrictEqual(B.prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" }, "B had no set: it starts format 2");
+  B.prefs.keys["play.toggle"] = "Mod+Meta+KeyP";   // Ctrl+Windows+P on B
   syncRound(B, folder);
   assert.strictEqual(folder.get(DOC.settings).prefs.keys["play.toggle"], "Mod+Meta+KeyP");
   const ra = syncRound(A, folder);
-  assert.deepStrictEqual([A.prefs.keys["play.toggle"], ra.published, ra.refused.length > 0], [undefined, [], true]);
-  assert.deepStrictEqual(syncRound(A, folder).published, []);
-  A.prefs.keys["play.toggle"] = "Meta+KeyO";
+  assert.deepStrictEqual([A.prefs.keys["play.toggle"], A.prefs.keys.$v, ra.published, ra.refused.filter((x) => x.startsWith(DOC.settings))], ["Mod+Meta+KeyP", 2, [], []]);
+  assert.strictEqual(A.prefs.keys["cue.loop"], "Mod+KeyL", "A's set saved before formats (Meta+KeyL) was made format 2 with A's platform");
+  A.prefs.keys["play.toggle"] = "Mod+KeyO";
   assert.deepStrictEqual(syncRound(A, folder).published, [DOC.settings]);
   syncRound(B, folder);
-  assert.strictEqual(B.prefs.keys["play.toggle"], "Ctrl+KeyO");
+  assert.strictEqual(B.prefs.keys["play.toggle"], "Mod+KeyO");
 });
 test("codec: a newer DJ HQ's values and keys pass through an older one untouched", () => {
   const { A, folder } = joined();
@@ -831,7 +833,7 @@ test("shortcut sets: \"$v\" says the format; a set without it is read with its w
   assert.throws(() => S.validateDoc(DOC.settings, doc({ $v: 0 })), (e) => e.code === "sync_invalid");
   assert.throws(() => S.validateDoc(DOC.settings, doc({ $v: "2" })), (e) => e.code === "sync_invalid");
 });
-test("shortcut sets: a DJ HQ that keeps \"Mod\" stores the document's set as it is; one that doesn't converts it", () => {
+test("shortcut sets: format 2 here takes the document's keys as they are; a set without \"$v\" is made format 2 with this platform", () => {
   const st = core.withDefaults({});
   const ctx = { platform: "linux", roots: [], aliases: new S.Aliases("linux"), includePrivateLinks: false, info: () => null };
   const remoteOf = (local) => { const r = clone(local); r.prefs.keys = { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" }; return r; };
@@ -844,18 +846,25 @@ test("shortcut sets: a DJ HQ that keeps \"Mod\" stores the document's set as it 
     env: { ...ctx, resolved: new Map(), origins: e2.origins, keysLocal: 2, keysOk: true } });
   assert.deepStrictEqual(r2.apply.prefs.keys, { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" });
   assert.strictEqual(r2.publish, null);
-  // an empty set of a DJ HQ that keeps format 2 starts format 2
+  // no set yet: it starts format 2
   const r0 = S.reconcileDoc({ doc: DOC.settings, st, prefs: {}, base: { prefs: {} }, local: { prefs: {} }, remote: remoteOf({ prefs: {} }),
-    env: { ...ctx, resolved: new Map(), keysLocal: 2, keysOk: true } });
+    env: { ...ctx, resolved: new Map(), keysLocal: null, keysOk: true } });
   assert.deepStrictEqual(r0.apply.prefs.keys, { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" });
-  // format 1 here (physical modifiers, no "$v")
-  const p1 = { keys: { "cue.loop": "Ctrl+KeyL" } };
+  // a set without "$v" here (saved before Mod, not rewritten at start): read as THIS platform
+  // pressed it (shortcuts.migrateKeys), the shared keys go in as they are
+  const p1 = { keys: { "cue.loop": "Ctrl+KeyL", "cue.tap": "Ctrl+Alt+KeyT" } };
   const e1 = S.encodeAll(st, p1, ctx);
-  assert.deepStrictEqual(e1.docs.get(DOC.settings).prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL" }, "the documents hold format 2");
+  assert.deepStrictEqual(e1.docs.get(DOC.settings).prefs.keys, { $v: 2, "cue.loop": "Mod+KeyL", "cue.tap": "Mod+Alt+KeyT" }, "the documents hold format 2");
   const l1 = e1.docs.get(DOC.settings);
-  const r1 = S.reconcileDoc({ doc: DOC.settings, st, prefs: p1, base: clone(l1), local: clone(l1), remote: remoteOf(l1),
+  const rem1 = clone(l1); rem1.prefs.keys = { ...l1.prefs.keys, "cue.loop": "Mod+Shift+KeyJ", "play.toggle": "Mod+KeyP" };
+  const r1 = S.reconcileDoc({ doc: DOC.settings, st, prefs: p1, base: clone(l1), local: clone(l1), remote: rem1,
     env: { ...ctx, resolved: new Map(), origins: e1.origins, keysLocal: null, keysOk: true } });
-  assert.deepStrictEqual(r1.apply.prefs.keys, { "cue.loop": "Ctrl+Shift+KeyJ", "play.toggle": "Ctrl+KeyP" });
+  assert.deepStrictEqual(r1.apply.prefs.keys, { $v: 2, "cue.loop": "Mod+Shift+KeyJ", "cue.tap": "Mod+Alt+KeyT", "play.toggle": "Mod+KeyP" });
+  // a set of a newer format here (a newer DJ HQ wrote it): no shared key goes into it
+  const p3 = { keys: { $v: 3, "cue.loop": "Hyper+KeyL" } };
+  const r3 = S.reconcileDoc({ doc: DOC.settings, st, prefs: p3, base: clone(l2), local: clone(l2), remote: remoteOf(l2),
+    env: { ...ctx, resolved: new Map(), origins: e2.origins, keysLocal: 3, keysOk: true } });
+  assert.ok(!r3.apply.prefs || r3.apply.prefs.keys === undefined, JSON.stringify(r3.apply.prefs));
   // the document's shortcuts can't be read yet (keys_ok false): none applied, none lost
   const rw = S.reconcileDoc({ doc: DOC.settings, st, prefs: p1, base: clone(l1), local: clone(l1), remote: remoteOf(l1),
     env: { ...ctx, resolved: new Map(), origins: e1.origins, keysLocal: null, keysOk: false } });

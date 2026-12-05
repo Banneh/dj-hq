@@ -39,7 +39,7 @@ import * as crypto from "crypto";
 import type { AppState, Library } from "./core";
 import { isObj, isStr, isNum, relKeyOk, TID, checkEdit, checkFound, checkPlaylist, linkOk, scrubSecrets, isPrivateLink } from "./doccheck";
 export { scrubSecrets, isPrivateLink } from "./doccheck";
-import { canonical, flatten, unflatten, merge3, sigOf, ABSENT, keyOf } from "./syncmerge";
+import { canonical, flatten, unflatten, merge3, sigOf, ABSENT, keyOf, pathOf } from "./syncmerge";
 import type { Conflict, Flat, FlatKey, MergeResult, Resolution } from "./syncmerge";
 import { DOC, playlistDoc, docKind } from "./syncdir";
 import type { DocKind } from "./syncdir";
@@ -47,6 +47,7 @@ import { cloudRef, proposeRootPath } from "./cloudroots";
 import type { CloudRoot, CloudRef } from "./cloudroots";
 import { isUid, isMachineId } from "./uid";
 import type { SyncFs } from "./syncdir";
+import { KEYS_FORMAT, KEYS_FORMAT_FIELD, migrateKeys, neutralCombo } from "./shortcuts";
 
 // ---------------- paths and path keys ----------------
 
@@ -271,10 +272,14 @@ export function resolveDir(key: string, roots: LocalRoot[], isDir: (abs: string)
 
 // ---------------- keyboard shortcuts ----------------
 
-const MOD_ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
+/* The format is src/shortcuts.ts's (the page's model is web/shortcuts.js): a key is its modifiers in
+ * the order Mod, Ctrl, Alt, Shift, Meta, then KeyboardEvent.code; Mod is the primary modifier (Cmd on
+ * a Mac, Ctrl elsewhere), so one set works on every computer. PREFS.keys["$v"] is the set's format:
+ * 2 = with Mod; no "$v" = format 1 (DJ HQ 3.7 and older), the physical modifiers of the computer
+ * that saved it, which shortcuts.migrateKeys turns into format 2 with THAT computer's platform. */
 const COMBO_RE = /^(?:(?:Ctrl|Alt|Shift|Meta|Mod)\+)*[A-Za-z][A-Za-z0-9]{0,31}$/;
 const MODS_RE = /^(?:Ctrl|Alt|Shift|Meta|Mod)(?:\+(?:Ctrl|Alt|Shift|Meta|Mod))*$/;
-const primary = (platform?: string) => (platform || process.platform) === "darwin" ? "Meta" : "Ctrl";
+/** a stored key's parts, or null when it isn't one (a value from the sync folder is not trusted) */
 function comboParts(c: string): { mods: Set<string>; key: string } | null {
   if (typeof c !== "string" || c.length > 80 || !(COMBO_RE.test(c) || MODS_RE.test(c))) return null;
   const parts = c.split("+"), mods = new Set<string>();
@@ -282,71 +287,33 @@ function comboParts(c: string): { mods: Set<string>; key: string } | null {
   for (const x of parts) if (x === "Ctrl" || x === "Alt" || x === "Shift" || x === "Meta" || x === "Mod") { if (mods.has(x)) return null; mods.add(x); } else key = x;
   return { mods, key };
 }
-/** A shortcut as this computer stores it ('Meta+Alt+KeyL' on a Mac, 'Ctrl+…' elsewhere; a delete
- *  modifier is modifiers only) as the documents keep it: the platform's primary modifier (Cmd on
- *  a Mac, Ctrl elsewhere) written "Mod", first. null: not a shortcut. */
-export function comboToShared(c: string, platform?: string): string | null {
-  const p = comboParts(c);
-  if (!p || p.mods.has("Mod")) return null;
-  const prim = primary(platform), mods: string[] = [];
-  if (p.mods.has(prim)) mods.push("Mod");
-  for (const m of MOD_ORDER) if (m !== prim && p.mods.has(m)) mods.push(m);
-  return [...mods, ...(p.key ? [p.key] : [])].join("+") || null;
-}
-/** A shared shortcut on this computer, or null where its keyboard has no such key: a Mac's
- *  Control as a separate key (Ctrl) is the primary modifier elsewhere, and the Windows / Super
- *  key (Meta) is the primary one on a Mac. For a set of shortcuts this computer keeps in format 1
- *  (its physical modifiers, see KEYS_V). */
-export function comboFromShared(s: string, platform?: string): string | null {
-  const p = comboParts(s);
-  if (!p) return null;
-  const prim = primary(platform);
-  if (p.mods.has(prim)) return null;
-  const mods = new Set([...p.mods].map((m) => m === "Mod" ? prim : m));
-  const out = MOD_ORDER.filter((m) => mods.has(m));
-  return [...out, ...(p.key ? [p.key] : [])].join("+") || null;
-}
+/** a key the documents can carry: a shortcut (or a delete modifier) in format 2 */
+export const sharedKeyOk = (c: unknown): boolean => isStr(c) && comboParts(c as string) !== null;
 
-/** PREFS.keys["$v"]: the format of a set of shortcuts. 2 (DJ HQ with "Mod"): every key written
- *  with "Mod" for the primary modifier, the same set on every computer. No "$v": format 1, the
- *  physical modifiers of the computer that saved it ('Meta+KeyM' was Cmd+M on a Mac).
- *  The documents always hold format 2 and say so ("$v" is a record of prefs.keys). This
- *  computer's own set is written in its own format: a set with "$v" gets the shared keys as
- *  they are (untouched), a set without one gets them as this computer presses them
- *  (comboFromShared), which a DJ HQ with "Mod" turns into format 2 itself at its next start.
- *  A set without "$v" in a document (a writer that kept its physical modifiers) is read with
- *  the platform of the computer that wrote it, never this one's (normalizeKeys). */
-export const KEYS_V = "$v";
-export const KEYS_FORMAT = 2;
+/** PREFS.keys["$v"] (shortcuts.KEYS_FORMAT_FIELD): the documents always hold format 2 and say so
+ *  ("$v" is a record of prefs.keys); this computer's own set is format 2 too (core.migrateKeyPrefs
+ *  at start; a set that came in unmarked later is made format 2 when a key is applied to it). */
+export const KEYS_V = KEYS_FORMAT_FIELD;
+export { KEYS_FORMAT, neutralCombo };
 /** a set's "$v" (0 when it isn't a format number), null when it has none (format 1 or no set) */
 export function keysFormat(keys: unknown): number | null {
   if (!isObj(keys) || !Object.prototype.hasOwnProperty.call(keys, KEYS_V)) return null;
   const v = (keys as any)[KEYS_V];
   return Number.isInteger(v) && v >= 1 ? v : 0;
 }
-/** A key as format 2 writes it when `platform` pressed it: its primary modifier becomes Mod, the
- *  modifiers in the order Mod, Ctrl, Alt, Shift, Meta (a "Mod" already there stays). null: not a key. */
-export function neutralCombo(c: string, platform: string): string | null {
-  const p = comboParts(c);
-  if (!p) return null;
-  const prim = primary(platform), have = new Set([...p.mods].map((m) => m === prim ? "Mod" : m));
-  return [...["Mod", ...MOD_ORDER].filter((m) => have.has(m)), ...(p.key ? [p.key] : [])].join("+") || null;
-}
 /** A settings document's shortcuts as format 2. A set without "$v" was written by a computer
  *  that kept its own physical modifiers: read with that writer's platform (`writerPlatform`,
- *  from its machine document), never this computer's; when that isn't known yet the set is not
- *  applied (`keys_ok` false), and neither is a set of a newer format. Anything else is returned
- *  as it is. */
-export function normalizeKeys(data: Record<string, unknown>, writerPlatform: string | null | undefined): { data: Record<string, unknown>; keys_ok: boolean } {
+ *  from its machine document: the SENDER's, never this computer's); when that isn't known yet
+ *  the set is not applied (`keys_ok` false), and neither is a set of a newer format. Anything
+ *  else is returned as it is. */
+export function normalizeKeys(data: Record<string, unknown>, writerPlatform: string | null | undefined): { data: Record<string, unknown>; keys_ok: boolean; wait?: boolean } {
   const prefs: any = isObj(data.prefs) ? data.prefs : null;
   if (!prefs || !isObj(prefs.keys)) return { data, keys_ok: true };
   const f = keysFormat(prefs.keys);
   if (f !== null) return { data, keys_ok: f === KEYS_FORMAT };   // a newer format is carried, not read
-  if (!writerPlatform) return { data, keys_ok: false };
-  const keys: Record<string, unknown> = { [KEYS_V]: KEYS_FORMAT };
-  for (const [id, c] of Object.entries(prefs.keys as Record<string, unknown>))
-    Object.defineProperty(keys, id, { value: isStr(c) ? neutralCombo(c as string, writerPlatform) ?? c : c, enumerable: true, writable: true, configurable: true });
-  return { data: { ...data, prefs: { ...prefs, keys } }, keys_ok: true };
+  // the writer's machine document isn't here yet (it comes with the next sync of the folder): wait
+  if (!writerPlatform) return { data, keys_ok: false, wait: true };
+  return { data: { ...data, prefs: { ...prefs, keys: migrateKeys(prefs.keys, writerPlatform).keys } }, keys_ok: true };
 }
 
 // ---------------- what is shared ----------------
@@ -493,13 +460,13 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   for (const k of SHARED_PREFS) if (prefs[k] !== undefined) sp[k] = clone(prefs[k]);
   const keys: Record<string, unknown> = {};
   if (isObj(prefs.keys)) {
-    // format 2 (or newer) goes as it is; format 1 with this computer's primary modifier as Mod
+    // format 2 (or newer) goes as it is; format 1 (no "$v": saved before Mod, not rewritten yet)
+    // as shortcuts.migrateKeys rewrites it on this computer: its primary modifier becomes Mod
     const fmt = keysFormat(prefs.keys);
-    for (const [id, c] of Object.entries(prefs.keys as Record<string, unknown>)) {
+    const set = migrateKeys(prefs.keys, ctx.platform || process.platform).keys as Record<string, unknown>;
+    for (const [id, c] of Object.entries(set)) {
       if (id === KEYS_V) continue;
-      const ok = KEY_ID_RE.test(id) && isStr(c) && c;
-      const sh = !ok ? null : fmt !== null ? (comboParts(c as string) ? c as string : null) : comboToShared(c as string, ctx.platform);
-      if (sh) keys[id] = sh; else localOnly++;
+      if (KEY_ID_RE.test(id) && sharedKeyOk(c) && c) keys[id] = c; else localOnly++;
     }
     if (Object.keys(keys).length) keys[KEYS_V] = fmt !== null && fmt >= KEYS_FORMAT ? (prefs.keys as any)[KEYS_V] : KEYS_FORMAT;
   }
@@ -812,8 +779,9 @@ export interface ApplyEnv extends CodecCtx {
   isDir?: (abs: string) => boolean;
   /** the merged data of shared/playlists/<uid>, when it is here and valid (a playlist to add) */
   playlistData?: (uid: string) => Record<string, unknown> | null;
-  /** the format of this computer's set of shortcuts: keysFormat(PREFS.keys), or 2 for an empty
-   *  set of a DJ HQ that keeps format 2; null or absent: format 1, physical modifiers */
+  /** the format of this computer's set of shortcuts: keysFormat(PREFS.keys); null or absent: no
+   *  set yet, or one saved before formats (format 1: made format 2 when a key is applied to it,
+   *  shortcuts.migrateKeys with this platform). A newer format's set takes no shared key. */
   keysLocal?: number | null;
   /** false: the document's shortcuts can't be read yet (normalizeKeys: whose they are isn't
    *  known); they pass through */
@@ -836,10 +804,11 @@ export function applicable(doc: string, st: AppState, p: string[], v: unknown, e
       if (p[0] === "settings" && p.length === 2) return Object.prototype.hasOwnProperty.call(SETTING_OK, p[1]) && SETTING_OK[p[1]](v);
       if (p[0] === "prefs" && p.length === 2) return Object.prototype.hasOwnProperty.call(PREF_OK, p[1]) && PREF_OK[p[1]](v);
       if (p[0] === "prefs" && p[1] === "keys" && p.length === 3) {
-        // the set's format is each computer's own (it writes its set in it); a newer format's keys
-        // and keys whose writer isn't known yet pass through
+        // format 2 everywhere (a set of this computer saved before formats is made format 2 when
+        // a key goes in); a set of a newer DJ HQ here takes none, and keys whose writer isn't
+        // known yet pass through
         if (p[2] === KEYS_V || !KEY_ID_RE.test(p[2]) || !isStr(v) || env.keysOk === false) return false;
-        return (env.keysLocal ?? 0) >= KEYS_FORMAT ? (env.keysLocal === KEYS_FORMAT && comboParts(v as string) !== null) : comboFromShared(v as string, env.platform) !== null;
+        return (env.keysLocal ?? KEYS_FORMAT) === KEYS_FORMAT && sharedKeyOk(v);
       }
       return false;
     case "collection":
@@ -908,9 +877,14 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
     return env.origins?.get(key as string) ?? env.aliases.get(key as string) ?? resolvedPath(env, key) ?? keyPath(key as string, env.roots, env.platform);
   };
   const settingsObj = (): any => st.settings || (st.settings = {});
+  /** this computer's set as format 2 (a set saved before formats as shortcuts.migrateKeys
+   *  rewrites it here), the shared keys go in as they are */
   const keysPatch = (): Record<string, unknown> => {
     if (!res.prefs) res.prefs = {};
-    if (!isObj(res.prefs.keys)) res.prefs.keys = { ...(isObj(prefs.keys) ? prefs.keys as object : {}) };
+    if (!isObj(res.prefs.keys)) {
+      const set = migrateKeys(isObj(prefs.keys) ? { ...(prefs.keys as object) } : {}, env.platform || process.platform).keys as Record<string, unknown>;
+      res.prefs.keys = set;
+    }
     return res.prefs.keys as Record<string, unknown>;
   };
 
@@ -929,14 +903,12 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           res.prefs[p[1]] = c.has ? clone(c.value) : undefined;
           ok(c);
         } else if (p[0] === "prefs" && p[1] === "keys" && p.length === 3 && p[2] !== KEYS_V && KEY_ID_RE.test(p[2])) {
-          // into this computer's set in its own format: format 2 keeps the shared key untouched
-          // (an empty set of a DJ HQ with "Mod" starts as format 2: env.keysLocal)
+          // into this computer's set (format 2, keysPatch) as the documents have it; nothing (not
+          // even a deletion) from a set that can't be read yet, nor into a newer DJ HQ's set here
+          if (env.keysOk === false || (env.keysLocal ?? KEYS_FORMAT) !== KEYS_FORMAT) { no(c); continue; }
           const kp = keysPatch();
-          const two = (keysFormat(kp) ?? env.keysLocal ?? 0) === KEYS_FORMAT;
-          if (c.has) {
-            if (two && !Object.prototype.hasOwnProperty.call(kp, KEYS_V)) kp[KEYS_V] = KEYS_FORMAT;
-            kp[p[2]] = two ? c.value as string : comboFromShared(c.value as string, env.platform)!;
-          } else delete kp[p[2]];
+          if (c.has) kp[p[2]] = c.value as string;
+          else delete kp[p[2]];
           ok(c);
         } else no(c);
       } else if (kind === "collection") {
@@ -1227,12 +1199,24 @@ export interface ReconcileOut {
  *  `publish` (syncdir.writeDoc) and keeps `base` and `carry` only once that write is checked. */
 export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   const lf = flatDoc(i.doc, i.local || {}), bf = i.base ? flatDoc(i.doc, i.base) : null, rf = i.remote ? flatDoc(i.doc, i.remote) : null;
+  // the document's shortcuts can't be read here (a newer format): this computer neither takes
+  // them nor writes its own into that set (each of its keys passes through as the document has
+  // it), and its base keeps the keys it had, so a set the document has again later merges with
+  // what this computer last agreed to (not with the set it never took)
+  const keysAside = i.env.keysOk === false && docKind(i.doc) === "settings";
+  const isKey = (k: FlatKey) => { const p = pathOf(k); return p[0] === "prefs" && p[1] === "keys"; };
+  if (keysAside) for (const k of [...lf.keys()]) if (isKey(k)) lf.delete(k);
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry: i.carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), i.env, unflatten(merge.local));
+  const base = new Map(merge.base);
+  if (keysAside) {
+    for (const k of [...base.keys()]) if (isKey(k)) base.delete(k);
+    for (const [k, v] of bf || []) if (isKey(k)) base.set(k, v);
+  }
   return {
     merge, apply, carry: nextCarry(lf, merge, apply.refused),
     publish: !rf || merge.toRemote.length ? unflatten(merge.merged) : null,
-    base: unflatten(merge.base), conflicts: merge.conflicts,
+    base: unflatten(base), conflicts: merge.conflicts,
   };
 }
 
