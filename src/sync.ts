@@ -41,7 +41,7 @@ import * as D from "./syncdir";
 import * as S from "./syncdocs";
 import * as C from "./cloudroots";
 import { canonical, sigOf, pathOf } from "./syncmerge";
-import type { Conflict, FlatKey, Resolution } from "./syncmerge";
+import type { Conflict, Flat, FlatKey, Resolution } from "./syncmerge";
 import { isUid, isMachineId } from "./uid";
 import * as addonStore from "./syncaddon";
 
@@ -68,8 +68,13 @@ function readKnobs(): void {
   WATCH_MS = knob("DJHQ_SYNC_WATCH_MS", 1500);
 }
 const BACKUP_KEEP = 5;
-/** versions per document whose base is kept (the lineage a later version may name) */
-const HIST_MAX = 4;
+/** versions per document whose base is kept (the lineage a later version may name): a round that
+ *  writes keeps two (the folder's version it merged and its own), so MAX_PARENTS rounds of writes
+ *  apart still find their common version; the versions other computers say they synced last
+ *  (MachineData.synced) and the newest one another computer wrote are kept on top of these */
+const HIST_MAX = 2 * D.MAX_PARENTS;
+/** at most this many of those (other computers' last synced versions) in a write's parents */
+const ANCHORS_MAX = 4;
 const APP_VERSION: string = (() => { try { return require("../package.json").version || "0"; } catch { return "0"; } })();
 const PLATFORM = process.platform;
 
@@ -92,15 +97,28 @@ interface Config {
   machine_id: string;
   /** the user's one answer for the first merge after joining (documents without a base) */
   bulk: Bulk | null;
+  /** this computer set the folder up ("created") or joined it: a document it never synced that
+   *  is missing is new for the first, not downloaded yet for the second (until shown otherwise) */
+  origin?: "created" | "joined";
   enabled_at: string;
   last_sync: string | null;
   last_backup: number;
 }
-interface HistEntry { vid: string; base: Record<string, unknown>; }
+/** a base kept as its difference from the next newer one: flat records set, and gone */
+interface Patch { s: Record<FlatKey, unknown>; d: FlatKey[]; }
+interface HistEntry {
+  vid: string;
+  /** the version's writer (machine id) */
+  w?: string;
+  /** hist[0]: the base itself; an older entry: its patch from the next newer one's base */
+  base?: Record<string, unknown>;
+  patch?: Patch;
+}
 /** what this computer keeps per document */
 interface DocMem {
-  /** newest first: hist[0].base is the merge base; each entry is the base that goes with one
-   *  version of the folder (by syncdir.versionId), for a later version that names it in its lineage */
+  /** newest first: each entry is the base that goes with one version of the folder (by
+   *  syncdir.versionId), for a later version that names it (lineageBase); a version that names
+   *  none of them is merged two-way (never against this computer's own last write) */
   hist: HistEntry[];
   carry: [FlatKey, string][];
   /** missing or unreadable since (ms): "not here yet" for GRACE_MS, then the base stands in */
@@ -259,14 +277,15 @@ function loadConfig(): Config | null {
   if (!isObj(j) || j.v !== 1 || typeof j.dir !== "string" || typeof j.profile_id !== "string") return null;
   return { v: 1, enabled: !!j.enabled, dir: j.dir, profile_id: j.profile_id, scope: normScope(j.scope), private_links: normLinks(j.private_links),
            synced_before: !!j.synced_before, machine_id: String(j.machine_id || ""), bulk: normBulk(j.bulk, null),
-           enabled_at: String(j.enabled_at || ""), last_sync: typeof j.last_sync === "string" ? j.last_sync : null, last_backup: Number(j.last_backup) || 0 };
+           enabled_at: String(j.enabled_at || ""), last_sync: typeof j.last_sync === "string" ? j.last_sync : null, last_backup: Number(j.last_backup) || 0,
+           ...(j.origin === "created" || j.origin === "joined" ? { origin: j.origin } : {}) };
 }
 function memOf(doc: string): DocMem {
   let m = MEM.get(doc);
   if (!m) {
     const j = readJson(docMemFile(doc));
     m = isObj(j) && Array.isArray(j.hist)
-      ? { hist: j.hist.filter((h: any) => isObj(h) && typeof h.vid === "string" && isObj(h.base)).slice(0, HIST_MAX),
+      ? { hist: loadHist(doc, j.hist),
           carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null,
           ...(isObj(j.seen) ? { seen: Object.fromEntries(Object.entries(j.seen).filter(([, v]: [string, any]) =>
             Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}) }
@@ -275,7 +294,43 @@ function memOf(doc: string): DocMem {
   }
   return m;
 }
-function saveMem(doc: string): void { const m = MEM.get(doc); if (m) writeJson(docMemFile(doc), m); }
+/** the kept bases as read from the file: the newest whole, the older ones as patches (a file
+ *  of an earlier build has every base whole: they become patches); a broken chain ends there */
+function loadHist(doc: string, list: unknown[]): HistEntry[] {
+  const out: HistEntry[] = [];
+  let prev: Flat | null = null;
+  for (const h of list) {
+    if (!isObj(h) || typeof h.vid !== "string" || (h.w !== undefined && typeof h.w !== "string")) break;
+    const w = typeof h.w === "string" ? { w: h.w } : {};
+    if (!out.length) {
+      if (!isObj(h.base)) break;
+      out.push({ vid: h.vid, ...w, base: h.base });
+      prev = S.flatDoc(doc, h.base);
+    } else if (isObj(h.base)) {
+      // an earlier build's whole base: its patch from the newer one
+      const f = S.flatDoc(doc, h.base);
+      out.push({ vid: h.vid, ...w, patch: diffFlat(prev!, f) });
+      prev = f;
+    } else if (isObj(h.patch) && isObj(h.patch.s) && Array.isArray(h.patch.d) && h.patch.d.every((k: unknown) => typeof k === "string")) {
+      const patch: Patch = { s: h.patch.s, d: h.patch.d };
+      out.push({ vid: h.vid, ...w, patch });
+      if (prev) applyPatch(prev, patch);
+    } else break;
+    if (out.length >= HIST_MAX + ANCHORS_MAX + 1) break;
+  }
+  return out;
+}
+const MEM_SAVED = new Map<string, string>();
+function saveMem(doc: string): void {
+  const m = MEM.get(doc);
+  if (!m) return;
+  const text = JSON.stringify(m);
+  const sig = crypto.createHash("sha1").update(text).digest("base64");
+  if (MEM_SAVED.get(doc) === sig && fs.existsSync(docMemFile(doc))) return;
+  fs.mkdirSync(docsDir(), { recursive: true });
+  core.writeFileAtomic(docMemFile(doc), text);
+  MEM_SAVED.set(doc, sig);
+}
 const SEEN_MAX = 2000;
 const valueHash = (sig: string) => crypto.createHash("sha1").update(sig).digest("base64").slice(0, 12);
 /** a round's merge of a document: note when this computer's values that differ from the
@@ -317,6 +372,7 @@ function saveMoves(): void { writeJson(movesFile(), MOVES); }
 /** forget everything synced (another profile, sync switched off): the next merge starts anew */
 function clearMemory(): void {
   MEM.clear();
+  MEM_SAVED.clear();
   try { fs.rmSync(docsDir(), { recursive: true, force: true }); } catch { /* gone */ }
   QUEUE = { v: 1, items: [], resolutions: [] };
   try { fs.rmSync(queueFile(), { force: true }); } catch { /* gone */ }
@@ -467,23 +523,95 @@ function withQueue(doc: string, base: Record<string, unknown>): Record<string, u
   return S.unflatten(f);
 }
 /** The base for merging a version of the folder: the newest version of its lineage (its own
- *  versionId, then its parents) that this computer synced; undefined when none is known. */
+ *  versionId, then its parents) that this computer synced; undefined when none is known (the
+ *  merge is then two-way: a record only one side has is kept, differing values are asked). */
 function lineageBase(doc: string, mem: DocMem, env: D.Envelope | null): Record<string, unknown> | undefined {
   if (!env) return undefined;
   for (const vid of [D.versionId(env), ...(env.parents || [])]) {
     const i = mem.hist.findIndex((h) => h.vid === vid);
-    if (i === 0) return mem.hist[0].base;
-    if (i > 0) return withQueue(doc, mem.hist[i].base);
+    if (i === 0) return mem.hist[0].base!;
+    if (i > 0) return withQueue(doc, histBase(doc, mem, i));
   }
   return undefined;
 }
-/** the parents of a write: the folder's version and the conflicted copies merged into it first,
- *  then their own parents */
-function lineageOf(env: D.Envelope | null, copyVids: string[], copyParents: string[]): string[] {
-  return [...new Set([...(env ? [D.versionId(env)] : []), ...copyVids, ...(env?.parents || []), ...copyParents])].slice(0, D.MAX_PARENTS);
+/** the patch that turns base `from` (flat) into base `to` */
+function diffFlat(from: Flat, to: Flat): Patch {
+  const p: Patch = { s: {}, d: [] };
+  for (const [k, v] of to) if (!from.has(k) || canonical(from.get(k)) !== canonical(v)) p.s[k] = v;
+  for (const k of from.keys()) if (!to.has(k)) p.d.push(k);
+  return p;
 }
-function pushHist(mem: DocMem, e: HistEntry): void {
-  mem.hist = [e, ...mem.hist.filter((h) => h.vid !== e.vid)].slice(0, HIST_MAX);
+function applyPatch(f: Flat, p: Patch): Flat {
+  for (const [k, v] of Object.entries(p.s)) f.set(k, v);
+  for (const k of p.d) f.delete(k);
+  return f;
+}
+/** one patch for two in a row (a, then b) */
+function chainPatch(a: Patch, b: Patch): Patch {
+  const s: Record<FlatKey, unknown> = { ...a.s }, d = new Set(a.d);
+  for (const [k, v] of Object.entries(b.s)) { s[k] = v; d.delete(k); }
+  for (const k of b.d) { delete s[k]; d.add(k); }
+  return { s, d: [...d] };
+}
+/** the base kept for hist[i] (its patches put on the newest) */
+function histBase(doc: string, mem: DocMem, i: number): Record<string, unknown> {
+  if (i === 0) return mem.hist[0].base!;
+  const f = S.flatDoc(doc, mem.hist[0].base);
+  for (let j = 1; j <= i; j++) applyPatch(f, mem.hist[j].patch!);
+  return clone(S.unflatten(f));
+}
+/** take hist[i] out (the next older entry's patch then starts from the one before it) */
+function dropHist(doc: string, mem: DocMem, i: number): void {
+  const h = mem.hist;
+  if (i === 0 && h.length > 1) h[1] = { vid: h[1].vid, ...(h[1].w ? { w: h[1].w } : {}), base: histBase(doc, mem, 1) };
+  else if (i > 0 && i + 1 < h.length) h[i + 1] = { ...h[i + 1], patch: chainPatch(h[i].patch!, h[i + 1].patch!) };
+  h.splice(i, 1);
+}
+/** the versions of `doc` other computers say they synced last (their machine documents), newest
+ *  presence first: kept here and named in this computer's writes */
+function othersSynced(doc: string): string[] {
+  const me = myId();
+  return [...MACHINES.entries()].filter(([id]) => id !== me)
+    .sort((a, b) => (a[1].data.last_seen < b[1].data.last_seen ? 1 : a[1].data.last_seen > b[1].data.last_seen ? -1 : 0))
+    .map(([, m]) => S.syncedOf(m.data, doc)).filter((v): v is string => !!v);
+}
+/** what a later version may name that this computer must still find: the versions other
+ *  computers synced last, and the newest version another computer wrote */
+function pinned(doc: string, mem: DocMem): Set<string> {
+  const me = myId();
+  const pins = new Set(othersSynced(doc));
+  const foreign = mem.hist.find((h) => h.w && h.w !== me);
+  if (foreign) pins.add(foreign.vid);
+  return pins;
+}
+function pushHist(doc: string, mem: DocMem, e: { vid: string; base: Record<string, unknown>; w?: string }): void {
+  const old = mem.hist.findIndex((h) => h.vid === e.vid);
+  if (old >= 0) dropHist(doc, mem, old);
+  const head = mem.hist[0];
+  if (head) mem.hist[0] = { vid: head.vid, ...(head.w ? { w: head.w } : {}), patch: diffFlat(S.flatDoc(doc, e.base), S.flatDoc(doc, head.base)) };
+  mem.hist.unshift({ vid: e.vid, ...(e.w ? { w: e.w } : {}), base: e.base });
+  // the oldest go first, the pinned ones last (and only past their own allowance)
+  const pins = pinned(doc, mem);
+  for (let i = mem.hist.length - 1; mem.hist.length > HIST_MAX && i > 0; i--) if (!pins.has(mem.hist[i].vid)) dropHist(doc, mem, i);
+  while (mem.hist.length > HIST_MAX + ANCHORS_MAX + 1) dropHist(doc, mem, mem.hist.length - 1);
+}
+/** The parents of a write: the folder's version (or, for a document written again from its
+ *  base, that base's version) and the conflicted copies merged into it first, then their own
+ *  parents; with them the versions other computers synced last that this one has merged (so a
+ *  computer that wrote less often finds its own version however long the line got). */
+function lineageOf(doc: string, mem: DocMem, rm: Remote, copyVids: string[], copyParents: string[]): string[] {
+  const head = rm.env ? [D.versionId(rm.env)] : rm.standIn ? [rm.standIn] : [];
+  const all = [...new Set([...head, ...copyVids, ...(rm.env?.parents || []), ...copyParents])];
+  const known = new Set(mem.hist.map((h) => h.vid));
+  const me = myId();
+  const foreign = mem.hist.find((h) => h.w && h.w !== me)?.vid;
+  const anchors = [...new Set([...othersSynced(doc), ...(foreign ? [foreign] : [])])].filter((v) => known.has(v)).slice(0, ANCHORS_MAX);
+  const inAll = new Set(all);
+  const extra = anchors.filter((v) => !inAll.has(v)), must = new Set(anchors.filter((v) => inAll.has(v)));
+  let room = D.MAX_PARENTS - extra.length - must.size;
+  const out: string[] = [];
+  for (const v of all) { if (must.has(v)) out.push(v); else if (room > 0) { out.push(v); room--; } }
+  return [...out, ...extra];
 }
 /** a version's data with this round's conflicts at their base values (what the next merge must
  *  find again) */
@@ -514,11 +642,19 @@ interface Remote {
   keysOk: boolean;
   /** its shortcuts wait for the writer's machine document (the document waits with them) */
   keysWait?: boolean;
+  /** kind "base": the version whose base stands in (the write that follows names it) */
+  standIn?: string;
   why?: string;
 }
 interface Copy { file: string; doc: string; env: D.Envelope; data: Record<string, unknown>; own: boolean; }
 
-async function readRemote(dir: string, doc: string, now: number): Promise<Remote> {
+/** What a round knows of a document it never synced and doesn't find: "present" (another
+ *  computer says it synced it, or the shared collection names the playlist: not downloaded yet),
+ *  "absent" (a new document: this computer set the folder up, or the others say what they synced
+ *  and it isn't there) or "unknown" (a computer that joined before the others' word came: it
+ *  waits GRACE_MS, then writes it as new). */
+type Known = "present" | "absent" | "unknown";
+async function readRemote(dir: string, doc: string, now: number, known: (doc: string) => Known = () => "absent"): Promise<Remote> {
   const mem = memOf(doc);
   const r = await D.readDoc(dir, doc, io());
   const skip = (why: string): Remote => ({ doc, kind: "skip", env: null, data: null, keysOk: true, why });
@@ -530,13 +666,19 @@ async function readRemote(dir: string, doc: string, now: number): Promise<Remote
     if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; keysWait = !!n.wait; }
     return { doc, kind: "ok", env: r.env, data, keysOk, ...(keysWait ? { keysWait } : {}) };
   }
-  if (r.state === "missing" && !mem.hist.length) return { doc, kind: "absent", env: null, data: null, keysOk: true };
+  if (r.state === "missing" && !mem.hist.length) {
+    const k = known(doc);
+    if (k === "absent") { mem.trouble_since = null; return { doc, kind: "absent", env: null, data: null, keysOk: true }; }
+    if (!mem.trouble_since) mem.trouble_since = now;
+    if (now - mem.trouble_since >= GRACE_MS) { note(`${doc}: not here for ${Math.round(GRACE_MS / 60000)} min (${k}): written as new`); return { doc, kind: "absent", env: null, data: null, keysOk: true }; }
+    return skip("not_downloaded");
+  }
   if (r.state === "newer") return skip("newer");
   if (r.state === "foreign" || r.state === "error") return skip(r.state);
   // missing (it was here before), still downloading or cut off: not here yet, never deleted
   if (!mem.trouble_since) mem.trouble_since = now;
   if ((r.state === "missing" || r.state === "partial") && mem.hist.length && now - mem.trouble_since >= GRACE_MS)
-    return { doc, kind: "base", env: null, data: clone(mem.hist[0].base), keysOk: true, why: r.state };
+    return { doc, kind: "base", env: null, data: clone(mem.hist[0].base!), keysOk: true, standIn: mem.hist[0].vid, why: r.state };
   return skip(r.state === "not_downloaded" ? "not_downloaded" : r.state);
 }
 
@@ -553,7 +695,8 @@ interface Plan {
   conflicts: { src: string; c: Conflict; at: string; writer: string }[];
   settled: { src: string; key: FlatKey }[];
   parents: string[];
-  copies: { file: string; clean: boolean }[];
+  /** the conflicted copies merged; `named`: the folder's version names it in its lineage already */
+  copies: { file: string; clean: boolean; named: boolean }[];
   /** set in step C */
   written?: string;
   failed?: string;
@@ -623,6 +766,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     return;
   }
   R.readOnly = fsr.state === "read_only";
+  if (!cfg.origin) { cfg.origin = fsr.manifest?.created_by === me.id ? "created" : "joined"; saveConfig(); }
   let scan = await D.listFolder(dir, io());
   // a document a client renamed by letter case only ("Settings.json"): its name back first (a
   // file system that tells case apart would not find it, one that doesn't reads it as itself)
@@ -656,13 +800,25 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   if (cfg.scope.playlists) want.push(D.DOC.collection, D.DOC.tracks);
   if (cfg.scope.files) want.push(D.DOC.files, D.DOC.moves);
   if (cfg.scope.settings) for (const a of addonStore.stores()) want.push(D.addonDoc(a.sid));
-  for (const doc of want) remotes.set(doc, await readRemote(dir, doc, now));
-  const coll = remotes.get(D.DOC.collection);
-  if (coll?.kind === "ok") REMOTE_COLL = coll.data;
+  // a document never synced here that isn't in the folder: new, or not downloaded yet?
+  const coll = () => remotes.get(D.DOC.collection);
+  const someSay = [...machines.entries()].some(([id, m]) => id !== me.id && isObj(m.data.synced));
+  const known = (doc: string): Known => {
+    if ([...machines.values()].some((m) => S.syncedOf(m.data, doc))) return "present";
+    if (D.docKind(doc) === "playlist") {
+      const c = coll(), uid = doc.slice(doc.lastIndexOf("/") + 1);
+      if (c?.kind === "ok" && isObj(c.data?.playlists)) return Object.prototype.hasOwnProperty.call(c.data!.playlists, uid) ? "present" : "absent";
+      if (c?.kind === "absent") return "absent";
+    }
+    return cfg.origin === "created" || someSay ? "absent" : "unknown";
+  };
+  for (const doc of want) remotes.set(doc, await readRemote(dir, doc, now, known));
+  const cd = coll();
+  if (cd?.kind === "ok") REMOTE_COLL = cd.data;
   if (cfg.scope.playlists) {
     const uids = new Set<string>((core.STATE.libraries || []).map((l) => l.uid!).filter(isUid));
-    if (isObj(coll?.data?.playlists)) for (const u of Object.keys(coll!.data!.playlists)) if (isUid(u)) uids.add(u);
-    for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await readRemote(dir, D.playlistDoc(u), now));
+    if (isObj(cd?.data?.playlists)) for (const u of Object.keys(cd!.data!.playlists)) if (isUid(u)) uids.add(u);
+    for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await readRemote(dir, D.playlistDoc(u), now, known));
   }
   // a document that stands in for its base only while the folder is otherwise healthy
   if (![...remotes.values()].some((r) => r.kind === "ok"))
@@ -727,12 +883,12 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   for (const p of b.plans) {
     const mem = memOf(p.doc);
     if (p.written) {
-      if (p.baseR && p.remote.env) pushHist(mem, { vid: D.versionId(p.remote.env), base: p.baseR });
-      pushHist(mem, { vid: p.written, base: p.base });
+      if (p.baseR && p.remote.env) pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.baseR, w: p.remote.env.writer });
+      pushHist(p.doc, mem, { vid: p.written, base: p.base, w: me.id });
       mem.trouble_since = null;
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
-      pushHist(mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base });
+      pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base, w: p.remote.env.writer });
     }
     mem.carry = p.carry;
     saveMem(p.doc);
@@ -765,11 +921,12 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   saveQueue();
   saveAliases();
 
-  // the conflict copies that merged clean leave the folder (kept here)
+  // the conflict copies that merged clean leave the folder (kept here) once a version in the
+  // folder names them: this round's write, or the folder's version already
   for (const p of b.plans) {
     if (p.failed || !writable) continue;
     for (const c of p.copies) {
-      if (!c.clean) continue;
+      if (!c.clean || !(c.named || p.written)) continue;
       try { await D.moveOut(dir, c.file, conflictsDir(), io()); COPY_SEEN.delete(c.file); note(`conflict copy ${c.file} merged`); }
       catch (e: any) { note(`conflict copy ${c.file}: ${e?.code || e}`); }
     }
@@ -806,6 +963,19 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
  *  when nothing has to change here) */
 const busyNow = (): boolean => core.TAG_RUN.running || EXT_BUSY() || !core.canSave();
 
+/** the base for merging the folder's version: its lineage's (lineageBase), the base itself where
+ *  it stands in for a document gone missing, else none (two-way: never this computer's own
+ *  last write, which would make the other computer's version delete and undo what it lacks) */
+function baseFor(doc: string, mem: DocMem, rm: Remote): Record<string, unknown> | null {
+  const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
+  if (lb !== undefined) return lb;
+  if (rm.kind === "base") return clone(rm.data);
+  if (rm.env && mem.hist.length) note(`${doc}: a version whose lineage isn't known here (by ${rm.env.writer.slice(0, 8)}): merged two-way`);
+  return null;
+}
+/** the versions the folder's version names (itself and its parents) */
+const lineageSet = (rm: Remote): Set<string> => new Set(rm.env ? [D.versionId(rm.env), ...(rm.env.parents || [])] : []);
+
 function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: string, waiting: string[]): PhaseB {
   const cfg = CFG!;
   DIRTY_AT = 0;
@@ -830,16 +1000,15 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       for (const k of m.settled) plan.settled.push({ src, key: k });
       return m;
     };
+    const named = lineageSet(rm);
     for (const cp of copies.get(doc) || []) {
       const m = merge(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null), cp.data, cp.file);
       for (const c of m.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
-      plan.copies.push({ file: cp.file, clean: !m.conflicts.length });
+      plan.copies.push({ file: cp.file, clean: !m.conflicts.length, named: named.has(D.versionId(cp.env)) });
       if (!m.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
     }
     const remote = rm.kind === "absent" ? null : rm.data;
-    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
-    const base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
-    const m = merge(base, remote, "");
+    const m = merge(baseFor(doc, mem, rm), remote, "");
     for (const c of m.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
     let merged = S.unflatten(m.merged);
     plan.base = S.unflatten(m.base);
@@ -848,9 +1017,11 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       merged = post(merged);
       plan.base = post(plan.base);
     }
-    plan.publish = !remote || m.toRemote.length || rm.kind === "base" || (post && canonical(merged) !== canonical(remote)) ? merged : null;
+    // a clean copy the folder's version doesn't name goes out only once a write names it
+    const unnamed = plan.copies.some((c) => c.clean && !c.named);
+    plan.publish = !remote || m.toRemote.length || rm.kind === "base" || unnamed || (post && canonical(merged) !== canonical(remote)) ? merged : null;
     plan.baseR = remote ? conflictBase(doc, remote, m.conflicts) : null;
-    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
+    plan.parents = lineageOf(doc, mem, rm, cleanVids, cleanParents);
     if (canonical(cur) !== canonical(local)) set(cur);
     plans.push(plan);
   };
@@ -920,6 +1091,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
     // conflict copies first: what they say comes in as this computer's own change, then goes out
     const cleanVids: string[] = [], cleanParents: string[] = [];
+    const named = lineageSet(rm);
     for (const cp of copies.get(doc) || []) {
       const cbase = lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null);
       const local = encoded().docs.get(doc) ?? null;
@@ -930,14 +1102,13 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       if (r.apply.applied.length) enc = null;
       for (const c of r.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
       for (const k of r.merge.settled) plan.settled.push({ src: cp.file, key: k });
-      plan.copies.push({ file: cp.file, clean: !r.conflicts.length });
+      plan.copies.push({ file: cp.file, clean: !r.conflicts.length, named: named.has(D.versionId(cp.env)) });
       if (!r.conflicts.length) { cleanVids.push(D.versionId(cp.env)); cleanParents.push(...(cp.env.parents || [])); }
     }
     const local = encoded().docs.get(doc) ?? null;
     if (!local && D.docKind(doc) === "playlist") return;   // the library went away meanwhile
     const remote = rm.kind === "absent" ? null : rm.data;
-    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
-    let base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
+    let base = baseFor(doc, mem, rm);
     // a playlist made from its document this round: that document is what it started from
     if (!base && remote && D.docKind(doc) === "playlist" && added.has(doc.slice(doc.lastIndexOf("/") + 1))) base = clone(remote);
     let resolutions = resolutionsFor(doc, "");
@@ -954,13 +1125,14 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     patchPrefs(r.apply.prefs);
     for (const id of r.apply.libraries.added) { const l = st.libraries.find((x) => x.id === id); if (l?.uid) added.add(l.uid); }
     if (r.apply.applied.length || r.apply.libraries.added.length || r.apply.libraries.removed.length) enc = null;
-    plan.publish = rm.kind === "base" ? S.unflatten(r.merge.merged) : r.publish;
+    // (a clean copy the folder's version doesn't name goes out only once a write names it)
+    plan.publish = rm.kind === "base" || (!r.publish && plan.copies.some((c) => c.clean && !c.named)) ? S.unflatten(r.merge.merged) : r.publish;
     plan.base = r.base;
     plan.baseR = remote ? conflictBase(doc, remote, r.conflicts) : null;
     plan.carry = [...r.carry.entries()];
     for (const c of r.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
     for (const k of r.merge.settled) plan.settled.push({ src: "", key: k });
-    plan.parents = lineageOf(rm.env, cleanVids, cleanParents);
+    plan.parents = lineageOf(doc, mem, rm, cleanVids, cleanParents);
     plans.push(plan);
   };
 
@@ -1027,9 +1199,12 @@ async function writeMachine(dir: string, id: string, published: boolean): Promis
   const known = new Set<string>(S.localRoots(core.STATE).map((r) => r.uid));
   if (isObj(REMOTE_COLL?.roots)) for (const u of Object.keys(REMOTE_COLL!.roots)) if (isUid(u)) known.add(u);
   const settings: any = core.STATE.settings || {};
+  // the version of each document this computer has now (the others keep its base, see pushHist)
+  const synced: Record<string, string> = {};
+  for (const [doc, m] of MEM) if (inScope(doc) && D.docKind(doc) !== "machine" && m.hist[0]) synced[doc] = m.hist[0].vid;
   const data = S.encodeMachine(core.STATE, { name: hostName(), platform: PLATFORM, app_version: APP_VERSION, known: [...known].sort(), cloud: CLOUD,
     ...(core.STATE.inbox_dir ? { inbox_dir: core.STATE.inbox_dir } : {}),
-    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: true, addons: addonStore.stores().length > 0 } });
+    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: true, addons: addonStore.stores().length > 0 }, synced });
   const sig = canonical({ ...data, last_seen: undefined });
   if (!PRESENCE_DUE && !published && sig === MACHINE_WRITTEN && MACHINES.has(id)) return;
   const doc = D.machineDoc(id);
@@ -1244,6 +1419,7 @@ export function init(o: InitOptions): void {
   RB = o.rekordbox || null;
   CFG = loadConfig();
   MEM.clear();
+  MEM_SAVED.clear();
   const q = readJson(queueFile());
   QUEUE = isObj(q) && Array.isArray(q.items) && Array.isArray(q.resolutions) ? { v: 1, items: q.items, resolutions: q.resolutions } : { v: 1, items: [], resolutions: [] };
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
@@ -1452,7 +1628,7 @@ export async function enable(data: any): Promise<Record<string, unknown>> {
   catch (e: any) { throw fail(e?.code === "sync_folder_has_profile" ? "sync_has_profile" : "sync_folder_error", e?.code === "sync_folder_has_profile" ? 409 : 500, { folder: c.folder }); }
   clearMemory();
   start({ v: 1, enabled: true, dir: c.folder, profile_id: m.profile_id, scope: normScope(data?.scope), private_links: normLinks(data?.private_links),
-          synced_before: false, machine_id: me.id, bulk: null, enabled_at: nowIso(), last_sync: null, last_backup: 0 });
+          synced_before: false, machine_id: me.id, bulk: null, enabled_at: nowIso(), last_sync: null, last_backup: 0, origin: "created" });
   note(`enabled: ${c.folder}`);
   await cloudRoots();
   await runRound("enable");
@@ -1657,7 +1833,7 @@ export async function joinApply(data: any): Promise<Record<string, unknown>> {
   }
   saveAliases();
   start({ v: 1, enabled: true, dir: j.dir, profile_id: j.profile.profile_id, scope: normScope(data?.scope), private_links: normLinks(data?.private_links),
-          synced_before: false, machine_id: me.id, bulk: normBulk(data?.bulk, "ask"), enabled_at: nowIso(), last_sync: null, last_backup: 0 });
+          synced_before: false, machine_id: me.id, bulk: normBulk(data?.bulk, "ask"), enabled_at: nowIso(), last_sync: null, last_backup: 0, origin: "joined" });
   note(`joined: ${j.dir} (${CFG!.bulk})`);
   await cloudRoots();
   await runRound("join");

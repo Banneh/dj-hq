@@ -20,7 +20,7 @@ DJ HQ Sync/
   shared/files.json           {f: {"@<root uid>/<rel>": {hint, found, no_sc, edit, cues, grid}}}
   shared/playlists/<uid>.json {url, snapshot: {at, playlist}, seen_mark, target?: "@<uid>/<rel>"}
   shared/moves.json           {m: {<record id>: {from: "@<uid>/<rel>", to, kind: rename|move|convert, at, machine, size?}}}
-  machines/<machine id>.json  {name, platform, app_version, last_seen, roots: {<uid>: {path, subfolders?, cloud?: {provider, rel}} | null}, inbox_dir?, capabilities}
+  machines/<machine id>.json  {name, platform, app_version, last_seen, roots: {<uid>: {path, subfolders?, cloud?: {provider, rel}} | null}, inbox_dir?, inbox_cloud?, capabilities, synced?: {<doc>: <version id>}}
   locks/<root uid>.<machine id>.json   the music side's leases (one writer per file); never read as documents
 ```
 
@@ -157,7 +157,11 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   listing (`listFolder`; a document renamed by case only is put back first, `fixCase`); the machine
   documents; every document in scope (`readRemote`: `ok`, `absent` = never there, `base` = gone or
   cut off for longer than the grace: this computer's base stands in and it is written again,
-  `skip` = not merged now: not here yet, newer, damaged); the conflict copies: this computer's own
+  `skip` = not merged now: not here yet, newer, damaged). A document this computer never synced
+  and doesn't find is `absent` (new) when this computer set the folder up or the other computers'
+  machine documents (`synced`) don't name it; when one names it (or the collection names the
+  playlist) it isn't downloaded yet and waits; with no word either way (machine documents of an
+  earlier build, or none downloaded yet) it waits `GRACE`, then it is written as new. The conflict copies: this computer's own
   at once, another computer's after `COPY_GRACE` (its client may still be uploading the original),
   one holding a queued conflict until the user chose.
 - **B, merge and apply** (synchronous, inside the server's queue: no request sees half of it):
@@ -174,11 +178,22 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   the copies that merged clean go to `<data>/sync-conflicts/`; this computer's machine document
   (presence: at the start and the quit, when it changed, and with every round that wrote).
 
-**Lineage:** this computer keeps the bases of its last 4 versions of each document (by version id).
-A version that names one of them (itself or in `parents`) is merged against that base: a computer
-that wrote from an older version doesn't make this computer's later changes look like conflicts or
-deletions. Otherwise the newest base. A write's `parents` are the version it merged, the clean
-conflict copies it took in and their parents.
+**Lineage:** this computer keeps the bases of its last 32 versions of each document (by version id;
+a round that writes keeps two: the folder's version it merged and its own), the newest whole and the
+older ones as patches; on top of these the versions the other computers say they synced last (their
+machine documents' `synced`) and the newest version another computer wrote. A version that names
+one of them (itself or in `parents`, first match) is merged against that base: a computer that
+wrote from an older version doesn't make this computer's later changes look like conflicts or
+deletions. A version that names none of them (written afresh by a computer that joined, or after
+more than 16 versions with nothing in common named) is merged **two-way**: a record only one side
+has is kept, a value both have differently is a conflict (asked; at a join the user's one answer).
+Never against this computer's own last write: the other version's missing records would look
+deleted and its older values like changes. A write's `parents` are the version it merged (or, for
+a document written again from its base, that base's version), the clean conflict copies it took in,
+their parents, and the versions the other computers synced last that this computer has merged
+(at most 4: however long one computer's line of writes gets, the others find their own version in
+it); 16 at most. A clean conflict copy leaves the folder only once a version in the folder names
+it: the folder's own, or this round's write (made for it when nothing else changed).
 
 **Triggers:** a save (core's save hook; debounced 5 s, at most 60 s, only when what this computer
 would write changed), the start, "Sync now", the window's focus (not within 10 s of a round), a poll
@@ -313,7 +328,7 @@ matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_
 | `hasPrivateLinks(state)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |
 | `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?)` | state → documents |
 | `stickyPos(order, base)` | playlist positions that don't churn |
-| `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?})`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |
+| `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?, synced?})`, `syncedOf(machineData, doc)`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
 | `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |

@@ -622,12 +622,18 @@ export interface MachineData {
   inbox_cloud?: CloudRef;
   /** what this computer has: shown, and what a joining computer offers to take as well */
   capabilities: Record<string, boolean>;
+  /** per shared document, the version (syncdir.versionId) this computer last merged or wrote:
+   *  the others keep their base for it and name it in their writes' parents (a lineage that
+   *  outlasts MAX_PARENTS versions written apart), and a computer that joins knows the document
+   *  is in the folder when it isn't downloaded yet */
+  synced?: Record<string, string>;
 }
 /** machines/<id> for this computer: `known` = the root uids of the shared collection (the ones
  *  not mapped here are written as null), `cloud` = this computer's cloud folders (a root in one
  *  gets its place there: other computers propose their path from it, proposeRootPath). */
 export function encodeMachine(st: AppState, m: { name: string; platform: string; app_version: string; now?: Date; known?: string[];
-                                                 cloud?: CloudRoot[]; inbox_dir?: string; capabilities?: Record<string, boolean> }): MachineData {
+                                                 cloud?: CloudRoot[]; inbox_dir?: string; capabilities?: Record<string, boolean>;
+                                                 synced?: Record<string, string> }): MachineData {
   const roots: MachineData["roots"] = {};
   for (const u of m.known || []) if (isUid(u)) roots[u] = null;
   for (const r of localRoots(st)) {
@@ -637,8 +643,16 @@ export function encodeMachine(st: AppState, m: { name: string; platform: string;
   const inboxRef = m.inbox_dir && m.cloud ? cloudRef(m.inbox_dir, m.cloud, m.platform) : null;
   return { name: String(m.name || "").slice(0, 255), platform: m.platform, app_version: m.app_version,
            last_seen: (m.now || new Date()).toISOString(), roots,
-           ...(m.inbox_dir ? { inbox_dir: m.inbox_dir, ...(inboxRef ? { inbox_cloud: inboxRef } : {}) } : {}), capabilities: { ...(m.capabilities || {}) } };
+           ...(m.inbox_dir ? { inbox_dir: m.inbox_dir, ...(inboxRef ? { inbox_cloud: inboxRef } : {}) } : {}), capabilities: { ...(m.capabilities || {}) },
+           ...(m.synced && Object.keys(m.synced).length ? { synced: Object.fromEntries(Object.entries(m.synced).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) } : {}) };
 }
+/** what a machine document says this computer synced last of `doc` (MachineData.synced) */
+export function syncedOf(m: unknown, doc: string): string | null {
+  const v = isObj(m) && isObj((m as any).synced) ? (m as any).synced[doc] : null;
+  return isStr(v) && VID_RE.test(v) ? v : null;
+}
+const VID_RE = /^[0-9a-f]{64}$/;
+const SYNCED_MAX = 4000;
 /** Where a root another computer has could be on this one: for every machine document that
  *  places the root in a cloud drive, the folders at that place in this computer's cloud
  *  folders of the same provider (cloudroots.proposeRootPath), first match first, each once. */
@@ -1156,6 +1170,11 @@ export function validateDoc(doc: string, data: unknown): void {
       if (d.inbox_dir !== undefined && (!isStr(d.inbox_dir) || !d.inbox_dir || d.inbox_dir.length > 4096 || d.inbox_dir.includes("\0"))) throw bad("inbox_dir");
       if (d.inbox_cloud !== undefined && !cloudRefOk(d.inbox_cloud)) throw bad("inbox_cloud");
       if (d.capabilities !== undefined && (!isObj(d.capabilities) || !Object.values(d.capabilities).every((x) => typeof x === "boolean"))) throw bad("capabilities");
+      if (d.synced !== undefined) {
+        if (!isObj(d.synced) || Object.keys(d.synced).length > SYNCED_MAX) throw bad("synced");
+        for (const [k, v] of Object.entries(d.synced as Record<string, unknown>))
+          if (!docKind(k) || docKind(k) === "machine" || !isStr(v) || !VID_RE.test(v as string)) throw bad("synced");
+      }
     }
   } catch (e: any) {
     if (e?.code === "config_invalid") throw bad(String(e?.vars?.what || "data"));

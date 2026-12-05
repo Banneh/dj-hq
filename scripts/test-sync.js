@@ -1143,6 +1143,289 @@ test("the music side wired in (a fake): told of sync on and off, moves out throu
   }
 });
 
+// ---------------- the lineage: which base a version of the folder is merged against ----------------
+// One engine in this process (this computer, "A"); the other computers are envelopes written
+// into the folder by hand. A "replica" is what this computer's cloud client shows while it is
+// offline: A writes on, the other computer's version arrives later (A's own becomes a copy).
+
+/** this computer with a fresh data folder and a cloud folder; knobs (DJHQ_SYNC_*) for this engine only */
+async function lineageEngine(name, overrides, knobs = {}) {
+  const sync = require("../dist/sync");
+  try { sync.stop(); } catch {}
+  core.shutdown();
+  const data = tmpDir(name + "-data"), cloud = tmpDir(name + "-cloud");
+  const saved = {};
+  // (no rounds of its own meanwhile: the folder watcher's and the poll's are hours away)
+  const env = { DJHQ_CLOUD_ROOTS: JSON.stringify([{ provider: "dropbox", path: cloud, label: "Dropbox" }]), DJHQ_SYNC_COPY_GRACE_MS: "0",
+                DJHQ_SYNC_WATCH_MS: "3600000", DJHQ_SYNC_POLL_MS: "3600000", DJHQ_SYNC_DEBOUNCE_MS: "3600000", DJHQ_SYNC_MAX_WAIT_MS: "3600000", ...knobs };
+  for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; process.env[k] = v; }
+  core.init(data, false);
+  core.STATE.overrides = { ...overrides };
+  core.saveState();
+  sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+  const restore = () => { try { sync.stop(); } catch {} for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+  return { sync, data, cloud, dir: path.join(cloud, "DJ HQ Sync"), restore };
+}
+const setOverride = (id, v) => { core.STATE.overrides = { ...core.STATE.overrides, [id]: v }; core.saveState(); };
+const tracksOf = async (dir) => (await D.readDoc(dir, DOC.tracks)).env;
+/** another computer's machine document, saying which version of each document it synced last */
+async function otherMachine(dir, id, synced, name = "Laptop") {
+  const data = { name, platform: "linux", app_version: "9.9.9", last_seen: new Date().toISOString(), roots: {}, capabilities: {}, synced };
+  S.validateDoc(D.machineDoc(id), data);
+  const was = await D.readDoc(dir, D.machineDoc(id));
+  assert.strictEqual((await D.writeDoc(dir, D.makeEnvelope(D.machineDoc(id), data, { rev: was.state === "ok" ? was.env.rev + 1 : 1, writer: id }))).state, "ok");
+}
+/** the other computer's version wins in the cloud: this computer's own becomes a conflicted copy */
+function loseTo(dir, env, copyName) {
+  fs.renameSync(path.join(dir, "shared", "tracks.json"), path.join(dir, "shared", copyName));
+  return D.writeDoc(dir, env);
+}
+const copiesIn = (dir) => fs.readdirSync(path.join(dir, "shared")).filter((f) => /conflicted|\(\d\)/.test(f));
+
+test("lineage: a version of the folder that names no version this computer knows is merged two-way: nothing deleted, nothing undone", async () => {
+  const E = await lineageEngine("two-way", { 1001: "have", 1002: "missing", 1003: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    // another computer wrote tracks.json afresh (no parents: it joined while the file wasn't on its disk)
+    const B = U.newMachineUuid();
+    assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(DOC.tracks, { t: { 1003: { override: "missing" }, 2001: { override: "have" } } }, { rev: 1, writer: B }))).state, "ok");
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 1002: "missing", 1003: "have", 2001: "have" }, "one-sided records kept on both sides");
+    const st = await E.sync.status();
+    assert.deepStrictEqual([st.state, st.conflicts], ["conflicts", 1], "the value both have, differently: asked");
+    const item = E.sync.conflicts().items[0];
+    assert.deepStrictEqual([item.key, item.local.value, item.remote.value], [JSON.stringify(["t", "1003", "override"]), "have", "missing"]);
+    const t = (await tracksOf(E.dir)).data.t;
+    assert.deepStrictEqual(Object.keys(t).sort(), ["1001", "1002", "1003", "2001"], "the folder has them all again");
+    assert.strictEqual(t[1003].override, "missing", "the conflict waits: the folder keeps its value");
+    E.sync.resolve({ items: [{ id: item.id, pick: "local" }] });
+    await E.sync.now();
+    assert.strictEqual((await tracksOf(E.dir)).data.t[1003].override, "have");
+    assert.strictEqual((await E.sync.status()).conflicts, 0);
+  } finally { E.restore(); }
+});
+
+test("lineage (a): five offline rounds, then the other computer's version on the common one: a clean three-way merge; an earlier build's memory (whole bases) reads too", async () => {
+  const E = await lineageEngine("offline5", { 1001: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    const O = U.newMachineUuid();
+    const vO = D.makeEnvelope(DOC.tracks, { t: { ...clone(v0.data.t), 3001: { override: "have" } } }, { rev: v0.rev + 1, writer: O, parents: D.parentsOf(v0) });
+    for (let i = 1; i <= 5; i++) { setOverride(String(1100 + i), "missing"); await E.sync.now(); }
+    // the memory as an earlier build kept it: every base whole (the engine reads it, then keeps patches)
+    const memFile = path.join(E.data, "sync-base", "docs", "shared~tracks.json");
+    const mem = JSON.parse(fs.readFileSync(memFile, "utf8"));
+    assert.ok(mem.hist.length >= 6 && mem.hist[0].base && mem.hist.slice(1).every((h) => h.patch && !h.base), "the newest whole, the older ones as patches");
+    let flat = S.flatDoc(DOC.tracks, mem.hist[0].base);
+    const whole = mem.hist.map((h, i) => {
+      if (i) { for (const [k, v] of Object.entries(h.patch.s)) flat.set(k, v); for (const k of h.patch.d) flat.delete(k); }
+      return { vid: h.vid, base: S.unflatten(new Map(flat)) };
+    });
+    assert.deepStrictEqual(whole[whole.length - 1].base.t, v0.data.t, "the oldest kept is the common version");
+    fs.writeFileSync(memFile, JSON.stringify({ ...mem, hist: whole }));
+    E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+    await loseTo(E.dir, vO, "tracks (Laptop's conflicted copy 2026-12-05).json");
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 1101: "missing", 1102: "missing", 1103: "missing", 1104: "missing", 1105: "missing", 3001: "have" });
+    const after = await tracksOf(E.dir);
+    assert.deepStrictEqual(after.data.t, { 1001: { override: "have" }, ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [String(1100 + i), { override: "missing" }])), 3001: { override: "have" } });
+    assert.deepStrictEqual([(await E.sync.status()).conflicts, copiesIn(E.dir)], [0, []], "no conflict; the copy went out once a version named it");
+    assert.strictEqual(after.parents[0], D.versionId(vO));
+  } finally { E.restore(); }
+});
+
+test("lineage (a): forty offline rounds (past the bases kept): the version the other computer says it synced is kept, named in every write, and is the base", async () => {
+  const E = await lineageEngine("offline40", { 1001: "have", 1002: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    const O = U.newMachineUuid();
+    await otherMachine(E.dir, O, { [DOC.tracks]: D.versionId(v0) });
+    for (let i = 1; i <= 40; i++) { setOverride(String(1100 + i), "missing"); await E.sync.now(); }
+    const mine = await tracksOf(E.dir);
+    assert.ok(mine.parents.includes(D.versionId(v0)), "the other computer's version named after 40 writes");
+    assert.strictEqual(mine.parents.length, D.MAX_PARENTS);
+    const mem = JSON.parse(fs.readFileSync(path.join(E.data, "sync-base", "docs", "shared~tracks.json"), "utf8"));
+    assert.ok(mem.hist.some((h) => h.vid === D.versionId(v0)), "its base kept past the newest " + mem.hist.length);
+    // the other computer changed one record meanwhile and deleted another; its version lands, ours is the copy
+    const t = clone(v0.data.t); t[1001] = { override: "missing" }; delete t[1002]; t[3001] = { override: "have" };
+    const vO = D.makeEnvelope(DOC.tracks, { t }, { rev: v0.rev + 1, writer: O, parents: D.parentsOf(v0) });
+    await loseTo(E.dir, vO, "tracks (Laptop's conflicted copy 2026-12-05).json");
+    await E.sync.now();
+    const want = { 1001: "missing", 3001: "have" };
+    for (let i = 1; i <= 40; i++) want[1100 + i] = "missing";
+    assert.deepStrictEqual(core.STATE.overrides, want, "both sides' changes, the other's deletion too");
+    assert.deepStrictEqual([(await E.sync.status()).conflicts, copiesIn(E.dir)], [0, []]);
+  } finally { E.restore(); }
+});
+
+test("lineage (b): more than MAX_PARENTS versions on the other computer, none naming a version this computer knows: two-way, nothing lost, the differences asked", async () => {
+  const E = await lineageEngine("parents20", { 1001: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    const O = U.newMachineUuid();
+    let prev = v0; const d = clone(v0.data);
+    for (let i = 1; i <= 20; i++) {
+      d.t[String(3000 + i)] = { override: "have" };
+      prev = D.makeEnvelope(DOC.tracks, clone(d), { rev: prev.rev + 1, writer: O, parents: D.parentsOf(prev) });
+    }
+    assert.ok(!prev.parents.includes(D.versionId(v0)), "the common version fell off the list");
+    setOverride("1005", "missing"); setOverride("1001", "missing");
+    await E.sync.now();
+    await loseTo(E.dir, prev, "tracks (Studio's conflicted copy 2026-12-05).json");
+    await E.sync.now();
+    const o = core.STATE.overrides;
+    assert.deepStrictEqual([o[1001], o[1005], Object.keys(o).filter((k) => k >= "3001" && k <= "3020").length], ["missing", "missing", 20], "this computer's changes stay");
+    const st = await E.sync.status();
+    assert.deepStrictEqual([st.state, st.conflicts], ["conflicts", 1], "1001: the two values asked");
+    const t = (await tracksOf(E.dir)).data.t;
+    assert.deepStrictEqual([t[1005]?.override, Object.keys(t).length], ["missing", 22], "the folder has everything");
+  } finally { E.restore(); }
+});
+
+test("lineage (b): more than MAX_PARENTS versions that name this computer's last synced version (its machine document): a clean three-way merge", async () => {
+  const E = await lineageEngine("anchor", { 1001: "have", 1002: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    const me = E.sync.machineInfo().id;
+    const myMachine = (await D.readDoc(E.dir, D.machineDoc(me))).env.data;
+    assert.strictEqual(myMachine.synced[DOC.tracks], D.versionId(v0), "this computer says which version it has");
+    // the other computer's writes keep naming it (what its engine does: lineageOf's anchors)
+    const O = U.newMachineUuid();
+    let prev = v0; const d = clone(v0.data);
+    delete d.t[1002];
+    for (let i = 1; i <= 20; i++) {
+      d.t[String(3000 + i)] = { override: "have" };
+      const parents = [...new Set([...D.parentsOf(prev).slice(0, D.MAX_PARENTS - 1), D.versionId(v0)])];
+      prev = D.makeEnvelope(DOC.tracks, clone(d), { rev: prev.rev + 1, writer: O, parents });
+    }
+    setOverride("1005", "missing"); setOverride("1001", "missing");
+    await E.sync.now();
+    await loseTo(E.dir, prev, "tracks (Studio's conflicted copy 2026-12-05).json");
+    await E.sync.now();
+    const o = core.STATE.overrides;
+    assert.deepStrictEqual([o[1001], o[1005], o[1002], Object.keys(o).length], ["missing", "missing", undefined, 22], "both sides' changes; the other's deletion applied");
+    assert.strictEqual((await E.sync.status()).conflicts, 0);
+  } finally { E.restore(); }
+});
+
+test("lineage: a clean conflicted copy of this computer's leaves the folder only once a written version names it", async () => {
+  const E = await lineageEngine("copyout", { 1001: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    setOverride("1002", "have");
+    await E.sync.now();
+    const a1 = await tracksOf(E.dir);
+    // the other computer's version has the same records (it made the same change) but doesn't name ours
+    const O = U.newMachineUuid();
+    const vO = D.makeEnvelope(DOC.tracks, clone(a1.data), { rev: v0.rev + 1, writer: O, parents: D.parentsOf(v0) });
+    await loseTo(E.dir, vO, "tracks (1).json");
+    await E.sync.now();
+    const now = await tracksOf(E.dir);
+    assert.strictEqual(now.writer, E.sync.machineInfo().id, "written again (nothing new in it but the lineage)");
+    assert.ok(now.parents.includes(D.versionId(a1)) && now.parents.includes(D.versionId(vO)));
+    assert.deepStrictEqual(copiesIn(E.dir), [], "then the copy goes");
+    assert.ok(fs.readdirSync(path.join(E.data, "sync-conflicts")).some((f) => f.endsWith("shared_tracks (1).json")), "kept on this computer");
+  } finally { E.restore(); }
+});
+
+test("lineage (d): a document gone from the folder for GRACE_MS is written again from its base, naming that base's version", async () => {
+  const E = await lineageEngine("standin", { 1001: "have" }, { DJHQ_SYNC_GRACE_MS: "150" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const v0 = await tracksOf(E.dir);
+    fs.rmSync(path.join(E.dir, "shared", "tracks.json"));
+    await E.sync.now();
+    assert.ok(!fs.existsSync(path.join(E.dir, "shared", "tracks.json")), "not within the grace time");
+    await new Promise((r) => setTimeout(r, 200));
+    setOverride("1002", "have");
+    await E.sync.now();
+    const back = await tracksOf(E.dir);
+    assert.deepStrictEqual(Object.keys(back.data.t).sort(), ["1001", "1002"]);
+    assert.strictEqual(back.parents?.[0], D.versionId(v0), "its parents name the version whose base stood in");
+  } finally { E.restore(); }
+});
+
+/** a folder another computer ("A") set up: manifest, its documents, its machine document */
+async function folderOf(dir, A, docs, synced) {
+  await D.createFolder(dir, D.newManifest({ machine: A }));
+  const envs = {};
+  for (const [doc, data] of Object.entries(docs)) {
+    envs[doc] = D.makeEnvelope(doc, data, { rev: 1, writer: A });
+    assert.strictEqual((await D.writeDoc(dir, envs[doc])).state, "ok");
+  }
+  if (synced) await otherMachine(dir, A, Object.fromEntries(Object.entries(envs).map(([d, e]) => [d, D.versionId(e)])), "Studio");
+  return envs;
+}
+test("lineage (c): joining while tracks.json isn't downloaded yet: the document waits (never written as new), then merges when it arrives; nothing lost", async () => {
+  const E = await lineageEngine("join-wait", { 2001: "have" });
+  try {
+    const A = U.newMachineUuid();
+    fs.mkdirSync(E.dir, { recursive: true }); fs.rmdirSync(E.dir);
+    const envs = await folderOf(E.dir, A, { [DOC.collection]: { roots: {}, playlists: {} }, [DOC.tracks]: { t: { 1001: { override: "have" }, 1002: { override: "missing" } } } }, true);
+    const aside = path.join(E.cloud, "tracks.aside");
+    fs.renameSync(path.join(E.dir, "shared", "tracks.json"), aside);   // the cloud client hasn't brought it yet
+    await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
+    assert.ok(!fs.existsSync(path.join(E.dir, "shared", "tracks.json")), "not written as a new document");
+    const st = await E.sync.status();
+    assert.deepStrictEqual([st.state, st.waiting], ["not_downloaded", [DOC.tracks + ":not_downloaded"]]);
+    fs.renameSync(aside, path.join(E.dir, "shared", "tracks.json"));
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 1002: "missing", 2001: "have" });
+    const t = await tracksOf(E.dir);
+    assert.deepStrictEqual(Object.keys(t.data.t).sort(), ["1001", "1002", "2001"]);
+    assert.strictEqual(t.parents[0], D.versionId(envs[DOC.tracks]));
+    assert.strictEqual((await E.sync.status()).state, "synced");
+  } finally { E.restore(); }
+});
+test("lineage (c): documents that arrive after the manifest (no machine document yet either): wait GRACE_MS, merged when they come; a document nobody has is new at once", async () => {
+  const E = await lineageEngine("join-late", { 2001: "have" }, { DJHQ_SYNC_GRACE_MS: "60000" });
+  try {
+    const A = U.newMachineUuid();
+    const envs = await folderOf(E.dir, A, { [DOC.collection]: { roots: {}, playlists: {} }, [DOC.tracks]: { t: { 1001: { override: "have" } } } }, true);
+    const shared = path.join(E.dir, "shared"), machines = path.join(E.dir, "machines");
+    const aside = tmpDir("aside");
+    for (const f of ["tracks.json"]) fs.renameSync(path.join(shared, f), path.join(aside, f));
+    fs.renameSync(path.join(machines, `${A}.json`), path.join(aside, "machine.json"));
+    await E.sync.joinApply({ folder: E.cloud, scope: { settings: true, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
+    assert.ok(!fs.existsSync(path.join(shared, "tracks.json")) && !fs.existsSync(path.join(shared, "settings.json")), "nothing written as new while nobody says");
+    assert.strictEqual((await E.sync.status()).state, "not_downloaded");
+    // the machine document comes: it names tracks (wait on) and not settings (new: written now)
+    fs.renameSync(path.join(aside, "machine.json"), path.join(machines, `${A}.json`));
+    await E.sync.now();
+    assert.ok(fs.existsSync(path.join(shared, "settings.json")), "settings: nobody has it, written as new");
+    assert.ok(!fs.existsSync(path.join(shared, "tracks.json")), "tracks: still waiting");
+    fs.renameSync(path.join(aside, "tracks.json"), path.join(shared, "tracks.json"));
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 2001: "have" });
+    assert.strictEqual((await tracksOf(E.dir)).parents[0], D.versionId(envs[DOC.tracks]));
+    assert.strictEqual((await E.sync.status()).state, "synced");
+  } finally { E.restore(); }
+});
+test("lineage (c): an earlier build's folder (machine documents without `synced`): a missing document is written as new after GRACE_MS", async () => {
+  const E = await lineageEngine("join-old", { 2001: "have" }, { DJHQ_SYNC_GRACE_MS: "150" });
+  try {
+    const A = U.newMachineUuid();
+    await folderOf(E.dir, A, { [DOC.collection]: { roots: {}, playlists: {} } }, false);
+    await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
+    assert.ok(!fs.existsSync(path.join(E.dir, "shared", "tracks.json")));
+    await new Promise((r) => setTimeout(r, 200));
+    await E.sync.now();
+    assert.deepStrictEqual((await tracksOf(E.dir)).data.t, { 2001: { override: "have" } });
+  } finally { E.restore(); }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {
