@@ -1,0 +1,815 @@
+/* Offline checks of the cloud-folder sync core: the three-way merge (src/syncmerge.ts), the
+ * sync folder's files and documents (src/syncdir.ts), the codec and the resolver
+ * (src/syncdocs.ts), cloud folder detection (src/cloudroots.ts), this computer's id (store.ts)
+ * and the uids of music folders and playlists.
+ *
+ *   npm run test:sync
+ *
+ * Everything runs in temp folders and on made-up states, paths and listings: no music file is
+ * read, no real data folder, rekordbox database or cloud folder is touched. Other OSes' paths
+ * and cloud folders are played through an in-memory file system (memFs). */
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const core = require("../dist/core");
+const store = require("../dist/store");
+const M = require("../dist/syncmerge");
+const D = require("../dist/syncdir");
+const S = require("../dist/syncdocs");
+const C = require("../dist/cloudroots");
+const U = require("../dist/uid");
+
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-sync-test-"));
+let tmpN = 0;
+const tmpDir = (name) => { const d = path.join(TMP, `${++tmpN}-${name}`); fs.mkdirSync(d, { recursive: true }); return d; };
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const DOC = D.DOC;
+
+/** An in-memory file system (syncdir.SyncFs), POSIX or Windows flavour. Entries: path -> text
+ *  (a file), {dir: true}, or {size, blocks, noBlocks, content, hang, hangStat}. */
+function memFs(entries = {}, { win = false } = {}) {
+  const P = win ? path.win32 : path.posix;
+  const key = (p) => { let s = P.resolve(p); if (s.length > P.parse(s).root.length) s = s.replace(/[\\/]+$/, ""); return win ? s.toLowerCase() : s; };
+  const m = new Map();
+  const err = (code, p) => Object.assign(new Error(code + ": " + p), { code });
+  const mkdirs = (d) => { for (;;) { const k = key(d); if (m.has(k)) return; m.set(k, { name: P.resolve(d), dir: true }); const up = P.dirname(d); if (up === d) return; d = up; } };
+  const put = (p, e) => { mkdirs(P.dirname(P.resolve(p))); m.set(key(p), { ...e, name: P.resolve(p) }); };
+  for (const [p, v] of Object.entries(entries)) put(p, typeof v === "string" ? { content: v } : v);
+  const x = {
+    m, put, calls: [], failRename: 0, failRenameCode: "EBUSY",
+    async stat(p) {
+      x.calls.push(["stat", p]);
+      const e = m.get(key(p));
+      if (!e) throw err("ENOENT", p);
+      if (e.hangStat) return new Promise(() => {});
+      const size = e.dir ? 0 : (e.size ?? Buffer.byteLength(e.content || ""));
+      return { isFile: () => !e.dir, isDirectory: () => !!e.dir, size, mtimeMs: e.mtimeMs ?? 1000,
+               ...(e.noBlocks ? {} : { blocks: e.blocks ?? (e.dir ? 0 : Math.ceil(size / 512)) }) };
+    },
+    async readFile(p, o) {
+      x.calls.push(["readFile", p]);
+      const e = m.get(key(p));
+      if (!e) throw err("ENOENT", p);
+      if (e.dir) throw err("EISDIR", p);
+      if (e.hang) return new Promise((_, rej) => o?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { code: "ABORT_ERR" }))));
+      return Buffer.from(e.content || "");
+    },
+    async writeFile(p, d) { x.calls.push(["writeFile", p]); if (!m.has(key(P.dirname(P.resolve(p))))) throw err("ENOENT", p); put(p, { content: String(d) }); },
+    async rename(a, b) {
+      x.calls.push(["rename", a, b]);
+      if (x.failRename > 0) { x.failRename--; throw err(x.failRenameCode, b); }
+      const e = m.get(key(a));
+      if (!e) throw err("ENOENT", a);
+      m.delete(key(a)); put(b, e);
+    },
+    async unlink(p) { x.calls.push(["unlink", p]); if (!m.delete(key(p))) throw err("ENOENT", p); },
+    async mkdir(p) { mkdirs(P.resolve(p)); },
+    async readdir(p) {
+      x.calls.push(["readdir", p]);
+      const k = key(p), e = m.get(k);
+      if (!e) throw err("ENOENT", p);
+      if (!e.dir) throw err("ENOTDIR", p);
+      const out = [];
+      for (const [ck, ce] of m) if (ck !== k && key(P.dirname(ce.name)) === k) out.push({ name: P.basename(ce.name), isFile: () => !ce.dir, isDirectory: () => !!ce.dir });
+      return out;
+    },
+  };
+  return x;
+}
+const dirE = { dir: true };
+
+// ======================= syncmerge: the three-way merge =======================
+
+const F = (o) => new Map(Object.entries(o).map(([k, v]) => [M.keyOf([k]), v]));
+const val = (flat, k) => flat.get(M.keyOf([k]));
+const has = (flat, k) => flat.has(M.keyOf([k]));
+const keys = (list) => list.map((k) => M.pathOf(k)[0]).sort();
+
+test("merge: a change on one side is taken, on the other side published", () => {
+  const r = M.merge3(F({ a: 1, b: 1, c: 1 }), F({ a: 2, b: 1, c: 1, n: 5 }), F({ a: 1, b: 3, c: 1, m: 6 }));
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.deepStrictEqual(Object.fromEntries([...r.merged].map(([k, v]) => [M.pathOf(k)[0], v])), { a: 2, b: 3, c: 1, m: 6, n: 5 });
+  assert.deepStrictEqual(keys(r.toLocal), ["b", "m"]);
+  assert.deepStrictEqual(keys(r.toRemote), ["a", "n"]);
+  assert.deepStrictEqual(r.merged, r.local);
+  assert.deepStrictEqual(r.merged, r.base);
+});
+test("merge: a deletion on either side is a deletion (no tombstones)", () => {
+  const r = M.merge3(F({ a: 1, b: 1 }), F({ b: 1 }), F({ a: 1 }));
+  assert.strictEqual(r.merged.size, 0);
+  assert.deepStrictEqual(keys(r.toLocal), ["b"]);
+  assert.deepStrictEqual(keys(r.toRemote), ["a"]);
+});
+test("merge: the same change on both sides is no conflict; different ones are, and nothing moves", () => {
+  const same = M.merge3(F({ a: 1 }), F({ a: { x: [1, 2] } }), F({ a: { x: [1, 2] } }));
+  assert.deepStrictEqual([same.conflicts.length, same.toLocal.length, same.toRemote.length], [0, 0, 0]);
+  const r = M.merge3(F({ a: 1, k: 0 }), F({ a: 2, k: 0 }), F({ a: 3, k: 0 }));
+  assert.strictEqual(r.conflicts.length, 1);
+  const c = r.conflicts[0];
+  assert.deepStrictEqual([c.path, c.base, c.local, c.remote], [["a"], 1, 2, 3]);
+  assert.deepStrictEqual([val(r.merged, "a"), val(r.local, "a"), val(r.base, "a")], [3, 2, 1]);
+  assert.deepStrictEqual([r.toLocal, r.toRemote], [[], []]);
+});
+test("merge: a deletion against a change is a conflict, so is a different add without a base", () => {
+  const r = M.merge3(F({ a: 1 }), F({}), F({ a: 2 }));
+  assert.deepStrictEqual(r.conflicts.map((c) => [c.inLocal, c.inRemote]), [[false, true]]);
+  assert.strictEqual(r.conflicts[0].sigs.local, M.ABSENT);
+  const fresh = M.merge3(null, F({ a: 1, b: 7 }), F({ a: 2, b: 7, c: 9 }));
+  assert.deepStrictEqual(fresh.conflicts.map((c) => c.path[0]), ["a"]);
+  assert.deepStrictEqual(keys(fresh.toLocal), ["c"]);
+});
+test("merge: the user's choice settles a conflict only for the two values it was made on", () => {
+  const base = F({ a: 1 }), local = F({ a: 2 }), remote = F({ a: 3 });
+  const first = M.merge3(base, local, remote);
+  const pick = (p) => new Map([[first.conflicts[0].key, { pick: p, ...first.conflicts[0].sigs }]]);
+  const r = M.merge3(base, local, remote, { resolutions: pick("remote") });
+  assert.deepStrictEqual([r.conflicts.length, val(r.local, "a"), keys(r.toLocal), keys(r.settled)], [0, 3, ["a"], ["a"]]);
+  const l = M.merge3(base, local, remote, { resolutions: pick("local") });
+  assert.deepStrictEqual([val(l.merged, "a"), keys(l.toRemote)], [2, ["a"]]);
+  const stale = M.merge3(base, local, F({ a: 4 }), { resolutions: pick("remote") });
+  assert.strictEqual(stale.conflicts.length, 1, "the remote changed again: ask again");
+});
+test("merge: records local can't speak for pass through untouched (unknown keys kept)", () => {
+  const r = M.merge3(F({ a: 1, future: { x: 1 } }), F({ a: 2 }), F({ a: 1, future: { x: 2 } }), { foreign: (k, p) => p[0] === "future" });
+  assert.deepStrictEqual([r.conflicts.length, val(r.merged, "future"), val(r.base, "future"), keys(r.toRemote), keys(r.toLocal)],
+    [0, { x: 2 }, { x: 2 }, ["a"], []]);
+  const lost = M.merge3(F({ future: 1 }), F({}), F({ future: 1 }));
+  assert.ok(!lost.merged.size, "without the foreign rule it would be a deletion");
+});
+test("merge: a resolve hook settles a conflict by the data's own rule", () => {
+  const r = M.merge3(F({ s: { at: 1 } }), F({ s: { at: 5 } }), F({ s: { at: 3 } }),
+    { resolve: (p, c) => ({ value: c.local.at > c.remote.at ? c.local : c.remote }) });
+  assert.deepStrictEqual([r.conflicts.length, val(r.merged, "s"), keys(r.toRemote), keys(r.settled)], [0, { at: 5 }, ["s"], ["s"]]);
+});
+test("merge: a document that doesn't exist yet takes everything from this computer", () => {
+  const r = M.merge3(null, F({ a: 1, b: 2 }), null);
+  assert.deepStrictEqual([keys(r.toRemote), r.toLocal, r.conflicts], [["a", "b"], [], []]);
+});
+test("flatten/unflatten: records where the rule says, keys of any text, __proto__ as an own key", () => {
+  const data = { t: { "1": { pin: { file: "@a/b c/d.wav" }, rejected: { "@x/a\"b.mp3": true, "@x/c/d.mp3": true } } }, extra: { deep: { x: 1 } } };
+  const flat = M.flatten(data, S.leafRule("tracks"));
+  assert.deepStrictEqual([...flat.keys()].map(M.pathOf).sort(),
+    [["extra"], ["t", "1", "pin"], ["t", "1", "rejected", "@x/a\"b.mp3"], ["t", "1", "rejected", "@x/c/d.mp3"]].sort());
+  assert.deepStrictEqual(M.unflatten(flat), data);
+  const evil = M.unflatten(new Map([[M.keyOf(["__proto__", "x"]), 1]]));
+  assert.strictEqual(({}).x, undefined);
+  assert.ok(Object.prototype.hasOwnProperty.call(evil, "__proto__"));
+});
+test("canonical: sorted keys, same data same bytes, undefined members left out", () => {
+  assert.strictEqual(M.canonical({ b: 1, a: [{ d: 1, c: undefined, b: "x" }] }), '{"a":[{"b":"x","d":1}],"b":1}');
+  assert.strictEqual(M.canonical({ x: 1, y: 2 }), M.canonical({ y: 2, x: 1 }));
+});
+
+// ======================= syncdir: envelopes, the manifest, the folder =======================
+
+test("envelope: canonical bytes, self-identifying, cut-off and tampered files told apart", () => {
+  const env = D.makeEnvelope(DOC.settings, { b: 1, a: 2 }, { rev: 3, writer: "w", now: new Date(0) });
+  const text = D.envelopeText(env);
+  assert.strictEqual(text, D.envelopeText(D.makeEnvelope(DOC.settings, { a: 2, b: 1 }, { rev: 3, writer: "w", now: new Date(0) })));
+  assert.deepStrictEqual(D.parseEnvelope(text), { ok: true, env });
+  assert.deepStrictEqual(D.parseEnvelope(text.slice(0, -12)), { ok: false, state: "partial", why: "json" });
+  assert.deepStrictEqual(D.parseEnvelope(text.replace('"a":2', '"a":3')), { ok: false, state: "partial", why: "sha256" });
+  const newer = JSON.parse(text); newer.format_version = 99;
+  assert.deepStrictEqual(D.parseEnvelope(JSON.stringify(newer)), { ok: false, state: "newer", format_version: 99 });
+  const other = JSON.parse(text); other.doc = "shared/../../etc";
+  assert.strictEqual(D.parseEnvelope(JSON.stringify(other)).state, "foreign");
+  assert.throws(() => D.makeEnvelope("shared/whatever", {}, { rev: 0, writer: "w" }));
+});
+test("doc names: only DJ HQ's documents, fixed ASCII file names", () => {
+  assert.strictEqual(D.docKind("shared/playlists/0123456789abcdef"), "playlist");
+  assert.strictEqual(D.docKind("shared/playlists/lib1"), null);
+  assert.strictEqual(D.docKind("machines/" + U.newMachineUuid()), "machine");
+  assert.strictEqual(D.docKind("machines/../x"), null);
+  assert.strictEqual(D.docOfFile("shared/tracks.json"), "shared/tracks");
+  assert.strictEqual(D.docOfFile("shared/tracks (1).json"), null);
+});
+test("manifest: who may read and write", () => {
+  const m = D.newManifest({ machine: "m1", profileId: "11111111-2222-3333-4444-555555555555" });
+  assert.strictEqual(D.manifestAccess(m), "ok");
+  assert.strictEqual(D.manifestAccess({ ...m, min_writer: 2 }), "read_only");
+  assert.strictEqual(D.manifestAccess({ ...m, min_reader: 2 }), "update_needed");
+  assert.strictEqual(D.parseManifest(JSON.stringify({ ...m, format: "x" })).ok, false);
+  assert.strictEqual(D.parseManifest("{").state, "partial");
+});
+
+test("folder: create, refuse a second profile, read the state", async () => {
+  const parent = tmpDir("cloud"), sync = path.join(parent, D.SYNC_DIR_NAME);
+  assert.strictEqual((await D.folderState(sync)).state, "no_folder");
+  assert.strictEqual((await D.folderState(path.join(parent, "gone", D.SYNC_DIR_NAME))).state, "offline");
+  const m = D.newManifest({ machine: "m1" });
+  await D.createFolder(sync, m);
+  for (const f of ["README.txt", "djhq-sync.json", "shared/playlists", "machines"]) assert.ok(fs.existsSync(path.join(sync, f)), f);
+  await assert.rejects(D.createFolder(sync, D.newManifest({ machine: "m2" })), (e) => e.code === "sync_folder_has_profile");
+  assert.strictEqual((await D.folderState(sync)).state, "ok");
+  assert.strictEqual((await D.folderState(sync, { profileId: m.profile_id })).state, "ok");
+  assert.strictEqual((await D.folderState(sync, { profileId: "99999999-2222-3333-4444-555555555555" })).state, "other_profile");
+  await D.writeManifest(sync, { ...m, min_reader: 7 });
+  assert.strictEqual((await D.folderState(sync)).state, "update_needed");
+  fs.unlinkSync(path.join(sync, D.MANIFEST_FILE));
+  assert.strictEqual((await D.folderState(sync)).state, "manifest_missing", "never set up again by itself");
+  fs.writeFileSync(path.join(sync, "." + D.MANIFEST_FILE + ".icloud"), "stub");
+  assert.strictEqual((await D.folderState(sync)).state, "not_downloaded");
+});
+test("documents: atomic write read back, then every way a file can be wrong", async () => {
+  const sync = tmpDir("docs");
+  await D.createFolder(sync, D.newManifest({ machine: "m1" }));
+  const env = D.makeEnvelope(DOC.tracks, { t: { "1": { override: "have" } } }, { rev: 1, writer: "m1" });
+  const w = await D.writeDoc(sync, env);
+  assert.strictEqual(w.state, "ok");
+  const file = path.join(sync, "shared", "tracks.json");
+  assert.strictEqual(fs.readFileSync(file, "utf8"), D.envelopeText(env));
+  assert.deepStrictEqual(fs.readdirSync(path.join(sync, "shared")).filter((n) => n.includes("tmp")), [], "no temp file left");
+  assert.deepStrictEqual((await D.readDoc(sync, DOC.tracks)).env, env);
+  assert.strictEqual((await D.readDoc(sync, DOC.files)).state, "missing");
+  fs.writeFileSync(path.join(sync, "shared", ".files.json.icloud"), "");
+  assert.deepStrictEqual(await D.readDoc(sync, DOC.files), { state: "not_downloaded", why: "stub" });
+  fs.writeFileSync(file, D.envelopeText(env).slice(0, 40));
+  assert.deepStrictEqual(await D.readDoc(sync, DOC.tracks), { state: "partial", why: "json" });
+  fs.writeFileSync(file, D.envelopeText(D.makeEnvelope(DOC.settings, {}, { rev: 1, writer: "m1" })));
+  assert.deepStrictEqual(await D.readDoc(sync, DOC.tracks), { state: "foreign", why: "doc", doc: DOC.settings });
+});
+test("documents: a read that never ends is 'not downloaded', a held file is renamed again", async () => {
+  const f = memFs({ "/c/s/shared/tracks.json": { content: "x", hang: true }, "/c/s/machines": dirE });
+  const t0 = Date.now();
+  assert.deepStrictEqual(await D.readDoc("/c/s", DOC.tracks, { fs: f, timeoutMs: 60 }), { state: "not_downloaded", why: "timeout" });
+  assert.ok(Date.now() - t0 < 2000);
+  f.failRename = 2;
+  const env = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m" });
+  assert.strictEqual((await D.writeDoc("/c/s", env, { fs: f })).state, "ok");
+  f.failRename = 9; f.failRenameCode = "ENOSPC";
+  const bad = await D.writeDoc("/c/s", D.makeEnvelope(DOC.files, {}, { rev: 1, writer: "m" }), { fs: f });
+  assert.deepStrictEqual([bad.state, bad.code], ["error", "ENOSPC"]);
+  assert.ok(![...f.m.values()].some((e) => /\.tmp$/.test(e.name)), "the temp file of a failed write is removed");
+});
+test("folder listing: conflict copies found by content whatever their name, stubs, temps, strays", async () => {
+  const sync = tmpDir("list");
+  await D.createFolder(sync, D.newManifest({ machine: "m1" }));
+  const s1 = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m1" }), s2 = D.makeEnvelope(DOC.settings, { a: 2 }, { rev: 1, writer: "m2" });
+  await D.writeDoc(sync, s1);
+  const put = (rel, text) => fs.writeFileSync(path.join(sync, ...rel.split("/")), text);
+  put("shared/settings (Jan's conflicted copy 2026-12-05).json", D.envelopeText(s2));
+  put("shared/settings 2.json", D.envelopeText(s2));
+  put("shared/tracks.json", D.envelopeText(s2));   // a client put another document at this name
+  put("djhq-sync (1).json", fs.readFileSync(path.join(sync, D.MANIFEST_FILE), "utf8"));
+  put("shared/.~settings.json.1-abcd.tmp", "half");
+  put("shared/.files.json.icloud", "");
+  put("notes.txt", "mine");
+  put("shared/broken (1).json", '{"doc": "shared/settings", "data": ');
+  const l = await D.listFolder(sync);
+  assert.deepStrictEqual(l.docs.map((d) => d.doc), [DOC.settings]);
+  assert.deepStrictEqual(l.copies.map((c) => [c.doc, c.file]).sort(), [
+    [DOC.settings, "shared/settings (Jan's conflicted copy 2026-12-05).json"], [DOC.settings, "shared/settings 2.json"], [DOC.settings, "shared/tracks.json"]].sort());
+  assert.deepStrictEqual(l.manifests.map((m) => m.file), ["djhq-sync (1).json"]);
+  assert.deepStrictEqual(l.stubs, [{ file: "shared/.files.json.icloud", target: "shared/files.json" }]);
+  assert.deepStrictEqual(l.temps.map((t) => t.file), ["shared/.~settings.json.1-abcd.tmp"]);
+  assert.deepStrictEqual(l.unknown, ["notes.txt"]);
+  assert.deepStrictEqual(l.unreadable.map((u) => u.file), ["shared/broken (1).json"]);
+  // a merged copy goes out of the cloud folder into a local one
+  const local = tmpDir("conflicts");
+  const to = await D.moveOut(sync, "shared/settings 2.json", local);
+  assert.ok(!fs.existsSync(path.join(sync, "shared", "settings 2.json")) && fs.readFileSync(to, "utf8") === D.envelopeText(s2));
+  assert.strictEqual(await D.cleanTemps(sync, { now: Date.now() + 3600e3 }), 1);
+});
+
+test("availability: online-only files told from stat alone, nothing read", async () => {
+  const f = memFs({
+    "/c/a.mp3": { size: 5e6, blocks: 0 }, "/c/b.mp3": { size: 5e6, blocks: 9800 }, "/c/.c.mp3.icloud": "stub",
+    "/c/d.mp3.nextcloud": "", "/c/e.mp3": { size: 100, blocks: 0 }, "/c/f.mp3": { size: 5e6, noBlocks: true },
+    "/c/g.mp3": { size: 0 }, "/c/h.mp3": { size: 5e6, hangStat: true }, "/c/sub": dirE,
+  });
+  const av = (p, platform = "darwin") => D.fileAvailability(p, { fs: f, platform, timeoutMs: 50 });
+  assert.deepStrictEqual(await Promise.all(["/c/a.mp3", "/c/b.mp3", "/c/c.mp3", "/c/d.mp3", "/c/e.mp3", "/c/f.mp3", "/c/g.mp3", "/c/h.mp3", "/c/none.mp3", "/c/sub"].map((p) => av(p))),
+    ["online_only", "local", "online_only", "online_only", "local", "unknown", "local", "unknown", "missing", "unknown"]);
+  assert.strictEqual(await av("/c/c.mp3", "linux"), "missing", "iCloud stubs are a Mac's");
+  assert.ok(!f.calls.some((c) => c[0] === "readFile"), "a probe never reads (that would download the file)");
+  const w = memFs({ "C:\\Users\\x\\OneDrive\\Music\\x.wav": { size: 5e7, blocks: 0 } }, { win: true });
+  assert.strictEqual(await D.fileAvailability("C:\\Users\\x\\OneDrive\\Music\\x.wav", { fs: w, platform: "win32" }), "online_only");
+});
+
+// ======================= cloudroots =======================
+
+const macFs = () => memFs({
+  "/Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/Mój dysk/Music/Techno": dirE,
+  "/Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/Dyski współdzielone": dirE,
+  "/Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/.shortcut-targets-by-id": dirE,
+  "/Users/jan/Library/CloudStorage/Dropbox": dirE,
+  "/Users/jan/Library/CloudStorage/OneDrive-Personal": dirE,
+  "/Users/jan/Library/CloudStorage/Box-Box": dirE,
+  "/Users/jan/Library/CloudStorage/pCloud": dirE,
+  "/Users/jan/Library/Mobile Documents/com~apple~CloudDocs": dirE,
+  "/Users/jan/.dropbox/info.json": JSON.stringify({ personal: { path: "/Users/jan/Library/CloudStorage/Dropbox" } }),
+});
+const winFs = () => memFs({
+  "C:\\Users\\jan\\AppData\\Roaming\\Dropbox\\info.json": JSON.stringify({ personal: { path: "C:\\Users\\jan\\Dropbox" }, business: { path: "D:\\Dropbox (Firma)" } }),
+  "C:\\Users\\jan\\Dropbox": dirE, "D:\\Dropbox (Firma)": dirE,
+  "C:\\Users\\jan\\OneDrive": dirE, "C:\\Users\\jan\\OneDrive - Firma": dirE,
+  "C:\\Users\\jan\\iCloudDrive": dirE,
+  "G:\\My Drive\\Music\\Techno": dirE, "G:\\Shared drives": dirE,
+}, { win: true });
+const winEnv = { USERPROFILE: "C:\\Users\\jan", APPDATA: "C:\\Users\\jan\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\jan\\AppData\\Local",
+                 OneDrive: "C:\\Users\\jan\\OneDrive", OneDriveCommercial: "C:\\Users\\jan\\OneDrive - Firma" };
+const short = (list) => list.map((c) => c.provider + " " + c.path).sort();
+
+test("cloudroots: macOS File Provider folders, Google's localized My Drive, iCloud, each once", async () => {
+  const list = await C.candidates({ platform: "darwin", home: "/Users/jan", env: {}, fs: macFs() });
+  assert.deepStrictEqual(short(list), [
+    "box /Users/jan/Library/CloudStorage/Box-Box",
+    "dropbox /Users/jan/Library/CloudStorage/Dropbox",
+    "gdrive /Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/Mój dysk",
+    "gdrive-shared /Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/Dyski współdzielone",
+    "icloud /Users/jan/Library/Mobile Documents/com~apple~CloudDocs",
+    "onedrive /Users/jan/Library/CloudStorage/OneDrive-Personal",
+    "other /Users/jan/Library/CloudStorage/pCloud",
+  ]);
+  assert.strictEqual(list.find((c) => c.provider === "gdrive").account, "jan@example.com");
+});
+test("cloudroots: Windows Dropbox info.json, OneDrive variables, iCloud, Google Drive's drive letter", async () => {
+  const list = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: winFs() });
+  assert.deepStrictEqual(short(list), [
+    "dropbox C:\\Users\\jan\\Dropbox", "dropbox D:\\Dropbox (Firma)",
+    "gdrive G:\\My Drive", "gdrive-shared G:\\Shared drives",
+    "icloud C:\\Users\\jan\\iCloudDrive",
+    "onedrive C:\\Users\\jan\\OneDrive", "onedrive C:\\Users\\jan\\OneDrive - Firma",
+  ]);
+});
+test("cloudroots: Linux defaults and Insync accounts; DJHQ_CLOUD_ROOTS only when not packaged", async () => {
+  const f = memFs({
+    "/home/jan/.dropbox/info.json": JSON.stringify({ personal: { path: "/home/jan/Dropbox" } }), "/home/jan/Dropbox": dirE,
+    "/home/jan/Insync/jan@example.com/Google Drive": dirE, "/home/jan/Insync/jan@example.com/OneDrive": dirE, "/home/jan/Nextcloud": dirE,
+  });
+  const list = await C.candidates({ platform: "linux", home: "/home/jan", env: {}, fs: f });
+  assert.deepStrictEqual(short(list), ["dropbox /home/jan/Dropbox", "gdrive /home/jan/Insync/jan@example.com/Google Drive",
+    "nextcloud /home/jan/Nextcloud", "onedrive /home/jan/Insync/jan@example.com/OneDrive"]);
+  const env = { DJHQ_CLOUD_ROOTS: JSON.stringify([{ provider: "gdrive", path: "/tmp/fake-drive" }]) };
+  assert.deepStrictEqual(short(await C.candidates({ platform: "linux", home: "/home/jan", env, fs: f, packaged: false })), ["gdrive /tmp/fake-drive"]);
+  assert.strictEqual((await C.candidates({ platform: "linux", home: "/home/jan", env, fs: f })).length, 4, "a packaged app ignores it");
+});
+test("cloudroots: a music folder's cloud place proposes its path on another OS", async () => {
+  const mac = await C.candidates({ platform: "darwin", home: "/Users/jan", env: {}, fs: macFs() });
+  const ref = C.cloudRef("/Users/jan/Library/CloudStorage/GoogleDrive-jan@example.com/Mój dysk/Music/Techno", mac, "darwin");
+  assert.deepStrictEqual(ref, { provider: "gdrive", rel: "Music/Techno" });
+  const wf = winFs(), win = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: wf });
+  assert.deepStrictEqual((await C.proposeRootPath(ref, win, { fs: wf, platform: "win32" })).map((c) => c.path), ["G:\\My Drive\\Music\\Techno"]);
+  assert.deepStrictEqual(await C.proposeRootPath({ provider: "gdrive", rel: "Music/Nope" }, win, { fs: wf, platform: "win32" }), []);
+  assert.deepStrictEqual(await C.proposeRootPath({ provider: "gdrive", rel: "../Users" }, win, { fs: wf, platform: "win32" }), []);
+  assert.deepStrictEqual(await C.proposeRootPath({ provider: "dropbox", rel: "Music/Techno" }, win, { fs: wf, platform: "win32" }), []);
+  assert.deepStrictEqual(C.cloudRef("/Users/jan/Music", mac, "darwin"), null);
+});
+test("cloudroots: where the sync folder may go (music in the cloud is fine, beside it)", () => {
+  const cloud = [{ provider: "gdrive", label: "G", path: "/Users/jan/Drive" }];
+  const o = { dataDir: "/Users/jan/Library/Application Support/DJ HQ", roots: ["/Users/jan/Drive/Music", "/Users/jan/Local Music"], cloud, platform: "darwin" };
+  const code = (d, x = o) => { const r = C.checkSyncFolder(d, x); return r.ok ? "ok:" + r.warnings.join(",") : r.code; };
+  assert.strictEqual(code("/Users/jan/Drive/DJ HQ Sync"), "ok:");
+  assert.strictEqual(code("/Users/jan/Elsewhere/DJ HQ Sync"), "ok:not_cloud");
+  assert.strictEqual(code("relative/DJ HQ Sync"), "sync_folder_none");
+  assert.strictEqual(code("/"), "sync_folder_root");
+  assert.strictEqual(code("/Users/jan/Drive/Music/DJ HQ Sync"), "sync_folder_in_collection");
+  assert.strictEqual(code("/Users/jan/drive/music/Sets/DJ HQ Sync"), "sync_folder_in_collection", "case doesn't hide it on a Mac");
+  assert.strictEqual(code("/Users/jan"), "sync_folder_data_dir");
+  assert.strictEqual(code("/Users/jan/Library/Application Support/DJ HQ/sync"), "sync_folder_data_dir");
+  assert.strictEqual(code("/run/user/1000/gvfs/google-drive:host=x/DJ HQ Sync", { ...o, platform: "linux" }), "sync_folder_gvfs");
+  assert.strictEqual(code("C:\\", { ...o, platform: "win32" }), "sync_folder_root");
+  assert.strictEqual(code("/Users/jan/Drive/DJ HQ Sync", { ...o, dataDir: "/Users/jan/Drive/DJ HQ data" }), "ok:data_dir_in_cloud");
+  assert.ok(C.dataDirInCloud("/Users/jan/Drive/x", cloud, "darwin") && !C.dataDirInCloud("/Users/jan/x", cloud, "darwin"));
+});
+
+// ======================= syncdocs: keys, shortcuts, the resolver =======================
+
+const R1 = "a1a1a1a1a1a1a1a1", R2 = "b2b2b2b2b2b2b2b2", R3 = "c3c3c3c3c3c3c3c3";
+const L1 = "1111111111111111", L2 = "2222222222222222", L3 = "3333333333333333";
+
+test("path keys: Windows and POSIX, case, NFD in, NFC out, nothing climbs out", () => {
+  const win = [{ uid: R1, path: "C:\\Users\\b\\Muzyka" }, { uid: R2, path: "C:\\Users\\b\\Muzyka\\Sets" }];
+  assert.strictEqual(S.pathKey("C:\\Users\\b\\Muzyka\\House\\a.mp3", win, "win32"), `@${R1}/House/a.mp3`);
+  assert.strictEqual(S.pathKey("c:\\users\\B\\muzyka\\House\\a.mp3", win, "win32"), `@${R1}/House/a.mp3`, "case on Windows");
+  assert.strictEqual(S.pathKey("C:\\Users\\b\\Muzyka\\Sets\\x.wav", win, "win32"), `@${R2}/x.wav`, "the deepest root");
+  assert.strictEqual(S.pathKey("C:\\Users\\b\\Muzyka", win, "win32"), `@${R1}`);
+  assert.strictEqual(S.pathKey("D:\\x.mp3", win, "win32"), null);
+  assert.strictEqual(S.keyPath(`@${R1}/House/a.mp3`, win, "win32"), "C:\\Users\\b\\Muzyka\\House\\a.mp3");
+  const mac = [{ uid: R1, path: "/Users/a/Music" }];
+  const nfd = "/Users/a/Music/Bjo\u0308rk/Jo\u0301ga.wav";
+  assert.strictEqual(S.pathKey(nfd, mac, "darwin"), `@${R1}/Bj\u00f6rk/J\u00f3ga.wav`);
+  assert.strictEqual(S.pathKey("/Users/a/Musicals/x.wav", mac, "darwin"), null, "a sibling with the same prefix");
+  assert.strictEqual(S.pathKey("/Users/a/Music/a\\b.wav", mac, "linux"), null, "a name a key can't carry stays local");
+  for (const bad of [`@${R1}/../x.mp3`, `@${R1}/a/../../x`, `@${R1}//x`, `@${R1}/./x`, `@${R1}/C:/x`, `@${R1}/a\\b`, "/etc/passwd", "@r1/x.mp3", `@${R1}/Bjo\u0308rk.wav`])
+    assert.strictEqual(S.parsePathKey(bad), null, bad);
+});
+test("shortcuts: the primary modifier as Mod; a key a keyboard can't press is not applied", () => {
+  assert.strictEqual(S.comboToShared("Alt+Shift+Meta+KeyL", "darwin"), "Mod+Alt+Shift+KeyL");
+  assert.strictEqual(S.comboToShared("Ctrl+Alt+KeyL", "win32"), "Mod+Alt+KeyL");
+  assert.strictEqual(S.comboFromShared("Mod+Alt+Shift+KeyL", "win32"), "Ctrl+Alt+Shift+KeyL");
+  assert.strictEqual(S.comboFromShared("Mod+Alt+Shift+KeyL", "darwin"), "Alt+Shift+Meta+KeyL");
+  assert.strictEqual(S.comboToShared("Ctrl+Meta+KeyP", "darwin"), "Mod+Ctrl+KeyP");
+  assert.strictEqual(S.comboFromShared("Mod+Ctrl+KeyP", "linux"), null, "a Mac's Control as a key of its own");
+  assert.strictEqual(S.comboFromShared(S.comboToShared("Ctrl+Meta+KeyP", "win32"), "darwin"), null, "the Windows key");
+  assert.strictEqual(S.comboFromShared(S.comboToShared("Ctrl+Alt", "linux"), "darwin"), "Alt+Meta", "a delete modifier");
+  assert.strictEqual(S.comboToShared("<img src=x>", "darwin"), null);
+});
+
+const listOf = (files) => (r) => files[r.uid] || [];
+test("resolver: the ladder in its own folder, then by name everywhere, hints, dormant reasons", () => {
+  const roots = [{ uid: R1, path: "C:\\M" }, { uid: R2, path: "D:\\Other" }];
+  const files = { [R1]: ["Artist - Track.wav", "other song.mp3", "Conv.aiff", "Tw/In.mp3", "Tw2/In.mp3"], [R2]: ["x/Same.mp3", "y/Same.mp3", "z/Solo.mp3"] };
+  const info = { "D:\\Other\\x\\Same.mp3": { size: 2000, dur: 120 }, "D:\\Other\\y\\Same.mp3": { size: 1000, dur: 100 } };
+  const hints = { [`@${R1}/Dup/Same.mp3`]: { size: 1000, dur: 100 }, [`@${R1}/Dup2/Same.mp3`]: { size: 2222, dur: 120.4 } };
+  const r = S.resolveKeys([`@${R1}/Techno/Artist - Track.wav`, `@${R1}/House/Other Song.mp3`, `@${R1}/Conv.wav`, `@${R1}/Dup/Same.mp3`,
+    `@${R1}/Dup2/Same.mp3`, `@${R3}/Solo.mp3`, `@${R3}/Gone.mp3`, `@${R1}/Gone.mp3`, `@${R1}/In.mp3`],
+  { platform: "win32", roots, list: listOf(files), info: (p) => info[p] || null, hints: (k) => hints[k] });
+  const got = Object.fromEntries([...r].map(([k, v]) => [k.slice(18), "path" in v ? v.how + " " + v.path : v.dormant + (v.candidates ? " " + v.candidates.length : "")]));
+  assert.deepStrictEqual(got, {
+    "Techno/Artist - Track.wav": "base C:\\M\\Artist - Track.wav",
+    "House/Other Song.mp3": "base C:\\M\\other song.mp3",
+    "Conv.wav": "stem C:\\M\\Conv.aiff",
+    "Dup/Same.mp3": "hint D:\\Other\\y\\Same.mp3",
+    "Dup2/Same.mp3": "hint D:\\Other\\x\\Same.mp3",
+    "Solo.mp3": "search D:\\Other\\z\\Solo.mp3",
+    "Gone.mp3": "unmapped",
+    "In.mp3": "ambiguous 2",
+  });
+  assert.strictEqual(r.get(`@${R1}/Gone.mp3`).dormant, "missing");
+});
+test("resolver: an alias first; two keys after one file get neither", () => {
+  const roots = [{ uid: R1, path: "/m" }];
+  const al = new S.Aliases("linux");
+  al.set(`@${R1}/old/A.mp3`, "/m/new/A.mp3");
+  const r = S.resolveKeys([`@${R1}/old/A.mp3`, `@${R2}/B.mp3`, `@${R3}/B.mp3`], { platform: "linux", roots, list: () => ["new/A.mp3", "A.mp3", "B.mp3"], aliases: al });
+  assert.deepStrictEqual(r.get(`@${R1}/old/A.mp3`), { path: "/m/new/A.mp3", how: "alias" });
+  assert.strictEqual(r.get(`@${R2}/B.mp3`).dormant, "ambiguous");
+  assert.strictEqual(r.get(`@${R3}/B.mp3`).dormant, "ambiguous");
+  assert.deepStrictEqual(S.Aliases.from(al.toJSON(), "linux").toJSON(), al.toJSON());
+  assert.strictEqual(S.Aliases.from({ "nope": "/x", [`@${R1}/x`]: "relative" }, "linux").size, 0);
+});
+test("sticky positions: kept while the order agrees, new ones in between, else renumbered", () => {
+  const base = new Map([["a", 0], ["b", 1], ["c", 2]]);
+  assert.deepStrictEqual([...S.stickyPos(["a", "b", "c"], base)], [["a", 0], ["b", 1], ["c", 2]]);
+  assert.deepStrictEqual([...S.stickyPos(["a", "n", "b", "c", "m"], base)], [["a", 0], ["n", 0.5], ["b", 1], ["c", 2], ["m", 3]]);
+  assert.deepStrictEqual([...S.stickyPos(["c", "a"], base)], [["c", 0], ["a", 1]]);
+});
+test("private links: counted, left out, put back from this computer", () => {
+  const st = core.withDefaults({ libraries: [{ id: "lib1", uid: L1, dir: "", url: "https://soundcloud.com/dj/sets/p/s-AbC12", playlist: null }],
+    sc_card: { "5": { url: "https://soundcloud.com/x/y?secret_token=s-QQ", title: "t", at: 1 } } });
+  assert.strictEqual(S.hasPrivateLinks(st), 2);
+  assert.strictEqual(S.keepSecrets("https://soundcloud.com/dj/sets/p", "https://soundcloud.com/dj/sets/p/s-AbC12"), "https://soundcloud.com/dj/sets/p/s-AbC12");
+  assert.strictEqual(S.keepSecrets("https://soundcloud.com/dj/sets/q", "https://soundcloud.com/dj/sets/p/s-AbC12"), "https://soundcloud.com/dj/sets/q");
+  const tracks = S.keepSecrets([{ id: 2, url: "https://soundcloud.com/u/t2" }, { id: 1, url: "https://soundcloud.com/u/t1" }],
+    [{ id: 1, url: "https://soundcloud.com/u/t1/s-Z9" }, { id: 2, url: "https://soundcloud.com/u/t2" }]);
+  assert.deepStrictEqual(tracks.map((t) => t.url), ["https://soundcloud.com/u/t2", "https://soundcloud.com/u/t1/s-Z9"]);
+});
+test("hostile documents are refused; a newer DJ HQ's unknown keys are not", () => {
+  const bad = (doc, data, what) => assert.throws(() => S.validateDoc(doc, data),
+    (e) => e.code === "sync_invalid" && (!what || String(e.vars.what).includes(what)) || assert.fail(e.code + " " + JSON.stringify(e.vars)), JSON.stringify(data).slice(0, 80));
+  const k = `@${R1}/x.mp3`;
+  bad(DOC.tracks, { t: { abc: {} } }, "t.abc");
+  bad(DOC.tracks, { t: { "1": { pin: { file: `@${R1}/../x.mp3` } } } }, "pin");
+  bad(DOC.tracks, { t: { "1": { pin: { file: "/etc/passwd" } } } }, "pin");
+  bad(DOC.tracks, { t: { "1": { pin: { file: "C:\\Windows\\x.mp3" } } } }, "pin");
+  bad(DOC.tracks, { t: { "1": { rejected: { [`@${R1}/a/../../b.mp3`]: true } } } }, "rejected");
+  bad(DOC.tracks, { t: { "1": { sc_card: { url: "javascript:alert(1)", title: "", at: 1 } } } }, "sc_card");
+  bad(DOC.tracks, { t: { "1": { dl_dead: { urls: ["https://x.example/a' onclick='b"], at: 1 } } } }, "dl_dead");
+  bad(DOC.files, { f: { "x.mp3": { no_sc: { at: 1 } } } }, "f.x.mp3");
+  bad(DOC.files, { f: { [k]: { found: { id: 1, url: "https://evil.example/t", title: "", user: "", dur: 1 } } } }, "found");
+  bad(DOC.files, { f: { [k]: { cues: [{ kind: "hot", slot: 9, ms: 1 }] } } }, "cues");
+  bad(DOC.files, { f: { [k]: { grid: { bpm: 9000, ms: 1 } } } }, "grid");
+  bad(S.isMachineId ? D.playlistDoc(L1) : "", { url: "https://soundcloud.com/x' onclick='y" }, "url");
+  bad(D.playlistDoc(L1), { snapshot: { at: 1, playlist: { title: "t", url: "https://soundcloud.com/x", tracks: [
+    { id: 1, title: "t", user: "u", dur: 1, url: "javascript:alert(1)", art: "" }] } } }, "tracks[0]");
+  bad(DOC.collection, { move_target: "/Users/a" }, "move_target");
+  bad(DOC.collection, { roots: { r1: { label: "x" } } }, "roots.r1");
+  bad(DOC.settings, JSON.parse('{"settings": {"__proto__": {"polluted": true}}}'), "__proto__");
+  bad(D.machineDoc(U.newMachineUuid()), { name: "x", platform: "darwin", roots: { [R1]: { path: "/x", cloud: { provider: "gdrive", rel: "../../etc" } } } }, "cloud");
+  bad("shared/evil", {}, "doc");
+  assert.strictEqual(({}).polluted, undefined);
+  S.validateDoc(DOC.settings, { settings: { auto_move: true, a_newer_setting: { x: [1] } }, a_newer_block: { y: 2 } });
+  S.validateDoc(DOC.tracks, { t: { "1": { override: "have", a_newer_mark: "z" } } });
+});
+
+// ======================= syncdocs: two computers =======================
+
+const pl = (title, ids) => ({ title, url: "https://soundcloud.com/dj/sets/" + title, tracks: ids.map((id) => (
+  { id, title: "T" + id, user: "U", pub_artist: null, dur: 200, url: "https://soundcloud.com/u/t" + id, art: "" })) });
+/** a computer: its state, preferences, file listings, file facts, folders, and its sync memory */
+function machine(name, platform, o) {
+  const st = core.withDefaults(clone(o.state || {}));
+  st.collection = { ...(st.collection || {}), roots: o.roots.map((r, i) => ({ id: "r" + (i + 1), uid: r.uid, path: r.path, ...(r.subfolders ? { subfolders: true } : {}) })) };
+  return { name, platform, st, prefs: clone(o.prefs || {}), files: o.files || {}, info: o.info || {}, dirs: new Set(o.dirs || []),
+           aliases: new S.Aliases(platform), bases: new Map(), carry: new Map(), includePrivateLinks: !!o.includePrivateLinks };
+}
+const ctxOf = (m) => ({ platform: m.platform, roots: S.localRoots(m.st), aliases: m.aliases, includePrivateLinks: m.includePrivateLinks, info: (p) => m.info[p] || null });
+/** One sync of every document of a computer against `folder` (doc id -> data), as the orchestrator will do it. */
+function syncRound(m, folder, o = {}) {
+  const out = { conflicts: [], published: [], refused: [], applied: [] };
+  for (const [doc, data] of folder) S.validateDoc(doc, data);
+  const ctx0 = ctxOf(m);
+  const resolved = S.resolveKeys(S.keysIn([[DOC.tracks, folder.get(DOC.tracks) || {}], [DOC.files, folder.get(DOC.files) || {}]]),
+    { platform: m.platform, roots: ctx0.roots, list: (r) => m.files[r.uid] || [], hints: S.hintsOf(folder.get(DOC.files)), info: ctx0.info, aliases: m.aliases });
+  const step = (doc) => {
+    const ctx = ctxOf(m);
+    const enc = S.encodeAll(m.st, m.prefs, ctx, m.bases);
+    const remote = folder.has(doc) ? clone(folder.get(doc)) : null;
+    const env = { ...ctx, resolved, origins: enc.origins, isDir: (p) => m.dirs.has(p), playlistData: (u) => folder.get(D.playlistDoc(u)) || null };
+    const r = S.reconcileDoc({ doc, st: m.st, prefs: m.prefs, base: m.bases.get(doc) || null, local: clone(enc.docs.get(doc) || {}), remote,
+      carry: m.carry.get(doc), resolutions: o.resolutions?.[doc], env });
+    if (r.apply.prefs) for (const [k, v] of Object.entries(r.apply.prefs)) if (v === undefined) delete m.prefs[k]; else m.prefs[k] = v;
+    if (r.publish) { S.validateDoc(doc, r.publish); folder.set(doc, clone(r.publish)); out.published.push(doc); }
+    m.bases.set(doc, clone(r.base)); m.carry.set(doc, r.carry);
+    out.conflicts.push(...r.conflicts.map((c) => ({ doc, ...c })));
+    out.refused.push(...r.apply.refused.map((k) => doc + " " + k));
+    out.applied.push(...r.apply.applied.map((k) => doc + " " + k));
+  };
+  step(DOC.settings); step(DOC.collection);
+  for (const l of m.st.libraries) if (U.isUid(l.uid)) step(D.playlistDoc(l.uid));
+  step(DOC.tracks); step(DOC.files);
+  return out;
+}
+/** the user's choice for every conflict of a round */
+const choose = (conflicts, pick) => {
+  const out = {};
+  for (const c of conflicts) (out[c.doc] || (out[c.doc] = new Map())).set(c.key, { pick, ...c.sigs });
+  return out;
+};
+
+const A0 = () => machine("A", "darwin", {
+  roots: [{ uid: R1, path: "/Users/a/Music", subfolders: true }, { uid: R3, path: "/Users/a/Sets" }],
+  files: { [R1]: ["Techno/Artist - Track.wav", "House/Other Song.mp3", "Dup/Same.mp3", "Dup2/Same.mp3"], [R3]: ["Set1.wav"] },
+  info: { "/Users/a/Music/Dup/Same.mp3": { size: 1000, dur: 100 }, "/Users/a/Music/Dup2/Same.mp3": { size: 2000, dur: 120 },
+          "/Users/a/Music/Techno/Artist - Track.wav": { size: 5e7, dur: 300 } },
+  dirs: ["/Users/a/Music/Techno"],
+  state: {
+    libraries: [{ id: "lib1", uid: L1, dir: "", url: "https://soundcloud.com/dj/sets/one", playlist: pl("one", [1, 2]), snap_at: 1000, seen_mark: 500 },
+                { id: "lib2", uid: L2, dir: "", url: "https://soundcloud.com/dj/sets/two/s-Secret1", playlist: pl("two", [3]), snap_at: 1000 }],
+    active: "lib1",
+    assigned: { "1": "/Users/a/Music/Techno/Artist - Track.wav", "2": "", "4": "/Users/a/Elsewhere/x.mp3" },
+    by_hand: { "1": true },
+    rejected: { "3": ["/Users/a/Music/House/Other Song.mp3"] },
+    found: { "x:/Users/a/Music/Dup/Same.mp3": { id: 11, url: "https://soundcloud.com/u/t11", title: "Same A", user: "U", dur: 100 },
+             "x:/Users/a/Music/Dup2/Same.mp3": { id: 12, url: "https://soundcloud.com/u/t12", title: "Same B", user: "U", dur: 120 } },
+    cues: { "/Users/a/Music/House/Other Song.mp3": [{ kind: "hot", slot: 0, ms: 1000, out: null, comment: "" }],
+            "/Users/a/Sets/Set1.wav": [{ kind: "memory", ms: 500, out: null, comment: "intro" }] },
+    grids: { "/Users/a/Music/Techno/Artist - Track.wav": { bpm: 128, ms: 12.5 } },
+    overrides: { "2": "have" },
+    acquired: { "lib1:1": 123 },
+    dl_origin: { "/Users/a/Music/Techno/Artist - Track.wav": { track: 1, url: "https://x.example/dl", at: 1 } },
+    history: { "t:1": [{ at: 1, kind: "pin" }] },
+    settings: { auto_move: true, key_format: "camelot", cue_colors: ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff", "#000000"],
+                rekordbox: { on: true }, do_all: { on: true, pn_app: "/Applications/PN.app" }, cue_autosave: true },
+    device: "cdj-3000",
+    collection: { move_target: "/Users/a/Music/Techno" },
+    inbox_dir: "/Users/a/Downloads/dj",
+  },
+  prefs: { theme: "dark", lang: "pl", keys: { "cue.loop": "Meta+KeyL" }, newsSeen: "3.7.6", setupDone: true },
+});
+const B0 = () => machine("B", "win32", {
+  roots: [{ uid: R1, path: "C:\\Users\\b\\Muzyka" }, { uid: R2, path: "D:\\Other" }],
+  files: { [R1]: ["Artist - Track.wav", "other song.mp3"], [R2]: ["x/Same.mp3", "y/Same.mp3"] },
+  info: { "D:\\Other\\x\\Same.mp3": { size: 2000, dur: 120 }, "D:\\Other\\y\\Same.mp3": { size: 1000, dur: 100 } },
+  state: { libraries: [], settings: { rekordbox: { on: false } } },
+  prefs: { lang: "en", newsSeen: "3.7.0" },
+});
+
+test("codec: the first computer's documents hold what is shared and nothing of this computer", () => {
+  const A = A0(), folder = new Map();
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.deepStrictEqual(r.published.sort(), [DOC.collection, DOC.files, D.playlistDoc(L1), D.playlistDoc(L2), DOC.settings, DOC.tracks].sort());
+  const s = folder.get(DOC.settings);
+  assert.deepStrictEqual(Object.keys(s.settings).sort(), ["auto_move", "cue_colors", "key_format"]);
+  assert.deepStrictEqual(s.prefs, { theme: "dark", lang: "pl", keys: { "cue.loop": "Mod+KeyL" } });
+  assert.strictEqual(s.device, "cdj-3000");
+  const c = folder.get(DOC.collection);
+  assert.deepStrictEqual(c, { roots: { [R1]: { label: "Music" }, [R3]: { label: "Sets" } }, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } }, move_target: `@${R1}/Techno` });
+  assert.strictEqual(folder.get(D.playlistDoc(L2)).url, "https://soundcloud.com/dj/sets/two", "the secret stays here without the user's yes");
+  const t = folder.get(DOC.tracks).t;
+  assert.deepStrictEqual(t["1"].pin, { file: `@${R1}/Techno/Artist - Track.wav`, by_hand: true });
+  assert.deepStrictEqual([t["2"].pin, t["2"].override, t["3"].rejected], [{ file: "" }, "have", { [`@${R1}/House/Other Song.mp3`]: true }]);
+  assert.ok(!t["4"], "a pin outside the collection stays on this computer");
+  const f = folder.get(DOC.files).f;
+  assert.deepStrictEqual(f[`@${R1}/Dup/Same.mp3`].hint, { size: 1000, dur: 100 });
+  assert.deepStrictEqual(f[`@${R3}/Set1.wav`].cues[0].comment, "intro");
+  const all = JSON.stringify([...folder.values()]);
+  for (const local of ["/Users/a", "rekordbox", "do_all", "newsSeen", "setupDone", "cue_autosave", "dl_origin", "history", "lib1:1", "Downloads"])
+    assert.ok(!all.includes(local), local + " must not be in the documents");
+  const again = syncRound(A, folder);
+  assert.deepStrictEqual([again.published, again.conflicts], [[], []], "nothing changed: nothing written");
+});
+
+/** A and B joined: A first, then B with the folder's values for every first-sync difference */
+function joined() {
+  const A = A0(), B = B0(), folder = new Map();
+  syncRound(A, folder);
+  const first = syncRound(B, folder);
+  const second = syncRound(B, folder, { resolutions: choose(first.conflicts, "remote") });
+  return { A, B, folder, first, second };
+}
+test("codec: a second computer with another layout gets every mark on its own files", () => {
+  const { B, folder, first, second } = joined();
+  assert.deepStrictEqual(first.conflicts.map((c) => c.doc + " " + c.path.join(".")).sort(),
+    [`${DOC.settings} device`, `${DOC.settings} prefs.lang`], "only real differences ask");
+  assert.deepStrictEqual(second.conflicts, []);
+  const st = B.st;
+  assert.deepStrictEqual(st.libraries.map((l) => [l.uid, l.playlist.title]), [[L1, "one"], [L2, "two"]]);
+  assert.strictEqual(st.libraries[1].url, "https://soundcloud.com/dj/sets/two");
+  assert.deepStrictEqual([st.device, B.prefs.lang, B.prefs.theme, B.prefs.keys["cue.loop"], B.prefs.newsSeen], ["cdj-3000", "pl", "dark", "Ctrl+KeyL", "3.7.0"]);
+  assert.deepStrictEqual([st.settings.auto_move, st.settings.key_format, st.settings.rekordbox], [true, "camelot", { on: false }]);
+  assert.strictEqual(st.assigned["1"], "C:\\Users\\b\\Muzyka\\Artist - Track.wav");
+  assert.deepStrictEqual([st.by_hand["1"], st.assigned["2"], st.overrides["2"]], [true, "", "have"]);
+  assert.deepStrictEqual(st.rejected["3"], ["C:\\Users\\b\\Muzyka\\other song.mp3"]);
+  assert.strictEqual(st.found["x:D:\\Other\\y\\Same.mp3"].id, 11, "the hint told the two Same.mp3 apart");
+  assert.strictEqual(st.found["x:D:\\Other\\x\\Same.mp3"].id, 12);
+  assert.strictEqual(st.cues["C:\\Users\\b\\Muzyka\\other song.mp3"][0].kind, "hot");
+  assert.deepStrictEqual(st.grids["C:\\Users\\b\\Muzyka\\Artist - Track.wav"], { bpm: 128, ms: 12.5 });
+  assert.ok(!Object.keys(st.cues).some((p) => p.includes("Set1")), "a folder not here: nothing applied");
+  assert.strictEqual(st.collection.move_target, undefined, "a move target that isn't a folder here stays unset");
+  assert.ok(B.aliases.size >= 4, "found under other names: remembered");
+  assert.deepStrictEqual(folder.get(DOC.collection).roots, { [R1]: { label: "Music" }, [R2]: { label: "Other" }, [R3]: { label: "Sets" } });
+  const third = syncRound(B, folder);
+  assert.deepStrictEqual([third.published, third.conflicts], [[], []], "B is stable: its keys are A's keys");
+  assert.ok(folder.get(DOC.files).f[`@${R3}/Set1.wav`].cues, "A's marks on a folder B hasn't got survive B");
+});
+test("codec: one change on one computer reaches the other; a conflict waits for the user", () => {
+  const { A, B, folder } = joined();
+  syncRound(A, folder);
+  A.st.settings.key_format = "openkey";
+  B.st.settings.key_format = "musical";
+  A.st.overrides["1"] = "missing";
+  assert.deepStrictEqual(syncRound(A, folder).conflicts, []);
+  const rb = syncRound(B, folder);
+  assert.deepStrictEqual(rb.conflicts.map((c) => [c.path.join("."), c.base, c.local, c.remote]), [["settings.key_format", "camelot", "musical", "openkey"]]);
+  assert.deepStrictEqual([B.st.settings.key_format, folder.get(DOC.settings).settings.key_format, B.st.overrides["1"]], ["musical", "openkey", "missing"]);
+  assert.strictEqual(syncRound(B, folder).conflicts.length, 1, "asked again until the user chooses");
+  syncRound(B, folder, { resolutions: choose(rb.conflicts, "local") });
+  syncRound(A, folder);
+  assert.deepStrictEqual([A.st.settings.key_format, B.st.settings.key_format], ["musical", "musical"]);
+});
+test("codec: of two playlist snapshots the newer read wins, without asking", () => {
+  const { A, B, folder } = joined();
+  A.st.libraries[0].playlist = pl("one", [1, 2, 4]); A.st.libraries[0].snap_at = 3000;
+  B.st.libraries[0].playlist = pl("one", [1, 2, 5]); B.st.libraries[0].snap_at = 2500;
+  syncRound(A, folder);
+  const rb = syncRound(B, folder);
+  assert.deepStrictEqual(rb.conflicts, []);
+  assert.deepStrictEqual(B.st.libraries[0].playlist.tracks.map((t) => t.id), [1, 2, 4]);
+  B.st.libraries[0].playlist = pl("one", [1, 2, 4, 6]); B.st.libraries[0].snap_at = 4000;
+  A.st.libraries[0].playlist = pl("one", [1]); A.st.libraries[0].snap_at = 3500;
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual(A.st.libraries[0].playlist.tracks.map((t) => t.id), [1, 2, 4, 6]);
+});
+test("codec: a folder mapped later brings its marks; a computer never deletes what it can't see", () => {
+  const { A, B, folder } = joined();
+  B.st.collection.roots.push({ id: "r3", uid: R3, path: "E:\\Sets" });
+  B.files[R3] = ["Set1.wav"];
+  syncRound(B, folder);
+  assert.strictEqual(B.st.cues["E:\\Sets\\Set1.wav"][0].comment, "intro");
+  // A's file is gone there (deleted, never synced here): B's records of it stay in the folder
+  delete A.st.cues["/Users/a/Music/House/Other Song.mp3"];
+  A.files[R1] = A.files[R1].filter((x) => x !== "House/Other Song.mp3");
+  syncRound(A, folder);
+  assert.ok(folder.get(DOC.files).f[`@${R1}/House/Other Song.mp3`].cues, "A without the file doesn't delete its marks");
+  // deleted while the file wasn't there: A couldn't tell that from "not here", so the file
+  // coming back brings the folder's cues back with it (nothing is lost on a guess)
+  A.files[R1].push("House/Other Song.mp3");
+  syncRound(A, folder);
+  assert.strictEqual(A.st.cues["/Users/a/Music/House/Other Song.mp3"][0].kind, "hot");
+  // with the file there, deleting the cues is a deletion everywhere
+  delete A.st.cues["/Users/a/Music/House/Other Song.mp3"];
+  assert.deepStrictEqual(syncRound(A, folder).published, [DOC.files]);
+  syncRound(B, folder);
+  assert.ok(!B.st.cues["C:\\Users\\b\\Muzyka\\other song.mp3"]);
+});
+test("codec: a shortcut a keyboard can't press is carried, not overwritten, until changed there", () => {
+  const { A, B, folder } = joined();
+  B.prefs.keys["play.toggle"] = "Ctrl+Meta+KeyP";
+  syncRound(B, folder);
+  assert.strictEqual(folder.get(DOC.settings).prefs.keys["play.toggle"], "Mod+Meta+KeyP");
+  const ra = syncRound(A, folder);
+  assert.deepStrictEqual([A.prefs.keys["play.toggle"], ra.published, ra.refused.length > 0], [undefined, [], true]);
+  assert.deepStrictEqual(syncRound(A, folder).published, []);
+  A.prefs.keys["play.toggle"] = "Meta+KeyO";
+  assert.deepStrictEqual(syncRound(A, folder).published, [DOC.settings]);
+  syncRound(B, folder);
+  assert.strictEqual(B.prefs.keys["play.toggle"], "Ctrl+KeyO");
+});
+test("codec: a newer DJ HQ's values and keys pass through an older one untouched", () => {
+  const { A, folder } = joined();
+  const s = folder.get(DOC.settings);
+  s.device = "cdj-9000"; s.a_newer_block = { x: 1 }; s.settings.a_newer_setting = 5;
+  folder.get(DOC.tracks).t["1"].a_newer_mark = "z";
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual([A.st.device, r.published], ["cdj-3000", []], "a player model this version doesn't know: not used, not overwritten");
+  A.prefs.theme = "light";
+  A.st.overrides["1"] = "have";
+  syncRound(A, folder);
+  const s2 = folder.get(DOC.settings);
+  assert.deepStrictEqual([s2.device, s2.a_newer_block, s2.settings.a_newer_setting, s2.prefs.theme, folder.get(DOC.tracks).t["1"].a_newer_mark],
+    ["cdj-9000", { x: 1 }, 5, "light", "z"]);
+  A.st.device = "nxs2";
+  syncRound(A, folder);
+  assert.strictEqual(folder.get(DOC.settings).device, "nxs2", "changed here: this computer's choice is the newer one");
+});
+test("codec: playlists added and removed on one computer, an index that arrives before its document", () => {
+  const { A, B, folder } = joined();
+  A.st.libraries = A.st.libraries.filter((l) => l.uid !== L2);
+  syncRound(A, folder);
+  syncRound(B, folder);
+  assert.deepStrictEqual(B.st.libraries.map((l) => l.uid), [L1]);
+  folder.get(DOC.collection).playlists[L3] = { pos: 5 };
+  const r = syncRound(B, folder);
+  assert.deepStrictEqual([B.st.libraries.length, r.published], [1, []], "not here yet: waits, deletes nothing");
+  assert.ok(folder.get(DOC.collection).playlists[L3]);
+  folder.set(D.playlistDoc(L3), { url: "https://soundcloud.com/dj/sets/three", snapshot: { at: 9, playlist: pl("three", [7]) } });
+  syncRound(B, folder);
+  assert.deepStrictEqual(B.st.libraries.map((l) => [l.uid, l.id, l.playlist.title]), [[L1, "lib1", "one"], [L3, "lib2", "three"]]);
+  syncRound(A, folder);
+  assert.deepStrictEqual(A.st.libraries.map((l) => l.uid), [L1, L3]);
+});
+test("codec: hints stick, a secret another computer shared stays, nothing churns", () => {
+  const { A, B, folder } = joined();
+  A.info["/Users/a/Music/Dup/Same.mp3"] = { size: 1234, dur: 100 };   // retagged
+  assert.deepStrictEqual(syncRound(A, folder).published, []);
+  // B shares its secret (the user said yes there); A, which leaves secrets out, keeps it in the folder
+  B.includePrivateLinks = true;
+  B.st.libraries[0].url = "https://soundcloud.com/dj/sets/one/s-BbB22";
+  syncRound(B, folder);
+  assert.strictEqual(folder.get(D.playlistDoc(L1)).url, "https://soundcloud.com/dj/sets/one/s-BbB22");
+  syncRound(A, folder);
+  assert.strictEqual(A.st.libraries[0].url, "https://soundcloud.com/dj/sets/one/s-BbB22");
+  assert.deepStrictEqual(syncRound(A, folder).published, [], "A doesn't take the shared secret away");
+  assert.strictEqual(folder.get(D.playlistDoc(L1)).url, "https://soundcloud.com/dj/sets/one/s-BbB22");
+  // A's own secret (L2) never went out; B's copy without it doesn't remove it from A
+  assert.strictEqual(A.st.libraries[1].url, "https://soundcloud.com/dj/sets/two/s-Secret1");
+  // a short link may hide a secret: not written, the folder keeps its link
+  A.st.libraries[1].url = "https://on.soundcloud.com/AbCdE";
+  assert.deepStrictEqual(syncRound(A, folder).published, []);
+  assert.strictEqual(folder.get(D.playlistDoc(L2)).url, "https://soundcloud.com/dj/sets/two");
+});
+test("machine document: paths per computer, a cloud folder's place, unmapped roots as null", () => {
+  const A = A0();
+  const cloud = [{ provider: "gdrive", label: "G", path: "/Users/a" }];
+  const md = S.encodeMachine(A.st, { name: "Jan's Mac", platform: "darwin", app_version: "3.8.0", now: new Date(0), known: [R1, R2, R3], cloud,
+                                     capabilities: { rekordbox: true } });
+  assert.deepStrictEqual(md.roots, {
+    [R1]: { path: "/Users/a/Music", subfolders: true, cloud: { provider: "gdrive", rel: "Music" } },
+    [R2]: null,
+    [R3]: { path: "/Users/a/Sets", cloud: { provider: "gdrive", rel: "Sets" } },
+  });
+  S.validateDoc(D.machineDoc(U.newMachineUuid()), md);
+});
+test("machine document: another computer's cloud place proposes this computer's folder", async () => {
+  const wf = winFs(), win = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: wf });
+  const mac = { roots: { [R1]: { path: "/Users/jan/Library/CloudStorage/GoogleDrive-j/Mój dysk/Music/Techno", cloud: { provider: "gdrive", rel: "Music/Techno" } } } };
+  assert.deepStrictEqual((await S.proposeRoot(R1, [mac, { roots: { [R1]: null } }], win, { fs: wf, platform: "win32" })).map((c) => c.path), ["G:\\My Drive\\Music\\Techno"]);
+});
+
+// ======================= store and core: ids =======================
+
+test("machine id: made once, a copied data folder or a renamed computer is noticed", () => {
+  const data = tmpDir("data");
+  core.init(data, false);
+  const mac = { hostname: "Jans-MacBook-Pro.local", platform: "darwin" };
+  const a = store.machineInfo(mac);
+  assert.ok(U.isMachineId(a.id));
+  assert.deepStrictEqual([a.hostname, a.platform, a.changed], ["Jans-MacBook-Pro.local", "darwin", null]);
+  assert.strictEqual(store.machineId({ hostname: "jans-macbook-pro", platform: "darwin" }), a.id);
+  assert.strictEqual(store.machineInfo({ hostname: "JANS-MACBOOK-PRO", platform: "darwin" }).changed, null, "case and domain don't count");
+  const pc = { hostname: "STUDIO-PC", platform: "win32" };
+  assert.deepStrictEqual(store.machineInfo(pc).changed, { hostname: { was: "Jans-MacBook-Pro.local", now: "STUDIO-PC" }, platform: { was: "darwin", now: "win32" } });
+  const kept = store.keepMachineId(pc);
+  assert.deepStrictEqual([kept.id, kept.changed, kept.hostname], [a.id, null, "STUDIO-PC"]);
+  const n = store.newMachineId(mac);
+  assert.ok(n !== a.id && store.machineId(mac) === n && store.machineInfo(mac).changed === null);
+});
+test("uids: a new root gets one, a given one is kept unless taken; old states get theirs on load", async () => {
+  const m1 = tmpDir("m1"), m2 = tmpDir("m2"), m3 = tmpDir("m3");
+  const roots = () => core.STATE.collection.roots;
+  for (const [dir, uid] of [[m1, undefined], [m2, "abcdefabcdefabcd"], [m3, "abcdefabcdefabcd"]]) {
+    try { await core.collectionOp({ op: "add_root", dir, ...(uid ? { uid } : {}) }); } catch (e) { if (!roots().some((r) => r.path === dir)) throw e; }
+  }
+  const [r1, r2, r3] = roots().slice(-3);
+  assert.ok(U.isUid(r1.uid) && r2.uid === "abcdefabcdefabcd" && U.isUid(r3.uid) && r3.uid !== r2.uid);
+  const st = { collection: { roots: [{ id: "r1", path: "/a" }, { id: "r2", path: "/b", uid: "abcdefabcdefabcd" }, { id: "r3", path: "/c", uid: "abcdefabcdefabcd" }] },
+               libraries: [{ id: "lib1", uid: "lib1" }, { id: "lib2", uid: "0123456789abcdef" }] };
+  assert.strictEqual(core.ensureUids(st), true);
+  const u = [...st.collection.roots, ...st.libraries].map((x) => x.uid);
+  assert.ok(u.every(U.isUid) && new Set(u).size === 5 && u[1] === "abcdefabcdefabcd" && u[4] === "0123456789abcdef");
+  assert.strictEqual(core.ensureUids(st), false, "once");
+  // the database keeps them (no schema change: the collection is a kv row)
+  core.shutdown();
+  const data = core.dataDir();
+  core.init(data, false);
+  assert.deepStrictEqual(core.STATE.collection.roots.slice(-3).map((r) => r.uid), [r1.uid, r2.uid, r3.uid]);
+});
+
+(async () => {
+  let passed = 0, failed = 0;
+  for (const [name, fn] of tests) {
+    try { await fn(); passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
+  try { core.shutdown(); } catch {}
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { console.log("(temp folder left: " + TMP + ")"); }
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();
