@@ -427,16 +427,22 @@ export function ensureUids(st: AppState): boolean {
   fix(Array.isArray(st.libraries) ? st.libraries : []);
   return changed;
 }
+/** Told after every save of the state or the preferences (src/sync.ts pushes what is shared to
+ *  the sync folder, debounced). Never throws into the save. */
+let SAVE_HOOK: (() => void) | null = null;
+export function setSaveHook(fn: (() => void) | null): void { SAVE_HOOK = fn; }
+function saved(): void { if (SAVE_HOOK) try { SAVE_HOOK(); } catch { /* never the save's problem */ } }
 /** Write the changes since the last save to the database (only the rows that changed). */
 export function saveState(): void {
   if (SAVE_BLOCKED) return;
   store.save(STATE);
+  saved();
 }
 /** false while nothing may be saved (see STATE_PROBLEM) */
 export const canSave = () => !SAVE_BLOCKED && store.canSave();
 /** UI preferences (theme, "tour seen", dismissed update): kept in the database next to the state */
 export const getPrefs = () => store.getPrefs();
-export const setPrefs = (patch: Record<string, unknown>) => store.setPrefs(patch);
+export const setPrefs = (patch: Record<string, unknown>) => { const r = store.setPrefs(patch); saved(); return r; };
 /** a consistent copy of the database (state and preferences) at `dst` */
 export const backupDb = (dst: string) => store.snapshot(dst);
 /** close the database (quit); every save is already on disk, this releases the lock */
@@ -464,10 +470,12 @@ export function replaceState(next: AppState): () => void {
   store.save(next);
   STATE = next;
   STATE_GEN++;
+  saved();
   return () => {
     store.save(prev);
     STATE = prev;
     STATE_GEN++;
+    saved();
   };
 }
 export const dataDir = () => DATA_DIR;
@@ -2018,6 +2026,9 @@ let claimFn: ((url: string, direct?: string) => { via: string; badge?: string; t
 let viewsFn: (() => Record<string, unknown> | null) | null = null;
 export function setLinkClaim(fn: typeof claimFn): void { claimFn = fn; }
 export function setAddonViews(fn: typeof viewsFn): void { viewsFn = fn; }
+/** what the cloud-folder sync adds to the view (src/sync.ts: its state and data_gen) */
+let syncViewFn: (() => Record<string, unknown> | null) | null = null;
+export function setSyncView(fn: typeof syncViewFn): void { syncViewFn = fn; }
 
 /** Which addon handles a free link, if any (the button, and the label the addon wants). */
 function freeProvider(url: string, direct?: DirectKind): { via: string; badge?: string; tone?: "own" | "warn" } | null {
@@ -3108,6 +3119,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     can_reveal: CAN_REVEAL,
     settings: getSettings(),
     addons: viewsFn ? viewsFn() : null,
+    sync: syncViewFn ? syncViewFn() : null,
     backup_bytes: backupBytes(lib),
     state_problem: STATE_PROBLEM,
     // imported without its SoundCloud link: nothing is fetched until Change link… sets one
