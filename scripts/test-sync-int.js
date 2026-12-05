@@ -271,6 +271,19 @@ async function main() {
     assert.strictEqual(kf.local.value, "musical");
     assert.strictEqual(kf.remote.value, "camelot");
     assert.strictEqual(kf.remote.machine_name, "Studio-A");
+    // B writes the settings document twice while the difference waits (other settings changed): the
+    // second time the folder's version is B's own, yet the other side is still Studio-A's value
+    for (const view of ["classic", "color"]) {
+      assert.strictEqual((await api("B", "/api/settings", { cue_view: view })).http, 200);
+      await waitFor("B wrote its settings", async () => {
+        const env = await readFolderDoc("B", "shared/settings"), s = await status("B");
+        return env && env.data.settings && env.data.settings.cue_view === view && !s.syncing && !s.pending;
+      });
+    }
+    const again = (await conflicts("B")).find((i) => i.id === kf.id);
+    assert.ok(again, "the difference still waits");
+    assert.strictEqual(again.remote.machine_name, "Studio-A", "the value's writer, not the document's");
+    assert.strictEqual(again.remote.at, kf.remote.at);
     const rb = await raw("B");
     assert.strictEqual(rb.collection.roots.find((r) => r.path === B_SHARED).uid, U1, "B's Shared folder is the shared one now");
     assert.deepStrictEqual(rb.libraries.map((l) => l.uid).sort(), [LIB_A, LIB_B]);

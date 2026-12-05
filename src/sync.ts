@@ -936,10 +936,13 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const prev = new Map(QUEUE.items.map((i) => [i.id, i]));
   const items: QItem[] = [];
   for (const p of b.plans) for (const x of p.conflicts) {
-    const id = qid(p.doc, x.c.key, x.src);
+    const id = qid(p.doc, x.c.key, x.src), was = prev.get(id);
+    // who wrote the other side: once this computer has written the document since (carrying that
+    // value along while the difference waits), its writer and time are this computer's, not the value's
+    const kept = !!was && x.writer === me.id && was.sigs?.remote === x.c.sigs.remote;
     items.push({ id, doc: p.doc, key: x.c.key, path: x.c.path, src: x.src, base: x.c.base ?? null, local: x.c.local ?? null, remote: x.c.remote ?? null,
                  in_base: x.c.inBase, in_local: x.c.inLocal, in_remote: x.c.inRemote, sigs: x.c.sigs,
-                 remote_at: x.at, remote_writer: x.writer, found_at: prev.get(id)?.found_at || nowIso(),
+                 remote_at: kept ? was!.remote_at : x.at, remote_writer: kept ? was!.remote_writer : x.writer, found_at: was?.found_at || nowIso(),
                  local_at: prev.get(id)?.sigs?.local === x.c.sigs.local && prev.get(id)?.local_at ? prev.get(id)!.local_at : localAt(p.doc, x.c.key, x.c.sigs.local) });
   }
   QUEUE.items = [...keep, ...items];
@@ -2018,7 +2021,9 @@ export function conflicts(): { items: Record<string, unknown>[] } {
   return { items: QUEUE.items.filter((i) => !chosen.has(i.id)).map((i) => ({
     id: i.id, doc: i.doc, key: i.key, kind: kindOf(i.doc, i.path), label: labelOf(i.doc, i.path, i), label_key: labelKeyOf(i.doc, i.path),
     local: { value: i.in_local ? i.local : null, at: i.local_at || null, machine_name: me?.name ?? null, absent: !i.in_local },
-    remote: { value: i.in_remote ? i.remote : null, at: i.remote_at || null, machine_name: machineName(i.remote_writer), absent: !i.in_remote },
+    // (this computer as the writer: the value came from another one first; which one isn't known)
+    remote: { value: i.in_remote ? i.remote : null, at: i.remote_at || null,
+              machine_name: i.remote_writer && i.remote_writer !== myId() ? machineName(i.remote_writer) : null, absent: !i.in_remote },
     path: i.path, copy: i.src || null, found_at: i.found_at,
   })) };
 }
