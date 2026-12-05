@@ -182,6 +182,7 @@ I18N.add('pl', 'sync', {
     dl_dead: 'Oznaczenie darmowego pobierania', bandcamp: 'Bandcamp', sc_card: 'Karta SoundCloud', found: 'Znaleziony na SoundCloud', no_sc: 'Nie ma na SoundCloud',
     cues: 'Punkty cue', grid: 'Siatka beatów', setting: 'Ustawienie', pref: 'Ustawienie', device: 'Model odtwarzacza', url: 'Link do playlisty',
     seen_mark: 'Co nowego', target: 'Folder na nowe utwory', move_target: 'Folder na nowe utwory', label: 'Nazwa folderu', pos: 'Kolejność playlist',
+    shortcut: 'Skrót klawiszowy', playlist: 'Playlista', snapshot: 'Utwory playlisty', move: 'Przeniesiony plik',
   },
 
   steps: { folder: 'Folder w chmurze', roots: 'Twoje foldery z muzyką na tym komputerze', what: 'Co synchronizować', offline: 'Trzymaj pliki na tym komputerze', done: 'Gotowe' },

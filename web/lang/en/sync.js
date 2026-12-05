@@ -178,6 +178,7 @@ I18N.add('en', 'sync', {
     dl_dead: 'Free download mark', bandcamp: 'Bandcamp', sc_card: 'SoundCloud card', found: 'Found on SoundCloud', no_sc: 'Not on SoundCloud',
     cues: 'Cue points', grid: 'Beat grid', setting: 'Setting', pref: 'Setting', device: 'Player model', url: 'Playlist link',
     seen_mark: 'What is new', target: 'Folder for new tracks', move_target: 'Folder for new tracks', label: 'Folder name', pos: 'Playlist order',
+    shortcut: 'Keyboard shortcut', playlist: 'Playlist', snapshot: 'Playlist tracks', move: 'Moved file',
   },
 
   // the set-up and join dialogs

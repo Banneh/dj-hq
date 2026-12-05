@@ -13,14 +13,19 @@
    - the Collection card's parts (syncRootTags, syncCollHtml) and, on the Collection page, notes with
      the others (syncCollPageInner): synced folders not on this computer ("Not on this computer —
      choose folder"), files only in the cloud (with "keep it on this computer" help per cloud drive),
-     another computer at work in a folder, conflict copies of music files;
+     another computer at work in a folder, conflict copies of music files, and (sync off) music
+     folders in a cloud drive (availability's unsynced_cloud);
+   - files only in the cloud elsewhere (the music side's fields): their label on rows
+     (pages/playlist.js fileIssues, extras.js, keys.js), the Prepare note, what previews and run
+     reports left out or why a run stopped (fileReportMore), Undo of a file changed since (app.js);
    - the set-up dialog (syncSetup) and the join dialog (syncJoin, also on the welcome screen): the
      cloud folder → the music folders here → what to sync → keep it offline → done;
    - the differences dialog (syncReview), Stop syncing (syncStop), the music conflict copies
      (syncAudioReview), the keep-offline help (syncKeepHelp);
    - data put in place from another computer: the page takes the new view the way it does after a
      configuration import (cfAfterImport) and says so ("Data changed on another computer — reloaded");
-   - a file change refused with 423 sync_locked: api() (app.js) calls syncLocked.
+   - a file change refused with 423 sync_locked: api() (app.js) calls syncLocked; I18N_ERR_VARS
+     (i18n.js) words the computer and its operation in sync_locked / sync_waiting.
 
    Strings: lang/<en|pl>/sync.js (sync.*); server error codes in lang/<en|pl>/err.js, the sync
    folder's states (a status's error) under sync.folder.*. Nothing shows during the tour's sample data.
@@ -441,6 +446,14 @@ function syncRevHtml(R) {
     ${has ? `<button class="btn btn-primary" onclick="syncRevApply()" ${n && !R.busy ? '' : 'disabled'}>${R.busy ? spin() : icon('check')}${esc(tn('sync.cf.apply', n))}</button>` : ''}</div>`;
   return head + `<div class="dlg-body sync-body">${R.err ? noteHtml(R.err, '', 'red', 'alert') : ''}${body}</div>` + foot;
 }
+/** what a difference is about, in words ('' for none: other, an add-on's): the contract's kinds
+ *  (pin, cues …) and the engine's (track_pin, file_cues, playlist_url, folder_label …) */
+const SYNC_KIND_ALIAS = { playlist_url: 'url', playlist_seen: 'seen_mark', playlist_target: 'target', playlist_snapshot: 'snapshot', folder_label: 'label' };
+function syncKindName(k) {
+  if (typeof k !== 'string' || !k) return '';
+  const key = SYNC_KIND_ALIAS[k] || k.replace(/^(track|file)_/, '');
+  return /^[a-z_]+$/.test(key) && I18N.has('sync.kind.' + key) ? t('sync.kind.' + key) : '';
+}
 /** the other computer's name when every difference is with the same one */
 function syncCfOther(items) {
   const names = new Set(items.map(x => x && x.remote && x.remote.machine_name).filter(Boolean));
@@ -456,7 +469,7 @@ function syncCfItemHtml(R, x, i) {
       <span class="sync-side-head">${icon(which === 'local' ? 'monitor' : 'cloud')}<b>${esc(who)}</b>${at ? `<span class="faint" title="${esc(I18N.dateTime(at))}">${esc(syncAgo(at))}</span>` : ''}</span>
       <span class="sync-val">${typeof s.text === 'string' && s.text ? esc(s.text) : syncValHtml(s.value)}</span></label>`;   // a server's own words for the value, when it sends them
   };
-  const kind = x.kind && I18N.has('sync.kind.' + x.kind) ? tag(t('sync.kind.' + x.kind), 'outline') : '';
+  const kn = syncKindName(x.kind), kind = kn ? tag(kn, 'outline') : '';
   return `<div class="sync-cf-item${pick ? ' picked' : ''}"><div class="sync-cf-head"><span class="sync-cf-label" title="${esc(x.key || '')}">${esc(x.label || syncKeyName(x.key) || '')}</span>${kind}</div>
     <div class="sync-sides">${side('local')}${side('remote')}</div></div>`;
 }
@@ -1262,7 +1275,10 @@ async function syncAudioReview() {
   });
   SYNC.audDlg = false;
   if (!ok) return;
-  const list = items.filter(x => acts[x.path]).map(x => ({ path: x.path, action: acts[x.path] }));
+  await syncAudioApply(items.filter(x => acts[x.path]).map(x => ({ path: x.path, action: acts[x.path] })));
+}
+/** the choices on the conflict copies, applied: a word on what happened (with Undo), the lists read again */
+async function syncAudioApply(list) {
   try {
     // {items: the copies left, report: {done, errors, error_items, undo}}: each choice is in the history, with Undo
     const r = await api('/api/sync/audio-conflicts/resolve', { items: list });
@@ -1271,6 +1287,8 @@ async function syncAudioReview() {
     const rep = (r && r.report) || {}, errs = Array.isArray(rep.error_items) ? rep.error_items : [];
     const done = Array.isArray(rep.done) ? rep.done.length : errs.length ? 0 : list.length;
     const undo = typeof undoAction === 'function' ? undoAction(rep.undo || []) : null;
+    // Undo puts the files back as they were: the copies are listed again
+    if (undo) { const run = undo.onclick; undo.onclick = async () => { await run(); SYNC.extrasAt = 0; await syncLoadExtras(); }; }
     if (errs.length) toast((done ? tn('sync.audio.done', done) + '. ' : '') + tn('sync.audio.someFailed', errs.length, { err: syncFileErr(errs[0]) }), true, 0, undo);
     else toast(tn('sync.audio.done', done), false, 0, undo);
   } catch (e) { toast(t('sync.audio.failed', { msg: errText(e, 'sync') }), true); }

@@ -442,7 +442,9 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
       assert.ok(/2 of 5 chosen/.test(tx) && /Apply 2 choices/.test(tx) && /Keep Studio PC’s/.test(tx), tx);
       assert.ok(/Settings/.test(tx) && /Tracks/.test(tx) && /Files/.test(tx), 'grouped by document');
       assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /3 entries/.test(tx) && /dark/.test(tx) && /light/.test(tx), tx);
-    } else assert.ok(/Wybrano 2 z 5/.test(seen(h).text) && /Zastosuj 2 wybory/.test(seen(h).text));
+      // the engine's kinds (track_pin, file_cues, track_edit) tagged in words
+      assert.ok(/Matched file/.test(tx) && /Cue points/.test(tx) && /Name/.test(tx) && !/track_|file_/.test(tx.replace(/\S+\.wav/g, '')), tx);
+    } else assert.ok(/Wybrano 2 z 5/.test(seen(h).text) && /Zastosuj 2 wybory/.test(seen(h).text) && /Punkty cue/.test(seen(h).text));
   }
 });
 /** the mock's differences, in the page's realm */
@@ -470,24 +472,23 @@ test('the music conflict copies: applied, the copies left, a gone one named once
   for (const lang of ['en', 'pl']) {
     const P = page(lang);
     P.fixture('dormant');
-    P.run(`toast = (msg, isErr, ms, act) => { __P.toasts.push([String(msg), !!isErr, act ? act.label : '']); };`);
+    P.run(`toast = (msg, isErr, ms, act) => { __P.toasts.push([String(msg), !!isErr, act ? act.label : '']); __P.act = act; };`);
     // keep the original of the first copy, keep both of a copy that is gone meanwhile (the dialog's buttons give such a list)
     P.ctx.__first = P.mock.S.audio[0].path;
-    await P.run(`(async () => {
-      const list = [{ path: __first, action: 'keep_original' }, { path: '/Users/you/Music/Trance/Gone (1).wav', action: 'keep_both' }];
-      const r = await api('/api/sync/audio-conflicts/resolve', { items: list });
-      __r = r;
-    })()`);
-    const r = P.ctx.__r;
-    assert.strictEqual(r.items.length, 2, 'the copies left');
-    assert.deepStrictEqual(plain(r.report.done.map(d => d.action)), ['keep_original']);
-    // the toast the page makes of it
-    P.run(`(() => {
-      const rep = __r.report, errs = rep.error_items, done = rep.done.length, undo = undoAction(rep.undo);
-      toast((done ? tn('sync.audio.done', done) + '. ' : '') + tn('sync.audio.someFailed', errs.length, { err: syncFileErr(errs[0]) }), true, 0, undo);
-    })()`);
+    await P.run(`syncAudioApply([{ path: __first, action: 'keep_original' }, { path: '/Users/you/Music/Trance/Gone (1).wav', action: 'keep_both' }])`);
+    const sent = P.calls.filter(([m, p]) => m === 'POST' && p === '/api/sync/audio-conflicts/resolve');
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(P.run('SYNC.audio.length'), 2, 'the copies left');
     const [msg, err, act] = P.toasts.pop();
     assert.ok(err && act === (lang === 'en' ? 'Undo' : 'Cofnij'), msg);
+    // Undo in the toast: the history's refs, then the copies listed again
+    let undone = null;
+    P.server['POST /api/undo'] = b => { undone = b; return { status: 200, json: Object.assign({}, P.view, { undo_report: { done: 1, errors: [], error_items: [] } }) }; };
+    const lists = () => P.calls.filter(([m, p]) => m === 'GET' && p === '/api/sync/audio-conflicts').length;
+    const before = lists();
+    await P.act.onclick();
+    assert.ok(undone && Array.isArray(undone.refs) && undone.refs.length, 'the history refs sent: ' + JSON.stringify(undone));
+    assert.strictEqual(lists(), before + 1, 'the copies read again after Undo');
     assert.strictEqual((msg.match(/Gone \(1\)\.wav/g) || []).length, 1, 'the file named once: ' + msg);
     assert.ok(lang === 'en' ? /^1 copy dealt with\. 1 copy couldn’t be dealt with: Gone \(1\)\.wav is no longer a conflict copy in the collection$/.test(msg)
                             : /^Gotowe: 1 kopia\. Nie udało się obsłużyć 1 kopii: Gone \(1\)\.wav: to już nie jest kopia konfliktowa w kolekcji$/.test(msg), msg);
@@ -961,6 +962,10 @@ test('helpers: times, folders, groups, values', () => {
   assert.strictEqual(P.run(`syncErrText({ code: 'sync_invalid', vars: { doc: 'shared/files', what: 'f.x' } })`),
     'a document in the sync folder is damaged or wasn’t written by DJ HQ (shared/files: f.x)');
   assert.strictEqual(P.run(`syncErrText('Something odd happened')`), 'Something odd happened');
+  // the kinds of a difference: the contract's and the engine's names, none for an add-on's or other
+  assert.strictEqual(P.run(`[syncKindName('pin'), syncKindName('track_pin'), syncKindName('file_cues'), syncKindName('playlist_url'), syncKindName('folder_label'), syncKindName('shortcut')].join('|')`),
+    'Matched file|Matched file|Cue points|Playlist link|Folder name|Keyboard shortcut');
+  assert.strictEqual(P.run(`[syncKindName('addon'), syncKindName('other'), syncKindName(''), syncKindName(null), syncKindName('track_')].join('|')`), '||||');
 });
 
 (async () => {
