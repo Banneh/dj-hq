@@ -7,7 +7,9 @@
  *       the listing, every document in this computer's scope, the machine documents, the
  *       conflict copies a cloud client made;
  *    B. merge and apply (one synchronous block inside the server's queue, so no request ever
- *       sees half of it and no file operation runs meanwhile): per document in docIds order,
+ *       sees half of it and no file operation runs meanwhile): the moves journal first (the
+ *       music side, setMusicHooks, makes the records follow other computers' moves before the
+ *       state is copied and files.json merged); then per document in docIds order,
  *       three-way merge with the base this computer kept (picked by the document's lineage:
  *       envelope `parents`, so a write two computers made at once is never lost), apply what
  *       changed into a copy of the state, then one core.replaceState (after a before-sync

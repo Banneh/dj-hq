@@ -29,3 +29,59 @@ POST /api/sync/audio-conflicts/resolve {items: [{path, action: "keep_both"|"keep
 
 Page refresh: after a remote apply (replaceState) the server signals the page the same way it does after a config import (find that path); the shell shows "Data changed on another computer — reloaded".
 File operations blocked by another computer's lock return 423 {error:"sync_locked", machine_name, op, since}.
+
+## Additions (the engine, wave 2)
+
+Implemented by `src/sync.ts` (routes in `src/server.ts`; `audio-conflicts` and `availability` are the
+music side's, docs/cloud-sync-music.md on its branch). Everything above holds; these are additions
+only.
+
+**Errors of `/api/sync/*`:** `{error: "<code>", code: "<code>", vars?, message}` with an HTTP status:
+`error` is the code (as above), `code` repeats it the way every other error of the app has it, `vars`
+fills the text, `message` is English for logs.
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `sync_folder_none` | 400 | no folder, or not an absolute path |
+| `sync_folder_root`, `sync_folder_data_dir`, `sync_folder_in_collection`, `sync_folder_gvfs` | 400 | a folder that can't hold the sync folder (also `check.error`) |
+| `sync_folder_not_found`, `sync_folder_offline`, `sync_folder_not_ready`, `sync_folder_error` | 400 | not there / not reachable / still downloading (or its manifest isn't here yet: never set up over it) / unreadable |
+| `sync_has_profile` | 409 | `enable` on a folder with a profile: use join |
+| `sync_no_profile` | 409 | `join/*` on a folder without one |
+| `sync_update_needed` | 409 | `join/*` on a folder of a newer format than this DJ HQ reads |
+| `sync_already_on` | 409 | `enable` / `join/apply` while sync is on |
+| `sync_new_computer` | 409 | `enable` / `join/apply` before `new-computer` is answered |
+| `sync_other_profile` | 409 | `disable {remove: "all"}` of a folder that holds another profile now |
+| `sync_root_taken` | 409 | `join/apply`, `roots/map`: the folder or the uid is another shared folder's `{uid, dir}` |
+| `folder_not_found` | 400 | `join/apply`, `roots/map`: not an existing absolute folder `{dir}` |
+| `bad_request` | 400 | `roots/map` without a valid uid |
+| `store_blocked` | 500 | nothing may be saved now |
+| `sync_locked` | 423 | a file operation another computer's lease blocks; also `machine_name, op, since` at the top |
+
+`status.error` (state `error`): `sync_manifest_missing` (the folder lost its manifest: never set up
+again), `sync_other_profile`, `sync_folder_error`, `sync_write_failed`, `sync_new_computer`,
+`sync_backup_failed`, `store_blocked`, `sync_failed`.
+
+**`GET /api/sync/status`** adds: `data_gen` (n, goes up whenever a sync applied changes here) and
+`data_changed_at`; `detail` (why it waits or syncs: `sync_folder_missing`, `sync_folder_offline`,
+`sync_deferred` = applying waits for a tag run or "Do everything"); `private_links_count` (private
+links in this computer's data, for the question); `syncing` (a round runs); `pending` (a change
+here waits to go out); `read_only`; `waiting` (`["<doc>:<why>"]`, documents not merged yet: `missing`,
+`not_downloaded`, `partial` (not here yet: never read as deleted), `newer` (a newer DJ HQ's),
+`sync_invalid` (damaged), `foreign`, `error`, `writer` (shortcuts of a computer this one doesn't
+know yet)); `profile_id`; `log` (`[{at, what}]`, newest first). `machine` is null while the
+database can't say. `locks` and `cloud_only` come from the music side (empty without it).
+
+**`GET /api/sync/conflicts`** items add: `path` (the record's path in the document), `copy` (the
+conflict copy's file, null for the folder's document), `found_at`, and `absent` in `local` /
+`remote` (deleted on that side).
+
+**`POST /api/sync/check`** adds `folder` (the sync folder: "…/DJ HQ Sync" under the folder given,
+or the folder itself when it is one), `warnings` (`not_cloud`, `data_dir_in_cloud`), `provider`, and
+`profile.profile_id`, `profile.created_at`. `enable` / `join/*` take either folder too.
+
+**`POST /api/sync/detect`** adds `candidates[].account?` and `candidates[].has_profile`.
+
+**Page refresh:** every view (`/api/state` and the others built by `buildView`) has `sync: {state,
+gen, conflicts} | null`; `gen` is `status.data_gen`. When it moves, data changed on another
+computer: the page reloads what it shows (the server applied it with `core.replaceState`, as an
+import does).

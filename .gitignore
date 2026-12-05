@@ -15,6 +15,9 @@ djhq.db-journal
 *.unreadable-*
 backups/
 pipeline.json
+# cloud-folder sync: this computer's bases and the conflict copies it took in
+sync-base/
+sync-conflicts/
 state.json.README.txt
 
 # local scratch: screenshots from scripts/review-screens.js, agent settings, an addon built from source

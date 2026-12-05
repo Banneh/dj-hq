@@ -17,6 +17,19 @@ const crypto = require("crypto");
 
 const hash = (b) => crypto.createHash("sha1").update(b).digest("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** a rename or delete again while another program holds the file a moment (Windows: the DJ HQ
+ *  reading it, a virus scanner): EPERM, EBUSY, EACCES; up to about three seconds */
+function held(fn) {
+  for (let i = 0; ; i++) {
+    try { return fn(); }
+    catch (e) {
+      if (i >= 60 || !["EPERM", "EBUSY", "EACCES"].includes(e && e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+const renameSync = (a, b) => held(() => fs.renameSync(a, b));
+const unlinkSync = (p) => held(() => fs.unlinkSync(p));
 const rnd = (a, b) => a + Math.floor(Math.random() * Math.max(1, b - a + 1));
 const ourTemp = (name) => /^\.~.+\.tmp$/.test(name) || /\.tmp$/.test(name);
 const stubOf = (rel) => { const d = path.posix.dirname(rel), b = path.posix.basename(rel); return (d === "." ? "" : d + "/") + "." + b + ".icloud"; };
@@ -178,7 +191,7 @@ class FakeCloud {
       if (exact(p)) {
         const local = fs.readFileSync(p);
         if (k && !k.deleted && k.hash && hash(local) !== k.hash) return;   // changed here: uploaded first
-        fs.unlinkSync(p);
+        unlinkSync(p);
       }
       r.known.set(rel, { deleted: true, ver: s.ver });
       return;
@@ -186,7 +199,7 @@ class FakeCloud {
     if (s.renamedFrom && !exact(p)) {
       // the other replica's case-only rename: renamed here too
       const was = otherCase(p);
-      if (was) fs.renameSync(path.join(path.dirname(p), was), p);
+      if (was) renameSync(path.join(path.dirname(p), was), p);
     }
     let local = null;
     if (exact(p)) { try { local = fs.readFileSync(p); } catch { /* none */ } }
@@ -200,12 +213,12 @@ class FakeCloud {
       fs.writeFileSync(p, during);
       await sleep(rnd(300, 900));
     } else if (mode === "stub") {
-      try { fs.unlinkSync(p); } catch { /* none */ }
+      try { unlinkSync(p); } catch { /* none */ }
       during = null;
       const st = path.join(r.dir, ...stubOf(rel).split("/"));
       fs.writeFileSync(st, "stub");
       await sleep(rnd(400, 1200));
-      try { fs.unlinkSync(st); } catch { /* gone */ }
+      try { unlinkSync(st); } catch { /* gone */ }
     } else if (mode === "hang") {
       const re = rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
       fs.writeFileSync(r.hangFile, re);
@@ -222,9 +235,9 @@ class FakeCloud {
     // next): a client never leaves half a file or a stub behind for good
     const tmp = p + "." + process.pid + ".fake.tmp";
     fs.writeFileSync(tmp, s.content);
-    fs.renameSync(tmp, p);
+    renameSync(tmp, p);
     // a file system that ignores case keeps the spelling it had: the server's
-    if (!exact(p)) { const was = otherCase(p); if (was) fs.renameSync(path.join(path.dirname(p), was), p); }
+    if (!exact(p)) { const was = otherCase(p); if (was) renameSync(path.join(path.dirname(p), was), p); }
     r.known.set(rel, { ver: s.ver, hash: hash(s.content) });
   }
 
@@ -233,12 +246,12 @@ class FakeCloud {
     const r = this.reps.get(n);
     const d = path.join(r.dir, "DJ HQ Sync");
     r.vanished = path.join(this.root, n + "-vanished-" + Date.now());
-    fs.renameSync(d, r.vanished);
+    renameSync(d, r.vanished);
     this.note(`${n}: folder vanished`);
   }
   restore(n) {
     const r = this.reps.get(n);
-    fs.renameSync(r.vanished, path.join(r.dir, "DJ HQ Sync"));
+    renameSync(r.vanished, path.join(r.dir, "DJ HQ Sync"));
     r.vanished = null;
     this.note(`${n}: folder back`);
   }
@@ -249,8 +262,8 @@ class FakeCloud {
     const r = this.reps.get(n);
     const a = path.join(r.dir, ...rel.split("/")), b = path.join(r.dir, ...to.split("/"));
     const tmp = a + ".case.tmp";
-    fs.renameSync(a, tmp);   // two steps: a file system that ignores case may refuse a direct one
-    fs.renameSync(tmp, b);
+    renameSync(a, tmp);   // two steps: a file system that ignores case may refuse a direct one
+    renameSync(tmp, b);
   }
   /** the server's files whose name says they are conflict copies */
   copies() { return [...this.server.entries()].filter(([rel, s]) => !s.deleted && /\(\d+\)\.json$|conflicted copy|\s\d+\.json$/.test(rel)).map(([rel]) => rel); }

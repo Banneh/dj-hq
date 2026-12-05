@@ -552,7 +552,7 @@ async function main() {
 
 main().then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
-  if (!process.env.KEEP) fs.rmSync(T, { recursive: true, force: true });
+  if (!process.env.KEEP) { try { fs.rmSync(T, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { console.log("(temp folder left: " + T + ")"); } }
   else console.log("kept: " + T);
   process.exit(failed ? 1 : 0);
 }, async (e) => {

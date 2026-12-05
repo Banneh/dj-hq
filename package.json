@@ -18,6 +18,7 @@
     "test:access": "npm run build && node scripts/test-access.js",
     "test:match": "npm run build && node scripts/test-match.js",
     "test:sync": "npm run build && node scripts/test-sync.js",
+    "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js"

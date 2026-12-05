@@ -1,9 +1,9 @@
-# Cloud-folder sync: the core (phases 1–2)
+# Cloud-folder sync: the core and the engine
 
-The plan is `plans/cloud-config-sync.md` (workspace, outside this repo). This document covers what
-phases 1 and 2 built: identities, the pure libraries and their tests. **Nothing is wired yet**: no
-orchestrator (`src/sync.ts`), no routes, no UI, no live pull. Every function below is ready for
-the orchestrator, and `scripts/test-sync.js` drives them the way it will (`syncRound`).
+The plan is `plans/cloud-config-sync.md` (workspace, outside this repo). Phases 1 and 2 built the
+identities and the pure libraries; wave 2 adds the engine: the orchestrator `src/sync.ts`, the
+`/api/sync/*` routes (contract and additions: `docs/cloud-sync-api.md`), the wiring into the
+server and the window, and the integration test. The UI (`web/**`) is not part of this.
 
 `djhq.db` never goes into the cloud. The sync folder holds small JSON documents that each computer
 merges with its own database.
@@ -19,13 +19,18 @@ DJ HQ Sync/
   shared/tracks.json          {t: {<track id>: {pin, rejected, match_ok, override, edit, na, dl_dead, bandcamp, sc_card}}}
   shared/files.json           {f: {"@<root uid>/<rel>": {hint, found, no_sc, edit, cues, grid}}}
   shared/playlists/<uid>.json {url, snapshot: {at, playlist}, seen_mark, target?: "@<uid>/<rel>"}
+  shared/moves.json           {m: {<record id>: {from: "@<uid>/<rel>", to, kind: rename|move|convert, at, machine, size?}}}
   machines/<machine id>.json  {name, platform, app_version, last_seen, roots: {<uid>: {path, subfolders?, cloud?: {provider, rel}} | null}, inbox_dir?, capabilities}
+  locks/<root uid>.<machine id>.json   the music side's leases (one writer per file); never read as documents
 ```
 
-Every file is an envelope `{doc, format_version, rev, writer, written_at, sha256, data}`, written as
-canonical JSON (sorted keys) + newline: the same data is the same bytes. `doc` names the document, so
-a copy under any other name (a cloud client's conflict copy) is recognised by its content; `sha256`
-(of canonical `data`) tells a whole file from a cut-off one.
+Every file is an envelope `{doc, format_version, rev, writer, written_at, sha256, parents?, data}`,
+written as canonical JSON (sorted keys) + newline: the same data is the same bytes. `doc` names the
+document, so a copy under any other name (a cloud client's conflict copy) is recognised by its
+content; `sha256` (of canonical `data`) tells a whole file from a cut-off one. `parents` (up to 16)
+names the versions this one was merged from, by **version id**: `versionId(env)` = sha256 of
+canonical `[doc, rev, writer, written_at, sha256]` (not the data alone: a value set back to an
+earlier one is another version).
 
 Record values in detail:
 
@@ -42,6 +47,21 @@ Record values in detail:
 **Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules, originals,
 bandcamp, bandcamp_days, key_format, key_names, wave_style, cue_view, cue_colors, grid_round`,
 `STATE.device`, prefs `theme, palette, lang, updateEvery, keys`.
+
+**Shortcuts** (`prefs.keys`): `{"$v": 2, "<id>": "Mod+KeyL"}` in the folder, `Mod` = the platform's
+primary modifier. A set without `"$v"` (a DJ HQ that keeps physical modifiers) is read with its
+writer's platform from the writer's machine document (`normalizeKeys`); while that computer isn't
+known yet the settings document waits (`waiting: shared/settings:writer`), never guessed. A DJ HQ
+whose own set has `"$v": 2` keeps the document's set as it is; one without converts it to its own
+modifiers. A newer `"$v"` is carried, not read.
+
+**Moves** (`shared/moves.json`): music files renamed, moved or converted inside cloud music folders,
+so the other computers' records follow (the music side, `docs/cloud-sync-music.md` on its branch).
+One record per entry under `moveRecordId` (sha256 of `machine|at|from|to`), merged like any
+document, so two computers adding moves at once lose none. The journal keeps the newest 500 entries
+of the last 30 days, each once (`appendMoveEntries` = the music side's `syncfiles.appendMoves`); an
+entry that isn't one (`cleanMoveEntry`: two file keys that never leave their folder, a known kind) is
+dropped, never a reason to refuse the rest.
 
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
 `settings.rekordbox`, `do_all`, `cue_autosave`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
@@ -129,6 +149,76 @@ or a size with no blocks on disk (File Provider "dataless" files on macOS, Files
 Windows; files under 4 KB excluded, they can live in the file system's own records). Not wired into
 scanning yet (phase 5a).
 
+## The engine (src/sync.ts)
+
+One **round** at a time (`runRound`; asked again while one runs: one more after it):
+
+- **A, read** (async, every call time-limited, outside the request queue): `folderState`; the
+  listing (`listFolder`; a document renamed by case only is put back first, `fixCase`); the machine
+  documents; every document in scope (`readRemote`: `ok`, `absent` = never there, `base` = gone or
+  cut off for longer than the grace: this computer's base stands in and it is written again,
+  `skip` = not merged now: not here yet, newer, damaged); the conflict copies: this computer's own
+  at once, another computer's after `COPY_GRACE` (its client may still be uploading the original),
+  one holding a queued conflict until the user chose.
+- **B, merge and apply** (synchronous, inside the server's queue: no request sees half of it):
+  the moves journal first, and other computers' new entries go to the music side
+  (`applyRemoteMoves`, before the state is copied and `files.json` merged: the records that follow
+  a move stay); then per document in `docIds` order the conflict copies (as this computer's own
+  changes) and the folder's version, each against the base its lineage names (below); one
+  `core.replaceState` (after a `before-sync` backup) and one preferences patch. Deferred while a
+  tag run, "Do everything" or a blocked store is on (`detail: sync_deferred`, tried again in 15 s).
+- **C, write** (async): the manifest is read again (another profile or none: nothing is written,
+  the round waits); every document with something new, `rev + 1`, its parents, atomically and read
+  back (`writeDoc` never makes a folder: a vanished sync folder is never set up again by a write);
+  the base and carry of a document are kept only after its write checked out; the conflict queue;
+  the copies that merged clean go to `<data>/sync-conflicts/`; this computer's machine document
+  (presence: at the start and the quit, when it changed, and with every round that wrote).
+
+**Lineage:** this computer keeps the bases of its last 4 versions of each document (by version id).
+A version that names one of them (itself or in `parents`) is merged against that base: a computer
+that wrote from an older version doesn't make this computer's later changes look like conflicts or
+deletions. Otherwise the newest base. A write's `parents` are the version it merged, the clean
+conflict copies it took in and their parents.
+
+**Triggers:** a save (core's save hook; debounced 5 s, at most 60 s, only when what this computer
+would write changed), the start, "Sync now", the window's focus (not within 10 s of a round), a poll
+every 45 s (a round when the folder's listing, sizes, times or manifest changed, or the state isn't
+`synced`), `fs.watch` as a hint, a flush when the app quits (at most 3 s; the music side's waiting
+moves first).
+
+**Never:** a document that isn't here yet read as deleted; a folder whose manifest went missing set
+up again (`error: sync_manifest_missing`; back when the manifest is); a conflict settled without
+the user (except the kinds `autoResolve` settles); a round while "is this a new computer?" waits
+(`error: sync_new_computer`; the machine id may be another computer's too).
+
+**Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
+carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
+`<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
+the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, the newest 5
+kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder
+when run from source).
+
+**State** (`status.state`): `error` (`status.error`) before `paused_update` (a newer format) before
+`waiting_drive` (folder offline or gone) before `not_downloaded` (documents still downloading) before
+`read_only` before `conflicts` (unanswered) before `syncing` (a round runs, a change waits) before
+`synced`; `off` while disabled. Shown as the last finished round found it.
+
+**The music side** (`src/syncmusic.ts`, `src/syncfiles.ts`) is wired in once at start:
+`sync.setMusicHooks(syncmusic, syncfiles)` (both optional; without them no lease is taken and no
+move applied). The engine gives itself as the provider (`syncmusic.setSyncProvider`: `syncFolder()`,
+`machineInfo()`, `publishMoves(entries)`, `machineNames()`) and tells it again whenever sync goes
+on or off, to another folder or another machine id; `syncFolder()` is null while sync is off or the
+new-computer question waits. The status asks it for `locks` (at most 1.5 s; the last answer stands
+in) and `cloud_only`; sync off releases its leases while the folder is still there.
+`publishMoves` takes the music side's entries (path keys; this computer's machine id is put on
+each) or `[old, new]` absolute paths, and is a no-op (0) while sync is off or doesn't share files.
+
+**Test knobs** (never read by a packaged app): `DJHQ_SYNC_DEBOUNCE_MS` (5000), `_MAX_WAIT_MS`
+(60000), `_POLL_MS` (45000), `_TIMEOUT_MS` (10000, per file system call), `_GRACE_MS` (15 min),
+`_COPY_GRACE_MS` (1 h), `_BACKUP_EVERY_MS` (6 h), `_LIST_TTL_MS` (30000), `_WATCH_MS` (1500),
+`DJHQ_SYNC_MACHINE_NAME`, `DJHQ_SYNC_TEST_HANG_FILE` (a file holding a regular expression: reads of
+matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_CLOUD_ROOTS`.
+
 ## API
 
 ### src/uid.ts
@@ -154,6 +244,8 @@ scanning yet (phase 5a).
 | `ensureUids(state)` | gives every root and library a valid, unique uid; true when it changed anything (runs in `init` and `replaceState`) |
 | `collectionOp({op: "add_root", dir, subfolders?, uid?})` | a given uid is kept unless invalid or taken |
 | `cleanCues(list)` | now exported |
+| `setSaveHook(fn)` | told after every save of the state or the preferences (and `replaceState`); never throws into the save |
+| `setSyncView(fn)` | the view's `sync` field (`{state, gen, conflicts}`) |
 
 ### src/doccheck.ts (moved from config.ts unchanged)
 `isObj`, `isStr`, `isNum`, `invalid(what)` (throws `config_invalid`), `relKeyOk(k)`, `TID`, `interface TrackRec`,
@@ -177,16 +269,18 @@ scanning yet (phase 5a).
 | `SYNC_DIR_NAME` ("DJ HQ Sync"), `MANIFEST_FILE`, `README_FILE`, `README_TEXT`, `SYNC_FORMAT`, `READ_VERSION`, `WRITE_VERSION`, `MAX_DOC_BYTES` | constants |
 | `DOC`, `playlistDoc(uid)`, `machineDoc(id)`, `type DocKind`, `docKind(doc)`, `docFile(doc)`, `docOfFile(rel)` | document ids and file names |
 | `interface SyncStat / SyncDirent / SyncFs`, `nodeSyncFs`, `interface IoOptions {fs?, timeoutMs?}` | the injected file system (default 10 s per call) |
-| `interface Envelope`, `sha256Hex`, `dataHash`, `makeEnvelope(doc, data, {rev, writer, now?})`, `envelopeText(env)`, `type EnvelopeParse`, `parseEnvelope(text)` | envelopes (`partial` = cut off / bad hash, `newer`, `foreign`) |
+| `interface Envelope`, `sha256Hex`, `dataHash`, `makeEnvelope(doc, data, {rev, writer, now?, parents?})`, `envelopeText(env)`, `type EnvelopeParse`, `parseEnvelope(text)` | envelopes (`partial` = cut off / bad hash, `newer`, `foreign`; a `parents` list that isn't one is left out) |
+| `MAX_PARENTS` (16), `versionId(env)`, `parentsOf(env)` | the lineage: a version's id, and the parents a version merged from it names |
 | `interface Manifest`, `newManifest({machine, profileId?, now?})`, `type ManifestParse`, `parseManifest(text)`, `manifestAccess(m)` → `ok \| read_only \| update_needed` | the manifest |
 | `type DocRead`, `readDoc(dir, doc, o?)` | `ok \| missing \| not_downloaded (stub \| timeout) \| partial \| newer \| foreign \| error`; never throws |
 | `type ManifestRead`, `readManifest(dir, o?)` | |
 | `icloudStub(name)`, `icloudTarget(stub)` | `.name.icloud` |
 | `writeAtomic(file, text, o?)` | temp file in the same folder, flush, rename (retried on EBUSY/EPERM/EACCES), temp removed on failure |
-| `type WriteResult`, `writeDoc(dir, env, o?)` | atomic write + read-back compare: `ok \| changed \| error`; never throws |
+| `type WriteResult`, `writeDoc(dir, env, o?)` | atomic write + read-back compare: `ok \| changed \| error`; never throws; refuses (`sync_folder_missing`) when the folder isn't there |
 | `writeManifest(dir, m, o?)`, `createFolder(dir, m, o?)` | `createFolder` refuses (`sync_folder_has_profile`) when a manifest exists or can't be told missing |
 | `type FolderState`, `folderState(dir, {profileId?})` | `ok \| read_only \| update_needed \| offline \| no_folder \| manifest_missing \| not_downloaded \| partial \| other_profile \| error` |
-| `interface FolderScan`, `listFolder(dir, o?)` | documents, conflict copies (by envelope `doc`, any `*.json` name), manifest copies, stubs, our temps, unknown, unreadable |
+| `interface FolderScan`, `listFolder(dir, o?)` | documents, conflict copies (by envelope `doc`, any `*.json` name), `variants` (a document's name in other letter case while the exact name isn't there), manifest copies, stubs, our temps, unknown, unreadable; only the folder, `shared/`, `shared/playlists/`, `machines/` (never `locks/`) |
+| `fixCase(dir, rel, doc, o?)` | a case variant back under its own name (direct, else through a passing name); false when the exact name is taken meanwhile |
 | `moveOut(dir, rel, toDir, o?)` | a merged copy to a local folder (written, read back, then deleted from the cloud folder) |
 | `cleanTemps(dir, {olderThanMs?, now?})` | removes our stale temp files (default 15 min) |
 | `type Availability`, `MIN_PLACEHOLDER_BYTES`, `fileAvailability(path, {fs?, platform?, timeoutMs?})` | `local \| online_only \| missing \| unknown`, stat only |
@@ -212,6 +306,8 @@ scanning yet (phase 5a).
 | `class Aliases(platform)`: `get, keyOf, set, delete, entries, size, toJSON, static from` | per-computer key ⇄ path memory |
 | `interface Hint`, `type ResolveHow`, `type Resolved`, `interface ResolveEnv`, `resolveKeys(keys, env)`, `resolveDir(key, roots, isDir, platform?)` | the resolver |
 | `comboToShared(c, platform?)`, `comboFromShared(s, platform?)` | shortcuts with `Mod` (null where a keyboard can't press it) |
+| `KEYS_V` (`"$v"`), `KEYS_FORMAT` (2), `keysFormat(keys)`, `neutralCombo(c, platform)`, `normalizeKeys(settingsDoc, writerPlatform)` → `{data, keys_ok}` | the shortcut set's format; a set without `"$v"` read with its writer's platform |
+| `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)` | the moves journal (the music side's rules) |
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
 | `hasPrivateLinks(state)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |
@@ -219,10 +315,28 @@ scanning yet (phase 5a).
 | `stickyPos(order, base)` | playlist positions that don't churn |
 | `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?})`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
-| `interface ApplyEnv`, `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
+| `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |
 | `interface ReconcileIn / ReconcileOut`, `reconcileDoc(i)` | one document, start to end |
 | `docIds(state)`, `keysIn(docs)`, `hintsOf(files)`, `infoFromCache(state)`, `dormantCounts(resolved)`, `isMachineId`, `keyOf`, `ABSENT` | helpers |
+
+### src/sync.ts (the engine)
+| Export | |
+| --- | --- |
+| `init({dataDir, packaged?, enqueue?, busy?})` | at start (server.ts): config and memory, core's save hook and view; a round 0.8 s later when sync is on |
+| `status()` (async), `detect()`, `check(data)`, `enable(data)`, `joinPlan(data)`, `joinProbe(data)`, `joinApply(data)`, `now()`, `disable(data)`, `conflicts()`, `resolve(data)`, `privateLinks(data)`, `newComputer(data)`, `rootsMap(data)` | the routes' work (`docs/cloud-sync-api.md`); errors carry `code`, `status`, `vars` |
+| `syncFolder()`, `syncState()`, `machineInfo()`, `machineNames()` | "…/DJ HQ Sync" or null; the state name; this computer `{id, name, platform}`; the user's computers' names |
+| `publishMoves(entries)`, `readMoves()` | the moves journal (above) |
+| `setMusicHooks(music, journalRules?)`, `interface MusicHooks`, `interface JournalHooks`, `interface SyncProvider`, `type MoveEntry` | the music side (above) |
+| `lockedError({machine_name, op, since})` | an error the routes answer with 423 `{error: "sync_locked", machine_name, op, since}` |
+| `pull(reason)`, `markDirty()`, `runRound(reason)`, `flush(ms)`, `wantsFlush()`, `stop()` | triggers and the quit (main.ts: on focus, before quit) |
+
+### src/server.ts
+`sync.init` in `startServer`; `GET /api/sync/status`, `GET /api/sync/conflicts` and the POST routes,
+never queued (a round queues its own step B). `errBody` adds an error's `body` fields at the top and
+answers `sync_locked` (also the music side's: code and vars only) as `{error: "sync_locked",
+machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 for `sync_locked`, else
+500. Headless: Ctrl+C / kill flushes (at most 3 s), then closes the database.
 
 ## Deviations from the plan
 
@@ -243,25 +357,47 @@ scanning yet (phase 5a).
   playlist from a document that hasn't been downloaded yet.
 - The library's `uid` field existed (the exporting computer's local id); it is now a real uid, and
   config export/import carry it.
+- **The lineage names versions, not data:** `parents` hold version ids (the data hash alone made a
+  value set back to an earlier one look like that earlier version, and two computers took a wrong
+  base and wrote a document back and forth).
+- **Shortcut sets carry their format** (`"$v": 2`), so a set written by a DJ HQ with physical
+  modifiers is never misread.
+- **`shared/moves.json` is a merged document** (an envelope, one record per entry), not a plain list:
+  two computers appending at once lose nothing; the entries and the journal's limits are the music
+  side's.
+- **Conflict copies of another computer** are taken in after an hour (`COPY_GRACE`): its cloud
+  client may still be uploading the original; this computer's own at once.
 
-## Open issues (for the next phases)
+## Open issues
 
-- Error codes `sync_invalid`, `sync_timeout`, `sync_folder_*` (incl. `sync_folder_has_profile`),
-  `sync_write_check`, `sync_move_out_*` and `store_closed` have no UI strings yet
-  (`web/lang/{en,pl}/err.js`; `store_blocked` has them); add them with the first route that returns them.
-- The orchestrator decides where the base, carry, aliases and conflict queue are stored, the
-  `before-sync` backups and their retention, debounce/polling, and when to treat a missing document
-  as new.
-- The join wizard: bulk "use the folder's / this computer's" resolutions on the first sync (every
-  difference is a conflict without a base), confirming `ambiguous` candidates, and mapping roots
-  (`proposeRoot`).
+- UI strings (`web/lang/{en,pl}/err.js`) for the sync error codes and states, and the page's reload
+  on `sync.gen`, belong to the UI.
+- A folder (not a document) renamed by case only inside the sync folder (`Shared/`) isn't repaired;
+  its documents read as missing (never deleted) until it is renamed back.
+- Clocks: `last_seen`, the 30 days of the moves journal and the backups' spacing use each
+  computer's own clock.
 - Path keys can't carry a file name with `\` (POSIX); such files stay local (`local_only`).
 - Two keys that resolve to one local file leave both dormant (`ambiguous`); duplicates of one
   recording with one name in two folders need the hint (size or length) to differ.
-- Phase 5a/6a (§11): skipping `online_only` files in scans, leases in `locks/`, `moves.json`.
+- Windows was checked through injected platforms and file systems (paths, case, `EBUSY` / `EPERM` /
+  `EACCES` renames) and runs in CI after a merge; the integration test hard-stops servers there
+  (no signals), so the quit flush is tested on macOS and Linux only.
+- Moves end to end (a rename on one computer, records following on the other) need the music side
+  merged; `scripts/test-sync.js` drives the wiring with a fake.
 
 ## Tests
 
-`npm run test:sync` (`scripts/test-sync.js`, 43 checks, temp folders and made-up data only; other
-OSes through an in-memory file system). CI: `.github/workflows/test.yml` runs `npm ci`, build,
-`test:match` and `test:sync` on macOS, Windows and Ubuntu for branch pushes and pull requests.
+- `npm run test:sync` (`scripts/test-sync.js`, temp folders and made-up data only; other OSes
+  through an in-memory file system): the core, the wave-2 helpers (shortcut formats, the moves
+  journal, lineage ids, case variants, a vanished folder, held files), and the engine in-process
+  with a fake music side.
+- `npm run test:sync-int` (`scripts/test-sync-int.js`): two headless DJ HQs (own data folders,
+  ports, machine names) and a pretend cloud drive (`scripts/lib/fake-cloud.js`: per-computer
+  replicas, random delays and order, conflict copies named "(1)", "conflicted copy" and "name 2",
+  cut-off files, iCloud stubs, reads that never end, the folder vanishing, the manifest arriving
+  last, case-only renames), driven through `/api/sync/*`: enable, join (plan, probe, apply, the first
+  merge's question), edits on both at once, the same record on both, shortcut sets of every format,
+  documents deleted or renamed, conflicts surviving a restart, the quit flush, before-sync backups,
+  switching off, `PRAGMA quick_check` of both databases and a backup.
+- CI (`.github/workflows/test.yml`): build, `test:match`, `test:sync`, `test:sync-int` on macOS,
+  Windows and Ubuntu, on merges to `main` and by hand (`workflow_dispatch`).

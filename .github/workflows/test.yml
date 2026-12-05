@@ -37,3 +37,6 @@ jobs:
       - run: npm run test:match
 
       - run: npm run test:sync
+
+      # two headless DJ HQs syncing through a pretend cloud drive (scripts/lib/fake-cloud.js)
+      - run: npm run test:sync-int
