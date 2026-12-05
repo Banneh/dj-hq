@@ -45,6 +45,16 @@ export function checkEdit(v: any, what: string) {
  *  links into click handlers, so nothing else gets in: no other scheme or site, no quote,
  *  space or control character. */
 export const scLinkOk = (u: unknown) => u === "" || (isStr(u) && /^https:\/\/([a-z0-9-]+\.)*soundcloud\.com\/[^\s'"`<>\\]*$/i.test(u as string));
+/** a link as the sync folder carries it: SoundCloud's own over https (a bare "soundcloud.com/…"
+ *  or http:// made https), anything else "" (another computer's app must never be sent to fetch
+ *  a link of another site, nor one on its own network) */
+export function scLinkOut(u: unknown): string {
+  let s = isStr(u) ? (u as string).trim() : "";
+  if (!s) return "";
+  if (/^(?:[a-z0-9-]+\.)*soundcloud\.com\//i.test(s)) s = "https://" + s;
+  else if (/^http:\/\//i.test(s)) s = "https://" + s.slice(7);
+  return scLinkOk(s) ? s : "";
+}
 /** a cover image: https, nothing that could end the attribute it sits in */
 export const artOk = (u: unknown) => u === "" || (isStr(u) && /^https:\/\/[^\s'"`<>\\]*$/i.test(u as string));
 export const strOrNull = (v: any) => v === null || isStr(v);

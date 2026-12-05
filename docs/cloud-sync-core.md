@@ -18,7 +18,7 @@ DJ HQ Sync/
   shared/collection.json      {roots: {<root uid>: {label}}, playlists: {<lib uid>: {pos}}, move_target?: "@<uid>/<rel>"}
   shared/tracks.json          {t: {<track id>: {pin, rejected, match_ok, override, edit, na, dl_dead, bandcamp, sc_card}}}
   shared/files.json           {f: {"@<root uid>/<rel>": {hint, found, no_sc, edit, cues, grid}}}
-  shared/playlists/<uid>.json {url, snapshot: {at, playlist}, seen_mark, target?: "@<uid>/<rel>"}
+  shared/playlists/<uid>.json {url, snapshot: {at, playlist}, seen_mark, target?: "@<uid>/<rel>"}   (url, snapshot.playlist.url: SoundCloud's https links only, else "")
   shared/moves.json           {m: {<record id>: {from: "@<uid>/<rel>", to, kind: rename|move|convert, at, machine, size?}}}
   machines/<machine id>.json  {name, platform, app_version, last_seen, roots: {<uid>: {path, subfolders?, cloud?: {provider, rel}} | null}, inbox_dir?, inbox_cloud?, capabilities, synced?: {<doc>: <version id>}}
   locks/<root uid>.<machine id>.json   the music side's leases (one writer per file); never read as documents

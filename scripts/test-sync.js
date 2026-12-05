@@ -512,6 +512,22 @@ test("private links: counted, left out, put back from this computer", () => {
     [{ id: 1, url: "https://soundcloud.com/u/t1/s-Z9" }, { id: 2, url: "https://soundcloud.com/u/t2" }]);
   assert.deepStrictEqual(tracks.map((t) => t.url), ["https://soundcloud.com/u/t2", "https://soundcloud.com/u/t1/s-Z9"]);
 });
+test("playlist links: only SoundCloud's travel (https); a document naming another site or a local address is refused", () => {
+  const bad = (data) => assert.throws(() => S.validateDoc(D.playlistDoc(L1), data), (e) => e.code === "sync_invalid", JSON.stringify(data));
+  for (const url of ["https://evil.example/sets/x", "http://192.168.1.1/admin", "http://soundcloud.com/a/sets/b", "https://soundcloud.com.evil.example/x",
+                     "https://evilsoundcloud.com/x", "https://soundcloud.com@evil.example/x", "file:///etc/passwd", "ftp://soundcloud.com/x"]) bad({ url });
+  bad({ snapshot: { at: 1, playlist: { title: "t", url: "http://127.0.0.1:8765/api/x", tracks: [] } } });
+  for (const url of ["", "https://soundcloud.com/dj/sets/p", "https://on.soundcloud.com/AbCd", "https://m.soundcloud.com/dj/likes"]) S.validateDoc(D.playlistDoc(L1), { url });
+  // what this computer writes: SoundCloud's links made https, any other link left out
+  const ctx = { platform: "linux", roots: [], aliases: new S.Aliases("linux"), includePrivateLinks: true, info: () => null };
+  const lib = (id, uid, url, plUrl) => ({ id, uid, dir: "", url, playlist: { title: "t", url: plUrl, tracks: [] } });
+  const st = core.withDefaults({ libraries: [lib("lib1", L1, "http://soundcloud.com/dj/sets/p", "soundcloud.com/dj/sets/p"), lib("lib2", L2, "https://example.com/list", "http://10.0.0.2/x")] });
+  const enc = S.encodeAll(st, {}, ctx);
+  const one = enc.docs.get(D.playlistDoc(L1)), two = enc.docs.get(D.playlistDoc(L2));
+  assert.deepStrictEqual([one.url, one.snapshot.playlist.url, two.url, two.snapshot.playlist.url], ["https://soundcloud.com/dj/sets/p", "https://soundcloud.com/dj/sets/p", "", ""]);
+  S.validateDoc(D.playlistDoc(L1), one);
+  S.validateDoc(D.playlistDoc(L2), two);
+});
 test("hostile documents are refused; a newer DJ HQ's unknown keys are not", () => {
   const bad = (doc, data, what) => assert.throws(() => S.validateDoc(doc, data),
     (e) => e.code === "sync_invalid" && (!what || String(e.vars.what).includes(what)) || assert.fail(e.code + " " + JSON.stringify(e.vars)), JSON.stringify(data).slice(0, 80));

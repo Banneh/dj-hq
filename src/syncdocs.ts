@@ -37,7 +37,7 @@ import * as path from "path";
 import * as core from "./core";
 import * as crypto from "crypto";
 import type { AppState, Library } from "./core";
-import { isObj, isStr, isNum, relKeyOk, TID, checkEdit, checkFound, checkPlaylist, linkOk, scrubSecrets, isPrivateLink } from "./doccheck";
+import { isObj, isStr, isNum, relKeyOk, TID, checkEdit, checkFound, checkPlaylist, scLinkOk, scLinkOut, scrubSecrets, isPrivateLink } from "./doccheck";
 export { scrubSecrets, isPrivateLink } from "./doccheck";
 import { canonical, flatten, unflatten, merge3, sigOf, ABSENT, keyOf, pathOf } from "./syncmerge";
 import type { Conflict, Flat, FlatKey, MergeResult, Resolution } from "./syncmerge";
@@ -518,8 +518,13 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const baseUrl: any = (bases.get(playlistDoc(l.uid!)) as any)?.url;
     // (the one this computer shared itself leaves: the user stopped sharing private links)
     const keepBase = isStr(baseUrl) && !ctx.ownSecret?.(playlistDoc(l.uid!), keyOf(["url"]), baseUrl);
-    const d: Record<string, unknown> = { url: short ? (keepBase ? baseUrl : "") : scrub(l.url || "") };
-    if (l.playlist) d.snapshot = { at: l.snap_at || 0, playlist: scrub(l.playlist) };
+    // only SoundCloud's links travel (another computer fetches them)
+    const d: Record<string, unknown> = { url: short ? (keepBase ? baseUrl : "") : scLinkOut(scrub(l.url || "")) };
+    if (l.playlist) {
+      const pl: any = scrub(l.playlist);
+      if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
+      d.snapshot = { at: l.snap_at || 0, playlist: pl };
+    }
     if (l.seen_mark) d.seen_mark = l.seen_mark;
     const t = dirKey(l.target);
     if (t) d.target = t;
@@ -1129,10 +1134,11 @@ export function validateDoc(doc: string, data: unknown): void {
       }
       if (d.move_target !== undefined && !pathKeyOk(d.move_target)) throw bad("move_target");
     } else if (kind === "playlist") {
-      if (d.url !== undefined && (!isStr(d.url) || !linkOk(d.url) || /[\s'"`<>\\]/.test(d.url))) throw bad("url");
+      if (d.url !== undefined && (!isStr(d.url) || !scLinkOk(d.url) || /[\s'"`<>\\]/.test(d.url))) throw bad("url");
       if (d.snapshot !== undefined) {
         if (!isObj(d.snapshot) || !isNum(d.snapshot.at)) throw bad("snapshot");
         checkPlaylist(d.snapshot.playlist, "snapshot.playlist");
+        if (!scLinkOk(d.snapshot.playlist?.url)) throw bad("snapshot.playlist.url");
         if (d.snapshot.playlist === null || d.snapshot.playlist === undefined) throw bad("snapshot.playlist");
       }
       if (d.seen_mark !== undefined && !isNum(d.seen_mark)) throw bad("seen_mark");
