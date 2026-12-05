@@ -4521,7 +4521,7 @@ export const sameDir = (a: string, b: string) => {
 };
 const insideDir = (inner: string, outer: string) => {
   const rel = path.relative(path.resolve(outer), path.resolve(inner));
-  return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return !!rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);   // (a name may start with "..")
 };
 /** A folder given by the user (typed or picked): "~" expanded, must exist. */
 function userDir(raw: any): string {

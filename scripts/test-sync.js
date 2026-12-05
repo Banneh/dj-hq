@@ -430,6 +430,14 @@ test("path keys: Windows and POSIX, case, NFD in, NFC out, nothing climbs out", 
   assert.strictEqual(S.pathKey("/Users/a/Music/a\\b.wav", mac, "linux"), null, "a name a key can't carry stays local");
   for (const bad of [`@${R1}/../x.mp3`, `@${R1}/a/../../x`, `@${R1}//x`, `@${R1}/./x`, `@${R1}/C:/x`, `@${R1}/a\\b`, "/etc/passwd", "@r1/x.mp3", `@${R1}/Bjo\u0308rk.wav`])
     assert.strictEqual(S.parsePathKey(bad), null, bad);
+  // a Mac's or Linux's name that Windows can't give a file names no file there (a ":" would name a
+  // stream of the file "Track", a trailing dot or space another file, CON the console)
+  for (const name of ["Track: Remix.wav", "a?.wav", "x/Track. ", "Dots.", "CON.wav", "nul", "COM1.mp3", "a\u0001b.wav", "sub/x|y.wav", "q\"t.wav"])
+    assert.strictEqual(S.keyPath(`@${R1}/${name}`, win, "win32"), null, JSON.stringify(name));
+  assert.strictEqual(S.keyPath(`@${R1}/Track: Remix.wav`, mac, "darwin"), "/Users/a/Music/Track: Remix.wav", "a Mac has it");
+  assert.strictEqual(S.keyPath(`@${R1}/Console.wav`, win, "win32"), "C:\\Users\\b\\Muzyka\\Console.wav", "not a device name");
+  assert.strictEqual(S.keyPath(`@${R1}/.hidden/a.b.wav`, win, "win32"), "C:\\Users\\b\\Muzyka\\.hidden\\a.b.wav");
+  assert.strictEqual(S.keyPath(`@${R1}`, win, "win32"), "C:\\Users\\b\\Muzyka");
 });
 test("shortcuts: the documents carry src/shortcuts.ts's format 2 (Mod), never a key of another shape", () => {
   // the engine reuses src/shortcuts.ts: Mod is the primary modifier of the computer that pressed the key
@@ -1634,7 +1642,12 @@ test("switching off with \"everything\": only DJ HQ's files leave the sync folde
     try {
       await E2.sync.enable({ folder: E2.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
       fs.writeFileSync(path.join(E2.dir, "shared", "Thumbs.db"), "x");
-      const r2 = await E2.sync.disable({ remove: "all" });
+      // (Windows: the cloud client holds a document a moment, EBUSY twice: tried again, it goes too)
+      const unlink = fs.promises.unlink;
+      let held = 0, r2;
+      fs.promises.unlink = async (p) => { if (/tracks\.json$/.test(String(p)) && held++ < 2) throw Object.assign(new Error("busy"), { code: "EBUSY" }); return unlink(p); };
+      try { r2 = await E2.sync.disable({ remove: "all" }); } finally { fs.promises.unlink = unlink; }
+      assert.strictEqual(held, 3, "two refusals, then removed");
       assert.deepStrictEqual([r2.removed, fs.existsSync(E2.dir), fs.existsSync(E2.cloud)], [{ folder: E2.dir, gone: true }, false, true]);
     } finally { E2.restore(); }
   } finally { E.restore(); }

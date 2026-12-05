@@ -340,14 +340,26 @@ export function applyRemoteMoves(entries: unknown[], o: { resolve?: (key: string
   const roots = localRoots(core.STATE);
   const res = (k: string) => (o.resolve ? o.resolve(k) : keyPath(k, roots));
   const pairs: (RemapPair & { id: string })[] = [];
+  const spell = spellings();
   let skipped = 0;
   for (const e of list) {
-    const from = res(e.from), to = res(e.to);
-    if (!from || !to) { skipped++; SAVED.applied.push(moveId(e)); continue; }   // a folder this computer doesn't have
-    pairs.push({ from, to, kind: e.kind, ...(e.size !== undefined ? { size: e.size } : {}), id: moveId(e) });
+    const lf = res(e.from), lt = res(e.to);
+    if (!lf || !lt) { skipped++; SAVED.applied.push(moveId(e)); continue; }   // a folder this computer doesn't have
+    pairs.push({ from: spell.from(lf), to: spell.to(lf, lt), kind: e.kind, ...(e.size !== undefined ? { size: e.size } : {}), id: moveId(e) });
   }
-  // the file is at its new place (with the size it had there): the cloud client has brought the move
-  const ready = (p: RemapPair) => { try { const st = fs.statSync(p.to); return st.isFile() && (p.size === undefined || st.size === p.size); } catch { return false; } };
+  // the file is at its new place (with the size it had there): the cloud client has brought the move.
+  // A rename by letter case only answers to the new name at once where the file system ignores
+  // case: it is there once its folder lists the new spelling (else the records would follow a
+  // name the scan doesn't show yet, and go when it's held no longer)
+  const ready = (p: RemapPair) => {
+    try {
+      const st = fs.statSync(p.to);
+      if (!st.isFile() || (p.size !== undefined && st.size !== p.size)) return false;
+      if (!caseless || p.from.normalize("NFC").toLowerCase() !== p.to.normalize("NFC").toLowerCase()) return true;
+      const want = path.basename(p.to).normalize("NFC");
+      return fs.readdirSync(path.dirname(p.to)).some((n) => n.normalize("NFC") === want);
+    } catch { return false; }
+  };
   const r = remapRecords(core.STATE as any, pairs, { ready });
   // the pairs of a chain wait together: an entry waits while any pair it is part of waits
   const waiting = new Set<string>();
@@ -363,6 +375,52 @@ export function applyRemoteMoves(entries: unknown[], o: { resolve?: (key: string
   if (r.changed) { core.collDirty(); core.saveState(); }
   save();
   return { applied, deferred: SAVED.pending.length, skipped };
+}
+
+/** How this computer spells the paths a move names. A key is NFC, in the letter case of the
+ *  computer that wrote it; here a name may be decomposed (as an old Mac disk keeps it) or, where the
+ *  file system ignores case, in other letters. Records follow only their own spelling, and one put
+ *  under another than the scan's would go once no longer held: so `from` is the spelling the records
+ *  here use (else the name on disk), `to` the name on disk (a rename by letter case only: exactly
+ *  as the key says, Unicode form aside, as the cloud client may not have brought it yet); each as
+ *  given when nothing fits. */
+function spellings(): { from: (p: string) => string; to: (from: string, to: string) => string } {
+  const nfc = (x: string) => x.normalize("NFC"), fold = (x: string) => caseless ? nfc(x).toLowerCase() : nfc(x);
+  let known: Map<string, string> | null = null;
+  const knownOf = (): Map<string, string> => {
+    if (known) return known;
+    const m = new Map<string, string>(), st: any = core.STATE;
+    const add = (x: unknown) => { if (typeof x === "string" && x && !m.has(fold(x))) m.set(fold(x), x); };
+    const keysOf = (o: unknown, pre = "") => { if (o && typeof o === "object") for (const k of Object.keys(o)) if (k.startsWith(pre)) add(k.slice(pre.length)); };
+    keysOf(st.dur_cache); keysOf(st.dl_origin); keysOf(st.cues); keysOf(st.grids);
+    keysOf(st.found, "x:"); keysOf(st.edits, "x:"); keysOf(st.no_sc, "x:"); keysOf(st.history, "f:");
+    for (const o of [st.assigned, st.match_ok]) if (o && typeof o === "object") Object.values(o).forEach(add);
+    if (st.rejected && typeof st.rejected === "object") for (const l of Object.values(st.rejected)) if (Array.isArray(l)) l.forEach(add);
+    return (known = m);
+  };
+  /** the path as its folders list it: each name as it is, else the one name equal under `eq`; null
+   *  when a name isn't there (or more than one fits) */
+  const onDisk = (p: string, eq: (x: string) => string): string | null => {
+    const r = core.rootOf(p);
+    if (!r) return null;
+    let cur = r.path;
+    for (const name of path.relative(r.path, p).split(path.sep).filter(Boolean)) {
+      let names: string[];
+      try { names = fs.readdirSync(cur); } catch { return null; }
+      let n = name;
+      if (!names.includes(n)) {
+        const hit = names.filter((x) => eq(x) === eq(name));
+        if (hit.length !== 1) return null;
+        n = hit[0];
+      }
+      cur = path.join(cur, n);
+    }
+    return cur;
+  };
+  return {
+    from: (p) => knownOf().get(fold(p)) ?? onDisk(p, fold) ?? p,
+    to: (from, to) => onDisk(to, fold(from) === fold(to) ? nfc : fold) ?? to,
+  };
 }
 
 // ---------------- conflict copies ----------------

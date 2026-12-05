@@ -266,7 +266,7 @@ export function within(inner: string, outer: string, platform: string = process.
   const a = cmpKey(inner, platform), b = cmpKey(outer, platform);
   if (a === b) return true;
   const rel = P.relative(b, a);
-  return !!rel && !rel.startsWith("..") && !P.isAbsolute(rel);
+  return !!rel && rel !== ".." && !rel.startsWith(".." + P.sep) && !P.isAbsolute(rel);   // (a name may start with "..")
 }
 
 /** The cloud folder a path is in (the deepest one), else null. */

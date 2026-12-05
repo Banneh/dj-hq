@@ -105,12 +105,19 @@ export function pathKey(abs: string, roots: LocalRoot[], platform?: string): str
   const k = "@" + best.uid + (rel ? "/" + rel : "");
   return parsePathKey(k) ? k : null;
 }
-/** The local path a key names literally (its root's path + rel), else null (root not mapped). */
+/** a name Windows can't give a file: a reserved character, a trailing dot or space (Windows drops
+ *  them: the path would name another file), a device name (CON, NUL, COM1 …, with an extension too) */
+const WIN_BAD_NAME = /[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(\.[^.]*)?$/i;
+/** The local path a key names literally (its root's path + rel), else null (root not mapped, or on
+ *  Windows a name no file there can have: a Mac's "Track: Remix.wav" would name a stream of "Track"). */
 export function keyPath(key: string, roots: LocalRoot[], platform?: string): string | null {
   const k = parsePathKey(key);
   const r = k && roots.find((x) => x.uid === k.uid);
   if (!k || !r) return null;
-  return k.rel ? pathFor(platform).join(r.path, ...k.rel.split("/")) : r.path;
+  if (!k.rel) return r.path;
+  const segs = k.rel.split("/");
+  if ((platform || process.platform) === "win32" && segs.some((x) => WIN_BAD_NAME.test(x))) return null;
+  return pathFor(platform).join(r.path, ...segs);
 }
 
 // ---------------- aliases: what a shared key is on this computer ----------------

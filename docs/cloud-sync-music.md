@@ -162,6 +162,15 @@ the file's history is merged. A record the new path has already is kept. Renames
 conversions) are queued for this computer's rekordbox like a rename made here (only while the
 rekordbox link is on).
 
+**Spelling:** a key is NFC in the letters of the computer that wrote it; here a name may be
+decomposed (an old Mac disk's) or, on macOS and Windows, in other letter case. Records follow only
+their own spelling, so `from` becomes the spelling the records here use (else the name on disk) and
+`to` the name its folders list (`spellings()`). A rename by letter case only is "there" once its
+folder lists the new spelling (macOS and Windows answer to both names at once): applied earlier,
+the records would sit under a name the scan doesn't show yet. On Windows, `keyPath` gives no path
+for a name no file there can have (`<>:"|?*`, a trailing dot or space, CON/NUL/COM1…): a Mac's
+"Track: Remix.wav" would name a stream of the file "Track".
+
 **Between the two:** the drive often brings the rename (the old name gone) before the journal. A
 file gone from a folder another computer may change (one in a cloud drive, or one another computer
 maps: the leases' folders) keeps what DJ HQ knows of it (pin, "This is it" / "Not this file", found,

@@ -1995,8 +1995,16 @@ async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: nu
     }
   } catch { /* no leases */ }
   let removed = 0;
+  // (on Windows a file the cloud client or a virus scanner holds can't go for a moment: tried again)
+  const unlink = async (p: string): Promise<void> => {
+    for (let i = 0; ; i++) {
+      try { await t(fs.promises.unlink(p)); return; }
+      catch (e: any) { if (i >= 2 || !["EBUSY", "EPERM", "EACCES"].includes(e?.code)) throw e; }
+      await new Promise((r) => setTimeout(r, i ? 600 : 150));
+    }
+  };
   for (const rel of ours) {
-    try { await t(fs.promises.unlink(path.join(dir, ...rel.split("/")))); removed++; }
+    try { await unlink(path.join(dir, ...rel.split("/"))); removed++; }
     catch (e: any) { if (e?.code !== "ENOENT") note(`${rel}: not removed (${e?.code || e})`); }
   }
   // the folders left empty (a desktop's own files in them don't count), the sync folder last

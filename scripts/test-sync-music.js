@@ -815,6 +815,42 @@ test("moves: another computer's moves make the records here follow once the clou
   const saved = JSON.parse(fs.readFileSync(path.join(DATA, "sync-music.json"), "utf8"));
   assert.ok(saved.applied.length >= 3 && saved.pending.length === 0);
 });
+
+test("moves: a rename by letter case only waits until the folder shows the new spelling (macOS and Windows answer to both at once)", async () => {
+  await app();
+  const low = wav(path.join(R1, "case only.wav"), 1, 430), up = path.join(R1, "Case Only.wav");
+  const st = core.STATE;
+  st.found["x:" + low] = { id: 3, url: "https://soundcloud.com/a/c", title: "C", user: "a", dur: 1 };
+  const e = { from: `@${RU1}/case only.wav`, to: `@${RU1}/Case Only.wav`, kind: "rename", at: Date.now(), machine: MC, size: fs.statSync(low).size };
+  assert.deepStrictEqual(syncmusic.applyRemoteMoves([e]), { applied: 0, deferred: 1, skipped: 0 }, "the cloud client hasn't renamed it yet");
+  assert.ok(st.found["x:" + low] && !st.found["x:" + up], "the records stay with the name the folder shows");
+  fs.renameSync(low, low + ".tmp"); fs.renameSync(low + ".tmp", up);   // the cloud client brings the new spelling
+  assert.deepStrictEqual(syncmusic.applyRemoteMoves([]), { applied: 1, deferred: 0, skipped: 0 });
+  assert.ok(st.found["x:" + up] && !st.found["x:" + low]);
+});
+
+test("moves: the records follow in this computer's spelling: a decomposed name (an old Mac disk's) and, where case doesn't count, other letters", async () => {
+  await app();
+  const st = core.STATE, t = Date.now();
+  // the files here have decomposed names ("o" + combining diaeresis); the keys are NFC
+  const oldD = path.join(R1, "Bjo\u0308rk Old.wav"), newD = path.join(R1, "Bjo\u0308rk New.wav");
+  wav(oldD, 1, 440);
+  st.found["x:" + oldD] = { id: 4, url: "https://soundcloud.com/a/b", title: "B", user: "a", dur: 1 };
+  st.assigned[4004] = oldD;
+  fs.renameSync(oldD, newD);   // the cloud client brings the other computer's rename
+  const entries = [{ from: `@${RU1}/Bj\u00f6rk Old.wav`, to: `@${RU1}/Bj\u00f6rk New.wav`, kind: "rename", at: t, machine: MC, size: fs.statSync(newD).size }];
+  if (process.platform !== "linux") {
+    // where case doesn't count, the other computer's letters may differ from the ones here
+    const oldC = wav(path.join(R1, "kick old.wav"), 1, 450), newC = path.join(R1, "kick new.wav");
+    (st.no_sc || (st.no_sc = {}))["x:" + oldC] = true;
+    fs.renameSync(oldC, newC);
+    entries.push({ from: `@${RU1}/Kick Old.wav`, to: `@${RU1}/Kick New.wav`, kind: "rename", at: t + 1, machine: MC, size: fs.statSync(newC).size });
+  }
+  assert.deepStrictEqual(syncmusic.applyRemoteMoves(entries), { applied: entries.length, deferred: 0, skipped: 0 });
+  assert.ok(st.found["x:" + newD] && !st.found["x:" + oldD], "under the name the scan shows: " + Object.keys(st.found).join(" | "));
+  assert.strictEqual(st.assigned[4004], newD);
+  if (process.platform !== "linux") assert.ok(st.no_sc["x:" + path.join(R1, "kick new.wav")] && !st.no_sc["x:" + path.join(R1, "Kick New.wav")]);
+});
 test("moves: a file gone from a cloud music folder keeps its pin and marks a while (another computer's rename may be on its way; the journal then takes them along); forgotten after that, and at once without sync", async () => {
   await app();
   const st = core.STATE;
