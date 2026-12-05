@@ -1514,9 +1514,12 @@ async function applyInQueue(fn: (o: { resolve?: (key: string) => string | null }
   return ENQUEUE(async () => {
     if (!CFG?.enabled || DISABLING || busyNow()) return false;
     APPLYING = true;
-    try { fn({ resolve: resolveKey }); return true; }
-    catch (e: any) { note(`moves not applied: ${e?.message || e}`); return false; }
+    let ok = false;
+    try { fn({ resolve: resolveKey }); ok = true; }
+    catch (e: any) { note(`moves not applied: ${e?.message || e}`); }
     finally { APPLYING = false; }
+    if (ok) markDirty();   // the records that followed go out with the next push (none changed: nothing written)
+    return ok;
   });
 }
 /** Wire the music side in (server.ts, once, after init): setMusicHooks(syncmusic, syncfiles).
