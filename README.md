@@ -118,24 +118,18 @@ There's nothing else to install; ffmpeg comes bundled.
 
 ### Opening the app for the first time
 
-DJ HQ isn't signed with an Apple or Microsoft developer certificate (they cost
-money), so your computer asks you to vouch for it once. No Terminal needed.
+**macOS**
 
-**macOS 15 (Sequoia) or newer**
-
-1. Open the DMG, drag **DJ HQ** into **Applications**, then double-click it.
-   macOS says it couldn't verify the app. Click **Done**.
-2. Open **System Settings > Privacy & Security** and scroll down to the
-   *Security* section. Next to "DJ HQ was blocked", click **Open Anyway**.
-3. Confirm with your password or Touch ID. From then on it opens like any
-   other app.
-
-**macOS 14 (Sonoma) or older**
-
-Right-click (or Control-click) **DJ HQ** in Applications, choose **Open**,
-then click **Open** in the dialog. Once is enough.
+Open the DMG, drag **DJ HQ** into **Applications** and double-click it. The Mac
+app is signed with an Apple Developer ID certificate and notarized by Apple
+(since 3.7.4), so macOS only asks once whether to open an app downloaded from
+the internet. Versions before 3.7.4 were not signed: on those, open
+**System Settings > Privacy & Security** and click **Open Anyway** next to
+"DJ HQ was blocked".
 
 **Windows**
+
+The Windows installer isn't signed with a Microsoft code signing certificate yet.
 
 SmartScreen says it protected your PC. Click **More info**, then
 **Run anyway**.
@@ -1044,7 +1038,7 @@ npm run dist        # build installers locally into release/
 | `src/zip.ts` | minimal zip reader for Bandcamp downloads |
 | `src/config.ts` | configuration export and import: the file format, its checks, re-pointing the collection folders, the backup before an import |
 | `web/pages/config.js` | the Export / Import configuration dialogs and their Settings card |
-| `scripts/afterPack.js` | ad-hoc signs the macOS app after packaging |
+| `scripts/afterPack.js` | ad-hoc signs the macOS app after packaging when no Developer ID signs it |
 | `scripts/screenshots.js` | regenerates the README screenshots from sample data (`npm run screens`) |
 | `web/i18n.js` | the translation runtime: `t()` / `th()` / `tn()`, plural forms, number and date formats, the language choice |
 | `web/lang/en/` · `web/lang/pl/` | every UI text, one file per area, in English (the source) and Polish |
@@ -1165,8 +1159,9 @@ Add the new version to `NEWS` in `web/news.js` and its texts to
 
 Pushing a `v*` tag makes GitHub Actions build the installers on macOS (Apple
 Silicon and Intel), Windows and Linux and publish them to the Releases page.
-The macOS apps are ad-hoc signed; they aren't notarized, hence the one-time
-"Open Anyway" step above.
+The macOS apps are signed with the Developer ID certificate and notarized when the
+repository's Apple secrets are set (see `.github/workflows/release.yml`); without
+them, and in local beta builds, they are ad-hoc signed.
 
 ### Out of scope
 

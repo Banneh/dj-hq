@@ -114,26 +114,18 @@ Nic więcej nie trzeba instalować; ffmpeg jest w zestawie.
 
 ### Pierwsze uruchomienie
 
-Aplikacja DJ HQ nie jest podpisana certyfikatem dewelopera Apple ani Microsoftu (są
-płatne), więc komputer raz poprosi cię o potwierdzenie, że ufasz aplikacji.
-Terminal nie jest potrzebny.
+**macOS**
 
-**macOS 15 (Sequoia) lub nowszy**
-
-1. Otwórz plik DMG, przeciągnij **DJ HQ** do folderu **Aplikacje** i kliknij dwa razy.
-   macOS powie, że nie może zweryfikować aplikacji. Kliknij **Gotowe**.
-2. Otwórz **Ustawienia systemowe > Prywatność i ochrona** i przewiń w dół do
-   sekcji *Ochrona*. Obok komunikatu o zablokowaniu „DJ HQ” kliknij **Otwórz
-   mimo to**.
-3. Potwierdź hasłem albo Touch ID. Od tej chwili aplikacja otwiera się jak
-   każda inna.
-
-**macOS 14 (Sonoma) lub starszy**
-
-Kliknij **DJ HQ** w folderze Aplikacje prawym przyciskiem (albo z klawiszem Control),
-wybierz **Otwórz**, a potem kliknij **Otwórz** w oknie. Wystarczy raz.
+Otwórz plik DMG, przeciągnij **DJ HQ** do folderu **Aplikacje** i kliknij dwa razy.
+Aplikacja na Maca jest podpisana certyfikatem Apple Developer ID i notaryzowana
+przez Apple (od wersji 3.7.4), więc macOS tylko raz zapyta, czy otworzyć aplikację
+pobraną z internetu. Wersje sprzed 3.7.4 nie były podpisane: przy nich otwórz
+**Ustawienia systemowe > Prywatność i ochrona** i kliknij **Otwórz mimo to** obok
+komunikatu o zablokowaniu „DJ HQ”.
 
 **Windows**
+
+Instalator dla Windows nie jest jeszcze podpisany certyfikatem Microsoftu.
 
 SmartScreen powie, że ochronił twój komputer. Kliknij **Więcej informacji**,
 a potem **Uruchom mimo to**.

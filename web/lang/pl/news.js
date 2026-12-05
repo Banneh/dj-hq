@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_4': {
+      i1: '<b>Podpis dla macOS</b>: DJ HQ na Maca jest teraz podpisany certyfikatem Apple Developer ID i notaryzowany przez Apple, więc otwiera się jak każda inna aplikacja, bez kroku „Otwórz mimo to”.',
+    },
     '3_7_3': {
       i1: '<b>Frazy</b>: Analiza utworu › Grid i cue ma trzecią część, Frazy. Analiza fraz rekordboxa (Intro, Up, Down, Chorus, Outro, Verse, Bridge) widać jako pasek pod overview i na zbliżeniu. Przeciągnij początek frazy na waveformie (przyciąga do taktów, z Shift do beatów), prawym klikiem zmień typ frazy, podziel ją albo połącz, potem Zapisz w rekordboxie: rekordbox zamknięty, stary plik analizy idzie do kopii, Cofnij go przywraca.',
       i2: '<b>Kontrola beatów z klawiatury</b>: gdy jest otwarta, klawisze hot cue (Option+1…8) przenoszą do okienek 1–8, z Shift do 9–12.',

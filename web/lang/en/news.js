@@ -6,6 +6,9 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_4': {
+      i1: '<b>Signed for macOS</b>: DJ HQ for Mac is now signed with an Apple Developer ID certificate and notarized by Apple, so it opens like any other app, without the “Open Anyway” step.',
+    },
     '3_7_3': {
       i1: '<b>Phrases</b>: Track analysis › Grid & cues has a third part, Phrases. rekordbox’s phrase analysis (Intro, Up, Down, Chorus, Outro, Verse, Bridge) shows as a band under the overview and on the close-up. Drag a phrase’s start on the waveform (it snaps to bars, Shift to beats), right-click a phrase to change its kind, split or merge it, then Save to rekordbox: rekordbox closed, the old analysis file backed up, Undo brings it back.',
       i2: '<b>Beat check by keyboard</b>: with the beat check open, the hot cue keys (Option+1…8) go to boxes 1–8, with Shift to 9–12.',
