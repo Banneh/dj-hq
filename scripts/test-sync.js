@@ -1795,6 +1795,27 @@ test("the merge and the join plan list the music folders without blocking (async
     assert.strictEqual(syncCalls, 0);
   } finally { core.listAudioKeys = syncList; J.restore(); }
 });
+test("a save that changes nothing leaves sync quiet (every scan ends with one; on Linux every view scans): only a save that wrote something is a change to push", async () => {
+  const E = await lineageEngine("quiet-save", { 1001: "have" });
+  try {
+    const music = tmpDir("quiet-music");
+    fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(2048, 3));
+    await core.collectionOp({ op: "add_root", dir: music });
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    core.collDirty();
+    await core.collectionFiles();   // the first scan: the file's probe goes into the cache (a change)
+    await E.sync.now();
+    const quiet = async (why) => { const st = await E.sync.status(); assert.deepStrictEqual([st.state, st.pending], ["synced", false], why); };
+    await quiet("synced to begin with");
+    core.saveState();
+    await quiet("a save that wrote nothing");
+    for (let i = 0; i < 3; i++) { core.collDirty(); await core.collectionFiles(); }
+    await quiet("scans that found nothing new");
+    setOverride("1002", "missing");
+    const st = await E.sync.status();
+    assert.deepStrictEqual([st.state, st.pending], ["syncing", true], "a save that wrote something is pending");
+  } finally { E.restore(); }
+});
 
 (async () => {
   let passed = 0, failed = 0;

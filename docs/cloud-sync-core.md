@@ -281,7 +281,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `ensureUids(state)` | gives every root and library a valid, unique uid; true when it changed anything (runs in `init` and `replaceState`) |
 | `collectionOp({op: "add_root", dir, subfolders?, uid?})` | a given uid is kept unless invalid or taken |
 | `cleanCues(list)` | now exported |
-| `setSaveHook(fn)` | told after every save of the state or the preferences (and `replaceState`); never throws into the save |
+| `setSaveHook(fn)` | told after a save of the state that wrote a row (a save that changed nothing, as every scan ends with, is no change), every save of the preferences and `replaceState`; never throws into the save |
 | `setSyncView(fn)` | the view's `sync` field (`{state, gen, conflicts}`) |
 
 ### src/doccheck.ts (moved from config.ts unchanged)

@@ -442,8 +442,8 @@ export function ensureUids(st: AppState): boolean {
   fix(Array.isArray(st.libraries) ? st.libraries : []);
   return changed;
 }
-/** Told after every save of the state or the preferences (src/sync.ts pushes what is shared to
- *  the sync folder, debounced). Never throws into the save. */
+/** Told after a save of the state that wrote something, and after every save of the preferences
+ *  (src/sync.ts pushes what is shared to the sync folder, debounced). Never throws into the save. */
 let SAVE_HOOK: (() => void) | null = null;
 export function setSaveHook(fn: (() => void) | null): void { SAVE_HOOK = fn; }
 /** Asked before a folder becomes a collection root (src/sync.ts: never in or around the sync
@@ -451,11 +451,13 @@ export function setSaveHook(fn: (() => void) | null): void { SAVE_HOOK = fn; }
 let ROOT_GUARD: ((dir: string) => void) | null = null;
 export function setRootGuard(fn: ((dir: string) => void) | null): void { ROOT_GUARD = fn; }
 function saved(): void { if (SAVE_HOOK) try { SAVE_HOOK(); } catch { /* never the save's problem */ } }
-/** Write the changes since the last save to the database (only the rows that changed). */
+/** Write the changes since the last save to the database (only the rows that changed). The save
+ *  hook hears of it only when a row changed: every scan ends with a save, and where nothing
+ *  watches the collection (Linux) every view scans, so a hook told of saves that changed nothing
+ *  kept sync "syncing" (a change pending) after each view, for nothing to push. */
 export function saveState(): void {
   if (SAVE_BLOCKED) return;
-  store.save(STATE);
-  saved();
+  if (store.save(STATE) > 0) saved();
 }
 /** false while nothing may be saved (see STATE_PROBLEM) */
 export const canSave = () => !SAVE_BLOCKED && store.canSave();
