@@ -825,6 +825,26 @@ test("machine id: made once, a copied data folder or a renamed computer is notic
   const n = store.newMachineId(mac);
   assert.ok(n !== a.id && store.machineId(mac) === n && store.machineInfo(mac).changed === null);
 });
+test("machine id: a data folder copied to another computer with the same name and OS is noticed by the OS's own id for the computer", () => {
+  const data = tmpDir("data-hw");
+  core.init(data, false);
+  const mac = { hostname: "Jans-MacBook-Pro.local", platform: "darwin", hw: "a".repeat(32) };
+  const a = store.machineInfo(mac);
+  assert.strictEqual(a.changed, null);
+  const copy = { ...mac, hw: "b".repeat(32) };   // Migration Assistant: the same name comes along, the hardware is another
+  assert.deepStrictEqual(store.machineInfo(copy).changed, { hardware: true });
+  assert.strictEqual(store.machineInfo({ ...mac, hw: "" }).changed, null, "an id the OS doesn't give: not compared");
+  const kept = store.keepMachineId(copy);
+  assert.deepStrictEqual([kept.id, kept.changed], [a.id, null]);
+  assert.deepStrictEqual(store.machineInfo(mac).changed, { hardware: true }, "the earlier hardware is the other computer now");
+  assert.ok(store.newMachineId(mac) !== a.id && store.machineInfo(mac).changed === null);
+  // an id an earlier build made (no hardware noted): this computer's, noted on the first run that reads it
+  core.init(tmpDir("data-hw-old"), false);
+  store.machineInfo({ hostname: "Studio", platform: "darwin" });
+  assert.strictEqual(store.machineInfo({ hostname: "Studio", platform: "darwin", hw: "c".repeat(32) }).changed, null);
+  assert.deepStrictEqual(store.machineInfo({ hostname: "Studio", platform: "darwin", hw: "d".repeat(32) }).changed, { hardware: true });
+  assert.ok(/^([0-9a-f]{32})?$/.test(store.hardwareKey()), "only a hash of the OS's id is kept");
+});
 test("uids: a new root gets one, a given one is kept unless taken; old states get theirs on load", async () => {
   const m1 = tmpDir("m1"), m2 = tmpDir("m2"), m3 = tmpDir("m3");
   const roots = () => core.STATE.collection.roots;
@@ -1568,6 +1588,20 @@ test("private links: stop sharing after sharing them: the ones this computer sha
   } finally { E.restore(); }
 });
 
+test("machine id: sync waits on a computer whose hardware id differs from the one the data folder was made on, until the user answers", async () => {
+  if (!store.hardwareKey()) return;   // an OS that gives none: nothing to compare
+  const E = await lineageEngine("hwcopy", { 1001: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    const id = E.sync.machineInfo().id;
+    store.keepMachineId({ hostname: os.hostname(), platform: process.platform, hw: "e".repeat(32) });   // the folder was made on other hardware
+    let st = await E.sync.status();
+    assert.deepStrictEqual([st.new_computer, E.sync.syncFolder()], [true, null], "the copy doesn't write as the other computer");
+    st = await E.sync.newComputer({ is_new: true });
+    assert.strictEqual(st.new_computer, false);
+    assert.ok(E.sync.machineInfo().id !== id && E.sync.syncFolder() === E.dir, "a new id of its own; sync goes on");
+  } finally { E.restore(); }
+});
 test("the merge and the join plan list the music folders without blocking (async, before the merge); what they find is listAudioKeys'", async () => {
   const E = await lineageEngine("list-async", {});
   const syncList = core.listAudioKeys, asyncList = core.listAudioKeysAsync;

@@ -12,6 +12,8 @@
  *  The first start finds the state.json (and prefs.json) of older versions and imports them
  *  once, verified by reading them back inside the same transaction; the files are then
  *  renamed (never deleted). Every SQL statement of the app is in this file. */
+import * as cp from "child_process";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -629,9 +631,41 @@ export function open(dataDir: string, withDefaults: (st: any) => any): OpenResul
 
 // ---------------- this computer's id (sync) ----------------
 
-/** The computer as the app can tell it apart: its hostname and OS. */
-export interface HostInfo { hostname: string; platform: string; }
-export const thisHost = (): HostInfo => ({ hostname: os.hostname(), platform: process.platform });
+/** The computer as the app can tell it apart: its hostname and OS, and `hw`, a hash of the id the
+ *  OS keeps for this computer (hardwareKey; "" or none: unknown, not compared). A data folder
+ *  copied to another computer (Migration Assistant, a backup restored there, a copy by hand) may
+ *  bring the same hostname along, never the same hardware id. */
+export interface HostInfo { hostname: string; platform: string; hw?: string; }
+export const thisHost = (): HostInfo => ({ hostname: os.hostname(), platform: process.platform, hw: hardwareKey() });
+
+let HW: string | undefined;
+/** A hash of the id the OS keeps for this computer: macOS IOPlatformUUID (the hardware's),
+ *  Windows MachineGuid (the installation's), Linux /etc/machine-id; "" when it can't be read.
+ *  Read once per run; only the hash is kept (in djhq.db's meta, never in the sync folder).
+ *  DJHQ_MACHINE_HW stands in for it in tests (not in a packaged app). */
+export function hardwareKey(): string {
+  if (HW !== undefined) return HW;
+  const packaged = !!process.versions.electron && !(process as any).defaultApp;
+  const fake = packaged ? undefined : process.env.DJHQ_MACHINE_HW;
+  let raw = "";
+  if (fake !== undefined) raw = fake;
+  else try {
+    const run = (cmd: string, args: string[]) => cp.execFileSync(cmd, args, { encoding: "utf8", timeout: 3000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    if (process.platform === "darwin") raw = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(run("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"]))?.[1] || "";
+    else if (process.platform === "win32") {
+      const reg = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "reg.exe");
+      raw = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(run(reg, ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"]))?.[1] || "";
+    } else {
+      for (const f of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
+        try { raw = fs.readFileSync(f, "utf8").trim(); } catch { raw = ""; }
+        if (raw) break;
+      }
+    }
+  } catch { raw = ""; }
+  raw = raw.trim().toLowerCase();
+  HW = raw ? crypto.createHash("sha256").update("djhq-machine\0" + raw).digest("hex").slice(0, 32) : "";
+  return HW;
+}
 /** a hostname as compared: lower case, the first label ("Jans-MBP.local" is "jans-mbp") */
 const hostKey = (h: string) => String(h || "").trim().toLowerCase().split(".")[0];
 
@@ -642,8 +676,9 @@ export interface MachineInfo {
   hostname: string; platform: string; since: string;
   /** what differs on the computer running now: the data folder was copied from another computer
    *  (two computers would share one id), or this one was renamed. null when nothing does; the
-   *  UI asks "is this a new computer?" and calls newMachineId or keepMachineId. */
-  changed: { hostname?: { was: string; now: string }; platform?: { was: string; now: string } } | null;
+   *  UI asks "is this a new computer?" and calls newMachineId or keepMachineId. `hardware`: the
+   *  OS's id for the computer is another one (hostname and OS may be the same). */
+  changed: { hostname?: { was: string; now: string }; platform?: { was: string; now: string }; hardware?: true } | null;
 }
 
 function dbOpen(): void {
@@ -656,6 +691,7 @@ function writeMachine(host: HostInfo, id?: string): void {
     if (id) metaSet("machine_id", id);
     metaSet("machine_host", String(host.hostname || ""));
     metaSet("machine_platform", String(host.platform || ""));
+    if (host.hw) metaSet("machine_hw", host.hw);
     metaSet("machine_since", new Date().toISOString());
   });
 }
@@ -668,10 +704,13 @@ export function machineInfo(host: HostInfo = thisHost()): MachineInfo {
   dbOpen();
   let id = metaGet("machine_id");
   if (!isMachineId(id)) { id = newMachineUuid(); writeMachine(host, id); }
-  const was = { hostname: metaGet("machine_host") ?? "", platform: metaGet("machine_platform") ?? "" };
+  const was = { hostname: metaGet("machine_host") ?? "", platform: metaGet("machine_platform") ?? "", hw: metaGet("machine_hw") ?? "" };
   const changed: NonNullable<MachineInfo["changed"]> = {};
   if (hostKey(was.hostname) !== hostKey(host.hostname)) changed.hostname = { was: was.hostname, now: host.hostname };
   if (was.platform !== host.platform) changed.platform = { was: was.platform, now: host.platform };
+  if (was.hw && host.hw && was.hw !== host.hw) changed.hardware = true;
+  // an id an earlier build made (no hardware noted): this computer's, noted now while nothing differs
+  if (!was.hw && host.hw && !Object.keys(changed).length && canSave()) { try { metaSet("machine_hw", host.hw); } catch { /* next time */ } }
   return { id, hostname: was.hostname, platform: was.platform, since: metaGet("machine_since") ?? "",
            changed: Object.keys(changed).length ? changed : null };
 }

@@ -251,8 +251,9 @@ matching sync-folder files never end), `DJHQ_SYNC_LOG` (notes to stdout), `DJHQ_
 ### src/store.ts (additions; all SQL stays here)
 | Export | |
 | --- | --- |
-| `interface HostInfo {hostname, platform}`, `thisHost()` | the computer running now |
-| `interface MachineInfo {id, hostname, platform, since, changed}` | `changed`: `{hostname?: {was, now}, platform?: {was, now}}` or null |
+| `interface HostInfo {hostname, platform, hw?}`, `thisHost()` | the computer running now; `hw` = `hardwareKey()` |
+| `hardwareKey()` | a hash (32 hex) of the OS's id for the computer: macOS IOPlatformUUID, Windows MachineGuid (`reg.exe`), Linux `/etc/machine-id`; "" when unreadable (not compared); read once; kept only in `meta` (`machine_hw`), never in the sync folder; `DJHQ_MACHINE_HW` stands in (not packaged). A data folder copied to a computer with the same name (Migration Assistant) is noticed by it; an id an earlier build made gets it noted on the first run that reads it |
+| `interface MachineInfo {id, hostname, platform, since, changed}` | `changed`: `{hostname?: {was, now}, platform?: {was, now}, hardware?: true}` or null |
 | `machineInfo(host?)` | the id (made once, with hostname/OS, in `meta`); throws `store_blocked` if it must be made while nothing may be saved |
 | `machineId(host?)` | the id only |
 | `newMachineId(host?)` | "this is a new computer": a new id |
