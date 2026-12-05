@@ -122,6 +122,33 @@ function timed<T>(p: Promise<T>, ms: number): Promise<T> {
     .finally(() => clearTimeout(t));
 }
 
+/** Drive letters whose stat didn't answer in time (a network drive that is gone, a sleeping
+ *  disk): skipped for HUNG_TTL_MS. Every call that hangs holds one of libuv's few threads until
+ *  the system gives up, and with those taken every file operation of the app waits. */
+const HUNG_DRIVES = new Map<string, number>();
+const HUNG_TTL_MS = 30 * 60000;
+/** a scan looks at one letter at a time and stops after this many hang (the rest: next scan) */
+const HUNG_PER_SCAN = 2;
+/** forget the letters that hung (tests) */
+export function forgetHungDrives(): void { HUNG_DRIVES.clear(); }
+/** The drive letters that are folders, one at a time; one that doesn't answer in `ms` is
+ *  remembered and skipped from then on (HUNG_TTL_MS). */
+async function liveDrives(letters: string[], f: SyncFs, ms: number, now = Date.now()): Promise<string[]> {
+  const out: string[] = [];
+  let hung = 0;
+  for (const p of letters) {
+    const at = HUNG_DRIVES.get(p.toUpperCase());
+    if (at !== undefined && now - at < HUNG_TTL_MS) continue;
+    try { if ((await timed(f.stat(p), ms)).isDirectory()) out.push(p); HUNG_DRIVES.delete(p.toUpperCase()); }
+    catch (e: any) {
+      if (e?.code !== "sync_timeout") continue;
+      HUNG_DRIVES.set(p.toUpperCase(), now);
+      if (++hung >= HUNG_PER_SCAN) break;
+    }
+  }
+  return out;
+}
+
 /** The cloud folders of this computer (or of the one `o` describes), each once. With
  *  `packaged: false` and DJHQ_CLOUD_ROOTS in `env` (a JSON list of {provider, path, label?}),
  *  that list instead: for tests and development, never in a packaged app. Never throws. */
@@ -168,7 +195,7 @@ export async function candidates(o: DetectOptions = {}): Promise<CloudRoot[]> {
           }
         } else if (r.take === "gdrive") await gdrive(at);
         else if (r.take === "gdrive_volumes") {
-          const list = "drives" in w ? (await Promise.all(places.map(async (p) => (await isDir(p)) ? p : ""))).filter(Boolean)
+          const list = "drives" in w ? await liveDrives(places, f, ms)
                                      : (await dirs(at)).filter((n) => /^GoogleDrive/i.test(n)).map((n) => P.join(at, n));
           for (const v of list) {
             const names = await dirs(v);

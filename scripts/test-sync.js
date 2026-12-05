@@ -341,6 +341,25 @@ test("cloudroots: Windows Dropbox info.json, OneDrive variables, iCloud, Google 
     "onedrive C:\\Users\\jan\\OneDrive", "onedrive C:\\Users\\jan\\OneDrive - Firma",
   ]);
 });
+test("cloudroots: Windows drive letters one at a time; a letter that doesn't answer (a network drive gone) is skipped from then on, two per scan at most", async () => {
+  C.forgetHungDrives();
+  const wf = winFs();
+  wf.put("E:\\", { dir: true, hangStat: true });
+  wf.put("F:\\", { dir: true, hangStat: true });
+  const statsOf = (p) => wf.calls.filter((c) => c[0] === "stat" && c[1].toUpperCase() === p).length;
+  let open = 0, most = 0;
+  const stat = wf.stat;
+  wf.stat = (p) => { open++; most = Math.max(most, open); const r = stat.call(wf, p); r.then(() => open--, () => open--); return r; };
+  const t0 = Date.now();
+  const first = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: wf, timeoutMs: 60 });
+  assert.ok(Date.now() - t0 < 2000);
+  assert.ok(!short(first).includes("gdrive G:\\My Drive"), "two letters hung: the rest waits for the next scan");
+  const second = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: wf, timeoutMs: 60 });
+  assert.ok(short(second).includes("gdrive G:\\My Drive"), "the next scan skips them and finds Google Drive's letter");
+  assert.deepStrictEqual([statsOf("E:\\"), statsOf("F:\\")], [1, 1], "each hung letter was asked once");
+  assert.ok(most <= 3, "at most one drive letter (and its hung ones) at a time: " + most);
+  C.forgetHungDrives();
+});
 test("cloudroots: Linux defaults and Insync accounts; DJHQ_CLOUD_ROOTS only when not packaged", async () => {
   const f = memFs({
     "/home/jan/.dropbox/info.json": JSON.stringify({ personal: { path: "/home/jan/Dropbox" } }), "/home/jan/Dropbox": dirE,
