@@ -56,7 +56,7 @@ function accessAgo(ms) {
 /** the card's message for a state code; '' when there is none */
 function accessNote(code, a) {
   if (!code) return '';
-  const k = { bad_format: 'badFormat', not_accepted: 'notAccepted', in_use: 'inUse', too_many: 'tooMany', offline: 'offline',
+  const k = { bad_format: 'badFormat', not_accepted: 'notAccepted', device_limit: 'deviceLimit', in_use: 'inUse', too_many: 'tooMany', offline: 'offline',
               lapsed: 'lapsed', revoked: 'revoked', released: 'released', update_app: 'updateApp', bad_build: 'badBuild',
               crashed: 'crashed', unavailable: 'unavailable' }[code] || 'notAccepted';
   return t('settings.access.' + k, { since: a && a.checked ? I18N.date(a.checked) : '' });
@@ -70,7 +70,10 @@ function accessSettingsCard() {
   if (a.on) {
     const line = t('settings.access.unlocked', { n: a.keyNo || '?' }) + ' '
       + (a.checked ? t('settings.access.checked', { ago: accessAgo(a.checked) }) : '');
+    // the key's computers, both numbers as the key service gave them
+    const d = a.devices && Number.isInteger(a.devices.used) && Number.isInteger(a.devices.max) ? a.devices : null;
     body = `<div>${esc(line.trim())}</div>
+       ${d ? `<div class="faint">${esc(tn('settings.access.devices', d.max, { used: I18N.num(d.used), max: I18N.num(d.max) }))}</div>` : ''}
        ${a.build ? `<div class="faint">${esc(t('settings.access.build', { n: a.build }))}</div>` : ''}
        ${note ? `<div class="faint">${esc(note)}</div>` : ''}
        ${a.restart ? `<div class="faint">${esc(t('settings.access.restartHint'))}</div>` : ''}

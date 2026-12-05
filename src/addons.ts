@@ -333,9 +333,9 @@ export async function unlock(text: string): Promise<Record<string, unknown>> {
   return { ok: true };
 }
 
-/** Remove from this computer: the key service lets go of the key (so it can be used on another
- *  computer), the addon stops and the folder goes. Offline, it is still removed here; `released`
- *  false tells the card the key may still count as in use. */
+/** Remove from this computer: the key service lets go of this computer (its place on the key can
+ *  be used by another one), the addon stops and the folder goes. Offline, it is still removed
+ *  here; `released` false tells the card this computer may still count against the key. */
 export async function remove(): Promise<Record<string, unknown>> {
   const st = opts?.store;
   if (!st) return { ok: false, problem: "unavailable" };
@@ -372,6 +372,8 @@ export function accessState(): Record<string, unknown> | null {
     build: running || stored,
     running: !!running,
     checked: s.lastOk,
+    // {used, max} computers of this key, as the key service last said; null: it did not say
+    devices: s.devices,
     note,
     // a newer build waits for the next start, or a check made the stored one usable again
     restart: (!!running && stored > running) || (!running && !note && !!stored),

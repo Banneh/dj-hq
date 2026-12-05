@@ -8,6 +8,7 @@
    Globals used by app.js and settings.js: openNews(), maybeShowNews(). */
 const NEWS_KEY = 'newsSeen';
 const NEWS = [   // newest first: [version, release date]
+  ['3.7.7', '2026-12-05'],
   ['3.7.6', '2026-12-05'],
   ['3.7.5', '2026-12-05'],
   ['3.7.4', '2026-12-05'],

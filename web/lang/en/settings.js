@@ -66,6 +66,11 @@ I18N.add('en', 'settings', {
     unlock: 'Unlock',
     unlocked: 'Unlocked on this computer · key {n}.',
     checked: 'Checked {ago}.',
+    // how many computers the key is active on, of how many it may be on (both from the key service)
+    devices: {
+      one: 'This key is active on {used} of {max} computer.',
+      other: 'This key is active on {used} of {max} computers.',
+    },
     build: 'Build {n}',
     check: 'Check now',
     checkedNow: 'Checked. Everything is up to date.',
@@ -74,6 +79,7 @@ I18N.add('en', 'settings', {
     restartHint: 'An update is ready. It is used after a restart.',
     badFormat: 'That doesn’t look like a key. Check it for typos.',
     notAccepted: 'This key wasn’t accepted.',
+    deviceLimit: 'This key is already active on the maximum number of computers. Remove it from one of them, then try again here.',
     inUse: 'This key is already used on another computer. Remove it there first, then try again here.',
     tooMany: 'Too many tries. Try again in an hour.',
     offline: 'Can’t reach the key service. Try again when you’re online.',
@@ -84,9 +90,9 @@ I18N.add('en', 'settings', {
     badBuild: 'A download couldn’t be verified and wasn’t used.',
     crashed: 'Turned off after an error. It comes back with the next update.',
     unavailable: 'An access key can only be used in the installed app.',
-    removeHint: 'A key works on one computer at a time. Removing it here frees it for another computer.',
-    removed: 'Key removed. It can now be used on another computer.',
-    removedOffline: 'Key removed from this computer, but the key service couldn’t be reached. The key may still count as in use; ask whoever gave it to you to reset it.',
+    removeHint: 'A key works on a limited number of computers at a time. Removing it here frees a place for another computer.',
+    removed: 'Key removed. Its place is free for another computer.',
+    removedOffline: 'Key removed from this computer, but the key service couldn’t be reached. This computer may still count toward the key’s limit; ask whoever gave you the key to free its place.',
     checking: 'Checking…',
   },
 

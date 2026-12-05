@@ -1,11 +1,13 @@
 /** The access key and the signed, encrypted addon build.
  *
- *  A key is 18 bytes (a key number and a 16-byte secret) and works on one computer at a time.
- *  The key service binds it to this computer's own device key on the first unlock, hands back the
- *  content key of the newest build for this app, and is asked again in the background. The build
- *  itself sits next to a signed index as static files; the signature is checked against keys
- *  pinned in the app, so the service can never make the app run anything else. "Remove from this
- *  computer" tells the service to let go of the key, so it can be used on another computer.
+ *  A key is 18 bytes (a key number and a 16-byte secret) and works on a limited number of
+ *  computers at a time; the key service keeps the count. It binds the key to this computer's own
+ *  device key on the first unlock, hands back the content key of the newest build for this app, and
+ *  is asked again in the background. Every computer unlocks itself: the device key and the files
+ *  here are never copied to another computer. The build itself sits next to a signed index as
+ *  static files; the signature is checked against keys pinned in the app, so the service can never
+ *  make the app run anything else. "Remove from this computer" tells the service to let go of this
+ *  computer, so its place can be used by another one.
  *
  *  The device key is an Ed25519 pair made on this computer. The service only ever sees its public
  *  half; nothing else about the computer is sent.
@@ -152,6 +154,16 @@ export function parseGrant(g: any): Grant | null {
 }
 const grantJson = (g: Grant) => JSON.stringify({ seq: g.seq, ck: g.ck ? g.ck.toString("base64") : null, minApp: g.minApp, checkedAt: g.checkedAt });
 
+/** How many computers the key is active on and may be active on, as the key service last said. */
+export interface Devices { used: number; max: number }
+/** `devices` from an answer of the key service; null when it sent none or not a pair of counts.
+ *  The numbers come only from the service: the app has no limit of its own. */
+export function parseDevices(d: any): Devices | null {
+  if (!d || typeof d !== "object") return null;
+  const ok = (n: unknown) => isInt(n) && (n as number) <= 1_000_000;
+  return ok(d.used) && ok(d.max) ? { used: d.used, max: d.max } : null;
+}
+
 // ---------------- the index and the build ----------------
 
 export interface IndexBody {
@@ -287,6 +299,8 @@ export interface AccessState {
   crashes: Record<string, number>;
   /** what the last check left for the card: "", "bad_build" or "update_app" */
   note: string;
+  /** the key's computers as the last answer of the key service gave them; null when it gave none */
+  devices: Devices | null;
 }
 
 export interface Response { status: number; bytes(): Promise<Buffer> }
@@ -308,8 +322,10 @@ export interface StoreCtx {
 
 export interface Opened { body: IndexBody; files: BuildFiles }
 
-/** What a refusal from the key service means for the card. */
-export type Refusal = "not_accepted" | "revoked" | "in_use" | "released" | "too_many";
+/** What a refusal from the key service means for the card. `device_limit`: the key is active on
+ *  as many computers as it may be; `in_use` is the same answer from an older service, which let a
+ *  key work on one computer only. */
+export type Refusal = "not_accepted" | "revoked" | "device_limit" | "in_use" | "released" | "too_many";
 
 /** The files in <userData>/addons/ and the conversation with the key service. */
 export function store(ctx: StoreCtx) {
@@ -333,6 +349,7 @@ export function store(ctx: StoreCtx) {
       lastOk: Number(s?.lastOk) || 0,
       crashes: s?.crashes && typeof s.crashes === "object" ? s.crashes : {},
       note: typeof s?.note === "string" ? s.note : "",
+      devices: parseDevices(s?.devices),
     };
   };
   const saveState = (s: AccessState) => write("state.json", JSON.stringify(s));
@@ -395,6 +412,7 @@ export function store(ctx: StoreCtx) {
   };
   const refusal = (r: { status: number; json: any }): Refusal | null => {
     const e = r.json && typeof r.json.error === "string" ? r.json.error : "";
+    if (e === "device_limit") return "device_limit";
     if (r.status === 409 || e === "in_use") return "in_use";
     if (r.status === 429) return "too_many";
     if (e === "revoked") return "revoked";
@@ -464,7 +482,7 @@ export function store(ctx: StoreCtx) {
       }
       for (const n of ["key", "index.json", "grant.json", "state.json"]) fs.rmSync(file(n), { force: true });
       prune([]);
-      const s: AccessState = { seqThreshold: 0, lastOk: now(), crashes: {}, note: "" };
+      const s: AccessState = { seqThreshold: 0, lastOk: now(), crashes: {}, note: "", devices: parseDevices(r.json.devices) };
       write("key", formatKey(k.raw) + "\n");
       if (g.seq === null) { s.note = "update_app"; saveState(s); return { error: "update_app", kept: true }; }
       const f = await fetchBuild(g, 0);
@@ -496,6 +514,7 @@ export function store(ctx: StoreCtx) {
       const s = state();
       s.lastOk = now();
       s.note = "";
+      s.devices = parseDevices(r.json.devices);
       if (g.seq === null) { s.note = "update_app"; saveState(s); return { result: "update_app" }; }
       const have = storedGrant();
       const stored = storedIndex();
@@ -515,8 +534,9 @@ export function store(ctx: StoreCtx) {
       return { result: "updated" };
     },
 
-    /** Remove from this computer: tell the key service to let go of the key (best effort), then
-     *  delete the folder. `released`: the service confirmed it, the key is free for another computer. */
+    /** Remove from this computer: tell the key service to let go of this computer (best effort),
+     *  then delete the folder. `released`: the service confirmed it, this computer's place on the
+     *  key is free for another one. */
     async release(): Promise<{ released: boolean }> {
       const dev = device();
       let released = false;
