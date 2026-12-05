@@ -189,10 +189,16 @@ the user says; **nothing is ever deleted**:
   `conflict_keep_original` {file}; Undo (type `deleted`) brings the copy and its records back.
 - `keep_copy`: the original goes to `<data>/sync-conflicts/audio/`, the copy takes its name (published
   as a `convert` move, so the others drop their probe of it); the original's records stay with the
-  name. History kind `conflict_keep_copy` {file}; Undo (type `sync`) puts both back.
+  name. History kind `conflict_keep_copy` {file}; Undo (type `sync`) puts both back. The original
+  must be as the list showed it (none, or the same size and time): one the cloud client brought
+  (back) since is never replaced (`conflict_changed`); one back in the instant after it was set
+  aside stays, and the earlier one goes beside it under a free name (`conflict_original_back` {kept}).
 
-A file another program holds (Windows `EBUSY`) stays as it is and is reported in `error_items`;
-the others go on.
+A file that would be set aside but is only in the cloud is refused (`conflict_cloud_only`: moving
+it out would read it whole, the client downloading it first). Across drives the move is a copy off
+the app's thread (`fs.promises.copyFile` to a temp name, then renamed); a source that changed
+during the copy stays and the copy is dropped (`conflict_changed`). A file another program holds
+(Windows `EBUSY`) stays as it is and is reported in `error_items`; the others go on.
 
 ## Downloads into a cloud music folder
 
@@ -282,8 +288,9 @@ ffmpeg, skipped without), and Undo asking about a changed file.
   0 blocks and be taken as only in the cloud (left out, not harmed); a client whose placeholders
   report blocks isn't detected (read as local: a read downloads it).
 - Availability counts are as of the last scan (see above).
-- Keep the original / keep the copy of a copy that is itself only in the cloud: moving it to the
-  local quarantine makes the client download it (or fails offline, reported per item).
+- Keep the original / keep the copy where the file to set aside is only in the cloud: refused
+  (`conflict_cloud_only`); on Windows (no block counts) such a file reads as unknown and is moved
+  (the client downloads it; the copy runs off the app's thread).
 - Temp files in a cloud folder may start to upload before their rename (clients handle renames).
 - Do everything's tag, Platinum Notes and Mixed In Key steps write the files where they are (covered
   by the lease, not staged); PN and MIK write files themselves.

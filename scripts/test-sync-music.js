@@ -918,6 +918,67 @@ test("conflict copies on Windows: a file another program holds (EBUSY) stays as 
   assert.ok(fs.existsSync(kickC) && fs.existsSync(kick) && !fs.existsSync(snareC));
   assert.deepStrictEqual(r.body.items.filter((i) => path.dirname(i.path) === dir).map((i) => path.basename(i.path)), ["Kick (Jan's conflicted copy).wav"]);
 });
+test("conflict copies: a file only in the cloud is never moved out (conflict_cloud_only); across drives the move is a copy off the app's thread, and a file that changes meanwhile stays", async () => {
+  await app();
+  const dir = path.join(R1, "cloudonly"), q = path.join(DATA, "sync-conflicts", "audio");
+  const hat = wav(path.join(dir, "Hat.wav"), 1, 1700), hatC = wav(path.join(dir, "Hat (Jan's conflicted copy).wav"), 1, 1705);
+  const tom = wav(path.join(dir, "Tom.wav"), 1, 1800), tomC = wav(path.join(dir, "Tom (Jan's conflicted copy).wav"), 1, 1805);
+  core.collDirty();
+  const bytes = (p) => fs.readFileSync(p);
+  const hatCB = bytes(hatC);
+  ONLINE.add(hatC); ONLINE.add(tom);   // the copy to set aside, the original to set aside: only in the cloud
+  let r;
+  try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: hatC, action: "keep_original" }, { path: tomC, action: "keep_copy" }] }); }
+  finally { ONLINE.delete(hatC); ONLINE.delete(tom); }
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.deepStrictEqual(r.body.report.error_items.map((e) => e.code), ["conflict_cloud_only", "conflict_cloud_only"]);
+  assert.ok([hat, hatC, tom, tomC].every((p) => fs.existsSync(p)), "nothing moved");
+  // the music folder on another drive than DJ HQ's data: a copy (async), never copyFileSync
+  let ops = trackOps(q);
+  ops.exdevFrom(dir);
+  try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: hatC, action: "keep_original" }] }); } finally { ops.restore(); }
+  assert.deepStrictEqual(r.body.report.errors, []);
+  assert.ok(!fs.existsSync(hatC) && bytes(path.join(q, path.basename(hatC))).equals(hatCB));
+  assert.ok(ops.log.some(([op, , to]) => op === "copyFile" && to.endsWith(".tmp.wav")) && !ops.log.some(([op]) => op === "copy"), JSON.stringify(ops.log));
+  // a newer version arriving while it is copied: it stays where it is, nothing set aside, no temp file
+  ops = trackOps(q);
+  ops.exdevFrom(dir);
+  const copyFile = fs.promises.copyFile;
+  fs.promises.copyFile = async function (a, b, ...rest) { const res = await copyFile.call(this, a, b, ...rest); if (a === tomC) fs.appendFileSync(tomC, Buffer.alloc(100)); return res; };
+  try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: tomC, action: "keep_original" }] }); }
+  finally { fs.promises.copyFile = copyFile; ops.restore(); }
+  assert.deepStrictEqual(r.body.report.error_items.map((e) => e.code), ["conflict_changed"]);
+  assert.ok(fs.existsSync(tomC) && fs.existsSync(tom) && !fs.existsSync(path.join(q, path.basename(tomC))));
+  assert.ok(!fs.readdirSync(q).some((n) => n.includes(".tmp.")), "no temp file left");
+});
+test("conflict copies: keeping the copy never replaces an original that came (back) since the list: refused (conflict_changed), or the earlier one set beside it (conflict_original_back)", async () => {
+  await app();
+  const dir = path.join(R1, "race"), q = path.join(DATA, "sync-conflicts", "audio"), locks = path.join(SYNCDIR, "locks");
+  const bytes = (p) => fs.readFileSync(p);
+  const clapC = wav(path.join(dir, "Clap (Jan's conflicted copy).wav"), 1, 1900), clap = path.join(dir, "Clap.wav");   // no original (yet)
+  core.collDirty();
+  // the cloud client brings the original while the folder's lease is being taken
+  const rename = fs.promises.rename, renameSync = fs.renameSync;
+  const bring = (to) => { if (path.resolve(String(to)).startsWith(locks + path.sep) && !fs.existsSync(clap)) wav(clap, 1.2, 1950); };
+  fs.promises.rename = async function (a, b) { const res = await rename.call(this, a, b); bring(b); return res; };
+  fs.renameSync = function (a, b) { const res = renameSync.call(this, a, b); bring(b); return res; };
+  let r;
+  try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: clapC, action: "keep_copy" }] }); }
+  finally { fs.promises.rename = rename; fs.renameSync = renameSync; }
+  assert.deepStrictEqual(r.body.report.error_items.map((e) => e.code), ["conflict_changed"], JSON.stringify(r.body.report));
+  assert.ok(fs.existsSync(clap) && fs.existsSync(clapC) && !bytes(clap).equals(bytes(clapC)), "both stay as they are");
+  // set aside, and back again before the copy takes the name: the earlier one goes beside it
+  const snare = wav(path.join(dir, "Snare.wav"), 1, 2000), snareC = wav(path.join(dir, "Snare (Jan's conflicted copy).wav"), 1, 2005);
+  core.collDirty();
+  const snareB = bytes(snare), snareCB = bytes(snareC);
+  fs.renameSync = function (a, b) { const res = renameSync.call(this, a, b); if (a === snare && path.resolve(b).startsWith(q + path.sep)) wav(snare, 1.3, 2100); return res; };
+  try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: snareC, action: "keep_copy" }] }); }
+  finally { fs.renameSync = renameSync; }
+  assert.deepStrictEqual(r.body.report.error_items.map((e) => [e.code, e.vars && e.vars.kept]), [["conflict_original_back", "Snare (2).wav"]]);
+  assert.ok(bytes(snareC).equals(snareCB), "the copy stays as it was");
+  assert.ok(bytes(path.join(dir, "Snare (2).wav")).equals(snareB), "the earlier original is beside it");
+  assert.ok(!bytes(snare).equals(snareB) && !bytes(snare).equals(snareCB), "the one that came back stays");
+});
 test("downloads → cloud music folder: the file goes in whole (a temp name next to it, then renamed), from another drive too", async () => {
   await app();
   core.STATE.settings.aiff_auto = false;

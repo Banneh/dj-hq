@@ -390,18 +390,35 @@ function quarantineName(base: string): string {
   for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, base.replace(/(\.[^.]+)?$/, ` (${i})$1`));
   return p;
 }
-/** move a file: a rename, or across volumes a whole copy (temp name, then renamed) and the source removed */
-function moveAcross(src: string, dst: string): void {
+/** move a file: a rename, or across volumes a whole copy off the app's thread (a temp name, then
+ *  renamed) and the source removed, unless it changed meanwhile (a newer version from the cloud
+ *  is never deleted: the copy is dropped, conflict_changed) */
+async function moveAcross(src: string, dst: string): Promise<void> {
   try { fs.renameSync(src, dst); return; }
   catch (e: any) { if (e?.code !== "EXDEV") throw e; }
   const tmp = dst + ".tmp" + path.extname(dst);
+  const before = await fs.promises.stat(src);
   try {
-    fs.copyFileSync(src, tmp);
-    const st = fs.statSync(src);
-    fs.utimesSync(tmp, st.atime, st.mtime);
-    fs.renameSync(tmp, dst);
-  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } throw e; }
-  try { fs.unlinkSync(src); } catch (e) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
+    await fs.promises.copyFile(src, tmp);
+    await fs.promises.utimes(tmp, before.atime, before.mtime);
+    const after = await fs.promises.stat(src);
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw changedSince(src);
+    await fs.promises.rename(tmp, dst);
+  } catch (e) { try { await fs.promises.unlink(tmp); } catch { /* none */ } throw e; }
+  try { await fs.promises.unlink(src); } catch (e) { try { await fs.promises.unlink(dst); } catch { /* ignore */ } throw e; }
+}
+const changedSince = (p: string) => core.appError("conflict_changed", `${path.basename(p)} changed since the list was made`, { name: path.basename(p) });
+/** a file only in the cloud is never moved out of its folder (that reads it whole: the cloud
+ *  client downloads it first) */
+function refuseCloudOnly(p: string): void {
+  if (core.fileAvail(p) === "online_only")
+    throw core.appError("conflict_cloud_only", `${path.basename(p)} is only in the cloud: make it available on this computer first`, { name: path.basename(p) });
+}
+/** a free name beside `p` ("Name (2).wav") */
+function besideName(p: string): string {
+  let i = 2, q = p;
+  while (fs.existsSync(q)) q = p.replace(/(\.[^./\\]+)?$/, ` (${i++})$1`);
+  return q;
 }
 /** the records of two files, for Undo */
 function snapPairs(paths: string[]): [string, string][] {
@@ -433,8 +450,8 @@ export async function resolveAudioConflicts(data: any): Promise<any> {
         lease.check();
         if (!c) throw core.appError("conflict_gone", `${path.basename(a.path)} is no longer a conflict copy in the collection`, { name: path.basename(a.path) });
         if (a.action === "keep_both") { SAVED.kept[c.path] = c.size + ":" + c.mtime; done.push(a); continue; }
-        if (a.action === "keep_original") { undo.push(keepOriginal(c)); done.push(a); continue; }
-        if (a.action === "keep_copy") { undo.push(keepCopy(c)); done.push(a); continue; }
+        if (a.action === "keep_original") { undo.push(await keepOriginal(c)); done.push(a); continue; }
+        if (a.action === "keep_copy") { undo.push(await keepCopy(c)); done.push(a); continue; }
         throw core.appError("bad_request", "unknown action: " + a.action);
       } catch (e: any) { errors.push(e?.message || String(e)); error_items.push(core.errItem(path.basename(a.path), e)); }
     }
@@ -446,22 +463,36 @@ export async function resolveAudioConflicts(data: any): Promise<any> {
 }
 
 /** the copy goes to the quarantine folder; a record of it moves to the original (Undo: it comes back) */
-function keepOriginal(c: AudioConflict): core.HistRef {
+async function keepOriginal(c: AudioConflict): Promise<core.HistRef> {
+  refuseCloudOnly(c.path);
   const snap = core.historySnap(snapPairs([c.path, c.original]));
   const q = quarantineName(path.basename(c.path));
-  moveAcross(c.path, q);
+  await moveAcross(c.path, q);
   if (c.original_exists) core.recordsFollow(c.path, c.original);
   delete core.STATE.dur_cache[c.path];
   return core.historyLog("f:" + (c.original_exists ? c.original : c.path), "conflict_keep_original", { file: path.basename(c.path) },
     { type: "deleted", from: c.path, at: q, snap });
 }
-/** the original goes to the quarantine folder and the copy takes its name (Undo: both back) */
-function keepCopy(c: AudioConflict): core.HistRef {
+/** the original goes to the quarantine folder and the copy takes its name (Undo: both back). The
+ *  original as it is now must be the one the list showed (none, or the same size and time): one
+ *  the cloud client brought (back) since is never replaced. */
+async function keepCopy(c: AudioConflict): Promise<core.HistRef> {
+  let now: fs.Stats | null = null;
+  try { now = fs.statSync(c.original); } catch { /* not there */ }
+  if (!!now !== c.original_exists || (now && (now.size !== c.original_size || Math.floor(now.mtimeMs / 1000) !== c.original_mtime))) throw changedSince(c.original);
+  if (now) refuseCloudOnly(c.original);
   const snap = core.historySnap(snapPairs([c.path, c.original]));
-  const q = c.original_exists ? quarantineName(path.basename(c.original)) : null;
-  if (q) moveAcross(c.original, q);
+  const q = now ? quarantineName(path.basename(c.original)) : null;
+  if (q) await moveAcross(c.original, q);
+  if (fs.existsSync(c.original)) {   // brought back while it was set aside: it stays, so does the copy
+    if (!q) throw changedSince(c.original);
+    const kept = besideName(c.original);
+    await moveAcross(q, kept);
+    throw core.appError("conflict_original_back", `${path.basename(c.original)} came back meanwhile; the earlier file is beside it as ${path.basename(kept)}`,
+      { name: path.basename(c.original), kept: path.basename(kept) });
+  }
   try { fs.renameSync(c.path, c.original); }
-  catch (e) { if (q) try { moveAcross(q, c.original); } catch { /* left in the quarantine folder */ } throw e; }
+  catch (e) { if (q) try { await moveAcross(q, c.original); } catch { /* left in the quarantine folder */ } throw e; }
   core.recordsFollow(c.path, c.original);
   delete core.STATE.dur_cache[c.path]; delete core.STATE.dur_cache[c.original];
   moved([{ from: c.path, to: c.original, kind: "convert" }]);
@@ -477,7 +508,7 @@ async function undoSync(u: any): Promise<void> {
   if (fs.existsSync(copy)) throw core.appError("undo_taken", `${path.basename(copy)}: a file of that name is there again`, { name: path.basename(copy) });
   if (q && !fs.existsSync(q)) throw core.appError("undo_file_gone", `${path.basename(q)}: no longer in the backups`, { name: path.basename(q) });
   fs.renameSync(original, copy);
-  if (q) try { moveAcross(q, original); } catch (e) { try { fs.renameSync(copy, original); } catch { /* ignore */ } throw e; }
+  if (q) try { await moveAcross(q, original); } catch (e) { try { fs.renameSync(copy, original); } catch { /* ignore */ } throw e; }
   core.historyPut(u.snap);
   delete core.STATE.dur_cache[copy]; delete core.STATE.dur_cache[original];
   core.collDirty();

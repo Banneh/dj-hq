@@ -177,4 +177,7 @@ I18N.add('en', 'err', {
   store_closed: 'DJ HQ’s database is closed (the app is quitting)',
   undo_file_changed: '{name} was changed since, maybe on another computer',
   conflict_gone: '{name} is no longer a conflict copy in the collection',
+  conflict_cloud_only: '{name} is only in the cloud: make it available on this computer (or play it once), then try again',
+  conflict_changed: '{name} changed since the list was made, maybe on another computer: look at it again',
+  conflict_original_back: '{name} came back meanwhile (from the cloud or another computer), so the copy didn’t take its name; the earlier file is beside it as {kept}',
 });

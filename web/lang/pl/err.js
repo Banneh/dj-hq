@@ -175,4 +175,7 @@ I18N.add('pl', 'err', {
   store_closed: 'baza danych DJ HQ jest zamknięta (aplikacja się zamyka)',
   undo_file_changed: '{name}: plik zmienił się od tamtej pory, może na innym komputerze',
   conflict_gone: '{name}: to już nie jest kopia konfliktowa w kolekcji',
+  conflict_cloud_only: '{name} jest tylko w chmurze: pobierz go na ten komputer (albo odtwórz go raz) i spróbuj ponownie',
+  conflict_changed: '{name}: plik zmienił się od chwili, gdy powstała lista, może na innym komputerze; sprawdź go jeszcze raz',
+  conflict_original_back: '{name} w międzyczasie wrócił (z chmury albo z innego komputera), więc kopia nie przejęła jego nazwy; wcześniejszy plik leży obok jako {kept}',
 });

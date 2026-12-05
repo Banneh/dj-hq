@@ -1421,6 +1421,12 @@ function movedFiles(pairs: { from: string; to: string; kind: MoveKind }[]): void
   if (SYNC.moved && pairs.length) try { SYNC.moved(pairs); } catch { /* never the move's problem */ }
 }
 const isOnline = (f: { avail?: string }) => f.avail === "online_only";
+/** a file's availability now: on this disk, only in the cloud (reading it downloads it), or
+ *  unknown (no such file either) */
+export function fileAvail(p: string, st?: fs.Stats): FileAvail {
+  try { st = st || fs.statSync(p); } catch { return "unknown"; }
+  return SYNC.avail ? SYNC.avail(p, st) : statAvailability(st);
+}
 /** a run over many files checks its lease before each one: null while it holds, else why it
  *  stops (another computer took the folder over: the files done so far stay done) */
 function leaseLost(l: FileLease): { code: string; text: string; vars?: Record<string, unknown> } | null {

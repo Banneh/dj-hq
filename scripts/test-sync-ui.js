@@ -250,7 +250,8 @@ test('the sync strings: plural forms, allowed tags, typography', () => {
     // the engine's (origin/feature/cloud-sync-engine: src/sync.ts fail / ERROR) and the music side's (cloud-sync-music)
     'sync_failed', 'sync_already_on', 'sync_backup_failed', 'sync_folder_error', 'sync_folder_not_found', 'sync_folder_not_ready',
     'sync_folder_offline', 'sync_folder_missing', 'sync_manifest_missing', 'sync_new_computer', 'sync_no_profile', 'sync_other_profile',
-    'sync_root_taken', 'sync_update_needed', 'sync_write_failed', 'sync_waiting', 'store_blocked', 'undo_file_changed', 'conflict_gone'];
+    'sync_root_taken', 'sync_update_needed', 'sync_write_failed', 'sync_waiting', 'store_blocked', 'undo_file_changed', 'conflict_gone',
+    'conflict_cloud_only', 'conflict_changed', 'conflict_original_back', 'root_in_sync_folder'];
   for (const c of codes) for (const lang of ['en', 'pl']) assert.ok(D[lang].err[c], `${lang} err.${c}`);
   // Do everything's step waiting for another computer, or stopped by it; what a lease says another computer does
   for (const lang of ['en', 'pl']) {
