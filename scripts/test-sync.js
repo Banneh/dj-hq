@@ -392,6 +392,15 @@ test("cloudroots: a music folder's cloud place proposes its path on another OS",
   assert.deepStrictEqual(await C.proposeRootPath({ provider: "dropbox", rel: "Music/Techno" }, win, { fs: wf, platform: "win32" }), []);
   assert.deepStrictEqual(C.cloudRef("/Users/jan/Music", mac, "darwin"), null);
 });
+test("cloudroots: a name that starts with \"..\" is inside its folder, \"..\" itself is not (within)", () => {
+  assert.strictEqual(C.within("C:\\Users\\jan\\My Drive\\..Intro.wav", "C:\\Users\\jan\\My Drive", "win32"), true);
+  assert.strictEqual(C.within("/Users/jan/Dropbox/..Intro.wav", "/Users/jan/Dropbox", "darwin"), true);
+  assert.strictEqual(C.within("/home/jan/Dropbox/.../x.mp3", "/home/jan/Dropbox", "linux"), true);
+  assert.strictEqual(C.within("/home/jan/Dropbox/../Music", "/home/jan/Dropbox", "linux"), false);
+  assert.strictEqual(C.within("C:\\Users\\jan\\My Drive\\..\\Music", "C:\\Users\\jan\\My Drive", "win32"), false);
+  assert.strictEqual(C.within("/home/jan", "/home/jan/Dropbox", "linux"), false);
+  assert.strictEqual(C.within("D:\\Music", "C:\\Users\\jan\\My Drive", "win32"), false);
+});
 test("cloudroots: where the sync folder may go (music in the cloud is fine, beside it)", () => {
   const cloud = [{ provider: "gdrive", label: "G", path: "/Users/jan/Drive" }];
   const o = { dataDir: "/Users/jan/Library/Application Support/DJ HQ", roots: ["/Users/jan/Drive/Music", "/Users/jan/Local Music"], cloud, platform: "darwin" };

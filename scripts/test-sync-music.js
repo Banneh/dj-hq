@@ -829,6 +829,13 @@ test("moves: a rename by letter case only waits until the folder shows the new s
   assert.ok(st.found["x:" + up] && !st.found["x:" + low]);
 });
 
+test("a file whose name starts with \"..\" is in its music folder (core.rootOf)", async () => {
+  await app();
+  assert.strictEqual(core.rootOf(path.join(R1, "..Intro.wav"))?.path, R1);
+  assert.strictEqual(core.rootOf(path.join(R1, "...", "x.wav"))?.path, R1);
+  assert.strictEqual(core.rootOf(path.join(R1, "..", "x.wav")), null, "the folder around it isn't a music folder");
+});
+
 test("moves: the records follow in this computer's spelling: a decomposed name (an old Mac disk's) and, where case doesn't count, other letters", async () => {
   await app();
   const st = core.STATE, t = Date.now();
