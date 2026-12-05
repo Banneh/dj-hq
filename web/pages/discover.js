@@ -350,13 +350,13 @@ document.addEventListener('keydown', e => {
   if (e.isComposing || document.querySelector('.overlay')) return;
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-  let combo = kbCombo(e);
+  let combo = kbCombo(e);   // this computer's keys, as kbKey makes an action's (shortcuts.js)
   // SoundCloud's own previous / next (Shift+← →, fixed), for the same hands
-  if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbGet(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
+  if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbKey(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
   const act = dcKeyAction(combo);
   if (!act) return;
   // a file in the bar at the bottom keeps the keys the two players share (Space, ← →) while SoundCloud is not the one playing (player.js)
-  if (/^(toggle|back|fwd)$/.test(act) && combo === kbGet('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
+  if (/^(toggle|back|fwd)$/.test(act) && combo === kbKey('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
   dcKey(combo);
 }, true);

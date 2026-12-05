@@ -81,7 +81,8 @@ export interface ScView {
   show(rect: ScRect, url?: string, play?: boolean): Promise<void>;
   hide(): void;
   setBounds(rect: ScRect): void;
-  /** the key combos Discover handles ('Alt+KeyL', as web/shortcuts.js makes them): forwarded from the SoundCloud page;
+  /** the key combos Discover handles ('Alt+KeyL', as this computer presses them: kbLive in web/shortcuts.js, never
+   *  'Mod'): forwarded from the SoundCloud page;
    *  `taken`: every shortcut with Cmd / Ctrl, so the app menu lets go of those keys */
   setKeys(keys: string[], taken: string[]): void;
   navigate(url: string, play?: boolean): void;

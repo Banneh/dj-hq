@@ -754,7 +754,12 @@ is the one at the play head or the nearest before it. On the Key tab the piano's
 letters come first; on Grid & cues the cue keys do. Each key has its own undo button,
 and **Restore all defaults** brings back the keys DJ HQ came with. Every hint
 in the app shows the keys as you set them, and the **?** on Track analysis
-lists them in groups.
+lists them in groups. Your keys are the same on every computer: a key with Cmd
+on a Mac is that key with Ctrl on Windows and Linux (Ctrl on a Mac stays Ctrl,
+and the Windows / Super key stays itself). A key that another system keeps for
+itself (Alt+F4 on Windows and Linux, Ctrl+Alt+← on Linux, Shift+Cmd+3 on a
+Mac) still works here and gets a warning mark in the editor that says where it
+may not.
 
 **Language.** DJ HQ comes in English and Polish. On **Automatic** it follows
 your computer's language: Polish on a Polish system, English on any other.
@@ -1029,6 +1034,7 @@ npm run dist        # build installers locally into release/
 | `src/server.ts` | the HTTP API and the static UI files |
 | `src/main.ts` | the Electron shell |
 | `src/id3.ts` | ID3v2 tag reader (key) and v2.3 writer, RIFF/AIFF chunk helpers |
+| `src/shortcuts.ts` | how keyboard shortcuts are saved (Mod = Cmd on a Mac, Ctrl on Windows and Linux) and the one-time update of keys saved before that |
 | `web/app.css` | design tokens and components for the light and dark themes |
 | `web/app.js` | the UI shell: sidebar, routing, menus, dialogs |
 | `web/pages/` | one file per page |
@@ -1036,7 +1042,7 @@ npm run dist        # build installers locally into release/
 | `web/tour.js` · `web/demo.js` | the guided tour and its sample data |
 | `web/news.js` | What's new: the list of versions and the dialog after an update; the texts are in `web/lang/*/news.js` |
 | `web/guide.js` | the Guide panel behind the ? button, one entry per page |
-| `web/shortcuts.js` | keyboard shortcuts: every changeable key, its default, yours (`PREFS.keys`), matching a keydown, and the editor in Settings |
+| `web/shortcuts.js` | keyboard shortcuts: every changeable key, its default, yours (`PREFS.keys`, the same on every computer), matching a keydown, the editor in Settings and its warnings about other systems' keys |
 | `web/pages/setup.js` | the "Before we start" screen shown once after the first playlist |
 | `web/player.js` | the preview player |
 | `src/bandcamp.ts` | the Bandcamp search: artist pages first, then the title, over plain HTTP |

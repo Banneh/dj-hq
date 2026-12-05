@@ -2,14 +2,26 @@
    only those that differ), matching a keydown, showing a key, and the editor that Settings opens
    (a piano for the note letters, then a list of actions).
 
-   A key is a combo string: 'Ctrl+Alt+Shift+Meta+KeyL' (the modifiers it has, in that order, then the
-   physical key, KeyboardEvent.code), so Alt+L is the same key on every OS and keyboard layout. Any
-   modifier may be in a key, Cmd and Ctrl too, except the combos the app's menu and text editing
-   need (KB_SYSTEM: Cmd+Q, Cmd+C …, with Ctrl off a Mac). What a key shows is the letter the
-   layout puts on it.
+   A key is a combo string: 'Mod+Ctrl+Alt+Shift+Meta+KeyL' (the modifiers it has, in that order, then
+   the physical key, KeyboardEvent.code), so Alt+L is the same key on every keyboard layout. Mod is
+   the primary modifier, Cmd on a Mac and Ctrl on Windows and Linux, which makes your keys one set
+   for every computer (they are shared between computers): ⌘K on a Mac is Ctrl+K on Windows. Ctrl
+   and Meta are the physical keys that are not the primary one there: Control on a Mac, the Windows /
+   Super key elsewhere (a Mac's Control+K is 'Ctrl+KeyK', which Windows reads as its Ctrl+K).
+   A keydown is read as its physical keys (kbCombo: 'Ctrl+Alt+Shift+Meta+KeyL', also what main.ts
+   and the SoundCloud page get); kbPrim is the one place that knows which key Mod is, kbPhys turns a
+   stored key into the combo it makes on a system and kbNeutral turns a pressed one into a stored
+   one. DJ HQ 3.7 and older stored the physical modifiers ('Meta+KeyM' for Cmd+M on a Mac):
+   src/shortcuts.ts rewrites such a set once, at start, and marks it ("$v": 2); either form matches
+   the same keys on the computer that saved it.
+
+   Any modifier may be in a key, except with the combos the app's menu and text editing need
+   (KB_SYSTEM: Mod+Q, Mod+C …). What a key shows is the letter the layout puts on it. A key that a
+   system keeps for itself (KB_OS: Alt+F4 on Windows, the Super key's on Linux …), or that is
+   another action's key on some system, is marked in the editor and still taken (kbWarnings).
 
    Hot cues A–H and the memory cue have a delete modifier each (type 'mod', e.g. 'Shift' or
-   'Ctrl+Alt'; any of Ctrl, Alt, Shift, Cmd): held with the cue's key it deletes (hot.0 = 1 and
+   'Mod+Alt'; any of Mod, Ctrl, Alt, Shift, Meta): held with the cue's key it deletes (hot.0 = 1 and
    Shift: Shift+1 deletes hot cue A). Those delete combos (kbDerived) take part in clashes too.
 
    Where a key works (ctx): 'all' anywhere, 'dc' on Discover and while its bar is up, 'piano' on
@@ -69,38 +81,141 @@ const KB_DEF = [
 ];
 /* keys that stay as they are, and no shortcut may take: SoundCloud's own previous / next on Discover (Shift+← →) */
 const KB_FIXED = [{ k: 'Shift+ArrowLeft', ctx: 'dc', what: 'sc' }, { k: 'Shift+ArrowRight', ctx: 'dc', what: 'sc' }];
-const KB_MOD_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
-/* what stays the app's and the system's, with Cmd on a Mac and Ctrl elsewhere: quit, close, undo /
+
+/* ---------- Mod: one set of keys for every system ---------- */
+/** the systems one set of keys works on (process.platform's names) */
+const KB_OSES = ['darwin', 'win32', 'linux'];
+/** the system a browser runs on, from its navigator: 'darwin', 'win32' or 'linux' (any other
+ *  system's keyboard is read as Linux reads it: Ctrl first) */
+function kbPlatformOf(nav) {
+  const p = String((nav && ((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent)) || '');
+  return /mac/i.test(p) ? 'darwin' : /win/i.test(p) ? 'win32' : 'linux';
+}
+/** this computer's system */
+const KB_PLAT = kbPlatformOf(typeof navigator === 'object' ? navigator : null);
+/** the physical modifier Mod is on a system: Cmd (Meta) on a Mac, Ctrl elsewhere. The one place that knows */
+const kbPrim = (plat = KB_PLAT) => plat === 'darwin' ? 'Meta' : 'Ctrl';
+/** a stored key's modifiers, in this order */
+const KB_MOD_ORDER = ['Mod', 'Ctrl', 'Alt', 'Shift', 'Meta'];
+/** a keydown's modifiers (kbCombo), in this order; also the order a key shows them in */
+const KB_PHYS_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+/** PREFS.keys["$v"]: the set's format, 2 = with Mod (src/shortcuts.ts) */
+const KB_FORMAT_FIELD = '$v', KB_FORMAT = 2;
+/** a key's parts: { mods, code }; code is '' in a delete modifier (modifiers only) */
+function kbParse(c) {
+  const p = String(c || '').split('+').filter(Boolean);
+  const code = p.length && !KB_MOD_ORDER.includes(p[p.length - 1]) ? p.pop() : '';
+  return { mods: p, code };
+}
+/** modifiers in an order (one it doesn't know after them, as it came: such a key never matches), then the key */
+function kbJoin(mods, code, order) {
+  const have = [...new Set(mods)];
+  return [...order.filter(m => have.includes(m)), ...have.filter(m => !order.includes(m)), ...(code ? [code] : [])].join('+');
+}
+/** the combo a stored key makes on a system: 'Mod+KeyK' is 'Meta+KeyK' on a Mac, 'Ctrl+KeyK' elsewhere */
+function kbPhys(c, plat = KB_PLAT) {
+  if (!c) return '';
+  const { mods, code } = kbParse(c), prim = kbPrim(plat);
+  return kbJoin(mods.map(m => m === 'Mod' ? prim : m), code, KB_PHYS_ORDER);
+}
+/** a combo pressed on a system as it is stored: its primary modifier becomes Mod */
+function kbNeutral(c, plat = KB_PLAT) {
+  if (!c) return '';
+  const { mods, code } = kbParse(c), prim = kbPrim(plat);
+  return kbJoin(mods.map(m => m === prim ? 'Mod' : m), code, KB_MOD_ORDER);
+}
+/** a stored key as that system would have stored it: 'Ctrl+KeyK' from a Mac is 'Mod+KeyK' on Windows */
+const kbCanon = (c, plat = KB_PLAT) => kbNeutral(kbPhys(c, plat), plat);
+
+/* what stays the app's and the system's, with Mod (Cmd on a Mac, Ctrl elsewhere): quit, close, undo /
    redo, cut / copy / paste / select all, Cmd+Tab, Cmd+Space, Cmd+`. The menu's other keys (Cmd+M
    minimise, Cmd+H hide, Cmd+R reload, zoom, full screen, developer tools) may be taken: main.ts
    then stops registering that menu item's key (kbTell sends `taken`) */
 const KB_SYSTEM = ['KeyQ', 'KeyW', 'KeyZ', 'KeyY', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'Tab', 'Space', 'Backquote'];
-/** a key the menu or the system keeps (any key with the primary modifier and only Shift / Alt more) */
-function kbSystem(c) {
-  const p = c.split('+'), code = p.pop(), prim = /Mac/i.test(navigator.platform || '') ? 'Meta' : 'Ctrl';
-  return p.includes(prim) && KB_SYSTEM.includes(code);
+/** a key the menu or the system keeps on a system (any key with its primary modifier and one of KB_SYSTEM's) */
+function kbSystem(c, plat = KB_PLAT) {
+  const { mods, code } = kbParse(kbPhys(c, plat));
+  return mods.includes(kbPrim(plat)) && KB_SYSTEM.includes(code);
 }
+/* keys a system (or its desktops) keeps for itself, so there they may never reach DJ HQ, written as
+   that system's keydown makes them; `any`: every key with that modifier (the Windows / Super key's).
+   The keys are shared between computers, so the editor marks a key that is one of these on any
+   system, with what it does there (kbWarnings), and still takes it. */
+const KB_ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+const KB_OS = [
+  { os: 'darwin', k: ['Ctrl+ArrowLeft', 'Ctrl+ArrowRight'], what: 'spaces' },
+  { os: 'darwin', k: ['Ctrl+ArrowUp', 'Ctrl+ArrowDown'], what: 'missionControl' },
+  { os: 'darwin', k: ['Ctrl+Space', 'Ctrl+Alt+Space'], what: 'inputSource' },
+  { os: 'darwin', k: ['Shift+Meta+Digit3', 'Shift+Meta+Digit4', 'Shift+Meta+Digit5', 'Ctrl+Shift+Meta+Digit3', 'Ctrl+Shift+Meta+Digit4'], what: 'screenshot' },
+  { os: 'darwin', k: ['Ctrl+Meta+KeyQ'], what: 'lock' },
+  { os: 'darwin', k: ['Shift+Meta+KeyQ', 'Alt+Shift+Meta+KeyQ'], what: 'logout' },
+  { os: 'darwin', k: ['Alt+Meta+KeyD'], what: 'dock' },
+  { os: 'darwin', k: ['Ctrl+Meta+Space'], what: 'emoji' },
+  { os: 'win32', any: 'Meta', what: 'winKey' },
+  { os: 'win32', k: ['Alt+Tab', 'Alt+Shift+Tab', 'Ctrl+Alt+Tab'], what: 'switchApp' },
+  { os: 'win32', k: ['Alt+F4'], what: 'close' },
+  { os: 'win32', k: ['Alt+Space'], what: 'winMenu' },
+  { os: 'win32', k: ['Ctrl+Alt+Delete'], what: 'secure' },
+  { os: 'win32', k: ['PrintScreen', 'Alt+PrintScreen'], what: 'screenshot' },
+  { os: 'linux', any: 'Meta', what: 'superKey' },
+  { os: 'linux', k: ['Alt+Tab', 'Alt+Shift+Tab', 'Alt+Backquote'], what: 'switchApp' },
+  { os: 'linux', k: ['Alt+F4'], what: 'close' },
+  { os: 'linux', k: ['Alt+Space'], what: 'winMenu' },
+  { os: 'linux', k: ['Alt+F1', 'Alt+F2'], what: 'run' },
+  { os: 'linux', k: ['Alt+F7', 'Alt+F8', 'Alt+F10'], what: 'window' },
+  { os: 'linux', k: KB_ARROWS.map(a => 'Ctrl+Alt+' + a), what: 'workspace' },
+  { os: 'linux', k: KB_ARROWS.map(a => 'Ctrl+Alt+Shift+' + a), what: 'moveWorkspace' },
+  { os: 'linux', k: ['Ctrl+Alt+Delete'], what: 'logout' },
+  { os: 'linux', k: ['Ctrl+Alt+KeyL'], what: 'lock' },
+  { os: 'linux', k: ['Ctrl+Alt+KeyT'], what: 'terminal' },
+  { os: 'linux', k: [...Array(12).keys()].map(i => 'Ctrl+Alt+F' + (i + 1)), what: 'console' },
+  { os: 'linux', k: ['PrintScreen', 'Shift+PrintScreen', 'Alt+PrintScreen'], what: 'screenshot' },
+];
+let KB_OS_IX = null;
+/** what a system does with one of its own keydowns' combos (KB_OS), '' when nothing */
+function kbOsWhat(p, os) {
+  if (!KB_OS_IX) {
+    KB_OS_IX = {};
+    for (const r of KB_OS) {
+      const ix = KB_OS_IX[r.os] || (KB_OS_IX[r.os] = { keys: new Map(), any: [] });
+      if (r.any) ix.any.push(r); else for (const k of r.k) ix.keys.set(kbPhys(k, r.os), r.what);
+    }
+  }
+  const ix = KB_OS_IX[os];
+  if (!ix || !p) return '';
+  if (ix.keys.has(p)) return ix.keys.get(p);
+  const mods = kbParse(p).mods, a = ix.any.find(r => mods.includes(r.any));
+  return a ? a.what : '';
+}
+
 const KB_BY_ID = Object.fromEntries(KB_DEF.map(d => [d.id, d]));
 const KB_MODS = new Set(['ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn', 'OSLeft', 'OSRight']);
 const KB = { map: null, layout: null };
 
-/** the key of an action: yours or the default */
+/** PREFS.keys as it was saved (a set of another kind counts as none) */
+const kbStored = () => { const k = typeof PREFS === 'object' && PREFS && PREFS.keys; return k && typeof k === 'object' && !Array.isArray(k) ? k : {}; };
+/** the key of an action: yours or the default, as stored ('Mod+KeyK') */
 function kbGet(id) {
   if (!KB.map) {
-    const mine = (typeof PREFS === 'object' && PREFS && PREFS.keys) || {};
+    const mine = kbStored();
     KB.map = Object.fromEntries(KB_DEF.map(d => [d.id, typeof mine[d.id] === 'string' && mine[d.id] ? mine[d.id] : d.k]));
   }
   return KB.map[id] || '';
 }
-/** the combo a keydown makes, or '' (a modifier on its own) */
+/** the combo a keydown makes (its physical keys: 'Ctrl+Alt+Shift+Meta+KeyL'), or '' (a modifier on its own) */
 function kbCombo(e) {
   if (!e.code || KB_MODS.has(e.code)) return '';
   return (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
 }
+/** the combo a stored key makes on this computer, '' when the menu or the system keeps it here (a
+ *  key from another computer that is Ctrl+C on this one, say): what keydowns are matched with */
+function kbLive(c) { const p = kbPhys(c); return p && !kbSystem(p) ? p : ''; }
+/** the combo an action's key makes on this computer (kbLive) */
+const kbKey = id => kbLive(kbGet(id));
 /** a combo with more modifiers held: 'Alt+Digit1' with 'Shift' → 'Alt+Shift+Digit1' */
 function kbWithMods(c, mods) {
-  const p = c.split('+'), code = p.pop(), have = new Set([...p, ...String(mods || '').split('+').filter(Boolean)]);
-  return [...KB_MOD_ORDER.filter(m => have.has(m)), code].join('+');
+  const k = kbParse(c);
+  return kbJoin([...k.mods, ...kbParse(mods).mods], k.code, KB_MOD_ORDER);
 }
 /** the delete combos: each hot cue's key and the memory cue's key with their delete modifier */
 function kbDerived(map) {
@@ -111,32 +226,33 @@ function kbDerived(map) {
 /** a hot cue key: { slot, del } or null */
 function kbHot(e) {
   const c = kbCombo(e); if (!c) return null;
-  for (let i = 0; i < 8; i++) if (kbGet('hot.' + i) === c) return { slot: i, del: false };
-  const d = kbDerived().find(x => x.id.startsWith('hotDel.') && x.c === c);
+  for (let i = 0; i < 8; i++) if (kbKey('hot.' + i) === c) return { slot: i, del: false };
+  const d = kbDerived().find(x => x.id.startsWith('hotDel.') && kbLive(x.c) === c);
   return d ? { slot: +d.id.slice(7), del: true } : null;
 }
 /** the memory cue key: 'set', 'del' or '' */
 function kbMem(e) {
   const c = kbCombo(e); if (!c) return '';
-  if (c === kbGet('cue.memory')) return 'set';
-  return kbDerived().find(x => x.id === 'memDel').c === c ? 'del' : '';
+  if (c === kbKey('cue.memory')) return 'set';
+  return kbLive(kbDerived().find(x => x.id === 'memDel').c) === c ? 'del' : '';
 }
-const kbIs = (e, id) => { const c = kbCombo(e); return !!c && c === kbGet(id); };
+const kbIs = (e, id) => { const c = kbCombo(e); return !!c && c === kbKey(id); };
 /** the action of a keydown among those whose id starts with `pre` ('dc.', 'cue.', …), or '' */
 function kbFind(e, pre) { return kbFindCombo(kbCombo(e), pre); }
+/** the same for a keydown's combo (kbCombo; the SoundCloud page sends one) */
 function kbFindCombo(c, pre) {
   if (!c) return '';
-  const d = KB_DEF.find(x => x.id.startsWith(pre) && kbGet(x.id) === c);
+  const d = KB_DEF.find(x => x.id.startsWith(pre) && kbKey(x.id) === c);
   return d ? d.id : '';
 }
 /** the piano note (0 = C … 17 = the F above) a keydown plays, or -1 */
 function kbNote(e) {
   const c = kbCombo(e); if (!c) return -1;
-  for (let i = 0; i < 18; i++) if (kbGet('note.' + i) === c) return i;
+  for (let i = 0; i < 18; i++) if (kbKey('note.' + i) === c) return i;
   return -1;
 }
-/** the combos Discover's keys use, for the SoundCloud page (main.ts forwards them from there) */
-const kbDiscoverCombos = () => KB_DEF.filter(d => d.g === 'dc').map(d => kbGet(d.id));
+/** the combos Discover's keys make, for the SoundCloud page (main.ts forwards them from there) */
+const kbDiscoverCombos = () => KB_DEF.filter(d => d.g === 'dc').map(d => kbKey(d.id)).filter(Boolean);
 
 /* ---------- showing a key ---------- */
 const KB_NAMES = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Minus: '−', Equal: '=', BracketLeft: '[', BracketRight: ']',
@@ -160,33 +276,39 @@ function kbKeyName(code) {
   if ((m = /^Numpad(.+)$/.exec(code))) return 'Num ' + m[1];
   return KB_NAMES[code] || code;
 }
-/** a modifier as this computer's keyboard names it (Option and Cmd on a Mac) */
-const KB_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || ''), KB_WIN = /Win/i.test(navigator.platform || '');
-const kbModName = m => m === 'Meta' ? (KB_MAC ? 'Cmd' : KB_WIN ? 'Win' : 'Super') : m === 'Alt' ? (KB_MAC ? 'Option' : 'Alt') : m;
-/** 'Alt+L' */
-function kbComboText(c) {
-  if (!c) return '';
-  const p = c.split('+'), code = p.pop();
-  return [...p.map(kbModName), kbKeyName(code)].join('+');
+/** a modifier as a system's keyboard names it: Mod is ⌘ on a Mac and Ctrl elsewhere, Alt is Option
+ *  on a Mac, Meta the Windows / Super key */
+function kbModName(m, plat = KB_PLAT) {
+  const p = m === 'Mod' ? kbPrim(plat) : m;
+  if (p === 'Meta') return plat === 'darwin' ? '⌘' : plat === 'win32' ? 'Win' : 'Super';
+  return p === 'Alt' && plat === 'darwin' ? 'Option' : p;
 }
-const kbText = id => KB_BY_ID[id] && KB_BY_ID[id].mod ? kbGet(id).split('+').map(kbModName).join('+') : kbComboText(kbGet(id));
+/** a key's names on a system, its modifiers in that system's order: ['Ctrl', 'Shift', 'L'] */
+function kbParts(c, plat = KB_PLAT) {
+  const { mods, code } = kbParse(kbPhys(c, plat));
+  return [...mods.map(m => kbModName(m, plat)), ...(code ? [kbKeyName(code)] : [])];
+}
+/** 'Alt+L' (on a system's keyboard: ⌘+K on a Mac is Ctrl+K on Windows) */
+const kbComboText = (c, plat = KB_PLAT) => kbParts(c, plat).join('+');
+/** an action's key as text (a delete modifier: its modifiers) */
+const kbText = id => kbComboText(kbGet(id));
 /** <kbd>Alt</kbd>+<kbd>L</kbd>: each part on its own key cap, a plus between (reads "Alt+L" as plain text) */
 const KB_PLUS = '<span class="kb-plus">+</span>';
-const kbComboKbd = c => c ? `<span class="kb-combo">${c.split('+').map((x, i, a) => `<kbd>${esc(i === a.length - 1 ? kbKeyName(x) : kbModName(x))}</kbd>`).join(KB_PLUS)}</span>` : '';
+const kbComboKbd = c => c ? `<span class="kb-combo">${kbParts(c).map(x => `<kbd>${esc(x)}</kbd>`).join(KB_PLUS)}</span>` : '';
 /** a delete modifier's caps: <kbd>Shift</kbd> */
-const kbModKbd = mods => String(mods || '').split('+').filter(Boolean).map(m => `<kbd>${esc(kbModName(m))}</kbd>`).join(KB_PLUS);
+const kbModKbd = mods => kbParts(mods).map(m => `<kbd>${esc(m)}</kbd>`).join(KB_PLUS);
 const kbKbd = id => kbComboKbd(kbGet(id));
 
 /* ---------- changing a key ---------- */
 const kbOverlap = (a, b) => a === 'all' || b === 'all' || a === b;
 /** every combo the keys make with this map: each action's own (not the modifiers) and the delete combos */
 const kbCombos = map => [...KB_DEF.filter(d => !d.mod).map(d => ({ id: d.id, c: map[d.id], ctx: d.ctx, share: d.share })), ...kbDerived(map)];
-/** the first two that clash with this map ([a, b], a involving `id` when one does), or null */
+/** the first two that clash on this computer with this map ([a, b], a involving `id` when one does), or null */
 function kbConflict(map, id) {
-  const all = kbCombos(map), hit = [];
+  const all = kbCombos(map).map(x => Object.assign(x, { p: kbPhys(x.c) })), hit = [];
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i], b = all[j];
-    if (a.c === b.c && kbOverlap(a.ctx, b.ctx) && !(a.share && a.share === b.share)) hit.push([a, b]);
+    if (a.p && a.p === b.p && kbOverlap(a.ctx, b.ctx) && !(a.share && a.share === b.share)) hit.push([a, b]);
   }
   const mine = x => x.id === id || x.of === id || (id && id.startsWith('mod.') && x.id.startsWith(id === 'mod.hotDel' ? 'hotDel.' : 'memDel'));
   const p = hit.find(([a, b]) => mine(a) || mine(b)) || hit[0];
@@ -196,21 +318,23 @@ function kbConflict(map, id) {
 /** why a combo can't be this action's key ('none': not a key at all), '' when it can */
 function kbRefuse(d, c) {
   if (!c || c === 'Escape' || /\+Escape$/.test(c)) return 'none';
-  // a note: a letter, digit or punctuation key, on its own
   if (kbSystem(c)) return 'system';
+  // a note: a letter, digit or punctuation key, on its own
   if (d.g === 'note' && !/^(Key[A-Z]|Digit\d|Semicolon|Quote|Comma|Period|Slash|Backslash|Backquote|BracketLeft|BracketRight|Minus|Equal|IntlBackslash)$/.test(c)) return 'noteKey';
-  const f = KB_FIXED.find(x => x.k === c && kbOverlap(x.ctx, d.ctx));
+  const f = KB_FIXED.find(x => kbPhys(x.k) === kbPhys(c) && kbOverlap(x.ctx, d.ctx));
   return f ? 'fixed.' + f.what : '';
 }
-/** set an action's key (or a delete modifier). A key another action has swaps with it when that one
- *  can take the old key and nothing else clashes then. Returns { swapped: id } or { clash: [a, b] };
- *  with `ask`, a swap is not made but returned as { ask: { map, other, key, old } } to be confirmed */
+/** set an action's key (or a delete modifier) as stored (kbNeutral). A key another action has swaps
+ *  with it when that one can take the old key and nothing else clashes then. Returns { swapped: id }
+ *  or { clash: [a, b] }; with `ask`, a swap is not made but returned as { ask: { map, other, key, old } }
+ *  to be confirmed. The same keys as now on this computer change nothing (a key from another
+ *  computer keeps what it means there). */
 function kbSet(id, c, ask) {
   const d = KB_BY_ID[id], old = kbGet(id);
-  if (!d || c === old) return {};
+  if (!d || kbPhys(c) === kbPhys(old)) return {};
   const map = Object.assign({}, KB.map, { [id]: c });
   // a delete modifier the key already holds deletes nothing (Shift+1 with Shift)
-  const self = m => kbDerived(m).find(x => KB_BY_ID[x.of] && x.c === m[x.of]);
+  const self = m => kbDerived(m).find(x => KB_BY_ID[x.of] && kbPhys(x.c) === kbPhys(m[x.of]));
   const sys = kbDerived(map).find(x => kbSystem(x.c));
   if (sys) return { system: sys };
   const clash = kbConflict(map, id);
@@ -225,10 +349,17 @@ function kbSet(id, c, ask) {
   }
   return { clash };
 }
+/** save a map: the keys that differ from the defaults, the set's format, and what this version
+ *  doesn't know (an action of a newer DJ HQ on another computer) as it was. A set saved before Mod
+ *  that the start didn't rewrite is rewritten here as src/shortcuts.ts would: this computer's
+ *  primary modifier becomes Mod (the keys just set already have it; kbNeutral leaves them so) */
 function kbSave(map) {
-  KB.map = map;
-  const mine = {};
-  for (const d of KB_DEF) if (map[d.id] && map[d.id] !== d.k) mine[d.id] = map[d.id];
+  const was = kbStored(), old = !Object.prototype.hasOwnProperty.call(was, KB_FORMAT_FIELD);
+  const up = c => old && typeof c === 'string' && c ? kbNeutral(c) : c;
+  KB.map = Object.fromEntries(Object.entries(map).map(([id, c]) => [id, up(c)]));
+  const mine = { [KB_FORMAT_FIELD]: KB_FORMAT };
+  for (const k of Object.keys(was)) if (k !== KB_FORMAT_FIELD && k !== '__proto__' && !KB_BY_ID[k]) mine[k] = up(was[k]);
+  for (const d of KB_DEF) if (KB.map[d.id] && KB.map[d.id] !== d.k) mine[d.id] = KB.map[d.id];
   setPref('keys', mine);
   kbTell();
 }
@@ -246,15 +377,49 @@ function kbReset(ids) {
   kbSave(map);
 }
 const kbChanged = () => KB_DEF.filter(d => kbGet(d.id) !== d.k);
-/** the SoundCloud page learns Discover's keys (at start and after a change) */
+/** the SoundCloud page learns Discover's keys (at start and after a change), the app menu every key
+ *  with Cmd / Ctrl / the Windows key: both as this computer's keydowns make them */
 function kbTell() {
   if (typeof APP === 'object' && APP && APP.sc)
-    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => x.c).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+}
+
+/* ---------- a key on the other systems ---------- */
+/** every combo of a map as each system makes it, for kbWarnings: { all, <os>: Map(combo → [entries]) } */
+function kbWarnIndex(map) {
+  const ix = { all: kbCombos(map || KB.map || (kbGet(''), KB.map)) };
+  for (const os of KB_OSES) {
+    const m = ix[os] = new Map();
+    for (const x of ix.all) { const p = kbPhys(x.c, os); if (p) m.set(p, [...(m.get(p) || []), x]); }
+  }
+  return ix;
+}
+/** the delete modifier a delete combo is made with */
+const kbDelMod = id => id.startsWith('hotDel.') ? 'mod.hotDel' : id === 'memDel' ? 'mod.memDel' : '';
+/** where an action's key (a delete modifier: the keys it makes) may not work, one line per system,
+ *  those that read the same joined: the system keeps it (KB_SYSTEM, KB_OS), or it is another
+ *  action's key there too (a Mac's Control+K and ⌘K are both Ctrl+K on Windows). [] when none */
+function kbWarnings(id, ix) {
+  const d = KB_BY_ID[id];
+  if (!d) return [];
+  ix = ix || kbWarnIndex();
+  const own = ix.all.filter(x => d.mod ? kbDelMod(x.id) === id : x.id === id), lines = [];
+  for (const os of KB_OSES) for (const x of own) {
+    const p = kbPhys(x.c, os); if (!p) continue;
+    const key = kbComboText(x.c, os), what = kbSystem(p, os) ? 'app' : kbOsWhat(p, os);
+    const o = what ? null : (ix[os].get(p) || []).find(y => y !== x && kbOverlap(x.ctx, y.ctx) && !(x.share && x.share === y.share));
+    if (!what && !o) continue;
+    const text = o ? t('shortcuts.os.what.clash', { key, b: kbLabel(o.id) }) : t('shortcuts.os.what.' + what, { key });
+    const l = lines.find(l => l.text === text);
+    if (!l) lines.push({ text, os: [os] }); else if (!l.os.includes(os)) l.os.push(os);
+    if (d.mod) break;   // a delete modifier: the first of its keys stands for the others
+  }
+  return lines.map(l => t('shortcuts.os.line', { os: I18N.list(l.os.map(o => t('shortcuts.os.name.' + o))), what: l.text }));
 }
 
 /* ---------- the editor (Settings › Keyboard shortcuts) ---------- */
 const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue'];
-let KBE = null;   // the open editor: { dlg, done, wait: the action waiting for its key, msg }
+let KBE = null;   // the open editor: { dlg, done, wait: the action waiting for its key, msg, note: a key's warnings }
 
 function kbSettingsCard() {
   const n = kbChanged().length;
@@ -266,7 +431,7 @@ function openShortcuts() {
   if (KBE) return;
   kbLoadLayout();
   modal((dlg, done) => {
-    KBE = { dlg, done, wait: '', msg: '' };
+    KBE = { dlg, done, wait: '', msg: '', note: '' };
     dlg.classList.add('kb-dlg');
     window.addEventListener('keydown', kbCapture, true);
     kbRender();
@@ -276,6 +441,8 @@ function openShortcuts() {
     render();
   });
 }
+/** what the editor's foot says: a message, and the warnings of the key just set */
+function kbSay(msg, note) { KBE.msg = msg || ''; KBE.note = note || ''; }
 /** while a key is awaited, the next one is the answer: nothing else in the app sees it */
 function kbCapture(e) {
   if (KBE && KBE.ask) {   // the swap question: Enter swaps, Esc cancels it (not the editor)
@@ -285,38 +452,45 @@ function kbCapture(e) {
   if (!KBE || !KBE.wait) return;
   if (KB_MODS.has(e.code)) return;   // Alt or Shift held down: the key still comes
   e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-  if (e.key === 'Escape') { KBE.wait = ''; KBE.msg = ''; return kbRender(); }
-  const id = KBE.wait, c = kbCombo(e), why = kbRefuse(KB_BY_ID[id], c);
-  if (why) { KBE.msg = why === 'none' ? '' : t('shortcuts.why.' + why, { key: kbComboText(c) }); return kbRender(); }
+  if (e.key === 'Escape') { KBE.wait = ''; kbSay(); return kbRender(); }
+  const id = KBE.wait, c = kbNeutral(kbCombo(e)), why = kbRefuse(KB_BY_ID[id], c);
+  if (why) { kbSay(why === 'none' ? '' : t('shortcuts.why.' + why, { key: kbComboText(c) })); return kbRender(); }
   kbApply(id, c);
 }
+/** the warnings of a key just set, as the editor's foot says them ('' when none) */
+const kbWarnText = id => { const w = kbWarnings(id); return w.length ? t('shortcuts.os.note', { lines: w.join(' ') }) : ''; };
 /** set a key or a modifier from the editor and say what happened */
 function kbApply(id, c) {
   const r = kbSet(id, c, true);
-  if (r.ask) { KBE.ask = Object.assign({ id }, r.ask); KBE.msg = ''; return kbRender(); }
-  if (r.system) { KBE.msg = t('shortcuts.why.systemDel', { key: kbComboText(r.system.c), what: kbLabel(r.system.id) }); return kbRender(); }
-  if (r.same) { KBE.msg = t('shortcuts.why.same', { key: kbComboText(r.same.c), what: kbLabel(r.same.id) }); return kbRender(); }
+  if (r.ask) { KBE.ask = Object.assign({ id }, r.ask); kbSay(); return kbRender(); }
+  if (r.system) { kbSay(t('shortcuts.why.systemDel', { key: kbComboText(r.system.c), what: kbLabel(r.system.id) })); return kbRender(); }
+  if (r.same) { kbSay(t('shortcuts.why.same', { key: kbComboText(r.same.c), what: kbLabel(r.same.id) })); return kbRender(); }
   if (r.clash) {
     const [a, b] = r.clash;
-    KBE.msg = t('shortcuts.why.clash', { key: kbComboText(a.c), a: kbLabel(a.id), b: kbLabel(b.id) });
+    kbSay(t('shortcuts.why.clash', { key: kbComboText(a.c), a: kbLabel(a.id), b: kbLabel(b.id) }));
     return kbRender();
   }
   KBE.wait = '';
-  KBE.msg = r.swapped ? t('shortcuts.swapped', { a: kbLabel(id), b: kbLabel(r.swapped), key: kbText(r.swapped) }) : '';
+  kbSay(r.swapped ? t('shortcuts.swapped', { a: kbLabel(id), b: kbLabel(r.swapped), key: kbText(r.swapped) }) : '', kbWarnText(id));
   kbRender(id);
 }
 /** the swap question answered: yes saves the swapped keys */
 function kbAnswer(yes) {
   const a = KBE.ask; KBE.ask = null; KBE.wait = '';
-  if (yes) { kbSave(a.map); KBE.msg = t('shortcuts.swapped', { a: kbLabel(a.id), b: kbLabel(a.other), key: kbText(a.other) }); }
-  else KBE.msg = '';
+  if (yes) { kbSave(a.map); kbSay(t('shortcuts.swapped', { a: kbLabel(a.id), b: kbLabel(a.other), key: kbText(a.other) }), kbWarnText(a.id)); }
+  else kbSay();
   kbRender(yes ? a.id : '');
 }
+/** the modifiers a delete modifier's chips offer on this computer, as stored: the physical ones in
+ *  their order (Ctrl, Option, Shift, ⌘ on a Mac; Ctrl, Alt, Shift, Win elsewhere), the primary one as Mod */
+const kbChips = () => KB_PHYS_ORDER.map(m => kbNeutral(m));
+/** their names, for a text: 'Ctrl, Option, Shift and ⌘' */
+const kbModsText = () => I18N.list(kbChips().map(m => kbModName(m)));
 /** a delete modifier's chip clicked: that modifier on or off (one at least stays) */
 function kbToggleMod(id, m) {
-  const have = new Set(kbGet(id).split('+').filter(Boolean));
+  const have = new Set(kbParse(kbCanon(kbGet(id))).mods);
   have.has(m) ? have.delete(m) : have.add(m);
-  if (!have.size) { KBE.msg = t('shortcuts.why.modEmpty'); return kbRender(); }
+  if (!have.size) { kbSay(t('shortcuts.why.modEmpty', { mods: kbModsText() })); return kbRender(); }
   kbApply(id, KB_MOD_ORDER.filter(x => have.has(x)).join('+'));
 }
 const KB_NOTE = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -335,6 +509,13 @@ function kbKeyBtn(id) {
   return `<button class="kb-key${on ? ' wait' : ''}${kbIsChanged(id) ? ' changed' : ''}" data-id="${id}" aria-label="${esc(kbLabel(id) + ': ' + kbText(id))}" title="${esc(t('shortcuts.clickTip'))}">${
     on ? `<span class="kb-press">${esc(t('shortcuts.press'))}</span>` : kbKbd(id)}</button>`;
 }
+/** the mark of a key that may not work on some system (kbWarnings): its words in the tip, and in the foot when clicked */
+function kbWarnBtn(id, ix) {
+  const w = kbWarnings(id, ix);
+  if (!w.length) return '';
+  const tip = [t('shortcuts.os.intro'), ...w].join('\n');
+  return `<button class="btn btn-sm btn-ghost btn-icon kb-warn" data-warn="${id}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon('alert')}</button>`;
+}
 /** the piano's 18 keys (C … the F above), each with its letter: click one, then press its new letter */
 function kbPianoHtml() {
   const black = [1, 3, 6, 8, 10, 13, 15], whites = [...Array(18).keys()].filter(i => !black.includes(i));
@@ -347,13 +528,13 @@ function kbPianoHtml() {
   return `<div class="kb-piano">${whites.map((i, n) => key(i, 'w', `left:${n * w}%;width:${w}%`)).join('')}${
     black.map(i => key(i, 'b', `left:${(whites.indexOf(i - 1) + 1) * w - w * 0.32}%;width:${w * 0.64}%`)).join('')}</div>`;
 }
-/** a delete modifier: four chips (Ctrl, Alt / Option, Shift, Cmd), and what it makes with the first key */
-function kbModRow(d, reset) {
-  const have = new Set(kbGet(d.id).split('+')), first = d.id === 'mod.hotDel' ? 'hotDel.0' : 'memDel';
+/** a delete modifier: four chips (Ctrl, Option / Alt, Shift, ⌘ / Win / Super), and what it makes with the first key */
+function kbModRow(d, reset, ix) {
+  const have = new Set(kbParse(kbCanon(kbGet(d.id))).mods), first = d.id === 'mod.hotDel' ? 'hotDel.0' : 'memDel';
   const ex = kbDerived().find(x => x.id === first);
   const what = kbLabel(ex.of);
   return `<dt class="kb-modrow">${esc(t('shortcuts.mod.' + d.id.slice(4)))}<small class="kb-ex">${th('shortcuts.modEx', { key: I18N.raw(kbComboKbd(ex.c)), what: what.charAt(0).toLowerCase() + what.slice(1) })}</small></dt>
-    <dd class="kb-modrow"><span class="kb-mods" role="group" aria-label="${esc(t('shortcuts.mod.' + d.id.slice(4)))}">${KB_MOD_ORDER.map(m =>
+    <dd class="kb-modrow">${kbWarnBtn(d.id, ix)}<span class="kb-mods" role="group" aria-label="${esc(t('shortcuts.mod.' + d.id.slice(4)))}">${kbChips().map(m =>
       `<button class="kb-mod${have.has(m) ? ' on' : ''}" data-mod="${d.id}" data-m="${m}" aria-pressed="${have.has(m)}">${esc(kbModName(m))}</button>`).join('')}</span>${reset(d.id)}</dd>`;
 }
 /** the swap question, over the editor: what the key does now, and what that action gets instead */
@@ -369,29 +550,33 @@ function kbAskHtml(a) {
 function kbRender(flash) {
   if (!KBE) return;
   const dlg = KBE.dlg, old = dlg.querySelector('.dlg-body'), scroll = old ? old.scrollTop : 0;
+  const ix = kbWarnIndex();
   const reset = id => kbIsChanged(id)
     ? `<button class="btn btn-sm btn-ghost btn-icon kb-undo" data-reset="${id}" title="${esc(t('shortcuts.resetOne', { key: kbComboText(KB_BY_ID[id].k) }))}" aria-label="${esc(t('shortcuts.resetOne', { key: kbComboText(KB_BY_ID[id].k) }))}">${icon('undo')}</button>` : '';
   const groups = KB_GROUPS.map(g => `<section class="kb-group"><h4>${esc(t('shortcuts.group.' + g))}</h4><dl>${
-    KB_DEF.filter(d => d.g === g).map(d => d.mod ? kbModRow(d, reset) : `<dt>${esc(kbLabel(d.id))}</dt><dd>${kbKeyBtn(d.id)}${reset(d.id)}</dd>`).join('')}</dl>${
-    g === 'dc' ? `<p class="faint kb-fixed">${th('shortcuts.fixed.' + g)}</p>` : g === 'hot' ? `<p class="faint kb-fixed">${esc(t('shortcuts.modHint'))}</p>` : ''}</section>`).join('');
+    KB_DEF.filter(d => d.g === g).map(d => d.mod ? kbModRow(d, reset, ix) : `<dt>${esc(kbLabel(d.id))}</dt><dd>${kbWarnBtn(d.id, ix)}${kbKeyBtn(d.id)}${reset(d.id)}</dd>`).join('')}</dl>${
+    g === 'dc' ? `<p class="faint kb-fixed">${th('shortcuts.fixed.' + g)}</p>` : g === 'hot' ? `<p class="faint kb-fixed">${esc(t('shortcuts.modHint', { mods: kbModsText() }))}</p>` : ''}</section>`).join('');
   const notesChanged = KB_DEF.some(d => d.g === 'note' && kbIsChanged(d.id));
-  dlg.innerHTML = `<div class="dlg-head"><h3>${esc(t('shortcuts.title'))}</h3><div class="sub">${th('shortcuts.sub')}</div></div>
+  const say = KBE.note ? `<div class="kb-msg kb-msg-warn" role="status">${icon('alert')}<span>${esc([KBE.msg, KBE.note].filter(Boolean).join(' '))}</span></div>`
+    : KBE.msg ? `<div class="kb-msg" role="status">${icon('info')}<span>${esc(KBE.msg)}</span></div>` : '';
+  dlg.innerHTML = `<div class="dlg-head"><h3>${esc(t('shortcuts.title'))}</h3><div class="sub">${th('shortcuts.sub', { mods: I18N.raw(I18N.list(kbChips().map(m => `<b>${esc(kbModName(m))}</b>`))) })}</div></div>
     <div class="dlg-body kb-body">
       <section class="kb-group kb-notes"><div class="kb-notes-head"><h4>${esc(t('shortcuts.group.note'))}</h4>${
         notesChanged ? `<button class="btn btn-sm btn-ghost" data-reset-notes="1">${icon('undo')}${esc(t('shortcuts.resetNotes'))}</button>` : ''}</div>
         <p class="faint">${esc(t('shortcuts.noteHint'))}</p>${kbPianoHtml()}</section>
       <div class="kb-cols">${groups}</div>
     </div>
-    <div class="dlg-foot">${KBE.msg ? `<div class="kb-msg" role="status">${icon('info')}<span>${esc(KBE.msg)}</span></div>` : ''}<span class="spacer"></span>
+    <div class="dlg-foot">${say}<span class="spacer"></span>
       <button class="btn" data-reset-all="1"${kbChanged().length ? '' : ' disabled'}>${icon('undo')}${esc(t('shortcuts.resetAll'))}</button>
       <button class="btn btn-primary" data-close="1">${esc(t('common.done'))}</button></div>${KBE.ask ? kbAskHtml(KBE.ask) : ''}`;
   const body = dlg.querySelector('.dlg-body'); if (body) body.scrollTop = scroll;
-  dlg.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { KBE.wait = KBE.wait === b.dataset.id ? '' : b.dataset.id; KBE.msg = ''; kbRender(); });
-  dlg.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => { KBE.wait = ''; KBE.msg = ''; kbToggleMod(b.dataset.mod, b.dataset.m); });
-  dlg.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { kbReset([b.dataset.reset]); KBE.msg = ''; kbRender(); });
+  dlg.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { KBE.wait = KBE.wait === b.dataset.id ? '' : b.dataset.id; kbSay(); kbRender(); });
+  dlg.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => { KBE.wait = ''; kbSay(); kbToggleMod(b.dataset.mod, b.dataset.m); });
+  dlg.querySelectorAll('[data-warn]').forEach(b => b.onclick = () => { KBE.wait = ''; kbSay('', kbWarnText(b.dataset.warn)); kbRender(); });
+  dlg.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { kbReset([b.dataset.reset]); kbSay(); kbRender(); });
   const rn = dlg.querySelector('[data-reset-notes]');
-  if (rn) rn.onclick = () => { kbReset(KB_DEF.filter(d => d.g === 'note').map(d => d.id)); KBE.msg = ''; kbRender(); };
-  dlg.querySelector('[data-reset-all]').onclick = () => { kbReset(KB_DEF.map(d => d.id)); KBE.msg = ''; kbRender(); };
+  if (rn) rn.onclick = () => { kbReset(KB_DEF.filter(d => d.g === 'note').map(d => d.id)); kbSay(); kbRender(); };
+  dlg.querySelector('[data-reset-all]').onclick = () => { kbReset(KB_DEF.map(d => d.id)); kbSay(); kbRender(); };
   dlg.querySelector('[data-close]').onclick = () => KBE.done(null);
   dlg.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => kbAnswer(b.dataset.ask === '1'));
   if (KBE.ask) { const y = dlg.querySelector('[data-ask="1"]'); if (y) y.focus({ preventScroll: true }); return; }

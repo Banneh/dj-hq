@@ -17,6 +17,7 @@
     "headless": "npm run build && node dist/server.js",
     "test:access": "npm run build && node scripts/test-access.js",
     "test:match": "npm run build && node scripts/test-match.js",
+    "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js"
