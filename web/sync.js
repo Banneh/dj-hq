@@ -382,7 +382,12 @@ function syncStop() {
     },
   }).then(async remove => {
     if (!remove) return;
-    try { syncTake(await api('/api/sync/disable', { remove })); toast(t(remove === 'all' ? 'sync.stop.doneAll' : 'sync.stop.done')); }
+    try {
+      const r = await api('/api/sync/disable', { remove });
+      syncTake(r);
+      // "everything": DJ HQ's files go; a folder that holds other files too stays (and says so)
+      toast(remove === 'all' && r.removed && !r.removed.gone ? t('sync.stop.doneAllKept', { folder: r.removed.folder }) : t(remove === 'all' ? 'sync.stop.doneAll' : 'sync.stop.done'));
+    }
     catch (e) { toast(t('sync.stop.failed', { msg: errText(e, 'sync') }), true); }
   });
 }

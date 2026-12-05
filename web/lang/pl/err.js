@@ -143,6 +143,7 @@ I18N.add('pl', 'err', {
   sync_folder_root: 'cały dysk nie może być folderem synchronizacji; wybierz folder na nim',
   sync_folder_gvfs: 'to folder kont online GNOME, w którym nazwy plików nie są ich prawdziwymi nazwami; użyj aplikacji samego dysku w chmurze (albo Insync, rclone)',
   sync_folder_data_dir: 'to folder danych DJ HQ, folder w nim albo folder, który go zawiera; wybierz folder na dysku w chmurze',
+  root_in_sync_folder: 'folder {dir} jest w folderze synchronizacji ({folder}) albo go zawiera; trzymaj foldery z muzyką osobno od folderu synchronizacji',
   sync_folder_in_collection: 'ten folder jest w folderze z muzyką z twojej kolekcji albo go zawiera; wybierz folder osobno od muzyki',
   sync_folder_has_profile: 'w tym folderze są już dane synchronizacji DJ HQ',
   sync_has_profile: 'w tym folderze jest już konfiguracja DJ HQ; użyj jej przyciskiem Użyj mojej konfiguracji z folderu w chmurze',

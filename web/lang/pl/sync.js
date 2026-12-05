@@ -133,7 +133,7 @@ I18N.add('pl', 'sync', {
     sub: 'Wszystko na tym komputerze zostaje tak, jak jest teraz.',
     none: { title: 'Zostaw folder synchronizacji', text: 'Twoje inne komputery synchronizują dalej, a tutaj możesz później znowu włączyć synchronizację.' },
     machine: { title: 'Usuń też ten komputer z folderu', text: 'Twoje inne komputery nie będą go już pokazywać.' },
-    all: { title: 'Usuń cały folder synchronizacji', text: 'Dla wszystkich komputerów: synchronizacja zatrzyma się wszędzie. Każdy komputer zachowa swoje dane.' },
+    all: { title: 'Usuń cały folder synchronizacji', text: 'Dla wszystkich komputerów: synchronizacja zatrzyma się wszędzie. Każdy komputer zachowa swoje dane. Znikną tylko pliki DJ HQ: wszystko inne w tym folderze zostanie.' },
     allWarn: {
       one: 'To zatrzyma też synchronizację na komputerze {names}. Jego dane zostaną na nim, ale przestanie je udostępniać.',
       few: 'To zatrzyma też synchronizację na komputerach {names}. Ich dane zostaną na nich, ale przestaną je udostępniać.',
@@ -146,6 +146,7 @@ I18N.add('pl', 'sync', {
     goAll: 'Usuń i wyłącz',
     done: 'Synchronizacja na tym komputerze jest wyłączona',
     doneAll: 'Synchronizacja jest wyłączona, a folder synchronizacji usunięty',
+    doneAllKept: 'Synchronizacja jest wyłączona, a pliki DJ HQ zniknęły z folderu synchronizacji. Są w nim jeszcze inne pliki, więc folder zostaje: {folder}',
     failed: 'Nie udało się wyłączyć synchronizacji: {msg}',
   },
 

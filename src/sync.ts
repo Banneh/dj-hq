@@ -44,6 +44,7 @@ import { canonical, sigOf, pathOf } from "./syncmerge";
 import type { Conflict, Flat, FlatKey, Resolution } from "./syncmerge";
 import { isUid, isMachineId } from "./uid";
 import * as addonStore from "./syncaddon";
+import * as L from "./synclock";
 
 // ---------------- knobs ----------------
 
@@ -232,6 +233,10 @@ let POLL_TIMER: NodeJS.Timeout | null = null;
 let PULL_TIMER: NodeJS.Timeout | null = null;
 let WATCHER: fs.FSWatcher | null = null;
 let TEMPS_AT = 0;
+/** sync is being switched off: no round starts meanwhile (the folder may be going away) */
+let DISABLING = false;
+/** the sync folder a join is mapping music folders for (sync isn't on yet) */
+let JOIN_DIR: string | null = null;
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 const clone = <T>(v: T): T => v === undefined ? v : structuredClone(v);
@@ -713,7 +718,7 @@ interface PhaseB {
 
 /** one sync with the folder (see the top of this file); rounds asked for while one runs make one more */
 export function runRound(reason: string): Promise<void> {
-  if (!CFG?.enabled) return Promise.resolve();
+  if (!CFG?.enabled || DISABLING) return Promise.resolve();
   if (RUNNING) { AGAIN = true; return RUNNING; }
   RUNNING = (async () => {
     try {
@@ -1347,7 +1352,7 @@ export function machineNames(): string[] {
 
 /** a save happened (core's save hook): push soon, debounced */
 export function markDirty(): void {
-  if (APPLYING || !CFG?.enabled) return;
+  if (APPLYING || !CFG?.enabled || DISABLING) return;
   const now = Date.now();
   if (!DIRTY_AT) DIRTY_AT = now;
   const due = Math.min(now + DEBOUNCE_MS, DIRTY_AT + MAX_WAIT_MS);
@@ -1369,14 +1374,14 @@ function scheduleRetry(ms: number): void {
 }
 /** pull now-ish (the window got the focus, the folder changed): a round unless one just ran */
 export function pull(reason = "pull"): void {
-  if (!CFG?.enabled) return;
+  if (!CFG?.enabled || DISABLING) return;
   if (reason === "focus" && Date.now() - LAST_ROUND_AT < 10000) return;
   if (PULL_TIMER) clearTimeout(PULL_TIMER);
   PULL_TIMER = setTimeout(() => { PULL_TIMER = null; void runRound(reason); }, 300);
   PULL_TIMER.unref?.();
 }
 async function poll(): Promise<void> {
-  if (!CFG?.enabled || RUNNING) return;
+  if (!CFG?.enabled || RUNNING || DISABLING) return;
   if (STATE_NAME !== "synced" && STATE_NAME !== "conflicts") return void runRound("poll");
   let sig = "";
   try { sig = await folderSig(CFG.dir); } catch { return void runRound("poll"); }
@@ -1426,6 +1431,7 @@ export function init(o: InitOptions): void {
   MOVES = S.movesDoc(S.movesList(readJson(movesFile())));
   MOVES_HANDED = false;
   core.setSaveHook(markDirty);
+  core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);
   addonStore.onDirty(markDirty);
   computeState();
@@ -1791,6 +1797,13 @@ let PROBE: { folder: unknown; at: number; keys: Set<string>; hints: (k: string) 
 
 /** Map a shared music folder (by uid) to a folder here: a folder already in the collection takes
  *  the shared identity (unless it is a shared folder itself), else it is added with it. */
+/** A music folder is never in or around the sync folder while sync is on (or being joined):
+ *  checkSyncFolder's rule for the other way round ("Delete the whole sync folder" and the
+ *  cloud client's copies stay apart from the music). core's add_root asks this. */
+function rootGuard(d: string): void {
+  const dir = CFG?.enabled ? CFG.dir : JOIN_DIR;
+  if (dir && (C.within(d, dir, PLATFORM) || C.within(dir, d, PLATFORM))) throw fail("root_in_sync_folder", 400, { dir: d, folder: dir });
+}
 async function mapRoot(uid: string, dir: string, shared: Set<string>): Promise<void> {
   const d = path.resolve(dir);
   if (!isDir(d)) throw fail("folder_not_found", 400, { dir: d });
@@ -1818,11 +1831,14 @@ export async function joinApply(data: any): Promise<Record<string, unknown>> {
   if (!j.profile.writable) note("joined a folder this version may only read");
   const shared = new Set<string>(isObj(j.coll?.roots) ? Object.keys(j.coll.roots) : []);
   const roots: Record<string, unknown> = isObj(data?.roots) ? data.roots : {};
-  for (const [uid, p] of Object.entries(roots)) {
-    if (!isUid(uid) || p === null || p === undefined || p === "") continue;
-    if (typeof p !== "string" || !path.isAbsolute(p)) throw fail("folder_not_found", 400, { dir: String(p) });
-    await mapRoot(uid, p, shared);
-  }
+  JOIN_DIR = j.dir;
+  try {
+    for (const [uid, p] of Object.entries(roots)) {
+      if (!isUid(uid) || p === null || p === undefined || p === "") continue;
+      if (typeof p !== "string" || !path.isAbsolute(p)) throw fail("folder_not_found", 400, { dir: String(p) });
+      await mapRoot(uid, p, shared);
+    }
+  } finally { JOIN_DIR = null; }
   await applyMachine(data?.machine, j.machines);
   clearMemory();
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
@@ -1854,28 +1870,79 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
   if (!CFG) return status();
   const remove = data?.remove === "machine" || data?.remove === "all" ? data.remove : "none";
   const cfg = CFG, me = myId();
-  stopTimers();
-  if (RUNNING) { try { await RUNNING; } catch { /* done */ } }
-  // this computer's leases go while the folder is still there (at most a few seconds)
-  if (MUSIC.releaseAll) {
-    try { await Promise.race([Promise.resolve(MUSIC.releaseAll()), new Promise((r) => setTimeout(r, IO_TIMEOUT_MS).unref())]); }
-    catch { /* expire on their own */ }
+  DISABLING = true;
+  let removed: { gone: boolean; removed: number; left: string[] } | null = null;
+  try {
+    stopTimers();
+    if (RUNNING) { try { await RUNNING; } catch { /* done */ } }
+    // this computer's leases go while the folder is still there (at most a few seconds)
+    if (MUSIC.releaseAll) {
+      try { await Promise.race([Promise.resolve(MUSIC.releaseAll()), new Promise((r) => setTimeout(r, IO_TIMEOUT_MS).unref())]); }
+      catch { /* expire on their own */ }
+    }
+    if (remove === "all") {
+      const m = await D.readManifest(cfg.dir, io());
+      if (m.state === "ok" && m.manifest.profile_id !== cfg.profile_id) { startTimers(); throw fail("sync_other_profile", 409); }
+      if (m.state === "ok") removed = await removeOwnFiles(cfg.dir);
+    } else if (remove === "machine" && me) {
+      try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
+    }
+    note(`disabled (${remove})` + (removed ? `: ${removed.removed} files of DJ HQ's removed, ` + (removed.gone ? "the folder too" : `the folder stays (${removed.left.slice(0, 5).join(", ")})`) : ""));
+    CFG = null;
+    try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
+    clearMemory();
+    ERROR = null; DETAIL = null; READ_ONLY = false;
+    computeState();
+    tellMusic();
+  } finally { DISABLING = false; }
+  return { ...await status(), ...(removed ? { removed: { folder: cfg.dir, gone: removed.gone } } : {}) };
+}
+
+/** "Delete the whole sync folder": only what DJ HQ put in it goes (the manifest and its copies,
+ *  README.txt as DJ HQ wrote it, the documents with their conflicted copies, stubs and temp
+ *  files, the leases), then the folders left empty, the sync folder last. Anything else in it (a
+ *  music folder, the user's files) stays, and the folder with it. */
+async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: number; left: string[] }> {
+  const t = <T>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })), IO_TIMEOUT_MS).unref())]);
+  const scan = await D.listFolder(dir, io());
+  const ours = new Set<string>([D.MANIFEST_FILE]);
+  for (const d of scan.docs) ours.add(d.file);
+  for (const c of scan.copies) ours.add(c.file);
+  for (const v of scan.variants) ours.add(v.file);
+  for (const m of scan.manifests) ours.add(m.file);
+  for (const x of scan.temps) ours.add(x.file);
+  for (const u of scan.unreadable) if (D.docOfFile(u.file)) ours.add(u.file);
+  for (const s of scan.stubs) {
+    const base = path.posix.basename(s.target);
+    if (D.docOfFile(s.target) || base === D.MANIFEST_FILE || base === D.README_FILE) ours.add(s.file);
   }
-  if (remove === "all") {
-    const m = await D.readManifest(cfg.dir, io());
-    if (m.state === "ok" && m.manifest.profile_id !== cfg.profile_id) throw fail("sync_other_profile", 409);
-    if (m.state === "ok") await fs.promises.rm(cfg.dir, { recursive: true, force: true });
-  } else if (remove === "machine" && me) {
-    try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
+  try { if ((await t(fs.promises.readFile(path.join(dir, D.README_FILE), "utf8"))) === D.README_TEXT) ours.add(D.README_FILE); } catch { /* not there, or the user's */ }
+  try {
+    for (const e of await t(fs.promises.readdir(path.join(dir, L.LOCKS_DIR), { withFileTypes: true }))) {
+      if (!e.isFile()) continue;
+      const rel = L.LOCKS_DIR + "/" + e.name;
+      if (/^\.~.+\.tmp$/.test(e.name)) { ours.add(rel); continue; }
+      try { if (L.parseClaim(await t(fs.promises.readFile(path.join(dir, L.LOCKS_DIR, e.name), "utf8")))) ours.add(rel); } catch { /* left */ }
+    }
+  } catch { /* no leases */ }
+  let removed = 0;
+  for (const rel of ours) {
+    try { await t(fs.promises.unlink(path.join(dir, ...rel.split("/")))); removed++; }
+    catch (e: any) { if (e?.code !== "ENOENT") note(`${rel}: not removed (${e?.code || e})`); }
   }
-  note(`disabled (${remove})`);
-  CFG = null;
-  try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
-  clearMemory();
-  ERROR = null; DETAIL = null; READ_ONLY = false;
-  computeState();
-  tellMusic();
-  return status();
+  // the folders left empty (a desktop's own files in them don't count), the sync folder last
+  const junk = /^(\.ds_store|desktop\.ini|thumbs\.db|icon\r)$/i;
+  let left: string[] = [];
+  for (const sub of ["shared/playlists", "shared", "machines", L.LOCKS_DIR, ""]) {
+    const p = sub ? path.join(dir, ...sub.split("/")) : dir;
+    let names: string[];
+    try { names = await t(fs.promises.readdir(p)); } catch { continue; }
+    if (names.every((n) => junk.test(n))) {
+      for (const n of names) { try { await t(fs.promises.unlink(path.join(p, n))); } catch { /* stays */ } }
+      try { await t(fs.promises.rmdir(p)); } catch (e: any) { note(`${sub || "the sync folder"}: not removed (${e?.code || e})`); }
+    } else if (!sub) left = names.filter((n) => !junk.test(n));
+  }
+  return { gone: !(await exists(dir)), removed, left };
 }
 
 /** GET /api/sync/conflicts */

@@ -131,7 +131,7 @@ I18N.add('en', 'sync', {
     sub: 'Everything stays on this computer as it is now.',
     none: { title: 'Keep the sync folder', text: 'Your other computers go on syncing, and you can turn sync on here again later.' },
     machine: { title: 'Also take this computer out of the folder', text: 'Your other computers no longer list it.' },
-    all: { title: 'Delete the whole sync folder', text: 'For every computer: sync stops everywhere. Each computer keeps its own data.' },
+    all: { title: 'Delete the whole sync folder', text: 'For every computer: sync stops everywhere. Each computer keeps its own data. Only DJ HQ’s files go: anything else in the folder stays.' },
     allWarn: {
       one: 'This also stops sync on {names}. Its data stays on it, but it no longer shares it.',
       other: 'This also stops sync on {names}. Their data stays on them, but they no longer share it.',
@@ -143,6 +143,7 @@ I18N.add('en', 'sync', {
     goAll: 'Delete and stop',
     done: 'Sync is off on this computer',
     doneAll: 'Sync is off and the sync folder is deleted',
+    doneAllKept: 'Sync is off and DJ HQ’s files are gone from the sync folder. It still holds other files, so the folder stays: {folder}',
     failed: 'Couldn’t stop syncing: {msg}',
   },
 

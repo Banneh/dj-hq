@@ -1426,6 +1426,71 @@ test("lineage (c): an earlier build's folder (machine documents without `synced`
   } finally { E.restore(); }
 });
 
+test("switching off with \"everything\": only DJ HQ's files leave the sync folder; a music folder or the user's files in it stay, and the folder with them", async () => {
+  const E = await lineageEngine("off-all", { 1001: "have" });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    await E.sync.now();
+    const sh = path.join(E.dir, "shared");
+    // what DJ HQ puts there besides the documents: a conflicted copy, a manifest copy, a lease, a temp file
+    fs.copyFileSync(path.join(sh, "tracks.json"), path.join(sh, "tracks (1).json"));
+    fs.copyFileSync(path.join(E.dir, D.MANIFEST_FILE), path.join(E.dir, "djhq-sync (1).json"));
+    fs.mkdirSync(path.join(E.dir, "locks"), { recursive: true });
+    const R = U.newUid ? U.newUid() : "0123456789abcdef";
+    fs.writeFileSync(path.join(E.dir, "locks", `${R}.${E.sync.machineInfo().id}.json`), JSON.stringify({ kind: "djhq-lease", v: 1, root_uid: R, machine: E.sync.machineInfo().id, name: "Here", op: "tags", since: 1, expires: 2 }));
+    fs.writeFileSync(path.join(sh, ".~tracks.json.1a2b.tmp"), "half");
+    fs.writeFileSync(path.join(sh, ".DS_Store"), "x");
+    // and what isn't DJ HQ's: the user's note, a music folder (synthetic bytes), a JSON file of theirs
+    fs.writeFileSync(path.join(E.dir, "notes.txt"), "mine");
+    fs.mkdirSync(path.join(E.dir, "Music"));
+    fs.writeFileSync(path.join(E.dir, "Music", "Synthetic - Track.mp3"), Buffer.alloc(2048, 7));
+    fs.writeFileSync(path.join(sh, "my-list.json"), JSON.stringify({ mine: true }));
+    // a round asked for while it switches off doesn't start (the folder is going away)
+    const off = E.sync.disable({ remove: "all" });
+    E.sync.pull("focus"); E.sync.markDirty();
+    const r = await off;
+    await new Promise((res) => setTimeout(res, 400));
+    assert.deepStrictEqual([r.enabled, r.removed], [false, { folder: E.dir, gone: false }]);
+    const left = [];
+    const walk = (d, rel = "") => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const x = rel ? rel + "/" + e.name : e.name; if (e.isDirectory()) walk(path.join(d, e.name), x); else left.push(x); } };
+    walk(E.dir);
+    assert.deepStrictEqual(left.sort(), ["Music/Synthetic - Track.mp3", "notes.txt", "shared/.DS_Store", "shared/my-list.json"], "(a folder that stays keeps its desktop file)");
+    // a folder of DJ HQ's files only goes entirely
+    const E2 = await lineageEngine("off-all-clean", { 1001: "have" });
+    try {
+      await E2.sync.enable({ folder: E2.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+      fs.writeFileSync(path.join(E2.dir, "shared", "Thumbs.db"), "x");
+      const r2 = await E2.sync.disable({ remove: "all" });
+      assert.deepStrictEqual([r2.removed, fs.existsSync(E2.dir), fs.existsSync(E2.cloud)], [{ folder: E2.dir, gone: true }, false, true]);
+    } finally { E2.restore(); }
+  } finally { E.restore(); }
+});
+
+test("a music folder is never added in or around the sync folder while sync is on (nor mapped there by a join)", async () => {
+  const E = await lineageEngine("root-guard", {});
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    const inside = path.join(E.dir, "Music"), apart = tmpDir("music-apart");
+    fs.mkdirSync(inside);
+    await assert.rejects(core.collectionOp({ op: "add_root", dir: inside }), (e) => e.code === "root_in_sync_folder" && e.vars.folder === E.dir);
+    await assert.rejects(core.collectionOp({ op: "add_root", dir: E.cloud }), (e) => e.code === "root_in_sync_folder", "around it");
+    await core.collectionOp({ op: "add_root", dir: apart });
+    assert.deepStrictEqual(core.collection().roots.map((r) => r.path), [apart]);
+    await E.sync.disable({ remove: "none" });
+    await core.collectionOp({ op: "add_root", dir: inside });
+    assert.strictEqual(core.collection().roots.length, 2, "sync off: the folder is just a folder");
+  } finally { E.restore(); }
+  const J = await lineageEngine("root-guard-join", {});
+  try {
+    const A = U.newMachineUuid(), uid = core.STATE.collection?.roots?.[0]?.uid || "00112233445566aa";
+    await folderOf(J.dir, A, { [DOC.collection]: { roots: { [uid]: { label: "Music" } }, playlists: {} } }, true);
+    fs.mkdirSync(path.join(J.dir, "Music"));
+    await assert.rejects(J.sync.joinApply({ folder: J.cloud, roots: { [uid]: path.join(J.dir, "Music") }, scope: { settings: true, playlists: true, files: true }, private_links: "declined", bulk: "keep_local" }),
+      (e) => e.code === "root_in_sync_folder");
+    assert.deepStrictEqual([core.collection().roots, (await J.sync.status()).enabled], [[], false]);
+  } finally { J.restore(); }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

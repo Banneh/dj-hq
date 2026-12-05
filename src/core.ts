@@ -446,6 +446,10 @@ export function ensureUids(st: AppState): boolean {
  *  the sync folder, debounced). Never throws into the save. */
 let SAVE_HOOK: (() => void) | null = null;
 export function setSaveHook(fn: (() => void) | null): void { SAVE_HOOK = fn; }
+/** Asked before a folder becomes a collection root (src/sync.ts: never in or around the sync
+ *  folder while sync is on); throws an appError to refuse it. */
+let ROOT_GUARD: ((dir: string) => void) | null = null;
+export function setRootGuard(fn: ((dir: string) => void) | null): void { ROOT_GUARD = fn; }
 function saved(): void { if (SAVE_HOOK) try { SAVE_HOOK(); } catch { /* never the save's problem */ } }
 /** Write the changes since the last save to the database (only the rows that changed). */
 export function saveState(): void {
@@ -4577,6 +4581,7 @@ function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
   for (const r of coll.roots)
     if (r.subfolders && insideDir(d, r.path))
       throw appError("folder_inside", `${d} is inside ${r.path}, which is scanned with its subfolders already`, { dir: d, parent: r.path });
+  ROOT_GUARD?.(d);
   const id = "r" + (Math.max(0, ...coll.roots.map((r) => parseInt(/^r(\d+)$/.exec(r.id)?.[1] || "0", 10))) + 1);
   const own = isUid(uid) && !coll.roots.some((r) => r.uid === uid) ? uid : newUid();
   const root: CollectionRoot = { id, uid: own, path: d, ...(subfolders ? { subfolders: true } : {}) };
