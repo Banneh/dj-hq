@@ -1206,10 +1206,25 @@ const UPD_EVERY = [0, 1, 6, 24, 168];   // hours between checks (PREFS.updateEve
 function updEvery() { const h = Number(PREFS.updateEvery); return UPD_EVERY.includes(h) ? h : 24; }
 const UPD_KEY = 'updateDismissed';
 const RELEASES_API = 'https://api.github.com/repos/Banneh/playlist-app/releases/latest';
+/** a is a newer version than b (semver order: 3.7.7 is newer than 3.7.7-beta.3, so a beta hears about
+ *  its own release; 3.8.0-beta.1 is newer than 3.7.7, so a beta of the next version hears nothing) */
 function verNewer(a, b) {
-  const x = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
-  const y = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; }
+  const parse = (v) => {
+    const [core, ...rest] = String(v || '').trim().replace(/^v/, '').split('+')[0].split('-');
+    return { n: core.split('.').map(n => parseInt(n, 10) || 0), pre: rest.length ? rest.join('-').split('.') : null };
+  };
+  const x = parse(a), y = parse(b);
+  for (let i = 0; i < 3; i++) { if ((x.n[i] || 0) !== (y.n[i] || 0)) return (x.n[i] || 0) > (y.n[i] || 0); }
+  if (!x.pre || !y.pre) return !x.pre && !!y.pre;   // a release is newer than its own pre-releases
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i], q = y.pre[i];
+    if (p === undefined) return false;
+    if (q === undefined) return true;
+    const pn = /^\d+$/.test(p), qn = /^\d+$/.test(q);
+    if (pn && qn) { if (+p !== +q) return +p > +q; }
+    else if (pn !== qn) return qn;   // numbers sort before words
+    else if (p !== q) return p > q;
+  }
   return false;
 }
 function assetPattern() {

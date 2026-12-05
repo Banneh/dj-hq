@@ -48,10 +48,14 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 | `npm run screens` | scripts/screenshots.js: README screenshots from a synthetic home (scripts/sample-home.js) |
 
 **Beta build (mac, in the main checkout):**
-`npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
-→ `release/DJ-HQ-<ver>-mac-arm64.dmg` (+ `.zip`; an ad-hoc signed beta can't update itself: Squirrel.Mac
-refuses it, so its notice falls back to the release link). First eject the previous beta (`hdiutil detach` any mounted
-`/Volumes/DJ HQ*`) and delete older beta dmgs from `release/`: only the newest beta stays.
+`npm run build && CSC_NAME="Jan Bany (9K3JNU368V)" npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
+→ `release/DJ-HQ-<ver>-mac-arm64.dmg` (+ `.zip`). Signed with the Developer ID from the login keychain
+(not notarized: the first open asks "Open anyway"), so Squirrel.Mac accepts the next release as its update; an
+ad-hoc signed beta (`CSC_IDENTITY_AUTO_DISCOVERY=false`) can never update itself. X.Y.Z = the version the beta
+leads to: the release X.Y.Z is then newer (semver) and every beta user is offered it. The beta must be
+installed over /Applications/DJ HQ.app (a copy run from the dmg can't replace itself). First eject the
+previous beta (`hdiutil detach` any mounted `/Volumes/DJ HQ*`) and delete older beta dmgs from `release/`:
+only the newest beta stays.
 
 **Releasing** (on the release branch, main checkout):
 1. What's new: `NEWS` in web/news.js + strings in web/lang/{en,pl}/news.js.
