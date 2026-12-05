@@ -56,7 +56,7 @@ function accessAgo(ms) {
 /** the card's message for a state code; '' when there is none */
 function accessNote(code, a) {
   if (!code) return '';
-  const k = { bad_format: 'badFormat', not_accepted: 'notAccepted', device_limit: 'deviceLimit', in_use: 'inUse', too_many: 'tooMany', offline: 'offline',
+  const k = { bad_format: 'badFormat', not_accepted: 'notAccepted', device_limit: 'deviceLimit', in_use: 'inUse', too_many: 'tooMany', refused: 'refused', offline: 'offline',
               lapsed: 'lapsed', revoked: 'revoked', released: 'released', update_app: 'updateApp', bad_build: 'badBuild',
               crashed: 'crashed', unavailable: 'unavailable' }[code] || 'notAccepted';
   return t('settings.access.' + k, { since: a && a.checked ? I18N.date(a.checked) : '' });

@@ -83,6 +83,7 @@ I18N.add('en', 'settings', {
     inUse: 'This key is already used on another computer. Remove it there first, then try again here.',
     tooMany: 'Too many tries. Try again in an hour.',
     offline: 'Can’t reach the key service. Try again when you’re online.',
+    refused: 'The key service didn’t take this request from this version of DJ HQ. Update DJ HQ, or try again later.',
     lapsed: 'Couldn’t check for updates since {since}. Connect to the internet.',
     revoked: 'This key was turned off.',
     released: 'This key was turned off on this computer.',

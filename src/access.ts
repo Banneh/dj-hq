@@ -324,8 +324,10 @@ export interface Opened { body: IndexBody; files: BuildFiles }
 
 /** What a refusal from the key service means for the card. `device_limit`: the key is active on
  *  as many computers as it may be; `in_use` is the same answer from an older service, which let a
- *  key work on one computer only. */
-export type Refusal = "not_accepted" | "revoked" | "device_limit" | "in_use" | "released" | "too_many";
+ *  key work on one computer only. `refused`: the service answered but would not take the request
+ *  (another 4xx, e.g. a version it does not know): not "offline", which would send the user to
+ *  check a connection that works. */
+export type Refusal = "not_accepted" | "revoked" | "device_limit" | "in_use" | "released" | "too_many" | "refused";
 
 /** The files in <userData>/addons/ and the conversation with the key service. */
 export function store(ctx: StoreCtx) {
@@ -418,7 +420,8 @@ export function store(ctx: StoreCtx) {
     if (e === "revoked") return "revoked";
     if (e === "released" || e === "unknown_device") return "released";
     if (r.status === 403 || e === "not_accepted") return "not_accepted";
-    return null;
+    if (r.status >= 400 && r.status < 500) return "refused";
+    return null;   // 5xx: the service is in trouble, the same as offline
   };
 
   return {
@@ -477,7 +480,7 @@ export function store(ctx: StoreCtx) {
       const g = r.status === 200 && r.json ? parseGrant(r.json.grant) : null;
       if (!g) {
         const no = refusal(r);
-        if (no && no !== "too_many") fs.rmSync(ctx.dir, { recursive: true, force: true });
+        if (no && no !== "too_many" && no !== "refused") fs.rmSync(ctx.dir, { recursive: true, force: true });
         return { error: no || "offline" };
       }
       for (const n of ["key", "index.json", "grant.json", "state.json"]) fs.rmSync(file(n), { force: true });

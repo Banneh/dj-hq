@@ -84,6 +84,7 @@ I18N.add('pl', 'settings', {
     inUse: 'Ten klucz jest już używany na innym komputerze. Najpierw usuń go tam, a potem spróbuj ponownie tutaj.',
     tooMany: 'Zbyt wiele prób. Spróbuj ponownie za godzinę.',
     offline: 'Brak połączenia z usługą kluczy. Spróbuj ponownie, gdy będziesz online.',
+    refused: 'Usługa kluczy nie przyjęła prośby od tej wersji DJ HQ. Zaktualizuj DJ HQ albo spróbuj ponownie później.',
     lapsed: 'Nie udało się sprawdzić aktualizacji od {since}. Połącz się z internetem.',
     revoked: 'Ten klucz został wyłączony.',
     released: 'Ten klucz został wyłączony na tym komputerze.',

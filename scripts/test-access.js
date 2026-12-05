@@ -293,6 +293,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       if (req.method !== "POST" || req.headers["content-type"] !== "application/json") return send(404, { error: "not_found" });
       let body; try { body = JSON.parse(raw.toString("utf8")); } catch { return send(400, { error: "bad_request" }); }
       if (url.pathname === "/v1/activate") {
+        if (svc.badRequest) return send(400, { error: "bad_request" });   // e.g. a version it doesn't know
         if (svc.failedActivate >= 10) return send(429, { error: "rate_limited" });
         const k = A.parseKey(body.key);
         const row = k && svc.keys.get(k.keyNo);
@@ -378,6 +379,12 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual(svc.keys.get(fullKey.keyNo).devices.size, 2);
       assert.deepStrictEqual(await st.unlock(takenKey.text), { error: "in_use" });
       assert.strictEqual(fs.existsSync(dir), false);
+    });
+    await test("store: a 4xx the service answers with is 'refused', never 'offline' (a working connection is not the problem)", async () => {
+      svc.badRequest = true;
+      try { assert.deepStrictEqual(await st.unlock(key.text), { error: "refused" }); }
+      finally { svc.badRequest = false; }
+      assert.strictEqual(fs.existsSync(path.join(dir, "key")), false);
     });
     await test("store: offline at unlock keeps no key", async () => {
       svc.up = false;
