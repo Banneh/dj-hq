@@ -162,6 +162,16 @@ the file's history is merged. A record the new path has already is kept. Renames
 conversions) are queued for this computer's rekordbox like a rename made here (only while the
 rekordbox link is on).
 
+**Between the two:** the drive often brings the rename (the old name gone) before the journal. A
+file gone from a folder another computer may change (one in a cloud drive, or one another computer
+maps: the leases' folders) keeps what DJ HQ knows of it (pin, "This is it" / "Not this file", found,
+"Not on SoundCloud", Free DL record) for `HOLD_GONE_MS` (30 min; `configure({holdGoneMs})`) from when
+this computer saw it gone (`core.SyncHooks.holdGone`, in buildView); forgetting it at once would
+delete it on every computer, and the journal's move would find nothing to take along. While sync is
+off, and in a folder on this disk only, it is forgotten at once, as before. Meanwhile the track shows
+its file as not here. In the documents, the old key's records go once the journal says the file
+moved (`docs/cloud-sync-core.md`, Moves).
+
 ## Conflict copies of music files
 
 `GET /api/sync/audio-conflicts` lists them from the scan (nothing is read), by name:

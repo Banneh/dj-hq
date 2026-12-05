@@ -1407,8 +1407,15 @@ export interface SyncHooks {
   avail?: (p: string, st: fs.Stats) => FileAvail;
   /** list iCloud stubs (".X.mp3.icloud") as their files, only in the cloud (default: on macOS) */
   stubs?: boolean;
+  /** a file gone from a music folder another computer may change: how long (ms) what DJ HQ knows
+   *  of it waits before it is forgotten (0: at once). Another computer's rename or move of it is
+   *  on its way (the moves journal takes the records along once the file is here), or a cloud
+   *  client took it away for a moment; forgetting it now would delete it on every computer. */
+  holdGone?: (p: string) => number;
 }
 let SYNC: SyncHooks = {};
+/** files gone from a folder another computer may change, and since when (buildView, holdGone) */
+const GONE_SINCE = new Map<string, number>();
 export function setSyncHooks(h: SyncHooks): void { SYNC = { ...SYNC, ...h }; }
 const NO_LEASE: FileLease = { release() {}, check() {} };
 /** the leases for a file operation on these paths (syncmusic.ts); one that holds nothing without sync */
@@ -3295,6 +3302,16 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     || Object.keys(STATE.found).some((k) => inDir(a.dir, k.slice(2))));
   if (lib.files_pending) { filesPending(lib, files, fmap, trackIds); notAvailable.push({ dir: lib.dir, why: "waiting" }); }
   const keep = notAvailable.length > 0;
+  // a file gone from a folder another computer may change is forgotten only after a while (holdGone)
+  for (const p of [...GONE_SINCE.keys()]) if (fmap.has(p) || GONE_SINCE.size > 20000) GONE_SINCE.delete(p);
+  const seenAt = Date.now();
+  const gone = (p: string): boolean => {
+    const hold = SYNC.holdGone ? SYNC.holdGone(p) : 0;
+    if (!(hold > 0)) return true;
+    let t = GONE_SINCE.get(p);
+    if (t === undefined) GONE_SINCE.set(p, t = seenAt);
+    return seenAt - t >= hold;
+  };
   // manual assignments win over auto-matching; drop entries whose file vanished. The pins
   // are one map for all libraries: those of another library's tracks are its business
   const otherIds = new Set(STATE.libraries.filter((l) => l !== lib).flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
@@ -3302,7 +3319,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   if (!keep) for (const k of Object.keys(STATE.assigned)) {
     const fname = STATE.assigned[k];
     if (!trackIds.has(Number(k)) && otherIds.has(Number(k))) continue;
-    if (!trackIds.has(Number(k)) || (fname !== "" && !fmap.has(fname))) {
+    if (!trackIds.has(Number(k)) || (fname !== "" && !fmap.has(fname) && gone(fname))) {
       delete STATE.assigned[k]; delete STATE.by_hand[k];
       assignedDirty = true;
     }
@@ -3314,22 +3331,22 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       if (!trackIds.has(Number(k))) { if (!otherIds.has(Number(k))) { delete map[k]; assignedDirty = true; } continue; }
       const v = map[k];
       if (Array.isArray(v)) {
-        const kept = v.filter((f) => fmap.has(f));
+        const kept = v.filter((f) => fmap.has(f) || !gone(f));
         if (kept.length !== v.length) { if (kept.length) map[k] = kept; else delete map[k]; assignedDirty = true; }
-      } else if (!fmap.has(v)) { delete map[k]; assignedDirty = true; }
+      } else if (!fmap.has(v) && gone(v)) { delete map[k]; assignedDirty = true; }
     }
   // a Free DL record of a collection file that is gone (the downloads folder's own: inboxMatcher)
   if (!keep && STATE.dl_origin) {
     const idir = inboxDir();
     for (const k of Object.keys(STATE.dl_origin))
-      if (rootOf(k) && !byPath.has(k) && !sameDir(path.dirname(k), idir)) { delete STATE.dl_origin[k]; assignedDirty = true; }
+      if (rootOf(k) && !byPath.has(k) && !sameDir(path.dirname(k), idir) && gone(k)) { delete STATE.dl_origin[k]; assignedDirty = true; }
   }
   // local files whose SoundCloud match has since been added to the playlist:
   // pin the file to that track (unless the track already has a manual file)
   for (const k of Object.keys(STATE.found)) {
     if (!k.startsWith("x:") || !rootOf(k.slice(2))) continue;
     const ff = byPath.get(k.slice(2));
-    if (!ff) { if (!keep) { delete STATE.found[k]; assignedDirty = true; } continue; }
+    if (!ff) { if (!keep && gone(k.slice(2))) { delete STATE.found[k]; assignedDirty = true; } continue; }
     const fname = ff.name;
     const tid = String(STATE.found[k].id);
     if (!trackIds.has(Number(tid))) continue;
@@ -3344,7 +3361,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   }
   // "Not on SoundCloud" marks of files no longer in the collection
   if (STATE.no_sc && !keep) {
-    for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
+    for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2)) && gone(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
     if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
   }
   if (assignedDirty) saveState();

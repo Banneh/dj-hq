@@ -815,6 +815,55 @@ test("moves: another computer's moves make the records here follow once the clou
   const saved = JSON.parse(fs.readFileSync(path.join(DATA, "sync-music.json"), "utf8"));
   assert.ok(saved.applied.length >= 3 && saved.pending.length === 0);
 });
+test("moves: a file gone from a cloud music folder keeps its pin and marks a while (another computer's rename may be on its way; the journal then takes them along); forgotten after that, and at once without sync", async () => {
+  await app();
+  const st = core.STATE;
+  const was = wav(path.join(R1, "Held Old.wav"), 1, 430), now = path.join(R1, "Held New.wav");
+  const mark = (p) => { pin(203, p); st.by_hand["203"] = true; st.rejected["202"] = [p]; (st.no_sc || (st.no_sc = {}))["x:" + p] = { at: 1 }; core.collDirty(); };
+  const marks = () => [st.assigned["203"], !!st.by_hand["203"], st.rejected["202"], !!st.no_sc?.["x:" + (st.assigned["203"] || "-")]];
+  mark(was);
+  await core.buildView();
+  assert.deepStrictEqual(marks(), [was, true, [was], true]);
+  // another computer renamed it: the drive takes the old name away before the journal comes
+  fs.unlinkSync(was); core.collDirty();
+  await core.buildView();
+  assert.deepStrictEqual(marks(), [was, true, [was], true], "kept while the move may be on its way");
+  // the journal comes with the file: everything follows
+  wav(now, 1, 430);
+  const r = syncmusic.applyRemoteMoves([{ from: `@${RU1}/Held Old.wav`, to: `@${RU1}/Held New.wav`, kind: "rename", at: Date.now(), machine: MC, size: fs.statSync(now).size }]);
+  assert.deepStrictEqual(r, { applied: 1, deferred: 0, skipped: 0 });
+  core.collDirty();
+  await core.buildView();
+  assert.deepStrictEqual(marks(), [now, true, [now], true]);
+  // gone for good: forgotten once the hold is over (counted from when this computer saw it gone)
+  syncmusic.configure({ holdGoneMs: 200 });
+  try {
+    fs.unlinkSync(now); core.collDirty();
+    await core.buildView();
+    assert.deepStrictEqual(marks(), [now, true, [now], true]);
+    await sleep(250);
+    await core.buildView();
+    assert.deepStrictEqual([st.assigned["203"], st.by_hand["203"], st.rejected["202"], st.no_sc?.["x:" + now]], [undefined, undefined, undefined, undefined]);
+    // sync off on this computer: as without sync (no other computer moves anything)
+    syncmusic.configure({ holdGoneMs: 60_000 });
+    const off = wav(path.join(R1, "Held Off.wav"), 1, 440);
+    mark(off);
+    await core.buildView();
+    SYNC_ON = false;
+    try {
+      fs.unlinkSync(off); core.collDirty();
+      await core.buildView();
+      assert.deepStrictEqual([st.assigned["203"], st.rejected["202"], st.no_sc?.["x:" + off]], [undefined, undefined, undefined]);
+    } finally { SYNC_ON = true; }
+    // a folder on this disk only (no other computer has it): at once too
+    const local = wav(path.join(R2, "Held Local.wav"), 1, 450);
+    mark(local);
+    await core.buildView();
+    fs.unlinkSync(local); core.collDirty();
+    await core.buildView();
+    assert.deepStrictEqual([st.assigned["203"], st.rejected["202"]], [undefined, undefined]);
+  } finally { syncmusic.configure({ holdGoneMs: 30 * 60_000 }); }
+});
 test("moves: the ones waiting are tried again only through the engine's queue (never while it is busy), and not at all while sync is off", async () => {
   await app();
   const oldW = path.join(R1, "Old W.wav"), newW = path.join(R1, "New W.wav");

@@ -99,7 +99,7 @@ export function init(o: { dataDir: string; packaged?: boolean }): void {
   DATA_DIR = o.dataDir;
   PACKAGED = o.packaged !== false;
   load();
-  core.setSyncHooks({ guard, moved, shared: sharedFile, undo: undoSync, finishFirst: (dir) => !!cloudOfPath(dir) });
+  core.setSyncHooks({ guard, moved, shared: sharedFile, undo: undoSync, finishFirst: (dir) => !!cloudOfPath(dir), holdGone });
   void refreshCloud();
   if (!exitHooked) {
     exitHooked = true;
@@ -135,8 +135,9 @@ export function setSyncProvider(p: SyncProvider | null): void {
 }
 
 /** Tests: cloud folders as given (null: detect again), lease timing, the file system and clock of
- *  the sync folder. */
-export function configure(o: { cloudRoots?: CloudRoot[] | null; timing?: Partial<LeaseTiming>; fs?: SyncFs; now?: () => number; sleep?: (ms: number) => Promise<void>; retryMs?: number }): void {
+ *  the sync folder, how often waiting moves are tried, how long a gone file's records wait. */
+export function configure(o: { cloudRoots?: CloudRoot[] | null; timing?: Partial<LeaseTiming>; fs?: SyncFs; now?: () => number; sleep?: (ms: number) => Promise<void>; retryMs?: number; holdGoneMs?: number }): void {
+  if (o.holdGoneMs !== undefined) HOLD_GONE_MS = o.holdGoneMs;
   if (o.retryMs) { RETRY_MS = o.retryMs; if (retryTimer) { clearInterval(retryTimer); retryTimer = null; } retryMoves(); }
   if (o.cloudRoots !== undefined) { CLOUD_FIXED = o.cloudRoots !== null; CLOUD = o.cloudRoots || []; CLOUD_AT = CLOUD_FIXED ? Date.now() : 0; }
   if (o.timing || o.fs || o.now || o.sleep) {
@@ -198,6 +199,16 @@ function rootFor(p: string): core.CollectionRoot | null {
 }
 /** the file is in a music folder another computer may change (core: Undo asks first) */
 function sharedFile(p: string): boolean { return !!cloudOfPath(p); }
+/** how long what DJ HQ knows of a file gone from its folder waits (core.holdGone): while sync is on
+ *  and the folder is one another computer may change (the leases' folders), HOLD_GONE_MS; else 0 */
+function holdGone(p: string): number {
+  if (!syncOn()) return 0;
+  const r = rootFor(p);
+  if (!r?.uid) return 0;
+  if (cloudOfPath(p)) return HOLD_GONE_MS;
+  try { return (PROVIDER.sharedRoots?.() || []).includes(r.uid) ? HOLD_GONE_MS : 0; } catch { return 0; }
+}
+let HOLD_GONE_MS = 30 * 60_000;
 
 // ---------------- leases ----------------
 
