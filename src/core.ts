@@ -14,6 +14,7 @@ import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
 import * as store from "./store";
+import { newUid, isUid } from "./uid";
 
 const AUDIO_EXT = [".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a", ".ogg"];
 export const UA =
@@ -95,9 +96,11 @@ export interface PlTrack {
 export interface Playlist { title: string; url: string; tracks: PlTrack[]; }
 
 /** One watched folder of the collection. `id` ("r1", "r2", …) stays with the root for its
- *  lifetime and keys the backups of files under it, so paths can change without losing them. */
+ *  lifetime and keys the backups of files under it, so paths can change without losing them.
+ *  `uid` (uid.ts) is the root's identity on every computer (sync documents, configuration
+ *  files): `id` is this computer's and an import renumbers it. Every root has one (ensureUids). */
 export interface CollectionRoot {
-  id: string; path: string;
+  id: string; path: string; uid?: string;
   /** also scan the folders inside this root (on for roots that came from a library that scanned them) */
   subfolders?: boolean;
 }
@@ -130,8 +133,14 @@ export interface Library {
    *  "not available" (nothing is pruned) and pins follow the files' spelling on disk as they
    *  turn up, until the user says the copy is complete */
   files_pending?: boolean;
-  /** the library's id on the computer a configuration file came from (kept for later matching) */
+  /** the library's identity on every computer (uid.ts): sync documents and configuration files
+   *  name it by this (`id` is this computer's, an import renumbers it). Every library has one
+   *  (ensureUids); older states held the exporting computer's local id ("lib1") here */
   uid?: string;
+  /** ms when the snapshot last changed by a read from SoundCloud (a fetch that brought something
+   *  different, a new link, a track added or removed in Discover): of two snapshots of one
+   *  playlist, the one read later is the one to keep */
+  snap_at?: number;
   /** earlier main folders of this library (set_dir), newest last, at most 5: the rekordbox
    *  export update (aiff.ts) points tracks that are still listed there at the new folder */
   moved_from?: string[];
@@ -295,6 +304,11 @@ export function init(dataDir: string, canPick: boolean, canReveal = false): void
   SAVE_BLOCKED = r.blocked;
   try { migrateToCollection(); }
   catch (e: any) { console.error("DJ HQ could not migrate to the collection model: " + String(e?.message || e)); }
+  // roots and libraries saved before they had uids get theirs now (no schema change: both
+  // live in JSON rows). While nothing may be saved they exist in memory only, so nothing that
+  // needs them to last (sync) may run then.
+  try { if (ensureUids(STATE) && !SAVE_BLOCKED) saveState(); }
+  catch (e: any) { console.error("DJ HQ could not save the new folder and playlist uids: " + String(e?.message || e)); }
   if (!exitHooked) { exitHooked = true; process.on("exit", shutdown); }
 }
 let exitHooked = false;
@@ -320,7 +334,7 @@ export function migrateToCollection(): void {
   for (const lib of STATE.libraries)
     for (const d of legacyDirs(lib)) {
       if (roots.some((r) => sameDir(r.path, d))) continue;
-      roots.push({ id: "r" + nextId++, path: path.resolve(d), ...(lib.subfolders ? { subfolders: true } : {}) });
+      roots.push({ id: "r" + nextId++, uid: newUid(), path: path.resolve(d), ...(lib.subfolders ? { subfolders: true } : {}) });
     }
   const covered = (r: CollectionRoot) => roots.some((o) => o !== r && o.subfolders && insideDir(r.path, o.path));
   const kept = roots.filter((r) => !covered(r));
@@ -389,6 +403,30 @@ export function withDefaults(st: any): AppState {
   st.device = st.device || "xdj-700";
   return st;
 }
+/** Give every collection root and every library its uid (uid.ts), once: a missing one, one that
+ *  isn't a uid (an older configuration file put the exporting computer's "lib1" there) or one
+ *  that an earlier root (library) of the state has already gets a new one. The identities sync
+ *  documents and configuration files use; the local ids ("r1", "lib1") stay as they are.
+ *  Returns whether anything changed (the caller saves). */
+export function ensureUids(st: AppState): boolean {
+  let changed = false;
+  const fix = (list: { uid?: string }[]) => {
+    const seen = new Set<string>();
+    for (const o of list) {
+      if (!o || typeof o !== "object") continue;
+      if (!isUid(o.uid) || seen.has(o.uid)) {
+        let u = newUid();
+        while (seen.has(u)) u = newUid();
+        o.uid = u;
+        changed = true;
+      }
+      seen.add(o.uid!);
+    }
+  };
+  fix(Array.isArray(st.collection?.roots) ? st.collection!.roots : []);
+  fix(Array.isArray(st.libraries) ? st.libraries : []);
+  return changed;
+}
 /** Write the changes since the last save to the database (only the rows that changed). */
 export function saveState(): void {
   if (SAVE_BLOCKED) return;
@@ -422,6 +460,7 @@ let STATE_GEN = 0;
 export function replaceState(next: AppState): () => void {
   if (SAVE_BLOCKED) throw appError("store_blocked", "DJ HQ can't save right now, so nothing was imported");
   const prev = STATE;
+  ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -899,6 +938,9 @@ export async function fetchPlaylist(lib: Library): Promise<number> {
   if (!lib.url) throw linkMissing();
   await healLibUrl(lib).catch(() => {});   // the read below follows a short link on its own
   const r = await readPlaylist(lib.url, lib.playlist);
+  // the time of the read that changed something: an unchanged snapshot keeps its time, so two
+  // computers reading the same playlist don't keep replacing each other's copy (sync)
+  if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
   lib.playlist = r.playlist;
   saveState();
   return r.unreadable;
@@ -1165,6 +1207,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   }
   // patch the snapshot: likes list newest first, playlists in order of adding
   lib.playlist.tracks = lib.playlist.tracks.filter((x) => x.id !== tid);
+  lib.snap_at = Date.now();
   if (add) {
     const row = trackFromApi(t, Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row); else lib.playlist.tracks.push(row);
@@ -4290,7 +4333,7 @@ export async function libraryOp(data: any): Promise<any> {
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
     const nid = "lib" + (Math.max(0, ...libs
       .filter((l) => /^lib\d+$/.test(l.id)).map((l) => parseInt(l.id.slice(3), 10))) + 1);
-    const lib: Library = { id: nid, dir: "", url, playlist: null };
+    const lib: Library = { id: nid, uid: newUid(), dir: "", url, playlist: null };
     libs.push(lib);
     STATE.active = nid;
     const unreadable = await fetchPlaylist(lib); // throws on bad URL / no internet; lib stays for retry
@@ -4326,6 +4369,7 @@ export async function libraryOp(data: any): Promise<any> {
     // nothing is changed until the user has seen how many (a wrong playlist, tracks it can't read)
     if (same < before.size && !data.confirm) return { confirm: report };
     lib.url = url;
+    if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
     lib.playlist = r.playlist;
     saveState();
     const view = await buildView();
@@ -4350,8 +4394,10 @@ export async function libraryOp(data: any): Promise<any> {
 
 /** Add a folder as a collection root (used by collectionOp and the setup flow). A folder
  *  that is a root already is left as it is; one inside a root that scans its subfolders is
- *  refused (it is covered); a root inside the new folder stays (files are listed once). */
-function addRoot(d: string, subfolders = true): CollectionRoot {
+ *  refused (it is covered); a root inside the new folder stays (files are listed once).
+ *  `uid`: the identity the root has elsewhere (a synced root this computer now has a folder
+ *  for); a new one when not given, not a uid, or one another root here has. */
+function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
   const coll = collection();
   const have = coll.roots.find((r) => sameDir(r.path, d));
   if (have) return have;
@@ -4359,21 +4405,23 @@ function addRoot(d: string, subfolders = true): CollectionRoot {
     if (r.subfolders && insideDir(d, r.path))
       throw appError("folder_inside", `${d} is inside ${r.path}, which is scanned with its subfolders already`, { dir: d, parent: r.path });
   const id = "r" + (Math.max(0, ...coll.roots.map((r) => parseInt(/^r(\d+)$/.exec(r.id)?.[1] || "0", 10))) + 1);
-  const root: CollectionRoot = { id, path: d, ...(subfolders ? { subfolders: true } : {}) };
+  const own = isUid(uid) && !coll.roots.some((r) => r.uid === uid) ? uid : newUid();
+  const root: CollectionRoot = { id, uid: own, path: d, ...(subfolders ? { subfolders: true } : {}) };
   coll.roots.push(root);
   COLL_DIRTY = true;
   return root;
 }
 
-/** POST /api/collection: {op: "add_root", dir, subfolders?} · {op: "remove_root", id}
+/** POST /api/collection: {op: "add_root", dir, subfolders?, uid?} · {op: "remove_root", id}
  *  · {op: "subfolders", id, on} · {op: "set_move_target", dir} ("" or null: back to the
- *  first root) · {op: "rescan"}. remove_root answers with view.remove_report: the tracks
- *  (of any playlist) whose file was under that root and that have none now. */
+ *  first root) · {op: "rescan"}. add_root's `uid`: the identity of a synced root that this
+ *  computer gets a folder for (see addRoot). remove_root answers with view.remove_report: the
+ *  tracks (of any playlist) whose file was under that root and that have none now. */
 export async function collectionOp(data: any): Promise<any> {
   const op = data.op;
   const coll = collection();
   if (op === "add_root") {
-    addRoot(userDir(data.dir), data.subfolders !== false);
+    addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
   } else if (op === "remove_root") {
     const root = coll.roots.find((r) => r.id === data.id || (data.dir && sameDir(r.path, String(data.dir))));
     if (!root) throw appError("root_not_found", "that folder is not part of the collection");
@@ -5203,7 +5251,7 @@ function trackFile(data: any): string {
   if (!ok) throw appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
   return p;
 }
-function cleanCues(list: any): TrackCue[] {
+export function cleanCues(list: any): TrackCue[] {
   if (!Array.isArray(list)) throw appError("bad_request", "cues must be a list");
   const out: TrackCue[] = [], used = new Set<number>();
   for (const c of list.slice(0, 200)) {

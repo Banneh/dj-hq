@@ -24,6 +24,7 @@ import type { AppState, Library, Playlist } from "./core";
 import { isObj, isStr, isNum, invalid, relKeyOk, TID, checkEdit, checkFound, checkTrack, checkPlaylist, linkOk,
          isPrivateLink, withoutSecret, scrubSecrets } from "./doccheck";
 import type { TrackRec } from "./doccheck";
+import { isUid } from "./uid";
 export { relKeyOk } from "./doccheck";
 
 export const FORMAT = "djhq-config";
@@ -46,9 +47,10 @@ interface LibRec {
   /** v2: the playlist's own move target, as "@<root>/<rel>" ("@<root>" for the root itself) */
   target?: string;
 }
-/** One collection root of a v2 file. */
+/** One collection root of a v2 file. `uid`: the root's identity (uid.ts), kept by an import so a
+ *  root keeps it on every computer (files written before uids have none). */
 interface RootRec {
-  path: string; subfolders: boolean; away?: "missing" | "unreadable";
+  path: string; subfolders: boolean; away?: "missing" | "unreadable"; uid?: string;
   /** the audio files the root held at export time, relative "/" keys (null: it was away) */
   file_names: string[] | null;
 }
@@ -107,7 +109,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   // the files each root holds right now, by name only (no probe, no view)
   const rootRecs: RootRec[] = roots.map((r) => {
     const away = core.folderTrouble(r.path);
-    return { path: r.path, subfolders: !!r.subfolders, ...(away ? { away } : {}),
+    return { path: r.path, subfolders: !!r.subfolders, ...(away ? { away } : {}), ...(isUid(r.uid) ? { uid: r.uid } : {}),
              file_names: away ? null : core.listAudioKeys(r.path, !!r.subfolders).sort() };
   });
   /** "@<root index>/<rel>" of an absolute path under a root ("@<root index>" for the root
@@ -134,7 +136,8 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     }
     const target = lib.target ? relOf(lib.target) : null;
     recs.set(lib, {
-      uid: lib.id, url: out ? "" : lib.url, subfolders: false, seen_mark: lib.seen_mark || 0, acq_init: !!lib.acq_init,
+      // the library's identity (uid.ts), which an import keeps; the local id before uids
+      uid: isUid(lib.uid) ? lib.uid : lib.id, url: out ? "" : lib.url, subfolders: false, seen_mark: lib.seen_mark || 0, acq_init: !!lib.acq_init,
       folders: [], playlist, tracks: {}, files: {}, file_names: null,
       ...(target ? { target } : {}),
     });
@@ -260,7 +263,7 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
         file_names = r.file_names;
       }
       return { path: r.path, subfolders: !!r.subfolders,
-               ...(r.away === "missing" || r.away === "unreadable" ? { away: r.away } : {}), file_names };
+               ...(r.away === "missing" || r.away === "unreadable" ? { away: r.away } : {}), ...(isUid(r.uid) ? { uid: r.uid } : {}), file_names };
     });
     if (c.move_target !== undefined && !v2KeyOk(c.move_target, roots.length)) throw invalid("collection.move_target");
   }
@@ -599,7 +602,8 @@ export async function apply(data: any, opts: { jobActive: boolean }): Promise<an
   const used = new Set(S.libraries.map((l) => l.id));
   const kept = new Set<string>();
   const ownId = (l: LibRec, dir: string): string | null => {
-    const cur = S.libraries.find((x) => x.id === l.uid && core.sameDir(x.dir, dir));
+    // `uid`: the library's identity in files written since uids, its local id in older ones
+    const cur = S.libraries.find((x) => (x.id === l.uid || (isUid(l.uid) && x.uid === l.uid)) && core.sameDir(x.dir, dir));
     if (!cur || kept.has(cur.id)) return null;
     kept.add(cur.id);
     return cur.id;
@@ -789,7 +793,8 @@ async function applyV2(p: Plan, data: any, opts: { jobActive: boolean }): Promis
   p.roots.forEach((r, i) => {
     if (!dirs[i]) return;
     const sub = r.subfolders || matches[i]!.needs_subfolders;
-    next.collection.roots.push({ id: "r" + rid++, path: dirs[i], ...(sub ? { subfolders: true } : {}) });
+    // the root keeps its identity from the file; replaceState gives one to a root without (ensureUids)
+    next.collection.roots.push({ id: "r" + rid++, ...(r.uid ? { uid: r.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
   });
   if (p.doc.collection?.move_target) {
     const t = abs(p.doc.collection.move_target);
