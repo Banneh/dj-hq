@@ -139,6 +139,8 @@
 .sync-side-head .ic { width: 13px; height: 13px; color: var(--text-3); flex-shrink: 0; }
 .sync-val { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; line-height: 1.45; }
 .sync-kv { display: flex; flex-direction: column; gap: 1px; }
+.sync-cues { display: flex; flex-direction: column; gap: 1px; }
+.sync-cue b { display: inline-block; min-width: 1.4em; font-weight: 600; }
 @media (max-width: 560px) { .sync-sides { grid-template-columns: 1fr; } }
 
 /* conflict copies of music files */

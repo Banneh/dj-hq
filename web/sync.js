@@ -530,8 +530,27 @@ function syncCfValHtml(x, s) {
   const w = lk ? syncSettingWord(lk, s.value) : '';
   if (w) return esc(w);
   if (s.absent === true) return faint('sync.cf.deleted');   // deleted on that side
+  if (/^(file_)?cues$/.test(x.kind) && Array.isArray(s.value) && s.value.every(c => c && typeof c === 'object' && typeof c.ms === 'number'))
+    return syncCuesHtml(s.value);
+  if (/^(file_)?grid$/.test(x.kind) && s.value && typeof s.value === 'object' && Number(s.value.bpm) > 0 && typeof s.value.ms === 'number')
+    return esc(t('sync.cf.grid', { bpm: I18N.num(s.value.bpm, { maximumFractionDigits: 2 }), at: syncCueTime(s.value.ms) }));
   return syncValHtml(s.value);
 }
+/** cue points, so the two sides can be told apart: the pad letter (or memory cue, loop), where, the
+ *  description; the hot cues first */
+function syncCuesHtml(v) {
+  const list = v.slice().sort((a, b) => (a.kind === 'hot' ? 0 : 1) - (b.kind === 'hot' ? 0 : 1) || (a.kind === 'hot' ? (a.slot | 0) - (b.slot | 0) : a.ms - b.ms));
+  if (!list.length) return `<span class="faint">${esc(t('sync.cf.empty'))}</span>`;
+  const MAX = 5;
+  const one = c => {
+    const loop = typeof c.out === 'number' && c.out > c.ms;
+    const name = c.kind === 'hot' ? 'ABCDEFGH'.charAt(c.slot | 0) || '?' : t(loop ? 'sync.cf.cueLoop' : 'sync.cf.cueMem');
+    return `<span class="sync-cue"><b>${esc(name)}</b> ${esc(syncCueTime(c.ms) + (loop ? '–' + syncCueTime(c.out) : ''))}${
+      c.comment ? ` <span class="faint">${esc(String(c.comment).slice(0, 60))}</span>` : ''}</span>`;
+  };
+  return `<span class="sync-cues">${list.slice(0, MAX).map(one).join('')}${list.length > MAX ? `<span class="faint">${esc(t('sync.cf.more', { n: I18N.num(list.length - MAX) }))}</span>` : ''}</span>`;
+}
+const syncCueTime = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
 /** a record's value, readable: on/off, a number, a file, a path, a few fields of an object */
 function syncValHtml(v, depth = 0) {
   const faint = k => `<span class="faint">${esc(t(k))}</span>`;
@@ -679,6 +698,7 @@ function syncWizPaint() {
     el.oninput = () => { if (r) W.dirs[r.uid] = el.value; syncWizPrimary(W); };
     el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); syncRootProbe(i, el.value); } };
     el.onchange = () => syncRootProbe(i, el.value);
+    el.scrollLeft = el.scrollWidth;   // a long path shows its end: the folder's own name
   });
   const again = key && (/^r\d+$/.test(key) ? W.dlg.querySelector(`[data-root="${key.slice(1)}"]`) : W.dlg.querySelector(`[data-k="${key}"]`));
   if (again) again.focus();

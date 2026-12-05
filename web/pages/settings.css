@@ -77,6 +77,9 @@
 .st-root-row { flex-wrap: nowrap; }
 .st-root-row .path { min-width: 0; }
 .st-root-row .path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long folder path (a cloud drive's: ~/Library/CloudStorage/GoogleDrive-…/My Drive/…) is cut at its start:
+   the end names the folder (the &lrm; marks around it keep its slashes in place) */
+.st-root-row .path .st-root-path { direction: rtl; text-align: left; }
 .st-root-row .st-switch { width: auto; margin-top: 0; align-items: center; flex-shrink: 0; }
 .st-root-row .st-lbl span { white-space: nowrap; }
 .st-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }

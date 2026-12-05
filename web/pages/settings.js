@@ -391,7 +391,7 @@ function stCollectionCard() {
   const coll = DATA.collection || { roots: [] };
   // one row per folder: path · Include subfolders · ×
   const rootRows = coll.roots.map(r => `<div class="st-path-row st-root-row">
-       <div class="path" title="${esc(r.path)}">${icon('folder')}<span>${esc(shortPath(r.path))}</span>${typeof syncRootTags === 'function' ? syncRootTags(r) : ''}</div>
+       <div class="path" title="${esc(r.path)}">${icon('folder')}<span class="st-root-path">&lrm;${esc(shortPath(r.path))}&lrm;</span>${typeof syncRootTags === 'function' ? syncRootTags(r) : ''}</div>
        <label class="st-switch st-switch-sm" title="${esc(t('settings.coll.subHint'))}">
          <input type="checkbox" ${r.subfolders ? 'checked' : ''} onchange="stRootSub('${esc(r.id)}', this)">
          <span class="st-track" aria-hidden="true"></span>

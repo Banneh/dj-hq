@@ -383,7 +383,7 @@ test('the Collection parts: folders not here, files only in the cloud, conflict 
   let h = P.run('syncCollInner()');
   assert.ok((h.match(/Not on this computer — choose folder/g) || []).length === 2 && /syncMapRoot\(0\)/.test(h) && /syncMapRoot\(1\)/.test(h));
   assert.ok(/Studio PC: D:\\Music\\Techno/.test(seen(h).text) && /Studio PC: G:\\My Drive\\Vinyl rips \(Google Drive\)/.test(seen(h).text), seen(h).text);
-  assert.ok(/37 file records wait for folders on this computer/.test(h) && /3 conflict copies of music files/.test(h));
+  assert.ok(/37 file records wait for their files on this computer/.test(h) && /3 conflict copies of music files/.test(h));
   assert.ok(/12 only in the cloud/.test(P.run(`syncRootTagsInner('${R1}')`)));
   P.run(`PAGE = 'collection';`);
   h = P.run('syncNotesInner()');
@@ -442,7 +442,7 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
       const tx = seen(h).text;
       assert.ok(/2 of 5 chosen/.test(tx) && /Apply 2 choices/.test(tx) && /Keep Studio PC’s/.test(tx), tx);
       assert.ok(/Settings/.test(tx) && /Tracks/.test(tx) && /Files/.test(tx), 'grouped by document');
-      assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /3 entries/.test(tx), tx);
+      assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /B 1:04\.5/.test(tx) && /B 1:05\.0/.test(tx) && /Memory 1:36\.2 break/.test(tx), tx);
       // the engine's kinds (track_pin, file_cues, track_edit) tagged in words
       assert.ok(/Matched file/.test(tx) && /Cue points/.test(tx) && /Name/.test(tx) && !/track_|file_/.test(tx.replace(/\S+\.wav/g, '')), tx);
       // settings in the Settings page's words (label_key), never the engine's internal names
@@ -478,6 +478,23 @@ test('the differences: a shortcut as its keys (none: the default key), a setting
     assert.ok(tx.includes(P.run(`t('sync.label.setting.refresh_min')`)) && tx.includes(P.run(`t('sync.cf.defaultValue')`)), tx);
     h = item({ key: '["settings","a_newer_one"]', kind: 'setting', label: 'a_newer_one', label_key: 'setting.a_newer_one', local: { value: 3 }, remote: { value: 4 } });
     assert.ok(/a_newer_one/.test(seen(h).text), 'a setting this page has no words for: the engine\'s label');
+    // cue points and a grid: what they are, so the two sides can be told apart (not "1 entry" twice)
+    const cues = (v) => ({ key: '["f","@r/Kick.wav","cues"]', doc: 'shared/files', kind: 'file_cues', label: 'Kick.wav', label_key: null, local: { value: v[0] }, remote: { value: v[1] } });
+    h = item(cues([[{ kind: 'hot', slot: 1, ms: 2000 }],
+                   [{ kind: 'memory', ms: 64500, out: 66500 }, { kind: 'hot', slot: 1, ms: 3000, comment: 'drop <b>' }, { kind: 'memory', ms: 500 }]]));
+    checkHtml(h, 'cues difference', lang);
+    tx = seen(h).text;
+    assert.ok(/B 0:02\.0/.test(tx) && /B 0:03\.0 drop <b>/.test(tx), tx);
+    assert.ok(tx.includes(P.run(`t('sync.cf.cueMem')`) + ' 0:00.5') && tx.includes(P.run(`t('sync.cf.cueLoop')`) + ' 1:04.5–1:06.5'), tx);
+    assert.ok(tx.indexOf('B 0:03.0') < tx.indexOf('0:00.5'), 'the hot cues first: ' + tx);
+    assert.ok(!/&lt;b&gt;<\/span>/.test(h) || !/<b>drop/.test(h), 'a description is text');
+    h = item(cues([Array.from({ length: 7 }, (_, i) => ({ kind: 'memory', ms: i * 1000 })), []]));
+    tx = seen(h).text;
+    assert.ok(tx.includes(P.run(`t('sync.cf.more', { n: 2 })`)) && tx.includes(P.run(`t('sync.cf.empty')`)), tx);
+    h = item({ key: '["f","@r/Kick.wav","grid"]', doc: 'shared/files', kind: 'file_grid', label: 'Kick.wav', label_key: null,
+               local: { value: { bpm: 128, ms: 120 } }, remote: { value: { bpm: 127.5, ms: 0 } } });
+    tx = seen(h).text;
+    assert.ok(tx.includes(P.run(`t('sync.cf.grid', { bpm: I18N.num(128), at: '0:00.1' })`)) && tx.includes(P.run(`t('sync.cf.grid', { bpm: I18N.num(127.5), at: '0:00.0' })`)), tx);
   }
 });
 /** the mock's differences, in the page's realm */
