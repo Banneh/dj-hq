@@ -188,6 +188,11 @@ interface Held {
   claim: LeaseClaim;
   lost: boolean;
   dir: string;
+  /** let go (released, lost and dropped, or all released): nothing more is done with it, so a
+   *  late release never removes a newer claim of this computer (same file name) */
+  done?: boolean;
+  /** a renewal writing the claim now (letting go waits for it, else it would put the file back) */
+  io?: Promise<unknown>;
   renewTimer?: NodeJS.Timeout;
   recheckTimer?: NodeJS.Timeout;
   lingerTimer?: NodeJS.Timeout;
@@ -197,6 +202,8 @@ interface Held {
  *  simulated computer. */
 export class LeaseManager {
   private held = new Map<string, Held>();
+  /** a lease being let go right now, per root: its file goes before this computer claims again */
+  private leaving = new Map<string, Promise<void>>();
   /** a lease being taken right now, per root: a second operation waits for it */
   private taking = new Map<string, Promise<unknown>>();
   /** the last time the sync folder couldn't be written (operations went ahead without a lease) */
@@ -257,6 +264,8 @@ export class LeaseManager {
         if (h.lingerTimer) { clearTimeout(h.lingerTimer); h.lingerTimer = undefined; }
         return h;
       }
+      const going = this.leaving.get(r.uid);
+      if (going) { await going.catch(() => {}); continue; }
       const busy = this.taking.get(r.uid);
       if (busy) { await busy.catch(() => {}); continue; }
       const p = this.claim(dir, r, op);
@@ -322,16 +331,23 @@ export class LeaseManager {
 
   /** a held lease: a new expiry, and a look at the others (a claim that came late but earlier wins) */
   async renew(h: Held): Promise<void> {
-    if (this.held.get(h.uid) !== h || h.lost) return;
+    if (this.held.get(h.uid) !== h || h.lost || h.done) return;
     const now = this.now();
     if (now >= h.claim.expires) {
       // overslept (the computer slept or hung): others may have taken it meanwhile; it is lost either way
       const w = winner((await readClaims(h.dir, h.uid, this.ioOpts())).filter((c) => c.machine !== h.claim.machine), now);
+      if (h.done) return;
       return this.lose(h, w ? holderOf(w) : null);
     }
     const next: LeaseClaim = { ...h.claim, expires: now + this.t.ttlMs };
-    if (await this.write(h.dir, next)) h.claim = next;
+    const io = this.write(h.dir, next);
+    h.io = io;
+    const wrote = await io;
+    if (h.io === io) h.io = undefined;
+    if (h.done) return;   // let go meanwhile: that removes the file once this write is over
+    if (wrote) h.claim = next;
     const all = await readClaims(h.dir, h.uid, this.ioOpts());
+    if (h.done || h.lost) return;
     const w = winner([...all.filter((c) => c.machine !== h.claim.machine), h.claim], this.now());
     if (w && w.machine !== h.claim.machine) return this.lose(h, holderOf(w));
   }
@@ -347,6 +363,7 @@ export class LeaseManager {
 
   /** one operation lets go; the last one releases after lingerMs */
   private drop(h: Held): void {
+    if (h.done) return;   // let go already (releaseAll): a newer lease of this root isn't this one's
     h.refs = Math.max(0, h.refs - 1);
     if (h.refs > 0) return;
     if (h.lost) return this.forget(h);
@@ -356,14 +373,22 @@ export class LeaseManager {
     } else void this.letGo(h);
   }
   private forget(h: Held): void {
+    h.done = true;
     if (h.renewTimer) clearInterval(h.renewTimer);
     if (h.recheckTimer) clearTimeout(h.recheckTimer);
     if (h.lingerTimer) clearTimeout(h.lingerTimer);
     if (this.held.get(h.uid) === h) this.held.delete(h.uid);
   }
   private async letGo(h: Held): Promise<void> {
+    if (h.done) return;
     this.forget(h);
-    if (!h.lost) await this.remove(h.dir, h.uid, h.claim.machine);
+    if (h.lost) return;   // removed when it was lost
+    const p = (async () => {
+      await h.io?.catch(() => {});
+      await this.remove(h.dir, h.uid, h.claim.machine);
+    })();
+    this.leaving.set(h.uid, p);
+    try { await p; } finally { if (this.leaving.get(h.uid) === p) this.leaving.delete(h.uid); }
   }
 
   /** Every lease this computer holds goes now (quit, sync switched off). */
@@ -387,7 +412,7 @@ export class LeaseManager {
     const me = this.env.machine().id, now = this.now();
     let n = 0;
     for (const c of await readClaims(dir, undefined, this.ioOpts())) {
-      const mine = c.machine === me && !this.held.has(c.root_uid);
+      const mine = c.machine === me && !this.held.has(c.root_uid) && !this.taking.has(c.root_uid) && !this.leaving.has(c.root_uid);
       if (!mine && !(c.machine !== me && now - c.expires > STALE_CLAIM_MS)) continue;
       await this.remove(dir, c.root_uid, c.machine);
       n++;

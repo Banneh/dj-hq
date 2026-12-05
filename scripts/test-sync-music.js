@@ -401,6 +401,46 @@ test("lease: one computer's operations share its claim; a sync folder that can't
   lb.release();
   await clock.advance(0);
 });
+test("lease let go while an operation still holds it (sync switched off): its late release never removes a newer claim, and a renewal writing just then doesn't put the claim back", async () => {
+  const { clock, fa, A } = two(0);
+  const l1 = ok((await clock.run(A.acquire(ROOT1, "do_all")))[0]);
+  await A.releaseAll();
+  assert.strictEqual(fa.files.size, 0);
+  const l2 = ok((await clock.run(A.acquire(ROOT1, "tags")))[0]);
+  l1.check(); l1.release();   // the run that held the first one ends now
+  await clock.advance(60_000);
+  assert.strictEqual(L.parseClaim(fa.files.get(claimPath(U1, MA))).op, "tags", "the newer claim stays");
+  assert.ok(A.holds(U1));
+  l2.release();
+  await clock.advance(0);
+  assert.strictEqual(fa.files.size, 0);
+  // a renewal whose write is still under way when the lease is let go
+  const rename = fa.rename;
+  const gated = async (again) => {
+    const l = ok((await clock.run(A.acquire(ROOT1, "tags")))[0]);
+    let open = null;
+    const gate = new Promise((r) => (open = r));
+    fa.rename = async (a, b) => { await gate; return rename(a, b); };
+    const renewing = A.renew(heldOf(A));
+    await clock.advance(0);
+    l.release();
+    const next = again ? A.acquire(ROOT1, "rename") : null;   // this computer at once claims again
+    await clock.advance(0);
+    fa.rename = rename;
+    open();
+    return clock.run(renewing, ...(next ? [next] : []));
+  };
+  const [rn] = await gated(false);
+  ok(rn);
+  assert.strictEqual(fa.files.size, 0, "let go: the renewed claim went once its write was over");
+  const [rn2, ag] = await gated(true);
+  ok(rn2);
+  const l4 = ok(ag);
+  assert.strictEqual(L.parseClaim(fa.files.get(claimPath(U1, MA))).op, "rename", "the claim there is the newer one");
+  l4.release();
+  await clock.advance(0);
+  assert.strictEqual(fa.files.size, 0, "nothing left behind");
+});
 test("lease claims: one file per computer and folder; junk and copies are read for what they say; leftovers are cleaned up at start", async () => {
   assert.strictEqual(L.claimFile(U1, MA), `locks/${U1}.${MA}.json`);
   const c = { kind: "djhq-lease", v: 1, root_uid: U1, machine: MA, name: "Studio Mac", op: "tags", since: 5, expires: 10 };
@@ -639,6 +679,16 @@ test("leases: this computer's claims go when sync is switched off; a crash's lef
   await syncmusic.releaseAll();
   assert.ok(!fs.existsSync(ourClaim()));
   l.release();
+  // the engine hands the same provider over again once sync is off: what is held goes
+  const l2 = await core.fileLease([path.join(R1, "Local A.wav")], "tags");
+  assert.ok(fs.existsSync(ourClaim()));
+  SYNC_ON = false;
+  try {
+    syncmusic.setSyncProvider(provider);
+    for (let i = 0; i < 50 && fs.existsSync(ourClaim()); i++) await sleep(10);
+    assert.ok(!fs.existsSync(ourClaim()), "sync off: the claim went");
+    l2.check(); l2.release();
+  } finally { SYNC_ON = true; }
   fs.writeFileSync(ourClaim(), L.claimText({ kind: "djhq-lease", v: 1, root_uid: RU1, machine: MA, name: "Studio Mac", op: "tags", since: Date.now(), expires: Date.now() + 60_000 }));
   syncmusic.setSyncProvider(provider);
   for (let i = 0; i < 50 && fs.existsSync(ourClaim()); i++) await sleep(10);

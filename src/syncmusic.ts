@@ -102,13 +102,15 @@ export function init(o: { dataDir: string; packaged?: boolean }): void {
   if (!retryTimer) { retryTimer = setInterval(() => { if (SAVED.pending.length) try { applyRemoteMoves([]); } catch { /* next time */ } }, 60_000); retryTimer.unref?.(); }
 }
 
-/** The sync engine wires itself in (null: sync gone). One call: setSyncProvider(sync). Another
- *  provider (or none) lets go of the leases taken through the one before. */
+/** The sync engine wires itself in (null: sync gone). One call: setSyncProvider(sync), again
+ *  whenever sync is switched on or off. Another provider, or sync off, lets go of the leases taken
+ *  before (an operation running goes on without one); sync on removes this computer's leftovers. */
 export function setSyncProvider(p: SyncProvider | null): void {
-  const next = p || NONE;
-  if (next !== PROVIDER && PROVIDER !== NONE) void LEASES.releaseAll().catch(() => 0);
+  const next = p || NONE, changed = next !== PROVIDER;
   PROVIDER = next;
-  if (syncOn()) void LEASES.cleanOwn().catch(() => 0);
+  const on = syncOn();
+  if (changed || !on) void LEASES.releaseAll().catch(() => 0);
+  if (on) void LEASES.cleanOwn().catch(() => 0);
 }
 
 /** Tests: cloud folders as given (null: detect again), lease timing, the file system and clock of

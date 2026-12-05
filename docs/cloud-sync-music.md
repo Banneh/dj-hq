@@ -38,8 +38,9 @@ interface SyncProvider {
 }
 ```
 
-Another provider (or `null`) releases the leases taken through the previous one. At every
-`setSyncProvider` with sync on, this computer's leftover claims (a crash) are removed.
+Another provider, `null`, or the same one with `syncFolder()` null (sync off) lets go of this
+computer's leases (an operation running goes on without one; its late release never touches a
+newer claim). With sync on, this computer's leftover claims (a crash) are removed.
 
 **What the engine calls:**
 
@@ -247,12 +248,13 @@ Not done here (web/** is the UI's): every string below needs `web/lang/en` and `
 
 ## Tests
 
-`npm run test:sync-music` (`scripts/test-sync-music.js`, 32 checks): availability and placeholder
+`npm run test:sync-music` (`scripts/test-sync-music.js`, 33 checks): availability and placeholder
 rules; the moves journal; remap (swap, chains, deferral, existing records, histories, conversions,
 Windows paths); conflict-copy names per provider, case and Unicode; leases in virtual time over an
 in-memory cloud folder that brings changes late (one computer refused, two racing with a short and
 a long lag, a tie, a hung computer's lease expiring, waiting, renewals, shared and unavailable
-leases, EBUSY on the claim, junk and copies in `locks/`, cleanup); then the server in-process on temp
+leases, EBUSY on the claim, a lease let go while held (sync off) and claimed again, junk and
+copies in `locks/`, cleanup); then the server in-process on temp
 folders: files only in the cloud never opened (scan, views, keys, covers, duplicates, a run; one file
 played), availability over HTTP, 423 for delete / move in / rename / key / conflicts with sync on
 and normal work with sync off or outside the cloud, releasing and cleaning claims, Do everything's
