@@ -1200,6 +1200,10 @@ function libraryMenu(anchor) {
 let APP = { version: '', platform: '', arch: '', packaged: false, updater: false, do_all: false, dev_mode: false, addons: [] };
 let UPDATE = null;   // { version, url, page, asset } once a newer release is known; { version, auto: state } for the app's own update
 let UPD_POLL = null;
+let UPD_LAST = 0;   // when the last check started (ms)
+const UPD_EVERY = [0, 1, 6, 24, 168];   // hours between checks (PREFS.updateEvery); 0 = only when DJ HQ starts
+/** hours between update checks; always one at start-up too */
+function updEvery() { const h = Number(PREFS.updateEvery); return UPD_EVERY.includes(h) ? h : 24; }
 const UPD_KEY = 'updateDismissed';
 const RELEASES_API = 'https://api.github.com/repos/Banneh/playlist-app/releases/latest';
 function verNewer(a, b) {
@@ -1215,6 +1219,7 @@ function assetPattern() {
   return null;
 }
 async function checkForUpdates({ manual = false } = {}) {
+  UPD_LAST = Date.now();
   if (APP.updater) {
     let s = null;
     try { s = await api('/api/update/check', {}); } catch {}
@@ -1364,9 +1369,10 @@ async function boot() {
     if (typeof daBoot === 'function') daBoot();   // a Do everything run that is going (or was cut off) shows on its button
     if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
     if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
-    setTimeout(() => checkForUpdates(), 4000);
+    setTimeout(() => checkForUpdates(), 4000);   // always once at start-up
     setTimeout(() => { if (typeof stBackupNag === 'function') stBackupNag(); }, 12000);   // pages/settings.js
-    setInterval(() => checkForUpdates(), 24 * 60 * 60 * 1000);
+    // then as often as Settings → About says (a computer that slept catches up on waking)
+    setInterval(() => { const h = updEvery(); if (h && UPD_LAST && Date.now() - UPD_LAST >= h * 3600000) checkForUpdates(); }, 5 * 60 * 1000);
     await refreshPlaylist({ manual: !DATA.ready });   // first run with no snapshot: report errors loudly
     setInterval(() => { if (Date.now() - LAST_OK >= refreshMs()) refreshPlaylist(); }, 60 * 1000);
     // auto-move: while it is on, look at the downloads folder every minute (the server moves exact matches)

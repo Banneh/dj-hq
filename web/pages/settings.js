@@ -165,6 +165,10 @@ PAGES.settings = {
     const about = stCard('info', '', esc(t('settings.about.title')),
       th('settings.about.versionText', { v: APP.version || '' }) + ' ' + th('settings.about.text'),
       `<button class="btn btn-sm" onclick="checkForUpdates({ manual: true })">${icon('refresh')}${esc(t('settings.about.checkUpdates'))}</button>
+       <div class="st-path-row st-wide"><span>${esc(t('settings.about.every'))}</span>
+         <div class="select-wrap st-select"><select id="st-updevery" aria-label="${esc(t('settings.about.every'))}" onchange="stUpdEvery(this.value)">${
+           UPD_EVERY.map(h => `<option value="${h}"${updEvery() === h ? ' selected' : ''}>${esc(t('settings.about.everyOpts.h' + h))}</option>`).join('')}</select></div>
+         <span class="faint">${esc(t('settings.about.everyHint'))}</span></div>
        <button class="btn btn-sm" onclick="openNews()">${icon('history')}${esc(t('news.menu'))}</button>
        <button class="btn btn-sm" onclick="startTour()" title="${esc(t('common.showMeAroundHint'))}">${icon('sparkles')}${esc(t('common.showMeAround'))}</button>
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.about.dataFolder'))}</span><div class="path" title="${esc(S.data_dir || '')}">${icon('folder')}<span>${esc(shortPath(S.data_dir || ''))}</span></div></div>
@@ -900,4 +904,10 @@ async function stCueAuto(el) {
 async function stToggleRound(el) {
   const ok = await stSave({ grid_round: !!el.checked }, t('settings.keys.saved'));
   if (ok && typeof KP !== 'undefined' && KP.wavePath && typeof KC !== 'undefined') { KC.cmp = null; kpWaveLoad(KP.wavePath); }
+}
+
+/** Settings → About: how often to look for a new version (hours; 0 = only at start-up) */
+function stUpdEvery(v) {
+  setPref('updateEvery', Number(v));
+  toast(t('settings.about.everySaved'));
 }

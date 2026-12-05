@@ -132,8 +132,9 @@ a potem **Uruchom mimo to**.
 
 ### Aktualizacje
 
-DJ HQ raz dziennie sprawdza w serwisie GitHub, czy jest nowsza wersja, i pobiera ją
-w tle (od wersji 3.7.5). Mała informacja na dole paska bocznego pokazuje pobieranie,
+DJ HQ sprawdza w serwisie GitHub, czy jest nowsza wersja, przy każdym uruchomieniu,
+a potem tak często, jak ustawisz w **Ustawienia > O aplikacji** (co godzinę, co 6 godzin,
+codziennie albo co tydzień; domyślnie codziennie), i pobiera ją w tle (od wersji 3.7.5). Mała informacja na dole paska bocznego pokazuje pobieranie,
 a potem przycisk **Uruchom ponownie i zaktualizuj**: kliknij go, żeby zainstalować
 nową wersję od razu, albo pracuj dalej, a zainstaluje się, gdy zamkniesz DJ HQ.
 Playlisty i ustawienia zostają tam, gdzie były. **⋯ > Sprawdź aktualizacje…**

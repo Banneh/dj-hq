@@ -6,6 +6,9 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_7_6': {
+      i1: '<b>How often to look for updates</b>: Settings › About DJ HQ lets you choose every hour, 6 hours, day or week, or only at start-up. DJ HQ always looks when it starts.',
+    },
     '3_7_5': {
       i1: '<b>Automatic updates</b>: DJ HQ downloads a new version in the background and shows <b>Restart and update</b> in the sidebar; if you don’t click it, the update installs when you quit. From this version on there is nothing to download by hand.',
     },

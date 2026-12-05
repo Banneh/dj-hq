@@ -136,8 +136,9 @@ SmartScreen says it protected your PC. Click **More info**, then
 
 ### Updating
 
-DJ HQ looks for a newer version on GitHub once a day and downloads it in the
-background (since 3.7.5). A small notice at the bottom of the sidebar shows the
+DJ HQ looks for a newer version on GitHub every time it starts, then as often as
+**Settings > About DJ HQ** says (every hour, 6 hours, day or week; a day by default),
+and downloads it in the background (since 3.7.5). A small notice at the bottom of the sidebar shows the
 download, then **Restart and update**: click it to install the new version right
 away, or just keep working and it installs when you quit DJ HQ. Your playlists and
 settings stay where they are. **⋯ > Check for updates…** checks right away.

@@ -6,6 +6,9 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_7_6': {
+      i1: '<b>Jak często szukać aktualizacji</b>: w Ustawieniach › O aplikacji wybierzesz co godzinę, co 6 godzin, codziennie, co tydzień albo tylko przy uruchomieniu. DJ HQ zawsze sprawdza przy starcie.',
+    },
     '3_7_5': {
       i1: '<b>Automatyczne aktualizacje</b>: DJ HQ pobiera nową wersję w tle i pokazuje w pasku bocznym <b>Uruchom ponownie i zaktualizuj</b>; jeśli go nie klikniesz, aktualizacja zainstaluje się przy zamknięciu. Od tej wersji nie trzeba już niczego pobierać ręcznie.',
     },
