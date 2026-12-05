@@ -706,7 +706,7 @@ test('the join dialog renders every step in both languages', () => {
     if (lang === 'en') {
       assert.ok(/Step 2 of 5/.test(roots) && /Studio PC: D:\\Music\\Techno/.test(roots) && /Laptop: ~\/Music\/Techno/.test(roots), roots);
       assert.ok(/9 files of your setup are here/.test(roots) && /41 files of your setup are here/.test(roots) && /DJ HQ found this folder on your cloud drive/.test(roots), roots);
-      assert.ok(/1 file matches more than one place/.test(roots) && /None of these/.test(roots));
+      assert.ok(/1 file to confirm/.test(roots) && /None of these/.test(roots));
       assert.ok(/12 records differ between this computer and the setup/.test(what) && /Use Studio PC’s/.test(what) && /Ask me about each/.test(what), seen(what).text);
       assert.ok(/Also like on Studio PC/.test(what) && /The Do everything set-up/.test(what));
       assert.ok(!/The same downloads folder/.test(what), 'a Windows downloads folder is no choice on a Mac');

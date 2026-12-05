@@ -262,11 +262,12 @@ I18N.add('pl', 'sync', {
     notHere: 'Nie ma go na tym komputerze',
     notHereHint: 'Jego informacje poczekają; folder możesz wybrać później w Ustawieniach › Kolekcja.',
     ambTitle: {
-      one: '{n} plik pasuje do więcej niż jednego miejsca',
-      few: '{n} pliki pasują do więcej niż jednego miejsca',
-      many: '{n} plików pasuje do więcej niż jednego miejsca',
+      one: '{n} plik do potwierdzenia',
+      few: '{n} pliki do potwierdzenia',
+      many: '{n} plików do potwierdzenia',
+      other: '{n} pliku do potwierdzenia',
     },
-    ambSub: 'Wybierz, o który plik chodzi, albo zostaw: jego informacje poczekają, aż wybierzesz.',
+    ambSub: 'Pasuje tu więcej niż jeden plik albo plik o tej nazwie ma inny rozmiar i długość. Wybierz, o który plik chodzi, albo zostaw: jego informacje poczekają, aż wybierzesz.',
     ambNone: 'Żaden z nich',
     bulkTitle: 'Gdy ten komputer i konfiguracja się różnią',
     bulkText: {

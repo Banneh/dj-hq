@@ -135,7 +135,8 @@ A file is named `@<root uid>/<rel>` ("/", NFC). `resolveKeys` finds it here by: 
 in its own folder (when mapped) the `core.matchKeys` ladder (exact, without case and composition,
 a name unique in the folder, the same name without its audio extension); then by name, then by name
 without extension, in **every** mapped folder; ties decided by the hint (same size, else length
-±1 s); otherwise dormant: `unmapped` (folder not here), `missing`, or `ambiguous` (with up to 20
+±1 s), and a single file of that name taken only when the key has no hint or the hint agrees (one
+it contradicts, or a file not probed here yet, is `ambiguous`: the user confirms); otherwise dormant: `unmapped` (folder not here), `missing`, or `ambiguous` (with up to 20
 candidates for the join wizard). One file answers at most one key. A file found under another
 name or place is remembered in `Aliases`, and this computer then writes the other computers' key
 for it, so the documents don't churn.

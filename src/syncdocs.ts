@@ -184,7 +184,8 @@ function hintScore(h: Hint | undefined, i: Hint | null | undefined): number {
  *   2. in its own folder, when mapped: core.matchKeys (exact, without case / composition, a name
  *      unique in the folder, the same name without the audio extension),
  *   3. by name, then by name without the extension, in every mapped folder (the layouts differ),
- *      a tie decided by the hint (same size, else length ±1 s),
+ *      a tie decided by the hint (same size, else length ±1 s); a single file of that name only
+ *      when the key has no hint or the hint agrees (else: ambiguous, the user chooses),
  *   4. dormant: unmapped / missing / ambiguous (with the candidates).
  *  One file answers at most one key: two keys after one file leave both ambiguous. */
 export function resolveKeys(keys: Iterable<string>, env: ResolveEnv): Map<string, Resolved> {
@@ -244,9 +245,15 @@ export function resolveKeys(keys: Iterable<string>, env: ResolveEnv): Map<string
     let cands = (byBase.get(base) || []).filter((p) => !isTaken(p));
     if (!cands.length) cands = (byStem.get(core.stemKey(base)) || []).filter((p) => !isTaken(p));
     cands = [...new Set(cands)];
-    let one: string | null = cands.length === 1 ? cands[0] : null, how: ResolveHow = "search";
-    if (cands.length > 1) {
-      const h = env.hints?.(t.key);
+    let one: string | null = null, how: ResolveHow = "search";
+    const h = env.hints?.(t.key);
+    const hinted = !!h && ((isNum(h.size) && h.size! > 0) || (isNum(h.dur) && h.dur! > 0));
+    if (cands.length === 1) {
+      // the one file of that name elsewhere: taken when there is no hint or the hint agrees; one it
+      // contradicts (another size and length) or can't be checked against yet is the user's choice
+      if (!hinted) one = cands[0];
+      else if (hintScore(h, env.info?.(cands[0])) > 0) { one = cands[0]; how = "hint"; }
+    } else if (cands.length > 1) {
       const scored = cands.map((c) => ({ c, s: hintScore(h, env.info?.(c)) }));
       const best = Math.max(0, ...scored.map((x) => x.s));
       const top = scored.filter((x) => x.s === best);

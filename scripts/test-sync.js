@@ -466,6 +466,25 @@ test("resolver: the ladder in its own folder, then by name everywhere, hints, do
   });
   assert.strictEqual(r.get(`@${R1}/Gone.mp3`).dormant, "missing");
 });
+test("resolver: the one file of that name elsewhere is taken only when the key's hint agrees (or there is none); one it contradicts or can't be checked against is the user's choice", () => {
+  const roots = [{ uid: R2, path: "/other" }];
+  const files = { [R2]: ["x/Intro.wav", "y/Outro.wav", "z/Edit.wav", "w/Plain.wav", "v/Unknown.wav"] };
+  const info = { "/other/x/Intro.wav": { size: 9000, dur: 61 }, "/other/y/Outro.wav": { size: 5000, dur: 200 }, "/other/z/Edit.wav": { size: 7777, dur: 30.4 } };
+  const hints = { [`@${R1}/Intro.wav`]: { size: 1234, dur: 300 },   // another file of the same name
+                  [`@${R1}/Outro.wav`]: { size: 5000, dur: 200 },   // the same file
+                  [`@${R1}/Edit.wav`]: { size: 8000, dur: 30 },     // tagged on one computer: the length agrees
+                  [`@${R1}/Unknown.wav`]: { size: 4000, dur: 90 } }; // not probed here yet
+  const r = S.resolveKeys([`@${R1}/Intro.wav`, `@${R1}/Outro.wav`, `@${R1}/Edit.wav`, `@${R1}/Plain.wav`, `@${R1}/Unknown.wav`],
+    { platform: "linux", roots, list: listOf(files), info: (p) => info[p] || null, hints: (k) => hints[k] });
+  const got = Object.fromEntries([...r].map(([k, v]) => [k.slice(18), "path" in v ? v.how + " " + v.path : v.dormant + " " + (v.candidates || []).join(",")]));
+  assert.deepStrictEqual(got, {
+    "Intro.wav": "ambiguous /other/x/Intro.wav",
+    "Outro.wav": "hint /other/y/Outro.wav",
+    "Edit.wav": "hint /other/z/Edit.wav",
+    "Plain.wav": "search /other/w/Plain.wav",
+    "Unknown.wav": "ambiguous /other/v/Unknown.wav",
+  });
+});
 test("resolver: an alias first; two keys after one file get neither", () => {
   const roots = [{ uid: R1, path: "/m" }];
   const al = new S.Aliases("linux");
