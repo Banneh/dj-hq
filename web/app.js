@@ -163,14 +163,15 @@ async function api(path, body) {
       : {});
     const j = await r.json();
     if (j.error) {   // the server's English text, plus its stable code (and vars) when it has one
-      const err = new Error(j.error);
-      if (j.code) err.code = j.code;
-      if (j.vars) err.vars = j.vars;
-      // the sync's answers are {error: "<code>", …details} (sync.js): the code, and the details as its vars
-      if (!j.code && /^[a-z][a-z0-9_]*$/.test(j.error)) {
-        err.code = j.error;
-        if (!j.vars) { const { error, ...rest } = j; err.vars = rest; }
-      }
+      // the sync's answers are {error: "<code>", code?, vars?, message?, …details} (docs/cloud-sync-ui.md):
+      // the code, its English words in message, and details beside vars count as vars (423: machine_name, op, since)
+      const { error, code, vars, message, ...rest } = j;
+      const isCode = typeof error === 'string' && /^[a-z][a-z0-9_]*$/.test(error);
+      const err = new Error(isCode && typeof message === 'string' && message ? message : error);
+      if (code) err.code = code;
+      else if (isCode) err.code = error;
+      const all = Object.assign({}, rest, vars && typeof vars === 'object' ? vars : {});
+      if (Object.keys(all).length) err.vars = all;
       err.status = r.status;
       // 423: another computer is changing files in that music folder (the message names it)
       if (err.code === 'sync_locked' && typeof syncLocked === 'function') syncLocked(err);

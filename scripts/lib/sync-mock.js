@@ -71,7 +71,8 @@
   const OFF = () => ({
     enabled: false, folder: null, provider: null, state: 'off', last_sync: null, machine: clone(SELF), new_computer: false,
     machines: [], conflicts: 0, scope: { settings: true, playlists: true, files: true }, private_links: 'unset',
-    dormant: { roots: [], files: 0 }, locks: [], cloud_only: {}, data_gen: 1,
+    dormant: { roots: [], files: 0 }, locks: [], cloud_only: {},
+    data_gen: 1, private_links_count: 1,   // the engine's additions the page reads
   });
   // the Laptop runs an older DJ HQ; this computer and Studio PC the same one (w.version)
   const ON = (w, now) => Object.assign(OFF(), {
@@ -96,7 +97,7 @@
     syncing: (w, now) => ({ status: Object.assign(ON(w, now), { state: 'syncing' }) }),
     conflicts: (w, now) => ({ status: Object.assign(ON(w, now), { state: 'conflicts', conflicts: w.conflicts.length }), conflicts: w.conflicts }),
     locked: (w, now) => ({ status: Object.assign(ON(w, now), { locks: [{ root_uid: R1, label: 'Trance', machine: STUDIO.id, machine_name: STUDIO.name, op: 'tags', since: now - MIN, expires: now + 4 * MIN, self: false }] }),
-                           locked: { paths: ['/api/tag', '/api/rename', '/api/aiff', '/api/convert', '/api/collection/delete'], machine_name: STUDIO.name, op: 'tags', since: now - MIN } }),
+                           locked: { paths: ['/api/tag', '/api/rename', '/api/aiff', '/api/convert', '/api/collection/delete'], machine: STUDIO.id, machine_name: STUDIO.name, op: 'tags', since: now - MIN } }),
     dormant: (w, now) => ({
       status: Object.assign(ON(w, now), {
         dormant: { roots: [{ uid: R3, label: 'Techno', hint: { machine: 'Studio PC', path: 'D:\\Music\\Techno' } },
@@ -107,8 +108,9 @@
       availability: { roots: { [R1]: { local: 9, online_only: 12, unknown: 0 }, [R2]: { local: 2, online_only: 0, unknown: 0 } }, scanning: false },
       audio: w.audio,
     }),
-    'new-computer': (w, now) => ({ status: Object.assign(ON(w, now), { new_computer: true }) }),
-    'private-unset': (w, now) => ({ status: Object.assign(ON(w, now), { private_links: 'unset' }) }),
+    // the engine stops with error sync_new_computer until the question is answered
+    'new-computer': (w, now) => ({ status: Object.assign(ON(w, now), { new_computer: true, state: 'error', error: 'sync_new_computer' }) }),
+    'private-unset': (w, now) => ({ status: Object.assign(ON(w, now), { private_links: 'unset', private_links_count: 2 }) }),
     waiting: (w, now) => ({ status: Object.assign(ON(w, now), { state: 'waiting_drive', error: 'offline' }) }),
     'not-downloaded': (w, now) => ({ status: Object.assign(ON(w, now), { state: 'not_downloaded' }) }),
     paused: (w, now) => ({ status: Object.assign(ON(w, now), { state: 'paused_update', error: 'update_needed' }) }),
@@ -134,7 +136,8 @@
     const status = () => clone(S.st);
     const bump = () => { S.st.data_gen = (Number(S.st.data_gen) || 0) + 1; };
     const ok = json => ({ status: 200, json });
-    const fail = (status, code, extra) => ({ status, json: Object.assign({ error: code }, extra || {}) });
+    // the sync routes' errors as the engine sends them: {…details, error: code, code, vars?, message}
+    const fail = (status, code, extra) => ({ status, json: Object.assign({}, extra || {}, { error: code, code, message: 'sync: ' + code }) });
     const hasProfile = folder => S.profile && String(folder || '').startsWith(w.gdrive);
 
     const routes = {
@@ -192,7 +195,11 @@
         return ok({ left: S.conflicts.length });
       },
       'POST /api/sync/private-links': b => { S.st.private_links = b.accept ? 'accepted' : 'declined'; return ok(status()); },
-      'POST /api/sync/new-computer': () => { S.st.new_computer = false; return ok(status()); },
+      'POST /api/sync/new-computer': () => {
+        S.st.new_computer = false;
+        if (S.st.error === 'sync_new_computer') { delete S.st.error; S.st.state = 'synced'; }
+        return ok(status());
+      },
       'POST /api/sync/roots/map': b => {
         S.st.dormant.roots = S.st.dormant.roots.filter(r => r.uid !== b.uid);
         if (!S.st.dormant.roots.length) S.st.dormant.files = 0;
@@ -216,8 +223,15 @@
     }
     function handle(method, path, body) {
       S.calls.push([method, path, clone(body)]);
-      if (S.locked && method === 'POST' && S.locked.paths.includes(path))
-        return fail(423, 'sync_locked', { machine_name: S.locked.machine_name, op: S.locked.op, since: S.locked.since });
+      // a file action in a folder another computer holds: the shape of docs/cloud-sync-api.md ({error: code, …details}),
+      // or (S.locked.shape 'music', the default) the music branch's: {error: words, code, vars: {machine_name, machine, op, since, root_uid}}
+      if (S.locked && method === 'POST' && S.locked.paths.includes(path)) {
+        const L = S.locked;
+        return L.shape === 'contract'
+          ? { status: 423, json: { error: 'sync_locked', machine_name: L.machine_name, op: L.op, since: L.since } }
+          : { status: 423, json: { error: `${L.machine_name} is working on this music folder (${L.op}); try again when it is done`, code: 'sync_locked',
+                                   vars: { machine_name: L.machine_name, machine: L.machine, op: L.op, since: L.since, root_uid: R1 } } };
+      }
       if (path === '/api/config/export-info' && S.exportInfo) return ok(clone(S.exportInfo));
       if (path === '/api/reveal') return ok({ ok: true });
       const r = routes[method + ' ' + path];

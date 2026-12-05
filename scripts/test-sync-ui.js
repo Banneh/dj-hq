@@ -321,6 +321,9 @@ test('the notes: new computer, differences (Later), private links, another compu
   P.fixture('new-computer');
   let h = P.run('syncNotesInner()');
   assert.ok(/Is this a different computer\?/.test(h) && /syncNewComputer\(true\)/.test(h) && /syncNewComputer\(false\)/.test(h));
+  assert.ok(!/Sync stopped/.test(h), 'the engine says error sync_new_computer: the question shows, no failure');
+  const card = P.run('syncCardInner()');
+  assert.ok(/Waiting for you/.test(card) && /syncNewComputer\(true\)/.test(card) && !/syncNow\(this\)/.test(card) && /sync-amber/.test(card), card);
   P.fixture('conflicts');
   h = P.run('syncNotesInner()');
   assert.ok(/5 changes differ<\/b> between this computer and another one/.test(h) === false, 'two other computers: no single name');
@@ -336,6 +339,9 @@ test('the notes: new computer, differences (Later), private links, another compu
   assert.ok(/syncPrivate\(true\)/.test(P.run('syncNotesInner()')));
   P.run(`syncTake(Object.assign({}, SYNC.st, { scope: { settings: true, playlists: false, files: true } }));`);
   assert.ok(!/syncPrivate/.test(P.run('syncNotesInner()')), 'no playlists synced: no question');
+  P.fixture('private-unset');
+  P.run(`syncTake(Object.assign({}, SYNC.st, { private_links_count: 0 }));`);
+  assert.ok(!/syncPrivate/.test(P.run('syncNotesInner()')) && !/syncPrivateAsk/.test(P.run('syncCardInner()')), 'no private links here: nothing to ask');
   P.fixture('locked');
   h = seen(P.run('syncNotesInner()')).text;
   assert.ok(/In “Trance”, Studio PC is writing tags\./.test(h), h);
@@ -547,28 +553,42 @@ test('the join dialog renders every step in both languages', () => {
 // ---------------- api() and the sync's answers ----------------
 
 test('api(): the sync’s error answers, 423 names the computer at work', async () => {
-  for (const lang of ['en', 'pl']) {
+  const said = {
+    en: 'Studio PC is changing files in this music folder right now (writing tags); try again when it is done',
+    pl: 'Studio PC zmienia teraz pliki w tym folderze z muzyką (zapisywanie tagów); spróbuj ponownie, gdy skończy',
+  };
+  for (const lang of ['en', 'pl']) for (const shape of ['music', 'contract']) {
+    // music: {error: words, code, vars: {machine_name, machine (an id), op, …}}; contract: {error: code, machine_name, op, since}
     const P = page(lang);
     P.mock = SyncMock.create('locked', { home: HOME });
+    P.mock.S.locked.shape = shape;
     P.ctx.__e = null;
     await P.run(`api('/api/tag', { all: true }).then(() => { __e = 'no error'; }, e => { __e = e; })`);
     const e = P.ctx.__e;
     assert.ok(e && e.code === 'sync_locked' && e.status === 423, String(e));
-    assert.strictEqual(e.vars.machine, 'Studio PC');
-    const msg = P.run('errText(__e)');
-    assert.strictEqual(msg, lang === 'en'
-      ? 'files in this folder are being changed on Studio PC right now (writing tags); try again when it is done'
-      : 'pliki w tym folderze zmienia teraz Studio PC (zapisywanie tagów); spróbuj ponownie, gdy skończy');
+    assert.strictEqual(e.vars.machine_name, 'Studio PC', shape);
+    assert.strictEqual(P.run('errText(__e)'), said[lang], `${lang} ${shape}`);
+    assert.ok(P.run('!!SYNC.timer'), 'the status is asked again (the note names the folder)');
     P.run('clearTimeout(SYNC.timer);');
+    // a Do everything step's words, with the server's vars as they are: no name → "another computer"
+    assert.strictEqual(P.run(`errText({ code: 'sync_waiting', vars: { machine_name: '', machine: 'x-y', op: 'convert' } })`), lang === 'en'
+      ? 'another computer is changing files in this music folder right now (converting files); this goes on when it is done'
+      : 'inny komputer zmienia teraz pliki w tym folderze z muzyką (konwersja plików); to ruszy dalej, gdy skończy');
   }
   const P = page('en');
   P.ctx.__e = null;
   await P.run(`api('/api/old-error', {}).catch(e => { __e = e; })`);
   assert.ok(P.ctx.__e.code === 'folder_not_found' && P.ctx.__e.vars.dir === '/x/y' && P.ctx.__e.status === 500, 'the old shape is kept');
+  assert.strictEqual(P.ctx.__e.message, 'folder not found: /x/y');
   P.mock = SyncMock.create('race', { home: HOME });
   await P.run(`api('/api/sync/enable', { folder: '/Users/you/Dropbox', scope: {}, private_links: 'declined' }).catch(e => { __e = e; })`);
   assert.ok(P.ctx.__e.code === 'sync_has_profile' && P.ctx.__e.status === 409);
+  assert.strictEqual(P.ctx.__e.message, 'sync: sync_has_profile', 'the English words from message, the code apart');
   assert.ok(/already holds a DJ HQ setup/.test(P.run('errText(__e, "sync")')));
+  // a code no dictionary knows: the server's words
+  P.server['POST /api/new-error'] = () => ({ status: 409, json: { error: 'sync_something_new', code: 'sync_something_new', message: 'Something new went wrong' } });
+  await P.run(`api('/api/new-error', {}).catch(e => { __e = e; })`);
+  assert.strictEqual(P.run('errText(__e)'), 'Something new went wrong');
 });
 
 // ---------------- the status, and data from another computer ----------------

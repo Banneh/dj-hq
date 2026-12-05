@@ -51,7 +51,7 @@ I18N.add('en', 'sync', {
   // the status pill and the card's line under its title
   state: {
     off: 'Off', synced: 'Up to date', syncing: 'Syncing', waiting_drive: 'Waiting for the drive', not_downloaded: 'Not downloaded',
-    paused_update: 'Paused', read_only: 'Read only', conflicts: 'Differences', error: 'Stopped', other: 'On',
+    paused_update: 'Paused', read_only: 'Read only', conflicts: 'Differences', error: 'Stopped', new_computer: 'Waiting for you', other: 'On',
   },
   stateText: {
     synced: 'Your settings, playlists and file records are the same on every computer that syncs through this folder.',
@@ -63,6 +63,7 @@ I18N.add('en', 'sync', {
     conflicts: 'Some changes differ between this computer and another one. Nothing is overwritten until you choose.',
     error: 'Sync stopped: {error}. It tries again by itself.',
     errorAny: 'Sync stopped on a problem. It tries again by itself.',
+    new_computer: 'DJ HQ’s data here looks copied from a computer that already syncs. Is this a different computer? Sync waits for your answer.',
     other: 'Sync is on.',
   },
 

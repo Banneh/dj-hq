@@ -49,7 +49,7 @@ I18N.add('pl', 'sync', {
 
   state: {
     off: 'Wyłączona', synced: 'Aktualna', syncing: 'W toku', waiting_drive: 'Czeka na dysk', not_downloaded: 'Nie pobrano',
-    paused_update: 'Wstrzymana', read_only: 'Tylko odczyt', conflicts: 'Różnice', error: 'Zatrzymana', other: 'Włączona',
+    paused_update: 'Wstrzymana', read_only: 'Tylko odczyt', conflicts: 'Różnice', error: 'Zatrzymana', new_computer: 'Czeka na ciebie', other: 'Włączona',
   },
   stateText: {
     synced: 'Twoje ustawienia, playlisty i informacje o plikach są takie same na każdym komputerze, który synchronizuje przez ten folder.',
@@ -61,6 +61,7 @@ I18N.add('pl', 'sync', {
     conflicts: 'Niektóre zmiany różnią się między tym komputerem a innym. Nic nie zostanie nadpisane, dopóki nie wybierzesz.',
     error: 'Synchronizacja zatrzymała się: {error}. Spróbuje ponownie sama.',
     errorAny: 'Synchronizacja zatrzymała się. Spróbuje ponownie sama.',
+    new_computer: 'Dane DJ HQ wyglądają tu na skopiowane z komputera, który już synchronizuje. Czy to inny komputer? Synchronizacja czeka na twoją odpowiedź.',
     other: 'Synchronizacja jest włączona.',
   },
 

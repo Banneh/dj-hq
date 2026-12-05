@@ -210,7 +210,7 @@ function syncNotesInner() {
   const card = syncBtn('syncShowCard()', t('sync.note.open'), { ico: 'settings' });
   if (st.state === 'paused_update') out.push(noteHtml(th('sync.note.paused'), card, 'amber', 'alert'));
   else if (st.state === 'read_only') out.push(noteHtml(th('sync.note.readOnly'), card, 'amber', 'alert'));
-  else if (st.state === 'error')
+  else if (st.state === 'error' && !st.new_computer)   // a new computer's question is the note above
     out.push(noteHtml(st.error ? th('sync.note.error', { error: syncErrText(st.error) }) : th('sync.note.errorAny'),
       syncBtn('syncNow(this)', t('sync.card.syncNow'), { ico: 'refresh' }) + card, 'red', 'alert'));
   const n = Number(st.conflicts) || 0;
@@ -219,7 +219,7 @@ function syncNotesInner() {
     out.push(noteHtml(who ? tnh('sync.note.conflicts', n, { machine: who }) : tnh('sync.note.conflictsAny', n),
       syncBtn('syncReview()', t('sync.note.review'), { ico: 'swap', kind: 'primary' }) + syncBtn('syncLater()', t('sync.note.later')), 'amber', 'swap'));
   }
-  if (st.private_links === 'unset' && (!st.scope || st.scope.playlists !== false))
+  if (syncPrivAsk(st))
     out.push(noteHtml(th('sync.note.private'), syncBtn('syncPrivate(true)', t('sync.note.privateShare'), { ico: 'link' })
       + syncBtn('syncPrivate(false)', t('sync.note.privateKeep'), { ico: 'lock' }), 'amber', 'lock'));
   for (const l of st.locks || []) {
@@ -242,13 +242,17 @@ function syncShowCard() {
 }
 
 /* ---------- Settings › Application › Sync between computers ---------- */
-const SYNC_TONE = { off: '', synced: 'green', syncing: 'blue', waiting_drive: 'amber', not_downloaded: 'amber', paused_update: 'amber', read_only: 'amber', conflicts: 'amber', error: 'red', other: '' };
-/** the state the card shows: off, one of the contract's, or other (a newer server's) */
+const SYNC_TONE = { off: '', synced: 'green', syncing: 'blue', waiting_drive: 'amber', not_downloaded: 'amber', paused_update: 'amber', read_only: 'amber', conflicts: 'amber', error: 'red', new_computer: 'amber', other: '' };
+/** the state the card shows: off, one of the contract's, new_computer (sync waits for the answer to
+ *  "Is this a different computer?": no failure, whatever the state says), or other (a newer server's) */
 function syncState() {
   const st = SYNC.st;
   if (!st || !st.enabled) return 'off';
-  return SYNC_TONE[st.state] !== undefined ? st.state : 'other';
+  if (st.new_computer) return 'new_computer';
+  return SYNC_TONE[st.state] !== undefined && st.state !== 'new_computer' ? st.state : 'other';
 }
+/** private links to ask about: the server's count when it sends one (none: nothing to ask) */
+const syncPrivAsk = st => !!st && st.private_links === 'unset' && (!st.scope || st.scope.playlists !== false) && st.private_links_count !== 0;
 const syncPill = state => `<span class="sync-pill${SYNC_TONE[state] ? ' sync-' + SYNC_TONE[state] : ''}">${esc(t('sync.state.' + state))}</span>`;
 
 function syncSettingsCard() {
@@ -257,7 +261,7 @@ function syncSettingsCard() {
 }
 function syncCardInner() {
   const st = SYNC.st, state = syncState(), tone = SYNC_TONE[state];
-  const ic = `<div class="card-icon ${tone || 'blue'}">${icon(state === 'waiting_drive' || state === 'not_downloaded' ? 'cloudOff' : 'cloud')}</div>`;
+  const ic = `<div class="card-icon ${tone || 'blue'}">${icon(state === 'waiting_drive' || state === 'not_downloaded' ? 'cloudOff' : state === 'new_computer' ? 'monitor' : 'cloud')}</div>`;
   const head = `<div class="sync-head"><h3>${esc(t('sync.card.title'))}</h3>${syncPill(state)}</div>`;
   if (state === 'off')
     return `${ic}<div class="st-body">${head}<p>${th('sync.card.textOff')}</p><div class="st-controls">
@@ -279,14 +283,16 @@ function syncCardInner() {
     : `<p class="sync-alone">${th('sync.card.alone')}</p>`;
   const playlists = !st.scope || st.scope.playlists !== false;
   const pl = st.private_links;
-  const priv = playlists ? `<div class="sync-line">${icon(pl === 'accepted' ? 'link' : 'lock')}<span>${esc(t(pl === 'accepted' ? 'sync.card.privateOn' : pl === 'declined' ? 'sync.card.privateOff' : 'sync.card.privateUnset'))}</span>${
+  const priv = playlists && (pl !== 'unset' || syncPrivAsk(st)) ? `<div class="sync-line">${icon(pl === 'accepted' ? 'link' : 'lock')}<span>${esc(t(pl === 'accepted' ? 'sync.card.privateOn' : pl === 'declined' ? 'sync.card.privateOff' : 'sync.card.privateUnset'))}</span>${
     pl === 'accepted' ? syncBtn('syncPrivate(false)', t('sync.card.privateStop'), { kind: 'ghost' }) : syncBtn('syncPrivateAsk()', t('sync.card.privateShare'), { kind: 'ghost' })}</div>` : '';
   const dorm = ((st.dormant && st.dormant.roots) || []).length;
   const away = dorm ? `<div class="sync-line">${icon('cloudOff')}<span>${esc(tn('sync.card.dormant', dorm))}</span>${syncBtn("stJump('collection')", t('sync.card.dormantGo'), { kind: 'ghost' })}</div>` : '';
   const n = Number(st.conflicts) || 0, running = st.state === 'syncing';
-  const acts = `<div class="st-path-row sync-acts">
-      <button class="btn btn-sm" onclick="syncNow(this)" ${running ? 'disabled' : ''}>${running ? spin() : icon('refresh')}${esc(t(running ? 'sync.card.syncing' : 'sync.card.syncNow'))}</button>
-      ${n ? `<button class="btn btn-sm btn-primary" onclick="syncReview()">${icon('swap')}${esc(tn('sync.card.review', n))}</button>` : ''}
+  const acts = `<div class="st-path-row sync-acts">${state === 'new_computer'
+      ? `<button class="btn btn-sm btn-primary" onclick="syncNewComputer(true)">${icon('monitor')}${esc(t('sync.note.newYes'))}</button>
+         <button class="btn btn-sm" onclick="syncNewComputer(false)">${esc(t('sync.note.newNo'))}</button>`
+      : `<button class="btn btn-sm" onclick="syncNow(this)" ${running ? 'disabled' : ''}>${running ? spin() : icon('refresh')}${esc(t(running ? 'sync.card.syncing' : 'sync.card.syncNow'))}</button>
+      ${n ? `<button class="btn btn-sm btn-primary" onclick="syncReview()">${icon('swap')}${esc(tn('sync.card.review', n))}</button>` : ''}`}
       <span class="spacer"></span>
       <button class="btn btn-sm btn-ghost" onclick="syncStop()">${icon('cloudOff')}${esc(t('sync.card.stop'))}</button></div>`;
   return `${ic}<div class="st-body">${head}<p>${text}</p><div class="st-controls">${folder}${meta}${machines}${priv}${away}${acts}${syncWhatHtml(st.scope || null)}</div></div>`;
@@ -1047,14 +1053,15 @@ async function syncApplyView(v, { notice = true } = {}) {
 /* ---------- a music folder another computer is changing (423) ---------- */
 /** api() met {error: "sync_locked", machine_name, op, since}: the message names the computer and what it does */
 function syncLocked(err) {
-  const v = err.vars || {};
-  err.vars = Object.assign({}, v, {
-    machine: v.machine_name || v.machine || t('sync.anotherComputer'),
-    op: syncOpName(v.op),
-    since: syncMs(v.since) ? I18N.time(syncMs(v.since)) : '',
-  });
-  syncSoon(150);   // the note on top tells who works where
+  syncSoon(150);   // the note on top tells who works where (the error's own words: I18N_ERR_VARS below)
 }
+/* another computer's lease on a music folder, in an error's sentence (api(), a Do everything step):
+   its name (never empty) and what it does in words */
+if (typeof I18N_ERR_VARS === 'object')
+  I18N_ERR_VARS.sync_locked = I18N_ERR_VARS.sync_waiting = v => ({
+    machine_name: (typeof v.machine_name === 'string' && v.machine_name.trim()) || t('sync.anotherComputer'),
+    op: syncOpName(v.op),
+  });
 
 /* ---------- the collection: folders not here, files only in the cloud, conflict copies ---------- */
 /** the files of a folder its cloud drive keeps only online */

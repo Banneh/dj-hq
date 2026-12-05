@@ -184,6 +184,9 @@ function tnh(key, n, vars) { return i18nHtml(i18nPick(key, n), i18nNVars(n, vars
 
 /* ---------- server errors ---------- */
 const I18N_PATH_VARS = ['path', 'file', 'backup', 'dir', 'from', 'parent', 'child'];
+/** a code's vars made sayable before its sentence is filled (a page module adds its own, e.g.
+ *  sync.js: sync_locked's op code → words, a missing computer name → "another computer") */
+const I18N_ERR_VARS = {};
 /** the key for an error code, or '' when no dictionary knows it */
 function errKey(code, area) {
   if (!code || !/^[a-z][a-z0-9_]*$/.test(code)) return '';
@@ -196,6 +199,8 @@ function errParts(e, area) {
   const vars = Object.assign({}, e.vars || {});
   for (const k of I18N_PATH_VARS)
     if (typeof vars[k] === 'string') vars[k] = typeof shortPath === 'function' ? shortPath(vars[k]) : vars[k];
+  const fix = typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(I18N_ERR_VARS, e.code) ? I18N_ERR_VARS[e.code] : null;
+  if (typeof fix === 'function') { try { Object.assign(vars, fix(vars) || {}); } catch { /* the vars as they came */ } }
   const text = String(e.text ?? e.message ?? e.error ?? '');
   // an inner error inside {error} (the server sends its code too): said in the user's language
   if (typeof vars.error_code === 'string' && errKey(vars.error_code, area))
