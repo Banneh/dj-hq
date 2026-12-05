@@ -171,6 +171,8 @@ I18N.add('pl', 'sync', {
     entries: { one: '{n} pozycja', few: '{n} pozycje', many: '{n} pozycji' },
     byHand: '(dopasowany ręcznie)',
     noFile: 'brak pliku',
+    defaultKey: '(domyślny)',
+    defaultValue: 'domyślne',
     done: { one: 'Rozstrzygnięto {n} różnicę', few: 'Rozstrzygnięto {n} różnice', many: 'Rozstrzygnięto {n} różnic' },
     doneLeft: {
       one: 'Rozstrzygnięto {n} różnicę; na później: {left}',
@@ -185,6 +187,18 @@ I18N.add('pl', 'sync', {
     cues: 'Punkty cue', grid: 'Siatka beatów', setting: 'Ustawienie', pref: 'Ustawienie', device: 'Model odtwarzacza', url: 'Link do playlisty',
     seen_mark: 'Co nowego', target: 'Folder na nowe utwory', move_target: 'Folder na nowe utwory', label: 'Nazwa folderu', pos: 'Kolejność playlist',
     shortcut: 'Skrót klawiszowy', playlist: 'Playlista', snapshot: 'Utwory playlisty', move: 'Przeniesiony plik',
+  },
+  label: {
+    device: 'Model odtwarzacza',
+    move_target: 'Folder na nowe utwory',
+    setting: {
+      auto_move: 'Samo przenoś dokładne dopasowania', refresh_min: 'Częstotliwość odświeżania', like_on_add: 'Dodawaj też do polubień dodawane utwory',
+      sc_open: 'Otwieranie linków SoundCloud', aiff_auto: 'Konwertuj nowe pliki WAV do AIFF', convert_rules: 'Reguły konwersji plików',
+      originals: 'Oryginały po konwersji', bandcamp: 'Szukaj na Bandcamp', bandcamp_days: 'Ponowne szukanie na Bandcamp',
+      key_format: 'Format klucza w tagach', key_names: 'Nazwy nut', wave_style: 'Waveform', cue_view: 'Kolory hot cue',
+      cue_colors: 'Kolory padów A–H', grid_round: 'Zaokrąglaj tempo do pełnych BPM',
+    },
+    pref: { theme: 'Wygląd', palette: 'Paleta kolorów', lang: 'Język', updateEvery: 'Sprawdzaj aktualizacje' },
   },
 
   steps: { folder: 'Folder w chmurze', roots: 'Twoje foldery z muzyką na tym komputerze', what: 'Co synchronizować', offline: 'Trzymaj pliki na tym komputerze', done: 'Gotowe' },

@@ -3223,7 +3223,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     // dest: where a plain move for this playlist lands right now (moveDest: a stored folder that is gone is skipped)
     libraries: STATE.libraries.map((l) => ({ id: l.id, name: libName(l), url: l.url, target: l.target || null, dest: moveDest(l) })),
     active: lib ? lib.id : null,
-    collection: { roots: coll.roots.map((r) => ({ id: r.id, path: r.path, subfolders: !!r.subfolders })),
+    collection: { roots: coll.roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })),
                   move_target: coll.move_target || null, last_target: coll.last_target || null, dest: moveDest(null) },
     device: dev,
     devices: Object.entries(DEVICES).map(([id, d]) => ({ id, label: d.label })),
@@ -3536,7 +3536,7 @@ export async function collectionView(): Promise<any> {
     dups: groups.size,
     // files still being fingerprinted in the background: the page asks again until none are left
     dups_pending: dupsPending ? Math.max(1, DUP_JOB.total - DUP_JOB.done) : 0,
-    roots: coll.roots.map((r) => ({ id: r.id, path: r.path, subfolders: !!r.subfolders })),
+    roots: coll.roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })),
     folders_away: away,
     files: rows,
     total: rows.length,

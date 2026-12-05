@@ -47,9 +47,10 @@
       },
       // the engine's kinds for records are track_<field> / file_<field> (the contract's bare pin, cues … too)
       conflicts: [
-        { id: 'c1', doc: 'shared/settings', key: '["prefs","theme"]', kind: 'pref', label: 'Appearance',
+        // settings as the engine sends them: its internal label, and label_key for the page's words
+        { id: 'c1', doc: 'shared/settings', key: '["prefs","theme"]', kind: 'pref', label: 'theme', label_key: 'pref.theme',
           local: { value: 'dark', at: Date.now() - 5 * MIN, machine_name: SELF.name }, remote: { value: 'light', at: Date.now() - 22 * MIN, machine_name: STUDIO.name } },
-        { id: 'c2', doc: 'shared/settings', key: '["settings","key_format"]', kind: 'setting', label: 'Key notation',
+        { id: 'c2', doc: 'shared/settings', key: '["settings","key_format"]', kind: 'setting', label: 'key_format', label_key: 'setting.key_format',
           local: { value: 'camelot', at: Date.now() - 3 * HOUR, machine_name: SELF.name }, remote: { value: 'openkey', at: Date.now() - 2 * HOUR, machine_name: STUDIO.name } },
         { id: 'c3', doc: 'shared/tracks', key: '["t","900004","pin"]', kind: 'track_pin', label: 'Kessler & Monroe — Half Light',
           local: { value: { file: '@' + R1 + '/Kessler & Monroe - Half Light.wav' }, at: Date.now() - DAY, machine_name: SELF.name },

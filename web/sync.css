@@ -151,3 +151,6 @@
 .sync-audio-files .sync-audio-why { padding-left: 18px; font-size: 11.5px; }
 .sync-audio-files .sync-audio-gone { text-decoration: line-through; color: var(--text-3); }
 .sync-audio .seg button { padding: 0 10px; font-size: 12px; }
+/* pad colours in a difference: eight swatches */
+.sync-sw { display: inline-flex; gap: 3px; vertical-align: middle; }
+.sync-sw > span { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-2); }

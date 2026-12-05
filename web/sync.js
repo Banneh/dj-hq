@@ -469,12 +469,56 @@ function syncCfItemHtml(R, x, i) {
     return `<label class="sync-side${pick === which ? ' on' : ''}"${which === 'local' && s.machine_name ? ` title="${esc(s.machine_name)}"` : ''}>
       <input type="radio" name="sync-cf-${i}" ${pick === which ? 'checked' : ''} onchange="syncRevPick(${i}, '${which}')">
       <span class="sync-side-head">${icon(which === 'local' ? 'monitor' : 'cloud')}<b>${esc(who)}</b>${at ? `<span class="faint" title="${esc(I18N.dateTime(at))}">${esc(syncAgo(at))}</span>` : ''}</span>
-      <span class="sync-val">${s.absent === true ? `<span class="faint">${esc(t('sync.cf.deleted'))}</span>`   // deleted on that side
-        : typeof s.text === 'string' && s.text ? esc(s.text) : syncValHtml(s.value)}</span></label>`;   // a server's own words for the value, when it sends them
+      <span class="sync-val">${typeof s.text === 'string' && s.text ? esc(s.text)   // a server's own words for the value, when it sends them
+        : syncCfValHtml(x, s)}</span></label>`;
   };
   const kn = syncKindName(x.kind), kind = kn ? tag(kn, 'outline') : '';
-  return `<div class="sync-cf-item${pick ? ' picked' : ''}"><div class="sync-cf-head"><span class="sync-cf-label" title="${esc(x.key || '')}">${esc(x.label || syncKeyName(x.key) || '')}</span>${kind}</div>
+  return `<div class="sync-cf-item${pick ? ' picked' : ''}"><div class="sync-cf-head"><span class="sync-cf-label" title="${esc(x.key || '')}">${esc(syncCfLabel(x))}</span>${kind}</div>
     <div class="sync-sides">${side('local')}${side('remote')}</div></div>`;
+}
+/** a difference's name: a setting, a preference or a shortcut as this page names it (the engine's
+ *  label_key: device, move_target, setting.<id>, pref.<id>, shortcut.<id>), else the engine's label */
+function syncCfLabel(x) {
+  const lk = typeof x.label_key === 'string' ? x.label_key : '';
+  if (lk.startsWith('shortcut.')) {
+    const id = lk.slice(9);
+    if (typeof KB_BY_ID === 'object' && Object.prototype.hasOwnProperty.call(KB_BY_ID, id)) return kbLabel(id);
+  } else if (/^[a-z_]+(\.[A-Za-z_]+)?$/.test(lk) && I18N.has('sync.label.' + lk)) return t('sync.label.' + lk);
+  return x.label || syncKeyName(x.key) || '';
+}
+/** a setting's value as Settings names it ('' when this page has no words for it) */
+const SYNC_SET_WORDS = {
+  'setting.key_format': 'settings.keys.formats.', 'setting.key_names': 'settings.keys.nameOpts.', 'setting.wave_style': 'keys.wstyle.',
+  'setting.cue_view': 'keys.cue.view.', 'setting.refresh_min': 'settings.interval.label.', 'setting.bandcamp_days': 'settings.bandcamp.days.',
+  'setting.sc_open': 'settings.links.', 'setting.originals': 'settings.conv.orig.', 'pref.lang': 'common.lang.', 'pref.theme': 'common.theme.',
+  'pref.updateEvery': 'settings.about.everyOpts.h',
+};
+function syncSettingWord(lk, v) {
+  if (typeof v !== 'string' && typeof v !== 'number') return '';
+  if (lk === 'device') { const d = ((typeof DATA === 'object' && DATA && DATA.devices) || []).find(x => x && x.id === v); return d ? String(d.label || '') : ''; }
+  if (lk === 'pref.palette') { const p = typeof PAL_INFO !== 'undefined' ? PAL_INFO.find(x => x[0] === v) : null; return p ? p[1] : ''; }
+  const pre = SYNC_SET_WORDS[lk], k = pre ? pre + String(v) : '';
+  if (!k || !/^[A-Za-z0-9_.-]+$/.test(k) || !I18N.has(k)) return '';
+  const w = t(k);
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+/** one side of a difference: a shortcut as its keys (none: the default key), a setting's choice in
+ *  the Settings page's words (none: the default), pad colours as swatches, else syncValHtml */
+function syncCfValHtml(x, s) {
+  const lk = typeof x.label_key === 'string' ? x.label_key : '', faint = k => `<span class="faint">${esc(t(k))}</span>`;
+  const gone = s.absent === true || s.value === null || s.value === undefined;
+  if (lk.startsWith('shortcut.') && typeof kbComboKbd === 'function') {
+    const d = typeof KB_BY_ID === 'object' && Object.prototype.hasOwnProperty.call(KB_BY_ID, lk.slice(9)) ? KB_BY_ID[lk.slice(9)] : null;
+    if (gone) return d && d.k ? `${kbComboKbd(d.k)} ${faint('sync.cf.defaultKey')}` : faint('sync.cf.defaultValue');
+    if (typeof s.value === 'string' && /^[A-Za-z0-9+]{1,80}$/.test(s.value)) return kbComboKbd(s.value);
+  }
+  if (lk && gone) return faint(lk === 'move_target' ? 'sync.cf.unset' : 'sync.cf.defaultValue');
+  if (lk === 'setting.cue_colors' && Array.isArray(s.value) && s.value.every(c => /^#[0-9a-f]{6}$/i.test(String(c))))
+    return `<span class="sync-sw">${s.value.map(c => `<span style="background:${c}"></span>`).join('')}</span>`;
+  const w = lk ? syncSettingWord(lk, s.value) : '';
+  if (w) return esc(w);
+  if (s.absent === true) return faint('sync.cf.deleted');   // deleted on that side
+  return syncValHtml(s.value);
 }
 /** a record's value, readable: on/off, a number, a file, a path, a few fields of an object */
 function syncValHtml(v, depth = 0) {

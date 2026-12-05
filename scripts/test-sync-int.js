@@ -91,6 +91,7 @@ async function start(name) {
     DJHQ_SYNC_TIMEOUT_MS: "700", DJHQ_SYNC_GRACE_MS: "5000", DJHQ_SYNC_COPY_GRACE_MS: "2500",
     DJHQ_SYNC_BACKUP_EVERY_MS: "0", DJHQ_SYNC_LIST_TTL_MS: "100",
     DJHQ_SYNC_TEST_HANG_FILE: cloud.hangFile(name),
+    DJHQ_RB_DB: path.join(T, "no-rekordbox-" + name, "master.db"),   // never the real rekordbox library
   };
   const p = cp.spawn(process.execPath, [path.join(ROOT, "dist/server.js")], { env, stdio: ["ignore", "pipe", "pipe"] });
   const s = { name, port, p, log: prev ? prev.log : [], exited: false };

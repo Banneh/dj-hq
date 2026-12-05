@@ -150,7 +150,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
 
   // the cloud-folder sync: its apply step runs in the queue, and waits while "Do everything" works
   sync.init({ dataDir: opts.dataDir, packaged: !!opts.packaged, enqueue,
-              busy: () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); } });
+              busy: () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); },
+              rekordbox: { here: () => fs.existsSync(rekordbox.masterDbPath()), set: (on) => rekordbox.op({ op: "set", on }) } });
   // music folders in a cloud drive: leases, remote moves, files only in the cloud (syncmusic.ts)
   sync.setMusicHooks(syncmusic, syncfiles);
 

@@ -40,7 +40,7 @@ import * as store from "./store";
 import * as D from "./syncdir";
 import * as S from "./syncdocs";
 import * as C from "./cloudroots";
-import { canonical } from "./syncmerge";
+import { canonical, sigOf, pathOf } from "./syncmerge";
 import type { Conflict, FlatKey, Resolution } from "./syncmerge";
 import { isUid, isMachineId } from "./uid";
 import * as addonStore from "./syncaddon";
@@ -105,6 +105,11 @@ interface DocMem {
   carry: [FlatKey, string][];
   /** missing or unreadable since (ms): "not here yet" for GRACE_MS, then the base stands in */
   trouble_since: number | null;
+  /** when this computer's value of a record changed, as far as a round saw it: each record it
+   *  published or asked about → [a hash of its value, the time (ms) a round first saw that
+   *  value; null when it was there before this computer's first merge of the document]. For
+   *  `local.at` in the conflicts list; the newest SEEN_MAX are kept. */
+  seen?: Record<FlatKey, [string, number | null]>;
 }
 interface QItem {
   id: string; doc: string; key: FlatKey; path: string[];
@@ -113,6 +118,8 @@ interface QItem {
   base: unknown; local: unknown; remote: unknown; in_base: boolean; in_local: boolean; in_remote: boolean;
   sigs: { local: string; remote: string };
   remote_at: string; remote_writer: string; found_at: string;
+  /** when this computer's value changed (ISO), null when the engine doesn't know */
+  local_at?: string | null;
 }
 interface QRes { doc: string; key: FlatKey; src: string; pick: "local" | "remote"; local: string; remote: string; at: string; }
 interface Queue { v: 1; items: QItem[]; resolutions: QRes[]; }
@@ -154,6 +161,9 @@ export interface InitOptions {
   enqueue?: <T>(fn: () => Promise<T>) => Promise<T>;
   /** "Do everything" is working on the files (the apply waits) */
   busy?: () => boolean;
+  /** rekordbox on this computer (server.ts: rekordbox.ts): is its library here, and switching
+   *  DJ HQ's connection to it on (the join's per-computer things) */
+  rekordbox?: { here: () => boolean; set: (on: boolean) => Promise<unknown> };
 }
 
 // ---------------- module state ----------------
@@ -166,6 +176,7 @@ let ALIASES = new S.Aliases(PLATFORM);
 let MOVES: MovesData = { m: {} };
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
 let EXT_BUSY: () => boolean = () => false;
+let RB: { here: () => boolean; set: (on: boolean) => Promise<unknown> } | null = null;
 let MUSIC: MusicHooks = {};
 let JOURNAL: JournalHooks = {};
 /** what the music side was told last ([folder, machine id]) */
@@ -256,13 +267,50 @@ function memOf(doc: string): DocMem {
     const j = readJson(docMemFile(doc));
     m = isObj(j) && Array.isArray(j.hist)
       ? { hist: j.hist.filter((h: any) => isObj(h) && typeof h.vid === "string" && isObj(h.base)).slice(0, HIST_MAX),
-          carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null }
+          carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null,
+          ...(isObj(j.seen) ? { seen: Object.fromEntries(Object.entries(j.seen).filter(([, v]: [string, any]) =>
+            Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}) }
       : { hist: [], carry: [], trouble_since: null };
     MEM.set(doc, m);
   }
   return m;
 }
 function saveMem(doc: string): void { const m = MEM.get(doc); if (m) writeJson(docMemFile(doc), m); }
+const SEEN_MAX = 2000;
+const valueHash = (sig: string) => crypto.createHash("sha1").update(sig).digest("base64").slice(0, 12);
+/** a round's merge of a document: note when this computer's values that differ from the
+ *  document (to publish, or asked about) were first seen (DocMem.seen) */
+function noteLocal(mem: DocMem, r: S.ReconcileOut, hadBase: boolean, now: number): void {
+  const seen = mem.seen || (mem.seen = {});
+  const sigs = new Map<FlatKey, string>();
+  for (const k of r.merge.toRemote) sigs.set(k, sigOf(r.merge.local.has(k), r.merge.local.get(k)));
+  for (const c of r.conflicts) sigs.set(c.key, c.sigs.local);
+  for (const [k, sig] of sigs) {
+    const h = valueHash(sig);
+    if (seen[k]?.[0] !== h) seen[k] = [h, hadBase ? now : null];
+  }
+  const keys = Object.keys(seen);
+  if (keys.length > SEEN_MAX) {
+    keys.sort((a, b) => (seen[a][1] ?? 0) - (seen[b][1] ?? 0));
+    for (const k of keys.slice(0, keys.length - SEEN_MAX)) delete seen[k];
+  }
+}
+/** when this computer's value of a record changed (ISO), or null: what a round saw (noteLocal),
+ *  else for a track or a file the newest line of its history here */
+function localAt(doc: string, key: FlatKey, sig: string): string | null {
+  const s = memOf(doc).seen?.[key];
+  if (s && s[0] === valueHash(sig) && s[1]) return new Date(s[1]).toISOString();
+  const p = pathOf(key), kind = D.docKind(doc), hist: any = core.STATE.history || {};
+  let hk = "";
+  if (kind === "tracks" && p[0] === "t" && p[1]) hk = "t:" + p[1];
+  else if (kind === "files" && p[0] === "f" && p[1]) {
+    const abs = ALIASES.get(p[1]) || S.keyPath(p[1], S.localRoots(core.STATE), PLATFORM);
+    if (abs) hk = "f:" + abs;
+  }
+  const list = hk && Array.isArray(hist[hk]) ? hist[hk] : [];
+  const at = list.reduce((m: number, e: any) => (Number.isFinite(e?.at) && e.at > m ? e.at : m), 0);
+  return at ? new Date(at).toISOString() : null;
+}
 function saveQueue(): void { writeJson(queueFile(), QUEUE); }
 function saveAliases(): void { writeJson(aliasesFile(), ALIASES.toJSON()); }
 function saveMoves(): void { writeJson(movesFile(), MOVES); }
@@ -698,7 +746,8 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     const id = qid(p.doc, x.c.key, x.src);
     items.push({ id, doc: p.doc, key: x.c.key, path: x.c.path, src: x.src, base: x.c.base ?? null, local: x.c.local ?? null, remote: x.c.remote ?? null,
                  in_base: x.c.inBase, in_local: x.c.inLocal, in_remote: x.c.inRemote, sigs: x.c.sigs,
-                 remote_at: x.at, remote_writer: x.writer, found_at: prev.get(id)?.found_at || nowIso() });
+                 remote_at: x.at, remote_writer: x.writer, found_at: prev.get(id)?.found_at || nowIso(),
+                 local_at: prev.get(id)?.sigs?.local === x.c.sigs.local && prev.get(id)?.local_at ? prev.get(id)!.local_at : localAt(p.doc, x.c.key, x.c.sigs.local) });
   }
   QUEUE.items = [...keep, ...items];
   // a choice is used up once its merge was written (or needed no write); one made on values
@@ -762,6 +811,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   DIRTY_AT = 0;
   const plans: Plan[] = [];
   const out: PhaseB = { plans, deferred: false, applied: false, moved: null, addons: [], newMoves: null };
+  const roundNow = Date.now();
 
   // one document that isn't the state: the moves journal, an addon's store (`post`: the
   // document's own rules on the merged data: the journal's length)
@@ -875,6 +925,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       const local = encoded().docs.get(doc) ?? null;
       if (!local) continue;
       const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: cp.data, resolutions: resolutionsFor(doc, cp.file), env: env(rm) });
+      noteLocal(mem, r, !!cbase, roundNow);
       patchPrefs(r.apply.prefs);
       if (r.apply.applied.length) enc = null;
       for (const c of r.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
@@ -899,6 +950,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     }
     const r = S.reconcileDoc({ doc, st, prefs, base, local: clone(local || {}), remote: remote ? clone(remote) : null,
                                carry: new Map(mem.carry), resolutions, env: env(rm) });
+    noteLocal(mem, r, !!base, roundNow);
     patchPrefs(r.apply.prefs);
     for (const id of r.apply.libraries.added) { const l = st.libraries.find((x) => x.id === id); if (l?.uid) added.add(l.uid); }
     if (r.apply.applied.length || r.apply.libraries.added.length || r.apply.libraries.removed.length) enc = null;
@@ -976,6 +1028,7 @@ async function writeMachine(dir: string, id: string, published: boolean): Promis
   if (isObj(REMOTE_COLL?.roots)) for (const u of Object.keys(REMOTE_COLL!.roots)) if (isUid(u)) known.add(u);
   const settings: any = core.STATE.settings || {};
   const data = S.encodeMachine(core.STATE, { name: hostName(), platform: PLATFORM, app_version: APP_VERSION, known: [...known].sort(), cloud: CLOUD,
+    ...(core.STATE.inbox_dir ? { inbox_dir: core.STATE.inbox_dir } : {}),
     capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: true, addons: addonStore.stores().length > 0 } });
   const sig = canonical({ ...data, last_seen: undefined });
   if (!PRESENCE_DUE && !published && sig === MACHINE_WRITTEN && MACHINES.has(id)) return;
@@ -1188,6 +1241,7 @@ export function init(o: InitOptions): void {
   FS = folderFs();
   if (o.enqueue) ENQUEUE = o.enqueue;
   if (o.busy) EXT_BUSY = o.busy;
+  RB = o.rekordbox || null;
   CFG = loadConfig();
   MEM.clear();
   const q = readJson(queueFile());
@@ -1459,7 +1513,53 @@ export async function joinPlan(data: any): Promise<Record<string, unknown>> {
   const resolved = S.resolveKeys(j.keys, { platform: PLATFORM, roots: mapping, list: (x) => core.listAudioKeys(x.path, true), hints, info: S.infoFromCache(core.STATE) });
   const ambiguous = [...resolved.entries()].filter(([, r]) => "dormant" in r && r.dormant === "ambiguous")
     .map(([key, r]) => ({ key, candidates: ("candidates" in r && r.candidates) || [] })).slice(0, 500);
-  return { roots, files_ambiguous: ambiguous, conflicts_preview: await previewConflicts(j.dir, proposed) };
+  const machine = await machineOffer(j.machines, cloud);
+  return { roots, files_ambiguous: ambiguous, conflicts_preview: await previewConflicts(j.dir, proposed), ...(machine ? { machine } : {}) };
+}
+
+/** a path of this computer's kind (a Windows path means nothing on a Mac, and back) */
+const pathOfHere = (p: string): boolean => PLATFORM === "win32" ? /^([A-Za-z]:[\\/]|\\\\[^\\])/.test(p) : p.startsWith("/");
+const samePlace = (a: string, b: string): boolean => {
+  const n = (x: string) => { const r = path.resolve(x).normalize("NFC"); return PLATFORM === "win32" || PLATFORM === "darwin" ? r.toLowerCase() : r; };
+  return n(a) === n(b);
+};
+/** What the other computer (the one seen last) has that belongs to one computer only, for the
+ *  join to offer (each off unless ticked, docs/cloud-sync-ui.md): its downloads folder when that
+ *  can be one here (the same folder, on the same kind of system, or the same place in this
+ *  computer's cloud drive of that provider), its rekordbox connection when rekordbox's library
+ *  is on this computer, Do everything when this DJ HQ has it. Only what this computer doesn't
+ *  have already; null: nothing to offer. */
+async function machineOffer(machines: { id: string; data: S.MachineData }[], cloud: C.CloudRoot[]):
+  Promise<{ machine_name: string; inbox_dir: string | null; rekordbox: boolean; do_all: boolean } | null> {
+  const o = machines.filter((m) => m.id !== myId())
+    .sort((a, b) => String(b.data.last_seen || "").localeCompare(String(a.data.last_seen || "")))[0];
+  if (!o) return null;
+  const md: any = o.data, caps: any = isObj(md.capabilities) ? md.capabilities : {}, settings: any = core.STATE.settings || {};
+  let inbox: string | null = null;
+  if (typeof md.inbox_dir === "string" && pathOfHere(md.inbox_dir) && isDir(md.inbox_dir)) inbox = path.resolve(md.inbox_dir);
+  if (!inbox && isObj(md.inbox_cloud)) {
+    try { inbox = (await C.proposeRootPath(md.inbox_cloud, cloud, { platform: PLATFORM, fs: FS, timeoutMs: IO_TIMEOUT_MS }))[0]?.path ?? null; }
+    catch { inbox = null; }
+  }
+  if (inbox && samePlace(inbox, core.inboxDir())) inbox = null;   // the one this computer has already
+  let rbHere = false;
+  try { rbHere = !!RB?.here(); } catch { rbHere = false; }
+  const rekordbox = caps.rekordbox === true && !settings.rekordbox?.on && rbHere;
+  const do_all = caps.do_all === true && !!core.DO_ALL_FEATURE && !settings.do_all?.on;
+  if (!inbox && !rekordbox && !do_all) return null;
+  return { machine_name: String(md.name || ""), inbox_dir: inbox, rekordbox, do_all };
+}
+/** join/apply's `machine` {inbox_dir, rekordbox, do_all}: what was ticked of what the plan offered,
+ *  set on this computer only (the offer is worked out again: nothing else is taken) */
+async function applyMachine(want: any, machines: { id: string; data: S.MachineData }[]): Promise<void> {
+  if (!isObj(want) || !(want.inbox_dir === true || want.rekordbox === true || want.do_all === true)) return;
+  const offer = await machineOffer(machines, await cloudRoots());
+  if (!offer) return;
+  await ENQUEUE(async () => {
+    if (want.inbox_dir === true && offer.inbox_dir) await core.setSettings({ inbox_dir: offer.inbox_dir });
+    if (want.do_all === true && offer.do_all) await core.setSettings({ do_all: { on: true } });
+  });
+  if (want.rekordbox === true && offer.rekordbox && RB) await ENQUEUE(() => Promise.resolve(RB!.set(true)));
 }
 
 /** how many differences the first merge would ask about (every difference without a base) */
@@ -1535,7 +1635,7 @@ async function mapRoot(uid: string, dir: string, shared: Set<string>): Promise<v
   });
 }
 
-/** POST /api/sync/join/apply {folder, roots, files, scope, private_links, bulk} */
+/** POST /api/sync/join/apply {folder, roots, files, scope, private_links, bulk, machine?} */
 export async function joinApply(data: any): Promise<Record<string, unknown>> {
   const me = assertCanStart();
   const j = await joinContext(data?.folder);
@@ -1547,6 +1647,7 @@ export async function joinApply(data: any): Promise<Record<string, unknown>> {
     if (typeof p !== "string" || !path.isAbsolute(p)) throw fail("folder_not_found", 400, { dir: String(p) });
     await mapRoot(uid, p, shared);
   }
+  await applyMachine(data?.machine, j.machines);
   clearMemory();
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
   const files: Record<string, unknown> = isObj(data?.files) ? data.files : {};
@@ -1606,8 +1707,8 @@ export function conflicts(): { items: Record<string, unknown>[] } {
   const chosen = chosenIds();
   const me = machineInfo();
   return { items: QUEUE.items.filter((i) => !chosen.has(i.id)).map((i) => ({
-    id: i.id, doc: i.doc, key: i.key, kind: kindOf(i.doc, i.path), label: labelOf(i.doc, i.path, i),
-    local: { value: i.in_local ? i.local : null, at: null, machine_name: me?.name ?? null, absent: !i.in_local },
+    id: i.id, doc: i.doc, key: i.key, kind: kindOf(i.doc, i.path), label: labelOf(i.doc, i.path, i), label_key: labelKeyOf(i.doc, i.path),
+    local: { value: i.in_local ? i.local : null, at: i.local_at || null, machine_name: me?.name ?? null, absent: !i.in_local },
     remote: { value: i.in_remote ? i.remote : null, at: i.remote_at || null, machine_name: machineName(i.remote_writer), absent: !i.in_remote },
     path: i.path, copy: i.src || null, found_at: i.found_at,
   })) };
@@ -1622,6 +1723,19 @@ function kindOf(doc: string, p: string[]): string {
   if (k === "moves") return "move";
   if (k === "addon") return "addon";
   return "other";
+}
+/** what the page names a record by in its own language (web/sync.js syncCfLabel): device,
+ *  move_target, setting.<id>, pref.<id>, shortcut.<id>; null: the label is a name already */
+function labelKeyOf(doc: string, p: string[]): string | null {
+  const k = D.docKind(doc), id = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+  if (k === "settings") {
+    if (p[0] === "device" && p.length === 1) return "device";
+    if (p[0] === "settings" && p.length === 2 && id.test(p[1])) return "setting." + p[1];
+    if (p[0] === "prefs" && p[1] === "keys" && p.length === 3 && id.test(p[2])) return "shortcut." + p[2];
+    if (p[0] === "prefs" && p.length === 2 && id.test(p[1])) return "pref." + p[1];
+  }
+  if (k === "collection" && p[0] === "move_target") return "move_target";
+  return null;
 }
 function labelOf(doc: string, p: string[], i: QItem): string {
   const k = D.docKind(doc);

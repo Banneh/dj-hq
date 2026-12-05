@@ -764,6 +764,14 @@ test("machine document: paths per computer, a cloud folder's place, unmapped roo
     [R3]: { path: "/Users/a/Sets", cloud: { provider: "gdrive", rel: "Sets" } },
   });
   S.validateDoc(D.machineDoc(U.newMachineUuid()), md);
+  // its own downloads folder (when chosen), with its place in a cloud drive: what a joining computer may offer to take
+  const mi = S.encodeMachine(A.st, { name: "Jan's Mac", platform: "darwin", app_version: "3.8.0", now: new Date(0), cloud, inbox_dir: "/Users/a/Downloads/DJ" });
+  assert.deepStrictEqual([mi.inbox_dir, mi.inbox_cloud], ["/Users/a/Downloads/DJ", { provider: "gdrive", rel: "Downloads/DJ" }]);
+  assert.ok(!("inbox_cloud" in S.encodeMachine(A.st, { name: "x", platform: "darwin", app_version: "3.8.0", inbox_dir: "/Volumes/USB/dl" })));
+  S.validateDoc(D.machineDoc(U.newMachineUuid()), mi);
+  const id = D.machineDoc(U.newMachineUuid());
+  for (const bad of [{ inbox_dir: 5 }, { inbox_dir: "" }, { inbox_dir: "/a\0b" }, { inbox_cloud: { provider: "gdrive", rel: "../x" } }, { inbox_cloud: { provider: "G D", rel: "x" } }])
+    assert.throws(() => S.validateDoc(id, { ...mi, ...bad }), (e) => e.code === "sync_invalid", JSON.stringify(bad));
 });
 test("machine document: another computer's cloud place proposes this computer's folder", async () => {
   const wf = winFs(), win = await C.candidates({ platform: "win32", home: "C:\\Users\\jan", env: winEnv, fs: wf });

@@ -79,7 +79,7 @@ function page(lang, { platform = 'darwin', doAll = false } = {}) {
   };
   const ctx = {
     document, localStorage: storage, sessionStorage: storage, console, URL,
-    navigator: { language: lang, languages: [lang], platform: 'MacIntel', userAgent: 'node' },
+    navigator: { language: lang, languages: [lang], platform: platform === 'win32' ? 'Win32' : platform === 'linux' ? 'Linux x86_64' : 'MacIntel', userAgent: 'node' },
     location: { search: '', href: 'http://127.0.0.1:1/', hostname: '127.0.0.1', reload() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: f => setTimeout(f, 0),
@@ -103,7 +103,7 @@ function page(lang, { platform = 'darwin', doAll = false } = {}) {
       json: async () => J.parse(text), text: async () => text,
     };
   };
-  for (const s of ['i18n.js', ...LANG, 'app.js', 'sync.js']) vm.runInContext(read(s), ctx, { filename: 'web/' + s });
+  for (const s of ['i18n.js', ...LANG, 'app.js', 'shortcuts.js', 'sync.js']) vm.runInContext(read(s), ctx, { filename: 'web/' + s });
   ctx.__P = P;
   vm.runInContext(`
     I18N.init(${JSON.stringify(lang)});
@@ -441,10 +441,42 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
       const tx = seen(h).text;
       assert.ok(/2 of 5 chosen/.test(tx) && /Apply 2 choices/.test(tx) && /Keep Studio PC’s/.test(tx), tx);
       assert.ok(/Settings/.test(tx) && /Tracks/.test(tx) && /Files/.test(tx), 'grouped by document');
-      assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /3 entries/.test(tx) && /dark/.test(tx) && /light/.test(tx), tx);
+      assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /3 entries/.test(tx), tx);
       // the engine's kinds (track_pin, file_cues, track_edit) tagged in words
       assert.ok(/Matched file/.test(tx) && /Cue points/.test(tx) && /Name/.test(tx) && !/track_|file_/.test(tx.replace(/\S+\.wav/g, '')), tx);
-    } else assert.ok(/Wybrano 2 z 5/.test(seen(h).text) && /Zastosuj 2 wybory/.test(seen(h).text) && /Punkty cue/.test(seen(h).text));
+      // settings in the Settings page's words (label_key), never the engine's internal names
+      assert.ok(/Appearance/.test(tx) && /Dark/.test(tx) && /Light/.test(tx) && /Key format in tags/.test(tx) && /Camelot \(8A\)/.test(tx) && /Open Key \(1m\)/.test(tx), tx);
+      assert.ok(!/>key_format</.test(h) && !/>theme</.test(h), 'no internal name as a label');
+    } else {
+      const tx = seen(h).text;
+      assert.ok(/Wybrano 2 z 5/.test(tx) && /Zastosuj 2 wybory/.test(tx) && /Punkty cue/.test(tx));
+      assert.ok(/Wygląd/.test(tx) && /Format klucza w tagach/.test(tx) && !/key_format/.test(tx), tx);
+    }
+  }
+});
+test('the differences: a shortcut as its keys (none: the default key), a setting deleted is the default, pad colours, unknown names as they are', () => {
+  for (const lang of ['en', 'pl']) {
+    const P = page(lang, { platform: 'win32' });
+    const item = (o) => P.run(`syncCfItemHtml({ picks: {} }, ${JSON.stringify(Object.assign({ id: 'x', doc: 'shared/settings', kind: 'shortcut' }, o))}, 0)`);
+    let h = item({ key: '["prefs","keys","cue.loop"]', label: 'keys.cue.loop', label_key: 'shortcut.cue.loop',
+                   local: { value: 'Mod+Shift+KeyL', machine_name: 'Here' }, remote: { value: null, absent: true, machine_name: 'Studio PC' } });
+    checkHtml(h, 'shortcut difference', lang);
+    let tx = seen(h).text;
+    assert.ok(/<kbd>Ctrl<\/kbd>/.test(h) && /<kbd>Shift<\/kbd>/.test(h), 'Mod is Ctrl on Windows: ' + h);
+    assert.ok(new RegExp(P.run(`t('sync.cf.defaultKey')`).replace(/[()]/g, '\\$&')).test(tx), 'the other side: the default key');
+    assert.ok(!/keys\.cue\.loop/.test(tx) && tx.includes(P.run(`kbLabel('cue.loop')`)), tx);
+    h = item({ key: '["settings","cue_colors"]', kind: 'setting', label: 'cue_colors', label_key: 'setting.cue_colors',
+               local: { value: ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#ffffff', '#000000'] },
+               remote: { value: ['#ff0000', 'red;background:url(x)', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#ffffff', '#000000'] } });
+    checkHtml(h, 'colours difference', lang);
+    assert.strictEqual((h.match(/style="background:#/g) || []).length, 8, 'only the side that is all colours gets swatches');
+    assert.ok(!/url\(x\)"/.test(h), 'nothing from the folder in a style');
+    h = item({ key: '["settings","refresh_min"]', kind: 'setting', label: 'refresh_min', label_key: 'setting.refresh_min',
+               local: { value: 15 }, remote: { value: null, absent: true } });
+    tx = seen(h).text;
+    assert.ok(tx.includes(P.run(`t('sync.label.setting.refresh_min')`)) && tx.includes(P.run(`t('sync.cf.defaultValue')`)), tx);
+    h = item({ key: '["settings","a_newer_one"]', kind: 'setting', label: 'a_newer_one', label_key: 'setting.a_newer_one', local: { value: 3 }, remote: { value: 4 } });
+    assert.ok(/a_newer_one/.test(seen(h).text), 'a setting this page has no words for: the engine\'s label');
   }
 });
 /** the mock's differences, in the page's realm */

@@ -169,6 +169,8 @@ I18N.add('en', 'sync', {
     entries: { one: '{n} entry', other: '{n} entries' },
     byHand: '(matched by hand)',
     noFile: 'no file',
+    defaultKey: '(the default)',
+    defaultValue: 'the default',
     done: { one: '{n} difference settled', other: '{n} differences settled' },
     doneLeft: { one: '{n} difference settled, {left} left for later', other: '{n} differences settled, {left} left for later' },
   },
@@ -181,6 +183,19 @@ I18N.add('en', 'sync', {
     cues: 'Cue points', grid: 'Beat grid', setting: 'Setting', pref: 'Setting', device: 'Player model', url: 'Playlist link',
     seen_mark: 'What is new', target: 'Folder for new tracks', move_target: 'Folder for new tracks', label: 'Folder name', pos: 'Playlist order',
     shortcut: 'Keyboard shortcut', playlist: 'Playlist', snapshot: 'Playlist tracks', move: 'Moved file',
+  },
+  // a setting's name in a difference (the engine's label_key)
+  label: {
+    device: 'Player model',
+    move_target: 'Folder for new tracks',
+    setting: {
+      auto_move: 'Move exact matches in by themselves', refresh_min: 'Refresh interval', like_on_add: 'Also like tracks you add',
+      sc_open: 'Open SoundCloud links', aiff_auto: 'Convert new WAV files to AIFF', convert_rules: 'File conversion rules',
+      originals: 'Originals after conversion', bandcamp: 'Look tracks up on Bandcamp', bandcamp_days: 'Look on Bandcamp again',
+      key_format: 'Key format in tags', key_names: 'Note names', wave_style: 'Waveform', cue_view: 'Hot cue colours',
+      cue_colors: 'Pad colours A–H', grid_round: 'Round the tempo to whole BPM',
+    },
+    pref: { theme: 'Appearance', palette: 'Colour palette', lang: 'Language', updateEvery: 'Check for updates' },
   },
 
   // the set-up and join dialogs

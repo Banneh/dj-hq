@@ -616,8 +616,11 @@ export interface MachineData {
   name: string; platform: string; app_version: string; last_seen: string;
   /** every music folder the shared collection names: where it is here, or null (not here) */
   roots: Record<string, { path: string; subfolders?: boolean; cloud?: CloudRef } | null>;
+  /** its own downloads folder, when the user chose one (and its place in a cloud drive): what a
+   *  joining computer may offer to take (sync.joinPlan's `machine`), never merged */
   inbox_dir?: string;
-  /** what this computer has, for display only */
+  inbox_cloud?: CloudRef;
+  /** what this computer has: shown, and what a joining computer offers to take as well */
   capabilities: Record<string, boolean>;
 }
 /** machines/<id> for this computer: `known` = the root uids of the shared collection (the ones
@@ -631,9 +634,10 @@ export function encodeMachine(st: AppState, m: { name: string; platform: string;
     const ref = m.cloud ? cloudRef(r.path, m.cloud, m.platform) : null;
     roots[r.uid] = { path: r.path, ...(r.subfolders ? { subfolders: true } : {}), ...(ref ? { cloud: ref } : {}) };
   }
+  const inboxRef = m.inbox_dir && m.cloud ? cloudRef(m.inbox_dir, m.cloud, m.platform) : null;
   return { name: String(m.name || "").slice(0, 255), platform: m.platform, app_version: m.app_version,
            last_seen: (m.now || new Date()).toISOString(), roots,
-           ...(m.inbox_dir ? { inbox_dir: m.inbox_dir } : {}), capabilities: { ...(m.capabilities || {}) } };
+           ...(m.inbox_dir ? { inbox_dir: m.inbox_dir, ...(inboxRef ? { inbox_cloud: inboxRef } : {}) } : {}), capabilities: { ...(m.capabilities || {}) } };
 }
 /** Where a root another computer has could be on this one: for every machine document that
  *  places the root in a cloud drive, the folders at that place in this computer's cloud
@@ -1146,16 +1150,22 @@ export function validateDoc(doc: string, data: unknown): void {
           if (!isUid(u)) throw bad("roots." + u);
           if (r === null) continue;
           if (!isObj(r) || !isStr(r.path) || r.path.length > 4096 || r.path.includes("\0")) throw bad("roots." + u);
-          if (r.cloud !== undefined && (!isObj(r.cloud) || !isStr(r.cloud.provider) || !/^[a-z-]{1,32}$/.test(r.cloud.provider)
-              || !isStr(r.cloud.rel) || (r.cloud.rel !== "" && (!relKeyOk(r.cloud.rel) || r.cloud.rel.includes("\\"))))) throw bad("roots." + u + ".cloud");
+          if (r.cloud !== undefined && !cloudRefOk(r.cloud)) throw bad("roots." + u + ".cloud");
         }
       }
+      if (d.inbox_dir !== undefined && (!isStr(d.inbox_dir) || !d.inbox_dir || d.inbox_dir.length > 4096 || d.inbox_dir.includes("\0"))) throw bad("inbox_dir");
+      if (d.inbox_cloud !== undefined && !cloudRefOk(d.inbox_cloud)) throw bad("inbox_cloud");
       if (d.capabilities !== undefined && (!isObj(d.capabilities) || !Object.values(d.capabilities).every((x) => typeof x === "boolean"))) throw bad("capabilities");
     }
   } catch (e: any) {
     if (e?.code === "config_invalid") throw bad(String(e?.vars?.what || "data"));
     throw e;
   }
+}
+/** a place in a cloud drive as a machine document gives it: {provider, rel} (rel "" = the drive's top) */
+function cloudRefOk(c: any): boolean {
+  return isObj(c) && isStr(c.provider) && /^[a-z-]{1,32}$/.test(c.provider)
+    && isStr(c.rel) && (c.rel === "" || (relKeyOk(c.rel) && !c.rel.includes("\\")));
 }
 /** one cue as core.cleanCues keeps it (checked, not rebuilt: the document's value is applied as it is) */
 function cueOk(c: any): boolean {
