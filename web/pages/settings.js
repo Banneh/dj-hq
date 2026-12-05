@@ -188,9 +188,9 @@ PAGES.settings = {
       ${group('files', aiff, backups)}
       ${group('analysis', keys, cueCard)}
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
-      ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', config, about, accessCard)}</div></div>`;
+      ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
@@ -391,7 +391,7 @@ function stCollectionCard() {
   const coll = DATA.collection || { roots: [] };
   // one row per folder: path · Include subfolders · ×
   const rootRows = coll.roots.map(r => `<div class="st-path-row st-root-row">
-       <div class="path" title="${esc(r.path)}">${icon('folder')}<span>${esc(shortPath(r.path))}</span></div>
+       <div class="path" title="${esc(r.path)}">${icon('folder')}<span>${esc(shortPath(r.path))}</span>${typeof syncRootTags === 'function' ? syncRootTags(r) : ''}</div>
        <label class="st-switch st-switch-sm" title="${esc(t('settings.coll.subHint'))}">
          <input type="checkbox" ${r.subfolders ? 'checked' : ''} onchange="stRootSub('${esc(r.id)}', this)">
          <span class="st-track" aria-hidden="true"></span>
@@ -406,6 +406,7 @@ function stCollectionCard() {
   const destSrc = dest.src === 'last' || dest.src === 'first' ? ` <span class="faint st-src">${esc(t('settings.coll.src.' + dest.src))}</span>` : '';
   return stCard('folder', 'green', esc(t('settings.coll.title')), th('settings.coll.text'),
     `${rootRows || `<p class="faint">${th('settings.coll.none')}</p>`}
+     ${typeof syncCollHtml === 'function' ? syncCollHtml() : ''}
      <div class="fieldrow st-inboxrow">
        <input class="input" id="st-root" placeholder="${esc(t('settings.coll.addPh'))}" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')stAddRoot()">
        ${DATA.can_pick ? `<button class="btn" onclick="stBrowseRoot()">${icon('folder')}${esc(t('common.browse'))}</button>` : ''}

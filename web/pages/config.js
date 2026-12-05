@@ -419,6 +419,7 @@ function cfSetMachine(on) { const R = CFG.imp; if (R) { R.machine = !!on; cfPain
 async function cfApply() {
   const R = CFG.imp; if (!R || R.busy || !cfCanApply(R)) return;
   R.busy = true; R.err = ''; cfPaint();
+  if (typeof syncRebase === 'function') syncRebase();   // the state replaced now is no news from another computer (sync.js)
   try {
     const view = await api('/api/config/import/apply', R.sum.v2 ? {
       plan: R.sum.plan,
@@ -433,6 +434,7 @@ async function cfApply() {
       no_files: Object.keys(R.noFiles).filter(k => R.noFiles[k]).map(Number),
       machine: !!R.machine,
     });
+    if (typeof syncRebase === 'function') syncRebase();
     if (CFG.imp !== R) {   // the dialog was closed meanwhile: the import still happened
       delete view.import_report; DATA = view; cfAfterImport();
       return toast(t('config.imDone'));

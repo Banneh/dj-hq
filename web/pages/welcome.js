@@ -107,6 +107,7 @@ PAGES.welcome = {
         <div class="wl-or"><span>${esc(t('welcome.or'))}</span></div>
         <button type="button" class="btn btn-block wl-tour" onclick="startTour()">${icon('sparkles')}${esc(t('welcome.tour'))}</button>
         ${typeof cfWelcomeLink === 'function' ? cfWelcomeLink() : ''}
+        ${typeof syncWelcomeLink === 'function' ? syncWelcomeLink() : ''}
       </form>
       <p class="wl-more">${th('welcome.addMore')}</p>
       <p class="wl-privacy">${icon('lock')}${th('welcome.privacy')}</p>

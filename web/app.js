@@ -166,6 +166,14 @@ async function api(path, body) {
       const err = new Error(j.error);
       if (j.code) err.code = j.code;
       if (j.vars) err.vars = j.vars;
+      // the sync's answers are {error: "<code>", …details} (sync.js): the code, and the details as its vars
+      if (!j.code && /^[a-z][a-z0-9_]*$/.test(j.error)) {
+        err.code = j.error;
+        if (!j.vars) { const { error, ...rest } = j; err.vars = rest; }
+      }
+      err.status = r.status;
+      // 423: another computer is changing files in that music folder (the message names it)
+      if (err.code === 'sync_locked' && typeof syncLocked === 'function') syncLocked(err);
       throw err;
     }
     if (j.reavailable && j.reavailable.length) {
@@ -986,7 +994,8 @@ function safetyNotesHtml() {
       // the folder is gone (not an unplugged drive): its row in Settings is where it can be fixed
       + (folderGone(a) ? `<button class="btn btn-sm" onclick="go('settings')" title="${esc(t('app.safety.folderMovedHint'))}">${icon('folder')}${esc(t('app.safety.folderMoved'))}</button>` : ''), 'amber', 'alert');
   }
-  return out ? `<div class="safety-notes">${out}</div>` : '';
+  // sync between computers (sync.js): its notes have a box of their own, updated in place by its poll
+  return (out ? `<div class="safety-notes">${out}</div>` : '') + (typeof syncNotesHtml === 'function' ? syncNotesHtml() : '');
 }
 
 /** a collection folder that is gone (deleted, renamed, moved), not merely away (an unplugged drive,
@@ -1364,6 +1373,7 @@ async function boot() {
     DATA = await api('/api/state');
     if (PREFS.setupPending && (DATA.libraries || []).length && typeof SETUP !== 'undefined') SETUP = true;   // quit in the middle of "Before we start"
     render();
+    if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
     if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
     if (APP.sc && typeof dcPoll === 'function') dcPoll();
     if (typeof daBoot === 'function') daBoot();   // a Do everything run that is going (or was cut off) shows on its button
