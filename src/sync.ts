@@ -1,0 +1,1540 @@
+/** The cloud-folder sync, start to end: the orchestrator over the core (syncdir / syncdocs /
+ *  syncmerge / cloudroots, docs/cloud-sync-core.md) and the /api/sync/* routes' work
+ *  (docs/cloud-sync-api.md).
+ *
+ *  One round (runRound), never two at once:
+ *    A. read (async, time-limited, outside the request queue): the folder's state and manifest,
+ *       the listing, every document in this computer's scope, the machine documents, the
+ *       conflict copies a cloud client made;
+ *    B. merge and apply (one synchronous block inside the server's queue, so no request ever
+ *       sees half of it and no file operation runs meanwhile): per document in docIds order,
+ *       three-way merge with the base this computer kept (picked by the document's lineage:
+ *       envelope `parents`, so a write two computers made at once is never lost), apply what
+ *       changed into a copy of the state, then one core.replaceState (after a before-sync
+ *       backup) and one preferences patch. Deferred while a tag run, "Do everything" or a
+ *       blocked store is on;
+ *    C. write (async): every document that has something new, atomically and read back; the
+ *       base, carry and history of a document are kept only after its write checked out; the
+ *       conflict copies that merged clean go to <data dir>/sync-conflicts/; this computer's
+ *       machine document (presence).
+ *  Triggers: start, a save (debounced 5 s, at most 60 s), "Sync now", the window's focus, a
+ *  stat poll of the folder (45 s) and fs.watch as a hint; a bounded flush when the app quits.
+ *
+ *  Never: a document that isn't here yet (missing, still downloading, cut off) read as deleted;
+ *  a folder whose manifest went missing set up again; a conflict settled without the user
+ *  (except the kinds syncdocs.autoResolve settles); djhq.db or a path of another computer
+ *  written to the shared documents.
+ *
+ *  Kept per computer: <data dir>/sync-base/ (config.json, one file per document with its base,
+ *  lineage and carry, aliases.json, moves.json) and <data dir>/sync-conflicts/ (queue.json, the
+ *  conflict copies taken out of the folder). */
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as crypto from "crypto";
+import * as core from "./core";
+import type { AppState } from "./core";
+import * as store from "./store";
+import * as D from "./syncdir";
+import * as S from "./syncdocs";
+import * as C from "./cloudroots";
+import { canonical } from "./syncmerge";
+import type { Conflict, FlatKey, Resolution } from "./syncmerge";
+import { isUid, isMachineId } from "./uid";
+import * as addonStore from "./syncaddon";
+
+// ---------------- knobs ----------------
+
+/** a packaged app never reads the test knobs below (DJHQ_SYNC_*, DJHQ_CLOUD_ROOTS) */
+let PACKAGED = __dirname.includes("app.asar");
+const knob = (name: string, dflt: number): number => {
+  if (PACKAGED) return dflt;
+  const v = Number(process.env[name]);
+  return process.env[name] !== undefined && Number.isFinite(v) && v >= 0 ? v : dflt;
+};
+let DEBOUNCE_MS = 5000, MAX_WAIT_MS = 60000, POLL_MS = 45000, IO_TIMEOUT_MS = 10000, GRACE_MS = 15 * 60000,
+  COPY_GRACE_MS = 60 * 60000, BACKUP_EVERY_MS = 6 * 3600000, LIST_TTL_MS = 30000, WATCH_MS = 1500;
+function readKnobs(): void {
+  DEBOUNCE_MS = knob("DJHQ_SYNC_DEBOUNCE_MS", 5000);
+  MAX_WAIT_MS = knob("DJHQ_SYNC_MAX_WAIT_MS", 60000);
+  POLL_MS = knob("DJHQ_SYNC_POLL_MS", 45000);
+  IO_TIMEOUT_MS = knob("DJHQ_SYNC_TIMEOUT_MS", 10000);
+  GRACE_MS = knob("DJHQ_SYNC_GRACE_MS", 15 * 60000);
+  COPY_GRACE_MS = knob("DJHQ_SYNC_COPY_GRACE_MS", 60 * 60000);
+  BACKUP_EVERY_MS = knob("DJHQ_SYNC_BACKUP_EVERY_MS", 6 * 3600000);
+  LIST_TTL_MS = knob("DJHQ_SYNC_LIST_TTL_MS", 30000);
+  WATCH_MS = knob("DJHQ_SYNC_WATCH_MS", 1500);
+}
+const BACKUP_KEEP = 5;
+/** versions per document whose base is kept (the lineage a later version may name) */
+const HIST_MAX = 4;
+const MOVES_KEEP = 500, MOVES_DAYS = 30;
+const APP_VERSION: string = (() => { try { return require("../package.json").version || "0"; } catch { return "0"; } })();
+const PLATFORM = process.platform;
+
+// ---------------- types ----------------
+
+export type SyncStateName = "off" | "synced" | "syncing" | "waiting_drive" | "not_downloaded" | "paused_update" | "read_only" | "conflicts" | "error";
+export interface Scope { settings: boolean; playlists: boolean; files: boolean; }
+type Links = "unset" | "accepted" | "declined";
+type Bulk = "keep_local" | "keep_remote" | "ask";
+interface Config {
+  v: 1;
+  enabled: boolean;
+  /** the sync folder ("…/DJ HQ Sync") */
+  dir: string;
+  profile_id: string;
+  scope: Scope;
+  private_links: Links;
+  /** a round went through once with this profile: a missing manifest is never set up again */
+  synced_before: boolean;
+  machine_id: string;
+  /** the user's one answer for the first merge after joining (documents without a base) */
+  bulk: Bulk | null;
+  enabled_at: string;
+  last_sync: string | null;
+  last_backup: number;
+}
+interface HistEntry { sha: string; base: Record<string, unknown>; }
+/** what this computer keeps per document */
+interface DocMem {
+  /** newest first: hist[0].base is the merge base; each entry is the base that goes with one
+   *  version of the folder (by sha256), for a later version that names it in its lineage */
+  hist: HistEntry[];
+  carry: [FlatKey, string][];
+  /** missing or unreadable since (ms): "not here yet" for GRACE_MS, then the base stands in */
+  trouble_since: number | null;
+}
+interface QItem {
+  id: string; doc: string; key: FlatKey; path: string[];
+  /** "" for the folder's document, else the conflict copy's file */
+  src: string;
+  base: unknown; local: unknown; remote: unknown; in_base: boolean; in_local: boolean; in_remote: boolean;
+  sigs: { local: string; remote: string };
+  remote_at: string; remote_writer: string; found_at: string;
+}
+interface QRes { doc: string; key: FlatKey; src: string; pick: "local" | "remote"; local: string; remote: string; at: string; }
+interface Queue { v: 1; items: QItem[]; resolutions: QRes[]; }
+interface MovesData { m: Record<string, { from: string; to: string; at: number; machine: string }>; }
+export interface RemoteMove { from: string; to: string; from_path: string | null; to_path: string | null; at: number; machine: string; }
+export interface StatusHooks {
+  /** the leases the music side holds or sees (status.locks) */
+  locks?: () => unknown[];
+  /** online-only files per root uid (status.cloud_only) */
+  cloudOnly?: () => Record<string, number>;
+}
+export interface InitOptions {
+  dataDir: string;
+  packaged?: boolean;
+  /** the server's request queue: the apply step runs in it */
+  enqueue?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** "Do everything" is working on the files (the apply waits) */
+  busy?: () => boolean;
+}
+
+// ---------------- module state ----------------
+
+let DATA = "";
+let CFG: Config | null = null;
+const MEM = new Map<string, DocMem>();
+let QUEUE: Queue = { v: 1, items: [], resolutions: [] };
+let ALIASES = new S.Aliases(PLATFORM);
+let MOVES: MovesData = { m: {} };
+let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
+let EXT_BUSY: () => boolean = () => false;
+let HOOKS: StatusHooks = {};
+const MOVE_LISTENERS = new Set<(m: RemoteMove[]) => void>();
+
+let STATE_NAME: SyncStateName = "off";
+let ERROR: string | null = null;
+let DETAIL: string | null = null;
+let RUNNING: Promise<void> | null = null;
+let AGAIN = false;
+let DIRTY_AT = 0;
+let LAST_LOCAL_SIG = "";
+let LAST_ROUND_AT = 0;
+let DATA_GEN = 0;
+let DATA_CHANGED_AT: string | null = null;
+let MACHINES = new Map<string, { data: S.MachineData; env: D.Envelope }>();
+let REMOTE_COLL: Record<string, any> | null = null;
+let DORMANT_FILES = 0;
+let CLOUD: C.CloudRoot[] = [];
+let CLOUD_AT = 0;
+let FOLDER_SIG = "";
+let MACHINE_WRITTEN = "";
+let PRESENCE_DUE = true;
+let APPLYING = false;
+let RETRIES = 0;
+let READ_ONLY = false;
+let WAITING_DOCS: string[] = [];
+const COPY_SEEN = new Map<string, number>();
+const RECENT: { at: string; what: string }[] = [];
+let PUSH_TIMER: NodeJS.Timeout | null = null;
+let POLL_TIMER: NodeJS.Timeout | null = null;
+let PULL_TIMER: NodeJS.Timeout | null = null;
+let WATCHER: fs.FSWatcher | null = null;
+let TEMPS_AT = 0;
+
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+const clone = <T>(v: T): T => v === undefined ? v : structuredClone(v);
+const nowIso = () => new Date().toISOString();
+function note(what: string): void {
+  RECENT.unshift({ at: nowIso(), what });
+  RECENT.length = Math.min(RECENT.length, 40);
+  if (!PACKAGED && process.env.DJHQ_SYNC_LOG) console.log("[sync] " + what);
+}
+/** an error with a stable code (web/lang/*\/err.js), the HTTP status its route answers with */
+function fail(code: string, status = 500, vars?: Record<string, unknown>, text?: string): Error {
+  const e: any = core.appError(code, text || code, vars);
+  e.status = status;
+  return e;
+}
+/** A file operation refused because another computer holds the folder's lease: the routes
+ *  answer 423 {error: "sync_locked", machine_name, op, since} (for the music side's leases). */
+export function lockedError(l: { machine_name: string; op: string; since: string }): Error {
+  const e: any = fail("sync_locked", 423, { machine_name: l.machine_name, op: l.op, since: l.since });
+  e.body = { machine_name: l.machine_name, op: l.op, since: l.since };
+  return e;
+}
+
+// ---------------- files of this computer ----------------
+
+const baseDir = () => path.join(DATA, "sync-base");
+const confFile = () => path.join(baseDir(), "config.json");
+const docsDir = () => path.join(baseDir(), "docs");
+const docMemFile = (doc: string) => path.join(docsDir(), doc.replace(/\//g, "~") + ".json");
+const aliasesFile = () => path.join(baseDir(), "aliases.json");
+const movesFile = () => path.join(baseDir(), "moves.json");
+const conflictsDir = () => path.join(DATA, "sync-conflicts");
+const queueFile = () => path.join(conflictsDir(), "queue.json");
+
+function readJson(p: string): any { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } }
+function writeJson(p: string, v: unknown): void {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  core.writeFileAtomic(p, JSON.stringify(v));
+}
+function saveConfig(): void { if (CFG) writeJson(confFile(), CFG); }
+function loadConfig(): Config | null {
+  const j = readJson(confFile());
+  if (!isObj(j) || j.v !== 1 || typeof j.dir !== "string" || typeof j.profile_id !== "string") return null;
+  return { v: 1, enabled: !!j.enabled, dir: j.dir, profile_id: j.profile_id, scope: normScope(j.scope), private_links: normLinks(j.private_links),
+           synced_before: !!j.synced_before, machine_id: String(j.machine_id || ""), bulk: normBulk(j.bulk, null),
+           enabled_at: String(j.enabled_at || ""), last_sync: typeof j.last_sync === "string" ? j.last_sync : null, last_backup: Number(j.last_backup) || 0 };
+}
+function memOf(doc: string): DocMem {
+  let m = MEM.get(doc);
+  if (!m) {
+    const j = readJson(docMemFile(doc));
+    m = isObj(j) && Array.isArray(j.hist)
+      ? { hist: j.hist.filter((h: any) => isObj(h) && typeof h.sha === "string" && isObj(h.base)).slice(0, HIST_MAX),
+          carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null }
+      : { hist: [], carry: [], trouble_since: null };
+    MEM.set(doc, m);
+  }
+  return m;
+}
+function saveMem(doc: string): void { const m = MEM.get(doc); if (m) writeJson(docMemFile(doc), m); }
+function saveQueue(): void { writeJson(queueFile(), QUEUE); }
+function saveAliases(): void { writeJson(aliasesFile(), ALIASES.toJSON()); }
+function saveMoves(): void { writeJson(movesFile(), MOVES); }
+/** forget everything synced (another profile, sync switched off): the next merge starts anew */
+function clearMemory(): void {
+  MEM.clear();
+  try { fs.rmSync(docsDir(), { recursive: true, force: true }); } catch { /* gone */ }
+  QUEUE = { v: 1, items: [], resolutions: [] };
+  try { fs.rmSync(queueFile(), { force: true }); } catch { /* gone */ }
+  MOVES = { m: {} };
+  try { fs.rmSync(movesFile(), { force: true }); } catch { /* gone */ }
+  MACHINES = new Map(); REMOTE_COLL = null; DORMANT_FILES = 0; FOLDER_SIG = ""; MACHINE_WRITTEN = ""; LAST_LOCAL_SIG = "";
+  WAITING_DOCS = []; COPY_SEEN.clear();
+}
+
+const normScope = (s: unknown): Scope => {
+  const o: any = isObj(s) ? s : {};
+  return { settings: o.settings !== false, playlists: o.playlists !== false, files: o.files !== false };
+};
+const normLinks = (v: unknown): Links => v === "accepted" || v === "declined" ? v : "unset";
+const normBulk = (v: unknown, dflt: Bulk | null): Bulk | null => v === "keep_local" || v === "keep_remote" || v === "ask" ? v : dflt;
+
+// ---------------- the folder's file system (and the tests' hook) ----------------
+
+/** Tests only (never packaged): DJHQ_SYNC_TEST_HANG_FILE names a file holding a regular
+ *  expression; a read of a sync-folder file whose path matches never ends (a placeholder the
+ *  cloud client never downloads). Re-read on every call, so a test switches it on and off. */
+function folderFs(): D.SyncFs {
+  const hangFile = PACKAGED ? "" : process.env.DJHQ_SYNC_TEST_HANG_FILE || "";
+  if (!hangFile) return D.nodeSyncFs;
+  const hangs = (p: string) => {
+    try { const re = fs.readFileSync(hangFile, "utf8").trim(); return !!re && new RegExp(re).test(p.replace(/\\/g, "/")); } catch { return false; }
+  };
+  return {
+    ...D.nodeSyncFs,
+    readFile: (p, o) => hangs(p)
+      ? new Promise<Buffer>((_, rej) => o?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { code: "ABORT_ERR" }))))
+      : D.nodeSyncFs.readFile(p, o),
+  };
+}
+let FS: D.SyncFs = D.nodeSyncFs;
+const io = (): D.IoOptions => ({ fs: FS, timeoutMs: IO_TIMEOUT_MS });
+async function exists(p: string): Promise<boolean> {
+  try {
+    await Promise.race([FS.stat(p), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), IO_TIMEOUT_MS).unref())]);
+    return true;
+  } catch { return false; }
+}
+
+// ---------------- this computer ----------------
+
+function hostName(): string {
+  const t = PACKAGED ? "" : process.env.DJHQ_SYNC_MACHINE_NAME;
+  if (t) return t.slice(0, 64);
+  const h = os.hostname() || "";
+  return (h.split(".")[0] || h || "computer").slice(0, 64);
+}
+/** this computer as the sync folder knows it (null while the database can't say: blocked) */
+export function machineInfo(): { id: string; name: string; platform: string } | null {
+  try { const m = store.machineInfo(); return { id: m.id, name: hostName(), platform: PLATFORM }; } catch { return null; }
+}
+/** the data folder was copied, or the computer renamed: is this another computer? (asked once) */
+function newComputerPending(): boolean {
+  try { return !!store.machineInfo().changed; } catch { return false; }
+}
+const myId = (): string => machineInfo()?.id || "";
+const keysV2Capable = () => typeof (core as any).migrateKeyPrefs === "function";
+function keysLocal(prefs: Record<string, unknown>): number | null {
+  const f = S.keysFormat(prefs.keys);
+  if (f !== null) return f;
+  const empty = !isObj(prefs.keys) || !Object.keys(prefs.keys).length;
+  return empty && keysV2Capable() ? S.KEYS_FORMAT : null;
+}
+const writerPlatform = (id: string): string | null =>
+  MACHINES.get(id)?.data.platform || (id && id === myId() ? PLATFORM : null);
+const machineName = (id: string): string | null => id === myId() ? hostName() : MACHINES.get(id)?.data.name || null;
+
+/** the folder that holds the documents for what the user picked: a cloud folder gets
+ *  "DJ HQ Sync" inside it; the sync folder itself (by name, or by its manifest) is taken as is */
+async function syncDirOf(folder: unknown): Promise<string> {
+  let f = String(folder ?? "").trim();
+  if (!f) throw fail("sync_folder_none", 400);
+  if (/^~(?=$|[\\/])/.test(f)) f = os.homedir() + f.slice(1);
+  if (!path.isAbsolute(f)) throw fail("sync_folder_none", 400);
+  f = path.resolve(f);
+  if (path.basename(f).toLowerCase() === D.SYNC_DIR_NAME.toLowerCase()) return f;
+  if (await exists(path.join(f, D.MANIFEST_FILE))) return f;
+  return path.join(f, D.SYNC_DIR_NAME);
+}
+async function cloudRoots(force = false): Promise<C.CloudRoot[]> {
+  if (force || !CLOUD_AT || Date.now() - CLOUD_AT > 10 * 60000) {
+    try { CLOUD = await C.candidates({ packaged: PACKAGED }); } catch { /* keep the last */ }
+    CLOUD_AT = Date.now();
+  }
+  return CLOUD;
+}
+
+// ---------------- the state copy the merge works on ----------------
+
+/** the parts of the state a sync can change (syncdocs.applyDoc); the rest is shared, not copied */
+const TOUCHED = ["device", "settings", "collection", "libraries", "active", "assigned", "by_hand", "rejected", "match_ok",
+  "overrides", "edits", "na", "dl_dead", "bandcamp", "sc_card", "found", "no_sc", "cues", "grids"] as const;
+function stateCopy(): AppState {
+  const live: any = core.STATE, st: any = { ...live };
+  for (const k of TOUCHED) if (live[k] !== undefined) st[k] = clone(live[k]);
+  return st as AppState;
+}
+const touchedSig = (st: any): string => JSON.stringify(TOUCHED.map((k) => st[k] ?? null));
+const prefsSig = (p: Record<string, unknown>): string => canonical([...S.SHARED_PREFS.map((k) => p[k] ?? null), p.keys ?? null]);
+
+/** the audio files under a root, from a short-lived cache (the resolver lists every root) */
+const LISTINGS = new Map<string, { at: number; keys: string[] }>();
+function listing(r: S.LocalRoot): string[] {
+  const hit = LISTINGS.get(r.path);
+  if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.keys;
+  const keys = core.listAudioKeys(r.path, true);
+  LISTINGS.set(r.path, { at: Date.now(), keys });
+  return keys;
+}
+const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+
+/** what this computer has to say per document now (for "did anything change since") */
+function localSig(): string {
+  if (!CFG) return "";
+  const st = core.STATE, prefs = core.getPrefs();
+  const enc = S.encodeAll(st, prefs, codecCtx(st), basesMap());
+  const parts: unknown[] = [...enc.docs.entries()].filter(([d]) => inScope(d)), extra: unknown[] = [];
+  if (CFG.scope.files) extra.push(MOVES);
+  if (CFG.scope.settings) for (const a of addonStore.stores()) extra.push([a.sid, a.get()]);
+  return crypto.createHash("sha256").update(canonical([parts, extra, CFG.private_links])).digest("hex");
+}
+const codecCtx = (st: AppState): S.CodecCtx => ({ platform: PLATFORM, roots: S.localRoots(st), aliases: ALIASES,
+  includePrivateLinks: CFG?.private_links === "accepted", info: S.infoFromCache(st) });
+function basesMap(): Map<string, unknown> {
+  const m = new Map<string, unknown>();
+  for (const d of [D.DOC.collection, D.DOC.tracks, D.DOC.files]) { const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
+  for (const l of core.STATE.libraries || []) if (isUid(l.uid)) { const d = D.playlistDoc(l.uid!); const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
+  return m;
+}
+function inScope(doc: string): boolean {
+  if (!CFG) return false;
+  const k = D.docKind(doc);
+  if (k === "settings" || k === "addon") return CFG.scope.settings;
+  if (k === "collection" || k === "playlist" || k === "tracks") return CFG.scope.playlists;
+  if (k === "files" || k === "moves") return CFG.scope.files;
+  return false;
+}
+
+// ---------------- the base (lineage) ----------------
+
+/** the queued conflicts of a document put back at their base values (an older version's base
+ *  doesn't know of them: they stay conflicts until the user chooses) */
+function withQueue(doc: string, base: Record<string, unknown>): Record<string, unknown> {
+  const items = QUEUE.items.filter((i) => i.doc === doc && i.src === "");
+  if (!items.length) return base;
+  const f = S.flatDoc(doc, base);
+  for (const i of items) { if (i.in_base) f.set(i.key, i.base); else f.delete(i.key); }
+  return S.unflatten(f);
+}
+/** The base for merging a version of the folder: the newest version of its lineage (its own
+ *  sha256, then its parents) that this computer synced; undefined when none is known. */
+function lineageBase(doc: string, mem: DocMem, env: D.Envelope | null): Record<string, unknown> | undefined {
+  if (!env) return undefined;
+  for (const sha of [env.sha256, ...(env.parents || [])]) {
+    const i = mem.hist.findIndex((h) => h.sha === sha);
+    if (i === 0) return mem.hist[0].base;
+    if (i > 0) return withQueue(doc, mem.hist[i].base);
+  }
+  return undefined;
+}
+function pushHist(mem: DocMem, e: HistEntry): void {
+  mem.hist = [e, ...mem.hist.filter((h) => h.sha !== e.sha)].slice(0, HIST_MAX);
+}
+/** a version's data with this round's conflicts at their base values (what the next merge must
+ *  find again) */
+function conflictBase(doc: string, data: Record<string, unknown>, conflicts: Conflict[]): Record<string, unknown> {
+  if (!conflicts.length) return clone(data);
+  const f = S.flatDoc(doc, clone(data));
+  for (const c of conflicts) { if (c.inBase) f.set(c.key, clone(c.base)); else f.delete(c.key); }
+  return S.unflatten(f);
+}
+
+function resolutionsFor(doc: string, src: string): Map<FlatKey, Resolution> {
+  const m = new Map<FlatKey, Resolution>();
+  for (const r of QUEUE.resolutions) if (r.doc === doc && r.src === src) m.set(r.key, { pick: r.pick, local: r.local, remote: r.remote });
+  return m;
+}
+const qid = (doc: string, key: string, src: string) => crypto.createHash("sha1").update(doc + "\0" + key + "\0" + src).digest("hex").slice(0, 16);
+
+// ---------------- reading the folder ----------------
+
+interface Remote {
+  doc: string;
+  /** ok: read and valid; absent: not in the folder and never was here; base: missing or cut off
+   *  for longer than GRACE_MS (the base stands in, the document is written again); skip: not now */
+  kind: "ok" | "absent" | "base" | "skip";
+  env: D.Envelope | null;
+  data: Record<string, unknown> | null;
+  keysOk: boolean;
+  why?: string;
+}
+interface Copy { file: string; doc: string; env: D.Envelope; data: Record<string, unknown>; own: boolean; }
+
+async function readRemote(dir: string, doc: string, now: number): Promise<Remote> {
+  const mem = memOf(doc);
+  const r = await D.readDoc(dir, doc, io());
+  const skip = (why: string): Remote => ({ doc, kind: "skip", env: null, data: null, keysOk: true, why });
+  if (r.state === "ok") {
+    try { S.validateDoc(doc, r.env.data); }
+    catch (e: any) { note(`${doc} is damaged (${e?.vars?.what || "invalid"}): not merged`); return skip("sync_invalid"); }
+    mem.trouble_since = null;
+    let data = r.env.data as Record<string, unknown>, keysOk = true;
+    if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; }
+    return { doc, kind: "ok", env: r.env, data, keysOk };
+  }
+  if (r.state === "missing" && !mem.hist.length) return { doc, kind: "absent", env: null, data: null, keysOk: true };
+  if (r.state === "newer") return skip("newer");
+  if (r.state === "foreign" || r.state === "error") return skip(r.state);
+  // missing (it was here before), still downloading or cut off: not here yet, never deleted
+  if (!mem.trouble_since) mem.trouble_since = now;
+  if ((r.state === "missing" || r.state === "partial") && mem.hist.length && now - mem.trouble_since >= GRACE_MS)
+    return { doc, kind: "base", env: null, data: clone(mem.hist[0].base), keysOk: true, why: r.state };
+  return skip(r.state === "not_downloaded" ? "not_downloaded" : r.state);
+}
+
+// ---------------- one round ----------------
+
+interface Plan {
+  doc: string;
+  remote: Remote;
+  publish: Record<string, unknown> | null;
+  /** the new base (merge.base) and the folder version's own (conflicts at their base values) */
+  base: Record<string, unknown>;
+  baseR: Record<string, unknown> | null;
+  carry: [FlatKey, string][];
+  conflicts: { src: string; c: Conflict; at: string; writer: string }[];
+  settled: { src: string; key: FlatKey }[];
+  parents: string[];
+  copies: { file: string; clean: boolean }[];
+  /** set in step C */
+  written?: string;
+  failed?: string;
+}
+interface PhaseB {
+  plans: Plan[];
+  deferred: boolean;
+  applied: boolean;
+  moves: RemoteMove[];
+  addons: { sid: string; data: Record<string, unknown> }[];
+  newMoves: MovesData | null;
+}
+
+/** one sync with the folder (see the top of this file); rounds asked for while one runs make one more */
+export function runRound(reason: string): Promise<void> {
+  if (!CFG?.enabled) return Promise.resolve();
+  if (RUNNING) { AGAIN = true; return RUNNING; }
+  RUNNING = (async () => {
+    try {
+      do {
+        AGAIN = false;
+        try { await round(reason); }
+        catch (e: any) {
+          ERROR = typeof e?.code === "string" && e.code.startsWith("sync_") ? e.code : "sync_failed";
+          note(`round failed: ${e?.message || e}`);
+          if (!PACKAGED && process.env.DJHQ_SYNC_LOG) console.error(e);
+        }
+        reason = "again";
+      } while (AGAIN && CFG?.enabled);
+    } finally {
+      RUNNING = null;
+      computeState();
+    }
+  })();
+  computeState();
+  return RUNNING;
+}
+
+let LAST_FOLDER: D.FolderState | "skipped" = "skipped";
+async function round(reason: string): Promise<void> {
+  const cfg = CFG!;
+  const dir = cfg.dir;
+  const t0 = Date.now();
+  ERROR = null; DETAIL = null; WAITING_DOCS = []; READ_ONLY = false;
+  if (newComputerPending()) { ERROR = "sync_new_computer"; return; }
+  const me = machineInfo();
+  if (!me) { ERROR = "store_blocked"; return; }
+  if (cfg.machine_id !== me.id) { cfg.machine_id = me.id; saveConfig(); PRESENCE_DUE = true; }
+
+  // A. the folder
+  const fsr = await D.folderState(dir, { ...io(), profileId: cfg.profile_id });
+  LAST_FOLDER = fsr.state;
+  if (fsr.state !== "ok" && fsr.state !== "read_only") {
+    if (fsr.state === "no_folder") DETAIL = "sync_folder_missing";
+    else if (fsr.state === "offline") DETAIL = "sync_folder_offline";
+    else if (fsr.state === "manifest_missing") ERROR = "sync_manifest_missing";
+    else if (fsr.state === "other_profile") ERROR = "sync_other_profile";
+    else if (fsr.state === "error") ERROR = "sync_folder_error";
+    note(`${reason}: folder ${fsr.state}`);
+    return;
+  }
+  READ_ONLY = fsr.state === "read_only";
+  let scan = await D.listFolder(dir, io());
+  // a document a client renamed by letter case only ("Settings.json"): its name back first (a
+  // file system that tells case apart would not find it, one that doesn't reads it as itself)
+  if (scan.variants.length && !READ_ONLY) {
+    for (const v of scan.variants) {
+      try { note(await D.fixCase(dir, v.file, v.doc, io()) ? `${v.file}: name put back` : `${v.file}: next to its document (a copy)`); }
+      catch (e: any) { note(`${v.file}: name not put back (${e?.code || e})`); }
+    }
+    scan = await D.listFolder(dir, io());
+  }
+  // the folder as this round read it: a change that comes in while the round runs differs from
+  // it, so the next poll merges it (one more round after this one's own writes, which finds nothing)
+  const sigAtRead = scanSig(scan);
+  const now = Date.now();
+  if (now - TEMPS_AT > 30 * 60000) { TEMPS_AT = now; void D.cleanTemps(dir, { ...io(), olderThanMs: 15 * 60000 }).catch(() => {}); }
+
+  // the machine documents: names, platforms (a shortcut set without "$v"), root places, presence
+  const machines = new Map<string, { data: S.MachineData; env: D.Envelope }>();
+  for (const d of scan.docs) {
+    if (D.docKind(d.doc) !== "machine") continue;
+    const r = await D.readDoc(dir, d.doc, io());
+    if (r.state !== "ok") continue;
+    try { S.validateDoc(d.doc, r.env.data); machines.set(d.doc.slice("machines/".length), { data: r.env.data as S.MachineData, env: r.env }); } catch { /* not shown */ }
+  }
+  MACHINES = machines;
+
+  // the documents in scope; the collection first (its playlist index names the playlists to read)
+  const remotes = new Map<string, Remote>();
+  const want: string[] = [];
+  if (cfg.scope.settings) want.push(D.DOC.settings);
+  if (cfg.scope.playlists) want.push(D.DOC.collection, D.DOC.tracks);
+  if (cfg.scope.files) want.push(D.DOC.files, D.DOC.moves);
+  if (cfg.scope.settings) for (const a of addonStore.stores()) want.push(D.addonDoc(a.sid));
+  for (const doc of want) remotes.set(doc, await readRemote(dir, doc, now));
+  const coll = remotes.get(D.DOC.collection);
+  if (coll?.kind === "ok") REMOTE_COLL = coll.data;
+  if (cfg.scope.playlists) {
+    const uids = new Set<string>((core.STATE.libraries || []).map((l) => l.uid!).filter(isUid));
+    if (isObj(coll?.data?.playlists)) for (const u of Object.keys(coll!.data!.playlists)) if (isUid(u)) uids.add(u);
+    for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await readRemote(dir, D.playlistDoc(u), now));
+  }
+  // a document that stands in for its base only while the folder is otherwise healthy
+  if (![...remotes.values()].some((r) => r.kind === "ok"))
+    for (const r of remotes.values()) if (r.kind === "base") { r.kind = "skip"; r.data = null; }
+  WAITING_DOCS = [...remotes.values()].filter((r) => r.kind === "skip").map((r) => r.doc + ":" + r.why);
+
+  // conflict copies: this computer's own at once, another's after COPY_GRACE_MS (its writer
+  // merges it itself, see docs); a copy of a machine document is only taken out
+  const copies = new Map<string, Copy[]>();
+  const machineCopies: string[] = [];
+  for (const cp of scan.copies) {
+    if (!COPY_SEEN.has(cp.file)) COPY_SEEN.set(cp.file, now);
+    const own = cp.env.writer === me.id;
+    const kind = D.docKind(cp.doc);
+    if (kind === "machine") { if (cp.doc === D.machineDoc(me.id) || now - COPY_SEEN.get(cp.file)! >= COPY_GRACE_MS) machineCopies.push(cp.file); continue; }
+    if (!inScope(cp.doc) || !remotes.has(cp.doc)) continue;
+    // (one whose conflicts are queued here already was merged before: no wait again after a restart)
+    if (!own && now - COPY_SEEN.get(cp.file)! < COPY_GRACE_MS && !QUEUE.items.some((i) => i.src === cp.file)) continue;
+    try { S.validateDoc(cp.doc, cp.env.data); } catch { continue; }
+    let data = cp.env.data as Record<string, unknown>;
+    if (kind === "settings") { const n = S.normalizeKeys(data, writerPlatform(cp.env.writer)); if (!n.keys_ok) continue; data = n.data; }
+    const list = copies.get(cp.doc) || [];
+    list.push({ file: cp.file, doc: cp.doc, env: cp.env, data, own });
+    copies.set(cp.doc, list);
+  }
+  for (const l of copies.values()) l.sort((a, b) => a.env.written_at < b.env.written_at ? -1 : a.env.written_at > b.env.written_at ? 1 : 0);
+
+  // B. merge and apply, in the request queue (nothing else changes the state meanwhile)
+  const b = await ENQUEUE(async () => phaseB(remotes, copies, me.id));
+  if (b.deferred) {
+    DETAIL = "sync_deferred";
+    note(`${reason}: apply deferred (busy)`);
+    scheduleRetry(15000);
+    return;
+  }
+
+  // C. write what is new, then keep what was synced; nothing at all when the folder went away
+  // under the round (it is never made again: writeDoc refuses a missing folder too)
+  let published = 0;
+  let writable = !READ_ONLY;
+  if (writable) {
+    const m = await D.readManifest(dir, io());
+    if (m.state !== "ok" || m.manifest.profile_id !== cfg.profile_id) {
+      writable = false;
+      for (const p of b.plans) if (p.publish) p.failed = "folder";
+      DETAIL = "sync_folder_missing";
+      LAST_FOLDER = m.state === "missing" ? "no_folder" : "not_downloaded";
+    }
+  }
+  if (writable && b.plans.some((p) => p.publish)) {
+    {
+      for (const p of b.plans) {
+        if (!p.publish) continue;
+        const env = D.makeEnvelope(p.doc, p.publish, { rev: (p.remote.env?.rev ?? 0) + 1, writer: me.id, parents: p.parents });
+        const w = await D.writeDoc(dir, env, io());
+        if (w.state === "ok") { p.written = env.sha256; published++; }
+        else { p.failed = w.state === "changed" ? "changed" : w.code; note(`${p.doc}: write ${p.failed}`); }
+      }
+    }
+  }
+  const failed = b.plans.filter((p) => p.failed);
+  for (const p of b.plans) {
+    const mem = memOf(p.doc);
+    if (p.written) {
+      if (p.baseR && p.remote.env) pushHist(mem, { sha: p.remote.env.sha256, base: p.baseR });
+      pushHist(mem, { sha: p.written, base: p.base });
+      mem.trouble_since = null;
+    } else if (p.remote.kind === "ok" && p.remote.env) {
+      // nothing to write (or not written now): the folder's version is what was merged
+      pushHist(mem, { sha: p.remote.env.sha256, base: p.publish ? p.baseR || p.base : p.base });
+    }
+    mem.carry = p.carry;
+    saveMem(p.doc);
+  }
+  // the queue: this round's conflicts replace the documents' earlier ones
+  const done = new Set(b.plans.map((p) => p.doc));
+  const keep = QUEUE.items.filter((i) => !done.has(i.doc));
+  const prev = new Map(QUEUE.items.map((i) => [i.id, i]));
+  const items: QItem[] = [];
+  for (const p of b.plans) for (const x of p.conflicts) {
+    const id = qid(p.doc, x.c.key, x.src);
+    items.push({ id, doc: p.doc, key: x.c.key, path: x.c.path, src: x.src, base: x.c.base ?? null, local: x.c.local ?? null, remote: x.c.remote ?? null,
+                 in_base: x.c.inBase, in_local: x.c.inLocal, in_remote: x.c.inRemote, sigs: x.c.sigs,
+                 remote_at: x.at, remote_writer: x.writer, found_at: prev.get(id)?.found_at || nowIso() });
+  }
+  QUEUE.items = [...keep, ...items];
+  // a choice is used up once its merge was written (or needed no write); one made on values
+  // that changed since (a conflict with other values, or none) is dropped
+  const used = new Set<string>();
+  for (const p of b.plans) if (!p.failed) for (const s of p.settled) used.add(qid(p.doc, s.key, s.src));
+  const live = new Map(QUEUE.items.map((i) => [i.id, i]));
+  QUEUE.resolutions = QUEUE.resolutions.filter((r) => {
+    const id = qid(r.doc, r.key, r.src);
+    if (used.has(id)) return false;
+    if (!done.has(r.doc)) return true;
+    const it = live.get(id);
+    return !!it && it.sigs.local === r.local && it.sigs.remote === r.remote;
+  });
+  saveQueue();
+  saveAliases();
+
+  // the conflict copies that merged clean leave the folder (kept here)
+  for (const p of b.plans) {
+    if (p.failed || !writable) continue;
+    for (const c of p.copies) {
+      if (!c.clean) continue;
+      try { await D.moveOut(dir, c.file, conflictsDir(), io()); COPY_SEEN.delete(c.file); note(`conflict copy ${c.file} merged`); }
+      catch (e: any) { note(`conflict copy ${c.file}: ${e?.code || e}`); }
+    }
+  }
+  if (writable) for (const f of machineCopies) { try { await D.moveOut(dir, f, conflictsDir(), io()); COPY_SEEN.delete(f); } catch { /* next time */ } }
+
+  // this computer's machine document: when its content changed, after a publish, at start and quit
+  if (writable) await writeMachine(dir, me.id, published > 0);
+
+  // done
+  if (!failed.length) {
+    cfg.synced_before = true;
+    if (cfg.bulk && b.plans.length && !WAITING_DOCS.length) cfg.bulk = null;
+    cfg.last_sync = nowIso();
+    RETRIES = 0;
+  } else if (failed.some((p) => p.failed === "changed")) {
+    // another computer wrote meanwhile: merge again soon
+    if (++RETRIES <= 3) AGAIN = true; else scheduleRetry(5000);
+  } else {
+    ERROR = failed.some((p) => p.failed === "folder") ? null : "sync_write_failed";
+    scheduleRetry(30000);
+  }
+  saveConfig();
+  LAST_ROUND_AT = Date.now();
+  FOLDER_SIG = sigAtRead;
+  try { LAST_LOCAL_SIG = localSig(); } catch { LAST_LOCAL_SIG = ""; }
+  for (const fn of MOVE_LISTENERS) if (b.moves.length) { try { fn(b.moves); } catch (e) { console.error("[sync] a moves listener failed:", e); } }
+  note(`${reason}: ${b.plans.length} documents, ${published} written, ${QUEUE.items.length} conflicts, ${Date.now() - t0} ms` +
+       (b.applied ? ", changes applied" : "") + (WAITING_DOCS.length ? `, waiting: ${WAITING_DOCS.join(" ")}` : ""));
+}
+
+/** busy: the apply waits (the merge and the reading still run, local changes still go out
+ *  when nothing has to change here) */
+const busyNow = (): boolean => core.TAG_RUN.running || EXT_BUSY() || !core.canSave();
+
+function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: string): PhaseB {
+  const cfg = CFG!;
+  DIRTY_AT = 0;
+  const st = stateCopy();
+  const sigBefore = touchedSig(st);
+  const prefs0 = core.getPrefs();
+  const prefs: Record<string, unknown> = clone(prefs0);
+  const prefsBefore = prefsSig(prefs);
+  const plans: Plan[] = [];
+  const out: PhaseB = { plans, deferred: false, applied: false, moves: [], addons: [], newMoves: null };
+  /** playlists the collection's index brought in this round (made from their document) */
+  const added = new Set<string>();
+
+  const ctx = codecCtx(st);
+  // the path keys of every tracks / files version merged now, resolved once
+  const keyDocs: [string, unknown][] = [];
+  for (const d of [D.DOC.tracks, D.DOC.files]) {
+    const rm = remotes.get(d);
+    if (rm?.data) keyDocs.push([d, rm.data]);
+    for (const c of copies.get(d) || []) keyDocs.push([d, c.data]);
+  }
+  const resolved = S.resolveKeys(S.keysIn(keyDocs), { platform: PLATFORM, roots: ctx.roots, list: listing,
+    hints: S.hintsOf(remotes.get(D.DOC.files)?.data), info: ctx.info, aliases: ALIASES });
+  const dc = S.dormantCounts(resolved);
+  DORMANT_FILES = dc.unmapped + dc.missing + dc.ambiguous;
+  const playlistData = (u: string) => { const r = remotes.get(D.playlistDoc(u)); return r && r.kind === "ok" ? r.data : null; };
+  let enc: S.Encoded | null = null;
+  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, codecCtx(st), basesMap()));
+  const env = (rm: Remote): S.ApplyEnv => ({ ...codecCtx(st), resolved, origins: encoded().origins, isDir, playlistData,
+                                            keysLocal: keysLocal(prefs), keysOk: rm.keysOk });
+  const patchPrefs = (p: Record<string, unknown> | null) => {
+    if (!p) return;
+    for (const [k, v] of Object.entries(p)) { if (v === undefined) delete prefs[k]; else prefs[k] = v; }
+  };
+
+  // one document of the state (settings, collection, a playlist, tracks, files)
+  const stateDoc = (doc: string) => {
+    const rm = remotes.get(doc);
+    if (!rm || rm.kind === "skip") return;
+    if (rm.kind === "ok" && rm.keysOk === false && D.docKind(doc) === "settings") { WAITING_DOCS.push(doc + ":writer"); return; }
+    const mem = memOf(doc);
+    const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
+    // conflict copies first: what they say comes in as this computer's own change, then goes out
+    const cleanShas: string[] = [];
+    for (const cp of copies.get(doc) || []) {
+      const cbase = lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null);
+      const local = encoded().docs.get(doc) ?? null;
+      if (!local) continue;
+      const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: cp.data, resolutions: resolutionsFor(doc, cp.file), env: env(rm) });
+      patchPrefs(r.apply.prefs);
+      if (r.apply.applied.length) enc = null;
+      for (const c of r.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
+      for (const k of r.merge.settled) plan.settled.push({ src: cp.file, key: k });
+      plan.copies.push({ file: cp.file, clean: !r.conflicts.length });
+      if (!r.conflicts.length) cleanShas.push(cp.env.sha256, ...(cp.env.parents || []));
+    }
+    const local = encoded().docs.get(doc) ?? null;
+    if (!local && D.docKind(doc) === "playlist") return;   // the library went away meanwhile
+    const remote = rm.kind === "absent" ? null : rm.data;
+    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
+    let base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
+    // a playlist made from its document this round: that document is what it started from
+    if (!base && remote && D.docKind(doc) === "playlist" && added.has(doc.slice(doc.lastIndexOf("/") + 1))) base = clone(remote);
+    let resolutions = resolutionsFor(doc, "");
+    if (!base && remote && cfg.bulk && cfg.bulk !== "ask") {
+      // the first merge after joining: the user's one answer for every difference
+      const dry = S.mergeDoc(doc, null, S.flatDoc(doc, local || {}), S.flatDoc(doc, remote),
+        { applicable: (p, v) => S.applicable(doc, st, p, v, env(rm)), carry: new Map(mem.carry) });
+      resolutions = new Map(resolutions);
+      for (const c of dry.conflicts) resolutions.set(c.key, { pick: cfg.bulk === "keep_local" ? "local" : "remote", ...c.sigs });
+    }
+    const r = S.reconcileDoc({ doc, st, prefs, base, local: clone(local || {}), remote: remote ? clone(remote) : null,
+                               carry: new Map(mem.carry), resolutions, env: env(rm) });
+    patchPrefs(r.apply.prefs);
+    for (const id of r.apply.libraries.added) { const l = st.libraries.find((x) => x.id === id); if (l?.uid) added.add(l.uid); }
+    if (r.apply.applied.length || r.apply.libraries.added.length || r.apply.libraries.removed.length) enc = null;
+    plan.publish = rm.kind === "base" ? S.unflatten(r.merge.merged) : r.publish;
+    plan.base = r.base;
+    plan.baseR = remote ? conflictBase(doc, remote, r.conflicts) : null;
+    plan.carry = [...r.carry.entries()];
+    for (const c of r.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
+    for (const k of r.merge.settled) plan.settled.push({ src: "", key: k });
+    plan.parents = [...new Set([...(rm.env ? D.parentsOf(rm.env) : []), ...cleanShas])].slice(0, D.MAX_PARENTS);
+    plans.push(plan);
+  };
+
+  // one document that isn't the state: the moves journal, an addon's store
+  const dataDoc = (doc: string, local: Record<string, unknown>, set: (d: Record<string, unknown>) => void, onNew?: (key: FlatKey, v: unknown) => void) => {
+    const rm = remotes.get(doc);
+    if (!rm || rm.kind === "skip") return;
+    const mem = memOf(doc);
+    const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
+    let cur = local;
+    const cleanShas: string[] = [];
+    const merge = (base: Record<string, unknown> | null, remote: Record<string, unknown> | null, src: string) => {
+      const m = S.mergeDoc(doc, base ? S.flatDoc(doc, base) : null, S.flatDoc(doc, cur), remote ? S.flatDoc(doc, remote) : null,
+                           { applicable: () => true, resolutions: resolutionsFor(doc, src) });
+      if (m.toLocal.length) {
+        cur = S.unflatten(m.local);
+        if (onNew) for (const k of m.toLocal) if (m.local.has(k)) onNew(k, m.local.get(k));
+      }
+      for (const k of m.settled) plan.settled.push({ src, key: k });
+      return m;
+    };
+    for (const cp of copies.get(doc) || []) {
+      const m = merge(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null), cp.data, cp.file);
+      for (const c of m.conflicts) plan.conflicts.push({ src: cp.file, c, at: cp.env.written_at, writer: cp.env.writer });
+      plan.copies.push({ file: cp.file, clean: !m.conflicts.length });
+      if (!m.conflicts.length) cleanShas.push(cp.env.sha256, ...(cp.env.parents || []));
+    }
+    const remote = rm.kind === "absent" ? null : rm.data;
+    const lb = rm.env ? lineageBase(doc, mem, rm.env) : undefined;
+    const base = lb !== undefined ? lb : (mem.hist[0]?.base ?? null);
+    const m = merge(base, remote, "");
+    for (const c of m.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
+    plan.publish = !remote || m.toRemote.length || rm.kind === "base" ? S.unflatten(m.merged) : null;
+    plan.base = S.unflatten(m.base);
+    plan.baseR = remote ? conflictBase(doc, remote, m.conflicts) : null;
+    plan.parents = [...new Set([...(rm.env ? D.parentsOf(rm.env) : []), ...cleanShas])].slice(0, D.MAX_PARENTS);
+    if (canonical(cur) !== canonical(local)) set(cur);
+    plans.push(plan);
+  };
+
+  if (cfg.scope.settings) stateDoc(D.DOC.settings);
+  if (cfg.scope.playlists) {
+    stateDoc(D.DOC.collection);
+    for (const l of [...st.libraries]) if (isUid(l.uid)) stateDoc(D.playlistDoc(l.uid!));
+    stateDoc(D.DOC.tracks);
+  }
+  if (cfg.scope.files) {
+    stateDoc(D.DOC.files);
+    const roots = S.localRoots(st);
+    dataDoc(D.DOC.moves, clone(MOVES) as any, (d) => { out.newMoves = { m: isObj(d.m) ? d.m as any : {} }; }, (k, v: any) => {
+      const p = JSON.parse(k);
+      if (p.length !== 2 || !isObj(v) || v.machine === me) return;
+      out.moves.push({ from: v.from, to: v.to, at: v.at, machine: v.machine,
+                       from_path: ALIASES.get(v.from) ?? S.keyPath(v.from, roots, PLATFORM), to_path: S.keyPath(v.to, roots, PLATFORM) });
+    });
+  }
+  if (cfg.scope.settings) for (const a of addonStore.stores())
+    dataDoc(D.addonDoc(a.sid), a.get(), (d) => { out.addons.push({ sid: a.sid, data: d }); });
+
+  // commit: one replaceState, one preferences patch
+  const changed = touchedSig(st) !== sigBefore;
+  const prefsChanged = prefsSig(prefs) !== prefsBefore;
+  const side = out.addons.length > 0 || !!out.newMoves;
+  if ((changed || prefsChanged || side) && busyNow()) { out.deferred = true; return out; }
+  if (changed || prefsChanged) {
+    backupBeforeSync();
+    APPLYING = true;
+    try {
+      if (changed) core.replaceState(st);
+      if (prefsChanged) {
+        const patch: Record<string, unknown> = {};
+        for (const k of [...S.SHARED_PREFS, "keys"]) if (canonical(prefs[k] ?? null) !== canonical(prefs0[k] ?? null)) patch[k] = prefs[k];
+        core.setPrefs(patch);
+      }
+    } finally { APPLYING = false; }
+  }
+  if (out.newMoves) { MOVES = out.newMoves; saveMoves(); }
+  for (const a of out.addons) { const s = addonStore.stores().find((x) => x.sid === a.sid); if (s) { try { s.replace(a.data); } catch (e) { note(`addon store ${a.sid}: ${e}`); } } }
+  if (changed || prefsChanged || out.addons.length) {
+    out.applied = true;
+    DATA_GEN++;
+    DATA_CHANGED_AT = nowIso();
+  }
+  return out;
+}
+
+/** backups/<time>-before-sync.djhq.db before the first change a sync makes in BACKUP_EVERY_MS;
+ *  the newest BACKUP_KEEP are kept. Throws (nothing is applied without one). */
+function backupBeforeSync(): void {
+  const cfg = CFG!;
+  if (cfg.last_backup && Date.now() - cfg.last_backup < BACKUP_EVERY_MS) return;
+  const dir = path.join(DATA, "backups");
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const d = new Date(), z = (n: number) => String(n).padStart(2, "0");
+    let st = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+    for (let n = 2; fs.existsSync(path.join(dir, `${st}-before-sync.djhq.db`)); n++) st = st.replace(/-\d+$/, "") + "-" + n;
+    core.backupDb(path.join(dir, `${st}-before-sync.djhq.db`));
+  } catch (e: any) {
+    throw fail("sync_backup_failed", 500, { error: String(e?.message || e) }, "DJ HQ couldn't save a copy of its data before applying changes from the sync folder");
+  }
+  cfg.last_backup = Date.now();
+  saveConfig();
+  const all = fs.readdirSync(dir).filter((f) => /-before-sync\.djhq\.db$/.test(f)).sort();
+  for (const f of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* next time */ } }
+}
+
+/** machines/<id> for this computer, when it says something new (or at start, quit and after a publish) */
+async function writeMachine(dir: string, id: string, published: boolean): Promise<void> {
+  const known = new Set<string>(S.localRoots(core.STATE).map((r) => r.uid));
+  if (isObj(REMOTE_COLL?.roots)) for (const u of Object.keys(REMOTE_COLL!.roots)) if (isUid(u)) known.add(u);
+  const settings: any = core.STATE.settings || {};
+  const data = S.encodeMachine(core.STATE, { name: hostName(), platform: PLATFORM, app_version: APP_VERSION, known: [...known].sort(), cloud: CLOUD,
+    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: keysV2Capable(), addons: addonStore.stores().length > 0 } });
+  const sig = canonical({ ...data, last_seen: undefined });
+  if (!PRESENCE_DUE && !published && sig === MACHINE_WRITTEN && MACHINES.has(id)) return;
+  const doc = D.machineDoc(id);
+  const was = MACHINES.get(id)?.env;
+  const env = D.makeEnvelope(doc, data, { rev: (was?.rev ?? 0) + 1, writer: id });
+  const w = await D.writeDoc(dir, env, io());
+  if (w.state === "ok") { MACHINE_WRITTEN = sig; PRESENCE_DUE = false; MACHINES.set(id, { data, env }); }
+}
+
+/** what the poll compares: names, sizes and times of the folder's files */
+const scanSig = (scan: D.FolderScan): string =>
+  JSON.stringify([scan.docs.map((d) => [d.file, d.size, d.mtimeMs]), scan.copies.map((c) => [c.file, c.env.sha256]), scan.stubs.map((s) => s.file),
+                  scan.unreadable.map((u) => u.file), scan.manifests.map((m) => m.file), scan.variants.map((v) => v.file)]);
+async function folderSig(dir: string): Promise<string> { return scanSig(await D.listFolder(dir, io())); }
+
+// ---------------- state for the page ----------------
+
+function computeState(): void {
+  if (!CFG?.enabled) { STATE_NAME = "off"; return; }
+  if (newComputerPending()) { STATE_NAME = "error"; ERROR = "sync_new_computer"; return; }
+  const unresolved = unresolvedCount();
+  if (ERROR) STATE_NAME = "error";
+  else if (LAST_FOLDER === "update_needed" || WAITING_DOCS.some((w) => w.endsWith(":newer"))) STATE_NAME = "paused_update";
+  else if (LAST_FOLDER === "offline" || LAST_FOLDER === "no_folder") STATE_NAME = "waiting_drive";
+  else if (LAST_FOLDER === "not_downloaded" || LAST_FOLDER === "partial"
+           || WAITING_DOCS.some((w) => /:(not_downloaded|partial|missing)$/.test(w))) STATE_NAME = "not_downloaded";
+  else if (READ_ONLY) STATE_NAME = "read_only";
+  else if (unresolved) STATE_NAME = "conflicts";
+  else if (RUNNING || DIRTY_AT || DETAIL === "sync_deferred") STATE_NAME = "syncing";
+  else STATE_NAME = "synced";
+}
+/** the queued conflicts the user has chosen for (on the values they still have) */
+function chosenIds(): Set<string> {
+  const res = new Map(QUEUE.resolutions.map((r) => [qid(r.doc, r.key, r.src), r]));
+  const out = new Set<string>();
+  for (const i of QUEUE.items) { const r = res.get(i.id); if (r && r.local === i.sigs.local && r.remote === i.sigs.remote) out.add(i.id); }
+  return out;
+}
+function unresolvedCount(): number {
+  const chosen = chosenIds();
+  return QUEUE.items.filter((i) => !chosen.has(i.id)).length;
+}
+
+/** GET /api/sync/status (docs/cloud-sync-api.md) */
+export function status(): Record<string, unknown> {
+  computeState();
+  const me = machineInfo();
+  const enabled = !!CFG?.enabled;
+  const machines: Record<string, unknown>[] = [];
+  if (enabled && me) {
+    const mine = MACHINES.get(me.id)?.data;
+    machines.push({ id: me.id, name: me.name, platform: PLATFORM, app_version: APP_VERSION, last_seen: mine?.last_seen || nowIso(), self: true });
+  }
+  if (enabled) for (const [id, m] of MACHINES) if (id !== me?.id)
+    machines.push({ id, name: m.data.name, platform: m.data.platform, app_version: m.data.app_version, last_seen: m.data.last_seen, self: false });
+  const mapped = new Set(S.localRoots(core.STATE).map((r) => r.uid));
+  const dormantRoots: Record<string, unknown>[] = [];
+  if (enabled && isObj(REMOTE_COLL?.roots)) for (const [uid, r] of Object.entries(REMOTE_COLL!.roots as Record<string, any>)) {
+    if (!isUid(uid) || mapped.has(uid)) continue;
+    let hint: Record<string, unknown> | null = null;
+    const others = [...MACHINES.entries()].filter(([id]) => id !== me?.id).sort((a, b) => a[1].data.last_seen < b[1].data.last_seen ? 1 : -1);
+    for (const [, m] of others) {
+      const mr: any = m.data.roots?.[uid];
+      if (isObj(mr) && typeof mr.path === "string") { hint = { machine: m.data.name, path: mr.path, ...(isObj(mr.cloud) ? { cloud: mr.cloud } : {}) }; break; }
+    }
+    dormantRoots.push({ uid, label: typeof r?.label === "string" ? r.label : "", hint });
+  }
+  let locks: unknown[] = [], cloudOnly: Record<string, number> = {};
+  try { locks = HOOKS.locks?.() || []; } catch { /* none */ }
+  try { cloudOnly = HOOKS.cloudOnly?.() || {}; } catch { /* none */ }
+  let links = 0;
+  try { links = S.hasPrivateLinks(core.STATE); } catch { /* none */ }
+  return {
+    enabled,
+    folder: CFG?.dir ?? null,
+    provider: CFG ? C.cloudOf(CFG.dir, CLOUD)?.provider ?? null : null,
+    state: STATE_NAME,
+    ...(STATE_NAME === "error" && ERROR ? { error: ERROR } : {}),
+    last_sync: CFG?.last_sync ?? null,
+    machine: me ? { id: me.id, name: me.name, platform: me.platform } : null,
+    new_computer: newComputerPending(),
+    machines,
+    conflicts: unresolvedCount(),
+    scope: CFG?.scope ?? normScope(null),
+    private_links: CFG?.private_links ?? "unset",
+    dormant: { roots: dormantRoots, files: enabled ? DORMANT_FILES : 0 },
+    locks,
+    cloud_only: cloudOnly,
+    // additions (docs/cloud-sync-api.md)
+    data_gen: DATA_GEN,
+    data_changed_at: DATA_CHANGED_AT,
+    detail: DETAIL,
+    private_links_count: links,
+    syncing: !!RUNNING,
+    pending: !!DIRTY_AT,
+    read_only: READ_ONLY,
+    waiting: enabled ? WAITING_DOCS : [],
+    profile_id: CFG?.profile_id ?? null,
+    log: RECENT.slice(0, 20),
+  };
+}
+/** the sync's part of every view (/api/state …): the shell reloads its data when gen moves */
+function viewInfo(): Record<string, unknown> | null {
+  if (!CFG?.enabled) return null;
+  computeState();
+  return { state: STATE_NAME, gen: DATA_GEN, conflicts: unresolvedCount() };
+}
+export const syncState = (): SyncStateName => { computeState(); return STATE_NAME; };
+/** the sync folder ("…/DJ HQ Sync") while sync is on, else null */
+export const syncFolder = (): string | null => CFG?.enabled ? CFG.dir : null;
+
+// ---------------- triggers ----------------
+
+/** a save happened (core's save hook): push soon, debounced */
+export function markDirty(): void {
+  if (APPLYING || !CFG?.enabled) return;
+  const now = Date.now();
+  if (!DIRTY_AT) DIRTY_AT = now;
+  const due = Math.min(now + DEBOUNCE_MS, DIRTY_AT + MAX_WAIT_MS);
+  if (PUSH_TIMER) clearTimeout(PUSH_TIMER);
+  PUSH_TIMER = setTimeout(() => { PUSH_TIMER = null; pushIfChanged(); }, Math.max(0, due - now));
+  PUSH_TIMER.unref?.();
+}
+function pushIfChanged(): void {
+  if (!CFG?.enabled) return;
+  let sig = "";
+  try { sig = localSig(); } catch { /* go anyway */ }
+  if (sig && sig === LAST_LOCAL_SIG && STATE_NAME === "synced") { DIRTY_AT = 0; computeState(); return; }
+  void runRound("push");
+}
+function scheduleRetry(ms: number): void {
+  if (PULL_TIMER) clearTimeout(PULL_TIMER);
+  PULL_TIMER = setTimeout(() => { PULL_TIMER = null; void runRound("retry"); }, ms);
+  PULL_TIMER.unref?.();
+}
+/** pull now-ish (the window got the focus, the folder changed): a round unless one just ran */
+export function pull(reason = "pull"): void {
+  if (!CFG?.enabled) return;
+  if (reason === "focus" && Date.now() - LAST_ROUND_AT < 10000) return;
+  if (PULL_TIMER) clearTimeout(PULL_TIMER);
+  PULL_TIMER = setTimeout(() => { PULL_TIMER = null; void runRound(reason); }, 300);
+  PULL_TIMER.unref?.();
+}
+async function poll(): Promise<void> {
+  if (!CFG?.enabled || RUNNING) return;
+  if (STATE_NAME !== "synced" && STATE_NAME !== "conflicts") return void runRound("poll");
+  let sig = "";
+  try { sig = await folderSig(CFG.dir); } catch { return void runRound("poll"); }
+  if (sig !== FOLDER_SIG) void runRound("poll");
+}
+function startTimers(): void {
+  stopTimers();
+  if (!CFG?.enabled) return;
+  POLL_TIMER = setInterval(() => { void poll(); }, POLL_MS);
+  POLL_TIMER.unref?.();
+  // a hint only: watching a cloud folder is unreliable (network mounts, Linux)
+  try {
+    let t: NodeJS.Timeout | null = null;
+    WATCHER = fs.watch(CFG.dir, { recursive: PLATFORM !== "linux" }, () => {
+      if (APPLYING) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(() => { t = null; if (!RUNNING) void poll(); }, WATCH_MS);
+      t.unref?.();
+    });
+    WATCHER.on("error", () => { try { WATCHER?.close(); } catch { /* closed */ } WATCHER = null; });
+  } catch { WATCHER = null; }
+}
+function stopTimers(): void {
+  for (const t of [PUSH_TIMER, PULL_TIMER]) if (t) clearTimeout(t);
+  if (POLL_TIMER) clearInterval(POLL_TIMER);
+  PUSH_TIMER = PULL_TIMER = POLL_TIMER = null;
+  try { WATCHER?.close(); } catch { /* closed */ }
+  WATCHER = null;
+}
+
+// ---------------- life cycle ----------------
+
+export function init(o: InitOptions): void {
+  DATA = o.dataDir;
+  PACKAGED = !!o.packaged || __dirname.includes("app.asar");
+  readKnobs();
+  FS = folderFs();
+  if (o.enqueue) ENQUEUE = o.enqueue;
+  if (o.busy) EXT_BUSY = o.busy;
+  CFG = loadConfig();
+  MEM.clear();
+  const q = readJson(queueFile());
+  QUEUE = isObj(q) && Array.isArray(q.items) && Array.isArray(q.resolutions) ? { v: 1, items: q.items, resolutions: q.resolutions } : { v: 1, items: [], resolutions: [] };
+  ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
+  const mv = readJson(movesFile());
+  MOVES = isObj(mv) && isObj(mv.m) ? { m: mv.m } : { m: {} };
+  core.setSaveHook(markDirty);
+  core.setSyncView(viewInfo);
+  addonStore.onDirty(markDirty);
+  computeState();
+  if (CFG?.enabled) {
+    startTimers();
+    PRESENCE_DUE = true;
+    const t = setTimeout(() => { void cloudRoots().then(() => runRound("start")); }, 800);
+    t.unref?.();
+  }
+}
+/** something is left to send (a change not pushed yet, a round running) */
+export const wantsFlush = (): boolean => !!CFG?.enabled && (!!DIRTY_AT || !!RUNNING || !!PUSH_TIMER);
+/** The app quits: what changed goes out (and last_seen), at most `ms`. */
+export async function flush(ms = 3000): Promise<void> {
+  if (!CFG?.enabled) return;
+  stopTimers();
+  PRESENCE_DUE = true;
+  const work = (async () => { if (RUNNING) await RUNNING; await runRound("quit"); })();
+  await Promise.race([work.catch(() => {}), new Promise((r) => setTimeout(r, ms).unref?.())]);
+}
+export function stop(): void { stopTimers(); }
+
+// ---------------- what other parts of the app use ----------------
+
+export function setStatusHooks(h: StatusHooks): void { HOOKS = { ...HOOKS, ...h }; }
+/** told the moves another computer made (old key -> new key, with this computer's paths when
+ *  it has those folders); returns the way to stop listening */
+export function onMoves(fn: (m: RemoteMove[]) => void): () => void { MOVE_LISTENERS.add(fn); return () => { MOVE_LISTENERS.delete(fn); }; }
+/** the moves journal as this computer has it (shared/moves.json) */
+export function readMoves(): { from: string; to: string; at: number; machine: string }[] {
+  return Object.values(MOVES.m).sort((a, b) => a.at - b.at);
+}
+/** Files this computer moved or renamed (absolute paths, old -> new): into the moves journal, so
+ *  the other computers carry their own records along. A no-op while sync is off. */
+export function publishMoves(pairs: Array<[string, string] | { from: string; to: string }>): number {
+  if (!CFG?.enabled || !CFG.scope.files || !Array.isArray(pairs)) return 0;
+  const me = myId();
+  if (!me) return 0;
+  const roots = S.localRoots(core.STATE);
+  let n = 0;
+  for (const p of pairs) {
+    const [from, to] = Array.isArray(p) ? p : [p?.from, p?.to];
+    if (typeof from !== "string" || typeof to !== "string") continue;
+    const fk = ALIASES.keyOf(from) ?? S.pathKey(from, roots, PLATFORM), tk = S.pathKey(to, roots, PLATFORM);
+    if (!fk || !tk || !S.fileKeyOk(fk) || !S.fileKeyOk(tk) || fk === tk) continue;
+    MOVES.m[crypto.randomBytes(8).toString("hex")] = { from: fk, to: tk, at: Date.now(), machine: me };
+    if (ALIASES.get(fk) !== undefined) ALIASES.delete(fk);
+    n++;
+  }
+  if (!n) return 0;
+  const cut = Date.now() - MOVES_DAYS * 86400000;
+  const keep = Object.entries(MOVES.m).filter(([, e]) => e.at >= cut).sort((a, b) => b[1].at - a[1].at).slice(0, MOVES_KEEP);
+  MOVES = { m: Object.fromEntries(keep) };
+  saveMoves();
+  saveAliases();
+  markDirty();
+  return n;
+}
+
+// ---------------- the routes' work ----------------
+
+/** POST /api/sync/detect */
+export async function detect(): Promise<Record<string, unknown>> {
+  const cands = await cloudRoots(true);
+  const roots = S.localRoots(core.STATE);
+  const list = [];
+  for (const c of cands) list.push({ provider: c.provider, label: c.label, path: c.path, ...(c.account ? { account: c.account } : {}),
+                                     has_profile: await exists(path.join(c.path, D.SYNC_DIR_NAME, D.MANIFEST_FILE)) });
+  return { candidates: list, data_dir_in_cloud: !!C.dataDirInCloud(DATA, cands), roots_in_cloud: roots.filter((r) => C.cloudOf(r.path, cands)).map((r) => r.uid) };
+}
+
+async function machinesIn(dir: string): Promise<{ id: string; data: S.MachineData }[]> {
+  const scan = await D.listFolder(dir, io());
+  const out: { id: string; data: S.MachineData }[] = [];
+  for (const d of scan.docs) {
+    if (D.docKind(d.doc) !== "machine") continue;
+    const r = await D.readDoc(dir, d.doc, io());
+    if (r.state !== "ok") continue;
+    try { S.validateDoc(d.doc, r.env.data); out.push({ id: d.doc.slice("machines/".length), data: r.env.data as S.MachineData }); } catch { /* skipped */ }
+  }
+  return out;
+}
+
+/** POST /api/sync/check {folder} */
+export async function check(data: any): Promise<Record<string, any>> {
+  let dir: string;
+  try { dir = await syncDirOf(data?.folder); } catch (e: any) { return { ok: false, error: e?.code || "sync_folder_none" }; }
+  const cloud = await cloudRoots();
+  const chk = C.checkSyncFolder(dir, { dataDir: DATA, roots: S.localRoots(core.STATE).map((r) => r.path), cloud });
+  if (!chk.ok) return { ok: false, error: chk.code, folder: dir };
+  const base = { folder: dir, warnings: chk.warnings, provider: chk.cloud?.provider ?? null };
+  const fsr = await D.folderState(dir, io());
+  switch (fsr.state) {
+    case "no_folder": return { ok: true, ...base, profile: null };
+    case "manifest_missing": {
+      // DJ HQ Sync without its manifest: empty, it is set up; with documents in it the manifest
+      // is still on its way (or gone): never set up over them
+      const scan = await D.listFolder(dir, io());
+      if (scan.docs.length || scan.copies.length || scan.stubs.length || scan.unreadable.length) return { ok: false, error: "sync_folder_not_ready", ...base };
+      return { ok: true, ...base, profile: null };
+    }
+    case "offline": return { ok: false, error: fsr.why === "ENOENT" ? "sync_folder_not_found" : "sync_folder_offline", ...base };
+    case "not_downloaded": case "partial": return { ok: false, error: "sync_folder_not_ready", ...base };
+    case "error": case "other_profile": return { ok: false, error: "sync_folder_error", ...base };
+    default: {
+      const m = fsr.manifest!;
+      const access = D.manifestAccess(m);
+      const ms = await machinesIn(dir);
+      return { ok: true, ...base, profile: {
+        machines: ms.map((x) => ({ id: x.id, name: x.data.name, platform: x.data.platform, app_version: x.data.app_version, last_seen: x.data.last_seen })),
+        format_version: m.format_version, readable: access !== "update_needed", writable: access === "ok",
+        profile_id: m.profile_id, created_at: m.created_at,
+      } };
+    }
+  }
+}
+
+function assertCanStart(): { id: string } {
+  if (CFG?.enabled) throw fail("sync_already_on", 409);
+  if (newComputerPending()) throw fail("sync_new_computer", 409);
+  if (!core.canSave()) throw fail("store_blocked", 500);
+  const me = machineInfo();
+  if (!me) throw fail("store_blocked", 500);
+  return me;
+}
+function start(cfg: Config): void {
+  CFG = cfg;
+  saveConfig();
+  ERROR = null; DETAIL = null; LAST_FOLDER = "skipped"; READ_ONLY = false; RETRIES = 0; PRESENCE_DUE = true;
+  startTimers();
+}
+
+/** POST /api/sync/enable {folder, scope, private_links}: the first computer makes the folder */
+export async function enable(data: any): Promise<Record<string, unknown>> {
+  const me = assertCanStart();
+  const c = await check(data);
+  if (!c.ok) throw fail(c.error || "sync_folder_error", 400, { folder: c.folder });
+  if (c.profile) throw fail("sync_has_profile", 409, { folder: c.folder });
+  const m = D.newManifest({ machine: me.id });
+  try { await D.createFolder(c.folder, m, io()); }
+  catch (e: any) { throw fail(e?.code === "sync_folder_has_profile" ? "sync_has_profile" : "sync_folder_error", e?.code === "sync_folder_has_profile" ? 409 : 500, { folder: c.folder }); }
+  clearMemory();
+  start({ v: 1, enabled: true, dir: c.folder, profile_id: m.profile_id, scope: normScope(data?.scope), private_links: normLinks(data?.private_links),
+          synced_before: false, machine_id: me.id, bulk: null, enabled_at: nowIso(), last_sync: null, last_backup: 0 });
+  note(`enabled: ${c.folder}`);
+  await cloudRoots();
+  await runRound("enable");
+  return status();
+}
+
+/** the shared collection, machine documents and file keys of a folder with a profile (join) */
+async function joinContext(folder: unknown): Promise<{ dir: string; profile: any; coll: any; machines: { id: string; data: S.MachineData }[]; keys: Set<string>; files: any; tracks: any }> {
+  const c = await check({ folder });
+  if (!c.ok) throw fail(c.error || "sync_folder_error", 400, { folder: c.folder });
+  if (!c.profile) throw fail("sync_no_profile", 409, { folder: c.folder });
+  if (!c.profile.readable) throw fail("sync_update_needed", 409);
+  const read = async (doc: string) => {
+    const r = await D.readDoc(c.folder, doc, io());
+    if (r.state !== "ok") return null;
+    try { S.validateDoc(doc, r.env.data); return r.env.data as any; } catch { return null; }
+  };
+  const coll = await read(D.DOC.collection), tracks = await read(D.DOC.tracks), files = await read(D.DOC.files);
+  const keys = S.keysIn([[D.DOC.tracks, tracks || {}], [D.DOC.files, files || {}]]);
+  return { dir: c.folder, profile: c.profile, coll, machines: await machinesIn(c.folder), keys, files, tracks };
+}
+const keysOf = (keys: Set<string>, uid: string) => [...keys].filter((k) => S.parsePathKey(k)?.uid === uid);
+function countMatches(uid: string, dir: string, keys: Set<string>, hints: (k: string) => S.Hint | undefined): number {
+  const mine = keysOf(keys, uid);
+  if (!mine.length || !isDir(dir)) return 0;
+  const root: S.LocalRoot = { uid, path: path.resolve(dir), subfolders: true };
+  const r = S.resolveKeys(mine, { platform: PLATFORM, roots: [root], list: (x) => core.listAudioKeys(x.path, true), hints, info: S.infoFromCache(core.STATE) });
+  return [...r.values()].filter((x) => "path" in x).length;
+}
+
+/** POST /api/sync/join/plan {folder} */
+export async function joinPlan(data: any): Promise<Record<string, unknown>> {
+  const j = await joinContext(data?.folder);
+  PROBE = { folder: data?.folder, at: Date.now(), keys: j.keys, hints: S.hintsOf(j.files) };
+  const cloud = await cloudRoots();
+  const local = S.localRoots(core.STATE);
+  const remoteRoots: Record<string, any> = isObj(j.coll?.roots) ? j.coll.roots : {};
+  const hints = S.hintsOf(j.files);
+  const roots: Record<string, unknown>[] = [];
+  const proposed = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const [uid, r] of Object.entries(remoteRoots)) {
+    if (!isUid(uid)) continue;
+    const label = typeof r?.label === "string" ? r.label : "";
+    const others = j.machines.filter((m) => m.id !== myId()).map((m) => ({ m, r: (m.data.roots as any)?.[uid] }))
+      .filter((x) => isObj(x.r) && typeof x.r.path === "string")
+      .map((x) => ({ machine_name: x.m.data.name, path: x.r.path, ...(isObj(x.r.cloud) ? { cloud: x.r.cloud } : {}) }));
+    let p: string | null = local.find((l) => l.uid === uid)?.path ?? null;
+    if (!p) { const c = await S.proposeRoot(uid, j.machines.map((m) => m.data), cloud, { platform: PLATFORM, fs: FS, timeoutMs: IO_TIMEOUT_MS }); p = c[0]?.path ?? null; }
+    // a folder here with the same name that isn't a shared folder itself (a guess: the layouts may differ)
+    if (!p && label) p = local.find((l) => !taken.has(l.path) && !Object.prototype.hasOwnProperty.call(remoteRoots, l.uid)
+      && path.basename(l.path).normalize("NFC").toLowerCase() === label.normalize("NFC").toLowerCase())?.path ?? null;
+    if (p) { proposed.set(uid, p); taken.add(p); }
+    roots.push({ uid, label, others, proposed_path: p, match_count: p ? countMatches(uid, p, j.keys, hints) : 0 });
+  }
+  // files that more than one local file could be, with the folders as proposed
+  const mapping: S.LocalRoot[] = [...proposed.entries()].map(([uid, p]) => ({ uid, path: path.resolve(p), subfolders: true }));
+  const resolved = S.resolveKeys(j.keys, { platform: PLATFORM, roots: mapping, list: (x) => core.listAudioKeys(x.path, true), hints, info: S.infoFromCache(core.STATE) });
+  const ambiguous = [...resolved.entries()].filter(([, r]) => "dormant" in r && r.dormant === "ambiguous")
+    .map(([key, r]) => ({ key, candidates: ("candidates" in r && r.candidates) || [] })).slice(0, 500);
+  return { roots, files_ambiguous: ambiguous, conflicts_preview: await previewConflicts(j.dir, proposed) };
+}
+
+/** how many differences the first merge would ask about (every difference without a base) */
+async function previewConflicts(dir: string, proposed: Map<string, string>): Promise<number> {
+  const st = stateCopy();
+  // the folders as they would be mapped
+  for (const [uid, p] of proposed) {
+    const roots = st.collection?.roots || [];
+    const same = roots.find((r) => path.resolve(r.path) === path.resolve(p));
+    if (same) same.uid = uid;
+    else if (!roots.some((r) => r.uid === uid)) roots.push({ id: "r" + (roots.length + 100), uid, path: path.resolve(p), subfolders: true } as any);
+  }
+  const prefs = clone(core.getPrefs());
+  const ctx = codecCtx(st);
+  const enc = S.encodeAll(st, prefs, ctx);
+  const read = async (doc: string) => {
+    const r = await D.readDoc(dir, doc, io());
+    if (r.state !== "ok") return null;
+    try { S.validateDoc(doc, r.env.data); } catch { return null; }
+    return D.docKind(doc) === "settings" ? S.normalizeKeys(r.env.data as any, null).data : r.env.data as Record<string, unknown>;
+  };
+  const docs = [D.DOC.settings, D.DOC.collection, D.DOC.tracks, D.DOC.files, ...[...enc.docs.keys()].filter((d) => D.docKind(d) === "playlist")];
+  const remote = new Map<string, Record<string, unknown> | null>();
+  for (const d of docs) remote.set(d, await read(d));
+  const resolved = S.resolveKeys(S.keysIn([[D.DOC.tracks, remote.get(D.DOC.tracks) || {}], [D.DOC.files, remote.get(D.DOC.files) || {}]]),
+    { platform: PLATFORM, roots: ctx.roots, list: (x) => core.listAudioKeys(x.path, true), hints: S.hintsOf(remote.get(D.DOC.files)), info: ctx.info, aliases: ALIASES });
+  const env: S.ApplyEnv = { ...ctx, resolved, origins: enc.origins, isDir, keysLocal: keysLocal(prefs),
+                            playlistData: (u) => remote.get(D.playlistDoc(u)) ?? null };
+  let n = 0;
+  for (const d of docs) {
+    const r = remote.get(d), l = enc.docs.get(d);
+    if (!r || !l) continue;
+    n += S.mergeDoc(d, null, S.flatDoc(d, l), S.flatDoc(d, r), { applicable: (p, v) => S.applicable(d, st, p, v, env) }).conflicts.length;
+  }
+  return n;
+}
+
+/** POST /api/sync/join/probe {uid, path} */
+export async function joinProbe(data: any): Promise<Record<string, unknown>> {
+  const uid = String(data?.uid || ""), p = String(data?.path || "").trim();
+  if (!isUid(uid) || !p || !path.isAbsolute(p)) return { match_count: 0 };
+  // the folder of the last plan (the wizard), else the one given, else the folder in use
+  let ctx = PROBE && (!data?.folder || PROBE.folder === data.folder) && Date.now() - PROBE.at < 3600000 ? PROBE : null;
+  if (!ctx) {
+    const folder = data?.folder ?? CFG?.dir;
+    if (!folder) return { match_count: 0 };
+    try { const j = await joinContext(folder); ctx = { folder, at: Date.now(), keys: j.keys, hints: S.hintsOf(j.files) }; } catch { return { match_count: 0 }; }
+  }
+  return { match_count: countMatches(uid, p, ctx.keys, ctx.hints) };
+}
+/** the file keys of the folder the join wizard planned last (join/probe has no folder) */
+let PROBE: { folder: unknown; at: number; keys: Set<string>; hints: (k: string) => S.Hint | undefined } | null = null;
+
+/** Map a shared music folder (by uid) to a folder here: a folder already in the collection takes
+ *  the shared identity (unless it is a shared folder itself), else it is added with it. */
+async function mapRoot(uid: string, dir: string, shared: Set<string>): Promise<void> {
+  const d = path.resolve(dir);
+  if (!isDir(d)) throw fail("folder_not_found", 400, { dir: d });
+  await ENQUEUE(async () => {
+    const roots = core.collection().roots;
+    const cmp = (x: string) => { const s = path.resolve(x).normalize("NFC"); return PLATFORM === "win32" || PLATFORM === "darwin" ? s.toLowerCase() : s; };
+    const same = roots.find((r) => cmp(r.path) === cmp(d));
+    const holder = roots.find((r) => r.uid === uid);
+    if (same && same.uid === uid) return;
+    if (holder) throw fail("sync_root_taken", 409, { uid, dir: holder.path });
+    if (same) {
+      if (same.uid && shared.has(same.uid)) throw fail("sync_root_taken", 409, { uid, dir: same.path });
+      same.uid = uid;
+      core.saveState();
+      return;
+    }
+    await core.collectionOp({ op: "add_root", dir: d, uid });
+  });
+}
+
+/** POST /api/sync/join/apply {folder, roots, files, scope, private_links, bulk} */
+export async function joinApply(data: any): Promise<Record<string, unknown>> {
+  const me = assertCanStart();
+  const j = await joinContext(data?.folder);
+  if (!j.profile.writable) note("joined a folder this version may only read");
+  const shared = new Set<string>(isObj(j.coll?.roots) ? Object.keys(j.coll.roots) : []);
+  const roots: Record<string, unknown> = isObj(data?.roots) ? data.roots : {};
+  for (const [uid, p] of Object.entries(roots)) {
+    if (!isUid(uid) || p === null || p === undefined || p === "") continue;
+    if (typeof p !== "string" || !path.isAbsolute(p)) throw fail("folder_not_found", 400, { dir: String(p) });
+    await mapRoot(uid, p, shared);
+  }
+  clearMemory();
+  ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
+  const files: Record<string, unknown> = isObj(data?.files) ? data.files : {};
+  for (const [key, p] of Object.entries(files)) {
+    if (!S.fileKeyOk(key) || typeof p !== "string" || !path.isAbsolute(p)) continue;
+    try { if (fs.statSync(p).isFile()) ALIASES.set(key, path.resolve(p)); } catch { /* not there: stays dormant */ }
+  }
+  saveAliases();
+  start({ v: 1, enabled: true, dir: j.dir, profile_id: j.profile.profile_id, scope: normScope(data?.scope), private_links: normLinks(data?.private_links),
+          synced_before: false, machine_id: me.id, bulk: normBulk(data?.bulk, "ask"), enabled_at: nowIso(), last_sync: null, last_backup: 0 });
+  note(`joined: ${j.dir} (${CFG!.bulk})`);
+  await cloudRoots();
+  await runRound("join");
+  return status();
+}
+
+/** POST /api/sync/now */
+export async function now(): Promise<Record<string, unknown>> {
+  if (!CFG?.enabled) return status();
+  if (RUNNING) await RUNNING;
+  await runRound("now");
+  return status();
+}
+
+/** POST /api/sync/disable {remove: none | machine | all} */
+export async function disable(data: any): Promise<Record<string, unknown>> {
+  if (!CFG) return status();
+  const remove = data?.remove === "machine" || data?.remove === "all" ? data.remove : "none";
+  const cfg = CFG, me = myId();
+  stopTimers();
+  if (RUNNING) { try { await RUNNING; } catch { /* done */ } }
+  if (remove === "all") {
+    const m = await D.readManifest(cfg.dir, io());
+    if (m.state === "ok" && m.manifest.profile_id !== cfg.profile_id) throw fail("sync_other_profile", 409);
+    if (m.state === "ok") await fs.promises.rm(cfg.dir, { recursive: true, force: true });
+  } else if (remove === "machine" && me) {
+    try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
+  }
+  note(`disabled (${remove})`);
+  CFG = null;
+  try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
+  clearMemory();
+  ERROR = null; DETAIL = null; READ_ONLY = false;
+  computeState();
+  return status();
+}
+
+/** GET /api/sync/conflicts */
+export function conflicts(): { items: Record<string, unknown>[] } {
+  const chosen = chosenIds();
+  const me = machineInfo();
+  return { items: QUEUE.items.filter((i) => !chosen.has(i.id)).map((i) => ({
+    id: i.id, doc: i.doc, key: i.key, kind: kindOf(i.doc, i.path), label: labelOf(i.doc, i.path, i),
+    local: { value: i.in_local ? i.local : null, at: null, machine_name: me?.name ?? null, absent: !i.in_local },
+    remote: { value: i.in_remote ? i.remote : null, at: i.remote_at || null, machine_name: machineName(i.remote_writer), absent: !i.in_remote },
+    path: i.path, copy: i.src || null, found_at: i.found_at,
+  })) };
+}
+function kindOf(doc: string, p: string[]): string {
+  const k = D.docKind(doc);
+  if (k === "settings") return p[0] === "device" ? "device" : p[0] === "prefs" && p[1] === "keys" ? "shortcut" : p[0] === "prefs" ? "pref" : p[0] === "settings" ? "setting" : "other";
+  if (k === "collection") return p[0] === "roots" ? "folder_label" : p[0] === "playlists" ? "playlist" : p[0] === "move_target" ? "move_target" : "other";
+  if (k === "playlist") return ({ url: "playlist_url", snapshot: "playlist_snapshot", seen_mark: "playlist_seen", target: "playlist_target" } as any)[p[0]] || "other";
+  if (k === "tracks") return p[0] === "t" && p[2] ? "track_" + p[2] : "other";
+  if (k === "files") return p[0] === "f" && p[2] ? "file_" + p[2] : "other";
+  if (k === "moves") return "move";
+  if (k === "addon") return "addon";
+  return "other";
+}
+function labelOf(doc: string, p: string[], i: QItem): string {
+  const k = D.docKind(doc);
+  const libs = core.STATE.libraries || [];
+  if (k === "tracks" && p[1]) {
+    const id = Number(p[1]);
+    for (const l of libs) {
+      const t = l.playlist?.tracks?.find((x: any) => x.id === id);
+      if (t) return [t.pub_artist || t.user, t.title].filter(Boolean).join(" – ");
+    }
+    return "#" + p[1];
+  }
+  if (k === "files" && p[1]) { const pk = S.parsePathKey(p[1]); return pk ? pk.rel.split("/").pop() || pk.rel : p[1]; }
+  if (k === "playlist") { const uid = doc.slice(doc.lastIndexOf("/") + 1); const l = libs.find((x) => x.uid === uid); return l ? core.libName(l) : uid; }
+  if (k === "collection" && p[0] === "playlists" && p[1]) { const l = libs.find((x) => x.uid === p[1]); return l ? core.libName(l) : p[1]; }
+  if (k === "collection" && p[0] === "roots") return String((i.local as any)?.label || (i.remote as any)?.label || p[1] || "");
+  return p.filter((x) => x !== "settings" && x !== "prefs").join(".") || doc;
+}
+
+/** POST /api/sync/conflicts/resolve {items: [{id, pick}]} */
+export function resolve(data: any): { left: number } {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const byId = new Map(QUEUE.items.map((i) => [i.id, i]));
+  let n = 0;
+  for (const x of items) {
+    const it = byId.get(String(x?.id || ""));
+    if (!it || (x.pick !== "local" && x.pick !== "remote")) continue;
+    QUEUE.resolutions = QUEUE.resolutions.filter((r) => !(r.doc === it.doc && r.key === it.key && r.src === it.src));
+    QUEUE.resolutions.push({ doc: it.doc, key: it.key, src: it.src, pick: x.pick, local: it.sigs.local, remote: it.sigs.remote, at: nowIso() });
+    n++;
+  }
+  if (n) { saveQueue(); pull("resolve"); }
+  return { left: unresolvedCount() };
+}
+
+/** POST /api/sync/private-links {accept} */
+export function privateLinks(data: any): Record<string, unknown> {
+  if (CFG) { CFG.private_links = data?.accept === true ? "accepted" : "declined"; saveConfig(); markDirty(); }
+  return status();
+}
+
+/** POST /api/sync/new-computer {is_new} */
+export function newComputer(data: any): Record<string, unknown> {
+  if (data?.is_new === true) store.newMachineId();
+  else store.keepMachineId();
+  const me = machineInfo();
+  if (CFG && me) { CFG.machine_id = me.id; saveConfig(); }
+  ERROR = null;
+  PRESENCE_DUE = true;
+  pull("new_computer");
+  return status();
+}
+
+/** POST /api/sync/roots/map {uid, path | null} */
+export async function rootsMap(data: any): Promise<Record<string, unknown>> {
+  const uid = String(data?.uid || "");
+  if (!isUid(uid)) throw fail("bad_request", 400);
+  const p = data?.path;
+  if (p === null || p === undefined || p === "") {
+    await ENQUEUE(async () => {
+      const r = core.collection().roots.find((x) => x.uid === uid);
+      if (r) await core.collectionOp({ op: "remove_root", id: r.id });
+    });
+  } else {
+    if (typeof p !== "string" || !path.isAbsolute(p)) throw fail("folder_not_found", 400, { dir: String(p) });
+    const shared = new Set<string>(isObj(REMOTE_COLL?.roots) ? Object.keys(REMOTE_COLL!.roots) : []);
+    await mapRoot(uid, p, shared);
+  }
+  LISTINGS.clear();
+  PRESENCE_DUE = true;
+  if (CFG?.enabled) await runRound("roots");
+  return status();
+}

@@ -19,8 +19,9 @@ import type * as Electron from "electron";
 import * as core from "./core";
 import * as access from "./access";
 
-/** Bumped when the host object changes: a new field is a minor, a removed or changed one a major. */
-export const HOST_API = { major: 1, minor: 1 } as const;
+/** Bumped when the host object changes: a new field is a minor, a removed or changed one a major.
+ *  1.2: `shared` (a store the cloud-folder sync keeps the same on every computer). */
+export const HOST_API = { major: 1, minor: 2 } as const;
 
 /** Pinned signing keys of the build index, by id: PEM (SPKI) Ed25519 public keys. Both are here
  *  from the first release, so losing one is survivable. An empty one verifies nothing.
@@ -64,6 +65,10 @@ export interface AddonHost {
   /** the settings the app kept before the addon existed, for a one-time migration */
   legacySettings(): Readonly<Record<string, unknown>>;
   store: { get(): Record<string, unknown>; set(patch: Record<string, unknown>): void };
+  /** host API 1.2: settings the cloud-folder sync keeps the same on every computer (JSON, each
+   *  top-level key merged on its own; never keys or anything of this computer's own). onChange:
+   *  another computer's change came in. Missing on an older host: feature-detect it. */
+  shared?: { get(): Record<string, unknown>; set(patch: Record<string, unknown>): void; onChange(fn: (data: Record<string, unknown>) => void): () => void };
   /** every free-download link in the library */
   freeLinks(): Array<{ url: string; trackId: number }>;
   error(code: string, text: string, vars?: Record<string, unknown>): Error;

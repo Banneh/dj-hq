@@ -18,6 +18,7 @@ import { aifAsWav } from "./aifplay";
 import * as watch from "./watch";
 import * as rekordbox from "./rekordbox";
 import * as addons from "./addons";
+import * as sync from "./sync";
 
 export interface ServerOpts {
   dataDir: string;
@@ -51,11 +52,22 @@ export interface ServerOpts {
 export type PickKind = "pn_app" | "mik_app" | "mik_db" | "rb_xml" | "config" | "rb_export";
 const PICK_KINDS: PickKind[] = ["pn_app", "mik_app", "mik_db", "rb_xml"];
 
-/** An error as JSON: the message, plus its stable code (and vars) when it has one. */
-const errBody = (e: any) => ({ error: String(e?.message || e),
+/** An error as JSON: the message, plus its stable code (and vars) when it has one; an error that
+ *  carries `body` (an object) adds its fields at the top (sync_locked: machine_name, op, since). */
+const errBody = (e: any) => ({
+  ...(e?.body && typeof e.body === "object" && !Array.isArray(e.body) ? e.body : {}),
+  error: String(e?.message || e),
   ...(typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? { code: e.code }
       : String(e?.message || e) === core.SC_CAPTCHA ? { code: "sc_captcha" } : {}),
   ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}) });
+/** the HTTP status of an error: its own `status` (400–599: sync_locked is 423), else 500 */
+const errStatus = (e: any): number => Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
+/** the sync routes' errors (docs/cloud-sync-api.md): {error: <code>, code, vars?, message} */
+const syncErrBody = (e: any) => {
+  const code = typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? e.code : "sync_failed";
+  return { ...(e?.body && typeof e.body === "object" && !Array.isArray(e.body) ? e.body : {}),
+           error: code, code, ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}), message: String(e?.message || e) };
+};
 
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
@@ -124,6 +136,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   // packaged app never does.
   pipeline.init({ apps: platformApps(!opts.packaged), enqueue, dataDir: opts.dataDir, axTrusted: opts.axTrusted,
                   pollMs: opts.packaged ? 3000 : Math.max(200, Number(process.env.DJHQ_PIPE_POLL_MS) || 3000) });
+
+  // the cloud-folder sync: its apply step runs in the queue, and waits while "Do everything" works
+  sync.init({ dataDir: opts.dataDir, packaged: !!opts.packaged, enqueue,
+              busy: () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); } });
 
   // UI preferences (theme, "tour seen", dismissed update) are kept in the database with the
   // rest: the window's origin changes with the port, so browser storage would forget them.
@@ -252,6 +268,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           body, { "Cache-Control": "no-store" });
         if (m) return send(404, "text/plain", "not found");
       }
+      if (req.url === "/api/sync/status") return json(sync.status());
+      if (req.url === "/api/sync/conflicts") return json(sync.conflicts());
       if (req.url === "/api/do-all/status") return json(pipeline.status());   // never builds the view
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
       if (req.url === "/api/bandcamp/progress") return json(bandcamp.RUN);
@@ -343,15 +361,17 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         let data: any = {};
         try { data = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
         const route = (fn: () => Promise<any>) =>
-          enqueue(fn).then(json, (e) => json(errBody(e), 500));
-        const direct = (fn: () => Promise<any>) => void fn().then(json, (e) => json(errBody(e), 500));
+          enqueue(fn).then(json, (e) => json(errBody(e), errStatus(e)));
+        const direct = (fn: () => Promise<any>) => void fn().then(json, (e) => json(errBody(e), errStatus(e)));
+        // the sync's routes: never queued (a round queues its own apply step)
+        const syncRoute = (fn: () => Promise<any>) => void fn().then(json, (e) => json(syncErrBody(e), errStatus(e)));
         // an addon route: /api/addon/<id>/<name> (not queued; an error is that request's answer)
         const addonRoute = /^\/api\/addon\/([^/?#]+)\/([^/?#]+)$/.exec(req.url || "");
         if (addonRoute) {
           const fn = addons.route(addonRoute[1], addonRoute[2]);
           return fn ? direct(() => fn(data)) : json({ unsupported: true });
         }
-        const idle = (fn: () => Promise<any>) => { try { core.tagIdle(); } catch (e) { return json(errBody(e), 500); } return route(fn); };
+        const idle = (fn: () => Promise<any>) => { try { core.tagIdle(); } catch (e) { return json(errBody(e), errStatus(e)); } return route(fn); };
         // not while the pipeline waits on other apps or works on the files
         const pipelineBusy = () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); };
         const doAll = (fn: () => Promise<any>) => core.DO_ALL_FEATURE ? direct(fn)
@@ -364,6 +384,22 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           return json(saved);
         }
         if ((req.url || "").startsWith("/api/sc/")) return void scRoute(req.url!.slice(8), data).then(json, (e) => json(errBody(e), 500));
+        if ((req.url || "").startsWith("/api/sync/")) switch (req.url) {
+          case "/api/sync/status":           return syncRoute(async () => sync.status());
+          case "/api/sync/detect":           return syncRoute(() => sync.detect());
+          case "/api/sync/check":            return syncRoute(() => sync.check(data));
+          case "/api/sync/enable":           return syncRoute(() => sync.enable(data));
+          case "/api/sync/join/plan":        return syncRoute(() => sync.joinPlan(data));
+          case "/api/sync/join/probe":       return syncRoute(() => sync.joinProbe(data));
+          case "/api/sync/join/apply":       return syncRoute(async () => { const r = await sync.joinApply(data); watch.sync(); return r; });
+          case "/api/sync/now":              return syncRoute(() => sync.now());
+          case "/api/sync/disable":          return syncRoute(() => sync.disable(data));
+          case "/api/sync/conflicts":        return syncRoute(async () => sync.conflicts());
+          case "/api/sync/conflicts/resolve": return syncRoute(async () => sync.resolve(data));
+          case "/api/sync/private-links":    return syncRoute(async () => sync.privateLinks(data));
+          case "/api/sync/new-computer":     return syncRoute(async () => sync.newComputer(data));
+          case "/api/sync/roots/map":        return syncRoute(async () => { const r = await sync.rootsMap(data); watch.sync(); return r; });
+        }
         switch (req.url) {
           case "/api/refresh":  return route(() => core.refresh());
           case "/api/rescan":   return route(() => core.buildView());
@@ -610,8 +646,15 @@ if (require.main === module) {
   started.then((s) => {
     const addr = s.address() as any;
     console.log(`DJ HQ (headless) on http://localhost:${addr.port}  data: ${dataDir}`);
-    // Ctrl+C / kill: close the database (releases the lock), then go
-    const stop = () => { s.close(); core.shutdown(); process.exit(0); };
+    // Ctrl+C / kill: what changed goes to the sync folder (a few seconds at most), the database
+    // closes (releases the lock), then go
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      s.close();
+      void sync.flush(3000).finally(() => { core.shutdown(); process.exit(0); });
+    };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
   }, (e) => {

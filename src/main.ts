@@ -8,6 +8,8 @@ import * as path from "path";
 import * as core from "./core";
 import * as addons from "./addons";
 import * as access from "./access";
+import * as sync from "./sync";
+import { sharedStore } from "./syncaddon";
 import { net } from "electron";
 import * as dlstop from "./dlstop";
 import * as directdl from "./directdl";
@@ -724,6 +726,8 @@ function addonHost(id: string, dir: string, keys: access.Store | null): addons.A
         core.writeFileAtomic(file, JSON.stringify(cache, null, 2), 0o600);
       },
     },
+    // its own file: nothing else of the addon's folder (keys, grants) is ever synced
+    shared: sharedStore(id, path.join(dir, "shared.json")),
     freeLinks: () => core.freeLinks(),
     error: (code, text, vars) => core.appError(code, text, vars),
     reveal: (p) => shell.showItemInFolder(p),
@@ -837,11 +841,21 @@ app.whenReady().then(async () => {
   const q = new URLSearchParams({ ...(mac ? { titlebar: "inset" } : {}), syslang: sysLocale() });
   win.loadURL(`http://127.0.0.1:${port}/?${q}`);
   win.on("closed", () => { win = null; scShown = false; scView = null; });
+  // back to DJ HQ: what another computer changed meanwhile comes in
+  win.on("focus", () => sync.pull("focus"));
 });
 
 app.on("window-all-closed", () => {
   // work the addon has in flight keeps the app up for a while, then the addon is let go and the app quits
   void addons.whenIdle(120000).then(() => { addons.dispose(); app.quit(); });
+});
+// the last changes (and "last seen") go to the sync folder first, a few seconds at most
+let syncFlushed = false;
+app.on("before-quit", (e) => {
+  if (syncFlushed || !sync.syncFolder()) return;
+  syncFlushed = true;
+  e.preventDefault();
+  void sync.flush(3000).finally(() => app.quit());
 });
 // every save is on disk already; closing releases the database's lock and journal file
 app.on("will-quit", () => core.shutdown());
