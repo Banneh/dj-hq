@@ -41,13 +41,61 @@ jobs:
 
       - run: npm run build
 
+      # macOS: Developer ID signing + notarization when the Apple secrets are set (only the mac jobs
+      # get them, so Windows never tries an Apple certificate); without them the app is ad-hoc signed.
+      #   MAC_CERT_P12_BASE64  the "Developer ID Application" certificate with its key, .p12, base64
+      #   MAC_CERT_PASSWORD    its export password
+      #   APPLE_API_KEY_P8     App Store Connect API key (.p8 file contents), APPLE_API_KEY_ID, APPLE_API_ISSUER
+      - name: Apple signing setup
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          P12_PASS: ${{ secrets.MAC_CERT_PASSWORD }}
+          P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "No Apple certificate: ad-hoc signed build"
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          CERT="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$P12" | base64 --decode > "$CERT"
+          echo "CSC_LINK=$CERT" >> "$GITHUB_ENV"
+          echo "CSC_KEY_PASSWORD=$P12_PASS" >> "$GITHUB_ENV"
+          if [ -n "$P8" ]; then
+            KEY="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+            printf '%s' "$P8" > "$KEY"
+            { echo "APPLE_API_KEY=$KEY"; echo "APPLE_API_KEY_ID=$KEY_ID"; echo "APPLE_API_ISSUER=$ISSUER"; echo "DJHQ_NOTARIZED=1"; } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No App Store Connect API key: signed but not notarized"
+          fi
+
+      - name: Windows / Linux unsigned
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+
       # On a v* tag: publish installers to the GitHub release.
       # On manual runs: just build; installers land in the workflow artifacts.
       - run: npx electron-builder --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # unsigned builds — skip macOS code-signing discovery
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      # what a user's Mac will check: the signature, Gatekeeper, and the stapled notarization ticket
+      - name: Check the macOS signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=$(ls -d release/mac*/*.app | head -1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Authority|TeamIdentifier|flags" || true
+          if [ "$DJHQ_NOTARIZED" = "1" ]; then
+            xcrun stapler validate "$APP"
+            spctl --assess --type execute --verbose=2 "$APP"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

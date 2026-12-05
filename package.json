@@ -49,7 +49,14 @@
       ],
       "category": "public.app-category.music",
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
-      "identity": null,
+      "hardenedRuntime": true,
+      "entitlements": "scripts/entitlements.plist",
+      "entitlementsInherit": "scripts/entitlements.plist",
+      "files": [
+        "!node_modules/ffprobe-static/bin/linux/**",
+        "!node_modules/ffprobe-static/bin/win32/**",
+        "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-*"
+      ],
       "extendInfo": {
         "NSAppleEventsUsageDescription": "DJ HQ asks System Events to press Start Processing in Platinum Notes for you, when you switch that on in Do everything."
       },
