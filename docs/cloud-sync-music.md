@@ -36,6 +36,7 @@ interface SyncProvider {
   publishMoves(entries: MoveEntry[]): unknown;       // append to shared/moves.json: appendMoves(current, entries), atomic write; may be async
   machineNames?(): string[];                         // names in machines/*.json: conflict copies named after a computer
   sharedRoots?(): string[];                          // root uids another computer's machine document maps: leased too
+  applyInQueue?(fn): Promise<boolean>;               // the waiting moves' retry, run like a round's (queue, not busy, sync on)
 }
 ```
 
@@ -151,8 +152,10 @@ folder on this disk is not published (on the other computers the file is gone).
 
 **In:** `applyRemoteMoves` turns the keys into this computer's paths and calls `remapRecords`. A move
 is applied once its file is at the new path here **with the given size** (the cloud client has
-brought it); until then it waits in `<data>/sync-music.json` and is tried again every minute and on
-every call, for 7 days at most. A chain (x → y → z) is applied as one step, and its moves wait
+brought it); until then it waits in `<data>/sync-music.json` and is tried again on every call and,
+while sync is on, every minute through the engine (`SyncProvider.applyInQueue`: in the server's
+request queue, never while a tag run or Do everything works; the timer goes when sync is switched
+off), for 7 days at most. A chain (x → y → z) is applied as one step, and its moves wait
 together. Records that follow: pins, "This is it" and "Not this file" (values); found, names,
 "Not on SoundCloud", Free DL records, cues, beat grids, the probe cache (dropped for a conversion);
 the file's history is merged. A record the new path has already is kept. Renames and moves (not

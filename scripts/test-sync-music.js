@@ -494,8 +494,12 @@ const provider = {
   machineNames: () => ["Studio Mac", "LAPTOP-7"],
   /** the folders another computer's machine document maps (none until a test says) */
   sharedRoots: () => SHARED_ROOTS,
+  /** the engine's queue for the waiting moves (a test says whether it is busy) */
+  applyInQueue: async (fn) => { QUEUED.push(QUEUE_BUSY ? "busy" : "ran"); if (QUEUE_BUSY) return false; fn({}); return true; },
 };
 let SHARED_ROOTS = [];
+const QUEUED = [];
+let QUEUE_BUSY = false;
 const TIMING = { settleMs: 20, ttlMs: 60_000, renewMs: 0, recheckMs: 0, lingerMs: 0, pollMs: 20, ioTimeoutMs: 5000 };
 /** the other computer, on the same sync folder */
 const laptop = () => new L.LeaseManager({ folder: () => SYNCDIR, machine: () => ({ id: MB, name: "LAPTOP-7" }), timing: TIMING });
@@ -810,6 +814,35 @@ test("moves: another computer's moves make the records here follow once the clou
   assert.deepStrictEqual(rb, [[oldX, newX], [oldY, newY]]);
   const saved = JSON.parse(fs.readFileSync(path.join(DATA, "sync-music.json"), "utf8"));
   assert.ok(saved.applied.length >= 3 && saved.pending.length === 0);
+});
+test("moves: the ones waiting are tried again only through the engine's queue (never while it is busy), and not at all while sync is off", async () => {
+  await app();
+  const oldW = path.join(R1, "Old W.wav"), newW = path.join(R1, "New W.wav");
+  const st = core.STATE;
+  st.found["x:" + oldW] = { id: 7, url: "https://soundcloud.com/a/w", title: "W", user: "a", dur: 1 };
+  const size = 44 + 44100 * 2;
+  assert.deepStrictEqual(syncmusic.applyRemoteMoves([{ from: `@${RU1}/Old W.wav`, to: `@${RU1}/New W.wav`, kind: "rename", at: Date.now(), machine: MC, size }]),
+    { applied: 0, deferred: 1, skipped: 0 });
+  QUEUED.length = 0;
+  QUEUE_BUSY = true;
+  syncmusic.configure({ retryMs: 25 });
+  try {
+    wav(newW, 1, 430);   // the cloud client brings it, while "Do everything" works here
+    for (let i = 0; i < 40 && QUEUED.length < 2; i++) await sleep(10);
+    assert.ok(QUEUED.length >= 2 && QUEUED.every((x) => x === "busy"), JSON.stringify(QUEUED));
+    assert.ok(st.found["x:" + oldW] && !st.found["x:" + newW], "busy: nothing changed outside the queue");
+    SYNC_ON = false;
+    syncmusic.setSyncProvider(provider);   // sync off: the timer goes
+    QUEUED.length = 0; QUEUE_BUSY = false;
+    await sleep(120);
+    assert.deepStrictEqual(QUEUED, [], "sync off: not tried");
+    assert.ok(st.found["x:" + oldW]);
+    SYNC_ON = true;
+    syncmusic.setSyncProvider(provider);   // on again: tried through the queue, applied
+    for (let i = 0; i < 40 && !st.found["x:" + newW]; i++) await sleep(10);
+    assert.ok(st.found["x:" + newW] && !st.found["x:" + oldW]);
+    assert.ok(QUEUED.length >= 1 && QUEUED.every((x) => x === "ran"));
+  } finally { QUEUE_BUSY = false; SYNC_ON = true; syncmusic.configure({ retryMs: 60_000 }); }
 });
 test("conflict copies of music files: listed, resolved only as the user says, nothing deleted, each with Undo", async () => {
   await app();

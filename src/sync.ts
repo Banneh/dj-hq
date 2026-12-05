@@ -155,6 +155,7 @@ export interface SyncProvider {
   publishMoves(entries: MoveEntry[]): number;
   machineNames(): string[];
   sharedRoots(): string[];
+  applyInQueue(fn: (o: { resolve?: (key: string) => string | null }) => void): Promise<boolean>;
 }
 /** The music side as the engine uses it (src/syncmusic.ts): wired once at start with
  *  setMusicHooks(syncmusic, syncfiles); every part optional (none: no leases, no moves applied). */
@@ -1504,7 +1505,20 @@ const PROVIDER: SyncProvider = {
   publishMoves: (entries) => publishMoves(entries),
   machineNames: () => machineNames(),
   sharedRoots: () => sharedRoots(),
+  applyInQueue: (fn) => applyInQueue(fn),
 };
+/** the music side's moves that waited, tried again as a round applies them: in the request
+ *  queue, not while busy, only while sync is on (false: not now) */
+async function applyInQueue(fn: (o: { resolve?: (key: string) => string | null }) => void): Promise<boolean> {
+  if (!CFG?.enabled || DISABLING || busyNow()) return false;
+  return ENQUEUE(async () => {
+    if (!CFG?.enabled || DISABLING || busyNow()) return false;
+    APPLYING = true;
+    try { fn({ resolve: resolveKey }); return true; }
+    catch (e: any) { note(`moves not applied: ${e?.message || e}`); return false; }
+    finally { APPLYING = false; }
+  });
+}
 /** Wire the music side in (server.ts, once, after init): setMusicHooks(syncmusic, syncfiles).
  *  null: unwired (tests). It is told of sync on / off, the folder and the machine id from then on. */
 export function setMusicHooks(music: MusicHooks | null, journalRules?: JournalHooks | null): void {

@@ -41,6 +41,10 @@ export interface SyncProvider {
   /** the music folders (root uids) another computer has a folder for (its machine document): a
    *  file operation on one takes the lease even where no cloud drive was detected here */
   sharedRoots?(): string[];
+  /** run `fn` the way the engine applies other computers' moves (in the server's request queue,
+   *  not while "Do everything" or a tag run works, only while sync is on), with its resolver;
+   *  false: not now. The waiting moves are tried again through it, never on their own. */
+  applyInQueue?(fn: (o: { resolve?: (key: string) => string | null }) => void): Promise<boolean>;
 }
 const NONE: SyncProvider = { syncFolder: () => null, machineInfo: () => null, publishMoves: () => undefined };
 
@@ -102,8 +106,21 @@ export function init(o: { dataDir: string; packaged?: boolean }): void {
     // a quit: this computer's leases go at once (a crash leaves them to expire, or to cleanOwn)
     process.on("exit", () => { try { LEASES.releaseAllSync(); } catch { /* the folder went away */ } });
   }
-  if (!retryTimer) { retryTimer = setInterval(() => { if (SAVED.pending.length) try { applyRemoteMoves([]); } catch { /* next time */ } }, 60_000); retryTimer.unref?.(); }
+  retryMoves();
 }
+/** While sync is on and moves wait (their file not here yet): tried again every minute through
+ *  the engine (its queue, never while it is busy); the timer goes when sync does. */
+function retryMoves(): void {
+  const want = syncOn() && !!PROVIDER.applyInQueue;
+  if (want && !retryTimer) {
+    retryTimer = setInterval(() => {
+      if (!SAVED.pending.length || !syncOn() || !PROVIDER.applyInQueue) return;
+      void PROVIDER.applyInQueue((o) => { if (SAVED.pending.length && syncOn()) applyRemoteMoves([], o); }).catch(() => false);
+    }, RETRY_MS);
+    retryTimer.unref?.();
+  } else if (!want && retryTimer) { clearInterval(retryTimer); retryTimer = null; }
+}
+let RETRY_MS = 60_000;
 
 /** The sync engine wires itself in (null: sync gone). One call: setSyncProvider(sync), again
  *  whenever sync is switched on or off. Another provider, or sync off, lets go of the leases taken
@@ -114,11 +131,13 @@ export function setSyncProvider(p: SyncProvider | null): void {
   const on = syncOn();
   if (changed || !on) void LEASES.releaseAll().catch(() => 0);
   if (on) void LEASES.cleanOwn().catch(() => 0);
+  retryMoves();
 }
 
 /** Tests: cloud folders as given (null: detect again), lease timing, the file system and clock of
  *  the sync folder. */
-export function configure(o: { cloudRoots?: CloudRoot[] | null; timing?: Partial<LeaseTiming>; fs?: SyncFs; now?: () => number; sleep?: (ms: number) => Promise<void> }): void {
+export function configure(o: { cloudRoots?: CloudRoot[] | null; timing?: Partial<LeaseTiming>; fs?: SyncFs; now?: () => number; sleep?: (ms: number) => Promise<void>; retryMs?: number }): void {
+  if (o.retryMs) { RETRY_MS = o.retryMs; if (retryTimer) { clearInterval(retryTimer); retryTimer = null; } retryMoves(); }
   if (o.cloudRoots !== undefined) { CLOUD_FIXED = o.cloudRoots !== null; CLOUD = o.cloudRoots || []; CLOUD_AT = CLOUD_FIXED ? Date.now() : 0; }
   if (o.timing || o.fs || o.now || o.sleep) {
     OPTS = { ...OPTS, ...(o.timing ? { timing: o.timing } : {}), ...(o.fs ? { fs: o.fs } : {}), ...(o.now ? { now: o.now } : {}), ...(o.sleep ? { sleep: o.sleep } : {}) };
