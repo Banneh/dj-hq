@@ -311,11 +311,18 @@ async function cfBrowse(li, fi) {
     cfProbe(li, fi, r.path);
   } catch (e) { if (CFG.imp === R) { R.err = cfErr(e); cfPaint(); } }
 }
+/** a folder path into R.dirs and into its field: cfPaint reads the fields back into R.dirs
+ *  first, so a path that only R.dirs had (Browse…, the server's form) would be lost */
+function cfSetDir(R, li, fi, dir) {
+  R.dirs[li][fi] = dir;
+  const el = R.dlg.querySelector(`input[data-dir="${li}:${fi}"]`);
+  if (el) el.value = dir;
+}
 /** count what the folder holds of the library's files (names only; nothing changes) */
 async function cfProbe(li, fi, dir) {
   const R = CFG.imp; if (!R) return;
   dir = String(dir || '').trim();
-  R.dirs[li][fi] = dir;
+  cfSetDir(R, li, fi, dir);
   if (!dir) { R.probes[li][fi] = null; return cfPaint(); }
   const seq = ++R.seq;
   R.probes[li][fi] = { busy: true, seq, asked: dir }; cfPaint();
@@ -323,7 +330,7 @@ async function cfProbe(li, fi, dir) {
   try { p = await api('/api/config/import/probe', R.sum.v2 ? { plan: R.sum.plan, root: fi, dir } : { plan: R.sum.plan, lib: li, folder: fi, dir }); }
   catch (e) { p = { error: cfErr(e) }; }
   if (CFG.imp !== R || (R.probes[li][fi] && R.probes[li][fi].seq !== seq)) return;
-  if (p.dir) R.dirs[li][fi] = p.dir;   // the server's form of the path (~ expanded)
+  if (p.dir) cfSetDir(R, li, fi, p.dir);   // the server's form of the path (~ expanded)
   p.asked = dir;
   R.probes[li][fi] = p;
   cfPaint();
