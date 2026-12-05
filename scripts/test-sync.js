@@ -30,11 +30,13 @@ const DOC = D.DOC;
 
 /** An in-memory file system (syncdir.SyncFs), POSIX or Windows flavour. Entries: path -> text
  *  (a file), {dir: true}, or {size, blocks, noBlocks, content, hang, hangStat}. `caseless`: names
- *  compare without case (Windows always; macOS by default); `keepCase`: a rename that changes
- *  only the case keeps the old spelling (some file systems do). */
-function memFs(entries = {}, { win = false, caseless = false } = {}) {
+ *  compare without case (macOS by default; the Windows flavour unless `caseless: false`, a folder
+ *  that tells case apart there: WSL's, one with NTFS's per-folder case sensitivity on, a Samba
+ *  share); `keepCase`: a rename that changes only the case keeps the old spelling (some file
+ *  systems do). */
+function memFs(entries = {}, { win = false, caseless = win } = {}) {
   const P = win ? path.win32 : path.posix;
-  const key = (p) => { let s = P.resolve(p); if (s.length > P.parse(s).root.length) s = s.replace(/[\\/]+$/, ""); return win || caseless ? s.toLowerCase() : s; };
+  const key = (p) => { let s = P.resolve(p); if (s.length > P.parse(s).root.length) s = s.replace(/[\\/]+$/, ""); return caseless ? s.toLowerCase() : s; };
   const m = new Map();
   const err = (code, p) => Object.assign(new Error(code + ": " + p), { code });
   const mkdirs = (d) => { for (;;) { const k = key(d); if (m.has(k)) return; m.set(k, { name: P.resolve(d), dir: true }); const up = P.dirname(d); if (up === d) return; d = up; } };
@@ -1131,8 +1133,9 @@ test("Windows and macOS file systems: a document renamed by case only is put bac
     assert.deepStrictEqual([l.docs.map((d) => d.doc), l.variants, l.copies.length], [[DOC.settings], [], 0], "keepCase " + keepCase);
     assert.ok((await f.readdir(path.join("/c/s", "shared"))).some((e) => e.name === "settings.json"));
   }
-  // a file system that tells case apart: both names are there, the other one is a copy
-  const g = hostFs({ "/c": dirE });
+  // a file system that tells case apart: both names are there, the other one is a copy (said
+  // outright: on Windows hostFs ignores case unless told, as NTFS does by default)
+  const g = hostFs({ "/c": dirE }, { caseless: false });
   await D.createFolder("/c/s", man, { fs: g });
   const e1 = D.makeEnvelope(DOC.settings, { a: 1 }, { rev: 1, writer: "m1" }), e2 = D.makeEnvelope(DOC.settings, { a: 2 }, { rev: 1, writer: "m2" });
   await D.writeDoc("/c/s", e1, { fs: g });
