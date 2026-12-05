@@ -1133,6 +1133,36 @@ test("Undo of a change to a file in a cloud music folder that changed since asks
   r = await http("/api/undo", { refs: r.body.move_report.undo });
   assert.deepStrictEqual([r.body.undo_report.done, r.body.undo_report.changed], [1, undefined]);
 });
+test("a file the cloud client takes away while its folder is scanned (before its stat, or before its probe) is left out, and the views still come; any other trouble with a file still stops the scan", async () => {
+  await app();
+  const dir = path.join(R1, "Vanishing");
+  const stays = wav(path.join(dir, "Stays.wav"), 1, 1500), early = wav(path.join(dir, "Gone Early.wav"), 1, 1600), late = wav(path.join(dir, "Gone Late.wav"), 1, 1700);
+  const orig = fs.statSync, looks = new Map();
+  // deleted just before DJ HQ's first look at it (the listing's stat) or its second (the probe's)
+  fs.statSync = function (p, ...a) {
+    const k = typeof p === "string" ? path.resolve(p) : p, n = (looks.get(k) || 0) + 1;
+    looks.set(k, n);
+    if ((k === early && n === 1) || (k === late && n === 2)) fs.unlinkSync(k);
+    return orig.call(this, p, ...a);
+  };
+  let files;
+  try { core.collDirty(); files = await core.collectionFiles(); }
+  finally { fs.statSync = orig; }
+  const listed = new Set(files.map((f) => f.path));
+  assert.deepStrictEqual([stays, early, late].map((p) => listed.has(p)), [true, false, false]);
+  assert.deepStrictEqual([early, late].map((p) => p in core.STATE.dur_cache), [false, false], "nothing kept of them");
+  const r = await http("/api/collection/view", {});
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+  // a file that is there but can't be looked at now: the scan stops (a file left out would lose its pins)
+  fs.statSync = function (p, ...a) {
+    if (typeof p === "string" && path.resolve(p) === stays) throw Object.assign(new Error(`EACCES: permission denied, stat '${p}'`), { code: "EACCES" });
+    return orig.call(this, p, ...a);
+  };
+  try { core.collDirty(); await assert.rejects(core.collectionFiles(), (e) => e.code === "EACCES"); }
+  finally { fs.statSync = orig; }
+  fs.rmSync(dir, { recursive: true, force: true });
+  core.collDirty();
+});
 
 (async () => {
   let passed = 0, failed = 0, skipped = 0;

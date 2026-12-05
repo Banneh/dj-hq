@@ -1621,6 +1621,8 @@ function staleTmp(p: string, name: string): boolean {
   if (!STALE_TMP.test(name) || LIVE_TMP.has(p)) return false;
   try { return Date.now() - fs.statSync(p).mtimeMs > STALE_TMP_AGE; } catch { return false; }
 }
+/** the error says the file isn't there (any more) */
+const goneNow = (e: unknown): boolean => { const c = (e as { code?: unknown } | null)?.code; return c === "ENOENT" || c === "ENOTDIR"; };
 /** `sweep` (library folders only, never the downloads folder): a stale temp file of DJ HQ's
  *  (staleTmp) is removed, best effort. A quit in the middle of a write can leave one. */
 async function scanFolder(d: string, recursive = false, sweep = false): Promise<LocalFile[]> {
@@ -1664,7 +1666,10 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
         if (sweep && staleTmp(p, f)) try { fs.unlinkSync(p); } catch { /* ignore */ }
         continue;
       }
-      const st = fs.statSync(p);
+      // a file gone since the folder was listed (a cloud client deleted or renamed it meanwhile) is
+      // not listed; any other trouble still fails the scan (a file left out would lose its pins)
+      let st: fs.Stats;
+      try { st = fs.statSync(p); } catch (err) { if (goneNow(err)) continue; throw err; }
       seen.add(p);
       const c = cache[p] as CacheEntry | undefined;
       const same = !!c && c[0] === st.size && c[1] === Math.floor(st.mtimeMs / 1000) && c.length >= 5;
@@ -1674,9 +1679,9 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
         continue;
       }
       // a FLAC or ALAC probed before its depth was read (bits_per_raw_sample) is probed once more
-      if (!same || (!c![3][2] && /^(flac|alac)$/.test(c![3][0])))
-        await refreshCache(p);
-      else if (c!.length < 6 || (c![5]?.length ?? 0) < 7) c![5] = keyEntry(readKeyInfo(p));   // once per older entry
+      if (!same || (!c![3][2] && /^(flac|alac)$/.test(c![3][0]))) {
+        try { await refreshCache(p); } catch (err) { if (goneNow(err)) { seen.delete(p); continue; } throw err; }
+      } else if (c!.length < 6 || (c![5]?.length ?? 0) < 7) c![5] = keyEntry(readKeyInfo(p));   // once per older entry
       listed(rel, f, p, cache[p] as CacheEntry, avail === "unknown" ? "unknown" : undefined);
     }
   };
