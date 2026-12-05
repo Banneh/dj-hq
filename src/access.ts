@@ -154,6 +154,16 @@ export function parseGrant(g: any): Grant | null {
 }
 const grantJson = (g: Grant) => JSON.stringify({ seq: g.seq, ck: g.ck ? g.ck.toString("base64") : null, minApp: g.minApp, checkedAt: g.checkedAt });
 
+/** How many computers the key is active on and may be active on, as the key service last said. */
+export interface Devices { used: number; max: number }
+/** `devices` from an answer of the key service; null when it sent none or not a pair of counts.
+ *  The numbers come only from the service: the app has no limit of its own. */
+export function parseDevices(d: any): Devices | null {
+  if (!d || typeof d !== "object") return null;
+  const ok = (n: unknown) => isInt(n) && (n as number) <= 1_000_000;
+  return ok(d.used) && ok(d.max) ? { used: d.used, max: d.max } : null;
+}
+
 // ---------------- the index and the build ----------------
 
 export interface IndexBody {
@@ -289,6 +299,8 @@ export interface AccessState {
   crashes: Record<string, number>;
   /** what the last check left for the card: "", "bad_build" or "update_app" */
   note: string;
+  /** the key's computers as the last answer of the key service gave them; null when it gave none */
+  devices: Devices | null;
 }
 
 export interface Response { status: number; bytes(): Promise<Buffer> }
@@ -337,6 +349,7 @@ export function store(ctx: StoreCtx) {
       lastOk: Number(s?.lastOk) || 0,
       crashes: s?.crashes && typeof s.crashes === "object" ? s.crashes : {},
       note: typeof s?.note === "string" ? s.note : "",
+      devices: parseDevices(s?.devices),
     };
   };
   const saveState = (s: AccessState) => write("state.json", JSON.stringify(s));
@@ -469,7 +482,7 @@ export function store(ctx: StoreCtx) {
       }
       for (const n of ["key", "index.json", "grant.json", "state.json"]) fs.rmSync(file(n), { force: true });
       prune([]);
-      const s: AccessState = { seqThreshold: 0, lastOk: now(), crashes: {}, note: "" };
+      const s: AccessState = { seqThreshold: 0, lastOk: now(), crashes: {}, note: "", devices: parseDevices(r.json.devices) };
       write("key", formatKey(k.raw) + "\n");
       if (g.seq === null) { s.note = "update_app"; saveState(s); return { error: "update_app", kept: true }; }
       const f = await fetchBuild(g, 0);
@@ -501,6 +514,7 @@ export function store(ctx: StoreCtx) {
       const s = state();
       s.lastOk = now();
       s.note = "";
+      s.devices = parseDevices(r.json.devices);
       if (g.seq === null) { s.note = "update_app"; saveState(s); return { result: "update_app" }; }
       const have = storedGrant();
       const stored = storedIndex();

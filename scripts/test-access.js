@@ -5,9 +5,9 @@
  * Everything is made here with throw-away keys: two signing keys, access keys, builds. The
  * signers are handed to the functions under test; the app's pinned ones are never touched. The
  * last part runs the store against a fake key service on 127.0.0.1 (it follows the contract:
- * activate, refresh, release and the static files; a key works on up to `max` computers, and a
- * key marked `old` answers like the older service, one computer and 409 in_use) in a temp folder.
- * Nothing leaves this computer. */
+ * activate, refresh, release and the static files; a key works on up to `max` computers and the
+ * answers say how many it is on, and a key marked `old` answers like the older service: one
+ * computer, 409 in_use, no count) in a temp folder. Nothing leaves this computer. */
 const assert = require("assert");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -263,6 +263,8 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   };
   const addKey = (k, o = {}) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, max: o.max ?? 3, old: !!o.old, devices: new Map() });
   const on = (keyNo) => [...svc.keys.get(keyNo).devices.keys()].sort();
+  /** the count the answers carry; none from an older service, a bad one when the test asks for it */
+  const countOf = (row) => (row.old ? {} : { devices: svc.badDevices ? { used: String(row.devices.size), max: row.max } : { used: row.devices.size, max: row.max } });
   const ship = (b, channel = "stable", serveBin = b.bin) => svc.builds.push({ seq: b.seq, ck: b.ck, minApp: b.minApp, channel, index: b.index, bin: serveBin });
   const xyz = (v) => v.split("-")[0].split(".").map(Number);
   const le = (a, b) => { const x = xyz(a), y = xyz(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return true; };
@@ -306,7 +308,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
           for (const r of svc.keys.values()) r.devices.delete(id);
           row.devices.set(id, pub);
         }
-        return send(200, { keyNo: k.keyNo, grant: grantFor(body.app, body.channel) });
+        return send(200, { keyNo: k.keyNo, grant: grantFor(body.app, body.channel), ...countOf(row) });
       }
       // signed
       const t = Number(req.headers["x-time"]);
@@ -323,7 +325,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       if (!ok) return send(401, { error: "bad_signature" });
       if (url.pathname === "/v1/refresh") {
         if (row.revoked) return send(403, { error: "revoked" });
-        return send(200, { keyNo, grant: grantFor(body.app, body.channel) });
+        return send(200, { keyNo, grant: grantFor(body.app, body.channel), ...countOf(row) });
       }
       if (url.pathname === "/v1/release") { row.devices.delete(dev); return send(200, { ok: true }); }   // this computer only
       if (url.pathname === "/v1/addon/echo") { svc.addonPosts++; return send(200, { keyNo, got: body }); }
@@ -349,8 +351,8 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   const st = makeStore(dir);
   const remember = () => { for (const r of svc.keys.values()) for (const d of r.devices.keys()) svc.known.add(d); };
 
-  const revokedKey = makeKey(7), takenKey = makeKey(8), unknownKey = makeKey(9), fullKey = makeKey(10);
-  addKey(key); addKey(revokedKey); addKey(takenKey, { old: true }); addKey(fullKey, { max: 2 });
+  const revokedKey = makeKey(7), takenKey = makeKey(8), unknownKey = makeKey(9), fullKey = makeKey(10), oldKey = makeKey(11);
+  addKey(key); addKey(revokedKey); addKey(takenKey, { old: true }); addKey(fullKey, { max: 2 }); addKey(oldKey, { old: true });
   svc.keys.get(revokedKey.keyNo).revoked = true;
   svc.keys.get(takenKey.keyNo).devices.set("someOtherComputer00000", crypto.randomBytes(32));
   for (const d of ["firstComputer000000000", "secondComputer00000000"]) svc.keys.get(fullKey.keyNo).devices.set(d, crypto.randomBytes(32));
@@ -391,6 +393,7 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       }
       const dev = A.deviceFromPem(fs.readFileSync(path.join(dir, "device.pem")));
       assert.deepStrictEqual(on(12), [dev.id]);
+      assert.deepStrictEqual(st.state().devices, { used: 1, max: 3 });
       assert.ok(!fs.readFileSync(path.join(dir, "state.json"), "utf8").includes(key.text));
       svc.up = false;
       const o = st.open();
@@ -403,7 +406,9 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       const dirs = ["second", "third", "fourth"].map((n) => path.join(tmp, n));
       const [st2, st3, st4] = dirs.map((d) => makeStore(d));
       assert.strictEqual((await st2.unlock(key.text)).body.seq, 5);
+      assert.deepStrictEqual(st2.state().devices, { used: 2, max: 3 });
       assert.strictEqual((await st3.unlock(key.text)).body.seq, 5);
+      assert.deepStrictEqual(st3.state().devices, { used: 3, max: 3 });
       const ids = [dir, dirs[0], dirs[1]].map((d) => A.deviceFromPem(fs.readFileSync(path.join(d, "device.pem"))).id);
       assert.strictEqual(new Set(ids).size, 3);
       assert.deepStrictEqual(on(12), [...ids].sort());
@@ -411,9 +416,11 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual(fs.existsSync(dirs[2]), false);
       // each computer checks in on its own; one that removes the key frees its place for the next
       assert.strictEqual((await st2.check()).result, "ok");
+      assert.deepStrictEqual(st2.state().devices, { used: 3, max: 3 });
       assert.deepStrictEqual(await st3.release(), { released: true });
       assert.deepStrictEqual(on(12), [ids[0], ids[1]].sort());
       assert.strictEqual((await st2.check()).result, "ok");
+      assert.deepStrictEqual(st2.state().devices, { used: 2, max: 3 });
       assert.strictEqual((await st4.unlock(key.text)).body.seq, 5);
       assert.deepStrictEqual(await st3.unlock(key.text), { error: "device_limit" });
       // back to the first computer alone
@@ -511,6 +518,43 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       assert.strictEqual(fs.existsSync(dir), false);
       assert.strictEqual(on(12).length, 1);   // still counted until the owner frees it
       svc.keys.get(12).devices.clear();
+    });
+    await test("store: the computer count comes only from the key service, is kept with the state and follows each check", async () => {
+      assert.deepStrictEqual(A.parseDevices({ used: 2, max: 5 }), { used: 2, max: 5 });
+      assert.deepStrictEqual(A.parseDevices({ used: 6, max: 5, more: 1 }), { used: 6, max: 5 });   // over a lowered limit
+      for (const bad of [null, undefined, "2/5", [], {}, { used: 2 }, { max: 5 }, { used: -1, max: 5 }, { used: 1.5, max: 5 }, { used: "2", max: 5 }, { used: 2, max: 1e7 }]) {
+        assert.strictEqual(A.parseDevices(bad), null, JSON.stringify(bad));
+      }
+      const cdir = path.join(tmp, "count");
+      const sc = makeStore(cdir);
+      assert.ok((await sc.unlock(key.text)).body);
+      assert.deepStrictEqual(sc.state().devices, { used: 1, max: 3 });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(cdir, "state.json"), "utf8")).devices, { used: 1, max: 3 });
+      svc.keys.get(12).max = 7;                       // the owner raises the limit: the next check says so
+      assert.strictEqual((await sc.check()).result, "ok");
+      assert.deepStrictEqual(sc.state().devices, { used: 1, max: 7 });
+      svc.badDevices = true;                          // something else than two counts: no count, not a wrong one
+      assert.strictEqual((await sc.check()).result, "ok");
+      assert.strictEqual(sc.state().devices, null);
+      svc.badDevices = false;
+      svc.keys.get(12).max = 3;
+      assert.strictEqual((await sc.check()).result, "ok");
+      svc.up = false;                                 // offline: the last count stays
+      assert.strictEqual((await sc.check()).result, "offline");
+      assert.deepStrictEqual(sc.state().devices, { used: 1, max: 3 });
+      svc.up = true;
+      const sf = path.join(cdir, "state.json");       // a garbled state file has no count
+      fs.writeFileSync(sf, JSON.stringify({ ...JSON.parse(fs.readFileSync(sf, "utf8")), devices: { used: "1", max: 3 } }));
+      assert.strictEqual(sc.state().devices, null);
+      assert.ok(sc.open().files);                     // and the rest of it still works
+      await sc.release();
+      // an older key service sends no count: there is none to show
+      const so = makeStore(path.join(tmp, "older"));
+      assert.ok((await so.unlock(oldKey.text)).body);
+      assert.strictEqual(so.state().devices, null);
+      assert.strictEqual((await so.check()).result, "ok");
+      assert.strictEqual(so.state().devices, null);
+      await so.release();
     });
     await test("store: activate with no build for this app keeps the key and asks for an update", async () => {
       const st3 = makeStore(path.join(tmp, "old-app"), { app: "3.2.0" });

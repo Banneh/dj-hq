@@ -66,6 +66,12 @@ I18N.add('pl', 'settings', {
     unlock: 'Odblokuj',
     unlocked: 'Odblokowane na tym komputerze · klucz {n}.',
     checked: 'Sprawdzone {ago}.',
+    // na ilu komputerach klucz jest aktywny, z ilu możliwych (obie liczby z usługi kluczy)
+    devices: {
+      one: 'Ten klucz jest aktywny na {used} z {max} komputera.',
+      few: 'Ten klucz jest aktywny na {used} z {max} komputerów.',
+      many: 'Ten klucz jest aktywny na {used} z {max} komputerów.',
+    },
     build: 'Wersja {n}',
     check: 'Sprawdź teraz',
     checkedNow: 'Sprawdzone. Wszystko jest aktualne.',

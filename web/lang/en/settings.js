@@ -66,6 +66,11 @@ I18N.add('en', 'settings', {
     unlock: 'Unlock',
     unlocked: 'Unlocked on this computer · key {n}.',
     checked: 'Checked {ago}.',
+    // how many computers the key is active on, of how many it may be on (both from the key service)
+    devices: {
+      one: 'This key is active on {used} of {max} computer.',
+      other: 'This key is active on {used} of {max} computers.',
+    },
     build: 'Build {n}',
     check: 'Check now',
     checkedNow: 'Checked. Everything is up to date.',

@@ -367,6 +367,8 @@ export function accessState(): Record<string, unknown> | null {
     build: running || stored,
     running: !!running,
     checked: s.lastOk,
+    // {used, max} computers of this key, as the key service last said; null: it did not say
+    devices: s.devices,
     note,
     // a newer build waits for the next start, or a check made the stored one usable again
     restart: (!!running && stored > running) || (!running && !note && !!stored),
