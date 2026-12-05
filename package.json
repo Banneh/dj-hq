@@ -26,7 +26,8 @@
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js",
-    "screens:sync": "npm run build && electron scripts/screens-sync.js"
+    "screens:sync": "npm run build && electron scripts/screens-sync.js",
+    "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js"
   },
   "build": {
     "appId": "com.djhq.app",
