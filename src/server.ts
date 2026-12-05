@@ -18,6 +18,7 @@ import { aifAsWav } from "./aifplay";
 import * as watch from "./watch";
 import * as rekordbox from "./rekordbox";
 import * as addons from "./addons";
+import * as syncmusic from "./syncmusic";
 
 export interface ServerOpts {
   dataDir: string;
@@ -51,11 +52,17 @@ export interface ServerOpts {
 export type PickKind = "pn_app" | "mik_app" | "mik_db" | "rb_xml" | "config" | "rb_export";
 const PICK_KINDS: PickKind[] = ["pn_app", "mik_app", "mik_db", "rb_xml"];
 
-/** An error as JSON: the message, plus its stable code (and vars) when it has one. */
-const errBody = (e: any) => ({ error: String(e?.message || e),
+/** An error as JSON: the message, plus its stable code (and vars) when it has one. A file operation
+ *  another computer's lease blocks (cloud sync) is HTTP 423 {error: "sync_locked", machine_name, op,
+ *  since} (and code / vars as every error has them). */
+const errBody = (e: any) => e?.code === "sync_locked"
+  ? { error: "sync_locked", code: "sync_locked", vars: e.vars || {}, machine_name: e.vars?.machine_name ?? "", op: e.vars?.op ?? "", since: e.vars?.since ?? 0 }
+  : ({ error: String(e?.message || e),
   ...(typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? { code: e.code }
       : String(e?.message || e) === core.SC_CAPTCHA ? { code: "sc_captcha" } : {}),
   ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}) });
+/** the HTTP status of an error answer */
+const errStatus = (e: any) => e?.code === "sync_locked" ? 423 : 500;
 
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
@@ -106,6 +113,7 @@ export interface ScView {
 
 export function startServer(opts: ServerOpts): Promise<http.Server> {
   core.init(opts.dataDir, !!opts.pickFolder, !!opts.reveal);
+  syncmusic.init({ dataDir: opts.dataDir, packaged: !!opts.packaged });
   core.setTrash(opts.trash || null);
   core.setScTransport(opts.sc ? opts.sc.api : null);
   watch.start();
@@ -253,6 +261,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         if (m) return send(404, "text/plain", "not found");
       }
       if (req.url === "/api/do-all/status") return json(pipeline.status());   // never builds the view
+      // music folders in a cloud drive (syncmusic.ts): files only in the cloud, conflict copies
+      if (req.url === "/api/collection/availability") return json(syncmusic.availability());
+      if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
       if (req.url === "/api/bandcamp/progress") return json(bandcamp.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
@@ -343,8 +354,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         let data: any = {};
         try { data = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
         const route = (fn: () => Promise<any>) =>
-          enqueue(fn).then(json, (e) => json(errBody(e), 500));
-        const direct = (fn: () => Promise<any>) => void fn().then(json, (e) => json(errBody(e), 500));
+          enqueue(fn).then(json, (e) => json(errBody(e), errStatus(e)));
+        const direct = (fn: () => Promise<any>) => void fn().then(json, (e) => json(errBody(e), errStatus(e)));
         // an addon route: /api/addon/<id>/<name> (not queued; an error is that request's answer)
         const addonRoute = /^\/api\/addon\/([^/?#]+)\/([^/?#]+)$/.exec(req.url || "");
         if (addonRoute) {
@@ -479,6 +490,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // the history of a track (and its file) or a file, and Undo of its lines
           case "/api/history":  return route(async () => core.historyOf(data));
           case "/api/undo":     return route(() => core.historyUndo(data));
+          // a conflict copy of a music file (cloud sync): keep both, the original or the copy
+          case "/api/sync/audio-conflicts/resolve": return idle(() => syncmusic.resolveAudioConflicts(data));
           // Rename files: {preview, pattern, keys?} the plan; {pattern, keys?} the renames (not during a run over the files)
           case "/api/rename":   return data.preview ? route(() => core.renameFiles(data)) : idle(() => core.renameFiles(data));
           // "Free DL doesn't work now" (dead: false takes it off); the Bandcamp search looks for it to buy

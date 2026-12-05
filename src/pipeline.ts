@@ -50,6 +50,9 @@ export const TEXT: Record<string, string> = {
   job_active: "Another Do everything run is still open. Finish, resume or dismiss it first.",
   nothing_to_do: "There is nothing to process: no matching downloads, and none of this playlist's files included.",
   library_changed: "The playlist this run was started for is no longer the active one. Switch back to it, then try again.",
+  // music folders in a cloud drive (sync): another computer's DJ HQ is changing files there
+  sync_waiting: "{machine_name} is working on files in this music folder ({op}). The run goes on when it is done.",
+  sync_locked: "{machine_name} is working on files in this music folder ({op}), so the run stopped. Try again when it is done.",
   library_away: "The folder for new tracks isn't available: {path}. Connect the drive it is on, or find the folder, then try again.",
   bad_request: "That request isn't understood.",
   step_changed: "That step isn't the current one any more.",
@@ -526,6 +529,33 @@ export async function controlJob(data: any): Promise<any> {
 
 // ---------------- running ----------------
 
+/** how long a run waits for another computer that works on its music folder (sync leases) */
+const LEASE_WAIT_MS = 30 * 60 * 1000;
+/** The leases of the music folders this run changes (in a cloud drive, with sync on): the folder
+ *  new files go to and those of the library files it processes. Another computer working there:
+ *  the first open step waits (sync_waiting) until it is done, then fails with sync_locked after
+ *  LEASE_WAIT_MS. Null: no lease (the step failed, or the run was cancelled meanwhile). */
+async function runLease(job: Job): Promise<core.FileLease | null> {
+  const lib = core.activeLib();
+  const paths = [lib ? core.moveDest(lib) : null, ...job.items.map((it) => it.path)];
+  const st = job.steps.find((x) => x.state !== "ok" && x.state !== "skipped") || stepRec("finish");
+  try {
+    return await core.fileLease(paths, "do_all", {
+      wait: true, maxWaitMs: LEASE_WAIT_MS, abort: () => control.cancel,
+      onWait: (h) => {
+        const vars = { machine_name: h.machine_name, op: h.op, since: h.since };
+        if (st.state !== "waiting" || st.wait?.code !== "sync_waiting") { st.state = "waiting"; st.wait = msg("sync_waiting", vars); save(); }
+      },
+    });
+  } catch (e: any) {
+    if (st.wait?.code === "sync_waiting") st.wait = null;
+    if (control.cancel) return null;
+    if (e?.code !== "sync_locked") throw e;
+    failStep(st, "sync_locked", { ...(e.vars || {}) });
+    return null;
+  }
+}
+
 async function drive(): Promise<void> {
   if (RUNNING || !JOB) return;
   RUNNING = true;
@@ -534,7 +564,11 @@ async function drive(): Promise<void> {
   job.status = "running";
   delete job.finished;
   save();
+  let lease: core.FileLease | null = null;
   try {
+    lease = await runLease(job);
+    if (!lease && !control.cancel) { job.status = "failed"; buildReport(); return; }
+    for (const st of job.steps) if (st.state === "waiting" && st.wait?.code === "sync_waiting") { st.state = "pending"; st.wait = null; }
     for (const id of STEPS) {
       if (control.cancel) break;
       const st = stepRec(id);
@@ -599,6 +633,7 @@ async function drive(): Promise<void> {
       buildReport();
     } catch (e2: any) { console.error("Do everything: " + errText(e2)); }
   } finally {
+    lease?.release();
     RUNNING = false;
     control.cancel = false; control.signal = null;
     if (JOB === job) save();

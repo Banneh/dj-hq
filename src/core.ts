@@ -15,6 +15,7 @@ import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
+import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
 
 const AUDIO_EXT = [".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a", ".ogg"];
 export const UA =
@@ -1356,6 +1357,51 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
            tracks: rows };
 }
 
+// ---------------- music folders in a cloud drive (sync: syncmusic.ts) ----------------
+
+/** A lease on the music folders an operation changes (another computer's DJ HQ leaves them alone
+ *  meanwhile): check() before each file (throws sync_locked once another computer took the folder
+ *  over), release() once at the end. Without sync: one that holds nothing. */
+export interface FileLease { release(): void; check(): void; }
+export interface LeaseOptions { wait?: boolean; maxWaitMs?: number; onWait?: (holder: any) => void; abort?: () => boolean; }
+/** What sync adds to the file operations (syncmusic.ts sets them; none by default, and then
+ *  every operation works as without sync). */
+export interface SyncHooks {
+  /** the leases of the cloud music folders these paths lie in (throws sync_locked: another computer has one) */
+  guard?: (paths: string[], op: string, o?: LeaseOptions) => Promise<FileLease>;
+  /** files of the collection that moved or got another name (the other computers' records follow) */
+  moved?: (pairs: { from: string; to: string; kind: MoveKind }[]) => void;
+  /** the file lies in a music folder another computer may change (a cloud folder) */
+  shared?: (p: string) => boolean;
+  /** Undo of a sync action (history undo type "sync") */
+  undo?: (u: any) => Promise<void>;
+  /** convert a download before it goes into this folder, so only the finished file enters it */
+  finishFirst?: (dir: string) => boolean;
+  /** a file's availability from its stat (tests; default statAvailability) */
+  avail?: (p: string, st: fs.Stats) => FileAvail;
+  /** list iCloud stubs (".X.mp3.icloud") as their files, only in the cloud (default: on macOS) */
+  stubs?: boolean;
+}
+let SYNC: SyncHooks = {};
+export function setSyncHooks(h: SyncHooks): void { SYNC = { ...SYNC, ...h }; }
+const NO_LEASE: FileLease = { release() {}, check() {} };
+/** the leases for a file operation on these paths (syncmusic.ts); one that holds nothing without sync */
+export function fileLease(paths: (string | null | undefined)[], op: string, o?: LeaseOptions): Promise<FileLease> {
+  const list = paths.filter((p): p is string => typeof p === "string" && !!p);
+  return SYNC.guard && list.length ? SYNC.guard(list, op, o) : Promise.resolve(NO_LEASE);
+}
+/** the files DJ HQ just moved or renamed inside the collection, for the other computers (never throws) */
+function movedFiles(pairs: { from: string; to: string; kind: MoveKind }[]): void {
+  if (SYNC.moved && pairs.length) try { SYNC.moved(pairs); } catch { /* never the move's problem */ }
+}
+const isOnline = (f: { avail?: string }) => f.avail === "online_only";
+/** a run over many files checks its lease before each one: null while it holds, else why it
+ *  stops (another computer took the folder over: the files done so far stay done) */
+function leaseLost(l: FileLease): { code: string; text: string; vars?: Record<string, unknown> } | null {
+  try { l.check(); return null; }
+  catch (e: any) { return { code: String(e?.code || "sync_locked"), text: String(e?.message || e), ...(e?.vars ? { vars: e.vars } : {}) }; }
+}
+
 // ---------------- local scan ----------------
 
 function lookupTag(tags: Record<string, string>, key: string): string {
@@ -1414,7 +1460,12 @@ interface LocalFile { name: string; base: string; path: string; dur: number; fmt
   /** the ID3 tag holds a picture, and that tag's version (0: none) */
   pic?: boolean; tagv?: number;
   /** a WAV with a WAVE_FORMAT_EXTENSIBLE header (readKeyInfo's ext) */
-  wext?: boolean; }
+  wext?: boolean;
+  /** only in the cloud ("online_only": never read, a read would download it), or not to be told
+   *  ("unknown": read as any file); absent: on this disk */
+  avail?: "online_only" | "unknown";
+  /** only in the cloud and never probed here: duration, format, tags and key are not known */
+  unprobed?: true; }
 
 const keyEntry = (k: ReturnType<typeof readKeyInfo>): [string | null, boolean | null, [string, string] | null, [string, string] | null, boolean, number, boolean] =>
   [k.key, k.pn, k.info ? [k.info.artist, k.info.title] : null, k.id3 ? [k.id3.artist, k.id3.title] : null, !!k.pic, k.ver || 0, !!k.ext];
@@ -1477,22 +1528,26 @@ async function scanCollection(away?: FolderAway[], sweep = true): Promise<LocalF
   const out: LocalFile[] = [];
   const got: FolderAway[] = [];
   const seenPath = new Set<string>();
-  for (const r of collRoots()) {
-    const d = r.path;
-    const why = folderTrouble(d);
-    if (why) { got.push({ dir: d, why, ...(why === "missing" && driveMissing(d) ? { drive: true as const } : {}) }); continue; }
-    const list = await scanFolder(d, !!r.subfolders, sweep);
-    if (!list.length) got.push({ dir: d, why: "empty" });
-    for (const f of list) {
-      if (seenPath.has(f.path)) continue;
-      seenPath.add(f.path);
-      out.push({ ...f, name: f.path });
+  SCAN_BUSY++;
+  try {
+    for (const r of collRoots()) {
+      const d = r.path;
+      const why = folderTrouble(d);
+      if (why) { got.push({ dir: d, why, ...(why === "missing" && driveMissing(d) ? { drive: true as const } : {}) }); continue; }
+      const list = await scanFolder(d, !!r.subfolders, sweep);
+      if (!list.length) got.push({ dir: d, why: "empty" });
+      for (const f of list) {
+        if (seenPath.has(f.path)) continue;
+        seenPath.add(f.path);
+        out.push({ ...f, name: f.path });
+      }
     }
-  }
+  } finally { SCAN_BUSY--; }
   const changed = !COLL_CACHE
     || COLL_CACHE.files.length !== out.length
     || COLL_CACHE.files.some((f, i) => f.path !== out[i].path || f.dur !== out[i].dur
-         || f.fmt.join() !== out[i].fmt.join() || f.tags.join("\u0000") !== out[i].tags.join("\u0000") || f.key !== out[i].key)
+         || f.fmt.join() !== out[i].fmt.join() || f.tags.join("\u0000") !== out[i].tags.join("\u0000") || f.key !== out[i].key
+         || f.avail !== out[i].avail || f.unprobed !== out[i].unprobed)
     || JSON.stringify(COLL_CACHE.away) !== JSON.stringify(got);
   if (changed) COLL_VERSION++;
   COLL_CACHE = { files: out, away: got };
@@ -1500,6 +1555,14 @@ async function scanCollection(away?: FolderAway[], sweep = true): Promise<LocalF
   away?.push(...got);
   return out;
 }
+/** scans of the collection going on now (GET /api/collection/availability says so) */
+let SCAN_BUSY = 0;
+export const scanBusy = () => SCAN_BUSY > 0;
+/** Every file of the collection (a scan, or the index while the watcher keeps it fresh). */
+export const collectionFiles = (): Promise<LocalFile[]> => scanCollection();
+/** The files the last scan found (null: none yet), without scanning. */
+export const lastScan = (): LocalFile[] | null => COLL_CACHE?.files || null;
+export type { LocalFile };
 
 /** The collection's files for a library view (the library argument is historic: every
  *  playlist sees the whole collection). */
@@ -1523,12 +1586,35 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
   const cache = STATE.dur_cache;
   const files: LocalFile[] = [];
   const seen = new Set<string>();
+  const availOf = SYNC.avail || ((_p: string, st: fs.Stats) => statAvailability(st));
+  const stubs = SYNC.stubs ?? process.platform === "darwin";
+  const listed = (rel: string, f: string, p: string, en: CacheEntry | undefined, avail?: "online_only" | "unknown") => {
+    const wav = path.extname(f).toLowerCase() === ".wav";
+    if (!en) {   // only in the cloud, never probed: nothing known but its name
+      files.push({ name: rel + f, base: f, path: p, dur: 0, fmt: ["", 0, 0], tags: ["", "", ""], key: null, pn: null, pic: false, tagv: 0,
+                   ...(wav ? { info: null, id3: null, wext: false } : {}), avail: "online_only", unprobed: true });
+      return;
+    }
+    files.push({ name: rel + f, base: f, path: p, dur: en[2], fmt: en[3], tags: en[4],
+                 key: en[5]?.[0] ?? null, pn: en[5]?.[1] ?? null, pic: !!en[5]?.[4], tagv: en[5]?.[5] ?? 0,
+                 ...(wav ? { info: en[5]?.[2] ?? null, id3: en[5]?.[3] ?? null, wext: !!en[5]?.[6] } : {}), ...(avail ? { avail } : {}) });
+  };
   const walk = async (dir: string, rel: string): Promise<void> => {
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const names = new Set(entries.map((e) => e.name));
     for (const e of entries) {
       const f = e.name;
+      // a cloud placeholder (".X.mp3.icloud" on macOS, "X.mp3.nextcloud"): the file is only in the
+      // cloud; listed under its own name (its pins and names stay), never read
+      const stand = e.isFile() ? placeholderTarget(f, { icloud: stubs }) : null;
+      if (stand && !names.has(stand) && AUDIO_EXT.includes(path.extname(stand).toLowerCase()) && !/\.tmp\.[^.]+$/i.test(stand)) {
+        const p = path.join(dir, stand);
+        seen.add(p);
+        listed(rel, stand, p, cache[p] as CacheEntry | undefined, "online_only");
+        continue;
+      }
       if (f.startsWith(".")) continue;
       const p = path.join(dir, f);
       if (e.isDirectory()) { if (recursive) await walk(p, rel + f + "/"); continue; }
@@ -1539,16 +1625,18 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
       }
       const st = fs.statSync(p);
       seen.add(p);
-      const wav = path.extname(f).toLowerCase() === ".wav";
       const c = cache[p] as CacheEntry | undefined;
+      const same = !!c && c[0] === st.size && c[1] === Math.floor(st.mtimeMs / 1000) && c.length >= 5;
+      const avail = availOf(p, st);
+      if (avail === "online_only") {   // never read: what the cache knows of this very file, else its name
+        listed(rel, f, p, same ? c : undefined, "online_only");
+        continue;
+      }
       // a FLAC or ALAC probed before its depth was read (bits_per_raw_sample) is probed once more
-      if (!c || c[0] !== st.size || c[1] !== Math.floor(st.mtimeMs / 1000) || c.length < 5 || (!c[3][2] && /^(flac|alac)$/.test(c[3][0])))
+      if (!same || (!c![3][2] && /^(flac|alac)$/.test(c![3][0])))
         await refreshCache(p);
-      else if (c.length < 6 || (c[5]?.length ?? 0) < 7) c[5] = keyEntry(readKeyInfo(p));   // once per older entry
-      const en = cache[p] as CacheEntry;
-      files.push({ name: rel + f, base: f, path: p, dur: en[2], fmt: en[3], tags: en[4],
-                   key: en[5]?.[0] ?? null, pn: en[5]?.[1] ?? null, pic: !!en[5]?.[4], tagv: en[5]?.[5] ?? 0,
-                   ...(wav ? { info: en[5]?.[2] ?? null, id3: en[5]?.[3] ?? null, wext: !!en[5]?.[6] } : {}) });
+      else if (c!.length < 6 || (c![5]?.length ?? 0) < 7) c![5] = keyEntry(readKeyInfo(p));   // once per older entry
+      listed(rel, f, p, cache[p] as CacheEntry, avail === "unknown" ? "unknown" : undefined);
     }
   };
   const away = folderTrouble(d);
@@ -2513,10 +2601,18 @@ async function writePicture(p: string, pic: Picture): Promise<void> {
   await refreshCache(p);
 }
 
+/** Copy a file with its times, whole or not at all: "<dst>.tmp.<ext>" next to dst first (the
+ *  folder scan skips such names), then renamed into place, so a cloud client syncing the folder
+ *  never sees half a file under the real name. */
 function copyPreservingTimes(src: string, dst: string): void {
-  fs.copyFileSync(src, dst);
-  const st = fs.statSync(src);
-  fs.utimesSync(dst, st.atime, st.mtime);
+  const tmp = staleGone(dst + ".tmp" + path.extname(dst));
+  try {
+    fs.copyFileSync(src, tmp);
+    const st = fs.statSync(src);
+    fs.utimesSync(tmp, st.atime, st.mtime);
+    fs.renameSync(tmp, dst);
+  } catch (e) { doneTmp(tmp); throw e; }
+  LIVE_TMP.delete(tmp);
 }
 
 // ---------------- view ----------------
@@ -2626,10 +2722,13 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       if (f === oldKey && trackIds.has(Number(tid))) { STATE.match_ok[tid] = newKey; changed = true; }
   }
   if (oldPath !== newPath) {
-    for (const map of [STATE.found, STATE.edits] as Record<string, unknown>[]) {
+    for (const map of [STATE.found, STATE.edits, STATE.no_sc] as (Record<string, unknown> | undefined)[]) {
       const ok = "x:" + oldPath, nk = "x:" + newPath;
-      if (ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
+      if (map && ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
+    // Track analysis: the cues and a beat grid set by hand (the same audio, so the same times)
+    for (const map of [(STATE as any).cues, (STATE as any).grids] as (Record<string, unknown> | undefined)[])
+      if (map && oldPath in map) { if (!(newPath in map)) map[newPath] = map[oldPath]; delete map[oldPath]; changed = true; }
     const o = STATE.dl_origin;
     if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
     if (oldPath in STATE.dur_cache) { delete STATE.dur_cache[oldPath]; changed = true; }
@@ -3012,7 +3111,8 @@ function dupGroups(files: LocalFile[]): { groups: Map<string, number>; pending: 
   for (let x = 0; x < order.length; x++)
     for (let y = x + 1; y < order.length && files[order[y]].dur - files[order[x]].dur <= 1; y++) pairs.push([order[x], order[y]]);
   const need = new Set<number>();
-  for (const [a, b] of pairs) { if (!fpOf(files[a].path)) need.add(a); if (!fpOf(files[b].path)) need.add(b); }
+  // a file only in the cloud is never read for one (that would download it): compared once it is here
+  for (const [a, b] of pairs) { if (!fpOf(files[a].path) && !isOnline(files[a])) need.add(a); if (!fpOf(files[b].path) && !isOnline(files[b])) need.add(b); }
   if (need.size) fpQueue([...need].map((i) => files[i]));
   const parent = files.map((_, i) => i);
   const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]));
@@ -3253,8 +3353,11 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     let tagged: boolean | null = null, incompat: string | null = null, lossy = false;
     let key: string | null = null, pn: boolean | null = null;
     let differs: ReturnType<typeof fileDiffers> = null, plan: TagPlan | null = null, artWhy: ArtWhy | null = null;
-    if (m) {
-      const f = fmap.get(m[0])!;
+    const mf = m ? fmap.get(m[0])! : null;
+    if (m && mf!.unprobed) {
+      // only in the cloud and never read here: its tags and format are not known (nothing to do yet)
+    } else if (m) {
+      const f = mf!;
       tagged = isTagged(f, a, ti, genre, handFields(ed));
       artWhy = artReason(f, t.art, tagged);
       differs = fileDiffers(f, a, ti);
@@ -3287,7 +3390,9 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
              tagged, incompat, key, pn, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
-             ...(artWhy ? { art_why: artWhy } : {}) };
+             ...(artWhy ? { art_why: artWhy } : {}),
+             // the file is only in the cloud: runs over every file leave it until it is on this computer
+             ...(mf && isOnline(mf) ? { cloud_only: true, ...(mf.unprobed ? { unprobed: true } : {}) } : {}) };
   });
   // first pass stamped existing files with 0 (not while a folder is away: its files would be NEW when it returns)
   if (!lib.acq_init && !keep) { lib.acq_init = true; naDirty = true; }
@@ -3313,11 +3418,13 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     name_checks: rows.filter((r) => r.check_name).length,
     untagged: rows.filter((r) => r.tagged === false).length,
     renames: renameCount(rows), rename_pattern: renamePattern(),
-    incompatible: matchedFiles.filter((f) => convertWould(f, dev)).length,
+    incompatible: matchedFiles.filter((f) => !isOnline(f) && convertWould(f, dev)).length,
     local_count: files.length,
+    // this playlist's files that are only in the cloud (left out of every run until they are here)
+    cloud_only: matchedFiles.filter(isOnline).length,
     art: artCounts(rows, 0),
-    aiff: { on: !!STATE.settings?.aiff_auto, wav: matchedFiles.filter((f) => path.extname(f.path).toLowerCase() === ".wav").length,
-            todo: matchedFiles.filter((f) => alwaysTarget(f.name, f.fmt[0] || "")).length },
+    aiff: { on: !!STATE.settings?.aiff_auto, wav: matchedFiles.filter((f) => !isOnline(f) && path.extname(f.path).toLowerCase() === ".wav").length,
+            todo: matchedFiles.filter((f) => !isOnline(f) && alwaysTarget(f.name, f.fmt[0] || "")).length },
     convert_rules: convertRules(),
   };
 }
@@ -3355,7 +3462,7 @@ export async function collectionView(): Promise<any> {
       named = { artist: first.artist, title: first.title, edited: !!first.edited,
                 name_conf: first.name_conf, name_why: first.name_why, name_ok: first.name_ok, check_name: first.check_name,
                 ...(first.file_artist !== undefined ? { file_artist: first.file_artist, file_title: first.file_title } : {}),
-                tagged: first.tagged !== false };
+                tagged: f.unprobed ? null : first.tagged !== false };
     } else {
       const nm = extraName(f);
       let xa = nm.artist, xt = nm.title;
@@ -3367,11 +3474,13 @@ export async function collectionView(): Promise<any> {
       const look = nameLook(nm, ed, hand, confirmed, differs);
       named = { artist: xa, title: xt, edited: hand, ...differs,
                 name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: look.check,
-                tagged: isTagged(f, xa, xt, "", handFields(ed)) };
+                tagged: f.unprobed ? null : isTagged(f, xa, xt, "", handFields(ed)) };
+      if (f.unprobed) for (const k of ["file_artist", "file_title", "differs"]) delete named[k];
     }
     return { n: i + 1, name: f.name, last_undo: lastUndo(["f:" + f.name, ...used.map((u) => "t:" + u.row.id), ...(rejectedBy.get(f.name) || []).map((tid) => "t:" + tid)]), disp: collDisplay(f.path), base: f.base, path: f.path, root: rootOf(f.path)?.id || null,
              art: first?.art || null, pic: !!f.pic,
-             incompat: compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
+             incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
+             ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
              ...named,
              key: f.key ?? null, pn: f.pn ?? null,
              in: used.map(({ lib, name, track, row }) => ({ lib, name, track, id: row.id, pinned: !!row.pinned })),
@@ -3406,8 +3515,9 @@ export async function collectionView(): Promise<any> {
     files: rows,
     total: rows.length,
     unmatched: rows.filter((r) => r.unmatched).length,
-    untagged: rows.filter((r) => !r.tagged).length,
+    untagged: rows.filter((r) => r.tagged === false).length,
     incompatible: rows.filter((r) => r.incompat).length,
+    cloud_only: files.filter(isOnline).length,
   };
 }
 
@@ -3488,11 +3598,15 @@ export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_
  *  since its plan was made (`changed`: the run takes minutes; another app may rename meanwhile). */
 async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string }): Promise<any> {
   const lib = requireLib(), all = !!opts.all, vo = { plans: all };
-  let left: string[] = [];
+  let left: string[] = [], cloud = 0;
   const list = async () => {
     const view = await buildView(undefined, vo);
     let todo = tagTodo(view, all);
     if (opts.only) todo = todo.filter((x) => x.key === opts.only);   // one file, from its row
+    // a file only in the cloud is left until it is on this computer (writing it would download it)
+    const remote = new Set((view.tracks || []).filter((r: any) => r.cloud_only).map((r: any) => r.file));
+    cloud = todo.filter((x) => remote.has(x.key)).length;
+    todo = todo.filter((x) => !remote.has(x.key));
     if (all) {
       left = todo.filter((x) => x.tagged && leaveTagged(libPath(lib, x.key))).map((x) => x.key);
       todo = todo.filter((x) => !left.includes(x.key));
@@ -3505,7 +3619,7 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
   const asked = (x: TagTodo) => x.plan.replaces && !x.plan.hand;
   const shown = (x: TagTodo) => asked(x) && seen.has(sig(x));
   if (opts.preview) {
-    return { writes: todo.length, ...(all ? { left: left.length } : {}),
+    return { writes: todo.length, ...(all ? { left: left.length } : {}), ...(cloud ? { cloud_only: cloud } : {}),
       replaces: todo.filter((x) => x.plan.replaces).map((x) => ({ key: x.key, artist: x.plan.artist,
       title: x.plan.title, file_artist: x.file_artist, file_title: x.file_title, hand: x.plan.hand, sig: sig(x) })) };
   }
@@ -3522,10 +3636,12 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
   }
   const genre = view.genre || "Trance";
   const undoRefs: HistRef[] = [];
-  let done = 0;
+  let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], kept: string[] = [], changed: string[] = [];
   if (all) TAG_RUN.total = todo.length;
-  for (const x of todo) {
+  const lease = await fileLease(todo.map((x) => libPath(lib, x.key)), "tags");
+  try { for (const x of todo) {
+    if ((stopped = leaseLost(lease))) break;
     const p = libPath(lib, x.key);
     // the file's own name may stay where it says the plan's (its spelling, all its values)
     const want = [x.plan.artist, x.plan.title];
@@ -3535,16 +3651,17 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     else if (all && fileStamp(p) !== stamps.get(x.key)) changed.push(x.key);
     else try {
       await writeTags(p, x.plan.artist, x.plan.title, genre, same);
-      undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, { type: "original", file: x.key }));
+      undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, { type: "original", file: x.key, stamp: fileStamp(p) }));
       done++;
     } catch (e: any) {
       errors.push(`${x.key}: ${e.message}`);
       error_items.push(errItem(x.key, e));
     }
     if (all) TAG_RUN.done++;
-  }
+  } } finally { lease.release(); }
   view = await buildView();
   view.tag_report = { done, errors, error_items, kept, kept_own: keptOwn, ...(all ? {} : { undo: undoRefs }),
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}),
     ...(all ? { all: true, total: todo.length, left: left.length, changed } : {}) };
   return view;
 }
@@ -3566,15 +3683,18 @@ async function artRun(preview: boolean): Promise<any> {
   const lib = requireLib();
   let view = await buildView(lib);
   const left = view.art?.left || Object.fromEntries(ART_LEFT.map((k) => [k, 0]));
+  const cloud = (view.tracks || []).filter((r: any) => r.art_why === "add" && r.path && r.cloud_only).length;
   const todo: { key: string; path: string; art: string; stamp: string }[] = (view.tracks || [])
-    .filter((r: any) => r.art_why === "add" && r.path).map((r: any) => ({ key: r.file, path: r.path, art: r.art, stamp: fileStamp(r.path, true) }));
-  if (preview) return { writes: todo.length, wav: todo.filter((x) => path.extname(x.path).toLowerCase() === ".wav").length, left };
+    .filter((r: any) => r.art_why === "add" && r.path && !r.cloud_only).map((r: any) => ({ key: r.file, path: r.path, art: r.art, stamp: fileStamp(r.path, true) }));
+  if (preview) return { writes: todo.length, wav: todo.filter((x) => path.extname(x.path).toLowerCase() === ".wav").length, left, ...(cloud ? { cloud_only: cloud } : {}) };
   TAG_RUN.total = todo.length;
   const pics = new Map<string, Promise<Picture>>();
   const pic = (u: string) => { let q = pics.get(u); if (!q) { q = fetchArt(u); q.catch(() => {}); pics.set(u, q); } return q; };
-  let done = 0, offline = 0, failedNet = new Set<string>();
+  let done = 0, offline = 0, failedNet = new Set<string>(), stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], changed: string[] = [];
-  for (let i = 0; i < todo.length; i++) {
+  const lease = await fileLease(todo.map((x) => x.path), "art");
+  try { for (let i = 0; i < todo.length; i++) {
+    if ((stopped = leaseLost(lease))) break;
     const x = todo[i];
     // three different links failing to download in a row, none in between: the network (or
     // SoundCloud) is down. The rest is left for a later run instead of minutes of time-outs.
@@ -3585,16 +3705,17 @@ async function artRun(preview: boolean): Promise<any> {
       const got = await pic(x.art);
       failedNet.clear();
       if (fileStamp(x.path) !== x.stamp) changed.push(x.key);
-      else { await writePicture(x.path, got); logAction("f:" + x.key, "art", {}, { type: "original", file: x.key }); done++; }
+      else { await writePicture(x.path, got); logAction("f:" + x.key, "art", {}, { type: "original", file: x.key, stamp: fileStamp(x.path) }); done++; }
     } catch (e: any) {
       if (e?.code === "art_download" || e?.code === "art_timeout") failedNet.add(x.art); else if (/^art_(http|not_image|too_large)$/.test(e?.code)) failedNet.clear();
       errors.push(`${x.key}: ${e.message}`);
       error_items.push(errItem(x.key, e));
     }
     TAG_RUN.done++;
-  }
+  } } finally { lease.release(); }
   view = await buildView();
-  view.art_report = { done, errors, error_items, changed, total: todo.length, left, art: true, ...(offline ? { offline } : {}) };
+  view.art_report = { done, errors, error_items, changed, total: todo.length, left, art: true, ...(offline ? { offline } : {}),
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
   return view;
 }
 
@@ -3666,7 +3787,9 @@ export function fileCarries(f: BatchFile, artist: string, title: string, genre: 
 /** Tag one library file (writeTags: bit-perfect audio, other frames and chunks kept).
  *  Callers pass a BatchFile's plan names, so the file's spelling rule holds here too. */
 export async function tagFile(key: string, artist: string, title: string, genre: string): Promise<void> {
-  await writeTags(libPath(requireLib(), key), artist, title, genre);
+  const p = libPath(requireLib(), key);
+  const lease = await fileLease([p], "tags");
+  try { lease.check(); await writeTags(p, artist, title, genre); } finally { lease.release(); }
 }
 
 /** The collection files matched to a library's playlist: what that playlist's bulk runs
@@ -3682,7 +3805,7 @@ async function matchedFilesOf(lib: Library): Promise<LocalFile[]> {
  *  (where the format can tell) or no musical key in the tags. */
 export async function unprocessedFiles(): Promise<string[]> {
   const lib = requireLib();
-  return (await matchedFilesOf(lib)).filter((f) => f.pn === false || !f.key).map((f) => f.name);
+  return (await matchedFilesOf(lib)).filter((f) => !isOnline(f) && (f.pn === false || !f.key)).map((f) => f.name);
 }
 
 /** The file conversion rules (Settings › File conversion rules), one per format:
@@ -3789,11 +3912,16 @@ async function convertRun(): Promise<any> {
   let done = 0, aiff = 0, wav = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
   const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
-  const all = (await matchedFilesOf(lib)).filter((f) => compatReason(f.fmt, devKey, f.wext));
+  const matched = await matchedFilesOf(lib);
+  const cloud = matched.filter((f) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
+  const all = matched.filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
   const todo = all.filter((f) => convertWould(f, devKey));
   const skipped = all.length - todo.length;   // left alone by a "skip" rule
   TAG_RUN.total = todo.length;
-  for (const f of todo) {
+  let stopped: ReturnType<typeof leaseLost> = null;
+  const lease = await fileLease(todo.map((f) => f.path), "convert");
+  try { for (const f of todo) {
+    if ((stopped = leaseLost(lease))) break;
     TAG_RUN.done++;   // counted as it starts: the ring shows the file being worked on
     const why = compatReason(f.fmt, devKey, f.wext)!;
     const [codec, sr, bits] = f.fmt;
@@ -3855,16 +3983,17 @@ async function convertRun(): Promise<any> {
       if (originalsPolicy() === "trash") await dropOriginal(f.path);   // "delete": the rename replaces it
       fs.renameSync(tmp, f.path);
       await refreshCache(f.path);
-      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, keepOrig ? { type: "original", file: f.name } : undefined);
+      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, keepOrig ? { type: "original", file: f.name, stamp: fileStamp(f.path) } : undefined);
       done++;
     } catch (e: any) {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       fail(f.name, e);
     } finally { LIVE_TMP.delete(tmp); }
-  }
+  } } finally { lease.release(); }
   saveState();
   const view = await buildView();
-  view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: originalsPolicy() === "keep" ? bdir : "" };
+  view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: originalsPolicy() === "keep" ? bdir : "",
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
   return view;
 }
 
@@ -3932,6 +4061,8 @@ export async function coverFile(p: string): Promise<string | null> {
   const dir = path.join(DATA_DIR, "covers");
   const out = path.join(dir, id + ".img");
   try { return fs.statSync(out).size ? out : null; } catch { /* not cached yet */ }
+  // only in the cloud: not read for a picture (a page asks for every row's), and the miss isn't kept
+  if ((SYNC.avail ? SYNC.avail(p, st) : statAvailability(st)) === "online_only") return null;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = out + ".tmp";
   const r = await run(FFMPEG, ["-y", "-v", "error", "-nostdin", "-i", p, "-an", "-map", "0:v:0", "-c", "copy", "-f", "image2", tmp], 30000);
@@ -3951,11 +4082,13 @@ export async function coverFile(p: string): Promise<string | null> {
  *  moves the copy out, as for a WAV made AIFF), and what DJ HQ remembers follows it; aiff_from
  *  records it, so Update a rekordbox export points the tracks at the copy. Returns the new key. */
 async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt: "aiff" | "wav"): Promise<string> {
-  const key = f.name, src = f.path;
+  // `key` names the file in the collection; `src` is where it is now: the same file, or a download
+  // that goes into the collection already converted (inboxMoveOne, a cloud folder: finishFirst)
+  const key = f.name, src = f.path, at = libPath(lib, key);
   const toWav = fmt === "wav";
   const twinThere = toWav
-    ? [".wav", ".WAV"].some((e) => fs.existsSync(src.replace(/\.[^./]+$/, e)))
-    : asAiffThere(src);
+    ? [".wav", ".WAV"].some((e) => fs.existsSync(at.replace(/\.[^./]+$/, e)))
+    : asAiffThere(at);
   const label = toWav ? "WAV" : "AIFF";
   if (twinThere) throw appError("aiff_exists", `a ${label} file with this name is already there, so the file was left alone`);
   const before = await probeAudio(src);
@@ -3990,9 +4123,9 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
   try {
     if (originalsPolicy() !== "keep") await dropOriginal(src);
     else {
-      const bpath = path.join(backupDir(lib), ...backupKeyFor(src).split("/"));
+      const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/"));
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
-      backupMove(src, fs.existsSync(bpath) ? replacedName(lib, path.basename(src)) : bpath);
+      backupMove(src, fs.existsSync(bpath) ? replacedName(lib, path.basename(at)) : bpath);
     }
   } catch (e: any) {
     if (e?.code === "original_drop_failed") { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
@@ -4001,9 +4134,10 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
   }
   renameRecords(lib, key, newKey);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
-  delete STATE.dur_cache[src];
+  delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
+  if (src === at) movedFiles([{ from: at, to: dst, kind: "convert" }]);
   return newKey;
 }
 
@@ -4093,13 +4227,15 @@ function replacedName(lib: Library, base: string): string {
  *  so Restore originals can put it back; an older backup of that key is kept), and everything
  *  DJ HQ remembers about the file follows it. On any doubt the WAV stays and the copy is
  *  deleted. Returns the new key. */
-export async function wavToAiff(lib: Library, key: string): Promise<string> {
-  const src = libPath(lib, key);
-  if (path.extname(src).toLowerCase() !== ".wav") throw appError("aiff_format", "only WAV files are converted", { codec: path.extname(src).slice(1) || "?" });
+export async function wavToAiff(lib: Library, key: string, o: { from?: string } = {}): Promise<string> {
+  // `key` names the WAV in the collection; `src` is where it is now: there, or (o.from) a download
+  // that goes into the collection as the finished AIFF (inboxMoveOne, a cloud folder: finishFirst)
+  const at = libPath(lib, key), src = o.from || at;
+  if (path.extname(at).toLowerCase() !== ".wav" || path.extname(src).toLowerCase() !== ".wav") throw appError("aiff_format", "only WAV files are converted", { codec: path.extname(src).slice(1) || "?" });
   const before = await probeAudio(src);
   const be = before && isRiffWave(src) ? AIFF_CODEC[before.codec] : undefined;
   if (!before || !be) throw aiffFormatError(before?.codec || "unknown");
-  if (aiffThere(src)) throw appError("aiff_exists", "an AIFF file with this name is already there, so the WAV was left alone");
+  if (aiffThere(at)) throw appError("aiff_exists", "an AIFF file with this name is already there, so the WAV was left alone");
   const newKey = aiffKey(key), dst = libPath(lib, newKey);
   const tmp = staleGone(dst + ".tmp.aif");
   const fail = (why: string) => appError("aiff_check_failed", "the AIFF copy did not match the WAV, so the WAV was kept: " + why, { why });
@@ -4149,7 +4285,7 @@ export async function wavToAiff(lib: Library, key: string): Promise<string> {
   // - otherwise the backup is the original a Convert on the Prepare page kept: it stays the backup
   //   (Restore originals puts that original back) and this WAV goes to replaced/.
   try {
-    const bpath = path.join(backupDir(lib), ...backupKeyFor(src).split("/"));
+    const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/"));
     if (originalsPolicy() !== "keep") await dropOriginal(src);
     else if (!fs.existsSync(bpath)) {
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
@@ -4159,7 +4295,7 @@ export async function wavToAiff(lib: Library, key: string): Promise<string> {
       const keep = replacedName(lib, path.basename(bpath));
       backupMove(bpath, keep);
       try { backupMove(src, bpath); } catch (e) { try { backupMove(keep, bpath); } catch { /* ignore */ } throw e; }
-    } else backupMove(src, replacedName(lib, path.basename(src)));
+    } else backupMove(src, replacedName(lib, path.basename(at)));
   } catch (e: any) {
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
     if (e?.code === "original_drop_failed") throw e;
@@ -4167,9 +4303,10 @@ export async function wavToAiff(lib: Library, key: string): Promise<string> {
   }
   renameRecords(lib, key, newKey);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
-  delete STATE.dur_cache[src];
+  delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
+  if (src === at) movedFiles([{ from: at, to: dst, kind: "convert" }]);
   return newKey;
 }
 
@@ -4189,7 +4326,10 @@ export async function aiffAll(opts: { preview?: boolean } = {}): Promise<any> {
 }
 async function aiffRun(preview: boolean): Promise<any> {
   const lib = requireLib();
-  const wavs = (await matchedFilesOf(lib)).filter((f) => alwaysTarget(f.name, f.fmt[0] || ""));
+  const matched = await matchedFilesOf(lib);
+  // a file only in the cloud waits until it is on this computer (converting it would download it)
+  const cloud = matched.filter((f) => isOnline(f) && alwaysTarget(f.name, f.fmt[0] || "")).length;
+  const wavs = matched.filter((f) => !isOnline(f) && alwaysTarget(f.name, f.fmt[0] || ""));
   const bdir = backupDir(lib);
   if (preview) {
     const skip = { format: 0, exists: 0 };
@@ -4207,13 +4347,15 @@ async function aiffRun(preview: boolean): Promise<any> {
     }
     let free: number | null = null;
     try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); free = Number(st.bavail) * Number(st.bsize); } catch { /* unknown */ }
-    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir, originals: originalsPolicy() };
+    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir, originals: originalsPolicy(), ...(cloud ? { cloud_only: cloud } : {}) };
   }
   TAG_RUN.total = wavs.length;
   const stamps = new Map(wavs.map((f) => [f.path, fileStamp(f.path, true)]));
-  let done = 0;
+  let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const kept: ErrorItem[] = [], errors: string[] = [], error_items: ErrorItem[] = [], changed: string[] = [];
-  for (const f of wavs) {
+  const lease = await fileLease(wavs.map((f) => f.path), "aiff");
+  try { for (const f of wavs) {
+    if ((stopped = leaseLost(lease))) break;
     const stamp = stamps.get(f.path);
     if (isWav(f)) try { const t = aiffKey(f.path) + ".tmp.aif"; if (!LIVE_TMP.has(t)) fs.unlinkSync(t); } catch { /* none: a run cut off before leaves one */ }
     const target = alwaysTarget(f.name, f.fmt[0] || "");
@@ -4222,7 +4364,7 @@ async function aiffRun(preview: boolean): Promise<any> {
       const keepOrig = originalsPolicy() === "keep";
       if (isWav(f)) {
         const nk = await wavToAiff(lib, f.name);
-        logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, keepOrig ? { type: "original", file: nk } : undefined);
+        logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, keepOrig ? { type: "original", file: nk, stamp: fileStamp(libPath(lib, nk)) } : undefined);
       } else {
         const why = ruleSkip(f);
         if (why === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
@@ -4236,9 +4378,10 @@ async function aiffRun(preview: boolean): Promise<any> {
       else { errors.push(`${f.name}: ${e.message}`); error_items.push(errItem(f.name, e)); }
     }
     TAG_RUN.done++;
-  }
+  } } finally { lease.release(); }
   const view = await buildView();
-  view.aiff_report = { aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir };
+  view.aiff_report = { aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir,
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
   return view;
 }
 
@@ -4255,22 +4398,26 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
   catch (e) { if (!had) try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
   renameRecords(lib, aiff[0], dst);
   delete STATE.dur_cache[aiff[1]];
+  movedFiles([{ from: libPath(lib, aiff[0]), to: dst, kind: "convert" }]);
   return true;
 }
 export async function restoreAll(): Promise<any> {
   const lib = requireLib();
   let done = 0, aiff_undone = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
-  for (const entry of restorable(lib)) {
+  const entries = restorable(lib);
+  const lease = await fileLease(entries.flatMap(([, , dst, aiff]) => [dst, aiff ? aiff[1] : null]), "restore");
+  try { for (const entry of entries) {
     const key = entry[0];
     try {
+      lease.check();
       if (restoreEntry(lib, entry)) aiff_undone++;
       done++;
     } catch (e: any) {
       errors.push(`${key}: ${e.message}`);
       error_items.push(errItem(key, e));
     }
-  }
+  } } finally { lease.release(); }
   const view = await buildView();
   view.restore_report = { done, aiff_undone, errors, error_items };
   return view;
@@ -4534,7 +4681,7 @@ export async function setOverride(data: any): Promise<any> {
 
 /** What an action changed in the saved records, as it was before: [STATE map, key, the value or
  *  null when there was none]. Undo writes these back. Only these maps can be named. */
-type Snap = [string, string, any][];
+export type Snap = [string, string, any][];
 const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc"]);
 const TRACK_MAPS = ["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead"];
 function snapOf(pairs: [string, string][]): Snap {
@@ -4577,6 +4724,10 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
   return { key, at };
 }
 let histSave: ReturnType<typeof setTimeout> | null = null;
+/** for syncmusic.ts: a history line, a snapshot of records and putting one back */
+export const historyLog = (key: string, kind: string, vars: Record<string, string | number>, undo?: any): HistRef => logAction(key, kind, vars, undo);
+export const historySnap = (pairs: [string, string][]): Snap => snapOf(pairs);
+export const historyPut = (snap: Snap): void => putSnap(snap);
 const logSnap = (key: string, kind: string, vars: Record<string, string | number>, snap: Snap) =>
   logAction(key, kind, vars, { type: "snap", snap });
 /** the same value, whatever the order of an object's keys */
@@ -4646,31 +4797,58 @@ export function historyOf(data: any): { entries: any[] } {
   return { entries: out.sort((a, b) => b.at - a.at) };
 }
 
-/** POST /api/undo { refs: [{key, at}] }: undo those lines, the last given first. A line can only
- *  be undone while it is the newest undoable line of its item, so an older Undo never writes over
- *  a later change. */
+/** POST /api/undo { refs: [{key, at}], confirm_changed? }: undo those lines, the last given first.
+ *  A line can only be undone while it is the newest undoable line of its item, so an older Undo
+ *  never writes over a later change. A file in a cloud music folder that changed since DJ HQ
+ *  changed it (another computer may have) is only put back with `confirm_changed`: without it
+ *  its line is left and listed in undo_report.changed [{key, at, name}] for the page to ask. */
 export async function historyUndo(data: any): Promise<any> {
   const refs: HistRef[] = (Array.isArray(data.refs) ? data.refs : [data])
     .filter((r: any) => r && typeof r.key === "string" && Number.isFinite(Number(r.at)))
     .map((r: any) => ({ key: r.key, at: Number(r.at) }));
   let done = 0;
-  const errors: string[] = [], error_items: ErrorItem[] = [];
-  for (const r of [...refs].reverse()) {
-    try { await undoOne(r); done++; }
-    catch (e: any) { errors.push(e.message); error_items.push(errItem("", e)); }
-  }
+  const errors: string[] = [], error_items: ErrorItem[] = [], changed: { key: string; at: number; name: string }[] = [];
+  const lease = await fileLease(refs.flatMap(undoPaths), "undo");
+  try {
+    for (const r of [...refs].reverse()) {
+      try { lease.check(); await undoOne(r, !!data.confirm_changed); done++; }
+      catch (e: any) {
+        if (e?.code === "undo_file_changed") changed.push({ key: r.key, at: r.at, name: String(e.vars?.name || "") });
+        else { errors.push(e.message); error_items.push(errItem("", e)); }
+      }
+    }
+  } finally { lease.release(); }
   saveState();
   const view = await buildView();
-  view.undo_report = { done, errors, error_items };
+  view.undo_report = { done, errors, error_items, ...(changed.length ? { changed } : {}) };
   return view;
 }
-async function undoOne(r: HistRef): Promise<void> {
+/** the files an Undo line would change (for the lease) */
+function undoPaths(r: HistRef): string[] {
+  const u = STATE.history?.[r.key]?.find((x) => x.at === r.at)?.undo;
+  if (!u || typeof u !== "object") return [];
+  const out = [u.file, u.at, u.from, u.to, ...(Array.isArray(u.kept) ? u.kept : []), ...(Array.isArray(u.paths) ? u.paths : [])];
+  return out.filter((p): p is string => typeof p === "string" && path.isAbsolute(p));
+}
+/** the file an Undo line puts back over, when DJ HQ kept its stamp (size:mtime) after the change */
+function undoWatch(u: any): string | null {
+  const p = u.type === "rename" ? u.to : u.type === "original" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
+  return typeof p === "string" && path.isAbsolute(p) && typeof u.stamp === "string" ? p : null;
+}
+async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   const list = STATE.history?.[r.key] || [];
   const e = list.find((x) => x.at === r.at);
   if (!e || !e.undo) throw appError("undo_gone", "this change can no longer be undone");
   if (e.undone) throw appError("undo_done", "this change was undone already");
   if (list.some((x) => x.at > e.at && x.undo && !x.undone)) throw appError("undo_newer", "undo the later change of this item first");
   const u = e.undo;
+  // a file in a cloud folder that changed since (another computer may have written it): asked first
+  const watch = undoWatch(u);
+  if (watch && !confirmChanged && SYNC.shared?.(watch)) {
+    const now = fileStamp(watch);
+    if (now && now !== u.stamp)
+      throw appError("undo_file_changed", `${path.basename(watch)} was changed since (maybe on another computer); undo it anyway?`, { name: path.basename(watch) });
+  }
   if (u.type === "snap") putSnap(u.snap);
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file));
@@ -4679,6 +4857,7 @@ async function undoOne(r: HistRef): Promise<void> {
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
+  else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
 }
@@ -4858,19 +5037,22 @@ export async function renameFiles(data: any): Promise<any> {
   if (data.preview) return { pattern, patterns: Object.keys(RENAME_PATTERNS), ...plan, rb_on };
   const s = STATE.settings || (STATE.settings = {});
   if (pattern === "at") delete (s as any).rename_pattern; else (s as any).rename_pattern = pattern;
-  let done = 0;
+  let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], undo: HistRef[] = [];
-  for (const it of plan.items) {
+  const lease = await fileLease(plan.items.filter((it) => !it.conflict).map((it) => it.from), "rename");
+  try { for (const it of plan.items) {
     if (it.conflict) continue;
+    if ((stopped = leaseLost(lease))) break;
     try {
       renameOne(it.from, it.to);
-      undo.push(logAction("f:" + it.to, "rename", { from: it.from_name, to: it.to_name }, { type: "rename", from: it.from, to: it.to }));
+      undo.push(logAction("f:" + it.to, "rename", { from: it.from_name, to: it.to_name }, { type: "rename", from: it.from, to: it.to, stamp: fileStamp(it.to) }));
       done++;
     } catch (e: any) { errors.push(`${it.from_name}: ${e.message}`); error_items.push(errItem(it.from_name, e)); }
-  }
+  } } finally { lease.release(); }
   saveState();
   const out = await buildView();
-  out.rename_report = { done, conflicts: plan.items.filter((x) => x.conflict).length, skipped: plan.skipped.length, errors, error_items, undo, rb_on };
+  out.rename_report = { done, conflicts: plan.items.filter((x) => x.conflict).length, skipped: plan.skipped.length, errors, error_items, undo, rb_on,
+    ...(stopped ? { stopped } : {}) };
   return out;
 }
 
@@ -4903,10 +5085,30 @@ function renameOne(from: string, to: string): void {
   }
   COLL_DIRTY = true;
   if (RB_RENAME_HOOK) try { RB_RENAME_HOOK(from, to); } catch { /* never the rename's problem */ }
+  movedFiles([{ from, to, kind: "rename" }]);
+}
+/** for syncmusic.ts (a conflict copy that goes, or takes the original's name): what DJ HQ keeps
+ *  about the file at `from` follows to `to` (pins, names, found, cues …; never over a record `to`
+ *  has already), and so does its history. Nothing on disk changes here. */
+export function recordsFollow(from: string, to: string): void {
+  const ids = new Set(STATE.libraries.flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
+  moveRecords(ids, from, to, from, to);
+  const h = STATE.history;
+  if (h && h["f:" + from]) {
+    h["f:" + to] = [...(h["f:" + to] || []), ...h["f:" + from]].sort((a, b) => a.at - b.at).slice(-HISTORY_MAX);
+    delete h["f:" + from];
+  }
+  COLL_DIRTY = true;
 }
 let RB_RENAME_HOOK: ((from: string, to: string) => void) | null = null;
 let RB_RENAME_ON: (() => boolean) | null = null;
 export function setRbRenameHook(fn: ((from: string, to: string) => void) | null, on?: () => boolean): void { RB_RENAME_HOOK = fn; RB_RENAME_ON = on || null; }
+/** for syncmusic.ts: another computer renamed or moved a file of a cloud music folder, and the
+ *  cloud client did the same here; rekordbox on this computer still knows the old path, so it is
+ *  queued like a rename made here (only while the rekordbox link is on). Never throws. */
+export function rbFollow(from: string, to: string): void {
+  if (RB_RENAME_HOOK && from !== to) try { RB_RENAME_HOOK(from, to); } catch { /* never the sync's problem */ }
+}
 
 // ---------------- soundcloud search (local files not in the playlist) ----------------
 
@@ -5101,9 +5303,11 @@ export async function deleteFiles(data: any): Promise<any> {
   const byName = new Map<string, any>(((await collectionView()).files || []).map((r: any) => [r.name, r]));
   const undo: HistRef[] = [], errors: string[] = [], error_items: ErrorItem[] = [];
   let done = 0;
-  for (const n of names) {
+  const lease = await fileLease(names.map((n) => byName.get(n)?.path), "delete");
+  try { for (const n of names) {
     const r = byName.get(n);
     try {
+      lease.check();
       if (!r || !fs.existsSync(r.path)) throw appError("delete_gone", `${path.basename(n)}: no longer in the collection`, { name: path.basename(n) });
       if (r.in.length) throw appError("delete_used", `${r.disp}: a playlist uses this file`, { name: r.disp });
       const p: string = r.path, key = "x:" + p;
@@ -5117,7 +5321,7 @@ export async function deleteFiles(data: any): Promise<any> {
       undo.push(logAction("f:" + n, "delete", { file: r.disp }, { type: "deleted", from: p, at, snap }));
       done++;
     } catch (e: any) { errors.push(e.message); error_items.push(errItem(r?.disp || path.basename(n), e)); }
-  }
+  } } finally { lease.release(); }
   saveState();
   const view = await buildView();
   view.delete_report = { done, undo, errors, error_items };
@@ -5190,7 +5394,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number }> | n
         artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
         rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm } : null,
-        differ: !!k && !!rk && !sameKey(k, rk) };
+        differ: !!k && !!rk && !sameKey(k, rk), ...(isOnline(f) ? { cloud_only: true } : {}) };
     }),
   };
 }
@@ -5212,7 +5416,8 @@ export async function setFileKey(data: any): Promise<any> {
   const want = k ? formatKey(k, fmt) : null;
   const before = readKeyInfo(p).key || null;
   if (before === want) return { unchanged: true, key: before };
-  await writeTags(p, "", "", "", undefined, want);
+  const lease = await fileLease([p], "key");
+  try { lease.check(); await writeTags(p, "", "", "", undefined, want); } finally { lease.release(); }
   const ref = logAction("f:" + p, want ? "key" : "key_off", { key: want || "", file: collDisplay(p) }, { type: "key", file: p, before, after: want });
   saveState();
   return { key: want, cam: k ? formatKey(k, "camelot") : null, undo: [ref] };
@@ -5953,8 +6158,9 @@ function moveFile(src: string, dst: string): void {
   try { fs.renameSync(src, dst); }
   catch (e: any) {
     if (e.code !== "EXDEV") throw e;
-    fs.copyFileSync(src, dst); // other volume: copy, then remove the original
-    fs.unlinkSync(src);
+    // other volume: a whole copy (temp name, then renamed into place), then the original removed
+    copyPreservingTimes(src, dst);
+    try { fs.unlinkSync(src); } catch (e2) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e2; }
   }
   COLL_DIRTY = true;
 }
@@ -6010,7 +6216,17 @@ export function moveDest(lib: Library | null): string | null {
 let RB_HOOK: ((p: string) => void) | null = null;
 export function setRbHook(fn: ((p: string) => void) | null): void { RB_HOOK = fn; }
 
-export async function inboxMoveOne(data: any): Promise<{ key: string; path: string; track_id: number | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } }> {
+type MoveResult = { key: string; path: string; track_id: number | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } };
+/** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves) */
+export async function inboxMoveOne(data: any): Promise<MoveResult> {
+  const lib = requireLib();
+  const name = path.basename(String(data.file || ""));
+  if (!name) throw appError("no_file", "no file given");
+  const leases = [await fileLease([path.join(resolveMoveDest(lib, data.dest).dir, name)], "move")];
+  try { leases[0].check(); return await inboxMoveIn(data, leases); }
+  finally { for (const l of leases) l.release(); }
+}
+async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> {
   const lib = requireLib();
   const name = path.basename(String(data.file || ""));
   const zip = data.zip ? path.basename(String(data.zip)) : "";
@@ -6045,6 +6261,8 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
   if (row?.have && row.file && !(fromDl && !row.pinned)) {
     const rdir = path.join(backupDir(lib), "replaced");
     const old = libPath(lib, row.file);
+    // the replaced file may be in another music folder: its lease too
+    try { const l = await fileLease([old], "move"); leases.push(l); l.check(); } catch (e) { if (staged) doneTmp(staged); throw e; }
     const base = path.basename(old);
     fs.mkdirSync(rdir, { recursive: true });
     let keep = path.join(rdir, base);
@@ -6053,7 +6271,32 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
     kept = [old, keep];
     delete STATE.dur_cache[old];
   }
-  try {
+  // a cloud folder (finishFirst): a file an "always" rule converts goes in as the finished file, never
+  // as the download first (the other computers would get the download, then the converted file)
+  let key = dst, at = dst, aiff: { ok: boolean; item?: ErrorItem } | undefined, landed = false;
+  const first = !!SYNC.finishFirst?.(dest.dir);
+  if (first) {
+    const from = staged || src;
+    try {
+      if (toAiff) {
+        try { key = await wavToAiff(lib, dst, { from }); at = key; aiff = { ok: true }; landed = true; }
+        catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
+      } else if (/\.(aiff?|flac|m4a)$/i.test(name)) {
+        const pa = await probeAudio(from);
+        const target = pa ? alwaysTarget(name, pa.codec) : null;
+        if (pa && target) {
+          try {
+            const f = { name: dst, path: from, fmt: [pa.codec, pa.sr, pa.bits] } as unknown as LocalFile;
+            if (ruleSkip({ ...f, path: dst }) === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
+            key = await toCopy(lib, f, pa.sr || 44100, /^(pcm|flac|alac)/.test(pa.codec) ? pa.bits || 16 : 16, target); at = key; aiff = { ok: true }; landed = true;
+            logAction("f:" + key, "convert", { to: target.toUpperCase() });
+          } catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
+        }
+      }
+      if (landed) { delete STATE.dur_cache[src]; if (!zip && STATE.dl_origin) delete STATE.dl_origin[src]; COLL_DIRTY = true; }
+    } finally { if (landed && staged) LIVE_TMP.delete(staged); }
+  }
+  if (!landed) try {
     if (staged) fs.renameSync(staged, dst);
     else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[src]; }
   } catch (e) {
@@ -6062,8 +6305,8 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
     throw e;
   } finally { if (staged) LIVE_TMP.delete(staged); }
   if (dest.chosen) { collection().last_target = dest.dir; }
-  let key = dst, at = dst, aiff: { ok: boolean; item?: ErrorItem } | undefined;
-  if (toAiff) {
+  if (first) { /* converted on the way in, or moved as it is after a conversion that failed */ }
+  else if (toAiff) {
     try { key = await wavToAiff(lib, dst); at = key; aiff = { ok: true }; }
     catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
   } else if (/\.(aiff?|flac|m4a)$/i.test(name)) {   // the other "always" rules: AIFF to WAV, FLAC / ALAC to AIFF or WAV
@@ -6085,7 +6328,7 @@ export async function inboxMoveOne(data: any): Promise<{ key: string; path: stri
   const snap = snapOf(pairs);
   snap.push(["dl_origin", src, origin]);
   const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) },
-    { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap });
+    { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap, stamp: fileStamp(at) });
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
   delete STATE.found["x:" + at];
   if (tid) {

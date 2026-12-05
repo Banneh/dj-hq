@@ -37,3 +37,5 @@ jobs:
       - run: npm run test:match
 
       - run: npm run test:sync
+
+      - run: npm run test:sync-music
