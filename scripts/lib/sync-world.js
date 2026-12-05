@@ -167,20 +167,26 @@ function createWorld(o = {}) {
   const claimsIn = (who) => { try { return fs.readdirSync(path.join(SYNC(who), "locks")).filter((f) => f.endsWith(".json")); } catch { return []; } };
   /** quiet, three times in a row: the drive has carried everything, both computers are done (no
    *  round, nothing pending; synced, or waiting for an answer), nobody holds a lease (one lingers a
-   *  few seconds after an operation, for the next one) and `extra` holds */
+   *  few seconds after an operation, for the next one) and `extra` holds. A timeout says what was
+   *  last found not quiet. */
   async function settle(what, extra = async () => true, ms = 45000) {
-    let n = 0;
-    await waitFor(what, async () => {
-      let ok = cloud.idle() && Object.keys(SRV).every((name) => !claimsIn(name).length);
-      for (const name of Object.keys(SRV)) {
-        if (!ok || SRV[name].exited) continue;
-        const st = await status(name);
-        if (st.enabled && (st.syncing || st.pending || !["synced", "conflicts"].includes(st.state))) ok = false;
-      }
-      ok = ok && !!(await extra());
-      n = ok ? n + 1 : 0;
-      return n >= 3;
-    }, ms);
+    let n = 0, why = "";
+    try {
+      await waitFor(what, async () => {
+        why = cloud.idle() ? "" : "the drive is carrying files";
+        const held = Object.keys(SRV).filter((name) => claimsIn(name).length);
+        if (!why && held.length) why = "a lease's claim in " + held.join(", ");
+        for (const name of Object.keys(SRV)) {
+          if (why || SRV[name].exited) continue;
+          const st = await status(name);
+          if (st.enabled && (st.syncing || st.pending || !["synced", "conflicts"].includes(st.state)))
+            why = `${name}: ${st.state}${st.syncing ? ", a round running" : ""}${st.pending ? ", a change pending" : ""}${st.error ? " (" + st.error + ")" : ""}`;
+        }
+        if (!why && !(await extra())) why = "the test's own condition";
+        n = why ? 0 : n + 1;
+        return n >= 3;
+      }, ms);
+    } catch (e) { throw new Error(`${e.message}; not quiet: ${why}`); }
   }
   const readFolderDoc = async (who, doc) => {
     const r = await D.readDoc(SYNC(who), doc, { timeoutMs: 2000 });
