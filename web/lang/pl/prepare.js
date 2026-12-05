@@ -76,6 +76,11 @@ I18N.add('pl', 'prepare', {
     export: 'Eksportuj XML…',
   },
   attention: 'Pliki wymagające uwagi',
+  cloudOnly: {
+    one: '<b>{n} plik tej playlisty jest tylko w chmurze.</b> DJ HQ pomija go przy tagach, okładkach i konwersji, dopóki nie będzie na tym komputerze.',
+    few: '<b>{n} pliki tej playlisty są tylko w chmurze.</b> DJ HQ pomija je przy tagach, okładkach i konwersji, dopóki nie będą na tym komputerze.',
+    many: '<b>{n} plików tej playlisty jest tylko w chmurze.</b> DJ HQ pomija je przy tagach, okładkach i konwersji, dopóki nie będą na tym komputerze.',
+  },
   needed: 'Co trzeba zrobić',
   readyTitle: 'Wszystkie pliki są gotowe na odtwarzacz {player}',
   readyTitleAny: 'Wszystkie pliki są gotowe na twój odtwarzacz',

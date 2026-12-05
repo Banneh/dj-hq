@@ -188,9 +188,9 @@ PAGES.settings = {
       ${group('files', aiff, backups)}
       ${group('analysis', keys, cueCard)}
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
-      ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', config, about, accessCard)}</div></div>`;
+      ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
 };
 
@@ -391,7 +391,7 @@ function stCollectionCard() {
   const coll = DATA.collection || { roots: [] };
   // one row per folder: path · Include subfolders · ×
   const rootRows = coll.roots.map(r => `<div class="st-path-row st-root-row">
-       <div class="path" title="${esc(r.path)}">${icon('folder')}<span>${esc(shortPath(r.path))}</span></div>
+       <div class="path" title="${esc(r.path)}">${icon('folder')}<span>${esc(shortPath(r.path))}</span>${typeof syncRootTags === 'function' ? syncRootTags(r) : ''}</div>
        <label class="st-switch st-switch-sm" title="${esc(t('settings.coll.subHint'))}">
          <input type="checkbox" ${r.subfolders ? 'checked' : ''} onchange="stRootSub('${esc(r.id)}', this)">
          <span class="st-track" aria-hidden="true"></span>
@@ -406,6 +406,7 @@ function stCollectionCard() {
   const destSrc = dest.src === 'last' || dest.src === 'first' ? ` <span class="faint st-src">${esc(t('settings.coll.src.' + dest.src))}</span>` : '';
   return stCard('folder', 'green', esc(t('settings.coll.title')), th('settings.coll.text'),
     `${rootRows || `<p class="faint">${th('settings.coll.none')}</p>`}
+     ${typeof syncCollHtml === 'function' ? syncCollHtml() : ''}
      <div class="fieldrow st-inboxrow">
        <input class="input" id="st-root" placeholder="${esc(t('settings.coll.addPh'))}" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')stAddRoot()">
        ${DATA.can_pick ? `<button class="btn" onclick="stBrowseRoot()">${icon('folder')}${esc(t('common.browse'))}</button>` : ''}
@@ -738,11 +739,12 @@ function stAiffToast(r) {
   r = r || {};
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
   const kept = r.kept || [], changed = r.changed || [];
-  if (!items.length && !kept.length && !changed.length) return toast(tn('settings.conv.done', r.done || 0));
+  const more = typeof fileReportMore === 'function' ? fileReportMore(r) : '';   // files only in the cloud left out; a stop (pages/playlist.js)
+  if (!items.length && !kept.length && !changed.length && !r.stopped) return toast(tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
   const part = (key, arr) => arr.length ? `<p class="art-left-head">${tnh(key, arr.length)}</p>${stFileList(arr)}` : '';
   return dialog({
     title: esc(t('settings.aiff.report.title')), wide: true,
-    body: `<p>${tnh('settings.conv.done', r.done || 0)}.</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
+    body: `<p>${tnh('settings.conv.done', r.done || 0)}.${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
     foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
     open(dlg) { dlg.querySelector('[data-close]').focus(); },
   });
@@ -777,6 +779,7 @@ async function stAiffAsk() {
   catch (e) { toast(t('settings.aiff.failed', { msg: errText(e) }), true); return false; }
   const keptList = (pv.kept || []).length ? stFileList(pv.kept) : '';
   if (!pv.convert) {
+    if (!pv.wav && pv.cloud_only) { toast(tn('common.cloud.none', pv.cloud_only), true); return false; }
     if (!pv.wav) { toast(t('settings.conv.none')); return false; }
     await dialog({
       title: esc(t('settings.conv.title')), wide: true,
@@ -793,6 +796,7 @@ async function stAiffAsk() {
            ${pv.originals && pv.originals !== 'keep' ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
            <div class="path">${icon('folder')}<span title="${esc(pv.backup_dir || '')}">${esc(shortPath(pv.backup_dir || ''))}</span></div>`}
            ${skip ? `<p>${tnh('settings.conv.ask.skip', skip)}</p>${keptList}` : ''}
+           ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
            <p>${th('settings.conv.ask.p3')}</p>`,
     ok: t('settings.conv.ask.ok'), icon: 'swap', safe: pv.originals !== 'delete',
   }));

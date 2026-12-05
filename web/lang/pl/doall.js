@@ -304,6 +304,8 @@ I18N.add('pl', 'doall', {
   // the server's codes: setup gaps, blockers, errors, per-file results
   code: {
     do_all_off: 'Funkcja Zrób wszystko jest wyłączona w Ustawieniach.',
+    sync_waiting: '{machine_name} zmienia teraz pliki w tym folderze z muzyką ({op}). Przebieg ruszy dalej, gdy skończy.',
+    sync_locked: '{machine_name} zmienia teraz pliki w tym folderze z muzyką ({op}), więc przebieg się zatrzymał. Spróbuj ponownie, gdy skończy.',
     pn_app_missing: 'Wskaż, gdzie zainstalowano Platinum Notes.',
     pn_app_not_found: 'Nie ma już Platinum Notes w miejscu z konfiguracji: {path}.',
     mik_app_missing: 'Mixed In Key nie jest ustawiony, więc jego krok jest pomijany. Wskaż program, jeśli chcesz go używać.',

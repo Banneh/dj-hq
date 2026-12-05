@@ -20,9 +20,11 @@
     "test:sync": "npm run build && node scripts/test-sync.js",
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
+    "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
-    "screens:review": "npm run build && electron scripts/review-screens.js"
+    "screens:review": "npm run build && electron scripts/review-screens.js",
+    "screens:sync": "npm run build && electron scripts/screens-sync.js"
   },
   "build": {
     "appId": "com.djhq.app",

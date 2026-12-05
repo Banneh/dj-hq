@@ -73,7 +73,7 @@ function coInCheck() {
 /* ---------- row: 60 px, one fact per column ----------
    cover (play on hover) · title + artist · file · key · length · to do · playlists · more.
    Narrow windows fold key and to do into the second line as compact labels. */
-const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged }, { tagClick: `tagMenuColl(this, ${i})` });
+const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
 /** the "Needs tags" menu of a collection file */
 function tagMenuColl(anchor, i) {
   const f = COLL && COLL.files[i]; if (!f) return;
@@ -406,7 +406,10 @@ PAGES.collection = {
   title: () => t('app.nav.collection'),
   // the first visit scans; later ones show the last list at once and refresh it quietly (tags, matches and
   // files may have changed on other pages or in other apps meanwhile)
-  onShow: () => { if (!COLL || COLL.error) loadCollection(); else if (!COLL_BUSY) loadCollection({ quiet: true }); },
+  onShow: () => {
+    if (!COLL || COLL.error) loadCollection(); else if (!COLL_BUSY) loadCollection({ quiet: true });
+    if (typeof syncPageShown === 'function') syncPageShown();   // sync.js: files only in the cloud, folders not here (its notes on top)
+  },
   sub: () => {
     if (!COLL) return th('coll.sub.scanning');
     if (COLL.error) return th('coll.sub.failed');

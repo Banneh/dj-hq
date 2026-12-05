@@ -42,3 +42,5 @@ jobs:
       - run: npm run test:sync-int
 
       - run: npm run test:sync-music
+
+      - run: npm run test:sync-ui

@@ -56,6 +56,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-rs > .trunc { flex: 1; min-width: 0; }
 .kp-row .kp-k { min-width: 0; padding: 0 5px; font-size: 11px; line-height: 17px; }
 .kp-row .kp-k.kp-bpm { min-width: 2.6em; padding: 0; border: 0; text-align: right; }
+/* a file only in the cloud (cloud sync): a small amber cloud before its key */
+.kp-row .kp-k.kp-cloud { align-self: center; align-items: center; padding: 0 4px; color: var(--amber); background: var(--amber-soft); border-color: var(--amber-line); }
+.kp-row .kp-k.kp-cloud .ic { width: 12px; height: 12px; }
 .kp-name b { font-weight: 600; font-size: 13px; }
 .kp-name span { font-size: 11.5px; color: var(--text-3); }
 .kp-keys { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
