@@ -262,23 +262,30 @@ function qRowHtml(q) {
   const arrow = items.length
     ? `<button class="q-more" onclick="qOpen(${q.id})" aria-expanded="${open ? 'true' : 'false'}" title="${esc(t(open ? 'app.queue.hideItems' : 'app.queue.showItems'))}">${icon(open ? 'chevronDown' : 'chevronRight')}<span>${esc(qCounts(items))}</span></button>`
     : '';
-  return `<div class="q-row ${q.status}">${ic}<div class="q-main"><div class="q-label" title="${esc(q.label)}">${esc(q.label)}</div>
-    <div class="q-st"><span>${esc(st)}</span><span class="q-when">${esc(when)}</span></div>${bar}${qDlActs(q)}${arrow}${
-    open ? `<div class="q-items">${items.slice().reverse().map(qItemHtml).join('')}</div>` : ''}</div></div>`;
+  // a bulk download with tracks that brought no file: one button tries them all again
+  const again = items.some(i => i.dl && i.status === 'failed')
+    ? `<div class="q-acts"><button class="btn btn-ghost btn-sm" onclick="qRetryAll(${q.id})" title="${esc(t('app.queue.retryAllTip'))}">${icon('refresh')}${esc(t('app.queue.retryAll'))}</button></div>`
+    : '';
+  return `<div class="q-row ${q.status}" data-q="${q.id}">${ic}<div class="q-main"><div class="q-label" title="${esc(q.label)}">${esc(q.label)}</div>
+    <div class="q-st"><span>${esc(st)}</span><span class="q-when">${esc(when)}</span></div>${bar}${qDlActs(q)}${arrow}${again}${
+    open ? `<div class="q-items" data-q="${q.id}">${items.slice().reverse().map(qItemHtml).join('')}</div>` : ''}</div></div>`;
 }
 /** "3 done · 1 failed" for the arrow of a bulk action */
 function qCounts(items) {
-  const n = s => items.filter(i => i.status === s).length;
-  return [[n('done'), 'app.queue.nDone'], [n('miss'), 'app.queue.nMiss'], [n('failed'), 'app.queue.nFailed'], [n('running'), 'app.queue.nRunning']]
+  const c = { done: 0, miss: 0, failed: 0, running: 0 };
+  for (const i of items) if (i.status in c) c[i.status]++;
+  return [[c.done, 'app.queue.nDone'], [c.miss, 'app.queue.nMiss'], [c.failed, 'app.queue.nFailed'], [c.running, 'app.queue.nRunning']]
     .filter(([c]) => c).map(([c, k]) => t(k, { n: c })).join(' · ');
 }
 /** one track of a bulk action, on one line: the track, then how it went. A download says Saved or
- *  No file (the file name, or why, in the tooltip); others (Bandcamp) say what was found */
+ *  No file (the file name, or why, in the tooltip); others (Bandcamp) say what was found. The line
+ *  never wraps (a long name is cut with an ellipsis, whole in its tooltip); a failed download's
+ *  buttons go on a line of their own below it */
 function qItemHtml(i) {
   const ic = i.status === 'running' ? qRing(null) : icon(i.status === 'failed' ? 'xCircle' : i.status === 'miss' ? 'minusCircle' : 'checkCircle');
   const res = i.dl && i.status === 'done' ? t('app.queue.saved') : i.dl && i.status === 'failed' ? t('app.queue.noFileShort') : i.msg;
-  return `<div class="q-item ${i.status}"><span class="q-ic">${ic}</span><span class="q-iname" title="${esc(i.label)}">${esc(i.label)}</span>${
-    res ? `<span class="q-imsg${i.dl ? ' q-res' : ''}" title="${esc(i.msg || res)}">${esc(res)}</span>` : ''}${qDlActs(i)}</div>`;
+  return `<div class="q-item ${i.status}"><div class="q-iline"><span class="q-ic">${ic}</span><span class="q-iname" title="${esc(i.label)}">${esc(i.label)}</span>${
+    res ? `<span class="q-imsg${i.dl ? ' q-res' : ''}" title="${esc(i.msg || res)}">${esc(res)}</span>` : ''}</div>${qDlActs(i)}</div>`;
 }
 /** a download that brought no file: open its Free DL in the browser, or try again (freeDownload) */
 function qDlActs(q) {
@@ -298,6 +305,29 @@ function qRetry(id) {
       if (ok === false) window.open(q.dl.url, '_blank', 'noopener');   // not one the app can get here now
       if (parent && parent.status !== 'running') qBulkResult(parent);
     });
+}
+/** Retry all failed: every track of a bulk download that brought no file runs again in its row, as
+ *  many at a time as the bulk action ran (task.width, set by whoever started it; one by default).
+ *  The waiting ones show a spinner at once, so their own Retry cannot start them twice. */
+async function qRetryAll(id) {
+  const p = QUEUE.find(x => x.id === id);
+  const todo = ((p && p.items) || []).filter(i => i.dl && i.status === 'failed');
+  if (!todo.length) return;
+  const was = new Map(todo.map(i => [i, i.msg]));
+  for (const i of todo) { i.status = 'running'; i.msg = ''; }
+  qRender();
+  let next = 0;
+  const worker = async () => {
+    for (let i; (i = todo[next++]);) {
+      let ok;
+      try { ok = await freeDownload(i.dl.url, null, { id: i.dl.id, name: i.dl.name, task: i, parent: p, bulk: true }); }
+      catch { /* the row shows it */ }
+      // not one the app can get here now (it left the page with the link): it stays failed
+      if (ok === false) { i.status = 'failed'; i.msg = was.get(i); qRender(); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, Math.min(25, Number(p.width) || 1)), todo.length) }, worker));
+  if (p.status !== 'running') qBulkResult(p);
 }
 /** a finished Download all: its result line and mark from how its tracks stand now */
 function qBulkResult(p) {
@@ -327,8 +357,41 @@ function qRender() {
     badge.className = 'q-badge' + (run ? ' on' : Q_UNSEEN ? ' dot' : '');
     b.classList.toggle('busy-q', !!run);
   }
-  const m = qPanel();
-  if (m) m.innerHTML = qPanelHtml();
+  // the panel is drawn at most once a frame: a bulk download calls this several times per track
+  if (qPanel() && !Q_PAINT) {
+    Q_PAINT = true;
+    const go = () => { if (!Q_PAINT) return; Q_PAINT = false; const m = qPanel(); if (m) qPaint(m); };
+    requestAnimationFrame(go);
+    setTimeout(go, 100);   // no frames come while the window is hidden
+  }
+}
+let Q_PAINT = false;
+/** Draw the panel again in place: only the rows that changed are replaced, and the list's scroll
+ *  (and an open bulk action's track list's) stays where it was, so a click on Retry deep in a long
+ *  list does not jump back to the top. */
+function qPaint(m) {
+  const html = qPanelHtml();
+  if (m._html === html) return;
+  m._html = html;
+  const was = m.querySelector('.q-list');
+  const top = was ? was.scrollTop : 0;
+  const inner = new Map([...m.querySelectorAll('.q-items[data-q]')].map(e => [e.dataset.q, e.scrollTop]));
+  const keep = root => root.querySelectorAll('.q-items[data-q]').forEach(e => { if (inner.has(e.dataset.q)) e.scrollTop = inner.get(e.dataset.q); });
+  const tpl = document.createElement('div');
+  tpl.innerHTML = html;
+  const now = tpl.querySelector('.q-list');
+  const ids = l => [...l.children].map(e => e.dataset.q || '').join(',');
+  if (was && now && ids(was) === ids(now)) {
+    const head = m.querySelector('.q-head'), head2 = tpl.querySelector('.q-head');
+    if (head && head2 && head.outerHTML !== head2.outerHTML) head.replaceWith(head2);
+    const olds = [...was.children], news = [...now.children];
+    news.forEach((n, k) => { if (olds[k].outerHTML !== n.outerHTML) { olds[k].replaceWith(n); keep(n); } });
+    return;
+  }
+  m.innerHTML = html;
+  const list = m.querySelector('.q-list');
+  if (list) list.scrollTop = top;
+  keep(m);
 }
 function qClear() { QUEUE = QUEUE.filter(q => q.status === 'running'); qRender(); }
 function qToggle(anchor) {
