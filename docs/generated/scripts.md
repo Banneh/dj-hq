@@ -27,4 +27,4 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows 
 | `npm run screens:sync` | `npm run build && electron scripts/screens-sync.js` |  | sync UI screenshots against the mock routes, en/pl × light/dark → `review-screens/` |
 | `npm run screens:sync-e2e` | `npm run build && electron scripts/screens-sync-e2e.js` |  | sync UI screenshots from two real engines (the test:sync-e2e world) → `review-screens/` |
 | `npm run docs:gen` | `node scripts/gen-docs.js` |  | regenerates `docs/generated/` (this script) |
-| `npm run docs:check` | `node scripts/check-docs.js && node scripts/gen-docs.js --check` | yes | `scripts/check-docs.js` (paths, symbols, scripts, links in the docs) + `gen-docs.js --check` |
+| `npm run docs:check` | `node scripts/check-docs.js && node scripts/gen-docs.js --check && node scripts/check-lockfile.js` | yes | `scripts/check-docs.js` (paths, symbols, scripts, links in the docs) + `gen-docs.js --check` + `scripts/check-lockfile.js` (each lockfile entry's version matches its tarball) |

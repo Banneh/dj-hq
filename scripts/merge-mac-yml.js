@@ -4,6 +4,12 @@
    usage: node scripts/merge-mac-yml.js <out.yml> <in1.yml> <in2.yml> … */
 const fs = require("fs");
 
+// The oldest macOS the bundled Electron runs on (Electron 44 and newer: macOS 13). electron-updater
+// compares this with os.release(), which on a Mac is the Darwin version (macOS 13 is Darwin 22), and
+// a Mac below it reports "no update" instead of installing an app that would not start. Raise it
+// together with package.json build.mac.minimumSystemVersion when Electron drops another macOS.
+const MIN_DARWIN = "22.0.0";
+
 function parse(text) {
   const out = { files: [], top: {} };
   let cur = null, inFiles = false;
@@ -46,5 +52,6 @@ for (const f of files) {
 }
 lines.push("path: " + intel.url, "sha512: " + intel.sha512);
 if (dates.length) lines.push("releaseDate: " + dates[dates.length - 1]);
+lines.push("minimumSystemVersion: " + MIN_DARWIN);
 fs.writeFileSync(outPath, lines.join("\n") + "\n");
 console.log(fs.readFileSync(outPath, "utf8"));

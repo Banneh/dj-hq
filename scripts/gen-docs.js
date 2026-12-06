@@ -42,7 +42,7 @@ const NOTES = {
   "screens:sync": "sync UI screenshots against the mock routes, en/pl × light/dark → `review-screens/`",
   "screens:sync-e2e": "sync UI screenshots from two real engines (the test:sync-e2e world) → `review-screens/`",
   "docs:gen": "regenerates `docs/generated/` (this script)",
-  "docs:check": "`scripts/check-docs.js` (paths, symbols, scripts, links in the docs) + `gen-docs.js --check`",
+  "docs:check": "`scripts/check-docs.js` (paths, symbols, scripts, links in the docs) + `gen-docs.js --check` + `scripts/check-lockfile.js` (each lockfile entry's version matches its tarball)",
 };
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\r\n/g, "\n");

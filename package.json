@@ -14,6 +14,9 @@
   "bugs": {
     "url": "https://github.com/Banneh/dj-hq/issues"
   },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc",
@@ -35,7 +38,7 @@
     "screens:sync": "npm run build && electron scripts/screens-sync.js",
     "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js",
     "docs:gen": "node scripts/gen-docs.js",
-    "docs:check": "node scripts/check-docs.js && node scripts/gen-docs.js --check"
+    "docs:check": "node scripts/check-docs.js && node scripts/gen-docs.js --check && node scripts/check-lockfile.js"
   },
   "build": {
     "appId": "com.djhq.app",
@@ -65,6 +68,7 @@
         "zip"
       ],
       "category": "public.app-category.music",
+      "minimumSystemVersion": "13.0",
       "artifactName": "DJ-HQ-${version}-mac-${arch}.${ext}",
       "hardenedRuntime": true,
       "entitlements": "scripts/entitlements.plist",
@@ -109,9 +113,9 @@
     "afterPack": "scripts/afterPack.js"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "electron": "^43.3.0",
-    "electron-builder": "^26.15.3",
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
