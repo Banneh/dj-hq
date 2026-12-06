@@ -1,0 +1,54 @@
+# Data folder and storage
+
+Verified at 2b572b2, 2026-12-06.
+
+**Data folder** = `DJHQ_DATA_DIR`, else Electron `userData` (packaged; macOS
+`~/Library/Application Support/DJ HQ/`), else the repo root (unpackaged and headless). Keep it on a local disk.
+What is synced between computers: [sync/core.md](sync/core.md).
+
+| Path in data dir | Owner | What |
+| --- | --- | --- |
+| `djhq.db` | store.ts | SQLite, exclusive lock (`db_in_use` when a second process opens it). Tables `meta`, `kv`, `prefs`, `libraries`, `tracks`, plus one table per map in `MAPS` (`MAPS` in `src/store.ts`: assigned, by_hand, overrides, edits, found, na, acquired, dur_cache, zip_cache); other `STATE` keys whole in `kv`. Schema v1 (`SCHEMA_VERSION`). |
+| `backups/` | store.ts, sync.ts | pre-upgrade snapshots, `<time>-before-sync.djhq.db` |
+| `originals/<lib>/` (+ `replaced/`) | core.ts | untouched originals of converted files; replaced MP3s, deleted files, undone AIFFs |
+| `fingerprints.json` | core.ts | duplicate-detection fingerprints (`fpLoad`/`fpSaveSoon`) |
+| `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
+| `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
+| `rekordbox-sync/master.db` | rekordbox.ts | periodic read copy of master.db (+WAL folded in); every read goes through `readPath()` |
+| `sync-base/`, `sync-conflicts/`, `sync-music.json` | sync.ts, syncmusic.ts | per-computer sync bookkeeping (bases, aliases, moves, queue) |
+| `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
+
+**In memory:** `core.STATE` (`AppState` in `src/core.ts`; every field documented inline in the interface):
+`libraries[]` (one SoundCloud playlist each, with `playlist` snapshot), `collection.roots[]`, per-track
+maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
+`sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`),
+`dl_origin`, `history`, `settings`, `cues`, `grids`, caches `dur_cache`/`zip_cache`. Every change →
+`saveState()` → `store.save(STATE)` (diff, one transaction) → save hook → `sync.markDirty`.
+UI prefs (theme, lang, `keys`, `newsSeen` …) are `getPrefs/setPrefs` (`POST /api/prefs`, not queued).
+
+**rekordbox master.db**: SQLCipher, opened with `better-sqlite3-multiple-ciphers` (lazy `loadDriver`),
+path `masterDbPath()` (`DJHQ_RB_DB` override, unpackaged only). Writes only while rekordbox is closed,
+after a backup. Tests must use a copy.
+
+**Synced vs local** (sync on): shared docs `shared/settings` (`SHARED_SETTINGS`, `SHARED_PREFS` in
+`src/syncdocs.ts`), `shared/collection` (roots by uid, labels only), `shared/tracks` (pins, rejected,
+overrides, names, N/A, dead links, Bandcamp, release card), `shared/files` (by path key `@<root uid>/<rel>`:
+found, no_sc, names, cues, hand grid), `shared/playlists/<uid>`, `shared/moves`, `shared/addon-<id>`,
+`machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox and Do everything setup,
+history/Undo, caches, active playlist, `acquired`, inbox hidden files, djhq.db itself.
+
+**Caches:** `dur_cache` (probe results per absolute path, in db), `zip_cache`, `COLL_CACHE` +
+`COLL_VERSION` (collection index while `watch.ts` covers every root), `MATCH_CACHE` (`matchLib`),
+`FP` fingerprints, peaks LRU (40), rekordbox `analysis()` cache by master.db size+mtime.
+
+## src/store.ts (djhq.db)
+
+SQLite via `node:sqlite` `DatabaseSync`, rollback journal, synchronous FULL, exclusive locking
+(`db_in_use`). Tables: `meta`, `kv` (other top-level STATE keys as JSON), `prefs`, `libraries`, `tracks`,
+and one table per map in `MAPS`. Maps not in `MAPS` (history, rejected, no_sc, …) are stored whole in `kv`.
+`save(state)` diffs against an in-memory string shadow and writes only changed rows in one transaction.
+`open()` imports legacy state.json/prefs.json once; damaged DB moved aside (`djhq.db.unreadable-*`);
+`snapshot(dst)`; pre-upgrade snapshots in `<data>/backups/`. A new migration = new `vN` function +
+`SCHEMA_VERSION`. This computer's id for sync: `machineId()`/`machineInfo()` (UUID in `meta`, with hostname,
+platform and `hardwareKey()`, a hash of the OS's machine id: a data dir copied to another computer is
+noticed → "new computer"). Test knobs `DJHQ_TEST_FAIL_COMMIT`, `DJHQ_TEST_FAIL_IMPORT`, `DJHQ_MACHINE_HW`.

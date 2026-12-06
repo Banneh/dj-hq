@@ -1,0 +1,185 @@
+# src/core.ts by section
+
+Verified at 2b572b2, 2026-12-06.
+
+The state and every action of the app. Overview and flows: [../ARCHITECTURE.md](../ARCHITECTURE.md) §4.
+
+Sections are `// ---------------- name ----------------` comments: `/usr/bin/grep -n "^// ------" src/core.ts`
+lists them. Each paragraph below is one section, in file order.
+
+**ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
+timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
+
+**state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+`Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
+are legacy pre-collection fields), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+`rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
+`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
+`DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
+history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
+model (`libPath` still resolves old relative keys via `legacyLibPath`).
+- `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
+  → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
+- `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),
+  `writeFileAtomic`, `getPrefs/setPrefs`, `backupDb`.
+- `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
+  error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
+  area's `code.*`); the UI resolves it with `errText` (see i18n).
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; do_all via `patchDoAll`),
+  `doAllStatus`, `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DO_ALL_FEATURE`, `DEV_MODE` env flags.
+
+**the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
+`"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
+root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
+rescan), `addRoot`, `moveTargets`, `moveDest`.
+
+**soundcloud / account / likes** — `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
+`withClientId`; Discover (`scMe`, `scNow`, `scCanWrite`, `scSetInPlaylist`, `ScTransport` via
+`setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
+
+**music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
+
+**local scan** — `LocalFile {name, base, path, dur, fmt:[codec,sr,bits], tags:[artist,title,genre], key, pn,
+pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfolders per root), caches in
+`COLL_CACHE` while `watch.ts` reports all roots watched (`setWatching`, `collDirty`), bumps `COLL_VERSION`.
+`scanLocal()` = scanCollection (library arg historic). `scanFolder` probes new/changed files
+(`refreshCache` → `probe` via ffprobe) and prunes `dur_cache`; skips dotfiles and `*.tmp.<ext>`
+(removes stale ones >15 min, `staleTmp`). `folderTrouble`/`driveMissing` → `folders_away`.
+`compatReason(fmt, device, wext)` = why a player can't read a file (`DEVICES`).
+- **dur_cache** (`CacheEntry`, keyed by absolute path):
+  `[size, mtimeSec, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, tagVer, wext]]`
+  (older entries shorter; scanFolder fills the 6th element from tags without re-probing).
+
+**matching** — `norm` (lowercase, NFKD, strips ext and words like mix/edit/feat/free/dl), `ratio`
+(difflib port), `sim` (0.6 Jaccard + 0.4 ratio of norm'd strings), `cleanTitle` (free-DL junk in
+brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
+(names for files in no playlist), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
+
+**purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)`
+(one buy + one free; free tiers: direct file / SoundCloud download button > release card (`sc_card`) >
+other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
+`bareHttps` (scheme-less storefront links), `directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, extension hooks
+`setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
+no working free link or only the purchase-button gate) → `scGraph` (`TrackBuyModuleByPermalink`; client_id,
+then the Discover transport on 401/403) → `buyModuleCard` → `keepCard`; ≤20 per call, 1.5 s apart, once a
+week per track (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure.
+
+**tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded
+audio), `writeTags(p, artist, title, genre, same?, newKey?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV
+gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag` = id3.ts `buildId3v23` with
+`carriedFrames` so MIK key, PN marker, GEOB, COMM, cover survive; flac/m4a/ogg native tags),
+`keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
+
+**view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
+replaced MP3s, deleted files, AIFFs undone. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+`aiffOfBackup`, `restorable(lib)`, `restorableCount`.
+
+**rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
+`moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
+`matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds → "Check file"), `sameRecording(a,b)` (same stem
+or norm name, dur ±2 s), `betterFile(a,b,cur,aiffFirst)` (lossless > lossy, PCM > FLAC/ALAC, higher res,
+keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchNames`, `dlBound`, `matchLib`.
+
+**duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
+FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
+`fpSaveSoon`, `fpOf` checks size+mtime); `fingerprintFile` (ffmpeg raw s16le), `fpSimilarity`
+(worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
+(3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
+union-find) → `{groups, pending}`.
+
+**buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
+counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
+`sync` …). Restarts if `STATE_GEN` changed (state import). `collectionView()`: every file with `in`
+(playlists using it, built by calling buildView per library), names, `tagged`, `incompat`, `found`, `no_sc`,
+`last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
+`dups`, `dups_pending`.
+
+**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report}`,
+`tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind)`,
+`tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
+**originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
+next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
+preview), `coverFile`, `setTrash`.
+
+**WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
+(rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
+`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+(POST /api/library ops), `refresh`, `setDevice`, `setOverride`.
+
+**history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
+(max 10 per item, 5000 items, debounced save), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
+captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overrides, na, rejected, match_ok,
+edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef` / `answerWith`
+(no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
+<24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
+`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
+(`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
+`common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
+Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
+
+**file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
+`setRbRenameHook` → rekordbox `queueRename`).
+
+**soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
+number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),
+`surePlaylistHit`, `searchCandidates(lib, f, q, {broad, local})` (bracket-free query first, merged),
+`confident`, `findTrack` (/api/find), `setFound` (/api/found; a track already in the playlist becomes a
+pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
+`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
+`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, cap 300,
+skips found/no_sc).
+
+**keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
+`key_names` pl|us|hybrid|both, `wave_style` 3band|rgb|blue), `keysList(rbMap, rbError)` (every collection
+file: tag key, rekordbox key/BPM, `differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)`
+writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `undoKey`), `rbPathKey`.
+
+**track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `rbWriteCues`, `rbWritePhrases`,
+`exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p)` (3-band waveform, ≤2400
+columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-analysis.md](track-analysis.md).
+
+**rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
+
+**downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
+`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
+`setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
+`setEdit` (/api/edit).
+
+## Flows in detail
+
+**Where-to-get-it links.** `linkCandidates(t)` collects every link of a track: the uploader's purchase
+button (`buy_url`), description links (`extractLinks` + `classify`), the release card (`STATE.sc_card`,
+the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`), the Bandcamp search's
+find. `trackLinks(t, skip)` picks at most one Buy and one Free from them, skipping links marked
+"doesn't work now" (`dl_dead`, checked against every free link via `trackFreeUrls`) so the next one shows.
+Free tiers: a real file (SoundCloud's download button, a Drive / Dropbox / file link) > the release card >
+other gates (purchase button, description); ranked by `linkRank` within a tier. The release card comes
+from two places: read off the Discover page (`main.ts SC_CARD_JS`/`scCardWatch` → `core.scCardSeen`;
+scheme-less storefront links are made https, `bareHttps`) and looked up over GraphQL:
+`buyLookupRun` (app.js, after a refresh and after a dead mark) → `POST /api/buy-lookup {ids}` →
+`core.scBuyLookup` asks graph.soundcloud.com `TrackBuyModuleByPermalink` (`scGraph`: client_id, then the
+Discover transport on 401/403) for Missing tracks without a working free link or whose only one is the
+purchase-button gate (`buyLookupWanted`); at most 20 per call, 1.5 s apart, once a week per track
+(`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure, errors stay quiet; `buyModuleCard`
+parses, `keepCard` stores in `sc_card`. Test: `npm run test:links`.
+Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, if the loaded extension claims it,
+`via/badge/tone` (`freeProvider` → `claimFn`). Bandcamp background search: `bandcampRun` (app.js) →
+`POST /api/bandcamp/start` → `bandcamp.start`, progress `GET /api/bandcamp/progress`.
+
+**Downloads + the Tasks queue.** Free DL button with `data-freedl` (link where `ownFetch(l)` = direct or
+`via`) → `freeDownload(url, btn, opts)` (`web/app.js`) → `qTask(label, fn, {parent, task})` (
+adds a row to `QUEUE`, `qRender()` redraws badge + panel, `qNotify` desktop notification) →
+`POST /api/fetch-link {id, url}` → `core.knownLink` (only a link of a known track may be fetched) →
+`directdl.download` (direct) or the extension host's `addons.download(via, …)` → `core.noteDownload` (`dl_origin`) →
+`inboxSoon()` → `loadInbox`. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
+kicks the Bandcamp search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
+→ `dlstop.stopAll`. `opts.parent`/`opts.bulk` group many downloads under one bulk task row (`qItemHtml`,
+`qBulkResult`, `qRetry`; "Retry all failed" = `qRetryAll`, `task.width` at a time); no page in this repo
+starts a bulk download itself. `qRender` updates the badge and coalesces panel paints to one per frame;
+`qPaint` replaces only the rows that changed (keyed by `data-q`) and keeps the list's and an open track
+list's scroll. Long every-file runs
+(`/api/tag|art|convert|aiff`) use `qTask(…, {run:true})` with progress from `GET /api/tag/progress`
+(`qProgress`).

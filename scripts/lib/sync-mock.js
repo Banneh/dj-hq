@@ -1,5 +1,5 @@
-/* A stand-in for DJ HQ's cloud-folder sync routes (the HTTP contract, docs/cloud-sync-api.md on the
- * engine branch; the UI's view of it: docs/cloud-sync-ui.md), for the UI's own checks only:
+/* A stand-in for DJ HQ's cloud-folder sync routes (the HTTP contract, docs/arch/sync/api.md on the
+ * engine branch; the UI's view of it: docs/arch/sync/ui.md), for the UI's own checks only:
  * scripts/test-sync-ui.js (node) and scripts/screens-sync.js (in the page, as a fetch layer).
  *
  * A named fixture puts it in a state (off, synced, conflicts, locked, dormant, …); every route then
@@ -62,7 +62,7 @@
           local: { value: { artist: 'Faye Idris', title: 'Paper Lanterns' }, at: Date.now() - 2 * DAY, machine_name: SELF.name },
           remote: { value: { artist: 'Faye Idris', title: 'Paper Lanterns (Original Mix)' }, at: Date.now() - DAY, machine_name: STUDIO.name } },
       ],
-      // GET /api/sync/audio-conflicts items (docs/cloud-sync-music.md on the music branch); times in seconds
+      // GET /api/sync/audio-conflicts items (docs/arch/sync/music.md on the music branch); times in seconds
       audio: [
         { root_uid: R1, path: home + "/Music/Trance/Castellan - Orbital Drift (Club Mix) (Studio PC's conflicted copy 2026-12-03).wav",
           original: home + '/Music/Trance/Castellan - Orbital Drift (Club Mix).wav', machine_hint: 'Studio PC', pattern: 'conflicted_copy',
@@ -256,7 +256,7 @@
     function handle(method, path, body) {
       S.calls.push([method, path, clone(body)]);
       // a file action in a folder another computer holds: the music side's answer (server.ts errBody,
-      // the default), or (S.locked.shape 'contract') the bare one of docs/cloud-sync-api.md
+      // the default), or (S.locked.shape 'contract') the bare one of docs/arch/sync/api.md
       if (S.locked && method === 'POST' && S.locked.paths.includes(path)) {
         const L = S.locked;
         return L.shape === 'contract'
@@ -272,7 +272,7 @@
     return { S, handles, handle, uids: { R1, R2, R3, R4 }, machines: { SELF, STUDIO, LAPTOP } };
   }
 
-  /** the view's music folders get uids (the server's view has none yet: docs/cloud-sync-ui.md) */
+  /** the view's music folders get uids (the server's view has none yet: docs/arch/sync/ui.md) */
   function addUids(j, uids) {
     let changed = false;
     const put = roots => (Array.isArray(roots) ? roots : []).forEach((r, i) => { if (r && !r.uid && uids[i]) { r.uid = uids[i]; changed = true; } });

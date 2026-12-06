@@ -33,7 +33,9 @@
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js",
     "screens:sync": "npm run build && electron scripts/screens-sync.js",
-    "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js"
+    "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js",
+    "docs:gen": "node scripts/gen-docs.js",
+    "docs:check": "node scripts/check-docs.js && node scripts/gen-docs.js --check"
   },
   "build": {
     "appId": "com.djhq.app",

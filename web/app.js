@@ -163,7 +163,7 @@ async function api(path, body) {
       : {});
     const j = await r.json();
     if (j.error) {   // the server's English text, plus its stable code (and vars) when it has one
-      // the sync's answers are {error: "<code>", code?, vars?, message?, …details} (docs/cloud-sync-ui.md):
+      // the sync's answers are {error: "<code>", code?, vars?, message?, …details} (docs/arch/sync/ui.md):
       // the code, its English words in message, and details beside vars count as vars (423: machine_name, op, since)
       const { error, code, vars, message, ...rest } = j;
       const isCode = typeof error === 'string' && /^[a-z][a-z0-9_]*$/.test(error);

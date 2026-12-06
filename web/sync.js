@@ -1,7 +1,7 @@
 /* Sync between computers: DJ HQ's settings, playlists and file records kept the same on every
    computer through a folder of a cloud drive ("DJ HQ Sync" inside the folder the user picks).
-   The engine is the server's (HTTP contract: docs/cloud-sync-api.md); this file is everything the
-   page shows of it (docs/cloud-sync-ui.md is the map, with what it assumes of the server):
+   The engine is the server's (HTTP contract: docs/arch/sync/api.md); this file is everything the
+   page shows of it (docs/arch/sync/ui.md is the map, with what it assumes of the server):
 
    - the status, polled (GET /api/sync/status): every 5 s while sync is on, 2 s while it syncs, once
      a minute while it is off or the window is in the background; any sync action's answer too;
@@ -137,7 +137,7 @@ async function syncPoll() {
   if (syncIsStatus(st)) syncTake(st);
   SYNC.timer = setTimeout(syncPoll, syncEvery());
 }
-/** the mark the server bumps whenever it puts data in place (docs/cloud-sync-ui.md) */
+/** the mark the server bumps whenever it puts data in place (docs/arch/sync/ui.md) */
 function syncMarkOf(st) {
   for (const k of ['data_gen', 'state_gen', 'applied_gen', 'applied_at', 'last_apply']) if (st[k] !== undefined && st[k] !== null) return String(st[k]);
   return undefined;
@@ -1001,7 +1001,7 @@ function syncBulkHtml(W) {
   return `<div class="sync-block"><h4 class="sync-h4">${icon('swap')}${esc(t('sync.join.bulkTitle'))}</h4><p class="cf-p">${esc(tn('sync.join.bulkText', n))}</p>
     <div class="sync-opts">${['ask', 'keep_local', 'keep_remote'].map(opt).join('')}</div></div>`;
 }
-/** this computer's own things the other computer has (an additive part of the plan: docs/cloud-sync-ui.md); off unless ticked */
+/** this computer's own things the other computer has (an additive part of the plan: docs/arch/sync/ui.md); off unless ticked */
 function syncMachineHtml(W) {
   const m = W.plan.machine; if (!m || typeof m !== 'object') return '';
   const who = m.machine_name || syncWizOther(W);

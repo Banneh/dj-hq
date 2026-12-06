@@ -1,11 +1,33 @@
-# Cloud-folder sync: the core and the engine
+# Sync between computers: the core and the engine
 
-Phases 1 and 2 built the identities and the pure libraries; wave 2 adds the engine: the orchestrator `src/sync.ts`, the
-`/api/sync/*` routes (contract and additions: `docs/cloud-sync-api.md`), the wiring into the
-server and the window, and the integration test. The UI (`web/**`) is not part of this.
+Verified at 2b572b2, 2026-12-06.
 
-`djhq.db` never goes into the cloud. The sync folder holds small JSON documents that each computer
-merges with its own database.
+Settings, playlists and file records kept the same on several computers through a "DJ HQ Sync/" folder
+inside a folder the user's cloud drive syncs. `djhq.db` never goes into the cloud: the sync folder holds
+small JSON documents that each computer merges with its own database.
+
+This file: the documents, the merge, the engine (`src/sync.ts`) and the API of the sync modules. The other
+maps: [api.md](api.md) (the `/api/sync/*` HTTP contract and error codes), [music.md](music.md) (music
+folders in a cloud drive: leases, moves, conflict copies), [ui.md](ui.md) (the screens, `web/sync.js`).
+
+## Invariants
+
+What every change to sync must keep (the tests check them; break one and data is lost on some computer):
+
+- **Never read a document that isn't all there as deleted.** Only a readable, whole document (`ok`) is
+  merged; one not downloaded yet, cut off, damaged or of a newer format waits. A missing document counts as
+  absent only when the folder is healthy and the document was never there.
+- **Never put `djhq.db`, or another computer's paths, into the shared documents.** Paths live only in a
+  computer's own machine document; files are named by path key `@<root uid>/<rel>`.
+- **Never share private links without the user's yes** (`scrubSecrets`, `includePrivateLinks`).
+- **Never settle a conflict without the user**, except the kinds `autoResolve` settles (snapshots, seen
+  mark, Bandcamp lookups, release cards, hints, folder labels).
+- **Never set up a folder again whose manifest went missing**, and never run a round while "is this a new
+  computer?" waits.
+- **Windows:** compare paths with the injected platform's rules (`pathKey`, `within`, `cmpPath`), never
+  `p.startsWith(dir)`; a file another program holds (`EBUSY` / `EPERM`) is retried or reported, never
+  dropped.
+- **Tests** run in temp folders only: pretend cloud drives (`scripts/lib/fake-cloud.js`), synthetic WAVs.
 
 ## The sync folder
 
@@ -55,7 +77,7 @@ whose own set has `"$v": 2` keeps the document's set as it is; one without conve
 modifiers. A newer `"$v"` is carried, not read.
 
 **Moves** (`shared/moves.json`): music files renamed, moved or converted inside cloud music folders,
-so the other computers' records follow (the music side, `docs/cloud-sync-music.md` on its branch).
+so the other computers' records follow (the music side: [music.md](music.md)).
 One record per entry under `moveRecordId` (sha256 of `machine|at|from|to`), merged like any
 document, so two computers adding moves at once lose none. The journal keeps the newest 500 entries
 of the last 30 days, each once (`appendMoveEntries` = the music side's `syncfiles.appendMoves`); an
@@ -76,7 +98,8 @@ with the documents' (they don't count as files not here).
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
 `settings.rekordbox`, `do_all`, `cue_autosave`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
 `dur_cache`, `zip_cache`, `client_id`, `acquired`, `active`, `last_target`, `files_pending`, `acq_init`,
-legacy library fields, prefs `newsSeen, setupDone, setupPending`, the addon's files.
+legacy library fields, prefs `newsSeen, setupDone, setupPending`, an extension's own files (its shared
+store is synced as `shared/addon-<id>`, `src/syncaddon.ts`).
 
 ## How one sync works (for the orchestrator)
 
@@ -114,7 +137,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
 ### Merge rules
 
 - Per record, three-way: changed on one side → taken; deleted on one side (in the base, missing on
-  that side) → deleted; changed differently on both → **conflict, always for the user** (decision 6).
+  that side) → deleted; changed differently on both → **conflict, always for the user**.
   Until chosen, each side keeps its own value, the folder keeps its value, the base keeps the old
   one, so the next merge finds the same conflict. A `Resolution` is bound to the two values it was
   made on (a later change asks again).
@@ -131,7 +154,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
 - A computer deletes a file's records only when it can see the file: records of a missing file
   pass through, unless the moves journal took the key elsewhere (above).
 - Unknown keys (a newer DJ HQ) pass through untouched; `validateDoc` allows them.
-- Private links (decision 3): without `includePrivateLinks` every share-link secret is cut out of
+- Private links: without `includePrivateLinks` every share-link secret is cut out of
   what this computer writes, a short `on.soundcloud.com` link isn't written at all, and a secret
   another computer shared stays in the folder (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
@@ -139,7 +162,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
   computers keep what they got, and one that shares private links itself writes its own back.
 
-### Files on a different layout (decision 2)
+### Files on a different layout
 
 A file is named `@<root uid>/<rel>` ("/", NFC). `resolveKeys` finds it here by: the remembered alias;
 in its own folder (when mapped) the `core.matchKeys` ladder (exact, without case and composition,
@@ -152,7 +175,7 @@ candidates for the join wizard). One file answers at most one key. A file found 
 name or place is remembered in `Aliases`, and this computer then writes the other computers' key
 for it, so the documents don't churn.
 
-### Music folders in a cloud drive (plan §11)
+### Music folders in a cloud drive
 
 A collection folder may live in a cloud drive. The machine document stores its place there,
 `cloud: {provider, rel}` (`rel` relative to the detected cloud folder, "/", NFC; `cloudRef`). On
@@ -164,8 +187,8 @@ propose the same folder in that computer's cloud folders of the same provider
 `fileAvailability(path)` tells `local | online_only | missing | unknown` from `stat` alone (never
 reads, so never downloads): an iCloud `.name.icloud` stub (macOS), a Nextcloud/ownCloud placeholder,
 or a size with no blocks on disk (File Provider "dataless" files on macOS, Files On-Demand on
-Windows; files under 4 KB excluded, they can live in the file system's own records). Not wired into
-scanning yet (phase 5a).
+Windows; files under 4 KB excluded, they can live in the file system's own records). The scan applies the
+same rule to the stat it makes anyway (`statAvailability` in `src/syncfiles.ts`, [music.md](music.md)).
 
 ## The engine (src/sync.ts)
 
@@ -219,10 +242,10 @@ every 45 s (a round when the folder's listing, sizes, times or manifest changed,
 `synced`), `fs.watch` as a hint, a flush when the app quits (at most 3 s; the music side's waiting
 moves first).
 
-**Never:** a document that isn't here yet read as deleted; a folder whose manifest went missing set
-up again (`error: sync_manifest_missing`; back when the manifest is); a conflict settled without
-the user (except the kinds `autoResolve` settles); a round while "is this a new computer?" waits
-(`error: sync_new_computer`; the machine id may be another computer's too).
+**Never** (see [Invariants](#invariants)): a document that isn't here yet read as deleted; a folder whose
+manifest went missing set up again (`error: sync_manifest_missing`; back when the manifest is); a
+conflict settled without the user (except the kinds `autoResolve` settles); a round while "is this a new
+computer?" waits (`error: sync_new_computer`; the machine id may be another computer's too).
 
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
@@ -262,7 +285,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `UID_RE`, `newUid()`, `isUid(v)` | 16 lowercase hex digits: a root's or library's identity on every computer |
 | `MACHINE_ID_RE`, `newMachineUuid()`, `isMachineId(v)` | a computer's id: random UUID, lower case |
 
-### src/store.ts (additions; all SQL stays here)
+### src/store.ts (sync parts; all SQL stays here)
 | Export | |
 | --- | --- |
 | `interface HostInfo {hostname, platform, hw?}`, `thisHost()` | the computer running now; `hw` = `hardwareKey()` |
@@ -273,17 +296,17 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `newMachineId(host?)` | "this is a new computer": a new id |
 | `keepMachineId(host?)` | "the same computer": the id stays, the host is updated |
 
-### src/core.ts (additions)
+### src/core.ts (sync parts)
 | Export | |
 | --- | --- |
 | `CollectionRoot.uid`, `Library.uid`, `Library.snap_at` | identities and the snapshot's read time |
 | `ensureUids(state)` | gives every root and library a valid, unique uid; true when it changed anything (runs in `init` and `replaceState`) |
 | `collectionOp({op: "add_root", dir, subfolders?, uid?})` | a given uid is kept unless invalid or taken |
-| `cleanCues(list)` | now exported |
+| `cleanCues(list)` | exported for the codec |
 | `setSaveHook(fn)` | told after a save of the state that wrote a row (a save that changed nothing, as every scan ends with, is no change), every save of the preferences and `replaceState`; never throws into the save |
 | `setSyncView(fn)` | the view's `sync` field (`{state, gen, conflicts}`) |
 
-### src/doccheck.ts (moved from config.ts unchanged)
+### src/doccheck.ts
 `isObj`, `isStr`, `isNum`, `invalid(what)` (throws `config_invalid`), `relKeyOk(k)`, `TID`, `interface TrackRec`,
 `checkEdit`, `scLinkOk`, `artOk`, `strOrNull`, `checkFound`, `checkTrack`, `checkPlaylist`, `linkOk`,
 `isPrivateLink(u)`, `withoutSecret(u)`, `scrubSecrets(v)`. config.ts re-exports `relKeyOk`.
@@ -330,7 +353,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `interface Rule`, `RULES` | the per-OS table (macOS `~/Library/CloudStorage/*`, iCloud Mobile Documents, Dropbox `info.json`, `/Volumes/GoogleDrive*`; Windows OneDrive variables, Dropbox `info.json`, `~/Dropbox`, `iCloudDrive`, Google Drive's drive letter (streaming, G: by default; D:–Z: probed one at a time, a letter that doesn't answer skipped for 30 min, at most two per scan), its mirror folder `~/My Drive` and `~/Google Drive` (streamed into a folder: its My Drive / Shared drives; else Backup and Sync's, My Drive itself); Linux Dropbox `info.json`, `~/Dropbox`, `~/Insync/<account>/*`, `~/OneDrive`, `~/Nextcloud`, `~/Google Drive`; GNOME's gvfs mounts are not offered) |
 | `candidates(o?)` | the cloud folders, each once; `DJHQ_CLOUD_ROOTS` (JSON list) replaces detection only with `packaged: false` |
 | `within(inner, outer, platform?)`, `cloudOf(p, roots, platform?)`, `cloudRef(p, roots, platform?)` | places in cloud folders (NFC; case ignored on Windows/macOS) |
-| `dataDirInCloud(dataDir, roots, platform?)` | phase-1 guard: the cloud folder holding the data folder (warn), else null |
+| `dataDirInCloud(dataDir, roots, platform?)` | the cloud folder holding the data folder (a warning), else null |
 | `proposeRootPath(ref, roots, {fs?, platform?})` | this computer's existing folders at `ref` (first = proposal) |
 | `type SyncFolderCheck`, `checkSyncFolder(dir, {dataDir, roots, cloud?, platform?})` | refuses `sync_folder_none / _root / _data_dir / _in_collection / _gvfs`; warnings `not_cloud`, `data_dir_in_cloud` |
 
@@ -346,7 +369,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)`, `movedAway(entries)` | the moves journal (the music side's rules); the keys it took elsewhere |
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
-| `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | decision 3 |
+| `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | private links (Merge rules) |
 | `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?)` | state → documents |
 | `stickyPos(order, base)` | playlist positions that don't churn |
 | `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?, synced?})`, `syncedOf(machineData, doc)`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |
@@ -360,7 +383,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | Export | |
 | --- | --- |
 | `init({dataDir, packaged?, enqueue?, busy?})` | at start (server.ts): config and memory, core's save hook and view; a round 0.8 s later when sync is on |
-| `status()` (async), `detect()`, `check(data)`, `enable(data)`, `joinPlan(data)`, `joinProbe(data)`, `joinApply(data)`, `now()`, `disable(data)`, `conflicts()`, `resolve(data)`, `privateLinks(data)`, `newComputer(data)`, `rootsMap(data)` | the routes' work (`docs/cloud-sync-api.md`); errors carry `code`, `status`, `vars` |
+| `status()` (async), `detect()`, `check(data)`, `enable(data)`, `joinPlan(data)`, `joinProbe(data)`, `joinApply(data)`, `now()`, `disable(data)`, `conflicts()`, `resolve(data)`, `privateLinks(data)`, `newComputer(data)`, `rootsMap(data)` | the routes' work ([api.md](api.md)); errors carry `code`, `status`, `vars` |
 | `syncFolder()`, `syncState()`, `machineInfo()`, `machineNames()` | "…/DJ HQ Sync" or null; the state name; this computer `{id, name, platform}`; the user's computers' names |
 | `publishMoves(entries)`, `readMoves()` | the moves journal (above) |
 | `setMusicHooks(music, journalRules?)`, `interface MusicHooks`, `interface JournalHooks`, `interface SyncProvider`, `type MoveEntry` | the music side (above) |
@@ -374,7 +397,7 @@ answers `sync_locked` (also the music side's: code and vars only) as `{error: "s
 machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 for `sync_locked`, else
 500. Headless: Ctrl+C / kill flushes (at most 3 s), then closes the database.
 
-## Deviations from the plan
+## Design choices
 
 - **Track records live in `shared/tracks.json`**, not in each playlist document: the maps are keyed
   by track id across all playlists (one track can be in several), so one place avoids duplicates
@@ -383,7 +406,7 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
   computers with different files would overwrite each other forever. Each computer sees its own
   files arrive.
 - **`subfolders` is per computer** (machine document), not in `shared/collection.json`: with
-  different layouts (decision 2) one computer's switch could hide another's files.
+  different layouts one computer's switch could hide another's files.
 - **Removing a music folder on one computer doesn't remove it from the others**; a playlist removed
   on one computer is removed everywhere (the playlist index). A "forget on all computers" action is
   for the orchestrator/UI.
@@ -404,10 +427,8 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
 - **Conflict copies of another computer** are taken in after an hour (`COPY_GRACE`): its cloud
   client may still be uploading the original; this computer's own at once.
 
-## Open issues
+## Known limits
 
-- UI strings (`web/lang/{en,pl}/err.js`) for the sync error codes and states, and the page's reload
-  on `sync.gen`, belong to the UI.
 - A folder (not a document) renamed by case only inside the sync folder (`Shared/`) isn't repaired;
   its documents read as missing (never deleted) until it is renamed back.
 - Clocks: `last_seen`, the 30 days of the moves journal and the backups' spacing use each
@@ -420,14 +441,11 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
   CI after a merge; the integration test hard-stops servers there (no signals), so the quit flush is
   tested on macOS and Linux only. No run on a real Windows cloud client yet (OneDrive Files
   On-Demand, Google Drive's G: drive).
-- Moves end to end (a rename on one computer, records following on the other) run in
-  `npm run test:sync-e2e` (`scripts/test-sync-e2e.js`, two servers with the music in the pretend
-  drive).
 
 ## Tests
 
 - `npm run test:sync` (`scripts/test-sync.js`, temp folders and made-up data only; other OSes
-  through an in-memory file system): the core, the wave-2 helpers (shortcut formats, the moves
+  through an in-memory file system): the core, the helpers (shortcut formats, the moves
   journal, lineage ids, case variants, a vanished folder, held files), and the engine in-process
   with a fake music side.
 - `npm run test:sync-int` (`scripts/test-sync-int.js`): two headless DJ HQs (own data folders,
@@ -443,6 +461,4 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
   out differently: join proposals, pins and cues on the other computer's files, leases, a rename
   followed through `shared/moves.json`, a file only in the cloud, a music conflict copy; nothing
   lost on either computer, no temp file left, `quick_check` of both databases.
-- CI (`.github/workflows/test.yml`): build, `test:match`, `test:shortcuts`, `test:sync`,
-  `test:sync-int`, `test:sync-music`, `test:sync-ui`, `test:sync-e2e` on macOS, Windows and
-  Ubuntu, on merges to `main` and by hand (`workflow_dispatch`).
+- What CI runs: [../../generated/scripts.md](../../generated/scripts.md).

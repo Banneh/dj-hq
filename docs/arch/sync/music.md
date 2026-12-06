@@ -1,6 +1,8 @@
-# Cloud-folder sync: music folders in a cloud drive (phases 5a / 6a)
+# Sync between computers: music folders in a cloud drive
 
-The core it builds on is `docs/cloud-sync-core.md`. The user's decisions: files must stay usable offline and DJ HQ never
+Verified at 2b572b2, 2026-12-06.
+
+The core it builds on: [core.md](core.md). Ground rules: files must stay usable offline and DJ HQ never
 downloads a whole folder; file changes are coordinated by a **lease per music folder** in the sync
 folder; originals (backups) stay local; the downloads folder stays local and **only finished files go
 into a cloud music folder, atomically**.
@@ -19,7 +21,7 @@ taken and no move is published, and every operation works as before. The pieces 
 | `src/server.ts` | HTTP 423 for `sync_locked`, the three routes below |
 | `scripts/test-sync-music.js` | `npm run test:sync-music` |
 
-## Wiring the sync engine (one line)
+## Wiring to the sync engine
 
 `syncmusic.init()` runs in `startServer` (after `core.init`). The engine hands itself over once it is
 up, and again (or `null`) when sync is switched on, off or to another folder:
@@ -60,9 +62,9 @@ journal at the newest 500 entries of the last 30 days, each once.
 ## Leases
 
 **One claim file per computer and music folder:** `locks/<root uid>.<machine id>.json` =
-`{kind: "djhq-lease", v: 1, root_uid, machine, name, op, since, expires, label?}`. *Deviation from the
-plan*, which has one `locks/<root-uid>.json`: with one writer per file a cloud client never has two
-versions of one file to choose between. Any other JSON in `locks/` (a conflicted copy of a claim) is
+`{kind: "djhq-lease", v: 1, root_uid, machine, name, op, since, expires, label?}`. One file per computer,
+not one shared `locks/<root uid>.json`: with one writer per file a cloud client never has two versions of
+one file to choose between. Any other JSON in `locks/` (a conflicted copy of a claim) is
 read for what it says.
 
 Taking a lease (`LeaseManager.acquire(roots, op, {wait?, maxWaitMs?, onWait?, abort?})`):
@@ -178,7 +180,7 @@ this computer saw it gone (`core.SyncHooks.holdGone`, in buildView); forgetting 
 delete it on every computer, and the journal's move would find nothing to take along. While sync is
 off, and in a folder on this disk only, it is forgotten at once, as before. Meanwhile the track shows
 its file as not here. In the documents, the old key's records go once the journal says the file
-moved (`docs/cloud-sync-core.md`, Moves).
+moved ([core.md](core.md), Moves).
 
 ## Conflict copies of music files
 
@@ -252,9 +254,9 @@ come again with `confirm_changed: true`. Files outside cloud folders are undone 
   holds the lease.
 - Every blocked file operation: 423 as above. `POST /api/undo` takes `confirm_changed`.
 
-## For the UI (web/**, both languages)
+## What the UI shows
 
-Not done here (web/** is the UI's): every string below needs `web/lang/en` and `web/lang/pl`.
+Every string below lives in `web/lang/en/` and `web/lang/pl/` ([ui.md](ui.md)).
 
 - **Error codes** (`err.js`): `sync_locked` {machine_name, op, since} ("{machine_name} is working on
   files in this music folder ({op}). Try again when it is done."), `undo_file_changed` {name} ("{name}
@@ -263,7 +265,7 @@ Not done here (web/** is the UI's): every string below needs `web/lang/en` and `
 - **Do everything** (`doall.code.*`): `sync_waiting` {machine_name, op, since}, `sync_locked`
   {machine_name, op, since}; English texts in `pipeline.ts` `TEXT`.
 - **`{op}` names**: tags, art, convert, aiff, rename, move, delete, restore, undo, key, do_all,
-  conflicts (suggested: "writing tags", "adding cover art", "converting", "WAV to AIFF", "renaming
+  conflicts (in English: "writing tags", "adding cover art", "converting", "WAV to AIFF", "renaming
   files", "moving downloads in", "deleting files", "restoring originals", "undoing", "writing a key",
   "Do everything", "sorting out conflict copies").
 - **History kinds** (`common.history.kind.*`, `common.undoShort.*`): `conflict_keep_original` {file},
@@ -280,7 +282,7 @@ Not done here (web/** is the UI's): every string below needs `web/lang/en` and `
 
 ## Tests
 
-`npm run test:sync-music` (`scripts/test-sync-music.js`, 33 checks): availability and placeholder
+`npm run test:sync-music` (`scripts/test-sync-music.js`): availability and placeholder
 rules; the moves journal; remap (swap, chains, deferral, existing records, histories, conversions,
 Windows paths); conflict-copy names per provider, case and Unicode; leases in virtual time over an
 in-memory cloud folder that brings changes late (one computer refused, two racing with a short and
@@ -295,7 +297,7 @@ moves (waiting for the file, once only, rekordbox queued), conflict copies resol
 EBUSY), the whole-file move in (also across drives), a WAV entering as the finished AIFF (needs
 ffmpeg, skipped without), and Undo asking about a changed file.
 
-## Open issues
+## Known limits
 
 - **Clocks:** liveness uses the writer's `expires`; clocks more than a few minutes apart (or a claim
   file with a far-future `expires`) break it. A "take over" action (delete another computer's claim

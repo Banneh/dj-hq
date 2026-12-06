@@ -1,0 +1,60 @@
+# web/: the shell and the pages
+
+Verified at 2b572b2, 2026-12-06.
+
+Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
+
+## Files
+
+| File | Responsibility / entry points |
+| --- | --- |
+| `index.html` | layout shell (sidebar, page head with `#ph-actions`/`#ph-tools`, `#page-body`, `#player`, `#toast`) and the script order; ends with `boot()` |
+| `app.js` | shell: `DATA`, `PAGE`, `PAGES`, `NAV`, `go`, `render`, `api`, `toast`, menus/`modal`/`dialog`/`uiConfirm`, Tasks queue (`qTask`, `qRender` → `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll`), free downloads (`freeDownload`, `ownFetch`, `dlStopAll`), release-card lookup (`buyLookupRun`), Bandcamp card (`bandcampRun`), history/Undo (`undoAction`, `openHistory`, `undoChip`), playlist refresh (`refreshPlaylist`), theme/lang, updates (`checkForUpdates`, `checkGithub` → `latestRelease` over `RELEASES_APIS`, `updInstall`), `boot` |
+| `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
+| `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, doall, settings, config, discover, guide, tour, news, demo, shortcuts, sync |
+| `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
+| `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`) |
+| `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
+| `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
+| `guide.js` / `tour.js` / `demo.js` / `news.js` | `?` Guide panel (`GUIDES`), guided tour on sample data (`demo.js`), What's new (`NEWS`, `maybeShowNews`) |
+| `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), status/row menus, tag runs (`/api/tag`, `/api/art`) |
+| `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection`, `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll` |
+| `pages/inbox.js` | `PAGES.inbox` (Downloads): `loadInbox`, `inboxMove`, `inboxMoveAll`, `ibFind`, `ibSetHidden` |
+| `pages/prepare.js` | `PAGES.prepare`: device, tags, convert (`ppConvert`), restore, `exportXml`, `ppCueFix` |
+| `pages/discover.js` | `PAGES.discover`: `dcShow/dcHide` (→ `/api/sc/show|hide|bounds`), `dcPoll` (`/api/sc/status`), bar `scBarModel`, `dcKey`, `scAddUrl`, `dcLike` |
+| `pages/likes.js` | `PAGES.likes`: `loadLikes` (`/api/sc/likes`), `lkAdd` |
+| `pages/keys.js` + `cues.js` + `phrases.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)) |
+| `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`; hosts extension cards via `addonCards(group)` |
+| `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
+| `pages/doall.js` | Do everything button, run dialog, setup wizard (`da*`) |
+| `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |
+| `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
+
+## The shell in detail
+
+- **app.js**: `DATA` (last view; every mutating call returns a fresh one — assign `DATA = v; render()`),
+  `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
+  body(q), search, after, onShow, onHide, onCover, toast), `NAV` (sidebar entries; label keys
+  `app.nav.*`, `when`, `count`, `kind`), `go(page)`, `render()`, `api(path, body?)` (POST when body given;
+  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs)` (toast
+  Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
+  `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel
+  `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
+  `shortPath`, `fileNameHtml`, `badge`, `noteHtml`, `emptyHtml`, `spin`.
+- **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
+  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll`); strings
+  `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads
+  COLL if present.
+- **player.js**: `PLAYER` state, `playFile(path, label, sub)`, `playBtn`, `togglePlay`, `stopPlayer`,
+  `plSeekTo(secs)`; local files via `/api/file?path=`, SoundCloud via the Discover view. Queue for files:
+  `plSetQueue({paths, info(p), open(p)})` (a page hands its list over), `plStep(±1)`, `plQueueMenu`,
+  `plMediaKeys` (system media keys); Alt+←/→ prev/next, Alt+↑ or right-click on the bar = queue menu.
+- **i18n.js**: `I18N.add(lang, area, obj)` (nested → dotted keys; `{one,few,many,other}` = plural),
+  `t(key, vars)` (plain), `th` (safe html, only `<b><i><kbd><br>`), `tn/tnh(key, n, vars)` (plural),
+  `I18N.num/time/date/list/bytes`, `I18N.has`, `I18N.lang`; errors: `errText(e, area)`, `errHtml`,
+  `errLine(item)` look up `<area>.code.<code>`, `err.<code>`, `doall.code.*`, `config.code.*`, falling back
+  to the English text. Never call `t()` at a script's top level.
+- **shortcuts.js**: `KB_DEF` (id, default combo `'Alt+Shift+KeyL'` = mods + `e.code`, ctx), user keys in
+  `PREFS.keys`, `kbIs/kbFind/kbNote` for handlers, `kbText/kbKbd` for hints (`{k_cue_loop}` in any dictionary
+  string), the Settings editor (piano for note letters, swap on clash). New key? add it to `KB_DEF`, never
+  hard-code `e.key`.

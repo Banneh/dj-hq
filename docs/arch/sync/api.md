@@ -1,7 +1,14 @@
-# DJ HQ cloud sync — HTTP API contract (wave 2, fixed; changes only additive)
+# Sync between computers: the HTTP contract
 
-All JSON. Errors: {error: "<code>"} with codes localized in web/lang/{en,pl}/err.js.
+Verified at 2b572b2, 2026-12-06.
 
+The `/api/sync/*` routes (`src/server.ts`, work in `src/sync.ts`; the music side's in `src/syncmusic.ts`).
+The contract is fixed: changes are only additive. The engine behind it: [core.md](core.md); the music side:
+[music.md](music.md); what the page reads of it: [ui.md](ui.md).
+
+All JSON. Errors: `{error: "<code>"}` with codes localized in `web/lang/en/err.js` and `web/lang/pl/err.js`.
+
+```text
 GET  /api/sync/status → {
   enabled, folder, provider, state: "off"|"synced"|"syncing"|"waiting_drive"|"not_downloaded"|"paused_update"|"read_only"|"conflicts"|"error",
   error?, last_sync, machine: {id, name, platform}, new_computer: bool,
@@ -26,15 +33,15 @@ POST /api/sync/roots/map {uid, path|null} → status          (map/unmap a share
 GET  /api/collection/availability → {roots: {[root_uid]: {local, online_only, unknown}}, scanning: bool}
 GET  /api/sync/audio-conflicts → {items: [{root_uid, path, original, machine_hint}]}
 POST /api/sync/audio-conflicts/resolve {items: [{path, action: "keep_both"|"keep_original"|"keep_copy"}]}
+```
 
-Page refresh: after a remote apply (replaceState) the server signals the page the same way it does after a config import (find that path); the shell shows "Data changed on another computer — reloaded".
-File operations blocked by another computer's lock return 423 {error:"sync_locked", machine_name, op, since}.
+File operations blocked by another computer's lease return 423
+`{error: "sync_locked", machine_name, op, since}`.
 
-## Additions (the engine, wave 2)
+## Engine additions
 
-Implemented by `src/sync.ts` (routes in `src/server.ts`; `audio-conflicts` and `availability` are the
-music side's, docs/cloud-sync-music.md on its branch). Everything above holds; these are additions
-only.
+Everything above holds; these are additions (`audio-conflicts` and `availability` are the music side's,
+[music.md](music.md)).
 
 **Errors of `/api/sync/*`:** `{error: "<code>", code: "<code>", vars?, message}` with an HTTP status:
 `error` is the code (as above), `code` repeats it the way every other error of the app has it, `vars`

@@ -1,6 +1,6 @@
 /** The cloud-folder sync, start to end: the orchestrator over the core (syncdir / syncdocs /
- *  syncmerge / cloudroots, docs/cloud-sync-core.md) and the /api/sync/* routes' work
- *  (docs/cloud-sync-api.md).
+ *  syncmerge / cloudroots, docs/arch/sync/core.md) and the /api/sync/* routes' work
+ *  (docs/arch/sync/api.md).
  *
  *  One round (runRound), never two at once:
  *    A. read (async, time-limited, outside the request queue): the folder's state and manifest,
@@ -1313,7 +1313,7 @@ async function musicLocks(): Promise<unknown[]> {
   } catch { /* the last answer */ }
   return LAST_LOCKS;
 }
-/** GET /api/sync/status (docs/cloud-sync-api.md) */
+/** GET /api/sync/status (docs/arch/sync/api.md) */
 export async function status(): Promise<Record<string, unknown>> {
   const locks = await musicLocks();
   computeState();
@@ -1358,7 +1358,7 @@ export async function status(): Promise<Record<string, unknown>> {
     dormant: { roots: dormantRoots, files: enabled ? DORMANT_FILES : 0 },
     locks,
     cloud_only: cloudOnly,
-    // additions (docs/cloud-sync-api.md)
+    // additions (docs/arch/sync/api.md)
     data_gen: DATA_GEN,
     data_changed_at: DATA_CHANGED_AT,
     detail: DETAIL,
@@ -1774,7 +1774,7 @@ const samePlace = (a: string, b: string): boolean => {
   return n(a) === n(b);
 };
 /** What the other computer (the one seen last) has that belongs to one computer only, for the
- *  join to offer (each off unless ticked, docs/cloud-sync-ui.md): its downloads folder when that
+ *  join to offer (each off unless ticked, docs/arch/sync/ui.md): its downloads folder when that
  *  can be one here (the same folder, on the same kind of system, or the same place in this
  *  computer's cloud drive of that provider), its rekordbox connection when rekordbox's library
  *  is on this computer, Do everything when this DJ HQ has it. Only what this computer doesn't

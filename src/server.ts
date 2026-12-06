@@ -71,7 +71,7 @@ const errBody = (e: any) => {
 /** the HTTP status of an error: its own `status` (400–599), else 423 for sync_locked, else 500 */
 const errStatus = (e: any): number => Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status
   : e?.code === "sync_locked" ? 423 : 500;
-/** the sync routes' errors (docs/cloud-sync-api.md): {error: <code>, code, vars?, message} */
+/** the sync routes' errors (docs/arch/sync/api.md): {error: <code>, code, vars?, message} */
 const syncErrBody = (e: any) => {
   const code = typeof e?.code === "string" && /^[a-z][a-z0-9_]*$/.test(e.code) ? e.code : "sync_failed";
   return { ...(e?.body && typeof e.body === "object" && !Array.isArray(e.body) ? e.body : {}),

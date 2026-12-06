@@ -1200,7 +1200,7 @@ npm run dist        # build installers locally into release/
 | `src/syncmusic.ts` · `src/synclock.ts` · `src/syncfiles.ts` | music folders in a cloud drive: files only in the cloud, one computer at a time (leases in the sync folder), renames that follow, conflict copies |
 | `src/doccheck.ts` · `src/uid.ts` | the checks for files from outside the app (configuration files, the sync folder); the ids music folders and playlists keep on every computer |
 | `web/sync.js` | the sync screens: the Settings card, the set-up and join dialogs, the differences, the notes on top of the pages |
-| `docs/cloud-sync-*.md` | how sync works inside: the core, the HTTP API, the music side, the UI |
+| `docs/arch/sync/*.md` | how sync works inside: the core, the HTTP API, the music side, the UI |
 | `scripts/test-sync*.js` | the sync tests (`npm run test:sync`, `test:sync-int`, `test:sync-music`, `test:sync-ui`, `test:sync-e2e`); the last ones run two DJ HQ servers on a pretend cloud drive |
 | `scripts/afterPack.js` | ad-hoc signs the macOS app after packaging when no Developer ID signs it |
 | `scripts/screenshots.js` | regenerates the README screenshots from sample data (`npm run screens`) |

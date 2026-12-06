@@ -32,6 +32,10 @@ jobs:
 
       - run: npm ci
 
+      # the docs for agents: every named path, symbol, npm script and link exists, no line numbers,
+      # and docs/generated/ matches the code (scripts/check-docs.js, scripts/gen-docs.js --check)
+      - run: npm run docs:check
+
       - run: npm run build
 
       - run: npm run test:match

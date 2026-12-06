@@ -15,7 +15,7 @@
  *    the file that goes is kept in <data>/sync-conflicts/audio/.
  *  - Undo of a change to a file in a cloud folder that changed since asks first (core.undoOne).
  *
- *  The engine is wired in by one call (see docs/cloud-sync-music.md): setSyncProvider(sync).
+ *  The engine is wired in by one call (see docs/arch/sync/music.md): setSyncProvider(sync).
  *  Without it nothing here takes a lease or publishes anything. */
 import * as fs from "fs";
 import * as os from "os";

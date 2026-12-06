@@ -1,6 +1,6 @@
 /* Offline checks of the sync UI (web/sync.js, its strings and its hooks in app.js), run against the
  * page's own scripts in a node vm with a small fake DOM and the sync routes answered by
- * scripts/lib/sync-mock.js (the HTTP contract, docs/cloud-sync-ui.md):
+ * scripts/lib/sync-mock.js (the HTTP contract, docs/arch/sync/ui.md):
  *
  *   npm run test:sync-ui
  *
