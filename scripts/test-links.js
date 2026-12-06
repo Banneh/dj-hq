@@ -152,8 +152,9 @@ test("a Missing track whose only free link is dead gets its card from GraphQL, o
   core.STATE.dl_dead = { [tid]: { urls: [BUY], at: 1 } };
   const calls = [];
   core.setScGraphFetch(async (body) => { calls.push(JSON.parse(body)); return GQL; }, 0);
-  // a track with a free link that works is not looked up
-  const other = { ...track, id: 9100000002, url: "https://soundcloud.com/velourstatic/other" };
+  // a track with a free link of its own besides the purchase button is not looked up
+  const other = { ...track, id: 9100000002, url: "https://soundcloud.com/velourstatic/other",
+    desc_links: [["https://hypeddit.com/velourstatic/other", "FREE DOWNLOAD: https://hypeddit.com/velourstatic/other", ""]] };
   core.STATE.libraries[0].playlist.tracks.push(other);
   const r = await core.scBuyLookup({ ids: [track.id, other.id] });
   assert.strictEqual(calls.length, 1);
@@ -168,6 +169,24 @@ test("a Missing track whose only free link is dead gets its card from GraphQL, o
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(again.looked, 0);
   assert.ok(fs.existsSync(path.join(tmp, "sc-buy-lookups.json")));
+});
+
+test("a track whose only free link is the purchase button's gate (not marked) is looked up; the card wins", async () => {
+  reset();
+  // a working free link of another kind: not looked up
+  const other = { ...track, id: 9100000003, url: "https://soundcloud.com/velourstatic/other-two",
+    desc_links: [["https://hypeddit.com/velourstatic/other-two", "FREE DOWNLOAD: https://hypeddit.com/velourstatic/other-two", ""]] };
+  core.STATE.libraries[0].playlist.tracks.push(other);
+  const calls = [];
+  core.setScGraphFetch(async (body) => { calls.push(JSON.parse(body)); return GQL; }, 0);
+  assert.deepStrictEqual(free(core.linksOf(track.id)).map((l) => l.url), [BUY]);
+  const r = await core.scBuyLookup({ ids: [track.id, other.id] });
+  assert.deepStrictEqual(calls.map((c) => c.variables.permalink), ["velourstatic/glass-lanterns-trance-edit"]);
+  assert.strictEqual(r.changed, 1);
+  assert.deepStrictEqual(free(core.linksOf(track.id)).map((l) => l.url), ["https://gaterush.me/xYz123"]);
+  // the purchase button stays one of its free links (a mark on it still counts)
+  assert.ok(core.trackFreeUrls(core.STATE.libraries[0].playlist.tracks[0]).includes(BUY));
+  core.setScGraphFetch(null);
 });
 
 test("a refused GraphQL lookup changes nothing and stays quiet", async () => {

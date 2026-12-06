@@ -205,7 +205,8 @@ skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`, `
 `directKind`, `scCardSeen`, `scDownloadUrl`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
 The release card over GraphQL: `scBuyLookup` (POST /api/buy-lookup {ids}, called by web/app.js `buyLookupRun` after a
 refresh and a dead mark) asks graph.soundcloud.com `TrackBuyModuleByPermalink` (`scGraph`: client_id, then the Discover
-transport on 401/403) for Missing tracks without a working free link; ≤20 per call, 1.5 s apart, once a week per track
+transport on 401/403) for Missing tracks without a working free link or whose only one is the purchase_url gate
+(`buyLookupWanted`); ≤20 per call, 1.5 s apart, once a week per track
 (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure; `buyModuleCard` parses, `keepCard` stores in sc_card.
 
 **tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded

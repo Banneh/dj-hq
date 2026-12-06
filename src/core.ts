@@ -2360,7 +2360,7 @@ function keepCard(id: number, card: { url: string; title: string }): boolean {
 // The release card read from SoundCloud itself: the new track page draws its "Free Download" banner
 // from GraphQL (graph.soundcloud.com, operation TrackBuyModuleByPermalink, the track's buyModule),
 // which api-v2 does not have. Looked up only for tracks the Missing list shows without a free link
-// that works (none, or every one marked dead), one at a time with a pause between, and each at most
+// that works (none, or every one marked dead) or with only the purchase button's gate, one at a time with a pause between, and each at most
 // once a week (or again once another link of it is marked dead): <DATA_DIR>/sc-buy-lookups.json.
 // Any failure (refused, offline, an answer of another shape) stops the run quietly for an hour; the
 // track keeps the links it had.
@@ -2427,8 +2427,16 @@ function buyCache(): Record<string, { at: number; sig: string }> {
   return buyLooked.map;
 }
 
+/** A track worth asking for its card: no free link that works (none, or every one marked dead), or
+ *  its only one is the purchase button's gate (not marked yet, but often the old, dead one: the
+ *  card, when it has another link, wins over it, see trackLinks). */
+function buyLookupWanted(t: PlTrack): boolean {
+  const dead = deadOf(t.id);
+  const free = linkCandidates(t).filter((c) => c.l.kind === "free" && !dead.includes(c.l.url));
+  return free.every((c) => c.l.url === t.buy_url && !c.l.direct && !c.card);
+}
 /** POST /api/buy-lookup {ids}: the release cards of these Missing tracks of the active playlist, for
- *  the ones without a free link that works (see above). Answers how many were looked up and changed,
+ *  the ones buyLookupWanted picks. Answers how many were looked up and changed,
  *  with the fresh view when a link changed. */
 export async function scBuyLookup(data: any): Promise<{ looked: number; changed: number; view?: any }> {
   const lib = activeLib();
@@ -2438,7 +2446,7 @@ export async function scBuyLookup(data: any): Promise<{ looked: number; changed:
   const sig = (id: number) => deadOf(id).join("\n");
   const todo = lib.playlist.tracks.filter((t) => {
     if (!want.has(String(t.id)) || !scPermalink(t.url)) return false;
-    if (trackLinks(t, deadOf(t.id)).some((l) => l.kind === "free")) return false;
+    if (!buyLookupWanted(t)) return false;
     const c = cache[String(t.id)];
     return !c || now - c.at > BUY_TTL || c.sig !== sig(t.id);
   }).slice(0, BUY_MAX);

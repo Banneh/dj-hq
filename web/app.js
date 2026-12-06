@@ -587,13 +587,14 @@ document.addEventListener('click', (e) => {
   freeDownload(a.dataset.freedl, a);
 });
 
-/* ---------- the release card: SoundCloud's "Free Download" banner of Missing tracks without a free link ----------
+/* ---------- the release card: SoundCloud's "Free Download" banner of Missing tracks without a working free link ----------
    The server looks the cards up a few at a time (core.scBuyLookup: throttled, each track at most once a week) and
    answers a fresh view when a link turned up. Plain fetch, not api(): a background lookup must not count as busy. */
 let BUY_ON = false;
 async function buyLookupRun() {
   if (BUY_ON || !DATA || !DATA.ready) return;
-  const ids = DATA.tracks.filter(r => !r.have && !r.na && !(r.links || []).some(l => l.kind === 'free')).map(r => r.id);
+  // the server picks the ones without a working free link or with only the purchase button's gate
+  const ids = DATA.tracks.filter(r => !r.have && !r.na && !(r.links || []).some(l => l.kind === 'free' && (l.direct || l.sc_dl))).map(r => r.id);
   if (!ids.length) return;
   BUY_ON = true;
   try {
