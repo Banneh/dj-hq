@@ -48,6 +48,7 @@ Workspace-wide rules (git, release and website policy) are in `../AGENTS.md`; re
 | `npm start` | build + Electron |
 | `npm run headless` | build + `node dist/server.js` on http://localhost:8765 |
 | `npm run test:match` | scripts/test-match.js: offline checks of `matchFiles` / Check-file doubts (fresh temp state) |
+| `npm run test:links` | scripts/test-links.js: a track's Free DL / Buy links offline (fixture api-v2 track, release-card banner, GraphQL buy module, dead-marked links) |
 | `npm run test:access` | scripts/test-access.js (access key / addon build) |
 | `npm run test:shortcuts` | scripts/test-shortcuts.js: stored key format (Mod), matching, editor warnings, per injected OS |
 | `npm run test:sync` | scripts/test-sync.js: sync core offline (merge, sync folder I/O on memFs, codec, resolver, cloud folder detection; every OS's paths via injected `platform`) |

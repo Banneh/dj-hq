@@ -1,0 +1,18 @@
+{
+  "data": {
+    "resolvePermalink": {
+      "__typename": "Track",
+      "buyModule": {
+        "item": {
+          "type": "DIGITAL",
+          "title": "Free Download",
+          "link": "gaterush.me/xYz123",
+          "description": null,
+          "linkTitle": "Free Download",
+          "imageUrl": null,
+          "price": "FREE"
+        }
+      }
+    }
+  }
+}
