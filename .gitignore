@@ -4,7 +4,7 @@ originals/
 __pycache__/
 *.log
 .DS_Store
-node_modules/
+node_modules
 dist/
 release/
 prefs.json

@@ -3,7 +3,8 @@
 The app's own steps. The order across repos (app release, then the website) is the workspace's release
 flow; the website rules (patch: What's new only; minor/major: ask first) live there too.
 
-Work on the release branch in the main checkout, from a fresh `origin/main`.
+Work on the release branch in its own worktree, cut from a fresh `origin/main` (the workspace's rule);
+the main checkout stays on `main`. Nothing here needs the main checkout: installers are built in CI.
 
 1. **What's new:** a `NEWS` entry in `web/news.js` and its strings in `web/lang/en/news.js` and
    `web/lang/pl/news.js` (same keys).
@@ -17,9 +18,10 @@ Work on the release branch in the main checkout, from a fresh `origin/main`.
    `overrides`. `npm run docs:check` also checks that every `package-lock.json` entry names the version
    it really resolves to (`scripts/check-lockfile.js`).
 5. **Check:** `npm run build && npm run test:match` and `npm run docs:check`.
-6. **Commit** "Version X: …" on the branch. Then ALWAYS fast-forward `main` to it and push `main` to both
-   remotes BEFORE tagging (a release is always cut from `main`):
-   `git push origin HEAD:main && git push legacy HEAD:main`.
+6. **Commit** "Version X: …" on the branch. Then ALWAYS push it as `main` to both remotes BEFORE tagging
+   (a release is always cut from `main`), from the worktree and as a fast-forward:
+   `git push origin HEAD:main && git push legacy HEAD:main`. Then fast-forward the main checkout's
+   `main` (`git merge --ff-only origin/main` there, only if it is on `main` and clean).
 7. **Tag:** `git tag vX && git push origin vX` (a lightweight tag). The release is cut in `Banneh/dj-hq` only:
    `.github/workflows/release.yml` creates the release, builds mac arm64 + Intel dmg, Windows exe and
    Linux AppImage, merges the two `latest-mac.yml` (`scripts/merge-mac-yml.js`), publishes, and its
@@ -30,6 +32,10 @@ Work on the release branch in the main checkout, from a fresh `origin/main`.
    The GitHub release notes stay empty: What's new in the app is the changelog.
 9. **Website:** only after step 8 shows every file (its download links point at the newest release).
    Screenshots come only from the synthetic sample home (`scripts/sample-home.js`, `npm run screens`).
+10. **Clean up:** once step 8 is green, remove the release worktree (`git worktree remove`, then
+    `git worktree prune`) and delete the release branch locally and on both remotes (`git branch -d`,
+    `git push origin --delete <branch>`, `git push legacy --delete <branch>` if it is there). Branches
+    named `rnd-*` are never cleaned up without the owner's word.
 
 Signing: the mac jobs sign and notarize with the repository secrets `APPLE_API_ISSUER`,
 `APPLE_API_KEY_ID`, `APPLE_API_KEY_P8`, `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`. Without them the
