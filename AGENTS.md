@@ -102,11 +102,11 @@ only the newest beta stays.
    → .github/workflows/release.yml builds mac arm64/x64 dmg, AppImage, exe, publishes and mirrors the
    release to Banneh/playlist-app. `gh run watch -R Banneh/dj-hq`, then `gh release view vX -R Banneh/dj-hq`
    and `gh release view vX -R Banneh/playlist-app` (both must list every file incl. latest*.yml).
-7. Update the website (../dj-hq-site, EN `index.html` + PL `pl/index.html`); push it only AFTER the
-   release build has finished and its files are on the release. Patch (x.y.Z): only
-   What's new (`<section class="new">`: `<span class="v">` + `<div class="news">` items). Minor/major: ASK
-   the user what becomes new site content (chapter, screenshots, specs). Private addon changes never go
-   on the site. Screenshots only from the synthetic sample home (scripts/sample-home.js).
+7. Website (../dj-hq-site, EN `index.html` + PL `pl/index.html`): for EVERY version ASK the user whether
+   and how far to update it — give variants (no change / What's new only / text updates / new chapter or
+   screenshots) and a recommendation (golden rule, see ../AGENTS.md). Push it only AFTER the release
+   build has finished and its files are on the release. Private addon changes never go on the site.
+   Screenshots only from the synthetic sample home (scripts/sample-home.js).
 
 **Headless testing against real-shaped data:**
 - Live data dir: `~/Library/Application Support/DJ HQ/` (Electron `userData`). `djhq.db` is opened in
