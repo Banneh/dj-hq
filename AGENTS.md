@@ -7,9 +7,9 @@ players, exports rekordbox XML and writes moved-in files straight into rekordbox
 Pages: New, Discover, Likes, Missing, Inbox (Downloads), All/Have, Collection, Prepare, Do everything,
 Settings. Every change of a track/file is in a per-item history with Undo.
 
-**GitHub repo: `Banneh/dj-hq`** (public; remote `dj-hq` in the main checkout, whose folder is still
+**GitHub repo: `Banneh/dj-hq`** (public; remote `origin` in the main checkout, whose folder is still
 `playlist-app/`). It moved from `Banneh/playlist-app`, which stays as the old update channel during the
-transition (see "Repo move" under Build, run, test). Push branches and `main` to both remotes while it lasts.
+transition (see "Repo move" under Build, run, test); it is the remote `legacy`. Push branches and `main` to both remotes (`origin`, `legacy`) while it lasts.
 
 This file holds the rules; the code map is docs/ARCHITECTURE.md. Open the cited file/function instead of
 re-reading the codebase. Line numbers drift: search by function name (`/usr/bin/grep -n "function name" src/core.ts`).
@@ -99,7 +99,7 @@ only the newest beta stays.
 3. README.md + README.pl.md.
 4. `npm run build && npm run test:match`.
 5. Commit "Version X: …", then ALWAYS fast-forward `main` to it and push `main` BEFORE tagging.
-6. `git tag vX && git push dj-hq vX` (the release is cut in Banneh/dj-hq; push `main` to both remotes first)
+6. `git tag vX && git push origin vX` (the release is cut in Banneh/dj-hq; push `main` to both remotes first)
    → .github/workflows/release.yml builds mac arm64/x64 dmg, AppImage, exe, publishes and mirrors the
    release to Banneh/playlist-app. `gh run watch -R Banneh/dj-hq`, then `gh release view vX -R Banneh/dj-hq`
    and `gh release view vX -R Banneh/playlist-app` (both must list every file incl. latest*.yml).
