@@ -1,7 +1,6 @@
 # Cloud-folder sync: the core and the engine
 
-The plan is `plans/cloud-config-sync.md` (workspace, outside this repo). Phases 1 and 2 built the
-identities and the pure libraries; wave 2 adds the engine: the orchestrator `src/sync.ts`, the
+Phases 1 and 2 built the identities and the pure libraries; wave 2 adds the engine: the orchestrator `src/sync.ts`, the
 `/api/sync/*` routes (contract and additions: `docs/cloud-sync-api.md`), the wiring into the
 server and the window, and the integration test. The UI (`web/**`) is not part of this.
 

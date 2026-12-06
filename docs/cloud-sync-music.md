@@ -1,7 +1,6 @@
 # Cloud-folder sync: music folders in a cloud drive (phases 5a / 6a)
 
-The plan is `plans/cloud-config-sync.md` §11 (workspace, outside this repo); the core it builds on is
-`docs/cloud-sync-core.md`. The user's decisions (§11): files must stay usable offline and DJ HQ never
+The core it builds on is `docs/cloud-sync-core.md`. The user's decisions: files must stay usable offline and DJ HQ never
 downloads a whole folder; file changes are coordinated by a **lease per music folder** in the sync
 folder; originals (backups) stay local; the downloads folder stays local and **only finished files go
 into a cloud music folder, atomically**.

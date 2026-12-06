@@ -29,12 +29,12 @@ Workspace-wide rules (git, release and website policy) are in `../AGENTS.md`; re
   `answerWith(ref)`; `keptRef` drops the history line when the records are unchanged and the answer
   carries `unchanged: true` instead of `undo_ref`. New actions must follow the same pattern.
 - **Every UI string in both languages**: web/lang/en/*.js and web/lang/pl/*.js (same keys).
-- Shell: the `grep` alias is broken in the user's zsh → use `/usr/bin/grep`. zsh quirks: quote globs and
-  `?`/`[]` in URLs, no `**` without setopt, `for f in …; do …; done` loops with ffmpeg need `-nostdin`.
-- **Git: local branches in the main checkout** `/Users/janbany/source/DJ-Apps/playlist-app`; worktrees only
-  when several agents share the repo at once (there `npm install` scripts are blocked — ffmpeg-static
-  download — so `node_modules` may lack binaries; don't run `npm install` in a worktree). Betas are built
-  only in the main checkout. Merge to `main` only when the user asks.
+- Shell (zsh): quote globs and `?`/`[]` in URLs, no `**` without setopt, `for f in …; do …; done`
+  loops with ffmpeg need `-nostdin`.
+- **Git: local branches in the main checkout**; worktrees only when several agents share the repo at
+  once (there `npm install` scripts are blocked — ffmpeg-static download — so `node_modules` may lack
+  binaries; don't run `npm install` in a worktree). Betas are built only in the main checkout. Merge to
+  `main` only when the user asks.
 - Never touch the user's real music files in tests. Make synthetic audio with
   `node_modules/ffmpeg-static/ffmpeg -nostdin -f lavfi -i "sine=f=440:d=30" …`.
 - The user's collection keys are mostly Camelot ("8A"); key parsing must accept every notation
@@ -84,7 +84,7 @@ suites on macOS, Windows and Linux; release.yml builds releases from tags.
   `mirror_only` input, and this section.
 
 **Beta build (mac, in the main checkout):**
-`npm run build && CSC_NAME="Jan Bany (9K3JNU368V)" npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
+`npm run build && CSC_NAME="<Developer ID name (TEAMID)>" npx electron-builder --mac --publish never -c.extraMetadata.version=X.Y.Z-beta.N`
 → `release/DJ-HQ-<ver>-mac-arm64.dmg` (+ `.zip`). Signed with the Developer ID from the login keychain
 (not notarized: the first open asks "Open anyway"), so Squirrel.Mac accepts the next release as its update; an
 ad-hoc signed beta (`CSC_IDENTITY_AUTO_DISCOVERY=false`) can never update itself. X.Y.Z = the version the beta
@@ -106,7 +106,7 @@ only the newest beta stays.
 7. Website (../dj-hq-site, EN `index.html` + PL `pl/index.html`): patch (x.y.Z): update only What's
    new (`<section class="new">`); minor/major: ASK the user how far to update it, with variants (What's
    new only / text updates / new chapter or screenshots) and a recommendation (golden rule, ../AGENTS.md). Push it only AFTER the release
-   build has finished and its files are on the release. Private addon changes never go on the site.
+   build has finished and its files are on the release.
    Screenshots only from the synthetic sample home (scripts/sample-home.js).
 
 **Headless testing against real-shaped data:**

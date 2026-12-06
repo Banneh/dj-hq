@@ -195,7 +195,7 @@ These are small, additive, and owned by other agents. Until each is done, the pa
   - the contract's and the engine's: `sync_invalid`, `sync_timeout`, `sync_folder_*`, `sync_has_profile`, `sync_write_check`, `sync_move_out_*`, `sync_failed`, `sync_already_on`, `sync_backup_failed {error}`, `sync_manifest_missing`, `sync_new_computer`, `sync_no_profile`, `sync_other_profile`, `sync_root_taken {dir}`, `sync_update_needed`, `sync_write_failed`, `store_blocked`, `store_closed`;
   - the music side's: `sync_locked`, `sync_waiting`, `undo_file_changed {name}`, `conflict_gone {name}`.
 - **The keep-offline help (`sync.keep.*`) uses the cloud apps' own menu names,** such as "Always keep on this device", "Offline access › Available offline" and "Keep Downloaded". The Polish text gives the Polish names, in places with the English name in brackets. They should be checked against the Polish versions of the apps; see the open issues.
-- **Nothing about the private add-on appears anywhere.** No What's new entries yet: that is a release step.
+- No What's new entries yet: that is a release step.
 
 ## Tests and screenshots
 
