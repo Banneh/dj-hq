@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_8_2': {
+      i1: '<b>Free downloads</b> no longer get stuck in the downloads folder. A file named like a file of another track in your collection is now offered to move in, and when the name is taken it moves in as “name (2)”. The track is no longer left as Missing.',
+      i2: 'Right after a free download the row shows a greyed out <b>Downloaded</b> button until DJ HQ has checked the downloads folder, so the same file isn’t downloaded twice.',
+      i3: 'Downloads whose file names have accented letters are recognised reliably.',
+    },
     '3_8_1': {
       i1: '<b>Free DL</b> finds the working link in SoundCloud’s “Free Download” panel on the track page, even when the buy link (the cart icon) is dead. A link straight to the file comes first, and a link marked as not working makes way for the next one.',
       i2: '<b>Tasks</b>: a failed download shows a red ✕, Retry no longer jumps the list back to the top, and long titles stay on one line, shortened with “…” (the full title on hover). The list redraws less, so it stays smooth with many tasks.',

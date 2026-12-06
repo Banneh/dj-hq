@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_8_2': {
+      i1: '<b>Darmowe pobrania</b> nie utykają już w folderze pobranych. Plik nazwany tak jak plik innego utworu w twojej kolekcji można teraz przenieść, a gdy nazwa jest zajęta, trafia do kolekcji jako „nazwa (2)”. Utwór nie zostaje już na stronie Brakujące.',
+      i2: 'Zaraz po darmowym pobraniu wiersz pokazuje wyszarzony przycisk <b>Pobrano</b>, dopóki DJ HQ nie sprawdzi folderu pobranych, więc ten sam plik nie pobierze się dwa razy.',
+      i3: 'Pobrane pliki z literami ze znakami diakrytycznymi w nazwie są rozpoznawane niezawodnie.',
+    },
     '3_8_1': {
       i1: '<b>Free DL</b> znajduje działający link w panelu „Free Download” na stronie utworu w SoundCloud, nawet gdy link do kupienia (ikona koszyka) jest martwy. Link prosto do pliku ma pierwszeństwo, a link oznaczony jako niedziałający ustępuje miejsca następnemu.',
       i2: '<b>Zadania</b>: nieudane pobieranie ma czerwony ✕, Ponów nie przewija już listy na górę, a długie tytuły mieszczą się w jednej linii, skrócone znakiem „…” (pełny tytuł po najechaniu). Lista odświeża się rzadziej, więc działa płynnie także przy wielu zadaniach.',
