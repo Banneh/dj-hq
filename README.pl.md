@@ -100,7 +100,7 @@ cała reszta czyta tylko to, co widzi każdy z linkiem, i nie wymaga logowania.
 
 Najprościej przez [stronę pobierania](https://banneh.github.io/dj-hq-site/):
 rozpoznaje twój komputer i proponuje właściwy plik. Możesz też pobrać najnowszą
-wersję ze [strony Releases](https://github.com/Banneh/playlist-app/releases):
+wersję ze [strony Releases](https://github.com/Banneh/dj-hq/releases/latest):
 
 | Twój komputer | Plik do pobrania |
 | --- | --- |

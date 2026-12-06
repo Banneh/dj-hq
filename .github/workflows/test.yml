@@ -39,6 +39,9 @@ jobs:
       # shortcuts with Mod (src/shortcuts.ts, web/shortcuts.js) on every system's keyboard
       - run: npm run test:shortcuts
 
+      # where the app looks for its own updates: Banneh/dj-hq, then Banneh/playlist-app (stand-in updater)
+      - run: npm run test:updater
+
       - run: npm run test:sync
 
       # two headless DJ HQs syncing through a pretend cloud drive (scripts/lib/fake-cloud.js)
