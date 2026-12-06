@@ -10,7 +10,8 @@ async function loadInbox({ quiet = false } = {}) {
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;   // the tour shows sample data
   IB_BUSY = true;
   if (PAGE === 'inbox' && !quiet) render();   // show the spinner on Rescan while scanning
-  try { INBOX = await api('/api/inbox', {}); }
+  const started = Date.now();
+  try { INBOX = await api('/api/inbox', {}); if (typeof freeDlSeen === 'function') freeDlSeen(started); }
   catch (e) { INBOX = { error: e.message, err: e, items: [], others: 0, already: 0 }; }   // err: shown in the current language
   IB_BUSY = false;
   const moved = (INBOX && INBOX.moved) || [];

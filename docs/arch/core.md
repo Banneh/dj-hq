@@ -147,6 +147,10 @@ columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-ana
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
 `setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
 `setEdit` (/api/edit).
+A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
+track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
+because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as
+"<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`.
 
 ## Flows in detail
 
@@ -173,8 +177,11 @@ Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, 
 `via`) → `freeDownload(url, btn, opts)` (`web/app.js`) → `qTask(label, fn, {parent, task})` (
 adds a row to `QUEUE`, `qRender()` redraws badge + panel, `qNotify` desktop notification) →
 `POST /api/fetch-link {id, url}` → `core.knownLink` (only a link of a known track may be fetched) →
-`directdl.download` (direct) or the extension host's `addons.download(via, …)` → `core.noteDownload` (`dl_origin`) →
-`inboxSoon()` → `loadInbox`. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
+`directdl.download` (direct) or the extension host's `addons.download(via, …)` → `core.noteDownload` (`dl_origin`,
+keyed `inboxDir()` + the file's name) → `inboxSoon()` → `loadInbox`. Until that look at the downloads folder has
+seen the file, the row shows a disabled Downloaded button instead of its links (`FREEDL_GOT` in `web/app.js`,
+`gotBtn` in `web/pages/playlist.js`, ended by `freeDlSeen`); then Move in (`waitingBtn`) or, after an auto-move,
+Have takes over. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
 kicks the Bandcamp search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
 → `dlstop.stopAll`. `opts.parent`/`opts.bulk` group many downloads under one bulk task row (`qItemHtml`,
 `qBulkResult`, `qRetry`; "Retry all failed" = `qRetryAll`, `task.width` at a time); no page in this repo

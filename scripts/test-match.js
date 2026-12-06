@@ -1,9 +1,10 @@
-/* Offline checks of the library auto-matcher and its Check file doubts (matchFiles in src/core.ts).
+/* Offline checks of the library auto-matcher and its Check file doubts (matchFiles in src/core.ts),
+ * and of a Free DL's file in the downloads folder (noteDownload, inboxView, the auto-move).
  *
  *   npm run test:match
  *
- * The state is a fresh one in a temp folder; the files are made-up records (no folder is
- * scanned, nothing is moved or tagged). */
+ * The state is a fresh one in a temp folder. The matcher checks use made-up records; the
+ * downloads checks write tone WAVs into temp folders (durations from ffprobe; skipped without it). */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -103,9 +104,127 @@ test("a WAV and an AIFF of one exact name under other file names: no file doubt,
   } finally { core.STATE.settings.aiff_auto = false; }
 });
 
-// the database stays open (and locked) until shutdown: Windows can't delete it before
-core.shutdown();
-try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
-catch { console.log("(temp folder left: " + tmp + ")"); }
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+test("a name with a letter a download link spells as _ and a curly apostrophe still matches", () => {
+  const t = track(9, "FLØW STATE - Beat Rockin'", "FLØW STATE", 307);
+  const r = run([file("/m/FL_W STATE - Beat Rockin’.wav", 307.8)], [t]);
+  assert.strictEqual(r.matched.get(9)?.[0], "/m/FL_W STATE - Beat Rockin’.wav");
+  assert.ok(!r.doubt.has(9), JSON.stringify(r.doubt.get(9)));
+});
+
+// ---------- the downloads folder: a track's own Free DL (core.noteDownload, inboxView) ----------
+// Real files in temp folders (tones written here); the durations come from ffprobe.
+
+const cp = require("child_process");
+const HAS_FFPROBE = (() => { try { return cp.spawnSync(core.FFPROBE, ["-version"], { stdio: "ignore" }).status === 0; } catch { return false; } })();
+/** a mono 16-bit PCM WAV of a tone, 44.1 kHz */
+function wav(p, secs, freq = 440) {
+  const sr = 44100, n = Math.round(secs * sr), data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin(2 * Math.PI * freq * i / sr) * 9000), i * 2);
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0, "ascii"); h.writeUInt32LE(36 + data.length, 4); h.write("WAVE", 8, "ascii");
+  h.write("fmt ", 12, "ascii"); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(sr, 24); h.writeUInt32LE(sr * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36, "ascii"); h.writeUInt32LE(data.length, 40);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, Buffer.concat([h, data]));
+  return p;
+}
+const atest = [];
+const testAsync = (name, fn) => atest.push([name, fn]);
+
+testAsync("a Free DL named like another track's file is that track's download, and moves in under a free name", async () => {
+  const COLL = path.join(tmp, "coll"), DL = path.join(tmp, "dl");
+  const free = (slug) => ({ buy_url: "https://www.mediafire.com/file/" + slug, buy_title: "Free Download", desc_links: [] });
+  // A: the library has its file "Let The Music Pay.wav". B: its uploader's file has the same (misspelt) name.
+  const A = { ...track(11, "Let the music pay", "JackedRipper", 12), ...free("a") };
+  const B = { ...track(12, "Let The Music Play - OZZWALD x BLAYDE", "OZZWALD", 14), ...free("b") };
+  // C: the link's file name has "_" for "Ø" and a curly apostrophe. D: a name that fits no track, in the other Unicode form
+  const C = { ...track(13, "FLØW STATE - Beat Rockin'", "FLØW STATE", 9), ...free("c") };
+  const D = { ...track(14, "Night Drive", "Sola", 11), ...free("d") };
+  // E: a plain download (no Free DL) of a file the library has: already there, as before
+  const E = { ...track(15, "Old Tune", "Someone", 8), ...free("e") };
+  const st = core.STATE;
+  st.inbox_dir = DL;
+  st.libraries.push({ id: "lib1", uid: "a1b2c3d4e5f60718", dir: "", url: "https://soundcloud.com/test/sets/dl", acq_init: true,
+                      playlist: { title: "DL test", url: "https://soundcloud.com/test/sets/dl", tracks: [A, B, C, D, E] } });
+  st.active = "lib1";
+  st.settings = { ...(st.settings || {}), auto_move: false, aiff_auto: false, bandcamp: false };
+  const aFile = wav(path.join(COLL, "Let The Music Pay.wav"), 12, 300);
+  const eFile = wav(path.join(COLL, "Old Tune.wav"), 8, 350);
+  await core.collectionOp({ op: "add_root", dir: COLL, subfolders: true });
+  st.assigned["11"] = aFile; st.assigned["15"] = eFile;
+  core.collDirty(); core.saveState();
+
+  const bDl = wav(path.join(DL, "Let The Music Pay.wav"), 14, 500);
+  const cDl = wav(path.join(DL, "FL_W STATE - Beat Rockin’.wav"), 9, 550);
+  const dName = "Ström Bounce Máster.wav";   // NFD on disk
+  wav(path.join(DL, dName), 11, 600);
+  wav(path.join(DL, "Old Tune.wav"), 8, 650);
+  // the downloads report their paths in other forms: through "./", in NFC
+  core.noteDownload(12, B.buy_url, { file: path.join(DL, ".", "Let The Music Pay.wav") });
+  core.noteDownload(13, C.buy_url, { file: cDl });
+  core.noteDownload(14, D.buy_url, { file: path.join(DL, dName.normalize("NFC")) });
+  assert.ok(st.dl_origin[bDl] && st.dl_origin[bDl].track === 12, JSON.stringify(st.dl_origin));
+  // a link the track doesn't have is not remembered
+  core.noteDownload(14, "https://www.mediafire.com/file/zzz", { file: path.join(DL, "Old Tune.wav") });
+  assert.ok(!st.dl_origin[path.join(DL, "Old Tune.wav")]);
+
+  let v = await core.inboxView();
+  const ids = v.items.map((it) => it.id).sort();
+  assert.deepStrictEqual(ids, [12, 13, 14], JSON.stringify(v.items.map((it) => [it.name, it.id])) + " already " + v.already);
+  assert.ok(v.items.every((it) => it.from_dl && it.action === "move"));
+  assert.strictEqual(v.already, 1);   // Old Tune.wav: no Free DL, the library has it
+
+  // auto-move: every one goes in; B under a free name next to A's file, which stays A's
+  st.settings.auto_move = true;
+  v = await core.inboxView();
+  assert.deepStrictEqual(v.move_errors, []);
+  assert.strictEqual(v.moved.length, 3, JSON.stringify(v.moved));
+  assert.strictEqual(st.assigned["12"], path.join(COLL, "Let The Music Pay (2).wav"));
+  assert.strictEqual(st.assigned["11"], aFile);
+  assert.ok(fs.existsSync(aFile) && !fs.existsSync(bDl));
+  const view = await core.buildView();
+  const have = new Map(view.tracks.map((r) => [r.id, r.have]));
+  assert.deepStrictEqual([11, 12, 13, 14, 15].map((id) => have.get(id)), [true, true, true, true, true], JSON.stringify([...have]));
+  // the records followed the files into the collection; none is left for the downloads folder
+  assert.ok(!Object.keys(st.dl_origin).some((k) => k.startsWith(DL + path.sep)), JSON.stringify(Object.keys(st.dl_origin)));
+});
+
+const HAS_FFMPEG = (() => { try { return cp.spawnSync(core.FFMPEG, ["-version"], { stdio: "ignore" }).status === 0; } catch { return false; } })();
+testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AIFF has goes in as an AIFF under a free name", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const COLL = path.join(tmp, "coll"), DL = path.join(tmp, "dl");
+  const st = core.STATE, tracks = st.libraries.find((l) => l.id === "lib1").playlist.tracks;
+  const F = { ...track(21, "Pay Day", "Crew One", 10), buy_url: "https://www.mediafire.com/file/f", buy_title: "Free Download", desc_links: [] };
+  const G = { ...track(22, "Play Day (Club Mix)", "Crew Two", 13), buy_url: "https://www.mediafire.com/file/g", buy_title: "Free Download", desc_links: [] };
+  tracks.push(F, G);
+  const fWav = wav(path.join(tmp, "src", "Pay Day.wav"), 10, 700), fAif = path.join(COLL, "Pay Day.aif");
+  assert.strictEqual(cp.spawnSync(core.FFMPEG, ["-nostdin", "-v", "error", "-i", fWav, "-c:a", "pcm_s16be", fAif]).status, 0);
+  st.assigned["21"] = fAif;
+  st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
+  core.collDirty(); core.saveState();
+  const gDl = wav(path.join(DL, "Pay Day.wav"), 13, 750);
+  core.noteDownload(22, G.buy_url, { file: gDl });
+  let v = await core.inboxView();
+  assert.ok(v.items.some((it) => it.id === 22 && it.from_dl), JSON.stringify(v.items) + " already " + v.already);
+  st.settings.auto_move = true;
+  v = await core.inboxView();
+  assert.deepStrictEqual([v.moved, v.move_errors], [["Pay Day.wav"], []]);
+  assert.strictEqual(st.assigned["22"], path.join(COLL, "Pay Day (2).aif"));
+  assert.strictEqual(st.assigned["21"], fAif);
+  assert.ok(fs.existsSync(fAif) && !fs.existsSync(gDl));
+});
+
+(async () => {
+  for (const [name, fn] of atest) {
+    if (!HAS_FFPROBE) { console.log("skip " + name + " (no ffprobe here)"); continue; }
+    try { const skip = await fn(); if (skip) { console.log("skip " + name + " (" + skip + ")"); continue; } passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
+  // the database stays open (and locked) until shutdown: Windows can't delete it before
+  core.shutdown();
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
+  catch { console.log("(temp folder left: " + tmp + ")"); }
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

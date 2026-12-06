@@ -23,6 +23,11 @@ function waitingBtn(r) {
   return `<button class="btn btn-sm btn-get first wait" onclick="inboxMove(${INBOX.items.indexOf(it)}, this)" title="${esc(t('tags.link.waitingTip', { name: it.name }))}">${
     icon(up ? 'arrowUp' : 'folderIn')}${esc(t(up ? 'tags.link.upgradeWaiting' : 'tags.link.waiting'))}</button>`;
 }
+/** a Free DL of this track just brought a file the downloads folder hasn't been looked at since (FREEDL_GOT) */
+function gotBtn(r) {
+  const g = typeof FREEDL_GOT !== 'undefined' && FREEDL_GOT.get(String(r.id));
+  return g ? `<button class="btn btn-sm btn-get first wait" disabled title="${esc(t('tags.link.gotTip', { name: g.name }))}">${icon('inbox')}${esc(t('tags.link.got'))}</button>` : '';
+}
 function linkBtn(r, kind) {
   const l = (r.links || []).find(x => x.kind === kind);
   if (!l) return '';
@@ -245,7 +250,7 @@ function trackRow(r, opts = {}) {
       </div>
       <span class="dur">${esc(r.dur)}</span>
       ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
-      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
+      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
       <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }

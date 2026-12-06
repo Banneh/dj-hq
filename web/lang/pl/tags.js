@@ -16,6 +16,8 @@ I18N.add('pl', 'tags', {
     upgrade: 'Lepsza wersja',
     upgradeTip: 'Masz plik MP3. Kup wersję bezstratną',
     waitingTip: 'Plik {name} czeka w folderze pobranych',
+    got: 'Pobrano',
+    gotTip: 'Plik {name} zapisano w folderze pobranych. DJ HQ właśnie go sprawdza',
     fmtLossless: 'bezstratny',
   },
   noFileByHand: 'Ręcznie ustawiono „bez pliku”',

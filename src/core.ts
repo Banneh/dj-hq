@@ -6244,30 +6244,43 @@ export function noteDownload(trackId: unknown, url: string, r: any): void {
   if (!file || trackId == null || trackId === "") return;
   const k = knownLink(String(trackId), url);
   if (!k || !sameDir(path.dirname(file), inboxDir())) return;
-  (STATE.dl_origin || (STATE.dl_origin = {}))[file] = { track: Number(trackId), url, at: Date.now() };
+  // keyed the way the folder scan names the file (inboxDir + name), whatever form of the folder's
+  // path the download reported (a link, a trailing separator, another spelling of the same folder)
+  (STATE.dl_origin || (STATE.dl_origin = {}))[path.join(inboxDir(), path.basename(file))] = { track: Number(trackId), url, at: Date.now() };
   saveState();
 }
+type DlOrigin = { track: number; url: string; at: number };
+/** the key of the Free DL record of a file (or zip) in the downloads folder: its path as scanned,
+ *  or the same path in the other Unicode form (a name with "ø" or "é" may be spelled either way) */
+function dlOriginKey(orig: Record<string, DlOrigin>, p: string): string | undefined {
+  return [p, p.normalize("NFC"), p.normalize("NFD")].find((k) => Object.prototype.hasOwnProperty.call(orig, k));
+}
+const dlOriginAt = (orig: Record<string, DlOrigin>, p: string): DlOrigin | undefined => {
+  const k = dlOriginKey(orig, p);
+  return k === undefined ? undefined : orig[k];
+};
 /** The inbox's track finder: a file a Free DL brought in goes to its track (score 1); of a zip
  *  only the entry whose name fits that track best does, the others are matched by name as before.
  *  Records of files that are gone are dropped. */
 function inboxMatcher(dir: string, files: InboxFile[], tracks: PlTrack[]): (f: InboxFile) => [PlTrack | null, number, boolean] {
   const orig = STATE.dl_origin || {};
   let dirty = false;
-  for (const k of Object.keys(orig)) if (sameDir(path.dirname(k), dir) && !fs.existsSync(k)) { delete orig[k]; dirty = true; }
+  const gone = (k: string) => ![k, k.normalize("NFC"), k.normalize("NFD")].some((p) => fs.existsSync(p));
+  for (const k of Object.keys(orig)) if (sameDir(path.dirname(k), dir) && gone(k)) { delete orig[k]; dirty = true; }
   if (dirty) saveState();
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const tnames = trackMatchNames(tracks);
   const zipPick = new Map<string, [string, number]>();   // zip path -> [entry path, score] for its track
   for (const f of files) {
     if (!f.zip) continue;
-    const o = orig[path.join(dir, f.zip)], t = o && byId.get(o.track);
+    const o = dlOriginAt(orig, path.join(dir, f.zip)), t = o && byId.get(o.track);
     if (!t) continue;
     const [, s] = bestTrackNames(f.matchNames, f.dur, [t], tnames);
     const prev = zipPick.get(f.zip);
     if (!prev || s > prev[1]) zipPick.set(f.zip, [f.path, s]);
   }
   return (f) => {
-    const o = orig[f.zip ? path.join(dir, f.zip) : f.path], t = o && byId.get(o.track);
+    const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(o.track);
     if (t && (!f.zip || zipPick.get(f.zip)?.[0] === f.path)) return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true];
     const [bt, s] = bestTrackNames(f.matchNames, f.dur, tracks, tnames);
     return [bt, s, false];
@@ -6361,10 +6374,20 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   base.zip_error_items = scan.error_items;
   const trackFor = inboxMatcher(dir, scan.files, lib.playlist.tracks);
   const hidden = inboxHidden(dir, scan.files);
+  const orig = STATE.dl_origin || {};
   for (const f of scan.files) {
-    if (libNames.has(f.name)) { base.already++; continue; } // copied in already
-    if (libStems.get(stemKey(f.name)) || (libStems.has(stemKey(f.name)) && LOSSY.test(f.fmt[0]))) { base.already++; continue; } // in another format
-    const [t, score, fromDl] = trackFor(f);
+    // a track's own Free DL is that track's file even when another track's library file has its
+    // name ("Master.wav", an uploader's misspelt title): a name alone says "already there" only
+    // when the file is no Free DL, or its track holds a file of that name itself
+    const pinned = !!dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path);
+    const hit = pinned ? trackFor(f) : null;
+    const pinRow = hit && hit[2] && hit[0] ? rows.get(hit[0].id) : null;
+    const ownDl = !!pinRow && !(pinRow.have && pinRow.file && stemKey(path.basename(pinRow.file)) === stemKey(f.name));
+    if (!ownDl) {
+      if (libNames.has(f.name)) { base.already++; continue; } // copied in already
+      if (libStems.get(stemKey(f.name)) || (libStems.has(stemKey(f.name)) && LOSSY.test(f.fmt[0]))) { base.already++; continue; } // in another format
+    }
+    const [t, score, fromDl] = hit || trackFor(f);
     const row = t && rows.get(t.id);
     const lossy = LOSSY.test(f.fmt[0]);
     if (!t || !row || score < 0.6) {   // not in the playlist: can still be moved in, or looked up on SoundCloud first
@@ -6481,11 +6504,6 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   const zip = data.zip ? path.basename(String(data.zip)) : "";
   if (!name) throw appError("no_file", "no file given");
   const dest = resolveMoveDest(lib, data.dest);
-  const dst = path.join(dest.dir, name);
-  if (fs.existsSync(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
-  // the WAV would become an AIFF that is there already
-  const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
-  if (toAiff && aiffThere(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
   const found = data.track && typeof data.track === "object" ? data.track : null;
   const inList = (id: any) => !!lib.playlist?.tracks.some((t) => String(t.id) === String(id));
   // the playlist track the file is for: the one given, or the found track when it is in the playlist already
@@ -6493,6 +6511,20 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   if (data.id != null && data.id !== "" && !inList(tid)) throw appError("track_not_in_playlist", "track is not in the playlist");
   const src = path.join(inboxDir(), zip || name);
   if (!fs.existsSync(src)) throw appError("download_gone", `${zip || name}: no longer in the downloads folder`, { name: zip || name });
+  // the track's own Free DL (the move forgets the record; Undo brings it back)
+  const originKey = STATE.dl_origin ? dlOriginKey(STATE.dl_origin, src) : undefined;
+  const origin = originKey !== undefined ? STATE.dl_origin![originKey] : null;
+  const fromDl = !!tid && origin?.track === Number(tid);
+  // the WAV would become an AIFF that is there already
+  const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
+  const taken = (p: string) => fs.existsSync(p) || (toAiff && aiffThere(p));
+  let dst = path.join(dest.dir, name);
+  if (taken(dst)) {
+    // another file has the name: a track's own Free DL goes in as "<name> (2)", anything else waits for the user
+    if (!fromDl) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
+    const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+    for (let i = 2; taken(dst); i++) dst = path.join(dest.dir, `${stem} (${i})${ext}`);
+  }
   // stage the new file first (a failed extraction must not touch the library)
   let staged: string | null = null;
   if (zip) {
@@ -6504,8 +6536,6 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   }
   const row = tid ? (await buildView()).tracks.find((r: any) => String(r.id) === tid) : null;
   // the track's own Free DL against a file only guessed by name: the guess stays in the collection, unmatched
-  const origin = STATE.dl_origin?.[src] || null;   // the move forgets it; Undo brings it back
-  const fromDl = origin?.track === Number(tid);
   let kept: [string, string] | null = null;
   if (row?.have && row.file && !(fromDl && !row.pinned)) {
     const rdir = path.join(backupDir(lib), "replaced");
@@ -6542,12 +6572,12 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
           } catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
         }
       }
-      if (landed) { delete STATE.dur_cache[src]; if (!zip && STATE.dl_origin) delete STATE.dl_origin[src]; COLL_DIRTY = true; }
+      if (landed) { delete STATE.dur_cache[src]; if (!zip && STATE.dl_origin) delete STATE.dl_origin[originKey ?? src]; COLL_DIRTY = true; }
     } finally { if (landed && staged) LIVE_TMP.delete(staged); }
   }
   if (!landed) try {
     if (staged) fs.renameSync(staged, dst);
-    else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[src]; }
+    else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[originKey ?? src]; }
   } catch (e) {
     if (kept) try { moveFile(kept[1], kept[0]); } catch {}   // put the replaced file back
     if (staged) try { fs.unlinkSync(staged); } catch {}

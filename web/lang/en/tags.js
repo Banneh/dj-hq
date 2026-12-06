@@ -18,6 +18,8 @@ I18N.add('en', 'tags', {
     upgrade: 'Upgrade',
     upgradeTip: 'You have the MP3. Buy the lossless file',
     waitingTip: '{name} is in the downloads folder',
+    got: 'Downloaded',
+    gotTip: '{name} was saved to the downloads folder. DJ HQ is checking it now',
     fmtLossless: 'lossless',
   },
   noFileByHand: 'Set to “no file” by hand',

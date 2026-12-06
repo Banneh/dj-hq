@@ -420,6 +420,14 @@ function linkOf(url) {
  *  else opens in the browser */
 const ownFetch = (l) => !!l && (isDirect(l) || !!l.via);
 
+/** Free DLs that brought a file the downloads folder hasn't been looked at since: track id -> {name, at}.
+ *  Their rows say Downloaded instead of offering the links again until the next look (loadInbox) has
+ *  the file as Move in, or auto-move has made the track one you have. */
+const FREEDL_GOT = new Map();
+/** a look at the downloads folder that began at `started` has seen every file saved before then */
+function freeDlSeen(started) {
+  for (const [id, g] of FREEDL_GOT) if (g.at < started) FREEDL_GOT.delete(id);
+}
 /** Look at the downloads folder again shortly, quietly: once for a run of saved files. */
 let INBOX_SOON = 0;
 function inboxSoon() {
@@ -605,19 +613,24 @@ async function freeDownload(url, btn, opts = {}) {
   if (btn) { btn.classList.add('busy'); btn.dataset.was = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; }
   let name = opts.name || (btn && btn.dataset.name);
   if (!name) try { name = decodeURIComponent(url.split(/[?#]/)[0].split('/').filter(Boolean).pop() || url); } catch { name = url; }
-  let out = 'failed';
+  let out = 'failed', tid = '';
   try {
     const r = await qTask(opts.parent ? name : t('app.queue.download', { name }), async (task) => {
       task.dl = { url, id, name };   // Open in browser and Retry on a failed row
       // the link goes with its track: the file that comes is bound to that track in the inbox
-      const r = await api('/api/fetch-link', { id: id || opts.track || trackOfLink(url), url });
+      tid = id || opts.track || trackOfLink(url);
+      const r = await api('/api/fetch-link', { id: tid, url });
       if (r.file) task.msg = r.file.split(/[\\/]/).pop();
       else if (!r.unsupported) { task.status = 'failed'; task.msg = t(opts.parent ? 'app.queue.noFileBulk' : 'app.queue.noFile'); }
       return r;
     }, { parent: opts.parent, task: opts.task });
     if (r.unsupported) return opts.bulk ? 'failed' : false;   // no Electron window (headless): let the browser have it
     out = r.file ? 'ok' : 'nofile';
-    if (r.file) inboxSoon();   // the Downloaded count goes up now, not when that page is opened
+    if (r.file) {
+      inboxSoon();   // the Downloaded count goes up now, not when that page is opened
+      // the row stops offering the link while the file is looked at (an auto-move with a conversion takes a while)
+      if (tid !== '') { FREEDL_GOT.set(String(tid), { name: r.file.split(/[\\/]/).pop(), at: Date.now() }); render(); }
+    }
     if (opts.bulk) return out;
     if (r.file) toast(t('app.freedl.saved', { name: r.file.split(/[\\/]/).pop() }), false, 8000);
     else {
