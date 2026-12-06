@@ -11,7 +11,7 @@ minutes); Part 2 is the per-function reference for the big modules.
 **Contents.** Part 1: [1 Process model](#1-process-model) · [2 Module map](#2-module-map) ·
 [3 Data model & storage](#3-data-model--storage) · [4 Main flows](#4-main-flows) ·
 [5 Addon host interface](#5-addon-host-interface-public-side) · [6 Where to look for X](#6-where-to-look-for-x) ·
-[7 Tests per area](#7-tests-per-area) · [8 Not on main yet](#8-not-on-main-yet).
+[7 Tests per area](#7-tests-per-area).
 Part 2: [core.ts](#r1-corets-by-section) · [store.ts](#r2-storets-djhqdb) · [server.ts routes](#r3-serverts-routes) ·
 [rekordbox.ts](#r4-rekordboxts-masterdb-bridge) · [sync](#r5-sync-between-computers) · [web](#r6-web-shell-and-pages) ·
 [Track analysis](#r7-track-analysis-page-keys).
@@ -57,7 +57,7 @@ flowchart LR
 | HTTP server | `src/server.ts` `startServer` (`server.ts:129`) | inits `core`, `syncmusic`, `watch`, `rekordbox`, `pipeline`, `sync`; serves `web/` statically and the JSON API. Only `Host: 127.0.0.1|localhost:<own port>`; POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
 | Headless | `node dist/server.js` (`server.ts:660`, `npm run headless`) | same server, port `DJHQ_PORT` ‖ 8765, no Electron opts: pickers/reveal/save/Discover/updater answer `{unsupported:true}` / `available:false`; **no addon is loaded** (`addons.init` is only called by main.ts). Used by all integration tests. |
 | Renderer | `web/index.html` → `i18n.js`, every `lang/en/*.js`, every `lang/pl/*.js`, `app.js`, `shortcuts.js`, `addons.js`, pages, `guide/demo/tour/news.js`, `sync.js`, `keys.js`+`cues.js`+`phrases.js`, `player.js`, then `boot()` | plain JS globals, inline `onclick`, no framework, no build step. `boot()` (`web/app.js:1366`): prefs → i18n → `/api/app` → shortcuts → `loadAddonUI()` → `/api/state` → `render()` → pollers (sync, inbox, Discover, Do everything, updates, playlist refresh). |
-| Updater | `src/updater.ts` `createUpdater` | electron-updater, packaged only (Linux only inside an AppImage). Exposed as `GET /api/update`, `POST /api/update/check|install`. |
+| Updater | `src/updater.ts` `createUpdater`, feeds in `src/updatefeed.ts` | electron-updater, packaged only (Linux only inside an AppImage). Asks GitHub `Banneh/dj-hq` first, then the old `Banneh/playlist-app` while the repo move lasts (`checkFeeds`). Exposed as `GET /api/update`, `POST /api/update/check|install`. |
 
 **Request wrappers** in the POST handler (`server.ts:380-395`): `route(fn)` = queued; `idle(fn)` =
 `core.tagIdle()` first (refused while an every-file run is going), then queued; `direct(fn)` = not
@@ -99,7 +99,8 @@ Reports ride along as `*_report` fields.
 | `zip.ts` | 84 | minimal zip reader (inbox zips) | `listEntries`, `extractEntry` | core.ts |
 | `lang.ts` | 113 | main-process strings (dialogs, menu) en/pl | `mt`, `mainLang` | main.ts |
 | `shortcuts.ts` | 52 | stored shortcut format v2 (`Mod` = Cmd on mac, Ctrl elsewhere) | `migrateKeys`, `neutralCombo`, `KEYS_FORMAT` | core.ts `migrateKeyPrefs`, syncdocs.ts |
-| `updater.ts` | 55 | app auto-update (electron-updater) | `createUpdater` | main.ts |
+| `updater.ts` | 61 | app auto-update (electron-updater) | `createUpdater` | main.ts |
+| `updatefeed.ts` | 62 | which update feeds a check asks, in order (no Electron: testable) | `PRIMARY_FEED` (dj-hq), `LEGACY_FEED` (playlist-app; `null` ends the fallback), `feedsFor`, `checkFeeds` | updater.ts, scripts/test-updater.js |
 | `partitions.ts` | 4 | session partition names | `SC_PARTITION` | main.ts |
 | `uid.ts` | 16 | uids for roots/libraries, machine UUIDs | `newUid`, `isUid`, `isMachineId` | core, sync |
 | `access.ts` | 576 | access key + signed/encrypted addon build store (pure verify half + file/network half) | `store`, `verifyIndex`, `acceptBody`, `openBuild`, `parseKey`, `serviceUrl`, `channelOf` | main.ts, addons.ts |
@@ -123,12 +124,12 @@ trackInfo), `setRbHook`/`setRbRenameHook` (rekordbox.ts `init`, `rekordbox.ts:41
 
 | Path | What |
 | --- | --- |
-| `scripts/test-*.js`, `scripts/lib/` | offline test suites (§7); `lib/fake-cloud.js`, `sync-world.js`, `sync-mock.js` |
+| `scripts/test-*.js`, `scripts/lib/`, `scripts/fixtures/` | offline test suites (§7); `lib/fake-cloud.js`, `sync-world.js`, `sync-mock.js`; `fixtures/` = synthetic SoundCloud answers for test-links |
 | `scripts/screenshots.js`, `review-screens.js`, `screens-sync*.js`, `sample-home.js` | README / site / review screenshots from a synthetic home |
 | `scripts/beforePack.js`, `afterPack.js`, `merge-mac-yml.js`, `mac-l10n/`, `entitlements.plist`, `windows-probe.ps1` | packaging and release helpers |
 | `docs/cloud-sync-{core,api,music,ui}.md`, `docs/screens/` | sync maps; README screenshots |
 | `README.md` / `README.pl.md` | user manual; "Technical details" has an HTTP API table (may lag the code; §R3 is from the code) |
-| `.github/workflows/test.yml`, `release.yml` | CI tests on 3 OSes; tag → release builds |
+| `.github/workflows/test.yml`, `release.yml` | CI tests on 3 OSes; tag → release builds in Banneh/dj-hq + `mirror-legacy` copy to Banneh/playlist-app |
 | `.claude/agents/djhq-explorer.md` | read-only "where/how does X work" subagent |
 
 ### web/ (plain JS, all globals)
@@ -136,7 +137,7 @@ trackInfo), `setRbHook`/`setRbRenameHook` (rekordbox.ts `init`, `rekordbox.ts:41
 | File | Responsibility / entry points |
 | --- | --- |
 | `index.html` | layout shell (sidebar, page head with `#ph-actions`/`#ph-tools`, `#page-body`, `#player`, `#toast`) and the script order; ends with `boot()` |
-| `app.js` | shell: `DATA`, `PAGE`, `PAGES`, `NAV` (`:953`), `go` (`:969`), `render` (`:1049`), `api` (`:158`), `toast`, menus/`modal`/`dialog`/`uiConfirm`, Tasks queue (`qTask` `:202`, `qRender` `:321`, `qPanelHtml`, `qRetry`), free downloads (`freeDownload` `:537`, `ownFetch`, `dlStopAll`), Bandcamp card (`bandcampRun`), history/Undo (`undoAction`, `openHistory`, `undoChip`), playlist refresh (`refreshPlaylist`), theme/lang, updates (`checkForUpdates` `:1262`, `checkGithub`, `updInstall`), `boot` (`:1366`) |
+| `app.js` | shell: `DATA`, `PAGE`, `PAGES`, `NAV` (`:953`), `go` (`:969`), `render` (`:1049`), `api` (`:158`), `toast`, menus/`modal`/`dialog`/`uiConfirm`, Tasks queue (`qTask`, `qRender` → `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll`), free downloads (`freeDownload`, `ownFetch`, `dlStopAll`), release-card lookup (`buyLookupRun`), Bandcamp card (`bandcampRun`), history/Undo (`undoAction`, `openHistory`, `undoChip`), playlist refresh (`refreshPlaylist`), theme/lang, updates (`checkForUpdates`, `checkGithub` → `latestRelease` over `RELEASES_APIS`, `updInstall`), `boot` (`:1366`) |
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
 | `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, doall, settings, config, discover, guide, tour, news, demo, shortcuts, sync |
 | `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
@@ -240,10 +241,21 @@ its normalised name (`norm`, `sim` = 0.6 Jaccard + 0.4 difflib ratio) and length
 (`MATCH_DOUBT`) → "Check file" (`web/pages/checkfile.js`). Memoised per library by `matchLib`. Tests:
 `core.matchInternals` (`core.ts:6516`) in `scripts/test-match.js`.
 
-**Where-to-get-it links.** `trackLinks(t)` (`core.ts:2210`) builds at most one Buy and one Free link
-from: the uploader's purchase button (`buy_url`), description links (`extractLinks` + `classify`), the
-release card (`STATE.sc_card`, read off the Discover page: `main.ts scCardWatch` → `core.scCardSeen`
-`:2289`), SoundCloud's own download button (`sc_dl`), the Bandcamp search's find; ranked by `linkRank`.
+**Where-to-get-it links.** `linkCandidates(t)` collects every link of a track: the uploader's purchase
+button (`buy_url`), description links (`extractLinks` + `classify`), the release card (`STATE.sc_card`,
+the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`), the Bandcamp search's
+find. `trackLinks(t, skip)` picks at most one Buy and one Free from them, skipping links marked
+"doesn't work now" (`dl_dead`, checked against every free link via `trackFreeUrls`) so the next one shows.
+Free tiers: a real file (SoundCloud's download button, a Drive / Dropbox / file link) > the release card >
+other gates (purchase button, description); ranked by `linkRank` within a tier. The release card comes
+from two places: read off the Discover page (`main.ts SC_CARD_JS`/`scCardWatch` → `core.scCardSeen`;
+scheme-less storefront links are made https, `bareHttps`) and looked up over GraphQL:
+`buyLookupRun` (app.js, after a refresh and after a dead mark) → `POST /api/buy-lookup {ids}` →
+`core.scBuyLookup` asks graph.soundcloud.com `TrackBuyModuleByPermalink` (`scGraph`: client_id, then the
+Discover transport on 401/403) for Missing tracks without a working free link or whose only one is the
+purchase-button gate (`buyLookupWanted`); at most 20 per call, 1.5 s apart, once a week per track
+(`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure, errors stay quiet; `buyModuleCard`
+parses, `keepCard` stores in `sc_card`. Test: `npm run test:links`.
 Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, if an addon claims it,
 `via/badge/tone` (`freeProvider` → `claimFn`). Bandcamp background search: `bandcampRun` (app.js) →
 `POST /api/bandcamp/start` → `bandcamp.start`, progress `GET /api/bandcamp/progress`.
@@ -256,7 +268,10 @@ adds a row to `QUEUE`, `qRender()` redraws badge + panel, `qNotify` desktop noti
 `inboxSoon()` → `loadInbox`. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
 kicks the Bandcamp search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
 → `dlstop.stopAll`. `opts.parent`/`opts.bulk` group many downloads under one bulk task row (`qItemHtml`,
-`qBulkResult`, `qRetry`); no page in this repo starts a bulk download itself. Long every-file runs
+`qBulkResult`, `qRetry`; "Retry all failed" = `qRetryAll`, `task.width` at a time); no page in this repo
+starts a bulk download itself. `qRender` updates the badge and coalesces panel paints to one per frame;
+`qPaint` replaces only the rows that changed (keyed by `data-q`) and keeps the list's and an open track
+list's scroll. Long every-file runs
 (`/api/tag|art|convert|aiff`) use `qTask(…, {run:true})` with progress from `GET /api/tag/progress`
 (`qProgress`).
 
@@ -298,12 +313,22 @@ frees app-menu accelerators that clash. Test: `npm run test:shortcuts`.
 **Updates.** `boot` → `checkForUpdates()` (4 s after start, then per Settings interval): with
 `APP.updater` → `POST /api/update/check` (electron-updater downloads in the background; `updPoll` polls
 `GET /api/update`) → "Restart and update" → `POST /api/update/install` → `quitAndInstall`. Without an
-updater (unpackaged, Linux non-AppImage, or error) → `checkGithub` (GitHub releases API) shows a
-download link (`assetPattern`). `DJHQ_UPDATE_FEED` points a packaged test build at a local generic feed.
+updater (unpackaged, Linux non-AppImage, or error) → `checkGithub` (`latestRelease`: GitHub releases API
+over `RELEASES_APIS`, dj-hq then playlist-app) shows a download link (`assetPattern`). Feed order in
+the updater: `src/updatefeed.ts` `checkFeeds` asks `PRIMARY_FEED` (Banneh/dj-hq), and only when that
+fails (error, 404, no release, no latest*.yml) `LEGACY_FEED` (Banneh/playlist-app), keeping the
+updater's error event quiet meanwhile; logged as `[update] checked github Banneh/…`.
+`DJHQ_UPDATE_FEED` points a packaged test build at a local generic feed (the only feed then, no
+fallback). Test: `npm run test:updater` (stand-in electron / electron-updater).
 
 **Release / beta build.** Release: tag `vX` → `.github/workflows/release.yml` (one job creates the
 release, then mac arm64 + mac Intel + Windows + Linux builds with electron-builder; mac signing/notarizing
-from secrets; `scripts/merge-mac-yml.js` merges the two `latest-mac.yml`). Packaging hooks
+from secrets; `scripts/merge-mac-yml.js` merges the two `latest-mac.yml`). Every job runs only in
+`Banneh/dj-hq` (`package.json` `build.publish` → dj-hq); while the repo move lasts the `mirror-legacy` job
+pushes the tag to `Banneh/playlist-app` and copies the release there (title, notes, every asset incl.
+`latest*.yml`) so DJ HQ ≤ 3.8.0 still finds it; it needs the `LEGACY_REPO_TOKEN` secret (without it: a
+notice only). Re-run just the copy: `gh workflow run release.yml -R Banneh/dj-hq --ref vX -f mirror_only=true`.
+Transition details and how to end it: `AGENTS.md` "Repo move". Packaging hooks
 `scripts/beforePack.js`/`afterPack.js`; `asarUnpack` ffmpeg/ffprobe. Beta (local, mac): command and rules
 in `AGENTS.md`. CI tests: `.github/workflows/test.yml` (macOS, Windows, Linux).
 
@@ -364,9 +389,9 @@ Page globals such as `api`, `toast`, `qTask`, `freeDownload` are reachable from 
 | A UI string | `web/lang/{en,pl}/<area>.js` (same keys); main-process strings `src/lang.ts` |
 | Error code text | `web/lang/*/err.js` or `<area>.code.*`; `core.appError(code, text, vars)` |
 | Matching wrong | `core.ts` matching section: `norm`, `sim`, `trackMatchNames`, `matchFiles`, `MATCH_DOUBT`, `betterFile`; `scripts/test-match.js` |
-| Free DL / Buy links wrong | `core.ts` links section: `extractLinks`, `classify`, `trackLinks`, `cardKind`, `scCardSeen`; `main.ts SC_CARD_JS` |
+| Free DL / Buy links wrong | `core.ts` links section: `extractLinks`, `classify`, `linkCandidates`, `trackLinks`, `trackFreeUrls`, `cardKind`, `scCardSeen`, `scBuyLookup`/`buyLookupWanted`; `main.ts SC_CARD_JS`; `app.js buyLookupRun`; `scripts/test-links.js` |
 | Download fails | `src/directdl.ts`, `server.ts /api/fetch-link`, `core.knownLink`, `app.js freeDownload` |
-| Tasks panel | `web/app.js` `qTask`, `qRender`, `qPanelHtml`, `qRowHtml`, `qItemHtml`, `qRetry` |
+| Tasks panel | `web/app.js` `qTask`, `qRender`, `qPaint`, `qPanelHtml`, `qRowHtml`, `qItemHtml`, `qRetry`, `qRetryAll` |
 | Tags written wrong | `core.writeTags`, `mergedTag`, `src/id3.ts` |
 | Convert / AIFF | `core.convertAll/convertRun`, `wavToAiff`, `aiffAll`; `src/aiff.ts` (export remap) |
 | rekordbox DB writes | `src/rekordbox.ts` (`addPaths`, `renamePaths`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster`) |
@@ -384,7 +409,7 @@ Page globals such as `api`, `toast`, `qTask`, `freeDownload` are reachable from 
 | Config import/export | `src/config.ts`, `src/doccheck.ts`, `web/pages/config.js` |
 | Cloud sync | `docs/cloud-sync-*.md`, `src/sync*.ts`, `web/sync.js` |
 | Database / schema | `src/store.ts` (new migration = `vN` + `SCHEMA_VERSION`) |
-| Auto-update | `src/updater.ts`, `web/app.js checkForUpdates`, `scripts/merge-mac-yml.js`, `release.yml` |
+| Auto-update | `src/updater.ts`, `src/updatefeed.ts` (feed order), `web/app.js checkForUpdates`/`RELEASES_APIS`, `scripts/merge-mac-yml.js`, `release.yml` (`mirror-legacy`); `scripts/test-updater.js` |
 | Addon host | `src/addons.ts`, `src/access.ts`, `main.ts addonHost`, `web/addons.js` |
 | Screenshots | `scripts/screenshots.js`, `scripts/sample-home.js`, `scripts/screens-sync*.js` |
 
@@ -397,8 +422,10 @@ music or the real master.db.
 | --- | --- | --- |
 | Build / types | `npm run build` | `tsc`, the only compile step |
 | Matching, Check file | `npm run test:match` | `core.matchInternals`, temp state |
+| Free DL / Buy links | `npm run test:links` | `trackLinks` tiers, dead-marked links, scheme-less card links, GraphQL buy module (fixtures, stand-in fetch) |
 | Access key / addon build verify | `npm run test:access` | pure half of `access.ts` (not in CI) |
 | Shortcuts | `npm run test:shortcuts` | stored format, per injected OS |
+| Update feeds | `npm run test:updater` | dj-hq → playlist-app fallback, `DJHQ_UPDATE_FEED` alone (stand-in electron / electron-updater) |
 | Sync core | `npm run test:sync` | merge, codec, syncdir on memFs, cloud roots per OS |
 | Music in cloud drive | `npm run test:sync-music` | leases (virtual time), moves, conflict copies |
 | Sync over HTTP | `npm run test:sync-int` | two headless servers, `scripts/lib/fake-cloud.js` |
@@ -406,17 +433,8 @@ music or the real master.db.
 | Sync UI | `npm run test:sync-ui` | `web/sync.js` in node vm + fake DOM, en/pl key parity |
 | Manual / headless | `DJHQ_DATA_DIR=<copy> DJHQ_PORT=8799 node dist/server.js` | see AGENTS.md "Headless testing" |
 
-CI (`.github/workflows/test.yml`) runs build + match, shortcuts, sync, sync-int, sync-music, sync-ui,
-sync-e2e on macOS, Windows, Linux.
-
-## 8 Not on main yet
-
-Pushed branches that the task list for this map mentioned but `origin/main` does not have (checked
-2026-12-06): `fix/sc-free-download-link` (in `beta/3.8.1`) adds the release-card lookup over SoundCloud
-GraphQL: `core.scBuyLookup` + `POST /api/buy-lookup`, `app.js buyLookupRun`, per-track throttle cache
-`<DATA_DIR>/sc-buy-lookups.json`, three-tier `trackLinks`, `scripts/test-links.js` (`npm run test:links`).
-`fix/group-download-ui` (in `beta/3.8.1`) adds `qPaint` (in-place, scroll-keeping redraw of the Tasks
-panel, at most once a frame from `qRender`). Update §4 and §6 when they merge.
+CI (`.github/workflows/test.yml`) runs build + match, links, shortcuts, updater, sync, sync-int, sync-music,
+sync-ui, sync-e2e on macOS, Windows, Linux.
 
 ---
 
@@ -475,9 +493,15 @@ pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfo
 brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
 (names for files in no playlist), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
 
-**purchase / free-download links** — `extractLinks`, `classify`, `trackLinks`, `linksOf`, `isPresave`,
-`directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, addon hooks
+**purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)`
+(one buy + one free; free tiers: direct file / SoundCloud download button > release card (`sc_card`) >
+other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
+`bareHttps` (scheme-less storefront links), `directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, addon hooks
 `setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
+no working free link or only the purchase-button gate) → `scGraph` (`TrackBuyModuleByPermalink`; client_id,
+then the Discover transport on 401/403) → `buyModuleCard` → `keepCard`; ≤20 per call, 1.5 s apart, once a
+week per track (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure.
 
 **tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded
 audio), `writeTags(p, artist, title, genre, same?, newKey?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV
@@ -598,7 +622,7 @@ POST (wrapper in brackets; r = route, i = idle, d = direct):
 - `collection/delete` (i) · `history`, `undo` (r) · `rename` (preview r, run i) · `dl-dead` (r, then
   `bandcamp.start`) · `seen`, `find`, `found`, `find-all` (r)
 - `access/unlock|check|remove` (d) · `access/restart` · `fetch-link` (d) · `free-download/stop` ·
-  `bandcamp/start|find` (d) · `bandcamp/reject` (r)
+  `bandcamp/start|find` (d) · `bandcamp/reject` (r) · `buy-lookup` (d, `core.scBuyLookup`)
 - `inbox`, `inbox-move`, `inbox-find`, `inbox/hide`, `inbox-move-all`, `export-xml`, `cue-fix` (r)
 - `config/export-info` (r) · `config/export` (save dialog) · `state/raw` (save dialog) ·
   `config/import/plan` (pick or text) · `config/import/probe` (d) · `config/import/apply` (r + watch.sync)
@@ -680,7 +704,7 @@ web/sync.js        the whole sync UI: status poll, notes (app.js safetyNotesHtml
   throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs)` (toast
   Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
   `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel
-  `qTask`/`qRender`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
+  `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `badge`, `noteHtml`, `emptyHtml`, `spin`.
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
   `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll`); strings
