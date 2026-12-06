@@ -1231,7 +1231,26 @@ const UPD_EVERY = [0, 1, 6, 24, 168];   // hours between checks (PREFS.updateEve
 /** hours between update checks; always one at start-up too */
 function updEvery() { const h = Number(PREFS.updateEvery); return UPD_EVERY.includes(h) ? h : 24; }
 const UPD_KEY = 'updateDismissed';
-const RELEASES_API = 'https://api.github.com/repos/Banneh/playlist-app/releases/latest';
+/* DJ HQ moved from Banneh/playlist-app to Banneh/dj-hq; while releases go to both, the old repo is the
+   fallback (the same order as src/updatefeed.ts). Drop the second line to end the fallback. */
+const RELEASES_APIS = [
+  'https://api.github.com/repos/Banneh/dj-hq/releases/latest',
+  'https://api.github.com/repos/Banneh/playlist-app/releases/latest',
+];
+/** the newest release from the first repo that answers with one; throws the last repo's error */
+async function latestRelease() {
+  let last = null;
+  for (const url of RELEASES_APIS) {
+    try {
+      const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(t('app.update.ghStatus', { status: r.status }));
+      const rel = await r.json();
+      if (!String(rel.tag_name || '').replace(/^v/, '')) throw new Error(t('app.update.noRelease'));
+      return rel;
+    } catch (e) { last = e; }
+  }
+  throw last;
+}
 /** a is a newer version than b (semver order: 3.7.7 is newer than 3.7.7-beta.3, so a beta hears about
  *  its own release; 3.8.0-beta.1 is newer than 3.7.7, so a beta of the next version hears nothing) */
 function verNewer(a, b) {
@@ -1299,11 +1318,8 @@ async function updInstall() {
 }
 async function checkGithub(manual) {
   try {
-    const r = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error(t('app.update.ghStatus', { status: r.status }));
-    const rel = await r.json();
+    const rel = await latestRelease();
     const latest = String(rel.tag_name || '').replace(/^v/, '');
-    if (!latest) throw new Error(t('app.update.noRelease'));
     if (!APP.version || !verNewer(latest, APP.version)) {
       UPDATE = null; renderUpdate();
       if (manual) toast(t('app.update.upToDate', { version: APP.version || latest }));

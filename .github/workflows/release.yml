@@ -4,14 +4,23 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      mirror_only:
+        description: "Only copy this tag's finished release to Banneh/playlist-app (run with --ref vX)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
+# Releases are made in Banneh/dj-hq only. Every job checks github.repository, so this file does nothing
+# in the old Banneh/playlist-app (it still has the file, and the mirror below pushes tags there with a
+# token whose pushes do start workflows): no second build, no double publishing.
 jobs:
   # One job makes the GitHub release before the four builds start, so they only upload to it.
   # Without it the builds race to create it and the loser fails with 422 already_exists.
   release:
+    if: github.repository == 'Banneh/dj-hq' && !inputs.mirror_only
     runs-on: ubuntu-latest
     steps:
       - if: startsWith(github.ref, 'refs/tags/v')
@@ -23,6 +32,7 @@ jobs:
 
   build:
     needs: release
+    if: github.repository == 'Banneh/dj-hq' && !inputs.mirror_only
     strategy:
       fail-fast: false
       matrix:
@@ -131,7 +141,7 @@ jobs:
   # upload a latest-mac.yml naming only their own zip; join them into one that names both.
   mac-update-info:
     needs: build
-    if: always() && startsWith(github.ref, 'refs/tags/v')
+    if: always() && github.repository == 'Banneh/dj-hq' && startsWith(github.ref, 'refs/tags/v') && !inputs.mirror_only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -145,3 +155,87 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+
+  # Transition after the move from Banneh/playlist-app to Banneh/dj-hq: DJ HQ up to 3.8.0 only looks for
+  # updates in Banneh/playlist-app (newer versions ask dj-hq first, then playlist-app: src/updatefeed.ts).
+  # Once every build has uploaded and latest-mac.yml is merged, the same release (tag, title, notes,
+  # pre-release flag, every file incl. latest*.yml and blockmaps) is copied there.
+  #   LEGACY_REPO_TOKEN  fine-grained PAT, repository Banneh/playlist-app only, Contents: read and write
+  #                      + Workflows: read and write (the tag's commit carries .github/workflows files)
+  # Without the secret the copy is skipped with a notice. Again by hand, for a tag whose release is
+  # finished: gh workflow run release.yml --ref vX -f mirror_only=true
+  # Remove this job (and mirror_only) when the fallback ends.
+  mirror-legacy:
+    needs: [build, mac-update-info]
+    if: >-
+      always() && github.repository == 'Banneh/dj-hq' && startsWith(github.ref, 'refs/tags/v') &&
+      (inputs.mirror_only || (needs.build.result == 'success' && needs.mac-update-info.result == 'success'))
+    runs-on: ubuntu-latest
+    env:
+      LEGACY_REPO: Banneh/playlist-app
+      SRC_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      SRC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      LEGACY_TOKEN: ${{ secrets.LEGACY_REPO_TOKEN }}
+    steps:
+      - id: token
+        run: |
+          if [ -z "$LEGACY_TOKEN" ]; then
+            echo "::notice::LEGACY_REPO_TOKEN is not set: the release is not copied to $LEGACY_REPO"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # whole history, so the tag's commit can be pushed to the old repo even if its main is behind;
+      # no stored credentials: the pushes below use LEGACY_TOKEN
+      - if: steps.token.outputs.ok == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag in the old repo
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          URL="https://x-access-token:${LEGACY_TOKEN}@github.com/${LEGACY_REPO}.git"
+          SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+          OLD=$(git ls-remote --tags "$URL" | awk -v t="refs/tags/$TAG" '$2==t"^{}"{p=$1} $2==t{r=$1} END{print (p!=""?p:r)}')
+          if [ -z "$OLD" ]; then
+            git push "$URL" "refs/tags/$TAG:refs/tags/$TAG"
+            echo "pushed $TAG ($SHA) to $LEGACY_REPO"
+          elif [ "$OLD" = "$SHA" ]; then
+            echo "$LEGACY_REPO already has $TAG at $SHA"
+          else
+            echo "::error::$LEGACY_REPO has $TAG at $OLD, not $SHA"
+            exit 1
+          fi
+
+      - name: Copy the release
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" -R "$SRC_REPO" --json name,body,isPrerelease > "$RUNNER_TEMP/rel.json"
+          NAME=$(jq -r '.name // ""' "$RUNNER_TEMP/rel.json")
+          jq -r '.body // ""' "$RUNNER_TEMP/rel.json" > "$RUNNER_TEMP/notes.md"
+          FLAGS=()
+          if [ "$(jq -r .isPrerelease "$RUNNER_TEMP/rel.json")" = "true" ]; then FLAGS+=(--prerelease); fi
+          A="$RUNNER_TEMP/assets"
+          mkdir -p "$A"
+          GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" -R "$SRC_REPO" -D "$A" --clobber
+          ls -la "$A"
+          # what DJ HQ ≤ 3.8.0 reads to update itself: without these the copy is no use
+          for f in latest.yml latest-mac.yml latest-linux.yml; do
+            [ -f "$A/$f" ] || { echo "::error::$f is missing on $SRC_REPO's $TAG release"; exit 1; }
+          done
+          if GH_TOKEN="$LEGACY_TOKEN" gh release view "$TAG" -R "$LEGACY_REPO" > /dev/null 2>&1; then
+            GH_TOKEN="$LEGACY_TOKEN" gh release upload "$TAG" -R "$LEGACY_REPO" "$A"/* --clobber
+            GH_TOKEN="$LEGACY_TOKEN" gh release edit "$TAG" -R "$LEGACY_REPO" --title "${NAME:-${TAG#v}}" --notes-file "$RUNNER_TEMP/notes.md" "${FLAGS[@]}"
+          else
+            # with files given, gh makes a draft, uploads them, then publishes: an old app never sees
+            # the release without its latest*.yml
+            GH_TOKEN="$LEGACY_TOKEN" gh release create "$TAG" -R "$LEGACY_REPO" --verify-tag \
+              --title "${NAME:-${TAG#v}}" --notes-file "$RUNNER_TEMP/notes.md" "${FLAGS[@]}" "$A"/*
+          fi
+          GH_TOKEN="$LEGACY_TOKEN" gh release view "$TAG" -R "$LEGACY_REPO" --json assets --jq '.assets[].name'

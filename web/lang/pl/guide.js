@@ -6,7 +6,7 @@ I18N.add('pl', 'guide', {
   tourHint: 'Minutowe oprowadzanie po całej aplikacji, na przykładowych danych',
   manual: 'Pełna instrukcja',
   manualHint: 'Pełna instrukcja w serwisie GitHub',
-  manualUrl: 'https://github.com/Banneh/playlist-app/blob/main/README.pl.md',
+  manualUrl: 'https://github.com/Banneh/dj-hq/blob/main/README.pl.md',
 
   all: {
     title: 'Wszystkie utwory',

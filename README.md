@@ -104,7 +104,7 @@ with the link can see and needs no login.
 
 The easiest way is the [download page](https://banneh.github.io/dj-hq-site/):
 it detects your computer and offers the matching file. Or get the latest build
-from the [Releases page](https://github.com/Banneh/playlist-app/releases):
+from the [Releases page](https://github.com/Banneh/dj-hq/releases/latest):
 
 | Your computer | File to download |
 | --- | --- |
@@ -1143,8 +1143,8 @@ Needs [Node.js](https://nodejs.org) 22.13 or newer (headless mode uses its
 built-in SQLite; the desktop app brings its own).
 
 ```
-git clone https://github.com/Banneh/playlist-app.git
-cd playlist-app
+git clone https://github.com/Banneh/dj-hq.git
+cd dj-hq
 npm install
 npm start
 ```

@@ -8,7 +8,11 @@
   "author": "Jan Bany",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Banneh/playlist-app.git"
+    "url": "https://github.com/Banneh/dj-hq.git"
+  },
+  "homepage": "https://github.com/Banneh/dj-hq#readme",
+  "bugs": {
+    "url": "https://github.com/Banneh/dj-hq/issues"
   },
   "scripts": {
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
@@ -23,6 +27,7 @@
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
+    "test:updater": "npm run build && node scripts/test-updater.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js",
@@ -34,7 +39,7 @@
     "publish": {
       "provider": "github",
       "owner": "Banneh",
-      "repo": "playlist-app",
+      "repo": "dj-hq",
       "releaseType": "release",
       "publishAutoUpdate": true
     },

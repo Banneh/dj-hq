@@ -6,7 +6,7 @@ I18N.add('en', 'guide', {
   tourHint: 'A one-minute tour of the whole app, on sample data',
   manual: 'Full manual',
   manualHint: 'The full manual, on GitHub',
-  manualUrl: 'https://github.com/Banneh/playlist-app#readme',
+  manualUrl: 'https://github.com/Banneh/dj-hq#readme',
 
   all: {
     title: 'All tracks',
