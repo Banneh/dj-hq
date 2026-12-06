@@ -94,6 +94,8 @@ I18N.add('pl', 'app', {
     noFileShort: 'Brak pliku',
     retry: 'Ponów',
     retryTip: 'Spróbuj pobrać jeszcze raz',
+    retryAll: 'Ponów wszystkie nieudane',
+    retryAllTip: 'Spróbuj jeszcze raz pobrać każdy utwór, dla którego nie przyszedł plik',
     openBrowser: 'Otwórz w przeglądarce',
     openBrowserTip: 'Otwórz link Free DL w przeglądarce',
     showItems: 'Pokaż każdy utwór',

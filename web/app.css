@@ -695,8 +695,9 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .q-row { display: flex; gap: 10px; padding: 8px; border-radius: 7px; }
 .q-row + .q-row { border-top: 1px solid var(--line); border-radius: 0; }
 .q-ic { flex: none; display: flex; justify-content: center; width: 16px; padding-top: 1px; }
-.q-row.done .q-ic .ic { color: var(--green); }
-.q-row.failed .q-ic .ic { color: var(--red); }
+/* the row's own mark only (>): a bulk action's tracks inside it have their own colours */
+.q-row.done > .q-ic .ic { color: var(--green); }
+.q-row.failed > .q-ic .ic { color: var(--red); }
 .q-main { flex: 1; min-width: 0; }
 .q-label { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .q-st { display: flex; gap: 8px; margin-top: 2px; font-size: 12px; color: var(--text-3); }
@@ -711,20 +712,21 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .q-more:hover { background: var(--surface-2); color: var(--text); }
 .q-more .ic { width: 14px; height: 14px; }
 .q-items { margin-top: 4px; max-height: 240px; overflow-y: auto; border-left: 2px solid var(--line); padding-left: 8px; }
-.q-item { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; min-width: 0; }
+/* one track: mark | name (one line, cut with an ellipsis) | result (keeps its room); its buttons below */
+.q-item { padding: 3px 0; font-size: 12px; min-width: 0; }
+.q-iline { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
 .q-item .q-ic { width: 14px; padding: 0; }
 .q-item .q-ic .ic, .q-item .q-ring { width: 14px; height: 14px; }
-.q-item.done .ic { color: var(--green); }
-.q-item.failed .ic { color: var(--red); }
-.q-item.miss .ic, .q-item.miss .q-iname { color: var(--text-3); }
+.q-item.done .q-ic .ic { color: var(--green); }
+.q-item.failed .q-ic .ic { color: var(--red); }
+.q-item.miss .q-ic .ic, .q-item.miss .q-iname { color: var(--text-3); }
 .q-item .q-ring { color: var(--accent); }
 .q-iname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-imsg { flex: 0 1 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .q-item.failed .q-imsg { color: var(--red); }
 /* a download's result is one short word: it keeps its room, the track's name gives way */
 .q-imsg.q-res { flex: none; }
-.q-item { flex-wrap: wrap; }
-.q-acts { display: flex; gap: 4px; flex-basis: 100%; padding-left: 20px; margin: 2px 0 2px -6px; }
+.q-acts { display: flex; gap: 4px; padding-left: 20px; margin: 2px 0 2px -6px; }
 .q-main > .q-acts { padding-left: 0; margin: 6px 0 0 -6px; }
 .q-acts .btn { height: 24px; padding: 0 8px; font-size: 12px; }
 .q-acts .btn .ic { width: 13px; height: 13px; }

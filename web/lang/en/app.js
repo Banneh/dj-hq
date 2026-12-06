@@ -90,6 +90,8 @@ I18N.add('en', 'app', {
     noFileShort: 'No file',
     retry: 'Retry',
     retryTip: 'Try this download again',
+    retryAll: 'Retry all failed',
+    retryAllTip: 'Try every download that brought no file again',
     openBrowser: 'Open in browser',
     openBrowserTip: 'Open the Free DL link in your browser',
     showItems: 'Show each track',
