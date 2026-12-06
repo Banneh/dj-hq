@@ -6,6 +6,11 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_8_3': {
+      i1: 'DJ HQ działa na nowszej wersji wbudowanego silnika przeglądarki, z jego najnowszymi poprawkami bezpieczeństwa. Na Macu wymaga teraz macOS 13 lub nowszego.',
+      i2: '<b>Import konfiguracji</b>: folder wybrany przyciskiem <b>Przeglądaj…</b> zostaje teraz w swoim polu, więc <b>Dalej</b> działa.',
+      i3: 'Karta aktualizacji w wąskim pasku bocznym pokazuje cały tytuł i przycisk <b>Uruchom ponownie i zaktualizuj</b>.',
+    },
     '3_8_2': {
       i1: '<b>Darmowe pobrania</b> nie utykają już w folderze pobranych. Plik nazwany tak jak plik innego utworu w twojej kolekcji można teraz przenieść, a gdy nazwa jest zajęta, trafia do kolekcji jako „nazwa (2)”. Utwór nie zostaje już na stronie Brakujące.',
       i2: 'Zaraz po darmowym pobraniu wiersz pokazuje wyszarzony przycisk <b>Pobrano</b>, dopóki DJ HQ nie sprawdzi folderu pobranych, więc ten sam plik nie pobierze się dwa razy.',

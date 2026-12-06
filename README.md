@@ -118,6 +118,8 @@ from the [Releases page](https://github.com/Banneh/dj-hq/releases/latest):
 > Mac**. If it says *Chip: Apple M…* you want the Apple Silicon file; if it says
 > *Processor: Intel…* you want the Intel one.
 
+The Mac app needs macOS 13 or newer (since 3.8.3).
+
 There's nothing else to install; ffmpeg comes bundled.
 
 ### Opening the app for the first time

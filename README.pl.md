@@ -114,6 +114,8 @@ wersję ze [strony Releases](https://github.com/Banneh/dj-hq/releases/latest):
 > *Czip: Apple M…*, potrzebujesz pliku dla Apple Silicon; jeśli
 > *Procesor: Intel…*, pliku dla Intela.
 
+Aplikacja na Maca wymaga macOS 13 lub nowszego (od wersji 3.8.3).
+
 Nic więcej nie trzeba instalować; ffmpeg jest w zestawie.
 
 ### Pierwsze uruchomienie

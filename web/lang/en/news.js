@@ -6,6 +6,11 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_8_3': {
+      i1: 'DJ HQ runs on a newer version of its built-in browser engine, with its latest security fixes. On a Mac it now needs macOS 13 or newer.',
+      i2: '<b>Import configuration</b>: a folder picked with <b>Browse…</b> now stays in its field, so <b>Next</b> works.',
+      i3: 'The update card in the narrow sidebar shows its whole title and the <b>Restart and update</b> button.',
+    },
     '3_8_2': {
       i1: '<b>Free downloads</b> no longer get stuck in the downloads folder. A file named like a file of another track in your collection is now offered to move in, and when the name is taken it moves in as “name (2)”. The track is no longer left as Missing.',
       i2: 'Right after a free download the row shows a greyed out <b>Downloaded</b> button until DJ HQ has checked the downloads folder, so the same file isn’t downloaded twice.',
