@@ -2261,14 +2261,16 @@ function linkCandidates(t: PlTrack): { l: BuyLink; card: boolean }[] {
 export const trackFreeUrls = (t: PlTrack): string[] => linkCandidates(t).filter((c) => c.l.kind === "free").map((c) => c.l.url);
 
 /** Where to get the track, at most one buy and one free link (see linkCandidates); within a kind
- *  the better-ranked link wins, the first one on a tie. The release card's free link (the page's
- *  "Free Download" banner) beats every other free link: an uploader whose old purchase button
- *  went dead often leaves it and puts the working link there. `skip`: free links marked "doesn't
- *  work now" (dl_dead); they make way for the next free link instead of leaving the track with
- *  none. Buy sorts first: shops sell lossless files, free downloads are often MP3. */
+ *  the better-ranked link wins, the first one on a tie. Free links in three tiers: a real file
+ *  first (SoundCloud's own download button, a link straight to the file on Drive / Dropbox / a
+ *  server), then the release card's link (the page's "Free Download" banner: an uploader whose old
+ *  purchase button went dead often leaves it and puts the working link there), then the other gates
+ *  (the purchase button, the description's). `skip`: free links marked "doesn't work now" (dl_dead);
+ *  they make way for the next free link instead of leaving the track with none. Buy sorts first:
+ *  shops sell lossless files, free downloads are often MP3. */
 export function trackLinks(t: PlTrack, skip: readonly string[] = []): BuyLink[] {
   const out: BuyLink[] = [];
-  const rank = (c: { l: BuyLink; card: boolean }) => (c.card ? 10 : 0) + linkRank(c.l);
+  const rank = (c: { l: BuyLink; card: boolean }) => (c.l.kind === "free" && c.l.direct ? 20 : c.card ? 10 : 0) + linkRank(c.l);
   const best: Record<string, { l: BuyLink; card: boolean }> = {};
   for (const c of linkCandidates(t)) {
     if (c.l.kind === "free" && skip.includes(c.l.url)) continue;
@@ -2282,13 +2284,23 @@ export function trackLinks(t: PlTrack, skip: readonly string[] = []): BuyLink[] 
 /** the free links marked "doesn't work now" for a track */
 const deadOf = (id: number): string[] => STATE.dl_dead?.[String(id)]?.urls || [];
 
+/** An outside link as SoundCloud's storefront keeps it: often without a scheme ("gaterush.me/a2kHFL"),
+ *  which a page would resolve against soundcloud.com. Such a host/path gets https://; "" when it is
+ *  no web address at all. */
+export function bareHttps(raw: string): string {
+  const s = String(raw || "").trim();
+  if (!s || /\s/.test(s)) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^\/\//.test(s)) return "https:" + s;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return "";   // mailto:, javascript: …
+  return /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?([\/?#]|$)/i.test(s) ? "https://" + s : "";
+}
 /** SoundCloud's redirect around an outside link (gate.sc / exit.sc ?url=): the link itself */
 function unwrapSc(url: string): string {
   try {
-    const u = new URL(url);
-    if (!/^(gate\.sc|exit\.sc)$/i.test(u.hostname.replace(/^www\./, ""))) return url;
-    const to = u.searchParams.get("url") || "";
-    return /^https?:\/\//i.test(to) ? to : "";
+    const full = bareHttps(url), u = new URL(full);
+    if (!/^(gate\.sc|exit\.sc)$/i.test(u.hostname.replace(/^www\./, ""))) return full;
+    return bareHttps(u.searchParams.get("url") || "");
   } catch { return ""; }
 }
 /** What a link on a release card is: like the uploader's purchase button, a gate or file host is
@@ -2333,14 +2345,133 @@ export async function scCardSeen(path: string, h1: string, links: [string, strin
     if (t && same(t)) ids.add(t.id);
   }
   let changed = false;
-  for (const id of ids) {
-    const cur = STATE.sc_card?.[String(id)];
-    if (cur && cur.url === best.url && cur.title === best.title) continue;
-    (STATE.sc_card ||= {})[String(id)] = { url: best.url, title: best.title, at: Date.now() };
-    changed = true;
-  }
+  for (const id of ids) if (keepCard(id, best)) changed = true;
   if (changed) saveState();
   return changed;
+}
+/** a release card's link kept for a track (sc_card); true when it is new or another (saving is the caller's) */
+function keepCard(id: number, card: { url: string; title: string }): boolean {
+  const cur = STATE.sc_card?.[String(id)];
+  if (cur && cur.url === card.url && cur.title === card.title) return false;
+  (STATE.sc_card ||= {})[String(id)] = { url: card.url, title: card.title, at: Date.now() };
+  return true;
+}
+
+// The release card read from SoundCloud itself: the new track page draws its "Free Download" banner
+// from GraphQL (graph.soundcloud.com, operation TrackBuyModuleByPermalink, the track's buyModule),
+// which api-v2 does not have. Looked up only for tracks the Missing list shows without a free link
+// that works (none, or every one marked dead), one at a time with a pause between, and each at most
+// once a week (or again once another link of it is marked dead): <DATA_DIR>/sc-buy-lookups.json.
+// Any failure (refused, offline, an answer of another shape) stops the run quietly for an hour; the
+// track keeps the links it had.
+const SC_GRAPH = "https://graph.soundcloud.com/graphql";
+const BUY_QUERY = "query TrackBuyModuleByPermalink($permalink: String!) { resolvePermalink(input: {permalink: $permalink}) { __typename ... on Track { buyModule { item { type title link description linkTitle imageUrl price } } } } }";
+const BUY_TTL = 7 * 24 * 3600e3, BUY_MAX = 20, BUY_PAUSE = 3600e3;
+let BUY_GAP_MS = 1500;
+
+/** "user/track" of a public track page; "" for a share link (its secret) or any other address */
+export function scPermalink(url: string): string {
+  if (scSecret(url)) return "";
+  const m = /^https:\/\/(?:www\.|m\.)?soundcloud\.com\/([^\/?#]+)\/([^\/?#]+)\/?$/i.exec(String(url || ""));
+  return m && m[2] !== "sets" ? m[1] + "/" + m[2] : "";
+}
+
+/** The card's link in a TrackBuyModuleByPermalink answer, null when there is no card or no usable
+ *  link on it. The link often comes without a scheme ("gaterush.me/a2kHFL"); only https links are
+ *  kept (what sync carries). The title keeps the price's "FREE" when the button's words don't say it. */
+export function buyModuleCard(ans: any): { url: string; title: string; kind: "free" | "buy" } | null {
+  const it = ans?.data?.resolvePermalink?.buyModule?.item;
+  if (!it || typeof it !== "object") return null;
+  const url = unwrapSc(String(it.link || ""));
+  if (!/^https:\/\/[^\s'"`<>\\]+$/i.test(url) || url.length > 4096) return null;
+  const str = (v: unknown) => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  let title = (str(it.linkTitle) || str(it.title)).slice(0, 70);
+  if (/\bfree\b/i.test(str(it.price)) && !freeOnShop(title)) title = (title ? title + " · " : "") + "FREE";
+  const kind = cardKind(url, title);
+  return kind ? { url, title, kind } : null;
+}
+
+/** POST to SoundCloud's GraphQL with the app's client_id (scraped again once when refused), then,
+ *  still refused, through the signed-in Discover page when there is one. Throws on any failure. */
+async function scGraph(body: string): Promise<any> {
+  const headers = { Accept: "application/json", "Content-Type": "application/json" };
+  let status = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const url = `${SC_GRAPH}?client_id=${await ensureClientId()}`;
+    const r = await fetch(url, { method: "POST", headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body, signal: AbortSignal.timeout(15000) });
+    status = r.status;
+    if (r.ok) return JSON.parse(await r.text());
+    if (status !== 401 && status !== 403) break;
+    if (attempt === 0) STATE.client_id = null;
+  }
+  if (scTransport && (status === 401 || status === 403)) {
+    const r = await scTransport("POST", `${SC_GRAPH}?client_id=${await ensureClientId()}`, headers, body);
+    if (r.status >= 200 && r.status < 300) return JSON.parse(r.body);
+    status = r.status;
+  }
+  throw new Error("graph.soundcloud.com answered " + status);
+}
+let graphFetch: (body: string) => Promise<any> = scGraph;
+/** tests: a stand-in for the GraphQL request (null = the real one) and the pause between lookups */
+export function setScGraphFetch(fn: ((body: string) => Promise<any>) | null, gapMs = 1500): void { graphFetch = fn || scGraph; BUY_GAP_MS = gapMs; }
+
+let buyLooked: { dir: string; map: Record<string, { at: number; sig: string }> } | null = null;
+let buyRunning = false, buyOffUntil = 0;
+const buyFile = () => path.join(DATA_DIR, "sc-buy-lookups.json");
+function buyCache(): Record<string, { at: number; sig: string }> {
+  if (buyLooked?.dir !== DATA_DIR) {
+    let map: any = {};
+    try { map = JSON.parse(fs.readFileSync(buyFile(), "utf8")); } catch { /* none yet */ }
+    buyLooked = { dir: DATA_DIR, map: map && typeof map === "object" && !Array.isArray(map) ? map : {} };
+  }
+  return buyLooked.map;
+}
+
+/** POST /api/buy-lookup {ids}: the release cards of these Missing tracks of the active playlist, for
+ *  the ones without a free link that works (see above). Answers how many were looked up and changed,
+ *  with the fresh view when a link changed. */
+export async function scBuyLookup(data: any): Promise<{ looked: number; changed: number; view?: any }> {
+  const lib = activeLib();
+  if (!lib?.playlist || buyRunning || Date.now() < buyOffUntil) return { looked: 0, changed: 0 };
+  const want = new Set((Array.isArray(data?.ids) ? data.ids : []).slice(0, 2000).map(String));
+  const cache = buyCache(), now = Date.now();
+  const sig = (id: number) => deadOf(id).join("\n");
+  const todo = lib.playlist.tracks.filter((t) => {
+    if (!want.has(String(t.id)) || !scPermalink(t.url)) return false;
+    if (trackLinks(t, deadOf(t.id)).some((l) => l.kind === "free")) return false;
+    const c = cache[String(t.id)];
+    return !c || now - c.at > BUY_TTL || c.sig !== sig(t.id);
+  }).slice(0, BUY_MAX);
+  if (!todo.length) return { looked: 0, changed: 0 };
+  buyRunning = true;
+  const gen = STATE_GEN;
+  let looked = 0, changed = 0;
+  try {
+    for (const t of todo) {
+      if (looked) await new Promise((r) => setTimeout(r, BUY_GAP_MS));
+      if (gen !== STATE_GEN) break;   // the state was replaced meanwhile
+      let card;
+      try {
+        const ans = await graphFetch(JSON.stringify({ operationName: "TrackBuyModuleByPermalink", variables: { permalink: scPermalink(t.url) }, query: BUY_QUERY }));
+        if (!ans || typeof ans !== "object" || (Array.isArray(ans.errors) && ans.errors.length && !ans.data)) throw new Error("an answer without data");
+        card = buyModuleCard(ans);
+      } catch (e: any) {
+        console.error("[sc-buy]", e?.message || e);
+        buyOffUntil = Date.now() + BUY_PAUSE;
+        break;
+      }
+      looked++;
+      cache[String(t.id)] = { at: Date.now(), sig: sig(t.id) };
+      if (card && keepCard(t.id, card)) changed++;
+    }
+  } finally {
+    buyRunning = false;
+    for (const [id, c] of Object.entries(cache)) if (!c || Date.now() - c.at > BUY_TTL) delete cache[id];
+    if (looked) try { writeFileAtomic(buyFile(), JSON.stringify(cache)); } catch (e) { console.error("[sc-buy]", e); }
+  }
+  if (!changed) return { looked, changed };
+  saveState();
+  return { looked, changed, view: await buildView() };
 }
 
 /** One of a track's links, by its address: the only thing a download request may name. The track

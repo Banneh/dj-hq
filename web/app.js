@@ -526,6 +526,7 @@ async function markDlDead(id, url, dead = true) {
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render();
     if (!same) toast(t(dead ? 'common.dlDead.done' : 'common.dlDead.alive'), false, 0, undoAction(ref));
+    if (dead) buyLookupRun();   // the page's "Free Download" banner may hold the link that works
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 
@@ -585,6 +586,23 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   freeDownload(a.dataset.freedl, a);
 });
+
+/* ---------- the release card: SoundCloud's "Free Download" banner of Missing tracks without a free link ----------
+   The server looks the cards up a few at a time (core.scBuyLookup: throttled, each track at most once a week) and
+   answers a fresh view when a link turned up. Plain fetch, not api(): a background lookup must not count as busy. */
+let BUY_ON = false;
+async function buyLookupRun() {
+  if (BUY_ON || !DATA || !DATA.ready) return;
+  const ids = DATA.tracks.filter(r => !r.have && !r.na && !(r.links || []).some(l => l.kind === 'free')).map(r => r.id);
+  if (!ids.length) return;
+  BUY_ON = true;
+  try {
+    const r = await fetch('/api/buy-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then(x => x.json());
+    // mid-action the view stays (that action answers its own); the next refresh shows the link
+    if (r && r.changed && r.view && r.view.ready && r.view.active === DATA.active && !busy() && !MENU) { DATA = r.view; render(); }
+  } catch { /* offline or closing: the next refresh tries again */ }
+  finally { BUY_ON = false; }
+}
 
 /* ---------- the Bandcamp search: tracks without a good link are looked up in the background ----------
    The server does the work (src/bandcamp.ts), tracks without any link first. Here: a card in the corner
@@ -712,6 +730,7 @@ async function refreshPlaylist({ manual = false } = {}) {
     DATA = fresh; LAST_OK = Date.now(); LAST_ERR = '';
     if (manual || !busy()) render();
     bandcampRun();
+    buyLookupRun();
     if (typeof loadInbox === 'function') loadInbox();     // new downloads may have landed meanwhile
     const unread = unreadableNote(fresh.fetch_report);
     setCheckedStatus(fresh.fetch_report);

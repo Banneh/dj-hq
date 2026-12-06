@@ -414,12 +414,16 @@ const SC_CARD_JS = `(() => {
     if (!m || !h || h.closest('a')) continue;   // not a track page, or a track that is not there
     const links = [];
     for (const a of d.querySelectorAll('a[href]')) {
+      // the storefront keeps its link without a scheme ("gaterush.me/a2kHFL"): as an href the page
+      // resolves it against soundcloud.com, so the attribute itself is read and made https
+      const raw = (a.getAttribute('href') || '').trim();
+      const href = !/^([a-z][a-z0-9+.-]*:|\\/|#|\\?|\\.)/i.test(raw) && /^(www\\.)?[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}([\\/?#]|$)/i.test(raw) ? 'https://' + raw : a.href;
       let u;
-      try { u = new URL(a.href); } catch { continue; }
+      try { u = new URL(href); } catch { continue; }
       if (!/^https?:$/.test(u.protocol) || /(^|\\.)(soundcloud\\.com|sndcdn\\.com)$/i.test(u.hostname)) continue;
       const text = (a.textContent || '').replace(/\\s+/g, ' ').trim() || a.getAttribute('aria-label') || '';
       if (!text || text.length > 80 || /https?:|www\\.|[a-z0-9-]\\.[a-z]{2,}(\\/|$)/i.test(text)) continue;
-      links.push([a.href, text]);
+      links.push([href, text]);
       if (links.length >= 40) break;
     }
     if (links.length) out.push({ path: decodeURI(m[1]), h1: h.textContent.trim(), links });

@@ -574,6 +574,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/bandcamp/start":  return direct(() => bandcamp.start({ force: !!data.force }));
           case "/api/bandcamp/find":   return direct(() => bandcamp.findOne(data.id));
           case "/api/bandcamp/reject": return route(() => core.bandcampReject(data));
+          // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
+          case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
           case "/api/inbox":          return route(() => core.inboxView());
           case "/api/inbox-move":     return route(() => core.inboxMove(data));
           case "/api/inbox-find":     return route(() => core.inboxFind(data));

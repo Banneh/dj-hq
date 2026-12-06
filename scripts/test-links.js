@@ -5,7 +5,9 @@
  * The state is a fresh one in a temp folder; the track is a synthetic api-v2 object from
  * scripts/fixtures (nothing is fetched). The case behind it: the uploader's purchase button (the
  * cart icon, purchase_url) points at a gate that is gone, while the page's "Free Download" banner
- * (the release card under the player) holds the working link. */
+ * (the release card under the player) holds the working link. The card is also looked up over
+ * SoundCloud's GraphQL (TrackBuyModuleByPermalink); scripts/fixtures/sc-graph-buy-module.json is an
+ * answer of the shape SoundCloud gives (its link without a scheme), handed in through a stand-in fetch. */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -89,6 +91,98 @@ test("a banner that only sells is no Free DL, and the dead gate stays hidden", (
 test("a mark on a link the track no longer has is refused", async () => {
   reset();
   await assert.rejects(core.setDlDead({ id: tid, url: "https://hypeddit.com/someone/else" }), /not a free download link/);
+});
+
+test("SoundCloud's own download button beats the release card", () => {
+  reset({ sc_dl: true });
+  core.STATE.sc_card = { [tid]: { url: "https://gaterush.me/xYz123", title: "Free Download", at: 1 } };
+  const f = free(core.linksOf(track.id));
+  assert.deepStrictEqual(f.map((l) => l.url), [track.url]);
+  assert.strictEqual(f[0].sc_dl, true);
+});
+
+test("a direct file link in the description beats the release card's gate", () => {
+  const FILE = "https://www.dropbox.com/s/q1w2e3/Glass%20Lanterns.wav?dl=0";
+  reset({ desc_links: [[FILE, "Free WAV: " + FILE, ""]] });
+  core.STATE.sc_card = { [tid]: { url: "https://gaterush.me/xYz123", title: "Free Download", at: 1 } };
+  const f = free(core.linksOf(track.id));
+  assert.deepStrictEqual(f.map((l) => l.url), [FILE]);
+  assert.strictEqual(f[0].direct, "dropbox");
+});
+
+test("the release card's gate beats the purchase button's gate", () => {
+  reset();
+  core.STATE.sc_card = { [tid]: { url: "https://gaterush.me/xYz123", title: "Free Download", at: 1 } };
+  assert.deepStrictEqual(free(core.linksOf(track.id)).map((l) => l.url), ["https://gaterush.me/xYz123"]);
+});
+
+test("a card link without a scheme (as the storefront keeps it) is read as https", async () => {
+  reset();
+  const changed = await core.scCardSeen("/velourstatic/glass-lanterns-trance-edit", "Glass Lanterns (Trance Edit)", [
+    ["gaterush.me/xYz123", "Free Download"],
+  ]);
+  assert.ok(changed);
+  assert.strictEqual(core.STATE.sc_card[tid].url, "https://gaterush.me/xYz123");
+  // wrapped by SoundCloud's redirect, still without a scheme
+  reset();
+  await core.scCardSeen("/velourstatic/glass-lanterns-trance-edit", "Glass Lanterns (Trance Edit)", [
+    ["https://gate.sc?url=" + encodeURIComponent("gaterush.me/xYz123"), "Free Download"],
+  ]);
+  assert.strictEqual(core.STATE.sc_card[tid].url, "https://gaterush.me/xYz123");
+});
+
+const GQL = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sc-graph-buy-module.json"), "utf8"));
+
+test("the GraphQL buy module's card: scheme-less link, FREE price", () => {
+  const c = core.buyModuleCard(GQL);
+  assert.deepStrictEqual(c, { url: "https://gaterush.me/xYz123", title: "Free Download", kind: "free" });
+  assert.strictEqual(core.buyModuleCard({ data: { resolvePermalink: { __typename: "Track", buyModule: null } } }), null);
+  assert.strictEqual(core.buyModuleCard({ data: { resolvePermalink: null } }), null);
+  assert.strictEqual(core.buyModuleCard({ data: { resolvePermalink: { buyModule: { item: { link: "javascript:alert(1)", linkTitle: "Free" } } } } }), null);
+  // a shop's button only says Download: the FREE price makes it a free link
+  const shop = core.buyModuleCard({ data: { resolvePermalink: { buyModule: { item: { link: "https://www.beatport.com/track/x/1", linkTitle: "Download", price: "FREE" } } } } });
+  assert.strictEqual(shop.kind, "free");
+  assert.strictEqual(core.scPermalink(track.url), "velourstatic/glass-lanterns-trance-edit");
+  assert.strictEqual(core.scPermalink("https://soundcloud.com/velourstatic/sets/x"), "");
+  assert.strictEqual(core.scPermalink("https://soundcloud.com/velourstatic/glass-lanterns/s-AbC123"), "");
+});
+
+test("a Missing track whose only free link is dead gets its card from GraphQL, once", async () => {
+  reset();
+  core.STATE.dl_dead = { [tid]: { urls: [BUY], at: 1 } };
+  const calls = [];
+  core.setScGraphFetch(async (body) => { calls.push(JSON.parse(body)); return GQL; }, 0);
+  // a track with a free link that works is not looked up
+  const other = { ...track, id: 9100000002, url: "https://soundcloud.com/velourstatic/other" };
+  core.STATE.libraries[0].playlist.tracks.push(other);
+  const r = await core.scBuyLookup({ ids: [track.id, other.id] });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].operationName, "TrackBuyModuleByPermalink");
+  assert.deepStrictEqual(calls[0].variables, { permalink: "velourstatic/glass-lanterns-trance-edit" });
+  assert.strictEqual(r.changed, 1);
+  assert.ok(r.view && r.view.ready, "the fresh view comes along");
+  assert.deepStrictEqual(free(core.linksOf(track.id)).map((l) => l.url), ["https://gaterush.me/xYz123"]);
+  // looked up already (this week, the same dead links): not again
+  core.STATE.sc_card = {};
+  const again = await core.scBuyLookup({ ids: [track.id] });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(again.looked, 0);
+  assert.ok(fs.existsSync(path.join(tmp, "sc-buy-lookups.json")));
+});
+
+test("a refused GraphQL lookup changes nothing and stays quiet", async () => {
+  reset();
+  core.STATE.dl_dead = { [tid]: { urls: [BUY, "x"], at: 1 } };   // another dead set: looked up again
+  let n = 0;
+  core.setScGraphFetch(async () => { n++; throw new Error("graph.soundcloud.com answered 401"); }, 0);
+  const r = await core.scBuyLookup({ ids: [track.id] });
+  assert.strictEqual(n, 1);
+  assert.deepStrictEqual(r, { looked: 0, changed: 0 });
+  assert.deepStrictEqual(core.STATE.sc_card, {});
+  // paused after a failure: no request at all
+  await core.scBuyLookup({ ids: [track.id] });
+  assert.strictEqual(n, 1);
+  core.setScGraphFetch(null);
 });
 
 (async () => {

@@ -44,7 +44,7 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 | `npm start` | build + Electron |
 | `npm run headless` | build + `node dist/server.js` on http://localhost:8765 |
 | `npm run test:match` | scripts/test-match.js: offline checks of `matchFiles` / Check-file doubts (fresh temp state) |
-| `npm run test:links` | scripts/test-links.js: a track's Free DL / Buy links offline (fixture api-v2 track, release-card banner, dead-marked links) |
+| `npm run test:links` | scripts/test-links.js: a track's Free DL / Buy links offline (fixture api-v2 track, release-card banner, GraphQL buy module, dead-marked links) |
 | `npm run test:access` | scripts/test-access.js (access key / addon build) |
 | `npm run test:shortcuts` | scripts/test-shortcuts.js: stored key format (Mod), matching, editor warnings, per injected OS |
 | `npm run test:sync` | scripts/test-sync.js: sync core offline (merge, sync folder I/O on memFs, codec, resolver, cloud folder detection; every OS's paths via injected `platform`) |
@@ -200,8 +200,13 @@ brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraNam
 (" (2)", " copy"), `trackMatchNames`, `matchLib`.
 
 **purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)` (one
-buy + one free; the release card's free link wins; dl_dead links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
+buy + one free; free tiers: direct file / SoundCloud download button > release card (sc_card) > other gates; dl_dead links
+skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`, `bareHttps` (scheme-less storefront links),
 `directKind`, `scCardSeen`, `scDownloadUrl`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+The release card over GraphQL: `scBuyLookup` (POST /api/buy-lookup {ids}, called by web/app.js `buyLookupRun` after a
+refresh and a dead mark) asks graph.soundcloud.com `TrackBuyModuleByPermalink` (`scGraph`: client_id, then the Discover
+transport on 401/403) for Missing tracks without a working free link; ≤20 per call, 1.5 s apart, once a week per track
+(`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure; `buyModuleCard` parses, `keepCard` stores in sc_card.
 
 **tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded
 audio), `writeTags(p, artist, title, genre, same?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV gets
@@ -320,6 +325,7 @@ POST (one line each):
 - `override` status · `edit` names · `assign` pin file · `no-sc` setNoSc · `dl-dead` · `seen` markSeen ·
   `history` historyOf · `undo` historyUndo
 - `find` findTrack · `found` setFound · `find-all` findAll
+- `buy-lookup` scBuyLookup (direct)
 - `inbox` inboxView · `inbox-move` · `inbox-move-all` · `inbox-find` · `inbox/hide`
 - `export-xml` rekordbox.xml · `cue-fix` · `rekordbox` rekordbox.op {op: status|set|flush|add|restore}
 - `do-all/detect|start|control|access` pipeline · `bandcamp/start|find|reject` · `fetch-link` directdl ·
