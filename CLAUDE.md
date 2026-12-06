@@ -44,6 +44,7 @@ Workspace-wide rules (git, release and website policy) are in `../CLAUDE.md`; re
 | `npm start` | build + Electron |
 | `npm run headless` | build + `node dist/server.js` on http://localhost:8765 |
 | `npm run test:match` | scripts/test-match.js: offline checks of `matchFiles` / Check-file doubts (fresh temp state) |
+| `npm run test:links` | scripts/test-links.js: a track's Free DL / Buy links offline (fixture api-v2 track, release-card banner, dead-marked links) |
 | `npm run test:access` | scripts/test-access.js (access key / addon build) |
 | `npm run test:shortcuts` | scripts/test-shortcuts.js: stored key format (Mod), matching, editor warnings, per injected OS |
 | `npm run test:sync` | scripts/test-sync.js: sync core offline (merge, sync folder I/O on memFs, codec, resolver, cloud folder detection; every OS's paths via injected `platform`) |
@@ -198,7 +199,8 @@ brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraNam
 (lossless > lossy, PCM > FLAC/ALAC, higher res, keep current, AIFF if aiff_auto), `COPY_MARK`
 (" (2)", " copy"), `trackMatchNames`, `matchLib`.
 
-**purchase / free-download links** — `extractLinks`, `classify`, `trackLinks`, `linksOf`, `isPresave`,
+**purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)` (one
+buy + one free; the release card's free link wins; dl_dead links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
 `directKind`, `scCardSeen`, `scDownloadUrl`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
 
 **tagging & conversion** — `audioMd5(p)` (ffmpeg `-c copy -f md5`: MD5 of stored packets, not decoded
