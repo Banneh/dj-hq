@@ -1,13 +1,38 @@
-/* Settings (group set). */
+/* Settings (group set): the page and its sections, every card, every dialog and toast it opens, the
+ * shortcut editor and the export and import of the setup. The states live in modules under
+ * scripts/screens/fixtures/set/, one per area; this file only puts them together.
+ *
+ * Almost every control of Settings saves at once, so a state never toggles one: it sets the view in the
+ * page (and gives it back in `leave`) or answers the call itself with a state route. Boots: `default`;
+ * `sc` (the desktop app's SoundCloud view is there, so the account and link cards are drawn); `access`
+ * (the access key card is drawn). */
 "use strict";
-const { settled, page } = require("../scenario-lib");
+const { settled } = require("../scenario-lib");
+const L = require("../fixtures/set/lib");
+
+/** the status the page's SoundCloud poll gets: signed in */
+const SC_IN = { available: true, signed_in: true, me: { id: 1, username: "djyou", avatar: "" }, can: { ok: true, likes: false }, captcha: false,
+  url: "https://soundcloud.com/discover", now: null, start: null };
+/** the sync status without the question "is this a different computer?": it comes from the host's name changing
+ *  while a long run goes on, and it would sit on top of every page of the frames that follow */
+const noNewComputer = { transform: (_req, res) => (res.json ? { ...res, json: { ...res.json, new_computer: false } } : res) };
+const withApp = (extra) => ({ transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), ...extra } }) });
+
+const modules = ["pages", "cards", "dialogs", "aiff", "shortcuts", "config"].map((m) => require("../fixtures/set/" + m));
+const BOOT_RANK = { sc: 1, access: 2 };   // states of one boot run together: a new boot is a new document
+const states = modules.flatMap((m) => m.states).map((s, i) => [s, i]).sort((a, b) => (BOOT_RANK[a[0].boot] || 0) - (BOOT_RANK[b[0].boot] || 0) || a[1] - b[1]).map((x) => x[0]);
+const missing = modules.flatMap((m) => m.missing || []);
 
 module.exports = {
   contract: 1,
   group: { id: "set", title: "Settings" },
+  boots: {
+    sc: { routes: { "GET /api/app": withApp({ sc: true }), "POST /api/sc/status": () => ({ json: SC_IN }), "POST /api/sc/*": () => ({ json: { ok: true } }) } },
+    access: { routes: { "GET /api/app": withApp({ access: { on: false } }) } },
+  },
+  routes: { "GET /api/sync/status": noNewComputer, "POST /api/sync/status": noNewComputer },
   setupDocument: settled,
-  states: [
-    page("SET-01a", "settings"),
-  ],
-  missing: [],
+  async setupRun(run) { L.setRun(run); },
+  states,
+  missing,
 };
