@@ -45,6 +45,9 @@ app.whenReady().then(async () => {
   const view = await wc.executeJavaScript(`({ cells: document.querySelectorAll('#view .vcell').length, langs: [...new Set([...document.querySelectorAll('#view .vcell .meta')].map(m => m.textContent.split(' · ')[1]))] })`);
   const ok = errors.length === 0 && offDisk.length === 0 && thumbs === frames && tiles === frames;
   console.log(JSON.stringify({ ok, consoleErrors: errors.length, offDisk: offDisk.length, tiles, thumbnails: thumbs, framesWithPictures: frames, stateView: view, review }));
-  fs.rmSync(tmp, { recursive: true, force: true });
+  win.destroy();
+  // Windows keeps the profile's files open until the process ends: a folder that cannot go yet stays
+  // in the temp folder rather than failing a check that held
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* left in the temp folder */ }
   app.exit(ok ? 0 : 1);
 }).catch((e) => { console.error(e); app.exit(1); });
