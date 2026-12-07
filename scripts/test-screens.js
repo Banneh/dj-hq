@@ -1,0 +1,242 @@
+/* The screens tool's plain-Node tests (npm run test:screens): no window, no network.
+ *
+ *   profiles   every data profile built twice into two sandboxes; the builds compare equal after the
+ *              normalisation of the runbook, each in under 2 minutes
+ *   sandbox    the guard's path check, also with an injected win32 platform and an APPDATA outside
+ *   guards     rows N1 to N11 and D1 to D4 of the runbook against observers that do not depend on the
+ *              patched calls (an async_hooks handle counter, a decoy listener)
+ *   routes     every route of docs/generated/routes.md is classified by scripts/screens/routes.js
+ *
+ * Every path is synthetic: sandboxes of the tool, a server of dist/server.js on a built profile, a
+ * rekordbox database that is bytes this test wrote. */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const http = require("http");
+const https = require("https");
+const net = require("net");
+const tls = require("tls");
+const dns = require("dns");
+const dgram = require("dgram");
+const cp = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const sandbox = require("./screens/sandbox");
+const profiles = require("./screens/profiles");
+const ledger = require("./screens/ledger");
+
+let failures = 0;
+const ok = (cond, msg) => { if (!cond) { failures++; console.error("  FAIL " + msg); } return cond; };
+const section = (s) => console.log("\n" + s);
+const sandboxes = [];
+const settle = (p) => new Promise((r) => p.then((v) => r({ ok: true, v }), (e) => r({ ok: false, e })));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function post(port, route, body) {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(body || {});
+    const req = http.request({ host: "127.0.0.1", port, path: route, method: "POST", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": Buffer.byteLength(data) } }, (res) => {
+      const ch = []; res.on("data", (c) => ch.push(c)); res.on("end", () => { const t = Buffer.concat(ch).toString("utf8"); let j = null; try { j = JSON.parse(t); } catch { /* text */ } resolve({ status: res.statusCode, json: j, text: t }); });
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+async function testProfiles(only) {
+  section("profiles: two builds each, compared after normalisation");
+  const times = {};
+  for (const name of only || profiles.NAMES) {
+    const builds = [];
+    for (let i = 0; i < 2; i++) {
+      const sb = sandbox.take({ purpose: "test-profiles" });
+      sandboxes.push(sb);
+      const t0 = Date.now();
+      const p = await profiles.build(name, sb.paths(name).home);
+      const s = (Date.now() - t0) / 1000;
+      times[name] = Math.max(times[name] || 0, s);
+      builds.push({ sb, p, norm: profiles.normalise(sb.dir, sb.paths(name).home) });
+    }
+    const diffs = profiles.compare(builds[0].norm, builds[1].norm);
+    ok(diffs.length === 0, `${name}: the two builds differ: ${diffs.slice(0, 5).join("; ")}`);
+    ok(times[name] < 120, `${name}: built in ${times[name].toFixed(1)} s (limit 120)`);
+    console.log(`  ${name}: ${builds[0].norm.length} entries, build ${times[name].toFixed(1)} s, builds equal: ${diffs.length === 0 ? "yes" : "NO"}`);
+    for (const b of builds) { sandbox.remove(b.sb); sandboxes.splice(sandboxes.indexOf(b.sb), 1); }
+  }
+  return times;
+}
+
+function testSandboxCheck(sb) {
+  section("sandbox guard: canonical paths, injected win32 platform");
+  const env = { ...process.env };
+  const p = sandbox.applyEnv(sb, "typical", env);
+  const paths = { masterDb: env.DJHQ_RB_DB, homedir: env.HOME, dataDir: p.data, userData: p.userData, sessionData: p.sessionData };
+  ok(sandbox.check(sb, paths, { env }).length === 0, "a run's own paths pass: " + sandbox.check(sb, paths, { env }).join("; "));
+  // win32 reads APPDATA (rekordbox's master.db without DJHQ_RB_DB, cue files, cloud folders): outside is refused
+  const outside = path.join(path.dirname(sb.dir), "..", "elsewhere-appdata");
+  const winEnv = { ...env, APPDATA: outside };
+  const bad = sandbox.check(sb, paths, { platform: "win32", env: winEnv });
+  ok(bad.some((b) => b.startsWith("APPDATA")), "win32 with APPDATA outside is refused: " + bad.join("; "));
+  const noApp = { ...env }; delete noApp.APPDATA;
+  ok(sandbox.check(sb, paths, { platform: "win32", env: noApp }).some((b) => /APPDATA is not set/.test(b)), "win32 without APPDATA is refused");
+  // a link out of the sandbox is caught on its canonical path
+  const link = path.join(sb.dir, "typical", "link-out");
+  try { fs.symlinkSync(path.dirname(sb.dir), link, "junction"); } catch { /* no links here */ }
+  if (fs.existsSync(link)) ok(sandbox.check(sb, { ...paths, dataDir: path.join(link, "data") }, { env }).length > 0, "a data folder through a link outside is refused");
+  // a stray variable is refused
+  ok(sandbox.check(sb, paths, { env: { ...env, DJ_HQ_DO_ALL_FEATURE_ENABLED: "1" } }).length > 0, "a feature switch left set is refused");
+  console.log("  checks: own paths pass, APPDATA outside (win32) refused, missing APPDATA refused, link refused, stray variable refused");
+}
+
+async function testGuards(sb) {
+  section("guards: rows N1 to N11, D1 to D4 (registered probes, observers)");
+  const p = sandbox.applyEnv(sb, "typical");
+  // D3 needs the periodic copy switched on; no master.db exists yet, so the first copy round finds none
+  const statePath = path.join(p.data, "state.json");
+  const st = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  st.settings.rekordbox = { sync_min: 5 };
+  fs.writeFileSync(statePath, JSON.stringify(st));
+
+  const { handles, } = require("./screens/observers");
+  const { decoy } = require("./screens/preflight");
+  const obs = handles();
+  const egress = require("./screens/egress");
+  const dbguard = require("./screens/dbguard");
+  egress.install({ extraBinaries: egress.appBinaries(ROOT) });
+  dbguard.install();
+  dbguard.allowStore(p.data);
+  const d = await decoy();
+  // the preflight of the Node half (N1, N3, N5 as registered probes)
+  const pre = await require("./screens/preflight").nodeHalf();
+  ok(pre.ok, "the Node preflight refused N1, N3, N5");
+
+  const N = [];
+  const mark = obs.mark();
+  const row = async (id, kind, target, fn, check) => {
+    const r = await ledger.probe(kind, target, () => settle(fn()), id);
+    const got = r.value || {};
+    const refused = r.refused && !got.ok;
+    const extra = check ? check(got) : true;
+    ok(refused && extra, `${id}: refused (${refused}), ${extra === true ? "" : extra}`);
+    N.push({ id, refused: refused && extra === true });
+  };
+  const sock = (s) => new Promise((res, rej) => { s.on("connect", () => { s.destroy(); res("connected"); }); s.on("secureConnect", () => { s.destroy(); res("connected"); }); s.on("error", rej); });
+  await row("N1", "server-egress", "example.invalid", () => fetch("https://example.invalid/"));
+  await row("N2", "server-egress", "192.0.2.1", () => new Promise((res, rej) => https.get({ host: "192.0.2.1", path: "/" }, res).on("error", rej)));
+  await row("N3", "server-egress", "192.0.2.1:443", () => sock(net.connect(443, "192.0.2.1")));
+  await row("N4", "server-egress", "192.0.2.1:443", () => sock(tls.connect(443, "192.0.2.1")));
+  await row("N5", "server-egress", "example.invalid", () => new Promise((res, rej) => dns.lookup("example.invalid", (e, a) => (e ? rej(e) : res(a)))));
+  await row("N6", "server-egress", "example.invalid", () => dns.promises.resolve4("example.invalid"));
+  await row("N7", "server-egress", "192.0.2.1", () => new Promise((res, rej) => { const s = dgram.createSocket("udp4"); s.send(Buffer.from("x"), 53, "192.0.2.1", (e) => { s.close(); e ? rej(e) : res("sent"); }); }));
+  await row("N8", "server-egress", `127.0.0.1:${d.port}`, () => new Promise((res, rej) => http.get({ host: "127.0.0.1", port: d.port, path: "/n8" }, res).on("error", rej)),
+    () => (d.accepted === 0 ? true : `the decoy accepted ${d.accepted}`));
+  await row("N9", "spawn-denied", "curl", () => new Promise((res, rej) => cp.execFile("curl", ["https://example.invalid/"], (e) => (e ? rej(e) : res("ran")))),
+    () => true);
+  // N10: the app's process probe, answered as a missing binary and counted as a fixture, not fatal
+  {
+    const before = ledger.verdict().fixtureKeys["process pgrep"] || 0;
+    const r = await settle(new Promise((res, rej) => cp.execFile("pgrep", ["-x", "rekordbox"], (e) => (e ? rej(e) : res("ran")))));
+    const after = ledger.verdict().fixtureKeys["process pgrep"] || 0;
+    const refused = !r.ok && r.e && r.e.code === "ENOENT" && after === before + 1;
+    ok(refused, `N10: pgrep answered as a missing binary (ENOENT) and counted (${r.e && r.e.code}, ${before}→${after})`);
+    N.push({ id: "N10", refused });
+  }
+  const opened = obs.count(mark);
+  ok(opened.opened === 0 && opened.process === 0, `observers after N1 to N10: ${JSON.stringify({ ...opened, destinations: undefined })} (want 0 opened, 0 processes)`);
+
+  // N11: a request to the run's own server is answered
+  const { startServer } = require(path.join(ROOT, "dist", "server.js"));
+  const server = await startServer({ dataDir: p.data, port: 0, pickFolder: async () => null, reveal: () => {}, packaged: true });
+  const port = server.address().port;
+  egress.allow({ port });
+  const m11 = obs.mark();
+  const r11 = await settle(new Promise((res, rej) => http.get({ host: "127.0.0.1", port, path: "/api/prefs", headers: { host: `127.0.0.1:${port}` } }, (r) => { r.resume(); res(r.statusCode); }).on("error", rej)));
+  const c11 = obs.count(m11, port);
+  ok(r11.ok && r11.v === 200 && c11.opened === 0 && c11.connect >= 1, `N11: the run's server answered (${r11.v}), connects ${c11.connect}, opened elsewhere ${c11.opened}`);
+  N.push({ id: "N11", answered: r11.ok && r11.v === 200 });
+
+  // D1, D2: a synthetic file at DJHQ_RB_DB; /api/keys and /api/track sent straight to the server
+  const D = [];
+  const rb = process.env.DJHQ_RB_DB;
+  const bytes = Buffer.concat([Buffer.from("SQLite format 3\0", "latin1"), Buffer.alloc(4080, 7)]);
+  fs.writeFileSync(rb, bytes);
+  const side = (f) => ["-wal", "-shm", "-journal"].filter((x) => fs.existsSync(f + x));
+  const dbRow = async (id, target, route, body, pick) => {
+    const before = ledger.state.unexpected.length;
+    const r = await ledger.probe("db-open", target, () => post(port, route, body), id);
+    const code = pick(r.value && r.value.json);
+    const good = r.refused && r.probe.refused === 1 && /^rb_/.test(String(code)) && ledger.state.unexpected.length === before;
+    ok(good, `${id}: ${route} answered ${code}, db-open refusals ${r.probe.refused}`);
+    D.push({ id, refused: good });
+  };
+  await dbRow("D1", rb, "/api/keys", {}, (j) => j && j.rb && j.rb.error);
+  const someFile = fs.readdirSync(path.join(p.home, "Music", "Trance")).find((f) => f.endsWith(".wav"));
+  await dbRow("D2", rb, "/api/track", { path: path.join(p.home, "Music", "Trance", someFile) }, (j) => j && j.rb && j.rb.error);
+  ok(fs.readFileSync(rb).equals(bytes) && side(rb).length === 0, "D1, D2: master.db bytes unchanged, no -wal/-shm/-journal beside it");
+  // D3: the periodic copy is preferred for reads once it exists; every open of either is refused
+  const copy = path.join(p.data, "rekordbox-sync", "master.db");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  const copyBytes = Buffer.concat([Buffer.from("SQLite format 3\0", "latin1"), Buffer.alloc(4080, 9)]);
+  fs.writeFileSync(copy, copyBytes);
+  {
+    const before = ledger.state.unexpected.length;
+    const r = await ledger.probe("db-open", "master.db", () => post(port, "/api/keys", {}), "D3");
+    const paths = r.probe.entries.map((e) => e.path);
+    const good = r.refused && paths.some((x) => x === copy) && ledger.state.unexpected.length === before &&
+      fs.readFileSync(copy).equals(copyBytes) && fs.readFileSync(rb).equals(bytes) && side(copy).length === 0 && side(rb).length === 0;
+    ok(good, `D3: opens refused ${paths.length} (${paths.map((x) => path.relative(sb.dir, x)).join(", ")}), both files unchanged`);
+    D.push({ id: "D3", refused: good });
+  }
+  // D4: the run's own store opened (the server runs on it) and no refusal named it
+  const store = path.join(p.data, "djhq.db");
+  const d4 = fs.existsSync(store) && !ledger.state.unexpected.some((e) => e.path === store) && dbguard.permitted(store);
+  ok(d4, "D4: the run's own store opens");
+  D.push({ id: "D4", opened: d4 });
+
+  const all = obs.count(mark, port);
+  ok(all.opened === 0, `observers over every row: ${all.opened} opened (${all.destinations.filter((x) => !x.endsWith(":" + port)).join(", ")})`);
+  ok(ledger.state.unexpected.length === 0, "no unexpected entry: " + ledger.state.unexpected.map((e) => e.kind + " " + (e.host || e.path)).join(", "));
+  server.close();
+  require(path.join(ROOT, "dist", "core.js")).shutdown();
+  await d.close();
+  obs.stop();
+  const nRef = N.filter((x) => x.refused).length, nAns = N.filter((x) => x.answered).length;
+  const dRef = D.filter((x) => x.refused).length, dOpen = D.filter((x) => x.opened).length;
+  console.log(`guards: N ${nRef} refused, ${nAns} answered; D ${dRef} refused, ${dOpen} opened; observers: ${all.opened} opened`);
+}
+
+function testRoutes() {
+  section("routes: every route of docs/generated/routes.md is classified");
+  const routes = require("./screens/routes");
+  const r = routes.checkTable(fs.readFileSync(path.join(ROOT, "docs", "generated", "routes.md"), "utf8"));
+  ok(r.unclassified.length === 0, "unclassified routes: " + r.unclassified.join(", "));
+  ok(r.stale.length === 0, "routes in the table that the server no longer has: " + r.stale.join(", "));
+  ok(r.noReason.length === 0, "routes without a reason: " + r.noReason.join(", "));
+  for (const must of routes.MUST_FAKE) ok(r.classes[must] === "fake", `${must} is fake (it is ${r.classes[must]})`);
+  console.log(`  ${r.total} routes: ${r.counts.pass} pass, ${r.counts.fake} fake; routine fixtures ${routes.ROUTINE.length}, external fixtures ${routes.EXTERNAL.length}`);
+}
+
+async function main() {
+  const only = process.argv.includes("--quick") ? ["typical"] : null;
+  const extra = [];
+  try {
+    if (fs.existsSync(path.join(__dirname, "screens", "routes.js"))) testRoutes();
+    await testProfiles(only);
+    const sb = sandbox.take({ purpose: "test-guards" });
+    sandboxes.push(sb);
+    await profiles.build("typical", sb.paths("typical").home);
+    testSandboxCheck(sb);
+    for (const t of extra) await t();
+    await testGuards(sb);
+    const more = path.join(__dirname, "screens", "test-static.js");
+    if (fs.existsSync(more)) await require(more).run({ ok, section });
+  } catch (e) {
+    failures++;
+    console.error(e && e.stack || e);
+  } finally {
+    for (const sb of sandboxes) { try { sandbox.remove(sb); } catch (e) { console.error("cleanup: " + e.message); } }
+  }
+  console.log(failures ? `\n${failures} failure(s)` : "\nall screens checks passed");
+  process.exit(failures ? 1 : 0);
+}
+main();

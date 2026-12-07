@@ -32,6 +32,7 @@
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
     "test:updater": "npm run build && node scripts/test-updater.js",
+    "test:screens": "npm run build && node scripts/test-screens.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js",
