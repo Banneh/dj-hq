@@ -6,6 +6,7 @@
  *               the string areas per language
  *   env.md      every DJHQ_* / DJ_HQ_* environment variable and where it is read
  *   scripts.md  every npm script, its command, whether CI runs it, and a note (NOTES below)
+ *   screens.md  the screens tool's states (scripts/screens/scenarios/) and its scan of web/
  *
  *   node scripts/gen-docs.js           write the files
  *   node scripts/gen-docs.js --check   write nothing; exit 1 when a file is missing or stale (CI)
@@ -275,11 +276,40 @@ function scripts(problems) {
   return md;
 }
 
+// ---------------- screens ----------------
+
+/** the screens tool's states (scripts/screens/scenarios/ only) and the completeness scan of web/ */
+function screens() {
+  const plan = require("./screens/plan");
+  const scanMod = require("./screens/scan");
+  const groups = plan.loadGroups({}).groups;
+  const txt = groups.find((g) => g.id === "txt");
+  const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
+  const t = c.totals;
+  let md = header("Screens: states and scan", "`scripts/screens/scenarios/` and a scan of `web/` (`scripts/screens/scan.js`)");
+  md += "What the screens tool captures (`npm run screens:ux`; runbook: `docs/runbooks/headless-testing.md`). One row per state;\n" +
+    "the frames are the state in each variant of its layers (`scripts/screens/plan.js`).\n\n";
+  const n = groups.reduce((a, g) => a + g.states.length, 0);
+  md += `## States (${n} in ${groups.length} groups)\n\n| Group | State | Kind | Profile | Layers | Covers |\n| --- | --- | --- | --- | --- | --- |\n`;
+  for (const g of groups) for (const s of g.states) md += `| ${g.id} | ${s.id} | ${s.kind} | ${s.profile || "typical"} | ${s.layers.join(", ")} | ${(s.covers || []).map((x) => "`" + cell(x) + "`").join(", ")} |\n`;
+  const miss = groups.flatMap((g) => g.missing.map((m) => ({ g: g.id, ...m })));
+  md += `\n## Missing (${miss.length})\n\n`;
+  if (miss.length) { md += "| Group | Id | What | Reason |\n| --- | --- | --- | --- |\n"; for (const m of miss) md += `| ${m.g} | ${m.id} | ${cell(m.what)} | ${cell(m.reason)} |\n`; }
+  else md += "None.\n";
+  md += `\n## Scan of web/\n\n${t.pages} pages, ${t.openers} openers, ${t.branches} branches, ${t.wrappers} wrappers with ${t.entryPoints} entry points: ` +
+    `${t.items} items; ${t.byState} named by a state, ${t.excluded} excluded, ${t.missing} missing, ${t.sheet} answered by a sheet, ${t.gaps} not named yet.\n\n`;
+  md += "| Item | Kind | File | Named by |\n| --- | --- | --- | --- |\n";
+  for (const r of c.rows) md += `| \`${cell(r.item)}\` | ${r.kind}${r.via ? " of `" + r.via + "`" : ""} | \`${r.file || ""}\` | ${r.how || "**not named**"} |\n`;
+  md += "\nWrappers and openers with parameters and two or more callers:\n\n| Opener | Wrapper | Callers | Why |\n| --- | --- | --- | --- |\n";
+  for (const o of c.wrapperCandidates) md += `| \`${o.name}\` | ${o.wrapper === undefined ? "**unmarked**" : o.wrapper ? "yes" : "no"} | ${o.callers.map((x) => "`" + x + "`").join(", ")} | ${cell(o.why || "")} |\n`;
+  return md;
+}
+
 // ---------------- main ----------------
 
 function main() {
   const problems = [];
-  const files = { "routes.md": routes(), "modules.md": modules(), "env.md": env(), "scripts.md": scripts(problems) };
+  const files = { "routes.md": routes(), "modules.md": modules(), "env.md": env(), "scripts.md": scripts(problems), "screens.md": screens() };
   let stale = 0;
   if (!CHECK) fs.mkdirSync(OUT, { recursive: true });
   for (const [name, text] of Object.entries(files)) {

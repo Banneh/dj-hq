@@ -134,6 +134,12 @@ async function capture(a, electron) {
     const fp = path.join(runDir, f.file);
     if (fs.existsSync(fp) && !manifest.frames.some((m) => m.id === f.id)) throw Object.assign(new Error(`${f.file} exists and is not this run's`), { exit: 3 });
   }
+  // the attribution render rides on the first planned variant of each state and language (core first)
+  const firstOf = new Set();
+  for (const f of frames) {
+    const k = `${f.group}/${f.state}/${f.lang}`;
+    if (f.layer !== "sheets" && !firstOf.has(k)) { firstOf.add(k); f.attribution = true; }
+  }
   console.log(`run: ${runDir}`);
   console.log(`planned: ${frames.length} frames, ${todo.length} to capture${done.size ? `, ${frames.length - todo.length} kept` : ""}`);
   const inv = { n: run.invocations.length + 1, selection: sel, fixtures: fixtures.length ? fixtures : undefined, start: new Date().toISOString() };
@@ -160,7 +166,7 @@ async function capture(a, electron) {
       env.TZ = "UTC";   // dates and times in the frames are the same on every machine
       const used = [...new Set(list.map((f) => f.group))];
       const cfg = { sandbox: sb.dir, profile, scale, outDir: runDir, commit: info.commit, invocation: inv.n, windows: Number(a.windows) || 4,
-        netLog: a.netlog || null, frames: list.map((f) => ({ ...f, attribution: false })),
+        netLog: a.netlog || null, frames: list.map((f) => ({ ...f, attribution: !!f.attribution })),
         groups: groups.filter((g) => used.includes(g.id)).map((g) => ({ file: g.file, kind: g.kind })) };
       const cfgFile = path.join(sb.dir, `worker-${profile}.json`);
       fs.writeFileSync(cfgFile, JSON.stringify(cfg));
@@ -194,7 +200,9 @@ async function capture(a, electron) {
       Object.assign(entry, { ok: ev.ok, assert: !!ev.assert, fatal: ev.fatal, checks: ev.checks, pixels: ev.pixels, requests: ev.requests,
         ...(main ? { size: main.size, sha256: main.sha256 } : {}), parts: (ev.files || []).filter((x) => x.part > 1), ...(ev.reason ? { reason: ev.reason } : {}),
         ...(ev.errors ? { errors: ev.errors } : {}), ...(ev.traffic ? { traffic: ev.traffic } : {}), ...(ev.volatile ? { volatile: ev.volatile } : {}),
-        ...(ev.metrics ? { metrics: ev.metrics } : {}) });
+        ...(ev.metrics ? { metrics: ev.metrics } : {}), ...(ev.uncomputed ? { uncomputed: ev.uncomputed } : {}), ...(ev.focus ? { focus: ev.focus } : {}),
+        ...(ev.strings ? { strings: ev.strings } : {}), ...(ev.sheet ? { sheet: ev.sheet } : {}), ...(ev.added ? { added: ev.added } : {}),
+        ...(ev.attribution ? { attribution: ev.attribution } : {}) });
     }
     byId.set(f.id, entry);
   }
@@ -217,7 +225,7 @@ async function capture(a, electron) {
   lint.failed = manifest.frames.filter((f) => !f.ok).map((f) => ({ id: f.id, fatal: f.fatal, reason: f.reason }));
   output.writeJson(path.join(runDir, "lint.json"), lint);
   const cov = require("./coverage");
-  output.writeJson(path.join(runDir, "coverage.json"), cov.compute({ groups, run, manifest, extra: null }));
+  output.writeJson(path.join(runDir, "coverage.json"), cov.compute({ groups, run, manifest, exclusions: require("./exclusions").list(), strings: true }));
   try { require("./index-page").buildRoot(runDir); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
 
   // the sample line: what this invocation captured

@@ -99,7 +99,7 @@ module.exports = {
         row("LC6", r.first === "app.nav.missing" && r.timer === true, r);
       },
       assert: pageThere },
-    { id: "LC-ID1", kind: "page", profile: "typical", layers: ["core", "focus"],
+    { id: "LC-ID1", kind: "page", profile: "typical", layers: ["core", "focus"], covers: ["zlife:item"],
       async enter(win) { await win.js(`go('missing'); return true;`); },
       assert: pageThere },
   ],

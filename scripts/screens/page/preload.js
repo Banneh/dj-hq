@@ -105,6 +105,15 @@ const CFG = ipcRenderer.sendSync("screens:config") || {};
     capture("exception", (e.error && e.error.stack) || e.message);
   });
   W.addEventListener("unhandledrejection", (e) => capture("rejection", (e.reason && e.reason.stack) || String(e.reason)));
+  // the dictionary's own report of a missing text ("i18n: missing pl app.x"): raw keys, English in Polish
+  const missing = [];
+  const cw = W.console.warn.bind(W.console);
+  W.console.warn = (...a) => {
+    const m = /^i18n: missing (en|pl) (\S+)/.exec(String(a[0]));
+    if (m) missing.push({ lang: m[1], key: m[2] });
+    cw(...a);
+  };
+  S.i18nMissing = () => missing.slice();
   function safeJson(x) { try { return JSON.stringify(x); } catch { return String(x); } }
   S.errors = (from = 0) => errors.slice(from);
   S.errorCount = () => errors.length;

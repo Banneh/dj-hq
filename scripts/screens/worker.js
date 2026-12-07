@@ -134,6 +134,7 @@ async function main(cfgPath) {
   // ---------------- windows ----------------
   const { RouteFilter } = require("./filter");
   const { Win } = require("./window");
+  const checks = require("./checks");
   const configs = new Map();
   ipcMain.on("screens:config", (e) => { e.returnValue = configs.get(e.sender.id) || {}; });
   const preload = path.join(__dirname, "page", "preload.js");
@@ -207,10 +208,10 @@ async function main(cfgPath) {
       win._current = { g, s, f };
       const need = discard || docKey !== (s.boot || "default") || s.fresh || (s.hold && s.hold.length) || win._variant !== f.variantKey;
       const rec = { type: "frame", id: f.id, group: f.group, state: f.state, layer: f.layer, ok: false, fatal: [], checks: {}, invocation: cfg.invocation };
-      let errFrom = 0;
+      let errFrom = 0, pickFrom = 0, seenText = null;
       try {
         if (need) { await openDocument(g, s, f); win._variant = f.variantKey; }
-        else { filter.setStateRoutes(s.routes); errFrom = await win.raw("window.__screens.errorCount()"); }
+        else { filter.setStateRoutes(s.routes); errFrom = await win.raw("window.__screens.errorCount()"); pickFrom = await win.raw("window.__screens.pickedCount()"); }
         if (s.enter) await watchdog(s.enter(win), 60000, `${s.id} enter`);
         await win.idle();
         const a = await watchdog(s.assert(win), 30000, `${s.id} assert`);
@@ -224,6 +225,19 @@ async function main(cfgPath) {
               return { x, y, width: Math.max(1, Math.min(innerWidth - x, Math.ceil(r.width))), height: Math.max(1, Math.min(innerHeight - y, Math.ceil(r.height))) }; })()`);
             if (!rect) throw new Error(`crop: nothing matches ${s.crop}`);
           }
+          // the focus layer: Tab through the page first (the frame then shows the focus ring)
+          if (f.layer === "focus") rec.focus = await checks.focus(win);
+          // findings, metrics, the visible text and the keys behind it
+          const c = await checks.collect(win, { rect, lang: f.lang });
+          Object.assign(rec.checks, c.findings);
+          rec.metrics = c.metrics;
+          if (c.uncomputed.length) rec.uncomputed = c.uncomputed;
+          rec.strings = await checks.strings(win, pickFrom, c.text);
+          const sheet = await win.raw(`[...document.querySelectorAll('[data-sheet-key]')].filter(e => e.getClientRects().length).map(e => e.getAttribute('data-sheet-key'))`);
+          if (sheet.length) rec.sheet = [...new Set(sheet)].sort();
+          const added = await win.raw(`window.__screens.adds().filter(a => !a.script.startsWith('/lang/')).map(a => ({ script: a.script, lang: a.lang, keys: a.keys }))`);
+          if (added.length) rec.added = added;
+          seenText = { text: c.text, layout: c.layout, rect };
           const shots = [];
           const img = rect ? await wc.capturePage(rect) : await wc.capturePage();
           shots.push({ suffix: "", img });
@@ -270,8 +284,46 @@ async function main(cfgPath) {
       rec.requests = filter.requests().length;
       rec.ok = rec.fatal.length === 0;
       if (s.volatile) rec.volatile = s.volatile;
+      // the attribution render: the same state once more, its texts marked with their keys, no picture
+      if (f.attribution && rec.ok && seenText) {
+        try { rec.attribution = await attribute(g, s, f, seenText); }
+        catch (e) { rec.attribution = { ok: false, reason: e && e.message || String(e) }; }
+        discard = true;
+        if (rec.attribution.ok) rec.strings.proven = rec.attribution.proven;
+        delete rec.attribution.proven;
+      }
       win._current = null;
       say(rec);
+    };
+
+    /** the attribution render (S10): marks of no width around each looked-up text; proven keys are
+     *  those whose marked text is drawn inside the captured rectangle, when the visible text and its
+     *  layout equal those of the capture render */
+    const attribute = async (g, s, f, seen) => {
+      const fa = { ...f, attribution: true };
+      win._current = { g, s, f: fa };
+      await openDocument(g, s, fa);
+      win._variant = null;
+      try {
+        if (s.enter) await watchdog(s.enter(win), 60000, `${s.id} enter (attribution)`);
+        await win.idle();
+        const a = await watchdog(s.assert(win), 30000, `${s.id} assert (attribution)`);
+        if (a !== true) return { ok: false, reason: "assert failed in the attribution render: " + a };
+        const c = await checks.collect(win, { rect: seen.rect, lang: f.lang, textOnly: true });
+        if (JSON.stringify(c.text) !== JSON.stringify(seen.text)) {
+          const i = c.text.findIndex((x, k) => x !== seen.text[k]);
+          return { ok: false, reason: `the visible text differs at ${i}: "${(seen.text[i] || "").slice(0, 60)}" / "${(c.text[i] || "").slice(0, 60)}"` };
+        }
+        if (JSON.stringify(c.layout) !== JSON.stringify(seen.layout)) {
+          const i = c.layout.findIndex((x, k) => JSON.stringify(x) !== JSON.stringify(seen.layout[k]));
+          return { ok: false, reason: `the layout differs at ${i}: ${JSON.stringify(seen.layout[i])} / ${JSON.stringify(c.layout[i])}` };
+        }
+        return { ok: true, proven: c.proven };
+      } finally {
+        try { if (s.leave) await watchdog(s.leave(win), 60000, `${s.id} leave (attribution)`); } catch { /* the document is discarded */ }
+        filter.settleHolds();
+        filter.setStateRoutes({});
+      }
     };
 
     for (;;) {

@@ -1,0 +1,46 @@
+/* Fixture group for npm run test:screens-ui: string coverage (rows K1 to K3), the clip finding, and the
+ * proof that attribution marks change neither the text nor its placement (a bidi text and a clipped
+ * label). The keys come from a served script (fixtures/zkeys/ui.js) loaded by the app's own host loader. */
+"use strict";
+const path = require("path");
+const here = (f) => path.join(__dirname, "zkeys", f);
+const body = (html) => `go('missing'); const b = document.getElementById('page-body'); b.innerHTML = ${html}; b.scrollTop = 0; return true;`;
+const there = (sel) => async (win) => (await win.js(`return !!document.querySelector(${JSON.stringify(sel)})`)) || `${sel} is not there`;
+
+module.exports = {
+  contract: 1,
+  group: { id: "zkeys", title: "String coverage fixtures" },
+  boots: {
+    default: {
+      routes: {
+        "GET /api/app": { transform: (_q, res) => ({ ...res, json: { ...(res.json || {}), addons: ["zkeys"] } }) },
+        "GET /addons/zkeys/ui.css": () => ({ text: "/* none */", type: "text/css" }),
+        "GET /addons/zkeys/ui.js": { file: here("ui.js"), type: "text/javascript; charset=utf-8" },
+      },
+    },
+  },
+  states: [
+    { id: "K1", kind: "page", profile: "typical", layers: ["core", "min"], covers: ["zk:same"],
+      async enter(win) {
+        await win.js(body("'<h2 id=\"zk1\">' + t('zk.same1') + '</h2>'"));
+        await win.js(`const gone = document.createElement('div'); gone.textContent = t('zk.same2'); document.body.appendChild(gone); gone.remove(); return true;`);
+      },
+      assert: there("#zk1") },
+    { id: "K2", kind: "page", profile: "typical", layers: ["core"], covers: ["zk:hidden"],
+      async enter(win) {
+        await win.js(body(`'<div id="zk2"><p style="position:absolute;left:-5000px">' + t('zk.off') + '</p><p><span title="' + esc(t('zk.title')) + '">x</span></p><p id="zkr">' + t('zk.replaced') + '</p><p>' + t('zk.ok') + '</p></div>'`));
+        await win.js(`document.getElementById('zkr').textContent = 'Other words'; return true;`);
+      },
+      assert: there("#zk2") },
+    { id: "K-bidi", kind: "page", profile: "typical", layers: ["core"], covers: ["zk:bidi"],
+      async enter(win) {
+        await win.js(body(`'<div id="zkb"><p dir="auto" style="font-size:18px">' + t('zk.bidi') + '</p>'
+          + '<div id="zkc" style="width:120px;white-space:nowrap;overflow:hidden;border:1px solid currentColor">' + t('zk.clip') + '</div></div>'`));
+      },
+      assert: there("#zkb") },
+    { id: "K3-fail", kind: "page", profile: "typical", layers: ["core"], covers: ["zk:fail"],
+      async enter(win) { await win.js(body("'<p>' + t('zk.ok') + '</p>'")); },
+      assert: async () => "this state's assert fails on purpose (row K3)" },
+  ],
+  missing: [],
+};

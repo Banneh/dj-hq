@@ -58,8 +58,33 @@ function compute({ groups, run, manifest, exclusions = [], strings = null, invFi
     outOfSelection: outOfSelection.sort(),
     missing: missing.map((m) => ({ id: m.id, group: m.group, kind: m.kind || null, layers: m.layers, covers: m.covers || [], what: m.what, reason: m.reason })),
     exclusions,
-    ...(strings ? { strings } : {}),
+    ...(strings ? { strings: stringCoverage(manifest, full && notCaptured.length === 0) } : {}),
   };
+}
+
+/** strings (S10): proven by an attribution render, shown on a sheet, only matched; shares for a full run */
+function stringCoverage(manifest, full) {
+  const reach = require("./reach").classify();
+  const scope = new Set(reach.inScope);
+  const proven = new Set(), sheet = new Set(), matched = new Set(), picked = new Set();
+  const failed = [];
+  for (const f of manifest.frames || []) {
+    if (!f.ok) continue;
+    for (const k of (f.strings && f.strings.proven) || []) proven.add(k);
+    for (const k of (f.strings && f.strings.matched) || []) matched.add(k);
+    for (const k of (f.strings && f.strings.picked) || []) picked.add(k);
+    for (const k of f.sheet || []) sheet.add(k);
+    if (f.attribution && !f.attribution.ok) failed.push({ frame: f.id, reason: f.attribution.reason });
+  }
+  const inS = (set) => [...set].filter((k) => scope.has(k));
+  const provenIn = inS(proven), sheetIn = inS(sheet);
+  const neither = reach.inScope.filter((k) => !proven.has(k) && !sheet.has(k));
+  const onlyMatched = inS(matched).filter((k) => !proven.has(k) && !sheet.has(k));
+  const out = { inScope: scope.size, proven: provenIn.length, sheet: sheetIn.length, picked: inS(picked).length, matchedOnly: onlyMatched.length,
+    neither: neither.length, attributionFailed: failed };
+  if (full) Object.assign(out, { shares: { proven: +(provenIn.length / scope.size).toFixed(4), sheet: +(sheetIn.length / scope.size).toFixed(4) },
+    lists: { neither, matchedOnly: onlyMatched } });
+  return out;
 }
 
 module.exports = { compute, planned };

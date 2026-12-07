@@ -180,6 +180,38 @@ module.exports = {
   `teardownWindow`, `teardownRun`, also after a failure.
 - The page sees a visible document (the window is hidden, the user's is not).
 
+### Checks and coverage
+
+- **Fatal** (the state fails, exit 1): `assert`, `console-error` (an uncaught exception, an unhandled
+  rejection, `console.error`), `network`, `server-egress`, `unrouted`, `spawn-denied`, `db-open`,
+  `blank` (a capture that did not paint: one colour, the window's own). **Findings** for the review,
+  never fatal (`scripts/screens/checks.js`): `clip`, `ellipsis-no-title`, `offscreen`,
+  `dialog-overflow`, `hscroll`, `overlap`, `small-target`, `contrast`, `raw-key`, `en-fallback`,
+  `window-open`; metrics per frame (track rows, primary buttons, the page head's share, the primary
+  button's place in a dialog); in the `focus` layer the Tab order, the focus ring and whether a dialog
+  keeps the focus. What cannot be computed reliably is listed as `uncomputed`.
+- **Scope of strings** (`scripts/screens/reach.js`): every key of each language is `feature-only`
+  (reachable only while `APP.do_all` is true; excluded), `shared` (a `doall.code.*` key whose code is
+  thrown outside `src/pipeline.ts`) or `app`. In scope: `app` and `shared`.
+- **Exclusions** (`scripts/screens/exclusions.js`), each with the owner's decision: what the feature
+  behind `DJ_HQ_DO_ALL_FEATURE_ENABLED` alone reaches (D5), native elements (D7). **Missing**: the
+  `missing` list of each scenario file, a defect list.
+- **Static completeness** (`scripts/screens/scan.js`, in `npm run test:screens` and
+  [screens.md](../generated/screens.md)): every page, opener, branch and wrapper entry point of
+  `web/` is named by a state's `covers`, an exclusion, a missing entry or, for a toast with a
+  `common.*` or bare `errText` text, a text sheet. `FATAL_GAPS` makes a gap fail the test.
+- **Run-time coverage** (`coverage.json`): an item is covered only by a frame whose `assert` held;
+  `scope` is the union of the recorded selections (`full` only for every state in `core`, both
+  languages, both modes); `complete` when every planned frame was captured. Strings: `picked` (looked
+  up), `matched` (its text is on screen; never coverage), `proven` (an attribution render shows it)
+  and `sheet` (a text sheet shows it). The attribution render repeats the state's first planned variant
+  per language with each produced text wrapped in marks of no width; a key is proven when its marked
+  text is drawn inside the captured rectangle and the render's visible text and its layout equal the
+  capture's; otherwise the state is listed as `attribution failed`.
+- **Text sheets** (group `txt`, layer `sheets`, `scripts/screens/scenarios/txt.js`): every in-scope
+  `err.*` text, the shared codes as `errText(e)` and `errText(e, 'doall')`, and the `common.*` toast
+  texts, each in a toast, a note and a task row, at 900×600, in both languages.
+
 ### Output
 
 A run folder is `<out>/<yyyymmdd>-<hhmmss>-<version>-<short sha>/`, made by an exclusive `mkdir`.
