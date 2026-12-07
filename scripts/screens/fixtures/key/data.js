@@ -1,0 +1,145 @@
+/* Track analysis (group key): the made-up answers its states give the page. Every number here is
+ * deterministic and every name generic: a made-up tempo and beat grid, a waveform of kicks and hats drawn
+ * from them, the keys a list shows beside its files, and what a rekordbox analysis of a file holds
+ * (cues, grid, phrases). Nothing here reads the sandbox: a state asks for what it needs by the file's
+ * length, which the list answer carries. */
+"use strict";
+
+const BPM = 128;
+const OFFSET_MS = 230;
+const BEAT_MS = 60000 / BPM;
+
+/** the length in seconds of every file the list showed, by path (read from the list's own answer) */
+const LENGTHS = Object.create(null);
+const lengthOf = (p) => LENGTHS[p] || 240;
+
+// ---------------- the list ----------------
+
+/** the key each file's tag holds (null: none), and the one rekordbox found; tags in Camelot, as the page writes them by default */
+const TAG_KEYS = ["8A", "5B", "11A", "2B", null, "10A", "7B", "1A", "12B", "6A", null, "3B"];
+const RB_KEYS = ["8A", "5B", "12A", "2B", "4A", "10A", "6B", "1A", "12B", "6A", "9B", "3A"];
+const RB_BPM = [128, 126, 124, 130, 122, 128, 132, 125, 127, 129, 123, 131];
+
+/** the answer of POST /api/keys with keys beside the files: `rb` true means rekordbox's analysis can be read */
+function listWithKeys(res, { rb = false, target = 0 } = {}) {
+  const j = res.json;
+  if (!j || !Array.isArray(j.files)) return res;
+  let files = j.files.map((f, i) => {
+    LENGTHS[f.path] = f.dur || LENGTHS[f.path] || 240;
+    const key = TAG_KEYS[i % TAG_KEYS.length];
+    const r = rb && i % 5 !== 4 ? { key: RB_KEYS[i % RB_KEYS.length], cam: RB_KEYS[i % RB_KEYS.length], bpm: RB_BPM[i % RB_BPM.length] } : null;
+    return { ...f, key, cam: key, rb: r, differ: !!key && !!r && key !== r.key };
+  });
+  if (target > files.length && files.length) {   // a collection longer than the list draws: the same files again
+    const base = files, copies = Math.ceil(target / base.length);
+    files = [];
+    for (let c = 0; c < copies; c++) for (const f of base) files.push(c === 0 ? f : { ...f, path: f.path + "#" + c, base: f.base, disp: f.disp });
+  }
+  return { ...res, json: { ...j, rb: rb ? { on: true, n: files.filter((f) => f.rb).length } : { on: false, error: "rb_db_missing" }, files } };
+}
+const emptyList = (res) => ({ ...res, json: { ...res.json, rb: { on: false, error: "rb_db_missing" }, files: [] } });
+
+// ---------------- the waveform ----------------
+
+/** the loudness profile of a made-up track along its length (0 to 1): intro, build, drop, break, drop, outro */
+function section(u) {
+  if (u < 0.1) return { low: 0.55, mid: 0.25, high: 0.2 };
+  if (u < 0.22) return { low: 0.55 + (u - 0.1) * 3, mid: 0.3 + (u - 0.1) * 3, high: 0.3 + (u - 0.1) * 4 };
+  if (u < 0.48) return { low: 1, mid: 0.8, high: 0.7 };
+  if (u < 0.6) return { low: 0.08, mid: 0.55, high: 0.35 };
+  if (u < 0.88) return { low: 1, mid: 0.85, high: 0.75 };
+  return { low: 0.5, mid: 0.3, high: 0.25 };
+}
+/** n bins of three bands (low, mid, high; one byte each, as the page reads them), a kick on every beat and a hat between */
+function waveBands(n, secPerBin, totalSec) {
+  const out = Buffer.alloc(n * 3);
+  const beat = 60 / BPM;
+  for (let i = 0; i < n; i++) {
+    const t = i * secPerBin;
+    const x = (t - OFFSET_MS / 1000) / beat;
+    const ph = x - Math.floor(x);
+    const s = section(Math.min(1, t / totalSec));
+    const kick = Math.exp(-ph * 7);
+    const hat = Math.exp(-(((ph + 0.5) % 1)) * 16);
+    const wob = 0.92 + 0.08 * Math.sin(i * 0.37);
+    const q = (v) => Math.max(0, Math.min(255, Math.round(255 * v)));
+    out[i * 3] = q(s.low * (0.3 + 0.7 * kick) * wob);
+    out[i * 3 + 1] = q(s.mid * (0.35 + 0.35 * kick + 0.3 * Math.abs(Math.sin(t * 5.1))) * wob);
+    out[i * 3 + 2] = q(s.high * (0.15 + 0.85 * hat) * wob);
+  }
+  return out.toString("base64");
+}
+/** POST /api/peaks: the file's real length and bin count, a made-up waveform, and the grid DJ HQ finds (or none) */
+const peaks = (auto) => ({ transform(_req, res) {
+  const j = res.json;
+  if (!j || !j.bands) return res;
+  return { ...res, json: { ...j, bands: waveBands(j.n, j.dur / j.n, j.dur), auto: auto ? { bpm: BPM, ms: OFFSET_MS } : null } };
+} });
+/** POST /api/peaks/fine: the same waveform, a value every half millisecond */
+const peaksFine = () => ({ transform(_req, res) {
+  const j = res.json;
+  if (!j || !j.bands) return res;
+  return { ...res, json: { ...j, bands: waveBands(j.n, j.step / 1000, (j.n * j.step) / 1000) } };
+} });
+
+// ---------------- what rekordbox holds for a file ----------------
+
+/** rekordbox's beat grid over `sec` seconds: one tempo, a beat every 60/BPM s, numbered 1 to 4 */
+function beats(sec) {
+  const n = Math.max(8, Math.floor((sec * 1000 - OFFSET_MS) / BEAT_MS));
+  return Array.from({ length: n }, (_, i) => ({ ms: Math.round((OFFSET_MS + i * BEAT_MS) * 10) / 10, n: (i % 4) + 1, bpm: BPM }));
+}
+/** the beat nearest a fraction of the track, as a time (no two the same: a later one moves on by a beat) */
+function cueTimes(sec, fractions) {
+  const total = Math.max(8, Math.floor((sec * 1000 - OFFSET_MS) / BEAT_MS)), used = new Set(), out = [];
+  for (const f of fractions) {
+    let b = Math.min(total - 1, Math.round(f * total));
+    while (used.has(b) && b < total - 1) b++;
+    used.add(b);
+    out.push(Math.round((OFFSET_MS + b * BEAT_MS) * 10) / 10);
+  }
+  return out;
+}
+const KC_DEF = ["#ff376f", "#45acdb", "#7dc13d", "#aa72ff", "#30d26e", "#e0641b", "#305aff", "#c3af04"];
+/** hot cues and memory cues as rekordbox keeps them: pads A to D, three memory cues, one a loop that turns on by itself */
+function cues(sec) {
+  const [a, b, c, d, m1, m2, m3, l0, l1] = cueTimes(sec, [0.1, 0.22, 0.5, 0.62, 0.05, 0.3, 0.7, 0.4, 0.405]);
+  const hot = (slot, ms, comment = "") => ({ kind: "hot", slot, ms, out: null, comment, color: KC_DEF[slot], rb_color: [255, slot + 1] });
+  return [
+    hot(0, a, "Build"), hot(1, b), hot(2, c, "Drop"), hot(3, d),
+    { kind: "memory", ms: m1, out: null, comment: "", rb_color: [-1, 0] },
+    { kind: "memory", ms: m2, out: null, comment: "Vocal in", rb_color: [-1, 0] },
+    { kind: "memory", ms: m3, out: null, comment: "", rb_color: [-1, 0] },
+    { kind: "memory", ms: l0, out: Math.max(l0 + 1, l1 > l0 ? l1 : l0 + 2 * BEAT_MS), comment: "", active: true, rb_color: [-1, 0] },
+  ].sort((x, y) => x.ms - y.ms);
+}
+/** rekordbox's phrase analysis of a made-up track: high mood, parts of 4 bars where the file is long enough */
+function phrases(sec) {
+  const total = Math.max(8, Math.floor((sec * 1000 - OFFSET_MS) / BEAT_MS));
+  const kinds = [1, 2, 3, 5, 3, 5, 6], at = [0, 0.1, 0.22, 0.34, 0.5, 0.7, 0.88];
+  const list = [];
+  let last = 0;
+  at.forEach((u, i) => {
+    let b = i === 0 ? 1 : 1 + Math.max(last, Math.round(u * total / 16) * 16);
+    if (i > 0 && b <= list[list.length - 1].beat) b = list[list.length - 1].beat + 4;
+    if (i > 0 && b >= total) return;
+    list.push({ beat: b, kind: kinds[i] });
+    last = b - 1;
+  });
+  return { mood: 1, end_beat: Math.max(list[list.length - 1].beat + 4, total + 1), list, editable: true, sha: "0".repeat(8) };
+}
+
+/** the answer of POST /api/track: what DJ HQ keeps (a draft of cues, a grid by hand) and what rekordbox has */
+function track(p, o = {}) {
+  const sec = lengthOf(p);
+  const rb = o.rb === "none" ? { in_rb: false, cues: [], grid: null }
+    : o.rb === "error" ? { in_rb: false, cues: [], grid: null, error: o.error || "rb_db_missing" }
+    : { in_rb: true, cues: cues(sec), grid: beats(sec), phrases: o.phrases === false ? null : phrases(sec) };
+  return { path: p, cues: o.draft ? o.draft(rb.cues || []) : null, grid: o.hand || null, rb };
+}
+
+/** the answer of POST /api/rekordbox (op status) of a computer that has rekordbox: a copy of its database every 15 minutes */
+const rbStatus = (sync) => ({ on: false, driver: true, db_found: true, running: false, pending: 0, renames: 0, backup: null, last: null,
+  sync: { min: 0, at: null, n: 0, error: null, copy: false, ...sync } });
+
+module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, rbStatus };
