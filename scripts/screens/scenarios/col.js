@@ -13,11 +13,9 @@ const { closeAll, clickJs, onPage, shows, both, until, settled } = require("../s
 
 /** the run of the worker this file runs in (setupRun): its api() reads the view for the state routes */
 let RUN = null;
-/** the held request of the state that is running (a state holds at most one) */
-let HOLD = null;
-/** names of the files a state "deleted" (hidden from the next read) and the candidates "found" for files */
-const DELETED = new Set();
-const FOUND = new Map();
+/** Windows of one worker run states at the same time, so nothing a state changes lives in this module:
+ *  what a state "deletes" or "finds" is a closure made in its `enter` (win.route), and a hold is read
+ *  back with win.held. */
 
 /** prepared SoundCloud results for the Find dialog, instead of a live search */
 const CANDIDATES = [
@@ -47,7 +45,7 @@ function dupGroups(files) {
 }
 
 /** a transform of the collection view; `o` is read at every call: { dups, pending, multi, noFolders } */
-const collectionView = (o = {}) => ({
+const collectionView = (o = {}, ctx = {}) => ({
   transform(_req, res) {
     const j = res && res.json;
     if (!j || j.error || !Array.isArray(j.files)) return res;
@@ -55,6 +53,7 @@ const collectionView = (o = {}) => ({
     if (o.noFolders) return { ...res, json: { ...out, roots: [], files: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0, dups: 0, dups_pending: 0, cloud_only: 0 } };
     const groups = o.dups ? dupGroups(out.files) : [];
     // what a state "found" or "deleted"
+    const DELETED = ctx.deleted || new Set(), FOUND = ctx.found || new Map();
     for (const f of out.files) { const c = FOUND.get(f.name); if (c) f.found = { id: c.id, url: c.url, title: c.title, user: c.user, dur: "8:12" }; }
     // a file in two or three playlists
     if (o.multi) out.files.filter(isUsed).slice(0, 4).forEach((f, k) => {
@@ -91,8 +90,6 @@ async function collection(win, { empty = false } = {}) {
 
 /** leave the page and the data as they were found: no overlay, no filter, no search, no edit, no toast */
 async function reset(win) {
-  DELETED.clear();
-  FOUND.clear();
   await closeAll(win);
   await win.js(`CSTATE = 'all'; CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
     clearTimeout(COLL_DUPS_T); go('all'); COLL = null; return true;`);
@@ -140,10 +137,11 @@ async function confirmDelete(win) {
 
 // ---------------------------------------------------------------- the delete routes
 
-/** the delete the app would make, answered without touching a file: the current view and a report */
-const deleteDone = async (req) => {
+/** the delete the app would make, answered without touching a file: the current view and a report;
+ *  the names go into `deleted`, which the state's read of the collection leaves out */
+const deleteDone = (deleted) => async (req) => {
   const names = (req.body && req.body.files) || [];
-  for (const n of names) DELETED.add(n);
+  for (const n of names) deleted.add(n);
   const v = await RUN.api("/api/rescan");
   v.delete_report = { done: names.length, undo: [{ key: "f:" + names[0], at: 1 }], errors: [], error_items: [] };
   return { json: v };
@@ -157,10 +155,10 @@ const deleteFails = async (req) => {
     error_items: [{ name, code: "delete_gone", vars: { name }, text: name + ": no longer in the collection" }] };
   return { json: v };
 };
-/** the match the user picked, answered with the current view */
-const foundOk = async (req) => {
+/** the match the user picked, answered with the current view; `found` is what the state's read shows next */
+const foundOk = (found) => async (req) => {
   const c = req.body && req.body.track;
-  if (c && req.body.file) FOUND.set(req.body.file, c);
+  if (c && req.body.file) found.set(req.body.file, c);
   return { json: await RUN.api("/api/rescan") };
 };
 
@@ -180,15 +178,15 @@ module.exports = {
     // ---- COL-01: scanning, error, no folders, empty
     { id: "COL-01a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
       async enter(win) {
-        HOLD = win.hold("POST /api/collection/view");
+        const hold = win.hold("POST /api/collection/view");
         await win.js(`COLL = null; if (PAGE === 'collection') go('all'); go('collection'); return true;`);
-        await HOLD.waitFor(1);
+        await hold.waitFor(1);
       },
       assert: both(onPage("collection"), pageIs("!COLL && document.querySelector('#page-body .empty .spin')", "the scanning note is not shown"),
         showsText("#page-body .empty", "t('coll.sub.scanning').replace('…', '')")),
       async leave(win) {
-        HOLD.releaseAll();
-        await win.waitFor("COLL && !COLL_BUSY");   // real time: the released request is answered by the server
+        win.held("POST /api/collection/view").releaseAll();
+        await win.waitFor("COLL && !COLL_BUSY", 60000);   // real time: the released request is answered by the server
         await win.idle();
         await reset(win);
       } },
@@ -295,16 +293,19 @@ module.exports = {
     { id: "COL-08e", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
       routes: { "POST /api/find": findWith(CANDIDATES) },
       async enter(win) {
-        HOLD = win.hold("POST /api/find");
+        const hold = win.hold("POST /api/find");
         await collection(win);
         await win.js(openFind);
-        await HOLD.waitFor(1);
+        await hold.waitFor(1);
       },
       assert: both(shows(".dialog .optlist .ex-wait .spin"), pageIs("document.querySelector('.dialog #fgo').disabled", "the search button is not busy")),
-      async leave(win) { HOLD.releaseAll(); await win.idle(); await reset(win); } },
+      async leave(win) { win.held("POST /api/find").releaseAll(); await win.idle(); await reset(win); } },
     { id: "COL-08f", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["openFind#matched"],
-      routes: { "POST /api/find": findWith(CANDIDATES), "POST /api/found": foundOk, "POST /api/collection/view": collectionView() },
+      routes: { "POST /api/find": findWith(CANDIDATES) },
       async enter(win) {
+        const found = new Map();
+        win.route("POST /api/found", foundOk(found));
+        win.route("POST /api/collection/view", collectionView({}, { found }));
         await collection(win);
         await win.js(openFind);
         await win.waitFor(".dialog .optlist .opt");
@@ -314,8 +315,9 @@ module.exports = {
       },
       assert: both(shows("#toast.show"), showsText("#toast.show", "t('extras.find.found')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")), leave: reset },
     { id: "COL-08g", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["openFind#matched"],
-      routes: { "POST /api/find": findWith(CANDIDATES_IN_PLAYLIST), "POST /api/found": foundOk },
+      routes: { "POST /api/find": findWith(CANDIDATES_IN_PLAYLIST) },
       async enter(win) {
+        win.route("POST /api/found", foundOk(new Map()));
         await collection(win);
         await win.js(openFind);
         await win.waitFor(".dialog .optlist .opt");
@@ -343,8 +345,10 @@ module.exports = {
       assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "t('coll.del.title', { n: I18N.num(coSpares().length) })"),
         pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length > 1 && document.querySelector('.dialog .co-del-list .fi')", "the list does not hold the copies with what stays")), leave: reset },
     { id: "COL-09c", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#done"],
-      routes: { "POST /api/collection/delete": deleteDone, "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
+        const deleted = new Set();
+        win.route("POST /api/collection/delete", deleteDone(deleted));
+        win.route("POST /api/collection/view", collectionView({ dups: true }, { deleted }));
         await collection(win);
         await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
         await win.click("#ph-actions .btn-danger");
