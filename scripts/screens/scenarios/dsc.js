@@ -1,16 +1,13 @@
-/* Discover (group dsc). The soundcloud.com view is native and needs a sign-in: the frames show the
- * app's bar over a stand-in, and /api/sc/* is answered here as a signed-in account. The boot `sc`
- * answers GET /api/app as the desktop app would (a SoundCloud view is there). */
+/* Discover and Your Likes (group dsc). The soundcloud.com view is native and needs a sign-in: the frames
+ * show the app's bar over a stand-in, and /api/sc/* is answered here as a signed-in account (a fake
+ * route, never the network). The boot `sc` answers GET /api/app as the desktop app would (a SoundCloud
+ * view is there); the default boot has no view, as the app run in a browser. */
 "use strict";
-const { closeAll, shows, both, settled } = require("../scenario-lib");
-const { art } = require("../profiles");
+const { closeAll, clickJs, shows, both, settled } = require("../scenario-lib");
+const D = require("../fixtures/dsc/data");
 
-/** a track from outside the sample playlist, and one of it */
-const OUTSIDE = { id: 900101, url: "https://soundcloud.com/rook-finch/velvet-hours", title: "Velvet Hours", user: "Rook & Finch", dur: 363, art: art("RF", 232) };
-const OWN = { id: 900003, url: "https://soundcloud.com/velour-static/sirens-over-lisbon-club-edit", title: "Sirens Over Lisbon (Club Edit)", user: "Velour Static", dur: 425, art: art("VS", 198) };
-const now = (t, inPl) => ({ playing: true, url: t.url, title: t.title, artist: t.user, in_playlist: inPl, liked: false, pos: 84, track: { ...t } });
-const status = (t, inPl) => ({ available: true, signed_in: true, me: { username: "djyou", avatar: "" }, can: { ok: true, likes: false }, captcha: false,
-  url: "https://soundcloud.com/discover", now: now(t, inPl), start: null });
+/** the state of a Likes list on the profile in use: the cases of a stress profile are picked from here */
+let CASES = {};
 
 /** the frame under the native view: a stand-in (the app takes the view away while a menu is open) */
 const STAND_IN = `const f = document.getElementById('dc-frame');
@@ -18,12 +15,77 @@ const STAND_IN = `const f = document.getElementById('dc-frame');
   return true;`;
 const press = (id) => `document.getElementById('${id}').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true;`;
 
-const discover = (t, inPl) => async (win) => {
-  win.route("POST /api/sc/status", () => ({ json: status(t, inPl) }));
-  await win.js(`go('discover'); return true;`);
+/** assert: a visible element matching `sel` holds the text a key makes in the page's language now
+ *  (`html`: th, the key holds markup; `vars`: its values) */
+const hasKey = (sel, key, { html = false, vars = {} } = {}) => async (win) => {
+  const r = await win.js(`const els = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(x => x.getClientRects().length);
+    if (!els.length) return { none: true };
+    let want;
+    if (${html}) { const d = document.createElement('div'); d.innerHTML = th(${JSON.stringify(key)}, ${JSON.stringify(vars)}); want = d.textContent; }
+    else want = t(${JSON.stringify(key)}, ${JSON.stringify(vars)});
+    const norm = s => String(s).replace(/\\s+/g, ' ').trim();
+    return { want, ok: els.some(e => norm(e.textContent).includes(norm(want))) };`);
+  if (r.none) return `${sel} is not on screen`;
+  return r.ok || `${sel} does not hold ${key} ("${r.want}")`;
+};
+/** assert: a value of the page's state */
+const pageIs = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
+
+/** back to a quiet page and a clock past every toast (2.6 s, 5 s for an error, 7 s with an action) */
+async function leave(win) {
+  await closeAll(win);
+  await win.tick(8000);
+  await win.js(`go('missing'); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; return true;`);
+  await win.idle();
+}
+
+/** Discover with the answer of the status route `st`: the page polls it on its ticker */
+const discover = (st) => async (win) => {
+  win.route("POST /api/sc/status", () => ({ json: st }));
+  // the status first: the page's head is drawn when the page opens, and a poll on Discover leaves it as it was
+  await win.js(`await dcPoll(); go('discover'); return true;`);
   await win.tick(3000);
   await win.js(STAND_IN);
 };
+const playing = (t, inPl, o) => D.status({ now: D.now(t, inPl), ...o });
+const SC_ON = ["core", "min", "large"];
+
+/** Settings, the account card: scroll to its Sign out button and press it */
+async function signOutClick(win) {
+  await win.js(`const b = document.querySelector('button[onclick="scSignOut()"]'); if (!b) throw new Error('no sign-out button'); b.scrollIntoView({ block: 'center' }); return true;`);
+  await win.js(clickJs('button[onclick="scSignOut()"]') + "; return true;");
+}
+
+/** Likes: the account of `st`, the answer of the likes route (a function of the page's rows), then the page */
+const HOLDS = new WeakMap();
+async function likesRows(win) {
+  return win.js(`const ids = new Set(${JSON.stringify(Object.entries(CASES).filter(([k]) => /^(links:|art:|name:|track:)/.test(k)).flatMap(([, v]) => v).filter((v) => typeof v === "number" || /^\d+$/.test(String(v))).map(String))});
+    return { playlist: DATA.playlist, rows: DATA.tracks.filter((r, i) => i < 150 || ids.has(String(r.id))).map(r => ({ id: r.id, title: r.title, artist: r.artist, user: r.user, dur: r.dur,
+      url: r.url, art: r.art, links: r.links, have: r.have, na: r.na, path: r.path, file_disp: r.file_disp, lossy: r.lossy, score: r.score })), ids: [...ids] };`);
+}
+const likesOf = (mode) => async (win) => {
+  const p = await likesRows(win);
+  return D.likesAnswer({ rows: p.rows, playlist: p.playlist, extraIds: p.ids.slice(0, 8), mode });
+};
+/** open Your Likes as the account of `st`; the likes route answers `answer` (a value, or a function of the win
+ *  that makes one), or `handler`; `hold` keeps the request pending */
+async function openLikes(win, { st = D.status(), answer, handler, hold = false }) {
+  win.route("POST /api/sc/status", () => ({ json: st }));
+  const res = typeof answer === "function" ? await answer(win) : answer;
+  if (hold) HOLDS.set(win, win.hold("POST /api/sc/likes"));
+  else win.route("POST /api/sc/likes", handler || (() => ({ json: res })));
+  await win.js(`await dcPoll(); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; go('likes'); return true;`);
+  if (hold) await HOLDS.get(win).waitFor(1);
+}
+const likesList = (extra = {}) => async (win) => {
+  await openLikes(win, { answer: likesOf(extra.mode || "mixed") });
+  await win.idle();
+  if (extra.chip) { await win.js(clickJs(`.chips .chip:nth-child(${extra.chip})`) + " return true;"); await win.idle(); }
+};
+const rowsShown = (n) => pageIs(`PAGE === 'likes' && document.querySelectorAll('#page-body .lk-tr:not(.thead)').length ${n}`, "the Likes list has no rows");
+
+/** the stress layers for a state that shows tracks */
+const TRACKS = ["core", "min", "large", "stress", "stress-min"];
 
 module.exports = {
   contract: 1,
@@ -32,21 +94,145 @@ module.exports = {
     sc: {
       routes: {
         "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), sc: true } }) },
-        "POST /api/sc/status": () => ({ json: { available: true, signed_in: true, me: { username: "djyou", avatar: "" }, can: { ok: true, likes: false }, captcha: false, url: "https://soundcloud.com/discover", now: null, start: null } }),
+        "POST /api/sc/status": () => ({ json: D.status() }),
         "POST /api/sc/*": () => ({ json: { ok: true } }),
       },
     },
   },
+  // leaving Discover tells the native side to hide its view, with or without one (the default boot has none)
+  routes: { "POST /api/sc/hide": () => ({ json: { ok: true } }) },
   setupDocument: settled,
+  async setupRun(run) { CASES = (run.sandbox && run.sandbox.cases) || {}; },
   states: [
-    { id: "DSC-03a", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["page:discover", "dcRenderBar"],
-      enter: discover(OUTSIDE, false), assert: shows("#dc-bar", "Velvet Hours"), leave: closeAll },
-    { id: "DSC-04a", kind: "menu", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["dcMore"],
-      async enter(win) { await discover(OWN, true)(win); await win.js(press("dc-more")); await win.js(STAND_IN); },
-      assert: both(shows("#dc-bar", "Sirens Over Lisbon"), shows(".menu")), leave: closeAll },
+    // ---- no SoundCloud view (the app run without the desktop shell)
+    { id: "DSC-01a", kind: "page", profile: "typical", layers: SC_ON, covers: [],
+      async enter(win) { await win.js(`go('discover'); return true;`); },
+      assert: both(pageIs(`PAGE === 'discover' && !APP.sc`, "the page has a view"), hasKey("#page-body", "discover.noApp.title", { html: true })), leave },
+    { id: "LIK-01a", kind: "page", profile: "typical", layers: SC_ON, covers: ["page:likes"],
+      async enter(win) { await win.js(`go('likes'); return true;`); },
+      assert: both(pageIs(`PAGE === 'likes' && !APP.sc`, "the page has a view"), hasKey("#page-body", "likes.empty.appTitle", { html: true })), leave },
+
+    // ---- the Discover bar
+    { id: "DSC-02a", kind: "page", profile: "typical", layers: [...SC_ON, "plain-titlebar"], boot: "sc", covers: [],
+      enter: discover(D.signedOut()),
+      assert: both(hasKey("#dc-bar", "discover.bar.nothing"), hasKey("#dc-bar", "discover.bar.signIn")), leave },
+    { id: "DSC-02b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(D.status()),
+      assert: both(hasKey("#dc-bar", "discover.bar.nothing"), pageIs(`SC.signed_in && !SC.now && !document.querySelector('#dc-bar .btn-primary')`, "the bar offers a sign-in or a track")), leave },
+    { id: "DSC-03a", kind: "page", profile: "typical", layers: [...SC_ON, "palettes", "focus", "plain-titlebar"], boot: "sc", covers: ["page:discover", "dcRenderBar"],
+      enter: discover(playing(D.OUTSIDE, false)),
+      assert: both(shows("#dc-bar", "Velvet Hours"), hasKey("#dc-bar .btn-primary", "discover.bar.addPlaylist")), leave },
+    { id: "DSC-03b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(playing(D.OUTSIDE, false, { can: { ok: true, likes: true } })),
+      assert: both(shows("#dc-bar", "Velvet Hours"), hasKey("#dc-bar .btn-primary", "discover.bar.addLikes")), leave },
+    { id: "DSC-04a", kind: "menu", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["dcMore"],
+      async enter(win) { await discover(playing(D.OWN, true))(win); await win.js(press("dc-more")); await win.js(STAND_IN); },
+      assert: both(shows("#dc-bar", "Sirens Over Lisbon"), hasKey(".menu", "discover.bar.removeHintPlaylist")), leave },
     { id: "DSC-05a", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["dcKeysPop"],
-      async enter(win) { await discover(OUTSIDE, false)(win); await win.js(press("dc-keys")); },
-      assert: shows(".menu, .popover, .pop"), leave: closeAll },
+      async enter(win) { await discover(playing(D.OUTSIDE, false))(win); await win.js(press("dc-keys")); },
+      assert: both(shows(".menu, .popover, .pop"), hasKey(".dc-keys-pop", "discover.bar.keysTitle")), leave },
+    { id: "DSC-06a", kind: "page", profile: "typical", layers: [...SC_ON, "palettes"], boot: "sc", covers: [],
+      enter: discover(playing(D.OUTSIDE, false, { captcha: true })),
+      assert: hasKey("#dc-bar .dc-note", "discover.bar.captcha", { html: true }), leave },
+    { id: "DSC-06b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(playing(D.OUTSIDE, false, { can: { ok: false, why_code: "can_not_owner", why_vars: { owner: "Nova Pulse" }, likes: false } })),
+      assert: both(pageIs(`SC.can && !SC.can.ok`, "the account can add"), async (win) => (await win.js(`const n = document.querySelector('#dc-bar .dc-note'); return !!n && n.textContent.includes(scCanWhy()) && scCanWhy().length > 0`)) || "the note does not give the reason"), leave },
+    { id: "DSC-06c", kind: "page", profile: "typical", layers: [...TRACKS], boot: "sc", covers: [],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: playing(D.OUTSIDE, false, { captcha: true }) }));
+        await win.js(`go('missing'); await dcPoll(); render(); return true;`);
+      },
+      assert: both(pageIs(`PAGE === 'missing'`, "not on a playlist page"), hasKey("#sc-captcha", "discover.captcha.note", { html: true })), leave },
+
+    // ---- the page's toast (it shows in the bar: a toast cannot be seen under the native view)
+    { id: "DSC-08a", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await discover(playing(D.OUTSIDE, false))(win);
+        const view = await win.js(`return DATA`);
+        win.route("POST /api/sc/add", () => ({ json: { ...view, sc_result: { title: "Velvet Hours" } } }));
+        await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
+        await win.idle();
+        await win.js(STAND_IN);
+      },
+      assert: hasKey("#dc-bar .dc-msgline", "discover.toast.added", { vars: { title: "Velvet Hours" } }), leave },
+    { id: "DSC-08b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await discover(playing(D.OUTSIDE, false))(win);
+        win.route("POST /api/sc/add", () => ({ status: 400, json: { error: "sc_partial_playlist", code: "sc_partial_playlist", vars: { n: 40, seen: 12 } } }));
+        await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
+        await win.idle();
+        await win.js(STAND_IN);
+      },
+      assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline")), leave },
+
+    // ---- signing out (Settings, the account card)
+    { id: "DSC-07a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["scSignOut#uiConfirm"],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        await signOutClick(win);
+      },
+      assert: both(shows(".dialog"), hasKey(".dialog", "discover.signOut.title")), leave },
+    { id: "DSC-07b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["scSignOut#signedOut"],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        win.route("POST /api/sc/signout", () => ({ json: { ok: true } }));
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        await signOutClick(win);
+        await win.waitFor(".dialog [data-a=ok]");
+        await win.js(clickJs(".dialog [data-a=ok]") + "; return true;");
+        await win.idle();
+        await win.tick(300);   // the dialog's own close (180 ms) runs on the page clock
+      },
+      assert: both(pageIs(`!SC.signed_in`, "still signed in"), hasKey("#toast.show", "discover.toast.signedOut")), leave },
+    { id: "DSC-07c", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["scSignOut#signOutFailed"],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        // the native side does not answer: the request fails, as it does when the view is gone
+        const h = win.hold("POST /api/sc/signout");
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        await signOutClick(win);
+        await win.waitFor(".dialog [data-a=ok]");
+        await win.js(clickJs(".dialog [data-a=ok]") + "; return true;");
+        await h.waitFor(1);
+        h.fail();
+        await win.idle();
+        await win.tick(300);   // the dialog's own close (180 ms) runs on the page clock
+      },
+      assert: both(pageIs(`SC.signed_in`, "signed out although the call failed"), shows("#toast.show.err")), leave },
+
+    // ---- Your Likes
+    { id: "LIK-01b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) { await openLikes(win, { st: D.signedOut(), answer: { signed_in: false } }); await win.idle(); },
+      assert: both(pageIs(`PAGE === 'likes' && !SC.signed_in`, "signed in"), hasKey("#page-body", "likes.empty.signInTitle", { html: true })), leave },
+    { id: "LIK-01c", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) { await openLikes(win, { hold: true }); await win.idle(); },
+      assert: both(pageIs(`PAGE === 'likes' && LK_BUSY && !LIKES`, "the likes are not being read"), hasKey("#page-body", "likes.sub.reading", { html: true })),
+      async leave(win) { const h = HOLDS.get(win); if (h) await h.releaseAll({ json: D.EMPTY_LIKES }); await win.idle(); await leave(win); } },
+    { id: "LIK-01d", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) {
+        await openLikes(win, { handler: () => ({ status: 502, json: { error: "sc_status", code: "sc_status", vars: { status: 502, where: "likes" } } }) });
+        await win.idle();
+      },
+      assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.error`, "no error was read"), hasKey("#page-body", "likes.sub.failed", { html: true })), leave },
+    { id: "LIK-01e", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) { await openLikes(win, { answer: D.EMPTY_LIKES }); await win.idle(); },
+      assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.tracks && !LIKES.tracks.length`, "the account has likes"), hasKey("#page-body", "likes.empty.noneTitle", { html: true })), leave },
+    { id: "LIK-01f", kind: "page", profile: "typical", layers: [...TRACKS, "palettes", "plain-titlebar"], boot: "sc", covers: [],
+      enter: likesList(),
+      assert: both(rowsShown("> 3"), pageIs(`LKFILTER === 'missing' && document.querySelector('#page-body .lk-miss')`, "the missing filter shows no missing track")), leave },
+    { id: "LIK-01g", kind: "page", profile: "typical", layers: TRACKS, boot: "sc", covers: [],
+      enter: likesList({ chip: 4 }),
+      assert: both(rowsShown("> 6"), pageIs(`LKFILTER === 'all' && document.querySelector('#page-body .pill-have')`, "no row that is in a library")), leave },
+    { id: "LIK-01h", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: likesList({ mode: "noneHave", chip: 2 }),
+      assert: both(pageIs(`PAGE === 'likes' && LKFILTER === 'have' && LIKES.tracks.length`, "the filter is not Have"), rowsShown("=== 0"), hasKey("#page-body", "tags.empty.noTracks", { html: true })), leave },
+    { id: "LIK-01i", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: likesList({ mode: "allHave" }),
+      assert: both(pageIs(`PAGE === 'likes' && LKFILTER === 'missing' && LIKES.tracks.length && !LIKES.missing`, "a like is missing"), rowsShown("=== 0"), hasKey("#page-body", "likes.empty.allTitle", { html: true })), leave },
   ],
   missing: [],
 };
