@@ -188,7 +188,8 @@ module.exports = {
         showsText("#page-body .empty", "t('coll.sub.scanning').replace('…', '')")),
       async leave(win) {
         HOLD.releaseAll();
-        await until(win, "COLL && !COLL_BUSY");
+        await win.waitFor("COLL && !COLL_BUSY");   // real time: the released request is answered by the server
+        await win.idle();
         await reset(win);
       } },
     { id: "COL-01b", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar"], covers: [],
