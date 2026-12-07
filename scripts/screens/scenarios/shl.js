@@ -1,51 +1,66 @@
-/* Sidebar, header and shared parts (group shl). */
+/* Sidebar, header and shared parts (group shl). The states live in scripts/screens/fixtures/shl/:
+ *   sidebar.js  the playlist card, the status line, the two menus, the update card   (SHL-01 to SHL-06)
+ *   panels.js   Tasks, the guide, search, the player, the toasts                     (SHL-07 to SHL-11)
+ *   notes.js    the data notes above a page, "Folder is gone"                        (SHL-12, SHL-13)
+ *   dialogs.js  What's new, history, confirmations, rename, the tag menu             (SHL-14 to SHL-18)
+ * Nothing here writes: the writes a page makes by itself (preferences) are answered here, the ones a state
+ * triggers (undo, remove, rename) by the state. Two boots: `sc` (the desktop app with a SoundCloud view,
+ * which adds Discover and Likes to the sidebar) and `news` (the last seen version is the one before). */
 "use strict";
-const { closeAll, onPage, shows, both, settled } = require("../scenario-lib");
+const { closeAll, settled } = require("../scenario-lib");
+const sidebar = require("../fixtures/shl/sidebar");
+const panels = require("../fixtures/shl/panels");
+const notes = require("../fixtures/shl/notes");
+const dialogs = require("../fixtures/shl/dialogs");
+const { CM } = require("../fixtures/shl/lib");
 
-/** the Tasks panel with a Download all opened into its tracks and a Bandcamp run */
-const TASKS = `
-  QUEUE = []; Q_OPEN.clear();
-  const now = Date.now();
-  QUEUE.push({ id: 9001, label: tn('playlist.missing.dlAllTask', 4), status: 'running', started: now - 40000, done: 3, total: 4, msg: '', items: [
-    { id: 9011, label: 'Nova Pulse - Daybreak', status: 'done', msg: 'Nova Pulse - Daybreak.wav', dl: { url: 'https://www.dropbox.com/s/sample/daybreak.wav?dl=0', id: '', name: 'Nova Pulse - Daybreak' } },
-    { id: 9012, label: 'Perihelion - Wavelength', status: 'failed', msg: t('app.queue.noFileBulk'), dl: { url: 'https://www.dropbox.com/s/sample/wavelength.wav?dl=0', id: '', name: 'Perihelion - Wavelength' } },
-    { id: 9013, label: 'Marrow & Vane - Cold Fusion', status: 'done', msg: 'Marrow & Vane - Cold Fusion.wav', dl: { url: 'https://www.dropbox.com/s/sample/cold-fusion.wav?dl=0', id: '', name: 'Marrow & Vane - Cold Fusion' } },
-    { id: 9014, label: 'Oriel - Tidal (Original Mix)', status: 'running', msg: '', dl: { url: 'https://www.dropbox.com/s/sample/tidal.wav?dl=0', id: '', name: 'Oriel - Tidal (Original Mix)' } } ] });
-  QUEUE.push({ id: 9002, label: t('app.queue.bandcamp'), status: 'done', started: now - 600000, ended: now - 540000, done: 3, total: 3, msg: tn('app.queue.bandcampFound', 1), items: [
-    { label: 'Faye Idris - Paper Lanterns', status: 'miss', msg: t('tags.link.notFound') },
-    { label: 'Kessler & Monroe - Half Light', status: 'done', msg: 'Half Light (Original Mix)' },
-    { label: 'Solenne - Afterglow (Dub)', status: 'miss', msg: t('tags.link.notFound') } ] });
-  QUEUE.push({ id: 9003, label: t('app.queue.tags', { lib: qLib() }), status: 'done', started: now - 900000, ended: now - 880000, done: 0, total: 0, msg: '' });
-  Q_OPEN.add(9001);
-  qToggle(document.getElementById('btn-queue'));
-  return true;`;
+/** the version before the running one: the dialog after an update lists the running one only */
+function lastSeen() {
+  const [a, b, c] = require("../../../package.json").version.split(".").map((n) => parseInt(n, 10) || 0);
+  return c > 0 ? `${a}.${b}.${c - 1}` : b > 0 ? `${a}.${b - 1}.0` : `${a - 1}.0.0`;
+}
+
+/** the account of the Discover view, signed in, with nothing playing */
+const SC_IDLE = { available: true, signed_in: true, me: { username: "djyou", avatar: "" }, can: { ok: true, likes: false }, captcha: false, url: "https://soundcloud.com/discover", now: null, start: null };
 
 module.exports = {
   contract: 1,
   group: { id: "shl", title: "Sidebar, header, shared parts" },
-  setupDocument: settled,
-  states: [
-    { id: "SHL-01a", kind: "part", profile: "typical", layers: ["core", "min", "control"], covers: ["renderSidebar"], crop: ".sidebar",
-      async enter(win) { await win.js(`go('missing'); return true;`); },
-      assert: both(onPage("missing"), shows(".sidebar #nav")), leave: closeAll },
-    { id: "SHL-07a", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["qToggle"],
-      async enter(win) { await win.js(`go('missing'); ${TASKS}`); },
-      assert: shows(".qpanel"),
-      async leave(win) { await closeAll(win); await win.js(`QUEUE = []; Q_OPEN.clear(); return true;`); } },
-    { id: "SHL-08a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openGuide"],
-      async enter(win) { await win.js(`go('missing'); openGuide(); return true;`); await win.tick(500); },
-      assert: shows(".guide-head"),
-      async leave(win) { await win.js(`if (typeof closeGuide === 'function') closeGuide(true); return true;`); await closeAll(win); } },
-    { id: "SHL-10a", kind: "part", profile: "typical", layers: ["core", "min"], covers: ["playFile"], crop: "#player",
-      volatile: "the playback position comes from the audio element, which runs on real time",
-      async enter(win) {
-        await win.js(`go('have'); const t = DATA.tracks.find(x => x.file && x.path && !x.lossy); playFile(t.path, t.title, t.artist); return true;`);
-        await win.waitFor("#player:not([hidden])");
-        // paused at once: the bar stops moving, so the page can be idle (the position stays volatile)
-        await win.js(`if (PLAYER.audio) { PLAYER.audio.pause(); PLAYER.audio.currentTime = 0; } return true;`);
+  boots: {
+    sc: {
+      routes: {
+        "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), sc: true } }) },
+        "POST /api/sc/status": () => ({ json: SC_IDLE }),
+        "POST /api/sc/likes": () => ({ json: { tracks: [], total: 0, have: 0, missing: 0 } }),
+        "POST /api/sc/*": () => ({ json: { ok: true } }),
       },
-      assert: shows("#player"),
-      async leave(win) { await win.js(`if (typeof stopPlayer === 'function') stopPlayer(); return true;`); await closeAll(win); } },
+    },
+    news: {
+      routes: { "GET /api/prefs": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), newsSeen: lastSeen() } }) } },
+    },
+  },
+  // the page saves a preference now and then (the version whose news was seen, a dismissed update): never to the sandbox
+  routes: { "POST /api/prefs": () => ({ json: {} }) },
+  async setupDocument(win) {
+    await settled(win);
+    // on the broken data the dialog of a folder that is gone opens by itself on the first document: the states ask for it themselves
+    if (win.profile === "broken") await closeAll(win);
+  },
+  states: [
+    ...sidebar.states,
+    ...panels.states,
+    ...notes.states,
+    ...dialogs.states,
+    ...notes.brokenStates,
+    ...panels.scStates,
+    // the list after an update (SHL-14c): a boot whose preferences say an older version was seen last; the dialog opens by itself
+    { id: "SHL-14c", kind: "dialog", profile: "typical", layers: CM, covers: ["maybeShowNews"], boot: "news",
+      async enter(win) { await win.waitFor(".overlay .dialog .nw"); },
+      async assert(win) {
+        const r = await win.js(`const h = document.querySelector('.overlay .dialog .dlg-head'); return { title: h && h.textContent, want: t('news.titleAfter', { version: APP.version }), n: document.querySelectorAll('.overlay .dialog .nw-ver').length };`);
+        return (r.title && r.title.includes(r.want) && r.n > 0) || `the list after the update is not open (${JSON.stringify(r)})`;
+      },
+      async leave(win) { await closeAll(win); } },
   ],
   missing: [],
 };
