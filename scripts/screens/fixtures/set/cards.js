@@ -1,0 +1,80 @@
+/* The cards of Settings, each as a `part` over the card: rekordbox (SET-04), the SoundCloud account
+ * (SET-05), file conversion (SET-06), the shortcuts card (SET-07), the access key card (SET-08) and the
+ * other cards (SET-09). A state sets the view in the page for the card it shows and gives it back. */
+"use strict";
+const L = require("./lib");
+const { CLOCK } = require("../../profiles");
+
+const clock = () => CLOCK[L.run().profile] || CLOCK.typical;
+/** the app's `GET /api/app` with more fields */
+const withApp = (extra) => ({ transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), ...extra } }) });
+
+/** a card state: `has` finds the card; `prep` is page code; `check` and `text` are for the assert */
+const card = (id, find, { has, text, prep = "", routes, boot, layers = ["core", "min"] } = {}) => ({
+  id, kind: "part", profile: "typical", layers, covers: [], crop: "[data-shot]", ...(boot ? { boot } : {}),
+  enter: L.cardEnter(find, { prep, routes }),
+  assert: L.cardIs(has, text), leave: L.cardEnd,
+});
+
+// ---- SET-04: rekordbox ----
+const RBX = { title: "settings.rbx.title" };
+const rbxCard = (id, status, o) => card(id, RBX, { routes: { "POST /api/rekordbox": (req) => L.rbxRoute(typeof status === "function" ? status() : status)(req) }, ...o });
+const at = () => clock() - 2 * 60 * 1000;
+
+// ---- SET-08: the access key card, one answer of `GET /api/app` per state ----
+const ACCESS = { title: "settings.access.title" };
+const accessCard = (id, access, o) => card(id, ACCESS, { boot: "access", routes: { "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), access: typeof access === "function" ? access() : access } }) } }, prep: "await accessRefresh(); return true;", ...o });
+const checked = () => clock() - 3 * 3600 * 1000;
+
+const SIGNED_OUT = `SC = { available: true, signed_in: false, me: null, can: null, now: null, url: '', captcha: false }; render(); return true;`;
+
+const states = [
+  rbxCard("SET-04a", { on: false, db_found: true }, { has: "input[type=checkbox]:not(:checked)", text: "t('settings.rbx.dbFound')" }),
+  rbxCard("SET-04b", () => ({ on: true, db_found: true, backup: "master.db.djhq-backup", sync: { min: 5, at: at(), n: 12, error: null, copy: false } }),
+    { has: "input[type=checkbox]:checked", text: "t('settings.rbx.restore')" }),
+  rbxCard("SET-04c", { on: true, db_found: true, pending: 3, last: { added: 2 } }, { has: "[onclick^='stRbxFlush']", text: "tn('settings.rbx.pending', 3)" }),
+  rbxCard("SET-04d", { driver: false, db_found: false }, { has: ".st-path-row", text: "t('settings.rbx.noDriver')" }),
+  {
+    id: "SET-04e", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
+    enter: L.cardEnter(RBX, { routes: { "POST /api/rekordbox": () => ({ json: { error: "rb_xml_unreadable" } }) } }),
+    assert: L.cardIs(".st-path-row", "t('err.rb_xml_unreadable')"), leave: L.cardEnd,
+  },
+
+  // ---- SET-05: the SoundCloud account (boot sc: the card is drawn only where the app has the SoundCloud view) ----
+  card("SET-05a", { title: "settings.account.title" }, { boot: "sc", has: "[onclick^='dcOpen']", text: "t('settings.account.textSignedOut')", prep: SIGNED_OUT,
+    routes: { "POST /api/sc/status": () => ({ json: { available: true, signed_in: false, me: null, can: null, captcha: false, url: "", now: null, start: null } }) } }),
+  card("SET-05b", { title: "settings.account.title" }, { boot: "sc", has: "[onclick='scSignOut()']", text: "t('settings.account.connected')", prep: "render(); return true;" }),
+
+  // ---- SET-06: file conversion ----
+  card("SET-06a", { has: "#st-originals" }, { has: "#st-aiff-count", text: "t('settings.conv.todoNone')", prep: "DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),
+  card("SET-06b", { has: "#st-originals" }, { has: "#st-aiff-convert:not(:disabled)", text: "tn('settings.conv.todo', 7)", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; render(); return true;" }),
+  card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7 }; render(); return true;" }),
+
+  // ---- SET-07: the shortcuts card, three keys changed ----
+  card("SET-07a", { has: "[onclick='openShortcuts()']" }, { has: "[onclick='openShortcuts()']", text: "tn('shortcuts.nChanged', 3)",
+    prep: "PREFS.keys = { $v: 2, 'app.search': 'KeyK', 'dc.like': 'KeyH', 'piano.octDown': 'KeyV' }; KB.map = null; render(); return true;" }),
+
+  // ---- SET-08: the access key card ----
+  accessCard("SET-08a", { on: false }, { has: "#st-access", text: "t('settings.access.unlock')" }),
+  accessCard("SET-08b", () => ({ on: true, keyNo: 7, checked: checked(), devices: { used: 2, max: 3 }, build: 12 }), { has: "[onclick^='accessCheckNow']", text: "t('settings.access.removeHint')" }),
+  accessCard("SET-08c", { on: false, note: "not_accepted" }, { has: "#st-access-msg", text: "accessNote('not_accepted')" }),
+  accessCard("SET-08d", () => ({ on: true, keyNo: 7, checked: checked(), devices: { used: 2, max: 3 }, build: 12, restart: true, note: "update_app" }),
+    { has: "[onclick='accessRestart()']", text: "t('settings.access.restartHint')" }),
+
+  // ---- SET-09: the other cards ----
+  card("SET-09a", { has: "#st-inbox" }, { has: "#st-inbox", text: "t('settings.inbox.title')", layers: ["core", "min", "stress", "stress-min"] }),
+  card("SET-09b", { has: "[onclick='stChangeLink()']" }, { has: "[onclick='stChangeLink()']", layers: ["core", "min", "stress", "stress-min"] }),
+  card("SET-09c", { has: "#st-interval" }, { has: "#st-interval", text: "t('settings.refresh.title')" }),
+  card("SET-09d", { has: "[onclick='stCleanBackups()']" }, { has: "[onclick='stCleanBackups()']:not(:disabled)", text: "t('settings.backups.title')",
+    prep: "DATA.backup_bytes = 1.8e9; render(); return true;" }),
+  card("SET-09e", { has: "#st-keyfmt" }, { has: "#st-keyfmt", text: "t('settings.keys.title')" }),
+  card("SET-09f", { has: "#st-cueview" }, { has: "#st-cueview", text: "t('settings.keys.cuesTitle')" }),
+  card("SET-09g", { has: "[onclick^='stScOpen']" }, { boot: "sc", has: "[onclick^='stScOpen']", text: "t('settings.links.title')" }),
+  card("SET-09h", { has: "#st-bandcamp" }, { has: "#st-bandcamp", text: "t('settings.bandcamp.title')" }),
+  card("SET-09i", { has: "[onclick=\"stTheme('light')\"]" }, { has: ".seg", text: "t('common.theme.title')", layers: ["core", "min", "palettes"] }),
+  card("SET-09j", { has: "[onclick=\"stLang('auto')\"]" }, { has: ".seg", text: "t('common.lang.title')" }),
+  card("SET-09k", { has: "[onclick='cfExport()']" }, { has: "[onclick='cfImport()']" }),
+  card("SET-09l", { has: "[onclick='openNews()']" }, { has: "[onclick='startTour()']", text: "t('settings.about.title')" }),
+];
+
+module.exports = { states, withApp };
