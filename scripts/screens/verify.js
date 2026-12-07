@@ -116,10 +116,12 @@ async function verify(a) {
   require("./commands").guardsNode();
   const groups = plan.loadGroups({});
   const diffs = [];
-  const manifest = output.readJson(path.join(runDir, "manifest.json"), { frames: [], totals: {} });
-  const r = checkManifest({ dir: runDir, rel: ".", manifest, lint: output.readJson(path.join(runDir, "lint.json")), coverage: output.readJson(path.join(runDir, "coverage.json")),
+  const manifest = output.readJson(path.join(runDir, "manifest.json"), null) || { provenance: { kind: "repo", runId: run.runId, groups: [] }, frames: [], totals: {} };
+  // a run that holds only an extra group has no root manifest: its root rows have nothing to check
+  const rootless = !(run.invocations || []).length && !fs.existsSync(path.join(runDir, "manifest.json"));
+  const r = rootless ? { frames: 0, totals: {}, missing: 0, full: false } : checkManifest({ dir: runDir, rel: ".", manifest, lint: output.readJson(path.join(runDir, "lint.json")), coverage: output.readJson(path.join(runDir, "coverage.json")),
     run, groups, diffs, kind: "repo" });
-  if (!manifest.provenance || manifest.provenance.kind !== "repo" || manifest.provenance.runId !== run.runId) diffs.push("V7: the root manifest's provenance does not fit this run");
+  if (!rootless && (!manifest.provenance || manifest.provenance.kind !== "repo" || manifest.provenance.runId !== run.runId)) diffs.push("V7: the root manifest's provenance does not fit this run");
   // V7: separation
   const extras = require("./extra-check").separation(runDir, run, manifest, diffs);
   // V8: an extra group

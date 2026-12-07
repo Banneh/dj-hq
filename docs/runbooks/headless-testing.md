@@ -198,6 +198,39 @@ module.exports = {
   `teardownWindow`, `teardownRun`, also after a failure.
 - The page sees a visible document (the window is hidden, the user's is not).
 
+### An extra scenario file (`--extra`)
+
+The trust rule above applies first: run only a file you would run as a script.
+
+- `--extra <absolute path>` (one per invocation) captures that file's group and nothing else;
+  `--group` is implied. Its canonical path must be outside this repo, and it is refused (exit 3)
+  when `CI` or `GITHUB_ACTIONS` is set. `group.id` and `group.out` match `^[a-z][a-z0-9-]{1,23}$`,
+  are not reserved (this repo's group ids, `txt`, `control`, `ci`, `native`, `review`, `thumbs`,
+  `compare`), and its state ids start with the group id in capitals and a hyphen.
+- `group.inputs` lists the files its frames depend on besides itself (absolute or relative to the
+  file); `group.provenance` is a JSON value its owner fills in. The identity is the SHA-256 over the
+  file, every input (path as listed and content), the provenance and the contract number; every frame
+  entry carries it. A served `{ file }` must be one of the inputs (or inside the sandbox); its
+  `prelude` must be one of the inputs.
+- Everything goes under `<run>/<out>/`: frames, `run.json` (the group, the identity, one entry per
+  invocation with its arguments and selection), `manifest.json`, `lint.json`, `coverage.json` (its own
+  keys only: the keys its scripts add), `thumbs/`, `compare/` and the combined `index.html` (the root
+  manifest and this subfolder's, read by their known paths; it records the root manifest's SHA-256).
+  An invocation with `--extra` creates at most the run folder and the identity part of the root
+  `run.json`; no root file, root index or root thumbnail changes after that, and none names the
+  invocation or the file.
+- One group, one subfolder: `out` naming an entry that is not this group's marked subfolder, another
+  subfolder with the same group id, an `out` that differs from an entry only by letter case, or a link
+  is exit 3. `--resume` continues a subfolder only with the same identity (otherwise it prints what
+  changed and exits 3, writing nothing); `--recapture` captures the group anew into a staging folder
+  beside the run and publishes it, under a run lock (`<run>.lock`, during which `--verify` reports the
+  run busy), only when it passed; a failed recapture keeps the previous result, and an interrupted
+  replacement is recovered on the next invocation. The new `run.json` notes the replaced identity.
+- `--verify <run> --extra <file>` adds row V8: the subfolder's rows planned from the given file, the
+  identity, and a combined index built from the current root manifest.
+- `scripts/screens/fixtures/extra-sample.js` (group `xsample`) uses every part of the contract;
+  `npm run test:screens-ui` runs a copy of it from outside the repo.
+
 ### Checks and coverage
 
 - **Fatal** (the state fails, exit 1): `assert`, `console-error` (an uncaught exception, an unhandled

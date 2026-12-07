@@ -104,13 +104,14 @@ function identity(someRun) {
 }
 
 async function main() {
+  // --only <name>: one section (guards, idle, lifecycle, or a file of scripts/screens/tests-ui/), for work on it
+  const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
   try {
-    guards();
-    idle();
-    const run = lifecycle();
-    if (run) identity(run);
+    if (!only || only === "guards") guards();
+    if (!only || only === "idle") idle();
+    if (!only || only === "lifecycle") { const run = lifecycle(); if (run) identity(run); }
     const more = path.join(__dirname, "screens", "tests-ui");
-    if (fs.existsSync(more)) for (const f of fs.readdirSync(more).filter((x) => x.endsWith(".js")).sort()) await require(path.join(more, f)).run({ ok, section, runner, OUT, ROOT });
+    if (fs.existsSync(more)) for (const f of fs.readdirSync(more).filter((x) => x.endsWith(".js") && (!only || x === only + ".js")).sort()) await require(path.join(more, f)).run({ ok, section, runner, OUT, ROOT });
   } catch (e) {
     failures++;
     console.error(e && e.stack || e);

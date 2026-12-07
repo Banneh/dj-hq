@@ -47,5 +47,5 @@ headless runs: `docs/runbooks/headless-testing.md`.
 | Variable | Read in |
 | --- | --- |
 | `DJHQ_SCREENS_LANG` | `scripts/review-screens.js`, `scripts/screens-sync.js` |
-| `DJHQ_SCREENS_OUT` | `scripts/screens/commands.js`, `scripts/screens/run.js` |
-| `DJHQ_SCREENS_SCALE` | `scripts/review-screens.js`, `scripts/screens-sync-e2e.js`, `scripts/screens-sync.js`, `scripts/screens/commands.js` |
+| `DJHQ_SCREENS_OUT` | `scripts/screens/commands.js`, `scripts/screens/extra.js`, `scripts/screens/run.js` |
+| `DJHQ_SCREENS_SCALE` | `scripts/review-screens.js`, `scripts/screens-sync-e2e.js`, `scripts/screens-sync.js`, `scripts/screens/commands.js`, `scripts/screens/extra.js` |
