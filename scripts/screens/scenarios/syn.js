@@ -181,6 +181,16 @@ module.exports = {
         await win.js(`if (COLL && COLL.files) { COLL.files.filter(f => f.file !== false).slice(0, 3).forEach(f => Object.assign(f, { cloud_only: true, unprobed: true, tagged: null, incompat: null })); COLL.cloud_only = 3; } render(); return true;`);
       },
       assert: both(onPage("collection"), has("#page-body .tr", "common.cloud.label")) }),
+    // Track analysis: its deck redraws every animation frame, so the loop is stopped the moment the page
+    // opens (as group key does); no file is opened, so nothing plays
+    state("SYN-cloud-keys", "page", { stress: true, large: true, covers: ["page:keys"],
+      async enter(win) {
+        await fixture(win, "synced", null);
+        await win.js(`go('keys'); cancelAnimationFrame(KP.raf); KP.raf = -1; return true;`);
+        await until(win, "KEYS && !KEYS.error && !KEYS_BUSY && document.querySelectorAll('#page-body .kp-row').length > 0");
+        await win.js(`cancelAnimationFrame(KP.raf); KP.raf = -1; KEYS.files.slice(0, 3).forEach(f => { f.cloud_only = true; }); render(); return true;`);
+      },
+      assert: both(onPage("keys"), has("#page-body .kp-cloud"), check(`document.querySelectorAll('#page-body .kp-cloud').length === 3`, "the cloud label is not on three rows")) }),
     state("SYN-cloud-report-toast", "part", { crop: TOAST,
       async enter(win) {
         await fixture(win, "synced", "prepare");
@@ -318,10 +328,6 @@ module.exports = {
       },
       assert: both(has(DIALOG, "sync.coll.mapTitle", { label: "Techno" }), has("#tp-path")) }),
   ],
-  missing: [
-    { id: "SYN-cloud-keys", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min", "large"], covers: ["page:keys"],
-      what: "Track analysis with files only in the cloud (the cloud label on three rows of the list)",
-      reason: "the page's deck redraws its play button and its time on every animation frame (web/pages/keys.js, the frame loop that kpPlayBtn and kcTick run in), so idle() never sees two equal frames, with or without a selected file; stopping it needs a change under web/" },
-  ],
+  missing: [],
 };
 

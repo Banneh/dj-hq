@@ -8,7 +8,7 @@
  *   --doctor                 the sandbox paths, the guards and the preflight
  *   --state --group --layer --lang --mode --profile --window --kind   the selection (commas for lists)
  *   --resume <run folder>    continue exactly that run
- *   --verify <folder> [--extra <file>] [--expect-selection ci-windows|ci-linux]   checks a run, writes nothing
+ *   --verify <folder> [--extra <file>] [--expect-selection ci-windows]   checks a run, writes nothing
  *   --extra <file> [--recapture]   an extra scenario file from outside the repo, into its own subfolder
  *   --compare <run> [--against <run>] [--fail-on-change]
  *   --app [--online]         the real app, visible, on a fresh sandbox (the owner's native pictures)

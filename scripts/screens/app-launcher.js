@@ -103,6 +103,7 @@ function child() {
     fs.mkdirSync(P0.sessionData, { recursive: true });
     const created = true;
     const P = sandbox.applyEnv(sb, opt.profile || "typical");
+    sandbox.fixHostname();
     fs.mkdirSync(P.userData, { recursive: true });
     sandbox.applyElectron(app, P);
     const dirs = { home: P.home, documents: path.join(P.home, "Documents"), downloads: path.join(P.home, "Downloads"), desktop: path.join(P.home, "Desktop"), music: path.join(P.home, "Music") };

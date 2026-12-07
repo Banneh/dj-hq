@@ -1,4 +1,4 @@
-/* --verify <folder> [--extra <file>] [--expect-selection ci-windows|ci-linux] (S12.1 of the screens
+/* --verify <folder> [--extra <file>] [--expect-selection ci-windows] (S12.1 of the screens
  * runbook). Reads only: no window, no capture, nothing written. Exit 0 when every row holds; 1 with
  * each difference printed; 3 when the run cannot be judged here (another commit, another diff, an
  * extra identity that differs, a run that is busy). */
@@ -8,9 +8,9 @@ const path = require("path");
 const plan = require("./plan");
 const output = require("./output");
 
+/** the CI capture's exact selection: frames come from macOS (local runs) and Windows (CI) only */
 const EXPECT = {
   "ci-windows": { platform: "win32", selection: { layer: ["core"], lang: null, mode: null, kind: null } },
-  "ci-linux": { platform: "linux", selection: { layer: ["core"], lang: null, mode: ["light"], kind: ["page"] } },
 };
 const ALL = { lang: ["en", "pl"], mode: ["light", "dark"] };
 
@@ -130,7 +130,7 @@ async function verify(a) {
   // CI expectations: an independent, exact selection
   if (a["expect-selection"]) {
     const e = EXPECT[a["expect-selection"]];
-    if (!e) throw Object.assign(new Error(`--expect-selection ${a["expect-selection"]} is not ci-windows or ci-linux`), { exit: 2 });
+    if (!e) throw Object.assign(new Error(`--expect-selection ${a["expect-selection"]} is not ci-windows`), { exit: 2 });
     const caps = (run.invocations || []);
     if (run.platform !== e.platform) diffs.push(`expect ${a["expect-selection"]}: the run's platform is ${run.platform}, not ${e.platform}`);
     if (caps.length !== 1) diffs.push(`expect ${a["expect-selection"]}: ${caps.length} capture invocations, want exactly 1`);

@@ -18,6 +18,15 @@ async function run({ ok, section }) {
   ok(r.counts.en.total === r.counts.pl.total, "en and pl hold the same number of keys");
   console.log(`  in scope (app + shared): ${r.inScope.length} keys; shared ${r.shared.length}, of them ${r.shadowed.length} shadowed by an err.* key of the same code`);
 
+  section("scenario helpers: attribution marks");
+  const lib = require("./scenario-lib");
+  const marked = "⁡Save⁣ ⁢all⁤⁠";
+  ok(lib.stripMarks(marked) === "Save all", "stripMarks drops U+2060 to U+2064: " + JSON.stringify(lib.stripMarks(marked)));
+  ok(new Function(lib.NO_MARKS_JS + " return noMarks(arguments[0]);")(marked) === "Save all", "the page-side noMarks does the same");
+  const fake = { js: async () => marked };
+  ok((await lib.shows(".x", "Save all")(fake)) === true, "shows() compares a marked text without its marks");
+  console.log("  stripMarks, noMarks and shows() ignore the attribution marks");
+
   section("completeness: pages, openers, branches, wrappers");
   const groups = plan.loadGroups({}).groups;
   const txt = groups.find((g) => g.id === "txt");

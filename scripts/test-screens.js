@@ -205,6 +205,50 @@ async function testGuards(sb) {
   console.log(`guards: N ${nRef} refused, ${nAns} answered; D ${dRef} refused, ${dOpen} opened; observers: ${all.opened} opened`);
 }
 
+/** the computer as the app sees it in a worker, and a slot taken again after a run that died */
+function testMachineAndSlots(sb) {
+  section("machine and slots: fixed host name, temp folder inside, a reused slot starts empty");
+  const os = require("os");
+  const real = os.hostname;
+  try {
+    sandbox.fixHostname();
+    const store = require(path.join(ROOT, "dist", "store.js"));
+    ok(store.thisHost().hostname === sandbox.MACHINE_HOSTNAME, `the app's own view of the host name is the stub (${store.thisHost().hostname})`);
+    os.hostname = () => "another-name";
+    ok(store.thisHost().hostname === "another-name", "the app reads os.hostname at each call (a stub made after its import still holds)");
+  } finally { os.hostname = real; }
+  const env = { ...process.env, TMPDIR: "/elsewhere", TMP: "/elsewhere", TEMP: "/elsewhere" };
+  const p = sandbox.applyEnv(sb, "typical", env);
+  ok(sandbox.inside(env.TMPDIR, sb.dir) && env.TMP === env.TMPDIR && env.TEMP === env.TMPDIR, `the temp folder is the sandbox's: ${env.TMPDIR}`);
+  ok(sandbox.check(sb, { dataDir: p.data }, { env: { ...env, TMPDIR: path.dirname(sb.dir) } }).some((b) => b.startsWith("TMPDIR")), "a temp folder outside is refused");
+  // a slot whose run died: taken again, it holds nothing of that run
+  const root = fs.mkdtempSync(path.join(path.dirname(sb.dir), "slot-test-"));
+  try {
+    const a = sandbox.take({ root, purpose: "test-slot" });
+    fs.mkdirSync(path.join(a.dir, "typical", "home"), { recursive: true });
+    fs.writeFileSync(path.join(a.dir, "typical", "home", "left-over"), "x");
+    fs.writeFileSync(path.join(a.dir, sandbox.MARKER), JSON.stringify({ tool: "djhq-screens", pid: 2 ** 22 + 4321, started: "then" }));
+    const b = sandbox.take({ root, purpose: "test-slot" });
+    ok(b.dir === a.dir, "the dead run's slot is the one taken again");
+    ok(!fs.existsSync(path.join(b.dir, "typical")), "nothing of the dead run is left in it");
+    ok(JSON.parse(fs.readFileSync(path.join(b.dir, sandbox.MARKER), "utf8")).pid === process.pid, "the marker is this run's");
+    sandbox.remove(b);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  console.log(`  host name ${sandbox.MACHINE_HOSTNAME}; temp folder inside; reused slot empty`);
+}
+
+/** the stress profile's deep folder stays deep; on Windows the media tools get the extended-length form */
+function testToolPath() {
+  section("long paths: what ffmpeg and ffprobe are given");
+  const long = "C:\\Users\\runner\\AppData\\Local\\Temp\\djhq-screens\\1\\stress\\home\\Music\\" + Array.from({ length: 24 }, (_, i) => "level " + (i + 2)).join("\\") + "\\Ida Lennox - Deep Folder.wav";
+  ok(profiles.toolPath(long, "win32") === "\\\\?\\" + long, "win32, a drive path past the limit: extended-length form");
+  ok(profiles.toolPath("\\\\server\\share\\" + long.slice(3), "win32") === "\\\\?\\UNC\\server\\share\\" + long.slice(3), "win32, a network path past the limit: the UNC form");
+  ok(profiles.toolPath("C:\\short\\a.wav", "win32") === "C:\\short\\a.wav", "win32, a short path as it is");
+  ok(profiles.toolPath("\\\\?\\" + long, "win32") === "\\\\?\\" + long, "win32, an extended path is not prefixed twice");
+  ok(profiles.toolPath("/Users/Shared/" + "x/".repeat(200) + "a.wav", "darwin") === "/Users/Shared/" + "x/".repeat(200) + "a.wav", "elsewhere: as it is");
+  console.log("  extended-length form on win32 past 240 characters; elsewhere unchanged");
+}
+
 function testRoutes() {
   section("routes: every route of docs/generated/routes.md is classified");
   const routes = require("./screens/routes");
@@ -221,6 +265,7 @@ async function main() {
   const extra = [];
   try {
     if (fs.existsSync(path.join(__dirname, "screens", "routes.js"))) testRoutes();
+    testToolPath();
     await testProfiles(only);
     const sb = sandbox.take({ purpose: "test-guards" });
     sandboxes.push(sb);
@@ -228,6 +273,7 @@ async function main() {
     testSandboxCheck(sb);
     for (const t of extra) await t();
     await testGuards(sb);
+    testMachineAndSlots(sb);
     const more = path.join(__dirname, "screens", "test-static.js");
     if (fs.existsSync(more)) await require(more).run({ ok, section });
   } catch (e) {

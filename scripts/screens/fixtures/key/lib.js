@@ -24,9 +24,6 @@ function routes(o = {}) {
     "POST /api/peaks": D.peaks(o.auto !== false),
     "POST /api/peaks/fine": D.peaksFine(),
     "POST /api/track": (req) => ({ json: D.track(req.body && req.body.path, o.track || {}) }),
-    // the server compares the operating system's host name with the one it noted; a name that changes while a
-    // run is going (a busy network) would put the "different computer?" note on top of the page in later frames
-    "GET /api/sync/status": { transform: (_req, res) => (res.json && typeof res.json === "object" ? { ...res, json: { ...res.json, new_computer: false } } : res) },
   };
   return { ...r, ...(o.extra || {}) };
 }

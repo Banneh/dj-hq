@@ -20,6 +20,10 @@ const MARKER = ".djhq-screens-sandbox";
 const SLOTS = 8;
 const MACHINE_HW = "djhq-screens-synthetic-hw";
 const MACHINE_NAME = "Screens Mac";
+/** the host name every capture worker reports (os.hostname): the app notes it on its first look at
+ *  this computer and asks "is this a different computer?" when it changes, which a real host name may
+ *  do while a long run goes on (a busy network, a second computer of the same name) */
+const MACHINE_HOSTNAME = "djhq-screens";
 
 class GuardError extends Error {
   constructor(msg, code = "guard") { super(msg); this.code = code; this.exit = 3; }
@@ -88,6 +92,8 @@ function profilePaths(dir, name) {
     sessionData: path.join(base, "electron", "session"),
     appData: path.join(home, "AppData", "Roaming"),
     localAppData: path.join(home, "AppData", "Local"),
+    // the temp folder too (os.tmpdir): a preview cache kept there would outlive the run and reach the next one
+    tmp: path.join(base, "tmp"),
     xdg: { XDG_CONFIG_HOME: path.join(home, ".config"), XDG_DATA_HOME: path.join(home, ".local", "share"),
            XDG_CACHE_HOME: path.join(home, ".cache"), XDG_STATE_HOME: path.join(home, ".local", "state") },
   };
@@ -114,11 +120,20 @@ function applyEnv(sb, profile, env = process.env) {
   const p = sb.paths(profile);
   for (const d of [p.home, p.data, p.userData, p.sessionData, p.appData, p.localAppData, ...Object.values(p.xdg)]) fs.mkdirSync(d, { recursive: true });
   for (const k of Object.keys(env)) if (/^(djhq_|dj_hq_)/i.test(k)) delete env[k];
+  fs.mkdirSync(p.tmp, { recursive: true });
   Object.assign(env, {
     HOME: p.home, USERPROFILE: p.home, APPDATA: p.appData, LOCALAPPDATA: p.localAppData, ...p.xdg,
+    TMPDIR: p.tmp, TMP: p.tmp, TEMP: p.tmp,
     DJHQ_RB_DB: sb.rb, DJHQ_DATA_DIR: p.data, DJHQ_MACHINE_HW: MACHINE_HW, DJHQ_SYNC_MACHINE_NAME: MACHINE_NAME,
   });
   return p;
+}
+
+/** a worker: the fixed host name, before any dist/ module looks at this computer (os is one object for
+ *  every module and TypeScript's import binds through a getter, so the app sees the stub) */
+function fixHostname(osMod = os) {
+  osMod.hostname = () => MACHINE_HOSTNAME;
+  return MACHINE_HOSTNAME;
 }
 
 /** Electron: userData and sessionData into the sandbox, before `ready` */
@@ -149,7 +164,7 @@ function inside(child, parent) {
  *  `paths`: { masterDb, homedir, dataDir, userData, sessionData, appData, localAppData, home(app.getPath) } */
 function check(sb, paths, { platform = process.platform, env = process.env } = {}) {
   const bad = [];
-  const want = { ...paths, APPDATA: env.APPDATA, LOCALAPPDATA: env.LOCALAPPDATA, HOME: env.HOME, USERPROFILE: env.USERPROFILE };
+  const want = { ...paths, APPDATA: env.APPDATA, LOCALAPPDATA: env.LOCALAPPDATA, HOME: env.HOME, USERPROFILE: env.USERPROFILE, TMPDIR: env.TMPDIR, TMP: env.TMP, TEMP: env.TEMP };
   if (platform === "win32" && !env.APPDATA) bad.push("APPDATA is not set (win32 reads it)");
   for (const [k, v] of Object.entries(want)) {
     if (v == null || v === "") continue;
@@ -160,4 +175,4 @@ function check(sb, paths, { platform = process.platform, env = process.env } = {
   return bad;
 }
 
-module.exports = { MARKER, SLOTS, GuardError, slotRoot, take, open, remove, removeDir, applyEnv, applyElectron, canonical, inside, check, profilePaths, readMarker };
+module.exports = { MARKER, SLOTS, MACHINE_HOSTNAME, fixHostname, GuardError, slotRoot, take, open, remove, removeDir, applyEnv, applyElectron, canonical, inside, check, profilePaths, readMarker };

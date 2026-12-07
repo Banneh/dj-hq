@@ -13,9 +13,6 @@ const L = require("../fixtures/set/lib");
 /** the status the page's SoundCloud poll gets: signed in */
 const SC_IN = { available: true, signed_in: true, me: { id: 1, username: "djyou", avatar: "" }, can: { ok: true, likes: false }, captcha: false,
   url: "https://soundcloud.com/discover", now: null, start: null };
-/** the sync status without the question "is this a different computer?": it comes from the host's name changing
- *  while a long run goes on, and it would sit on top of every page of the frames that follow */
-const noNewComputer = { transform: (_req, res) => (res.json ? { ...res, json: { ...res.json, new_computer: false } } : res) };
 const withApp = (extra) => ({ transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), ...extra } }) });
 
 const modules = ["pages", "cards", "dialogs", "aiff", "shortcuts", "config"].map((m) => require("../fixtures/set/" + m));
@@ -30,7 +27,6 @@ module.exports = {
     sc: { routes: { "GET /api/app": withApp({ sc: true }), "POST /api/sc/status": () => ({ json: SC_IN }), "POST /api/sc/*": () => ({ json: { ok: true } }) } },
     access: { routes: { "GET /api/app": withApp({ access: { on: false } }) } },
   },
-  routes: { "GET /api/sync/status": noNewComputer, "POST /api/sync/status": noNewComputer },
   setupDocument: settled,
   async setupRun(run) { L.setRun(run); },
   states,

@@ -87,10 +87,14 @@ installed before any `dist/` module loads.
 - **Sandbox** (`scripts/screens/sandbox.js`): a slot taken with an exclusive `mkdir` under
   `/Users/Shared/djhq-screens/<n>` on a Mac (the system temp folder elsewhere), with a marker file;
   only a folder with the marker is ever removed, and a slot folder without it stops the run. `HOME`,
-  `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and the `XDG_*_HOME` variables point into it, `DJHQ_RB_DB`
+  `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, the temp folder (`TMPDIR`, `TMP`, `TEMP`) and the
+  `XDG_*_HOME` variables point into it, so nothing of a run outlives it; `DJHQ_RB_DB`
   at a path where no file is ever made, `DJHQ_DATA_DIR` at the profile's data folder,
   `DJHQ_MACHINE_HW` and `DJHQ_SYNC_MACHINE_NAME` at fixed values; every other `DJHQ_*` / `DJ_HQ_*`
-  variable is cleared; Electron's `userData` and `sessionData` are set with `app.setPath`. The
+  variable is cleared; a worker's `os.hostname()` answers a fixed name (`sandbox.js` `fixHostname`;
+  the app asks "is this a different computer?" when the name it noted changes, which a real one may
+  do during a run); Electron's `userData` and `sessionData` are set with `app.setPath`. A slot left
+  by a run that died is emptied before it is taken again. The
   canonical `masterDbPath()`, home, data folder, `userData` and `sessionData` must lie inside: exit 3.
 - **Egress, Node side** (`scripts/screens/egress.js`): every outbound connection, datagram and name
   look-up (`fetch`, `http`, `https`, `http2`, `net`, `tls`, `dgram`, `dns`) is refused as
@@ -197,6 +201,13 @@ module.exports = {
   `setupDocument`); per state `enter`, `idle`, `assert`, checks, capture, `leave`; then
   `teardownWindow`, `teardownRun`, also after a failure.
 - The page sees a visible document (the window is hidden, the user's is not).
+- **Windows run at once.** Up to four windows of one worker run states of the same group at the same
+  time against one server, in the same loaded module. Keep what one state sets up per window (a
+  `WeakMap` keyed by `win`, `win.route`, `win.held`), never in a module-level variable; module-level
+  values are only what `setupRun` gives (the same for every window) or caches with one value per key.
+- **Attribution marks.** In the attribution render every looked-up text carries marks of no width
+  (U+2060 to U+2064); an `assert` that compares text strips them (`scenario-lib.js` `stripMarks`,
+  `NO_MARKS_JS` for page code; `shows()` does it already).
 
 ### An extra scenario file (`--extra`)
 
@@ -236,7 +247,8 @@ The trust rule above applies first: run only a file you would run as a script.
 - **Fatal** (the state fails, exit 1): `assert`, `console-error` (an uncaught exception, an unhandled
   rejection, `console.error`), `network`, `server-egress`, `unrouted`, `spawn-denied`, `db-open`,
   `blank` (a capture that did not paint: one colour, the window's own). **Findings** for the review,
-  never fatal (`scripts/screens/checks.js`): `clip`, `ellipsis-no-title`, `offscreen`,
+  never fatal (`scripts/screens/checks.js`): `clip`, `ellipsis-no-title`, `offscreen` (what floats
+  past the window's edge; what lies in a scrolling container's flow is reached by scrolling),
   `dialog-overflow`, `hscroll`, `overlap`, `small-target`, `contrast`, `raw-key`, `en-fallback`,
   `window-open`; metrics per frame (track rows, primary buttons, the page head's share, the primary
   button's place in a dialog); in the `focus` layer the Tab order, the focus ring and whether a dialog
@@ -291,7 +303,7 @@ extra subfolders and `native/` (pictures made by hand). Copy or upload a run by 
   the other; volatile frames apart. Results go to `compare/<baseline run id>/` of the newer run (a
   slider page and `compare.json`); the baseline is never written. `--fail-on-change` makes any
   difference exit 1.
-- `--verify <folder> [--expect-selection ci-windows|ci-linux]` recomputes the planned frames from the
+- `--verify <folder> [--expect-selection ci-windows]` recomputes the planned frames from the
   checked-out scenario files and the recorded selections and compares them with the manifest, the
   files, the checks, the totals, the coverage scope and the separation of the run folder.
 

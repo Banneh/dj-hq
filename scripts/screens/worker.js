@@ -59,6 +59,7 @@ async function main(cfgPath) {
   const ledger = require("./ledger");
   const sb = sandbox.open(cfg.sandbox);
   const P = sandbox.applyEnv(sb, cfg.profile);
+  sandbox.fixHostname();
   for (const d of [P.userData, P.sessionData]) fs.mkdirSync(d, { recursive: true });
   sandbox.applyElectron(app, P);
   for (const n of ["home", "documents", "downloads", "desktop", "music"]) {

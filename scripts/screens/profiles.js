@@ -48,6 +48,17 @@ function art(initials, hue) {
 const secs = (m, s) => m * 60 + s;
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "x";
 
+/** a path that ffmpeg and ffprobe open on Windows past the 260-character limit (the stress profile's deep
+ *  folder lies beyond it there, on purpose): the extended-length form "\\?\C:\…" or "\\?\UNC\server\…"
+ *  for a long one; any other path, and every path elsewhere, as it is. Node's own fs needs no help. */
+function toolPath(p, platform = process.platform) {
+  if (platform !== "win32" || p.length < 240 || p.startsWith("\\\\?\\")) return p;
+  const abs = path.win32.normalize(p);
+  if (/^[A-Za-z]:\\/.test(abs)) return "\\\\?\\" + abs;
+  if (abs.startsWith("\\\\")) return "\\\\?\\UNC\\" + abs.slice(2);
+  return p;
+}
+
 /** a real audio file: a quiet sine tone of `dur` seconds, tagged unless told otherwise */
 function audioArgs(file, dur, { artist = "", title = "", tagged = true, kind = "wav", genre = "" }) {
   const args = ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=frequency=220:duration=${dur}`, "-af", "volume=0.1", "-ac", "1",
@@ -64,7 +75,7 @@ function audioArgs(file, dur, { artist = "", title = "", tagged = true, kind = "
   if (kind === "mp3" || kind === "mp3low") args.push("-f", "mp3");
   if (kind === "flac") args.push("-f", "flac");
   if (kind === "m4a") args.push("-f", "ipod");
-  args.push(file);
+  args.push(toolPath(file));
   return args;
 }
 /** run the queued ffmpeg jobs, four at a time */
@@ -399,7 +410,7 @@ const AUDIO = /\.(wav|aiff?|mp3|flac|m4a)$/i;
 function audioInfo(file) {
   const { execFileSync } = require("child_process");
   const probe = require(path.join(ROOT, "node_modules", "ffprobe-static")).path;
-  const out = JSON.parse(execFileSync(probe, ["-v", "error", "-show_entries", "format=duration:format_tags:stream_tags", "-of", "json", file], { encoding: "utf8" }));
+  const out = JSON.parse(execFileSync(probe, ["-v", "error", "-show_entries", "format=duration:format_tags:stream_tags", "-of", "json", toolPath(file)], { encoding: "utf8" }));
   const tags = { ...(out.format && out.format.tags || {}) };
   for (const s of out.streams || []) Object.assign(tags, s.tags || {});
   for (const k of Object.keys(tags)) if (/^(encoder|encoded_by|isft|tsse)$/i.test(k)) delete tags[k];
@@ -466,4 +477,4 @@ if (require.main === module) {
     (e) => { console.error(e.message); process.exit(1); });
 }
 
-module.exports = { NAMES, CLOCK, CAST, PLAYLIST, NA_ID, art, slug, build, buildTypical, normalise, compare, audioArgs, runJobs };
+module.exports = { NAMES, CLOCK, CAST, PLAYLIST, NA_ID, art, slug, toolPath, build, buildTypical, normalise, compare, audioArgs, runJobs };

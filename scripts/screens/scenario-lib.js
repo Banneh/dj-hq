@@ -17,13 +17,20 @@ async function closeAll(win) {
 const clickJs = (sel, last) => `const els = [...document.querySelectorAll(${JSON.stringify(sel)})]; const e = ${last ? "els.pop()" : "els[0]"};
   if (!e) throw new Error('nothing matches ${sel.replace(/'/g, "\\'")}'); e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window }));`;
 
+/** the marks of no width the attribution render puts around each looked-up text (U+2060 to U+2064):
+ *  a text compared with what the page shows drops them first, or the attribution render's assert fails */
+const MARKS = /[\u2060-\u2064]/g;
+const stripMarks = (s) => String(s == null ? "" : s).replace(MARKS, "");
+/** the same in page code: `${NO_MARKS_JS} … noMarks(el.textContent)` */
+const NO_MARKS_JS = "const noMarks = (s) => String(s == null ? '' : s).replace(/[\\u2060-\\u2064]/g, '');";
+
 /** assert: a page is shown and its body has content */
 const onPage = (name) => async (win) => (await win.js(`return PAGE === ${JSON.stringify(name)} && !!document.querySelector('#page-body') && document.querySelector('#page-body').textContent.trim().length > 0`)) || `page ${name} is not shown`;
 /** assert: an element is on screen (and optionally holds a text) */
 const shows = (sel, text) => async (win) => {
   const r = await win.js(`const e = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(x => x.getClientRects().length).pop(); return e ? e.textContent : null`);
   if (r == null) return `${sel} is not on screen`;
-  if (text && !String(r).includes(text)) return `${sel} does not hold "${text}"`;
+  if (text && !stripMarks(r).includes(stripMarks(text))) return `${sel} does not hold "${text}"`;
   return true;
 };
 const both = (...checks) => async (win) => { for (const c of checks) { const r = await c(win); if (r !== true) return r; } return true; };
@@ -45,4 +52,4 @@ async function settled(win) { await win.tick(61000); }
 const page = (id, name, extra = {}) => ({ id, kind: "page", profile: "typical", layers: ["core", "min"], covers: [`page:${name}`],
   async enter(win) { await win.js(`go(${JSON.stringify(name)}); return true;`); }, assert: onPage(name), leave: closeAll, ...extra });
 
-module.exports = { closeAll, clickJs, onPage, shows, both, until, settled, page };
+module.exports = { closeAll, clickJs, onPage, shows, both, until, settled, page, MARKS, stripMarks, NO_MARKS_JS };

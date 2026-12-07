@@ -38,6 +38,14 @@ module.exports = {
           + '<div id="zkc" style="width:120px;white-space:nowrap;overflow:hidden;border:1px solid currentColor">' + t('zk.clip') + '</div></div>'`));
       },
       assert: there("#zkb") },
+    // offscreen: a floating menu past the window's edge is a finding; a menu drawn in the page's flow
+    // (as a text sheet draws task panels) below the fold of a scrolling page is not
+    { id: "K-off", kind: "page", profile: "typical", layers: ["core"], covers: ["zk:off"],
+      async enter(win) {
+        await win.js(body(`'<div id="zko">' + Array.from({ length: 30 }, (_, i) => '<div class="menu zk-flow" style="position:static;opacity:1;transform:none;margin:8px 0">row ' + i + '</div>').join('')
+          + '<div class="menu zk-float" style="position:fixed;left:' + (innerWidth - 60) + 'px;top:40px;width:200px;opacity:1;transform:none;display:block">' + t('zk.ok') + '</div></div>'`));
+      },
+      assert: there("#zko") },
     { id: "K3-fail", kind: "page", profile: "typical", layers: ["core"], covers: ["zk:fail"],
       async enter(win) { await win.js(body("'<p>' + t('zk.ok') + '</p>'")); },
       assert: async () => "this state's assert fails on purpose (row K3)" },

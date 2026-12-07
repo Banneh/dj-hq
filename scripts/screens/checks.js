@@ -119,14 +119,17 @@ const PAGE = String.raw`(opts) => {
   function lum(c) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
   function contrast(a, b) { const fa = a[3] < 1 ? [a[0] * a[3] + b[0] * (1 - a[3]), a[1] * a[3] + b[1] * (1 - a[3]), a[2] * a[3] + b[2] * (1 - a[3])] : a; const x = lum(fa), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 
-  // offscreen: menus, popovers, dialogs and buttons that do not fit the window
+  // offscreen: menus, popovers, dialogs and buttons that do not fit the window. What lies in a scrolling
+  // container's flow is reached by scrolling; only what floats (fixed or absolute: a menu, a popover, a
+  // dialog) is cut off by the window's edge. A menu drawn in the flow (a text sheet's task panels) scrolls.
   for (const el of document.querySelectorAll('.menu, .popover, .dialog, .overlay .card, button, .btn')) {
     if (!seen(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     let scrolled = false;
     for (let p = el.parentElement; p; p = p.parentElement) { const c = getComputedStyle(p); if (/auto|scroll/.test(c.overflowY + c.overflowX) && p.scrollHeight > p.clientHeight) { scrolled = true; break; } }
-    if (scrolled && !el.matches('.menu, .popover, .dialog')) continue;
+    const floats = el.matches('.dialog') || (el.matches('.menu, .popover') && /^(fixed|absolute)$/.test(getComputedStyle(el).position));
+    if (scrolled && !floats) continue;
     if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) push('offscreen', desc(el), el);
   }
   for (const d of document.querySelectorAll('.dialog')) {
