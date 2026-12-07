@@ -1,6 +1,23 @@
-/* Collection (group col). */
+/* Collection (group col): the page, its filters, the menus and popovers of a row, the Find dialog and
+ * the delete dialog with their toasts.
+ *
+ * The collection's view is read through POST /api/collection/view (a real route of the run's server).
+ * States that need a shape the profiles do not have (copies of one recording, a file in several
+ * playlists, no folders, a file already found) change that answer with a `transform`, so the page
+ * loads it the way it loads the real one. Deleting and "found" never reach the server: a state route
+ * answers the call with the current view (from the server's read-only /api/rescan) and a report, and
+ * the transform leaves the deleted files out of the next read. Everything a state sets is undone in
+ * `leave`. */
 "use strict";
-const { closeAll, onPage, shows, both, until, settled } = require("../scenario-lib");
+const { closeAll, clickJs, onPage, shows, both, until, settled } = require("../scenario-lib");
+
+/** the run of the worker this file runs in (setupRun): its api() reads the view for the state routes */
+let RUN = null;
+/** the held request of the state that is running (a state holds at most one) */
+let HOLD = null;
+/** names of the files a state "deleted" (hidden from the next read) and the candidates "found" for files */
+const DELETED = new Set();
+const FOUND = new Map();
 
 /** prepared SoundCloud results for the Find dialog, instead of a live search */
 const CANDIDATES = [
@@ -8,25 +25,341 @@ const CANDIDATES = [
   { id: 900202, url: "https://soundcloud.com/live-jams/jam-3", title: "Jam 3", user: "Live Jams", dur: 455, score: 0.62, name: 0.55, dur_diff: -37, in_playlist: null },
   { id: 900203, url: "https://soundcloud.com/radio-u/live-jam", title: "Live Jam (Radio Mix)", user: "Radio U", dur: 221, score: 0.51, name: 0.51, dur_diff: -271, in_playlist: null },
 ];
-const collection = async (win) => {
-  await win.js(`go('collection'); return true;`);
-  await until(win, "COLL && COLL.files && document.querySelectorAll('#page-body .tr').length > 0");
+/** the same results, the best one already a track of the playlist */
+const CANDIDATES_IN_PLAYLIST = CANDIDATES.map((c, i) => (i === 0 ? { ...c, in_playlist: 3 } : c));
+
+const baseName = (n) => String(n).split(/[\\/]/).pop();
+
+// ---------------------------------------------------------------- the view, reshaped
+
+const isUsed = (f) => (f.in || []).length > 0;
+
+/** copies of one recording: a file a playlist uses with an unmatched copy of it, then unmatched pairs.
+ *  Groups are made on the whole list, so a file deleted later leaves its group and the rest stays. */
+function dupGroups(files) {
+  const used = files.filter(isUsed), spare = files.filter((f) => !isUsed(f));
+  const pairs = Math.min(used.length, spare.length, 4);
+  const groups = [];
+  for (let k = 0; k < pairs; k++) groups.push([used[k], spare[k]]);
+  const rest = spare.slice(pairs);
+  for (let k = 0; k + 1 < rest.length && groups.length < 6; k += 2) groups.push([rest[k], rest[k + 1]]);
+  return groups;
+}
+
+/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, noFolders } */
+const collectionView = (o = {}) => ({
+  transform(_req, res) {
+    const j = res && res.json;
+    if (!j || j.error || !Array.isArray(j.files)) return res;
+    const out = JSON.parse(JSON.stringify(j));
+    if (o.noFolders) return { ...res, json: { ...out, roots: [], files: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0, dups: 0, dups_pending: 0, cloud_only: 0 } };
+    const groups = o.dups ? dupGroups(out.files) : [];
+    // what a state "found" or "deleted"
+    for (const f of out.files) { const c = FOUND.get(f.name); if (c) f.found = { id: c.id, url: c.url, title: c.title, user: c.user, dur: "8:12" }; }
+    // a file in two or three playlists
+    if (o.multi) out.files.filter(isUsed).slice(0, 4).forEach((f, k) => {
+      f.in.push({ lib: "lib2", name: "Peak Hour Warm-Ups", track: [f.artist, f.title].filter(Boolean).join(" - "), id: 990000 + k, pinned: false });
+      if (k % 2 === 0) f.in.push({ lib: "lib3", name: "Sunday Selects", track: [f.artist, f.title].filter(Boolean).join(" - "), id: 991000 + k, pinned: false });
+    });
+    out.files = out.files.filter((f) => !DELETED.has(f.name));
+    let live = 0;
+    groups.forEach((g, gi) => {
+      const rest = g.filter((f) => !DELETED.has(f.name));
+      if (rest.length < 2) return;
+      live++;
+      const keep = rest.find(isUsed) || rest[0];
+      for (const f of rest) f.dup = { group: gi + 1, n: rest.length, keep: f === keep, others: rest.filter((x) => x !== f).map((x) => x.disp) };
+    });
+    out.dups = live;
+    if (o.pending) out.dups_pending = o.pending;
+    out.total = out.files.length;
+    out.unmatched = out.files.filter((f) => f.unmatched).length;
+    out.untagged = out.files.filter((f) => f.tagged === false).length;
+    return { ...res, json: out };
+  },
+});
+
+// ---------------------------------------------------------------- helpers
+
+/** go to the page afresh and wait until the collection is read (and, unless `empty`, has rows) */
+async function collection(win, { empty = false } = {}) {
+  await win.js(`COLL = null; if (PAGE === 'collection') go('all'); go('collection'); return true;`);
+  await until(win, "COLL && !COLL_BUSY");
+  if (!empty) await until(win, "document.querySelectorAll('#page-body .tr').length > 0");
+  await win.idle();
+}
+
+/** leave the page and the data as they were found: no overlay, no filter, no search, no edit, no toast */
+async function reset(win) {
+  DELETED.clear();
+  FOUND.clear();
+  await closeAll(win);
+  await win.js(`CSTATE = 'all'; CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
+    clearTimeout(COLL_DUPS_T); go('all'); COLL = null; return true;`);
+  await win.tick(8000);
+}
+
+/** the first visible element of an opener call on row `i`: the button whose onclick reads `<fn>(this, <i>)` */
+const anchorJs = (fn, i) => `[...document.querySelectorAll('[onclick*="${fn}(this, "]')].filter(e => e.getClientRects().length)
+    .find(e => e.getAttribute('onclick').includes('${fn}(this, ' + ${i} + ')'))`;
+
+/** open `fn(anchor, i)` for the first file where `pred` (an expression over `f`) holds, with its row scrolled in */
+const openOn = (fn, pred) => async (win) => {
+  await collection(win);
+  await win.js(`const i = COLL.files.findIndex(f => ${pred}); if (i < 0) throw new Error('no file where ${pred.replace(/'/g, "\\'")}');
+    const a = ${anchorJs(fn, "i")}; if (!a) throw new Error('no ${fn} button for file ' + i);
+    a.scrollIntoView({ block: 'center' }); ${fn}(a, i); return true;`);
 };
+
+/** assert: the last visible element matching `sel` holds the page's own text of `expr` (so it holds in both languages) */
+const showsText = (sel, expr) => async (win) => {
+  // the attribution render wraps every text of t() in marks of no width: both sides are cleaned of them
+  const r = await win.js(`const norm = (s) => String(s).replace(/[\\u2060-\\u2064]/g, '').replace(/\\s+/g, ' ').trim();
+    const e = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(x => x.getClientRects().length).pop();
+    if (!e) return ${JSON.stringify(sel + " is not on screen")}; const want = norm(${expr});
+    return norm(e.textContent).includes(want) ? true : ${JSON.stringify(sel + " does not hold ")} + JSON.stringify(want) + ' (it has ' + JSON.stringify(norm(e.textContent).slice(0, 160)) + ')';`);
+  return r;
+};
+/** assert: the state's own value in the page */
+const pageIs = (expr, what) => async (win) => (await win.js(`return !!(${expr})`)) || what;
+/** assert: a facts line shows only rows of the list (rows exist) */
+const rows = async (win) => (await win.js(`return document.querySelectorAll('#page-body .tr').length > 0`)) || "no rows listed";
+
+/** the page layers: a page with files */
+const PAGE_LAYERS = ["core", "min", "stress", "stress-min", "large"];
+/** a dialog, menu, popover or toast over files */
+const OVER_LAYERS = ["core", "min", "stress", "stress-min"];
+
+/** click the dialog's confirm button and wait for the page's toast */
+async function confirmDelete(win) {
+  await win.waitFor(".dialog [data-a=go]");
+  await win.click(".dialog [data-a=go]");
+  await until(win, "document.querySelector('#toast.show')");
+  await win.tick(500);   // the dialog's own closing timer
+}
+
+// ---------------------------------------------------------------- the delete routes
+
+/** the delete the app would make, answered without touching a file: the current view and a report */
+const deleteDone = async (req) => {
+  const names = (req.body && req.body.files) || [];
+  for (const n of names) DELETED.add(n);
+  const v = await RUN.api("/api/rescan");
+  v.delete_report = { done: names.length, undo: [{ key: "f:" + names[0], at: 1 }], errors: [], error_items: [] };
+  return { json: v };
+};
+/** a delete that fails for its file: the file is gone from the folder already */
+const deleteFails = async (req) => {
+  const names = (req.body && req.body.files) || [];
+  const v = await RUN.api("/api/rescan");
+  const name = baseName(names[0] || "");
+  v.delete_report = { done: 0, undo: [], errors: [name + ": no longer in the collection"],
+    error_items: [{ name, code: "delete_gone", vars: { name }, text: name + ": no longer in the collection" }] };
+  return { json: v };
+};
+/** the match the user picked, answered with the current view */
+const foundOk = async (req) => {
+  const c = req.body && req.body.track;
+  if (c && req.body.file) FOUND.set(req.body.file, c);
+  return { json: await RUN.api("/api/rescan") };
+};
+
+/** the Find dialog's own search, answered with prepared results */
+const findWith = (candidates, more = {}) => (req) => ({ json: { q: req.body && req.body.q, candidates, ...more } });
+
+const UNMATCHED = "f.unmatched && !f.found && !f.no_sc";
+const IN_ACTIVE_UNTAGGED = "f.tagged === false && (f.in || []).some(u => u.lib === DATA.active)";
+const openFind = `openFind(COLL.files.findIndex(f => ${UNMATCHED})); return true;`;
 
 module.exports = {
   contract: 1,
   group: { id: "col", title: "Collection" },
   setupDocument: settled,
+  async setupRun(run) { RUN = run; },
   states: [
-    { id: "COL-02a", kind: "page", profile: "typical", layers: ["core", "min"], covers: ["page:collection"],
-      enter: collection, assert: both(onPage("collection"), shows("#page-body .tr")), leave: closeAll },
-    { id: "COL-08a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openFind"],
-      routes: { "POST /api/find": (req) => ({ json: { q: req.body && req.body.q, candidates: CANDIDATES } }) },
+    // ---- COL-01: scanning, error, no folders, empty
+    { id: "COL-01a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
+      async enter(win) {
+        HOLD = win.hold("POST /api/collection/view");
+        await win.js(`COLL = null; if (PAGE === 'collection') go('all'); go('collection'); return true;`);
+        await HOLD.waitFor(1);
+      },
+      assert: both(onPage("collection"), pageIs("!COLL && document.querySelector('#page-body .empty .spin')", "the scanning note is not shown"),
+        showsText("#page-body .empty", "t('coll.sub.scanning').replace('…', '')")),
+      async leave(win) {
+        HOLD.releaseAll();
+        await until(win, "COLL && !COLL_BUSY");
+        await reset(win);
+      } },
+    { id: "COL-01b", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar"], covers: [],
+      routes: { "POST /api/collection/view": () => ({ json: { error: "folder_not_found", vars: { dir: "/Users/you/Music/Trance" } } }) },
+      async enter(win) { await collection(win, { empty: true }); },
+      assert: both(onPage("collection"), pageIs("COLL && COLL.error", "the collection did not fail"), showsText("#page-body .empty", "t('coll.failedTitle')"),
+        shows("#page-body .empty .btn")),
+      leave: reset },
+    { id: "COL-01c", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
+      routes: { "POST /api/collection/view": collectionView({ noFolders: true }) },
+      async enter(win) { await collection(win, { empty: true }); },
+      assert: both(onPage("collection"), pageIs("COLL && !COLL.error && !COLL.roots.length", "the collection has folders"), showsText("#page-body .empty", "t('coll.noRootsTitle')")),
+      leave: reset },
+    { id: "COL-01d", kind: "page", profile: "empty", layers: ["core", "min", "large", "plain-titlebar"], covers: [],
+      async enter(win) { await collection(win, { empty: true }); },
+      assert: both(onPage("collection"), pageIs("COLL && !COLL.error && COLL.roots.length && !COLL.files.length", "the collection is not an empty folder"),
+        showsText("#page-body .empty", "t('coll.emptyTitle')")),
+      leave: reset },
+
+    // ---- COL-02: the list and its state rail
+    { id: "COL-02a", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "focus", "plain-titlebar"], covers: ["page:collection"],
+      async enter(win) { await collection(win); },
+      assert: both(onPage("collection"), shows("#page-body .tr"), pageIs("CSTATE === 'all'", "the rail is not on All")), leave: reset },
+    { id: "COL-02b", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
+      async enter(win) { await collection(win); await win.js(`CSTATE = 'unmatched'; renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.unmatched')"),
+        pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(f => f.unmatched).length", "the list is not the unmatched files")), leave: reset },
+    { id: "COL-02c", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes"], covers: [],
+      async enter(win) { await collection(win); await win.js(`CSTATE = 'tags'; renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.tags')"),
+        pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(f => f.tagged === false).length", "the list is not the files that need tags")), leave: reset },
+    { id: "COL-02d", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "plain-titlebar"], covers: [],
+      routes: { "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) { await collection(win); await win.js(`CSTATE = 'dups'; renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.dups')"), showsText("#ph-actions .btn-danger", "t('coll.del.spares')"),
+        pageIs("document.querySelector('#page-body .tr .itag, #page-body .tr .tag') && COLL.files.some(f => f.dup && !f.dup.keep)", "no copies are listed")), leave: reset },
+    { id: "COL-02e", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
+      routes: { "POST /api/collection/view": collectionView({ pending: 4 }) },
+      async enter(win) { await collection(win); },
+      assert: both(onPage("collection"), rows, showsText("#ph-title .sub", "tn('coll.sub.dupsPending', 4).replace(/<[^>]+>/g, '')")), leave: reset },
+
+    // ---- COL-03: a filter or a search without results
+    { id: "COL-03a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
+      async enter(win) { await collection(win); await win.js(`Q = 'zzqx no such file'; document.getElementById('q').value = Q; renderTop(); return true;`); },
+      assert: both(onPage("collection"), showsText("#page-body .empty", "t('tags.empty.noFiles')"), showsText("#page-body .empty", "t('common.tryOtherSearch')"),
+        pageIs("!document.querySelector('#page-body .tr')", "rows are listed")), leave: reset },
+    { id: "COL-03b", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
+      async enter(win) { await collection(win); await win.js(`CSTATE = 'dups'; renderTop(); return true;`); },
+      assert: both(onPage("collection"), showsText(".co-rail .chip.on", "t('coll.state.dups')"), showsText("#page-body .empty", "t('tags.empty.noFiles')"),
+        showsText("#page-body .empty", "t('tags.empty.filter')"), pageIs("!document.querySelector('#page-body .tr')", "rows are listed")), leave: reset },
+
+    // ---- COL-04: the "In" filter
+    { id: "COL-04a", kind: "popover", profile: "typical", layers: OVER_LAYERS, covers: ["coInOpen"],
+      async enter(win) { await collection(win); await win.js(`coInOpen(document.getElementById('co-in')); return true;`); },
+      assert: both(shows(".co-inpop .co-opt"), showsText(".co-inpop .co-all", "t('coll.in.allLong')"), shows(".co-inpop .co-find input")), leave: reset },
+    { id: "COL-04b", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
+      async enter(win) { await collection(win); await win.js(`CIN = coFolders()[0].id; renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, shows(".co-in.on"), pageIs("CIN && document.querySelectorAll('#page-body .tr').length === COLL.files.filter(f => coIn(f)).length", "the list is not the chosen folder")),
+      leave: reset },
+
+    // ---- COL-05: where a file is used
+    { id: "COL-05a", kind: "popover", profile: "typical", layers: OVER_LAYERS, covers: ["coPlPop"],
+      routes: { "POST /api/collection/view": collectionView({ multi: true }) },
+      enter: openOn("coPlPop", "(f.in || []).length > 1"),
+      assert: both(shows(".popover .co-pl-item"), showsText(".popover .pop-title", "tn('coll.inN', COLL.files.find(f => (f.in || []).length > 1).in.length)")), leave: reset },
+
+    // ---- COL-06: the tag menu and the row menu
+    { id: "COL-06a", kind: "menu", profile: "typical", layers: OVER_LAYERS, covers: ["tagMenuColl"],
+      enter: openOn("tagMenuColl", IN_ACTIVE_UNTAGGED),
+      assert: both(shows(".menu .menu-item"), showsText(".menu", "t('common.tagOne.now')"), showsText(".menu", "t('common.tagOne.prepare')")), leave: reset },
+    { id: "COL-06b", kind: "menu", profile: "typical", layers: [...OVER_LAYERS, "focus"], covers: ["exMenu"],
+      enter: openOn("exMenu", "(f.in || []).length > 0 && f.artist"),
+      assert: both(shows(".menu .menu-item"), showsText(".menu", "t('tags.menu.edit')"), showsText(".menu", "t('extras.menu.find')"), showsText(".menu", "t('common.history.menu')")), leave: reset },
+    { id: "COL-06c", kind: "menu", profile: "typical", layers: OVER_LAYERS, covers: ["exMenu"],
+      enter: openOn("exMenu", UNMATCHED),
+      assert: both(shows(".menu .menu-item"), showsText(".menu", "t('extras.noSc.mark')"), showsText(".menu", "t('coll.del.menu')"), showsText(".menu", "t('extras.menu.searchSite')")), leave: reset },
+
+    // ---- COL-07: edit in the row
+    { id: "COL-07a", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
       async enter(win) {
         await collection(win);
-        await win.js(`openFind(COLL.files.findIndex(f => f.unmatched && !f.found)); return true;`);
+        await win.js(`const i = COLL.files.findIndex(f => (f.in || []).length > 0 && f.artist); if (i < 0) throw new Error('no matched file'); exEdit(i); return true;`);
       },
-      assert: shows(".dialog", "Live Jam 03"), leave: closeAll },
+      assert: both(onPage("collection"), shows("#page-body .tr-edit #e-artist"), shows("#page-body .tr-edit #e-title"), pageIs("EDIT_ID !== null", "no row is being edited")), leave: reset },
+
+    // ---- COL-08: Find
+    { id: "COL-08a", kind: "dialog", profile: "typical", layers: [...OVER_LAYERS, "focus"], covers: ["openFind"],
+      routes: { "POST /api/find": findWith(CANDIDATES) },
+      async enter(win) { await collection(win); await win.js(openFind); },
+      assert: both(shows(".dialog", "Live Jam 03"), shows(".dialog .optlist .opt")), leave: reset },
+    { id: "COL-08b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
+      routes: { "POST /api/find": findWith([]) },
+      async enter(win) { await collection(win); await win.js(openFind); },
+      assert: both(shows(".dialog .optlist .empty"), showsText(".dialog .optlist", "t('common.noResults')")), leave: reset },
+    { id: "COL-08c", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
+      routes: { "POST /api/find": () => ({ json: { error: "sc_unreachable" } }) },
+      async enter(win) { await collection(win); await win.js(openFind); },
+      assert: both(shows(".dialog .optlist .empty"), showsText(".dialog .optlist", "th('tags.find.failed').replace(/<[^>]+>/g, '')")), leave: reset },
+    { id: "COL-08d", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
+      routes: { "POST /api/find": findWith(CANDIDATES_IN_PLAYLIST.slice(0, 1), { sc_searched: false }) },
+      async enter(win) { await collection(win); await win.js(openFind); },
+      assert: both(shows(".dialog .optlist .opt"), shows(".dialog .ex-more [data-broad]"), showsText(".dialog .ex-more", "t('extras.find.playlistOnly')")), leave: reset },
+    { id: "COL-08e", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
+      routes: { "POST /api/find": findWith(CANDIDATES) },
+      async enter(win) {
+        HOLD = win.hold("POST /api/find");
+        await collection(win);
+        await win.js(openFind);
+        await HOLD.waitFor(1);
+      },
+      assert: both(shows(".dialog .optlist .ex-wait .spin"), pageIs("document.querySelector('.dialog #fgo').disabled", "the search button is not busy")),
+      async leave(win) { HOLD.releaseAll(); await win.idle(); await reset(win); } },
+    { id: "COL-08f", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["openFind#matched"],
+      routes: { "POST /api/find": findWith(CANDIDATES), "POST /api/found": foundOk, "POST /api/collection/view": collectionView() },
+      async enter(win) {
+        await collection(win);
+        await win.js(openFind);
+        await win.waitFor(".dialog .optlist .opt");
+        await win.click(".dialog .optlist .opt");
+        await until(win, "document.querySelector('#toast.show')");
+        await win.tick(500);   // the dialog's own closing timer
+      },
+      assert: both(shows("#toast.show"), showsText("#toast.show", "t('extras.find.found')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")), leave: reset },
+    { id: "COL-08g", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["openFind#matched"],
+      routes: { "POST /api/find": findWith(CANDIDATES_IN_PLAYLIST), "POST /api/found": foundOk },
+      async enter(win) {
+        await collection(win);
+        await win.js(openFind);
+        await win.waitFor(".dialog .optlist .opt");
+        await win.click(".dialog .optlist .opt");
+        await until(win, "document.querySelector('#toast.show')");
+        await win.tick(500);   // the dialog's own closing timer
+      },
+      assert: both(shows("#toast.show"), showsText("#toast.show", "t('extras.find.matched', { num: 3 })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")), leave: reset },
+
+    // ---- COL-09: delete files
+    { id: "COL-09a", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
+      },
+      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "t('coll.del.titleOne')"), shows(".dialog .btn-danger"),
+        pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length === 1", "the list does not hold one file")), leave: reset },
+    { id: "COL-09b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],
+      routes: { "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'dups'; renderTop(); return true;`);
+        await win.click("#ph-actions .btn-danger");
+      },
+      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "t('coll.del.title', { n: I18N.num(coSpares().length) })"),
+        pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length > 1 && document.querySelector('.dialog .co-del-list .fi')", "the list does not hold the copies with what stays")), leave: reset },
+    { id: "COL-09c", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#done"],
+      routes: { "POST /api/collection/delete": deleteDone, "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
+        await win.click("#ph-actions .btn-danger");
+        await confirmDelete(win);
+      },
+      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show", "tn('coll.del.done', window.coDeleting)"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      leave: reset },
+    { id: "COL-09d", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#failed"],
+      routes: { "POST /api/collection/delete": deleteFails },
+      async enter(win) {
+        await collection(win);
+        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
+        await confirmDelete(win);
+      },
+      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed', { n: '1', err: '' })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      leave: reset },
   ],
   missing: [],
 };
