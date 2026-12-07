@@ -280,7 +280,7 @@ async function main(cfgPath) {
       filter.setStateRoutes({});
       const unexpected = bucket.filter((e) => e.cls === "unexpected");
       for (const k of new Set(unexpected.map((e) => e.kind))) rec.fatal.push(k);
-      if (unexpected.length) rec.traffic = unexpected.map((e) => ({ kind: e.kind, host: e.host || e.path || e.url, route: e.route }));
+      if (unexpected.length) rec.traffic = unexpected.map((e) => ({ kind: e.kind, host: e.host || e.path || e.url, route: e.route, ...(e.detail ? { detail: String(e.detail).slice(0, 200) } : {}) }));
       const findings = bucket.filter((e) => e.cls === "finding");
       if (findings.length) rec.checks["window-open"] = findings.map((e) => e.url || e.host);
       rec.requests = filter.requests().length;

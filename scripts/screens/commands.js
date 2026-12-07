@@ -173,6 +173,11 @@ async function capture(a, electron) {
       const r = await runWorker(cfgFile, env, (ev) => {
         if (ev.type === "frame") {
           results.set(ev.id, ev);
+          // progress, so that a long run (a CI log) shows its pace
+          if (results.size % 50 === 0 || results.size === todo.length) {
+            const s = (Date.now() - t0) / 1000;
+            console.log(`  progress: ${results.size}/${todo.length} frames, ${Math.round(s)} s, ${(results.size / s).toFixed(2)} frames/s`);
+          }
           if (!ev.ok) console.log(`  FAIL ${ev.id}: ${ev.fatal.join(", ")}${ev.reason ? " (" + ev.reason + ")" : ""}${ev.errors ? " " + ev.errors.map((x) => x.text.split("\n")[0]).join(" | ") : ""}${ev.traffic ? " " + JSON.stringify(ev.traffic) : ""}`);
         } else if (ev.type === "preflight") console.log(`  worker ${profile}: ${ev.line}`);
         else if (ev.type === "verdict") verdicts.push(ev.verdict);

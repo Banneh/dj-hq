@@ -20,6 +20,8 @@ const routes = require("./routes");
 const { canonical, inside } = require("./sandbox");
 
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "upgrade", "proxy-connection"]);
+/** connection errors after which a GET or HEAD to the run's own server is sent again (filter.forward) */
+const TRANSIENT = new Set(["ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "EPIPE", "ETIMEDOUT"]);
 
 /** "<METHOD> <path>" → a test on (method, pathname, pathname + search, absolute URL) */
 function keyMatcher(key) {
@@ -205,7 +207,21 @@ class RouteFilter {
   publicReq(r) { return { method: r.method, path: r.path, query: r.query, body: r.body, url: r.url }; }
 
   /** to the run's own server; buffered: the body as text/json (for a transform), else a stream */
-  forward(r, buffered) {
+  /** to the run's own server. A GET or HEAD that loses its connection before an answer (a pooled
+   *  socket the server closed; on Windows also a burst of four windows loading every script at once)
+   *  is sent again, up to twice; nothing else is repeated */
+  async forward(r, buffered) {
+    const again = r.method === "GET" || r.method === "HEAD";
+    for (let i = 0; ; i++) {
+      try { return await this.forwardOnce(r, buffered); }
+      catch (e) {
+        if (!again || i >= 2 || !e || e.djhqRefused || !TRANSIENT.has(e.code)) throw e;
+        await new Promise((res) => setTimeout(res, 50 * (i + 1)));
+      }
+    }
+  }
+
+  forwardOnce(r, buffered) {
     const port = this.ctx.port();
     return new Promise((resolve, reject) => {
       const headers = {};

@@ -11,6 +11,7 @@
  * rekordbox database that is bytes this test wrote. */
 "use strict";
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const http = require("http");
 const https = require("https");
@@ -249,6 +250,30 @@ function testToolPath() {
   console.log("  extended-length form on win32 past 240 characters; elsewhere unchanged");
 }
 
+/** the route filter's way to the run's server: a GET whose connection is reset is sent again, a POST never */
+async function testForward() {
+  section("route filter: a lost connection to the run's server");
+  const { RouteFilter } = require("./screens/filter");
+  let hits = { get: 0, post: 0 };
+  const server = http.createServer((req, res) => {
+    const k = req.method === "GET" ? "get" : "post";
+    hits[k]++;
+    if (req.method === "POST" || hits.get === 1) { req.socket.destroy(); return; }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const f = new RouteFilter({ ses: null, port: () => port, sandbox: os.tmpdir(), group: null });
+  try {
+    const g = await settle(f.forward({ method: "GET", full: "/lang/pl/app.js", headers: [] }, true));
+    ok(g.ok && g.v.json && g.v.json.ok === true && hits.get === 2, `a GET reset once is answered on the second try (${hits.get} requests)`);
+    const p = await settle(f.forward({ method: "POST", full: "/api/x", headers: [], raw: Buffer.from("{}") }, true));
+    ok(!p.ok && hits.post === 1, `a POST that loses its connection fails at once, sent once (${hits.post})`);
+  } finally { server.close(); }
+  console.log("  GET sent again after a reset; POST never repeated");
+}
+
 function testRoutes() {
   section("routes: every route of docs/generated/routes.md is classified");
   const routes = require("./screens/routes");
@@ -266,6 +291,7 @@ async function main() {
   try {
     if (fs.existsSync(path.join(__dirname, "screens", "routes.js"))) testRoutes();
     testToolPath();
+    await testForward();
     await testProfiles(only);
     const sb = sandbox.take({ purpose: "test-guards" });
     sandboxes.push(sb);
