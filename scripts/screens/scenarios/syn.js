@@ -1,0 +1,327 @@
+/* Sync between computers (group syn): the Settings card in its states, the notes on top of the pages,
+ * the Collection card and page, files only in the cloud, the set-up and join dialogs step by step, the
+ * differences, Stop syncing, the conflict copies of music files and the keep-offline help.
+ *
+ * The sync routes are answered inside the page by scripts/lib/sync-mock.js (made-up computers and
+ * folders; it never changes), put in place from fixtures/syn/support.js; everything else goes to the
+ * run's own server on the sandbox. Ids are SYN- plus the picture's name in scripts/screens-sync.js. */
+"use strict";
+const { until, onPage } = require("../scenario-lib");
+const { fixture, setupDocument, scrollTo, dialogEnd, check, has, both, leave } = require("../fixtures/syn/support");
+
+const BASE = ["core", "min"];
+/** states that show the profile's own tracks, folders or files also run on the stress data */
+const STRESS = ["core", "min", "stress", "stress-min"];
+const layers = (o = {}) => [...(o.stress ? STRESS : BASE), ...(o.large ? ["large"] : []), ...(o.palettes ? ["palettes"] : []),
+  ...(o.focus ? ["focus"] : []), ...(o.plain ? ["plain-titlebar"] : [])];
+
+const state = (id, kind, o) => ({ id, kind, profile: "typical", layers: layers(o), covers: o.covers || [], crop: o.crop, enter: o.enter, assert: o.assert,
+  leave: o.leave || leave, ...(o.routes ? { routes: o.routes } : {}), ...(o.volatile ? { volatile: o.volatile } : {}) });
+
+const CARD = "[data-sync-card]", NOTES = "#page-body > .sync-notes", DIALOG = ".dialog", TOAST = "#toast";
+const toastShows = (key, vars) => has("#toast.show", key, vars);
+const cardSettings = (fx) => async (win) => { await fixture(win, fx, "settings"); await scrollTo(win, CARD); };
+
+/* ---------- the Settings card ---------- */
+/** [fixture, id, the card's state, a part of the card that makes it this one, layers] */
+const CARDS = [
+  ["off", "card-off", "off", 'button[onclick="syncSetup()"]', {}],
+  ["synced", "card-synced", "synced", ".sync-machines li", {}],
+  ["alone", "card-alone", "synced", ".sync-alone", {}],
+  ["syncing", "card-syncing", "syncing", '.sync-acts button[onclick^="syncNow"][disabled]', {}],
+  ["conflicts", "card-conflicts", "conflicts", 'button[onclick^="syncReview"]', { palettes: true }],
+  ["private-unset", "card-private-unset", "synced", 'button[onclick="syncPrivateAsk()"]', {}],
+  ["error", "card-error", "error", ".sync-pill.sync-red", { palettes: true }],
+  ["paused", "card-paused", "paused_update", ".sync-pill.sync-amber", {}],
+  ["read-only", "card-read-only", "read_only", ".sync-pill.sync-amber", {}],
+  ["waiting", "card-waiting", "waiting_drive", ".sync-pill.sync-amber", {}],
+  ["new-computer", "card-new-computer", "new_computer", 'button[onclick="syncNewComputer(true)"]', {}],
+].map(([fx, id, st, sel, o]) => state("SYN-" + id, "part", { ...o, crop: CARD, enter: cardSettings(fx),
+  assert: both(check(`PAGE === 'settings' && syncState() === ${JSON.stringify(st)}`, `the card is not in state ${st}`),
+    check(`document.querySelector('${CARD} .sync-pill').textContent === t('sync.state.${st}')`, "the pill does not name the state"), has(`${CARD} ${sel}`)) }));
+
+/* ---------- the notes on top of the pages ---------- */
+/** [fixture, a part of the note that makes it this one, the status that goes with it, a text the note holds] */
+const NOTE_FIXTURES = [
+  ["new-computer", 'button[onclick^="syncNewComputer(true)"]', "SYNC.st.new_computer", null],
+  ["conflicts", 'button[onclick^="syncReview"]', "SYNC.st.state === 'conflicts' && SYNC.st.conflicts > 0", null],
+  ["private-unset", 'button[onclick^="syncPrivate(true)"]', "SYNC.st.private_links === 'unset'", null],
+  ["locked", ".note-plain", "(SYNC.st.locks || []).some(l => !l.self)", "Studio PC"],
+  ["error", 'button[onclick^="syncNow"]', "SYNC.st.state === 'error' && !SYNC.st.new_computer", null],
+  ["paused", 'button[onclick^="syncShowCard"]', "SYNC.st.state === 'paused_update'", null],
+].map(([fx, sel, status, text]) => state("SYN-notes-" + fx, "part", { crop: NOTES,
+  async enter(win) { await fixture(win, fx, "missing"); },
+  assert: both(onPage("missing"), has(`${NOTES} ${sel}`), check(status, "the status is not the fixture's"),
+    check(`${JSON.stringify(text)} === null || document.querySelector('${NOTES}').textContent.includes(${JSON.stringify(text)})`, `the note does not name ${text}`)) }));
+
+/* ---------- files only in the cloud (the music side's fields, put on this server's rows here) ---------- */
+const CLOUD_ROWS = `for (const r of (DATA.tracks || []).filter(r => r.file).slice(0, 3)) Object.assign(r, { cloud_only: true, unprobed: true, tagged: null, incompat: null });
+  const first = (DATA.tracks || []).filter(r => r.file && !r.cloud_only)[0]; if (first) Object.assign(first, { cloud_only: true, tagged: false });
+  DATA.cloud_only = 4;`;
+
+/* ---------- set up sync ---------- */
+const waitWiz = (expr) => (win) => win.waitFor(`!!(SYNC.wiz && ${expr})`);
+const wizChecked = waitWiz("SYNC.wiz.check && !SYNC.wiz.check.busy");
+async function openSetup(win) {
+  await fixture(win, "off-private", "settings");
+  await win.js(`syncSetup(); return true;`);
+  await waitWiz("SYNC.wiz.det && SYNC.wiz.privNames.length")(win);
+  await win.idle();
+}
+async function setupToFolder(win) {   // the folder step with the drive's own folder chosen and checked
+  await openSetup(win);
+  await win.js(`syncWizPick(0); return true;`);
+  await wizChecked(win); await win.idle();
+}
+async function setupToWhat(win) { await setupToFolder(win); await win.js(`await syncWizNext(); return true;`); await win.idle(); }
+async function setupToOffline(win) { await setupToWhat(win); await win.js(`syncWizPriv('accepted'); await syncWizNext(); return true;`); await win.idle(); }
+const wizStep = (step, extra) => both(check(`SYNC.wiz && SYNC.wiz.mode === 'enable' && SYNC.wiz.step === ${JSON.stringify(step)}`, `the set-up dialog is not at ${step}`), has(DIALOG), ...(extra ? [extra] : []));
+const otherFolder = (path) => async (win) => {
+  await openSetup(win);
+  await win.js(`syncWizPick('other'); document.querySelector('.dialog input[data-k=other]').value = ${JSON.stringify(path)}; syncWizCheckOther(); return true;`);
+  await wizChecked(win); await win.idle();
+};
+
+/* ---------- use a setup from a cloud folder ---------- */
+const NO_LIBS = `window.__data = DATA; DATA = Object.assign({}, DATA, { libraries: [] }); render(); return true;`;
+async function openJoin(win) {
+  await fixture(win, "join", "missing");
+  await win.js(NO_LIBS);
+  await win.js(`syncJoin(); return true;`);
+  await waitWiz("SYNC.wiz.det")(win); await win.idle();
+}
+async function joinToFolder(win) { await openJoin(win); await win.js(`syncWizPick(0); return true;`); await wizChecked(win); await win.idle(); }
+async function joinToRoots(win) {
+  await joinToFolder(win);
+  await win.js(`syncWizNext(); return true;`);
+  await win.waitFor("!!(SYNC.wiz && SYNC.wiz.step === 'roots' && SYNC.wiz.plan)"); await win.idle();
+}
+async function joinRootsChosen(win) {
+  await joinToRoots(win);
+  await win.js(`${HOME} await syncRootProbe(1, home + '/Music/Techno'); syncRootAway(2, true); syncAmbPick(0, 1); return true;`);
+  await win.idle(); await dialogEnd(win);
+}
+async function joinToWhat(win) { await joinRootsChosen(win); await win.js(`await syncWizNext(); return true;`); await win.idle(); }
+async function joinToOffline(win) {
+  await joinToWhat(win);
+  await win.js(`syncWizPriv('declined'); syncWizBulk('ask'); syncWizMachine('inbox_dir', true); await syncWizNext(); return true;`); await win.idle();
+}
+const HOME = String.raw`const root0 = ((DATA.collection && DATA.collection.roots) || [])[0]; const home = root0.path.replace(/[\\/]Music([\\/].*)?$/, '');`;
+const joinStep = (step, extra) => both(check(`SYNC.wiz && SYNC.wiz.mode === 'join' && SYNC.wiz.step === ${JSON.stringify(step)}`, `the join dialog is not at ${step}`), has(DIALOG), ...(extra ? [extra] : []));
+
+/* ---------- the differences, Stop syncing, the conflict copies ---------- */
+async function openReview(win) {
+  await fixture(win, "conflicts", "settings");
+  await win.js(`syncReview(); return true;`);
+  await win.waitFor("!!(SYNC.rev && SYNC.rev.items)"); await win.idle();
+}
+async function openStop(win) {
+  await fixture(win, "synced", "settings");
+  await win.js(`syncStop(); return true;`);
+  await win.waitFor(".dialog input[name=sync-stop]"); await win.idle();
+}
+const pickStopAll = `const r = document.querySelector('.dialog input[name=sync-stop][value=all]'); r.checked = true; r.dispatchEvent(new Event('change')); return true;`;
+/** a faked answer of one route in the page (the sync mock answers the rest), until the state ends */
+const overRoute = (route, answerJs) => `window.__fetchOver = window.__fetchOver || window.fetch; const before = window.fetch;
+  window.fetch = async (u, i) => { if (String(u).startsWith(${JSON.stringify(route)})) { ${answerJs} } return before(u, i); }; return true;`;
+const json = (status, body) => `return new Response(JSON.stringify(${body}), { status: ${status}, headers: { 'Content-Type': 'application/json' } });`;
+
+module.exports = {
+  contract: 1,
+  group: { id: "syn", title: "Sync between computers" },
+  setupDocument,
+  states: [
+    ...CARDS,
+    state("SYN-card-what", "part", { crop: CARD,
+      async enter(win) { await cardSettings("synced")(win); await win.js(`const d = document.querySelector('.sync-what'); d.open = true; SYNC.whatOpen = true; return true;`); await scrollTo(win, CARD); },
+      assert: both(check(`syncState() === 'synced' && SYNC.whatOpen`, "What is synced is not open"), has(".sync-what[open] .sync-what-body")) }),
+    state("SYN-settings-page", "page", { stress: true, large: true, focus: true, plain: true, covers: ["page:settings"],
+      async enter(win) {
+        await cardSettings("synced")(win);
+        await win.js(`const d = document.querySelector('.sync-what'); d.open = true; SYNC.whatOpen = true; return true;`);
+        await scrollTo(win, CARD);
+      },
+      assert: both(onPage("settings"), check(`syncState() === 'synced'`, "the card is not synced"), has(CARD)) }),
+
+    /* the Collection card (Settings) and the Collection page */
+    ...["dormant", "locked"].map((fx) => state("SYN-collection-settings-" + fx, "part", { stress: true, crop: "[data-shot]",
+      async enter(win) {
+        await fixture(win, fx, "settings");
+        await win.js(`const c = document.querySelector('[data-sync-coll]:not(:empty)') || document.querySelector('.sync-root-tags:not(:empty)');
+          const card = c && c.closest('.card'); if (card) card.setAttribute('data-shot', '1'); return true;`);
+        await scrollTo(win, "[data-shot]");
+      },
+      assert: both(onPage("settings"), has("[data-shot]"),
+        fx === "dormant" ? has("[data-shot] button.sync-map") : has("[data-shot] .sync-tag, [data-shot] .tag", "sync.coll.locked", { machine: "Studio PC" }))
+    })),
+    state("SYN-collection-page", "page", { stress: true, large: true, plain: true, covers: ["page:collection"],
+      async enter(win) {
+        await fixture(win, "dormant", "collection");
+        await until(win, "COLL && COLL.files && document.querySelectorAll('#page-body .tr').length > 0");
+      },
+      assert: both(onPage("collection"), has(NOTES), has(`${NOTES} button[onclick^="syncAudioReview"]`)) }),
+    state("SYN-collection-unsynced", "part", { crop: NOTES,
+      async enter(win) { await fixture(win, "unsynced", "collection"); },
+      assert: both(onPage("collection"), has(`${NOTES} button[onclick="syncSetup()"]`), check(`syncUnsynced().length > 0`, "no folder in a cloud drive is named")) }),
+
+    /* files only in the cloud */
+    state("SYN-cloud-prepare", "page", { stress: true, large: true, plain: true, covers: ["page:prepare"],
+      async enter(win) { await fixture(win, "synced", "prepare"); await win.js(CLOUD_ROWS + ` render(); return true;`); },
+      assert: both(onPage("prepare"), has('#page-body button[onclick^="syncKeepHelp"]'), check(`DATA.cloud_only === 4`, "no file is only in the cloud")) }),
+    state("SYN-cloud-have", "page", { stress: true, large: true, covers: ["page:have"],
+      async enter(win) {
+        await fixture(win, "synced", "have");
+        await win.js(`HFILTER = 'all'; ` + CLOUD_ROWS + ` go('have'); render(); return true;`);
+      },
+      assert: both(onPage("have"), has("#page-body .tr", "common.cloud.label")) }),
+    state("SYN-cloud-collection", "page", { stress: true, large: true, covers: ["page:collection"],
+      async enter(win) {
+        await fixture(win, "synced", "collection");
+        await until(win, "COLL && COLL.files && document.querySelectorAll('#page-body .tr').length > 0");
+        await win.js(`if (COLL && COLL.files) { COLL.files.filter(f => f.file !== false).slice(0, 3).forEach(f => Object.assign(f, { cloud_only: true, unprobed: true, tagged: null, incompat: null })); COLL.cloud_only = 3; } render(); return true;`);
+      },
+      assert: both(onPage("collection"), has("#page-body .tr", "common.cloud.label")) }),
+    state("SYN-cloud-report-toast", "part", { crop: TOAST,
+      async enter(win) {
+        await fixture(win, "synced", "prepare");
+        await win.js(`toast(fileReport({ done: 3, errors: [], error_items: [], cloud_only: 2, stopped: { code: 'sync_locked', text: 'x', vars: { machine_name: 'Studio PC', op: 'tags', since: Date.now() } } }, 'tags.tagFailed', 'tags.tagDone')[0], true); return true;`);
+      },
+      assert: both(has("#toast.show.err"), check(`document.querySelector('#toast').textContent.includes('Studio PC')`, "the toast does not name the computer")) }),
+    state("SYN-undo-changed", "part", { crop: DIALOG, covers: ["undoRefs#uiConfirm"],
+      async enter(win) {
+        await fixture(win, "synced", "prepare");
+        await win.js(overRoute("/api/undo", json(200, `Object.assign({}, DATA, { undo_report: { done: 0, errors: [], error_items: [],
+          changed: [{ key: 'f:x', at: 1, name: 'Ida Lennox - Second Sun (Extended Mix).wav' }] } })`)));
+        await win.js(`undoRefs([{ key: 'f:x', at: 1 }]); return true;`);
+        await win.waitFor(".dialog"); await win.idle();
+      },
+      assert: has(DIALOG, "common.undoChanged.title") }),
+
+    /* the notes on top of the pages */
+    ...NOTE_FIXTURES,
+
+    /* set up sync, step by step */
+    state("SYN-setup-1-folder", "part", { crop: DIALOG, focus: true, covers: ["syncWizard"], enter: openSetup,
+      assert: wizStep("folder", check(`SYNC.wiz.det && SYNC.wiz.det.candidates.length === 2`, "the drives were not found")) }),
+    state("SYN-setup-1-refused", "part", { crop: DIALOG, enter: otherFolder("/"),
+      assert: wizStep("folder", check(`SYNC.wiz.check && SYNC.wiz.check.ok === false && !!SYNC.wiz.check.error`, "the folder was not refused")) }),
+    state("SYN-setup-1-not-cloud", "part", { crop: DIALOG, enter: otherFolder("/Volumes/NAS/sync"),
+      assert: wizStep("folder", check(`SYNC.wiz.check && SYNC.wiz.check.ok === true && (SYNC.wiz.check.warnings || []).includes('not_cloud')`, "no warning that it is not a cloud folder")) }),
+    state("SYN-setup-1-ok", "part", { crop: DIALOG, enter: setupToFolder,
+      assert: wizStep("folder", check(`SYNC.wiz.check && SYNC.wiz.check.ok === true && !(SYNC.wiz.check.warnings || []).length`, "the folder is not checked ok")) }),
+    state("SYN-setup-2-what", "part", { crop: DIALOG, enter: setupToWhat,
+      assert: wizStep("what", check(`SYNC.wiz.privAsk && !SYNC.wiz.priv`, "the private links are not asked about")) }),
+    state("SYN-setup-2-what-chosen", "part", { crop: DIALOG,
+      async enter(win) { await setupToWhat(win); await win.js(`syncWizPriv('accepted'); return true;`); },
+      assert: wizStep("what", check(`SYNC.wiz.priv === 'accepted'`, "the private links are not chosen")) }),
+    state("SYN-setup-3-offline", "part", { crop: DIALOG, enter: setupToOffline, assert: wizStep("offline", has(".sync-keep")) }),
+    state("SYN-setup-4-done", "part", { crop: DIALOG,
+      async enter(win) { await setupToOffline(win); await win.js(`syncWizApply(); return true;`); await win.waitFor("!!(SYNC.wiz && SYNC.wiz.step === 'done')"); await win.idle(); },
+      assert: wizStep("done", check(`SYNC.st && SYNC.st.enabled`, "sync is not on")) }),
+
+    /* use a setup from a cloud folder */
+    state("SYN-welcome-join", "page", { large: true, plain: true,
+      async enter(win) { await fixture(win, "join", "missing"); await win.js(NO_LIBS); },
+      assert: check(`!document.getElementById('welcome').hidden && !!document.querySelector('#welcome .sync-welcome')`, "the welcome screen has no join button") }),
+    state("SYN-join-1-folder", "part", { crop: DIALOG, covers: ["syncWizard"], enter: joinToFolder,
+      assert: joinStep("folder", check(`SYNC.wiz.check && SYNC.wiz.check.ok && SYNC.wiz.check.profile`, "the folder has no setup")) }),
+    state("SYN-join-2-roots", "part", { crop: DIALOG, enter: joinToRoots,
+      assert: joinStep("roots", check(`SYNC.wiz.plan && SYNC.wiz.plan.roots.length === 3`, "the setup's folders are not listed")) }),
+    state("SYN-join-2-roots-chosen", "part", { crop: DIALOG, enter: joinRootsChosen,
+      assert: joinStep("roots", check(`SYNC.wiz.away[SYNC.wiz.plan.roots[2].uid] && SYNC.wiz.files[SYNC.wiz.plan.files_ambiguous[0].key]`, "the folders are not chosen")) }),
+    state("SYN-join-3-what", "part", { crop: DIALOG, enter: joinToWhat,
+      assert: joinStep("what", has(".sync-block")) }),
+    state("SYN-join-3-what-bottom", "part", { crop: DIALOG,
+      async enter(win) {
+        await joinToWhat(win);
+        await win.js(`syncWizPriv('declined'); syncWizBulk('ask'); syncWizMachine('inbox_dir', true); return true;`);
+        await win.idle(); await dialogEnd(win);
+      },
+      assert: joinStep("what", check(`SYNC.wiz.priv === 'declined' && SYNC.wiz.bulk === 'ask'`, "the choices are not made")) }),
+    state("SYN-join-4-offline", "part", { crop: DIALOG, enter: joinToOffline, assert: joinStep("offline", has(".sync-keep")) }),
+    state("SYN-join-5-done", "part", { crop: DIALOG,
+      async enter(win) { await joinToOffline(win); await win.js(`syncWizApply(); return true;`); await win.waitFor("!!(SYNC.wiz && SYNC.wiz.step === 'done')"); await win.idle(); },
+      assert: joinStep("done", check(`SYNC.st && SYNC.st.enabled && SYNC.wiz.result`, "sync is not on")) }),
+
+    /* the differences, Stop syncing, the conflict copies, the keep-offline help */
+    state("SYN-review", "part", { crop: DIALOG, palettes: true, covers: ["syncReview"], enter: openReview,
+      assert: both(check(`SYNC.rev && SYNC.rev.items.length === 5`, "the differences are not listed"), has(DIALOG, "sync.cf.chosen", { n: "0", total: "5" })) }),
+    state("SYN-review-picked", "part", { crop: DIALOG,
+      async enter(win) { await openReview(win); await win.js(`syncRevPick(0, 'remote'); syncRevPick(2, 'local'); return true;`); await win.idle(); await dialogEnd(win); },
+      assert: check(`SYNC.rev && Object.keys(SYNC.rev.picks).length === 2`, "two choices were not made") }),
+    state("SYN-stop", "part", { crop: DIALOG, focus: true, covers: ["syncStop#dialog"], enter: openStop,
+      assert: both(has(DIALOG, "sync.stop.title"), check(`document.querySelector('.dialog input[name=sync-stop]:checked').value === 'none'`, "the first choice is not on")) }),
+    state("SYN-stop-all", "part", { crop: DIALOG,
+      async enter(win) { await openStop(win); await win.js(pickStopAll); await win.idle(); },
+      assert: both(has(DIALOG, "sync.stop.title"), check(`!document.querySelector('.sync-stop-all').hidden && document.querySelector('.dialog [data-a=ok]').disabled`, "the warning is not shown")) }),
+    state("SYN-audio", "part", { crop: DIALOG, covers: ["syncAudioReview#dialog"],
+      async enter(win) {
+        await fixture(win, "dormant", "collection");
+        await win.js(`syncAudioReview(); return true;`);
+        await win.waitFor(".dialog [data-act]"); await win.idle();
+      },
+      assert: both(has(DIALOG, "sync.audio.title"), check(`SYNC.audDlg && SYNC.audio.length === 3`, "the conflict copies are not listed")) }),
+    state("SYN-keep-help", "part", { crop: DIALOG, covers: ["syncKeepHelp"],
+      async enter(win) { await fixture(win, "dormant", "collection"); await win.js(`syncKeepHelp('gdrive'); return true;`); await win.waitFor(".dialog .sync-keep"); await win.idle(); },
+      assert: has(DIALOG, "sync.keep.title") }),
+
+    /* 423: another computer is at work in the folder */
+    state("SYN-locked-toast", "part", { crop: TOAST,
+      async enter(win) {
+        await fixture(win, "locked", "missing");
+        await win.js(`try { await api('/api/tag', { all: true }); } catch (e) { toast(errText(e), true); } return true;`);
+      },
+      assert: both(has("#toast.show.err"), check(`document.querySelector('#toast').textContent.includes('Studio PC')`, "the toast does not name the computer")) }),
+
+    /* the confirmations and the branches that the pictures above never reach */
+    state("SYN-private-stop", "dialog", { covers: ["syncPrivateStop#uiConfirm"],
+      async enter(win) { await fixture(win, "synced", "settings"); await scrollTo(win, CARD); await win.click(`${CARD} button[onclick="syncPrivateStop()"]`); await win.waitFor(".dialog"); },
+      assert: has(DIALOG, "sync.priv.stopTitle") }),
+    state("SYN-private-stopped", "toast", { covers: ["syncPrivateStop#stopped"],
+      async enter(win) {
+        await fixture(win, "synced", "settings");
+        await win.click(`${CARD} button[onclick="syncPrivateStop()"]`); await win.waitFor(".dialog [data-a=ok]");
+        await win.click(".dialog [data-a=ok]"); await win.waitFor("!!document.querySelector('#toast.show')");
+      },
+      assert: both(toastShows("sync.priv.stopped"), check(`SYNC.st.private_links === 'declined'`, "private links were not stopped")) }),
+    state("SYN-private-ask", "dialog", { covers: ["syncPrivateAsk"],
+      async enter(win) { await fixture(win, "private-unset", "settings"); await scrollTo(win, CARD); await win.click(`${CARD} button[onclick="syncPrivateAsk()"]`); await win.waitFor(".dialog"); },
+      assert: has(DIALOG, "sync.priv.title") }),
+    state("SYN-stop-done-all-kept", "toast", { covers: ["syncStop#doneAllKept"],
+      async enter(win) {
+        await openStop(win);
+        await win.js(overRoute("/api/sync/disable", `const folder = SYNC.st.folder, res = await before(u, i), j = await res.json(); window.__kept = folder;
+          return new Response(JSON.stringify(Object.assign(j, { removed: { gone: false, folder } })), { status: 200, headers: { 'Content-Type': 'application/json' } });`));
+        await win.js(pickStopAll); await win.js(`const s = document.querySelector('.dialog [data-k=sure]'); s.checked = true; s.dispatchEvent(new Event('change')); return true;`); await win.idle();
+        await win.click(".dialog [data-a=ok]"); await win.waitFor("!!document.querySelector('#toast.show')");
+      },
+      assert: both(has("#toast.show"), check(`!!window.__kept && document.querySelector('#toast').textContent.includes(t('sync.stop.doneAllKept', { folder: window.__kept }))`, "the toast does not name the folder that stays")) }),
+    state("SYN-stop-failed", "toast", { covers: ["syncStop#failed"],
+      async enter(win) {
+        await openStop(win);
+        await win.js(overRoute("/api/sync/disable", json(500, `{ error: 'sync_timeout', code: 'sync_timeout', message: 'sync: sync_timeout' }`)));
+        await win.click(".dialog [data-a=ok]"); await win.waitFor("!!document.querySelector('#toast.show')");
+      },
+      assert: both(has("#toast.show.err"), check(`SYNC.st.enabled`, "sync was stopped")) }),
+    state("SYN-audio-none", "toast", { covers: ["syncAudioReview#none"],
+      async enter(win) {
+        await fixture(win, "dormant", "collection");
+        await win.js(`window.__mock.S.audio = []; await syncAudioReview(); return true;`); await win.waitFor("!!document.querySelector('#toast.show')");
+      },
+      assert: toastShows("sync.audio.none") }),
+    state("SYN-map-root", "dialog", { covers: ["syncMapRoot"],
+      routes: { "POST /api/pick-folder": () => ({ json: { unsupported: true } }) },
+      async enter(win) {
+        await fixture(win, "dormant", "settings");
+        await scrollTo(win, "button.sync-map");
+        await win.click("button.sync-map"); await win.waitFor("#tp-path");
+      },
+      assert: both(has(DIALOG, "sync.coll.mapTitle", { label: "Techno" }), has("#tp-path")) }),
+  ],
+  missing: [
+    { id: "SYN-cloud-keys", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min", "large"], covers: ["page:keys"],
+      what: "Track analysis with files only in the cloud (the cloud label on three rows of the list)",
+      reason: "the page's deck redraws its play button and its time on every animation frame (web/pages/keys.js, the frame loop that kpPlayBtn and kcTick run in), so idle() never sees two equal frames, with or without a selected file; stopping it needs a change under web/" },
+  ],
+};
+
