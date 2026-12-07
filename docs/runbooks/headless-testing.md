@@ -126,6 +126,24 @@ made; it must be refused) or unexpected (fatal). Every invocation ends with
 guards do not patch: an `async_hooks` handle counter, a decoy listener, the sink's log and Chromium's
 net log (`npm run test:screens`, `npm run test:screens-ui`).
 
+### The visible app (`--app`)
+
+`npm run screens:ux -- --app` builds a fresh `typical` sandbox and starts
+`electron scripts/screens/app-launcher.js` as a child, for the native elements (menus, dialogs, the
+sign-in window) pictured by hand. Before the app's entry point loads, the child prints six numbered
+events: `sandbox` (refuses a packaged app; the sandbox guard plus `app.setPath` for home, documents,
+downloads, desktop and music; a new, empty session folder), `guards`, `paths` (every path inside),
+`partition` (the app's SoundCloud partition: storage inside the session folder, no cookie; the
+Chromium probes), `filter` (the routine and external fixtures on the app window's session; every
+other request to the app's server passes, so the native pickers work; the port is passed as
+`DJHQ_PORT`) and `entry` (`dist/main.js` with `DJHQ_ADDONS=off`). A failure before `entry` exits 3
+and the app never loads; on quit it prints the verdict and the sandbox is removed. `--quit-after <s>`
+quits after that many seconds. `--online` opens the network for the SoundCloud partition alone (a
+direct proxy on that session; every host it contacted is listed on quit); the default session and the
+whole Node side stay offline. Agents never pass `--online` with the real entry point. Checks use a stub
+entry (`--entry scripts/screens/fixtures/app-stub.js --marker <file>`), which repeats the start order
+of `src/main.ts` and opens no window; `--app-break` (test only) breaks one sandbox path on purpose.
+
 ### Scenario contract (version 1)
 
 **Trust.** A scenario file is code the runner runs with its own rights. The checks below bound what
@@ -226,6 +244,20 @@ extra subfolders and `native/` (pictures made by hand). Copy or upload a run by 
   (selection, start, end, exit, traffic); no path. `manifest.json`: `provenance`, every frame (its
   identity, file size and SHA-256, checks, whether `assert` held, the invocation) and `totals` per
   layer. `lint.json`: fatal checks and the traffic verdict. `coverage.json`: the scope and coverage.
+- **Indexes** (`scripts/screens/index-page.js`), never one that scans: `<run>/index.html` with
+  `<run>/thumbs/` is built from the root manifest alone at the end of every invocation of this repo's
+  groups. It opens from disk: a thumbnail grid with filters, a state view with its variants side by
+  side (pl beside en, light beside dark, the profiles and windows), keyboard navigation (arrows, Enter,
+  Escape), zoom to full size, the findings drawn on the image, ok and defect marks with notes
+  (exported to a file) and the run's comparisons. `electron scripts/screens/index-check.js <run>`
+  opens it in a hidden window (no console error, no request off disk, one thumbnail per frame) and
+  saves `review/index-grid.png` and `review/index-state.png`.
+- **Comparison** (`scripts/screens/compare.js`): `--compare <baseline run>` captures the selection into
+  a new run and compares; `--compare <baseline> --against <run>` captures nothing. Frames are matched
+  by id inside the selected layers: same, changed (with a diff image), only in the baseline, only in
+  the other; volatile frames apart. Results go to `compare/<baseline run id>/` of the newer run (a
+  slider page and `compare.json`); the baseline is never written. `--fail-on-change` makes any
+  difference exit 1.
 - `--verify <folder> [--expect-selection ci-windows|ci-linux]` recomputes the planned frames from the
   checked-out scenario files and the recorded selections and compares them with the manifest, the
   files, the checks, the totals, the coverage scope and the separation of the run folder.

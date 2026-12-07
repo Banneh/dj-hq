@@ -230,6 +230,7 @@ async function main(cfgPath) {
           // findings, metrics, the visible text and the keys behind it
           const c = await checks.collect(win, { rect, lang: f.lang });
           Object.assign(rec.checks, c.findings);
+          if (Object.keys(c.boxes).length) rec.boxes = c.boxes;
           rec.metrics = c.metrics;
           if (c.uncomputed.length) rec.uncomputed = c.uncomputed;
           rec.strings = await checks.strings(win, pickFrom, c.text);

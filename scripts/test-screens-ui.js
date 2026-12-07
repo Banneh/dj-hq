@@ -103,14 +103,14 @@ function identity(someRun) {
   console.log(`  ID2: clash ${dup.code}, other commit ${res.code}, out inside ${ins.code}; ID3: ${dirs.length} run folders`);
 }
 
-function main() {
+async function main() {
   try {
     guards();
     idle();
     const run = lifecycle();
     if (run) identity(run);
     const more = path.join(__dirname, "screens", "tests-ui");
-    if (fs.existsSync(more)) for (const f of fs.readdirSync(more).filter((x) => x.endsWith(".js")).sort()) require(path.join(more, f)).run({ ok, section, runner, OUT, ROOT });
+    if (fs.existsSync(more)) for (const f of fs.readdirSync(more).filter((x) => x.endsWith(".js")).sort()) await require(path.join(more, f)).run({ ok, section, runner, OUT, ROOT });
   } catch (e) {
     failures++;
     console.error(e && e.stack || e);

@@ -200,7 +200,7 @@ async function capture(a, electron) {
       Object.assign(entry, { ok: ev.ok, assert: !!ev.assert, fatal: ev.fatal, checks: ev.checks, pixels: ev.pixels, requests: ev.requests,
         ...(main ? { size: main.size, sha256: main.sha256 } : {}), parts: (ev.files || []).filter((x) => x.part > 1), ...(ev.reason ? { reason: ev.reason } : {}),
         ...(ev.errors ? { errors: ev.errors } : {}), ...(ev.traffic ? { traffic: ev.traffic } : {}), ...(ev.volatile ? { volatile: ev.volatile } : {}),
-        ...(ev.metrics ? { metrics: ev.metrics } : {}), ...(ev.uncomputed ? { uncomputed: ev.uncomputed } : {}), ...(ev.focus ? { focus: ev.focus } : {}),
+        ...(ev.metrics ? { metrics: ev.metrics } : {}), ...(ev.boxes ? { boxes: ev.boxes } : {}), ...(ev.uncomputed ? { uncomputed: ev.uncomputed } : {}), ...(ev.focus ? { focus: ev.focus } : {}),
         ...(ev.strings ? { strings: ev.strings } : {}), ...(ev.sheet ? { sheet: ev.sheet } : {}), ...(ev.added ? { added: ev.added } : {}),
         ...(ev.attribution ? { attribution: ev.attribution } : {}) });
     }
@@ -215,7 +215,7 @@ async function capture(a, electron) {
   const failed = manifest.frames.filter((f) => !f.ok && todo.some((t) => t.id === f.id));
   inv.end = new Date().toISOString();
   inv.traffic = { pass: verdict.pass, fixtures: verdict.fixtures, probes: verdict.probes, unexpected: verdict.unexpected };
-  const code = fatal === 3 ? 3 : (fatal || failed.length || verdict.unexpected) ? 1 : 0;
+  let code = fatal === 3 ? 3 : (fatal || failed.length || verdict.unexpected) ? 1 : 0;
   inv.exit = code;
   run.invocations.push(inv);
   output.writeJson(path.join(runDir, "run.json"), run);
@@ -226,7 +226,13 @@ async function capture(a, electron) {
   output.writeJson(path.join(runDir, "lint.json"), lint);
   const cov = require("./coverage");
   output.writeJson(path.join(runDir, "coverage.json"), cov.compute({ groups, run, manifest, exclusions: require("./exclusions").list(), strings: true }));
-  try { require("./index-page").buildRoot(runDir); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+  // --compare <baseline>: this run against it (results under compare/<baseline id>/ of this run)
+  let changes = 0;
+  if (a.compare) {
+    const res = require("./compare").compareDirs(path.resolve(a.compare), runDir, { layers: [...new Set(frames.map((f) => f.layer))] });
+    changes = res.counts.changed + res.counts.onlyBaseline + res.counts.onlyOther;
+  }
+  require("./index-page").buildRoot(runDir);
 
   // the sample line: what this invocation captured
   const mine = manifest.frames.filter((f) => f.invocation === inv.n && f.size);
@@ -236,6 +242,7 @@ async function capture(a, electron) {
   console.log(`failed: ${failed.length}`);
   console.log(ledger.verdictText(verdict));
   console.log(`sample: ${mine.length} frames, ${files} files, ${secs.toFixed(1)} s, ${(mine.length / secs).toFixed(2)} frames/s, ${Math.round(bytes / Math.max(1, files))} bytes/file, ${Math.round(bytes / Math.max(1, mine.length))} bytes/frame (capture ${workerSeconds.toFixed(1)} s)`);
+  if (a.compare && a["fail-on-change"] && changes && !code) { console.log(`compare: ${changes} difference(s): exit 1 (--fail-on-change)`); code = 1; }
   console.log(`run folder: ${runDir}`);
   return code;
 }

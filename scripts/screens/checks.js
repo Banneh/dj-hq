@@ -23,7 +23,14 @@ const PAGE = String.raw`(opts) => {
   const desc = (el) => { if (!el || !el.tagName) return '?'; let s = el.tagName.toLowerCase(); if (el.id) s += '#' + el.id; else if (el.classList.length) s += '.' + [...el.classList].slice(0, 2).join('.'); const tx = strip(el.textContent || '').trim().slice(0, 40); return tx ? s + ' "' + tx + '"' : s; };
   const F = { clip: [], 'ellipsis-no-title': [], offscreen: [], 'dialog-overflow': [], hscroll: [], overlap: [], 'small-target': [], contrast: [], 'raw-key': [], 'en-fallback': [] };
   const uncomputed = [];
-  const push = (k, v) => { if (F[k].length < 40) F[k].push(v); };
+  const boxes = {};
+  /** a finding; with its element, its box (relative to the rectangle) is kept to be drawn on the image */
+  const push = (k, v, el) => {
+    if (F[k].length >= 40) return;
+    F[k].push(v);
+    if (el && el.getBoundingClientRect) { const b = el.getBoundingClientRect(); (boxes[k] = boxes[k] || []).push([Math.round(b.left - R.l), Math.round(b.top - R.t), Math.round(b.width), Math.round(b.height)]); }
+  };
+  const bgCache = new Map();
 
   // ---- text: visible text nodes inside the rectangle, and the marks (attribution) ----
   const keyList = S.keyList();
@@ -86,24 +93,27 @@ const PAGE = String.raw`(opts) => {
       if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) {
         let t = el, has = false;
         for (let k = 0; t && k < 4; k++, t = t.parentElement) if (t.getAttribute && (t.getAttribute('title') || t.getAttribute('aria-label'))) has = true;
-        if (!has) push('ellipsis-no-title', desc(el));
-      } else push('clip', desc(el));
+        if (!has) push('ellipsis-no-title', desc(el), el);
+      } else push('clip', desc(el), el);
     }
     // contrast of the element's own text against the first opaque background up the tree
     const fg = parse(cs.color);
-    let bg = null, t = el, img = false;
-    for (; t; t = t.parentElement) {
+    const back = (t) => {
+      if (!t) return { bg: parse(getComputedStyle(document.documentElement).backgroundColor) || [255, 255, 255, 1], img: false };
+      if (bgCache.has(t)) return bgCache.get(t);
       const c = getComputedStyle(t);
-      if (c.backgroundImage && c.backgroundImage !== 'none') { img = true; break; }
-      const p = parse(c.backgroundColor);
-      if (p && p[3] > 0.95) { bg = p; break; }
-    }
-    if (!bg && !img) bg = parse(getComputedStyle(document.documentElement).backgroundColor) || [255, 255, 255, 1];
+      let r;
+      if (c.backgroundImage && c.backgroundImage !== 'none') r = { bg: null, img: true };
+      else { const p = parse(c.backgroundColor); r = p && p[3] > 0.95 ? { bg: p, img: false } : back(t.parentElement); }
+      bgCache.set(t, r);
+      return r;
+    };
+    const { bg, img } = back(el);
     if (img || !fg) { if (uncomputed.length < 5) uncomputed.push('contrast over an image: ' + desc(el)); continue; }
     const ratio = contrast(fg, bg);
     const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
     const large = size >= 24 || (bold && size >= 18.66);
-    if (fg[3] > 0.1 && ratio < (large ? 3 : 4.5)) push('contrast', desc(el) + ' ' + ratio.toFixed(2));
+    if (fg[3] > 0.1 && ratio < (large ? 3 : 4.5)) push('contrast', desc(el) + ' ' + ratio.toFixed(2), el);
   }
   function parse(c) { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
   function lum(c) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
@@ -117,7 +127,7 @@ const PAGE = String.raw`(opts) => {
     let scrolled = false;
     for (let p = el.parentElement; p; p = p.parentElement) { const c = getComputedStyle(p); if (/auto|scroll/.test(c.overflowY + c.overflowX) && p.scrollHeight > p.clientHeight) { scrolled = true; break; } }
     if (scrolled && !el.matches('.menu, .popover, .dialog')) continue;
-    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) push('offscreen', desc(el));
+    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) push('offscreen', desc(el), el);
   }
   for (const d of document.querySelectorAll('.dialog')) {
     if (!seen(d)) continue;
@@ -125,7 +135,7 @@ const PAGE = String.raw`(opts) => {
     const scrolls = [d, ...d.querySelectorAll('*')].some((e) => { const c = getComputedStyle(e); return /auto|scroll/.test(c.overflowY) && e.scrollHeight > e.clientHeight; });
     const btns = [...d.querySelectorAll('button')].filter(seen);
     const hidden = btns.filter((b) => b.getBoundingClientRect().bottom > innerHeight + 1);
-    if ((r.height > innerHeight && !scrolls) || hidden.length) push('dialog-overflow', desc(d) + (hidden.length ? ' buttons below the window: ' + hidden.length : ''));
+    if ((r.height > innerHeight && !scrolls) || hidden.length) push('dialog-overflow', desc(d) + (hidden.length ? ' buttons below the window: ' + hidden.length : ''), d);
   }
   const se = document.scrollingElement;
   if (se && se.scrollWidth > innerWidth + 1) push('hscroll', 'the window scrolls sideways by ' + (se.scrollWidth - innerWidth) + ' px');
@@ -133,15 +143,15 @@ const PAGE = String.raw`(opts) => {
   if (pb && pb.scrollWidth > pb.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(pb).overflowX)) push('hscroll', '#page-body scrolls sideways by ' + (pb.scrollWidth - pb.clientWidth) + ' px');
   // clickable: overlap and small targets
   const clickable = [...document.querySelectorAll('button, a[href], input, select, textarea, [onclick], [role=button]')].filter((e) => seen(e) && inR(e.getBoundingClientRect()));
-  const boxes = clickable.map((e) => [e, e.getBoundingClientRect()]);
-  for (const [e, r] of boxes) {
-    if (r.width < 24 && r.height < 24 && e.type !== 'checkbox' && e.type !== 'radio') push('small-target', desc(e) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+  const cboxes = clickable.map((e) => [e, e.getBoundingClientRect()]);
+  for (const [e, r] of cboxes) {
+    if (r.width < 24 && r.height < 24 && e.type !== 'checkbox' && e.type !== 'radio') push('small-target', desc(e) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height), e);
   }
-  for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {
-    const [e1, r1] = boxes[a], [e2, r2] = boxes[b];
+  for (let a = 0; a < cboxes.length; a++) for (let b = a + 1; b < cboxes.length; b++) {
+    const [e1, r1] = cboxes[a], [e2, r2] = cboxes[b];
     if (e1.contains(e2) || e2.contains(e1)) continue;
     const w = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), h = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
-    if (w > 2 && h > 2) push('overlap', desc(e1) + ' / ' + desc(e2));
+    if (w > 2 && h > 2) push('overlap', desc(e1) + ' / ' + desc(e2), e1);
   }
   // raw keys and English in a Polish frame: the dictionary's own report of a missing text
   for (const m of S.i18nMissing ? S.i18nMissing() : []) {
@@ -157,7 +167,7 @@ const PAGE = String.raw`(opts) => {
   const dlg = [...document.querySelectorAll('.dialog')].filter(seen).pop();
   if (dlg) { const p = [...dlg.querySelectorAll('.btn-primary')].filter(seen).pop(); if (p) { const d = dlg.getBoundingClientRect(), r = p.getBoundingClientRect(); primaryPlace = (r.left + r.width / 2 > d.left + d.width / 2 ? 'right' : 'left') + (r.top > d.top + d.height / 2 ? ' bottom' : ' top'); } }
   const findings = Object.fromEntries(Object.entries(F).filter(([, v]) => v.length));
-  return { findings, uncomputed, metrics: { rows, primary, headShare, primaryPlace }, text, layout, proven: [...proven].sort() };
+  return { findings, boxes, uncomputed, metrics: { rows, primary, headShare, primaryPlace }, text, layout, proven: [...proven].sort() };
 }`;
 
 /** findings, metrics and the visible text of the window's current render */

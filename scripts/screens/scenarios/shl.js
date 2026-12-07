@@ -41,6 +41,8 @@ module.exports = {
       async enter(win) {
         await win.js(`go('have'); const t = DATA.tracks.find(x => x.file && x.path && !x.lossy); playFile(t.path, t.title, t.artist); return true;`);
         await win.waitFor("#player:not([hidden])");
+        // paused at once: the bar stops moving, so the page can be idle (the position stays volatile)
+        await win.js(`if (PLAYER.audio) { PLAYER.audio.pause(); PLAYER.audio.currentTime = 0; } return true;`);
       },
       assert: shows("#player"),
       async leave(win) { await win.js(`if (typeof stopPlayer === 'function') stopPlayer(); return true;`); await closeAll(win); } },
