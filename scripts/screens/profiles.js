@@ -280,7 +280,7 @@ async function buildStress(home, now = CLOCK.stress) {
     const t = track({ artist: "Perihelion", title: "Five Links", buy_url: links[4], buy_title: "Buy lossless", desc_links: links.slice(0, 4).map((l) => [l, "free dl " + l, ""]) });
     mark("links:five", t.id);
     const d = track({ artist: "Faye Idris", title: "Dead Links", buy_url: "https://hypeddit.com/track/dead", buy_title: "FREE DOWNLOAD" });
-    dl_dead[String(d.id)] = { "https://hypeddit.com/track/dead": now - DAY };
+    dl_dead[String(d.id)] = { urls: ["https://hypeddit.com/track/dead"], at: now - DAY };
     mark("links:dead", d.id);
     mark("art:none", track({ artist: "Oriel", title: "No Artwork", noArt: true }).id);
     const n = track({ artist: "Solenne", title: "Not Available Here" });

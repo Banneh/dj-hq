@@ -33,11 +33,13 @@
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
     "test:updater": "npm run build && node scripts/test-updater.js",
     "test:screens": "npm run build && node scripts/test-screens.js",
+    "test:screens-ui": "npm run build && node scripts/test-screens-ui.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
     "screens:review": "npm run build && electron scripts/review-screens.js",
     "screens:sync": "npm run build && electron scripts/screens-sync.js",
     "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js",
+    "screens:ux": "npm run build && electron scripts/screens/run.js",
     "docs:gen": "node scripts/gen-docs.js",
     "docs:check": "node scripts/check-docs.js && node scripts/gen-docs.js --check && node scripts/check-lockfile.js"
   },

@@ -104,7 +104,8 @@ order), `web/app.js` (shell: `DATA`, `PAGES`, `NAV`, `go`, `render`, `api`, Task
 `web/sync.js`, `web/addons.js` (extension UI, access key card), `web/pages/*.js` (one per page or dialog).
 
 **Outside src/ and web/:** `scripts/test-*.js`, `scripts/lib/`, `scripts/fixtures/` (offline tests);
-`scripts/sample-home.js` (synthetic home for screenshots); `scripts/beforePack.js`, `scripts/afterPack.js`,
+`scripts/sample-home.js` (synthetic home for screenshots); `scripts/screens/` (the screens tool: sandbox,
+guards, runner, scenario files); `scripts/beforePack.js`, `scripts/afterPack.js`,
 `scripts/merge-mac-yml.js` (packaging); `scripts/gen-docs.js`, `scripts/check-docs.js` (these docs);
 `.github/workflows/test.yml` (CI), `.github/workflows/release.yml` (tag → release).
 
@@ -237,7 +238,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Database / schema | `src/store.ts` (a new migration = a `vN` function + `SCHEMA_VERSION`) |
 | Auto-update | `src/updater.ts`, `src/updatefeed.ts`, `web/app.js checkForUpdates`, `scripts/merge-mac-yml.js`, `.github/workflows/release.yml` |
 | Extension host | §5: `src/addons.ts`, `src/access.ts`, `web/addons.js` |
-| Screenshots | `scripts/screenshots.js`, `scripts/sample-home.js`, `scripts/screens-sync.js` |
+| Screenshots | `scripts/screenshots.js`, `scripts/sample-home.js`, `scripts/screens-sync.js`; every UI state: `scripts/screens/run.js` ([runbook](runbooks/headless-testing.md#the-screens-tool-npm-run-screensux)) |
 | Tests per area | [generated/scripts.md](generated/scripts.md) |
 
 ## 7 Deeper maps

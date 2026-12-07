@@ -42,9 +42,10 @@ headless runs: `docs/runbooks/headless-testing.md`.
 | `DJ_HQ_DEVELOPER_MODE` | `src/core.ts` |
 | `DJ_HQ_DO_ALL_FEATURE_ENABLED` | `src/core.ts` |
 
-## Read by scripts only (2)
+## Read by scripts only (3)
 
 | Variable | Read in |
 | --- | --- |
 | `DJHQ_SCREENS_LANG` | `scripts/review-screens.js`, `scripts/screens-sync.js` |
-| `DJHQ_SCREENS_SCALE` | `scripts/review-screens.js`, `scripts/screens-sync-e2e.js`, `scripts/screens-sync.js` |
+| `DJHQ_SCREENS_OUT` | `scripts/screens/commands.js`, `scripts/screens/run.js` |
+| `DJHQ_SCREENS_SCALE` | `scripts/review-screens.js`, `scripts/screens-sync-e2e.js`, `scripts/screens-sync.js`, `scripts/screens/commands.js` |

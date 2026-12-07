@@ -54,8 +54,9 @@ function netlog(file) {
   for (const e of j.events || []) {
     const t = types[e.type] || "";
     const p = e.params || {};
-    if (t === "TCP_CONNECT_ATTEMPT" && p.address) connects.push(p.address);
-    if (t === "HOST_RESOLVER_DNS_TASK" || t === "HOST_RESOLVER_MANAGER_JOB") if (p.host) resolves.push(p.host);
+    // a connection Chromium opened, and a name it really looked up (a resolver rule answers without either)
+    if ((t === "TCP_CONNECT_ATTEMPT" || t === "TCP_CONNECT") && p.address) connects.push(p.address);
+    if (t === "HOST_RESOLVER_DNS_TASK" || t === "HOST_RESOLVER_SYSTEM_TASK" || t === "HOST_RESOLVER_MANAGER_DNS_TASK") resolves.push(p.host || t);
   }
   return { events: (j.events || []).length, connects, resolves };
 }

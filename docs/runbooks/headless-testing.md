@@ -48,6 +48,156 @@ For screenshot scripts and UI checks an agent runs Electron without a window in 
 - `npm run screens` and `npm run screens:review` use the fixed `/Users/Shared/{Music,Downloads,Library}`
   (`scripts/sample-home.js`): run them one at a time.
 
+## The screens tool (`npm run screens:ux`)
+
+Every state of the UI as pictures, on synthetic data, in a sandbox that can reach neither the network
+nor your data: `scripts/screens/run.js`. `npm run screens` (the README pictures) stays as it is.
+
+```sh
+npm run screens:ux -- --list                        # the planned frames; opens no window
+npm run screens:ux -- --doctor                      # sandbox paths, guards, preflight
+npm run screens:ux -- --layer core --out ../../.screens    # a run folder under --out
+npm run screens:ux -- --verify <run folder>          # checks a run; writes nothing
+```
+
+`--out` (or `DJHQ_SCREENS_OUT`) is the parent of a new run folder. Its canonical path must be outside
+this repo and, inside another git work tree, ignored there; otherwise exit 3 (branch cleanup removes
+worktrees with everything in them). Selection: `--state`, `--group`, `--layer`, `--lang`, `--mode`,
+`--profile`, `--window`, `--kind` (commas for lists). `--resume <run folder>` continues exactly that
+run (refused when the commit, the diff, the platform or the scale differ). Exit codes: 0 done; 1 a
+state or a check failed, the traffic verdict counted an unexpected entry, `--verify` found a
+difference; 2 wrong usage; 3 a guard refused. `--fixture <name>` (test only) runs
+`scripts/screens/fixtures/<name>.js` instead of the scenario files.
+
+### How a run works
+
+The runner builds each data profile (`scripts/screens/profiles.js`: `typical`, `stress`, `empty`,
+`broken`, each with one fixed instant for every date and file time) into one sandbox and starts one
+hidden Electron worker per profile (`scripts/screens/worker.js`): the guards, the preflight, the
+app's own server of `dist/server.js` on the profile, then up to four hidden windows, each with its own
+session, no Dock icon and no focus. Workers run with `TZ=UTC`, and their Node clock starts at the
+profile's instant. A frame is one state in one variant of one layer (`scripts/screens/plan.js`
+`LAYERS`); the language, mode and palette come from the window's answer to `GET /api/prefs`.
+
+### The guards (all fail closed)
+
+An attempt is refused and recorded, never allowed and noticed later. Each guard is one module and is
+installed before any `dist/` module loads.
+
+- **Sandbox** (`scripts/screens/sandbox.js`): a slot taken with an exclusive `mkdir` under
+  `/Users/Shared/djhq-screens/<n>` on a Mac (the system temp folder elsewhere), with a marker file;
+  only a folder with the marker is ever removed, and a slot folder without it stops the run. `HOME`,
+  `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and the `XDG_*_HOME` variables point into it, `DJHQ_RB_DB`
+  at a path where no file is ever made, `DJHQ_DATA_DIR` at the profile's data folder,
+  `DJHQ_MACHINE_HW` and `DJHQ_SYNC_MACHINE_NAME` at fixed values; every other `DJHQ_*` / `DJ_HQ_*`
+  variable is cleared; Electron's `userData` and `sessionData` are set with `app.setPath`. The
+  canonical `masterDbPath()`, home, data folder, `userData` and `sessionData` must lie inside: exit 3.
+- **Egress, Node side** (`scripts/screens/egress.js`): every outbound connection, datagram and name
+  look-up (`fetch`, `http`, `https`, `http2`, `net`, `tls`, `dgram`, `dns`) is refused as
+  `server-egress` unless it goes to `127.0.0.1:<the run server's port>`. A child process runs only
+  from the allowlist (the bundled ffmpeg and ffprobe; `xattr` on macOS); the app's process probes
+  (`pgrep`, `tasklist`) answer as a missing binary and count as a fixture; anything else is
+  `spawn-denied`.
+- **Egress, Chromium side** (`scripts/screens/chromium.js`): a request hook on every session (the
+  `session-created` event catches each partition) cancels what is neither that endpoint nor an
+  external fixture (`network`); a process-wide proxy (`proxy-server` with `<-loopback>`) sends
+  everything that slipped through to a sink that refuses it; the host resolver answers "not found"
+  for every name but `127.0.0.1`; non-proxied UDP is off. New windows, navigation away and
+  `shell.openExternal` are refused as `window-open`.
+- **Route filter** (`scripts/screens/filter.js`, `scripts/screens/routes.js`): every request of a
+  capture window is answered by `protocol.handle` on its session, set before the document's
+  navigation. `routes.js` classifies every route of [routes.md](../generated/routes.md) as `pass`
+  (served by the run's server: reads or writes inside the sandbox only) or `fake` (answered only by a
+  declared handler; with none it is refused as `unrouted`), and holds the routine fixtures (what a
+  document does by itself: the update check, the start-up refresh answered as `/api/rescan`, the
+  look-ups after it, the rekordbox status of a computer without rekordbox) and the external fixtures
+  (the two release URLs of `web/app.js` `RELEASES_APIS`, answered inside the filter).
+- **Database** (`scripts/screens/dbguard.js`): `node:sqlite` and the rekordbox driver open a database
+  only when its canonical path is the run's own `djhq.db`; any other open is refused before the
+  driver runs (`db-open`).
+- **Preflight** (`scripts/screens/preflight.js`), in every process the tool starts: Node probes to
+  `example.invalid`, `192.0.2.1:443` and a look-up; then `ses.fetch` from the default session and from
+  a fresh partition named as the app's (`src/partitions.ts` `SC_PARTITION`) against a decoy listener.
+  One that gets through, or a decoy that accepts a connection, is exit 3.
+
+Every request and attempt lands in one class: `pass`, `fixture`, `probe` (registered before it was
+made; it must be refused) or unexpected (fatal). Every invocation ends with
+`traffic: pass <n>, fixtures <n>, probes <n> refused, unexpected <n>`. The tests read observers the
+guards do not patch: an `async_hooks` handle counter, a decoy listener, the sink's log and Chromium's
+net log (`npm run test:screens`, `npm run test:screens-ui`).
+
+### Scenario contract (version 1)
+
+**Trust.** A scenario file is code the runner runs with its own rights. The checks below bound what
+the runner writes and serves on the file's behalf (frames, manifests, metadata, served files); they
+do not stop the file's own code from reading or writing anywhere, and nothing can. Run only a file
+you would run as a script. The guards are in place before the file loads.
+
+A scenario file is a CommonJS module; this repo's groups are `scripts/screens/scenarios/<group>.js`
+(helpers in `scripts/screens/scenario-lib.js`, which an outside file does not need).
+
+```js
+module.exports = {
+  contract: 1,
+  group: { id: "pls", title: "Playlist pages" },     // an extra file adds out, inputs, provenance
+  boots: { default: {}, other: { routes: {}, hold: [], settle: 15000 } },
+  routes: { "POST /api/find": (req) => ({ json: {} }) },   // every state of the group
+  prelude: "fixtures/pls/prelude.js",                 // page code before the first page script
+  states: [{ id: "MIS-01a", kind: "page", profile: "typical", layers: ["core", "min"], covers: ["page:missing"],
+             boot: "default", fresh: false, routes: {}, hold: [], crop: null, volatile: null,
+             async enter(win) {}, async assert(win) { return true; }, async leave(win) {} }],
+  missing: [{ id: "MIS-07a", kind: "dialog", layers: ["core"], covers: ["issuePop"], what: "…", reason: "…" }],
+  async setupRun(run) {}, async setupWindow(win) {}, async setupDocument(win) {},
+  async teardownWindow(win) {}, async teardownRun(run) {},
+};
+```
+
+- `kind`: `page`, `dialog`, `menu`, `popover`, `toast`, `part` (a `part` gives `crop`, a selector).
+  `assert` returns `true` only when what makes the state this state is on screen; anything else is
+  the reason it failed, and no picture is written.
+- `run`: `{ sandbox, commit, profile, log(text) }`. `win`: `lang`, `mode`, `palette`, `profile`,
+  `window`, `titlebar`, `layer`; `js(code)` (a string is the body of an async function: use
+  `return`), `waitFor(selectorOrExpression)`, `idle()`, `tick(ms)`, `press(key)`, `click(selector)`,
+  `reload()`, `route(key, handler)`, `hold(key)`, `held(key)`, `requests()`.
+- Route key: `"<METHOD> <path>"`, the method may be `*`, the path may end with `*`, and it is an
+  absolute `https://` URL only for an external fixture. A handler is `(req) => response`,
+  `{ file, type }` or `{ transform(req, response) }`; `req` is `{ method, path, query, body }`, a
+  response `{ status, json | text | file, headers }`. Precedence: the state, its boot, the group, the
+  window variant, the routine fixtures, the route table. A served file must be inside the sandbox or
+  one of the group's own files (`scripts/screens/fixtures/<group>/`, or an extra file's inputs).
+- **Page clock:** `Date` and `performance.now` start at the profile's instant and move only with
+  `tick`; timers fire on that clock. **Idle:** no navigation, no request in flight (held ones aside),
+  fonts loaded, no timer due, the DOM unchanged across two animation frames; 10 s at most.
+  **Holds:** a declared `hold` keeps matching requests pending from the document's first request;
+  `count()`, `waitFor(n)`, `release(response)`, `releaseAll(response)`, `fail(response)`; what is
+  still held after `leave` is aborted and the document discarded.
+- **Order:** sandbox, guards, preflight, sink, server, `setupRun`; per window `setupWindow`; per
+  document (the first state of a window, another boot, `fresh`, a hold, `reload()`, after a discard)
+  the filter with its routes and holds, then the pre-navigation hook (a main-world preload,
+  `scripts/screens/page/preload.js`: the page clock, console capture, the text instrumentation of
+  `web/i18n.js`, no animations, the prelude); boot wait (`idle`, the boot's `settle`, `idle`,
+  `setupDocument`); per state `enter`, `idle`, `assert`, checks, capture, `leave`; then
+  `teardownWindow`, `teardownRun`, also after a failure.
+- The page sees a visible document (the window is hidden, the user's is not).
+
+### Output
+
+A run folder is `<out>/<yyyymmdd>-<hhmmss>-<version>-<short sha>/`, made by an exclusive `mkdir`.
+Its **public part** is exactly `run.json`, `manifest.json`, `lint.json`, `coverage.json`,
+`index.html`, `thumbs/`, `review/`, `compare/` and this repo's group folders; beside it only marked
+extra subfolders and `native/` (pictures made by hand). Copy or upload a run by that list.
+
+- A frame's file: `<group>/<layer>/<state>__<profile>__<WxH>__<palette>-<mode>__<lang>__<titlebar>.png`;
+  a page longer than the window adds `__p2` … `__p6`. Two planned frames with one id, or a file that
+  would be overwritten, is exit 3.
+- `run.json`: run id, commit, dirty, diff hash, platform, scale, contract, one entry per invocation
+  (selection, start, end, exit, traffic); no path. `manifest.json`: `provenance`, every frame (its
+  identity, file size and SHA-256, checks, whether `assert` held, the invocation) and `totals` per
+  layer. `lint.json`: fatal checks and the traffic verdict. `coverage.json`: the scope and coverage.
+- `--verify <folder> [--expect-selection ci-windows|ci-linux]` recomputes the planned frames from the
+  checked-out scenario files and the recorded selections and compares them with the manifest, the
+  files, the checks, the totals, the coverage scope and the separation of the run folder.
+
 ## Shell (zsh)
 
 Quote globs and `?` / `[]` in URLs; no `**` without `setopt`; ffmpeg inside a
