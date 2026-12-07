@@ -21,6 +21,16 @@ const argv = process.argv.slice(2);
 
 // a capture worker (started by this runner): everything else is in worker.js
 if (argv[0] === "--worker") {
+  // A worker never outlives its runner and never shows a native dialog: an uncaught error in an
+  // Electron main process without a handler opens a modal box on the owner's screen.
+  const quit = (code) => { try { require("electron").app.exit(code); } catch { process.exit(code); } };
+  process.stdout.on("error", () => quit(1)); // EPIPE: the runner closed the pipe
+  process.stderr.on("error", () => {});
+  const fail = (e) => { try { process.stderr.write("screens worker: " + ((e && e.stack) || String(e)) + "\n"); } catch { /* no runner */ } quit(1); };
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
+  const parent = process.ppid;
+  setInterval(() => { try { process.kill(parent, 0); } catch { quit(1); } }, 1000).unref();
   require("./worker").main(argv[1]).catch((e) => {
     process.stdout.write("@@screens " + JSON.stringify({ type: "fatal", exit: e && e.exit || 1, text: (e && e.stack) || String(e) }) + "\n");
     require("electron").app.exit(e && e.exit || 1);
