@@ -28,7 +28,7 @@ function allowedUrl(url, ses) {
   try { u = new URL(url); } catch { return false; }
   if (ownUrl(u)) return true;
   if (state.external.has(url.split("#")[0])) return true;
-  if (state.online && ses && state.online.sessions.has(ses)) { state.online.hosts.add(u.host); return true; }
+  if (state.online && ses && state.online.sessions.has(ses) && (!state.online.only || state.online.only.includes(u.host))) { state.online.hosts.add(u.host); return true; }
   return false;
 }
 
@@ -125,7 +125,8 @@ function install(electron, { netLog } = {}) {
 /** after ready: the default session (it exists only now) */
 function afterReady(electron) { hookSession(electron.session.defaultSession); }
 
-/** --app --online: the sessions of one partition may load any host; every host is listed on quit */
-function onlineFor(sessions) { state.online = { sessions: new Set(sessions), hosts: new Set() }; }
+/** --app --online: the sessions of one partition may load any host (or only `only`, a list of
+ *  host:port, for a check); every host is listed on quit */
+function onlineFor(sessions, only) { state.online = { sessions: new Set(sessions), hosts: new Set(), only: only || null }; }
 
 module.exports = { install, afterReady, allow, hookSession, allowedUrl, onlineFor, state };

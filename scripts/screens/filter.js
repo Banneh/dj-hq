@@ -195,7 +195,8 @@ class RouteFilter {
     // the route table
     if (!r.url.startsWith("http://")) { ledger.refuse("network", { host: r.url, url: r.url, detail: "external without fixture" }); entry.cls = "network"; return { web: Response.error() }; }
     const c = routes.classify(r.method, r.full);
-    if (c && c.cls === "pass") { entry.cls = "pass"; ledger.pass(); return this.forward(r, buffered); }
+    // the visible app (--app): every other request to its own server passes; the guards underneath still refuse
+    if ((c && c.cls === "pass") || this.ctx.passAll) { entry.cls = "pass"; ledger.pass(); return this.forward(r, buffered); }
     ledger.refuse("unrouted", { path: r.method + " " + r.full, route: c ? c.key : "(not in the table)" });
     entry.cls = "unrouted";
     return { web: Response.error() };
