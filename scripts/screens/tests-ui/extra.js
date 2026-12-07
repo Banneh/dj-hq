@@ -45,6 +45,18 @@ function run({ ok, section, runner, OUT, ROOT }) {
   ok(repo.code === 0 && repo.runDir, `a repo invocation to start the run (exit ${repo.code})`);
   if (!repo.runDir) return;
   const runDir = repo.runDir;
+  // in CI an extra file is refused before it loads (a public repo's artifacts can be downloaded): that
+  // refusal is the row there, for a capture and for --verify; the rows below need a run outside CI
+  if (process.env.CI || process.env.GITHUB_ACTIONS) {
+    const before0 = listing(runDir);
+    const c = runner(["--extra", file, "--resume", runDir, ...sel]);
+    const v = runner(["--verify", runDir, "--extra", file]);
+    const refused = (r) => r.code === 3 && /--extra is refused in CI/.test(r.out);
+    ok(refused(c) && refused(v) && listing(runDir) === before0 && !fs.existsSync(path.join(runDir, "xsample")),
+      `CI: --extra is refused for a capture (exit ${c.code}) and for --verify (exit ${v.code}), the run folder unchanged`);
+    console.log("  CI: --extra refused (capture and --verify), the run folder unchanged; X1 to X5, K4 and V8 run outside CI");
+    return;
+  }
   const before = listing(runDir, "xsample");
   const e1 = runner(["--extra", file, "--resume", runDir, ...sel]);
   ok(e1.code === 0, `X1: the extra file ran (exit ${e1.code})\n${e1.out.slice(-1500)}`);
