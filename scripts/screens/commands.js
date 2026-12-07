@@ -266,10 +266,24 @@ function lintTotals(frames) {
   return { frames: frames.length, fatal, findings };
 }
 
+/** the workers still running: the runner takes them down with it (a worker also stops on its own
+ *  when the runner is gone, see run.js) */
+const LIVE = new Set();
+function killLive() { for (const c of LIVE) { try { c.kill("SIGKILL"); } catch { /* gone */ } } LIVE.clear(); }
+let signalsHooked = false;
+function hookSignals() {
+  if (signalsHooked) return;
+  signalsHooked = true;
+  process.on("exit", killLive);
+  for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { killLive(); process.exit(130); });
+}
+
 /** start one worker; `on` gets each event; resolves { code } */
 function runWorker(cfgFile, env, on, a) {
+  hookSignals();
   return new Promise((resolve) => {
     const child = cp.spawn(process.execPath, [path.join(__dirname, "run.js"), "--worker", cfgFile], { env, stdio: ["ignore", "pipe", "pipe"] });
+    LIVE.add(child);
     let buf = "";
     const tail = [];
     let last = Date.now();
@@ -287,6 +301,7 @@ function runWorker(cfgFile, env, on, a) {
     child.stderr.on("data", (d) => { for (const l of d.toString("utf8").split("\n")) if (l.trim()) keep(l); });
     const dog = setInterval(() => { if (Date.now() - last > 5 * 60 * 1000) { keep("watchdog: no event for 5 minutes, killing the worker"); child.kill("SIGKILL"); } }, 10000);
     child.on("close", (code) => {
+      LIVE.delete(child);
       clearInterval(dog);
       if (code) { console.error(`  worker exited ${code}; its last lines:`); for (const l of tail.slice(-25)) console.error("    | " + l); }
       resolve({ code: code || 0 });
