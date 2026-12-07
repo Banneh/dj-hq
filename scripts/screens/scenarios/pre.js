@@ -22,7 +22,7 @@ const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
 
 /** leave of a state that patched the view or the page: close what is open, let the toast go, put the view back */
 async function leaveView(win) {
-  await closeAll(win);
+  await closeDialogs(win);
   await win.tick(8000);
   await win.js(RESTORE);
   await win.idle();
@@ -35,10 +35,15 @@ const toastIs = (want, err) => async (win) => win.js(`const e = document.querySe
   const w = (${want}).replace(/[.!]?$/, '');
   return e.textContent.includes(w) || 'the toast says: ' + e.textContent`);
 
+/** the dialog on top: a closed one stays in the page for 180 ms of page time */
+const TOP = `[...document.querySelectorAll('.dialog')].pop()`;
+/** leave of a dialog state: close it and let its overlay go (a removal timer of the page) */
+async function closeDialogs(win) { await closeAll(win); await win.tick(300); }
+
 /** press the primary button of the open dialog and let it close */
 async function confirmDialog(win) {
   await win.waitFor(".dialog [data-a=ok]");
-  await win.js(`document.querySelector('.dialog [data-a=ok]').click(); return true;`);
+  await win.js(`${TOP}.querySelector('[data-a=ok]').click(); return true;`);
   await win.tick(300);
 }
 
@@ -120,10 +125,10 @@ module.exports = {
     // ---- PRE-04 the confirmations, and the toast each leads to
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvert#uiConfirm"],
       async enter(win) { await win.js(`go('prepare'); ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok]"), shows(".dialog .path")), leave: closeAll },
+      assert: both(shows(".dialog [data-a=ok]"), shows(".dialog .path")), leave: closeDialogs },
     { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#uiConfirm"],
       async enter(win) { await win.js(`go('prepare'); ${HAS_BACKUPS}`); await win.js(`ppRestore(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok]"), async (win) => (await win.js(`return document.querySelector('.dialog h3').textContent.includes(tn('prepare.restoreAsk.title', DATA.backups))`)) || "the dialog does not ask about the backups"),
+      assert: both(shows(".dialog [data-a=ok]"), async (win) => (await win.js(`return ${TOP}.querySelector('h3').textContent.includes(tn('prepare.restoreAsk.title', DATA.backups))`)) || "the dialog does not ask about the backups"),
       leave: leaveView },
     { id: "PRE-04c", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppConvert#toast"],
       async enter(win) {
@@ -173,10 +178,10 @@ module.exports = {
     // ---- PRE-05 the rekordbox XML export
     { id: "PRE-05a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min", "focus"], covers: ["exportXml#dialog"],
       async enter(win) { await exportAnswer(win, false); await win.js(`go('prepare'); exportXml(); return true;`); await win.waitFor(".dialog .steps"); },
-      assert: both(shows(".dialog .path"), shows(".dialog .sub b")), leave: closeAll },
+      assert: both(shows(".dialog .path"), shows(".dialog .sub b")), leave: closeDialogs },
     { id: "PRE-05b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["exportXml#none"],
       async enter(win) { await exportAnswer(win, true); await win.js(`go('prepare'); exportXml(); return true;`); await win.waitFor(".dialog .steps"); },
-      assert: both(shows(".dialog .steps"), shows(".dialog .sub", "No playlist has been fetched yet.")), leave: closeAll },
+      assert: both(shows(".dialog .steps"), async (win) => (await win.js(`return ${TOP}.querySelector('.sub').textContent.includes(th('prepare.xml.none'))`)) || "the dialog does not say that no playlist was fetched"), leave: closeDialogs },
     { id: "PRE-05c", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["exportXml#failed"],
       async enter(win) {
         win.route("POST /api/export-xml", failure("rb_write_full"));
@@ -184,16 +189,16 @@ module.exports = {
         await win.waitFor("#toast.show");
       },
       assert: toastIs(`t('prepare.xml.failed', { msg: errText({ code: 'rb_write_full' }) })`, true),
-      async leave(win) { await win.tick(8000); await closeAll(win); } },
+      async leave(win) { await closeDialogs(win); await win.tick(8000); } },
 
     // ---- PRE-06 the cue fix
     { id: "PRE-06a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppCueFix#dialog"],
       async enter(win) { await win.js(`go('prepare'); return true;`); await cueFixAnswer(win, { moved: false }); await startCueFix(win, ".dialog .pp-cue-seen"); },
-      assert: both(shows(".dialog .pp-cue-seen"), async (win) => (await win.js(`return !document.querySelector('.dialog .pp-cue-list')`)) || "the dialog lists tracks"),
-      leave: closeAll },
+      assert: both(shows(".dialog .pp-cue-seen"), async (win) => (await win.js(`return !${TOP}.querySelector('.pp-cue-list')`)) || "the dialog lists tracks"),
+      leave: closeDialogs },
     { id: "PRE-06b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppCueFix#dialog2"],
       async enter(win) { await win.js(`go('prepare'); return true;`); await cueFixAnswer(win); await startCueFix(win, ".dialog .pp-cue-list"); },
-      assert: both(PLAN_ASSERT, shows(".dialog [data-a=ok]")), leave: closeAll },
+      assert: both(PLAN_ASSERT, shows(".dialog [data-a=ok]")), leave: closeDialogs },
     { id: "PRE-06c", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppCueFix#dialog3"],
       async enter(win) {
         await win.js(`go('prepare'); return true;`);
@@ -202,8 +207,8 @@ module.exports = {
         await confirmDialog(win);
         await win.waitFor(".dialog .steps");
       },
-      assert: both(shows(".dialog .steps"), async (win) => (await win.js(`return !document.querySelector('.dialog .pp-cue-list')`)) || "the plan dialog is still open"),
-      leave: closeAll },
+      assert: both(shows(".dialog .steps"), async (win) => (await win.js(`return !${TOP}.querySelector('.pp-cue-list')`)) || "the plan dialog is still open"),
+      leave: closeDialogs },
     { id: "PRE-06d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppCueFix#failed"],
       async enter(win) {
         await win.js(`go('prepare'); return true;`);
@@ -211,7 +216,7 @@ module.exports = {
         await startCueFix(win, "#toast.show");
       },
       assert: toastIs(`t('prepare.cues.failed', { msg: '@@' }).split('@@')[0].trim()`, true),
-      async leave(win) { await win.tick(8000); await closeAll(win); } },
+      async leave(win) { await closeDialogs(win); await win.tick(8000); } },
     { id: "PRE-06e", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppCueFix#failed2"],
       async enter(win) {
         await win.js(`go('prepare'); return true;`);
@@ -221,10 +226,10 @@ module.exports = {
         await win.waitFor("#toast.show");
       },
       assert: toastIs(`t('prepare.cues.failed', { msg: '@@' }).split('@@')[0].trim()`, true),
-      async leave(win) { await win.tick(8000); await closeAll(win); } },
+      async leave(win) { await closeDialogs(win); await win.tick(8000); } },
 
     // ---- PRE-07 the list of files that need something, with every label
-    { id: "PRE-07a", kind: "part", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: [], crop: ".pp-table",
+    { id: "PRE-07a", kind: "page", profile: "typical", layers: ["core", "min", "large", "stress", "stress-min"], covers: [],
       async enter(win) {
         // the labels a row can carry, on the first rows that have a file: no tags, a lossy file, a file only in the cloud, a WAV header to repair
         await win.js(`go('prepare'); ${SAVE}
