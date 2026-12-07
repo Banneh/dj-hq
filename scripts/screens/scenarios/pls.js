@@ -1,32 +1,266 @@
-/* Playlist pages and their dialogs (group pls): New, Missing, Have, All, and the dialogs they open. */
+/* Playlist pages and their dialogs (group pls): New, Missing, Have, All, and the dialogs they open.
+ * Views that the sample data does not hold (an empty list, a track with a Check name flag, a file
+ * match in doubt, every kind of download button) are put into the page's DATA, INBOX and BC and taken
+ * out again in `leave` (fixtures/pls/page-helpers.js); no state writes through the server. */
 "use strict";
 const { closeAll, clickJs, onPage, shows, both, settled, page } = require("../scenario-lib");
+const { PAGE_HELPERS } = require("../fixtures/pls/page-helpers");
+
+/** the awkward cases of the profile (setupRun runs in the worker of each profile) */
+let CASES = {};
+
+// ---- layers ----
+const LIST = ["core", "min", "stress", "stress-min", "large"];          // a page that lists tracks
+const LIST_EMPTY = ["core", "min", "large"];                            // a page without tracks (no stress)
+const DLG = ["core", "min", "stress", "stress-min"];                    // a dialog, menu or popover that shows tracks or files
+const DLG_EMPTY = ["core", "min"];
+
+// ---- asserts ----
+/** an element shows the text of a dictionary key (as the page's own `th` makes it) */
+const key = (sel, k, vars) => async (win) => {
+  const txt = await win.js(`const d = document.createElement('div'); d.innerHTML = th(${JSON.stringify(k)}, ${JSON.stringify(vars || {})}); return d.textContent`);
+  return shows(sel, txt)(win);
+};
+const chip = (k) => key(".chips .chip.on", k);
+const toastShows = (k) => async (win) =>
+  (await win.js(`const e = document.getElementById('toast'); return e.classList.contains('show') && e.textContent.includes(t(${JSON.stringify(k)}))`)) || `the toast does not say ${k}`;
+
+/** leave: close what is open, put the injected view back, filters and search to their start */
+async function reset(win) {
+  await closeAll(win);
+  await win.js(`__pls.back(); return true;`);
+  await win.idle();
+}
+/** the same, and the toast is gone (the page clock moves past its time) */
+async function resetToast(win) { await reset(win); await win.tick(8000); }
+
+/** a state on a playlist page: `enter` is the page code, then the layers and asserts of the state */
+const st = (id, kind, layers, covers, enter, assert, extra = {}) => ({
+  id, kind, profile: "typical", layers, covers,
+  async enter(win) { await win.js(enter); },
+  assert, leave: reset, ...extra,
+});
+
+// ---- Missing and Have: filters ----
+const MFILTER_ENTER = {
+  free: `go('missing'); MFILTER = 'free'; renderTop(); return true;`,
+  buy: `go('missing'); MFILTER = 'buy'; renderTop(); return true;`,
+  none: `go('missing'); MFILTER = 'none'; renderTop(); return true;`,
+  names: `go('missing'); __pls.put(__pls.names(DATA.tracks, (r) => !r.have && !r.na, 3)); MFILTER = 'names'; renderTop(); return true;`,
+};
+const HFILTER_ENTER = {
+  upgrade: `go('have'); HFILTER = 'upgrade'; renderTop(); return true;`,
+  tags: `go('have'); HFILTER = 'tags'; renderTop(); return true;`,
+  convert: `go('have'); HFILTER = 'convert'; renderTop(); return true;`,
+  names: `go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'names'; renderTop(); return true;`,
+  match: `go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'match'; renderTop(); return true;`,
+};
+/** Have with a filter that has no rows: the tracks without what the filter looks for */
+const haveEmpty = (f) => `go('have');
+  __pls.put(${f === "all" ? `DATA.tracks.map((r) => ({ ...r, have: false, file: null, upgrade: false, incompat: null, tagged: null, check_match: false }))`
+    : `DATA.tracks.map((r) => ({ ...r, upgrade: false, incompat: null, check_name: false, check_match: false, tagged: r.file ? true : r.tagged }))`});
+  HFILTER = ${JSON.stringify(f)}; renderTop(); return true;`;
+
+// ---- Missing: download buttons ----
+const LINK = `const L = (kind, host, o) => ({ kind, url: 'https://' + host + '/sample/' + kind, host, title: kind === 'free' ? 'FREE DOWNLOAD' : 'Buy the WAV', ...o });
+  const pool = DATA.tracks.filter((r) => !r.have && !r.na && !r.file);
+  if (pool.length < 5) throw new Error('fewer than five missing tracks without a file');
+  const plain = { dead_links: [], bc_at: 0 };`;
+const BUTTONS_A = `go('missing'); ${LINK}
+  const rows = [
+    { ...pool[0], ...plain, links: [L('buy', 'label.bandcamp.com', { fmt: 'FLAC' }), L('free', 'hypeddit.com')] },
+    { ...pool[1], ...plain, links: [L('free', 'toneden.io', { badge: 'Direct', tone: 'own' })] },
+    { ...pool[2], ...plain, links: [L('free', 'dropbox.com')] },
+    { ...pool[3], ...plain, links: [] },
+    { ...pool[4], ...plain, links: [], dead_links: [{ url: 'https://hypeddit.com/track/dead', host: 'hypeddit.com' }] }];
+  __pls.inbox = INBOX;
+  INBOX = { ...(INBOX || {}), items: [{ id: rows[2].id, name: 'Waiting Download.wav', zip: null, dur: rows[2].dur, dur_diff: 0, lossy: false, score: 1, action: 'move', title: '', artist: '' }] };
+  FREEDL_GOT.set(String(rows[3].id), { name: 'Free Download.wav', at: Date.now() }); __pls.got.push(String(rows[3].id));
+  __pls.put(rows); return true;`;
+const BUTTONS_B = `go('missing'); ${LINK}
+  const rows = [
+    { ...pool[0], ...plain, links: [] }, { ...pool[1], ...plain, links: [] },
+    { ...pool[2], ...plain, links: [], bc_at: Date.now() - 3 * 86400000 }, { ...pool[3], ...plain, links: [] }];
+  __pls.inbox = INBOX; INBOX = { ...(INBOX || {}), items: [] };
+  __pls.bc = BC;
+  BC = { running: true, pending: [rows[0].id, rows[1].id], now_id: rows[0].id };
+  __pls.put(rows); return true;`;
+
+/** the row with the longest ⋯ menu: a Buy link found on Bandcamp, a Free DL and one marked as not working */
+const longestMenu = (five) => `go('missing');
+  const base = ${five ? `DATA.tracks.find((r) => r.id === ${five})` : `null`} || DATA.tracks.find((r) => !r.have && !r.na && !r.file);
+  const row = { ...base, links: [
+    { kind: 'buy', url: 'https://label.bandcamp.com/track/sample', host: 'label.bandcamp.com', title: 'Buy lossless', fmt: 'FLAC', found: true },
+    { kind: 'free', url: 'https://hypeddit.com/track/sample', host: 'hypeddit.com', title: 'FREE DOWNLOAD' }],
+    dead_links: [{ url: 'https://www.dropbox.com/s/sample/dead.wav?dl=0', host: 'dropbox.com' }], bc_at: 0 };
+  __pls.put([row, ...DATA.tracks.filter((r) => r.id !== base.id)]);
+  ${clickJs("#page-body .tr .more")} return true;`;
+
+// ---- dialogs ----
+/** Work through: the first track with a link; the downloads folder answers with its file, or with nothing */
+const WT = new WeakMap();
+async function openWorkThrough(win, found) {
+  await win.js(`go('missing'); return true;`);
+  const t = await win.js(`const r = LAST_ROWS.find((x) => x.links && x.links.length); return r ? { id: r.id, name: [r.artist, r.title].filter(Boolean).join(' - ') + '.wav', dur: r.dur } : null`);
+  if (!t) throw new Error("no missing track with a link");
+  const s = { live: true, track: t };
+  WT.set(win, s);
+  win.route("POST /api/inbox", { transform(_req, res) {
+    if (!s.live || !res.json) return res;
+    return { ...res, json: { ...res.json, moved: [], items: found ? [{ id: t.id, name: t.name, zip: null, dur: t.dur, dur_diff: 0, lossy: false, score: 1, action: "move", title: "", artist: "" }] : [] } };
+  } });
+  await win.js(`openWorkThrough(); return true;`);
+  await win.idle();
+  return s;
+}
+async function leaveWorkThrough(win) {
+  const s = WT.get(win);
+  if (s) s.live = false;
+  await reset(win);
+}
+
+const wtDialog = (id, covers, enter, assert, layers = DLG, extra = {}) => ({ id, kind: "dialog", profile: "typical", layers, covers, enter, assert, leave: leaveWorkThrough, ...extra });
+
+const ASK_FILES = `const rows = DATA.tracks.filter((r) => r.file).sort((a, b) => b.file.length - a.file.length).slice(0, 5);
+  const list = rows.map((r, i) => ({ key: r.file, file_artist: i === 1 ? '' : (r.artist || 'Unknown') + ' (file)', file_title: r.title + ' [tags]', artist: r.artist, title: r.title, sig: 's' + i, hand: i === 4 }));`;
 
 module.exports = {
   contract: 1,
   group: { id: "pls", title: "Playlist pages" },
-  setupDocument: settled,
+  async setupRun(run) { CASES = (run.sandbox && run.sandbox.cases) || {}; },
+  async setupDocument(win) { await win.js(PAGE_HELPERS); await settled(win); },
   states: [
-    page("NEW-01a", "new"),
-    page("MIS-01a", "missing"),
-    { id: "MIS-03a", kind: "part", profile: "typical", layers: ["core"], covers: ["page:missing#na"], crop: "#page-body",
+    // ---- New ----
+    page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),
+    st("NEW-01b", "page", LIST_EMPTY, ["page:new"],
+      `go('new'); __pls.put(DATA.tracks.map((r) => ({ ...r, is_new: false, is_new_file: false }))); return true;`,
+      both(onPage("new"), key("#page-body .empty h4", "playlist.new.upToDate"))),
+    st("NEW-01c", "page", LIST_EMPTY, ["page:new"], `go('new'); __pls.search('zzzqx'); return true;`,
+      both(onPage("new"), key("#page-body .empty h4", "tags.empty.noTracks"))),
+
+    // ---- Missing ----
+    page("MIS-01a", "missing", { layers: [...LIST, "palettes", "focus", "plain-titlebar"], leave: reset }),
+    ...Object.entries(MFILTER_ENTER).map(([f, code], i) => st("MIS-01" + "bcde"[i], "page", LIST, ["page:missing"], code,
+      both(onPage("missing"), chip({ free: "playlist.missing.chip.free", buy: "playlist.missing.chip.buy", none: "playlist.missing.chip.none", names: "playlist.missing.chip.names" }[f])))),
+    st("MIS-02a", "page", LIST_EMPTY, ["page:missing"],
+      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, have: true, na: false }))); return true;`,
+      both(onPage("missing"), key("#page-body .empty h4", "playlist.missing.nothingTitle"))),
+    st("MIS-02b", "page", LIST_EMPTY, ["page:missing"],
+      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); MFILTER = 'names'; renderTop(); return true;`,
+      both(onPage("missing"), key("#page-body .empty p", "playlist.missing.noNamesLeft"))),
+    st("MIS-02c", "page", LIST_EMPTY, ["page:missing"], `go('missing'); __pls.search('zzzqx'); return true;`,
+      both(onPage("missing"), key("#page-body .empty p", "common.tryOtherSearch"))),
+    { id: "MIS-03a", kind: "part", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:missing#na"], crop: "#page-body",
       async enter(win) { await win.js(`go('missing'); const b = document.getElementById('page-body'); b.scrollTop = b.scrollHeight; return true;`); },
-      assert: both(onPage("missing"), async (win) => (await win.js(`return DATA.tracks.some(x => x.na)`)) || "no track is not available"),
-      leave: closeAll },
-    { id: "MIS-04a", kind: "menu", profile: "typical", layers: ["core", "min"], covers: ["statusMenu"],
-      async enter(win) { await win.js(`go('missing'); ${clickJs("#page-body .tr .pill")} return true;`); },
-      assert: shows(".menu"), leave: closeAll },
-    { id: "MIS-05a", kind: "menu", profile: "typical", layers: ["core", "min"], covers: ["rowMenu"],
+      assert: both(onPage("missing"), key("#page-body .section", "playlist.missing.naSection")),
+      leave: reset },
+    { id: "MIS-04a", kind: "menu", profile: "typical", layers: [...DLG, "focus"], covers: ["statusMenu"],
+      async enter(win) { await win.js(`go('missing'); const p = document.querySelector('#page-body .tr .pill'); p.scrollIntoView({ block: 'center' }); ${clickJs("#page-body .tr .pill")} return true;`); },
+      assert: both(shows(".menu"), key(".menu .menu-label", "common.status")), leave: reset },
+    { id: "MIS-05a", kind: "menu", profile: "typical", layers: DLG, covers: ["rowMenu"],
       async enter(win) { await win.js(`go('missing'); ${clickJs("#page-body .tr .more")} return true;`); },
-      assert: shows(".menu"), leave: closeAll },
-    page("HAV-01a", "have"),
-    page("ALL-01a", "all"),
-    { id: "DLG-01a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openAssign"],
+      assert: shows(".menu"), leave: reset },
+    { id: "MIS-05b", kind: "menu", profile: "typical", layers: DLG, covers: ["rowMenu"],
+      async enter(win) { await win.js(longestMenu(win.profile === "stress" && CASES["links:five"] ? CASES["links:five"][0] : null)); },
+      assert: both(shows(".menu"), key(".menu", "playlist.menu.bandcampNo")), leave: reset },
+    st("MIS-06a", "page", LIST, ["page:missing"], `go('missing'); EDIT_ID = LAST_ROWS[0].id; render(); return true;`,
+      both(onPage("missing"), shows("#page-body .tr-edit #e-artist"))),
+    { id: "MIS-07a", kind: "popover", profile: "typical", layers: DLG, covers: ["issuePop"],
+      async enter(win) {
+        await win.js(`go('have'); __pls.put(__pls.flag(DATA.tracks, (r) => r.have && r.file, 1, () => ({ check_match: true, match_ok: false, match_why: { why: 'name' }, tagged: false, upgrade: true, key: '8A', lossy: true, score: 0.9 })));
+          const b = [...document.querySelectorAll('#page-body .itag-more')].find((e) => e.getClientRects().length);
+          b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window })); return true;`);
+      },
+      assert: shows(".pop-notes .pop-note"), leave: reset },
+    st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
+      both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),
+    st("MIS-08b", "page", LIST, ["page:missing"], BUTTONS_B,
+      both(onPage("missing"), shows("#page-body .bc-row .spin"), shows("#page-body .nolink"))),
+
+    // ---- Have ----
+    page("HAV-01a", "have", { layers: [...LIST, "palettes", "plain-titlebar"], leave: reset }),
+    ...Object.entries(HFILTER_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
+      both(onPage("have"), chip({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),
+    ...[["all", "playlist.have.noneTitle"], ["upgrade", "playlist.have.noUpgradesTitle"], ["tags", "playlist.have.taggedTitle"],
+        ["convert", "playlist.have.playsTitle"], ["names", "names.none"], ["match", "playlist.check.noneLeft"]]
+      .map(([f, k], i) => st("HAV-02" + "abcdef"[i], "page", LIST_EMPTY, ["page:have"], haveEmpty(f),
+        both(onPage("have"), key("#page-body .empty h4", k)))),
+    st("HAV-03a", "page", LIST, ["page:have"],
+      `go('have'); let T = __pls.matches(DATA.tracks, (r) => r.have && r.file, 3);
+        T = __pls.flag(T, (r) => r.have && r.file && r.tagged !== false, 2, () => ({ tagged: false }));
+        __pls.put(T); HFILTER = 'match'; renderTop(); return true;`,
+      both(onPage("have"), shows("#page-body .note.note-amber"), shows("#page-body .note-line"))),
+
+    // ---- All ----
+    page("ALL-01a", "all", { layers: [...LIST, "plain-titlebar"], leave: reset }),
+    st("ALL-01b", "page", LIST_EMPTY, ["page:all"], `go('all'); __pls.search('zzzqx'); return true;`,
+      both(onPage("all"), key("#page-body .empty h4", "tags.empty.noTracks"))),
+
+    // ---- Match a file ----
+    { id: "DLG-01a", kind: "dialog", profile: "typical", layers: [...DLG, "focus"], covers: ["openAssign"],
       async enter(win) { await win.js(`go('have'); openAssign(DATA.tracks.find(x => x.file).id); return true;`); },
-      assert: shows(".dialog"), leave: closeAll },
-    { id: "DLG-02a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openWorkThrough"],
-      async enter(win) { await win.js(`go('missing'); openWorkThrough(); return true;`); await win.tick(1000); },
-      assert: shows(".dialog"), leave: closeAll },
+      assert: both(shows(".dialog"), shows(".dialog #af-list .opt")), leave: reset },
+    { id: "DLG-01b", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openAssign"],
+      async enter(win) { await win.js(`go('have'); const id = DATA.tracks.find(x => x.file).id; __pls.put(DATA.tracks, { local_files: [] }); openAssign(id); return true;`); },
+      assert: both(shows(".dialog"), key(".dialog #af-list .empty h4", "tags.empty.noFiles")), leave: reset },
+
+    // ---- Work through ----
+    wtDialog("DLG-02a", ["openWorkThrough"], (win) => openWorkThrough(win, true),
+      both(shows(".dialog .wt-card"), shows(".dialog .wt-found")), [...DLG, "palettes"]),
+    wtDialog("DLG-02b", ["openWorkThrough"],
+      async (win) => { await win.js(`go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, links: [] }))); openWorkThrough(); return true;`); },
+      both(shows(".dialog"), key(".dialog .empty h4", "workthrough.nothingTitle")), DLG_EMPTY),
+    wtDialog("DLG-02c", ["openWorkThrough"],
+      async (win) => {
+        const s = await openWorkThrough(win, true);
+        // Move into collection answers from here: the view after the move, as the server would send it
+        const view = await win.js(`const id = ${s.track.id}; __pls.saved = DATA;
+          return { ...__pls.view(DATA.tracks.map((r) => r.id === id ? { ...r, have: true, na: false, file: ${JSON.stringify(s.track.name)}, file_disp: ${JSON.stringify(s.track.name)} } : r)), move_report: { undo: 'sample-undo' } };`);
+        win.route("POST /api/inbox-move", () => ({ json: view }));
+        await win.js(`document.getElementById('wt-move').click(); return true;`);
+        await win.idle();
+      },
+      both(shows(".dialog .wt-ok"), shows("#toast.show .toast-act")), DLG, { leave: async (win) => { await leaveWorkThrough(win); await win.tick(8000); } }),
+    wtDialog("DLG-02d", ["openWorkThrough"],
+      async (win) => { await win.js(`go('missing'); openWorkThrough(); wtGoto(WT.ids.length); return true;`); },
+      both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), DLG_EMPTY),
+    wtDialog("DLG-02e", ["openWorkThrough"], (win) => openWorkThrough(win, false),
+      both(shows(".dialog .wt-card"), shows(".dialog .wt-watch"))),
+
+    // ---- Check names ----
+    { id: "DLG-03a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); return true;`); },
+      assert: both(shows(".dialog .nc-name"), shows(".dialog .nc-usefile")), leave: reset },
+    { id: "DLG-03b", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncEdit(); return true;`); },
+      assert: shows(".dialog .nc-edit #nc-artist"), leave: reset },
+    { id: "DLG-03c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckNames"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncGoto(NC.keys.length); return true;`); },
+      assert: both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), leave: reset },
+
+    // ---- Check file ----
+    { id: "DLG-04a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); openCheckMatch(); return true;`); },
+      assert: both(shows(".dialog .wt-card"), shows(".dialog .cf-file")), leave: reset },
+    { id: "DLG-04b", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckMatch#modal"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); openCheckMatch(); cfGoto(CF.ids.length); return true;`); },
+      assert: both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), leave: reset },
+    { id: "DLG-04c", kind: "toast", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckMatch#noneLeft"],
+      async enter(win) { await win.js(`go('have'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_match: false }))); openCheckMatch(); return true;`); },
+      assert: toastShows("playlist.check.noneLeft"), leave: resetToast },
+
+    // ---- Questions before a write ----
+    { id: "DLG-05a", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["tagAllAsk"],
+      async enter(win) { await win.js(`go('have'); tagAllAsk(DATA.tracks.filter((r) => r.file).length, 2, 1, 3, 2); return true;`); },
+      assert: both(shows(".dialog"), shows(".dialog [data-a=ok]")), leave: reset },
+    { id: "DLG-05b", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
+      async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list); return true;`); },
+      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head")), leave: reset },
+    { id: "DLG-05c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["artAsk"],
+      async enter(win) {
+        await win.js(`go('have'); artAsk({ writes: DATA.tracks.filter((r) => r.file).length, wav: 2, left: { has_pic: 2, untagged: 1, format: 1, no_art: 3, extra: 1 }, cloud_only: 2 }); return true;`);
+      },
+      assert: both(shows(".dialog"), shows(".dialog .art-left li")), leave: reset },
   ],
   missing: [],
 };
