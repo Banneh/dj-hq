@@ -4,8 +4,9 @@ name: Tests
 # `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the three OSes
 # DJ HQ ships for. Tag pushes (releases) are release.yml's (a `branches` filter leaves tags out).
 # By hand with `-f screens=windows` the job `screens` runs instead of the tests: it captures the
-# screens tool's frames on Windows (layer core; macOS frames come from local runs), checks them with
-# --verify and uploads them as an artifact kept for 3 days. `-f run_tag=<tag>` names the run
+# screens tool's frames on Windows (layer core in seven shards by group, scripts/screens/plan.js
+# CI_SHARDS; macOS frames come from local runs), checks each shard with --verify and uploads it as an
+# artifact kept for 3 days. `-f run_tag=<tag>` names the run
 # "<screens|tests> <tag>" so that a script can find it. Push runs and dispatches without inputs are
 # named, grouped and run as before.
 on:
@@ -86,7 +87,12 @@ jobs:
   # Sample data only: no secret, no extra scenario file. Hidden windows.
   screens:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.screens != 'none' }}
-    name: screens (windows)
+    name: screens (windows ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # one runner per shard of plan.js CI_SHARDS (npm run test:screens checks they cover every group)
+        shard: [1, 2, 3, 4, 5, 6, 7]
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -102,23 +108,25 @@ jobs:
 
       - run: npm ci
 
-      # the scenario files against the contract, plain Node (scripts/test-screens.js)
+      # the scenario files against the contract, plain Node (scripts/test-screens.js); once, on shard 1
       - run: npm run test:screens
+        if: ${{ matrix.shard == 1 }}
 
-      # the tool's guards and proofs in hidden windows (scripts/test-screens-ui.js)
+      # the tool's guards and proofs in hidden windows (scripts/test-screens-ui.js); once, on shard 1
       - run: npm run test:screens-ui
+        if: ${{ matrix.shard == 1 }}
 
       # one run folder under the runner's temp directory, outside the checkout
-      - run: npm run screens:ux -- --layer core --out "$RUNNER_TEMP/screens"
+      - run: npm run screens:ux -- --ci-shard ${{ matrix.shard }} --out "$RUNNER_TEMP/screens"
 
-      # that run against the checked-out scenario files and the exact selection of this job
-      - run: npm run screens:ux -- --verify "$RUNNER_TEMP/screens" --expect-selection ci-windows
+      # that run against the checked-out scenario files and the exact selection of this shard
+      - run: npm run screens:ux -- --verify "$RUNNER_TEMP/screens" --expect-selection ci-windows-${{ matrix.shard }}
 
       # also after a failed step, so that a failed run can be read
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: screens-windows
+          name: screens-windows-${{ matrix.shard }}
           path: ${{ runner.temp }}/screens
           if-no-files-found: error
           retention-days: 3

@@ -91,9 +91,22 @@ function loadGroups({ fixtures = [], extra = null } = {}) {
 }
 
 const list = (v) => (v == null || v === true ? null : String(v).split(",").map((x) => x.trim()).filter(Boolean));
-/** the selection flags of one invocation, normalised (null = all) */
+/** the Windows CI capture of layer `core`, split by group into shards of about the same number of frames
+ *  (one runner each, every shard well inside the job's time limit); together they are every repo group
+ *  with a `core` state, each once (npm run test:screens checks that) */
+const CI_SHARDS = [["pls"], ["set"], ["shl"], ["syn"], ["inb", "dsc"], ["key", "pre"], ["onb", "col"]];
+
+/** the selection flags of one invocation, normalised (null = all). `--ci-shard <n>` is `--layer core`
+ *  with the groups of shard n and nothing else */
 function selection(args) {
   const s = {};
+  if (args["ci-shard"] != null) {
+    const n = Number(args["ci-shard"]);
+    if (!Number.isInteger(n) || !CI_SHARDS[n - 1]) throw new UsageError(`--ci-shard wants 1 to ${CI_SHARDS.length}`);
+    const others = ["state", "group", "layer", "lang", "mode", "profile", "window", "kind"].filter((k) => args[k] != null);
+    if (others.length) throw new UsageError(`--ci-shard does not go with --${others.join(", --")}`);
+    args = { group: CI_SHARDS[n - 1].join(","), layer: "core" };
+  }
   for (const k of ["state", "group", "layer", "lang", "mode", "profile", "window", "kind"]) s[k] = list(args[k]);
   for (const l of s.layer || []) if (!LAYERS[l]) throw new UsageError(`unknown layer ${l} (${LAYER_ORDER.join(", ")})`);
   for (const k of s.kind || []) if (!KINDS.includes(k)) throw new UsageError(`unknown kind ${k}`);
@@ -165,4 +178,4 @@ function checkIds(frames) {
   for (const f of frames) { const k = f.id.toLowerCase(); if (seen.has(k)) throw new ContractError(`two planned frames share the id ${f.id}`); seen.add(k); }
 }
 
-module.exports = { CONTRACT, KINDS, PROFILES, LAYERS, LAYER_ORDER, REPO_GROUPS, RESERVED, UsageError, ContractError, loadFile, loadGroups, selection, planFrames, missingIn, totals, frameId, checkIds, SCEN_DIR };
+module.exports = { CONTRACT, KINDS, PROFILES, LAYERS, LAYER_ORDER, REPO_GROUPS, CI_SHARDS, RESERVED, UsageError, ContractError, loadFile, loadGroups, selection, planFrames, missingIn, totals, frameId, checkIds, SCEN_DIR };

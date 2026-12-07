@@ -303,9 +303,14 @@ extra subfolders and `native/` (pictures made by hand). Copy or upload a run by 
   the other; volatile frames apart. Results go to `compare/<baseline run id>/` of the newer run (a
   slider page and `compare.json`); the baseline is never written. `--fail-on-change` makes any
   difference exit 1.
-- `--verify <folder> [--expect-selection ci-windows]` recomputes the planned frames from the
+- `--verify <folder> [--expect-selection ci-windows[-<n>]]` recomputes the planned frames from the
   checked-out scenario files and the recorded selections and compares them with the manifest, the
   files, the checks, the totals, the coverage scope and the separation of the run folder.
+- **CI** (`.github/workflows/test.yml`, a dispatch with `-f screens=windows`): Windows only, layer
+  `core` in seven shards by group (`scripts/screens/plan.js` `CI_SHARDS`, one runner each, captured
+  with `--ci-shard <n>`), each verified on the runner with `--expect-selection ci-windows-<n>` (its
+  groups, layer `core`, one invocation) and uploaded as `screens-windows-<n>`; `npm run test:screens`
+  checks that the shards hold every group once. macOS frames come from local runs.
 
 ## Shell (zsh)
 

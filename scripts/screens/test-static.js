@@ -27,8 +27,22 @@ async function run({ ok, section }) {
   ok((await lib.shows(".x", "Save all")(fake)) === true, "shows() compares a marked text without its marks");
   console.log("  stripMarks, noMarks and shows() ignore the attribution marks");
 
-  section("completeness: pages, openers, branches, wrappers");
   const groups = plan.loadGroups({}).groups;
+  section("CI shards: layer core of every repo group, each group once");
+  const coreGroups = groups.filter((g) => plan.planFrames([g], { layer: ["core"] }).length > 0).map((g) => g.id).sort();
+  const sharded = plan.CI_SHARDS.flat();
+  ok(JSON.stringify([...sharded].sort()) === JSON.stringify(coreGroups) && new Set(sharded).size === sharded.length,
+    `the shards hold every group with a core state once: shards ${JSON.stringify(plan.CI_SHARDS)}, groups ${coreGroups.join(", ")}`);
+  const s2 = plan.selection({ "ci-shard": "2" });
+  ok(JSON.stringify(s2.group) === JSON.stringify(plan.CI_SHARDS[1]) && JSON.stringify(s2.layer) === '["core"]' && !s2.lang && !s2.mode && !s2.state,
+    "--ci-shard 2 selects its groups in layer core and nothing else: " + JSON.stringify(s2));
+  const refuses = (a) => { try { plan.selection(a); return false; } catch (e) { return e instanceof plan.UsageError; } };
+  ok(refuses({ "ci-shard": "2", lang: "en" }) && refuses({ "ci-shard": String(plan.CI_SHARDS.length + 1) }) && refuses({ "ci-shard": "x" }),
+    "--ci-shard refuses another selection flag and a shard that does not exist");
+  const sizes = plan.CI_SHARDS.map((_, i) => plan.planFrames(groups, plan.selection({ "ci-shard": String(i + 1) })).length);
+  console.log(`  ${plan.CI_SHARDS.length} shards, core frames ${sizes.join(" / ")} (all of core: ${plan.planFrames(groups, { layer: ["core"] }).length})`);
+
+  section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
   const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
   const t = c.totals;
