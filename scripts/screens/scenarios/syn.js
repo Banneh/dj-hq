@@ -187,7 +187,7 @@ module.exports = {
         await win.js(`toast(fileReport({ done: 3, errors: [], error_items: [], cloud_only: 2, stopped: { code: 'sync_locked', text: 'x', vars: { machine_name: 'Studio PC', op: 'tags', since: Date.now() } } }, 'tags.tagFailed', 'tags.tagDone')[0], true); return true;`);
       },
       assert: both(has("#toast.show.err"), check(`document.querySelector('#toast').textContent.includes('Studio PC')`, "the toast does not name the computer")) }),
-    state("SYN-undo-changed", "part", { crop: DIALOG, covers: ["undoRefs#uiConfirm"],
+    state("SYN-undo-changed", "part", { crop: DIALOG,
       async enter(win) {
         await fixture(win, "synced", "prepare");
         await win.js(overRoute("/api/undo", json(200, `Object.assign({}, DATA, { undo_report: { done: 0, errors: [], error_items: [],
