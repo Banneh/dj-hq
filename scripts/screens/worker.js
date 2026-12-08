@@ -172,6 +172,7 @@ async function main(cfgPath) {
     buckets.set(wc.id, []);
     const win = new Win({ browserWindow: bw, filter, index });
     let group = null, docKey = null, discard = true;
+    const wakeFrames = async () => { try { await wc.capturePage({ x: 0, y: 0, width: 1, height: 1 }); } catch { /* the frame's own capture wakes it later */ } };
 
     const openDocument = async (g, s, f) => {
       const bootName = s.boot || "default";
@@ -190,6 +191,10 @@ async function main(cfgPath) {
       wc.loadURL(url).then(() => { done = true; }, () => { done = true; });
       const declared = () => filter.holds.some((x) => x.declared && x.count() > 0);
       for (let i = 0; !done && !declared(); i++) { if (i > 1500) throw new Error("the document did not load in 30 s"); await sleep(20); }
+      // A hidden window's new document gets animation frames at 1 per second until something captures
+      // it (only the window's first document paints at full rate): every idle() would wait 2 s for its
+      // two frames. A capture of one pixel puts the document on the full frame rate; nothing is kept.
+      await wakeFrames();
       await win.idle();
       if (!declared()) { await win.tick(boot.settle != null ? boot.settle : 15000); }
       if (g.module.setupDocument) await watchdog(g.module.setupDocument(win), 60000, "setupDocument");
@@ -210,12 +215,19 @@ async function main(cfgPath) {
       const need = discard || docKey !== (s.boot || "default") || s.fresh || (s.hold && s.hold.length) || win._variant !== f.variantKey;
       const rec = { type: "frame", id: f.id, group: f.group, state: f.state, layer: f.layer, ok: false, fatal: [], checks: {}, invocation: cfg.invocation };
       let errFrom = 0, pickFrom = 0, seenText = null;
+      // where the time of a frame goes (ms per phase), for the run's pace
+      const T = {}; let tp = Date.now();
+      const lap = (k) => { const n = Date.now(); T[k] = (T[k] || 0) + n - tp; tp = n; };
+      rec.timing = T;
       try {
         if (need) { await openDocument(g, s, f); win._variant = f.variantKey; }
         else { filter.setStateRoutes(s.routes); errFrom = await win.raw("window.__screens.errorCount()"); pickFrom = await win.raw("window.__screens.pickedCount()"); }
+        lap("document");
         if (s.enter) await watchdog(s.enter(win), 60000, `${s.id} enter`);
         await win.idle();
+        lap("enter");
         const a = await watchdog(s.assert(win), 30000, `${s.id} assert`);
+        lap("assert");
         if (a !== true) { rec.fatal.push("assert"); rec.reason = "assert: " + (a === false || a == null ? "did not hold" : String(a)); }
         else {
           // the capture
@@ -230,6 +242,7 @@ async function main(cfgPath) {
           if (f.layer === "focus") rec.focus = await checks.focus(win);
           // findings, metrics, the visible text and the keys behind it
           const c = await checks.collect(win, { rect, lang: f.lang });
+          lap("checks");
           Object.assign(rec.checks, c.findings);
           if (Object.keys(c.boxes).length) rec.boxes = c.boxes;
           rec.metrics = c.metrics;
@@ -252,6 +265,7 @@ async function main(cfgPath) {
             }
             if (shots.length > 1) await win.raw(`document.getElementById('page-body').scrollTop = 0`);
           }
+          lap("capture");
           if (blank(img)) rec.fatal.push("blank");
           rec.files = [];
           for (const sh of shots) {
@@ -266,7 +280,9 @@ async function main(cfgPath) {
           rec.pixels = `${sz.width}x${sz.height}`;
           rec.assert = true;
         }
+        lap("write");
         if (s.leave) await watchdog(s.leave(win), 60000, `${s.id} leave`);
+        lap("leave");
       } catch (e) {
         rec.fatal.push("state");
         rec.reason = (rec.reason ? rec.reason + "; " : "") + (e && e.message || String(e));
@@ -288,8 +304,10 @@ async function main(cfgPath) {
       if (s.volatile) rec.volatile = s.volatile;
       // the attribution render: the same state once more, its texts marked with their keys, no picture
       if (f.attribution && rec.ok && seenText) {
+        tp = Date.now();
         try { rec.attribution = await attribute(g, s, f, seenText); }
         catch (e) { rec.attribution = { ok: false, reason: e && e.message || String(e) }; }
+        lap("attribution");
         discard = true;
         if (rec.attribution.ok) rec.strings.proven = rec.attribution.proven;
         delete rec.attribution.proven;
