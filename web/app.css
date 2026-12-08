@@ -195,7 +195,7 @@ b, strong { font-weight: 600; }
 .pill {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 24px; padding: 0 8px 0 9px; border-radius: var(--r-sm);
   border: 1px solid transparent; background: var(--surface-2); color: var(--text-2);
-  font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 1; white-space: nowrap;
+  font-size: var(--fs-meta); font-weight: 700; line-height: 1; white-space: nowrap;
   cursor: pointer; transition: filter .12s, background .12s; user-select: none;
 }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
@@ -221,14 +221,15 @@ b, strong { font-weight: 600; }
 .tag .ic { width: 11px; height: 11px; }
 .tag { max-width: 100%; }
 .tag .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.tag-mono, .tag-outline { font-family: var(--mono); font-size: var(--fs-meta); letter-spacing: .04em; text-transform: uppercase; }
+.tag-mono { font-family: var(--mono); font-size: var(--fs-meta); }
+.tag-outline { font-size: var(--fs-meta); }
 .tag-ok { background: var(--green-soft); color: var(--green); }
 .tag-warn { background: var(--amber-soft); color: var(--amber); }
 .tag-bad { background: var(--red-soft); color: var(--red); }
 .tag-info { background: var(--blue-soft); color: var(--blue); }
 .tag-accent { background: var(--accent-soft); color: var(--accent-text); }
-.tag-new { background: var(--accent); color: var(--on-accent); font-family: var(--mono); letter-spacing: .06em; font-size: var(--fs-meta); }
-.tag-newfile { background: var(--green); color: var(--on-status); font-family: var(--mono); letter-spacing: .06em; font-size: var(--fs-meta); }
+.tag-new { background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); }
+.tag-newfile { background: var(--green); color: var(--on-status); font-size: var(--fs-meta); }
 .tag-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
 
 /* problem labels (issueTag in pages/playlist.js): a word and an optional mono fact; never cut,
@@ -252,7 +253,7 @@ b, strong { font-weight: 600; }
 .itag-more:hover { opacity: .85; }
 /* a popover (showPopover in app.js): a menu box with free content */
 .menu.popover { padding: 6px; max-width: 360px; }
-.pop-title { padding: 7px 9px 5px; font-family: var(--mono); font-size: var(--fs-meta); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.pop-title { padding: 7px 9px 5px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); }
 .pop-note { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); align-items: start; padding: 7px 9px; border-radius: var(--r-sm); }
 .pop-note .pop-tag { justify-self: start; }
 .pop-tx { font-size: var(--fs-control); line-height: 1.4; color: var(--text-2); min-width: 180px; }
@@ -351,7 +352,7 @@ b, strong { font-weight: 600; }
 .menu-item.checked .led { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .menu-item:disabled { opacity: .45; pointer-events: none; }
 .menu-sep { height: 1px; margin: 5px 4px; background: var(--line); }
-.menu-label { padding: 7px 9px 4px; font-family: var(--mono); font-size: var(--fs-meta); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.menu-label { padding: 7px 9px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); }
 
 /* ---------- app shell ---------- */
 .app { display: grid; grid-template-columns: var(--sb-w) minmax(0, 1fr); height: 100vh; }
@@ -408,7 +409,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .nav { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
 /* section headers: the label in small caps, a hairline to the right */
 .nav-sec { display: flex; align-items: center; gap: var(--sp-2); padding: 12px 10px 4px;
-  font-size: var(--fs-meta); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .nav-sec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .nav-item {
   display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-sm);
@@ -488,9 +489,8 @@ html.mac-inset .page-head { padding-top: 30px; }
 .ph-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-height: 28px; }
 .page-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 28px 48px; }
 .page-body > .note { margin-bottom: 14px; }
-.section { display: flex; align-items: center; gap: var(--sp-2); margin: 22px 0 8px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); letter-spacing: .04em; text-transform: uppercase; }
-.section .badge { text-transform: none; letter-spacing: 0; }
-.section .hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-3); }
+.section { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; color: var(--text); }
+.section .hint { font-weight: 400; color: var(--text-3); }
 
 /* callout bar: a plain surface card; the color lives only in the 30 px icon tile */
 .note {
@@ -543,7 +543,7 @@ html.mac-inset .page-head { padding-top: 30px; }
 .table.no-num.no-status.no-get > .thead, .table.no-num.no-status.no-get > .tr { grid-template-columns: 40px minmax(0, 1fr) 48px 30px; }
 .thead {
   position: sticky; top: 0; z-index: 2; height: 34px; background: var(--surface); border-bottom: 1px solid var(--line);
-  font-size: var(--fs-meta); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3);
+  font-size: var(--fs-meta); font-weight: 600; color: var(--text-3);
 }
 .thead > span { min-width: 0; white-space: nowrap; }
 .thead .r { text-align: right; }
@@ -866,7 +866,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
   transition: left .28s cubic-bezier(.4,0,.2,1), top .28s cubic-bezier(.4,0,.2,1);
 }
 .tour-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.tour-step { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); }
+.tour-step { font-size: var(--fs-meta); font-weight: 700; color: var(--accent-text); }
 .tour-dots { display: flex; gap: var(--sp-1); }
 .tour-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--surface-3); }
 .tour-dots i.on { background: var(--accent); }

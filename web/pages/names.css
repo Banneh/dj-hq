@@ -4,7 +4,7 @@
 .nc-src { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-control); color: var(--text-2); min-width: 0; }
 .nc-src + .nc-src { margin-top: 2px; }
 .nc-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.nc-lbl { flex: 0 0 96px; font-size: var(--fs-meta); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.nc-lbl { flex: 0 0 96px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); }
 .nc-name { margin-top: 14px; display: flex; flex-direction: column; gap: var(--sp-2); }
 .nc-row { display: flex; gap: var(--sp-2); align-items: baseline; min-width: 0; }
 .nc-big { font-size: var(--fs-section); font-weight: 700; letter-spacing: -.01em; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
@@ -29,7 +29,7 @@
 .tr-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tr-file svg { width: 13px; height: 13px; flex-shrink: 0; }
 .tr-names { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-2); margin-top: 4px; font-size: var(--fs-control); min-width: 0; }
-.tr-lbl { font-size: var(--fs-meta); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.tr-lbl { font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); white-space: nowrap; }
 .tr-val { overflow-wrap: anywhere; min-width: 0; color: var(--text-2); }
 .tr-new { color: var(--text); font-weight: 600; }
 .tr-head { margin: 16px 0 8px; font-size: var(--fs-control); }

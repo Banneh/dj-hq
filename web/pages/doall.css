@@ -109,7 +109,7 @@
 .da-st-rows { width: 100%; display: flex; flex-direction: column; gap: var(--sp-2); margin-top: 4px; }
 /* the three optional steps of the run as small switches */
 .da-steps { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: 2px 0; }
-.da-steps > .da-st-l { flex: none; font-size: var(--fs-meta); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+.da-steps > .da-st-l { flex: none; font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .da-steps .st-switch { margin: 0; width: auto; }
 .da-steps-hint { font-size: var(--fs-meta); color: var(--text-3); }
 .da-st-l { flex: 0 0 170px; font-size: var(--fs-control); color: var(--text-2); }

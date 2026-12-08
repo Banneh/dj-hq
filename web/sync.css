@@ -13,8 +13,7 @@
 .sync-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .sync-pill {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 22px; padding: 0 9px 0 8px; border-radius: var(--r-sm);
-  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em;
-  text-transform: uppercase; white-space: nowrap; line-height: 1;
+  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-weight: 700; white-space: nowrap; line-height: 1;
 }
 .sync-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .sync-pill.sync-green { background: var(--green-soft); color: var(--text); }
@@ -33,7 +32,7 @@
 .sync-meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); width: 100%; font-size: var(--fs-control); color: var(--text-2); }
 .sync-meta b { color: var(--text); font-weight: 600; }
 .sync-others { width: 100%; display: flex; flex-direction: column; gap: var(--sp-1); }
-.sync-others-h { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+.sync-others-h { font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .sync-machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .sync-machines li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-control); color: var(--text-2); }
 .sync-machines li b { color: var(--text); font-weight: 600; }
@@ -56,7 +55,7 @@
 .sync-what summary .ic { width: 14px; height: 14px; transition: transform .15s; }
 .sync-what[open] summary .ic { transform: rotate(90deg); }
 .sync-what-body { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); max-width: 640px; }
-.sync-what-body h4 { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+.sync-what-body h4 { font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .sync-what-body ul { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .sync-what-body li { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); line-height: 1.45; }
 .sync-what-body li b { color: var(--text); font-weight: 600; }
@@ -121,7 +120,7 @@
 /* the differences: both values side by side, a choice per item */
 .sync-cf-bulk { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 4px 0 12px; font-size: var(--fs-control); }
 .sync-cf-group + .sync-cf-group { margin-top: 16px; }
-.sync-cf-group h4 { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+.sync-cf-group h4 { font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .sync-cf-item { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .sync-cf-item:last-child { border-bottom: 0; }
 .sync-cf-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
