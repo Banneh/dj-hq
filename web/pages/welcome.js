@@ -105,7 +105,7 @@ PAGES.welcome = {
         ${wlFieldsHtml('wl', WL_DRAFT)}
         <button type="submit" class="btn btn-primary btn-lg btn-block wl-submit" id="wl-submit">${icon('link')}${esc(t('welcome.connect'))}</button>
         <div class="wl-or"><span>${esc(t('welcome.or'))}</span></div>
-        <button type="button" class="btn btn-block wl-tour" onclick="startTour()">${icon('sparkles')}${esc(t('welcome.tour'))}</button>
+        <button type="button" class="btn btn-block wl-tour" onclick="startTour()">${icon('help')}${esc(t('welcome.tour'))}</button>
         ${typeof cfWelcomeLink === 'function' ? cfWelcomeLink() : ''}
         ${typeof syncWelcomeLink === 'function' ? syncWelcomeLink() : ''}
       </form>
@@ -135,7 +135,6 @@ PAGES.welcome = {
     return `
     <div class="wl-nodata">
       <div class="empty">
-        <div class="eico accent">${icon('cloud')}</div>
         <h4>${esc(t('app.head.noData'))}</h4>
         <p>${named ? th('welcome.noData.textLib', { name: lib.name }) : th('welcome.noData.text')}</p>
         <div class="acts">
@@ -159,8 +158,7 @@ PAGES.welcome = {
     <div class="welcome-box">
       <div class="card wl-error">
         <div class="empty">
-          <div class="eico">${icon('alert')}</div>
-          <h4>${esc(t('welcome.loadError.title'))}</h4>
+          <h4>${icon('alert', 'em-err')}<span>${esc(t('welcome.loadError.title'))}</span></h4>
           <p class="wl-errmsg">${errHtml(e)}</p>
           <div class="acts"><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button></div>
         </div>

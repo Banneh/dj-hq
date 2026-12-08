@@ -134,9 +134,15 @@ const badge = (n, kind) => `<span class="badge${kind ? ' badge-' + kind : ''}">$
 /** a callout bar: noteHtml('text html', 'buttons html', 'green'|'amber'|'red'|'plain') */
 const noteHtml = (text, acts, kind, ico) =>
   `<div class="note${kind ? ' note-' + kind : ''}">${icon(ico || (kind === 'amber' ? 'alert' : kind === 'green' ? 'checkCircle' : 'info'))}<div class="txt">${text}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
-/** empty state block: emptyHtml({icon, kind, title, text, acts}) */
-const emptyHtml = ({ ico = 'music', kind = '', title = '', text = '', acts = '' }) =>
-  `<div class="empty"><div class="eico ${kind}">${icon(ico)}</div>${title ? `<h4>${title}</h4>` : ''}${text ? `<p>${text}</p>` : ''}${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
+/** empty state block: emptyHtml({ico, kind, title, text, acts}). One sentence that says what the list holds
+ *  (title), the next step or a short hint under it (text, acts), on the rows' left edge. No icon tile: a mark
+ *  stands in the title's line only for a real state, a check for kind 'green' (checked and ready) and a
+ *  warning for ico 'alert' (an error); any other icon is not drawn. Never 'green' for a first load, an
+ *  error or a filter that matched nothing. */
+const emptyHtml = ({ ico = '', kind = '', title = '', text = '', acts = '' }) => {
+  const mark = kind === 'green' ? icon('checkCircle', 'em-ok') : ico === 'alert' ? icon('alert', 'em-err') : '';
+  return `<div class="empty">${title ? `<h4>${mark}<span>${title}</span></h4>` : mark}${text ? `<p>${text}</p>` : ''}${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
+};
 
 /* ---------- toast ---------- */
 /** ms: how long it stays (default 2.6 s, an error 5 s) */
@@ -1047,7 +1053,7 @@ function applyLang(redraw) {
 /* A filled (accent) count waits for you: New, Missing, Downloads, Prepare. A plain count is a
    total: All tracks, Have, Collection. In the narrow rail only the waiting ones keep a dot. */
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
-  { id: 'new', label: 'app.nav.new', icon: 'sparkles', spark: true, count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '' },
+  { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '' },
   { sec: 'app.nav.secDig', n: 1, when: () => !!APP.sc },
   { id: 'discover', label: 'app.nav.discover', icon: 'cloud', count: () => '', when: () => !!APP.sc },
   { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: () => !!APP.sc },
@@ -1221,10 +1227,10 @@ function renderSidebar() {
     const show = c !== '' && c !== undefined && !(it.hideZero && !c);
     const label = t(it.label);
     // the wide sidebar shows a LED per row (lit on the current page or an accent count);
-    // the narrow rail keeps the icon. New keeps its sparkles in the accent color.
+    // the narrow rail keeps the icon (its label in the tooltip and the accessible name).
     const lit = PAGE === it.id || (it.kind && it.kind() === 'accent');
     return `<button class="nav-item${PAGE === it.id ? ' on' : ''}" data-page="${it.id}" onclick="go('${it.id}')" title="${esc(label)}${show ? ' · ' + c : ''}">${
-      icon(it.icon, it.spark ? 'nav-spark' : '')}${it.spark ? '' : `<span class="led${lit ? ' lit' : ''}"></span>`}<span class="lbl">${esc(label)}</span>${
+      icon(it.icon)}<span class="led${lit ? ' lit' : ''}"></span><span class="lbl">${esc(label)}</span>${
       show ? badge(c, it.kind ? it.kind() : '') : ''}</button>`;
   }).join('');
   renderSidebarFoot();
@@ -1305,7 +1311,7 @@ function libraryMenu(anchor) {
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
     { label: t('app.libMenu.exportXml'), icon: 'upload', onclick: () => typeof exportXml === 'function' ? exportXml() : go('prepare') },
     '-',
-    { label: t('common.showMeAround'), icon: 'sparkles', hint: t('common.showMeAroundHint'), onclick: () => typeof startTour === 'function' && startTour() },
+    { label: t('common.showMeAround'), icon: 'help', hint: t('common.showMeAroundHint'), onclick: () => typeof startTour === 'function' && startTour() },
     { label: t('news.menu'), icon: 'history', onclick: () => typeof openNews === 'function' && openNews() },
     { label: t('app.libMenu.checkUpdates'), icon: 'refresh', hint: APP.version ? t('app.libMenu.thisVersion', { version: APP.version }) : '', onclick: () => checkForUpdates({ manual: true }) },
     { label: t('app.libMenu.settings'), icon: 'settings', onclick: () => go('settings') },
@@ -1434,7 +1440,8 @@ function renderUpdate(force) {
   const box = $('#sb-update'); if (!box) return;
   const dismissed = PREFS[UPD_KEY] || '';
   if (!UPDATE || (!force && dismissed === UPDATE.version)) { box.hidden = true; return; }
-  const head = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}
+  // a version that is out: an arrow up; the download icon only while it downloads
+  const head = `<div class="row1">${icon(UPDATE.auto === 'downloading' ? 'download' : 'arrowUpCircle')}${th('app.update.isOut', { version: UPDATE.version })}
       <button class="btn btn-ghost btn-sm btn-icon" title="${esc(t('common.notNow'))}" onclick="dismissUpdate()">${icon('x')}</button></div>`;
   if (UPDATE.auto === 'downloading') {
     box.hidden = false;
@@ -1450,7 +1457,7 @@ function renderUpdate(force) {
   }
   const direct = APP.packaged && UPDATE.asset;
   box.hidden = false;
-  box.innerHTML = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}
+  box.innerHTML = `<div class="row1">${icon('arrowUpCircle')}${th('app.update.isOut', { version: UPDATE.version })}
       <button class="btn btn-ghost btn-sm btn-icon" title="${esc(t('common.notNow'))}" onclick="dismissUpdate()">${icon('x')}</button></div>
     <div class="sub">${th(direct ? 'app.update.directText' : 'app.update.pageText')}</div>
     <a class="btn btn-primary btn-sm btn-block" href="${esc(UPDATE.url)}" target="_blank" rel="noopener" title="${esc(UPDATE.asset || UPDATE.page)}">${icon('download')}${direct ? esc(t('app.update.download', { version: UPDATE.version })) : esc(t('app.update.openPage'))}</a>`;

@@ -11,11 +11,13 @@ const ST_INTERVALS = [5, 15, 30, 60, 120];
 
 function stBytes(n) { return I18N.bytes(n); }
 
-/* one card: icon · heading · text · controls */
-function stCard(ico, color, title, text, controls) {
+/* one setting, a row of its group's form: its name, what it does or changes right under it, then its
+   controls on the same left edge. No icon: the first two arguments (an icon name and a tone) are kept
+   for the callers in other files and draw nothing. stTocSubs gives the card its ids, its name (the
+   heading) and its description (the first sentence) for assistive tech */
+function stCard(_ico, _tone, title, text, controls) {
   return `<div class="card st-card">
-    <div class="card-icon${color ? ' ' + color : ''}">${icon(ico)}</div>
-    <div class="st-body"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${controls ? `<div class="st-controls">${controls}</div>` : ''}</div>
+    <div class="st-body"><h4>${title}</h4>${text ? `<p>${text}</p>` : ''}${controls ? `<div class="st-controls">${controls}</div>` : ''}</div>
   </div>`;
 }
 
@@ -170,7 +172,7 @@ PAGES.settings = {
            UPD_EVERY.map(h => `<option value="${h}"${updEvery() === h ? ' selected' : ''}>${esc(t('settings.about.everyOpts.h' + h))}</option>`).join('')}</select></div>
          <span class="faint">${esc(t('settings.about.everyHint'))}</span></div>
        <button class="btn btn-sm" onclick="openNews()">${icon('history')}${esc(t('news.menu'))}</button>
-       <button class="btn btn-sm" onclick="startTour()" title="${esc(t('common.showMeAroundHint'))}">${icon('sparkles')}${esc(t('common.showMeAround'))}</button>
+       <button class="btn btn-sm" onclick="startTour()" title="${esc(t('common.showMeAroundHint'))}">${icon('help')}${esc(t('common.showMeAround'))}</button>
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.about.dataFolder'))}</span><div class="path" title="${esc(S.data_dir || '')}">${icon('folder')}<span>${esc(shortPath(S.data_dir || ''))}</span></div></div>
        <div class="st-path-row st-wide"><button class="btn btn-sm" onclick="stRawExport()" title="${esc(t('settings.about.rawHint'))}">${icon('download')}${esc(t('settings.about.rawExport'))}</button><span class="faint" style="flex-shrink: 1; min-width: 0">${th('settings.about.rawHint')}</span></div>`);
 
@@ -190,8 +192,8 @@ PAGES.settings = {
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
-  after: () => { stAiffResume(); stTocSubs(); stTocWatch(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; ST_SAVE = null; stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
+  after: () => { stAiffResume(); stTocSubs(); stTocWatch(); stSavePaint(); },
 };
 
 /* ---------- the sections' index ---------- */
@@ -200,7 +202,9 @@ const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('setting
   `<button class="${ST_SEC === k ? 'on' : ''}" data-sec="${k}" onclick="stJump('${k}')">${esc(t('settings.group.' + k))}</button>`).join('')}</nav>`;
 let ST_SEC = 'collection', ST_TOC_ON = false;
 /** the index's subsections: each card of a group, by its heading, under the group's name (left column).
- *  Built from the page after each render, so every card is in it, also the ones from addons and other pages. */
+ *  Built from the page after each render, so every card is in it, also the ones from addons and other pages.
+ *  Each card gets its id here (st-card-<n>, in page order) and becomes a named group: its heading is its
+ *  name (an h4 under the group's h3), the sentence right under it its description. One flat label per entry. */
 let ST_CARD = '';
 function stTocSubs() {
   const nav = $('.st-layout > .st-toc'), list = $('.st-list');
@@ -210,11 +214,15 @@ function stTocSubs() {
   const els = [...list.children].flatMap(el => el.matches('.st-box') ? [...el.children] : [el]);
   for (const el of els) {
     if (el.matches('.st-group')) { grp = el.id.replace('st-sec-', ''); subs[grp] = []; continue; }
-    const h = el.matches('.card') && el.querySelector('h3');
+    const h = el.matches('.card') && el.querySelector('h4, h3');
     if (!grp || !h) continue;
     el.id = 'st-card-' + (++n); el.classList.add('st-anchor');
-    const ic = el.querySelector('.card-icon svg');
-    subs[grp].push({ id: el.id, label: h.textContent.trim(), ic: ic ? ic.outerHTML : '' });
+    h.id = el.id + '-h';
+    if (h.tagName === 'H3') h.setAttribute('aria-level', '4');   // a card drawn elsewhere with an h3: still one level under its group
+    el.setAttribute('role', 'group'); el.setAttribute('aria-labelledby', h.id);
+    const d = el.querySelector('.st-body > p');
+    if (d) { d.id = el.id + '-d'; el.setAttribute('aria-describedby', d.id); } else el.removeAttribute('aria-describedby');
+    subs[grp].push({ id: el.id, label: h.textContent.trim() });
   }
   stTocRoom();
   if (window.ResizeObserver && !list._ro) { list._ro = new ResizeObserver(() => stTocRoom()); list._ro.observe(list); }
@@ -224,13 +232,11 @@ function stTocSubs() {
     const b = nav.querySelector(`button[data-sec="${k}"]`); if (!b || !(subs[k] || []).length) continue;
     const box = document.createElement('div');
     box.className = 'st-sub';
-    box.innerHTML = subs[k].map(s => `<button class="${ST_CARD === s.id ? 'on' : ''}" data-card="${s.id}" title="${esc(s.label)}">${s.ic}<span>${esc(s.label)}</span></button>`).join('');
+    box.innerHTML = subs[k].map(s => `<button class="${ST_CARD === s.id ? 'on' : ''}" data-card="${s.id}"><span>${esc(s.label)}</span></button>`).join('');
     box.onclick = e => { const c = e.target.closest('[data-card]'); if (c) stJumpCard(c.dataset.card, k); };
     b.after(box);
   }
   if (!ST_CARD || !document.getElementById(ST_CARD)) { const first = list.querySelector('.st-anchor'); if (first) stTocMark(ST_SEC, first.id); }
-  // a name's tooltip only when the entry cuts it off
-  for (const btn of nav.querySelectorAll('.st-sub button')) { const sp = btn.querySelector('span'); if (sp && sp.scrollWidth <= sp.clientWidth) btn.removeAttribute('title'); }
   stTocFade(nav);
   if (!nav._fade) { nav._fade = true; nav.addEventListener('scroll', () => stTocFade(nav), { passive: true }); }
 }
@@ -450,28 +456,32 @@ function plSettingsDialog() {
 
 /* ---------- actions ---------- */
 async function stLibrary(body, msg) {
-  try {
-    DATA = await api('/api/library', body);
-    render();
-    if (msg) toast(msg);
-    return true;
-  } catch (e) {
-    toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
-    return false;
-  }
+  return stTracked(async inCard => {
+    try {
+      DATA = await api('/api/library', body);
+      render();
+      if (msg) toast(msg);
+      return { ok: true };
+    } catch (e) {
+      if (!inCard) toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
+      return { ok: false, err: errText(e) };
+    }
+  }, () => stLibrary(body, msg));
 }
 /* ---------- collection actions ---------- */
 async function stCollection(body, msg) {
-  try {
-    DATA = await api('/api/collection', body);
-    if (typeof COLL !== 'undefined') COLL = null;   // the collection browser reloads next time
-    render();
-    if (msg) toast(msg);
-    return true;
-  } catch (e) {
-    toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
-    return false;
-  }
+  return stTracked(async inCard => {
+    try {
+      DATA = await api('/api/collection', body);
+      if (typeof COLL !== 'undefined') COLL = null;   // the collection browser reloads next time
+      render();
+      if (msg) toast(msg);
+      return { ok: true };
+    } catch (e) {
+      if (!inCard) toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
+      return { ok: false, err: errText(e) };
+    }
+  }, () => stCollection(body, msg));
 }
 async function stAddRoot() {
   const el = $('#st-root');
@@ -573,16 +583,70 @@ async function stSetLink(url, confirm) {
   }
 }
 async function stSave(patch, msg) {
-  try {
-    DATA = await api('/api/settings', patch);
-    render();
-    if (msg) toast(msg);
-    return true;
-  } catch (e) {
-    toast(t('common.saveFailed', { msg: errText(e) }), true);
-    render();
-    return false;
-  }
+  return stTracked(async inCard => {
+    try {
+      DATA = await api('/api/settings', patch);
+      render();
+      if (msg) toast(msg);
+      return { ok: true };
+    } catch (e) {
+      if (!inCard) toast(t('common.saveFailed', { msg: errText(e) }), true);
+      render();
+      return { ok: false, err: errText(e) };
+    }
+  }, () => stSave(patch, msg));
+}
+
+/* ---------- a setting's own save line ----------
+   A save started from a control in a Settings card says how it went in that card, under its controls:
+   Saving… at once, then Saved (for a few seconds) or the error with Try again. The render the answer
+   brings puts the focus back on the same control and, after an error, what was typed back in its field,
+   so it can be sent again; the field then differs from the saved value until it is. Opening Settings
+   starts without a line. Outside a card (the playlist dialog) the toasts say it, as before. */
+let ST_SAVE = null, ST_SAVE_T = 0;   // { card: its id, state: 'saving'|'saved'|'failed', err, retry }
+const ST_FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+/** run(inCard) does the request and the render and answers { ok, err }; retry runs the whole save again */
+async function stTracked(run, retry) {
+  const from = document.activeElement;
+  const card = from && from.closest ? from.closest('.st-list .st-card') : null;
+  if (!card || !card.id) return (await run(false)).ok;
+  // Try again goes back to the control the first try came from
+  const where = from.closest('.st-save') && ST_SAVE && ST_SAVE.where ? ST_SAVE.where
+    : { card: card.id, id: from.id || '', i: [...card.querySelectorAll(ST_FOCUSABLE)].indexOf(from) };
+  const typed = [...card.querySelectorAll('input.input')].filter(x => x.id && x.value).map(x => [x.id, x.value]);
+  clearTimeout(ST_SAVE_T);
+  ST_SAVE = { card: card.id, state: 'saving', where };
+  stSavePaint();
+  const r = await run(true);
+  ST_SAVE = r.ok ? { card: card.id, state: 'saved', where } : { card: card.id, state: 'failed', err: r.err || '', retry, where };
+  stSavePaint();
+  if (!r.ok) for (const [id, v] of typed) { const x = document.getElementById(id); if (x && !x.value) x.value = v; }
+  stFocusBack(where);
+  if (r.ok) ST_SAVE_T = setTimeout(() => { if (ST_SAVE && ST_SAVE.state === 'saved') { ST_SAVE = null; stSavePaint(); } }, 4000);
+  return r.ok;
+}
+/** the focus back where it was before the page was drawn anew: the same control of the same card */
+function stFocusBack({ card, id, i }) {
+  if (PAGE !== 'settings' || (document.activeElement && document.activeElement !== document.body)) return;
+  const c = document.getElementById(card);
+  const el = (id && document.getElementById(id)) || (c && i >= 0 ? c.querySelectorAll(ST_FOCUSABLE)[i] : null);
+  if (el) el.focus({ preventScroll: true });
+}
+/** draw the save line into its card (after every render of the page too) */
+function stSavePaint() {
+  document.querySelectorAll('.st-list .st-save').forEach(x => x.remove());
+  const s = ST_SAVE, c = s && document.getElementById(s.card), body = c && c.querySelector('.st-body');
+  if (!body) return;
+  const line = document.createElement('div');
+  line.className = 'st-save st-save-' + s.state;
+  line.setAttribute('role', s.state === 'failed' ? 'alert' : 'status');
+  line.innerHTML = s.state === 'saving' ? spin(t('settings.status.saving'))
+    : s.state === 'saved' ? icon('check') + `<span>${esc(t('settings.status.saved'))}</span>`
+    : icon('alert') + `<span>${esc(t('settings.status.failed'))}${s.err ? ` <span class="st-save-why">${esc(s.err)}</span>` : ''}</span>
+       <button class="btn btn-sm">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
+  const again = line.querySelector('button');
+  if (again) again.onclick = () => { again.focus(); s.retry(); };
+  body.appendChild(line);
 }
 async function stSaveInbox() {
   const el = $('#st-inbox');

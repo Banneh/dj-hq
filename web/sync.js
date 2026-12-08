@@ -269,11 +269,10 @@ function syncSettingsCard() {
   return `<div class="card st-card sync-card" data-sync-card>${syncCardInner()}</div>`;
 }
 function syncCardInner() {
-  const st = SYNC.st, state = syncState(), tone = SYNC_TONE[state];
-  const ic = `<div class="card-icon ${tone || 'blue'}">${icon(state === 'waiting_drive' || state === 'not_downloaded' ? 'cloudOff' : state === 'new_computer' ? 'monitor' : 'cloud')}</div>`;
-  const head = `<div class="sync-head"><h3>${esc(t('sync.card.title'))}</h3>${syncPill(state)}</div>`;
+  const st = SYNC.st, state = syncState();
+  const head = `<div class="sync-head"><h4>${esc(t('sync.card.title'))}</h4>${syncPill(state)}</div>`;   // the state is the pill: no icon tile
   if (state === 'off')
-    return `${ic}<div class="st-body">${head}<p>${th('sync.card.textOff')}</p><div class="st-controls">
+    return `<div class="st-body">${head}<p>${th('sync.card.textOff')}</p><div class="st-controls">
       <button class="btn btn-sm btn-primary" onclick="syncSetup()">${icon('cloud')}${esc(t('sync.card.setUp'))}</button>
       ${syncWhatHtml(null)}</div></div>`;
 
@@ -306,7 +305,7 @@ function syncCardInner() {
       ${n ? `<button class="btn btn-sm btn-primary" onclick="syncReview()">${icon('swap')}${esc(tn('sync.card.review', n))}</button>` : ''}`}
       <span class="spacer"></span>
       <button class="btn btn-sm btn-ghost" onclick="syncStop()">${icon('cloudOff')}${esc(t('sync.card.stop'))}</button></div>`;
-  return `${ic}<div class="st-body">${head}<p>${text}</p><div class="st-controls">${folder}${meta}${machines}${priv}${away}${acts}${syncWhatHtml(st.scope || null)}</div></div>`;
+  return `<div class="st-body">${head}<p>${text}</p><div class="st-controls">${folder}${meta}${machines}${priv}${away}${acts}${syncWhatHtml(st.scope || null)}</div></div>`;
 }
 function syncMachineTitle(m) {
   const at = syncMs(m.last_seen);

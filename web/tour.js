@@ -108,7 +108,7 @@ function tourShow() {
     t.card.innerHTML = `<span class="brand-mark">${logoSvg()}</span>
       <h4>${th('tour.intro.title')}</h4>
       <p>${th(hasLib ? 'tour.intro.textLib' : 'tour.intro.text')}</p>
-      <div class="tour-acts"><button class="btn" data-a="skip">${th('common.notNow')}</button><button class="btn btn-primary" data-a="next">${icon('sparkles')}${th('common.showMeAround')}</button></div>`;
+      <div class="tour-acts"><button class="btn" data-a="skip">${th('common.notNow')}</button><button class="btn btn-primary" data-a="next">${th('common.showMeAround')}</button></div>`;
     wire(t.card);
     center(t.card);
     return;

@@ -91,8 +91,7 @@ function accessSettingsCard() {
        <div class="faint" id="st-access-msg">${esc(note)}</div>`;
   }
   return `<div class="card st-card">
-    <div class="card-icon">${icon('key')}</div>
-    <div class="st-body"><h3>${esc(t('settings.access.title'))}</h3>${a.on ? '' : `<p>${esc(t('settings.access.text'))}</p>`}${body}</div>
+    <div class="st-body"><h4>${esc(t('settings.access.title'))}</h4>${a.on ? '' : `<p>${esc(t('settings.access.text'))}</p>`}${body}</div>
   </div>`;
 }
 

@@ -107,8 +107,8 @@ const daNoteHtml = () => daButtonsHtml('note');
 
 function daButtons(kind, j, cls) {
   const name = daT('name');
-  if (kind === 'ready') return `<button class="btn ${cls}" onclick="daOpenRun()" title="${esc(t('doall.btnHint'))}">${icon('wand')}${name}</button>`;
-  if (kind === 'setup') return `<button class="btn ${cls}" disabled>${icon('wand')}${name}</button>
+  if (kind === 'ready') return `<button class="btn ${cls}" onclick="daOpenRun()" title="${esc(t('doall.btnHint'))}">${icon('tasks')}${name}</button>`;
+  if (kind === 'setup') return `<button class="btn ${cls}" disabled>${icon('tasks')}${name}</button>
     <button class="btn" onclick="daConfigure()">${icon('settings')}${daT('configure')}</button>`;
   if (kind === 'running') return `<button class="btn ${cls}" onclick="daOpenRun()" title="${esc(t('doall.btnOpenHint'))}">${spin()}${daRunLabel(j)}</button>`;
   if (kind === 'interrupted') return `<button class="btn btn-amber" onclick="daOpenRun()" title="${esc(t('doall.btnOpenHint'))}">${icon('alert')}${daT('btnInterrupted')}</button>`;
@@ -120,7 +120,7 @@ function daSlot(where) {
   const kind = daKind(), j = daJob();
   if (kind === 'off') return '';
   if (where === 'header') return daButtons(kind, j, 'btn-accent');
-  if (where === 'note') return kind === 'setup' && daCfg().on ? noteHtml(daHtml('notReady', { reason: daReason() }), '', 'plain', 'wand') : '';
+  if (where === 'note') return kind === 'setup' && daCfg().on ? noteHtml(daHtml('notReady', { reason: daReason() }), '', 'plain', 'tasks') : '';
   // the card on Prepare for player
   let text = daT('lead'), extra = '';
   if (kind === 'setup') text = daHtml('notReady', { reason: daReason() });
@@ -133,7 +133,6 @@ function daSlot(where) {
       <button class="btn btn-ghost btn-sm" onclick="daOpenRun({ report: true })">${daT('seeReport')}</button></div>`;
   }
   return `<div class="card da-card${kind === 'setup' ? ' da-setup' : ''}">
-    <div class="card-icon green">${icon('wand')}</div>
     <div class="da-txt"><h3>${daT('name')}</h3><p>${text}</p>${extra}</div>
     <div class="da-acts">${daButtons(kind, j, 'btn-primary')}</div>
   </div>`;
@@ -344,7 +343,7 @@ function daPreviewHtml(R) {
   const plan = [
     n.moves.length ? li('folderIn', daNh('pvMove', n.moves.length, { dir }) + (n.ups ? ' ' + daNh('pvUpgrades', n.ups) : '')) : li('folderIn', daT('pvMoveNone')),
     n.total ? li('tag', daNh('pvTag', n.total)) : '',
-    sOn.pn && n.total ? li('sparkles', !n.pn ? daT('pvPnNone') : daCfg().press_start && !daWin() && DA.ax && DA.ax.state === 'granted' ? daNh('pvPnAuto', n.pn) : daNh('pvPn', n.pn)) : '',
+    sOn.pn && n.total ? li('sliders', !n.pn ? daT('pvPnNone') : daCfg().press_start && !daWin() && DA.ax && DA.ax.state === 'granted' ? daNh('pvPnAuto', n.pn) : daNh('pvPn', n.pn)) : '',
     sOn.mik && n.total ? li('music', n.mik ? daNh('pvMik', n.mik) : daT('pvMikNone')) : '',
     sOn.xml && n.total ? li('upload', xml ? daT('pvXml', { file: xml }) : daT('pvXmlNone')) : '',   // no XML file chosen yet: the blockers say so
   ].filter(Boolean).join('');
@@ -367,7 +366,7 @@ function daPreviewHtml(R) {
   const can = !codes.length && !R.busy;
   return head + `<div class="dlg-body">${blocked}${err}<ol class="da-plan">${plan}</ol>${inc}${names}${files}
       ${n.total ? `<p class="da-small">${daT('pvAppsClose')}</p>` : ''}</div>`
-    + foot(`<button class="btn btn-primary" data-k="primary" onclick="daStart()" ${can ? '' : 'disabled'}>${R.busy ? spin() : icon('wand')}${daT('start')}</button>`);
+    + foot(`<button class="btn btn-primary" data-k="primary" onclick="daStart()" ${can ? '' : 'disabled'}>${R.busy ? spin() : icon('play')}${daT('start')}</button>`);
 }
 
 function daStepCounts(j, s) {
@@ -392,7 +391,7 @@ function daJobHtml(R) {
     if (!DA.status && !DA.pollErr) return head('') + `<div class="dlg-body"><div class="da-wait">${spin()}</div></div>`;
     return head('') + `<div class="dlg-body">${poll}${DA.status ? noteHtml(daT('jobGone'), '', 'plain') : ''}</div>
       <div class="dlg-foot"><span class="spacer"></span><button class="btn" onclick="daCloseRun()" data-k="close">${th('common.close')}</button>
-      ${DA.status && daKind() === 'ready' ? `<button class="btn btn-primary" onclick="daNewRun()" data-k="primary">${icon('wand')}${daT('newRun')}</button>` : ''}</div>`;
+      ${DA.status && daKind() === 'ready' ? `<button class="btn btn-primary" onclick="daNewRun()" data-k="primary">${icon('tasks')}${daT('newRun')}</button>` : ''}</div>`;
   }
   const active = daActive(j);
   const sub = active ? daT('subRunning')
@@ -800,7 +799,7 @@ function daModeTag(mode, confirmed) {
 /* ---------- Settings: the Do everything card ---------- */
 function daSettingsCard() {
   if (typeof stCard !== 'function' || !daFeature()) return '';
-  if (!daSupported()) return stCard('wand', 'green', daT('stTitle'), daT('supported'), '');
+  if (!daSupported()) return stCard('tasks', '', daT('stTitle'), daT('supported'), '');
   const S = daSet(), c = daCfg();
   const miss = new Set([...(S.do_all_missing || []), ...(S.do_all_optional || [])]);
   const state = f => {
@@ -822,7 +821,7 @@ function daSettingsCard() {
      </label>`;
   const steps = `<div class="da-steps"><span class="da-st-l">${daT('steps.title')}</span>${['pn', 'mik', 'xml'].map(stepRow).join('')}<div class="da-steps-hint">${daT('steps.hint')}</div></div>`;
   const configured = DA_FIELDS.some(f => c[f]) || c.on;
-  return stCard('wand', 'green', daT('stTitle'), daT('stText'),
+  return stCard('tasks', '', daT('stTitle'), daT('stText'),
     `<label class="st-switch">
        <input type="checkbox" ${c.on ? 'checked' : ''} onchange="daToggle(this)">
        <span class="st-track" aria-hidden="true"></span>

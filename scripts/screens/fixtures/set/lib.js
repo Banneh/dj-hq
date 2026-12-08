@@ -48,7 +48,7 @@ async function finish(win, { toast = false } = {}) {
 /** page code: mark the card holding `has` (a selector) or titled `title` (a text key) with data-shot and
  *  put it at the top of the page body, for a `part` with crop "[data-shot]" */
 const showCard = ({ has, title }) => `const want = ${title ? `t(${JSON.stringify(title)})` : "null"};
-  const c = [...document.querySelectorAll('.st-card')].find(c => ${has ? `c.querySelector(${JSON.stringify(has)})` : `c.querySelector('h3') && c.querySelector('h3').textContent.trim() === want`});
+  const c = [...document.querySelectorAll('.st-card')].find(c => ${has ? `c.querySelector(${JSON.stringify(has)})` : `c.querySelector('h4, h3') && c.querySelector('h4, h3').textContent.trim() === want`});
   if (!c) throw new Error('no Settings card: ' + ${JSON.stringify(has || title)});
   document.querySelectorAll('[data-shot]').forEach(x => x.removeAttribute('data-shot'));
   c.setAttribute('data-shot', '1');
