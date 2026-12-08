@@ -605,8 +605,11 @@ test('files only in the cloud: a label on rows, reports and previews say what wa
     assert.deepStrictEqual(plain(P.run(`fileReport({ done: 2 }, 'tags.tagFailed', 'tags.tagDone')`)), [P.run(`tn('tags.tagDone', 2)`), false], 'nothing added without them');
     // Prepare: this playlist's files only in the cloud
     P.run(`DATA = Object.assign({}, __P.view, { cloud_only: 4, untagged: 0, incompatible: 0, local_count: 9, backups: 0, art: { add: 0 }, renames: 0, name_checks: 0, devices: [] });`);
-    const prep = checkHtml(P.run(`PAGES.prepare.body()`), 'prepare', lang);
-    assert.ok(lang === 'en' ? /4 files of this playlist are only in the cloud\./.test(prep) : /4 pliki tej playlisty są tylko w chmurze\./.test(prep), prep);
+    // the bar over the list says it short; the whole sentence is the line's tooltip
+    const prepHtml = P.run(`PAGES.prepare.body()`);
+    const prep = checkHtml(prepHtml, 'prepare', lang);
+    assert.ok(lang === 'en' ? /Online-only files: 4\./.test(prep) : /Pliki dostępne tylko w chmurze: 4\./.test(prep), prep);
+    assert.ok(lang === 'en' ? /title="4 files of this playlist are only in the cloud\./.test(prepHtml) : /title="4 pliki tej playlisty są tylko w chmurze\./.test(prepHtml), prepHtml);
     P.run(`DATA = Object.assign({}, DATA, { cloud_only: 0 });`);
     assert.ok(!/only in the cloud|tylko w chmurze/.test(P.run(`PAGES.prepare.body()`)));
     P.run('DATA = __P.view;');
