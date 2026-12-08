@@ -36,6 +36,43 @@ const writes = (n) => async (win) => {
   return k === n || `${k} writes into rekordbox, not ${n}`;
 };
 
+/** the cue states that change files and answer late (KEY-08h to KEY-08k): a server of their own per window that
+ *  remembers each file's draft and what rekordbox holds after a write, and every draft and write the page sent, in
+ *  order, with the paths the run's server would see. Kept per window (a WeakMap), never in a module variable. */
+const SRV = new WeakMap();
+function cueServer(win) {
+  const S = { drafts: {}, rb: {}, sent: [], writes: [] };
+  SRV.set(win, S);
+  const copy = (l) => l.map((c) => ({ ...c }));
+  win.route("POST /api/track", (req) => {
+    const p = req.body && req.body.path, t = D.track(p, S.drafts[p] ? { draft: () => copy(S.drafts[p]) } : {});
+    if (S.rb[p]) t.rb.cues = copy(S.rb[p]);
+    return { json: t };
+  });
+  win.route("POST /api/track/cues", (req) => { const { path: p, cues } = req.body; S.sent.push({ path: p, cues: copy(cues) }); S.drafts[p] = copy(cues); return { json: { cues } }; });
+  win.route("POST /api/track/rb-write", (req) => {
+    const { path: p, cues } = req.body;
+    S.writes.push({ path: p, cues: copy(cues) }); S.rb[p] = copy(cues); S.drafts[p] = copy(cues);
+    return { json: { written: cues.length, undo: [{ key: "rb-cues:screens", at: 1 }], backup: null } };
+  });
+  win.route("POST /api/track/grid", () => ({ json: { grid: null } }));
+  return S;
+}
+/** a memory cue at `ms` set in the open file, the way every cue edit ends (kcChanged) */
+const addMem = (ms) => `if (!kcReady()) throw new Error('the cues of the open file are not ready'); KC.cues.push({ kind: 'memory', ms: ${ms}, out: null }); kcChanged(); return true;`;
+/** a second file of the same kind as the open one (rekordbox has it, keys alike) opened; answers its path */
+async function openOther(win) {
+  const b = await win.js(`const f = KEYS.files.find(x => x.can_write && x.key && x.rb && !x.differ && x.path !== KC.path);
+    if (!f) throw new Error('no second file of the list fits this state'); window.__kcOther = f.path; kpSelect(f.path); return f.path;`);
+  await win.waitFor("KC.path === window.__kcOther && !KC.loading");
+  await L.freeze(win);
+  return b;
+}
+/** the edit's ms values among a list of cues */
+const hasMs = (cues, ms) => (cues || []).some((c) => c.ms === ms);
+/** the two cues the states set: one in the first file, one in the second (or a second one in the same file) */
+const MS_A = 61111, MS_B = 62222;
+
 const onKey = L.holds("PAGE === 'keys' && KSEL && !KP.el.hidden");
 /** the transport, the list's filter and its first row are all on the first screen at once (both layouts) */
 const LIST_AT_HAND = L.holds(`(() => { const b = document.getElementById('page-body').getBoundingClientRect();
@@ -234,7 +271,7 @@ module.exports = {
         await win.js(`document.getElementById('kc-rb').click(); return true;`);
         await h.waitFor(1);
         h.releaseAll({ status: 409, json: { error: "rb_running" } });
-        await L.until(win, "KC.saveSay && KC.saveSay.kind === 'fail'");
+        await L.until(win, "kcF().say && kcF().say.kind === 'fail'");
         await L.freeze(win);
       },
       assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.closeFirst"), writes(1),
@@ -247,7 +284,7 @@ module.exports = {
         // after the write rekordbox holds what DJ HQ has: the next read of the file says so
         win.route("POST /api/track", (req) => { const t = D.track(req.body && req.body.path, { draft: ONE_MORE }); t.rb.cues = t.cues.map((c) => ({ ...c })); return { json: t }; });
         await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').click(); return true;`);
-        await L.until(win, "KC.saveSay && KC.saveSay.kind === 'done' && !KC.loading");
+        await L.until(win, "kcF().say && kcF().say.kind === 'done' && !KC.loading");
         await L.freeze(win);
       },
       assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.saved"), writes(1), L.holds("document.querySelector('.kc-save').classList.contains('tone-green') && !!document.getElementById('kc-undo')")) },
@@ -274,6 +311,120 @@ module.exports = {
         const r = await win.js(`return { head: document.querySelector('.overlay .dialog .dlg-head').textContent, want: tn('keys.save.removeTitle', KC.rb.cues.length) }`);
         return r.head.includes(r.want) || `the dialog says "${r.head}"`;
       }, writes(0)) },
+
+    // ---- drafts and saves of two files, answers that come late (KEY-08h to KEY-08k): the page clock moves only with
+    // tick, so "within 400 ms" and "before the newer draft went" are exact; the server remembers what it was sent ----
+    { ...base, id: "KEY-08h", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // a cue in A, another file B opened 100 ms later and a cue set there: both drafts are kept, each with its own
+      // cue, A's sent when B opened (before its 400 ms were up); A opened again shows its cue
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win);
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`window.__kcA = KC.path; ${addMem(MS_A)}`);
+        await win.tick(100);
+        S.B = await openOther(win);
+        await win.waitFor("!kcF(window.__kcA).sent");   // real time: the page clock stands 100 ms after A's edit
+        S.sentAtSwitch = S.sent.map((x) => x.path);
+        await win.js(addMem(MS_B));
+        await win.tick(450);
+        await win.idle();
+        await win.js(`kpSelect(window.__kcA); return true;`);
+        await win.waitFor("KC.path === window.__kcA && !KC.loading");
+        await L.freeze(win);
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+      },
+      assert: both(onCue, async (win) => {
+        const S = SRV.get(win), a = S.sent.filter((x) => x.path === S.A), b = S.sent.filter((x) => x.path === S.B);
+        if (S.sent.length !== 2 || a.length !== 1 || b.length !== 1) return `drafts sent: ${JSON.stringify(S.sent.map((x) => x.path))} (want one of A, one of B)`;
+        if (!(hasMs(a[0].cues, MS_A) && !hasMs(a[0].cues, MS_B) && hasMs(b[0].cues, MS_B) && !hasMs(b[0].cues, MS_A))) return "a draft holds the other file's cue, or misses its own";
+        if (S.sentAtSwitch.join() !== S.A) return `A's draft was not on its way when B opened (sent then: ${JSON.stringify(S.sentAtSwitch)})`;
+        return true;
+      }, L.holds(`KC.cues.some(c => c.ms === ${MS_A}) && !KC.cues.some(c => c.ms === ${MS_B}) && kcF().okRev === kcF().rev && kcF(window.__kcOther).okRev === kcF(window.__kcOther).rev`,
+        "A opened again does not show its own cue, or a draft is not confirmed")) },
+    { ...base, id: "KEY-08i", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // saving by itself: A's save into rekordbox is on its way (held) when B, opened and changed, is due; B's save
+      // goes all the same, each write with its own file's cues, and B's bar says saved once both answer
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win), h = win.hold("POST /api/track/rb-write");
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`window.__kcA = KC.path; DATA.settings.cue_autosave = true; ${addMem(MS_A)}`);
+        await win.tick(1600);
+        await h.waitFor(1);
+        S.B = await openOther(win);
+        await win.js(addMem(MS_B));
+        await win.tick(1600);
+        await h.waitFor(2);
+        S.held = h.pending.map((x) => ({ path: x.r.body.path, cues: x.r.body.cues }));
+        h.release(); h.release();   // to the server above: A's answer first, then B's
+        await win.idle();
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const S = SRV.get(win), w = S.writes;
+        if (w.length !== 2) return `${w.length} writes into rekordbox, not 2`;
+        if (!(w[0].path === S.A && hasMs(w[0].cues, MS_A) && !hasMs(w[0].cues, MS_B) && w[1].path === S.B && hasMs(w[1].cues, MS_B) && !hasMs(w[1].cues, MS_A)))
+          return "a write went to the wrong file or with the other file's cue";
+        return S.held.length === 2 || "the two saves were not on their way at once";
+      }, L.hasKey(".kc-save .kc-state", "keys.save.saved"),
+      L.holds("KC.path === window.__kcOther && kcF().say && kcF().say.kind === 'done' && kcF(window.__kcA).say && kcF(window.__kcA).say.kind === 'done' && !KC.autoT", "a file's own result is missing, or another save is pending")) },
+    { ...base, id: "KEY-08j", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // Save with one new cue, a second one set while the write is on its way, the write's answer and the read after
+      // it come before the newer draft is sent: both cues stay, then the draft of both goes; rekordbox has the first
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win), h = win.hold("POST /api/track/rb-write");
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(addMem(MS_A));
+        await win.tick(450);
+        await win.idle();
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').click(); return true;`);
+        await h.waitFor(1);
+        await win.js(addMem(MS_B));
+        h.release();
+        await win.idle();   // the write's answer and the read of the file; the page clock stands, the newer draft waits
+        S.mid = await win.js(`return { cues: KC.cues.map(c => c.ms), loading: KC.loading, rev: kcF().rev, ok: kcF().okRev, say: kcF().say && kcF().say.kind }`);
+        S.midSent = S.sent.length;
+        await win.tick(450);
+        await win.idle();
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const S = SRV.get(win), m = S.mid, last = S.sent[S.sent.length - 1];
+        if (m.loading || !m.cues.includes(MS_A) || !m.cues.includes(MS_B)) return `after the write's answer the page shows ${JSON.stringify(m.cues)} (loading ${m.loading})`;
+        if (!(m.rev > m.ok) || m.say !== "done") return `after the answer: edit ${m.rev}, confirmed ${m.ok}, result ${m.say}`;
+        if (S.writes.length !== 1 || !hasMs(S.writes[0].cues, MS_A) || hasMs(S.writes[0].cues, MS_B)) return "the write did not carry the first cue alone";
+        if (S.midSent !== 1 || S.sent.length !== 2 || !hasMs(last.cues, MS_A) || !hasMs(last.cues, MS_B)) return `drafts: ${S.sent.length} (${S.midSent} before the answer), the last one does not hold both cues`;
+        return true;
+      }, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
+      L.holds(`KC.cues.some(c => c.ms === ${MS_A}) && KC.cues.some(c => c.ms === ${MS_B}) && KC.rb.cues.some(c => c.ms === ${MS_A}) && !KC.rb.cues.some(c => c.ms === ${MS_B}) && kcF().okRev === kcF().rev`, "the cues or the draft are not as the edits left them")) },
+    { ...base, id: "KEY-08k", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the panel is drawn anew in the background (the autosave's answer, a read of the file): the focus stays on the
+      // pad it was on, then on the same memory cue
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win), h = win.hold("POST /api/track/rb-write");
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`DATA.settings.cue_autosave = true; ${addMem(MS_A)}`);
+        await win.tick(1600);
+        await h.waitFor(1);
+        await win.js(`const b = document.querySelector('.kc-pad[data-hot="2"]'); b.focus(); window.__kcPad = b; return document.activeElement === b;`);
+        h.release();
+        await win.idle();
+        S.pad = await win.js(`const e = document.activeElement; return { on: !!e && e.matches('.kc-pad[data-hot="2"]'), drawn: e !== window.__kcPad, say: kcF().say && kcF().say.kind }`);
+        // a memory cue's row by its time: the read puts new cue objects (and rows) in place
+        await win.js(`const i = KC.cues.findIndex(c => c.ms === ${MS_A}); const r = document.querySelector('.kc-mrow[data-go="' + i + '"]'); r.focus(); window.__kcRow = r; kcLoad(KC.path); return true;`);
+        await win.idle();
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const p = SRV.get(win).pad;
+        return (p.on && p.drawn && p.say === "done") || `after the autosave's answer the focus is ${p.on ? "" : "not "}on the pad (panel drawn anew: ${p.drawn}, result: ${p.say})`;
+      }, L.holds(`(() => { const e = document.activeElement; return !!e && e !== window.__kcRow && e.matches('.kc-mrow[data-go]') && KC.cues[+e.dataset.go].ms === ${MS_A}; })()`,
+        "after a read of the file the focus is not on the same memory cue")) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],

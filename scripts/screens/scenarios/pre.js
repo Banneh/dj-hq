@@ -4,10 +4,13 @@
  * handlers; the page keeps the view it was given and leaves restore it. */
 "use strict";
 const path = require("path");
-const { closeAll, clickJs, onPage, shows, both, settled, page } = require("../scenario-lib");
+const { closeAll, clickJs, onPage, shows, both, until, settled, page } = require("../scenario-lib");
+const { CLOCK } = require("../profiles");
 
 /** where the app writes the rekordbox XML (the data folder of the profile), set once per run */
 let XML_FILE = "";
+/** the backup folder an earlier conversion's report names (inside the profile's data folder), set once per run */
+let BACKUP_DIR = "";
 
 /** keep the view, the Tasks list and the run counter, to put them back in `leave` */
 const SAVE = `if (!window.__pre) window.__pre = { data: JSON.parse(JSON.stringify(DATA)), queue: QUEUE.slice() };`;
@@ -86,6 +89,42 @@ async function startCueFix(win, selector) {
   if (selector) await win.waitFor(selector);
 }
 
+// ---------- which attempt a conversion's report belongs to (R9) and the running task's count (R10) ----------
+
+/** an earlier conversion, A: four files converted to AIFF an hour before; its report is still the server's last */
+const EARLIER = "conv-earlier-a";
+const earlierRun = () => ({ running: false, kind: "convert", done: 4, total: 4, run: EARLIER, started: CLOCK.typical - 3600000,
+  report: { done: 4, aiff: 4, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } });
+/** B, refused before it starts: another run works on the files (as src/server.ts answers it) */
+const REFUSED = { status: 500, json: { error: "tag_other_run" } };
+/** what each window's states saw of the page's requests (a WeakMap: windows run at once) */
+const SEEN = new WeakMap();
+/** A's numbers, in the language of the frame: not one of them may stand in B's report */
+const A_SAYS = "[t('prepare.rep.aiff', { n: I18N.num(4) }), t('prepare.rep.done', { done: I18N.num(4) }), t('prepare.rep.backup')]";
+/** Convert files pressed and confirmed; the page's failed request read again */
+async function convertRefused(win) {
+  await win.js(`go('prepare'); ${SAVE} return true;`);
+  const S = { bodies: [] };
+  SEEN.set(win, S);
+  win.route("POST /api/convert", (req) => { S.bodies.push(req.body); return REFUSED; });
+  await win.js(`ppConvert(); return true;`);
+  await confirmDialog(win);
+  await win.waitFor("!PP_CONV && !!PP_CONV_OUT && !!document.getElementById('pp-conv-out')");
+  return S;
+}
+/** assert: the page sent one Convert files with an id of its own, not A's */
+const ownRunSent = async (win) => {
+  const b = (SEEN.get(win) || { bodies: [] }).bodies;
+  return (b.length === 1 && typeof b[0].run === "string" && b[0].run.length > 0 && b[0].run !== EARLIER) || `the page sent ${JSON.stringify(b)}`;
+};
+/** assert: B's report says it was refused and names none of A's files, copies or extensions (A's report, when open, only in its labelled block) */
+const refusedNotA = async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); if (!e) return 'no report';
+  const c = e.cloneNode(true); const last = c.querySelector('.pp-rep-last'); if (last) last.remove();
+  const x = c.textContent, a = ${A_SAYS};
+  if (!x.includes(t('prepare.rep.failed')) || !x.includes(errText({ code: 'tag_other_run' }))) return 'the report does not say this attempt was refused: ' + x;
+  const got = a.filter(w => x.includes(w)); if (got.length) return 'the report of B says what A did: ' + JSON.stringify(got);
+  return PP_CONV_OUT.report === null && !!PP_CONV_OUT.last && PP_CONV_OUT.last.report.done === 4 || 'the page took the report of A as its own'`));
+
 const PLAN_ASSERT = shows(".dialog .pp-cue-list li");
 /** the conversion's confirmation opens on Cancel */
 const CANCEL_FOCUSED = async (win) => (await win.js(`return !!document.activeElement && document.activeElement.matches('.dialog [data-close]')`)) || "Cancel does not have the focus";
@@ -100,7 +139,7 @@ module.exports = {
   contract: 1,
   group: { id: "pre", title: "Prepare" },
   setupDocument: settled,
-  async setupRun(run) { XML_FILE = path.join(run.sandbox.data, "rekordbox.xml"); },
+  async setupRun(run) { XML_FILE = path.join(run.sandbox.data, "rekordbox.xml"); BACKUP_DIR = path.join(run.sandbox.data, "originals"); },
   states: [
     // ---- PRE-01 the bar of actions and the list under it
     { ...page("PRE-01a", "prepare", { layers: ["core", "min", "large", "stress", "stress-min", "palettes", "focus", "plain-titlebar"] }),
@@ -125,6 +164,29 @@ module.exports = {
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9 }; render(); return true;`); },
       assert: both(onPage("prepare"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const e = document.getElementById('pp-run'); return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(3), n: I18N.num(9) })) && document.getElementById('pp-convert').disabled`)) || "the bar does not count the files of the conversion"),
       leave: leaveView },
+    // a conversion runs and its count moves on while Details has the focus: the count changes where it is, the focus stays
+    { id: "PRE-01g", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await win.js(`go('prepare'); ${SAVE} return true;`);
+        const h = win.hold("POST /api/convert"), S = { run: null, n: 1 };
+        SEEN.set(win, S);
+        win.route("GET /api/tag/progress", () => ({ json: S.run ? { running: true, kind: "convert", done: S.n, total: 9, run: S.run, started: CLOCK.typical, report: null }
+          : { running: false, kind: "tags", done: 0, total: 0, run: "", started: 0, report: null } }));
+        await win.js(`ppConvert(); return true;`);
+        await confirmDialog(win);
+        await h.waitFor(1);
+        S.run = h.pending[0].r.body.run;
+        await win.tick(700);
+        await win.idle();
+        await win.js(`const b = document.querySelector('#pp-run button'); b.focus(); window.__ppDet = b; return true;`);
+        S.n = 4;
+        await win.tick(700);
+        await win.idle();
+      },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`const b = window.__ppDet, e = document.getElementById('pp-run');
+        return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(4), n: I18N.num(9) })) && document.activeElement === b && b.isConnected
+          || 'after the count changed the focus is on ' + (document.activeElement && (document.activeElement.id || document.activeElement.tagName))`))),
+      async leave(win) { const h = win.held("POST /api/convert"); if (h) h.releaseAll(REFUSED); await leaveView(win); } },
     // the check after Change failed: the list is marked as the previous one, with Rescan
     { id: "PRE-01f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
@@ -228,6 +290,65 @@ module.exports = {
         await win.waitFor("#toast.show");
       },
       assert: toastIs(`tn('prepare.restoreFailed', 1, { done: I18N.num(1), err: errLine({ name: DATA.tracks.find(x => x.file).file, code: 'aiff_backup_failed' }) })`, true),
+      leave: leaveView },
+
+    // ---- the report of this attempt, not an earlier one's (R9): A converted four files an hour ago, B is refused before it starts
+    { id: "PRE-04j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }) },
+      async enter(win) { await convertRefused(win); await win.tick(8000); },
+      // A's report is there only as an offer, behind its own button
+      assert: both(ownRunSent, refusedNotA, async (win) => (await win.js(`const b = document.getElementById('pp-rep-lastb');
+        return !!b && b.getAttribute('aria-expanded') === 'false' && b.textContent.includes(t('prepare.rep.lastShow')) && !document.querySelector('.pp-rep-last')`)) || "no closed Show the last report"),
+      leave: leaveView },
+    { id: "PRE-04l", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }) },
+      // the last report opened: A's numbers under a line of their own that says whose they are and when
+      async enter(win) { await convertRefused(win); await win.tick(8000); await win.js(`ppConvLast(); return true;`); },
+      assert: both(ownRunSent, refusedNotA, async (win) => (await win.js(`const l = document.querySelector('#pp-conv-out .pp-rep-last'); if (!l) return 'the last report is not open';
+        const when = fmtDate(${CLOCK.typical - 3600000}) + ' ' + fmtTime(${CLOCK.typical - 3600000});
+        const x = l.textContent; return x.includes(t('prepare.rep.lastWhen', { when })) && ${A_SAYS}.every(w => x.includes(w))
+          && document.activeElement === document.getElementById('pp-rep-lastb') || 'the last report is not labelled as an earlier run, or misses A: ' + x`))),
+      leave: leaveView },
+    { id: "PRE-04k", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }), "POST /api/convert": () => REFUSED },
+      // the window refreshed after B's refusal: the page reads the server's run again and shows no report as B's or as a new one
+      async enter(win) {
+        await convertRefused(win);
+        await win.reload();
+        await win.js(`go('prepare'); return true;`);
+        await win.tick(1000);
+      },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`const x = document.getElementById('page-body').textContent, a = ${A_SAYS};
+        return !document.getElementById('pp-conv-out') && PP_CONV_OUT === null && PP_ALL_LOOKED && !a.some(w => x.includes(w)) || 'the refreshed page shows a report: ' + (PP_CONV_OUT && JSON.stringify(PP_CONV_OUT))`))),
+      leave: leaveView },
+    { id: "PRE-04m", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      // this attempt's run was taken and only its answer was lost: the page follows the run with this attempt's id
+      // to its end and shows its report as this attempt's (no earlier one, no failure of the request)
+      async enter(win) {
+        await win.js(`go('prepare'); ${SAVE} return true;`);
+        const h = win.hold("POST /api/convert"), S = { run: null, n: 2, done: false };
+        SEEN.set(win, S);
+        win.route("GET /api/tag/progress", () => ({ json: !S.run ? earlierRun()
+          : S.done ? { running: false, kind: "convert", done: 3, total: 3, run: S.run, started: CLOCK.typical, report: { done: 3, aiff: 1, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } }
+          : { running: true, kind: "convert", done: S.n, total: 3, run: S.run, started: CLOCK.typical, report: null } }));
+        await win.js(`ppConvert(); return true;`);
+        await confirmDialog(win);
+        await h.waitFor(1);
+        S.run = h.pending[0].r.body.run;
+        h.fail();   // no answer reaches the page
+        await win.waitFor("PP_CONV && PP_CONV.done === 2");
+        S.mid = await win.js(`return !!document.getElementById('pp-run') && document.getElementById('pp-run').textContent.includes(t('prepare.st.progress', { i: I18N.num(2), n: I18N.num(3) }))`);
+        S.done = true;
+        await until(win, "!PP_CONV && !!PP_CONV_OUT && !!document.getElementById('pp-conv-out')");
+        await win.tick(8000);
+      },
+      assert: async (win) => {
+        const S = SEEN.get(win);
+        if (!S.mid) return "the bar did not count this attempt's run after the lost answer";
+        return (await win.js(`const e = document.getElementById('pp-conv-out'); const x = e ? e.textContent : '';
+          return PP_CONV_OUT.run === ${JSON.stringify(S.run)} && !!PP_CONV_OUT.report && PP_CONV_OUT.report.done === 3 && !PP_CONV_OUT.error && !PP_CONV_OUT.last
+            && x.includes(t('prepare.rep.done', { done: I18N.num(3) })) && x.includes(t('prepare.rep.aiff', { n: I18N.num(1) })) && !x.includes(t('prepare.rep.failed')) || 'the report is not the one of this attempt: ' + x`));
+      },
       leave: leaveView },
 
     // ---- PRE-05 the rekordbox XML export

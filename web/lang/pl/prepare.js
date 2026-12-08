@@ -196,5 +196,9 @@ I18N.add('pl', 'prepare', {
     hide: 'Ukryj szczegóły',
     backup: 'Folder kopii:',
     close: 'Zamknij raport',
+    lastShow: 'Pokaż ostatni raport',
+    lastHide: 'Ukryj ostatni raport',
+    lastWhen: 'Ostatni raport konwersji z {when}. Pochodzi z wcześniejszego uruchomienia, nie z tej próby.',
+    lastAny: 'Ostatni raport konwersji. Pochodzi z wcześniejszego uruchomienia, nie z tej próby.',
   },
 });

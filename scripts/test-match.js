@@ -1,5 +1,6 @@
 /* Offline checks of the library auto-matcher and its Check file doubts (matchFiles in src/core.ts),
- * and of a Free DL's file in the downloads folder (noteDownload, inboxView, the auto-move).
+ * of a Free DL's file in the downloads folder (noteDownload, inboxView, the auto-move), and of the id an
+ * every-file run carries for its report (claimTagRun).
  *
  *   npm run test:match
  *
@@ -213,6 +214,29 @@ testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AI
   assert.strictEqual(st.assigned["22"], path.join(COLL, "Pay Day (2).aif"));
   assert.strictEqual(st.assigned["21"], fAif);
   assert.ok(fs.existsSync(fAif) && !fs.existsSync(gDl));
+});
+
+// ---------- every-file runs: which attempt a report belongs to (core.claimTagRun, GET /api/tag/progress) ----------
+test("a run keeps the page's id; a refused claim leaves the last run's id and report", () => {
+  const R = core.TAG_RUN;
+  assert.strictEqual(core.claimTagRun("convert", "conv-a.1"), "conv-a.1");
+  assert.ok(R.running && R.kind === "convert" && R.run === "conv-a.1" && R.started > 0 && R.report === null);
+  const started = R.started;
+  R.report = { done: 4, aiff: 4 }; R.running = false;   // A converted four files
+  // B is refused before it starts (another run works on the files): A's id and report stay, B's id is nowhere
+  R.running = true; R.kind = "tags";
+  assert.throws(() => core.claimTagRun("convert", "conv-b.2"), (e) => e.code === "tag_running");
+  R.running = false; R.kind = "convert";
+  assert.deepStrictEqual([R.run, R.started, R.report.done], ["conv-a.1", started, 4]);
+  // an id that is not one (too long, odd characters, not a string) is replaced by one made here
+  for (const bad of ["x".repeat(65), "a b", "<x>", 7, null, undefined]) {
+    const id = core.claimTagRun("convert", bad);
+    assert.ok(/^run-[0-9a-z]+-\d+$/.test(id) && R.run === id && R.report === null, `${String(bad)} gave ${id}`);
+    R.running = false;
+  }
+  const a = core.claimTagRun("tags"); R.running = false;
+  const b = core.claimTagRun("tags"); R.running = false;
+  assert.notStrictEqual(a, b);
 });
 
 (async () => {
