@@ -215,11 +215,11 @@ b, strong { font-weight: 600; }
 .pill-manual { box-shadow: inset 0 0 0 1px var(--amber-line); }
 .pill-manual .ic.pin { opacity: 1; color: var(--amber); }
 
-/* small inline meta tag. File facts (format, bit depth, key) read in mono uppercase;
+/* small inline meta tag. File facts (format, bit depth, key) read in mono (.tag-mono);
    things to do keep sentence case and an icon. */
 .tag {
   display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 7px; border-radius: var(--r-sm);
-  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; line-height: 1;
+  background: var(--surface-2); color: var(--text-2); font: 600 var(--fs-meta) var(--font); white-space: nowrap; line-height: 1;
   vertical-align: middle;
 }
 .tag .ic { width: 11px; height: 11px; }
