@@ -20,7 +20,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), status/row menus, tag runs (`/api/tag`, `/api/art`) |
 | `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection`, `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll` |
 | `pages/inbox.js` | `PAGES.inbox` (Downloads): `loadInbox`, `inboxMove`, `inboxMoveAll`, `ibFind`, `ibSetHidden` |
-| `pages/prepare.js` | `PAGES.prepare`: device, tags, convert (`ppConvert`), restore, `exportXml`, `ppCueFix` |
+| `pages/prepare.js` | `PAGES.prepare`: device (`ppSetDevice`), a bar of actions with More actions (`ppMore`), the files needing attention, other actions; tags, convert (`ppConvert`, `ppConvertAsk` by the originals rule, report `ppConvOutHtml`), restore, `exportXml`, `ppCueFix` |
 | `pages/discover.js` | `PAGES.discover`: `dcShow/dcHide` (→ `/api/sc/show|hide|bounds`), `dcPoll` (`/api/sc/status`), bar `scBarModel`, `dcKey`, `scAddUrl`, `dcLike` |
 | `pages/likes.js` | `PAGES.likes`: `loadLikes` (`/api/sc/likes`), `lkAdd` |
 | `pages/keys.js` + `cues.js` + `phrases.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)) |

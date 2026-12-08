@@ -23,6 +23,20 @@ const click = (sel) => `const e = document.querySelector(${JSON.stringify(sel)})
 const popover = (cls) => L.holds(`document.querySelector('.menu.popover${cls ? "." + cls : ""}')`, "the popover is not open");
 
 const onKey = L.holds("PAGE === 'keys' && KSEL && !KP.el.hidden");
+/** the transport, the list's filter and its first row are all on the first screen at once (both layouts) */
+const LIST_AT_HAND = L.holds(`(() => { const b = document.getElementById('page-body').getBoundingClientRect();
+  const inView = e => { if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5; };
+  return inView(document.getElementById('kp-play')) && inView(document.getElementById('ka-show')) && inView(document.querySelector('#kp-list .kp-row')); })()`,
+  "the transport, the filter and the first track are not all on the first screen");
+/** End in the list reaches its last drawn row (no 600 presses of Tab), and focus alone chooses nothing */
+const END_REACHES_LAST = async (win) => (await win.js(`const rows = document.querySelectorAll('#kp-list .kp-row'), first = rows[0], last = rows[rows.length - 1];
+  if (!first) return 'no row'; const before = KSEL, key = (e, k) => e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  first.focus(); key(first, 'ArrowDown');
+  const down = document.activeElement === rows[1];
+  key(rows[1], 'End');
+  const ok = down && document.activeElement === last && KSEL === before && [...rows].filter(r => r.tabIndex === 0).length === 1;
+  first.focus(); last.tabIndex = -1; first.tabIndex = 0; document.activeElement.blur();
+  return ok || '↓ or End does not move the focus in the list, or the focus chose a file'`)) ;
 const onCue = L.holds("PAGE === 'keys' && KSEL && !KP.cueEl.hidden && kpTabNow() === 'cue'");
 
 /** the rekordbox status of a computer that has rekordbox, its sync set as the state says; any other operation is refused */
@@ -42,24 +56,40 @@ module.exports = {
     { ...base, id: "KEY-01a", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
       routes: L.routes(), hold: ["POST /api/keys"],
       async enter(win) { await win.js(`go('keys'); cancelAnimationFrame(KP.raf); KP.raf = -1; return true;`); },
-      assert: both(onPage("keys"), L.holds("KEYS === null && !!document.querySelector('#page-body .spin')"), L.hasKey("#page-body .empty", "keys.sub.loading")) },
+      assert: both(onPage("keys"), L.holds("KEYS === null && !!document.querySelector('#page-body .spin')"), L.hasKey("#page-body .empty", "keys.st.loading")) },
     { ...base, id: "KEY-01b", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
       routes: L.routes({ extra: { "POST /api/keys": () => ({ status: 500, json: { error: "no_library" } }) } }),
       async enter(win) { await win.js(`go('keys'); cancelAnimationFrame(KP.raf); KP.raf = -1; return true;`); await L.until(win, "KEYS && KEYS.error"); },
-      assert: both(onPage("keys"), L.holds("KEYS.error === true"), L.hasKey("#page-body .empty", "keys.failed")) },
+      assert: both(onPage("keys"), L.holds("KEYS.error === true"), L.hasKey("#page-body .empty", "keys.st.failed")) },
     { ...base, id: "KEY-01c", kind: "page", layers: ["core", "min", "large", "plain-titlebar"], covers: ["page:keys"],
       routes: L.routes({ keys: D.emptyList }),
       enter: opens({ file: false }),
-      assert: both(onPage("keys"), L.holds("KEYS.files.length === 0"), L.hasKey(".ka-list .empty", "keys.emptyTitle")) },
+      assert: both(onPage("keys"), L.holds("KEYS.files.length === 0"), L.hasKey(".ka-list .empty", "keys.st.noFiles"), L.hasKey(".ka-list .empty", "keys.st.openColl")) },
     { ...base, id: "KEY-01d", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes({ target: 700 }),
       enter: opens({ file: false }),
-      assert: both(onPage("keys"), L.holds("document.querySelectorAll('.kp-row').length === 600 && !!document.querySelector('.kp-more')")) },
+      assert: both(onPage("keys"), L.holds("document.querySelectorAll('.kp-row').length === 600 && !!document.querySelector('.kp-more')"), END_REACHES_LAST) },
+    // rekordbox's database is there but can't be read: the list is, with Read again
+    { ...base, id: "KEY-01e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes({ keys: (res) => { const r = D.listWithKeys(res, { rb: false }); return { ...r, json: { ...r.json, rb: { on: false, error: "rb_db_unreadable" } } }; } }),
+      enter: opens({ file: false }),
+      assert: both(onPage("keys"), L.hasKey(".ka-list .ka-note-err", "keys.st.rbFailed"), L.hasKey(".ka-list .ka-note-err a", "keys.st.readAgain")) },
+    // a search and a filter that leave nothing: the ways back, and no "change the filter" while none is set
+    { ...base, id: "KEY-01f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ file: false }, (win) => win.js(`KSTATE = 'nokey'; Q = 'zzzz-no-such-track'; document.getElementById('q').value = Q; render(); return true;`)),
+      assert: both(onPage("keys"), L.hasKey(".ka-list .empty", "keys.st.noMatch"), L.hasKey(".ka-list .empty", "keys.st.clearSearch"), L.hasKey(".ka-list .empty", "keys.st.showAll")),
+      async leave(win) { await win.js(`KSTATE = 'all'; Q = ''; document.getElementById('q').value = ''; return true;`); await L.leave(win); } },
 
     // ---- the Key tab: the three keys, the piano and its steps (KEY-02, KEY-03) ----
     { ...base, id: "KEY-02a", kind: "page", layers: [...PAGE, "focus", "plain-titlebar"], covers: ["page:keys"],
       routes: L.routes(), enter: opens({ file: "same", step: "1" }),
-      assert: both(onPage("keys"), onKey, L.holds("KP.step === '1' && !document.querySelector('.kp-sp[data-step=\"1\"]').hidden")) },
+      assert: both(onPage("keys"), onKey, LIST_AT_HAND, L.holds("KP.step === '1' && !document.querySelector('.kp-sp[data-step=\"1\"]').hidden")) },
+    // the list folded under the transport (one column); with two columns it stays beside the deck
+    { ...base, id: "KEY-02e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ file: "same", step: "1" }, (win) => win.js(`kListFold(true); return true;`)),
+      assert: both(onPage("keys"), onKey, L.holds(`(() => { const two = getComputedStyle(document.getElementById('ka')).display === 'grid', shown = e => !!e && e.getClientRects().length > 0;
+        return two ? shown(document.querySelector('#kp-list .kp-row')) : shown(document.querySelector('.ka-unfold')) && !shown(document.getElementById('kp-list')); })()`, "the list does not fold as its layout says")),
+      async leave(win) { await win.js(`KP.listFolded = false; return true;`); await L.leave(win); } },
     { ...base, id: "KEY-02b", kind: "page", layers: PAGE, covers: ["page:keys"],
       routes: L.routes(), enter: opens({ file: "same", step: "2" }),
       assert: both(onPage("keys"), onKey, L.holds("KP.step === '2' && !document.querySelector('.kp-sp[data-step=\"2\"]').hidden"), shows("#kp-dur")) },

@@ -105,10 +105,17 @@ const kState = (f, k) => k === 'all' || (k === 'nokey' && !f.key) || (k === 'dif
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
 /* ---------- the page ----------
-   One deck that stays (sticky at the top of the work area: the track, its key and BPM, the waveform
-   and the transport) on both tabs, Key | Grid & cues in the page head, and the list of tracks on the
-   right on both tabs. The bottom player bar steps aside on this page: the deck is the player. */
+   One deck (the track, its key and BPM, the waveform and the transport), the list of tracks and the
+   tab's editor (Key | Grid & cues in the page head), each made once and moved by render(). Where the
+   work area has room (keys.css: a container query on the page body) the list stands on the right of
+   the deck and the editor, each scrolling on its own; otherwise all three stack, the list right under
+   the transport with its filter and a few rows, foldable once a track is chosen. Only CSS switches
+   between the two, so the deck plays on. The bottom player bar steps aside: the deck is the player.
+   The list is one stop for Tab (the current row, else the first); ↑ ↓ Home End move in it, Enter and
+   Space choose the row (it plays), and focus alone plays nothing. */
 let K_COUNTS = {};
+/** what a redraw keeps (render() keeps the page body's scroll): the focused row (by path), the scroll of the list and of the editor */
+let K_KEEP = { focus: '', list: null, main: null };
 /** the list's filter as a picker (as Collection's "In"): each state with its count */
 function kStateOpen(anchor) {
   const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
@@ -138,8 +145,9 @@ PAGES.keys = {
   actions: () => `<button class="btn" onclick="loadKeys()" ${KEYS_BUSY ? 'disabled' : ''} title="${esc(t('keys.reloadTip'))}">${KEYS_BUSY ? '<span class="spin ib-scanning"></span>' : icon('refresh')}${esc(t('common.rescan'))}</button>`,
   get search() { return t('keys.search'); },
   body: q => {
-    if (!KEYS) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('keys.sub.loading')}</p></div></div>`;
-    if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: th('keys.failed'), text: errHtml(KEYS.err),
+    kKeepNow();
+    if (!KEYS) return `<div class="table"><div class="empty" role="status"><span class="spin ib-spin"></span><p>${esc(t('keys.st.loading'))}</p></div></div>`;
+    if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: esc(t('keys.st.failed')), text: errHtml(KEYS.err),
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
     if (!kStates().includes(KSTATE)) KSTATE = 'all';
     const fs = KEYS.files.filter(f => kMatches(f, q)), xs = fs.filter(f => kState(f, KSTATE));
@@ -148,21 +156,36 @@ PAGES.keys = {
     const byPath = new Map(xs.map(f => [f.path, f]));
     plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); if (!f) return null; const k = kTrack(f); return { label: k.title, sub: k.artist }; },
       open: p => { kpSelect(p); kpRowInView(p); } });
-    const rows = xs.slice(0, 600).map(kRow).join('');
+    const shown = xs.slice(0, 600);
+    // one stop for Tab: the current row when it is drawn, else the first
+    const entry = shown.some(f => f.path === KSEL) ? KSEL : (shown[0] ? shown[0].path : '');
+    const rows = shown.map(f => kRow(f, f.path === entry)).join('');
     const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
     const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
     const chips = `<button class="ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + t('keys.state.' + KSTATE) + ', ' + counts[KSTATE])}"><i class="led"></i><span class="nm">${esc(t('keys.state.' + KSTATE))}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
     K_COUNTS = counts;
-    const note = KEYS.rb && KEYS.rb.on ? '' : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
-    return `<div class="ka">
-      <div class="ka-work">
-        <div class="kp-deck-slot" id="kp-mount-deck"></div>
-        <div class="kp-main" id="kp-mount"></div>
-      </div>
-      <aside class="ka-list" aria-label="${esc(t('keys.listLabel'))}">
-        <div class="ka-list-h">${chips}<div id="ka-sync">${kSyncHtml()}</div>${note}</div>
-        <div class="kp-list">${rows || emptyHtml(emptyOf('search', 'keys.emptyTitle', q ? 'common.tryOtherSearch' : 'keys.emptyText'))}${more}</div>
+    // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
+    const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';
+    const note = KEYS.rb && KEYS.rb.on ? '' : rbErr
+      ? `<p class="ka-note ka-note-err">${icon('alert')}<span>${esc(t('keys.st.rbFailed'))}</span><a href="#" onclick="loadKeys();return false">${esc(t('keys.st.readAgain'))}</a></p>`
+      : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
+    // no files at all, before any search or filter; then a search or a filter that leaves nothing, with the way back
+    const empty = !KEYS.files.length
+      ? emptyHtml({ ico: 'folder', title: esc(t('keys.st.noFiles')), acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('keys.st.openColl'))}</button>` })
+      : emptyHtml({ ico: 'search', title: esc(t('keys.st.noMatch')), acts: [
+        q ? `<button class="btn btn-sm" onclick="kClearSearch()">${icon('x')}${esc(t('keys.st.clearSearch'))}</button>` : '',
+        KSTATE !== 'all' ? `<button class="btn btn-sm" onclick="KSTATE='all';render()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') });
+    const label = esc(t('keys.listLabel'));
+    const fold = KP.listFolded && !!KSEL;
+    return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}" id="ka">
+      <div class="kp-deck-slot" id="kp-mount-deck"></div>
+      <aside class="ka-list" aria-label="${label}">
+        <button class="btn btn-sm ka-unfold" onclick="kListFold(false)" aria-expanded="false" aria-controls="kp-list">${icon('chevronDown')}${esc(t('keys.st.unfold'))}</button>
+        <div class="ka-list-h"><div class="ka-list-top">${chips}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
+          <div id="ka-sync">${kSyncHtml()}</div>${note}</div>
+        <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>${more}
       </aside>
+      <div class="kp-main" id="kp-mount"></div>
     </div>`;
   },
   after: () => {
@@ -173,11 +196,70 @@ PAGES.keys = {
     mount.appendChild(KP.el); mount.appendChild(KP.cueEl);
     kpTab(); kpDeck(); kpPaint(); kpWaveFit();
     if (typeof kcRender === 'function') kcRender();
-    const sel = document.querySelector('.kp-row.on');
-    if (sel && !sel.dataset.seen) { sel.dataset.seen = 1; sel.scrollIntoView({ block: 'nearest' }); }
+    const list = $('#kp-list');
+    if (list) { list.onkeydown = kListKey; list.onfocusin = e => { const r = e.target.closest && e.target.closest('.kp-row'); if (r) kRowEntry(r); }; }   // the row with the focus is the one Tab comes back to
+    kKeepApply();
   },
 };
-function kpRowInView(p) { const row = [...document.querySelectorAll('.kp-row')].find(el => el.dataset.path === p); if (row) row.scrollIntoView({ block: 'nearest' }); }
+/** before a redraw: what the page had (the focused row, the scroll of the list and of the editor) */
+function kKeepNow() {
+  const fe = document.activeElement, row = fe && fe.closest && fe.closest('.kp-list .kp-row');
+  const top = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
+  K_KEEP = { focus: row ? row.dataset.path : '', list: top('#kp-list'), main: top('#kp-mount') };
+}
+/** after it: the same scrolls, the focus on the same file while it is still in the list; the chosen row in the list's view */
+function kKeepApply() {
+  const k = K_KEEP, put = (sel, v) => { const e = document.querySelector(sel); if (e && v != null) e.scrollTop = v; };
+  put('#kp-mount', k.main);
+  if (k.list != null) put('#kp-list', k.list); else if (KSEL) kpRowInView(KSEL);
+  const row = k.focus && kRowEl(k.focus);
+  if (row) { kRowEntry(row); row.focus({ preventScroll: true }); }
+  K_KEEP = { focus: '', list: null, main: null };
+}
+const kRowEl = p => [...document.querySelectorAll('#kp-list .kp-row')].find(el => el.dataset.path === p) || null;
+/** the row is the list's one stop for Tab */
+function kRowEntry(row) { document.querySelectorAll('#kp-list .kp-row').forEach(el => el.tabIndex = el === row ? 0 : -1); }
+/** a row into the list's view: only the list scrolls, never the page */
+function kpRowInView(p) {
+  const row = kRowEl(p), list = row && row.closest('.kp-list');
+  if (!row || !list) return;
+  const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+  if (r.top < l.top) list.scrollTop -= l.top - r.top;
+  else if (r.bottom > l.bottom) list.scrollTop += Math.min(r.top - l.top, r.bottom - l.bottom);
+}
+/** the list's keys: ↑ ↓ Home End move the focus (nothing plays), Enter and Space choose the row */
+function kListKey(e) {
+  const row = e.target.closest && e.target.closest('.kp-row');
+  if (!row || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  const rows = [...this.querySelectorAll('.kp-row')], i = rows.indexOf(row);
+  let to = -1;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault(); e.stopPropagation();
+    // a button presses itself when Space comes up: once is enough (a second press would pause what just started)
+    if (e.key === ' ') row.addEventListener('keyup', u => { if (u.key === ' ') { u.preventDefault(); u.stopPropagation(); } }, { once: true });
+    if (!e.repeat) { kpSelect(row.dataset.path); kpRowInView(row.dataset.path); }
+    return;
+  }
+  if (e.shiftKey) return;   // Shift with the arrows: the cue keys
+  if (e.key === 'ArrowDown') to = Math.min(rows.length - 1, i + 1);
+  else if (e.key === 'ArrowUp') to = Math.max(0, i - 1);
+  else if (e.key === 'Home') to = 0;
+  else if (e.key === 'End') to = rows.length - 1;
+  else return;
+  e.preventDefault(); e.stopPropagation();
+  const r = rows[to]; if (!r) return;
+  kRowEntry(r); r.focus({ preventScroll: true }); kpRowInView(r.dataset.path);
+}
+/** fold the list (a narrow window, once a track is chosen): Show track list stays under the transport; the track plays on */
+function kListFold(on) {
+  KP.listFolded = !!on;
+  const ka = $('#ka'); if (ka) ka.classList.toggle('folded', KP.listFolded && !!KSEL);
+  if (on) { const b = document.querySelector('.ka-unfold'); if (b) b.focus(); return; }
+  const row = (KSEL && kRowEl(KSEL)) || document.querySelector('#kp-list .kp-row');
+  if (row) { kRowEntry(row); row.focus({ preventScroll: true }); kpRowInView(row.dataset.path); }
+}
+/** No matching tracks › Clear search */
+function kClearSearch() { Q = ''; const q = $('#q'); if (q) q.value = ''; renderTop(); }
 
 /** while the page is shown: a new copy of rekordbox's database (periodic sync) reloads the list quietly */
 let K_RBW = { timer: 0, n: null, s: null };
@@ -217,8 +299,9 @@ function kRbWatch(on) {
   tick();
   K_RBW.timer = setInterval(tick, 30000);
 }
-/** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs */
-function kRow(f) {
+/** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs.
+ *  `entry`: the list's one stop for Tab; the current track is the selected option */
+function kRow(f, entry) {
   // the title has the whole first line; the artist, the key and the BPM share the second
   const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum" title="${esc(t('keys.list.bpmLbl'))}">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
@@ -226,7 +309,8 @@ function kRow(f) {
     : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
   // a file its cloud drive keeps only online: its key is as of its last read here
   const cloud = f.cloud_only ? `<span class="kp-k kp-cloud" title="${esc(t('common.cloud.label') + ' · ' + t('common.cloud.tip'))}" aria-label="${esc(t('common.cloud.label'))}">${icon('cloud')}</span>` : '';
-  return `<button class="kp-row${f.path === KSEL ? ' on' : ''}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
+  const on = f.path === KSEL;
+  return `<button class="kp-row${on ? ' on' : ''}" role="option" aria-selected="${on}" tabindex="${entry ? 0 : -1}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
     <b class="kp-rt trunc">${esc(k.title)}</b>
     <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
 }
@@ -237,7 +321,9 @@ function kpSelect(p) {
   if (!f) return;
   const changed = KSEL !== p;
   KSEL = p;
-  document.querySelectorAll('.kp-row').forEach(el => el.classList.toggle('on', el.dataset.path === p));
+  document.querySelectorAll('.kp-row').forEach(el => { const on = el.dataset.path === p; el.classList.toggle('on', on); el.setAttribute('aria-selected', String(on)); });
+  const row = kRowEl(p); if (row && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#kp-list'))) kRowEntry(row);
+  const ka = $('#ka'); if (ka) ka.classList.add('has-sel');   // a track is chosen: the list can fold now
   if (changed) {
     const k = kParse(f.rb && f.rb.key) || kParse(f.key);
     if (k) { KP.root = k.pc; KP.mode = k.minor ? 'moll' : 'dur'; kpReDrone(); }
@@ -513,7 +599,7 @@ function kpDeck() {
     + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i < 0 ? '' : i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
     + `<button class="btn btn-sm btn-icon" onclick="kpHelp(this)" title="${esc(t('keys.helpTitle'))}" aria-label="${esc(t('keys.helpTitle'))}" aria-haspopup="dialog">?</button></span>`;
   if (!f) {
-    head.innerHTML = `<div class="kp-title"><b>${esc(t('keys.pickTitle'))}</b><span class="faint">${esc(t('keys.pickText'))}</span></div>${nav}`;
+    head.innerHTML = `<div class="kp-title"><b>${KEYS && KEYS.files && KEYS.files.length ? esc(t('keys.st.pick')) : ''}</b></div>${nav}`;
     cmp.innerHTML = '';
     kpPlayBtn();
     return;
@@ -523,7 +609,7 @@ function kpDeck() {
   const keyChip = f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}"><small>${esc(t('keys.list.keyLbl'))}</small>${esc(f.cam || f.key)}</span>`
     : `<span class="kp-chip none" title="${esc(t('keys.noTagTip'))}"><i></i>${esc(t('keys.cmp.none'))}</span>`;
   head.innerHTML = `<span class="kp-art" aria-hidden="true"><span>${esc(ini)}</span><img src="/api/cover?path=${encodeURIComponent(f.path)}" alt="" onerror="this.remove()"></span>
-    <div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(k.title)}</b>${k.artist ? `<span class="trunc">${esc(k.artist)}</span>` : ''}<span class="kp-path faint" title="${esc(f.path)}"><bdi>${esc(shortPath(f.path))}</bdi></span></div>
+    <div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(k.title)}</b>${k.artist ? `<span class="trunc">${esc(k.artist)}</span>` : ''}${fileNameHtml(shortPath(f.path), { title: f.path, cls: 'kp-path' })}</div>
     <span class="kp-chips">${keyChip}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? `<small>${esc(t('keys.list.bpmLbl'))}</small>` + esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) : ''}</span></span>${nav}`;
   // the three keys: in the tag, rekordbox's, and the answer found on the piano (with the button that writes it)
   const pick = kFormat(KP.root, KP.mode), pickK = { pc: KP.root, minor: KP.mode === 'moll' };
@@ -947,6 +1033,7 @@ document.addEventListener('keydown', e => {
   if (n >= 0) { e.preventDefault(); if (KP_DOWN.has(e.code)) return; const m = 12 * (KP.oct + 1) + n; KP_DOWN.set(e.code, m); kpDown(m); kpTyping(); return; }
   const id = kbFind(e, 'piano.');
   if (!id || e.repeat) return;
+  if (id === 'piano.sustain' && el && el.closest && el.closest('.kp-deck, .ka-list')) return;   // there Tab goes on to the list and the editor
   if (id === 'piano.rootLast' && (tg === 'BUTTON' || KP.last == null)) return;   // Enter on a button presses the button
   if (id === 'piano.mark' && KP.last == null) return;
   e.preventDefault();

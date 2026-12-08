@@ -1,10 +1,20 @@
 /* Page: Prepare for player — pick the target player, write tags, convert incompatible
    files (with backup / restore) and export the rekordbox playlist XML.
+   The page is one bar of actions (each with the files it takes), the files that still need
+   something, and a short list of the other actions under it; More actions holds every action.
    Also owns the global exportXml() used by the sidebar library menu. */
 
 const ppDevice = () => (DATA.devices || []).find(d => d.id === DATA.device) || { label: '' };   // no label: the "…Any" keys
 /** a sentence naming the target player: key with {player}, or the "your player" key when none is known */
 const ppOn = (key, anyKey, html) => { const p = ppDevice().label, f = html ? th : t; return p ? f(key, { player: p }) : f(anyKey); };
+
+/* ---------- what the page knows beyond the view ---------- */
+/** the last look at the files from here (Change, Rescan): state '' | 'checking' | 'failed', err: why it failed */
+let PP_CHECK = { state: '', err: null };
+/** the conversion while it runs: {done, total} from GET /api/tag/progress (done counts a file as it starts), else null */
+let PP_CONV = null, PP_CONV_ASKING = false;
+/** the last conversion's outcome, shown where Convert files was until closed: {report, error, open} */
+let PP_CONV_OUT = null;
 
 /* files in the folder that still need something before they are player-ready */
 function ppAttention() {
@@ -19,95 +29,142 @@ function ppIssueTags(r) {
   const p = ppDevice().label;
   return fileIssueTags(r, p ? t('prepare.convertTip', { player: p }) : t('tags.convertTip')).join('');
 }
+/** a file's row: line 1 the track, line 2 the artist · ▶ the file's name; the reason; the length */
 function ppRow(r) {
-  const disp = r.disp || r.name, head = r.title || disp.slice(disp.lastIndexOf('/') + 1);   // line 1: the track; a file not in the playlist: its name
+  const disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // a file not in the playlist: its name
   // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js)
   const who = r.title ? esc(r.artist || '') : `<span class="via">${esc(t('tags.notInPlaylist'))}</span>`;
-  return `<div class="tr pp-tr">
+  return `<div class="tr pp-tr" role="row">
     ${r.art ? artHtml({ art: r.art, url: r.url }) : `<span class="pp-fico">${icon('music')}</span>`}
-    <div class="t-meta">
+    <div class="t-meta" role="cell">
       <div class="t-title"><span title="${esc(head)}">${esc(head)}</span></div>
       <div class="t-sub has-file">${who ? `<span class="t-artist">${who}</span><span class="t-dot">·</span>` : ''}<span class="t-file">${
         playBtn(filePath(r, r.name), head, r.artist || '') || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(disp, { title: r.path || r.name })}</span></div>
     </div>
-    <div class="pp-issues">${ppIssueTags(r)}</div>
-    <span class="dur">${esc(r.dur)}</span>
+    <div class="pp-issues" role="cell">${ppIssueTags(r)}</div>
+    <span class="dur tnum" role="cell">${esc(r.dur)}</span>
   </div>`;
 }
+
+/** the running task over the list: what it does and how far it is (the page keeps the count across a redraw) */
+function ppJobHtml() {
+  if (!PP_CONV && !PP_ALL) return '';
+  const p = PP_CONV || PP_ALL;
+  const text = PP_CONV ? (PP_CONV.total ? t('prepare.st.progress', { i: I18N.num(Math.max(1, PP_CONV.done)), n: I18N.num(PP_CONV.total) }) : t('prepare.converting')) : ppAllText();
+  const pct = p.total ? Math.min(100, Math.round(100 * (PP_CONV ? Math.max(0, p.done - 1) : p.done) / p.total)) : 0;
+  const det = typeof qToggle === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="qToggle(this)">${esc(t('prepare.ops.details'))}</button>` : '';
+  return `<div class="pp-job" id="pp-run" role="status"><span class="pp-job-tx">${spin(text)}</span>
+    <span class="pp-job-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>${det}</div>`;
+}
+/** the task's count changed: only the bar is drawn again (the rest of the page keeps its focus) */
+function ppJobPaint() { const b = $('#pp-run'); if (b) b.outerHTML = ppJobHtml(); }
+
+/** the conversion's report where its button was: what was done, left by the rules, failed, and what follows */
+function ppConvOutHtml() {
+  const o = PP_CONV_OUT;
+  if (!o) return '';
+  const r = o.report || null, items = r ? (r.error_items && r.error_items.length ? r.error_items : (r.errors || [])) : [];
+  const parts = [];
+  let kind = 'green', ico = 'checkCircle';
+  if (o.error && !r) { parts.push(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); kind = 'red'; ico = 'alert'; }
+  else if (r) {
+    if (o.error) { parts.push(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); kind = 'red'; ico = 'alert'; }
+    if (r.stopped) { parts.push(esc(t('prepare.rep.stopped')) + ' ' + esc(t('common.runStopped', { msg: errText(r.stopped) }))); kind = 'amber'; ico = 'alert'; }
+    if (!items.length && !r.skipped) parts.push(esc(t('prepare.rep.done', { done: I18N.num(r.done || 0) })));
+    else {
+      parts.push(esc(t('prepare.rep.converted', { done: I18N.num(r.done || 0) })));
+      if (r.skipped) parts.push(esc(t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) })));
+      if (items.length) { parts.push(esc(t('prepare.rep.errors', { errors: I18N.num(items.length) }))); if (kind !== 'red') { kind = 'amber'; ico = 'alert'; } }
+    }
+    if (r.cloud_only) parts.push(esc(t('prepare.rep.cloud', { n: I18N.num(r.cloud_only) })));
+  }
+  // a new extension only when the report confirms it: then the rekordbox export needs updating
+  const ext = r ? [r.aiff ? esc(t('prepare.rep.aiff', { n: I18N.num(r.aiff) })) : '', r.wav ? esc(t('prepare.rep.wav', { n: I18N.num(r.wav) })) : ''].filter(Boolean).join(' ') : '';
+  const bdir = r && r.backup_dir && r.done ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
+  const acts = [
+    ext ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',
+    items.length ? `<button class="btn btn-sm btn-ghost" aria-expanded="${!!o.open}" aria-controls="pp-rep-list" onclick="ppConvDetails()">${esc(t(o.open ? 'prepare.rep.hide' : 'prepare.rep.details'))}</button>` : '',
+    `<button class="btn btn-sm btn-ghost btn-icon" onclick="ppConvClose()" title="${esc(t('prepare.rep.close'))}" aria-label="${esc(t('prepare.rep.close'))}">${icon('x')}</button>`,
+  ].join('');
+  const list = items.length && o.open ? `<ul class="pp-rep-list" id="pp-rep-list">${items.map(x => `<li>${esc(typeof x === 'string' ? x : errLine(x))}</li>`).join('')}</ul>` : '';
+  return `<div class="pp-rep" id="pp-conv-out" tabindex="-1">${noteHtml(`<p>${parts.join(' ')}</p>${ext ? `<p>${ext}</p>` : ''}${bdir}${list}`, acts, kind, ico)}</div>`;
+}
+function ppConvDetails() { if (!PP_CONV_OUT) return; PP_CONV_OUT.open = !PP_CONV_OUT.open; render(); const b = document.querySelector('#pp-conv-out [aria-controls="pp-rep-list"]'); if (b) b.focus(); }
+function ppConvClose() { PP_CONV_OUT = null; render(); const b = $('#pp-convert') || $('#pp-more'); if (b) b.focus(); }
 
 PAGES.prepare = {
   title: () => t('prepare.title'),
   // the player the files are checked for: one line under the title, Change opens the list
   sub: () => {
     const p = ppDevice().label;
-    return factsHtml([p ? th('prepare.checkingFor', { player: p }) : th('prepare.checkingForAny'),
+    return factsHtml([p ? th('prepare.player', { player: p }) : esc(t('prepare.playerAny')),
       `<a href="#" class="pp-change" onclick="event.preventDefault();ppDevicePop(this)" aria-haspopup="dialog">${esc(t('prepare.change'))}</a>`]);
   },
   search: false,
   body: () => {
-    const n = DATA.untagged || 0, files = DATA.local_count || 0, c = DATA.incompatible || 0, b = DATA.backups || 0, nc = DATA.name_checks || 0;
-    const na = (DATA.art && DATA.art.add) || 0, run = PP_ALL ? PP_ALL.kind : '';
+    const n = DATA.untagged || 0, c = DATA.incompatible || 0;
     const rows = ppAttention();
     ppAllResume();   // once: a run started before a reload
-    // the accent goes to the first card with work left: Tags, then Player compatibility, then rekordbox
-    const lit = n ? 'tags' : c ? 'compat' : DATA.have ? 'rb' : '';
-    const pri = k => lit === k ? ' btn-primary' : '';
-    const busyTip = PP_ALL ? ` title="${esc(errText({ code: ppRunCode() }))}"` : '';
-    const card = (ico, color, title, num, text, acts, more) => `
-        <div class="card">
-          <h3><span class="card-icon pp-ico${color ? ' ' + color : ''}">${icon(ico)}</span>${title}</h3>
-          <div class="pp-num">${num}</div>
-          <p>${text}</p>
-          <div class="card-acts">${acts}${more ? `<span class="spacer"></span><button class="btn btn-ghost btn-icon pp-more" onclick="ppMore(this, '${more}')" aria-haspopup="menu" aria-label="${esc(t('prepare.more'))}" title="${esc(t('prepare.more'))}">${icon('more')}</button>` : ''}</div>
-          ${more === 'tags' && run ? `<div class="pp-run" id="pp-run">${spin(ppAllText())}</div>` : ''}
-        </div>`;
-    const tagsNum = n ? `<button class="big link" onclick="HFILTER='tags';go('have')" title="${esc(t('prepare.showOnHave'))}">${n}<small>${tnh('prepare.tags.need', n)}</small></button>` : tag(t('prepare.tags.allTagged'), 'ok', 'check');
-    const tagsActs = n
-      ? `<button class="btn${pri('tags')}" id="pp-tag" onclick="ppTag()" ${PP_ALL ? 'disabled' : ''}${busyTip || ` title="${esc(t('prepare.tags.writeTip'))}"`}>${icon('tag')}${esc(t('tags.writeTags'))} ${badge(n)}</button>`
-      : `<button class="btn" onclick="openCheckNames('${nc ? 'check' : 'all'}')" title="${esc(t(nc ? 'prepare.tags.checkTip' : 'prepare.tags.checkAllTip'))}">${icon('listMusic')}${esc(t('names.title'))}${nc ? ` ${badge(nc)}` : ''}</button>`;
-    const compatNum = c ? `<button class="big link" onclick="HFILTER='convert';go('have')" title="${esc(t('prepare.showOnHave'))}">${c}<small>${tnh('prepare.compat.toConvert', c)}</small></button>` : tag(t('prepare.compat.ready'), 'ok', 'check');
-    const compatActs = c
-      ? `<button class="btn${pri('compat')}" id="pp-convert" onclick="ppConvert()" ${PP_ALL ? 'disabled' : ''}${busyTip || ` title="${esc(t('prepare.compat.convertTip'))}"`}>${icon('sliders')}${esc(t('prepare.compat.convert'))} ${badge(c)}</button>`
-      : b ? `<button class="btn" id="pp-restore" onclick="ppRestore()" ${PP_ALL ? 'disabled' : ''}${busyTip || ` title="${esc(t('prepare.compat.restoreTip'))}"`}>${icon('history')}${esc(t('prepare.compat.restore'))} ${badge(b)}</button>` : '';
-    const rn = DATA.renames || 0;
-    const renameNum = rn ? `<span class="big">${rn}<small>${tnh('prepare.rename.differ', rn)}</small></span>` : tag(t('prepare.rename.allNamed'), 'ok', 'check');
-    const renameActs = DATA.have ? `<button class="btn" id="pp-rename" onclick="openRename()" ${PP_ALL ? 'disabled' : ''}>${icon('pencil')}${esc(t('prepare.rename.button'))}${rn ? ' ' + badge(rn) : ''}</button>` : '';
-    const rbActs = DATA.have ? `<button class="btn${pri('rb')}" id="pp-export" onclick="exportXml()">${icon('upload')}${esc(t('prepare.rb.export'))}</button>` : '';
-    // the Player compatibility sentence never names the player: the page header already does
-    const cards = `
-      <div class="cards pp-cards">
-        ${card('tag', '', th('prepare.tags.title'), tagsNum, th('prepare.tags.text'), tagsActs, 'tags')}
-        ${card('sliders', 'amber', th('prepare.compat.title'), compatNum,
-          c ? tnh('prepare.compat.wontPlayAny', c) : th('prepare.compat.text'),
-          compatActs, c && b ? 'compat' : '')}
-        ${card('pencil', '', th('prepare.rename.title'), renameNum, th('prepare.rename.text', { pattern: esc(t('common.rename.pattern.' + (DATA.rename_pattern || 'at'))) }), renameActs, '')}
-        ${card('upload', 'blue', 'rekordbox', `<span class="big">${DATA.have}<small>${tnh('prepare.rb.ready', DATA.have)}</small></span>`, th('prepare.rb.text'), rbActs, 'rb')}
-      </div>`;
-    const list = rows.length ? `
-      <div class="section">${esc(t('prepare.attention'))} ${badge(rows.length)}</div>
-      <div class="table pp-table">
-        <div class="thead pp-tr"><span></span><span>${esc(t('coll.head.track'))}</span><span>${esc(t('prepare.needed'))}</span><span class="r">${esc(t('common.length'))}</span></div>
-        ${rows.map(ppRow).join('')}
-      </div>` : `
-      <div class="section">${esc(t('prepare.attention'))}</div>
-      <div class="table">${emptyHtml({ ico: 'checkCircle', kind: 'green', title: ppOn('prepare.readyTitle', 'prepare.readyTitleAny', true),
-        text: th('prepare.readyText') })}</div>`;
-    // what a format the player can't read becomes: Settings › File conversion rules
-    const rules = `<p class="faint pp-rules-link">${icon('swap')}<span>${th('prepare.rulesLink')}</span>
-      <button class="btn btn-sm btn-ghost" onclick="ppOpenRules()">${esc(t('prepare.rulesOpen'))}</button></p>`;
-    const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';   // Do everything (pages/doall.js); nothing while it is switched off
+    const busy = !!(PP_ALL || PP_CONV);
+    const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
+    // the bar: an action shows only with files to take, each with their number; one accent, tags first, then convert
+    const acts = [];
+    if (n) acts.push(`<button class="btn btn-primary" id="pp-tag" onclick="ppTag()" ${busy ? 'disabled' : ''} title="${busyTip || esc(t('prepare.ops.tagsTip'))}">${icon('tag')}${esc(t('tags.writeTags'))} ${badge(I18N.num(n))}</button>`);
+    if (c || PP_CONV) acts.push(`<button class="btn${n ? '' : ' btn-primary'}" id="pp-convert" onclick="ppConvert()" ${busy ? 'disabled' : ''} title="${busyTip || esc(t('prepare.ops.convertTip'))}">${
+      PP_CONV ? spin(t('prepare.converting')) : `${icon('sliders')}${esc(t('prepare.ops.convert'))} ${badge(I18N.num(c))}`}</button>`);
+    acts.push(`<button class="btn pp-more" id="pp-more" onclick="ppMore(this)" aria-haspopup="menu">${icon('more')}${esc(t('prepare.more'))}</button>`);
     // this playlist's files a cloud drive keeps only online: every run here leaves them out (how to keep them: sync.js)
     const co = Number(DATA.cloud_only) || 0;
-    const cloud = co ? noteHtml(tnh('prepare.cloudOnly', co), typeof syncKeepHelp === 'function'
-      ? `<button class="btn btn-sm" onclick="syncKeepHelp(syncMainProvider())">${icon('help')}${esc(t('sync.coll.how'))}</button>` : '', 'amber', 'cloud') : '';
-    return doAll + cloud + cards + list + rules;
+    const cloud = co ? `<span class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
+      typeof syncKeepHelp === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="syncKeepHelp(syncMainProvider())">${esc(t('prepare.st.cloudHow'))}</button>` : ''}</span>` : '';
+    const bar = `<div class="pp-ops" aria-label="${esc(t('prepare.ops.label'))}">${acts.join('')}${cloud}</div>`;
+    // Do everything (pages/doall.js; nothing while it is switched off): over the list while it runs, under it at rest
+    const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
+    const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
+    // the list, or one sentence for what it would hold
+    const stale = PP_CHECK.state === 'failed' && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
+    const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
+      : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(t('prepare.st.failed'))}${PP_CHECK.err ? ' ' + esc(errText(PP_CHECK.err)) : ''}</p>`,
+        `<button class="btn btn-sm" onclick="ppRescan()">${icon('refresh')}${esc(t('prepare.st.rescan'))}</button>`, 'red', 'alert') : '';
+    const head = `<div class="section pp-head"><span>${esc(t('prepare.attention'))}</span>${rows.length ? ' ' + badge(I18N.num(rows.length)) : ''}${stale}</div>`;
+    const list = rows.length ? `
+      <div class="table pp-table" role="table" aria-label="${esc(t('prepare.attention'))}">
+        <div class="thead pp-tr" role="row"><span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
+        ${rows.map(ppRow).join('')}
+      </div>` : `<div class="table pp-state">${ppStateHtml()}</div>`;
+    // the other actions, short: file names, rekordbox (its settings: the state of the link is read there), the conversion rules
+    const rn = DATA.renames || 0;
+    const aux = `<div class="pp-aux" aria-label="${esc(t('prepare.aux.label'))}">
+      <div class="pp-aux-row"><span class="pp-aux-h">${esc(t('prepare.rename.title'))}</span>
+        <span class="pp-aux-v">${esc(rn ? tn('prepare.rename.differ', rn).replace(/<[^>]+>/g, '') : t('prepare.rename.allNamed'))}</span>
+        <span class="pp-aux-acts">${DATA.have ? `<button class="btn btn-sm" id="pp-rename" onclick="openRename()" ${busy ? 'disabled' : ''}>${icon('pencil')}${esc(t('prepare.rename.button'))}</button>` : ''}</span></div>
+      <div class="pp-aux-row"><span class="pp-aux-h">rekordbox</span><span class="pp-aux-v"></span>
+        <span class="pp-aux-acts"><button class="btn btn-sm" onclick="ppRbSettings()">${icon('settings')}${esc(t('prepare.aux.rbSettings'))}</button>${
+          DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : ''}</span></div>
+      <div class="pp-aux-row"><span class="pp-aux-h">${esc(t('prepare.rules.title'))}</span><span class="pp-aux-v"></span>
+        <span class="pp-aux-acts"><button class="btn btn-sm" onclick="ppOpenRules()" aria-label="${esc(t('prepare.aux.rulesLabel'))}">${icon('swap')}${esc(t('prepare.aux.rulesEdit'))}</button></span></div>
+    </div>`;
+    return bar + ppConvOutHtml() + ppJobHtml() + (daNow ? doAll : '') + head + check + list + aux + (daNow ? '' : doAll);
   },
 };
-/** Settings, at the file conversion rules card */
+/** the list is empty: why, in one sentence. Ready only for files read here, with nothing running and nothing left unread */
+function ppStateHtml() {
+  const have = (DATA.tracks || []).some(x => x.file);
+  if (!have || !(DATA.local_count || 0)) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
+    acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('prepare.st.openColl'))}</button>` });
+  if (PP_CHECK.state || PP_ALL || PP_CONV) return '';   // the line over the list says what goes on
+  const unread = (DATA.tracks || []).filter(x => x.file && (x.unprobed || x.cloud_only)).length;
+  const local = (DATA.tracks || []).some(x => x.file && !x.unprobed && !x.cloud_only);
+  if (unread && !local) return emptyHtml({ ico: 'cloud', title: esc(t('prepare.st.cloud', { n: I18N.num(unread) })) });
+  return emptyHtml({ ico: 'checkCircle', kind: 'green', title: esc(t(unread ? 'prepare.st.readyLocal' : 'prepare.st.ready')) });
+}
+/** Settings, at the file conversion rules (the card that holds their controls) */
 function ppOpenRules() {
   go('settings');
-  setTimeout(() => { const c = [...document.querySelectorAll('.st-list .card')].find(x => x.querySelector('#st-aiff-convert')); if (c) c.scrollIntoView({ block: 'start' }); }, 50);
+  setTimeout(() => { const c = document.getElementById('st-aiff-convert'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
 }
+/** Settings, at rekordbox: the state of the link is read there */
+function ppRbSettings() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
 /** Change next to the player's name: the list of players in a small popover */
 function ppDevicePop(anchor) {
   const m = showPopover(anchor, `<div class="pop-title">${esc(t('prepare.device.title'))}</div>
@@ -116,31 +173,51 @@ function ppDevicePop(anchor) {
     <p class="pop-tx">${th('prepare.device.text')}</p></div>`, { cls: 'pp-dev' });
   const sel = m && m.querySelector('select'); if (sel) sel.focus();
 }
-/** a card's ⋯: its other actions; one with nothing to do is left out */
-function ppMore(anchor, which) {
+/** More actions: every action of the page, those with nothing to do left out (the bar shows the first ones too) */
+function ppMore(anchor) {
   const files = DATA.local_count || 0, nc = DATA.name_checks || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
-  const free = !PP_ALL && !PP_ALL_ASKING;
+  const free = !PP_ALL && !PP_ALL_ASKING && !PP_CONV;
   const cm = (DATA.tracks || []).filter(r => r.check_match).length;   // Check file, one at a time (pages/checkfile.js)
-  const items = which === 'tags' ? [
+  const items = [
     { label: t('names.title') + (nc ? ` (${I18N.num(nc)})` : ''), icon: 'listMusic', hint: t(nc ? 'prepare.tags.checkTip' : 'prepare.tags.checkAllTip'), onclick: () => openCheckNames(nc ? 'check' : 'all') },
     ...(cm ? [{ label: t('playlist.check.menu') + ` (${I18N.num(cm)})`, icon: 'link', hint: t('playlist.check.menuTip'), onclick: () => openCheckMatch() }] : []),
     ...(files && free ? [{ label: t('prepare.tags.all'), icon: 'refresh', hint: t('prepare.tags.allTip'), onclick: ppTagAll }] : []),
     ...(na && free ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
-  ] : which === 'compat' ? [
-    ...(b && !PP_ALL ? [{ label: t('prepare.compat.restore') + ` (${I18N.num(b)})`, icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: ppRestore }] : []),
-  ] : [
-    { label: t('prepare.cues.button'), icon: 'wand', hint: t('prepare.cues.tip'), onclick: ppCueFix },
-  ];
-  if (items.length) showMenu(anchor, items, { align: 'right' });
+    '-',
+    // the backups can be restored whether anything is left to convert or not
+    ...(b && free ? [{ label: t('prepare.compat.restore') + ` (${I18N.num(b)})`, icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: ppRestore }] : []),
+    ...(DATA.have && free ? [{ label: t('prepare.rename.button'), icon: 'pencil', onclick: () => openRename() }] : []),
+    { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
+    '-',
+    ...(DATA.have ? [{ label: t('prepare.aux.export'), icon: 'upload', onclick: exportXml }] : []),
+    { label: t('prepare.cues.button'), icon: 'sliders', hint: t('prepare.cues.tip'), onclick: ppCueFix },
+    { label: t('prepare.aux.rbSettings'), icon: 'settings', onclick: ppRbSettings },
+  ].filter((x, i, all) => x !== '-' || (i > 0 && all[i - 1] !== '-'));
+  showMenu(anchor, items, { align: 'right' });
 }
 
 /* ---------- actions ---------- */
+/** a model chosen in Change: the list is checked again for it; it changes when the answer is in, and the focus goes back to Change */
 async function ppSetDevice(id) {
+  PP_CHECK = { state: 'checking', err: null };
+  render();
+  const back = () => { const a = document.querySelector('.pp-change'); if (a) a.focus(); };
+  back();
   try {
     DATA = await api('/api/device', { device: id });
+    PP_CHECK = { state: '', err: null };
     render();
     toast(ppOn('prepare.checking', 'prepare.checkingAny'));
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); render(); }
+  } catch (e) { PP_CHECK = { state: 'failed', err: e }; render(); toast(t('common.error', { msg: errText(e) }), true); }
+  back();
+}
+/** Rescan after a check that failed: the folder is read again */
+async function ppRescan() {
+  PP_CHECK = { state: 'checking', err: null };
+  render();
+  try { DATA = await api('/api/rescan', {}); PP_CHECK = { state: '', err: null }; }
+  catch (e) { PP_CHECK = { state: 'failed', err: e }; }
+  render();
 }
 function ppBusy(id, text) {
   const b = $(id); if (!b) return;
@@ -160,10 +237,10 @@ const ppAllText = () => {
     : t(art ? 'tags.art.adding' : 'tags.writingTags');
 };
 const ppRunCode = () => PP_ALL && PP_ALL.kind === 'art' ? 'art_running' : 'tag_running';
-const ppAllShow = p => { PP_ALL = { ...p, kind: PP_ALL ? PP_ALL.kind : p.kind }; const b = $('#pp-run'); if (b) b.innerHTML = spin(ppAllText()); };
+const ppAllShow = p => { PP_ALL = { ...p, kind: PP_ALL ? PP_ALL.kind : p.kind }; ppJobPaint(); };
 /** one every-file run from a click: `ask(progress)` previews, confirms and runs it (pages/playlist.js) */
 async function ppRun(kind, ask) {
-  if (PP_ALL || PP_ALL_ASKING) return;   // a double click: one preview, one dialog, one run
+  if (PP_ALL || PP_ALL_ASKING || PP_CONV) return;   // a double click: one preview, one dialog, one run
   PP_ALL_ASKING = true;
   try {
     await ask(p => { if (!PP_ALL) { PP_ALL = { ...p, kind }; render(); } else ppAllShow(p); });
@@ -172,42 +249,87 @@ async function ppRun(kind, ask) {
 const ppTagAll = () => ppRun('tags', progress => writeTagsAsking(true, progress));
 const ppArt = () => ppRun('art', addArtAsking);
 /** The page was reloaded (or opened anew) while a run goes on the server: follow its count,
-    and when it ends show its report from GET /api/tag/progress and the fresh view. */
+    and when it ends show its report from GET /api/tag/progress and the fresh view. A conversion
+    comes back as the bar over the list and its report where Convert files was. */
 function ppAllResume() {
   if (PP_ALL_LOOKED) return;
   PP_ALL_LOOKED = true;
   const get = () => fetch('/api/tag/progress').then(r => r.json());
   get().then(async p => {
-    if (!p.running || p.kind === 'aiff' || p.kind === 'convert' || PP_ALL || PP_ALL_ASKING) return;   // a WAV to AIFF run is followed in Settings, a conversion by its own button
-    PP_ALL = p; render();
-    while (p.running) { await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p); if (p.running) ppAllShow(p); }
-    PP_ALL = null;
-    try { DATA = await api('/api/rescan', {}); } catch {}   // POST: queued behind the run, so the counts are fresh
+    if (!p.running || p.kind === 'aiff' || PP_ALL || PP_ALL_ASKING || PP_CONV) return;   // a WAV to AIFF run is followed in Settings
+    const conv = p.kind === 'convert';
+    if (conv) PP_CONV = { done: p.done, total: p.total }; else PP_ALL = p;
     render();
-    if (p.report) (p.kind === 'art' ? artToast : tagToast)(p.report);
+    while (p.running) {
+      await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p);
+      if (!p.running) break;
+      if (conv) { PP_CONV = { done: p.done, total: p.total }; ppJobPaint(); } else ppAllShow(p);
+    }
+    PP_ALL = null; PP_CONV = null;
+    try { DATA = await api('/api/rescan', {}); } catch {}   // POST: queued behind the run, so the counts are fresh
+    if (conv && p.report) PP_CONV_OUT = { report: p.report };
+    render();
+    if (p.report && !conv) (p.kind === 'art' ? artToast : tagToast)(p.report);
   }, () => {});
 }
+
+/* ---------- Convert files: one confirmation that names what happens to the originals, then the run and its report ---------- */
+/** the confirmation: the files, what becomes of the originals (Settings › Originals after conversion, as the server applies it), rekordbox */
+function ppConvertAsk(n) {
+  const pol = (DATA.settings && DATA.settings.originals) || 'keep', del = pol === 'delete', dev = ppDevice().label;
+  const bdir = DATA.backup_dir || '';
+  const orig = pol === 'trash' ? `<p>${esc(t('prepare.conv.trash'))}</p>`
+    : del ? `<p class="pp-conv-del">${icon('alert')}<span>${esc(t('prepare.conv.delete'))}</span></p>`
+    : `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
+  return dialog({
+    wide: true,
+    title: `${esc(t('prepare.conv.title'))} <span class="pp-conv-n">· ${esc(t('prepare.conv.count', { n: I18N.num(n) }))}</span>`,
+    sub: dev ? esc(dev) : '',
+    body: `<section class="pp-conv-sec" aria-labelledby="pp-conv-h1"><h4 id="pp-conv-h1">${esc(t('prepare.conv.filesH'))}</h4><p>${esc(t('prepare.conv.files'))}</p></section>
+      <section class="pp-conv-sec" aria-labelledby="pp-conv-h2"><h4 id="pp-conv-h2">${esc(t('prepare.conv.origH'))}</h4>${orig}</section>
+      <section class="pp-conv-sec" aria-labelledby="pp-conv-h3"><h4 id="pp-conv-h3">${esc(t('prepare.conv.rbH'))}</h4><p>${esc(t('prepare.conv.rb'))}</p></section>`,
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
+           <button class="btn ${del ? 'btn-danger' : 'btn-primary'}" data-a="ok">${icon(del ? 'trash' : 'sliders')}${esc(t(del ? 'prepare.conv.okDelete' : 'prepare.conv.ok'))}</button>`,
+    open(dlg, done) {
+      dlg.classList.add('pp-conv');
+      dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
+      dlg.querySelector('[data-a=ok]').onclick = () => done(true);
+      dlg.querySelector('[data-close]').focus();   // Cancel first, also when Enter opened the dialog
+    },
+  }).then(v => !!v);
+}
+/** the report's first sentence, for the toast */
+function ppConvSummary(o) {
+  const r = o && o.report, items = r ? (r.error_items && r.error_items.length ? r.error_items : (r.errors || [])) : [];
+  if (!r) return [t('prepare.rep.failed') + (o && o.error ? ' ' + errText(o.error) : ''), true];
+  if (!items.length && !r.skipped && !r.stopped && !(o && o.error)) return [t('prepare.rep.done', { done: I18N.num(r.done || 0) }), false];
+  return [[t('prepare.rep.converted', { done: I18N.num(r.done || 0) }), r.skipped ? t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) }) : '',
+    items.length ? t('prepare.rep.errors', { errors: I18N.num(items.length) }) : ''].filter(Boolean).join(' '), !!items.length || !!r.stopped || !!(o && o.error)];
+}
 async function ppConvert() {
+  if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING) return;   // a second click starts no second run
   const c = DATA.incompatible || 0;
-  const ok = await uiConfirm({
-    title: tn('prepare.convertAsk.title', c),
-    body: `<p>${th('prepare.convertAsk.p1')}</p>
-           <p>${th('prepare.convertAsk.p2')}</p>
-           <div class="path">${icon('folder')}<span title="${esc(DATA.backup_dir || '')}">${esc(DATA.backup_dir ? shortPath(DATA.backup_dir) : t('prepare.convertAsk.dataFolder'))}</span></div>`,
-    ok: t('prepare.compat.convert'), icon: 'sliders',
-  });
-  if (!ok) return;
-  ppBusy('#pp-convert', t('prepare.converting'));
-  try {
-    const stop = followRun(() => {});   // the Tasks ring counts the files (pages/playlist.js)
-    try { DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', {}), { run: true }); } finally { stop(); }
-    const [msg, err] = fileReport(DATA.convert_report, 'prepare.convertFailed', 'prepare.convertDone');
-    const rep = DATA.convert_report || {};
-    const extra = [rep.aiff ? tn('prepare.convertAiff', rep.aiff) : '', rep.wav ? tn('prepare.convertWav', rep.wav) : '',
-                   rep.skipped ? tn('prepare.convertSkipped', rep.skipped) : ''].filter(Boolean).join(' ');
-    toast(extra ? msg.replace(/[.!]?$/, '.') + ' ' + extra : msg, err);
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  if (!c) return;
+  PP_CONV_ASKING = true;
+  let ok = false;
+  try { ok = await ppConvertAsk(c); } finally { PP_CONV_ASKING = false; }
+  if (!ok) { const b = $('#pp-convert'); if (b) b.focus(); return; }
+  PP_CONV = { done: 0, total: c }; PP_CONV_OUT = null;
   render();
+  const stop = followRun(p => { if (PP_CONV && p.total) { PP_CONV = { done: p.done, total: p.total }; ppJobPaint(); } });   // also the Tasks ring
+  try {
+    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', {}), { run: true });
+    PP_CONV_OUT = { report: DATA.convert_report || { done: 0 } };
+  } catch (e) {
+    // a refused or unanswered request does not mean nothing changed: read the folder again, and show the run's own report if it has one
+    PP_CONV_OUT = { error: e, report: null };
+    try { const p = await fetch('/api/tag/progress').then(r => r.json()); if (p && p.kind === 'convert' && p.report && !p.running) PP_CONV_OUT.report = p.report; } catch {}
+    try { DATA = await api('/api/rescan', {}); } catch {}
+  } finally { stop(); PP_CONV = null; }
+  render();
+  const [msg, err] = ppConvSummary(PP_CONV_OUT);
+  toast(msg, err);
+  const rep = $('#pp-conv-out'); if (rep) rep.focus({ preventScroll: false });
 }
 async function ppRestore() {
   const b = DATA.backups || 0;
@@ -218,7 +340,7 @@ async function ppRestore() {
     ok: t('prepare.restoreAsk.ok'), icon: 'history',
   });
   if (!ok) return;
-  ppBusy('#pp-restore', t('prepare.restoring'));
+  ppBusy('#pp-more', t('prepare.restoring'));
   try {
     DATA = await qTask(t('app.queue.restore'), () => api('/api/restore', {}));
     const [msg, err] = fileReport(DATA.restore_report, 'prepare.restoreFailed', 'prepare.restoreDone');
