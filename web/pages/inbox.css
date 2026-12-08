@@ -14,7 +14,7 @@
 
 /* downloads that match nothing: two buttons in the action column, the find dialog's add option */
 .ib-other .art.none { display: grid; place-items: center; }
-.ib-addopt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.ib-addopt { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); color: var(--text-2); }
 .ib-addopt input { accent-color: var(--accent); }
 .tr.ib-row.ib-other { grid-template-columns: 40px minmax(0, 1fr) 48px minmax(262px, max-content); }
 @media (max-width: 1040px) { .tr.ib-row.ib-other { grid-template-columns: 40px minmax(0, 1fr) 48px max-content; } }

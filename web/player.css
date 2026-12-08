@@ -17,10 +17,10 @@
 .pl-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pl-art .ic { width: 16px; height: 16px; }
 .pl-meta { min-width: 80px; flex: 0 1 260px; display: flex; flex-direction: column; gap: 1px; }
-.pl-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; min-width: 0; }
+.pl-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .pl-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pl-sub { font-size: 12px; color: var(--text-2); }
-.pl-time { font-size: 12px; color: var(--text-2); flex-shrink: 0; min-width: 34px; text-align: center; }
+.pl-sub { font-size: var(--fs-meta); color: var(--text-2); }
+.pl-time { font-size: var(--fs-meta); color: var(--text-2); flex-shrink: 0; min-width: 34px; text-align: center; }
 .pl-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .pl-acts:empty { display: none; }
 /* the seek line: a tall hit area around a thin track, with a knob that shows on hover and while dragging */
@@ -38,10 +38,10 @@
 .pl-qmenu { width: 360px; padding: 4px; }
 .pl-qlist { max-height: min(60vh, 460px); overflow-y: auto; }
 .pl-qrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
-.pl-qrow .pl-qn { min-width: 2.4em; text-align: right; color: var(--text-3); font-size: 11px; }
+.pl-qrow .pl-qn { min-width: 2.4em; text-align: right; color: var(--text-3); font-size: var(--fs-meta); }
 .pl-qt { display: flex; flex-direction: column; min-width: 0; }
 .pl-qt b { font-weight: 600; }
-.pl-qt .faint { font-size: 11px; }
+.pl-qt .faint { font-size: var(--fs-meta); }
 .pl-qrow.on { background: var(--accent-soft); }
 .pl-qrow.on .pl-qn { color: var(--accent); font-weight: 700; }
 .player[data-src="sc"] .pl-meta { cursor: pointer; }
