@@ -201,13 +201,14 @@ const emptyHtml = ({ ico = '', kind = '', title = '', text = '', acts = '' }) =>
 /* ---------- toast ---------- */
 /** ms: how long it stays (default 2.6 s, an error 5 s) */
 /** action: { label, onclick } puts a button in the toast (Undo); the toast then stays a little longer */
-function toast(msg, isErr, ms, action) {
+/** tone 'info': a state, not a success nor an error (a neutral mark instead of the green check) */
+function toast(msg, isErr, ms, action, tone) {
   const pg = PAGES[PAGE];
   if (!action && pg && pg.toast && pg.toast(msg, isErr, ms)) return;
-  const el = $('#toast');
-  el.innerHTML = `${icon(isErr ? 'alert' : 'checkCircle')}<span>${esc(msg)}</span>`
+  const el = $('#toast'), info = !isErr && tone === 'info';
+  el.innerHTML = `${icon(isErr ? 'alert' : info ? 'info' : 'checkCircle')}<span>${esc(msg)}</span>`
     + (action ? `<button class="btn btn-sm btn-ghost toast-act">${icon(action.icon || 'undo')}${esc(action.label)}</button>` : '');
-  el.classList.toggle('err', !!isErr); el.classList.toggle('act', !!action); el.classList.add('show');
+  el.classList.toggle('err', !!isErr); el.classList.toggle('info', info); el.classList.toggle('act', !!action); el.classList.add('show');
   const btn = el.querySelector('.toast-act');
   if (btn) btn.onclick = () => { clearTimeout(el._h); el.classList.remove('show'); action.onclick(); };
   clearTimeout(el._h);
@@ -1024,7 +1025,10 @@ async function refreshRun(id, f) {
   }
   // the toast says what the status line says: "refreshed" only for a fetch that counts as a check (a view
   // that is not ready leaves the playlist unchecked, and the toast says so in the status line's words)
-  if (manual) toast(checked ? (diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread : plStatus().text);
+  if (manual) {
+    if (checked) toast((diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread);
+    else toast(plStatus().text, false, 0, null, 'info');   // not a confirmed check: no success mark either
+  }
   else if (checked && diff) toast(t('app.status.updated', { diff }));
 }
 
