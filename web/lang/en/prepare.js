@@ -189,5 +189,9 @@ I18N.add('en', 'prepare', {
     hide: 'Hide details',
     backup: 'Backup folder:',
     close: 'Close the report',
+    lastShow: 'Show the last report',
+    lastHide: 'Hide the last report',
+    lastWhen: 'Last conversion report, from {when}. It comes from an earlier run, not from this attempt.',
+    lastAny: 'Last conversion report. It comes from an earlier run, not from this attempt.',
   },
 });

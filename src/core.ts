@@ -3794,18 +3794,25 @@ function tagTodo(view: any, all = false): TagTodo[] {
 /** Add cover art (addArt) is the other every-file run and shares this, `kind` saying which goes. */
 /** Convert WAV files to AIFF (aiffAll) is the third, kind "aiff". */
 /** Convert (Prepare for player) is the fourth, kind "convert". */
-export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any } =
-  { running: false, kind: "tags", done: 0, total: 0, report: null };
+/** `run` names the attempt that claimed the run (the page's own id, else one made here) and `started` when;
+ *  a refused claim leaves both as they were, so a page that lost its answer tells its own run's report from
+ *  an earlier one by `run`, never by `kind` alone. */
+export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any; run: string; started: number } =
+  { running: false, kind: "tags", done: 0, total: 0, report: null, run: "", started: 0 };
+let TAG_RUN_SEQ = 0;
 export function tagIdle(): void {
   if (TAG_RUN.running && TAG_RUN.kind === "art") throw appError("art_running", "pictures are being added to the files; wait until that is done");
   if (TAG_RUN.running && TAG_RUN.kind === "aiff") throw appError("aiff_running", "WAV files are being converted to AIFF; wait until that is done");
   if (TAG_RUN.running && TAG_RUN.kind === "convert") throw appError("convert_running", "files are being converted for the player; wait until that is done");
   if (TAG_RUN.running) throw appError("tag_running", "tags are being written in every file; wait until that is done");
 }
-/** claimed by the route before the run is queued, so a second click finds it taken */
-export function claimTagRun(kind: "tags" | "art" | "aiff" | "convert" = "tags"): void {
+/** claimed by the route before the run is queued, so a second click finds it taken; `run`: the id the page
+ *  gave this attempt (letters, digits and `.:_-`, at most 64), else one is made here. Answers the run's id. */
+export function claimTagRun(kind: "tags" | "art" | "aiff" | "convert" = "tags", run?: unknown): string {
   tagIdle();
-  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null });
+  const id = typeof run === "string" && /^[\w.:-]{1,64}$/.test(run) ? run : `run-${Date.now().toString(36)}-${++TAG_RUN_SEQ}`;
+  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null, run: id, started: Date.now() });
+  return id;
 }
 
 /** A tagged file Write tags in every file leaves alone: DJ HQ doesn't write its tag itself

@@ -11,10 +11,14 @@ const ppOn = (key, anyKey, html) => { const p = ppDevice().label, f = html ? th 
 /* ---------- what the page knows beyond the view ---------- */
 /** the last look at the files from here (Change, Rescan): state '' | 'checking' | 'failed', err: why it failed */
 let PP_CHECK = { state: '', err: null };
-/** the conversion while it runs: {done, total} from GET /api/tag/progress (done counts a file as it starts), else null */
-let PP_CONV = null, PP_CONV_ASKING = false;
-/** the last conversion's outcome, shown where Convert files was until closed: {report, error, open} */
+/** the conversion while it runs: {done, total, run} from GET /api/tag/progress (done counts a file as it starts), else null */
+let PP_CONV = null, PP_CONV_ASKING = false, PP_CONV_SEQ = 0;
+/** the last conversion's outcome, shown where Convert files was until closed: {run, report, error, open, last, lastOpen}.
+ *  `report` is only ever this attempt's: its answer, or the server's report that carries this attempt's run id.
+ *  `last` is an earlier run's report ({report, started}), shown only behind its own button and labelled as such. */
 let PP_CONV_OUT = null;
+/** an id for one attempt at Convert files: the server keeps it with the run it starts (GET /api/tag/progress `run`) */
+const ppConvRunId = () => `conv-${Date.now().toString(36)}-${++PP_CONV_SEQ}-${Math.random().toString(36).slice(2, 8)}`;
 
 /* files in the folder that still need something before they are player-ready */
 function ppAttention() {
@@ -46,50 +50,72 @@ function ppRow(r) {
   </div>`;
 }
 
-/** the running task over the list: what it does and how far it is (the page keeps the count across a redraw) */
-function ppJobHtml() {
-  if (!PP_CONV && !PP_ALL) return '';
+/** what the running task says and how far its bar is filled, or null when nothing runs */
+function ppJobNow() {
+  if (!PP_CONV && !PP_ALL) return null;
   const p = PP_CONV || PP_ALL;
   const text = PP_CONV ? (PP_CONV.total ? t('prepare.st.progress', { i: I18N.num(Math.max(1, PP_CONV.done)), n: I18N.num(PP_CONV.total) }) : t('prepare.converting')) : ppAllText();
   const pct = p.total ? Math.min(100, Math.round(100 * (PP_CONV ? Math.max(0, p.done - 1) : p.done) / p.total)) : 0;
-  const det = typeof qToggle === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="qToggle(this)">${esc(t('prepare.ops.details'))}</button>` : '';
-  return `<div class="pp-job" id="pp-run" role="status"><span class="pp-job-tx">${spin(text)}</span>
-    <span class="pp-job-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>${det}</div>`;
+  return { text, pct };
 }
-/** the task's count changed: only the bar is drawn again (the rest of the page keeps its focus) */
-function ppJobPaint() { const b = $('#pp-run'); if (b) b.outerHTML = ppJobHtml(); }
+function ppJobHtml() {
+  const s = ppJobNow(); if (!s) return '';
+  const det = typeof qToggle === 'function' ? `<button class="btn btn-sm btn-ghost" id="pp-run-det" onclick="qToggle(this)">${esc(t('prepare.ops.details'))}</button>` : '';
+  return `<div class="pp-job" id="pp-run" role="status"><span class="pp-job-tx"><span class="spin"></span> <span class="pp-job-t">${esc(s.text)}</span></span>
+    <span class="pp-job-bar" aria-hidden="true"><i style="width:${s.pct}%"></i></span>${det}</div>`;
+}
+/** the task's count changed: its sentence and its bar change where they are, nothing else is drawn again,
+ *  so Details (or whatever has the focus) keeps it */
+function ppJobPaint() {
+  const b = $('#pp-run'), s = ppJobNow(); if (!b || !s) return;
+  const tx = b.querySelector('.pp-job-t'), bar = b.querySelector('.pp-job-bar i');
+  if (tx && tx.textContent !== s.text) tx.textContent = s.text;
+  if (bar) bar.style.width = s.pct + '%';
+}
 
-/** the conversion's report where its button was: what was done, left by the rules, failed, and what follows */
+/** what one conversion report says: its sentences, tone, failed files, confirmed new extensions and backup folder */
+function ppRepSay(r) {
+  const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
+  const parts = [];
+  let kind = 'green', ico = 'checkCircle';
+  if (r.stopped) { parts.push(esc(t('prepare.rep.stopped')) + ' ' + esc(t('common.runStopped', { msg: errText(r.stopped) }))); kind = 'amber'; ico = 'alert'; }
+  if (!items.length && !r.skipped) parts.push(esc(t('prepare.rep.done', { done: I18N.num(r.done || 0) })));
+  else {
+    parts.push(esc(t('prepare.rep.converted', { done: I18N.num(r.done || 0) })));
+    if (r.skipped) parts.push(esc(t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) })));
+    if (items.length) { parts.push(esc(t('prepare.rep.errors', { errors: I18N.num(items.length) }))); kind = 'amber'; ico = 'alert'; }
+  }
+  if (r.cloud_only) parts.push(esc(t('prepare.rep.cloud', { n: I18N.num(r.cloud_only) })));
+  // a new extension only when the report confirms it: then the rekordbox export needs updating
+  const ext = [r.aiff ? esc(t('prepare.rep.aiff', { n: I18N.num(r.aiff) })) : '', r.wav ? esc(t('prepare.rep.wav', { n: I18N.num(r.wav) })) : ''].filter(Boolean).join(' ');
+  const bdir = r.backup_dir && r.done ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
+  return { parts, kind, ico, items, ext, bdir };
+}
+/** the conversion's report where its button was. After a failed request only this attempt's own report counts;
+ *  an earlier run's report is offered behind "Show the last report", inside a block that says whose it is */
 function ppConvOutHtml() {
   const o = PP_CONV_OUT;
   if (!o) return '';
-  const r = o.report || null, items = r ? (r.error_items && r.error_items.length ? r.error_items : (r.errors || [])) : [];
-  const parts = [];
-  let kind = 'green', ico = 'checkCircle';
-  if (o.error && !r) { parts.push(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); kind = 'red'; ico = 'alert'; }
-  else if (r) {
-    if (o.error) { parts.push(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); kind = 'red'; ico = 'alert'; }
-    if (r.stopped) { parts.push(esc(t('prepare.rep.stopped')) + ' ' + esc(t('common.runStopped', { msg: errText(r.stopped) }))); kind = 'amber'; ico = 'alert'; }
-    if (!items.length && !r.skipped) parts.push(esc(t('prepare.rep.done', { done: I18N.num(r.done || 0) })));
-    else {
-      parts.push(esc(t('prepare.rep.converted', { done: I18N.num(r.done || 0) })));
-      if (r.skipped) parts.push(esc(t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) })));
-      if (items.length) { parts.push(esc(t('prepare.rep.errors', { errors: I18N.num(items.length) }))); if (kind !== 'red') { kind = 'amber'; ico = 'alert'; } }
-    }
-    if (r.cloud_only) parts.push(esc(t('prepare.rep.cloud', { n: I18N.num(r.cloud_only) })));
-  }
-  // a new extension only when the report confirms it: then the rekordbox export needs updating
-  const ext = r ? [r.aiff ? esc(t('prepare.rep.aiff', { n: I18N.num(r.aiff) })) : '', r.wav ? esc(t('prepare.rep.wav', { n: I18N.num(r.wav) })) : ''].filter(Boolean).join(' ') : '';
-  const bdir = r && r.backup_dir && r.done ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
+  const r = o.report || null, s = r ? ppRepSay(r) : { parts: [], kind: 'green', ico: 'checkCircle', items: [], ext: '', bdir: '' };
+  if (o.error) { s.parts.unshift(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); s.kind = 'red'; s.ico = 'alert'; }
+  const last = !r && o.last && o.last.report ? o.last : null;
   const acts = [
-    ext ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',
-    items.length ? `<button class="btn btn-sm btn-ghost" aria-expanded="${!!o.open}" aria-controls="pp-rep-list" onclick="ppConvDetails()">${esc(t(o.open ? 'prepare.rep.hide' : 'prepare.rep.details'))}</button>` : '',
+    s.ext ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',
+    s.items.length ? `<button class="btn btn-sm btn-ghost" aria-expanded="${!!o.open}" aria-controls="pp-rep-list" onclick="ppConvDetails()">${esc(t(o.open ? 'prepare.rep.hide' : 'prepare.rep.details'))}</button>` : '',
+    last ? `<button class="btn btn-sm btn-ghost" id="pp-rep-lastb" aria-expanded="${!!o.lastOpen}" aria-controls="pp-rep-last" onclick="ppConvLast()">${esc(t(o.lastOpen ? 'prepare.rep.lastHide' : 'prepare.rep.lastShow'))}</button>` : '',
     `<button class="btn btn-sm btn-ghost btn-icon" onclick="ppConvClose()" title="${esc(t('prepare.rep.close'))}" aria-label="${esc(t('prepare.rep.close'))}">${icon('x')}</button>`,
   ].join('');
-  const list = items.length && o.open ? `<ul class="pp-rep-list" id="pp-rep-list">${items.map(x => `<li>${esc(typeof x === 'string' ? x : errLine(x))}</li>`).join('')}</ul>` : '';
-  return `<div class="pp-rep" id="pp-conv-out" tabindex="-1">${noteHtml(`<p>${parts.join(' ')}</p>${ext ? `<p>${ext}</p>` : ''}${bdir}${list}`, acts, kind, ico)}</div>`;
+  const list = s.items.length && o.open ? `<ul class="pp-rep-list" id="pp-rep-list">${s.items.map(x => `<li>${esc(typeof x === 'string' ? x : errLine(x))}</li>`).join('')}</ul>` : '';
+  let lastHtml = '';
+  if (last && o.lastOpen) {
+    const l = ppRepSay(last.report), when = last.started ? `${fmtDate(last.started)} ${fmtTime(last.started)}` : '';
+    lastHtml = `<div class="pp-rep-last" id="pp-rep-last"><p class="pp-rep-last-h">${esc(when ? t('prepare.rep.lastWhen', { when }) : t('prepare.rep.lastAny'))}</p>
+      <p>${l.parts.join(' ')}</p>${l.ext ? `<p>${l.ext}</p>` : ''}${l.bdir}</div>`;
+  }
+  return `<div class="pp-rep" id="pp-conv-out" tabindex="-1">${noteHtml(`<p>${s.parts.join(' ')}</p>${s.ext ? `<p>${s.ext}</p>` : ''}${s.bdir}${list}${lastHtml}`, acts, s.kind, s.ico)}</div>`;
 }
 function ppConvDetails() { if (!PP_CONV_OUT) return; PP_CONV_OUT.open = !PP_CONV_OUT.open; render(); const b = document.querySelector('#pp-conv-out [aria-controls="pp-rep-list"]'); if (b) b.focus(); }
+function ppConvLast() { if (!PP_CONV_OUT) return; PP_CONV_OUT.lastOpen = !PP_CONV_OUT.lastOpen; render(); const b = $('#pp-rep-lastb'); if (b) b.focus(); }
 function ppConvClose() { PP_CONV_OUT = null; render(); const b = $('#pp-convert') || $('#pp-more'); if (b) b.focus(); }
 
 PAGES.prepare = {
@@ -257,17 +283,17 @@ function ppAllResume() {
   const get = () => fetch('/api/tag/progress').then(r => r.json());
   get().then(async p => {
     if (!p.running || p.kind === 'aiff' || PP_ALL || PP_ALL_ASKING || PP_CONV) return;   // a WAV to AIFF run is followed in Settings
-    const conv = p.kind === 'convert';
-    if (conv) PP_CONV = { done: p.done, total: p.total }; else PP_ALL = p;
+    const conv = p.kind === 'convert', run = p.run;
+    if (conv) PP_CONV = { done: p.done, total: p.total, run }; else PP_ALL = p;
     render();
     while (p.running) {
       await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p);
       if (!p.running) break;
-      if (conv) { PP_CONV = { done: p.done, total: p.total }; ppJobPaint(); } else ppAllShow(p);
+      if (conv) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); } else ppAllShow(p);
     }
     PP_ALL = null; PP_CONV = null;
     try { DATA = await api('/api/rescan', {}); } catch {}   // POST: queued behind the run, so the counts are fresh
-    if (conv && p.report) PP_CONV_OUT = { report: p.report };
+    if (conv && p.report && p.run === run) PP_CONV_OUT = { report: p.report, run };   // the report of the run that was followed, no other
     render();
     if (p.report && !conv) (p.kind === 'art' ? artToast : tagToast)(p.report);
   }, () => {});
@@ -306,6 +332,18 @@ function ppConvSummary(o) {
   return [[t('prepare.rep.converted', { done: I18N.num(r.done || 0) }), r.skipped ? t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) }) : '',
     items.length ? t('prepare.rep.errors', { errors: I18N.num(items.length) }) : ''].filter(Boolean).join(' '), !!items.length || !!r.stopped || !!(o && o.error)];
 }
+/** after a failed Convert files: the server's run (GET /api/tag/progress), or null when it can't be read. While the
+ *  run of this very attempt still goes (it was taken and only its answer was lost), its count is followed to its end. */
+async function ppConvAfter(run) {
+  const get = () => fetch('/api/tag/progress').then(r => r.json()).catch(() => null);
+  let p = await get();
+  while (p && p.run === run && p.running) {
+    if (p.total) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); }
+    await new Promise(r => setTimeout(r, 700));
+    p = await get();
+  }
+  return p;
+}
 async function ppConvert() {
   if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING) return;   // a second click starts no second run
   const c = DATA.incompatible || 0;
@@ -314,16 +352,25 @@ async function ppConvert() {
   let ok = false;
   try { ok = await ppConvertAsk(c); } finally { PP_CONV_ASKING = false; }
   if (!ok) { const b = $('#pp-convert'); if (b) b.focus(); return; }
-  PP_CONV = { done: 0, total: c }; PP_CONV_OUT = null;
+  const run = ppConvRunId();
+  PP_CONV = { done: 0, total: c, run }; PP_CONV_OUT = null;
   render();
-  const stop = followRun(p => { if (PP_CONV && p.total) { PP_CONV = { done: p.done, total: p.total }; ppJobPaint(); } });   // also the Tasks ring
+  // the count of this attempt's run only (also the Tasks ring)
+  const stop = followRun(p => { if (PP_CONV && p.total && p.run === run) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); } });
   try {
-    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', {}), { run: true });
-    PP_CONV_OUT = { report: DATA.convert_report || { done: 0 } };
+    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', { run }), { run: true });
+    PP_CONV_OUT = { run, report: DATA.convert_report || { done: 0 } };
   } catch (e) {
-    // a refused or unanswered request does not mean nothing changed: read the folder again, and show the run's own report if it has one
-    PP_CONV_OUT = { error: e, report: null };
-    try { const p = await fetch('/api/tag/progress').then(r => r.json()); if (p && p.kind === 'convert' && p.report && !p.running) PP_CONV_OUT.report = p.report; } catch {}
+    // a refused or unanswered request does not mean nothing changed: read the folder again. A report counts as this
+    // attempt's only when the server's run carries this attempt's id; any other is an earlier run's, offered apart
+    PP_CONV_OUT = { run, error: e, report: null, last: null };
+    const p = await ppConvAfter(run);
+    if (p && p.kind === 'convert' && p.report && !p.running) {
+      // this attempt's run ended with its report (only a finished run has one): the request's failure was its answer's
+      // alone, the report says what happened
+      if (p.run === run) PP_CONV_OUT = { run, report: p.report };
+      else PP_CONV_OUT.last = { report: p.report, started: Number(p.started) || 0 };
+    }
     try { DATA = await api('/api/rescan', {}); } catch {}
   } finally { stop(); PP_CONV = null; }
   render();

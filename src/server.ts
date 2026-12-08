@@ -448,7 +448,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           }
           // the file actions are refused while Write tags in every file runs, not queued for minutes
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
-            try { core.tagIdle(); if (pipelineBusy()) throw core.appError("tag_other_run", "another run is working on the files; wait until it is done"); core.claimTagRun("convert"); }
+            try { core.tagIdle(); if (pipelineBusy()) throw core.appError("tag_other_run", "another run is working on the files; wait until it is done"); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
             return route(() => core.convertAll());
           }

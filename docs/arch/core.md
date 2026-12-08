@@ -96,8 +96,9 @@ counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`.
 
-**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report}`,
-`tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind)`,
+**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
+`tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
+page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for

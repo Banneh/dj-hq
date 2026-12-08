@@ -30,6 +30,11 @@
 .pp-rep-path bdi { font-family: var(--mono); }
 .pp-rep-list { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-meta); color: var(--text-2); user-select: text; overflow-wrap: anywhere; }
 .pp-rep-list li + li { margin-top: 2px; }
+/* an earlier run's report, opened after a failed attempt: set apart under a line, its own label first */
+.pp-rep-last { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--text-2); }
+.pp-rep .txt .pp-rep-last p { font-size: var(--fs-meta); }
+.pp-rep .txt .pp-rep-last p + p, .pp-rep-last p + .pp-rep-path { margin-top: 4px; }
+.pp-rep .txt .pp-rep-last-h { font-weight: 600; color: var(--text); }
 
 /* files needing attention: two-line rows of 44 px */
 .pp-head { margin: 16px 0 8px; }
