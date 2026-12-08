@@ -482,8 +482,9 @@ async function stLibrary(body, msg) {
   }, () => stLibrary(body, msg), { key: 'library:' + body.op });
 }
 /* ---------- collection actions ---------- */
-/** field: the id of the text field the value was typed into (its draft goes once the change is saved) */
-async function stCollection(body, msg, field = '') {
+/** field: the id of the text field the value was typed into, typed: its draft this change is for (that draft goes once
+ *  the change is saved; one typed after it stays) */
+async function stCollection(body, msg, field = '', typed = field ? stDraftOf(field) : undefined) {
   return stTracked(async inCard => {
     try {
       DATA = await api('/api/collection', body);
@@ -495,7 +496,7 @@ async function stCollection(body, msg, field = '') {
       if (!inCard) toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
       return { ok: false, err: errText(e) };
     }
-  }, () => stCollection(body, msg, field), { key: 'collection:' + body.op + (body.id != null ? ':' + body.id : ''), field });
+  }, () => stCollection(body, msg, field, typed), { key: 'collection:' + body.op + (body.id != null ? ':' + body.id : ''), field, typed });
 }
 async function stAddRoot() {
   const el = $('#st-root');
@@ -595,8 +596,9 @@ async function stSetLink(url, confirm) {
     toast(t('settings.link.failed', { msg: errText(e) }), true);
   }
 }
-/** save `patch` through POST /api/settings; field: the id of the text field the value was typed into */
-async function stSave(patch, msg, field = '') {
+/** save `patch` through POST /api/settings; field: the id of the text field the value was typed into, typed: the
+ *  draft of that field the save is for (the field's draft when the save first started; Try again keeps it) */
+async function stSave(patch, msg, field = '', typed = field ? stDraftOf(field) : undefined) {
   return stTracked(async inCard => {
     try {
       DATA = await api('/api/settings', patch);
@@ -608,7 +610,7 @@ async function stSave(patch, msg, field = '') {
       render();
       return { ok: false, err: errText(e) };
     }
-  }, () => stSave(patch, msg, field), { key: stPatchKey(patch), field });
+  }, () => stSave(patch, msg, field, typed), { key: stPatchKey(patch), field, typed });
 }
 /** which setting a patch changes: the path of each value in it (convert_rules.flac, do_all.steps.tags) */
 function stPatchKey(patch) {
@@ -624,7 +626,8 @@ function stPatchKey(patch) {
    page is opened anew with nothing failed. A card with more than one line names the setting in each.
    What is typed into a field of a card is kept as a draft (ST_DRAFT) through every redraw of the page,
    also one that comes from elsewhere (loadInbox({quiet: true}), a poll), until that value is saved; the
-   field then differs from the saved value until it is. The render an answer brings puts the focus back
+   field then differs from the saved value until it is. A save settles only the text it was for: what is
+   typed while it saves, or after a failure before Try again, stays as the next draft. The render an answer brings puts the focus back
    on the same control. Opening Settings shows no Saved line. Outside a card (the playlist dialog) the
    toasts say it; a success there still settles the card's failed line of the same setting. */
 const ST_SAVES = new Map();   // setting key -> { key, card, where, field, retry, state: 'saving'|'saved'|'failed', err, timer }
@@ -634,15 +637,32 @@ document.addEventListener('input', e => {
   const x = e.target;
   if (x && x.id && x.matches && x.matches('.st-list input.input')) ST_DRAFT[x.id] = x.value;
 });
+/** what is typed into field `id` now: its draft, else the field's own text (undefined: no such field) */
+function stDraftOf(id) {
+  if (id in ST_DRAFT) return ST_DRAFT[id];
+  const x = document.getElementById(id);
+  return x ? x.value : undefined;
+}
+/** the save of the draft `typed` of field `id` is confirmed: that draft goes and the field is free again. A newer
+ *  text typed while it saved (or before Try again sent the older one) is still to be saved: it stays, in the
+ *  field and in ST_DRAFT */
+function stDraftSaved(id, typed) {
+  if (!id) return;
+  const now = stDraftOf(id);
+  if (now !== undefined && now !== typed) return;
+  delete ST_DRAFT[id];
+  const x = document.getElementById(id); if (x) x.value = '';
+}
 /** run(inCard) does the request and the render and answers { ok, err }; retry runs the whole save again.
- *  key names the setting (one line each); field is the text field its value was typed into */
-async function stTracked(run, retry, { key, field = '' }) {
+ *  key names the setting (one line each); field is the text field its value was typed into, typed the draft of
+ *  that field the save is for */
+async function stTracked(run, retry, { key, field = '', typed }) {
   const from = document.activeElement;
   const card = from && from.closest ? from.closest('.st-list .st-card') : null;
   const prev = ST_SAVES.get(key);
   if (!card || !card.id) {
     const ok = (await run(false)).ok;
-    if (ok) { if (field) delete ST_DRAFT[field]; if (prev && prev.state !== 'saving') { clearTimeout(prev.timer); ST_SAVES.delete(key); stSavePaint(); } }
+    if (ok) { stDraftSaved(field, typed); if (prev && prev.state !== 'saving') { clearTimeout(prev.timer); ST_SAVES.delete(key); stSavePaint(); } }
     return ok;
   }
   // Try again goes back to the control the first try came from
@@ -655,7 +675,7 @@ async function stTracked(run, retry, { key, field = '' }) {
   const r = await run(true);
   if (ST_SAVES.get(key) !== s) return r.ok;   // a newer save of the same setting owns its line now
   s.state = r.ok ? 'saved' : 'failed'; s.err = r.ok ? '' : r.err || '';
-  if (r.ok && field) { delete ST_DRAFT[field]; const x = document.getElementById(field); if (x) x.value = ''; }   // saved: the field is free again
+  if (r.ok) stDraftSaved(field, typed);   // saved: that draft goes, a newer one stays
   stSavePaint();
   stFocusBack(where);
   if (r.ok) s.timer = setTimeout(() => { if (ST_SAVES.get(key) === s) { ST_SAVES.delete(key); stSavePaint(); } }, 4000);

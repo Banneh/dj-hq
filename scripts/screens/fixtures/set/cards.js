@@ -28,6 +28,9 @@ const checked = () => clock() - 3 * 3600 * 1000;
 
 // ---- SET-09m: the folder typed into the Downloads card (in the profile's sandbox; it does not exist)
 const TYPED = () => L.home("Downloads", "DJ promos");
+// ---- SET-09n: three folders typed one after another; the downloads folders each save sent, per window
+const FOLDER = (n) => L.home("Downloads", "DJ promos " + n);
+const SENT = new WeakMap();
 /** POST /api/settings: a downloads folder is refused as the app refuses one that is not there; every other
  *  setting is taken (the view comes back with every one taken so far in the state, nothing is written) */
 const settingsAnswer = () => {
@@ -123,6 +126,59 @@ const states = [
       const k = document.querySelector('.st-save-saved[data-key="settings:key_format"]');
       if (!k || k.closest('.st-card') === c) return 'the key notation has no line in its own card';
       return true;`)),
+    async leave(win) { await win.js(`ST_SAVES.clear(); for (const k of Object.keys(ST_DRAFT)) delete ST_DRAFT[k]; return true;`); await L.cardEnd(win); },
+  },
+  // ---- SET-09n: a save settles only the text it was for. Folder A is saved (the answer held) while B is typed into
+  // the field: A's answer keeps B in the field and as the draft. Then B is refused, C is typed, and Try again sends B
+  // once more (held): B's answer keeps C. The requests carry A, B and B
+  {
+    id: "SET-09n", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
+    async enter(win) {
+      const sent = [];
+      let refuse = false;
+      SENT.set(win, sent);
+      await L.cardEnter({ has: "#st-inbox" }, { routes: { "POST /api/settings": async (req) => {
+        const b = req.body || {};
+        if ("inbox_dir" in b) sent.push(String(b.inbox_dir));
+        if ("inbox_dir" in b && refuse) { refuse = false; return { status: 400, json: { error: "that folder doesn't exist", code: "folder_not_found", vars: { dir: String(b.inbox_dir) } } }; }
+        const v = await L.view();
+        return { json: { ...v, settings: { ...(v.settings || {}), ...b } } };
+      } } })(win);
+      const type = (text) => `const x = document.getElementById('st-inbox'); x.focus(); x.value = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input', { bubbles: true })); return true;`;
+      const h = win.hold("POST /api/settings");
+      // A, saved; B typed while A's answer is held
+      await win.js(type(FOLDER("A")));
+      await win.js(`const b = document.querySelector('button[onclick="stSaveInbox()"]'); b.focus(); b.click(); return true;`);
+      await h.waitFor(1);
+      await win.js(type(FOLDER("B")));
+      h.release();
+      await win.idle();
+      const afterA = await win.js(`return { field: document.getElementById('st-inbox').value, draft: ST_DRAFT['st-inbox'] }`);
+      if (afterA.field !== FOLDER("B") || afterA.draft !== FOLDER("B")) throw new Error(`A's answer took B: field ${JSON.stringify(afterA.field)}, draft ${JSON.stringify(afterA.draft)}`);
+      // B, refused; C typed; Try again sends B (held), its answer keeps C
+      refuse = true;
+      await win.js(`const b = document.querySelector('button[onclick="stSaveInbox()"]'); b.focus(); b.click(); return true;`);
+      await h.waitFor(1);
+      h.release();
+      await win.idle();
+      await win.waitFor(".st-save-failed[data-key='settings:inbox_dir'] button");
+      await win.js(type(FOLDER("C")));
+      await win.js(`const b = document.querySelector(".st-save-failed[data-key='settings:inbox_dir'] button"); b.focus(); b.click(); return true;`);
+      await h.waitFor(1);
+      h.release();
+      await win.idle();
+      await win.js(L.showCard({ has: "#st-inbox" }));
+      await win.idle();
+    },
+    assert: async (win) => {
+      const sent = (SENT.get(win) || []).map((p) => p.split(/[\\/]/).pop());
+      if (JSON.stringify(sent) !== JSON.stringify(["DJ promos A", "DJ promos B", "DJ promos B"])) return `the saves sent ${JSON.stringify(sent)} (want A, B, then B once more)`;
+      return (await win.js(`const x = document.getElementById('st-inbox');
+        if (x.value !== ${JSON.stringify(FOLDER("C"))} || ST_DRAFT['st-inbox'] !== ${JSON.stringify(FOLDER("C"))}) return 'the retried save took C: field ' + JSON.stringify(x.value) + ', draft ' + JSON.stringify(ST_DRAFT['st-inbox']);
+        const c = document.querySelector('[data-shot]');
+        if (!c || !c.querySelector('.st-save-saved[data-key="settings:inbox_dir"]')) return 'the retried save has no Saved line';
+        return true;`));
+    },
     async leave(win) { await win.js(`ST_SAVES.clear(); for (const k of Object.keys(ST_DRAFT)) delete ST_DRAFT[k]; return true;`); await L.cardEnd(win); },
   },
 ];
