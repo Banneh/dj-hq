@@ -1074,13 +1074,19 @@ function tabStops() {
 }
 /** the radios of one group (same name, same form) */
 const radioGroup = (all, x) => all.filter(y => y.type === 'radio' && y.name === x.name && y.form === x.form);
-/** the stops in the order Tab takes them: a group of radios is one stop, its checked radio (else its first) */
+/** the stops in the order Tab takes them: a group of radios is one stop, its checked radio (else its first).
+ *  One pass picks each group's stop (groups by form, then name), a second keeps the order: linear, so a
+ *  dialog with a thousand groups still answers Tab at once */
 function tabOrder(all) {
-  return all.filter(x => {
-    if (x.type !== 'radio' || !x.name) return true;
-    const g = radioGroup(all, x);
-    return x === (g.find(y => y.checked) || g[0]);
-  });
+  const pick = new Map();   // form (null: none) -> name -> the group's stop
+  for (const x of all) {
+    if (x.type !== 'radio' || !x.name) continue;
+    let byName = pick.get(x.form);
+    if (!byName) pick.set(x.form, byName = new Map());
+    const was = byName.get(x.name);
+    if (!was || (!was.checked && x.checked)) byName.set(x.name, x);
+  }
+  return all.filter(x => x.type !== 'radio' || !x.name || pick.get(x.form).get(x.name) === x);
 }
 /** the stop of `stops` after (dir 1) or before (-1) `el` in document order, null past either end. `el` need not
  *  be a stop itself (a heading with tabindex -1, a radio of a group, an element a redraw left out) */

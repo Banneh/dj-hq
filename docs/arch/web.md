@@ -50,7 +50,8 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   trap act on the top dialog only, the dialog is named by its heading (`dlgName`), and on closing the focus
   goes back to the opener, found again after a redraw by `relocate`/`layerLoc` (same id, same onclick, same
   row). The trap goes through `tabStops` in `tabOrder` (a `<details>` summary is a stop, open or closed, a
-  radio group one stop) with `tabNext`, both ways, also from an element that is no stop. A dialog with its
+  radio group one stop, the groups picked in one pass: SYN-review-many times Tab over 1000 differences) with
+  `tabNext`, both ways, also from an element that is no stop. A dialog with its
   own keys on the document (Check names, Check file, Work through) asks `layerOwns(dlg)` first, so a
   confirmation or a menu over it gets Enter and Esc alone.
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,

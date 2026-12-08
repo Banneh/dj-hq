@@ -126,6 +126,41 @@ const overRoute = (route, answerJs) => `window.__fetchOver = window.__fetchOver 
   window.fetch = async (u, i) => { if (String(u).startsWith(${JSON.stringify(route)})) { ${answerJs} } return before(u, i); }; return true;`;
 const json = (status, body) => `return new Response(JSON.stringify(${body}), { status: ${status}, headers: { 'Content-Type': 'application/json' } });`;
 
+/* ---------- a long list of differences (SYN-review-many) ---------- */
+/** the median Tab must stay within one look at the dialog's controls (tabStops, which the shell did before the radio
+ *  groups too) times MANY_SCAN plus 1 ms, and under MANY_TAB_MS on any computer. The bound follows the computer's
+ *  speed; a rule that works on each radio against the whole list takes 30 times the look or more with 1000 */
+const MANY = 1000, MANY_TAB_MS = 16, MANY_SCAN = 1.5;
+const MANY_KEYS = new WeakMap(), MANY_RUN = new WeakMap();   // per window: what the keys did, what was measured
+/** the differences the page reads: `n` settings of made-up names, each with its two values */
+const manyConflicts = (n) => overRoute("/api/sync/conflicts", `const now = Date.now(), items = [];
+  for (let i = 0; i < ${n}; i++) items.push({ id: 'm' + i, doc: 'shared/settings', key: '["prefs","p' + i + '"]', kind: 'pref', label: 'Setting ' + (i + 1),
+    local: { value: 'one ' + i, at: now - 60000, machine_name: 'This computer' }, remote: { value: 'two ' + i, at: now - 120000, machine_name: 'Studio PC' } });
+  ${json(200, "{ items }")}`);
+/** page code: the app's Tab stops against the rule worked out radio by radio (each against its whole group, slow but
+ *  independent of tabOrder), and the time of 21 Tab presses handled by the dialog, Tab and Shift+Tab in turn from the
+ *  middle of the list (the real clock: the page clock stands) */
+const manyMeasure = (n) => `const all = tabStops(), stops = tabOrder(all);
+  const slow = all.filter(x => { if (x.type !== 'radio' || !x.name) return true;
+    const g = all.filter(y => y.type === 'radio' && y.name === x.name && y.form === x.form); return x === (g.find(y => y.checked) || g[0]); });
+  const same = stops.length === slow.length && stops.every((x, i) => x === slow[i]);
+  const radios = stops.filter(x => x.type === 'radio');
+  const perItem = radios.length === ${n} && radios.every((r, i) => r.dataset.cf === 'm' + i && r.dataset.side === (i === 3 ? 'remote' : 'local'));
+  const clock = () => Performance.prototype.now.call(performance);
+  const from = document.querySelector('.dialog input[data-cf="m${n / 2}"][data-side="local"]'), next = document.querySelector('.dialog input[data-cf="m${n / 2 + 1}"][data-side="local"]');
+  from.focus();
+  const times = []; let moved = true;
+  for (let i = 0; i < 21; i++) {
+    const a = document.activeElement, t0 = clock();
+    a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: i % 2 === 1, bubbles: true, cancelable: true }));
+    times.push(clock() - t0);
+    if (document.activeElement !== (i % 2 ? from : next)) moved = false;
+  }
+  const scans = [];
+  for (let i = 0; i < 21; i++) { const t0 = clock(); tabStops(); scans.push(clock() - t0); }
+  const mid = l => l.slice().sort((x, y) => x - y)[10];
+  return { same, stops: stops.length, slow: slow.length, perItem, radios: radios.length, moved, times, median: mid(times), scan: mid(scans) };`;
+
 module.exports = {
   contract: 1,
   group: { id: "syn", title: "Sync between computers" },
@@ -270,6 +305,39 @@ module.exports = {
       async enter(win) { await openReview(win); await tabAroundSummary(win, ".dialog .sync-cf-bulk"); },
       assert: both(check(`document.querySelector('.dialog .sync-cf-bulk').open && document.activeElement === document.querySelector('.dialog .sync-cf-bulk > summary')`,
         "the choice for every difference is not open with the focus on its summary"), check(`SYNC.rev && !Object.keys(SYNC.rev.picks).length`, "a key chose a value")) }),
+    // a thousand differences (two radios each), the remote value of the fourth picked: one Tab stop per difference
+    // (the picked radio, else the first), in the list's order, the same as the rule worked out radio by radio;
+    // Tab and Shift+Tab go from one difference to the next and back, the last one on to the choice for every
+    // difference; the median Tab in the dialog takes about one look at its controls (MANY_SCAN, MANY_TAB_MS)
+    state("SYN-review-many", "part", { crop: DIALOG,
+      async enter(win) {
+        await fixture(win, "conflicts", "settings");
+        await win.js(manyConflicts(MANY));
+        await win.js(`syncReview(); return true;`);
+        await win.waitFor(`!!(SYNC.rev && SYNC.rev.items && SYNC.rev.items.length === ${MANY})`); await win.idle();
+        await win.js(`document.querySelector('.dialog input[data-cf="m3"][data-side="remote"]').click(); return true;`); await win.idle();
+        const keys = [];
+        const at = (cf, side) => `document.activeElement === document.querySelector('.dialog input[data-cf="${cf}"][data-side="${side}"]')`;
+        const step = async (what, expr) => keys.push((await win.js(`return !!(${expr})`)) ? null : what);
+        await win.js(`document.querySelector('.dialog input[data-cf="m3"][data-side="remote"]').focus(); return true;`);
+        await win.press("Tab"); await step("Tab from the fourth difference did not go to the fifth", at("m4", "local"));
+        await win.press("Shift+Tab"); await step("Shift+Tab did not come back to the fourth difference's picked value", at("m3", "remote"));
+        await win.press("Shift+Tab"); await step("Shift+Tab did not go to the third difference", at("m2", "local"));
+        await win.js(`document.querySelector('.dialog input[data-cf="m${MANY - 1}"][data-side="local"]').focus(); return true;`);
+        await win.press("Tab"); await step("Tab from the last difference did not go on to the choice for every difference", "document.activeElement === document.querySelector('.dialog .sync-cf-bulk > summary')");
+        MANY_KEYS.set(win, keys.filter(Boolean));
+        MANY_RUN.set(win, await win.js(manyMeasure(MANY)));
+      },
+      assert: async (win) => {
+        const keys = MANY_KEYS.get(win) || ["the keys were not tried"], m = MANY_RUN.get(win);
+        if (keys.length) return keys.join("; ");
+        if (!m || !m.same) return `the Tab stops differ from the rule worked out radio by radio (${m ? m.stops + " against " + m.slow : "not measured"})`;
+        if (!m.perItem) return `the radios among the stops are not one per difference in order, the picked one for the fourth (${m.radios} radio stops)`;
+        if (!m.moved) return "the measured presses did not move between two differences";
+        const bound = Math.min(MANY_TAB_MS, m.scan * MANY_SCAN + 1);
+        return m.median < bound || `the median Tab took ${m.median.toFixed(1)} ms with ${MANY} differences (want under ${bound.toFixed(1)} ms: ` +
+          `a look at the dialog's controls takes ${m.scan.toFixed(1)} ms; times ${m.times.map((x) => x.toFixed(1)).join(", ")})`;
+      } }),
     state("SYN-stop", "part", { crop: DIALOG, focus: true, covers: ["syncStop#dialog"], enter: openStop,
       assert: both(has(DIALOG, "sync.stop.title"), check(`document.querySelector('.dialog input[name=sync-stop]:checked').value === 'none'`, "the first choice is not on")) }),
     state("SYN-stop-all", "part", { crop: DIALOG,
