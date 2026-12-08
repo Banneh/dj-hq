@@ -141,4 +141,4 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/sc/remove` | `sc.token`, `sc.captcha`, `core.scCaptchaError` |
 | `/api/sc/show` | `sc.show` |
 | `/api/sc/signout` | `sc.signOut` |
-| `/api/sc/status` | `sc.token`, `core.scMe`, `core.scCanWrite` |
+| `/api/sc/status` | `sc.token`, `core.scSession`, `core.scCanWrite` |

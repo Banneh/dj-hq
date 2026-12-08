@@ -38,8 +38,9 @@ const KC = { path: null, cues: [], rb: null, hand: null, auto: null, loading: fa
  *  rev counts the edits made here (one more each), cues are the last edit's; okRev is the newest edit DJ HQ confirmed
  *  as the draft (0: the cues as read), has: DJ HQ holds a draft of the file; timer: the draft waiting its 400 ms;
  *  sent / sentRev: the draft request on its way and its edit; err: why the newest draft request failed (errRev: for
- *  which edit); writing / autoBusy: a save into rekordbox (asked for / by itself) on its way; say: the last save's
- *  result ({ kind: 'done', undo, rev } or { kind: 'fail', code, why, rev }) */
+ *  which edit); writing: a save into rekordbox asked for, on its way; autoBusy: the autosave of the file, false,
+ *  'draft' (it waits for the draft: nothing has gone to rekordbox, it can still be called off) or 'write' (the
+ *  write is on its way); say: the last save's result ({ kind: 'done', undo, rev } or { kind: 'fail', code, why, rev }) */
 const KC_F = new Map();
 function kcF(p = KC.path) {
   if (!p) return null;
@@ -224,7 +225,10 @@ function kcAutoSoon(ms = 1500) {
   KC.autoT = setTimeout(() => kcAutoRun(p), ms);
 }
 /** the open file's autosave. Its own record says whether a save of this file is on its way: another file's save
- *  never holds it up. Edits made while it saves are kept and saved once more when it answers. */
+ *  never holds it up. Edits made while it saves are kept and saved once more when it answers. The draft goes
+ *  first; until the write itself is sent the save is only wanted (autoBusy 'draft'), and it is called off when
+ *  autosave was turned off, another file was opened (that file's autosave is its own) or a newer edit came
+ *  (saved in turn, a moment after it) while the draft went */
 async function kcAutoRun(p) {
   KC.autoT = null;
   const f = kcF(p);
@@ -233,9 +237,18 @@ async function kcAutoRun(p) {
   const rb = KC.rb || {};
   if (rb.error || !rb.in_rb || kcRbSame()) return;
   const rev = f.rev, cues = KC.cues.map(c => ({ ...c }));
-  f.autoBusy = true; KC.autoSay = 'saving'; f.say = null; kcRender();
+  f.autoBusy = 'draft'; KC.autoSay = 'saving'; f.say = null; kcRender();
   try {
     await kcFlush(p);   // the draft first: rekordbox and DJ HQ get the same edit
+    // asked again now, right before anything goes to rekordbox: the consent, the open file and the edit
+    if (!kcAutoOn() || p !== KC.path || f.rev !== rev) {
+      f.autoBusy = false;
+      if (p !== KC.path) return;   // the open file's bar and timer are that file's
+      KC.autoSay = '';
+      if (kcAutoOn()) kcAutoSoon(); else kcRender();   // a newer edit: its own save a moment from now
+      return;
+    }
+    f.autoBusy = 'write';
     const r = await api('/api/track/rb-write', { path: p, cues });
     f.autoBusy = false;
     f.say = r && r.unchanged ? null : { kind: 'done', undo: r && r.undo && r.undo.length ? r.undo : null, rev };

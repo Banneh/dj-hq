@@ -425,6 +425,62 @@ module.exports = {
         return (p.on && p.drawn && p.say === "done") || `after the autosave's answer the focus is ${p.on ? "" : "not "}on the pad (panel drawn anew: ${p.drawn}, result: ${p.say})`;
       }, L.holds(`(() => { const e = document.activeElement; return !!e && e !== window.__kcRow && e.matches('.kc-mrow[data-go]') && KC.cues[+e.dataset.go].ms === ${MS_A}; })()`,
         "after a read of the file the focus is not on the same memory cue")) },
+    { ...base, id: "KEY-08l", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // saving by itself waits for A's draft (held): nothing has gone to rekordbox yet when autosave is turned off.
+      // Once the draft answers, nothing goes either; the bar no longer says it saves, and no timer is left
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win), h = win.hold("POST /api/track/cues");
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`DATA.settings.cue_autosave = true; ${addMem(MS_A)}`);
+        await win.tick(1600);   // the draft went at 400 ms (held); the autosave, due at 1500 ms, waits for it
+        await h.waitFor(1);
+        S.waiting = { busy: await win.js(`return kcF().autoBusy`), writes: S.writes.length };
+        await win.js(`DATA.settings.cue_autosave = false; return true;`);
+        h.release();
+        await win.idle();
+        await win.tick(16000);   // past any retry the autosave could have left
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onCue, writes(0), async (win) => {
+        const S = SRV.get(win);
+        if (S.waiting.writes !== 0 || S.waiting.busy !== "draft") return `while the draft was held: autosave ${JSON.stringify(S.waiting.busy)} (want "draft"), ${S.waiting.writes} writes sent`;
+        return (S.sent.length === 1 && hasMs(S.sent[0].cues, MS_A)) || `drafts sent: ${S.sent.length}, the draft does not hold the cue`;
+      }, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
+      L.holds("!kcF().autoBusy && !KC.autoT && !KC.autoSay && kcF().okRev === kcF().rev && !kcF().say", "the autosave is still on its way, left a timer or a result, or the draft is not confirmed")) },
+    { ...base, id: "KEY-08m", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // saving by itself waits for A's draft (held) when B is opened and changed; B's draft is held too. The drafts
+      // answer, A's first: nothing is written for A (it is no longer open), B's own save goes with B's cue alone
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win), h = win.hold("POST /api/track/cues");
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`window.__kcA = KC.path; DATA.settings.cue_autosave = true; ${addMem(MS_A)}`);
+        await win.tick(1600);
+        await h.waitFor(1);
+        S.waitingA = await win.js(`return kcF().autoBusy`);
+        S.B = await openOther(win);
+        await win.js(addMem(MS_B));
+        await win.tick(1600);
+        await h.waitFor(2);
+        S.waiting = { a: await win.js(`return kcF(window.__kcA).autoBusy`), b: await win.js(`return kcF().autoBusy`), writes: S.writes.length };
+        h.release(); h.release();   // A's draft answers first, then B's
+        await win.idle();
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const S = SRV.get(win), w = S.writes;
+        if (w.length !== 1 || w[0].path !== S.B || !hasMs(w[0].cues, MS_B) || hasMs(w[0].cues, MS_A))
+          return `writes into rekordbox: ${JSON.stringify(w.map((x) => (x.path === S.A ? "A" : x.path === S.B ? "B" : x.path)))} (want B's alone, with its own cue)`;
+        if (S.waitingA !== "draft" || S.waiting.a !== "draft" || S.waiting.b !== "draft" || S.waiting.writes !== 0)
+          return `while the drafts were held: A ${JSON.stringify(S.waiting.a)}, B ${JSON.stringify(S.waiting.b)} (want "draft" both), ${S.waiting.writes} writes sent`;
+        const a = S.sent.filter((x) => x.path === S.A), b = S.sent.filter((x) => x.path === S.B);
+        return (a.length === 1 && b.length === 1 && hasMs(a[0].cues, MS_A) && hasMs(b[0].cues, MS_B)) || `drafts sent: ${JSON.stringify(S.sent.map((x) => x.path === S.A ? "A" : "B"))}`;
+      }, L.hasKey(".kc-save .kc-state", "keys.save.saved"),
+      L.holds("KC.path === window.__kcOther && kcF().say && kcF().say.kind === 'done' && !kcF().autoBusy && !kcF(window.__kcA).autoBusy && !kcF(window.__kcA).say && kcF(window.__kcA).okRev === kcF(window.__kcA).rev && !KC.autoT",
+        "B has no result of its own, A has one or is still on its way, A's draft is not confirmed, or a save is pending")) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],

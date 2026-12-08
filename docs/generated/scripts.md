@@ -13,7 +13,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows 
 | `npm run headless` | `npm run build && node dist/server.js` |  | build, then the HTTP server alone on http://localhost:8765 (`DJHQ_PORT`) |
 | `npm run test:access` | `npm run build && node scripts/test-access.js` |  | access key card: key parsing and signed-build verification in `src/access.ts`, with throw-away keys |
 | `npm run test:match` | `npm run build && node scripts/test-match.js` | yes | the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state |
-| `npm run test:links` | `npm run build && node scripts/test-links.js` | yes | a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links |
+| `npm run test:links` | `npm run build && node scripts/test-links.js` | yes | a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (`core.scSession`, `/api/sc/status` read by `web/pages/discover.js`) |
 | `npm run test:shortcuts` | `npm run build && node scripts/test-shortcuts.js` | yes | stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS |
 | `npm run test:sync` | `npm run build && node scripts/test-sync.js` | yes | sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS |
 | `npm run test:sync-e2e` | `npm run build && node scripts/test-sync-e2e.js` | yes | two headless servers with a music folder in a pretend cloud drive (`scripts/lib/sync-world.js`); nothing lost |
