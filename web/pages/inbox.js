@@ -36,6 +36,30 @@ const ibHidden = () => (INBOX && INBOX.hidden) || [];
 const IB_HID_KEY = 'inboxHiddenOpen';
 
 /* ---------- row ---------- */
+/** the downloaded file's own line: play, the name with its extension (the stem gives way), the labels; when the
+ *  name is cut, "Show full name" under it opens the whole name (ibFit shows that button only then) */
+const ibFileLine = (name, lead, tail) => `<div class="fp ib-fp" data-which="name"><div class="t-file">${lead}${fileNameHtml(name, { title: name, tail })}</div>
+  <button type="button" class="fp-tog" onclick="fpToggle(this)" aria-expanded="false" hidden>${esc(t('common.name.show'))}</button>
+  <div class="fp-full" dir="ltr" hidden><bdi>${esc(name)}</bdi></div></div>`;
+/** after a draw or a resize: one width for the Length column of every group (the longest time shown, as wide as it
+ *  is drawn, never cut), and the actions of a row under its text when the text would have less than 20
+ *  characters' room beside them */
+function ibFit() {
+  const body = $('#page-body'); if (!body || PAGE !== 'inbox') return;
+  const durs = [...body.querySelectorAll('.tr.ib-row .dur')];
+  const w = Math.max(48, ...durs.map(d => Math.ceil(d.scrollWidth) + 2));
+  body.style.setProperty('--ib-dur', w + 'px');
+  body.querySelectorAll('.tr.ib-row').forEach(row => {
+    const meta = row.querySelector('.t-meta'), acts = row.querySelector('.ib-acts'); if (!meta || !acts) return;
+    const cs = getComputedStyle(row), gap = parseFloat(cs.columnGap) || 12;
+    const inner = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const free = inner - 40 - w - acts.scrollWidth - 3 * gap;   // the text's room with the actions beside it
+    const ch = parseFloat(getComputedStyle(meta).fontSize) * 0.6;
+    row.classList.toggle('ib-wrap', free < 20 * ch);
+  });
+  fpFit(body);
+}
+window.addEventListener('resize', () => { if (PAGE === 'inbox') ibFit(); });
 function ibRow(it) {
   const i = INBOX.items.indexOf(it);
   const tags = [ibMatchTag(it), ...ibFileTags(it)].filter(Boolean).join('');
@@ -47,8 +71,9 @@ function ibRow(it) {
       <div class="t-meta">
         <div class="t-title"><span title="${esc(it.title)}">${esc(it.title)}</span></div>
         <div class="t-sub">${esc(it.artist)}</div>
-        <div class="t-file">${(!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title, it.artist) : '') || icon('inbox')}${fileNameHtml(it.name, { title: it.name, tail: `<span class="tags">${tags}</span>` })}</div>
-        ${up ? `<div class="t-file ib-up" title="${esc(it.cur_file + ' · ' + t('inbox.oldKeptTip'))}">${icon('arrowUp')}<span class="fn">${esc(t('inbox.replaces', { file: curName }))}</span></div>` : ''}
+        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title, it.artist) : '') || icon('inbox'), `<span class="tags">${tags}</span>`)}
+        ${up ? `<div class="t-file ib-up" title="${esc(it.cur_file + ' · ' + t('inbox.oldKeptTip'))}">${icon('arrowUp')}<span class="ib-up-tx">${
+          th('inbox.replaces', { file: I18N.raw(fileNameHtml(curName, { cls: 'ib-cur' })) })}</span></div>` : ''}
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts"><button class="btn btn-sm btn-get ib-act" onclick="inboxMove(${i}, this)" title="${
@@ -170,13 +195,13 @@ function ibOtherRow(it) {
       <div class="t-meta">
         <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
         <div class="t-sub">${esc(it.artist || '')}</div>
-        <div class="t-file">${(!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox')}${fileNameHtml(it.name, { title: it.name, tail: tags ? `<span class="tags">${tags}</span>` : '' })}</div>
+        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox'), tags ? `<span class="tags">${tags}</span>` : '')}
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
         <button class="btn btn-sm btn-accent" onclick="ibFind(${i})" title="${esc(t('inbox.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>
         <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)" title="${esc(t('inbox.moveOtherTip', { dir: ibDestShort() }))}">${icon('folderIn')}${esc(t('inbox.move'))}</button>
-        <button class="btn btn-sm btn-ghost btn-icon" onclick="ibOtherMenu(${i}, this)" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>
+        <button class="btn btn-sm btn-ghost btn-icon" onclick="ibOtherMenu(${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('inbox.moreTip'))}" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>
       </div>
     </div>`;
 }
@@ -198,7 +223,7 @@ function ibHiddenRow(it) {
       <div class="t-meta">
         <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
         <div class="t-sub">${esc(it.artist || '')}</div>
-        <div class="t-file">${(!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox')}${fileNameHtml(it.name, { title: it.name, tail: tags ? `<span class="tags">${tags}</span>` : '' })}</div>
+        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox'), tags ? `<span class="tags">${tags}</span>` : '')}
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
@@ -356,6 +381,7 @@ PAGES.inbox = {
       n > 1 ? `<button class="btn btn-primary" id="ib-moveall" onclick="inboxMoveAll()" title="${esc(t('inbox.moveAll.tip'))}">${icon('folderIn')}${esc(t('inbox.moveAll.button', { n: I18N.num(n) }))}</button>` : ''}`;
   },
   body: q => (typeof daNoteHtml === 'function' ? daNoteHtml() : '') + ibBody(q),
+  after: ibFit,
 };
 /** the Downloads list (the page body under the Do everything note) */
 function ibBody(q) {

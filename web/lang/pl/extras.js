@@ -13,7 +13,9 @@ I18N.add('pl', 'extras', {
     pickOther: 'Wybierz inny utwór…',
     find: 'Znajdź na SoundCloud…',
     forget: 'Usuń to dopasowanie',
-    unpin: 'Odepnij od: {track} ({name})',
+    unpin: 'Odepnij od utworu',
+    unpinList: 'Playlista: {name}',
+    unpinAria: 'Odepnij od utworu {track} z playlisty {name}',
     unpinHint: 'Ten plik to nie ten utwór. Zostaje w kolekcji jako osobny plik, a automat przestanie go do niego dopasowywać. Ręcznie nadal możesz go dopasować.',
     searchSite: 'Szukaj na soundcloud.com',
   },
@@ -35,7 +37,9 @@ I18N.add('pl', 'extras', {
     scToo: 'Szukaj też na SoundCloud',
   },
   forgotten: 'Usunięto dopasowanie',
-  unpinned: 'Odpięto od: {track}',
+  unpinned: 'Odpięto utwór {track}.',
+  unpinning: 'Odpinanie utworu…',
+  unpinFailed: 'Nie udało się odpiąć utworu. Spróbuj ponownie.',
   findAll: {
     found: {
       one: 'Znaleziono {n} utwór',

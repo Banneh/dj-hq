@@ -40,7 +40,15 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
   `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel
   `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
-  `shortPath`, `fileNameHtml`, `badge`, `noteHtml`, `emptyHtml`, `spin`.
+  `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
+  demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
+- **Layers** (app.js): menus, popovers and the Tasks panel share `placeLayer` (inside the window with 8 px
+  to spare, the side with more room, one scroll list with edge strips, `layerEdges`); a menu has the menu
+  keys (arrows, Home/End, Tab out, Esc back to its button) in one captured `keydown` listener, and items may
+  carry `detail` lines and an `aria` name. `modal` keeps a stack (`MODALS`, `topOverlay`): Esc and the Tab
+  trap act on the top dialog only, the dialog is named by its heading (`dlgName`), and on closing the focus
+  goes back to the opener, found again after a redraw by `relocate`/`layerLoc` (same id, same onclick, same
+  row).
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
   `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll`); strings
   `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads

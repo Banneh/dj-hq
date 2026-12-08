@@ -226,7 +226,8 @@ b, strong { font-weight: 600; }
   font-family: var(--mono); font-size: 10.5px; font-weight: 600; line-height: 20px; cursor: pointer; }
 .itag-more:hover { opacity: .85; }
 /* a popover (showPopover in app.js): a menu box with free content */
-.menu.popover { padding: 6px; max-width: 360px; }
+.menu.popover { max-width: min(360px, calc(100vw - 16px)); }
+.menu.popover > .menu-list { padding: 6px; }
 .pop-title { padding: 7px 9px 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .pop-note { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 7px 9px; border-radius: 8px; }
 .pop-note .pop-tag { justify-self: start; }
@@ -302,20 +303,39 @@ b, strong { font-weight: 600; }
 .fieldrow { display: flex; gap: 8px; }
 .fieldrow .input, .fieldrow input { flex: 1; }
 
-/* ---------- popover menu ---------- */
+/* ---------- popover menu ----------
+   showMenu / showPopover / the queue panel (app.js placeLayer). The frame holds one scroll list between two
+   12 px strips; the strips take room only while the list scrolls (.scrolls) and show a chevron while there is
+   more that way (.on). They sit outside the list: no item and no system scrollbar is under them. */
 .menu {
-  position: fixed; z-index: 80; min-width: 200px; padding: 5px;
+  position: fixed; z-index: 80; display: flex; flex-direction: column; overflow: hidden;
+  min-width: min(200px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); padding: 0;
   background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--shadow-3);
   opacity: 0; transform: translateY(-3px) scale(.98); transform-origin: top left; transition: opacity .12s, transform .12s;
   pointer-events: none;
 }
 .menu.show { opacity: 1; transform: none; pointer-events: auto; }
+/* a menu whose items carry a track and a playlist (the unmatch targets): up to 416 px */
+.menu.menu-wide { max-width: min(416px, calc(100vw - 16px)); }
+.menu-list { position: relative; flex: 0 1 auto; min-height: 0; padding: 5px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.menu-more { display: none; flex: none; height: 12px; align-items: center; justify-content: center; background: var(--surface); color: var(--text-3); pointer-events: none; }
+.menu-more .ic { width: 12px; height: 12px; }
+.menu.scrolls > .menu-more { display: flex; visibility: hidden; }
+.menu.scrolls > .menu-more.on { visibility: visible; }
+.menu.scrolls > .menu-more.up { border-bottom: 1px solid transparent; }
+.menu.scrolls > .menu-more.up.on { border-bottom-color: var(--line); }
+.menu.scrolls > .menu-more.down.on { border-top: 1px solid var(--line); }
 .menu-item {
-  display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; padding: 0 9px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); padding: 6px 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; white-space: nowrap;
+  scroll-margin-block: 6px;
 }
+/* the label wraps whole; the icon and the LED keep their width */
+.menu-item > .mi-tx { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+/* the 2 px ring with its 2 px gap stays inside the list's padding, also on the first and the last item */
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu-item .ic { color: var(--text-3); }
-.menu-item:hover { background: var(--surface-2); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); }
 .menu-item:hover .ic { color: var(--text-2); }
 .menu-item.danger { color: var(--red); }
 .menu-item.danger .ic { color: var(--red); }
@@ -325,6 +345,14 @@ b, strong { font-weight: 600; }
 .menu-item.checked { font-weight: 600; }
 .menu-item.checked .led { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .menu-item:disabled { opacity: .45; pointer-events: none; }
+/* an item with values under its command (Unmatch from track: the track, the playlist): each value two lines at most,
+   whole while the item has the pointer or the focus; a long word breaks */
+.menu-item.mi-rich { align-items: flex-start; }
+.menu-item.mi-rich > .ic { margin-top: 1px; }
+.mi-rich .mi-tx { display: flex; flex-direction: column; gap: 2px; }
+.mi-cmd { font-weight: 700; }
+.mi-val { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.mi-rich:is(:hover, :focus, .open) .mi-val { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .menu-sep { height: 1px; margin: 5px 4px; background: var(--line); }
 .menu-label { padding: 7px 9px 4px; font-family: var(--mono); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 
@@ -602,6 +630,21 @@ html.mac-inset .page-head { padding-top: 30px; }
 .fn-line .link { cursor: pointer; }
 .fn-line:has(.link:hover) .link { color: var(--text); }
 .fn-line:has(.link:hover) :is(.fn-dir, .fn-stem, .fn-ext) { text-decoration: underline; text-underline-offset: 2px; }
+/* a file in a dialog (app.js fullPathHtml): its name and extension, its folder dimmed under it (the middle
+   folders give way first, then the last one), and the whole value on demand */
+.fp { min-width: 0; font-size: 12.5px; }
+.fp .fp-name { color: var(--text); font-weight: 600; }
+.fp-dir { display: flex; min-width: 0; height: 18px; line-height: 18px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.fp-dir > span { overflow: hidden; text-overflow: ellipsis; }
+.fp-root { flex: 0 0 auto; max-width: 30%; }
+.fp-mid { flex: 0 1 auto; min-width: 0; }
+.fp-last { flex: 0 0 auto; max-width: 60%; }
+.fp-tog { display: inline; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--accent-text); font-size: 12px; font-weight: 600; }
+.fp-tog:hover { text-decoration: underline; text-underline-offset: 2px; }
+.fp-tog[hidden], .fp-full[hidden] { display: none; }
+.fp-full { margin-top: 4px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); font: 12px/1.45 var(--mono); color: var(--text-2);
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; cursor: text; }
+.fp-none { color: var(--text-2); }
 
 .dur { color: var(--text-2); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .cell { display: flex; align-items: center; min-width: 0; }
@@ -692,6 +735,8 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 @keyframes q-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 @keyframes q-pop { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); } to { transform: scale(1); opacity: 1; } }
 .qpanel { width: 360px; padding: 0; }
+.qpanel > * { flex: none; }
+.qpanel > .q-list { flex: 0 1 auto; min-height: 0; overscroll-behavior: contain; }   /* the panel's own list gives way to the room placeLayer leaves */
 .q-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .q-list { max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; }
 .q-empty { padding: 18px 10px; color: var(--text-3); font-size: 12.5px; text-align: center; }
@@ -789,6 +834,19 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .dlg-foot { display: flex; align-items: center; gap: 8px; padding: 16px 24px 22px; }
 .dlg-foot .btn-primary, .dlg-foot .btn-danger { min-width: 96px; }
 .dlg-foot .spacer { flex: 1; }
+/* the frame of every dialog (A2): 16 px from a small window's edge, 24 px from a large one's; the head and the foot keep
+   their height (also when the foot's buttons wrap), the body between them is the one part that scrolls and gives way
+   down to nothing. The foot is opaque, with a line over it */
+.overlay { padding: 16px; }
+.dialog { max-height: calc(100vh - 32px); overflow: hidden; }
+.dlg-head, .dlg-foot { flex: none; }
+.dlg-body { flex: 1 1 auto; overscroll-behavior: contain; }
+.dlg-foot { flex-wrap: wrap; padding: 12px 24px 16px; margin-top: 8px; border-top: 1px solid var(--line); background: var(--surface); }
+.dlg-head h3[tabindex="-1"]:focus { outline: none; }   /* the dialog's first focus: its name is read out, nothing to press */
+@media (min-width: 1200px) and (min-height: 760px) {
+  .overlay { padding: 24px; }
+  .dialog { max-height: calc(100vh - 48px); }
+}
 .path { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); font: 12px/1.4 var(--mono); color: var(--text-2); word-break: break-all; }
 .path .ic { color: var(--text-3); }
 

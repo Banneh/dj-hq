@@ -186,4 +186,14 @@ I18N.add('en', 'common', {
     menuHint: 'Hide the button. The track is looked up on Bandcamp to buy, again every few days.',
     menuAlive: 'Free DL works again ({host})',
   },
+  /* a file's whole value under its shortened name and folder (app.js fullPathHtml) */
+  path: {
+    show: 'Show full path',
+    collapse: 'Collapse path',
+    none: 'Path unavailable',
+  },
+  name: {
+    show: 'Show full name',
+    collapse: 'Collapse name',
+  },
 });

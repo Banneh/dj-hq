@@ -160,7 +160,7 @@ function exRow(f, i) {
       <span class="dur">${esc(f.dur)}</span>
       <div class="co-todo">${coTodo(f, i)}</div>
       <div class="co-pls">${coPlaylists(f, i)}</div>
-      <button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" title="${esc(t('common.more'))}">${icon('more')}</button>
+      <button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
 function exEdit(i) {
@@ -183,9 +183,12 @@ function exMenu(anchor, i) {
   if (!(f.in || []).length) items.push(f.no_sc
     ? { label: t('extras.noSc.unmark'), icon: 'cloud', onclick: () => markNoSc(i, false) }
     : { label: t('extras.noSc.mark'), icon: 'cloudOff', hint: t('extras.noSc.markHint'), onclick: () => markNoSc(i, true) });
-  // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off
+  // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off. One item per
+  // track it is matched to: the command, then the track and the playlist in full (two lines each until the item has
+  // the pointer or the focus), so two targets that differ in their last word can be told apart
   for (const u of f.in || []) if (u.id != null)
-    items.push('-', { label: t('extras.menu.unpin', { track: u.track, name: u.name }), icon: 'x', hint: t('extras.menu.unpinHint'), onclick: () => exUnpin(i, u) });
+    items.push('-', { label: t('extras.menu.unpin'), detail: [u.track, t('extras.menu.unpinList', { name: u.name })],
+      aria: t('extras.menu.unpinAria', { track: u.track, name: u.name }), icon: 'x', hint: t('extras.menu.unpinHint'), onclick: () => exUnpin(i, u, anchor) });
   const rv = revealItem(f.path);
   if (rv) items.push('-', rv);
   // a file no playlist uses can go (to the backups, with Undo)
@@ -317,16 +320,28 @@ async function clearFound(i) {
     DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.forgotten'), false, 0, undoAction(ref)); inboxChanged();
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
-/** take a file off the playlist track it was matched to ("Not this file" for that track): the file
- *  stays in the collection on its own, the track looks for another file or is missing */
-async function exUnpin(i, u) {
+/** take a file off one playlist track it was matched to ("Not this file" for that track; u: one entry of f.in):
+ *  the file stays in the collection on its own, the track looks for another file or is missing, the file's other
+ *  matches stay. The row's ⋯ button is busy meanwhile; a failure offers the same target again */
+async function exUnpin(i, u, anchor) {
   const f = COLL && COLL.files[i]; if (!f) return;
+  const name = f.name, loc = layerLoc(anchor);
+  const btn = anchor && anchor.isConnected ? anchor : null;
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+  toast(t('extras.unpinning'), false, 20000);
   try {
-    const v = await api('/api/assign', { id: u.id, reject: f.name });
+    const v = await api('/api/assign', { id: u.id, reject: name });
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
     if (!same) toast(t('extras.unpinned', { track: u.track }), false, 0, undoAction(ref));
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+    else $('#toast').classList.remove('show');   // nothing changed: no Undo and no news
+  } catch (e) {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+    toast(t('extras.unpinFailed'), true, 0, { label: t('common.tryAgain'), icon: 'refresh', onclick: () => {
+      const k = COLL && COLL.files ? COLL.files.findIndex(x => x.name === name) : -1;
+      if (k >= 0) exUnpin(k, u, relocate(btn, loc));
+    } });
+  }
 }
 async function findAll() {
   const b = $('#btn-findall');
