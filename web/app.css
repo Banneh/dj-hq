@@ -564,8 +564,9 @@ html.mac-inset .page-head { padding-top: 30px; }
 .ph-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-height: 28px; }
 .page-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 28px 48px; }
 .page-body > .note { margin-bottom: 14px; }
-.section { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; color: var(--text); }
-.section .hint { font-weight: 400; color: var(--text-3); }
+.section { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; color: var(--text); flex-wrap: wrap; row-gap: 0; }
+/* a long hint takes the rest of the line, or a line of its own under the name: the name never breaks for it */
+.section .hint { flex: 1 1 16em; min-width: 0; font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 400; color: var(--text-3); }
 
 /* callout bar: a plain surface card; the color lives only in the 30 px icon tile */
 .note {
