@@ -36,7 +36,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
   .ka { flex: 1 1 auto; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 360px); grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "deck list" "main list"; column-gap: var(--sp-4); padding: 0; }
   .kp-deck-slot { grid-area: deck; min-width: 0; padding: 0 2px 12px; }
-  .kp-main { grid-area: main; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 2px 20px; }
+  .kp-main { grid-area: main; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 2px; margin-bottom: 20px; }   /* no bottom padding: the save bar sticks to the very edge, nothing shows under it */
   .ka-list { grid-area: list; margin-bottom: 20px; }
   .ka .kp-list, .ka .kp-list[role=listbox] { max-height: none; flex: 1; }
   .ka-fold, .ka.folded .ka-unfold { display: none; }
