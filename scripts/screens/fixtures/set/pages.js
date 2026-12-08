@@ -15,7 +15,8 @@ const toSection = (k) => `go('settings'); stJump(${JSON.stringify(k)});
 const sectionLit = (k) => async (win) => (await win.js(`const h = document.getElementById('st-sec-${k}'); if (!h) return 'no section ${k}';
   const r = h.getBoundingClientRect(), b = document.getElementById('page-body').getBoundingClientRect();
   return ST_SEC === '${k}' && r.top - b.top < 120 && !!document.querySelector('.st-toc button[data-sec="${k}"].on') || 'section ${k} is not the one at the top (' + ST_SEC + ')';`));
-const sectionEnter = (k) => async (win) => { await win.js(toSection(k)); await win.tick(1300); };
+// the scroll event of the jump arrives with the next frame, while the index lock holds (idle waits for two frames)
+const sectionEnter = (k) => async (win) => { await win.js(toSection(k)); await win.idle(); await win.tick(1300); };
 
 /** the collection card with `roots` (page code that sets DATA.collection.roots), in its own state */
 const collection = (id, prep, extra = {}) => ({
@@ -33,7 +34,7 @@ const states = [
   })),
   // the index at the side (core: from 1100 px) and as a row of segments under the title (min); the page sits at "Files"
   { id: "SET-02a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar"], covers: [],
-    async enter(win) { await win.js(toSection("files")); await win.tick(1300); },
+    async enter(win) { await win.js(toSection("files")); await win.idle(); await win.tick(1300); },
     assert: sectionLit("files"), leave: async (win) => L.finish(win) },
   // one folder; several folders, one with its subfolders (in the stress profile also a Windows drive and a network path, typed into the view)
   collection("SET-03a", `DATA.collection.roots = DATA.collection.roots.slice(0, 1); render(); return true;`),

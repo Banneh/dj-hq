@@ -58,10 +58,12 @@ const showCard = ({ has, title }) => `const want = ${title ? `t(${JSON.stringify
 /** a card state's enter: begin, prep, show the card, let the index's lock (1.2 s of page time) run out */
 const cardEnter = (card, opts) => async (win) => {
   await begin(win, opts);
+  // the scroll event arrives with the next frame, while the index's lock holds (idle waits for two frames)
   await win.js(showCard(card));
+  await win.idle();
   await win.tick(1300);
   // a poll that answered during that time may have drawn the page anew (the mark is gone): mark again
-  if (!(await win.js(`return !!document.querySelector('[data-shot]')`))) { await win.js(showCard(card)); await win.tick(1300); }
+  if (!(await win.js(`return !!document.querySelector('[data-shot]')`))) { await win.js(showCard(card)); await win.idle(); await win.tick(1300); }
 };
 /** assert for a card: the marked card holds `has` (a selector) and, when given, the text a page expression gives */
 const cardIs = (has, keyExpr) => async (win) => (await win.js(`const c = document.querySelector('[data-shot]'); if (!c) return 'no card is marked';
