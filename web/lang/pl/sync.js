@@ -45,7 +45,7 @@ I18N.add('pl', 'sync', {
     privateKeep: 'Zostaw je tutaj',
     locked: 'W folderze „{folder}” pracuje teraz <b>{machine}</b> ({op}). Zmiany plików w nim poczekają, aż skończy; odtwarzanie i przeglądanie działają jak zwykle.',
     lockedAny: 'Pliki muzyczne zmienia teraz <b>{machine}</b> ({op}). Zmiany plików w tym folderze poczekają, aż skończy.',
-    reloaded: 'Dane zmieniły się na innym komputerze — wczytano je ponownie',
+    reloaded: 'Dane zmieniły się na innym komputerze, więc wczytano je ponownie',
   },
 
   state: {
@@ -366,7 +366,7 @@ I18N.add('pl', 'sync', {
     how: 'Jak?',
     locked: 'Zajęty: {machine}',
     lockedHint: 'Pliki w tym folderze zmienia teraz {machine} ({op}). Zmiany plików w tym folderze poczekają, aż skończy.',
-    dormant: 'Nie ma na tym komputerze — wybierz folder',
+    dormant: 'Nie ma na tym komputerze: wybierz folder',
     chooseHint: 'Wybierz, gdzie ten folder jest na tym komputerze',
     dormantHint: '{machine}: {path}',
     dormantCloud: '{machine}: {path} ({provider})',

@@ -383,7 +383,7 @@ test('the Collection parts: folders not here, files only in the cloud, conflict 
   const P = page('en');
   P.fixture('dormant');
   let h = P.run('syncCollInner()');
-  assert.ok((h.match(/Not on this computer — choose folder/g) || []).length === 2 && /syncMapRoot\(0\)/.test(h) && /syncMapRoot\(1\)/.test(h));
+  assert.ok((h.match(/Not on this computer: choose folder/g) || []).length === 2 && /syncMapRoot\(0\)/.test(h) && /syncMapRoot\(1\)/.test(h));
   assert.ok(/Studio PC: D:\\Music\\Techno/.test(seen(h).text) && /Studio PC: G:\\My Drive\\Vinyl rips \(Google Drive\)/.test(seen(h).text), seen(h).text);
   assert.ok(/37 file records wait for their files on this computer/.test(h) && /3 conflict copies of music files/.test(h));
   assert.ok(/12 only in the cloud/.test(P.run(`syncRootTagsInner('${R1}')`)));
@@ -823,7 +823,7 @@ test('data put in place from another computer: the view is reloaded once, with a
   // another computer's: the view and the prefs are fetched, the page says so
   P.run('SYNC.quiet = 0; syncTake(Object.assign({}, SYNC.st, { data_gen: 3 }));');
   await tick(20);
-  assert.ok(P.toasts.some(([m]) => m === 'Data changed on another computer — reloaded'), JSON.stringify(P.toasts));
+  assert.ok(P.toasts.some(([m]) => m === 'Data changed on another computer, so it was reloaded'), JSON.stringify(P.toasts));
   assert.ok(P.calls.some(([m, p]) => m === 'GET' && p === '/api/state') && P.run('SYNC.due') === false);
   // the same mark again: nothing
   const n = P.toasts.length;

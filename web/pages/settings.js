@@ -436,7 +436,7 @@ function stCollectionCard() {
        <button class="btn btn-sm" onclick="stPickMoveTarget()" title="${esc(t('settings.coll.targetHint'))}">${icon('folder')}${esc(t('common.change'))}</button>
        ${target ? `<button class="btn btn-sm btn-ghost" onclick="stClearMoveTarget()">${icon('undo')}${esc(t('settings.coll.targetClear'))}</button>` : ''}
      </div>
-     <a href="#" class="st-link st-wide" onclick="event.preventDefault();stJump('playlist')">${esc(t('settings.coll.toPlaylist'))} ${icon('arrowRight')}</a>
+     <a href="#" class="st-link st-wide" onclick="event.preventDefault();stJump('playlist')">${esc(t('settings.coll.toPlaylist'))}</a>
      <button class="btn btn-sm" onclick="rescanFolder()">${icon('refresh')}${esc(t('app.libMenu.rescan'))}</button>`);
 }
 

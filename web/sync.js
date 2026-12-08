@@ -11,7 +11,7 @@
    - Settings › Application › Sync between computers (syncSettingsCard): state, folder, last sync,
      the other computers, Sync now, What is synced, private links, Stop syncing…;
    - the Collection card's parts (syncRootTags, syncCollHtml) and, on the Collection page, notes with
-     the others (syncCollPageInner): synced folders not on this computer ("Not on this computer —
+     the others (syncCollPageInner): synced folders not on this computer ("Not on this computer:
      choose folder"), files only in the cloud (with "keep it on this computer" help per cloud drive),
      another computer at work in a folder, conflict copies of music files, and (sync off) music
      folders in a cloud drive (availability's unsynced_cloud);
@@ -23,7 +23,7 @@
    - the differences dialog (syncReview), Stop syncing (syncStop), the music conflict copies
      (syncAudioReview), the keep-offline help (syncKeepHelp);
    - data put in place from another computer: the page takes the new view the way it does after a
-     configuration import (cfAfterImport) and says so ("Data changed on another computer — reloaded");
+     configuration import (cfAfterImport) and says so ("Data changed on another computer, so it was reloaded");
    - a file change refused with 423 sync_locked: api() (app.js) calls syncLocked; I18N_ERR_VARS
      (i18n.js) words the computer and its operation in sync_locked / sync_waiting.
 
@@ -1315,7 +1315,7 @@ function syncCollInner() {
   if (a.length) out.push(`<div class="sync-line">${icon('copy')}<span>${esc(tn('sync.coll.audio', a.length))}</span>${syncBtn('syncAudioReview()', t('sync.coll.audioReview'), { kind: 'ghost' })}</div>`);
   return out.join('');
 }
-/** "Not on this computer — choose folder": where a synced music folder is here */
+/** "Not on this computer: choose folder": where a synced music folder is here */
 async function syncMapRoot(i) {
   const r = ((SYNC.st && SYNC.st.dormant && SYNC.st.dormant.roots) || [])[i]; if (!r) return;
   const typed = () => typeof stTypePath === 'function' ? stTypePath({ title: t('sync.coll.mapTitle', { label: r.label || '' }), ph: t('sync.coll.mapPh'), next: t('sync.coll.mapGo') }) : null;

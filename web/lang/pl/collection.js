@@ -150,7 +150,7 @@ I18N.add('pl', 'settings', {
     subOnTag: 'Podfoldery są skanowane',
     removeHint: 'Przestań obserwować ten folder. Żaden plik nie jest ruszany',
     target: 'Nowe utwory trafiają do',
-    toPlaylist: 'Dokąd trafiają nowe utwory z tej playlisty',
+    toPlaylist: 'Ustaw, dokąd trafiają nowe utwory z tej playlisty',
     removeAria: 'Usuń {dir}',
     src: { last: '(ostatnio wybrany przy przenoszeniu)', first: '(pierwszy folder)' },
     targetHint: 'Dokąd trafiają nowe utwory, gdy playlista nie ma własnego folderu',

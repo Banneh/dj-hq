@@ -46,7 +46,7 @@ I18N.add('en', 'sync', {
     privateKeep: 'Keep them here',
     locked: 'In “{folder}”, <b>{machine}</b> is {op}. File changes there wait until it is done; playing and browsing work as usual.',
     lockedAny: 'Music files are being changed on <b>{machine}</b> ({op}). File changes in that folder wait until it is done.',
-    reloaded: 'Data changed on another computer — reloaded',
+    reloaded: 'Data changed on another computer, so it was reloaded',
   },
 
   // the status pill and the card's line under its title
@@ -346,7 +346,7 @@ I18N.add('en', 'sync', {
     how: 'How?',
     locked: 'Busy: {machine}',
     lockedHint: 'Files here are being changed on {machine} ({op}). File changes in this folder wait until it is done.',
-    dormant: 'Not on this computer — choose folder',
+    dormant: 'Not on this computer: choose folder',
     chooseHint: 'Choose where this folder is on this computer',
     dormantHint: '{machine}: {path}',
     dormantCloud: '{machine}: {path} ({provider})',

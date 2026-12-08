@@ -151,7 +151,7 @@ I18N.add('en', 'settings', {
     subOnTag: 'Subfolders are scanned',
     removeHint: 'Stop watching this folder. No file is touched',
     target: 'New tracks go to',
-    toPlaylist: 'Where this playlist’s new tracks go',
+    toPlaylist: 'Set where this playlist’s new tracks go',
     removeAria: 'Remove {dir}',
     src: { last: '(last picked when moving a file)', first: '(first folder)' },
     targetHint: 'Where new tracks go when the playlist has no folder of its own',
