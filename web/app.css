@@ -150,9 +150,13 @@ b, strong { font-weight: 600; }
 .btn:active { background: var(--surface-3); box-shadow: none; }
 .btn:disabled { opacity: .45; cursor: default; pointer-events: none; box-shadow: none; }
 .btn .ic { opacity: .85; }
-.btn-primary { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 700; box-shadow: 0 2px 12px var(--accent-soft-2); }
+/* the main action: the accent ends at the button's edge (no glow); pressing it keeps its place and its edge */
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 700; box-shadow: none; }
 .btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
-.btn-primary:active { background: var(--accent); transform: translateY(1px); box-shadow: none; }
+.btn-primary:active { background: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-text); }
+/* focus on an accent fill: the 2 px gap shows the page, the ring is in the accent's text colour, so it stands
+   out from the fill in every palette and mode */
+.btn-primary:focus-visible, .badge-accent:focus-visible { outline-color: var(--accent-text); }
 .btn-primary .ic { opacity: 1; }
 .btn-soft { background: var(--surface-2); border-color: transparent; box-shadow: none; }
 .btn-soft:hover { background: var(--surface-3); }
@@ -715,7 +719,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .q-ring.turn { animation: q-turn .9s linear infinite; }
 .q-row .q-ring { width: 16px; height: 16px; color: var(--accent); }
 @keyframes q-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
-@keyframes q-pop { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); } to { transform: scale(1); opacity: 1; } }
+@keyframes q-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .qpanel { width: 360px; padding: 0; }
 .q-head { display: flex; align-items: center; gap: var(--sp-2); padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: var(--fs-control); }
 .q-list { max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; }
@@ -791,7 +795,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 /* ---------- dialogs ---------- */
 .overlay {
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px;
-  background: rgba(10, 12, 18, .5); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: var(--scrim);
   opacity: 0; pointer-events: none; transition: opacity .16s;
 }
 .overlay.show { opacity: 1; pointer-events: auto; }
@@ -903,7 +907,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
   background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); flex-shrink: 0; }
 .pal-prev .pv-led::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
 .pal-prev .pv-get { height: 14px; width: 34px; border-radius: 4px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-soft-2); flex-shrink: 0; }
-.pal-prev .pv-cta { margin-top: auto; height: 20px; border-radius: var(--r-sm); background: var(--accent); box-shadow: 0 2px 10px var(--accent-soft-2); }
+.pal-prev .pv-cta { margin-top: auto; height: 20px; border-radius: var(--r-sm); background: var(--accent); }
 .pal-name { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; color: var(--text); }
 .pal-name .led { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
 .pal-card[aria-checked="true"] .pal-name .led { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
@@ -911,3 +915,10 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .kb-combo { display: inline-flex; align-items: center; white-space: nowrap; }
 .kb-plus { color: var(--text-3); }
 .kp-keys-help .kb-plus, .kb-modrow .kb-plus { margin: 0 3px; }
+
+/* reduced motion: menus, dialogs and the toast appear and go in place, without a slide or a scale */
+@media (prefers-reduced-motion: reduce) {
+  .menu, .menu.show, .dialog, .overlay.show .dialog { transform: none; transition: opacity .12s; }
+  .toast, .toast.show { transform: translate(-50%, 0); transition: opacity .2s; }
+  .q-ind.ok .ic, .q-ind.fail .ic { animation: none; }
+}
