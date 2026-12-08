@@ -3,7 +3,7 @@
  * match in doubt, every kind of download button) are put into the page's DATA, INBOX and BC and taken
  * out again in `leave` (fixtures/pls/page-helpers.js); no state writes through the server. */
 "use strict";
-const { closeAll, clickJs, onPage, shows, both, settled, page } = require("../scenario-lib");
+const { closeAll, clickJs, onPage, shows, both, settled, page, NO_MARKS_JS } = require("../scenario-lib");
 const { PAGE_HELPERS } = require("../fixtures/pls/page-helpers");
 
 /** the awkward cases of the profile (setupRun runs in the worker of each profile) */
@@ -137,6 +137,30 @@ const lastItemShown = holds(`(() => { const m = MENU; if (!m) return false; cons
   const a = document.activeElement, l = m.querySelector('.menu-list'); if (a !== its[its.length - 1]) return false;
   const r = a.getBoundingClientRect(), v = l.getBoundingClientRect(); return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5; })()`,
 "the last command of the menu does not have the focus or is not shown whole");
+/** assert: the focused menu item's ring, as drawn in this frame's palette and mode, is 3:1 or more against the
+ *  item's background inside it and the menu's background outside it (computed colours; a translucent one laid
+ *  over the menu's). Every palette and mode from the tokens: npm run test:screens */
+const ringContrast = async (win) => {
+  // the ring and the focused background are read from the page's own rules and resolved on the focused item, so
+  // the check does not depend on whether the hidden window draws :focus-visible
+  const r = await win.js(`const a = document.activeElement, m = MENU && MENU.querySelector('.menu-list');
+    if (!a || !a.classList.contains('menu-item') || !m) return null;
+    const rules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch (e) { return []; } });
+    const decl = (sel, prop) => { const x = rules.find((y) => y.selectorText === sel); return x ? x.style.getPropertyValue(prop) : ''; };
+    const probe = (prop, v) => { const d = document.createElement('i'); d.style.outlineStyle = 'solid'; d.style[prop] = v; a.appendChild(d); const c = getComputedStyle(d); const o = { outline: c.outlineColor, width: c.outlineWidth, background: c.backgroundColor }; d.remove(); return o; };
+    const rgb = (s) => (s.match(/[\\d.]+/g) || []).map(Number), over = (c, u) => c.length > 3 ? c.slice(0, 3).map((x, i) => x * c[3] + u[i] * (1 - c[3])) : c;
+    const lum = (c) => { const l = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+    const cr = (x, y) => { const p = lum(x), q = lum(y); return (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05); };
+    const ringDecl = decl('.menu-item:focus-visible', 'outline'), bgDecl = decl('.menu-item:hover, .menu-item:focus-visible', 'background');
+    if (!ringDecl || !bgDecl) return { missing: true };
+    const ring = probe('outline', ringDecl), menuBg = rgb(getComputedStyle(MENU).backgroundColor);
+    const item = over(rgb(probe('background', bgDecl).background), menuBg), list = over(rgb(getComputedStyle(m).backgroundColor), menuBg), rc = over(rgb(ring.outline), menuBg);
+    return { item: cr(rc, item), menu: cr(rc, list), width: parseFloat(ring.width) };`);
+  if (!r) return "no menu item has the focus";
+  if (r.missing) return "the menu item's focus rules are not in the page's styles";
+  if (r.width < 2) return `the focus ring is ${r.width} px, not 2`;
+  return (r.item >= 3 && r.menu >= 3) || `the focus ring is ${r.item.toFixed(2)}:1 against the item and ${r.menu.toFixed(2)}:1 against the menu, under 3:1`;
+};
 /** Write tags with names in every shape a file value takes: Polish, CJK and right-to-left names, a name without an
  *  extension and a hidden one, a Windows drive, a network share, a macOS volume, the same name in two folders */
 const ASK_PATHS = `const keys = ['D:\\\\Muzyka\\\\Sety z klubu\\\\Archiwum 2026\\\\Nagrania na żywo z klubu Pod Ziemią w Łodzi\\\\Sobota, sala główna, od północy do rana\\\\Wersje przygotowane do grania\\\\Set 02\\\\Zażółć gęślą jaźń (Łódź Extended Mix) przygotowane do grania na sali głównej od północy.wav',
@@ -198,7 +222,7 @@ module.exports = {
         await win.js(`document.querySelector('.menu .menu-item:not(:disabled)').focus(); return true;`);
         await win.press("End");
       },
-      assert: both(shows(".menu"), inWindow(".menu"), lastItemShown), leave: reset },
+      assert: both(shows(".menu"), inWindow(".menu"), lastItemShown, ringContrast), leave: reset },
     // the menu keys, each step checked on its own: Enter opens with the first command focused, Esc closes and gives the
     // focus back to ⋯, ↑ opens with the last one, Tab closes and goes on to the control after ⋯, and after a redraw
     // Esc finds the new ⋯ of the same row. The picture: ↑ once more, the last command focused
@@ -307,9 +331,87 @@ module.exports = {
     { id: "DLG-03b", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncEdit(); return true;`); },
       assert: both(shows(".dialog .nc-edit #nc-artist"), key(".dialog .nc-keys", "names.legend.cancelEdit")), leave: reset },
+    // the end of the list with every name skipped: plain (no green mark, no "All done"), the count of decided names
     { id: "DLG-03c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckNames"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncGoto(NC.keys.length); return true;`); },
-      assert: both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), leave: reset },
+      assert: both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList"),
+        holds(`(() => { ${NO_MARKS_JS} const v = { n: I18N.num(0), total: I18N.num(NC.keys.length) };
+          return NC.keys.length > 0 && noMarks(document.querySelector('.dialog .empty p').textContent).includes(noMarks(t('names.endCount', v)))
+            && noMarks(document.querySelector('.dialog .wt-step').textContent) === noMarks(t('names.decidedOf', v)); })()`, "the end does not say how many names were decided"),
+        holds(`!document.querySelector('.dialog .em-ok')`, "a list of skipped names ends with the green mark")),
+      leave: reset },
+    // no names to check: plain too, no step that says done
+    { id: "DLG-03g", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckNames"],
+      async enter(win) { await win.js(`go('have'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); openCheckNames('check'); return true;`); },
+      assert: both(key(".dialog .empty h4", "names.none"),
+        holds(`!document.querySelector('.dialog .em-ok') && !document.querySelector('.dialog .wt-step').textContent.trim() && !document.querySelector('.dialog .wt-bar')`, "an empty list ends as done")),
+      leave: reset },
+    // a confirmation over Check names, each step checked on its own: Enter on its Cancel and Esc close only the
+    // confirmation, send nothing (no /api/edit), keep the edit form and its track, and the focus goes back to the
+    // control under it; → does not move the list under it. The picture: the confirmation over the dialog
+    { id: "DLG-03e", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openCheckNames"],
+      async enter(win) {
+        const step = async (what, expr) => { if (!(await win.js(`return !!(${expr})`))) throw new Error(what); };
+        const edits = () => win.requests().filter((r) => r.method === "POST" && r.path === "/api/edit").length;
+        const confirm = `window.__c = 'open'; uiConfirm({ title: t('names.title'), body: '' }).then((v) => { window.__c = v; });
+          topOverlay().querySelector('[data-close]').focus(); return true;`;
+        await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); return true;`);
+        await win.js(`document.getElementById('nc-keep').focus(); window.__i = NC.i; return true;`);
+        const before = edits();
+        await win.js(confirm);
+        await step("the confirmation did not open over Check names with the focus on its Cancel", `MODALS.length === 2 && document.activeElement.hasAttribute('data-close')`);
+        await win.press("Enter");   // a real key press on Cancel
+        await win.tick(50);
+        if (edits() !== before) throw new Error(`Enter on Cancel sent ${edits() - before} name edit(s) from the dialog under it`);
+        await step("Enter on Cancel did not cancel the confirmation alone", `window.__c === false && MODALS.length === 1 && !!NC && NC.i === window.__i`);
+        await step("the focus did not go back to Keep under it", `document.activeElement && document.activeElement.id === 'nc-keep'`);
+        await win.js(confirm);
+        await win.press("ArrowRight");
+        await step("→ in the confirmation moved the list under it", `NC && NC.i === window.__i && MODALS.length === 2`);
+        await win.press("Enter");
+        await win.tick(50);
+        await win.js(`ncEdit(); document.getElementById('nc-title').focus(); return true;`);
+        await win.js(confirm);
+        await win.press("Escape");
+        await win.tick(50);
+        await step("Esc did not close the confirmation alone", `window.__c === false && MODALS.length === 1 && !!NC && !!NC.editing && !!document.getElementById('nc-title')`);
+        await step("the focus did not go back to the title field", `document.activeElement && document.activeElement.id === 'nc-title'`);
+        if (edits() !== before) throw new Error(`Esc in the confirmation sent ${edits() - before} name edit(s)`);
+        await win.js(`ncCancelEdit(); return true;`);
+        await win.js(confirm);
+      },
+      assert: both(holds(`MODALS.length === 2 && !!NC && document.activeElement.hasAttribute('data-close')`, "the confirmation is not open over Check names")),
+      leave: reset },
+    // Show full names while names are typed in the edit form, by the keyboard: open and closed again, both typed
+    // values and the title's caret stay, the focus stays on the button; a redraw of the form keeps them too.
+    // The picture: the form with the typed names, the names shown whole
+    { id: "DLG-03f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["openCheckNames"],
+      async enter(win) {
+        const step = async (what, expr) => { if (!(await win.js(`return !!(${expr})`))) throw new Error(what); };
+        const KEPT = `document.getElementById('nc-artist').value === 'Typed Artist' && document.getElementById('nc-title').value === 'Typed Title (Own Edit)'
+          && document.getElementById('nc-title').selectionStart === 5 && document.getElementById('nc-title').selectionEnd === 5`;
+        await win.js(`go('have'); const T = __pls.names(DATA.tracks, (r) => r.have && r.file, 4);
+          T[0] = { ...T[0], sc_title: T[0].sc_title + ' (' + 'Extended Club Mix With A Very Long Name '.repeat(4).trim() + ')' };
+          __pls.put(T); openCheckNames('check', T[0].id); ncEdit(); return true;`);
+        await win.js(`const a = document.getElementById('nc-artist'), ti = document.getElementById('nc-title');
+          a.value = 'Typed Artist'; ti.value = 'Typed Title (Own Edit)'; ti.setSelectionRange(5, 5);
+          document.getElementById('nc-full').focus(); return true;`);
+        await step("Show full names is not there in the edit form", `document.activeElement && document.activeElement.id === 'nc-full'`);
+        await win.press("Enter");
+        await step("Enter did not show the names whole", `NC.full && document.querySelector('.dialog .dlg-body').classList.contains('nc-full')`);
+        await step("showing the names whole lost the typed values or the caret", KEPT);
+        await step("the focus left Show full names", `document.activeElement.id === 'nc-full' && document.activeElement.getAttribute('aria-expanded') === 'true'`);
+        await win.press("Enter");
+        await step("cutting the names again lost the typed values or the caret", `!NC.full && ${KEPT}`);
+        await step("the focus left Collapse names", `document.activeElement.id === 'nc-full' && document.activeElement.getAttribute('aria-expanded') === 'false'`);
+        await win.js(`document.getElementById('nc-title').focus(); document.getElementById('nc-title').setSelectionRange(5, 5); ncRender(); return true;`);
+        await step("a redraw of the form lost the typed values, the caret or the focus", `${KEPT} && document.activeElement.id === 'nc-title'`);
+        await win.js(`document.getElementById('nc-full').focus(); return true;`);
+        await win.press("Enter");
+      },
+      assert: both(shows(".dialog .nc-full .nc-edit #nc-title"), key(".dialog #nc-full", "names.collapse"),
+        holds(`document.getElementById('nc-artist').value === 'Typed Artist' && document.getElementById('nc-title').value === 'Typed Title (Own Edit)'`, "the typed names are gone")),
+      leave: reset },
 
     // ---- Check file ----
     { id: "DLG-04a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
@@ -371,6 +473,17 @@ module.exports = {
       // only names chosen earlier: nothing to decide, no radios
       assert: both(key(".dialog h3", "tags.replaceAsk.handTitle"), shows(".dialog .tr-list .tr-row"),
         async (win) => (await win.js(`return !document.querySelector('.dialog .tr-choice')`)) || "the names chosen earlier ask for a choice"),
+      leave: reset },
+    // files right in a root: the folder line keeps the root whole ("/", "D:\"), also when nothing is cut and the
+    // whole value has no button; a file in a folder of the root shows that folder as before
+    { id: "DLG-05g", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["tagReplaceAsk"],
+      async enter(win) {
+        await win.js(`go('have'); const keys = ['/mix.wav', 'D:\\\\mix.wav', 'D:\\\\Sets\\\\mix.wav', 'mix.wav'];
+          const list = keys.map((key, i) => ({ key, file_artist: 'Artist ' + i + ' (file)', file_title: 'Title ' + i + ' [tags]', artist: 'Artist ' + i, title: 'Title ' + i, sig: 'r' + i, hand: false }));
+          tagReplaceAsk(list); return true;`);
+      },
+      assert: holds(`(() => { const dirs = [...document.querySelectorAll('.dialog .fp')].map((b) => { const d = b.querySelector('.fp-dir'); return d ? d.textContent : null; });
+        return JSON.stringify(dirs) === JSON.stringify(['/', 'D:\\\\', 'D:\\\\Sets', null]); })()`, "a file in a root does not show its root whole"),
       leave: reset },
     { id: "DLG-05c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["artAsk"],
       async enter(win) {

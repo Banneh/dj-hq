@@ -6,7 +6,7 @@
  * folders; it never changes), put in place from fixtures/syn/support.js; everything else goes to the
  * run's own server on the sandbox. Ids are SYN- plus the picture's name of the earlier sync screenshots. */
 "use strict";
-const { until, onPage } = require("../scenario-lib");
+const { until, onPage, tabAroundSummary } = require("../scenario-lib");
 const { fixture, setupDocument, scrollTo, dialogEnd, check, has, both, leave } = require("../fixtures/syn/support");
 
 const BASE = ["core", "min"];
@@ -248,6 +248,12 @@ module.exports = {
         await win.idle(); await dialogEnd(win);
       },
       assert: joinStep("what", check(`SYNC.wiz.priv === 'declined' && SYNC.wiz.bulk === 'ask'`, "the choices are not made")) }),
+    // Other local data from the keyboard: Tab and Shift+Tab around its summary, closed and open, each step checked
+    // on its own (scenario-lib tabAroundSummary); the picture: open, the focus on its summary
+    state("SYN-join-3-what-keys", "part", { crop: DIALOG,
+      async enter(win) { await joinToWhat(win); await tabAroundSummary(win, ".dialog .sync-local-more"); },
+      assert: joinStep("what", check(`document.querySelector('.dialog .sync-local-more').open && document.activeElement === document.querySelector('.dialog .sync-local-more > summary')`,
+        "Other local data is not open with the focus on its summary")) }),
     state("SYN-join-4-offline", "part", { crop: DIALOG, enter: joinToOffline, assert: joinStep("offline", has(".sync-keep")) }),
     state("SYN-join-5-done", "part", { crop: DIALOG,
       async enter(win) { await joinToOffline(win); await win.js(`syncWizApply(); return true;`); await win.waitFor("!!(SYNC.wiz && SYNC.wiz.step === 'done')"); await win.idle(); },
@@ -259,6 +265,11 @@ module.exports = {
     state("SYN-review-picked", "part", { crop: DIALOG,
       async enter(win) { await openReview(win); await win.js(`syncRevPick(0, 'remote'); syncRevPick(2, 'local'); return true;`); await win.idle(); await dialogEnd(win); },
       assert: check(`SYNC.rev && Object.keys(SYNC.rev.picks).length === 2`, "two choices were not made") }),
+    // the same keys around the choice for every difference (.sync-cf-bulk); nothing is chosen by them
+    state("SYN-review-keys", "part", { crop: DIALOG,
+      async enter(win) { await openReview(win); await tabAroundSummary(win, ".dialog .sync-cf-bulk"); },
+      assert: both(check(`document.querySelector('.dialog .sync-cf-bulk').open && document.activeElement === document.querySelector('.dialog .sync-cf-bulk > summary')`,
+        "the choice for every difference is not open with the focus on its summary"), check(`SYNC.rev && !Object.keys(SYNC.rev.picks).length`, "a key chose a value")) }),
     state("SYN-stop", "part", { crop: DIALOG, focus: true, covers: ["syncStop#dialog"], enter: openStop,
       assert: both(has(DIALOG, "sync.stop.title"), check(`document.querySelector('.dialog input[name=sync-stop]:checked').value === 'none'`, "the first choice is not on")) }),
     state("SYN-stop-all", "part", { crop: DIALOG,

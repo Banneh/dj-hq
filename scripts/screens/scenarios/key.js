@@ -158,7 +158,11 @@ module.exports = {
     // ---- what opens from the deck and the save bar (KEY-07) ----
     { ...base, id: "KEY-07a", kind: "menu", layers: [...FILES, "focus"], covers: ["kpViewMenu#showMenu"],
       routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(click("#kp-view"))),
-      assert: both(L.holds("!!document.querySelector('.menu') && document.querySelectorAll('.menu .menu-item').length >= 6"), L.holds("[...document.querySelectorAll('.menu .menu-label')].some(e => e.textContent === t('keys.wstyle.label'))")) },
+      assert: both(L.holds("!!document.querySelector('.menu') && document.querySelectorAll('.menu .menu-item').length >= 6"), L.holds("[...document.querySelectorAll('.menu .menu-label')].some(e => e.textContent === t('keys.wstyle.label'))"),
+        // the looks are choices of a set (radios); the cues on the piano are an option of their own (a checkbox)
+        L.holds("document.querySelectorAll('.menu [role=menuitemradio]').length === 5 && document.querySelectorAll('.menu [role=menuitemcheckbox]').length === 1"
+          + " && document.querySelector('.menu [role=menuitemcheckbox]').getAttribute('aria-checked') === String(!!kpKeyCues())",
+          "the cues on the piano are not the menu's one checkbox, or the looks are not its five radios")) },
     { ...base, id: "KEY-07b", kind: "popover", layers: FILES, covers: ["kpHelp"],
       routes: L.routes(), enter: opens({ file: "same" }, (win) => win.js(click("button[onclick^='kpHelp']"))),
       assert: both(popover("kp-helppop"), L.hasKey(".kp-help-h", "keys.helpTitle")) },

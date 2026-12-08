@@ -365,8 +365,10 @@ b, strong { font-weight: 600; }
 }
 /* the label wraps whole; the icon and the LED keep their width */
 .menu-item > .mi-tx { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
-/* the 2 px ring with its 2 px gap stays inside the list's padding, also on the first and the last item */
-.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the 2 px ring with its 2 px gap stays inside the list's padding, also on the first and the last item. Its colour
+   is --accent-text: 3:1 or more against both colours it touches (the item's --surface-2, the menu's --surface) in
+   every palette and mode, where --accent falls under 3:1 in the light ones (test: npm run test:screens) */
+.menu-item:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .menu-item .ic { color: var(--text-3); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); }
 .menu-item:hover .ic { color: var(--text-2); }

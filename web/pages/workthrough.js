@@ -14,7 +14,8 @@ function openWorkThrough() {
   modal((dlg, done) => {
     WT = { ids: rows.map(r => r.id), i: 0, dlg, done, timer: null, found: null, moved: 0, opened: false, busy: false };
     WT.onKey = e => {
-      if (!WT || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+      // a dialog or a menu over this one has the keys (app.js layerOwns)
+      if (!WT || !layerOwns(dlg) || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
       const onControl = /^(BUTTON|A)$/.test((document.activeElement && document.activeElement.tagName) || '') && dlg.contains(document.activeElement);
       if (e.key === 'ArrowRight') { e.preventDefault(); wtNext(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); wtBack(); }

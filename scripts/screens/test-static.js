@@ -66,6 +66,12 @@ async function run({ ok, section, ...opts }) {
   ok(cmp.countChanged(px(10, 10, 10, 255, 200, 200, 200, 255), px(10, 10, 14, 255, 0, 200, 200, 255)) === 2, "3 levels or more is a changed pixel, each counted once");
   console.log(`  rounding allowed: ${cmp.ROUNDING} levels per channel`);
 
+  section("focus ring of a menu item: 3:1 against both colours it touches, every palette and mode");
+  for (const r of menuRingContrast(require("fs").readFileSync(require("path").join(ROOT, "web", "app.css"), "utf8"))) {
+    ok(r.ratio >= 3, `${r.palette} ${r.mode}: the ring (${r.ring}) against ${r.against} is ${r.ratio.toFixed(2)}:1, under 3:1`);
+    if (r.against === "the item (" + r.itemBg + ")") console.log(`  ${r.palette} ${r.mode}: ${r.ring} ${r.ratio.toFixed(2)}:1 on the item`);
+  }
+
   section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
   const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
@@ -83,4 +89,50 @@ async function run({ ok, section, ...opts }) {
   if (c.gaps.length) console.log(`  gaps (${c.gaps.length}): ${c.gaps.slice(0, 12).join(", ")}${c.gaps.length > 12 ? ", …" : ""}`);
 }
 
-module.exports = { run };
+/** The contrast of a menu item's focus ring with each colour it touches, computed from web/app.css: the ring's
+ *  colour token (.menu-item:focus-visible), the focused item's background (inside the ring), the danger item's
+ *  hover background laid over the menu (an item can have the pointer and the focus at once) and the menu's own
+ *  background (outside it), in each [data-palette][data-mode] block. WCAG 2 relative luminance; a translucent
+ *  token is laid over the colour under it first. One row per palette, mode and neighbour */
+function menuRingContrast(css) {
+  const rule = (sel) => {
+    const i = css.indexOf(sel + " {");
+    if (i < 0) throw new Error(`web/app.css has no rule "${sel}"`);
+    return css.slice(i, css.indexOf("}", i));
+  };
+  const varOf = (sel, prop) => {
+    const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:[^;]*?var\\((--[\\w-]+)\\)`).exec(rule(sel));
+    if (!m) throw new Error(`"${sel}" sets no ${prop} from a token`);
+    return m[1];
+  };
+  const ring = varOf(".menu-item:focus-visible", "outline");
+  const itemBg = varOf(".menu-item:hover, .menu-item:focus-visible", "background");
+  const dangerBg = varOf(".menu-item.danger:hover", "background");
+  const menuBg = varOf(".menu", "background");
+  const rgba = (s) => {
+    let m = /^#([0-9a-f]{6})$/i.exec(s);
+    if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)).concat(1);
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(s);
+    if (m) return [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]];
+    throw new Error("not a colour: " + s);
+  };
+  const over = (top, under) => top.slice(0, 3).map((c, i) => c * top[3] + under[i] * (1 - top[3])).concat(1);
+  const lum = (c) => { const l = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const rows = [];
+  const re = /\[data-palette="([\w-]+)"\]\[data-mode="(\w+)"\]\s*\{([^}]*)\}/g;
+  for (let m; (m = re.exec(css));) {
+    const tok = {};
+    for (const d of m[3].split(";")) { const k = d.indexOf(":"); if (k > 0) tok[d.slice(0, k).trim()] = d.slice(k + 1).trim(); }
+    const get = (name) => { if (!tok[name]) throw new Error(`${m[1]} ${m[2]} has no ${name}`); return rgba(tok[name]); };
+    const menu = get(menuBg), ringC = over(get(ring), menu);
+    const item = over(get(itemBg), menu), danger = over(get(dangerBg), menu);
+    for (const [against, c] of [["the item (" + itemBg + ")", item], ["the danger item with the pointer (" + dangerBg + ")", danger], ["the menu (" + menuBg + ")", menu]])
+      rows.push({ palette: m[1], mode: m[2], ring, itemBg, against, ratio: ratio(ringC, c) });
+  }
+  if (rows.length < 6 * 3) throw new Error(`web/app.css: ${rows.length / 3} palette blocks, not 6`);
+  return rows;
+}
+
+module.exports = { run, menuRingContrast };
