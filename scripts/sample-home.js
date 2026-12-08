@@ -1,5 +1,5 @@
 /* The throw-away home the screenshot scripts run the app in (screenshots.js for the README,
- * review-screens.js for a design review): a sample library with real audio files, a Downloads
+ * the screens tool's `typical` profile is the same data): a sample library with real audio files, a Downloads
  * folder and the app's data folder, with made-up artists and tracks (the same cast as the guided
  * tour's sample data). Requiring it builds the folders and points HOME at them; cleanup() removes
  * them again. Nothing of yours is touched. The cast, its files and its data are the `typical`

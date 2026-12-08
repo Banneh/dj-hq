@@ -20,8 +20,8 @@ sync-base/
 sync-conflicts/
 state.json.README.txt
 
-# local scratch: screenshots from scripts/review-screens.js, agent settings, an addon built from source
-review-screens/
+# local scratch: screenshots from scripts/screens-sync-e2e.js, agent settings, an addon built from source
+sync-e2e-screens/
 .claude/
 addons-dev/
 tmp/

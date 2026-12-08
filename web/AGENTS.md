@@ -34,6 +34,9 @@ markup uses inline `onclick` handlers. The repo rules in `../AGENTS.md` apply; t
 4. A `NAV` entry in `web/app.js` with the label `app.nav.<id>` in `lang/*/app.js`.
 5. Optionally a Guide entry (`web/guide.js`, `lang/*/guide.js`).
 6. Update `docs/arch/web.md` and run `npm run docs:gen` in the same commit.
+7. A new page, dialog, menu or branch of one needs a state of the screens tool
+   (`scripts/screens/scenarios/`, [runbook](../docs/runbooks/headless-testing.md#the-screens-tool-npm-run-screensux)):
+   `npm run test:screens` fails on one that no state, sheet or exclusion names.
 
 ## Adding an endpoint the page calls
 

@@ -15,8 +15,8 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-/** the scenarios unit turns this on once every state is written */
-const FATAL_GAPS = false;
+/** on: an unnamed page, opener, branch or entry point fails npm run test:screens */
+const FATAL_GAPS = true;
 const PRIMITIVES = ["dialog", "modal", "uiConfirm", "showMenu", "showPopover"];
 
 /** branches inside one call, added by hand: [item, condition] */

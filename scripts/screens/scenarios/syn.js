@@ -4,7 +4,7 @@
  *
  * The sync routes are answered inside the page by scripts/lib/sync-mock.js (made-up computers and
  * folders; it never changes), put in place from fixtures/syn/support.js; everything else goes to the
- * run's own server on the sandbox. Ids are SYN- plus the picture's name in scripts/screens-sync.js. */
+ * run's own server on the sandbox. Ids are SYN- plus the picture's name of the earlier sync screenshots. */
 "use strict";
 const { until, onPage } = require("../scenario-lib");
 const { fixture, setupDocument, scrollTo, dialogEnd, check, has, both, leave } = require("../fixtures/syn/support");

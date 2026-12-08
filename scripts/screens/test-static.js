@@ -5,7 +5,7 @@ const reachMod = require("./reach");
 const plan = require("./plan");
 const scanMod = require("./scan");
 
-async function run({ ok, section }) {
+async function run({ ok, section, ...opts }) {
   section("strings: three classes partition every key of each language");
   const r = reachMod.classify();
   for (const lang of reachMod.LANGS) {
@@ -42,6 +42,23 @@ async function run({ ok, section }) {
   const sizes = plan.CI_SHARDS.map((_, i) => plan.planFrames(groups, plan.selection({ "ci-shard": String(i + 1) })).length);
   console.log(`  ${plan.CI_SHARDS.length} shards, core frames ${sizes.join(" / ")} (all of core: ${plan.planFrames(groups, { layer: ["core"] }).length})`);
 
+  section("retired names: the screenshot scripts the tool replaced");
+  // built from parts, so that this file does not hold them; every tracked file of the commit is read
+  const SCREENS = "screens", REVIEW = "review";
+  const retired = [new RegExp(REVIEW + "-" + SCREENS), new RegExp(SCREENS + "-sync\\.js"), new RegExp(SCREENS + ":" + REVIEW), new RegExp(SCREENS + ":sync(?!-)")];
+  const ROOT = require("path").resolve(__dirname, "..", "..");
+  const tracked = (opts && opts.tracked) || [];
+  const hits = [];
+  for (const f of tracked) {
+    let text;
+    try { text = require("fs").readFileSync(require("path").join(ROOT, f), "utf8"); } catch { continue; }
+    if (text.includes("\0")) continue;
+    for (const re of retired) if (re.test(text)) hits.push(f + " (" + re.source + ")");
+  }
+  ok(tracked.length > 0, "the tracked files of the commit were listed");
+  ok(hits.length === 0, "a tracked file names a retired script: " + hits.slice(0, 10).join(", "));
+  console.log(`  retired names: ${hits.length} hits (${tracked.length} tracked files read)`);
+
   section("comparison: raster rounding is not a change");
   const cmp = require("./compare");
   const px = (...v) => Buffer.from(v);
@@ -62,6 +79,7 @@ async function run({ ok, section }) {
   ok(news && news.wrapper && news.callers.includes("openNews") && news.callers.includes("maybeShowNews"), "newsDialog is a wrapper with the entry points openNews and maybeShowNews");
   ok(c.unmarked.length === 0, "every opener with parameters and two or more callers is marked wrapper or not: " + c.unmarked.join(", "));
   ok(!c.fatal, "the scan's gaps are fatal now: " + c.gaps.slice(0, 10).join(", "));
+  console.log(`  unnamed: ${c.gaps.length}`);
   if (c.gaps.length) console.log(`  gaps (${c.gaps.length}): ${c.gaps.slice(0, 12).join(", ")}${c.gaps.length > 12 ? ", …" : ""}`);
 }
 

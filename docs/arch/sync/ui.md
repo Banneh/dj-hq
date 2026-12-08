@@ -23,7 +23,7 @@ server; strings, tests and screenshots; known limits.
 | `web/lang/{en,pl}/prepare.js` | `prepare.cloudOnly`. |
 | `scripts/lib/sync-mock.js` | The routes as fixtures: off, join, off-private, race, synced, alone, syncing, conflicts, locked, dormant, unsynced, new-computer, private-unset, waiting, not-downloaded, paused, read-only, error. |
 | `scripts/test-sync-ui.js` | `npm run test:sync-ui`. |
-| `scripts/screens-sync.js` | `npm run screens:sync`. |
+| `scripts/screens-sync-e2e.js` | `npm run screens:sync-e2e`: the sync screens against two real engines. |
 
 ### Hooks into existing files
 
@@ -196,7 +196,7 @@ How `api()` reads them:
   - the engine's additions: a check's sync folder and `not_cloud`, a drive with a setup, a record deleted on one side, a sync that waits.
 
   It uses no server, no data folder and no music file.
-- `npm run screens:sync` (`DJHQ_SCREENS_LANG=pl` for Polish) runs a hidden Electron window over the server, on the throwaway home from `scripts/sample-home.js`, with the mock answering the sync routes. It writes `review-screens/sync-<lang>/{light,dark}/NN-name.png`, 52 pictures per theme. That folder is git-ignored.
+- The sync screens are states of group `syn` of the screens tool (`scripts/screens/scenarios/syn.js`, `npm run screens:ux -- --group syn`), with the mock answering the sync routes inside the page; `npm run screens:sync-e2e` takes them from two real engines into the git-ignored `sync-e2e-screens/`.
 
 ## Known limits
 

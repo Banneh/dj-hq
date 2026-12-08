@@ -9,7 +9,7 @@
  * proposed by its place in the drive, a crate by its name, a file to confirm), the Collection with
  * a file only in the cloud, a difference asked about (note + dialog), another computer at work in a
  * folder (note + a refused delete), a music conflict copy, Stop syncing.
- * Writes review-screens/sync-e2e/<lang>-<theme>/NN-name.png (git-ignored); a picture of one part
+ * Writes sync-e2e-screens/<lang>-<theme>/NN-name.png (git-ignored); a picture of one part
  * (a dialog, a card, the notes) is cut to that part. Only temp folders and synthetic WAVs; nothing
  * of yours is read. */
 const { app, BrowserWindow } = require("electron");
@@ -22,7 +22,7 @@ app.commandLine.appendSwitch("force-device-scale-factor", String(SCALE));
 const { createWorld, wav, waitFor, same, sleep, WIN } = require("./lib/sync-world");
 const ROOT = path.resolve(__dirname, "..");
 const VERSION = require("../package.json").version;
-const OUT = path.join(ROOT, "review-screens", "sync-e2e");
+const OUT = path.join(ROOT, "sync-e2e-screens");
 const VARIANTS = [["en", "light"], ["en", "dark"], ["pl", "light"], ["pl", "dark"]];
 
 let world = null, ended = false;

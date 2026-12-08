@@ -45,8 +45,8 @@ For screenshot scripts and UI checks an agent runs Electron without a window in 
 - Each run gets its own sandbox under `/Users/Shared` (data folder, music, downloads).
 - At most ~8 such runs on the machine at once: take a slot with an `mkdir` lock (one folder per slot) and
   keep a watchdog that kills a run that hangs.
-- `npm run screens` and `npm run screens:review` use the fixed `/Users/Shared/{Music,Downloads,Library}`
-  (`scripts/sample-home.js`): run them one at a time.
+- `npm run screens` uses the fixed `/Users/Shared/{Music,Downloads,Library}` (`scripts/sample-home.js`):
+  one run at a time.
 
 ## The screens tool (`npm run screens:ux`)
 

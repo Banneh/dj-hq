@@ -1,6 +1,7 @@
 /* A stand-in for DJ HQ's cloud-folder sync routes (the HTTP contract, docs/arch/sync/api.md on the
  * engine branch; the UI's view of it: docs/arch/sync/ui.md), for the UI's own checks only:
- * scripts/test-sync-ui.js (node) and scripts/screens-sync.js (in the page, as a fetch layer).
+ * scripts/test-sync-ui.js (node) and the screens tool's group syn (in the page, as a fetch layer,
+ * scripts/screens/fixtures/syn/support.js).
  *
  * A named fixture puts it in a state (off, synced, conflicts, locked, dormant, …); every route then
  * answers the way the contract says, from made-up computers, folders and files, and changes its

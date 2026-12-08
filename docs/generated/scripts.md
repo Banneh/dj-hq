@@ -25,9 +25,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows 
 | `npm run test:screens-ui` | `npm run build && node scripts/test-screens-ui.js` | yes | the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity |
 | `npm run dist` | `npm run build && electron-builder` |  | build, then local installers with electron-builder into `release/` |
 | `npm run screens` | `npm run build && electron scripts/screenshots.js` |  | README screenshots from the synthetic home (`scripts/sample-home.js`) |
-| `npm run screens:review` | `npm run build && electron scripts/review-screens.js` |  | every screen at several window sizes, for a design review → `review-screens/` (git-ignored) |
-| `npm run screens:sync` | `npm run build && electron scripts/screens-sync.js` |  | sync UI screenshots against the mock routes, en/pl × light/dark → `review-screens/` |
-| `npm run screens:sync-e2e` | `npm run build && electron scripts/screens-sync-e2e.js` |  | sync UI screenshots from two real engines (the test:sync-e2e world) → `review-screens/` |
+| `npm run screens:sync-e2e` | `npm run build && electron scripts/screens-sync-e2e.js` |  | sync UI screenshots from two real engines (the test:sync-e2e world) → `sync-e2e-screens/` (git-ignored) |
 | `npm run screens:ux` | `npm run build && electron scripts/screens/run.js` | yes | every state of the UI on synthetic data in a sandbox with no network → a run folder under `--out` (outside the repo); runbook: `docs/runbooks/headless-testing.md` |
 | `npm run docs:gen` | `node scripts/gen-docs.js` |  | regenerates `docs/generated/` (this script) |
 | `npm run docs:check` | `node scripts/check-docs.js && node scripts/gen-docs.js --check && node scripts/check-lockfile.js` | yes | `scripts/check-docs.js` (paths, symbols, scripts, links in the docs) + `gen-docs.js --check` + `scripts/check-lockfile.js` (each lockfile entry's version matches its tarball) |

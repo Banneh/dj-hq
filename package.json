@@ -36,8 +36,6 @@
     "test:screens-ui": "npm run build && node scripts/test-screens-ui.js",
     "dist": "npm run build && electron-builder",
     "screens": "npm run build && electron scripts/screenshots.js",
-    "screens:review": "npm run build && electron scripts/review-screens.js",
-    "screens:sync": "npm run build && electron scripts/screens-sync.js",
     "screens:sync-e2e": "npm run build && electron scripts/screens-sync-e2e.js",
     "screens:ux": "npm run build && electron scripts/screens/run.js",
     "docs:gen": "node scripts/gen-docs.js",

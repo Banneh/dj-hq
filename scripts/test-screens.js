@@ -330,6 +330,8 @@ function testRoutes() {
 }
 
 async function main() {
+  // the tracked files of the checkout (the retired-names check), listed before the guards refuse child processes
+  const tracked = cp.execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const only = process.argv.includes("--quick") ? ["typical"] : null;
   const extra = [];
   try {
@@ -346,7 +348,7 @@ async function main() {
     await testGuards(sb);
     testMachineAndSlots(sb);
     const more = path.join(__dirname, "screens", "test-static.js");
-    if (fs.existsSync(more)) await require(more).run({ ok, section });
+    if (fs.existsSync(more)) await require(more).run({ ok, section, tracked });
   } catch (e) {
     failures++;
     console.error(e && e.stack || e);
