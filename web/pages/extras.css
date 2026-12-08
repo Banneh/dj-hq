@@ -13,7 +13,7 @@
 
 /* line 1: title, EDITED, check name; line 2: artist · file name (folder only when "In" is All) */
 .ex-row .t-meta { gap: 3px; }
-.co-edited { flex: none; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--surface-3); color: var(--text-2);
+.co-edited { flex: none; height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2);
   font-family: var(--mono); font-size: var(--fs-meta); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; line-height: 16px; }
 .co-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* as in the track lists (app.css): the artist whole up to half the line; the file name gives way, its folder first (.fn-line) */
@@ -31,11 +31,11 @@
 .co-pls { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
 .co-pls .btn { width: 100%; }
 .co-pl { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; margin-left: -8px;
-  border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: var(--fs-control); font-weight: 500; cursor: pointer; }
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: var(--fs-control); font-weight: 500; cursor: pointer; }
 .co-pl:hover { background: var(--surface-2); }
 .co-pl .dot, .co-pl-item .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--green); }
 .co-pl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.co-pl .n { flex: none; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--text-2);
+.co-pl .n { flex: none; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2);
   font-family: var(--mono); font-size: var(--fs-meta); font-weight: 600; line-height: 18px; }
 .co-pl-item { height: 30px; }
 .co-pl-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -45,18 +45,18 @@
 /* the filters: the state rail (always four) and "In" */
 .co-rail { flex-wrap: nowrap; }
 .co-rail .chip:disabled { opacity: .4; pointer-events: none; }
-.co-in { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px 0 10px; border-radius: 10px; border: 1px solid var(--line-2);
+.co-in { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2);
   background: var(--surface-2); color: var(--text); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; cursor: pointer; }
 button.co-in:hover { background: var(--surface); }
 .co-in .lbl { color: var(--text-3); font-weight: 500; }
 .co-in .ic { width: 13px; height: 13px; color: var(--text-3); }
 .co-in.on { padding: 0; gap: 0; border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); cursor: default; }
 .co-in.on > button { display: inline-flex; align-items: center; gap: 7px; height: 30px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.co-in.on > button:first-child { padding: 0 6px 0 10px; border-radius: 9px 0 0 9px; max-width: 240px; }
+.co-in.on > button:first-child { padding: 0 6px 0 10px; border-radius: var(--r-sm) 0 0 var(--r-sm); max-width: 240px; }
 .co-in.on .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .co-in.on .n { font-family: var(--mono); font-size: var(--fs-meta); }
 .co-in.on .ic { color: inherit; }
-.co-in.on .x { width: 26px; justify-content: center; border-left: 1px solid var(--accent-soft-2); border-radius: 0 9px 9px 0; }
+.co-in.on .x { width: 26px; justify-content: center; border-left: 1px solid var(--accent-soft-2); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .co-in.on > button:hover { background: var(--accent-soft-2); }
 .co-inpop { width: 340px; }
 .co-find { position: relative; display: flex; width: 100%; margin-bottom: 4px; }

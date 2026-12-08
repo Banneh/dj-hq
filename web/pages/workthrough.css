@@ -2,12 +2,12 @@
 .wt-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wt-nav { flex-shrink: 0; width: 24px; height: 24px; margin: 0 -4px; }
 .wt-step { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); white-space: nowrap; }
-.wt-bar { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
-.wt-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s; }
+.wt-bar { flex: 1; height: 4px; border-radius: var(--r-sm); background: var(--surface-3); overflow: hidden; }
+.wt-bar i { display: block; height: 100%; border-radius: var(--r-sm); background: var(--accent); transition: width .25s; }
 
 .wt-card { display: flex; gap: 18px; align-items: flex-start; padding: 6px 0 2px; }
 .wt-art {
-  position: relative; width: 120px; height: 120px; flex-shrink: 0; border: 0; padding: 0; border-radius: 14px; overflow: hidden;
+  position: relative; width: 120px; height: 120px; flex-shrink: 0; border: 0; padding: 0; border-radius: var(--r-md); overflow: hidden;
   background: var(--surface-3); color: var(--text-3); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-1);
 }
 .wt-art img { width: 100%; height: 100%; object-fit: cover; display: block; }

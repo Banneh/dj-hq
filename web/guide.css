@@ -23,13 +23,13 @@ html.mac-inset .guide { padding-top: 0; }
 .guide-body h4 { margin: 22px 0 8px; font-size: var(--fs-meta); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
 .g-item { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
 .g-item:first-of-type, h4 + .g-item { border-top: 0; padding-top: 2px; }
-.g-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); color: var(--accent-text); flex-shrink: 0; margin-top: 1px; }
+.g-ic { width: 28px; height: 28px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--surface-2); color: var(--accent-text); flex-shrink: 0; margin-top: 1px; }
 .g-ic .ic { width: 15px; height: 15px; }
 .g-item > div { min-width: 0; font-size: var(--fs-control); line-height: 1.5; color: var(--text-2); }
 .g-item b { display: block; color: var(--text); font-weight: 600; margin-bottom: 1px; }
 .g-item span b, .g-tips b { display: inline; color: var(--text); font-weight: 600; margin: 0; }
 .g-tips { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-control); line-height: 1.5; color: var(--text-2); }
-.guide kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: 5px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); }
+.guide kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); }
 
 .guide-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface-2); }
 .guide-foot .btn-ghost { margin-left: auto; }

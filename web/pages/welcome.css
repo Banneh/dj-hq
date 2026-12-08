@@ -19,7 +19,7 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 
 .welcome .features { margin-top: 24px; gap: 14px; }
 .welcome .feat { gap: 4px; align-items: center; text-align: center; }
-.wl-feat-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); margin-bottom: 4px; }
+.wl-feat-ico { width: 30px; height: 30px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--accent-soft); margin-bottom: 4px; }
 .wl-more { margin-top: 14px; text-align: center; font-size: var(--fs-control); color: var(--text-2); }
 .wl-more + .wl-privacy { margin-top: 8px; }
 .wl-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 22px; font-size: var(--fs-meta); color: var(--text-3); }

@@ -1,7 +1,7 @@
 /* page-specific styles for pages/discover.js (tokens and components come from app.css) */
 
 /* the hover button next to a track title (titleLink in discover.js) */
-.t-title .tl { flex-shrink: 0; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; border-radius: 6px; display: grid; place-items: center; color: var(--text-3); opacity: 0; transition: opacity .12s, background .12s; }
+.t-title .tl { flex-shrink: 0; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--text-3); opacity: 0; transition: opacity .12s, background .12s; }
 .t-title .tl .ic { width: 13px; height: 13px; }
 .tr:hover .t-title .tl, .t-title .tl:focus-visible { opacity: 1; }
 .t-title .tl:hover { background: var(--surface-3); color: var(--text); }
@@ -14,13 +14,13 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .dc-nav { display: flex; align-items: center; gap: 2px; flex-shrink: 0; padding-right: 10px; border-right: 1px solid var(--line); }
 .dc-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
-.dc-art { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
+.dc-art { width: 38px; height: 38px; border-radius: var(--r-sm); object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
 .dc-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dc-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .dc-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dc-sub { display: flex; align-items: center; gap: 4px; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dc-sub .tag { margin-left: 2px; }
-.dc-keys kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: 5px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); margin: 0 1px; }
+.dc-keys kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); margin: 0 1px; }
 .dc-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 /* a track that is in: its state stands where Add stood, in a place as wide as Add was (an unseen copy of the
    button holds the width), at the end of it next to its ⋯. The bottom bar draws the same (dcActsHtml) */
@@ -34,10 +34,10 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 #dc-keys { margin-left: -4px; }
 .dc-bar:has(#dc-keys) { padding-right: 8px; }
 /* the key a button answers to, at its end like a count badge: from 1100 px up, as the file labels go full */
-.dc-acts .btn kbd { margin-left: 2px; padding: 2px 5px; border-radius: 5px; background: rgba(0,0,0,.16); color: var(--on-accent); font: 600 var(--fs-meta)/1 var(--mono); }
+.dc-acts .btn kbd { margin-left: 2px; padding: 2px 5px; border-radius: var(--r-sm); background: rgba(0,0,0,.16); color: var(--on-accent); font: 600 var(--fs-meta)/1 var(--mono); }
 @media (max-width: 1099px) { .dc-acts .btn kbd { display: none; } }
 /* Keys: a ? key cap in the quiet look of the bar's key line, at every width */
-.dc-acts #dc-keys kbd { display: inline-block; margin: 0; padding: 3px 6px; border-radius: 5px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); font: 600 var(--fs-meta)/1 var(--mono); }
+.dc-acts #dc-keys kbd { display: inline-block; margin: 0; padding: 3px 6px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); font: 600 var(--fs-meta)/1 var(--mono); }
 /* the Keys popover (dcKeysPop): one line per key */
 .dc-keylist { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; padding: 3px 9px 6px; font-size: var(--fs-control); color: var(--text-2); white-space: nowrap; }
 

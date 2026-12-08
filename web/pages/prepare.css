@@ -11,7 +11,7 @@
 /* the three job cards, one layout: icon and title · count · one sentence · buttons on the bottom edge */
 .pp-cards .card { display: flex; flex-direction: column; min-height: 0; padding: 16px 18px; }
 .pp-cards .card h3 { gap: 10px; }
-.pp-cards .card .pp-ico { width: 30px; height: 30px; border-radius: 8px; margin: 0; flex-shrink: 0; }
+.pp-cards .card .pp-ico { width: 30px; height: 30px; border-radius: var(--r-sm); margin: 0; flex-shrink: 0; }
 .pp-cards .card .pp-ico .ic { color: inherit; }
 .pp-cards .card p { margin-top: 0; text-wrap: pretty; }   /* no lone last word in the cards' sentences */
 .pp-cards .card .card-acts { margin-top: auto; padding-top: 14px; align-items: center; flex-wrap: nowrap; }
@@ -46,7 +46,7 @@
 .pp-table { margin-top: 0; }
 .pp-table .thead.pp-tr, .pp-table .tr.pp-tr { grid-template-columns: 40px minmax(0, 1fr) minmax(200px, auto) 48px; }
 .pp-fico {
-  width: 40px; height: 40px; border-radius: 7px; background: var(--surface-3); color: var(--text-3);
+  width: 40px; height: 40px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-3);
   display: grid; place-items: center; flex-shrink: 0;
 }
 .pp-issues { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-start; }

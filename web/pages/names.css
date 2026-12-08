@@ -24,7 +24,7 @@
 .dlg-body .tr-help b { color: var(--text); }
 .dlg-body .tr-all { margin-bottom: 10px; font-size: var(--fs-control); }
 .tr-list { display: flex; flex-direction: column; gap: 8px; }
-.tr-row { border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.tr-row { border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 8px 10px; min-width: 0; }
 .tr-file { display: flex; gap: 6px; align-items: center; font-size: var(--fs-meta); color: var(--text-3); min-width: 0; }
 .tr-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tr-file svg { width: 13px; height: 13px; flex-shrink: 0; }

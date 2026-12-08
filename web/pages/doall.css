@@ -75,7 +75,7 @@
 
 /* the setup wizard */
 .da-wz-strip { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
-.da-wz-chip { border: 0; background: var(--surface-2); color: var(--text-3); font: inherit; font-size: var(--fs-meta); padding: 3px 8px; border-radius: 999px; cursor: pointer; }
+.da-wz-chip { border: 0; background: var(--surface-2); color: var(--text-3); font: inherit; font-size: var(--fs-meta); padding: 3px 8px; border-radius: var(--r-sm); cursor: pointer; }
 .da-wz-chip:hover { color: var(--text); }
 .da-wz-chip.past { color: var(--text-2); }
 .da-wz-chip.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
