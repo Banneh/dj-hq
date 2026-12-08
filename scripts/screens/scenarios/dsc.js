@@ -53,6 +53,9 @@ const SC_ON = ["core", "min", "large"];
 /** Settings, the account card: scroll to its Sign out button and press it */
 async function signOutClick(win) {
   await win.js(`const b = document.querySelector('button[onclick="scSignOut()"]'); if (!b) throw new Error('no sign-out button'); b.scrollIntoView({ block: 'center' }); return true;`);
+  // the scroll event (Settings lights the section read and moves its index) arrives with the next frame:
+  // before the click, not at a moment that depends on how fast the sign-out answers
+  await win.idle();
   await win.js(clickJs('button[onclick="scSignOut()"]') + "; return true;");
 }
 

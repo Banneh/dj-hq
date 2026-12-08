@@ -168,6 +168,12 @@ const findWith = (candidates, more = {}) => (req) => ({ json: { q: req.body && r
 const UNMATCHED = "f.unmatched && !f.found && !f.no_sc";
 const IN_ACTIVE_UNTAGGED = "f.tagged === false && (f.in || []).some(u => u.lib === DATA.active)";
 const openFind = `openFind(COLL.files.findIndex(f => ${UNMATCHED})); return true;`;
+/** Find opened and its first search answered (the list shows results or says why not), in real time */
+async function found(win) {
+  await win.js(openFind);
+  await win.waitFor(".dialog .optlist .opt, .dialog .optlist .empty");
+  await win.idle();
+}
 
 module.exports = {
   contract: 1,
@@ -276,19 +282,19 @@ module.exports = {
     // ---- COL-08: Find
     { id: "COL-08a", kind: "dialog", profile: "typical", layers: [...OVER_LAYERS, "focus"], covers: ["openFind"],
       routes: { "POST /api/find": findWith(CANDIDATES) },
-      async enter(win) { await collection(win); await win.js(openFind); },
+      async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog", "Live Jam 03"), shows(".dialog .optlist .opt")), leave: reset },
     { id: "COL-08b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
       routes: { "POST /api/find": findWith([]) },
-      async enter(win) { await collection(win); await win.js(openFind); },
+      async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog .optlist .empty"), showsText(".dialog .optlist", "t('common.noResults')")), leave: reset },
     { id: "COL-08c", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
       routes: { "POST /api/find": () => ({ json: { error: "sc_unreachable" } }) },
-      async enter(win) { await collection(win); await win.js(openFind); },
+      async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog .optlist .empty"), showsText(".dialog .optlist", "th('tags.find.failed').replace(/<[^>]+>/g, '')")), leave: reset },
     { id: "COL-08d", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
       routes: { "POST /api/find": findWith(CANDIDATES_IN_PLAYLIST.slice(0, 1), { sc_searched: false }) },
-      async enter(win) { await collection(win); await win.js(openFind); },
+      async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog .optlist .opt"), shows(".dialog .ex-more [data-broad]"), showsText(".dialog .ex-more", "t('extras.find.playlistOnly')")), leave: reset },
     { id: "COL-08e", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
       routes: { "POST /api/find": findWith(CANDIDATES) },
