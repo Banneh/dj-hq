@@ -60,7 +60,7 @@ function dcActsHtml(n, compact) {
   // window). Its face is a ? key cap, so it does not look like the page's Guide button (?) beside it
   const keys = compact ? '' : `<button class="btn btn-ghost btn-sm btn-icon" id="dc-keys" onclick="dcKeysPop(this, event)" aria-haspopup="dialog" aria-label="${esc(t('discover.bar.keysTitle'))}" title="${esc(t('discover.bar.keysTitle'))}"><kbd aria-hidden="true">?</kbd></button>`;
   if (!n) return (!SC.signed_in && !compact ? dcSignin() : '') + keys;
-  const related = compact ? '' : `<button class="btn btn-sm" onclick="scPost('nav',{url:scRelated('${esc(n.url)}')})" title="${esc(t('discover.bar.relatedHint'))}">${icon('sparkles')}${esc(t('discover.bar.related'))}</button>`;
+  const related = compact ? '' : `<button class="btn btn-sm" onclick="scPost('nav',{url:scRelated('${esc(n.url)}')})" title="${esc(t('discover.bar.relatedHint'))}">${icon('listMusic')}${esc(t('discover.bar.related'))}</button>`;
   // the heart: like / unlike the playing track (not for a Likes library, where Add is the like)
   const heart = SC.signed_in && tr && !likes
     ? `<button class="btn btn-sm btn-icon dc-heart${n.liked ? ' on' : ''}" ${DC.busy ? 'disabled' : ''} onclick="this.blur();dcLike('${esc(n.url)}',${n.liked ? 'false' : 'true'})" title="${esc(t(n.liked ? 'discover.bar.likedHint' : 'discover.bar.likeHint'))}" aria-label="${esc(t(n.liked ? 'discover.bar.unlike' : 'discover.bar.like'))}" aria-keyshortcuts="${esc(kbText('dc.like'))}">${icon('heart')}</button>`
@@ -554,7 +554,7 @@ function dcGuideItem(ico, nameKey, textKey) {
   return it;
 }
 if (typeof GUIDES !== 'undefined') {
-  GUIDES.discover = dcGuide('discover', 'cloud', [['play', 'plus', 'heart', 'sparkles', 'arrowLeft'], 3, 3, 3]);
+  GUIDES.discover = dcGuide('discover', 'cloud', [['play', 'plus', 'heart', 'listMusic', 'arrowLeft'], 3, 3, 3]);
   GUIDES.likes = dcGuide('likes', 'heart', [['download', 'checkCircle', 'listMusic'], 2]);
   // the artwork item of All tracks and a tip on Missing say what a cover does in the desktop app
   const s0 = GUIDES.all && GUIDES.all.sections && GUIDES.all.sections[0];

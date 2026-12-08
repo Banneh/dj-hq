@@ -27,7 +27,7 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 
 /* "no playlist data yet" (inside the page body) */
 .wl-nodata { max-width: 620px; margin: 24px auto 0; }
-.wl-nodata .empty { padding: 36px 20px 20px; }
+.wl-nodata .empty { padding: var(--sp-5) 0 var(--sp-4); }
 .wl-nodata .empty p { max-width: 460px; }
 .wl-hints { display: flex; flex-direction: column; gap: var(--sp-2); margin: 10px auto 0; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
 .wl-hint { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
@@ -36,7 +36,7 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 .wl-path { font-family: var(--mono); font-size: var(--fs-meta); color: var(--text-2); }
 
 /* load error (inside the welcome container) */
-.wl-error .empty { padding: 20px 8px 10px; }
+.wl-error .empty { padding: var(--sp-4) 0 var(--sp-2); }
 .wl-errmsg { font-family: var(--mono); font-size: var(--fs-meta); color: var(--text-2); word-break: break-word; }
 .wl-error .note { margin-top: 10px; }
 

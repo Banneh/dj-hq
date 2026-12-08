@@ -1,14 +1,24 @@
 /* page-specific styles for pages/settings.js (tokens and components come from app.css) */
 
-.st-list { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 900px; }
+.st-list { display: flex; flex-direction: column; gap: var(--sp-5); max-width: 900px; }
 
-/* card: icon · heading · text · controls */
-.st-card { display: flex; align-items: flex-start; gap: var(--sp-4); }
-.st-card .card-icon { margin-bottom: 0; flex-shrink: 0; }
-.st-body { flex: 1; min-width: 0; }
-.st-body p { margin-top: 3px; max-width: 640px; }
+/* a setting, a row of its group's form: name · what it does, right under it · controls, all on one
+   left edge. A card drawn elsewhere (an extension's) with an icon tile shows no tile either */
+.st-card { display: block; }
+.st-card .card-icon { display: none; }
+.st-body { min-width: 0; }
+.st-card .st-body > :is(h4, h3), .st-card .st-body > .sync-head > h4 { display: block; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; color: var(--text); }
+.st-body p { margin-top: var(--sp-1); max-width: 640px; }
 .st-name { font-weight: 700; margin-left: 2px; }
-.st-controls { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.st-controls { margin-top: var(--sp-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* a setting's save line (stSavePaint): Saving…, Saved, or the error and Try again */
+.st-save { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.st-save .ic { flex: none; }
+.st-save-saved { color: var(--green); }
+.st-save-failed { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--red-line); border-radius: var(--r-sm); background: var(--red-soft); color: var(--red); }
+.st-save-failed > span { flex: 1 1 240px; min-width: 0; }
+.st-save-why { color: var(--text-2); overflow-wrap: anywhere; }
 
 /* path rows */
 .st-path-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; width: 100%; }
@@ -21,8 +31,11 @@
 .st-inboxrow { width: 100%; flex-wrap: wrap; }
 .st-inboxrow .input { flex: 1 1 260px; }
 
-/* toggle switch (a real checkbox underneath) */
-.st-switch { position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); width: 100%; margin-top: 8px; cursor: pointer; }
+/* toggle switch (a real checkbox underneath): its name and hint on the left, the switch at the row's right
+   edge. In a folder's row (.st-root-row) it stays a compact "Include subfolders" next to the path */
+.st-switch { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); width: 100%; margin-top: var(--sp-2); cursor: pointer; }
+.st-switch > .st-track { order: 2; }
+.st-switch > .st-lbl { flex: 1 1 auto; }
 .st-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .st-track {
   position: relative; width: 38px; height: 22px; flex-shrink: 0; margin-top: 1px; border-radius: var(--r-pill);
@@ -34,21 +47,19 @@
 }
 .st-switch input:checked + .st-track { background: var(--accent); box-shadow: none; }
 .st-switch input:checked + .st-track::after { background: #fff; transform: translateX(16px); }
-.st-switch input:focus-visible + .st-track { box-shadow: var(--ring); }
+/* focus: the app's 2 px outline around the track; on the accent fill in the accent's text colour */
+.st-switch input:focus-visible + .st-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-switch input:checked:focus-visible + .st-track { outline-color: var(--accent-text); }
 .st-switch:hover .st-track { box-shadow: inset 0 0 0 1px var(--text-3); }
 .st-switch:hover input:checked + .st-track { box-shadow: none; filter: brightness(1.06); }
 .st-lbl { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .st-lbl b { font-weight: 600; }
-.st-lbl span { font-size: var(--fs-control); color: var(--text-2); line-height: 1.45; max-width: 640px; }
+.st-lbl span { font-size: var(--fs-control); color: var(--text-2); line-height: var(--lh-control); max-width: 640px; }
 
 /* misc */
 .st-select { min-width: 220px; }
-.st-size { font-size: var(--fs-section); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.st-size { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; margin-right: var(--sp-2); font-variant-numeric: tabular-nums; }
 .st-controls .seg button { padding: 0 10px; }
-
-@media (max-width: 700px) {
-  .st-card { flex-direction: column; gap: var(--sp-2); }
-}
 
 /* SoundCloud account */
 .st-account { display: flex; align-items: center; gap: var(--sp-2); width: 100%; font-size: var(--fs-control); }
@@ -80,7 +91,7 @@
 /* a long folder path (a cloud drive's: ~/Library/CloudStorage/GoogleDrive-…/My Drive/…) is cut at its start:
    the end names the folder (the &lrm; marks around it keep its slashes in place) */
 .st-root-row .path .st-root-path { direction: rtl; text-align: left; }
-.st-root-row .st-switch { width: auto; margin-top: 0; align-items: center; flex-shrink: 0; }
+.st-root-row .st-switch { width: auto; margin-top: 0; align-items: center; flex-shrink: 0; gap: var(--sp-2); }
 .st-root-row .st-lbl span { white-space: nowrap; }
 .st-link { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); font-weight: 600; }
 .st-link .ic { width: 14px; height: 14px; }
@@ -177,35 +188,31 @@
 .st-rule-orig { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* the sections' index (left column, from 1100 px): no box of its own, set off from the cards by a
-   vertical line; group names as small dark labels, each card with its icon, the one being read lit
-   in the accent. Its own scroll, never taller than the window, fading out where there is more. */
+   vertical line; group names as small dark labels, each setting one flat label that wraps when it is
+   long, the one being read lit in the accent. Its own scroll, never taller than the window, fading out
+   where there is more. */
 .st-layout > .st-toc { gap: 0; padding: 19px 16px 0 0; border-right: 1px solid var(--line); background: none;
   max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .st-layout > .st-toc::-webkit-scrollbar { display: none; }
 .st-layout > .st-toc.st-more-down { mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
 .st-layout > .st-toc.st-more-up { mask-image: linear-gradient(to top, #000 calc(100% - 48px), transparent); }
 .st-layout > .st-toc.st-more-up.st-more-down { mask-image: linear-gradient(to bottom, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
-.st-layout > .st-toc > button[data-sec] { height: 20px; margin: 18px 0 4px; padding: 0 10px; font: 700 var(--fs-meta) var(--font); color: var(--text); background: none; }
+.st-layout > .st-toc > button[data-sec] { height: auto; min-height: 20px; margin: var(--sp-4) 0 var(--sp-1); padding: 0 10px; font: 700 var(--fs-meta)/var(--lh-meta) var(--font); color: var(--text); background: none; white-space: normal; }
 .st-layout > .st-toc > button[data-sec]:first-child { margin-top: 0; }
 .st-layout > .st-toc > button[data-sec]:hover, .st-layout > .st-toc > button[data-sec].on { color: var(--text); background: none; }
 .st-sub { display: flex; flex-direction: column; gap: 1px; margin: 0; }
-.st-toc .st-sub button { display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--fs-control); font-weight: 400;
-  color: var(--text-2); background: none; position: relative; overflow: hidden; }
-.st-toc .st-sub button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-toc .st-sub button svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+.st-toc .st-sub button { display: block; height: auto; min-height: 30px; padding: 6px 10px; border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 400;
+  color: var(--text-2); background: none; position: relative; white-space: normal; overflow-wrap: anywhere; }
 .st-toc .st-sub button:hover { background: none; color: var(--text); }
-.st-toc .st-sub button:hover svg { color: var(--text-2); }
 .st-toc .st-sub button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
-.st-toc .st-sub button.on svg { color: var(--accent); }
 .st-toc .st-sub button.on::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: var(--r-sm); background: var(--accent); }
 .st-toc button:focus { outline: none; }
 .st-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .st-anchor { scroll-margin-top: 8px; }
 
 /* each group: one box, its name as the box's title above a line, its cards under it divided by lines */
-.st-list { gap: var(--sp-4); }
 .st-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: clip; }
-.st-box > .st-group { margin: 0; padding: 16px 18px 14px; font: 600 var(--fs-section)/var(--lh-section) var(--font); color: var(--text);
+.st-box > .st-group { margin: 0; padding: var(--sp-3) var(--sp-4); font: 600 var(--fs-section)/var(--lh-section) var(--font); color: var(--text);
   opacity: 1; background: none; border-bottom: 1px solid var(--line); }
-.st-box > .card { background: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; scroll-margin-top: 8px; }
+.st-box > .card { padding: var(--sp-4); background: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; scroll-margin-top: 8px; }
 .st-box > .card + .card { border-top: 1px solid var(--line); }

@@ -264,7 +264,7 @@ function scMenuItems(url, meta, related) {
   return [
     ...(APP.sc ? [{ label: t('common.play'), icon: 'play', hint: t('tags.menu.playHint'), onclick: () => dcOpen(url, true, meta) },
                   { label: t('common.openOnDiscover'), icon: 'cloud', hint: t('tags.menu.discoverHint'), onclick: () => dcOpen(url) },
-                  ...(related ? [{ label: t('tags.menu.related'), icon: 'sparkles', hint: t('tags.menu.relatedHint'), onclick: () => dcOpen(scRelated(url)) }] : [])] : []),
+                  ...(related ? [{ label: t('tags.menu.related'), icon: 'listMusic', hint: t('tags.menu.relatedHint'), onclick: () => dcOpen(scRelated(url)) }] : [])] : []),
     { label: t(APP.sc ? 'common.openInBrowser' : 'common.openOnSoundCloud'), icon: 'external', onclick: () => window.open(url, '_blank', 'noopener') },
     { label: t('common.copyScLink'), icon: 'copy', onclick: () => copyText(url, t('common.linkCopied')) },
   ];
@@ -281,7 +281,7 @@ function statusItems(r) {
     { label: t('playlist.status.missing'), icon: 'download', checked: cur === 'missing', onclick: () => set('missing') },
     { label: t('playlist.status.na'), icon: 'cloudOff', checked: cur === 'na', hint: t('playlist.status.naHint'), onclick: () => set('na') },
     '-',
-    { label: t('tags.backToAuto'), icon: 'wand', disabled: !r.override && !r.na, hint: t('playlist.status.autoHint'), onclick: () => set(null) },
+    { label: t('tags.backToAuto'), icon: 'undo', disabled: !r.override && !r.na, hint: t('playlist.status.autoHint'), onclick: () => set(null) },
   ];
 }
 function statusMenu(anchor, id) {
@@ -400,7 +400,7 @@ function openAssign(id) {
     sub: th('playlist.assign.sub', { name: (tr.artist ? tr.artist + ' - ' : '') + tr.title, dur: tr.dur }),
     body: `<div class="search" style="width:100%"><span>${icon('search')}</span><input id="af-q" type="search" placeholder="${esc(t('playlist.assign.filter'))}" spellcheck="false"></div>
            <div class="optlist" id="af-list" style="margin-top:10px"></div>`,
-    foot: `${tr.pinned || tr.manual_match ? `<button class="btn btn-ghost" data-a="auto" title="${esc(t('playlist.assign.autoTip'))}">${icon('wand')}${esc(t('playlist.assign.auto'))}</button>` : ''}
+    foot: `${tr.pinned || tr.manual_match ? `<button class="btn btn-ghost" data-a="auto" title="${esc(t('playlist.assign.autoTip'))}">${icon('undo')}${esc(t('playlist.assign.auto'))}</button>` : ''}
            ${tr.file ? `<button class="btn btn-ghost" data-a="reject" title="${esc(t('playlist.assign.rejectTip'))}">${icon('x')}${esc(t('playlist.assign.reject'))}</button>` : ''}
            ${tr.file || tr.manual_match ? `<button class="btn btn-ghost" data-a="none" title="${esc(t('playlist.assign.noneTip'))}">${icon('xCircle')}${esc(t('playlist.assign.none'))}</button>` : ''}
            <span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
@@ -744,7 +744,7 @@ PAGES.new = {
     LAST_ROWS = rows;
     return trackTable(rows, q
       ? emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch')
-      : emptyOf('sparkles', 'playlist.new.upToDate', 'playlist.new.upToDateText', 'accent'), { page: DATA.tracks.filter(r => r.is_new || r.is_new_file) });
+      : emptyOf('listMusic', 'playlist.new.upToDate', 'playlist.new.upToDateText'), { page: DATA.tracks.filter(r => r.is_new || r.is_new_file) });
   },
 };
 async function markSeen() {

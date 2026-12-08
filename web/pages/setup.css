@@ -1,14 +1,13 @@
-/* "Before we start" (pages/setup.js): lives in the welcome container, so it shares its layout */
+/* "Before we start" (pages/setup.js): lives in the welcome container, so it shares its layout.
+   Each section is a Settings row: name, what it does right under it, controls, on one left edge */
 .welcome-box.su-box { width: min(600px, 100%); }
-.su-card { padding: 4px 22px; }
-.su-sec { display: flex; gap: var(--sp-4); padding: 18px 0; }
+.su-card { padding: var(--sp-1) var(--sp-5); }
+.su-sec { padding: var(--sp-4) 0; }
 .su-sec + .su-sec { border-top: 1px solid var(--line); }
-.su-sec .card-icon { margin: 0; flex-shrink: 0; }
-.su-main { flex: 1; min-width: 0; }
-.su-main h3 { font-size: var(--fs-label); font-weight: 600; letter-spacing: -.01em; }
-.su-main p { margin-top: 3px; font-size: var(--fs-control); line-height: 1.5; color: var(--text-2); }
-.su-controls { margin-top: 10px; display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
-.su-controls .st-switch { margin-top: 2px; }
+.su-main { min-width: 0; }
+.su-main h3 { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
+.su-main p { margin-top: var(--sp-1); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.su-controls { margin-top: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
+.su-controls .st-switch { margin-top: 0; }
 .su-inboxrow { width: 100%; }
-.su-go { margin-top: 18px; }
-@media (max-width: 560px) { .su-sec { flex-direction: column; gap: var(--sp-2); } }
+.su-go { margin-top: var(--sp-4); }

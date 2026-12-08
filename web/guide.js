@@ -40,12 +40,12 @@ const GUIDES = {
   all: guidePage('all', 'listMusic', [['music', 'listMusic', 'alert', 'file', 'checkCircle', 'bag', 'more'], 3]),
   missing: guidePage('missing', 'download', [['download', 'bag', 'play', 'copy'], ['sliders', 'cloudOff', 'pin'], 3]),
   have: guidePage('have', 'checkCircle', [['tag', 'sliders', 'music', 'arrowUp', 'pin'], ['link', 'play'], 3]),
-  new: guidePage('new', 'sparkles', [['sparkles', 'file', 'eye'], 3]),
+  new: guidePage('new', 'listMusic', [['listMusic', 'file', 'eye'], 3]),
   inbox: guidePage('inbox', 'inbox', [['inbox', 'folderIn', 'arrowUpCircle', 'file', 'check'], ['search', 'folderIn'], 5]),
   collection: guidePage('extras', 'folder', [['search', 'search', 'plus', 'pencil'], 3]),
   prepare: guidePage('prepare', 'disc', [['disc', 'listMusic', 'tag', 'refresh', 'image', 'sliders', 'history', 'upload', 'alert', 'sliders'],
-    ['wand', 'settings', 'folder', 'sparkles', 'upload', 'check', 'wand', 'x'], 3]),
-  settings: guidePage('settings', 'settings', [['folder', 'inbox', 'wand', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
+    ['tasks', 'settings', 'folder', 'swap', 'upload', 'check', 'play', 'x'], 3]),
+  settings: guidePage('settings', 'settings', [['folder', 'inbox', 'tasks', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
 };
 
 let GUIDE = null;   // the open panel's root element
@@ -70,13 +70,12 @@ function guideHtml(g) {
   const item = ([ico, name, text]) => `<div class="g-item"><span class="g-ic">${icon(ico)}</span><div><b>${esc(name)}</b><span>${text}</span></div></div>`;
   const sec = s => `<h4>${esc(s.h)}</h4>${s.items ? s.items.map(item).join('') : `<ul class="g-tips">${s.tips.map(tip => `<li>${tip}</li>`).join('')}</ul>`}`;
   return `<div class="guide-head">
-      <span class="card-icon">${icon(g.icon)}</span>
       <div class="guide-titles"><div class="guide-kicker">${th('guide.kicker')}</div><h3>${esc(g.title)}</h3></div>
       <button class="btn btn-ghost btn-sm btn-icon" data-a="close" title="${esc(t('guide.close'))}">${icon('x')}</button>
     </div>
     <div class="guide-body"><p class="lead">${g.lead}</p>${g.sections.map(sec).join('')}</div>
     <div class="guide-foot">
-      <button class="btn btn-sm" data-a="tour" title="${esc(t('guide.tourHint'))}">${icon('sparkles')}${th('common.showMeAround')}</button>
+      <button class="btn btn-sm" data-a="tour" title="${esc(t('guide.tourHint'))}">${icon('help')}${th('common.showMeAround')}</button>
       <a class="btn btn-sm btn-ghost" href="${esc(t('guide.manualUrl'))}" target="_blank" rel="noopener" title="${esc(t('guide.manualHint'))}">${icon('external')}${th('guide.manual')}</a>
     </div>`;
 }

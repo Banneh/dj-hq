@@ -473,7 +473,7 @@ function cfDoneHtml(R) {
   return noteHtml(`<b>${cfT('imDone')}</b><ul class="da-ul">${libs}</ul>`, '', 'green')
     + (backup ? `<p class="cf-p faint">${cfT('imDoneBackup', { file: shortPath(backup) })}</p>` : '')
     + (linkGone ? noteHtml(cfT('imDoneLink'), '', 'amber', 'link') : '')
-    + (doAll ? noteHtml(cfT('imDoneDoAll'), '', 'plain', 'wand') : '');
+    + (doAll ? noteHtml(cfT('imDoneDoAll'), '', 'plain', 'tasks') : '');
 }
 
 /** the import is in place: the app shows the new state (the theme may have come with it) */

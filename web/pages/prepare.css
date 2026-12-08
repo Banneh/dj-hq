@@ -8,11 +8,9 @@
 .pp-dev-pop .select-wrap { display: block; }
 .pp-dev-pop .pop-tx { min-width: 0; }
 
-/* the three job cards, one layout: icon and title · count · one sentence · buttons on the bottom edge */
+/* the job cards, one layout: title · count · one sentence · buttons on the bottom edge */
 .pp-cards .card { display: flex; flex-direction: column; min-height: 0; padding: 16px 18px; }
 .pp-cards .card h3 { gap: var(--sp-2); }
-.pp-cards .card .pp-ico { width: 30px; height: 30px; border-radius: var(--r-sm); margin: 0; flex-shrink: 0; }
-.pp-cards .card .pp-ico .ic { color: inherit; }
 .pp-cards .card p { margin-top: 0; text-wrap: pretty; }   /* no lone last word in the cards' sentences */
 .pp-cards .card .card-acts { margin-top: auto; padding-top: 14px; align-items: center; flex-wrap: nowrap; }
 .pp-cards .card .pp-more { flex-shrink: 0; }

@@ -424,10 +424,9 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .nav-item:hover { background: var(--surface-2); color: var(--text); }
 .nav-item.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .nav-item.on .ic { color: var(--accent-text); }
-/* in the wide sidebar each row carries a 6 px LED in place of the icon (New keeps its sparkles) */
+/* in the wide sidebar each row carries a 6 px LED in place of the icon */
 .nav-item .led { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); flex-shrink: 0; margin: 0 5px; transition: background .12s, box-shadow .12s; }
 .nav-item.on .led, .nav-item .led.lit { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
-.nav-item .nav-spark { color: var(--accent); }
 .nav-item .badge { margin-left: auto; }
 .nav-item .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -450,10 +449,8 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .sb-update .upd-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
 .sb-row .seg { margin-left: auto; }
 
-/* the wide sidebar shows LEDs, not icons (New keeps its sparkles) */
+/* the wide sidebar shows LEDs, not icons */
 .nav-item > .ic { display: none; }
-.nav-item > .ic.nav-spark { display: block; margin: 0 2px; width: 14px; height: 14px; }
-.nav-item > .ic.nav-spark + .led { display: none; }
 
 /* icon rail on narrow windows */
 @media (max-width: 1040px) {
@@ -462,7 +459,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
   .sb-brand h1, .sb-brand .ver, .nav-item .lbl, .lib-row, .lib-name, .lib-progress, .lib-foot, .sb-status, .sb-row .seg, .sb-row .lbl, .sb-update { display: none; }
   /* the rail keeps the icons; section headers become thin dividers */
   .nav-item > .ic { display: block; }
-  .nav-item > .ic.nav-spark + .led, .nav-item .led { display: none; }
+  .nav-item .led { display: none; }
   .nav-sec { padding: 8px 2px 4px; justify-content: center; gap: var(--sp-2); }
   .nav-sec .lbl-sec { display: none; }
   .nav-item { justify-content: center; padding: 0; }
@@ -522,10 +519,8 @@ html.mac-inset .page-head { padding-top: 30px; }
 .card p { color: var(--text-2); font-size: var(--fs-control); margin-top: 6px; }
 .card .card-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: 14px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--sp-3); }
-.card-icon { width: 36px; height: 36px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 12px; }
-.card-icon.green { background: var(--green-soft); color: var(--green); }
-.card-icon.amber { background: var(--amber-soft); color: var(--amber); }
-.card-icon.blue { background: var(--blue-soft); color: var(--blue); }
+/* an icon tile in markup drawn elsewhere (an extension): a plain icon, no tile (the colour tile said nothing) */
+.card-icon { display: inline-grid; place-items: center; color: var(--text-3); margin-bottom: var(--sp-2); }
 .card .big { font-size: var(--fs-display); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .card .big small { font-size: var(--fs-control); font-weight: 500; color: var(--text-2); letter-spacing: 0; margin-left: 4px; }
 
@@ -680,15 +675,17 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .opt .ic.lead { color: var(--text-3); }
 
 /* empty state */
-.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: 56px 20px; color: var(--text-2); }
-.empty .eico { width: 48px; height: 48px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--surface-2); color: var(--text-3); margin-bottom: 8px; }
-.empty .eico .ic { width: 22px; height: 22px; }
-.empty .eico.green { background: var(--green-soft); color: var(--green); }
-.empty .eico.accent { background: var(--accent-soft); color: var(--accent-text); }
-.empty h4 { font-size: var(--fs-label); font-weight: 600; color: var(--text); }
-.empty p { font-size: var(--fs-control); max-width: 420px; }
-.empty .acts { display: flex; gap: var(--sp-2); margin-top: 10px; }
-.table .empty { padding: 40px 20px; }
+/* empty state (emptyHtml): one sentence, then the next step, on the left edge of the rows; 24 px above and
+   below, 16 px in a small window. A mark only for a real state, in the title's line, without a tile */
+.empty { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: var(--sp-1); padding: var(--sp-5) 0; color: var(--text-2); }
+.empty h4 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; color: var(--text); }
+.empty h4 .ic { flex: none; }
+.empty .em-ok { color: var(--green); }
+.empty .em-err { color: var(--red); }
+.empty p { font-size: var(--fs-control); line-height: var(--lh-control); max-width: 560px; }
+.empty .acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.table .empty { padding: var(--sp-5) var(--sp-4); }
+@media (max-width: 1040px) { .empty { padding-top: var(--sp-4); padding-bottom: var(--sp-4); } }
 
 /* spinner */
 .spin { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(128,128,128,.3); border-top-color: currentColor; animation: sp .7s linear infinite; flex-shrink: 0; }

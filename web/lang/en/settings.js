@@ -9,6 +9,12 @@ I18N.add('en', 'settings', {
       pl: 'Polish',
     },
   },
+  // a setting's own line while it is saved (stSave): next to the card it belongs to
+  status: {
+    saving: 'Saving…',
+    saved: 'Saved',
+    failed: 'Could not save this setting. Try again.',
+  },
 
   title: 'Settings',
   sub: 'How DJ HQ works on this computer.',

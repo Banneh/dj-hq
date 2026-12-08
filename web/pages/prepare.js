@@ -53,9 +53,9 @@ PAGES.prepare = {
     const lit = n ? 'tags' : c ? 'compat' : DATA.have ? 'rb' : '';
     const pri = k => lit === k ? ' btn-primary' : '';
     const busyTip = PP_ALL ? ` title="${esc(errText({ code: ppRunCode() }))}"` : '';
-    const card = (ico, color, title, num, text, acts, more) => `
+    const card = (_ico, _tone, title, num, text, acts, more) => `
         <div class="card">
-          <h3><span class="card-icon pp-ico${color ? ' ' + color : ''}">${icon(ico)}</span>${title}</h3>
+          <h3>${title}</h3>
           <div class="pp-num">${num}</div>
           <p>${text}</p>
           <div class="card-acts">${acts}${more ? `<span class="spacer"></span><button class="btn btn-ghost btn-icon pp-more" onclick="ppMore(this, '${more}')" aria-haspopup="menu" aria-label="${esc(t('prepare.more'))}" title="${esc(t('prepare.more'))}">${icon('more')}</button>` : ''}</div>
@@ -129,7 +129,7 @@ function ppMore(anchor, which) {
   ] : which === 'compat' ? [
     ...(b && !PP_ALL ? [{ label: t('prepare.compat.restore') + ` (${I18N.num(b)})`, icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: ppRestore }] : []),
   ] : [
-    { label: t('prepare.cues.button'), icon: 'wand', hint: t('prepare.cues.tip'), onclick: ppCueFix },
+    { label: t('prepare.cues.button'), icon: 'sliders', hint: t('prepare.cues.tip'), onclick: ppCueFix },
   ];
   if (items.length) showMenu(anchor, items, { align: 'right' });
 }
@@ -283,7 +283,7 @@ async function ppCueFix() {
     sub: tnh('prepare.cues.sub', r.moved, { tracks: I18N.num(r.tracks.length) }),
     body: `${pathHtml}<p>${th('prepare.cues.lead')}</p><ul class="pp-cue-list">${rows}</ul>${seen}`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
-           <button class="btn btn-primary" data-a="ok">${icon('wand')}${esc(tn('prepare.cues.apply', r.moved))}</button>`,
+           <button class="btn btn-primary" data-a="ok">${icon('check')}${esc(tn('prepare.cues.apply', r.moved))}</button>`,
     open(dlg, done) { dlg.querySelector('[data-a=ok]').onclick = () => done(true); },
   });
   if (!go) return;

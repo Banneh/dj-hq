@@ -5,9 +5,8 @@
 .da-slot { display: contents; }
 .page-body > .da-slot > .note { margin-bottom: 14px; }
 
-/* the card on top of Prepare for player: icon · text · buttons, in one row */
+/* the card on top of Prepare for player: text · buttons, in one row */
 .da-card { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: 14px; }
-.da-card .card-icon { margin-bottom: 0; flex-shrink: 0; }
 .da-txt { flex: 1; min-width: 240px; }
 .da-txt p { margin-top: 3px; }
 .da-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }

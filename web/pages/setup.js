@@ -8,9 +8,10 @@
 
 let SETUP = false;
 
-function suSection(ico, color, title, text, controls) {
+/* one setting of the screen, laid out as a Settings row: name, what it does, controls, on one left edge.
+   The first two arguments (an icon name and a tone) are kept for the callers and draw nothing */
+function suSection(_ico, _tone, title, text, controls) {
   return `<section class="su-sec">
-    <span class="card-icon${color ? ' ' + color : ''}">${icon(ico)}</span>
     <div class="su-main"><h3>${title}</h3><p>${text}</p><div class="su-controls">${controls}</div></div>
   </section>`;
 }

@@ -26,7 +26,6 @@
 .sync-pill.sync-red::before { background: var(--red); box-shadow: none; }
 @keyframes sync-pulse { from { opacity: .3; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sync-pill.sync-blue::before { animation: none; } }
-.card-icon.red { background: var(--red-soft); color: var(--red); }
 
 .sync-card .st-controls { gap: var(--sp-2) var(--sp-2); }
 .sync-meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); width: 100%; font-size: var(--fs-control); color: var(--text-2); }
