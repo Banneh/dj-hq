@@ -49,7 +49,7 @@ I18N.add('en', 'welcome', {
 
   // /api/state failed at launch
   loadError: {
-    title: 'Couldn’t read your music folder',
+    title: 'Couldn’t load the library.',
     perm: '<b>macOS is blocking access to your music folder.</b> Open System Settings > Privacy & Security > Files and Folders, allow DJ HQ, then try again.',
   },
 });

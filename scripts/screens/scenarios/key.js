@@ -22,6 +22,20 @@ const click = (sel) => `const e = document.querySelector(${JSON.stringify(sel)})
   e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window })); return true;`;
 const popover = (cls) => L.holds(`document.querySelector('.menu.popover${cls ? "." + cls : ""}')`, "the popover is not open");
 
+/** a draft of one cue more than rekordbox has (a memory cue eight beats after the last) */
+const ONE_MORE = (c) => [...c, { kind: "memory", ms: c[c.length - 1].ms + 8 * D.BEAT_MS, out: null, comment: "" }];
+/** assert: the save bar says the text of `key`, its vars worked out in the page (`vars`: name → expression) */
+const barSays = (key, vars) => async (win) => {
+  const r = await win.js(`const v = {}; ${Object.entries(vars || {}).map(([k, e]) => `v[${JSON.stringify(k)}] = I18N.num(${e});`).join(" ")}
+    return { got: (document.querySelector('.kc-save .kc-state') || {}).textContent || '', want: t(${JSON.stringify(key)}, v) }`);
+  return r.got.includes(r.want) || `the save bar says "${r.got}", not "${r.want}"`;
+};
+/** assert: the page asked rekordbox to write `n` times */
+const writes = (n) => async (win) => {
+  const k = win.requests().filter((r) => r.method === "POST" && r.path === "/api/track/rb-write").length;
+  return k === n || `${k} writes into rekordbox, not ${n}`;
+};
+
 const onKey = L.holds("PAGE === 'keys' && KSEL && !KP.el.hidden");
 const onCue = L.holds("PAGE === 'keys' && KSEL && !KP.cueEl.hidden && kpTabNow() === 'cue'");
 
@@ -153,12 +167,13 @@ module.exports = {
     // ---- the save bar of the Grid & cues tab (KEY-08) ----
     { ...base, id: "KEY-08a", kind: "page", layers: PAGE, covers: ["page:keys"],
       routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`)),
-      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.cue.rbIs"), L.holds("!document.querySelector('.kc-save').classList.contains('dirty')")) },
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.same"), L.holds("document.querySelector('.kc-save').classList.contains('tone-green') && !document.getElementById('kc-rb')")) },
     { ...base, id: "KEY-08b", kind: "page", layers: PAGE, covers: ["page:keys"],
-      // DJ HQ keeps one cue more than rekordbox has: the bar says so and offers to write them
-      routes: L.routes({ track: { draft: (c) => [...c, { kind: "memory", ms: c[c.length - 1].ms + 8 * D.BEAT_MS, out: null, comment: "" }] }, extra: L.WRITES }),
+      // DJ HQ keeps one cue more than rekordbox has: the bar counts both and offers to write them
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: L.WRITES }),
       enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`)),
-      assert: both(onPage("keys"), onCue, L.holds("document.querySelector('.kc-save').classList.contains('dirty') && !!document.getElementById('kc-fromrb') && !document.getElementById('kc-rb').disabled")) },
+      assert: both(onPage("keys"), onCue, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
+        L.holds("!!document.getElementById('kc-fromrb') && document.getElementById('kc-rb').dataset.act === 'rb' && document.getElementById('kc-rb').classList.contains('btn-primary')")) },
     { ...base, id: "KEY-08c", kind: "page", layers: PAGE, covers: ["page:keys"],
       // saving by itself is on and rekordbox is open: a cue set at the play head waits for rekordbox to close
       routes: L.routes({ extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ status: 409, json: { error: "rb_running" } }) } }),
@@ -170,7 +185,61 @@ module.exports = {
         await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
         await L.freeze(win);
       },
-      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.autoWait"), L.holds("KC.autoSay === 'wait'")) },
+      // waiting is all there is to it: no Save button beside the sentence
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.autoWait"), L.holds("KC.autoSay === 'wait' && !document.getElementById('kc-rb')")) },
+    { ...base, id: "KEY-08d", kind: "page", layers: PAGE, covers: ["page:keys"],
+      // Save pressed three times with the keyboard while rekordbox is open: one write, the bar says why it failed
+      // and offers Retry save, which keeps the focus
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ status: 409, json: { error: "rb_running" } }) } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').focus(); return true;`);
+        // the presses come while the first write is on its way (its answer held), then the mouse once more
+        const h = win.hold("POST /api/track/rb-write");
+        await win.press("Enter"); await win.press("Enter"); await win.press("Enter");
+        await win.js(`document.getElementById('kc-rb').click(); return true;`);
+        await h.waitFor(1);
+        h.releaseAll({ status: 409, json: { error: "rb_running" } });
+        await L.until(win, "KC.saveSay && KC.saveSay.kind === 'fail'");
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.closeFirst"), writes(1),
+        L.holds("document.getElementById('kc-rb').dataset.act === 'retry' && document.activeElement && document.activeElement.id === 'kc-rb'", "Retry save is not there or has no focus")) },
+    { ...base, id: "KEY-08e", kind: "page", layers: PAGE, covers: ["page:keys"],
+      // saved: the bar says so in green and offers Undo (the write answered with its refs)
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ json: { written: 9, undo: [{ key: "rb-cues:screens", at: 1 }], backup: null } }) } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        // after the write rekordbox holds what DJ HQ has: the next read of the file says so
+        win.route("POST /api/track", (req) => { const t = D.track(req.body && req.body.path, { draft: ONE_MORE }); t.rb.cues = t.cues.map((c) => ({ ...c })); return { json: t }; });
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').click(); return true;`);
+        await L.until(win, "KC.saveSay && KC.saveSay.kind === 'done' && !KC.loading");
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.saved"), writes(1), L.holds("document.querySelector('.kc-save').classList.contains('tone-green') && !!document.getElementById('kc-undo')")) },
+    { ...base, id: "KEY-08f", kind: "page", layers: PAGE, covers: ["page:keys"],
+      // the draft could not be kept in DJ HQ: the bar says so, the edit stays, Try again sends it once more
+      routes: L.routes({ extra: { ...L.WRITES, "POST /api/track/cues": () => ({ status: 500, json: { error: "The disk is full" } }) } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`KP.loop = null; plSeekTo(PLAYER.audio.currentTime + ${3 * D.BEAT_MS / 1000}); kcMemory(); return true;`);
+        await win.tick(600);
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.draftFailed"), L.holds("!!document.getElementById('kc-draft') && KC.cues.length > KC.rb.cues.length")) },
+    { ...base, id: "KEY-08g", kind: "dialog", layers: ["core", "min"], covers: ["kcRbClearAsk"],
+      // no cues here, some in rekordbox: the button removes them there and asks first, with how many
+      routes: L.routes({ track: { draft: () => [] }, extra: L.WRITES }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').click(); return true;`);
+        await win.waitFor(".overlay .dialog");
+      },
+      assert: both(L.holds("document.getElementById('kc-rb').dataset.act === 'rbclear'"), async (win) => {
+        const r = await win.js(`return { head: document.querySelector('.overlay .dialog .dlg-head').textContent, want: tn('keys.save.removeTitle', KC.rb.cues.length) }`);
+        return r.head.includes(r.want) || `the dialog says "${r.head}"`;
+      }, writes(0)) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],

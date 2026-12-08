@@ -29,8 +29,12 @@ const KC_LINKED = [.25, .5, 1, 2, 4, 8, 16, 32, 64, 128];
 const kcLinked = () => { try { return localStorage.getItem('djhq.keys.loopjump') === '1'; } catch { return false; } };
 const kcJumps = () => KC.link ? KC_LINKED : KC_JUMPS;
 const kcLoops = () => KC.link ? KC_LINKED : KC_LOOPS;   // a quarter beat, half a beat, a beat, a bar
-/** KC: the open file's cue state. quant / qres / jump / loopBeats are remembered for the session. */
+/** KC: the open file's cue state. quant / qres / jump / loopBeats are remembered for the session.
+ *  The save bar's own state: rev counts the edits of the open file's cues, draftRev is the one DJ HQ confirmed as
+ *  its draft (-1: none), draftErr the last draft save's error; writing: a save into rekordbox the user asked for
+ *  is in flight; saveSay: the last save's result for this file ({ kind: 'done', undo } or { kind: 'fail', code, why }) */
 const KC = { path: null, cues: [], rb: null, hand: null, auto: null, loading: false, saved: '[]',
+  rev: 0, draftRev: -1, draftErr: null, writing: false, saveSay: null,
   quant: true, qres: 1, jump: (() => { try { const v = +localStorage.getItem('djhq.keys.jump'); return (kcLinked() ? KC_LINKED : KC_JUMPS).includes(v) ? v : 4; } catch { return 4; } })(), link: kcLinked(), loopBeats: 4, timer: null, grid: false, drag: false, metro: false, taps: [], next: 0 };
 
 /* ---------- the grid ---------- */
@@ -102,7 +106,8 @@ async function kcLoad(p) {
   const det = typeof kq === 'function' && kq('#kp-detail');
   if (det && !det._kcDrag) { det._kcDrag = true; kcGridDrag(det); }
   // the waveform's request brings this file's detected grid; until then no grid of the last file
-  if (KC.path !== p) { clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = ''; }
+  // another file: what the bar knew about the last one goes (a late answer for it changes nothing here)
+  if (KC.path !== p) { clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = ''; KC.saveSay = null; KC.draftErr = null; }
   KC.path = p; KC.cues = []; KC.rb = null; KC.hand = null; KC.cmp = null;
   if (KP.wavePath !== p || !KP.wave) KC.auto = null;
   KC.loading = true; kcRender();
@@ -112,6 +117,7 @@ async function kcLoad(p) {
     KC.rb = r.rb; KC.hand = r.grid;
     KC.cues = r.cues ? r.cues : (r.rb && r.rb.cues || []).map(c => ({ ...c }));
     KC.saved = JSON.stringify(r.cues || []);
+    KC.rev = 0; KC.draftRev = r.cues ? 0 : -1;
   } catch (e) { if (KC.path === p) KC.rb = { error: e.code || 'rb_db_unreadable', cues: [] }; }
   if (KC.path === p) { KC.loading = false; kcArmAuto(); kcCompare(); kcRender(); kpDraw(); }
 }
@@ -132,21 +138,27 @@ function kcDiffText(c) {
   return t('keys.grid.diff', { what: parts.join(', ') });
 }
 function kcUseAuto() { const c = KC.cmp; if (c && c.auto) kcSetGrid({ ...c.auto }); }
-/** keep the draft in DJ HQ (debounced) */
-function kcKeep() {
+/** keep the draft in DJ HQ (debounced): an answer confirms this revision; a failure says so in the save bar, the
+ *  edit stays and Try again sends it once more */
+function kcKeep(ms = 400) {
   clearTimeout(KC.timer);
-  const p = KC.path, cues = KC.cues.map(c => ({ ...c }));
-  KC.timer = setTimeout(() => api('/api/track/cues', { path: p, cues }).then(() => { KC.saved = JSON.stringify(cues); }).catch(e => toast(errText(e), true)), 400);
+  const p = KC.path, cues = KC.cues.map(c => ({ ...c })), rev = ++KC.rev;
+  KC.timer = setTimeout(() => api('/api/track/cues', { path: p, cues }).then(() => {
+    if (KC.path !== p) return;
+    KC.saved = JSON.stringify(cues);
+    if (KC.rev === rev) KC.draftRev = rev;
+    if (KC.draftErr) { KC.draftErr = null; kcRender(); }
+  }).catch(e => { if (KC.path === p) { KC.draftErr = errText(e); kcRender(); } }), ms);
 }
 const kcSort = () => KC.cues.sort((a, b) => a.ms - b.ms);
-function kcChanged() { kcSort(); kcKeep(); kcRender(); kpDraw(); kcAutoSoon(); }
+function kcChanged() { kcSort(); KC.saveSay = null; kcKeep(); kcRender(); kpDraw(); kcAutoSoon(); }
 /* autosave (Settings › Save cues into rekordbox by themselves): a moment after the last change, the
    open file's cues go into rekordbox as Save does, without a toast; Undo stays in the history.
    rekordbox open: it waits and tries again. Only files rekordbox has; no rekordbox: nothing. */
 const kcAutoOn = () => !!(DATA && DATA.settings && DATA.settings.cue_autosave);
 function kcAutoSoon(ms = 1500) {
   clearTimeout(KC.autoT); KC.autoT = null;
-  if (!kcAutoOn() || !KC.path || KC.loading) return;
+  if (!kcAutoOn() || !KC.path || KC.loading || KC.writing) return;
   const rb = KC.rb || {};
   if (rb.error || !rb.in_rb || kcRbSame()) { if (KC.autoSay) { KC.autoSay = ''; kcRender(); } return; }
   const p = KC.path;
@@ -155,23 +167,27 @@ function kcAutoSoon(ms = 1500) {
 }
 async function kcAutoRun(p) {
   KC.autoT = null;
-  if (p !== KC.path || KC.loading || KC.autoBusy || !kcAutoOn()) return;
+  if (p !== KC.path || KC.loading || KC.autoBusy || KC.writing || !kcAutoOn()) { if (p === KC.path && KC.autoSay === 'soon') { KC.autoSay = ''; kcRender(); } return; }
   const rb = KC.rb || {};
   if (rb.error || !rb.in_rb || kcRbSame()) return;
   const sent = JSON.stringify(KC.cues);
-  KC.autoBusy = true; KC.autoSay = 'saving'; kcRender();
+  KC.autoBusy = true; KC.autoSay = 'saving'; KC.saveSay = null; kcRender();
   try {
     clearTimeout(KC.timer);
-    await api('/api/track/rb-write', { path: p, cues: KC.cues });
+    const r = await api('/api/track/rb-write', { path: p, cues: KC.cues });
     KC.autoBusy = false;
-    if (p !== KC.path) return;
-    if (JSON.stringify(KC.cues) === sent) { await kcLoad(p); KC.autoSay = 'done'; kcRender(); }
-    else { KC.autoSay = 'soon'; kcAutoSoon(); }       // changed while saving: once more
+    if (p !== KC.path) return;   // another file meanwhile: its bar is its own
+    if (JSON.stringify(KC.cues) === sent) {
+      KC.autoSay = '';
+      KC.saveSay = r && r.unchanged ? null : { kind: 'done', undo: r && r.undo && r.undo.length ? r.undo : null };
+      await kcLoad(p); kcRender();
+    } else { KC.autoSay = 'soon'; kcAutoSoon(); }       // changed while saving: once more
   } catch (e) {
     KC.autoBusy = false;
     if (p !== KC.path) return;
+    // rekordbox open: one timer tries again for this file (an edit sets it anew); anything else is a failure to show
     if (e.code === 'rb_running') { KC.autoSay = 'wait'; kcRender(); clearTimeout(KC.autoT); KC.autoT = setTimeout(() => kcAutoRun(p), 15000); }
-    else { KC.autoSay = 'fail'; KC.autoErr = errText(e); kcRender(); }
+    else { KC.autoSay = ''; KC.saveSay = { kind: 'fail', code: e.code || '', why: errText(e) }; kcRender(); }
   }
 }
 /** a file's cues and grid can be changed once they have loaded (else the loaded ones would be lost) */
@@ -396,19 +412,44 @@ async function kcRbAdd() {
     if (typeof loadKeys === 'function') loadKeys(true);
   } catch (e) { toast(errText(e), true); if (btn) btn.disabled = false; }
 }
+/** save this file's cues into rekordbox (the bar's Save, Retry save or Remove): one request at a time, also
+ *  against the autosave; the result stays in the bar for this file (Undo with it when the write returns its refs) */
 async function kcToRb() {
-  const p = KC.path; if (!p) return;
-  const btn = $('#kc-rb'); if (btn) btn.disabled = true;
+  const p = KC.path; if (!p || KC.writing || KC.autoBusy || KC.loading) return;
+  clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = '';
+  KC.writing = true; KC.saveSay = null; kcRender();
   try {
     const r = await api('/api/track/rb-write', { path: p, cues: KC.cues });
-    if (r.unchanged) toast(t('keys.cue.rbSame'));
-    else {
-      const refs = r.undo;
-      toast(t('keys.cue.rbSaved', { n: r.written }) + (r.backup ? ' ' + t('keys.cue.rbBackup') : ''), false, 0,
-        refs && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); if (KSEL === p) kcLoad(p); } } : null);
-    }
+    KC.writing = false;
+    if (KC.path !== p) return;
+    KC.saveSay = r.unchanged ? null : { kind: 'done', undo: r.undo && r.undo.length ? r.undo : null };
+    if (!r.unchanged && r.backup) toast(t('keys.cue.rbBackup'));
     if (KSEL === p) await kcLoad(p);
-  } catch (e) { toast(errText(e), true); if (btn) btn.disabled = false; }
+    kcRender();
+  } catch (e) {
+    KC.writing = false;
+    if (KC.path !== p) return;
+    KC.saveSay = { kind: 'fail', code: e.code || '', why: errText(e) };
+    kcRender();
+  }
+}
+/** no cues here, some in rekordbox: saving removes them there; asked first, with how many */
+async function kcRbClearAsk() {
+  const m = ((KC.rb && KC.rb.cues) || []).length, p = KC.path;
+  if (!p || !m || KC.writing) return;
+  const ok = await uiConfirm({
+    title: tn('keys.save.removeTitle', m), body: `<p>${tnh('keys.save.removeBody', m)}</p>`,
+    ok: t('keys.save.remove'), danger: true, icon: 'trash', safe: true,
+  });
+  if (ok && KC.path === p && !KC.cues.length) kcToRb();
+}
+/** Undo of the last save into rekordbox, from the bar */
+async function kcUndoSave() {
+  const s = KC.saveSay, p = KC.path;
+  if (!s || !s.undo || !p) return;
+  KC.saveSay = null;
+  await undoRefs(s.undo);
+  if (KSEL === p) kcLoad(p);
 }
 /** the cues rekordbox keeps for the same recording at another path become this file's draft */
 function kcFromOther(i) {
@@ -439,9 +480,57 @@ function kcPartSet(v) {
   kcRender(); kpDraw();
   if (kcPart() === 'grid' && KC.grid && typeof kcCheckDraw === 'function') kcCheckDraw(true);
 }
+/** the save bar: what DJ HQ knows about this file's cues against rekordbox, in one sentence; its tone ('' neutral,
+ *  amber waiting, red failed, green matching or saved) and the actions it allows, the first one lit.
+ *  One save at a time: while the autosave waits for rekordbox or runs, there is no Save button. */
+function kcSaveState() {
+  const rb = KC.rb || {}, n = KC.cues.length, m = (rb.cues || []).length, s = KC.saveSay;
+  const same = !!rb.in_rb && kcRbSame();
+  const fromRb = rb.in_rb && !same && m ? 'fromRb' : null;
+  let r;
+  if (KC.loading) r = { tone: '', say: t('keys.save.loading'), acts: [] };
+  else if (rb.error) {
+    const missing = rb.error === 'rb_db_missing';
+    r = { tone: missing ? '' : 'red', say: t(missing ? 'keys.save.dbMissing' : 'keys.save.dbUnreadable'),
+      title: missing ? '' : t('keys.save.dbUnreadable') + ' ' + errText({ code: rb.error, message: rb.error }), acts: ['read', 'xml'], howto: true };
+  } else if (KC.writing || KC.autoBusy) r = { tone: 'amber', say: t('keys.save.saving'), acts: KC.writing ? ['busy', 'xml'] : ['xml'] };
+  else if (!rb.in_rb) r = { tone: '', say: t('keys.save.notIn'), acts: ['rbadd', 'xml'] };
+  else if (s && s.kind === 'fail' && !same) {
+    // the draft of this very revision is in DJ HQ: the bar says so first
+    const kept = KC.draftRev >= 0 && KC.draftRev === KC.rev && !KC.draftErr;
+    const why = s.code === 'rb_running' ? t('keys.save.closeFirst') : s.why;
+    r = { tone: 'red', say: (kept ? t('keys.save.draftKept') : t('keys.save.failed')) + (why ? ' ' + why : ''), acts: ['retry', fromRb, 'xml'] };
+  } else if (same) r = { tone: 'green', say: t(s && s.kind === 'done' ? 'keys.save.saved' : 'keys.save.same'), acts: [s && s.kind === 'done' && s.undo ? 'undo' : null, 'xml'] };
+  else if (kcAutoOn() && KC.autoSay === 'wait') r = { tone: 'amber', say: t('keys.save.autoWait'), acts: [fromRb, 'xml'] };
+  else if (kcAutoOn() && (KC.autoT || KC.autoSay === 'soon')) r = { tone: 'amber', say: t('keys.save.autoSoon'), acts: [fromRb, 'xml'] };
+  // zero cues here against some in rekordbox is a deletion on purpose: the button says so and asks first
+  else r = { tone: '', say: t('keys.save.differ', { n: I18N.num(n), m: I18N.num(m) }), acts: [n ? 'rb' : 'rbclear', fromRb, 'xml'] };
+  r.acts = r.acts.filter(Boolean);
+  if (KC.draftErr) r = { tone: 'red', say: t('keys.save.draftFailed'), title: t('keys.save.draftFailed') + ' ' + KC.draftErr, acts: ['draft', ...r.acts.filter(a => a !== 'busy')] };
+  return r;
+}
+/** one action of the save bar; the first one of the list is lit (Save, Retry save, Add, Try again) */
+function kcActHtml(a, i) {
+  const lit = i === 0 && ['rb', 'retry', 'rbadd', 'draft'].includes(a) ? ' btn-primary' : '';
+  switch (a) {
+    case 'rb': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="rb" title="${esc(t('keys.cue.rbTip'))}">${icon('check')}${esc(t('keys.save.save'))}</button>`;
+    case 'retry': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="retry" title="${esc(t('keys.cue.rbTip'))}">${icon('refresh')}${esc(t('keys.save.retry'))}</button>`;
+    case 'busy': return `<button class="btn btn-sm" id="kc-rb" data-act="busy" aria-disabled="true">${spin(t('keys.save.save'))}</button>`;
+    case 'rbclear': return `<button class="btn btn-sm btn-danger" id="kc-rb" data-act="rbclear" title="${esc(t('keys.cue.rbTip'))}">${icon('trash')}${esc(t('keys.save.remove'))}</button>`;
+    case 'rbadd': return `<button class="btn btn-sm${lit}" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>`;
+    case 'read': return `<button class="btn btn-sm" id="kc-read">${icon('refresh')}${esc(t('keys.save.readAgain'))}</button>`;
+    case 'undo': return `<button class="btn btn-sm" id="kc-undo">${icon('undo')}${esc(t('common.undo'))}</button>`;
+    case 'draft': return `<button class="btn btn-sm${lit}" id="kc-draft">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
+    case 'fromRb': return `<button class="btn btn-sm" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>`;
+    case 'xml': return `<button class="btn btn-sm" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>`;
+  }
+  return '';
+}
 function kcRender() {
   const box = KP.cueEl;
   if (!box) return;
+  // a control of the save bar has the focus: the bar is drawn anew below, the focus stays on it (or on the sentence)
+  const fa = document.activeElement, focusAct = fa && box.contains(fa) && fa.closest('.kc-save') ? (fa.id || 'kc-none') : null;
   if (!KSEL) { box.innerHTML = ''; const cb = typeof kq === 'function' && kq('#kp-cuebar'); if (cb) cb.replaceChildren(); return; }
   const g = kcGrid(), rb = KC.rb || {}, hot = i => KC.cues.find(c => c.kind === 'hot' && c.slot === i);
   // hot cues: eight pads, each its colour bar, the time and the name; an empty one says its key
@@ -465,31 +554,8 @@ function kcRender() {
   // the grid: its tempo, where it comes from, and the corrections behind a disclosure
   const gridWhy = !g ? t('keys.grid.wait') : g.src === 'rb' ? t('keys.grid.why.rb') : g.src === 'hand' ? t('keys.grid.why.hand')
     : t(rb.in_rb ? 'keys.grid.why.autoIn' : 'keys.grid.why.auto');
-  // the save bar: one sentence and one lit button
-  const nCues = KC.cues.length, same = rb.in_rb && kcRbSame();
-  let say, lit = '', more = '', dirty = false;
-  if (KC.loading) { say = t('keys.cue.loading'); more = 'xml'; }
-  else if (rb.error) {
-    dirty = nCues > 0;
-    const why = errText({ code: rb.error, message: rb.error });
-    // no rekordbox here at all: say it plainly; another reason: name it
-    say = rb.error === 'rb_db_missing' ? (nCues ? tn('keys.save.noRb', nCues) : t('keys.save.noRbNone'))
-      : nCues ? tn('keys.save.noDb', nCues, { why }) : t('keys.save.noDbNone', { why });
-    lit = 'xml';
-  } else if (!rb.in_rb) {
-    dirty = nCues > 0;
-    say = tn('keys.save.notIn', nCues);
-    lit = 'rbadd'; more = 'xml';
-  } else if (same) { say = KC.autoSay === 'done' && kcAutoOn() ? t('keys.save.autoOn') : t('keys.cue.rbIs'); lit = 'rb'; more = 'xml'; }
-  else { dirty = true; say = tn('keys.save.differ', nCues, { m: (rb.cues || []).length }); lit = 'rb'; more = 'xml';
-    if (kcAutoOn()) say = KC.autoSay === 'wait' ? t('keys.save.autoWait') : KC.autoSay === 'saving' ? t('keys.save.autoSaving')
-      : KC.autoSay === 'fail' ? t('keys.save.autoFail', { why: KC.autoErr || '' }) : t('keys.save.autoSoon'); }
-  const btn = {
-    xml: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>`,
-    rbadd: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>`,
-    rb: p => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" id="kc-rb" title="${esc(t('keys.cue.rbTip'))}"${same ? ' disabled' : ''}>${icon('check')}${esc(t('keys.cue.rb'))}</button>`,
-  };
-  const fromRb = rb.in_rb && !same && (rb.cues || []).length ? `<button class="btn btn-sm btn-ghost" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>` : '';
+  // the save bar: one sentence in the tone of what it says, and the actions it allows (the first one lit)
+  const sbar = kcSaveState();
   const part = kcPart();
   box.dataset.part = part;
   // not in rekordbox under this path, but the same recording is there under another one
@@ -552,10 +618,9 @@ function kcRender() {
         <canvas id="kc-check" title="${esc(t('keys.grid.checkTip'))}"></canvas></div>` : ''}</div>` : ''}
     </section>
     ${typeof kphCard === 'function' ? kphCard() : ''}
-    <div class="kc-save${dirty ? ' dirty' : ''}" role="status">
-      <i class="kc-dot" aria-hidden="true"></i><span class="kc-state" title="${esc(say)}">${esc(say)}</span>${lit === 'xml' ? `<a href="#" class="kc-howto" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}
-      <span class="spacer"></span>
-      ${fromRb}${more ? btn[more](false) : ''}${lit ? btn[lit](true) : ''}
+    <div class="kc-save${sbar.tone ? ' tone-' + sbar.tone : ''}${sbar.tone === 'amber' || sbar.tone === 'red' ? ' dirty' : ''}">
+      <i class="kc-dot" aria-hidden="true"></i><span class="kc-state" role="status" tabindex="-1" title="${esc(sbar.title || sbar.say)}">${esc(sbar.say)}</span>${sbar.howto ? `<a href="#" class="kc-howto" id="kc-howto">${esc(t('keys.save.howTo'))}</a>` : ''}
+      ${sbar.acts.length ? `<span class="kc-acts">${sbar.acts.map(kcActHtml).join('')}</span>` : ''}
     </div>
     </div>`;
   const q = s => box.querySelector(s);
@@ -609,12 +674,20 @@ function kcRender() {
   const bpm = q('#kc-bpm'); if (bpm) { bpm.onchange = () => kcGridBpm(bpm.value); bpm.onkeydown = e => { if (e.key === 'Enter') bpm.blur(); }; }
   const fr = q('#kc-fromrb'); if (fr) fr.onclick = kcFromRb;
   const ra = q('#kc-rbadd'); if (ra) ra.onclick = kcRbAdd;
+  const rd = q('#kc-read'); if (rd) rd.onclick = () => { if (KC.path && !KC.loading) kcLoad(KC.path); };
+  const ud = q('#kc-undo'); if (ud) ud.onclick = kcUndoSave;
+  const dr = q('#kc-draft'); if (dr) dr.onclick = () => kcKeep(0);
   const hw = q('#kc-howto'); if (hw) hw.onclick = e => { e.preventDefault(); showPopover(hw, `<div class="kp-ninfo">${th('keys.save.howToText')}</div>`, { cls: 'kp-ninfopop' }); };
   const xb = q('#kc-xml'); if (xb) xb.onclick = e => showMenu(e.currentTarget, [
     { label: t('keys.cue.xmlOne'), onclick: () => kcXml(false) },
     { label: t('keys.cue.xmlAll'), onclick: () => kcXml(true) },
   ]);
-  const rbb = q('#kc-rb'); if (rbb) rbb.onclick = kcToRb;
+  const rbb = q('#kc-rb'); if (rbb) rbb.onclick = () => {
+    if (rbb.getAttribute('aria-disabled') === 'true') return;   // a save in flight: the button waits for its answer
+    if (rbb.dataset.act === 'rbclear') kcRbClearAsk(); else kcToRb();
+  };
+  // the bar was drawn anew: the focus goes back to the same action, or to the sentence when that action is gone
+  if (focusAct) { const b = focusAct !== 'kc-none' && q('#' + focusAct); (b || q('.kc-state')).focus({ preventScroll: true }); }
   // loop / jump / quantize live in the deck, under the transport: always at hand next to the waveform
   const bar = typeof kq === 'function' && kq('#kp-cuebar'), ctl = q('.kc-ctl');
   if (bar && ctl) { ctl.classList.remove('card', 'kc-card', 'kc-p-cue'); bar.replaceChildren(ctl); }

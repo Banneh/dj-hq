@@ -347,12 +347,20 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-better span { flex: 1; }
 .kc-better .ic { width: 15px; height: 15px; flex: none; }
 
-/* the save bar: sticks to the bottom of the work column; one sentence, one lit button */
+/* the save bar: sticks to the bottom of the work column; one sentence in the colour of its state (neutral, amber
+   waiting, red failed, green matching or saved) and the group of actions, beside it when it fits, else whole under it */
 .kc-save { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); padding: 8px 14px; border-radius: 0 0 var(--r-md) var(--r-md);
   background: var(--surface); }
-.kc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
-.kc-save.dirty .kc-dot { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.kc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+.kc-save.tone-green .kc-dot { background: var(--green); }
+.kc-save.tone-amber .kc-dot { background: var(--amber); }
+.kc-save.tone-red .kc-dot { background: var(--red); }
 .kc-state { font-size: var(--fs-control); color: var(--text-2); min-width: 0; flex: 1 1 280px; }
+.kc-save.tone-amber .kc-state { color: var(--amber); }
+.kc-save.tone-red .kc-state { color: var(--red); }
+.kc-state:focus { outline: none; }
+.kc-state:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.kc-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .kc-state a { color: var(--accent-text); }
 
 .kc-colmenu { position: fixed; z-index: 1000; padding: 6px; min-width: 200px; }
@@ -428,9 +436,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 /* memory cues: ten slots always, the empty ones quiet */
 .kc-mrow.kc-mempty { border-style: dashed; border-left: 1px dashed var(--line-2); background: transparent; color: var(--text-3); }
 .kc-mrow.kc-mempty:hover { border-color: var(--text-3); color: var(--text-2); }
-/* the save bar keeps one line */
+/* the sentence keeps one line; it does not shrink for the actions: they go under it whole when both don't fit */
 .kc-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kc-save .kc-state { flex: 0 1 auto; }
+.kc-save .kc-state { flex: 0 0 auto; max-width: calc(100% - 18px); }
 .kc-howto { flex: none; font-size: var(--fs-control); color: var(--accent-text); white-space: nowrap; }
 .kp-keytab .kp-legend { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; overflow: visible; white-space: normal; row-gap: var(--sp-1); }
 .kp-keytab .kp-legend > span { white-space: nowrap; }

@@ -53,7 +53,7 @@ I18N.add('pl', 'welcome', {
 
   // /api/state failed at launch
   loadError: {
-    title: 'Nie można odczytać folderu z muzyką',
+    title: 'Nie udało się wczytać biblioteki.',
     perm: '<b>macOS blokuje dostęp do folderu z muzyką.</b> Otwórz Ustawienia systemowe > Prywatność i ochrona > Pliki i foldery, zezwól na dostęp dla DJ HQ i spróbuj ponownie.',
   },
 });

@@ -10,16 +10,21 @@ const sidebar = (id, o) => ({ id, kind: "part", profile: "typical", layers: CM, 
 const GO_MISSING = `if (PAGE !== 'missing') go('missing');`;
 
 // ---- SHL-02: the status line ----
-/** assert: the status line says what the page's own text `expr` says; `err` is its red mark */
-const statusIs = (expr, err) => async (win) => {
+/** assert: the status line says what the page's own text `expr` says, in its tone ('' neutral, 'green',
+ *  'amber', 'red'); in the narrow window (no status line) a control for the playlist's status is on screen */
+const statusIs = (expr, tone) => async (win) => {
   const r = await sidebarShows("#sb-status", await ask(win, expr))(win);
   if (r !== true) return r;
-  const red = await ask(win, `document.getElementById('sb-status').classList.contains('err')`);
-  return red === !!err || `the status line is ${red ? "" : "not "}red`;
+  const got = await ask(win, `(['green', 'amber', 'red'].find(x => document.getElementById('sb-status').classList.contains('tone-' + x)) || '')`);
+  if (got !== (tone || "")) return `the status line's tone is "${got}", not "${tone || ""}"`;
+  return (await ask(win, `innerWidth > 1040 || !!shownOf('[data-stat="pl"]')`)) || "the narrow window shows no control for the playlist's status";
 };
 /** the playlist was checked again: the status line is how the page left it */
-const statusBack = `LAST_ERR = ''; DATA.link_missing = false; setCheckedStatus(); return true;`;
-async function statusLeave(win) { await calm(win); await win.js(statusBack); await home(win); }
+const statusBack = `DATA.link_missing = false; Object.assign(freshOf(DATA.active), { ok: Date.now(), err: '', unread: 0 }); paintStatus(); return true;`;
+async function statusLeave(win) {
+  const h = win.held("POST /api/refresh"); if (h) h.releaseAll();
+  await calm(win); await win.js(statusBack); await home(win);
+}
 
 // ---- SHL-03: the playlist card ----
 /** the collection roots as the card shows them; `leave` puts the real ones back */
@@ -76,21 +81,57 @@ const states = [
     async assert(win) { return both(async (w) => (await ask(w, `PAGE === 'missing'`)) || "page missing is not shown", shows(".sidebar #nav"))(win); } }),
 
   // SHL-02: the status line under the navigation
-  sidebar("SHL-02a", { covers: ["setStatus"], leave: statusLeave,
-    async enter(win) { await win.js(`${GO_MISSING} setStatus(() => t('app.status.checking')); return true;`); },
-    assert: statusIs(`t('app.status.checking')`, false) }),
-  sidebar("SHL-02b", { covers: ["setCheckedStatus"], leave: statusLeave,
-    async enter(win) { await win.js(`${GO_MISSING} setCheckedStatus({ unreadable: 2 }); return true;`); },
-    assert: statusIs(`t('app.status.checked', { time: fmtTime(LAST_OK) }) + ' · ' + tn('app.status.unreadable', 2)`, false) }),
+  // the fetch in flight (its answer held): "Fetching playlist…", neutral; a second press sends no second request
+  sidebar("SHL-02a", { covers: ["paintStatus"], leave: statusLeave,
+    async enter(win) {
+      const h = win.hold("POST /api/refresh");
+      await win.js(`${GO_MISSING} refreshPlaylist({ manual: true }); manualRefresh(); return true;`);
+      await h.waitFor(1);
+    },
+    assert: both(statusIs(`t('app.fresh.fetching')`, ""),
+      async (win) => win.held("POST /api/refresh").total === 1 || `${win.held("POST /api/refresh").total} refresh requests, not one`) }),
+  // checked, with tracks SoundCloud didn't answer for: amber, the time and how many
+  sidebar("SHL-02b", { covers: ["plStatus"], leave: statusLeave,
+    async enter(win) { await win.js(`${GO_MISSING} Object.assign(freshOf(DATA.active), { ok: Date.now(), err: '', unread: 2 }); paintStatus(); return true;`); },
+    assert: statusIs(`t('app.fresh.partial', { time: fmtTime(freshOf(DATA.active).ok), n: I18N.num(2) })`, "amber") }),
+  // a refresh failed over saved data: red, the saved data stays
   sidebar("SHL-02c", { covers: ["refreshPlaylist"], leave: statusLeave,
     async enter(win) {
       win.route("POST /api/refresh", () => ({ json: { error: "SoundCloud did not answer (HTTP 503)" } }));
       await win.js(`${GO_MISSING} await refreshPlaylist({ manual: true }); return true;`);
     },
-    assert: statusIs(`t('app.status.failedAfter', { time: fmtTime(LAST_OK), msg: errText(LAST_ERR) })`, true) }),
+    assert: statusIs(`t('app.fresh.stale')`, "red") }),
   sidebar("SHL-02d", { covers: ["refreshPlaylist"], leave: statusLeave,
     async enter(win) { await win.js(`${GO_MISSING} DATA.link_missing = true; render(); await refreshPlaylist(); return true;`); },
-    assert: statusIs(`t('app.safety.linkMissingStatus')`, false) }),
+    assert: statusIs(`t('app.fresh.linkMissing')`, "amber") }),
+  // the whole window with a failed refresh and an update at once: the sidebar's line and card, or in the
+  // narrow window the strip under the page head with both buttons on one line
+  { id: "SHL-02e", kind: "page", profile: "typical", layers: CM, covers: ["paintStatus"], leave: async (win) => { await updateLeave(win); await statusLeave(win); },
+    async enter(win) {
+      win.route("POST /api/refresh", () => ({ json: { error: "SoundCloud did not answer (HTTP 503)" } }));
+      await win.js(`${GO_MISSING} await refreshPlaylist(); return true;`);
+      await found(true)(win);
+      await calm(win);
+    },
+    async assert(win) {
+      const r = await ask(win, `(() => { const pl = shownOf('[data-stat="pl"]'), up = shownOf('[data-stat="upd"]'), strip = document.getElementById('ph-strip');
+        return { wide: innerWidth > 1040, pl: pl ? pl.textContent : null, up: !!up, stale: t('app.fresh.stale'), short: t('app.fresh.shortFailed'),
+          oneLine: !strip.getClientRects().length || strip.getBoundingClientRect().height <= 40 }; })()`);
+      if (r.pl == null) return "no control for the playlist's status is on screen";
+      if (!r.pl.includes(r.wide ? r.stale : r.short)) return `the playlist's control says "${r.pl}"`;
+      if (!r.up) return "no control for the update is on screen";
+      return r.oneLine || "the strip takes more than one line";
+    } },
+  // "Playlist status" after the failed refresh: the reason and Try again; the focus is inside
+  { id: "SHL-02f", kind: "popover", profile: "typical", layers: [...CM, "focus"], covers: ["plStatusPop"], leave: statusLeave,
+    async enter(win) {
+      win.route("POST /api/refresh", () => ({ json: { error: "SoundCloud did not answer (HTTP 503)" } }));
+      await win.js(`${GO_MISSING} await refreshPlaylist(); return true;`);
+      await calm(win);
+      await win.js(`shownOf('[data-stat="pl"]').click(); return true;`);
+    },
+    assert: both(shows(".pls-pop .pls-h"), shows(".pls-pop [data-a=fetch]"), shows(".pls-pop .pls-why", "HTTP 503"),
+      async (win) => (await ask(win, `!!document.activeElement && !!document.activeElement.closest('.pls-pop')`)) || "the focus is not in the popover") },
 
   // SHL-03: the playlist card, one folder or several
   sidebar("SHL-03a", { layers: ST, covers: ["renderSidebar"], leave: rootsLeave,
@@ -126,6 +167,24 @@ const states = [
     assert: cardShows(`t('app.update.downloading', { percent: 42 })`, ".upd-bar") }),
   sidebar("SHL-06d", { covers: ["updShow"], leave: updateLeave, enter: updater("ready", 100),
     assert: cardShows(`t('app.update.restart')`, "button.btn-primary") }),
+  // the narrow window: the strip's update button opens "DJ HQ update", with the card's action and Not now
+  { id: "SHL-06e", kind: "popover", profile: "typical", layers: ["min"], covers: ["updPop"], leave: updateLeave,
+    async enter(win) { await win.js(`${GO_MISSING} return true;`); await found(true)(win); await calm(win); await win.js(`shownOf('[data-stat="upd"]').click(); return true;`); },
+    assert: both(shows(".pls-pop .upd-body a.btn-primary"), shows(".pls-pop [data-a=later]"),
+      async (win) => (await ask(win, `!!document.activeElement && !!document.activeElement.closest('.pls-pop')`)) || "the focus is not in the popover") },
+  // a check asked for that failed: the card (the strip's button in the narrow window) says so and offers to try again
+  { id: "SHL-06f", kind: "page", profile: "typical", layers: CM, covers: ["renderUpdate"], leave: updateLeave,
+    async enter(win) {
+      win.route("GET " + RELEASES_APIS[0], () => ({ status: 503, json: { message: "Service Unavailable" } }));
+      if (RELEASES_APIS[1]) win.route("GET " + RELEASES_APIS[1], () => ({ status: 503, json: { message: "Service Unavailable" } }));
+      await win.js(`${GO_MISSING} await checkForUpdates({ manual: true }); return true;`);
+      await calm(win);
+    },
+    async assert(win) {
+      const r = await ask(win, `({ wide: innerWidth > 1040, card: document.getElementById('sb-update').textContent, want: t('app.update.checkFailed'), up: !!shownOf('[data-stat="upd"]') })`);
+      if (!r.up) return "no control for the update is on screen";
+      return !r.wide || r.card.includes(r.want) || `the card says "${r.card.slice(0, 120)}"`;
+    } },
 ];
 
 module.exports = { states, closeAll };

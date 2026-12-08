@@ -132,13 +132,15 @@ PAGES.welcome = {
     const first = roots.length ? `<span class="wl-path">${esc(shortPath(roots[0].path))}</span>` : '';
     const dirs = roots.length > 1 ? th('app.lib.dirMore', { dir: I18N.raw(first), n: I18N.num(roots.length - 1) }) : first;
     const dirsTip = roots.map(r => r.path + (r.subfolders ? ' ' + t('app.lib.withSubfolders') : '')).join('\n');
+    // a fetch in flight (the start's, the timer's or a press): the button says so, a press joins it
+    const fetching = plStatus().kind === 'busy';
     return `
     <div class="wl-nodata">
       <div class="empty">
         <h4>${esc(t('app.head.noData'))}</h4>
         <p>${named ? th('welcome.noData.textLib', { name: lib.name }) : th('welcome.noData.text')}</p>
         <div class="acts">
-          <button class="btn btn-primary" onclick="manualRefresh()">${icon('refresh')}${esc(t('welcome.noData.fetch'))}</button>
+          <button class="btn btn-primary" data-fetch="welcome.noData.fetch" aria-disabled="${fetching}" onclick="manualRefresh()">${fetching ? spin(t('app.fresh.fetching')) : icon('refresh') + esc(t('welcome.noData.fetch'))}</button>
           ${lib ? `<button class="btn" onclick="stChangeLink()" title="${esc(t('welcome.noData.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>` : ''}
           ${DATA.playlist_url ? `<a class="btn" href="${esc(DATA.playlist_url)}" target="_blank" rel="noopener">${icon('external')}${esc(t('common.openOnSoundCloud'))}</a>` : ''}
         </div>
@@ -151,7 +153,8 @@ PAGES.welcome = {
     </div>`;
   },
 
-  /** /api/state itself failed (e: the Error from api(), or a message) */
+  /** /api/state itself failed (e: the Error from api(), or a message): the reason in the user's language,
+   *  the macOS permission hint when it is one, and Try again, which asks for the data once more (bootRetry) */
   loadError: e => {
     const perm = /operation not permitted|EPERM|EACCES|permission denied/i.test(String((e && e.message) || e || ''));
     return `
@@ -160,7 +163,7 @@ PAGES.welcome = {
         <div class="empty">
           <h4>${icon('alert', 'em-err')}<span>${esc(t('welcome.loadError.title'))}</span></h4>
           <p class="wl-errmsg">${errHtml(e)}</p>
-          <div class="acts"><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button></div>
+          <div class="acts"><button class="btn btn-primary" id="wl-retry" onclick="bootRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button></div>
         </div>
         ${perm ? noteHtml(th('welcome.loadError.perm'), '', 'amber') : ''}
       </div>

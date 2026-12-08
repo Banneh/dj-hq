@@ -45,17 +45,36 @@ I18N.add('pl', 'app', {
     settings: 'Ustawienia…',
   },
 
-  // the sidebar status line and the refresh toasts
+  // the window before the data arrives
+  boot: {
+    loading: 'Wczytywanie biblioteki…',
+  },
+
+  // what DJ HQ knows about the active playlist: the sidebar's status line, the narrow window's strip, the popover
+  fresh: {
+    title: 'Stan playlisty',
+    linkMissing: 'Brak linku do playlisty.',
+    fetching: 'Pobieranie playlisty…',
+    failed: 'Nie udało się pobrać playlisty.',
+    stale: 'Nie udało się odświeżyć playlisty. Wyświetlam zapisane dane.',
+    never: 'Playlista czeka na pobranie.',
+    saved: 'Wyświetlam zapisaną playlistę.',
+    checked: 'Sprawdzono playlistę o {time}.',
+    partial: 'Sprawdzono o {time}. Nieodczytane utwory: {n}.',
+    lastChecked: 'Ostatnie sprawdzenie: {time}.',
+    shortFailed: 'Błąd odświeżania',
+    shortUnread: 'Nieodczytane utwory: {n}',
+    fetch: 'Pobierz playlistę',
+    folders: { one: 'Folder kolekcji', few: 'Foldery kolekcji', many: 'Foldery kolekcji', other: 'Foldery kolekcji' },
+  },
+
+  // the refresh toasts
   status: {
-    checking: 'Sprawdzanie playlisty…',
-    checked: 'Sprawdzono playlistę o {time}',
     unreadable: {
       one: 'nie udało się odczytać {n} utworu',
       few: 'nie udało się odczytać {n} utworów',
       many: 'nie udało się odczytać {n} utworów',
     },
-    failed: 'Nie udało się odświeżyć playlisty: {msg}',
-    failedAfter: 'Sprawdzono o {time} · nie udało się odświeżyć playlisty: {msg}',
     diff: 'nowe: {added}, usunięte: {removed}',
     refreshed: 'Odświeżono playlistę i folder',
     refreshedDiff: 'Odświeżono playlistę i folder · {diff}',
@@ -152,9 +171,13 @@ I18N.add('pl', 'app', {
     pageText: 'Zobacz, co się zmieniło, i pobierz nową wersję z GitHub.',
     download: 'Pobierz {version}',
     openPage: 'Otwórz stronę wydania',
-    downloading: 'Pobieram aktualizację… {percent}%',
+    downloading: 'Pobieranie: {percent}%',
     readyText: 'Pobrana. Uruchom ponownie, żeby zainstalować ją teraz, albo zainstaluje się, gdy zamkniesz DJ HQ. Twoje playlisty i ustawienia zostaną zachowane.',
-    restart: 'Uruchom ponownie i zaktualizuj',
+    restart: 'Uruchom ponownie i zainstaluj',
+    title: 'Aktualizacja DJ HQ',
+    short: 'Aktualizacja {version}',
+    later: 'Później',
+    checkFailed: 'Nie udało się sprawdzić aktualizacji.',
     restarting: 'Uruchamiam ponownie, żeby zainstalować aktualizację…',
   },
 
@@ -178,7 +201,6 @@ I18N.add('pl', 'app', {
     filesReadyOk: 'Tak, zakończone',
     filesReadyDone: 'Kopiowanie muzyki zakończone',
     linkMissing: '<b>Ta playlista nie ma jeszcze linku SoundCloud.</b> Została zaimportowana bez niego, więc nie jest sprawdzana pod kątem zmian. Wszystko inne działa na liście utworów z pliku.',
-    linkMissingStatus: 'Brak linku SoundCloud · użyj „Zmień link…” w Ustawieniach',
     rescanned: 'Ponownie przeskanowano foldery · ta playlista nie ma jeszcze linku SoundCloud',
     lookAgain: 'Sprawdź ponownie',
     lookAgainHint: 'Przeskanuj ponownie foldery kolekcji',
