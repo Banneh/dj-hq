@@ -1,5 +1,5 @@
-/* Prepare (group pre): the four cards, the player choice, the card menus, the confirmations and their
- * toasts, the rekordbox XML export and the cue fix. The routes that would convert, restore or write a
+/* Prepare (group pre): the bar of actions over the list of files, the player choice, More actions,
+ * the confirmations and their toasts and reports, the rekordbox XML export and the cue fix. The routes that would convert, restore or write a
  * file (/api/convert, /api/restore, /api/export-xml, /api/cue-fix) are answered by the states with
  * handlers; the page keeps the view it was given and leaves restore it. */
 "use strict";
@@ -12,13 +12,15 @@ let XML_FILE = "";
 /** keep the view, the Tasks list and the run counter, to put them back in `leave` */
 const SAVE = `if (!window.__pre) window.__pre = { data: JSON.parse(JSON.stringify(DATA)), queue: QUEUE.slice() };`;
 const RESTORE = `if (window.__pre) { DATA = window.__pre.data; QUEUE = window.__pre.queue; window.__pre = null; }
-  PP_ALL = null; render(); return true;`;
+  PP_ALL = null; PP_CONV = null; PP_CONV_OUT = null; PP_CHECK = { state: '', err: null }; render(); return true;`;
 /** every file tagged and playable: the page has nothing left to do */
 const ALL_READY = `${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.backups = 0;
   for (const x of DATA.tracks) { x.tagged = true; x.incompat = false; } render(); return true;`;
 /** a conversion done once: Restore comes first on the Player compatibility card */
 const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
+/** what Settings › Originals after conversion holds (the view's settings), for the conversion's confirmation */
+const ORIGINALS = (pol) => `${SAVE} DATA.settings = { ...DATA.settings, originals: '${pol}' }; render(); return true;`;
 
 /** leave of a state that patched the view or the page: close what is open, let the toast go, put the view back */
 async function leaveView(win) {
@@ -85,6 +87,14 @@ async function startCueFix(win, selector) {
 }
 
 const PLAN_ASSERT = shows(".dialog .pp-cue-list li");
+/** the conversion's confirmation opens on Cancel */
+const CANCEL_FOCUSED = async (win) => (await win.js(`return !!document.activeElement && document.activeElement.matches('.dialog [data-close]')`)) || "Cancel does not have the focus";
+/** the conversion's confirmation says what the rule `key` does to the originals */
+const convHas = (key) => async (win) => (await win.js(`return ${TOP}.textContent.includes(t(${JSON.stringify(key)}))`)) || `the confirmation does not say ${key}`;
+/** the first file of the list, with its name and its reason, is inside the page's first screen */
+const FIRST_ROW_SHOWN = async (win) => (await win.js(`const r = document.querySelector('.pp-table .tr.pp-tr'), b = document.getElementById('page-body');
+  if (!r) return 'no file in the list'; const a = r.getBoundingClientRect(), v = b.getBoundingClientRect();
+  return a.bottom <= v.bottom + 0.5 || 'the first file is below the first screen (' + Math.round(a.bottom) + ' > ' + Math.round(v.bottom) + ')'`));
 
 module.exports = {
   contract: 1,
@@ -92,15 +102,33 @@ module.exports = {
   setupDocument: settled,
   async setupRun(run) { XML_FILE = path.join(run.sandbox.data, "rekordbox.xml"); },
   states: [
-    // ---- PRE-01 the cards and the list under them
-    page("PRE-01a", "prepare", { layers: ["core", "min", "large", "stress", "stress-min", "palettes", "focus", "plain-titlebar"] }),
+    // ---- PRE-01 the bar of actions and the list under it
+    { ...page("PRE-01a", "prepare", { layers: ["core", "min", "large", "stress", "stress-min", "palettes", "focus", "plain-titlebar"] }),
+      // the first file of the list, with its name and its reason, is on the first screen
+      assert: both(onPage("prepare"), shows(".pp-ops #pp-more"), FIRST_ROW_SHOWN) },
     { id: "PRE-01b", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${ALL_READY}`); },
-      assert: both(onPage("prepare"), shows(".pp-cards .tag-ok"), shows("#page-body .empty")),
+      assert: both(onPage("prepare"), shows(".pp-state .empty"), async (win) => (await win.js(`return document.querySelector('.pp-state').textContent.includes(t('prepare.st.ready')) && !document.getElementById('pp-tag') && !document.getElementById('pp-convert')`)) || "the list does not say the files are ready, or an action with no files shows"),
       leave: leaveView },
     { id: "PRE-01c", kind: "page", profile: "typical", layers: ["core", "min", "large", "stress", "stress-min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_ALL = { kind: 'tags', done: 4, total: 14, running: true }; render(); return true;`); },
-      assert: both(onPage("prepare"), shows("#pp-run"), async (win) => (await win.js(`return document.querySelector('#pp-tag') && document.querySelector('#pp-tag').disabled`)) || "Write tags is not disabled while the run goes on"),
+      assert: both(onPage("prepare"), shows("#pp-run"), FIRST_ROW_SHOWN, async (win) => (await win.js(`return document.querySelector('#pp-tag') && document.querySelector('#pp-tag').disabled`)) || "Write tags is not disabled while the run goes on"),
+      leave: leaveView },
+    // a collection without files: one sentence and the way to the collection, no sign of readiness
+    { id: "PRE-01d", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.local_count = 0;
+        for (const x of DATA.tracks) { x.file = null; x.tagged = null; x.incompat = null; } render(); return true;`); },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`const e = document.querySelector('.pp-state'); return !!e && e.textContent.includes(t('prepare.st.empty')) && !!e.querySelector('button') && !e.querySelector('.green')`)) || "the empty list does not say there is nothing to prepare"),
+      leave: leaveView },
+    // a conversion runs: the bar over the list counts the files, Convert files and the others wait
+    { id: "PRE-01e", kind: "page", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9 }; render(); return true;`); },
+      assert: both(onPage("prepare"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const e = document.getElementById('pp-run'); return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(3), n: I18N.num(9) })) && document.getElementById('pp-convert').disabled`)) || "the bar does not count the files of the conversion"),
+      leave: leaveView },
+    // the check after Change failed: the list is marked as the previous one, with Rescan
+    { id: "PRE-01f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
+      assert: both(onPage("prepare"), shows(".pp-stale"), async (win) => (await win.js(`return [...document.querySelectorAll('#page-body .note button')].some(b => b.textContent.includes(t('prepare.st.rescan')))`)) || "no Rescan"),
       leave: leaveView },
 
     // ---- PRE-02 the player choice
@@ -108,24 +136,34 @@ module.exports = {
       async enter(win) { await win.js(`go('prepare'); ${clickJs(".pp-change")} return true;`); },
       assert: shows(".pp-dev-pop select"), leave: closeAll },
 
-    // ---- PRE-03 the card menus
+    // ---- PRE-03 More actions: every action of the page (the backups, the cue fix), from the bar
     { id: "PRE-03a", kind: "menu", profile: "typical", layers: ["core", "min", "focus"], covers: ["ppMore"],
-      async enter(win) { await win.js(`go('prepare'); ${clickJs(`.pp-more[onclick*="'tags'"]`)} return true;`); },
+      async enter(win) { await win.js(`go('prepare'); ${clickJs("#pp-more")} return true;`); },
       assert: both(shows(".menu"), async (win) => (await win.js(`return document.querySelectorAll('.menu .menu-item').length > 0`)) || "the tags menu has no entry"),
       leave: closeAll },
     { id: "PRE-03b", kind: "menu", profile: "typical", layers: ["core", "min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.backups = 2; render(); ${clickJs(`.pp-more[onclick*="'compat'"]`)} return true;`); },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.backups = 2; render(); ${clickJs("#pp-more")} return true;`); },
       assert: both(shows(".menu"), shows(".menu", "2")),
       leave: leaveView },
     { id: "PRE-03c", kind: "menu", profile: "typical", layers: ["core", "min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${clickJs(`.pp-more[onclick*="'rb'"]`)} return true;`); },
-      assert: both(shows(".menu"), async (win) => (await win.js(`return document.querySelector('.menu') && document.querySelector('.menu').textContent.includes(t('prepare.cues.button'))`)) || "the rekordbox menu does not hold the cue fix"),
-      leave: closeAll },
+      // every backup can be restored with nothing left to convert
+      async enter(win) { await win.js(`go('prepare'); ${HAS_BACKUPS.replace("return true;", "")} ${clickJs("#pp-more")} return true;`); },
+      assert: both(shows(".menu"), async (win) => (await win.js(`const m = document.querySelector('.menu'); return !!m && m.textContent.includes(t('prepare.cues.button')) && m.textContent.includes(t('prepare.compat.restore')) && !document.getElementById('pp-convert')`)) || "More actions does not hold the cue fix and Restore originals"),
+      leave: leaveView },
 
     // ---- PRE-04 the confirmations, and the toast each leads to
-    { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvert#uiConfirm"],
-      async enter(win) { await win.js(`go('prepare'); ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok]"), shows(".dialog .path")), leave: closeDialogs },
+    // the conversion's confirmation for each rule of Settings › Originals after conversion: keep (the backup folder), trash, delete
+    { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
+      async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("keep")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(shows(".dialog [data-a=ok]"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+    { id: "PRE-04g", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("trash")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(shows(".dialog [data-a=ok].btn-primary"), CANCEL_FOCUSED, convHas("prepare.conv.trash"), async (win) => (await win.js(`return !${TOP}.querySelector('.path')`)) || "a backup folder is named though nothing is backed up"),
+      leave: leaveView },
+    { id: "PRE-04h", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(shows(".dialog [data-a=ok].btn-danger"), CANCEL_FOCUSED, convHas("prepare.conv.delete"), async (win) => (await win.js(`return ${TOP}.querySelector('[data-a=ok]').textContent.includes(t('prepare.conv.okDelete'))`)) || "the button does not say the originals are deleted"),
+      leave: leaveView },
     { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#uiConfirm"],
       async enter(win) { await win.js(`go('prepare'); ${HAS_BACKUPS}`); await win.js(`ppRestore(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(shows(".dialog [data-a=ok]"), async (win) => (await win.js(`return ${TOP}.querySelector('h3').textContent.includes(tn('prepare.restoreAsk.title', DATA.backups))`)) || "the dialog does not ask about the backups"),
@@ -139,7 +177,8 @@ module.exports = {
         await confirmDialog(win);
         await win.waitFor("#toast.show");
       },
-      assert: toastIs(`tn('prepare.convertDone', 1)`, false), leave: leaveView },
+      assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion"),
+      leave: leaveView },
     { id: "PRE-04d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#toast"],
       async enter(win) {
         await win.js(`go('prepare'); ${HAS_BACKUPS}`);
@@ -160,7 +199,23 @@ module.exports = {
         await confirmDialog(win);
         await win.waitFor("#toast.show");
       },
-      assert: toastIs(`tn('prepare.convertFailed', 1, { done: I18N.num(0), err: errLine({ name: DATA.tracks.find(x => x.file && x.incompat).file, code: 'aiff_backup_failed' }) })`, true),
+      assert: both(toastIs(`t('prepare.rep.converted', { done: I18N.num(0) })`, true), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.errors', { errors: I18N.num(1) }))`)) || "the page has no report of the failed file"),
+      leave: leaveView },
+    // a report of every kind at once: converted, left by the rules, failed, a new extension; its details open
+    { id: "PRE-04i", kind: "page", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
+      async enter(win) {
+        await win.js(`go('prepare'); ${SAVE} return true;`);
+        const view = await viewOf(win);
+        const [file] = await fileNames(win, "x.incompat");
+        win.route("POST /api/convert", answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir } }));
+        await win.js(`ppConvert(); return true;`);
+        await confirmDialog(win);
+        await win.waitFor("#pp-conv-out");
+        await win.js(`ppConvDetails(); return true;`);
+        await win.tick(8000);
+      },
+      assert: async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); if (!e) return 'no report';
+        const x = e.textContent; return [t('prepare.rep.skipped', { skipped: I18N.num(1) }), t('prepare.rep.aiff', { n: I18N.num(1) }), t('prepare.rep.exportSettings')].every(w => x.includes(w)) && !!e.querySelector('.pp-rep-list li') || 'the report misses a part: ' + x`)),
       leave: leaveView },
     { id: "PRE-04f", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) {

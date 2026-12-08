@@ -289,7 +289,7 @@ coś wymaga uwagi:
 **Sprawdź plik** pokazuje niepewne dopasowania jedno po drugim, z powodem i
 odsłuchem: **To ten** potwierdza plik, **To nie ten plik** na stałe odsuwa go od
 utworu, **Wybierz inny…** otwiera listę plików. Te same kroki są pod filtrem
-Sprawdź plik na stronie Mam i w menu ⋯ karty Tagi na stronie Przygotuj na
+Sprawdź plik na stronie Mam i w menu **Więcej działań** na stronie Przygotuj na
 odtwarzacz. Dwie kopie tego samego nagrania (plik WAV i jego AIFF albo ten sam
 plik w dwóch folderach albo dwa pliki nazwane dokładnie jak utwór, różniące się
 długością najwyżej o 1 s) nie są powodem do wątpliwości: utwór dostaje lepszą,
@@ -300,8 +300,7 @@ Przycisk **Cofnij** w wierszu mówi, jaki rodzaj zmiany cofa (Cofnij zmianę
 nazwy, Cofnij dopasowanie), a jego podpowiedź opisuje tę zmianę w całości.
 
 Filtry **Wymaga tagów**, **Do konwersji** i **Dostępny bezstratny**
-nad listą pokazują tylko takie utwory, a liczniki na kartach strony Przygotuj
-na odtwarzacz otwierają te same filtry. Dopóki jakiś plik wymaga tagów,
+nad listą pokazują tylko takie utwory. Dopóki jakiś plik wymaga tagów,
 informacja nad playlistą mówi, ile ich jest, i od razu proponuje **Zapisz
 tagi**, więc nie trzeba w tym celu przechodzić do Przygotuj na odtwarzacz.
 Plik, który wymaga tego samego, ale nie jest na playliście, jest wymieniony
@@ -650,7 +649,7 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    zapisywane dokładnie tak, jak je wpisano, bez pytania. Tak samo nazwa
    zostawiona w oknie **Sprawdź nazwy**, gdy pokazywało ono inną nazwę z pliku.
 
-   **Zapisz we wszystkich plikach**, pod tymi przyciskami, zapisuje nazwy
+   **Zapisz we wszystkich plikach**, w menu **Więcej działań**, zapisuje nazwy
    jeszcze raz w każdym pliku z playlisty, także w tych, które już liczą się
    jako otagowane: to naprawa na wypadek, gdy inna aplikacja uszkodziła albo
    usunęła tagi, a DJ HQ tego nie zauważył. Obowiązują te same zasady, dźwięk
@@ -681,27 +680,31 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    stoi po prawej stronie myślnika, obie części są zamieniane. Remiks zachowuje
    oryginalnego wykonawcę; autor remiksu zostaje w tytule. Gdy nic nie
    potwierdza kolejności, utwór dostaje oznaczenie **Sprawdź nazwę**,
-   a **Sprawdź nazwy** na karcie Tagi przechodzi przez te nazwy po kolei:
+   a **Sprawdź nazwy** w menu **Więcej działań** przechodzi przez te nazwy po kolei:
    **Zostaw** (Enter), **Zamień** (S), **Edytuj** (E), pomijanie albo powrót
    strzałkami. Trafia tam też plik, który ma już inną nazwę: okno pokazuje ją
    w wierszu **Teraz w pliku**, a **Weź z pliku** (F) ją przejmuje. Przełącz na
    **Wszystkie nazwy**, żeby przejść przez całą playlistę. Twoje wybory są zapamiętywane i mają pierwszeństwo przed tym, co
    odczytuje DJ HQ; **Zapisz tagi** zapisuje je potem w plikach. **⋯ > Zamień
    wykonawcę z tytułem** w wierszu robi to samo dla jednego utworu.
-3. **Konwertuj** zamienia pliki, których twój odtwarzacz nie odtworzy, na
+3. **Konwertuj pliki** zamienia pliki, których twój odtwarzacz nie odtworzy, na
    takie, które odtworzy, w tym samym miejscu: ta sama nazwa pliku, ta sama
    długość, więc rekordbox zachowuje twoje punkty hot cue i siatki beatów.
    Plik WAV, któremu przeszkadza tylko nagłówek, dostaje zwykły nagłówek, a
    dźwięk jest kopiowany bajt w bajt. Plik FLAC albo ALAC o głębi lub
    częstotliwości, której odtwarzacz nie przyjmie, zostaje w swoim formacie.
    Format, którego odtwarzacz w ogóle nie czyta (na niektórych FLAC, ALAC
-   albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF z tymi
-   samymi nazwami, tonacją i okładką; ponieważ zmienia się nazwa pliku, potem
-   zaktualizuj eksport rekordbox przyciskiem **Zaktualizuj eksport z
-   rekordbox…** w Ustawienia > Reguły konwersji plików. Oryginały są najpierw
-   zapisywane w kopii zapasowej, a **Przywróć oryginały** przywraca je, kiedy
-   chcesz.
-4. **Eksportuj XML…** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
+   albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF albo WAV
+   (zgodnie z regułami konwersji) z tymi samymi nazwami, tonacją i okładką;
+   ponieważ zmienia się nazwa pliku, potem zaktualizuj eksport rekordbox
+   przyciskiem **Zaktualizuj eksport z rekordbox…** w Ustawienia > Reguły
+   konwersji plików. Potwierdzenie mówi, co stanie się z oryginałami według
+   ustawienia Oryginały po konwersji: zostaną w kopii zapasowej (**Przywróć
+   oryginały** w menu **Więcej działań** przywraca je, kiedy chcesz), trafią do
+   kosza albo zostaną trwale usunięte. Raport zostaje na stronie, dopóki go
+   nie zamkniesz: co przekonwertowano, co pominięto według reguł, co się nie
+   udało i które pliki dostały nowe rozszerzenie.
+4. **Eksportuj XML** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
    plikami i pokazuje, jak ją zaimportować. W rekordbox: *Preferences >
    Advanced > Database > rekordbox xml*, raz wskaż ten plik; w drzewie pojawi
    się pozycja *rekordbox xml*, a kliknięcie tam playlisty prawym przyciskiem
@@ -711,7 +714,7 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
 
 <p align="center"><img src="docs/screens/export-dialog.png" width="480" alt="Okno eksportu ze ścieżką pliku i trzema krokami importu w rekordbox"></p>
 
-**Popraw cue…**, obok Eksportuj XML, jest dla punktów cue, które Mixed In Key
+**Popraw cue…**, w menu **Więcej działań**, jest dla punktów cue, które Mixed In Key
 zapisał w pliku XML rekordbox o jedno uderzenie za późno, na „2” taktu
 rekordbox. Porównuje je z siatkami bitów utworów, które rekordbox już
 przeanalizował, pokazuje, ile z nich się przesunie, i przesuwa każdy o jedno
@@ -719,8 +722,10 @@ uderzenie wcześniej, na „1”. Punkty cue na innych uderzeniach zostają na
 miejscu, a plik sprzed zmiany zostaje obok. Potem zaimportuj utwory z węzła
 *rekordbox xml* jeszcze raz (*Import To Collection*, odpowiedz **Yes**).
 
-Lista **Pliki wymagające uwagi** poniżej pokazuje pliki, które wciąż wymagają
-tagów albo konwersji, każdy z okładką i przyciskiem odtwarzania.
+Pasek na górze ma działania, które mają pliki do zrobienia, każde z ich
+liczbą, a **Więcej działań** mieści wszystkie działania strony. Lista
+**Pliki wymagające uwagi** pod nim pokazuje pliki, które wciąż wymagają tagów
+albo konwersji, każdy z okładką, przyciskiem odtwarzania i tym, czego wymaga.
 
 ### Wygląd, wyszukiwanie i pasek boczny
 

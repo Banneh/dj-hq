@@ -285,7 +285,7 @@ needs attention:
 **Check file** opens the uncertain matches one at a time, with the reason and a
 preview: **This is it** confirms the file, **Not this file** keeps it from the
 track for good, **Pick another…** opens the file list. The same steps are under
-the Check file chip on Have and in the Tags card's ⋯ menu on Prepare for player.
+the Check file chip on Have and in **More actions** on Prepare for player.
 Two copies of one recording (a WAV and its AIFF, the same file in two
 folders, or two files both named exactly like the track and no more than 1 s
 apart) don't count as a doubt: the track gets the better one, lossless before
@@ -296,8 +296,7 @@ A row's **Undo** button names the kind of change it takes back (Undo rename,
 Undo match), and its tooltip says the change in full.
 
 The **Needs tags**, **Needs convert** and **Lossless available** chips above
-the list show only those tracks, and the counts on the Prepare for player cards
-open the same chips. While any file still needs tags, a notice above the
+the list show only those tracks. While any file still needs tags, a notice above the
 playlist lists how many and offers **Write tags** right there, so you don't
 have to go to Prepare for player for that. A file that needs the same work but
 isn't in the playlist is mentioned under the list, with a link to Not in
@@ -631,7 +630,7 @@ after a new copy. **Sync now** takes one at once.
    written exactly as typed, without asking, and so is a name you kept in
    **Check names** while it showed the file's other name.
 
-   **Write tags in every file**, under those buttons, writes the names again
+   **Write tags in every file**, in **More actions**, writes the names again
    into every file of the playlist, also the ones that already count as
    tagged: a repair for when another app damaged or removed tags without DJ HQ
    noticing. The same rules apply, the audio is not touched, and the button
@@ -659,7 +658,7 @@ after a new copy. **Sync now** takes one at once.
    When the uploader's name (or SoundCloud's artist field) is on the right of
    the dash, the two are swapped. A remix keeps the original artist; the
    remixer stays in the title. When nothing confirms the order, the track gets
-   a **Check name** tag, and **Check names** on the Tags card walks through
+   a **Check name** tag, and **Check names** in **More actions** walks through
    those names one at a time: **Keep** (Enter), **Swap** (S), **Edit** (E),
    skip or go back with the arrow keys. A file that already carries a
    different name is listed there too: the dialog shows it under **In the file
@@ -667,17 +666,22 @@ after a new copy. **Sync now** takes one at once.
    through the whole playlist. Your choices are kept and win over what DJ HQ reads;
    **Write tags** then puts them into the files. **⋯ > Swap artist and title**
    on a row does the same for one track.
-3. **Convert** turns files your player can't play into ones it can, in place:
+3. **Convert files** turns files your player can't play into ones it can, in place:
    same file name, same length, so rekordbox keeps your hot cues and beat
    grids. A WAV with only the header problem gets the plain header, and its
    audio is copied byte for byte. A FLAC or ALAC file at a depth or rate the
    player can't take stays in its format. A format the player can't read at
    all (FLAC, ALAC or OGG on some players, an MP3 at an odd rate) becomes an
-   AIFF file with the same names, key and cover; since its name changes,
-   update your rekordbox export afterwards with **Update a rekordbox export…**
-   in Settings > File conversion rules. The originals are backed up first, and
-   **Restore originals** puts them back whenever you like.
-4. **Export XML…** writes a rekordbox playlist with every matched file and
+   AIFF or WAV file (as your conversion rules say) with the same names, key
+   and cover; since its name changes, update your rekordbox export afterwards
+   with **Update a rekordbox export…** in Settings > File conversion rules.
+   The confirmation says what happens to the originals, as Settings >
+   Originals after conversion has it: kept as a backup (**Restore originals**,
+   in **More actions**, puts them back whenever you like), moved to the trash,
+   or deleted for good. The report stays on the page until you close it: what
+   was converted, left alone by the rules or failed, and which files got a new
+   extension.
+4. **Export XML** writes a rekordbox playlist with every matched file and
    shows you how to import it. In rekordbox: *Preferences > Advanced >
    Database > rekordbox xml*, browse to the file once; a *rekordbox xml* item
    then appears in the tree, and right-clicking the playlist there offers
@@ -687,7 +691,7 @@ after a new copy. **Sync now** takes one at once.
 
 <p align="center"><img src="docs/screens/export-dialog.png" width="480" alt="The export dialog with the file path and the three rekordbox import steps"></p>
 
-**Fix cues…**, next to Export XML, is for cue points that Mixed In Key wrote
+**Fix cues…**, in **More actions**, is for cue points that Mixed In Key wrote
 into a rekordbox XML one beat late, on the 2 of rekordbox's bar. It compares
 them with the beatgrids of the tracks rekordbox has analysed, shows how many
 would move, and moves each of those one beat earlier, to the 1. Cue points on
@@ -695,8 +699,10 @@ any other beat stay where they are, and the file as it was is kept next to it.
 Afterwards import the tracks from the *rekordbox xml* node again (*Import To
 Collection*, answer **Yes**).
 
-The **Files needing attention** list underneath shows the files that still
-need tags or conversion, each with its artwork and a play button.
+The bar at the top holds the actions that have files to take, each with
+their number, and **More actions** holds every action of the page. The
+**Files needing attention** list under it shows the files that still need
+tags or conversion, each with its artwork, a play button and what it needs.
 
 ### Appearance, search and the sidebar
 

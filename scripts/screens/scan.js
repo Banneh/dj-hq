@@ -34,6 +34,7 @@ const WRAPPERS = {
   daConfigure: { wrapper: false, why: "the start step only chooses the wizard's first page" },
   openCheckNames: { wrapper: false, why: "the scope only chooses which names are listed" },
   openAssign: { wrapper: false, why: "the id only chooses the track whose files are listed" },
+  openRename: { wrapper: false, why: "the keys only choose which files the dialog lists (one row's, or the playlist's)" },
   stAiffToast: { wrapper: false, why: "the report only fills its own toast or dialog" },
   stRbResult: { wrapper: false, why: "the result only fills its own dialog" },
   syncWizard: { wrapper: false, why: "the mode chooses which of its own flows it opens (set up or join)" },

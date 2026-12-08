@@ -5,7 +5,12 @@ Verified at 2b572b2, 2026-12-06.
 web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js; phrase part web/pages/phrases.js.
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
-Layout `.ka`: work column `.ka-work` (own scroll; sticky deck slot at top) + list aside on the right on both tabs,
+Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
+page body (`kpage`) puts the list on the right of deck and editor (two columns, list 280–360 px, editor scrolls on its own)
+when 836 px fit; else one column in the scrolling page body: deck (not sticky), the list right under the transport (filter and
+three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex, `kListKey`:
+↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls),
+both tabs,
 from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; filters all|nokey, plus differ|rb|norb only
 when `KEYS.rb.on` — `kStates`); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform

@@ -1,5 +1,7 @@
-/* Track analysis (pages/keys.js, pages/cues.js). The tabs Key | Grid & cues sit in the page head; under it the work
-   column (a deck that sticks at the top, then the tab's cards) and the list of tracks on the right, both tabs.
+/* Track analysis (pages/keys.js, pages/cues.js). The tabs Key | Grid & cues sit in the page head; under it the
+   deck, the list of tracks and the tab's editor. Two columns where the work area has room for both (the deck and
+   the editor at least 540 px, the list 280 px, 16 px between: a container query on the page body, so the rail,
+   the margins and a scrollbar are already taken off); else one column, the list right under the transport.
    The bottom player bar steps aside on this page: the deck plays. */
 
 /* ---------- the page head: title, tabs, search, Rescan on one line ---------- */
@@ -7,18 +9,41 @@ body.pg-keys .page-head { padding-bottom: 12px; }
 body.pg-keys .ph-title h2 { flex: 0 0 auto; }
 body.pg-keys .ph-title .sub { order: 0; flex: 1 1 auto; margin-top: 0; }
 body.pg-keys .player { display: none; }
-body.pg-keys .page-body, body.pg-keys.has-player .page-body { padding-bottom: 0; overflow: hidden; display: flex; flex-direction: column; }
+body.pg-keys .page-body, body.pg-keys.has-player .page-body { padding-bottom: 0; overflow-y: auto; display: flex; flex-direction: column; container: kpage / inline-size; }
 body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-tabs button { height: 30px; padding: 0 16px; font-size: var(--fs-control); font-weight: 600; }
 
-/* ---------- work column + list ---------- */
-.ka { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 256px; gap: var(--sp-4); }
-.ka-work { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 2px 0; scroll-padding-top: 280px; }
-.kp-deck-slot { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 12px; }
-.kp-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: 20px; flex: 1; }
-.ka-list { min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden; margin-bottom: 20px; }
-.ka-list-h { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--sp-2); }
-.ka-show { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 36px; padding: 0 10px 0 12px; border-radius: var(--r-sm);
+/* ---------- deck, list and editor ----------
+   One column (a narrow work area): the page body scrolls; the deck does not stick (a low window keeps its
+   room for the work); the list under the transport shows its filter and three whole rows, and folds. */
+.ka { flex: none; min-width: 0; display: flex; flex-direction: column; padding: 0 2px; }
+.kp-deck-slot { flex: none; padding-bottom: 12px; }
+.kp-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: 20px; flex: none; }
+.ka-list { flex: none; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden; margin-bottom: 12px; }
+.ka-list-h { padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ka-list-top { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ka-list-top .ka-show { flex: 1; min-width: 0; }
+.ka-fold { flex: none; }
+.ka:not(.has-sel) .ka-fold { display: none; }
+.ka-unfold { display: none; align-self: flex-start; margin: 6px; }
+.ka-unfold .ic { width: 14px; height: 14px; }
+.ka.folded .ka-unfold { display: inline-flex; }
+.ka.folded .ka-list-h, .ka.folded .kp-list, .ka.folded .kp-more { display: none; }
+.ka .kp-list[role=listbox] { max-height: calc(3 * 44px + 6px); }   /* three whole rows and the start of the fourth */
+/* Two columns: the deck over the editor on the left, the list beside both on the right (about 30 % of the
+   work area, 280 to 360 px); the deck stays, the editor and the list scroll each on its own */
+@container kpage (min-width: 836px) {
+  .ka { flex: 1 1 auto; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 360px); grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "deck list" "main list"; column-gap: var(--sp-4); padding: 0; }
+  .kp-deck-slot { grid-area: deck; min-width: 0; padding: 0 2px 12px; }
+  .kp-main { grid-area: main; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 2px 20px; }
+  .ka-list { grid-area: list; margin-bottom: 20px; }
+  .ka .kp-list, .ka .kp-list[role=listbox] { max-height: none; flex: 1; }
+  .ka-fold, .ka.folded .ka-unfold { display: none; }
+  .ka.folded .ka-list-h, .ka.folded .kp-list { display: flex; }
+  .ka.folded .kp-more { display: block; }
+}
+.ka-show { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-sm);
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-control); cursor: pointer; text-align: left; }
 .ka-show:hover { border-color: var(--text-3); }
 .ka-show:focus-visible { outline: none; box-shadow: var(--ring); }
@@ -40,21 +65,26 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-showpop .co-opt.checked .led { background: var(--accent); }
 .ka-note { display: flex; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); line-height: 1.4; }
 .ka-note .ic { width: 13px; height: 13px; flex: none; margin-top: 1px; }
-.kp-list { flex: 1; min-height: 0; overflow-y: auto; }
-@media (max-width: 1000px) {
-  body.pg-keys .page-body { overflow-y: auto; display: block; }
-  .ka { display: flex; flex-direction: column; }
-  .ka-work { overflow: visible; flex: none; min-height: auto; }
-  .ka-list { max-height: 320px; flex: none; }
-}
-.kp-row { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); width: 100%; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.ka-note-err { color: var(--text-2); flex-wrap: wrap; }
+.ka-note-err .ic { color: var(--amber); }
+.ka-note-err span { flex: 1 1 12em; min-width: 0; }
+.ka-note-err a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
+.ka-note-err a:hover { text-decoration: underline; }
+.kp-list { flex: none; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.kp-list > .empty { padding: 16px 12px; }
+/* a row: title on line 1, artist with key and BPM on line 2, 44 px; the current track (accent and
+   aria-selected) and the focus (the ring) read apart */
+.kp-row { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 0; width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.kp-row:focus { outline: none; }
+.kp-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; box-shadow: var(--ring); }
+.kp-row.on:focus-visible { box-shadow: inset 3px 0 0 var(--accent), var(--ring); }
 .kp-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.kp-rt { font-weight: 600; font-size: var(--fs-control); min-width: 0; }
-.kp-rs { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--text-3); }
+.kp-rt { font-weight: 600; font-size: var(--fs-control); line-height: 18px; min-width: 0; }
+.kp-rs { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 17px; font-size: var(--fs-meta); line-height: 17px; color: var(--text-3); }
 .kp-rs > .trunc { flex: 1; min-width: 0; }
-.kp-row .kp-k { min-width: 0; padding: 0 5px; font-size: var(--fs-meta); line-height: 17px; }
+.kp-row .kp-k { min-width: 0; padding: 0 5px; font-size: var(--fs-meta); line-height: 15px; }
 .kp-row .kp-k.kp-bpm { min-width: 2.6em; padding: 0; border: 0; text-align: right; }
 /* a file only in the cloud (cloud sync): a small amber cloud before its key */
 .kp-row .kp-k.kp-cloud { align-self: center; align-items: center; padding: 0 4px; color: var(--amber); background: var(--amber-soft); border-color: var(--amber-line); }
@@ -80,9 +110,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .kp-title b { font-size: var(--fs-section); font-weight: 700; letter-spacing: -.01em; }
 .kp-title > span { font-size: var(--fs-meta); color: var(--text-2); }
-/* one line; a long path is cut on the left, so the file's name stays in view (the whole path in the tooltip) */
-.kp-title > .kp-path { font: 500 var(--fs-meta) var(--mono); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
-.kp-title > .kp-path bdi { direction: ltr; unicode-bidi: isolate; }
+/* the file: its folder gives way first, then the stem; the extension stays (fileNameHtml, .fn-line in app.css) */
+.kp-title > .kp-path { font: 500 var(--fs-meta) var(--mono); color: var(--text-3); height: 16px; }
+.kp-title > .kp-path :is(.fn-dir, .fn-keep) { height: 16px; line-height: 16px; }
 .kp-chips { display: flex; gap: var(--sp-2); flex: none; }
 .kp-chip { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; height: 24px; padding: 0 8px; border-radius: var(--r-sm); font: 600 var(--fs-meta) var(--mono); background: var(--surface-2); border: 1px solid var(--line-2); }
 .kp-chip[hidden] { display: none; }
