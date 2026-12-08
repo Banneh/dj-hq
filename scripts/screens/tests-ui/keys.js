@@ -23,8 +23,8 @@ function run({ ok, section, runner, OUT }) {
     "attribution: the bidi text and the clipped label render with the same text and layout, and are proven: " + JSON.stringify(kb && kb.attribution));
   ok(kb && kb.checks && (kb.checks.clip || []).some((x) => x.includes("zkc")), "the clipped label is flagged clip: " + JSON.stringify(kb && kb.checks));
   const ko = fr("K-off"), off = (ko && ko.checks && ko.checks.offscreen) || [];
-  ok(off.some((x) => x.includes("zk-float")) && !off.some((x) => x.includes("zk-flow")),
-    "offscreen: the floating menu past the edge is flagged, the menus in the scrolling flow are not: " + JSON.stringify(off));
+  ok(off.some((x) => x.includes("zk-float")) && off.some((x) => x.includes("zk-edge")) && !off.some((x) => /zk-flow|zk-parked|zk-cut/.test(x)),
+    "offscreen: the floating menu and the fixed button past the edge are flagged; the menus in the scrolling flow, the parked button and the button cut inside the window are not: " + JSON.stringify(off));
   ok(cov.scope.full === false && cov.complete === true && cov.outOfSelection.includes("zlife:item") && cov.outOfSelection.includes("zk:fail"),
     "K3: a run of one group and one layer: full false, complete true for its scope, other items out of selection");
   // K3: a state whose assert fails: no picture, the item uncaptured, exit 1

@@ -119,18 +119,38 @@ const PAGE = String.raw`(opts) => {
   function lum(c) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
   function contrast(a, b) { const fa = a[3] < 1 ? [a[0] * a[3] + b[0] * (1 - a[3]), a[1] * a[3] + b[1] * (1 - a[3]), a[2] * a[3] + b[2] * (1 - a[3])] : a; const x = lum(fa), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 
-  // offscreen: menus, popovers, dialogs and buttons that do not fit the window. What lies in a scrolling
-  // container's flow is reached by scrolling; only what floats (fixed or absolute: a menu, a popover, a
-  // dialog) is cut off by the window's edge. A menu drawn in the flow (a text sheet's task panels) scrolls.
+  // offscreen: what a user cannot fully see or reach because it leaves the window. Not a hit: what lies
+  // in a scrolling container's flow, or in a page that scrolls (reached by scrolling; a menu drawn in
+  // the flow, as a text sheet's task panels, too); what an ancestor that hides its overflow cuts to a box
+  // inside the window (the clip check's business), or cuts away entirely; what is parked outside the
+  // window as a whole (a hidden panel), unless it is a menu, popover or dialog that is not hidden from
+  // assistive technology. A floating menu, popover or dialog (fixed or absolute) past the edge stays a hit.
+  const doc = document.scrollingElement;
+  const pageScrolls = !!doc && (doc.scrollHeight > innerHeight + 1 || doc.scrollWidth > innerWidth + 1);
   for (const el of document.querySelectorAll('.menu, .popover, .dialog, .overlay .card, button, .btn')) {
     if (!seen(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
-    let scrolled = false;
-    for (let p = el.parentElement; p; p = p.parentElement) { const c = getComputedStyle(p); if (/auto|scroll/.test(c.overflowY + c.overflowX) && p.scrollHeight > p.clientHeight) { scrolled = true; break; } }
-    const floats = el.matches('.dialog') || (el.matches('.menu, .popover') && /^(fixed|absolute)$/.test(getComputedStyle(el).position));
+    const pos = getComputedStyle(el).position;
+    const floats = el.matches('.dialog') || (el.matches('.menu, .popover') && /^(fixed|absolute)$/.test(pos));
+    let scrolled = false, fixed = pos === 'fixed';
+    const v = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const c = getComputedStyle(p);
+      if (!fixed && /auto|scroll/.test(c.overflowY + c.overflowX) && p.scrollHeight > p.clientHeight) scrolled = true;   // a fixed box does not scroll with it
+      if (!fixed && (/hidden|clip/.test(c.overflowX) || /hidden|clip/.test(c.overflowY))) {
+        const q = p.getBoundingClientRect();
+        if (/hidden|clip/.test(c.overflowX)) { v.l = Math.max(v.l, q.left); v.r = Math.min(v.r, q.right); }
+        if (/hidden|clip/.test(c.overflowY)) { v.t = Math.max(v.t, q.top); v.b = Math.min(v.b, q.bottom); }
+      }
+      if (c.position === 'fixed') fixed = true;   // what lies above a fixed box does not cut it
+    }
+    if (pageScrolls && !fixed) scrolled = true;
     if (scrolled && !floats) continue;
-    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) push('offscreen', desc(el), el);
+    if (v.r - v.l <= 0 || v.b - v.t <= 0) continue;   // cut away entirely by an ancestor
+    const outside = v.r <= 0 || v.b <= 0 || v.l >= innerWidth || v.t >= innerHeight;
+    if (outside && !(el.matches('.menu, .popover, .dialog') && !el.closest('[aria-hidden="true"], [inert]'))) continue;   // parked
+    if (v.l < -1 || v.t < -1 || v.r > innerWidth + 1 || v.b > innerHeight + 1) push('offscreen', desc(el), el);
   }
   for (const d of document.querySelectorAll('.dialog')) {
     if (!seen(d)) continue;

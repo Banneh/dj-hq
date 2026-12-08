@@ -2,7 +2,9 @@
  * session, its route filter and the page clock of its document.
  *
  *   js(code)          evaluates in the page: a string is the body of an async function (use `return`),
- *                     a function is called; returns a JSON value, texts without attribution marks
+ *                     a function is called; returns a JSON value, texts without attribution marks;
+ *                     sandbox paths in the code reach the page shown, shown paths in the result come
+ *                     back real (S16)
  *   waitFor(x)        a selector, or an expression, until it holds (10 s)
  *   idle()            no navigation, no request in flight (held ones aside), fonts ready, no timer due,
  *                     the DOM unchanged across two animation frames; never moves the clock; 10 s
@@ -37,15 +39,21 @@ class Win {
     this.lang = "en"; this.mode = "light"; this.palette = "cue"; this.profile = "typical"; this.window = "1440x900"; this.titlebar = "inset"; this.layer = "core";
     this._reload = null;   // set by the worker: opens the same document again
   }
+  /** with shown paths (S16) the page holds a user's paths: the code goes to the page with every real
+   *  sandbox path shown, and the result comes back with every shown path real, as the filter does */
   async js(code) {
-    const src = typeof code === "function" ? `(${code})()` : `(async () => { ${code} })()`;
-    return strip(await this.wc.executeJavaScript(src, true));
+    const P = this.filter && this.filter.ctx && this.filter.ctx.paths;
+    let src = typeof code === "function" ? `(${code})()` : `(async () => { ${code} })()`;
+    if (P) src = P.codeToShown(src);
+    const v = strip(await this.wc.executeJavaScript(src, true));
+    return P ? P.deepToReal(v).value : v;
   }
   /** raw evaluation, marks kept (the runner's own checks) */
   raw(expr) { return this.wc.executeJavaScript(expr, true); }
   async waitFor(x, ms = 10000) {
     const t0 = Date.now();
-    const probe = `(() => { const s = ${JSON.stringify(String(x))}; let sel = true; try { document.querySelector(s); } catch { sel = false; }
+    const P = this.filter && this.filter.ctx && this.filter.ctx.paths;
+    const probe = `(() => { const s = ${JSON.stringify(P ? P.toShown(String(x)) : String(x))}; let sel = true; try { document.querySelector(s); } catch { sel = false; }
       if (sel) return !!document.querySelector(s); try { return !!(0, eval)(s); } catch { return false; } })()`;
     for (;;) {
       if (await this.wc.executeJavaScript(probe, true)) return true;

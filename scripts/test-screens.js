@@ -274,6 +274,50 @@ async function testForward() {
   console.log("  GET sent again after a reset; POST never repeated");
 }
 
+/** shown paths (S16): rows SP5 and SP7, on the module and on the route filter's own answer and request */
+async function testShown() {
+  section("shown paths: SP5, SP7");
+  const { Shown, HOMES } = require("./screens/shown");
+  const { RouteFilter } = require("./screens/filter");
+  const filterOf = (P) => new RouteFilter({ ses: null, port: () => 0, sandbox: P.root, group: null, paths: P });
+  const answer = async (P, o) => (await filterOf(P).toResponse(o, { method: "GET" })).text();
+  // SP5: a request string that starts like the shown home and goes on with more letters is not rewritten
+  const mac = new Shown("/Users/Shared/djhq-screens/3", "typical", { platform: "darwin" });
+  const realHome = "/Users/Shared/djhq-screens/3/typical/home";
+  ok(mac.toReal("/Users/yours/x") === "/Users/yours/x", "SP5: /Users/yours/x stays as it is");
+  ok(mac.toReal("/Users/you") === realHome && mac.toReal("/Users/you/Music/a.wav") === realHome + "/Music/a.wav", "SP5: the shown home and a path under it become real");
+  ok(mac.toReal("/x/Users/you/a") === "/x/Users/you/a" && mac.toReal("/Users/you.bak/a") === "/Users/you.bak/a", "SP5: only at a path boundary");
+  const req = { method: "POST", path: "/api/track", full: "/api/file?path=" + encodeURIComponent("/Users/yours/x") + "&dir=" + encodeURIComponent("/Users/you/Music"),
+    url: "http://127.0.0.1:1/api/file", query: {}, body: { a: "/Users/yours/x", b: "/Users/you/Music/b.wav" }, raw: Buffer.from("{}") };
+  mac.inbound(req, "application/json");
+  const q = new URL("http://x" + req.full).searchParams;
+  ok(q.get("path") === "/Users/yours/x" && q.get("dir") === realHome + "/Music", "SP5: query values, by boundary: " + req.full);
+  ok(req.body.a === "/Users/yours/x" && JSON.parse(req.raw.toString("utf8")).b === realHome + "/Music/b.wav", "SP5: a JSON body, by boundary: " + req.raw.toString("utf8"));
+  ok(mac.toShown(realHome + "/Volumes/USB Drive/Music") === "/Volumes/USB Drive/Music" && mac.toShown(realHome + "x") === realHome + "x",
+    "the drive pair before the home pair");
+  ok(mac.leaks("~/djhq-screens/3/typical/home/Music") && mac.leaks(realHome) && !mac.leaks("~/Music"), "sandbox-path: the root, also shortened by the page");
+  // SP7: the shown home of win32 and linux; backslashes survive the JSON round trip through the filter
+  const winRoot = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\djhq-screens\\2";
+  const win = new Shown(winRoot, "typical", { platform: "win32" });
+  const lin = new Shown("/tmp/djhq-screens/5", "stress", { platform: "linux" });
+  ok(win.home === "C:\\Users\\you" && lin.home === "/home/you" && HOMES.darwin === "/Users/you", `SP7: shown homes ${win.home}, ${lin.home}`);
+  const winFile = winRoot + "\\typical\\home\\Music\\Trance\\a.wav";
+  const back = JSON.parse(await answer(win, { json: { file: winFile, [winFile]: 1, n: 2 } }));
+  ok(back.file === "C:\\Users\\you\\Music\\Trance\\a.wav" && back["C:\\Users\\you\\Music\\Trance\\a.wav"] === 1 && back.n === 2, "SP7: win32, a JSON answer (value and key): " + JSON.stringify(back));
+  ok(win.toReal(back.file) === winFile && win.toReal("c:\\users\\YOU\\Music") === winRoot + "\\typical\\home\\Music", "SP7: win32, back to the real path (any case)");
+  ok(win.toShown(winRoot + "\\typical\\home\\Volumes\\USB Drive\\Music") === "E:\\Music", "SP7: win32, the drive");
+  const code = win.codeToShown("go(" + JSON.stringify(winFile) + ")");
+  ok(code === "go(" + JSON.stringify("C:\\Users\\you\\Music\\Trance\\a.wav") + ")", "SP7: win32, a path in page code (a JSON literal): " + code);
+  const linText = await answer(lin, { text: "Could not read /tmp/djhq-screens/5/stress/home/Music/x.wav: gone" });
+  ok(linText === "Could not read /home/you/Music/x.wav: gone", "SP7: linux, a text answer: " + linText);
+  const js = await answer(lin, { text: "const p = '/tmp/djhq-screens/5/stress/home';", type: "text/javascript" });
+  ok(js.includes("/tmp/djhq-screens/5/stress/home"), "a script answer (a page's own file) is not touched");
+  const invented = await answer(lin, { json: { p: "/srv/invented/a.wav" } });
+  ok(JSON.parse(invented).p === "/srv/invented/a.wav", "an invented path passes unchanged");
+  for (const P of [mac, win, lin]) ok(P.pairs.every((p) => p.reason && p.shown && p.real), "every pair has a reason");
+  console.log(`  shown homes: darwin ${HOMES.darwin}, linux ${HOMES.linux}, win32 ${HOMES.win32}; pairs: ${mac.pairs.length}`);
+}
+
 function testRoutes() {
   section("routes: every route of docs/generated/routes.md is classified");
   const routes = require("./screens/routes");
@@ -292,6 +336,7 @@ async function main() {
     if (fs.existsSync(path.join(__dirname, "screens", "routes.js"))) testRoutes();
     testToolPath();
     await testForward();
+    await testShown();
     await testProfiles(only);
     const sb = sandbox.take({ purpose: "test-guards" });
     sandboxes.push(sb);
