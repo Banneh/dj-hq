@@ -56,6 +56,7 @@ async function main(cfgPath) {
   // hidden windows are not "occluded" (Windows computes that natively and then stops their frames)
   app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
   app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+  if (process.platform === "darwin") app.commandLine.appendSwitch("hide-scrollbars");
   app.on("window-all-closed", () => {});
 
   const sandbox = require("./sandbox");
@@ -217,7 +218,10 @@ async function main(cfgPath) {
       bucket.length = 0;
       Object.assign(win, { lang: f.lang, mode: f.mode, palette: f.palette, profile: f.profile, window: f.window, titlebar: f.titlebar, layer: f.layer });
       win._current = { g, s, f };
-      const need = discard || docKey !== (s.boot || "default") || s.fresh || (s.hold && s.hold.length) || win._variant !== f.variantKey;
+      // every state starts in a new document: the page clock of a document that earlier states moved (a
+      // wait in page time lasts as long as real work does) would differ from run to run ("checked 7:31 PM"
+      // or "7:32 PM"); a new document costs about half a second
+      const need = true;
       const rec = { type: "frame", id: f.id, group: f.group, state: f.state, layer: f.layer, ok: false, fatal: [], checks: {}, invocation: cfg.invocation };
       let errFrom = 0, pickFrom = 0, seenText = null;
       // where the time of a frame goes (ms per phase), for the run's pace

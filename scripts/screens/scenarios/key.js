@@ -142,10 +142,13 @@ module.exports = {
         await win.js(click("#kp-view"));
         await win.js(`const it = [...document.querySelectorAll('.menu .menu-item')].find(x => x.textContent.includes(t('keys.wstyle.rgb')));
           if (!it) throw new Error('no RGB item'); it.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window })); return true;`);
-        await win.idle();
+        await win.waitFor("#toast.show.err");
+        // the menu closes or stays open depending on when the failed save answers: closed, as after a click outside
+        await win.js(`if (typeof closeMenu === 'function') closeMenu(); return true;`);
+        await win.tick(200);   // closeMenu removes the menu after 120 ms
         await L.freeze(win);
       },
-      assert: L.holds("document.getElementById('toast').classList.contains('show') && document.getElementById('toast').classList.contains('err')") },
+      assert: L.holds("document.getElementById('toast').classList.contains('show') && document.getElementById('toast').classList.contains('err') && !document.querySelector('.menu.show')") },
 
     // ---- the save bar of the Grid & cues tab (KEY-08) ----
     { ...base, id: "KEY-08a", kind: "page", layers: PAGE, covers: ["page:keys"],
@@ -180,6 +183,14 @@ module.exports = {
         routes: L.routes(),
         async enter(win) { syncRoute(win, sync); await L.open(win, { file: "same" }); await L.until(win, "K_RBW.s && K_RBW.s.sync && !!document.querySelector('#ka-sync .ka-sync')"); await L.freeze(win); },
         assert: both(onPage("keys"), onKey, L.hasKey("#ka-sync .ka-sync a", link)) })),
-  ],
+  ].map(deckVolatile),
   missing: [],
 };
+
+/** A state with a file in the deck: the transport's icons (previous, play) beside the play button's
+ *  blurred glow differ by a few shades in up to about 60 pixels from one run to the next, also with the
+ *  GPU off, the scrollbars hidden and the whole page repainted before the capture. The page and its
+ *  content are the same; a comparison lists these frames apart instead of as changed. */
+function deckVolatile(s) {
+  return s.id.startsWith("KEY-01") ? s : { ...s, volatile: "the deck's transport icons differ by a few shades between runs (the play button's blurred glow)" };
+}

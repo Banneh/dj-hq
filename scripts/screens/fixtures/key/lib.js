@@ -48,12 +48,15 @@ async function open(win, o = {}) {
     if (!f) throw new Error('no file of the list fits this state'); kpSelect(f.path); return f.path;`);
   await until(win, "KP.wave && !KP.waveBusy && KC.path === KSEL && !KC.loading");
   // the file's own length, read from the audio element; a state does not wait longer for a file the page can't read
-  await until(win, "PLAYER.audio && PLAYER.audio.readyState >= 1", { max: 6000 }).catch(() => {});
+  // (real time: the element reads the file at its own pace, the page clock does not move it)
+  await win.waitFor("PLAYER.audio && PLAYER.audio.readyState >= 1", 10000).catch(() => {});
   // the play head stands on a beat a third into the track, so the close-up shows the music and not the lead-in
   if (o.at !== 0) {
     const beat = D.BEAT_MS / 1000, first = D.OFFSET_MS / 1000;
     await win.js(`const dur = (PLAYER.audio && isFinite(PLAYER.audio.duration) && PLAYER.audio.duration) || KP.wave.dur;
       plSeekTo(${first} + Math.round((dur * ${o.at || 0.3} - ${first}) / ${beat}) * ${beat}); return true;`);
+    // the play head is where the seek put it once the element has finished seeking
+    await win.waitFor("!PLAYER.audio || !PLAYER.audio.seeking", 10000).catch(() => {});
   }
   if (o.zoom) {
     await win.js(`KP.zoom = ${o.zoom}; kpZoom(0); return true;`);

@@ -21,16 +21,26 @@ function samePixels(a, b) {
   const sx = x.getSize(), sy = y.getSize();
   if (sx.width !== sy.width || sx.height !== sy.height) return { same: false, why: `size ${sx.width}x${sx.height} / ${sy.width}x${sy.height}` };
   const bx = x.toBitmap(), by = y.toBitmap();
-  let n = 0;
-  for (let i = 0; i < bx.length; i += 4) if (bx[i] !== by[i] || bx[i + 1] !== by[i + 1] || bx[i + 2] !== by[i + 2] || bx[i + 3] !== by[i + 3]) n++;
+  const n = countChanged(bx, by);
   return { same: n === 0, pixels: n, size: sx, bx, by };
+}
+/** a channel that differs by at most this many levels is the same picture: the rasteriser rounds an
+ *  edge or a soft shadow by one level now and then, from one run to the next */
+const ROUNDING = 2;
+/** pixel i (of BGRA bitmaps) changed, beyond rounding */
+const pixelChanged = (bx, by, i) => Math.abs(bx[i] - by[i]) > ROUNDING || Math.abs(bx[i + 1] - by[i + 1]) > ROUNDING
+  || Math.abs(bx[i + 2] - by[i + 2]) > ROUNDING || Math.abs(bx[i + 3] - by[i + 3]) > ROUNDING;
+function countChanged(bx, by) {
+  let n = 0;
+  for (let i = 0; i < bx.length; i += 4) if (pixelChanged(bx, by, i)) n++;
+  return n;
 }
 /** the newer picture dimmed, with every changed pixel in red */
 function diffImage(r, out) {
   const { nativeImage } = require("electron");
   const d = Buffer.from(r.by);
   for (let i = 0; i < d.length; i += 4) {
-    const changed = r.bx[i] !== r.by[i] || r.bx[i + 1] !== r.by[i + 1] || r.bx[i + 2] !== r.by[i + 2];
+    const changed = pixelChanged(r.bx, r.by, i);
     if (changed) { d[i] = 0; d[i + 1] = 0; d[i + 2] = 255; d[i + 3] = 255; }   // BGRA red
     else { d[i] = Math.round(d[i] * 0.35 + 166); d[i + 1] = Math.round(d[i + 1] * 0.35 + 166); d[i + 2] = Math.round(d[i + 2] * 0.35 + 166); }
   }
@@ -111,4 +121,4 @@ async function compareOnly(a) {
   return a["fail-on-change"] && changed ? 1 : 0;
 }
 
-module.exports = { compareDirs, compareOnly };
+module.exports = { compareDirs, compareOnly, countChanged, ROUNDING };

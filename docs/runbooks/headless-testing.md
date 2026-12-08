@@ -79,6 +79,13 @@ session, no Dock icon and no focus. Workers run with `TZ=UTC`, and their Node cl
 profile's instant. A frame is one state in one variant of one layer (`scripts/screens/plan.js`
 `LAYERS`); the language, mode and palette come from the window's answer to `GET /api/prefs`.
 
+Every frame starts in a new document, so its page clock does not depend on earlier states. After each
+load the worker captures one pixel: a hidden window's later documents otherwise get animation frames at
+one per second (each `idle()` would wait 2 s). On macOS the workers hide scrollbars (overlay scrollbars
+show for a moment after a scroll, on real time). `idle()` waits up to 10 s for the page and up to 60 s
+when only requests to the run's own server are pending. Each manifest entry carries `timing` (ms per
+phase) and `waits` (ms of `idle()` per busy reason), so a slow run shows where its time goes.
+
 ### The guards (all fail closed)
 
 An attempt is refused and recorded, never allowed and noticed later. Each guard is one module and is
@@ -327,7 +334,8 @@ extra subfolders and `native/` (pictures made by hand). Copy or upload a run by 
 - **Comparison** (`scripts/screens/compare.js`): `--compare <baseline run>` captures the selection into
   a new run and compares; `--compare <baseline> --against <run>` captures nothing. Frames are matched
   by id inside the selected layers: same, changed (with a diff image), only in the baseline, only in
-  the other; volatile frames apart. Results go to `compare/<baseline run id>/` of the newer run (a
+  the other; volatile frames apart. A pixel whose channels differ by at most 2 levels (`ROUNDING`, the
+  rasteriser rounding an edge or a soft shadow) is not a change. Results go to `compare/<baseline run id>/` of the newer run (a
   slider page and `compare.json`); the baseline is never written. `--fail-on-change` makes any
   difference exit 1.
 - `--verify <folder> [--expect-selection ci-windows[-<n>]]` recomputes the planned frames from the

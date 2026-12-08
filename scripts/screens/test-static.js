@@ -42,6 +42,13 @@ async function run({ ok, section }) {
   const sizes = plan.CI_SHARDS.map((_, i) => plan.planFrames(groups, plan.selection({ "ci-shard": String(i + 1) })).length);
   console.log(`  ${plan.CI_SHARDS.length} shards, core frames ${sizes.join(" / ")} (all of core: ${plan.planFrames(groups, { layer: ["core"] }).length})`);
 
+  section("comparison: raster rounding is not a change");
+  const cmp = require("./compare");
+  const px = (...v) => Buffer.from(v);
+  ok(cmp.countChanged(px(10, 10, 10, 255, 200, 200, 200, 255), px(12, 9, 11, 255, 200, 200, 198, 255)) === 0, `a difference of up to ${cmp.ROUNDING} levels per channel is the same picture`);
+  ok(cmp.countChanged(px(10, 10, 10, 255, 200, 200, 200, 255), px(10, 10, 14, 255, 0, 200, 200, 255)) === 2, "3 levels or more is a changed pixel, each counted once");
+  console.log(`  rounding allowed: ${cmp.ROUNDING} levels per channel`);
+
   section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
   const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
