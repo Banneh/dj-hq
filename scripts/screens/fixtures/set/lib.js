@@ -60,6 +60,8 @@ const cardEnter = (card, opts) => async (win) => {
   await begin(win, opts);
   await win.js(showCard(card));
   await win.tick(1300);
+  // a poll that answered during that time may have drawn the page anew (the mark is gone): mark again
+  if (!(await win.js(`return !!document.querySelector('[data-shot]')`))) { await win.js(showCard(card)); await win.tick(1300); }
 };
 /** assert for a card: the marked card holds `has` (a selector) and, when given, the text a page expression gives */
 const cardIs = (has, keyExpr) => async (win) => (await win.js(`const c = document.querySelector('[data-shot]'); if (!c) return 'no card is marked';

@@ -19,6 +19,8 @@
 const path = require("path");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** how long idle() waits for requests to the run's own server when nothing else is busy */
+const REQUEST_PATIENCE = 60000;
 const MARKS = /[⁡-⁤]/g;
 function strip(v) {
   if (typeof v === "string") return v.replace(MARKS, "");
@@ -61,10 +63,13 @@ class Win {
       await sleep(40);
     }
   }
+  /** `ms` for the page; work of the run's own server (requests in flight and nothing else busy) may take
+   *  up to REQUEST_PATIENCE, as a slow runner's file scan does */
   async idle(ms = 10000) {
     const t0 = Date.now();
     let last = "";
     for (;;) {
+      const ti = Date.now();
       const busy = [];
       const held = this.filter.heldCount();
       if (this.wc.isLoadingMainFrame() && held === 0) busy.push("navigation");
@@ -82,7 +87,11 @@ class Win {
       }
       if (!busy.length) return true;
       last = busy.join(", ");
-      if (Date.now() - t0 > ms) throw new Error("idle: still busy after " + ms / 1000 + " s: " + last);
+      // what the waiting was for (ms per reason, counts left out), kept in the frame's entry
+      if (this.waits) for (const b of busy) { const k = b.replace(/\d+ /g, ""); this.waits[k] = (this.waits[k] || 0) + Date.now() - ti + 10; }
+      const server = busy.every((b) => /request\(s\) in flight|page fetch/.test(b));
+      const limit = server ? Math.max(ms, REQUEST_PATIENCE) : ms;
+      if (Date.now() - t0 > limit) throw new Error("idle: still busy after " + Math.round((Date.now() - t0) / 1000) + " s: " + last);
       await sleep(10);
     }
   }

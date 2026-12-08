@@ -53,6 +53,9 @@ async function main(cfgPath) {
   if (process.platform === "darwin") { app.setActivationPolicy("prohibited"); if (app.dock) app.dock.hide(); }
   app.commandLine.appendSwitch("force-device-scale-factor", String(cfg.scale || 2));
   app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+  // hidden windows are not "occluded" (Windows computes that natively and then stops their frames)
+  app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+  app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
   app.on("window-all-closed", () => {});
 
   const sandbox = require("./sandbox");
@@ -220,7 +223,7 @@ async function main(cfgPath) {
       // where the time of a frame goes (ms per phase), for the run's pace
       const T = {}; let tp = Date.now();
       const lap = (k) => { const n = Date.now(); T[k] = (T[k] || 0) + n - tp; tp = n; };
-      rec.timing = T;
+      rec.timing = T; win.waits = {}; rec.waits = win.waits;
       try {
         if (need) { await openDocument(g, s, f); win._variant = f.variantKey; }
         else { filter.setStateRoutes(s.routes); errFrom = await win.raw("window.__screens.errorCount()"); pickFrom = await win.raw("window.__screens.pickedCount()"); }

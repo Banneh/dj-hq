@@ -202,7 +202,7 @@ async function capture(a, electron) {
     if (!ev) Object.assign(entry, { ok: false, assert: false, fatal: ["not-run"] });
     else {
       const main = (ev.files || []).find((x) => x.part === 1);
-      Object.assign(entry, { ok: ev.ok, assert: !!ev.assert, fatal: ev.fatal, checks: ev.checks, pixels: ev.pixels, requests: ev.requests, ...(ev.timing ? { timing: ev.timing } : {}),
+      Object.assign(entry, { ok: ev.ok, assert: !!ev.assert, fatal: ev.fatal, checks: ev.checks, pixels: ev.pixels, requests: ev.requests, ...(ev.timing ? { timing: ev.timing } : {}), ...(ev.waits && Object.keys(ev.waits).length ? { waits: ev.waits } : {}),
         ...(main ? { size: main.size, sha256: main.sha256 } : {}), parts: (ev.files || []).filter((x) => x.part > 1), ...(ev.reason ? { reason: ev.reason } : {}),
         ...(ev.errors ? { errors: ev.errors } : {}), ...(ev.traffic ? { traffic: ev.traffic } : {}), ...(ev.volatile ? { volatile: ev.volatile } : {}),
         ...(ev.metrics ? { metrics: ev.metrics } : {}), ...(ev.boxes ? { boxes: ev.boxes } : {}), ...(ev.uncomputed ? { uncomputed: ev.uncomputed } : {}), ...(ev.focus ? { focus: ev.focus } : {}),
