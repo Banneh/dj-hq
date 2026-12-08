@@ -115,7 +115,9 @@ installed before any `dist/` module loads.
   declared handler; with none it is refused as `unrouted`), and holds the routine fixtures (what a
   document does by itself: the update check, the start-up refresh answered as `/api/rescan`, the
   look-ups after it, the rekordbox status of a computer without rekordbox) and the external fixtures
-  (the two release URLs of `web/app.js` `RELEASES_APIS`, answered inside the filter).
+  (the two release URLs of `web/app.js` `RELEASES_APIS`, answered inside the filter). The filter's
+  edge also translates paths (see "What the page sees" below); the translation decides nothing, and
+  every guard and route class sees the real sandbox paths.
 - **Database** (`scripts/screens/dbguard.js`): `node:sqlite` and the rekordbox driver open a database
   only when its canonical path is the run's own `djhq.db`; any other open is refused before the
   driver runs (`db-open`).
@@ -201,6 +203,27 @@ module.exports = {
   `setupDocument`); per state `enter`, `idle`, `assert`, checks, capture, `leave`; then
   `teardownWindow`, `teardownRun`, also after a failure.
 - The page sees a visible document (the window is hidden, the user's is not).
+- **What the page sees: shown paths** (`scripts/screens/shown.js`). A profile's home lies deep in a
+  sandbox slot, so the page would show `~/djhq-screens/1/typical/home/Music/…`, different in every
+  slot. Instead the route filter's edge of every capture session (an extra group's included) turns
+  each real sandbox path of a JSON or plain-text answer (keys and values; the server's, a handler's,
+  a fixture's) into a user's path, and each such path in a request's query values and JSON or text
+  body back into the real one, matched only at a path boundary (`/Users/yours/x` stays). The shown
+  home is `/Users/you` on macOS, `/home/you` on Linux, `C:\Users\you` on Windows, so frames show
+  `~/Music/…` on every platform and in every slot. Further pairs, each with its reason in the module:
+  the profiles' stand-in for an external drive (`/Volumes/USB Drive`, `/media/you/USB Drive`, `E:`),
+  the data folder (Electron's `userData` of the platform), the temp folder and rekordbox's folder.
+  Binary answers and the page's own files (HTML, scripts, styles) pass as they are; a path a handler
+  invents outside the sandbox passes unchanged. Handlers, `{ file }` checks, the run's server and
+  `run.sandbox` keep the real sandbox paths. `win.js` is the scenario's edge to the page and does
+  the same: sandbox paths in its code reach the page shown, shown paths in its result come back real
+  (`win.raw`, the runner's own, is not translated). A real path a scenario puts into the view past
+  that edge is the finding `sandbox-path`. A scenario still takes paths from the page's data or from
+  `run.sandbox` and never asserts on how a path starts. `--app` is not translated: its native
+  dialogs show the real folders. Proof: rows SP5 and SP7 in `npm run test:screens` (the module and
+  the filter, with injected `darwin`, `linux` and `win32` platforms), SP1 to SP4 and SP6 in
+  `npm run test:screens-ui` (fixture group `zpaths`: the page's view, a round trip to the server, a
+  handler, one state captured in two slots, the visible app's stub).
 - **Windows run at once.** Up to four windows of one worker run states of the same group at the same
   time against one server, in the same loaded module. Keep what one state sets up per window (a
   `WeakMap` keyed by `win`, `win.route`, `win.held`), never in a module-level variable; module-level
@@ -247,9 +270,13 @@ The trust rule above applies first: run only a file you would run as a script.
 - **Fatal** (the state fails, exit 1): `assert`, `console-error` (an uncaught exception, an unhandled
   rejection, `console.error`), `network`, `server-egress`, `unrouted`, `spawn-denied`, `db-open`,
   `blank` (a capture that did not paint: one colour, the window's own). **Findings** for the review,
-  never fatal (`scripts/screens/checks.js`): `clip`, `ellipsis-no-title`, `offscreen` (what floats
-  past the window's edge; what lies in a scrolling container's flow is reached by scrolling),
-  `dialog-overflow`, `hscroll`, `overlap`, `small-target`, `contrast`, `raw-key`, `en-fallback`,
+  never fatal (`scripts/screens/checks.js`): `clip`, `ellipsis-no-title`, `offscreen` (what a user
+  cannot fully see or reach because it leaves the window: a floating menu, popover or dialog past the
+  edge, a fixed button cut by it; not what lies in a scrolling container's flow or a scrolling page,
+  which is reached by scrolling, not what an ancestor that hides its overflow cuts to a box inside
+  the window or cuts away, and not what is parked outside the window as a whole, unless it is a menu,
+  popover or dialog not hidden from assistive technology), `sandbox-path` (the frame's visible text
+  holds the sandbox's root, also after the page shortened its start to `~`), `dialog-overflow`, `hscroll`, `overlap`, `small-target`, `contrast`, `raw-key`, `en-fallback`,
   `window-open`; metrics per frame (track rows, primary buttons, the page head's share, the primary
   button's place in a dialog); in the `focus` layer the Tab order, the focus ring and whether a dialog
   keeps the focus. What cannot be computed reliably is listed as `uncomputed`.

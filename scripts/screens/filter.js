@@ -9,7 +9,14 @@
  * A route key is "<METHOD> <path>"; the method may be `*`, the path may end with `*`, and the path is
  * an absolute https URL only for an external fixture. A handler is `(req) => response`, `{ file, type }`
  * or `{ transform(req, response) }`; `req` is { method, path, query, body }, a response
- * { status = 200, json | text | file, headers }. */
+ * { status = 200, json | text | file, headers }.
+ *
+ * Shown paths (S16): with `ctx.paths` (a `Shown` of shown.js; every capture session, never `--app`) the
+ * filter's edge translates. A request's query values and its JSON or text body go from shown to real
+ * before anything matches, holds or handles it, so routes, handlers, the `{ file }` checks and the run's
+ * server see the real sandbox paths; every JSON or plain-text answer, whoever made it, goes from real to
+ * shown on its way to the page. Binary answers and the page's own files (HTML, scripts, styles) pass
+ * as they are. */
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -127,6 +134,8 @@ class RouteFilter {
       const text = r.raw.toString("utf8");
       try { r.body = text ? JSON.parse(text) : null; } catch { r.body = text; }
     }
+    // shown paths: what the page sends goes back to the real sandbox paths
+    if (own && this.ctx.paths) this.ctx.paths.inbound(r, request.headers.get("content-type") || "");
     const entry = { method: r.method, path: own ? r.full : r.url, cls: null, doc: this.doc };
     this.log.push(entry);
     const doc = this.doc;
@@ -215,7 +224,8 @@ class RouteFilter {
       const req = http.request({ host: "127.0.0.1", port, method: r.method, path: r.full, headers }, (res) => {
         const h = {};
         for (const [k, v] of Object.entries(res.headers)) if (!HOP.has(k)) h[k] = Array.isArray(v) ? v.join(", ") : v;
-        if (!buffered) {
+        // shown paths: a JSON or plain-text answer is read whole, so its paths can be translated
+        if (!buffered && !(this.ctx.paths && translatable(h["content-type"]))) {
           const nobody = r.method === "HEAD" || res.statusCode === 204 || res.statusCode === 304;
           return resolve({ web: new Response(nobody ? null : Readable.toWeb(res), { status: res.statusCode, headers: h }) });
         }
@@ -245,17 +255,36 @@ class RouteFilter {
       body = fs.readFileSync(o.file);
       if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["content-type"] = o.type || mime(o.file);
     } else if (o.json !== undefined) {
-      body = JSON.stringify(o.json);
+      body = JSON.stringify(this.ctx.paths ? this.ctx.paths.deepToShown(o.json).value : o.json);
       for (const k of Object.keys(headers)) if (k.toLowerCase() === "content-type") delete headers[k];
       headers["content-type"] = "application/json; charset=utf-8";
     } else if (o.text !== undefined) {
       body = String(o.text);
       if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["content-type"] = o.type || "text/plain; charset=utf-8";
     } else if (o.body !== undefined) body = o.body;
+    // shown paths: a JSON or plain-text answer of a file, a handler or the server, real to shown
+    const P = this.ctx.paths;
+    if (P && body != null && !(o.json !== undefined)) {
+      const type = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type");
+      if (translatable(type ? type[1] : "")) body = shownText(P, Buffer.isBuffer(body) ? body.toString("utf8") : String(body), type[1]);
+    }
     for (const k of Object.keys(headers)) if (HOP.has(k.toLowerCase())) delete headers[k];
     if (status === 204 || status === 304 || (r && r.method === "HEAD")) body = null;
     return new Response(body, { status, headers });
   }
+}
+
+/** an answer whose paths the page reads: JSON and plain text (never HTML, scripts or styles) */
+const translatable = (type) => /json|^text\/plain/i.test(String(type || ""));
+/** a JSON text through its strings (a backslash stays escaped), plain text as it is */
+function shownText(P, text, type) {
+  if (/json/i.test(type)) {
+    let v;
+    try { v = JSON.parse(text); } catch { return P.toShown(text); }
+    const d = P.deepToShown(v);
+    return d.changed ? JSON.stringify(d.value) : text;
+  }
+  return P.toShown(text);
 }
 
 function mime(f) {

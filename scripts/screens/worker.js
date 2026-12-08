@@ -135,6 +135,8 @@ async function main(cfgPath) {
   // ---------------- windows ----------------
   const { RouteFilter } = require("./filter");
   const { Win } = require("./window");
+  // shown paths (S16): the page sees a user's paths, the server and the handlers the sandbox's
+  const shown = require("./shown").forSandbox(sb.dir, cfg.profile);
   const checks = require("./checks");
   const configs = new Map();
   ipcMain.on("screens:config", (e) => { e.returnValue = configs.get(e.sender.id) || {}; });
@@ -163,7 +165,7 @@ async function main(cfgPath) {
   async function windowLoop(index) {
     const ses = session.fromPartition(`screens-${process.pid}-${index}`);
     chromium.hookSession(ses);
-    const filter = new RouteFilter({ ses, port: () => port, sandbox: sb.dir, group: null, onFatal: (e) => log("fatal handler: " + e.message) });
+    const filter = new RouteFilter({ ses, port: () => port, sandbox: sb.dir, group: null, paths: shown, onFatal: (e) => log("fatal handler: " + e.message) });
     filter.install();
     const bw = new BrowserWindow({ show: false, width: W0, height: H0, useContentSize: true, paintWhenInitiallyHidden: true, backgroundColor: UNPAINTED,
       webPreferences: { session: ses, preload, contextIsolation: false, sandbox: true, backgroundThrottling: false, spellcheck: false } });
@@ -231,6 +233,9 @@ async function main(cfgPath) {
           // findings, metrics, the visible text and the keys behind it
           const c = await checks.collect(win, { rect, lang: f.lang });
           Object.assign(rec.checks, c.findings);
+          // a sandbox path the page shows came past the filter (typed into the view by a scenario)
+          const leaks = c.text.filter((t) => shown.leaks(t));
+          if (leaks.length) rec.checks["sandbox-path"] = leaks.slice(0, 10).map((t) => t.slice(0, 160));
           if (Object.keys(c.boxes).length) rec.boxes = c.boxes;
           rec.metrics = c.metrics;
           if (c.uncomputed.length) rec.uncomputed = c.uncomputed;

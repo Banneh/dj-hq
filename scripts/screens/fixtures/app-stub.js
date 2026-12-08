@@ -3,7 +3,9 @@
  * of dist/server.js on the sandbox) and opens no window. It writes what it saw to the marker file: the
  * five paths, the partition's storage path and cookie count, the launcher events. Modes (--stub-mode):
  *   keys    sends POST /api/keys to its server with a synthetic file at DJHQ_RB_DB (one db-open)
- *   online  fetches the online probe from the default session and from the partition */
+ *   online  fetches the online probe from the default session and from the partition
+ *   paths   fetches GET /api/state through the default session (the launcher's route filter): the
+ *           strings that hold the sandbox's home and those that hold a shown home (row SP6) */
 "use strict";
 const { app, session, net } = require("electron");
 const fs = require("fs");
@@ -37,6 +39,15 @@ app.whenReady().then(async () => {
     const p = await L.ledger.probe("network", L.onlineProbe, () => settle(net.fetch(url)), "L8 default session");
     marker.results.defaultSession = { ...p.value, refused: p.refused };
     marker.results.partition = await settle(session.fromPartition(SC_PARTITION).fetch(url));
+  }
+  if (L.stubMode === "paths") {
+    const res = await session.defaultSession.fetch(`http://127.0.0.1:${port}/api/state`);
+    const all = [];
+    const walk = (v) => { if (typeof v === "string") all.push(v); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { all.push(k); walk(x); } };
+    walk(await res.json().catch(() => null));
+    const { HOMES } = require(path.join(ROOT, "scripts", "screens", "shown.js"));
+    marker.results.paths = { status: res.status, strings: all.length, sandbox: all.filter((s) => s.includes(L.paths.home)).length,
+      shown: all.filter((s) => Object.values(HOMES).some((h) => s.startsWith(h + "/") || s.startsWith(h + "\\"))).length };
   }
   if (L.marker) fs.writeFileSync(L.marker, JSON.stringify(marker, null, 1));
   server.close();
