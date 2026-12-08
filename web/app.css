@@ -42,8 +42,33 @@
   --shadow-3: 0 24px 64px rgba(20,20,18,.20), 0 4px 12px rgba(20,20,18,.10);
   --ring: 0 0 0 3px var(--accent-soft-2);
 
-  /* radius scale: 4 tags · 6 LEDs and kbd · 8 pads · 12 cards, menus, notes, the rail · 16 dialogs and tables */
-  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 16px;
+  /* type scale: seven steps, each a size and its line height, in rem so the zoom scales them
+     (the px are the sizes at the default 16 px root). Every font size in web/ is one of these.
+     meta 12/16 file facts, labels of a comparison, shortcut notes · control 13/18 buttons, menus,
+     tables, form text, short statuses · label 14/20 a track's title, a setting's name, a field's
+     heading · section 16/22 a form group, a list's title, the file being worked on · dialog 18/24
+     a dialog's title · page 22/28 the page's title · display 26/32 the welcome screen, a big readout */
+  --fs-meta: .75rem;       --lh-meta: 1rem;
+  --fs-control: .8125rem;  --lh-control: 1.125rem;
+  --fs-label: .875rem;     --lh-label: 1.25rem;
+  --fs-section: 1rem;      --lh-section: 1.375rem;
+  --fs-dialog: 1.125rem;   --lh-dialog: 1.5rem;
+  --fs-page: 1.375rem;     --lh-page: 1.75rem;
+  --fs-display: 1.625rem;  --lh-display: 2rem;
+
+  /* space scale, a 4 px step: 4 a name and its state · 8 a field and its action · 12 rows of a
+     form · 16 inside a section · 24 between groups · 32 around a page block. A 1 px line, the 2 px
+     focus outline and its 2 px offset are sizes of their own, not steps of this scale */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+
+  /* radius scale: sm 8 buttons, inputs, status labels · md 12 menus, groups · lg 16 tables ·
+     xl 16 dialogs. Items inside a group are square and divided by a line. Circles (50%) are for
+     handles, LEDs and the player's round parts; --r-pill only for a switch's track. The piano's
+     keys, the waveform and the app's mark keep the geometry of what they draw */
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 16px; --r-pill: 999px;
+
+  /* the dim behind a dialog: one flat neutral layer, no blur */
+  --scrim: rgba(10, 12, 18, .5);
   --ctl: 34px;              /* control height */
   --ctl-sm: 28px;
   --sb-w: 236px;

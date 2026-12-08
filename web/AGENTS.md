@@ -20,6 +20,10 @@ markup uses inline `onclick` handlers. The repo rules in `../AGENTS.md` apply; t
   hard-code `e.key`.
 - **Optional modules** (`sync.js`, extension UI): hooks into the shell are guarded with
   `typeof fn === 'function'`, so the page works without them.
+- **Sizes come from tokens** in `web/app.css` `:root`: type `--fs-meta|control|label|section|dialog|page|display`
+  (with `--lh-*`), space `--sp-1`…`--sp-6` (4 px step), radius `--r-sm|md|lg|xl` (`50%` for circles,
+  `--r-pill` only for a switch track), colours from the palette tokens. No new raw font size, radius
+  or off-step gap; no blur, glow or decorative gradient; no icon tile in front of a heading.
 - **Headless:** `revealItem()` returns null and pickers answer `{unsupported: true}`; the UI must hide or
   explain those actions.
 
