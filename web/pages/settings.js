@@ -194,7 +194,7 @@ PAGES.settings = {
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; ST_SAVE = null; stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); stSavePaint(); },
 };
 
@@ -479,10 +479,11 @@ async function stLibrary(body, msg) {
       if (!inCard) toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
       return { ok: false, err: errText(e) };
     }
-  }, () => stLibrary(body, msg));
+  }, () => stLibrary(body, msg), { key: 'library:' + body.op });
 }
 /* ---------- collection actions ---------- */
-async function stCollection(body, msg) {
+/** field: the id of the text field the value was typed into (its draft goes once the change is saved) */
+async function stCollection(body, msg, field = '') {
   return stTracked(async inCard => {
     try {
       DATA = await api('/api/collection', body);
@@ -494,13 +495,13 @@ async function stCollection(body, msg) {
       if (!inCard) toast(t('common.libraryChangeFailed', { msg: errText(e) }), true);
       return { ok: false, err: errText(e) };
     }
-  }, () => stCollection(body, msg));
+  }, () => stCollection(body, msg, field), { key: 'collection:' + body.op + (body.id != null ? ':' + body.id : ''), field });
 }
 async function stAddRoot() {
   const el = $('#st-root');
   const p = (el && el.value || '').trim();
   if (!p) { if (el) el.focus(); return; }
-  await stCollection({ op: 'add_root', dir: p }, t('settings.toast.scanningToo', { dir: shortPath(p) }));
+  await stCollection({ op: 'add_root', dir: p }, t('settings.toast.scanningToo', { dir: shortPath(p) }), 'st-root');
 }
 async function stBrowseRoot() {
   try {
@@ -594,7 +595,8 @@ async function stSetLink(url, confirm) {
     toast(t('settings.link.failed', { msg: errText(e) }), true);
   }
 }
-async function stSave(patch, msg) {
+/** save `patch` through POST /api/settings; field: the id of the text field the value was typed into */
+async function stSave(patch, msg, field = '') {
   return stTracked(async inCard => {
     try {
       DATA = await api('/api/settings', patch);
@@ -606,66 +608,119 @@ async function stSave(patch, msg) {
       render();
       return { ok: false, err: errText(e) };
     }
-  }, () => stSave(patch, msg));
+  }, () => stSave(patch, msg, field), { key: stPatchKey(patch), field });
+}
+/** which setting a patch changes: the path of each value in it (convert_rules.flac, do_all.steps.tags) */
+function stPatchKey(patch) {
+  const paths = (o, pre) => Object.entries(o).flatMap(([k, v]) => v && typeof v === 'object' && !Array.isArray(v) ? paths(v, pre + k + '.') : [pre + k]);
+  return 'settings:' + paths(patch, '').sort().join(',');
 }
 
-/* ---------- a setting's own save line ----------
+/* ---------- each setting's own save line ----------
    A save started from a control in a Settings card says how it went in that card, under its controls:
-   Saving… at once, then Saved (for a few seconds) or the error with Try again. The render the answer
-   brings puts the focus back on the same control and, after an error, what was typed back in its field,
-   so it can be sent again; the field then differs from the saved value until it is. Opening Settings
-   starts without a line. Outside a card (the playlist dialog) the toasts say it, as before. */
-let ST_SAVE = null, ST_SAVE_T = 0;   // { card: its id, state: 'saving'|'saved'|'failed', err, retry }
+   Saving… at once, then Saved (for a few seconds) or the error with Try again. Every setting has its own
+   line (ST_SAVES, by the setting it changes): saving another setting, in the same card or another one,
+   leaves a failed line, its Try again and what was typed for it until that setting is saved or the
+   page is opened anew with nothing failed. A card with more than one line names the setting in each.
+   What is typed into a field of a card is kept as a draft (ST_DRAFT) through every redraw of the page,
+   also one that comes from elsewhere (loadInbox({quiet: true}), a poll), until that value is saved; the
+   field then differs from the saved value until it is. The render an answer brings puts the focus back
+   on the same control. Opening Settings shows no Saved line. Outside a card (the playlist dialog) the
+   toasts say it; a success there still settles the card's failed line of the same setting. */
+const ST_SAVES = new Map();   // setting key -> { key, card, where, field, retry, state: 'saving'|'saved'|'failed', err, timer }
+const ST_DRAFT = {};          // field id -> the text typed into it and not saved yet
 const ST_FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-/** run(inCard) does the request and the render and answers { ok, err }; retry runs the whole save again */
-async function stTracked(run, retry) {
+document.addEventListener('input', e => {
+  const x = e.target;
+  if (x && x.id && x.matches && x.matches('.st-list input.input')) ST_DRAFT[x.id] = x.value;
+});
+/** run(inCard) does the request and the render and answers { ok, err }; retry runs the whole save again.
+ *  key names the setting (one line each); field is the text field its value was typed into */
+async function stTracked(run, retry, { key, field = '' }) {
   const from = document.activeElement;
   const card = from && from.closest ? from.closest('.st-list .st-card') : null;
-  if (!card || !card.id) return (await run(false)).ok;
+  const prev = ST_SAVES.get(key);
+  if (!card || !card.id) {
+    const ok = (await run(false)).ok;
+    if (ok) { if (field) delete ST_DRAFT[field]; if (prev && prev.state !== 'saving') { clearTimeout(prev.timer); ST_SAVES.delete(key); stSavePaint(); } }
+    return ok;
+  }
   // Try again goes back to the control the first try came from
-  const where = from.closest('.st-save') && ST_SAVE && ST_SAVE.where ? ST_SAVE.where
+  const where = prev && from.closest('.st-save') ? prev.where
     : { card: card.id, id: from.id || '', i: [...card.querySelectorAll(ST_FOCUSABLE)].indexOf(from) };
-  const typed = [...card.querySelectorAll('input.input')].filter(x => x.id && x.value).map(x => [x.id, x.value]);
-  clearTimeout(ST_SAVE_T);
-  ST_SAVE = { card: card.id, state: 'saving', where };
+  if (prev) clearTimeout(prev.timer);
+  const s = { key, card: card.id, where, field, retry, state: 'saving', err: '', timer: 0 };
+  ST_SAVES.set(key, s);
   stSavePaint();
   const r = await run(true);
-  ST_SAVE = r.ok ? { card: card.id, state: 'saved', where } : { card: card.id, state: 'failed', err: r.err || '', retry, where };
+  if (ST_SAVES.get(key) !== s) return r.ok;   // a newer save of the same setting owns its line now
+  s.state = r.ok ? 'saved' : 'failed'; s.err = r.ok ? '' : r.err || '';
+  if (r.ok && field) { delete ST_DRAFT[field]; const x = document.getElementById(field); if (x) x.value = ''; }   // saved: the field is free again
   stSavePaint();
-  if (!r.ok) for (const [id, v] of typed) { const x = document.getElementById(id); if (x && !x.value) x.value = v; }
   stFocusBack(where);
-  if (r.ok) ST_SAVE_T = setTimeout(() => { if (ST_SAVE && ST_SAVE.state === 'saved') { ST_SAVE = null; stSavePaint(); } }, 4000);
+  if (r.ok) s.timer = setTimeout(() => { if (ST_SAVES.get(key) === s) { ST_SAVES.delete(key); stSavePaint(); } }, 4000);
   return r.ok;
 }
-/** the focus back where it was before the page was drawn anew: the same control of the same card */
-function stFocusBack({ card, id, i }) {
-  if (PAGE !== 'settings' || (document.activeElement && document.activeElement !== document.body)) return;
+/** Settings opened anew: no Saved line; a failed setting keeps its line, its Try again and its draft */
+function stSavesShown() {
+  for (const [k, s] of ST_SAVES) if (s.state === 'saved') { clearTimeout(s.timer); ST_SAVES.delete(k); }
+  const kept = new Set([...ST_SAVES.values()].map(s => s.field).filter(Boolean));
+  for (const id of Object.keys(ST_DRAFT)) if (!kept.has(id)) delete ST_DRAFT[id];
+}
+/** the control a save started from (where), in the page as it is drawn now */
+function stControl({ card, id, i }) {
   const c = document.getElementById(card);
-  const el = (id && document.getElementById(id)) || (c && i >= 0 ? c.querySelectorAll(ST_FOCUSABLE)[i] : null);
+  return (id && document.getElementById(id)) || (c && i >= 0 ? c.querySelectorAll(ST_FOCUSABLE)[i] : null);
+}
+/** the focus back where it was before the page was drawn anew: the same control of the same card */
+function stFocusBack(where) {
+  if (PAGE !== 'settings' || (document.activeElement && document.activeElement !== document.body)) return;
+  const el = stControl(where);
   if (el) el.focus({ preventScroll: true });
 }
-/** draw the save line into its card (after every render of the page too) */
+/** the name of the setting a control changes, as its card shows it: a switch's label, the control's own
+ *  label, the label of its row, else the card's heading */
+function stSettingName(el, card) {
+  const sw = el && el.closest('.st-switch'), b = sw && sw.querySelector('.st-lbl b');
+  if (b) return b.textContent.trim();
+  const own = el && el.getAttribute('aria-label');
+  if (own) return own;
+  const row = el && el.closest('.st-path-row'), lbl = row && row.querySelector(':scope > span');
+  if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
+  const h = card && card.querySelector('h4, h3');
+  return h ? h.textContent.trim() : '';
+}
+/** draw every save line into its card and put each draft back in its field (after every render of the page too) */
 function stSavePaint() {
   document.querySelectorAll('.st-list .st-save').forEach(x => x.remove());
-  const s = ST_SAVE, c = s && document.getElementById(s.card), body = c && c.querySelector('.st-body');
-  if (!body) return;
-  const line = document.createElement('div');
-  line.className = 'st-save st-save-' + s.state;
-  line.setAttribute('role', s.state === 'failed' ? 'alert' : 'status');
-  line.innerHTML = s.state === 'saving' ? spin(t('settings.status.saving'))
-    : s.state === 'saved' ? icon('check') + `<span>${esc(t('settings.status.saved'))}</span>`
-    : icon('alert') + `<span>${esc(t('settings.status.failed'))}${s.err ? ` <span class="st-save-why">${esc(s.err)}</span>` : ''}</span>
-       <button class="btn btn-sm">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
-  const again = line.querySelector('button');
-  if (again) again.onclick = () => { again.focus(); s.retry(); };
-  body.appendChild(line);
+  for (const [id, v] of Object.entries(ST_DRAFT)) { const x = document.getElementById(id); if (x && x.value !== v) x.value = v; }
+  const perCard = {};
+  for (const s of ST_SAVES.values()) (perCard[s.card] = perCard[s.card] || []).push(s);
+  for (const [cid, list] of Object.entries(perCard)) {
+    const c = document.getElementById(cid), body = c && c.querySelector('.st-body');
+    if (!body) continue;
+    for (const s of list) {
+      const name = list.length > 1 ? stSettingName(stControl(s.where), c) : '';
+      const line = document.createElement('div');
+      line.className = 'st-save st-save-' + s.state;
+      line.dataset.key = s.key;
+      line.setAttribute('role', s.state === 'failed' ? 'alert' : 'status');
+      const say = k => name ? t('settings.status.' + k + 'Named', { name }) : t('settings.status.' + k);
+      line.innerHTML = s.state === 'saving' ? spin(say('saving'))
+        : s.state === 'saved' ? icon('check') + `<span>${esc(say('saved'))}</span>`
+        : icon('alert') + `<span>${esc(say('failed'))}${s.err ? ` <span class="st-save-why">${esc(s.err)}</span>` : ''}</span>
+           <button class="btn btn-sm">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
+      const again = line.querySelector('button');
+      if (again) again.onclick = () => { again.focus(); s.retry(); };
+      body.appendChild(line);
+    }
+  }
 }
 async function stSaveInbox() {
   const el = $('#st-inbox');
   const p = (el && el.value || '').trim();
   if (!p) { if (el) el.focus(); return; }
-  await stSave({ inbox_dir: p }, t('common.watchingDownloads', { dir: shortPath(p) }));
-  if (typeof loadInbox === 'function') loadInbox({ quiet: true });
+  if (await stSave({ inbox_dir: p }, t('common.watchingDownloads', { dir: shortPath(p) }), 'st-inbox') && typeof loadInbox === 'function') loadInbox({ quiet: true });
 }
 async function stToggleBandcamp(el) {
   await stSave({ bandcamp: el.checked }, t(el.checked ? 'settings.bandcamp.toastOn' : 'settings.bandcamp.toastOff'));
@@ -682,12 +737,12 @@ async function stBandcampNow() {
 async function stBrowseInbox() {
   try {
     const r = await api('/api/pick-folder', {});
-    if (r.path) { await stSave({ inbox_dir: r.path }, t('common.watchingDownloads', { dir: shortPath(r.path) })); if (typeof loadInbox === 'function') loadInbox({ quiet: true }); }
+    // the same setting as the typed path: a folder saved this way settles it (and its draft)
+    if (r.path && await stSave({ inbox_dir: r.path }, t('common.watchingDownloads', { dir: shortPath(r.path) }), 'st-inbox') && typeof loadInbox === 'function') loadInbox({ quiet: true });
   } catch (e) { toast(t('common.pickerFailed', { msg: errText(e) }), true); }
 }
 async function stResetInbox() {
-  await stSave({ inbox_dir: '' }, t('settings.toast.inboxReset'));
-  if (typeof loadInbox === 'function') loadInbox({ quiet: true });
+  if (await stSave({ inbox_dir: '' }, t('settings.toast.inboxReset'), 'st-inbox') && typeof loadInbox === 'function') loadInbox({ quiet: true });
 }
 function stScOpen(v) {
   stSave({ sc_open: v }, t(v === 'browser' ? 'settings.toast.openBrowser' : 'settings.toast.openDiscover'));

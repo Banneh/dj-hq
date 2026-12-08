@@ -14,7 +14,9 @@
    page shows a note that leads to Discover (scCaptchaRender), and a track is not started meanwhile.
    A track that is in the playlist already says so where Add stood, in both bars; Remove sits in the ⋯ menu
    next to that (dcMore), and ? at the end of the Discover bar lists the player keys (dcKeysPop).
-   Globals used elsewhere: SC (last status), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(key), scBarRender(), scCaptchaRender(). */
+   The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes SC;
+   scWho names the account, and Your Likes (likes.js) binds its reads to it.
+   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(key), scBarRender(), scCaptchaRender(). */
 
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
@@ -22,6 +24,11 @@ const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, ht
 
 const scPost = (action, body) => fetch('/api/sc/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
 const scCan = () => !!(APP.sc && SC.signed_in && SC.can && SC.can.ok);
+/** who a status (SC by default) says is signed in: the account's id as text, '' when nobody is */
+const scWho = (s = SC) => s && s.signed_in === true && s.me ? String(s.me.id != null ? s.me.id : s.me.permalink || s.me.username || '') : '';
+/** a status the page can go by: the SoundCloud side is there (available) and says plainly whether it is
+ *  signed in, and as whom. {}, {available: false} or a half answer say nothing about the session */
+const scStatusOk = s => !!s && typeof s === 'object' && s.available === true && typeof s.signed_in === 'boolean' && (!s.signed_in || !!scWho(s));
 const scRelated = url => String(url || '').replace(/[?#].*$/, '').replace(/\/+$/, '') + '/recommended';
 /** why the signed-in account can't add here (SC.can), in the user's language */
 const scCanWhy = () => SC.can ? errText({ code: SC.can.why_code, vars: SC.can.why_vars, text: SC.can.why || '' }) : '';
@@ -433,26 +440,29 @@ window.addEventListener('resize', () => dcShow());
 async function dcPoll() {
   if (!APP.sc) return;
   dcTicker();
-  const epoch = DC.epoch || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
+  const epoch = DC.epoch || 0, out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
   try {
     const s = await scPost('status');
-    // answers can overtake each other: only the newest one asked for counts, and none from before the last play
-    if (s && s.available && epoch === (DC.epoch || 0) && seq >= (DC.pollDone || 0)) {
-      const who = x => x.signed_in ? String((x.me && x.me.id) || 'yes') : '';
-      const changed = who(SC) !== who(s);
-      DC.pollDone = seq; SC = s; DC.posAt = Date.now();
-      if (changed) {
-        // signed in or out, or as someone else: the likes read for the other account go
-        if (typeof LIKES !== 'undefined') LIKES = null;
-        if (!s.signed_in && SC_OUT) SC_OUT = null;   // the sign-out did happen
-        // the other pages that show it (Settings, Likes) draw again; Discover only its heading, so the
-        // SoundCloud view under it is not reset (and the focus stays where it is)
-        if (PAGE === 'discover') { const sub = document.querySelector('#ph-title .sub'); if (sub) sub.innerHTML = PAGES.discover.sub(); }
-        else { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); }
-      }
-    }
+    // answers can overtake each other: only the newest one asked for counts, none from before the last play,
+    // and none asked for before a confirmed sign-out (it would bring the account back); a status that says
+    // nothing clear about the session changes nothing
+    if (scStatusOk(s) && epoch === (DC.epoch || 0) && out === (DC.outGen || 0)) scTake(s, seq);
   } catch {}
   dcRenderBar();
+}
+/** a status read as number seq becomes SC, unless a newer one was taken already; true when it was taken.
+ *  Signed in or out, or as someone else: the likes of the other account go, and the pages that show the
+ *  account draw again (Discover only its heading, so the SoundCloud view under it is not reset) */
+function scTake(s, seq) {
+  if (seq < (DC.pollDone || 0)) return false;
+  const changed = scWho(SC) !== scWho(s);
+  DC.pollDone = seq; SC = s; DC.posAt = Date.now();
+  if (!changed) return true;
+  if (typeof lkForget === 'function') lkForget();
+  if (!s.signed_in && SC_OUT) SC_OUT = null;   // the sign-out did happen
+  if (PAGE === 'discover') { const sub = document.querySelector('#ph-title .sub'); if (sub) sub.innerHTML = PAGES.discover.sub(); }
+  else { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); }
+  return true;
 }
 /** add (true) or remove (false) a track by URL from the Discover bar */
 async function dcSet(url, add) {
@@ -608,36 +618,45 @@ function scOutShow(focus) {
   render();
   if (focus) { const b = document.getElementById('sc-out-act'); if (b) b.focus(); }
 }
+/** the sign-out is confirmed: by {ok: true} from the sign-out itself, or by a valid status that says nobody
+ *  is signed in. A status poll asked for before this moment says nothing about now (DC.outGen moves on, so
+ *  its late answer cannot bring the old account back), and that account's likes go */
 function scSignedOut() {
+  DC.outGen = (DC.outGen || 0) + 1;
   SC = { ...SC, signed_in: false, me: null, can: null };
   SC_OUT = null;
-  if (typeof LIKES !== 'undefined') LIKES = null;   // another account's likes never stay on screen
+  if (typeof lkForget === 'function') lkForget();   // another account's likes never stay on screen
   render();
   toast(t('discover.toast.signedOut'));
 }
 /** Sign out: a confirmation (again: false when the user asks for it once more after a failure), then
- *  the call. Only {ok} counts as signed out; an answer with an error is followed by a look at the
+ *  the call. Only {ok: true} counts as signed out; any other answer is followed by a look at the
  *  session; no answer at all leaves the session unknown, with a button that checks it */
 async function scSignOut(again) {
   if (!again && !await uiConfirm({ title: t('discover.signOut.title'), body: `<p>${th('discover.signOut.body')}</p>`, ok: t('discover.signOut.ok'), icon: 'cloudOff' })) return;
   SC_OUT = 'busy'; scOutShow();
   try {
     const j = await scCall('signout');
-    if (j.ok) return scSignedOut();
+    if (j.ok === true) return scSignedOut();
     await scCheckSession();
   } catch (e) {
     if (e.reached) return scCheckSession();
+    if (!scWho()) return scSignedOut();   // a valid status taken meanwhile (dcPoll) said nobody is signed in
     SC_OUT = 'unconfirmed'; scOutShow(true);
   }
 }
-/** the session as the SoundCloud side has it now: signed out ends Sign out, signed in says so */
+/** the session as the SoundCloud side has it now: a valid status that says signed out ends Sign out, one
+ *  that names an account says it is still signed in. No answer, an error, or a status that says nothing
+ *  clear ({}, {available: false}, a half answer) leaves the session unknown, with Check account status */
 async function scCheckSession() {
   SC_OUT = 'busy'; scOutShow();
-  try {
-    const s = await scCall('status');
-    if (!s.signed_in) return scSignedOut();
-    SC = s;
-    SC_OUT = 'still';
-  } catch { SC_OUT = 'unconfirmed'; }
+  const out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
+  let s = null;
+  try { s = await scCall('status'); } catch {}
+  if (out !== (DC.outGen || 0)) return;   // the sign-out was confirmed meanwhile: that settled it
+  if (!scStatusOk(s)) { SC_OUT = 'unconfirmed'; return scOutShow(true); }
+  scTake(s, seq);   // a newer poll that was taken already is as good: SC says what the session is now
+  if (!SC.signed_in) return scSignedOut();
+  SC_OUT = 'still';
   scOutShow(true);
 }

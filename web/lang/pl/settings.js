@@ -9,11 +9,15 @@ I18N.add('pl', 'settings', {
       pl: 'polski',
     },
   },
-  // a setting's own line while it is saved (stSave): next to the card it belongs to
+  // a setting's own line while it is saved (stSave): next to the card it belongs to. A card with more
+  // than one line names the setting ({name}: the label the card shows for it)
   status: {
     saving: 'Zapisywanie…',
     saved: 'Zapisano',
     failed: 'Nie udało się zapisać ustawienia. Spróbuj ponownie.',
+    savingNamed: 'Zapisywanie ustawienia „{name}”…',
+    savedNamed: 'Zapisano ustawienie „{name}”',
+    failedNamed: 'Nie udało się zapisać ustawienia „{name}”. Spróbuj ponownie.',
   },
 
   title: 'Ustawienia',

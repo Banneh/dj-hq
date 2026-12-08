@@ -1,9 +1,11 @@
 /* Run comparison (S11 of the screens runbook). `--compare <baseline>` captures the selection into a new
  * run and compares it; with `--against <run>` nothing is captured and the two folders are compared.
  * Frames are matched by their full id inside the selected layers and reported as same, changed, only in
- * the baseline, only in the other; volatile frames are listed apart. Results go to
+ * the baseline, only in the other; volatile frames are listed apart. Only the baseline frames inside the
+ * newer run's selections count (a run of a few states against a full baseline). Results go to
  * compare/<baseline run id>/ of the newer run (for an extra group, under its subfolder): compare.json,
- * a diff image per changed frame and an index with a slider. The baseline is never written, and the
+ * a diff image per changed frame, an index with a slider and changed-frames.txt, the list a review
+ * gets (one line a state). The run folder takes no other file. The baseline is never written, and the
  * two folders must differ. `--fail-on-change` turns any result but "same" into exit 1. */
 "use strict";
 const fs = require("fs");
@@ -48,14 +50,48 @@ function diffImage(r, out) {
   fs.writeFileSync(out, nativeImage.createFromBitmap(d, { width: r.size.width, height: r.size.height }).toPNG());
 }
 
-/** compare the manifest at `baseDir` (baseline) with the one at `newDir`; writes under `newDir/compare/<id>/` */
+/** the frames a run captured: a test of a frame against the selections of its invocations (every frame
+ *  passes when the run records none) */
+const SEL_KEYS = ["state", "group", "layer", "lang", "mode", "profile", "window", "kind"];
+function selectedBy(run) {
+  const sels = ((run && run.invocations) || []).map((i) => i.selection).filter(Boolean);
+  if (!sels.length) return () => true;
+  return (f) => sels.some((s) => SEL_KEYS.every((k) => !s[k] || !s[k].length || s[k].includes(f[k])));
+}
+
+/** the list for review (D21 of the screens runbook): one line a state, with its group and its number of
+ *  frames: changed, new (only in the other run), gone (only in the baseline), volatile (not compared) */
+const CHANGED_LIST = "changed-frames.txt";
+function changedList(res, nf, bf) {
+  const lines = [];
+  const add = (what, ids, frames) => {
+    const per = new Map();
+    for (const id of ids) {
+      const f = frames.get(id) || {};
+      const k = `${f.group || "?"} ${f.state || id}`;
+      per.set(k, (per.get(k) || 0) + 1);
+    }
+    for (const [k, n] of [...per].sort((a, b) => a[0].localeCompare(b[0]))) lines.push(`${what.padEnd(8)} ${k}: ${n}`);
+  };
+  add("changed", res.changed.map((c) => c.id), nf);
+  add("new", res.onlyOther, nf);
+  add("gone", res.onlyBaseline, bf);
+  add("volatile", res.volatile, nf);
+  return `# frames of ${res.other || "this run"} against ${res.baseline} (state: frames)\n${lines.join("\n")}${lines.length ? "\n" : ""}`;
+}
+
+/** compare the manifest at `baseDir` (baseline) with the one at `newDir`; writes under `newDir/compare/<id>/`:
+ *  compare.json, index.html, the diff pictures and changed-frames.txt */
 function compareDirs(baseDir, newDir, { layers = null, label } = {}) {
   if (canonical(baseDir) === canonical(newDir)) throw Object.assign(new Error("the baseline and the other run are the same folder"), { exit: 2 });
   const B = output.readJson(path.join(baseDir, "manifest.json"));
   const N = output.readJson(path.join(newDir, "manifest.json"));
   if (!B || !N) throw Object.assign(new Error("both folders need a manifest.json"), { exit: 2 });
   const sel = layers || [...new Set(N.frames.map((f) => f.layer))];
-  const bf = new Map(B.frames.filter((f) => sel.includes(f.layer)).map((f) => [f.id, f]));
+  // a run of a few states (D21: only the states a change touches) is compared with those states of a full
+  // baseline: a baseline frame outside every selection the other run captured is not "only in the baseline"
+  const inScope = selectedBy(output.readJson(path.join(newDir, "run.json")));
+  const bf = new Map(B.frames.filter((f) => sel.includes(f.layer) && inScope(f)).map((f) => [f.id, f]));
   const nf = new Map(N.frames.filter((f) => sel.includes(f.layer)).map((f) => [f.id, f]));
   const baseId = B.provenance && B.provenance.runId ? B.provenance.runId + (B.provenance.kind === "extra" ? "-" + B.provenance.out : "") : path.basename(baseDir);
   const outDir = path.join(newDir, "compare", baseId);
@@ -86,6 +122,7 @@ function compareDirs(baseDir, newDir, { layers = null, label } = {}) {
   res.counts = { same: res.same.length, changed: res.changed.length, onlyBaseline: res.onlyBaseline.length, onlyOther: res.onlyOther.length, volatile: res.volatile.length };
   output.writeJson(path.join(outDir, "compare.json"), res);
   fs.writeFileSync(path.join(outDir, "index.html"), comparePage(res));
+  fs.writeFileSync(path.join(outDir, CHANGED_LIST), changedList(res, nf, bf));
   console.log(`compare ${label || ""}against ${baseId}: same ${res.counts.same}, changed ${res.counts.changed}, only in the baseline ${res.counts.onlyBaseline}, only in the other ${res.counts.onlyOther}, volatile ${res.counts.volatile}`);
   for (const c of res.changed) console.log(`  changed ${c.id}${c.part > 1 ? " part " + c.part : ""}: ${c.why}`);
   for (const id of res.onlyBaseline) console.log(`  only in the baseline ${id}`);

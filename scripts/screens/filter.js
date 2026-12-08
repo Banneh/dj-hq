@@ -67,6 +67,8 @@ class Handle {
   }
   _add(p) { this.pending.push(p); this.total++; for (const w of this.waiters.slice()) if (this.pending.length >= w.n) { this.waiters.splice(this.waiters.indexOf(w), 1); w.resolve(this.pending.length); } }
   release(response) { const p = this.pending.shift(); if (p) p.decide(response === undefined ? { go: true } : { answer: response }); return !!p; }
+  /** the newest pending request: a later request answers before an earlier one */
+  releaseLast(response) { const p = this.pending.pop(); if (p) p.decide(response === undefined ? { go: true } : { answer: response }); return !!p; }
   releaseAll(response) { let n = 0; while (this.release(response)) n++; return n; }
   fail(response) { const p = this.pending.shift(); if (p) p.decide(response ? { answer: response } : { abort: true }); return !!p; }
   abortAll() { let n = 0; while (this.pending.length) { this.pending.shift().decide({ abort: true }); n++; } return n; }

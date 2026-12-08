@@ -12,7 +12,9 @@ const LIKED_ONLY = [
   { id: 900202, url: "https://soundcloud.com/nova-pulse/night-bus-home", title: "Night Bus Home", user: "Nova Pulse", dur: "6:52", art: art("NP", 262) },
 ];
 
-const ME = { username: "djyou", avatar: "" };
+const ME = { id: 7001, username: "djyou", permalink: "djyou", avatar: "" };
+/** a second account, for a change of account in the app (states of Your Likes and the sign-out) */
+const OTHER = { id: 7002, username: "nightshift", permalink: "nightshift", avatar: "" };
 const now = (t, inPl, extra) => ({ playing: true, url: t.url, title: t.title, artist: t.user, in_playlist: inPl, liked: false, pos: 84, track: { ...t }, ...extra });
 /** the answer of POST /api/sc/status: signed in, can add; `o` changes any field */
 const status = (o = {}) => ({ available: true, signed_in: true, me: ME, can: { ok: true, likes: false }, captcha: false,
@@ -53,5 +55,13 @@ function likesAnswer({ rows, playlist, extraIds = [], mode = "mixed" }) {
   return { user: ME, fetched_at: 0, total: out.length, have: nHave, missing: out.length - nHave, likes_lib: false, tracks: out };
 }
 const EMPTY_LIKES = { user: ME, fetched_at: 0, total: 0, have: 0, missing: 0, likes_lib: false, tracks: [] };
+/** the likes of the second account: two tracks of its own, none of the first account's */
+const OTHER_ONLY = [
+  { id: 900301, url: "https://soundcloud.com/cobalt-ferry/harbour-lights", title: "Harbour Lights", user: "Cobalt Ferry", dur: "5:31", art: art("CF", 20) },
+  { id: 900302, url: "https://soundcloud.com/mira-sol/after-the-rain", title: "After The Rain", user: "Mira Sol", dur: "7:04", art: art("MS", 310) },
+];
+const OTHER_LIKES = { user: OTHER, fetched_at: 0, total: 2, have: 0, missing: 2, likes_lib: false,
+  tracks: OTHER_ONLY.map((t, i) => ({ n: i + 1, id: t.id, title: t.title, artist: t.user, user: t.user, dur: t.dur, url: t.url, art: t.art,
+    links: [], have: null, in_playlist: [], in_active: false })) };
 
-module.exports = { OUTSIDE, OWN, LIKED_ONLY, ME, now, status, signedOut, likesAnswer, EMPTY_LIKES };
+module.exports = { OUTSIDE, OWN, LIKED_ONLY, ME, OTHER, now, status, signedOut, likesAnswer, EMPTY_LIKES, OTHER_LIKES };

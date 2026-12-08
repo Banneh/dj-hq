@@ -21,10 +21,10 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection`, `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll` |
 | `pages/inbox.js` | `PAGES.inbox` (Downloads): `loadInbox`, `inboxMove`, `inboxMoveAll`, `ibFind`, `ibSetHidden` |
 | `pages/prepare.js` | `PAGES.prepare`: device (`ppSetDevice`), a bar of actions with More actions (`ppMore`), the files needing attention, other actions; tags, convert (`ppConvert`, `ppConvertAsk` by the originals rule, report `ppConvOutHtml`), restore, `exportXml`, `ppCueFix` |
-| `pages/discover.js` | `PAGES.discover`: `dcShow/dcHide` (→ `/api/sc/show|hide|bounds`), `dcPoll` (`/api/sc/status`), bar `scBarModel`, `dcKey`, `scAddUrl`, `dcLike` |
-| `pages/likes.js` | `PAGES.likes`: `loadLikes` (`/api/sc/likes`), `lkAdd` |
+| `pages/discover.js` | `PAGES.discover`: `dcShow/dcHide` (→ `/api/sc/show|hide|bounds`), `dcPoll` (`/api/sc/status`; only a status `scStatusOk` accepts is taken, `scTake`; `scWho` names the account), sign-out `scSignOut` / `scCheckSession` (a confirmed sign-out moves `DC.outGen`, so an older poll is dropped), bar `scBarModel`, `dcKey`, `scAddUrl`, `dcLike` |
+| `pages/likes.js` | `PAGES.likes`: `loadLikes` (`/api/sc/likes`; each read is bound to the account `scWho` names, `lkList` shows only that account's list, `lkForget` on a change of account), `lkAdd` |
 | `pages/keys.js` + `cues.js` + `phrases.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)) |
-| `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`; hosts extension cards via `addonCards(group)` |
+| `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`; each setting's own save line (`stTracked`, `ST_SAVES` by setting, typed drafts in `ST_DRAFT` kept through redraws, `stSavePaint`); hosts extension cards via `addonCards(group)` |
 | `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
 | `pages/doall.js` | Do everything button, run dialog, setup wizard (`da*`) |
 | `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |

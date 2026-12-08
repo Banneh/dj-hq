@@ -64,7 +64,11 @@ npm run screens:ux -- --verify <run folder>          # checks a run; writes noth
 `stress` and `stress-min` when long data is involved), and compare them with the baseline:
 `npm run screens:ux -- --state <ids> --layer core,min --windows 2 --out <folder>`, then
 `--compare <baseline run> --against <that run>`. The full matrix runs only once before a release, and
-that run becomes the new baseline. A review gets the list of changed frames, never the whole run.
+that run becomes the new baseline. A review gets the list of changed frames, never the whole run: the
+comparison writes it as `compare/<baseline run id>/changed-frames.txt` of the newer run (one line a
+state: changed, new, gone or volatile, with its group and number of frames). Never add a file of your
+own to a run folder: `--verify` rejects any entry outside its public part (row V7); a list made by hand
+goes beside the run folder.
 
 `--out` (or `DJHQ_SCREENS_OUT`) is the parent of a new run folder. Its canonical path must be outside
 this repo and, inside another git work tree, ignored there; otherwise exit 3 (branch cleanup removes
@@ -207,7 +211,8 @@ module.exports = {
   `tick`; timers fire on that clock. **Idle:** no navigation, no request in flight (held ones aside),
   fonts loaded, no timer due, the DOM unchanged across two animation frames; 10 s at most.
   **Holds:** a declared `hold` keeps matching requests pending from the document's first request;
-  `count()`, `waitFor(n)`, `release(response)`, `releaseAll(response)`, `fail(response)`; what is
+  `count()`, `waitFor(n)`, `release(response)` (the oldest), `releaseLast(response)` (the newest, so a
+  later request can answer before an earlier one), `releaseAll(response)`, `fail(response)`; what is
   still held after `leave` is aborted and the document discarded.
 - **Order:** sandbox, guards, preflight, sink, server, `setupRun`; per window `setupWindow`; per
   document (the first state of a window, another boot, `fresh`, a hold, `reload()`, after a discard)
@@ -342,10 +347,12 @@ extra subfolders and `native/` (pictures made by hand). Copy or upload a run by 
 - **Comparison** (`scripts/screens/compare.js`): `--compare <baseline run>` captures the selection into
   a new run and compares; `--compare <baseline> --against <run>` captures nothing. Frames are matched
   by id inside the selected layers: same, changed (with a diff image), only in the baseline, only in
-  the other; volatile frames apart. A pixel whose channels differ by at most 2 levels (`ROUNDING`, the
+  the other; volatile frames apart. Only the baseline frames inside the newer run's recorded selections
+  count, so a run of a few states against a full baseline lists no "only in the baseline" for the
+  states it never captured. A pixel whose channels differ by at most 2 levels (`ROUNDING`, the
   rasteriser rounding an edge or a soft shadow) is not a change. Results go to `compare/<baseline run id>/` of the newer run (a
-  slider page and `compare.json`); the baseline is never written. `--fail-on-change` makes any
-  difference exit 1.
+  slider page, `compare.json` and `changed-frames.txt`, the list for review); the baseline is never
+  written. `--fail-on-change` makes any difference exit 1.
 - `--verify <folder> [--expect-selection ci-windows[-<n>]]` recomputes the planned frames from the
   checked-out scenario files and the recorded selections and compares them with the manifest, the
   files, the checks, the totals, the coverage scope and the separation of the run folder.

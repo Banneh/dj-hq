@@ -2,32 +2,60 @@
    against the files in all your libraries: which ones you already have (through the
    playlist, a found file, or by name and length) and which are still to get, with the
    same Free DL / Buy links as Missing and a one-click Add to the playlist.
-   Desktop app only (needs the Discover sign-in). Globals: LIKES (last result), loadLikes(). */
+   Desktop app only (needs the Discover sign-in). Globals: LIKES (last result), loadLikes(), lkForget().
+   The list belongs to one account (LIKES.who, scWho in discover.js): a read is bound to the account it
+   was started for, and a list or an answer of another account is never drawn. */
 
-let LIKES = null;        // last POST /api/sc/likes result, null = not loaded
-let LK_BUSY = false;
+let LIKES = null;        // last POST /api/sc/likes result, of the account in LIKES.who; null = not loaded
+let LK_BUSY = null;      // the read on its way: { who, seq } (the account it is for); null = none
+let LK_SEQ = 0;
 let LKFILTER = 'missing';
 
+/** the list of the account signed in now, null when there is none: a list of another account is never shown */
+const lkList = () => LIKES && LIKES.who && LIKES.who === scWho() ? LIKES : null;
+/** a read for the account signed in now is on its way */
+const lkBusy = () => !!(LK_BUSY && LK_BUSY.who === scWho());
 const lkMatches = (r, q) => !q || (r.artist + ' ' + r.title + ' ' + (r.user || '') + ' ' + (r.have ? r.have.file : '')).toLowerCase().includes(q);
-const lkRows = () => (LIKES && LIKES.tracks) || [];
+const lkRows = () => { const l = lkList(); return (l && l.tracks) || []; };
 function lkFiltered(q) {
   return lkRows().filter(r => lkMatches(r, q)).filter(r =>
     LKFILTER === 'all' ? true : LKFILTER === 'missing' ? !r.have : LKFILTER === 'have' ? !!r.have : !r.in_active);
 }
+/** the account changed (signed out, or in as someone else): its list goes, and a read still on its way
+ *  for it writes nothing when it answers (loadLikes keeps its own record of the read) */
+function lkForget() { LIKES = null; LK_BUSY = null; }
 
+/** read the likes of the account signed in now (scWho). The read is bound to that account: its answer,
+ *  a list or an error, is written only while the same account is signed in and no newer read started,
+ *  and a read on its way for another account never holds this one back. The answer names its owner
+ *  (user): when that is not the account the page knows, the session changed under the read, and the
+ *  status decides what comes next (dcPoll reads the list of the account it finds) */
 async function loadLikes({ force = false, quiet = false } = {}) {
-  if (!APP.sc || LK_BUSY) return;
+  if (!APP.sc) return;
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;
-  LK_BUSY = true;
+  const who = scWho();
+  if (!who || lkBusy()) return;   // signed out: nothing to read; this account's read is on its way already
+  const read = LK_BUSY = { who, seq: ++LK_SEQ };
   if (PAGE === 'likes' && !quiet) render();
-  const who = SC.me && SC.me.id != null ? String(SC.me.id) : '', had = LIKES;
-  try { LIKES = { ...(await api('/api/sc/likes', { force })), who }; }
-  catch (e) {
-    // a refresh that fails keeps the list of the same account, with a line above it; else the error alone
-    LIKES = had && !had.error && had.tracks && had.tracks.length && had.who === who
-      ? { ...had, refresh_err: e } : { error: e.message, err: e, tracks: [], who };
+  let res = null, err = null;
+  try { res = await api('/api/sc/likes', { force }); } catch (e) { err = e; }
+  if (LK_BUSY !== read) return;   // a newer read, or the account changed meanwhile (lkForget)
+  LK_BUSY = null;
+  if (scWho() !== who) { if (PAGE === 'likes') render(); return; }
+  const owner = res && res.user ? scWho({ signed_in: true, me: res.user }) : who;
+  if (res && (res.signed_in === false || owner !== who)) {
+    await dcPoll();
+    // the status still names this account: the read did not give its list, which is said as a failed read
+    if (scWho() === who && !LK_BUSY && !lkList()) { LIKES = { error: 'session', err: null, tracks: [], who }; if (PAGE === 'likes') render(); }
+    return;
   }
-  LK_BUSY = false;
+  if (res) LIKES = { ...res, who };
+  else {
+    // a refresh that fails keeps the list of the same account, with a line above it; else the error alone
+    const had = lkList();
+    LIKES = had && !had.error && had.tracks && had.tracks.length
+      ? { ...had, refresh_err: err } : { error: err.message, err, tracks: [], who };
+  }
   render();
 }
 /** why the likes couldn't be read, when the app has words for it; an HTTP code or a raw answer is
@@ -43,10 +71,11 @@ function lkHaveLine(r) {
   if (h.lossy) tags.push(tag('MP3', 'mono', '', t('tags.lossyTip')));
   return `<div class="t-file">${playBtn(h.path, r.title, r.artist) || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(h.file, { title: h.file, tail: `<span class="tags">${tags.join('')}</span>` })}</div>`;
 }
-function lkRow(r) {
+/** a row of list L (the list of the account signed in now, lkList) */
+function lkRow(r, L) {
   const inPl = r.in_playlist.length ? tag(r.in_active ? t('likes.inPlaylist') : t('likes.inOther', { name: r.in_playlist[0] }), 'accent', 'listMusic',
     t('likes.inPlaylistTip', { list: r.in_playlist.join(', ') })) : '';
-  const add = scCan() && !r.in_active && !(LIKES && LIKES.likes_lib)
+  const add = scCan() && !r.in_active && !L.likes_lib
     ? `<button class="btn btn-sm btn-ghost" onclick="lkAdd('${esc(r.url)}')" title="${esc(t('likes.addTip'))}">${icon('plus')}${esc(t('likes.add'))}</button>` : '';
   return `
     <div class="tr lk-tr${r.have ? '' : ' lk-miss'}">
@@ -77,38 +106,41 @@ PAGES.likes = {
   sub: () => {
     if (!APP.sc) return th('likes.sub.web');
     if (!SC.signed_in) return th('likes.sub.signedOut');
-    if (!LIKES || !LIKES.tracks) return th(LK_BUSY ? 'likes.sub.reading' : 'likes.sub.idle');
-    if (LIKES.error) return th('likes.sub.failed');
-    const parts = [tnh('likes.sub.total', LIKES.total), th('likes.sub.have', { n: I18N.num(LIKES.have) }), th('likes.sub.missing', { n: I18N.num(LIKES.missing) })];
-    if (LIKES.likes_lib) parts.push(th('likes.sub.likesLib'));
+    const L = lkList();
+    if (!L || !L.tracks) return th(lkBusy() ? 'likes.sub.reading' : 'likes.sub.idle');
+    if (L.error) return th('likes.sub.failed');
+    const parts = [tnh('likes.sub.total', L.total), th('likes.sub.have', { n: I18N.num(L.have) }), th('likes.sub.missing', { n: I18N.num(L.missing) })];
+    if (L.likes_lib) parts.push(th('likes.sub.likesLib'));
     return factsHtml(parts);
   },
   actions: () => APP.sc && SC.signed_in
-    ? `<button class="btn" onclick="loadLikes({force:true})" ${LK_BUSY ? 'disabled' : ''} title="${esc(t('likes.refreshTip'))}">${LK_BUSY ? spin(t('likes.readingShort')) : icon('refresh') + esc(t('common.refresh'))}</button>` : '',
+    ? `<button class="btn" onclick="loadLikes({force:true})" ${lkBusy() ? 'disabled' : ''} title="${esc(t('likes.refreshTip'))}">${lkBusy() ? spin(t('likes.readingShort')) : icon('refresh') + esc(t('common.refresh'))}</button>` : '',
   get search() { return t('likes.search'); },
   tools: () => {
-    if (!LIKES || !LIKES.tracks || !LIKES.tracks.length) return '';
+    const L = lkList();
+    if (!L || !L.tracks || !L.tracks.length) return '';
     const q = Q.trim().toLowerCase();
     const rows = lkRows().filter(r => lkMatches(r, q));
     return chipsHtml('LKFILTER', LKFILTER, [['missing', 'likes.chip.missing', rows.filter(r => !r.have).length, 'download'], ['have', 'likes.chip.have', rows.filter(r => !!r.have).length, 'checkCircle'],
       ['notin', 'likes.chip.notIn', rows.filter(r => !r.in_active).length, 'listMusic'], ['all', 'tags.chip.all', rows.length]]);
   },
-  onShow: () => { if (!LIKES) loadLikes(); },
+  onShow: () => { if (!lkList()) loadLikes(); },
   body: q => {
     if (!APP.sc) return emptyHtml(emptyOf('heart', 'likes.empty.appTitle', 'likes.empty.appText'));
     if (!SC.signed_in) return emptyHtml({ ...emptyOf('cloud', 'likes.empty.signInTitle', 'likes.empty.signInText'),
       acts: `<button class="btn btn-primary" onclick="dcOpen('https://soundcloud.com/signin')">${icon('cloud')}${esc(t('likes.signIn'))}</button>` });
-    if (LK_BUSY && !(LIKES && LIKES.tracks && LIKES.tracks.length)) return emptyHtml(emptyOf('heart', 'likes.sub.reading', 'likes.empty.readingText'));
-    if (!LIKES) return '';
-    if (LIKES.error) return emptyHtml({ ico: 'alert', title: th('likes.sub.failed'), text: lkWhy(LIKES.err),
+    const L = lkList();   // the list of the account signed in now, never one of another account
+    if (lkBusy() && !(L && L.tracks && L.tracks.length)) return emptyHtml(emptyOf('heart', 'likes.sub.reading', 'likes.empty.readingText'));
+    if (!L) return '';
+    if (L.error) return emptyHtml({ ico: 'alert', title: th('likes.sub.failed'), text: lkWhy(L.err),
       acts: `<button class="btn" onclick="loadLikes({force:true})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
-    if (!LIKES.tracks.length) return emptyHtml(emptyOf('heart', 'likes.empty.noneTitle', 'likes.empty.noneText'));
+    if (!L.tracks.length) return emptyHtml(emptyOf('heart', 'likes.empty.noneTitle', 'likes.empty.noneText'));
     const rows = lkFiltered(q);
     const empty = q || LKFILTER !== 'missing'
       ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : 'tags.empty.filter')
       : emptyOf('checkCircle', 'likes.empty.allTitle', 'likes.empty.allText', 'green');
-    const stale = LIKES.refresh_err ? noteHtml(esc(t('likes.refreshFailed')),
-      `<button class="btn btn-sm" onclick="loadLikes({force:true})" ${LK_BUSY ? 'disabled' : ''}>${icon('refresh')}${esc(t('common.tryAgain'))}</button>`, 'amber', 'alert') : '';
-    return `${stale}<div class="table">${lkHead()}${rows.length ? rows.map(lkRow).join('') : emptyHtml(empty)}</div>`;
+    const stale = L.refresh_err ? noteHtml(esc(t('likes.refreshFailed')),
+      `<button class="btn btn-sm" onclick="loadLikes({force:true})" ${lkBusy() ? 'disabled' : ''}>${icon('refresh')}${esc(t('common.tryAgain'))}</button>`, 'amber', 'alert') : '';
+    return `${stale}<div class="table">${lkHead()}${rows.length ? rows.map(r => lkRow(r, L)).join('') : emptyHtml(empty)}</div>`;
   },
 };
