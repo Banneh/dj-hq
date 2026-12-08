@@ -48,7 +48,7 @@
 .st-switch input:checked + .st-track { background: var(--accent); box-shadow: none; }
 .st-switch input:checked + .st-track::after { background: #fff; transform: translateX(16px); }
 /* focus: the app's 2 px outline around the track; on the accent fill in the accent's text colour */
-.st-switch input:focus-visible + .st-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-switch input:focus-visible + .st-track { outline: 2px solid var(--focus); outline-offset: 2px; }
 .st-switch input:checked:focus-visible + .st-track { outline-color: var(--accent-text); }
 .st-switch:hover .st-track { box-shadow: inset 0 0 0 1px var(--text-3); }
 .st-switch:hover input:checked + .st-track { box-shadow: none; filter: brightness(1.06); }
@@ -206,12 +206,12 @@
   color: var(--text-2); background: none; position: relative; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .st-toc .st-sub button span { min-width: 0; overflow-wrap: anywhere; }
 .st-anchor :is(h3, h4)[tabindex]:focus { outline: none; }
-.st-anchor :is(h3, h4)[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.st-anchor :is(h3, h4)[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
 .st-toc .st-sub button:hover { background: none; color: var(--text); }
 .st-toc .st-sub button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .st-toc .st-sub button.on::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: var(--r-sm); background: var(--accent); }
 .st-toc button:focus { outline: none; }
-.st-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-toc button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .st-anchor { scroll-margin-top: 8px; }
 
 /* each group: one box, its name as the box's title above a line, its cards under it divided by lines */

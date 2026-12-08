@@ -34,7 +34,8 @@ function openCheckNames(scope, start) {
     NC = { scope, keys: ncList(scope), i: 0, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
     if (start != null) NC.i = Math.max(0, NC.keys.findIndex(it => typeof start === 'string' ? it.k === 'x' && it.name === start : it.k === 't' && it.id === start));
     NC.onKey = e => {
-      if (!NC) return;
+      // a confirmation or a menu over this dialog has the keys: Enter on its Cancel is its Cancel, never Keep
+      if (!NC || !layerOwns(dlg)) return;
       // Esc in the edit form closes the form, not the dialog (this listener captures, so it runs before modal's)
       if (NC.editing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return ncCancelEdit(); }
       if (NC.editing || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
@@ -115,7 +116,7 @@ function ncUseFile() {
 }
 function ncEdit() {
   const r = ncCurrent(); if (!r || NC.busy) return;
-  NC.editing = true;
+  NC.editing = NC.keys[NC.i];   // the item whose form is open: its typed text survives a redraw of the same item
   ncRender();
 }
 function ncSaveEdit() {
@@ -129,8 +130,25 @@ function ncSaveEdit() {
 function ncCancelEdit() { if (NC) { NC.editing = false; NC.focusTo = 'nc-edit'; ncRender(); } }
 /** back to what DJ HQ reads from SoundCloud / the file name */
 function ncReset() { ncSave({ artist: '', title: '' }, false); }
-/** Show full names / Collapse names: every text of the current track whole (wrapping, selectable), or cut again */
-function ncFull() { if (NC) { NC.full = !NC.full; NC.focusTo = 'nc-full'; ncRender(); } }
+/** Show full names / Collapse names: every text of the current track whole (wrapping, selectable), or cut again.
+ *  Only the view changes, in place: the edit form keeps both typed values and their carets, the focus stays on
+ *  the button */
+function ncFull() {
+  if (!NC) return;
+  NC.full = !NC.full;
+  const body = NC.dlg.querySelector('.dlg-body'), fb = NC.dlg.querySelector('#nc-full');
+  if (!body || !fb) return;
+  body.classList.toggle('nc-full', NC.full);
+  ncFullPaint(fb);
+  if (!fb.hidden) { if (document.activeElement !== fb) fb.focus({ preventScroll: true }); }
+  else { const h = NC.dlg.querySelector('.dlg-head h3'); if (h) h.focus({ preventScroll: true }); }   // nothing is cut any more
+}
+/** the button's label, icon and state, and whether it shows: only while a value is cut, or while they are whole */
+function ncFullPaint(fb) {
+  fb.setAttribute('aria-expanded', String(!!NC.full));
+  fb.innerHTML = icon(NC.full ? 'chevronUp' : 'chevronDown') + esc(t(NC.full ? 'names.collapse' : 'names.showFull'));
+  fb.hidden = !NC.full && ![...NC.dlg.querySelectorAll('.nc-clip')].some(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+}
 
 /* ---------- rendering ---------- */
 function ncState(r) {
@@ -159,9 +177,17 @@ function ncRender() {
   // the focus goes back where it was (the same control, drawn again), unless the step says where
   const act = document.activeElement, was = act && dlg.contains(act) ? (act.id || (act.dataset && act.dataset.scope ? 'scope-' + act.dataset.scope : '')) : '';
   const focusTo = NC.focusTo || was; NC.focusTo = '';
+  // the open form of this same item drawn again: what was typed stays, in both fields, with each field's selection
+  const fa = dlg.querySelector('#nc-artist'), ft = dlg.querySelector('#nc-title');
+  const draft = r && NC.editing && NC.editing === NC.keys[NC.i] && fa && ft
+    ? { artist: fa.value, title: ft.value, sel: [fa, ft].map(x => [x.selectionStart, x.selectionEnd, x.selectionDirection]) } : null;
+  // the step: where you are; at the end how many names were decided (all of them: all done), never "done" for a skip
+  const step = r ? t('common.iOfN', { i: I18N.num(NC.i + 1), n: I18N.num(n) }) + (decided ? ' · ' + tn('names.decided', decided) : '')
+    : n && decided === n ? t('tags.allDone') + ' · ' + tn('names.decided', decided)
+    : n ? t('names.decidedOf', { n: I18N.num(decided), total: I18N.num(n) }) : '';
   const head = `<div class="dlg-head">
-      <div class="wt-top"><span class="wt-step">${esc(r ? t('common.iOfN', { i: I18N.num(NC.i + 1), n: I18N.num(n) }) : t('tags.allDone'))}${decided ? ' · ' + esc(tn('names.decided', decided)) : ''}</span>
-        <span class="wt-bar"><i style="width:${n ? Math.round(100 * Math.min(NC.i, n) / n) : 100}%"></i></span></div>
+      <div class="wt-top"><span class="wt-step">${esc(step)}</span>
+        ${n ? `<span class="wt-bar"><i style="width:${Math.round(100 * Math.min(NC.i, n) / n)}%"></i></span>` : ''}</div>
       <div class="nc-headrow"><h3>${th('names.title')}</h3>
         <div class="seg" role="radiogroup" aria-label="${esc(t('names.which'))}">
           <button role="radio" id="scope-check" aria-checked="${NC.scope === 'check'}" class="${NC.scope === 'check' ? 'on' : ''}" data-scope="check">${esc(t('names.scopeCheck'))} <span class="n">${nCheck}</span></button>
@@ -183,11 +209,12 @@ function ncRender() {
     else { const h = dlg.querySelector('.dlg-head h3'); if (h) h.focus({ preventScroll: true }); }
   };
   if (!r) {
-    // every name of the list decided: say so; skipped ones left: the end of the list
+    // every name of the list decided: say so (the one green end); skipped ones left: the end of the list, plain,
+    // with how many were decided; an empty list: plain too (nothing was checked here)
     const all = n && decided === n;
-    dlg.innerHTML = head + `<div class="dlg-body">${emptyHtml(n
-      ? emptyOf('checkCircle', all ? 'names.allChecked' : 'tags.endOfList', 'names.endText', 'green')
-      : emptyOf('checkCircle', 'names.none', 'names.noneText', 'green'))}</div>
+    dlg.innerHTML = head + `<div class="dlg-body">${emptyHtml(all ? emptyOf('checkCircle', 'names.allChecked', 'names.endText', 'green')
+      : n ? { title: th('tags.endOfList'), text: esc(t('names.endCount', { n: I18N.num(decided), total: I18N.num(n) })) + ' ' + th('names.endText') }
+      : emptyOf('', 'names.none', 'names.noneText'))}</div>
       <div class="dlg-foot">${n ? `<button class="btn" id="nc-back" onclick="ncBack()">${esc(t('common.back'))}</button>` : ''}<span class="spacer"></span><button class="btn btn-primary" id="nc-done" data-a="done">${esc(t('common.done'))}</button></div>`;
     wire(); focus();
     return;
@@ -227,7 +254,7 @@ function ncRender() {
           ${src}
           ${name}
           ${inFile}
-          <button class="btn btn-sm btn-ghost nc-fullbtn" id="nc-full" onclick="ncFull()" aria-expanded="${!!NC.full}" hidden>${icon(NC.full ? 'chevronUp' : 'chevronDown')}${esc(t(NC.full ? 'names.collapse' : 'names.showFull'))}</button>
+          <button class="btn btn-sm btn-ghost nc-fullbtn" id="nc-full" onclick="ncFull()" hidden></button>
           <div class="nc-status" id="nc-status" role="status" hidden></div>
           <div class="nc-why">${ncState(r)}<span>${esc(why)}</span></div>
           ${r.edited || r.name_ok ? `<button class="btn btn-sm btn-ghost nc-reset nc-decide" id="nc-reset" onclick="ncReset()" title="${esc(t('names.resetTip'))}">${icon('undo')}${esc(t('tags.backToAuto'))}</button>` : ''}
@@ -249,14 +276,17 @@ function ncRender() {
     </div>`;
   wire();
   // Show full names only when a value is cut (or while they are shown whole)
-  const fb = dlg.querySelector('#nc-full');
-  if (fb) fb.hidden = !NC.full && ![...dlg.querySelectorAll('.nc-clip')].some(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+  ncFullPaint(dlg.querySelector('#nc-full'));
   if (NC.editing) {
     const a = dlg.querySelector('#nc-artist'), ti = dlg.querySelector('#nc-title');
     const onKey = e => { if (e.key === 'Enter') { e.preventDefault(); ncSaveEdit(); } };
     a.onkeydown = onKey; ti.onkeydown = onKey;
     dlg.querySelector('#nc-save').onclick = ncSaveEdit;
     dlg.querySelector('#nc-cancel').onclick = ncCancelEdit;
-    a.focus(); a.select();
+    if (!draft) { a.focus(); a.select(); return; }   // the form just opened: the artist, all of it selected
+    // drawn again: the typed values and each field's selection back, the focus where it was (else the heading)
+    const sel = () => [a, ti].forEach((x, k) => { try { x.setSelectionRange(...draft.sel[k]); } catch { /* not a text field */ } });
+    a.value = draft.artist; ti.value = draft.title; sel();
+    focus(); sel();
   } else focus();
 }

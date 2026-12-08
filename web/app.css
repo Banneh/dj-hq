@@ -41,6 +41,10 @@
   --shadow-2: 0 6px 20px rgba(20,20,18,.12), 0 1px 3px rgba(20,20,18,.08);
   --shadow-3: 0 24px 64px rgba(20,20,18,.20), 0 4px 12px rgba(20,20,18,.10);
   --ring: 0 0 0 3px var(--accent-soft-2);
+  /* the focus outline: the palette's accent, in the light modes its darker text shade, so the ring keeps 3:1 or
+     more against every surface it sits on (--bg, --sb-bg, --surface, --surface-2, --surface-3) in every palette
+     and mode (test: npm run test:screens) */
+  --focus: var(--accent-text);
 
   /* type scale: seven steps, each a size and its line height, in rem so the zoom scales them
      (the px are the sizes at the default 16 px root). Every font size in web/ is one of these.
@@ -86,18 +90,18 @@
     --red:#ff4d6d; --red-soft:rgba(255,77,109,.13); --red-line:rgba(255,77,109,.35);
     --amber:#f7c948; --amber-soft:rgba(247,201,72,.13); --amber-line:rgba(247,201,72,.35);
     --blue:#4db8ff; --blue-soft:rgba(77,184,255,.13); --blue-line:rgba(77,184,255,.35);
-    --on-status:#0b0b0d;
+    --on-status:#0b0b0d; --focus: var(--accent);
     --shadow-1: 0 1px 2px rgba(0,0,0,.4);
     --shadow-2: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --shadow-3: 0 28px 70px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.4);
   }
 }
 
-[data-mode="light"] { color-scheme: light; --on-status: #ffffff;
+[data-mode="light"] { color-scheme: light; --on-status: #ffffff; --focus: var(--accent-text);
   --shadow-1: 0 1px 2px rgba(20,20,18,.06), 0 1px 3px rgba(20,20,18,.08);
   --shadow-2: 0 6px 20px rgba(20,20,18,.12), 0 1px 3px rgba(20,20,18,.08);
   --shadow-3: 0 24px 64px rgba(20,20,18,.20), 0 4px 12px rgba(20,20,18,.10); }
-[data-mode="dark"] { color-scheme: dark; --on-status: #0b0b0d;
+[data-mode="dark"] { color-scheme: dark; --on-status: #0b0b0d; --focus: var(--accent);
   --shadow-1: 0 1px 2px rgba(0,0,0,.4);
   --shadow-2: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
   --shadow-3: 0 28px 70px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.4); }
@@ -125,7 +129,7 @@ button { cursor: pointer; }
 a { color: var(--accent-text); text-decoration: none; }
 b, strong { font-weight: 600; }
 ::selection { background: var(--accent-soft-2); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ic { width: 16px; height: 16px; flex-shrink: 0; }
 .ic-sm { width: 14px; height: 14px; }
 .ic-lg { width: 20px; height: 20px; }
@@ -304,7 +308,7 @@ b, strong { font-weight: 600; }
 }
 .input::placeholder, .search input::placeholder, .dialog input::placeholder { color: var(--text-3); }
 .input:hover, .search input:hover, .dialog input:hover { border-color: var(--text-3); }
-.input:focus, .search input:focus, .dialog input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.input:focus, .search input:focus, .dialog input:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .search { position: relative; width: 240px; max-width: 100%; }
 .search .ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .search input { padding-left: 34px; }
@@ -322,7 +326,7 @@ b, strong { font-weight: 600; }
   font-size: var(--fs-control); cursor: pointer; outline: none; box-shadow: var(--shadow-1); transition: border-color .12s, box-shadow .12s;
 }
 .select-wrap select:hover { border-color: var(--text-3); }
-.select-wrap select:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.select-wrap select:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .select-wrap::after {
   content: ""; position: absolute; right: 11px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
   pointer-events: none; background: currentColor; opacity: .5;
@@ -365,8 +369,10 @@ b, strong { font-weight: 600; }
 }
 /* the label wraps whole; the icon and the LED keep their width */
 .menu-item > .mi-tx { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
-/* the 2 px ring with its 2 px gap stays inside the list's padding, also on the first and the last item */
-.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the 2 px ring with its 2 px gap stays inside the list's padding, also on the first and the last item. Its colour
+   is --accent-text: 3:1 or more against both colours it touches (the item's --surface-2, the menu's --surface) in
+   every palette and mode, where --accent falls under 3:1 in the light ones (test: npm run test:screens) */
+.menu-item:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .menu-item .ic { color: var(--text-3); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); }
 .menu-item:hover .ic { color: var(--text-2); }
@@ -744,7 +750,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 /* inline edit form inside a row */
 .editform { display: flex; gap: var(--sp-2); align-items: center; min-width: 0; }
 .editform input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: var(--fs-control); outline: none; }
-.editform input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.editform input:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .editform .acts { display: flex; gap: var(--sp-2); flex-shrink: 0; }
 
 /* option list inside dialogs (file picker, search results) */

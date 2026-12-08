@@ -66,6 +66,20 @@ async function run({ ok, section, ...opts }) {
   ok(cmp.countChanged(px(10, 10, 10, 255, 200, 200, 200, 255), px(10, 10, 14, 255, 0, 200, 200, 255)) === 2, "3 levels or more is a changed pixel, each counted once");
   console.log(`  rounding allowed: ${cmp.ROUNDING} levels per channel`);
 
+  section("focus rings: 3:1 against every colour they sit on, every palette and mode");
+  const low = {};
+  for (const r of focusRingContrast(require("fs").readFileSync(require("path").join(ROOT, "web", "app.css"), "utf8"))) {
+    ok(r.ratio >= 3, `${r.palette} ${r.mode}: the ${r.ring} ring (${r.colour}) against ${r.against} is ${r.ratio.toFixed(2)}:1, under 3:1`);
+    const k = `${r.palette} ${r.mode}`;
+    if (!low[k] || r.ratio < low[k].ratio) low[k] = r;
+  }
+  for (const [k, r] of Object.entries(low)) console.log(`  ${k}: lowest ${r.ratio.toFixed(2)}:1 (the ${r.ring} ring against ${r.against})`);
+
+  section("focus indicators: no :focus rule of web/ draws with the bare --accent");
+  const bad = focusAccentRules(require("path").join(ROOT, "web"));
+  ok(bad.list.length === 0, "a focus rule uses var(--accent), not var(--focus) (or var(--accent-text) on an accent fill): " + bad.list.join("; "));
+  console.log(`  ${bad.rules} focus rules in ${bad.files} style sheets, ${bad.list.length} with the bare --accent`);
+
   section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
   const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
@@ -83,4 +97,106 @@ async function run({ ok, section, ...opts }) {
   if (c.gaps.length) console.log(`  gaps (${c.gaps.length}): ${c.gaps.slice(0, 12).join(", ")}${c.gaps.length > 12 ? ", …" : ""}`);
 }
 
-module.exports = { run };
+/** The contrast of each focus ring with every colour it sits on, computed from web/app.css in each
+ *  [data-palette][data-mode] block (its tokens, with the [data-mode] rule's tokens on top; var() resolved):
+ *  - the global ring (`:focus-visible`, 2 px outside the element: the 2 px gap shows what is around it, so
+ *    the element's own fill never touches it) against the page (--bg), the sidebar (--sb-bg), every surface
+ *    (--surface, --surface-2, --surface-3) and a text field's background;
+ *  - the ring of an accent fill (`.btn-primary:focus-visible`, the same gap) against the same colours;
+ *  - a menu item's ring (inside the item) against the focused item, the danger item with the pointer (laid
+ *    over the menu) and the menu.
+ *  WCAG 2 relative luminance; a translucent colour is laid over the one under it first. One row per palette,
+ *  mode, ring and neighbour */
+function focusRingContrast(css) {
+  const rule = (sel) => {
+    const at = css.indexOf("\n" + sel + " {");
+    if (at < 0) throw new Error(`web/app.css has no rule "${sel}"`);
+    return css.slice(at + 1, css.indexOf("}", at));
+  };
+  const decls = (body) => {
+    const o = {};
+    for (const d of body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[^{]*\{/, "").split(";")) { const k = d.indexOf(":"); if (k > 0) o[d.slice(0, k).trim()] = d.slice(k + 1).trim(); }
+    return o;
+  };
+  const varOf = (sel, prop) => {
+    const v = decls(rule(sel))[prop], m = v && /var\((--[\w-]+)\)/.exec(v);
+    if (!m) throw new Error(`"${sel}" sets no ${prop} from a token`);
+    return m[1];
+  };
+  const global = varOf(":focus-visible", "outline"), primary = varOf(".btn-primary:focus-visible, .badge-accent:focus-visible", "outline-color");
+  const offset = parseFloat(decls(rule(":focus-visible"))["outline-offset"]);
+  if (!(offset >= 2)) throw new Error(`:focus-visible has outline-offset ${offset}: the ring would touch the element's own fill`);
+  const menuRing = varOf(".menu-item:focus-visible", "outline");
+  const itemBg = varOf(".menu-item:hover, .menu-item:focus-visible", "background");
+  const dangerBg = varOf(".menu-item.danger:hover", "background");
+  const menuBg = varOf(".menu", "background");
+  const fieldBg = varOf(".input, .search input, .dialog input[type=text], .dialog input:not([type])", "background");
+  const surfaces = ["--bg", "--sb-bg", "--surface", "--surface-2", "--surface-3", fieldBg].filter((x, i, a) => a.indexOf(x) === i);
+  const modes = { light: decls(rule('[data-mode="light"]')), dark: decls(rule('[data-mode="dark"]')) };
+  const rgba = (s) => {
+    let m = /^#([0-9a-f]{6})$/i.exec(s);
+    if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)).concat(1);
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(s);
+    if (m) return [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]];
+    throw new Error("not a colour: " + s);
+  };
+  const over = (top, under) => top.slice(0, 3).map((c, i) => c * top[3] + under[i] * (1 - top[3])).concat(1);
+  const lum = (c) => { const l = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const rows = [];
+  let blocks = 0;
+  const re = /\[data-palette="([\w-]+)"\]\[data-mode="(\w+)"\]\s*\{([^}]*)\}/g;
+  for (let m; (m = re.exec(css));) {
+    blocks++;
+    const tok = { ...decls("{" + m[3]), ...(modes[m[2]] || {}) };
+    const value = (name, seen = []) => {
+      const v = tok[name];
+      if (!v || seen.includes(name)) throw new Error(`${m[1]} ${m[2]} has no ${name}`);
+      const r = /^var\((--[\w-]+)\)$/.exec(v);
+      return r ? value(r[1], [...seen, name]) : v;
+    };
+    const get = (name) => rgba(value(name));
+    const add = (ring, name, against, under) => rows.push({ palette: m[1], mode: m[2], ring, colour: `${name} ${value(name)}`, against, ratio: ratio(over(get(name), under), under) });
+    for (const s of surfaces) {
+      const c = over(get(s), get("--surface"));
+      add("global", global, s, c);
+      add("accent button", primary, s, c);
+    }
+    const menu = get(menuBg);
+    add("menu item", menuRing, "the item (" + itemBg + ")", over(get(itemBg), menu));
+    add("menu item", menuRing, "the danger item with the pointer (" + dangerBg + ")", over(get(dangerBg), menu));
+    add("menu item", menuRing, "the menu (" + menuBg + ")", menu);
+  }
+  if (blocks !== 6) throw new Error(`web/app.css: ${blocks} palette blocks, not 6`);
+  return rows;
+}
+
+/** Every rule of every style sheet under `dir` whose selector holds :focus, :focus-visible or :focus-within and
+ *  whose declarations use var(--accent) itself (not --accent-text, --accent-soft…): such a ring or border
+ *  falls under 3:1 in the light palettes. A focus indicator takes var(--focus), or var(--accent-text) on an
+ *  accent fill. Returns { files, rules, list: ["path: selector"] } */
+function focusAccentRules(dir) {
+  const fs = require("fs"), path = require("path");
+  const sheets = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p); else if (e.name.endsWith(".css")) sheets.push(p);
+  } };
+  walk(dir);
+  let rules = 0;
+  const list = [];
+  for (const f of sheets) {
+    const css = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const sel = m[1].trim().replace(/\s+/g, " ");
+      if (!/:focus(-visible|-within)?\b/.test(sel)) continue;
+      rules++;
+      if (/var\(--accent\)/.test(m[2])) list.push(`${path.relative(path.dirname(dir), f)}: ${sel}`);
+    }
+  }
+  if (!sheets.length || !rules) throw new Error(`no style sheet with a focus rule under ${dir}`);
+  return { files: sheets.length, rules, list };
+}
+
+module.exports = { run, focusRingContrast, focusAccentRules };

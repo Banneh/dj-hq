@@ -492,7 +492,8 @@ function kpViewMenu(anchor) {
     { header: true, label: t('keys.view.cues') },
     ...['color', 'classic'].map(v => ({ label: t('keys.cue.view.' + v), hint: t('keys.cue.viewTip'), checked: cv === v, onclick: () => kcSetView(v) })),
     '-',
-    { label: t('keys.view.keyCues'), hint: t('keys.view.keyCuesTip'), checked: kpKeyCues(), onclick: () => kpKeyCuesSet(!kpKeyCues()) },
+    // an option of its own (on or off), not one of the choices above it
+    { label: t('keys.view.keyCues'), hint: t('keys.view.keyCuesTip'), checked: kpKeyCues(), toggle: true, onclick: () => kpKeyCuesSet(!kpKeyCues()) },
   ]);
 }
 /** the keys of the page, both tabs, in a popover from the deck's ? */

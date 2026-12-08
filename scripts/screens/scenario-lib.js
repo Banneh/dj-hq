@@ -52,4 +52,42 @@ async function settled(win) { await win.tick(61000); }
 const page = (id, name, extra = {}) => ({ id, kind: "page", profile: "typical", layers: ["core", "min"], covers: [`page:${name}`],
   async enter(win) { await win.js(`go(${JSON.stringify(name)}); return true;`); }, assert: onPage(name), leave: closeAll, ...extra });
 
-module.exports = { closeAll, clickJs, onPage, shows, both, until, settled, page, MARKS, stripMarks, NO_MARKS_JS };
+/** Tab and Shift+Tab around the summary of the <details> `sel` in the top dialog, with real key presses, each
+ *  step checked on its own (a failed step throws): closed, Tab goes on to a control after the whole element and
+ *  Shift+Tab comes back to the summary; Shift+Tab from the summary goes to a control before it (or, when the
+ *  summary is the first stop, round to the dialog's end) and Tab comes back; Enter opens it, Tab goes to the
+ *  first control inside it (when it holds one) and Shift+Tab comes back. Ends open, the focus on the summary */
+async function tabAroundSummary(win, sel) {
+  const step = async (what, expr) => {
+    const r = await win.js(`let ok = false; try { ok = !!(${expr}); } catch (e) { ok = false; }
+      const a = document.activeElement; return { ok, at: a ? a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') + (a.className && typeof a.className === 'string' ? '.' + a.className.trim().split(/\\s+/).join('.') : '') + ' "' + (a.textContent || '').trim().slice(0, 40) + '"' : 'none' };`);
+    if (!r.ok) throw new Error(`${sel}: ${what} (the focus is on ${r.at})`);
+  };
+  const S = `document.querySelector(${JSON.stringify(sel)} + ' > summary')`, D = `document.querySelector(${JSON.stringify(sel)})`;
+  const A = "document.activeElement", OV = "topOverlay()";
+  // what the browser itself could focus in the dialog, in document order (an independent list: not the app's tabStops)
+  const CAN = `[...${OV}.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length && !x.closest('[inert], [hidden], details:not([open]) > :not(summary)'))`;
+  const BEFORE = (a, b) => `!!(${a}.compareDocumentPosition(${b}) & Node.DOCUMENT_POSITION_FOLLOWING)`;
+  await win.js(`const d = ${D}; if (!d) throw new Error('no ${sel.replace(/'/g, "\\'")} in the dialog'); d.open = false; ${S}.focus(); return true;`);
+  await step("the summary did not take the focus", `${A} === ${S}`);
+  await win.press("Tab");
+  await step("Tab from the closed summary did not go on to a control after it, in the dialog",
+    `${OV}.contains(${A}) && ${A} !== ${S} && (${BEFORE(D, A)} && !${D}.contains(${A}) || ${CAN}.pop() === ${S} && ${A} === ${CAN}[0])`);
+  await win.press("Shift+Tab");
+  await step("Shift+Tab did not come back to the closed summary", `${A} === ${S}`);
+  await win.press("Shift+Tab");
+  await step("Shift+Tab from the summary did not go to a control before it, in the dialog",
+    `${OV}.contains(${A}) && ${A} !== ${S} && (${BEFORE(A, S)} || ${CAN}[0] === ${S} && ${A} === ${CAN}.pop())`);
+  await win.press("Tab");
+  await step("Tab did not come back to the summary", `${A} === ${S}`);
+  await win.press("Enter");
+  await step("Enter on the summary did not open it", `${D}.open`);
+  await win.idle();
+  await win.press("Tab");
+  await step("Tab from the open summary did not go to the first control inside it (or on after it)",
+    `(() => { const inner = ${CAN}.filter((x) => ${D}.contains(x) && x !== ${S}); return inner.length ? ${A} === inner[0] : ${OV}.contains(${A}) && ${BEFORE(D, A)}; })()`);
+  await win.press("Shift+Tab");
+  await step("Shift+Tab did not come back to the open summary", `${A} === ${S}`);
+}
+
+module.exports = { closeAll, clickJs, onPage, shows, both, until, settled, page, tabAroundSummary, MARKS, stripMarks, NO_MARKS_JS };

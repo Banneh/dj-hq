@@ -101,6 +101,26 @@ const states = [
       await win.js(`${GO_MISSING} await refreshPlaylist({ manual: true }); return true;`);
     },
     assert: statusIs(`t('app.fresh.stale')`, "red") }),
+  // a manual refresh answered with a view that is not ready: the toast says what the status line says (not
+  // checked), never "refreshed". The whole window, so the toast and the line are in one picture
+  { id: "SHL-02g", kind: "toast", profile: "typical", layers: CM, covers: ["refreshPlaylist"],
+    routes: { "POST /api/refresh": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), ready: false } }) } },
+    async enter(win) {
+      await win.js(`${GO_MISSING} window.__shlData = DATA; await refreshPlaylist({ manual: true }); return true;`);
+    },
+    async assert(win) {
+      const r = await ask(win, `(() => { const el = document.getElementById('toast'), s = plStatus();
+        return { show: el.classList.contains('show'), text: el.textContent, want: s.text, kind: s.kind, refreshed: t('app.status.refreshed') }; })()`);
+      if (!r.show) return "no toast";
+      if (r.kind === "ok" || r.kind === "partial") return `the status line says the playlist was checked (${r.kind})`;
+      if (r.text.includes(r.refreshed)) return `the toast says "${r.text}" over a playlist that was not checked`;
+      return r.text.includes(r.want) || `the toast says "${r.text}", the status line "${r.want}"`;
+    },
+    async leave(win) {
+      await win.js(`if (window.__shlData) { DATA = window.__shlData; window.__shlData = null; render(); } return true;`);
+      await win.tick(8000);
+      await statusLeave(win);
+    } },
   sidebar("SHL-02d", { covers: ["refreshPlaylist"], leave: statusLeave,
     async enter(win) { await win.js(`${GO_MISSING} DATA.link_missing = true; render(); await refreshPlaylist(); return true;`); },
     assert: statusIs(`t('app.fresh.linkMissing')`, "amber") }),

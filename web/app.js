@@ -132,9 +132,13 @@ const fileExt = base => { const m = /\.[a-z0-9]{1,5}$/i.exec(base); return m && 
 function fullPathHtml(value) {
   const s = String(value == null ? '' : value);
   if (!s) return `<div class="fp fp-none">${esc(t('common.path.none'))}</div>`;
-  const cut = pathCut(s), base = s.slice(cut), dir = s.slice(0, cut).replace(/[\\/]+$/, '');
+  const cut = pathCut(s), base = s.slice(cut), head = s.slice(0, cut), trimmed = head.replace(/[\\/]+$/, '');
+  // a file right in a root keeps the root's separator ("/", "D:\"): without it the folder would read as a
+  // relative one ("D:") or not show at all ("/mix.wav")
+  const rootOnly = !!head && (!trimmed || /^[A-Za-z]:$/.test(trimmed));
+  const dir = rootOnly ? trimmed + head.charAt(trimmed.length) : trimmed;
   // the folder in three parts: the root (a drive, a share, a volume's parent), the middle, the folder it is in
-  const lead = (/^(\\\\[^\\/]+|[A-Za-z]:|[\\/]*[^\\/]+)/.exec(dir) || [''])[0], rest = dir.slice(lead.length);
+  const lead = rootOnly ? dir : (/^(\\\\[^\\/]+|[A-Za-z]:|[\\/]*[^\\/]+)/.exec(dir) || [''])[0], rest = dir.slice(lead.length);
   const k = Math.max(rest.lastIndexOf('/'), rest.lastIndexOf('\\'));
   const mid = k > 0 ? rest.slice(0, k) : '', last = k >= 0 ? rest.slice(k) : rest;
   const dirHtml = dir ? `<div class="fp-dir" dir="ltr"><span class="fp-root"><bdi>${esc(lead)}</bdi></span>${
@@ -1004,7 +1008,8 @@ async function refreshRun(id, f) {
     return;
   }
   if (!here || fresh.active !== id) { paintStatus(); return; }
-  DATA = fresh; freshDone(id, fresh);
+  DATA = fresh;
+  const checked = freshDone(id, fresh);
   if (manual || !busy()) keepFocus(render); else paintStatus();
   bandcampRun();
   buyLookupRun();
@@ -1017,12 +1022,16 @@ async function refreshRun(id, f) {
     const removed = [...before].filter(x => !now.has(x)).length;
     if (added || removed) diff = t('app.status.diff', { added: I18N.num(added), removed: I18N.num(removed) });
   }
-  if (manual) toast((diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread);
-  else if (diff) toast(t('app.status.updated', { diff }));
+  // the toast says what the status line says: "refreshed" only for a fetch that counts as a check (a view
+  // that is not ready leaves the playlist unchecked, and the toast says so in the status line's words)
+  if (manual) toast(checked ? (diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread : plStatus().text);
+  else if (checked && diff) toast(t('app.status.updated', { diff }));
 }
 
 /* ---------- popover menu ----------
-   showMenu(anchorEl, [{ label, icon, onclick, danger, checked, disabled, hint, detail, aria }, '-', { label, header: true }])
+   showMenu(anchorEl, [{ label, icon, onclick, danger, checked, toggle, disabled, hint, detail, aria }, '-', { label, header: true }])
+   checked: one of a set of choices (menuitemradio); with toggle: true an option of its own, on or off
+   (menuitemcheckbox).
    detail: plain-text lines under a bold label (each two lines at most until the item has the pointer or the
    focus, then whole); aria: the item's full name for a screen reader.
    Menus, popovers and the queue panel share one placement (placeLayer): inside the window with 8 px to
@@ -1052,18 +1061,50 @@ function relocate(el, loc) {
   }
   return null;
 }
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]';
-/** the focusable elements the Tab key goes through, inside the top dialog while one is open */
+/** what Tab can reach; a <details> is reached by its summary, open or closed */
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), details > summary:first-of-type, [tabindex]';
+/** the focusable elements the Tab key goes through, inside the top dialog while one is open. What a closed
+ *  <details> holds besides its summary is out, and so is what is invisible: such an element may still have
+ *  boxes, but it cannot take the focus */
 function tabStops() {
   const ov = topOverlay();
-  return [...(ov || document).querySelectorAll(FOCUSABLE)].filter(x => x.tabIndex >= 0 && x.getClientRects().length && !x.closest('.menu, [inert], [hidden]'));
+  return [...(ov || document).querySelectorAll(FOCUSABLE)].filter(x => x.tabIndex >= 0 && x.getClientRects().length
+    && !x.closest('.menu, [inert], [hidden], details:not([open]) > :not(summary:first-of-type)')
+    && (!x.checkVisibility || x.checkVisibility({ visibilityProperty: true })));
+}
+/** the radios of one group (same name, same form) */
+const radioGroup = (all, x) => all.filter(y => y.type === 'radio' && y.name === x.name && y.form === x.form);
+/** the stops in the order Tab takes them: a group of radios is one stop, its checked radio (else its first) */
+function tabOrder(all) {
+  return all.filter(x => {
+    if (x.type !== 'radio' || !x.name) return true;
+    const g = radioGroup(all, x);
+    return x === (g.find(y => y.checked) || g[0]);
+  });
+}
+/** the stop of `stops` after (dir 1) or before (-1) `el` in document order, null past either end. `el` need not
+ *  be a stop itself (a heading with tabindex -1, a radio of a group, an element a redraw left out) */
+function tabNext(stops, el, dir) {
+  const i = stops.indexOf(el);
+  if (i >= 0) return stops[i + dir] || null;
+  if (!el || !el.compareDocumentPosition) return null;
+  // a radio stands for its whole group: going on means leaving the group
+  const skip = el.type === 'radio' && el.name ? new Set(radioGroup([...(el.form || document).querySelectorAll('input[type=radio]')], el)) : new Set([el]);
+  const after = x => !!(el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const pool = stops.filter(x => !skip.has(x) && !x.contains(el) && !el.contains(x));
+  return dir > 0 ? pool.find(after) || null : pool.filter(x => !after(x)).pop() || null;
 }
 /** Tab / Shift+Tab out of a menu: the control after (dir 1) or before (-1) its button */
 function focusFrom(el, dir) {
   if (!el) return;
-  const all = tabStops(), i = all.indexOf(el);
-  const next = i < 0 ? null : all[i + dir];
-  (next || el).focus();
+  (tabNext(tabOrder(tabStops()), el, dir) || el).focus();
+}
+/** whether keys belong to the layer of `el` (a dialog or an element in it): only the top dialog's do, and
+ *  none while a menu is open. A dialog's own key handler on the document asks this first, so a
+ *  confirmation over that dialog gets its Enter and Esc alone */
+function layerOwns(el) {
+  const ov = el && el.closest ? el.closest('.overlay') : null;
+  return !!ov && topOverlay() === ov && !MENU;
 }
 /** close the open menu or popover; focus: back to its button (also when the keyboard was in it) */
 function closeMenu(focus) {
@@ -1172,7 +1213,7 @@ function showMenu(anchor, items, opts = {}) {
   const m = layerShell(anchor, 'menu' + (wide ? ' menu-wide' : ''), items.map((it, i) => it === '-' ? '<div class="menu-sep" role="separator"></div>'
     : it.header ? `<div class="menu-label" role="presentation">${esc(it.label)}</div>`
     // a checkable item (one with a `checked` key) carries a LED on the left, lit when chosen
-    : `<button class="menu-item${it.danger ? ' danger' : ''}${it.checked ? ' checked' : ''}${it.detail ? ' mi-rich' : ''}" data-i="${i}" tabindex="-1" role="${'checked' in it ? 'menuitemradio' : 'menuitem'}"${
+    : `<button class="menu-item${it.danger ? ' danger' : ''}${it.checked ? ' checked' : ''}${it.detail ? ' mi-rich' : ''}" data-i="${i}" tabindex="-1" role="${'checked' in it ? (it.toggle ? 'menuitemcheckbox' : 'menuitemradio') : 'menuitem'}"${
         'checked' in it ? ` aria-checked="${!!it.checked}"` : ''}${it.aria ? ` aria-label="${esc(it.aria)}"` : ''}${it.disabled ? ' disabled' : ''}${it.hint ? ` title="${esc(it.hint)}"` : ''}>${
         'checked' in it ? '<span class="led"></span>' : ''}${it.icon ? icon(it.icon) : 'checked' in it ? '' : '<span class="ic"></span>'}<span class="mi-tx">${
         it.detail ? `<b class="mi-cmd">${esc(it.label)}</b>${it.detail.map(d => `<span class="mi-val"><bdi>${esc(d)}</bdi></span>`).join('')}` : esc(it.label)}</span></button>`).join(''));
@@ -1282,11 +1323,13 @@ function modal(build, opts = {}) {
     const onKey = e => {
       if (topOverlay() !== ov) return;   // a dialog over this one has the keys
       if (e.key === 'Escape') { e.preventDefault(); return done(null); }
-      if (e.key === 'Tab') {   // the focus stays in the top dialog
-        const all = tabStops(); if (!all.length) return e.preventDefault();
-        const i = all.indexOf(document.activeElement);
-        if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
-        else if (!e.shiftKey && (i < 0 || i === all.length - 1)) { e.preventDefault(); all[0].focus(); }
+      if (e.key === 'Tab') {   // the focus stays in the top dialog and goes on from where it is, both ways
+        const stops = tabOrder(tabStops());
+        e.preventDefault();
+        if (!stops.length) return;
+        const dir = e.shiftKey ? -1 : 1, act = document.activeElement;
+        const next = ov.contains(act) ? tabNext(stops, act, dir) : null;
+        (next || (dir > 0 ? stops[0] : stops[stops.length - 1])).focus();
       }
     };
     document.addEventListener('keydown', onKey);

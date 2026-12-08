@@ -29,7 +29,8 @@ function openCheckMatch(id, resume) {
   modal((dlg, done) => {
     CF = { ids, i: resume ? resume.i : Math.max(0, ids.indexOf(id)), dlg, done, busy: false };
     CF.onKey = e => {
-      if (!CF || CF.busy || e.metaKey || e.ctrlKey || e.altKey) return;
+      // a dialog or a menu over this one has the keys (app.js layerOwns)
+      if (!CF || CF.busy || e.metaKey || e.ctrlKey || e.altKey || !layerOwns(dlg)) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
       const onControl = /^(BUTTON|A)$/.test((document.activeElement && document.activeElement.tagName) || '') && dlg.contains(document.activeElement);
       const k = e.key.toLowerCase();

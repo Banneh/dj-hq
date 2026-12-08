@@ -31,6 +31,9 @@ I18N.add('en', 'names', {
     one: '{n} name decided',
     other: '{n} names decided',
   },
+  // the end of a list with names skipped: how many of its names were decided (the step, then a sentence)
+  decidedOf: 'Decided: {n} of {total}',
+  endCount: 'Names decided in this list: {n} of {total}. A skipped name keeps the name DJ HQ reads.',
   which: 'Which names',
   scopeCheck: 'Names to check',
   scopeAll: 'All names',

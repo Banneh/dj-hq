@@ -31,6 +31,9 @@ I18N.add('pl', 'names', {
     few: 'ustalono {n} nazwy',
     many: 'ustalono {n} nazw',
   },
+  // the end of a list with names skipped: how many of its names were decided (the step, then a sentence)
+  decidedOf: 'Ustalono: {n} z {total}',
+  endCount: 'Ustalone nazwy z tej listy: {n} z {total}. Pominięta nazwa zostaje taka, jak odczytuje ją DJ HQ.',
   which: 'Które nazwy',
   scopeCheck: 'Do sprawdzenia',
   scopeAll: 'Wszystkie nazwy',
