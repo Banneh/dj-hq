@@ -26,6 +26,17 @@ const ACCESS = { title: "settings.access.title" };
 const accessCard = (id, access, o) => card(id, ACCESS, { boot: "access", routes: { "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), access: typeof access === "function" ? access() : access } }) } }, prep: "await accessRefresh(); return true;", ...o });
 const checked = () => clock() - 3 * 3600 * 1000;
 
+// ---- SET-09m: the folder typed into the Downloads card (in the profile's sandbox; it does not exist)
+const TYPED = () => L.home("Downloads", "DJ promos");
+/** POST /api/settings: a downloads folder is refused as the app refuses one that is not there; every other
+ *  setting is taken (the view comes back with it, nothing is written) */
+async function settingsAnswer(req) {
+  const b = req.body || {};
+  if ("inbox_dir" in b) return { status: 400, json: { error: "that folder doesn't exist", code: "folder_not_found", vars: { dir: String(b.inbox_dir) } } };
+  const v = await L.view();
+  return { json: { ...v, settings: { ...(v.settings || {}), ...b } } };
+}
+
 const SIGNED_OUT = `SC = { available: true, signed_in: false, me: null, can: null, now: null, url: '', captcha: false }; render(); return true;`;
 
 const states = [
@@ -75,6 +86,41 @@ const states = [
   card("SET-09j", { has: "[onclick=\"stLang('auto')\"]" }, { has: ".seg", text: "t('common.lang.title')" }),
   card("SET-09k", { has: "[onclick='cfExport()']" }, { has: "[onclick='cfImport()']" }),
   card("SET-09l", { has: "[onclick='openNews()']" }, { has: "[onclick='startTour()']", text: "t('settings.about.title')" }),
+
+  // ---- SET-09m: each setting's own save line. The typed downloads folder is refused; a redraw from
+  // elsewhere (loadInbox quiet) keeps what was typed; then Auto-move (same card) and the key notation
+  // (another card) are saved: the refused folder keeps its line, its Try again and its draft
+  {
+    id: "SET-09m", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
+    async enter(win) {
+      await L.cardEnter({ has: "#st-inbox" }, { routes: { "POST /api/settings": settingsAnswer } })(win);
+      await win.js(`const x = document.getElementById('st-inbox'); x.focus(); x.value = ${JSON.stringify(TYPED())};
+        x.dispatchEvent(new Event('input', { bubbles: true }));
+        const b = document.querySelector('button[onclick="stSaveInbox()"]'); b.focus(); b.click(); return true;`);
+      await win.idle();
+      await win.js(`await loadInbox({ quiet: true }); return true;`);
+      await win.idle();
+      const kept = await win.js(`return document.getElementById('st-inbox').value`);
+      if (kept !== TYPED()) throw new Error(`a redraw lost the typed folder (${JSON.stringify(kept)})`);
+      await win.js(`const a = document.getElementById('st-auto'); a.focus(); a.checked = !a.checked; a.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
+      await win.idle();
+      await win.js(`const k = document.getElementById('st-keyfmt'); k.focus(); k.value = 'musical'; k.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
+      await win.idle();
+      // the shot is the Downloads card again (the saves drew the page anew)
+      await win.js(L.showCard({ has: "#st-inbox" }));
+      await win.idle();
+    },
+    assert: async (win) => (await win.js(`const c = document.querySelector('[data-shot]'); if (!c) return 'no card is marked';
+      if (document.getElementById('st-inbox').value !== ${JSON.stringify(TYPED())}) return 'the typed folder is gone';
+      const failed = c.querySelector('.st-save-failed[data-key="settings:inbox_dir"]');
+      if (!failed || !failed.querySelector('button')) return 'the refused folder has no line with Try again';
+      if (!failed.textContent.includes(errText({ code: 'folder_not_found', vars: { dir: ${JSON.stringify(TYPED())} } }))) return 'the line does not say why';
+      if (!c.querySelector('.st-save-saved[data-key="settings:auto_move"]')) return 'Auto-move has no line of its own';
+      const k = document.querySelector('.st-save-saved[data-key="settings:key_format"]');
+      if (!k || k.closest('.st-card') === c) return 'the key notation has no line in its own card';
+      return true;`)),
+    async leave(win) { await win.js(`ST_SAVES.clear(); for (const k of Object.keys(ST_DRAFT)) delete ST_DRAFT[k]; return true;`); await L.cardEnd(win); },
+  },
 ];
 
 module.exports = { states, withApp };

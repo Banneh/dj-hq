@@ -86,6 +86,19 @@ const likesList = (extra = {}) => async (win) => {
   if (extra.chip) { await win.js(clickJs(`.chips .chip:nth-child(${extra.chip})`) + " return true;"); await win.idle(); }
 };
 const rowsShown = (n) => pageIs(`PAGE === 'likes' && document.querySelectorAll('#page-body .lk-tr:not(.thead)').length ${n}`, "the Likes list has no rows");
+/** the account changes in the SoundCloud view: the next status names `me` (the page's poll takes it) */
+async function switchAccount(win, me = D.OTHER) {
+  win.route("POST /api/sc/status", () => ({ json: D.status({ me }) }));
+  await win.js(`await dcPoll(); return true;`);
+}
+/** the page's own state, for a check in the middle of a state */
+const likesNow = (win) => win.js(`return { who: LIKES && LIKES.who || '', busy: LK_BUSY ? LK_BUSY.who : '', err: !!(LIKES && (LIKES.error || LIKES.refresh_err)),
+  rows: document.querySelectorAll('#page-body .lk-tr:not(.thead)').length }`);
+const OTHER_WHO = String(D.OTHER.id);
+/** assert: Your Likes shows the second account's own list, and nothing of the first one */
+const otherList = both(pageIs(`PAGE === 'likes' && scWho() === '${OTHER_WHO}' && LIKES && LIKES.who === '${OTHER_WHO}' && !LIKES.error && !LIKES.refresh_err && !LK_BUSY`,
+  "the list is not the second account's own"), rowsShown(`=== ${D.OTHER_LIKES.tracks.length}`), shows("#page-body", D.OTHER_LIKES.tracks[0].title));
+const LIKES_502 = { status: 502, json: { error: "sc_status", code: "sc_status", vars: { status: 502, where: "likes" } } };
 
 /** the stress layers for a state that shows tracks */
 const TRACKS = ["core", "min", "large", "stress", "stress-min"];
@@ -226,6 +239,54 @@ module.exports = {
       },
       assert: both(pageIs(`SC.signed_in && SC_OUT === 'still'`, "the session that is still there is not said"),
         hasKey(".sc-out-err", "discover.signOut.still"), hasKey("#sc-out-act", "discover.signOut.retry")), leave },
+    { id: "DSC-07e", kind: "part", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [], crop: "#page-body",
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        // the SoundCloud side is not there: the server answers every SoundCloud route with {available: false}
+        win.route("POST /api/sc/signout", () => ({ json: { available: false } }));
+        win.route("POST /api/sc/status", () => ({ json: { available: false } }));
+        await signOutClick(win);
+        await win.waitFor(".dialog [data-a=ok]");
+        await win.js(clickJs(".dialog [data-a=ok]") + "; return true;");
+        await win.idle();
+        await win.tick(300);
+        await win.waitFor("#sc-out-act");
+        if (!(await win.js(`return SC.signed_in && SC_OUT === 'unconfirmed'`))) throw new Error("{available: false} was taken as a sign-out");
+        // Check account status: a status that is valid JSON and says nothing ({}) confirms nothing either
+        win.route("POST /api/sc/status", () => ({ json: {} }));
+        await win.js(clickJs("#sc-out-act") + "; return true;");
+        await win.idle();
+        await win.waitFor("#sc-out-act");
+      },
+      // nothing is said about the session: Check account status stays, with the focus, and no "Signed out"
+      assert: both(pageIs(`SC.signed_in && scWho() && SC_OUT === 'unconfirmed'`, "an unclear status was taken as a sign-out"),
+        hasKey(".sc-out-err", "discover.signOut.unconfirmed"), hasKey("#sc-out-act", "discover.signOut.check"),
+        pageIs(`document.activeElement && document.activeElement.id === 'sc-out-act'`, "Check account status does not have the focus"),
+        pageIs(`![...document.querySelectorAll('#toast.show')].some(e => e.textContent.includes(t('discover.toast.signedOut')))`, "the page says it signed out")), leave },
+    { id: "DSC-07f", kind: "part", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [], crop: "#page-body",
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        win.route("POST /api/sc/signout", () => ({ json: { ok: true } }));
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        // a poll asked for before the sign-out is on its way: its answer still has the account
+        const h = win.hold("POST /api/sc/status");
+        await win.js(`dcPoll(); return true;`);
+        await h.waitFor(1);
+        await signOutClick(win);
+        await win.waitFor(".dialog [data-a=ok]");
+        await win.js(clickJs(".dialog [data-a=ok]") + "; return true;");
+        await win.idle();
+        await win.tick(300);
+        // the old poll answers after the confirmed sign-out: it must not bring the account back
+        h.releaseAll({ json: D.status() });
+        await win.idle();
+      },
+      assert: both(pageIs(`!SC.signed_in && !scWho() && SC_OUT === null`, "the old poll brought the account back"),
+        pageIs(`document.querySelector('.st-list button[onclick^="dcOpen"]')`, "the account card does not offer to sign in"),
+        hasKey("#toast.show", "discover.toast.signedOut")), leave },
 
     // ---- Your Likes
     { id: "LIK-01b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
@@ -253,6 +314,49 @@ module.exports = {
       // a refresh that fails keeps the list of the same account, with a line above it
       assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.refresh_err && LIKES.tracks.length`, "the earlier list is gone"),
         hasKey("#page-body .note", "likes.refreshFailed"), rowsShown("> 0")), leave },
+    // ---- a change of account while a read is on its way: every read belongs to the account it was asked for
+    { id: "LIK-01k", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await openLikes(win, { hold: true });   // the first account's read is on its way
+        const h = HOLDS.get(win);
+        await switchAccount(win);
+        await h.waitFor(2);   // the second account's own read started: the first one's does not hold it back
+        // the first account's list answers late, while the second one's read is still on its way: nothing is written
+        h.release({ json: await likesOf("mixed")(win) });
+        await win.idle();
+        const mid = await likesNow(win);
+        if (mid.who || mid.rows || mid.busy !== OTHER_WHO) throw new Error("the first account's late list reached the page: " + JSON.stringify(mid));
+        h.release({ json: D.OTHER_LIKES });
+        await win.idle();
+      },
+      assert: otherList, leave },
+    { id: "LIK-01l", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await openLikes(win, { hold: true });
+        const h = HOLDS.get(win);
+        await switchAccount(win);
+        await h.waitFor(2);
+        h.releaseLast({ json: D.OTHER_LIKES });   // the second account's list first
+        await win.idle();
+        h.release(LIKES_502);   // then the first account's read fails, late: no error line over the second one's list
+        await win.idle();
+      },
+      assert: both(otherList, pageIs(`!document.querySelector('#page-body .note')`, "an error line stands over the list")), leave },
+    { id: "LIK-01m", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await openLikes(win, { hold: true });
+        const h = HOLDS.get(win);
+        // the session changed in the view before the read reached it: the answer is the second account's list
+        win.route("POST /api/sc/status", () => ({ json: D.status({ me: D.OTHER }) }));
+        h.release({ json: D.OTHER_LIKES });
+        // not written as the first account's: the status is read, names the second account, and its own read starts
+        await h.waitFor(1);
+        const mid = await likesNow(win);
+        if (mid.who || mid.rows || mid.busy !== OTHER_WHO) throw new Error("a list of another account was taken for this one: " + JSON.stringify(mid));
+        h.release({ json: D.OTHER_LIKES });
+        await win.idle();
+      },
+      assert: otherList, leave },
     { id: "LIK-01e", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
       async enter(win) { await openLikes(win, { answer: D.EMPTY_LIKES }); await win.idle(); },
       assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.tracks && !LIKES.tracks.length`, "the account has likes"), hasKey("#page-body", "likes.empty.noneTitle", { html: true })), leave },
