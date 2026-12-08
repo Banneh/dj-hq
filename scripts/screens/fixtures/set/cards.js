@@ -29,13 +29,17 @@ const checked = () => clock() - 3 * 3600 * 1000;
 // ---- SET-09m: the folder typed into the Downloads card (in the profile's sandbox; it does not exist)
 const TYPED = () => L.home("Downloads", "DJ promos");
 /** POST /api/settings: a downloads folder is refused as the app refuses one that is not there; every other
- *  setting is taken (the view comes back with it, nothing is written) */
-async function settingsAnswer(req) {
-  const b = req.body || {};
-  if ("inbox_dir" in b) return { status: 400, json: { error: "that folder doesn't exist", code: "folder_not_found", vars: { dir: String(b.inbox_dir) } } };
-  const v = await L.view();
-  return { json: { ...v, settings: { ...(v.settings || {}), ...b } } };
-}
+ *  setting is taken (the view comes back with every one taken so far in the state, nothing is written) */
+const settingsAnswer = () => {
+  const taken = {};   // one state's own: two windows may run it at once
+  return async (req) => {
+    const b = req.body || {};
+    if ("inbox_dir" in b) return { status: 400, json: { error: "that folder doesn't exist", code: "folder_not_found", vars: { dir: String(b.inbox_dir) } } };
+    Object.assign(taken, b);
+    const v = await L.view();
+    return { json: { ...v, settings: { ...(v.settings || {}), ...taken } } };
+  };
+};
 
 const SIGNED_OUT = `SC = { available: true, signed_in: false, me: null, can: null, now: null, url: '', captcha: false }; render(); return true;`;
 
@@ -93,7 +97,7 @@ const states = [
   {
     id: "SET-09m", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
     async enter(win) {
-      await L.cardEnter({ has: "#st-inbox" }, { routes: { "POST /api/settings": settingsAnswer } })(win);
+      await L.cardEnter({ has: "#st-inbox" }, { routes: { "POST /api/settings": settingsAnswer() } })(win);
       await win.js(`const x = document.getElementById('st-inbox'); x.focus(); x.value = ${JSON.stringify(TYPED())};
         x.dispatchEvent(new Event('input', { bubbles: true }));
         const b = document.querySelector('button[onclick="stSaveInbox()"]'); b.focus(); b.click(); return true;`);
@@ -115,7 +119,7 @@ const states = [
       const failed = c.querySelector('.st-save-failed[data-key="settings:inbox_dir"]');
       if (!failed || !failed.querySelector('button')) return 'the refused folder has no line with Try again';
       if (!failed.textContent.includes(errText({ code: 'folder_not_found', vars: { dir: ${JSON.stringify(TYPED())} } }))) return 'the line does not say why';
-      if (!c.querySelector('.st-save-saved[data-key="settings:auto_move"]')) return 'Auto-move has no line of its own';
+      if (!c.querySelector('.st-save-saved[data-key="settings:auto_move"]') || !document.getElementById('st-auto').checked) return 'Auto-move has no line of its own, or is not on';
       const k = document.querySelector('.st-save-saved[data-key="settings:key_format"]');
       if (!k || k.closest('.st-card') === c) return 'the key notation has no line in its own card';
       return true;`)),
