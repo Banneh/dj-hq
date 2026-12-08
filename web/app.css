@@ -308,7 +308,7 @@ b, strong { font-weight: 600; }
 }
 .input::placeholder, .search input::placeholder, .dialog input::placeholder { color: var(--text-3); }
 .input:hover, .search input:hover, .dialog input:hover { border-color: var(--text-3); }
-.input:focus, .search input:focus, .dialog input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.input:focus, .search input:focus, .dialog input:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .search { position: relative; width: 240px; max-width: 100%; }
 .search .ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .search input { padding-left: 34px; }
@@ -326,7 +326,7 @@ b, strong { font-weight: 600; }
   font-size: var(--fs-control); cursor: pointer; outline: none; box-shadow: var(--shadow-1); transition: border-color .12s, box-shadow .12s;
 }
 .select-wrap select:hover { border-color: var(--text-3); }
-.select-wrap select:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.select-wrap select:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .select-wrap::after {
   content: ""; position: absolute; right: 11px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
   pointer-events: none; background: currentColor; opacity: .5;
@@ -750,7 +750,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 /* inline edit form inside a row */
 .editform { display: flex; gap: var(--sp-2); align-items: center; min-width: 0; }
 .editform input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: var(--fs-control); outline: none; }
-.editform input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.editform input:focus { border-color: var(--focus); box-shadow: var(--ring); }
 .editform .acts { display: flex; gap: var(--sp-2); flex-shrink: 0; }
 
 /* option list inside dialogs (file picker, search results) */

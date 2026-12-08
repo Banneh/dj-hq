@@ -75,6 +75,11 @@ async function run({ ok, section, ...opts }) {
   }
   for (const [k, r] of Object.entries(low)) console.log(`  ${k}: lowest ${r.ratio.toFixed(2)}:1 (the ${r.ring} ring against ${r.against})`);
 
+  section("focus indicators: no :focus rule of web/ draws with the bare --accent");
+  const bad = focusAccentRules(require("path").join(ROOT, "web"));
+  ok(bad.list.length === 0, "a focus rule uses var(--accent), not var(--focus) (or var(--accent-text) on an accent fill): " + bad.list.join("; "));
+  console.log(`  ${bad.rules} focus rules in ${bad.files} style sheets, ${bad.list.length} with the bare --accent`);
+
   section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
   const c = scanMod.completeness(groups, { sheetKeys: new Set((txt && txt.module.sheetKeys) || []) });
@@ -167,4 +172,31 @@ function focusRingContrast(css) {
   return rows;
 }
 
-module.exports = { run, focusRingContrast };
+/** Every rule of every style sheet under `dir` whose selector holds :focus, :focus-visible or :focus-within and
+ *  whose declarations use var(--accent) itself (not --accent-text, --accent-soft…): such a ring or border
+ *  falls under 3:1 in the light palettes. A focus indicator takes var(--focus), or var(--accent-text) on an
+ *  accent fill. Returns { files, rules, list: ["path: selector"] } */
+function focusAccentRules(dir) {
+  const fs = require("fs"), path = require("path");
+  const sheets = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p); else if (e.name.endsWith(".css")) sheets.push(p);
+  } };
+  walk(dir);
+  let rules = 0;
+  const list = [];
+  for (const f of sheets) {
+    const css = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const sel = m[1].trim().replace(/\s+/g, " ");
+      if (!/:focus(-visible|-within)?\b/.test(sel)) continue;
+      rules++;
+      if (/var\(--accent\)/.test(m[2])) list.push(`${path.relative(path.dirname(dir), f)}: ${sel}`);
+    }
+  }
+  if (!sheets.length || !rules) throw new Error(`no style sheet with a focus rule under ${dir}`);
+  return { files: sheets.length, rules, list };
+}
+
+module.exports = { run, focusRingContrast, focusAccentRules };
