@@ -20,11 +20,19 @@ async function loadLikes({ force = false, quiet = false } = {}) {
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;
   LK_BUSY = true;
   if (PAGE === 'likes' && !quiet) render();
-  try { LIKES = await api('/api/sc/likes', { force }); }
-  catch (e) { LIKES = { error: e.message, err: e, tracks: [] }; }   // err: shown in the current language
+  const who = SC.me && SC.me.id != null ? String(SC.me.id) : '', had = LIKES;
+  try { LIKES = { ...(await api('/api/sc/likes', { force })), who }; }
+  catch (e) {
+    // a refresh that fails keeps the list of the same account, with a line above it; else the error alone
+    LIKES = had && !had.error && had.tracks && had.tracks.length && had.who === who
+      ? { ...had, refresh_err: e } : { error: e.message, err: e, tracks: [], who };
+  }
   LK_BUSY = false;
   render();
 }
+/** why the likes couldn't be read, when the app has words for it; an HTTP code or a raw answer is
+ *  no help to the user, the title and Try again say enough */
+const lkWhy = e => e && e.code && e.code !== 'sc_status' && e.code !== 'sc_status_detail' && typeof I18N.lookup('err.' + e.code) === 'string' ? errHtml(e) : '';
 
 /* ---------- rows ---------- */
 function lkHaveLine(r) {
@@ -89,16 +97,18 @@ PAGES.likes = {
   body: q => {
     if (!APP.sc) return emptyHtml(emptyOf('heart', 'likes.empty.appTitle', 'likes.empty.appText'));
     if (!SC.signed_in) return emptyHtml({ ...emptyOf('cloud', 'likes.empty.signInTitle', 'likes.empty.signInText'),
-      acts: `<button class="btn btn-primary" onclick="dcOpen('https://soundcloud.com/signin')">${icon('cloud')}${esc(t('common.signInDiscover'))}</button>` });
+      acts: `<button class="btn btn-primary" onclick="dcOpen('https://soundcloud.com/signin')">${icon('cloud')}${esc(t('likes.signIn'))}</button>` });
     if (LK_BUSY && !(LIKES && LIKES.tracks && LIKES.tracks.length)) return emptyHtml(emptyOf('heart', 'likes.sub.reading', 'likes.empty.readingText'));
     if (!LIKES) return '';
-    if (LIKES.error) return emptyHtml({ ico: 'alert', title: th('likes.sub.failed'), text: errHtml(LIKES.err || LIKES.error),
+    if (LIKES.error) return emptyHtml({ ico: 'alert', title: th('likes.sub.failed'), text: lkWhy(LIKES.err),
       acts: `<button class="btn" onclick="loadLikes({force:true})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
     if (!LIKES.tracks.length) return emptyHtml(emptyOf('heart', 'likes.empty.noneTitle', 'likes.empty.noneText'));
     const rows = lkFiltered(q);
     const empty = q || LKFILTER !== 'missing'
       ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : 'tags.empty.filter')
       : emptyOf('checkCircle', 'likes.empty.allTitle', 'likes.empty.allText', 'green');
-    return `<div class="table">${lkHead()}${rows.length ? rows.map(lkRow).join('') : emptyHtml(empty)}</div>`;
+    const stale = LIKES.refresh_err ? noteHtml(esc(t('likes.refreshFailed')),
+      `<button class="btn btn-sm" onclick="loadLikes({force:true})" ${LK_BUSY ? 'disabled' : ''}>${icon('refresh')}${esc(t('common.tryAgain'))}</button>`, 'amber', 'alert') : '';
+    return `${stale}<div class="table">${lkHead()}${rows.length ? rows.map(lkRow).join('') : emptyHtml(empty)}</div>`;
   },
 };

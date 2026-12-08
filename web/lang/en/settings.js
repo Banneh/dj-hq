@@ -291,8 +291,16 @@ I18N.add('en', 'settings', {
     saved: 'Rule saved',
     originals: 'Originals after conversion',
     orig: { keep: 'Keep in the backups (Undo works)', trash: 'Move to the trash', delete: 'Delete' },
-    origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted' },
-    delAsk: { title: 'Delete originals after conversion?', body: 'A converted file replaces its original only once the sound matches, but the original is then gone for good: no Undo and no Restore originals.', ok: 'Delete originals' },
+    origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted after conversion.' },
+    delAsk: {
+      // the confirmation sets a rule for later conversions: nothing is deleted when it is chosen
+      title: 'Permanently delete originals after conversion?',
+      when: 'For future conversions, DJ HQ will delete the original after checking the new file.',
+      noUndo: 'You won’t be able to restore it in DJ HQ or undo the deletion.',
+      ok: 'Enable permanent deletion',
+    },
+    origSaving: 'Saving setting…',
+    origFailed: 'Couldn’t save the setting. Check the current rule.',
     todo: { one: 'These rules would convert {n} file of this playlist', other: 'These rules would convert {n} files of this playlist' },
     todoNone: 'Nothing on this playlist for these rules to convert',
     apply: 'Apply now…',

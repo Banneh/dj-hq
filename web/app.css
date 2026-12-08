@@ -176,6 +176,9 @@ b, strong { font-weight: 600; }
 .btn-accent:hover { background: var(--accent-soft-2); }
 .btn-danger { background: var(--red-soft); border-color: var(--red-line); color: var(--red); font-weight: 600; box-shadow: none; }
 .btn-danger:hover { background: var(--red); border-color: var(--red); color: var(--on-status); }
+/* an effect nothing can undo (uiConfirm danger: 'solid'): filled red at rest, not the accent */
+.btn-danger-solid { background: var(--red); border-color: var(--red); color: var(--on-status); }
+.btn-danger-solid:hover { filter: brightness(1.08); }
 .btn-sm { height: var(--ctl-sm); padding: 0 10px; font-size: var(--fs-control); border-radius: var(--r-sm); gap: var(--sp-2); }
 .btn-sm .ic { width: 14px; height: 14px; }
 .btn.busy { opacity: .7; pointer-events: none; }

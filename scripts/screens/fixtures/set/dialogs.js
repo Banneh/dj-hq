@@ -8,7 +8,7 @@ const L = require("./lib");
 const LINK = "https://soundcloud.com/you/sets/other-playlist";
 
 /** a dialog state: `call` is page code that opens it (not awaited, it waits on the dialog) */
-const dialog = (id, covers, call, { routes, prep = "", text, layers = ["core", "min"], after } = {}) => ({
+const dialog = (id, covers, call, { routes, prep = "", text, layers = ["core", "min"], after, check } = {}) => ({
   id, kind: "dialog", profile: "typical", layers, covers,
   async enter(win) {
     await L.begin(win, { routes, prep });
@@ -16,7 +16,13 @@ const dialog = (id, covers, call, { routes, prep = "", text, layers = ["core", "
     await win.idle();
     if (after) await after(win);
   },
-  assert: async (win) => (await L.shows(".dialog")(win)) === true ? L.dialogSays(text)(win) : "no dialog is open",
+  assert: async (win) => {
+    if ((await L.shows(".dialog")(win)) !== true) return "no dialog is open";
+    const said = await L.dialogSays(text)(win);
+    if (said !== true || !check) return said;
+    // check: page code that answers true, or what is wrong
+    return win.js(check);
+  },
   leave: async (win) => L.finish(win),
 });
 
@@ -56,7 +62,11 @@ const states = [
   }),
   dialog("SET-10d", ["stRemoveRoot#uiConfirm"], `${ROOT} stRemoveRoot(r.id, r.path);`, { text: "t('settings.removeFolder.ok')", layers: ["core", "min", "stress", "stress-min"] }),
   dialog("SET-10e", ["stCleanBackups#uiConfirm"], "stCleanBackups();", { prep: "DATA.backup_bytes = 1.8e9; render(); return true;", text: "t('settings.cleanBackups.ok')" }),
-  dialog("SET-10h", ["stOriginals"], "const s = document.getElementById('st-originals'); s.value = 'delete'; stOriginals(s);", { text: "t('settings.conv.delAsk.ok')" }),
+  dialog("SET-10h", ["stOriginals"], "const s = document.getElementById('st-originals'); s.value = 'delete'; stOriginals(s);", { text: "t('settings.conv.delAsk.ok')",
+    // a rule nothing can undo later: filled red (not the accent), Cancel has the focus
+    check: `const ok = document.querySelector('.dialog [data-a=ok]');
+      if (!ok || !ok.classList.contains('btn-danger-solid')) return 'the delete button is not the filled red one';
+      return document.activeElement && document.activeElement.matches('.dialog [data-close]') ? true : 'Cancel does not have the focus';` }),
   dialog("SET-10i", ["stRbxRestore#uiConfirm"], "stRbxRestore();", { routes: { "POST /api/rekordbox": rbxRestore }, text: "t('settings.rbx.restoreTitle')" }),
   dialog("SET-10j", ["stPickMoveTarget"], "stPickMoveTarget();", { text: "t('inbox.dest.sub')", layers: ["core", "min", "stress", "stress-min"], after: (win) => win.waitFor("#dest-list .dest-row") }),
   dialog("SET-10k", ["stPickPlTarget"], "stPickPlTarget();", { text: "t('inbox.dest.sub')", layers: ["core", "min", "stress", "stress-min"], after: (win) => win.waitFor("#dest-list .dest-row") }),

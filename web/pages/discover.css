@@ -75,3 +75,10 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
   .dc-bar:has(#dc-keys) .dc-acts { gap: var(--sp-2); }
   .dc-bar:has(#dc-keys) .dc-acts .btn:not(.btn-icon) { padding: 0 8px; }
 }
+
+/* Sign out while it isn't settled (discover.js scSignOutHtml), next to the account in Settings: a line of
+   its own under the buttons, the next step beside the words (under them when the card is narrow) */
+.sc-out { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; width: 100%; font-size: var(--fs-control); color: var(--text-2); }
+.sc-out-err { color: var(--red); }
+.sc-out .ic { flex-shrink: 0; width: 15px; height: 15px; }
+.sc-out .btn { color: var(--text); }

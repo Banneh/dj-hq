@@ -67,7 +67,8 @@ PAGES.settings = {
       `<div class="st-rules">${stRuleRows(S)}</div>
        <div class="st-path-row st-wide st-rule st-rule-orig"><span>${esc(t('settings.conv.originals'))}</span>
          <div class="select-wrap st-select"><select id="st-originals" aria-label="${esc(t('settings.conv.originals'))}" onchange="stOriginals(this)" ${ST_AIFF ? 'disabled' : ''}>${
-           ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div></div>
+           ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div>
+         <span class="faint" id="st-orig-status" role="status"></span></div>
        <div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
        <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
@@ -129,8 +130,9 @@ PAGES.settings = {
         : th('settings.account.textSignedOut'),
       SC.signed_in && SC.me
         ? `<div class="st-account">${SC.me.avatar ? `<img class="st-avatar" src="${esc(SC.me.avatar)}" alt="">` : `<span class="st-avatar ph">${icon('cloud')}</span>`}<b>${esc(SC.me.username)}</b>${SC.can && !SC.can.ok ? tag(t('settings.account.cantAdd'), 'warn', 'alert', scCanWhy()) : tag(t('settings.account.connected'), 'ok', 'check')}</div>
-           <button class="btn btn-sm" onclick="scSignOut()">${icon('cloudOff')}${esc(t('settings.account.signOut'))}</button>
+           <button class="btn btn-sm" onclick="scSignOut()" ${SC_OUT === 'busy' ? 'disabled' : ''}>${icon('cloudOff')}${esc(t('settings.account.signOut'))}</button>
            <button class="btn btn-sm" onclick="go('likes')">${icon('heart')}${esc(t('settings.account.likes'))}</button>
+           ${scSignOutHtml()}
            ${SC.can && SC.can.likes ? '' : `<label class="st-switch">
              <input type="checkbox" id="st-likeadd" ${S.like_on_add ? 'checked' : ''} onchange="stToggleLikeOnAdd(this)">
              <span class="st-track" aria-hidden="true"></span>
@@ -203,26 +205,32 @@ const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('setting
 let ST_SEC = 'collection', ST_TOC_ON = false;
 /** the index's subsections: each card of a group, by its heading, under the group's name (left column).
  *  Built from the page after each render, so every card is in it, also the ones from addons and other pages.
- *  Each card gets its id here (st-card-<n>, in page order) and becomes a named group: its heading is its
+ *  Each card gets its id here (st-card-<group>-<heading>, stable across redraws) and becomes a named group: its heading is its
  *  name (an h4 under the group's h3), the sentence right under it its description. One flat label per entry. */
 let ST_CARD = '';
 function stTocSubs() {
   const nav = $('.st-layout > .st-toc'), list = $('.st-list');
   if (!nav || !list) return;
-  let grp = null, n = 0;
-  const subs = {};
+  let grp = null;
+  const subs = {}, used = new Set();
   const els = [...list.children].flatMap(el => el.matches('.st-box') ? [...el.children] : [el]);
   for (const el of els) {
     if (el.matches('.st-group')) { grp = el.id.replace('st-sec-', ''); subs[grp] = []; continue; }
     const h = el.matches('.card') && el.querySelector('h4, h3');
     if (!grp || !h) continue;
-    el.id = 'st-card-' + (++n); el.classList.add('st-anchor');
+    // the heading is the one source of the entry's name; the id comes from it, so a section that comes
+    // or goes (an addon, a state) does not move the reader to another card when the page draws again
+    const label = h.textContent.trim();
+    let id = 'st-card-' + grp + '-' + (label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'x');
+    while (used.has(id)) id += '-';
+    used.add(id);
+    el.id = id; el.classList.add('st-anchor');
     h.id = el.id + '-h';
     if (h.tagName === 'H3') h.setAttribute('aria-level', '4');   // a card drawn elsewhere with an h3: still one level under its group
     el.setAttribute('role', 'group'); el.setAttribute('aria-labelledby', h.id);
     const d = el.querySelector('.st-body > p');
     if (d) { d.id = el.id + '-d'; el.setAttribute('aria-describedby', d.id); } else el.removeAttribute('aria-describedby');
-    subs[grp].push({ id: el.id, label: h.textContent.trim() });
+    subs[grp].push({ id: el.id, label });
   }
   stTocRoom();
   if (window.ResizeObserver && !list._ro) { list._ro = new ResizeObserver(() => stTocRoom()); list._ro.observe(list); }
@@ -262,10 +270,15 @@ function stScrollTo(el, gap) {
   stTocRoom();
   body.scrollTo({ top: el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - gap, behavior: 'smooth' });
 }
+/** to a card from the index: its heading scrolled into full view and given the focus, so the next Tab
+ *  is the card's first control (the focus stays put on a mouse click: no ring is drawn for it) */
 function stJumpCard(id, k) {
   stTocLock();
-  stScrollTo(document.getElementById(id), 8);
+  const card = document.getElementById(id);
+  stScrollTo(card, 8);
   stTocMark(k, id);
+  const h = card && card.querySelector('h4, h3');
+  if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
 }
 /** a click in the index says what is read: the scroll it starts does not light another entry */
 let ST_TOC_LOCK = 0;
@@ -786,10 +799,32 @@ async function stRule(k, el) {
   if (ST_AIFF) { render(); return toast(t('settings.aiff.busy')); }   // the setting would wait behind the run
   await stSave({ convert_rules: { [k]: el.value } }, t('settings.conv.saved'));
 }
+/** what conversions do with the originals from now on. The choice only sets the rule: no file is
+ *  touched here. Delete asks first (Cancel has the focus; Esc or Cancel puts the old value back);
+ *  a failed save reads the current rule again before it says so, and the select gets the focus back. */
 async function stOriginals(el) {
   const v = el.value;
-  if (v === 'delete' && !(await uiConfirm({ title: t('settings.conv.delAsk.title'), body: `<p>${th('settings.conv.delAsk.body')}</p>`, ok: t('settings.conv.delAsk.ok'), icon: 'trash' }))) return render();
-  await stSave({ originals: v }, t('settings.conv.origSaved.' + v));
+  if (v === 'delete' && !(await uiConfirm({ title: t('settings.conv.delAsk.title'),
+    body: `<p>${th('settings.conv.delAsk.when')}</p><p>${th('settings.conv.delAsk.noUndo')}</p>`,
+    ok: t('settings.conv.delAsk.ok'), icon: 'trash', danger: 'solid', safe: true }))) return stOriginalsBack();
+  await stOriginalsSave(v);
+}
+/** the select drawn from the rule as it is, with the focus on it */
+function stOriginalsBack() { render(); const s = $('#st-originals'); if (s) s.focus(); }
+/** one request for the rule; nothing is converted or deleted here */
+async function stOriginalsSave(v) {
+  const sel = $('#st-originals'), st = $('#st-orig-status');
+  if (sel) sel.disabled = true;
+  if (st) st.innerHTML = spin(t('settings.conv.origSaving'));
+  try {
+    DATA = await api('/api/settings', { originals: v });
+    render();
+    toast(t('settings.conv.origSaved.' + v));
+  } catch (e) {
+    try { DATA = await api('/api/state'); } catch { /* the view we have */ }
+    stOriginalsBack();
+    toast(t('settings.conv.origFailed') + ' ' + errText(e), true);
+  }
 }
 /** a list of files for a dialog: each with its reason (error items) or its name, at most 50 */
 function stFileList(arr) {

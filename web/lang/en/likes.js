@@ -13,9 +13,9 @@ I18N.add('en', 'likes', {
   sub: {
     web: 'Which of the tracks you liked on SoundCloud are already in your collection.',
     signedOut: 'Sign in on the Discover page to check your Likes against your collection.',
-    reading: 'Reading your Likes…',
+    reading: 'Loading likes…',
     idle: 'Which of the tracks you liked are already in your collection.',
-    failed: 'Couldn’t read your Likes',
+    failed: 'Couldn’t load your SoundCloud likes.',
     total: {
       one: '{n} liked track',
       other: '{n} liked tracks',
@@ -25,6 +25,8 @@ I18N.add('en', 'likes', {
     likesLib: 'this playlist follows your Likes, so Missing already lists them',
   },
   refreshTip: 'Read your Likes from SoundCloud again',
+  refreshFailed: 'Couldn’t refresh likes. Showing the previous list.',
+  signIn: 'Sign in',
   readingShort: 'Reading…',
   search: 'Search liked tracks…',
   chip: {
@@ -35,10 +37,10 @@ I18N.add('en', 'likes', {
   empty: {
     appTitle: 'Your Likes needs the desktop app',
     appText: 'Checking your SoundCloud Likes against your collection uses the Discover sign-in, which is part of the DJ HQ app for Mac, Windows and Linux.',
-    signInTitle: 'Sign in to SoundCloud first',
+    signInTitle: 'Sign in to SoundCloud to see your likes.',
     signInText: 'DJ HQ reads the Likes of the account signed in on the Discover page and checks every one against the files in your collection.',
     readingText: 'Fetching the liked tracks and checking them against your collection. A long list takes a few seconds.',
-    noneTitle: 'No likes yet',
+    noneTitle: 'This account has no liked tracks.',
     noneText: 'Tracks you like on SoundCloud show up here, with a note on which ones are already in your collection.',
     allTitle: 'You have every track you liked',
     allText: 'Each liked track has a file in your collection.',

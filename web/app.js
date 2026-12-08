@@ -1311,12 +1311,13 @@ function dialog({ title, sub, body = '', foot = '', wide = false, open }) {
   }, { wide });
 }
 /** `safe`: Cancel has the focus and Enter is no OK (a long action that touches many files).
- *  Enter on a button is that button's (Enter on Cancel cancels); elsewhere in the dialog it is OK */
+ *  Enter on a button is that button's (Enter on Cancel cancels); elsewhere in the dialog it is OK.
+ *  `danger: 'solid'`: an effect nothing can undo (OK filled red, named on the button); pair it with `safe` */
 function uiConfirm({ title, body, ok = t('common.ok'), danger = false, icon: ico, safe = false }) {
   return dialog({
     title: esc(title), body,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
-           <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-a="ok">${ico ? icon(ico) : ''}${esc(ok)}</button>`,
+           <button class="btn ${danger ? 'btn-danger' + (danger === 'solid' ? ' btn-danger-solid' : '') : 'btn-primary'}" data-a="ok">${ico ? icon(ico) : ''}${esc(ok)}</button>`,
     open(dlg, done) {
       const okb = dlg.querySelector('[data-a=ok]');
       okb.onclick = () => done(true);

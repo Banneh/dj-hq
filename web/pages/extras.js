@@ -288,28 +288,46 @@ async function markNoSc(i, on) {
     if (!same) toast(on ? t('extras.noSc.done', { name: f.title || f.base }) : t('extras.noSc.undone'), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
-/** Delete files no playlist uses, after a look at the list: they go to the backups, and Undo puts them back */
+/** Delete files no playlist uses (they go to DJ HQ's backups; Undo brings back what the report lists).
+ *  Cancel has the focus; the dialog stays open, its button busy, until the answer is in. A plain close
+ *  while it runs doesn't cancel the delete: its toast still comes. */
 async function coDelete(fs) {
   fs = fs.filter(f => f && !(f.in || []).length);
   if (!fs.length) return;
-  const ok = await dialog({
-    title: th(fs.length === 1 ? 'coll.del.titleOne' : 'coll.del.title', { n: I18N.num(fs.length) }),
+  let rep = null, failed = null, job = null;
+  await dialog({
+    title: esc(tn('coll.del.title', fs.length)),
     sub: th('coll.del.sub'),
     body: `<div class="optlist co-del-list">${fs.map(f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(f.path)}">${esc(f.disp)}</span>${
       f.dup ? `<span class="fi">${esc(t('coll.del.keeps', { list: f.dup.others.join(' · ') }))}</span>` : ''}</span><span class="dur">${esc(f.dur)}</span></div>`).join('')}</div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
            <button class="btn btn-danger" data-a="go">${icon('trash')}${esc(tn('coll.del.go', fs.length))}</button>`,
-    open(dlg, done) { dlg.querySelector('[data-a=go]').onclick = () => done(true); },
+    open(dlg, done) {
+      const go = dlg.querySelector('[data-a=go]');
+      dlg.querySelector('[data-close]').focus();
+      go.onclick = async () => {
+        go.disabled = true; dlg.querySelector('[data-close]').disabled = true;
+        go.innerHTML = spin(t('coll.del.deleting'));
+        job = api('/api/collection/delete', { files: fs.map(f => f.name) }).then(v => {
+          rep = v.delete_report || {}; delete v.delete_report;
+          DATA = v;
+        }, e => { failed = e; });
+        await job;
+        done(true);
+      };
+    },
   });
-  if (!ok) return;
-  try {
-    const v = await api('/api/collection/delete', { files: fs.map(f => f.name) });
-    const rep = v.delete_report || {}; delete v.delete_report;
-    DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
-    const errs = rep.error_items || [];
-    if (errs.length) toast(t('coll.del.failed', { n: I18N.num(errs.length), err: errLine(errs[0]) }), true, 0, undoAction(rep.undo));
-    else toast(tn('coll.del.done', rep.done || 0), false, 0, undoAction(rep.undo));
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  if (!job) return;   // cancelled before the delete started
+  await job;
+  if (failed) return void toast(t('coll.del.failed') + ' ' + errText(failed), true);
+  try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+  render(); inboxChanged();
+  const errs = rep.error_items || [], n = rep.done || 0;
+  if (!errs.length) return void toast(t('coll.del.done', { done: I18N.num(n) }), false, 0, undoAction(rep.undo));
+  // every failure, one line each after the counts (the toast holds no list of its own)
+  const lines = errs.map(x => errLine(x)).join(' · ');
+  toast((n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed')) + ' ' + lines,
+    true, 0, undoAction(rep.undo));
 }
 /** the unmatched copies of the duplicates the list shows now (the search and "In" apply) */
 const coSpares = () => COLL.files.filter(f => coSpare(f) && coMatches(f, Q.trim().toLowerCase()) && coIn(f));

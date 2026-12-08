@@ -96,13 +96,17 @@ I18N.add('pl', 'discover', {
     unlikeErr: 'Nie udało się cofnąć polubienia: {msg}',
     addedTo: 'Dodano „{title}” do playlisty',
     addedToTrack: 'Dodano utwór do playlisty',
-    signedOut: 'Wylogowano z SoundCloud',
-    signOutFailed: 'Nie udało się wylogować: {msg}',
+    signedOut: 'Wylogowano z SoundCloud.',
   },
   signOut: {
-    title: 'Wylogować się z SoundCloud?',
+    title: 'Wylogować z SoundCloud?',
     body: 'DJ HQ zapomni sesję SoundCloud, którą przechowuje dla strony Discover. Twoja playlista i pliki pozostaną nietknięte.',
-    ok: 'Wyloguj się',
+    ok: 'Wyloguj',
+    busy: 'Wylogowywanie z SoundCloud…',
+    unconfirmed: 'Nie udało się potwierdzić wylogowania. Sprawdź połączenie.',
+    check: 'Sprawdź stan konta',
+    still: 'Nadal jesteś zalogowany.',
+    retry: 'Ponów wylogowanie',
   },
 
   // guide entries (opened with ? on these pages); built when the guide opens

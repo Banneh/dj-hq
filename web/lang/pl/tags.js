@@ -92,10 +92,12 @@ I18N.add('pl', 'tags', {
   writeTags: 'Zapisz tagi',
   writingTags: 'Zapisywanie tagów…',
   tagFailed: {
-    one: 'Zapisano tagi: {done}, nie udało się w {n} pliku: {err}',
-    few: 'Zapisano tagi: {done}, nie udało się w {n} plikach: {err}',
-    many: 'Zapisano tagi: {done}, nie udało się w {n} plikach: {err}',
+    one: 'Zapisano: {done}. Błędy: {n}. {err}',
+    few: 'Zapisano: {done}. Błędy: {n}. {err}',
+    many: 'Zapisano: {done}. Błędy: {n}. {err}',
+    other: 'Zapisano: {done}. Błędy: {n}. {err}',
   },
+  writeFailed: 'Nie udało się zapisać tagów.',
   tagDone: {
     one: 'Zapisano tagi w {n} pliku, więc rekordbox pokaże właściwe nazwy',
     few: 'Zapisano tagi w {n} plikach, więc rekordbox pokaże właściwe nazwy',
@@ -112,26 +114,24 @@ I18N.add('pl', 'tags', {
     many: '{n} plików zachowało wykonawcę i tytuł ze swoich tagów.',
   },
   replaceAsk: {
+    // the dialog's heading; the count of files whose own names differ is its subtitle
+    question: 'Które nazwy zapisać w tagach?',
     title: {
       one: '{n} plik ma w tagach innego wykonawcę lub tytuł',
       few: '{n} pliki mają w tagach innego wykonawcę lub tytuł',
       many: '{n} plików ma w tagach innego wykonawcę lub tytuł',
     },
-    text: 'Wybierz, jaki wykonawca i tytuł mają być w tagach tych plików. Zmieniają się tylko tagi: pliki nie zmieniają nazwy ani miejsca na dysku.',
-    keepHelp: '<b>Zostaw tagi z plików</b>: wykonawca i tytuł w tagach zostają, a DJ HQ też będzie je odtąd pokazywać. Brakujący wykonawca lub tytuł zostanie uzupełniony, a gatunkiem stanie się nazwa playlisty.',
-    replaceHelp: '<b>Zapisz tagi z DJ HQ</b>: wykonawca, tytuł i gatunek z DJ HQ zastąpią te w tagach.',
-    allHelp: 'Wybór dotyczy wszystkich plików z tej listy. Aby decydować o każdym osobno, anuluj i użyj okna <b>Sprawdź nazwy</b>.',
-    inFile: 'Teraz w tagach',
-    willWrite: 'Z DJ HQ',
-    handTitle: {
-      one: '{n} plik dostanie wybraną przez ciebie nazwę',
-      few: '{n} pliki dostaną wybrane przez ciebie nazwy',
-      many: '{n} plików dostanie wybrane przez ciebie nazwy',
-    },
-    handText: 'Te pliki mają teraz w tagach innego wykonawcę lub tytuł. Nazwy plików na dysku się nie zmienią. Nową nazwę wpisano ręcznie albo zatwierdzono w oknie Sprawdź nazwy, więc zastąpi tę z pliku.',
-    handHead: 'Nazwy wybrane przez ciebie (zapisywane bez pytania)',
-    replace: 'Zapisz tagi z DJ HQ',
-    keep: 'Zostaw tagi z plików',
+    keep: 'Zachowaj nazwy z plików',
+    keepHelp: 'DJ HQ przejmie wykonawcę i tytuł z pliku. Uzupełni brakujące pola i wpisze nazwę playlisty jako gatunek.',
+    replace: 'Użyj nazw z DJ HQ',
+    replaceHelp: 'DJ HQ zapisze w pliku wykonawcę, tytuł i gatunek ze swojej biblioteki.',
+    scope: 'Wybór obejmuje wszystkie pliki w tej grupie. Aby wybrać osobno, anuluj i otwórz Sprawdź nazwy. Nazwy plików na dysku pozostaną takie same.',
+    inFile: 'W pliku',
+    willWrite: 'W DJ HQ',
+    // only names the user chose earlier: nothing to decide
+    handTitle: 'Zapisać wcześniej wybrane nazwy?',
+    handHead: 'Nazwy wybrane wcześniej. Te pliki otrzymają wykonawcę i tytuł wybrane w DJ HQ.',
+    handText: 'Nazwy wybrane wcześniej. Te pliki otrzymają wykonawcę i tytuł wybrane w DJ HQ. Nazwy plików na dysku pozostaną takie same.',
   },
   all: {
     title: {

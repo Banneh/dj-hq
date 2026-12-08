@@ -94,9 +94,10 @@ I18N.add('en', 'tags', {
   writeTags: 'Write tags',
   writingTags: 'Writing tags…',
   tagFailed: {
-    one: 'Tagged {done}, {n} file failed: {err}',
-    other: 'Tagged {done}, {n} files failed: {err}',
+    one: 'Saved: {done}. Errors: {n}. {err}',
+    other: 'Saved: {done}. Errors: {n}. {err}',
   },
+  writeFailed: 'Couldn’t write tags.',
   tagDone: {
     one: 'Tagged {n} file, so rekordbox will show the right names',
     other: 'Tagged {n} files, so rekordbox will show the right names',
@@ -110,24 +111,23 @@ I18N.add('en', 'tags', {
     other: '{n} files kept the artist and title in their tags.',
   },
   replaceAsk: {
+    // the dialog's heading; the count of files whose own names differ is its subtitle
+    question: 'Which names should be written to the tags?',
     title: {
       one: '{n} file has a different artist or title in its tags',
       other: '{n} files have a different artist or title in their tags',
     },
-    text: 'Choose which artist and title the tags of these files get. Only tags change: the files are not renamed or moved.',
-    keepHelp: '<b>Keep the files’ tags</b>: the artist and title in the tags stay, and DJ HQ shows them from now on too. A missing artist or title is filled in, and the genre becomes the playlist name.',
-    replaceHelp: '<b>Write DJ HQ’s tags</b>: the artist, title and genre from DJ HQ replace the ones in the tags.',
-    allHelp: 'Your choice covers every file in this list. To decide one by one, cancel and use <b>Check names</b>.',
-    inFile: 'In the tags now',
-    willWrite: 'From DJ HQ',
-    handTitle: {
-      one: '{n} file gets a name you chose',
-      other: '{n} files get a name you chose',
-    },
-    handText: 'These files have a different artist or title in their tags now. The files are not renamed. You typed the new name in or kept it in Check names, so it is written over theirs.',
-    handHead: 'Names you chose (written without asking)',
-    replace: 'Write DJ HQ’s tags',
-    keep: 'Keep the files’ tags',
+    keep: 'Keep names from files',
+    keepHelp: 'DJ HQ will use the artist and title from the file. It will fill missing fields and set the genre to the playlist name.',
+    replace: 'Use names from DJ HQ',
+    replaceHelp: 'DJ HQ will write the artist, title and genre from its library to the file.',
+    scope: 'This choice covers all files in this group. To choose individually, cancel and open Check names. File names on disk will stay the same.',
+    inFile: 'In file',
+    willWrite: 'In DJ HQ',
+    // only names the user chose earlier: nothing to decide
+    handTitle: 'Write the names you previously chose?',
+    handHead: 'Previously chosen names. These files will use the artist and title selected in DJ HQ.',
+    handText: 'Previously chosen names. These files will use the artist and title selected in DJ HQ. File names on disk will stay the same.',
   },
   all: {
     title: {

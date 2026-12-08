@@ -95,67 +95,119 @@ function ibDestOf(lib) {
 function ibDest() { return ibDestOf((DATA.libraries || []).find(l => l.id === DATA.active)).dir; }
 const ibDestShort = () => shortPath(ibDest());
 
-/** pick a destination folder of the collection: the roots, their subfolders one level at a
-    time (expand with the chevron); resolves an absolute path or null. Settings chooses with it
-    where new tracks go; nothing moves then, so it passes its own heading and row label (text keys) */
-function ibPickDest({ title = 'inbox.dest.title', pick = 'inbox.dest.pick' } = {}) {
+/** pick a destination folder of the collection: a radio per folder (the roots, their subfolders one
+    level at a time behind a separate expand button), the chosen path always shown under the list, and
+    the footer button confirms; nothing happens on a click on a row but the choice. Resolves the path or
+    null. Settings sets where new tracks go with it (nothing moves), so it passes its own heading and
+    button (text keys). `act(dest)`: the work the confirmation starts (Downloads: the move); the dialog
+    stays open, its button busy, until it ends. A late answer for a branch lands only in that branch. */
+function ibPickDest({ title = 'inbox.dest.title', pick = 'inbox.dest.pick', act = null } = {}) {
   return dialog({
     title: th(title),
     sub: th('inbox.dest.sub'),
-    body: `<div class="optlist" id="dest-list"><div class="empty ex-wait">${spin('')}</div></div>`,
-    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
+    body: `<div class="optlist dest-tree" id="dest-list" role="radiogroup" aria-label="${esc(t(title))}"><div class="empty ex-wait">${spin(t('inbox.dest.loading'))}</div></div>`,
+    foot: `<span class="dest-sel" id="dest-sel" role="status"></span>
+           <button class="btn" data-close>${esc(t('common.cancel'))}</button>
+           <button class="btn btn-primary" data-a="pick" disabled>${icon(act ? 'folderIn' : 'check')}${esc(t(pick))}</button>`,
     open(dlg, done) {
-      const list = dlg.querySelector('#dest-list');
-      let rows = [];   // { path, name, depth, has_dirs, expanded }
-      const paint = () => {
-        list.innerHTML = rows.map((r, i) => `<div class="opt dest-row" data-i="${i}" style="padding-left:${10 + r.depth * 22}px">
-            ${r.has_dirs ? `<span class="btn btn-ghost btn-sm btn-icon dest-x" data-x="${i}">${icon(r.expanded ? 'chevronDown' : 'chevronRight')}</span>` : `<span class="ic">${icon('folder')}</span>`}
-            <span class="opt-main"><span class="fn" title="${esc(r.path)}">${esc(r.name)}</span></span>
-            <span class="tag tag-outline dest-pick">${esc(t(pick))}</span>
-          </div>`).join('') || emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText') });
-        list.querySelectorAll('.dest-row').forEach(el => el.onclick = e => {
-          const i = +el.dataset.i;
-          if (e.target.closest('.dest-x')) return expand(i);
-          done(rows[i].path);
-        });
+      const list = dlg.querySelector('#dest-list'), selEl = dlg.querySelector('#dest-sel'), ok = dlg.querySelector('[data-a=pick]');
+      let rows = [];   // { path, name, depth, has_dirs, expanded, loading, failed }
+      let sel = '';    // the chosen path: it stays when its parent folds
+      const indent = d => Math.min(d * 12, 48);
+      const showSel = () => {
+        selEl.innerHTML = sel ? `${esc(t('inbox.dest.dest'))} <span class="dest-path" title="${esc(sel)}">${esc(shortPath(sel))}</span>`
+                              : `<span class="faint">${esc(t('inbox.dest.noneSel'))}</span>`;
+        ok.disabled = !sel;
       };
-      const expand = async i => {
-        const r = rows[i];
-        if (r.expanded) {   // fold: drop the deeper rows under it
+      const paint = () => {
+        // the focus comes back to the same control of the same folder after the list is drawn again
+        const a = document.activeElement, row = a && list.contains(a) ? a.closest('.dest-row, .dest-err') : null;
+        const keep = row ? { path: rows[+row.dataset.i] && rows[+row.dataset.i].path, what: a.matches('.dest-x') ? 'x' : a.matches('[data-retry]') ? 'retry' : 'pick' } : null;
+        if (!rows.length) {
+          list.innerHTML = emptyHtml({ ico: 'folder', title: th('inbox.dest.none') });
+          return showSel();
+        }
+        list.innerHTML = rows.map((r, i) => `<div class="dest-row${r.path === sel ? ' on' : ''}" data-i="${i}" style="padding-left:${8 + indent(r.depth)}px">
+            ${r.has_dirs ? `<button type="button" class="btn btn-ghost btn-sm btn-icon dest-x" data-x="${i}" aria-expanded="${r.expanded}"
+                 aria-label="${esc(t(r.expanded ? 'inbox.dest.collapse' : 'inbox.dest.expand', { name: r.name }))}" title="${esc(t(r.expanded ? 'inbox.dest.collapse' : 'inbox.dest.expand', { name: r.name }))}">${
+                 r.loading ? '<span class="spin"></span>' : icon(r.expanded ? 'chevronDown' : 'chevronRight')}</button>` : '<span class="dest-x-gap"></span>'}
+            <label class="dest-lbl"><input type="radio" name="dest-pick" value="${i}"${r.path === sel ? ' checked' : ''}>${icon('folder')}<span class="fn" title="${esc(r.path)}">${esc(r.name)}</span></label>
+          </div>${r.failed ? `<div class="dest-err" data-i="${i}" role="alert" style="padding-left:${8 + indent(r.depth + 1)}px">${icon('alert')}<span>${esc(t('inbox.dest.failedSub'))}</span>
+            <button type="button" class="btn btn-sm" data-retry="${i}">${esc(t('common.tryAgain'))}</button></div>` : ''}`).join('');
+        list.querySelectorAll('input[name=dest-pick]').forEach(el => el.onchange = () => { sel = rows[+el.value].path; paint(); });
+        list.querySelectorAll('.dest-x').forEach(el => el.onclick = () => expand(rows[+el.dataset.x]));
+        list.querySelectorAll('[data-retry]').forEach(el => el.onclick = () => expand(rows[+el.dataset.retry]));
+        showSel();
+        if (keep && keep.path) {
+          const k = rows.findIndex(r => r.path === keep.path);
+          const el = k < 0 ? null : keep.what === 'x' ? list.querySelector(`[data-x="${k}"]`)
+            : keep.what === 'retry' ? (list.querySelector(`[data-retry="${k}"]`) || list.querySelector(`[data-x="${k}"]`))
+            : list.querySelector(`input[name=dest-pick][value="${k}"]`);
+          if (el) el.focus();
+        }
+      };
+      const expand = async r => {
+        if (!r || r.loading) return;
+        if (r.expanded) {   // fold: drop the deeper rows under it (the choice stays, the footer names it)
+          const i = rows.indexOf(r);
           let j = i + 1;
           while (j < rows.length && rows[j].depth > r.depth) j++;
           rows.splice(i + 1, j - i - 1);
           r.expanded = false;
           return paint();
         }
+        r.loading = true; r.failed = false; paint();
+        let kids = null;
         try {
           const res = await api('/api/move-targets', { under: r.path });
-          const kids = ((res.targets && res.targets[0] && res.targets[0].dirs) || []).map(d => ({ path: d.path, name: d.name, depth: r.depth + 1, has_dirs: d.has_dirs, expanded: false }));
-          rows.splice(i + 1, 0, ...kids);
-          r.expanded = true;
-          paint();
-        } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
-      };
-      api('/api/move-targets', {}).then(res => {
-        rows = (res.targets || []).map(tr => ({ path: tr.path, name: tr.name, depth: 0, has_dirs: (tr.dirs || []).length > 0, expanded: false }));
+          kids = ((res.targets && res.targets[0] && res.targets[0].dirs) || []).map(d => ({ path: d.path, name: d.name, depth: r.depth + 1, has_dirs: d.has_dirs, expanded: false }));
+        } catch { /* this branch only: the rest stays usable */ }
+        r.loading = false;
+        const i = rows.indexOf(r);
+        if (i < 0) return;   // the list was read again meanwhile
+        if (kids) { rows.splice(i + 1, 0, ...kids); r.expanded = true; } else r.failed = true;
         paint();
-      }, e => { list.innerHTML = emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(e) }); });
+      };
+      const load = () => {
+        list.innerHTML = `<div class="empty ex-wait">${spin(t('inbox.dest.loading'))}</div>`;
+        api('/api/move-targets', {}).then(res => {
+          rows = (res.targets || []).map(tr => ({ path: tr.path, name: tr.name, depth: 0, has_dirs: (tr.dirs || []).length > 0, expanded: false }));
+          paint();
+          const first = list.querySelector('input[name=dest-pick]');
+          if (first) first.focus();
+        }, e => {
+          list.innerHTML = emptyHtml({ ico: 'alert', title: th('inbox.dest.failed'), text: errHtml(e),
+            acts: `<button type="button" class="btn btn-sm" data-reload>${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
+          const b = list.querySelector('[data-reload]');
+          if (b) { b.onclick = load; b.focus(); }
+          showSel();
+        });
+      };
+      ok.onclick = async () => {
+        if (!sel) return;
+        if (!act) return done(sel);
+        ok.disabled = true; dlg.querySelector('[data-close]').disabled = true;
+        ok.innerHTML = spin(t('inbox.dest.moving'));
+        try { await act(sel); } finally { done(sel); }
+      };
+      showSel();
+      load();
     },
   });
 }
 
-/** Move to a chosen folder: the picker, then the move (matched rows and unmatched ones) */
+/** Move to a chosen folder: the picker, and its confirmation is the one move (matched rows and unmatched ones) */
 async function ibMoveTo(i, other, btn) {
   const it = other ? ibUnmatched()[i] : (INBOX && INBOX.items[i]);
   if (!it) return;
-  const dest = await ibPickDest();
-  if (!dest) return;
-  if (btn) btn.disabled = true;
-  try {
-    DATA = await api('/api/inbox-move', { file: it.name, zip: it.zip || undefined, ...(other ? {} : { id: it.id }), dest });
-    toast(t('common.movedIn', { name: it.name }) + ' · ' + shortPath(dest), false, 0, ibUndo());
-  } catch (e) { toast(t('common.moveFailed', { msg: errText(e) }), true); }
-  await loadInbox();
+  await ibPickDest({ act: async dest => {
+    if (btn) btn.disabled = true;
+    try {
+      DATA = await api('/api/inbox-move', { file: it.name, zip: it.zip || undefined, ...(other ? {} : { id: it.id }), dest });
+      toast(t('inbox.dest.moved', { file: it.name, dest: shortPath(dest) }), false, 0, ibUndo());
+    } catch (e) { toast(t('inbox.dest.moveFailed') + ' ' + errText(e), true); }
+    await loadInbox();
+  } });
 }
 
 /** the same length: within the 2 s auto-move allows (core.ts inboxView). SoundCloud's length is cut to whole seconds

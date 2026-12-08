@@ -301,8 +301,16 @@ I18N.add('pl', 'settings', {
     saved: 'Reguła zapisana',
     originals: 'Oryginały po konwersji',
     orig: { keep: 'Zachowaj w kopiach zapasowych (działa Cofnij)', trash: 'Przenieś do Kosza', delete: 'Usuń' },
-    origSaved: { keep: 'Oryginały zostaną w kopiach zapasowych', trash: 'Oryginały trafią do Kosza', delete: 'Oryginały będą usuwane' },
-    delAsk: { title: 'Usuwać oryginały po konwersji?', body: 'Przekonwertowany plik zastępuje oryginał dopiero wtedy, gdy dźwięk się zgadza, ale oryginał znika wtedy na dobre: bez Cofnij i bez Przywróć oryginały.', ok: 'Usuwaj oryginały' },
+    origSaved: { keep: 'Oryginały zostaną w kopiach zapasowych', trash: 'Oryginały trafią do Kosza', delete: 'Włączono usuwanie oryginałów po konwersji.' },
+    delAsk: {
+      // the confirmation sets a rule for later conversions: nothing is deleted when it is chosen
+      title: 'Trwale usuwać oryginały po konwersji?',
+      when: 'Przy kolejnych konwersjach DJ HQ usunie oryginał po sprawdzeniu nowego pliku.',
+      noUndo: 'Nie będzie można go przywrócić w DJ HQ ani cofnąć usunięcia.',
+      ok: 'Włącz trwałe usuwanie',
+    },
+    origSaving: 'Zapisywanie ustawienia…',
+    origFailed: 'Nie udało się zapisać ustawienia. Sprawdź aktualną regułę.',
     todo: { one: 'Te reguły skonwertują {n} plik tej playlisty', few: 'Te reguły skonwertują {n} pliki tej playlisty', many: 'Te reguły skonwertują {n} plików tej playlisty', other: 'Te reguły skonwertują {n} pliku tej playlisty' },
     todoNone: 'Na tej playliście nie ma nic do konwersji według tych reguł',
     apply: 'Zastosuj teraz…',

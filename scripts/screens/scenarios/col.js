@@ -161,6 +161,15 @@ const deleteFails = async (req) => {
     error_items: [{ name, code: "delete_gone", vars: { name }, text: name + ": no longer in the collection" }] };
   return { json: v };
 };
+/** a delete of several files where the first goes and the others fail */
+const deletePartly = async (req) => {
+  const names = (req.body && req.body.files) || [];
+  const v = await RUN.api("/api/rescan");
+  const bad = names.slice(1).map((n) => baseName(n));
+  v.delete_report = { done: 1, undo: [{ key: "f:" + names[0], at: 1 }], errors: bad.map((n) => n + ": no longer in the collection"),
+    error_items: bad.map((name) => ({ name, code: "delete_gone", vars: { name }, text: name + ": no longer in the collection" })) };
+  return { json: v };
+};
 /** the match the user picked, answered with the current view; `found` is what the state's read shows next */
 const foundOk = (found) => async (req) => {
   const c = req.body && req.body.track;
@@ -368,7 +377,7 @@ module.exports = {
         await collection(win);
         await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
       },
-      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "t('coll.del.titleOne')"), shows(".dialog .btn-danger"),
+      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "tn('coll.del.title', 1)"), shows(".dialog .btn-danger"),
         pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length === 1", "the list does not hold one file")), leave: reset },
     { id: "COL-09b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],
       routes: { "POST /api/collection/view": collectionView({ dups: true }) },
@@ -377,7 +386,8 @@ module.exports = {
         await win.js(`CSTATE = 'dups'; renderTop(); return true;`);
         await win.click("#ph-actions .btn-danger");
       },
-      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "t('coll.del.title', { n: I18N.num(coSpares().length) })"),
+      assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "tn('coll.del.title', coSpares().length)"),
+        pageIs("document.activeElement && document.activeElement.matches('.dialog [data-close]')", "Cancel does not have the focus"),
         pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length > 1 && document.querySelector('.dialog .co-del-list .fi')", "the list does not hold the copies with what stays")), leave: reset },
     { id: "COL-09c", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#done"],
       async enter(win) {
@@ -389,16 +399,38 @@ module.exports = {
         await win.click("#ph-actions .btn-danger");
         await confirmDelete(win);
       },
-      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show", "tn('coll.del.done', window.coDeleting)"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show", "t('coll.del.done', { done: I18N.num(window.coDeleting) })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
       leave: reset },
-    { id: "COL-09d", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#failed"],
+    // every file failed: the report's errors, no count of deleted files
+    { id: "COL-09d", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#partial"],
       routes: { "POST /api/collection/delete": deleteFails },
       async enter(win) {
         await collection(win);
         await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
         await confirmDelete(win);
       },
-      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed', { n: '1', err: '' })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      leave: reset },
+    // some deleted, some not: both counts, the failures by name, Undo for the ones deleted
+    { id: "COL-09e", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#partial"],
+      routes: { "POST /api/collection/delete": deletePartly, "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
+        await win.click("#ph-actions .btn-danger");
+        await confirmDelete(win);
+      },
+      assert: both(shows("#toast.show.err .toast-act"), showsText("#toast.show", "t('coll.del.partial', { done: I18N.num(1), n: I18N.num(window.coDeleting - 1) })")),
+      leave: reset },
+    // no answer at all: nothing is said about the files beyond that
+    { id: "COL-09f", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#failed"],
+      routes: { "POST /api/collection/delete": () => ({ status: 500, json: { error: "delete_gone", vars: { name: "x" } } }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
+        await confirmDelete(win);
+      },
+      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('#toast.show .toast-act')", "an Undo for nothing deleted")),
       leave: reset },
   ],
   missing: [],

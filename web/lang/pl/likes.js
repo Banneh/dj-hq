@@ -14,7 +14,7 @@ I18N.add('pl', 'likes', {
     signedOut: 'Zaloguj się na stronie Discover, aby porównać polubienia ze swoją kolekcją.',
     reading: 'Wczytywanie polubień…',
     idle: 'Które z polubionych utworów są już w twojej kolekcji.',
-    failed: 'Nie udało się wczytać polubień',
+    failed: 'Nie udało się wczytać polubień z SoundCloud.',
     total: {
       one: '{n} polubiony utwór',
       few: '{n} polubione utwory',
@@ -25,6 +25,8 @@ I18N.add('pl', 'likes', {
     likesLib: 'ta playlista śledzi twoje polubienia, więc strona Brakujące już je pokazuje',
   },
   refreshTip: 'Wczytaj ponownie polubienia z SoundCloud',
+  refreshFailed: 'Nie udało się odświeżyć polubień. Wyświetlam poprzednią listę.',
+  signIn: 'Zaloguj się',
   readingShort: 'Wczytywanie…',
   search: 'Szukaj w polubionych…',
   chip: {
@@ -35,10 +37,10 @@ I18N.add('pl', 'likes', {
   empty: {
     appTitle: 'Twoje polubienia wymagają aplikacji na komputer',
     appText: 'Porównywanie polubień z SoundCloud z twoją kolekcją korzysta z logowania na stronie Discover, które jest częścią aplikacji DJ HQ na komputery Mac, Windows i Linux.',
-    signInTitle: 'Najpierw zaloguj się na SoundCloud',
+    signInTitle: 'Zaloguj się do SoundCloud, aby zobaczyć polubienia.',
     signInText: 'DJ HQ wczytuje polubienia konta zalogowanego na stronie Discover i porównuje każde z nich z plikami w twojej kolekcji.',
     readingText: 'Wczytywanie polubionych utworów i porównywanie ich z twoją kolekcją. Długa lista zajmuje kilka sekund.',
-    noneTitle: 'Nie ma jeszcze polubień',
+    noneTitle: 'Na tym koncie nie ma polubionych utworów.',
     noneText: 'Tu pojawią się utwory polubione na SoundCloud, z informacją, które z nich są już w twojej kolekcji.',
     allTitle: 'Masz wszystkie polubione utwory',
     allText: 'Każdy polubiony utwór ma plik w twojej kolekcji.',

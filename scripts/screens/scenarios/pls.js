@@ -199,7 +199,7 @@ module.exports = {
         await win.press("End");
       },
       assert: both(shows(".menu"), inWindow(".menu"), lastItemShown), leave: reset },
-    // the menu keys, each step checked on its own: Space (as Enter) opens with the first command focused, Esc closes and gives the
+    // the menu keys, each step checked on its own: Enter opens with the first command focused, Esc closes and gives the
     // focus back to ⋯, ↑ opens with the last one, Tab closes and goes on to the control after ⋯, and after a redraw
     // Esc finds the new ⋯ of the same row. The picture: ↑ once more, the last command focused
     { id: "MIS-05d", kind: "menu", profile: "typical", layers: ["core", "min"], covers: ["rowMenu"],
@@ -208,8 +208,8 @@ module.exports = {
         const ITEMS = `[...document.querySelectorAll('.menu .menu-item:not(:disabled)')]`;
         await win.js(`go('missing'); const b = document.querySelector('#page-body .tr .more'); b.focus(); window.__mb = b.getAttribute('onclick');
           const all = tabStops(); window.__next = all[all.indexOf(b) + 1] || null; return true;`);
-        await win.press("Space");   // the tool sends no keypress for Enter, so a button takes Space here
-        await step("Space did not open the menu on its first command", `MENU && document.activeElement === ${ITEMS}[0] && MENU._anchor.getAttribute('aria-expanded') === 'true'`);
+        await win.press("Enter");
+        await step("Enter did not open the menu on its first command", `MENU && document.activeElement === ${ITEMS}[0] && MENU._anchor.getAttribute('aria-expanded') === 'true'`);
         await win.press("Escape");
         await step("Esc did not give the focus back to the menu button", `!MENU && document.activeElement && document.activeElement.getAttribute('onclick') === window.__mb && document.activeElement.getAttribute('aria-expanded') === 'false'`);
         await win.press("ArrowUp");
@@ -328,7 +328,11 @@ module.exports = {
       assert: both(shows(".dialog"), shows(".dialog [data-a=ok]")), leave: reset },
     { id: "DLG-05b", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
       async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list); return true;`); },
-      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head"), shows(".dialog .tr-row .fn-ext")), leave: reset },
+      // the choice comes before Write tags: two radios, Keep names from files checked and focused; each file with its extension
+      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head"), shows(".dialog .tr-row .fn-ext"), shows(".dialog .tr-choice input[type=radio][value=replace]"),
+        async (win) => (await win.js(`const k = document.querySelector('.dialog input[name=tr-how][value=keep]');
+          return !!k && k.checked && document.activeElement === k && !!document.querySelector('.dialog [data-a=write]')`)) || "Keep names from files is not the checked, focused default"),
+      leave: reset },
     // file values of every shape, the first cut one shown whole: its text is the value itself, the foot stays in the window
     { id: "DLG-05d", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
       async enter(win) {
@@ -350,10 +354,9 @@ module.exports = {
         await win.js(`go('have'); ${ASK_FILES} window.__r = 'open'; tagReplaceAsk(list).then((v) => { window.__r = v; });
           window.__c = 'open'; uiConfirm({ title: t('tags.replaceAsk.replace'), body: '' }).then((v) => { window.__c = v; });
           document.querySelector('.overlay:last-of-type [data-close]').focus(); return true;`);
-        await win.press("Enter");   // the keydown alone: the dialog must not take it as OK
-        await step("Enter on Cancel confirmed the top dialog", `window.__c === 'open' && MODALS.length === 2`);
-        await win.press("Space");
-        await step("Cancel did not cancel the top dialog", `window.__c === false && MODALS.length === 1 && window.__r === 'open'`);
+        await win.press("Enter");   // a real key press on Cancel: the button's own action, never the dialog's OK
+        await win.tick(50);
+        await step("Enter on Cancel did not cancel the top dialog", `window.__c === false && MODALS.length === 1 && window.__r === 'open'`);
         await step("the focus did not go back into the dialog under it", `topOverlay().contains(document.activeElement)`);
         for (let k = 0; k < 6; k++) await win.press("Tab");
         await step("Tab left the dialog", `topOverlay().contains(document.activeElement)`);
@@ -363,6 +366,12 @@ module.exports = {
         await win.js(`${ASK_FILES} tagReplaceAsk(list); return true;`);
       },
       assert: both(shows(".dialog .tr-list .tr-row"), holds(`document.querySelectorAll('.overlay').length === 1`, "a closed dialog is still on the page")), leave: reset },
+    { id: "DLG-05f", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: [],
+      async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list.filter((x) => x.hand)); return true;`); },
+      // only names chosen earlier: nothing to decide, no radios
+      assert: both(key(".dialog h3", "tags.replaceAsk.handTitle"), shows(".dialog .tr-list .tr-row"),
+        async (win) => (await win.js(`return !document.querySelector('.dialog .tr-choice')`)) || "the names chosen earlier ask for a choice"),
+      leave: reset },
     { id: "DLG-05c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["artAsk"],
       async enter(win) {
         await win.js(`go('have'); artAsk({ writes: DATA.tracks.filter((r) => r.file).length, wav: 2, left: { has_pic: 2, untagged: 1, format: 1, no_art: 3, extra: 1 }, cloud_only: 2 }); return true;`);
