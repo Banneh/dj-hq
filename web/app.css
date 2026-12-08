@@ -41,6 +41,10 @@
   --shadow-2: 0 6px 20px rgba(20,20,18,.12), 0 1px 3px rgba(20,20,18,.08);
   --shadow-3: 0 24px 64px rgba(20,20,18,.20), 0 4px 12px rgba(20,20,18,.10);
   --ring: 0 0 0 3px var(--accent-soft-2);
+  /* the focus outline: the palette's accent, in the light modes its darker text shade, so the ring keeps 3:1 or
+     more against every surface it sits on (--bg, --sb-bg, --surface, --surface-2, --surface-3) in every palette
+     and mode (test: npm run test:screens) */
+  --focus: var(--accent-text);
 
   /* type scale: seven steps, each a size and its line height, in rem so the zoom scales them
      (the px are the sizes at the default 16 px root). Every font size in web/ is one of these.
@@ -86,18 +90,18 @@
     --red:#ff4d6d; --red-soft:rgba(255,77,109,.13); --red-line:rgba(255,77,109,.35);
     --amber:#f7c948; --amber-soft:rgba(247,201,72,.13); --amber-line:rgba(247,201,72,.35);
     --blue:#4db8ff; --blue-soft:rgba(77,184,255,.13); --blue-line:rgba(77,184,255,.35);
-    --on-status:#0b0b0d;
+    --on-status:#0b0b0d; --focus: var(--accent);
     --shadow-1: 0 1px 2px rgba(0,0,0,.4);
     --shadow-2: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --shadow-3: 0 28px 70px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.4);
   }
 }
 
-[data-mode="light"] { color-scheme: light; --on-status: #ffffff;
+[data-mode="light"] { color-scheme: light; --on-status: #ffffff; --focus: var(--accent-text);
   --shadow-1: 0 1px 2px rgba(20,20,18,.06), 0 1px 3px rgba(20,20,18,.08);
   --shadow-2: 0 6px 20px rgba(20,20,18,.12), 0 1px 3px rgba(20,20,18,.08);
   --shadow-3: 0 24px 64px rgba(20,20,18,.20), 0 4px 12px rgba(20,20,18,.10); }
-[data-mode="dark"] { color-scheme: dark; --on-status: #0b0b0d;
+[data-mode="dark"] { color-scheme: dark; --on-status: #0b0b0d; --focus: var(--accent);
   --shadow-1: 0 1px 2px rgba(0,0,0,.4);
   --shadow-2: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
   --shadow-3: 0 28px 70px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.4); }
@@ -125,7 +129,7 @@ button { cursor: pointer; }
 a { color: var(--accent-text); text-decoration: none; }
 b, strong { font-weight: 600; }
 ::selection { background: var(--accent-soft-2); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ic { width: 16px; height: 16px; flex-shrink: 0; }
 .ic-sm { width: 14px; height: 14px; }
 .ic-lg { width: 20px; height: 20px; }
