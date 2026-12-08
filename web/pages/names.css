@@ -19,10 +19,18 @@
 .nc-usefile { flex-shrink: 0; margin-left: 4px; }
 /* Write tags: files whose own name would be replaced (pages/playlist.js tagReplaceAsk) */
 .tr-scroll { max-height: min(52vh, 420px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
-.dlg-body .tr-help { margin: 0 0 8px; padding-left: 20px; color: var(--text-2); font-size: 13px; }
-.dlg-body .tr-help li + li { margin-top: 4px; }
-.dlg-body .tr-help b { color: var(--text); }
-.dlg-body .tr-all { margin-bottom: 10px; font-size: 13px; }
+/* the choice for the whole group: two native radios before the confirmation */
+.tr-choice { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tr-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); cursor: pointer; }
+.tr-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.tr-opt input { margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.tr-opt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+.tr-opt-main b { font-weight: 600; }
+.tr-opt-main span { font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.dlg-body .tr-all { margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
+/* the chosen effect next to Write tags, readable when the body scrolls */
+.tr-chosen { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-list { display: flex; flex-direction: column; gap: 8px; }
 .tr-row { border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .tr-file { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--text-3); min-width: 0; }
@@ -32,7 +40,7 @@
 .tr-lbl { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 .tr-val { overflow-wrap: anywhere; min-width: 0; color: var(--text-2); }
 .tr-new { color: var(--text); font-weight: 600; }
-.tr-head { margin: 16px 0 8px; font-size: 12.5px; }
+.tr-head { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 @media (max-width: 640px) { .nc-lbl { flex-basis: 72px; } }
 
 /* Check file (pages/checkfile.js): the playlist entry and the file, one line each, in the same card */

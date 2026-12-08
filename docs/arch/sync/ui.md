@@ -59,19 +59,23 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
 ## Screens
 
 1. **Settings › Application › Sync between computers.** The card shows:
-   - a state pill: Off, Up to date, Syncing, Waiting for the drive, Not downloaded, Paused, Read only, Differences, Stopped, Waiting for you, or On (a state from a newer server);
+   - a state pill: Off, Up to date, Syncing, Waiting for the drive, Not downloaded, Paused, Read only, Differences, Error, Waiting for you, or On (a state from a newer server);
+   - in the error state, "Last attempt failed · {reason}. DJ HQ will retry automatically." (never "stopped": the engine retries);
    - the folder, with Show in folder;
-   - the last sync and this computer's name;
+   - the last successful sync (`last_sync`, which only a successful sync moves; "No completed sync yet." without one) and this computer's name;
    - the other computers: platform, last seen, and the app version when it differs;
    - private links, with a share or keep choice;
    - the synced folders that aren't on this computer;
-   - the buttons: Sync now, Review N differences and Stop syncing…;
+   - the buttons: Sync now (Retry now in the error state), Review N differences and Stop syncing…. Sync now runs one attempt at a time
+     (`SYNC.nowBusy`) and says its result in the card, under the state text (`SYNC.nowRes`, for 8 s);
    - a "What is synced" disclosure.
+
+   A card drawn again by the poll gives the focus back to the button that had it (`syncPutEl`).
 
    While `new_computer` is set, the card asks "Is this a different computer?" with the Yes and No buttons. It doesn't show "Stopped": the engine reports `state: "error"` with `error: "sync_new_computer"` until the user answers.
 2. **The notes on top of every page.** They cover:
    - the new-computer question;
-   - Paused, Read only, or Stopped with its reason;
+   - Paused, Read only, or a failed attempt with its reason and Retry now;
    - differences, with Review or Later. Later waits until the count changes.
    - the private-links question. It is only asked while playlists are synced and `private_links_count` isn't 0.
    - another computer working in a music folder (`locks` with `self: false`).
@@ -87,14 +91,21 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
    - the conflict copies.
 4. **The setup dialog** (from the card): the cloud folder → what to sync → keep it offline → done.
    - The folder step shows the drives found, Another folder…, a typed path with its check, and warnings about the data folder and the collection being inside the cloud drive.
-   - The what-to-sync step includes an explicit choice about private links: nothing private is sent without a yes.
+   - The what-to-sync step, in reading order: the three groups; one line of what stays on this computer (the rekordbox
+     connection, cue autosave; no music is copied), the rest behind "Other local data"; the private links question when it
+     must be answered (nothing private is sent without a yes); the join's own choices. Next reads "Continue to offline
+     availability". Every control has a `data-k`, so the focus survives a redraw.
    - A folder that already holds a setup becomes a join, also on a 409.
 5. **The join dialog** (the welcome screen's link, or a folder that already holds a setup): the cloud folder → the music folders here → what to sync → keep it offline → done.
    - For each music folder: where the others keep it, a proposed path, a live count of matching files, Browse, or "Not on this computer".
    - Files that could be one of several: pick one.
    - The first sync's differences, with a bulk choice: ask, keep this computer's, or keep the other's.
    - The other computer's per-computer settings (downloads folder, rekordbox, Do everything) are offered unticked.
-6. **Differences.** Each item shows this computer's value and the other computer's, side by side, grouped by document. Nothing is preselected, and Apply waits for a choice.
+6. **Differences.** Each item shows this computer's value and the other computer's, side by side (one under the other
+   when a side would not fit), grouped by document; a long value has "Show value" (`syncValFull`; links are never shown
+   wider). Under the list, closed, "Choose for all differences" only selects. Nothing is preselected, and Apply selected
+   waits for a choice. After a partial apply the list is read again and the focus goes to the first difference left; a
+   redraw keeps the focus on the same side of the same difference (by id). A failed load offers Try again.
 7. **Stop syncing.** Three choices: keep the sync folder, also take this computer out of it, or delete the whole sync folder for every computer. The last one names the computers it stops and asks again.
 8. **Conflict copies of music files.** For each copy:
    - the original and the copy, with size and time;
@@ -173,7 +184,7 @@ How `api()` reads them:
 ## Strings
 
 - **Coverage:** every string exists in en and pl, with the same keys and the same placeholders. Polish has `one`, `few` and `many` plural forms, the informal "ty", and „…” quotes.
-- **`err.*`:** fragments without a full stop, lowercase unless they start with a name. They are used inside sentences such as "Sync stopped: {error}. …".
+- **`err.*`:** fragments without a full stop, lowercase unless they start with a name. They are used inside sentences such as "Last attempt failed · {error}. …".
 - **`doall.code.*`:** full sentences.
 - **Codes covered:**
   - the contract's and the engine's: `sync_invalid`, `sync_timeout`, `sync_folder_*`, `sync_has_profile`, `sync_write_check`, `sync_move_out_*`, `sync_failed`, `sync_already_on`, `sync_backup_failed {error}`, `sync_manifest_missing`, `sync_new_computer`, `sync_no_profile`, `sync_other_profile`, `sync_root_taken {dir}`, `sync_update_needed`, `sync_write_failed`, `store_blocked`, `store_closed`;

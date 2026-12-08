@@ -26,7 +26,15 @@ const collection = (id, prep, extra = {}) => ({
 });
 
 const states = [
-  page("SET-01a", "settings", { layers: ["core", "min", "large", "focus", "plain-titlebar", "palettes", "stress", "stress-min"] }),
+  page("SET-01a", "settings", { layers: ["core", "min", "large", "focus", "plain-titlebar", "palettes", "stress", "stress-min"],
+    // the side index (from 1100 px) names every card in full, Sync between computers with its heading's words
+    assert: async (win) => (await onPage("settings")(win)) !== true ? "not on Settings" : win.js(`const nav = document.querySelector('.st-layout > .st-toc');
+      if (!nav || !nav.getClientRects().length) return true;
+      const cut = [...nav.querySelectorAll('.st-sub button span')].find(s => s.scrollWidth > s.clientWidth + 1);
+      if (cut) return 'the index cuts ' + cut.textContent;
+      const sc = document.querySelector('.st-list .sync-card');
+      const e = sc && nav.querySelector('[data-card="' + sc.id + '"] span');
+      return !sc || (e && e.textContent === t('sync.card.title')) || 'the index does not name the sync card as its heading does';`) }),
   ...SECTIONS.slice(1).map((k, i) => ({
     id: "SET-01" + "bcdef"[i], kind: "part", profile: "typical", covers: [], crop: "#page-body",
     layers: k === "playlist" ? ["core", "min", "stress", "stress-min"] : ["core", "min"],

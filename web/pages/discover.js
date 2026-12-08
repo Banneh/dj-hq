@@ -440,8 +440,15 @@ async function dcPoll() {
       const who = x => x.signed_in ? String((x.me && x.me.id) || 'yes') : '';
       const changed = who(SC) !== who(s);
       DC.pollDone = seq; SC = s; DC.posAt = Date.now();
-      // signed in or out (or as someone else): the other pages that show it (Settings, Likes) draw again
-      if (changed && PAGE !== 'discover') render();
+      if (changed) {
+        // signed in or out, or as someone else: the likes read for the other account go
+        if (typeof LIKES !== 'undefined') LIKES = null;
+        if (!s.signed_in && SC_OUT) SC_OUT = null;   // the sign-out did happen
+        // the other pages that show it (Settings, Likes) draw again; Discover only its heading, so the
+        // SoundCloud view under it is not reset (and the focus stays where it is)
+        if (PAGE === 'discover') { const sub = document.querySelector('#ph-title .sub'); if (sub) sub.innerHTML = PAGES.discover.sub(); }
+        else { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); }
+      }
     }
   } catch {}
   dcRenderBar();
@@ -571,9 +578,65 @@ function dcToast(msg, isErr, ms) {
   dcRenderBar();
   return true;
 }
-async function scSignOut() {
-  const ok = await uiConfirm({ title: t('discover.signOut.title'), body: `<p>${th('discover.signOut.body')}</p>`, ok: t('discover.signOut.ok'), icon: 'cloudOff' });
-  if (!ok) return;
-  try { await scPost('signout'); SC = { ...SC, signed_in: false, me: null, can: null }; render(); toast(t('discover.toast.signedOut')); }
-  catch (e) { toast(t('discover.toast.signOutFailed', { msg: errText(e) }), true); }
+/** a call to the SoundCloud side that counts only a real answer: an HTTP error, a body that is no JSON
+ *  or one with {error} throws. e.reached: the server answered (its words, not a guess, say what happened) */
+async function scCall(action, body) {
+  let r;
+  try { r = await fetch('/api/sc/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+  catch (e) { e.reached = false; throw e; }
+  let j = null;
+  try { j = await r.json(); } catch { /* an HTML error page, a cut answer */ }
+  if (!r.ok || !j || j.error) {
+    const e = new Error((j && j.error) || 'HTTP ' + r.status);
+    e.reached = !!j; if (j && j.code) e.code = j.code;
+    throw e;
+  }
+  return j;
+}
+/** where Sign out stands while it isn't settled: null, 'busy', 'unconfirmed' (no answer: nothing is
+ *  guessed about the session) or 'still' (the session was checked and is still there). Settings shows it
+ *  next to the account (scSignOutHtml); a confirmed sign-out ends it */
+let SC_OUT = null;
+const scSignOutHtml = () => !SC_OUT ? ''
+  : SC_OUT === 'busy' ? `<div class="sc-out" role="status">${spin(t('discover.signOut.busy'))}</div>`
+  : `<div class="sc-out sc-out-err" role="alert">${icon('alert')}<span>${esc(t(SC_OUT === 'still' ? 'discover.signOut.still' : 'discover.signOut.unconfirmed'))}</span>
+      <button class="btn btn-sm" id="sc-out-act" onclick="${SC_OUT === 'still' ? 'scSignOut(true)' : 'scCheckSession()'}">${
+        esc(t(SC_OUT === 'still' ? 'discover.signOut.retry' : 'discover.signOut.check'))}</button></div>`;
+/** draw the state, and after a failure put the focus on its next step */
+function scOutShow(focus) {
+  render();
+  if (focus) { const b = document.getElementById('sc-out-act'); if (b) b.focus(); }
+}
+function scSignedOut() {
+  SC = { ...SC, signed_in: false, me: null, can: null };
+  SC_OUT = null;
+  if (typeof LIKES !== 'undefined') LIKES = null;   // another account's likes never stay on screen
+  render();
+  toast(t('discover.toast.signedOut'));
+}
+/** Sign out: a confirmation (again: false when the user asks for it once more after a failure), then
+ *  the call. Only {ok} counts as signed out; an answer with an error is followed by a look at the
+ *  session; no answer at all leaves the session unknown, with a button that checks it */
+async function scSignOut(again) {
+  if (!again && !await uiConfirm({ title: t('discover.signOut.title'), body: `<p>${th('discover.signOut.body')}</p>`, ok: t('discover.signOut.ok'), icon: 'cloudOff' })) return;
+  SC_OUT = 'busy'; scOutShow();
+  try {
+    const j = await scCall('signout');
+    if (j.ok) return scSignedOut();
+    await scCheckSession();
+  } catch (e) {
+    if (e.reached) return scCheckSession();
+    SC_OUT = 'unconfirmed'; scOutShow(true);
+  }
+}
+/** the session as the SoundCloud side has it now: signed out ends Sign out, signed in says so */
+async function scCheckSession() {
+  SC_OUT = 'busy'; scOutShow();
+  try {
+    const s = await scCall('status');
+    if (!s.signed_in) return scSignedOut();
+    SC = s;
+    SC_OUT = 'still';
+  } catch { SC_OUT = 'unconfirmed'; }
+  scOutShow(true);
 }

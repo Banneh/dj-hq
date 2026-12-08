@@ -296,7 +296,7 @@ test('the card: off, on with other computers, alone, each state', () => {
   assert.ok(/syncSetup\(\)/.test(h) && /Set up sync/.test(h) && /What is synced/.test(h) && !/syncStop/.test(h));
   P.fixture('synced');
   h = checkHtml(P.run('syncCardInner()'), 'synced', 'en');
-  assert.ok(/Up to date/.test(h) && /Last synced 2 minutes ago/.test(h) && /This computer: MacBook Air/.test(h), h);
+  assert.ok(/Up to date/.test(h) && /Last successful sync: 2 minutes ago/.test(h) && /This computer: MacBook Air/.test(h), h);
   assert.ok(/Also used on/.test(h) && /Studio PC/.test(h) && /Windows · 3 minutes ago/.test(h) && /Laptop/.test(h) && /Linux · 2 days ago/.test(h), h);
   assert.ok(/DJ HQ 3\.5\.2/.test(h) && !/DJ HQ 3\.6\.0/.test(h), 'only an older or newer app version is shown');
   assert.ok(/Private playlist links are shared/.test(h) && /Sync now/.test(h) && /Stop syncing…/.test(h) && /Show in folder/.test(h));
@@ -313,7 +313,9 @@ test('the card: off, on with other computers, alone, each state', () => {
   assert.ok(/Review 5 differences/.test(P.run('syncCardInner()')) && /sync-amber/.test(P.run('syncCardInner()')));
   P.fixture('error');
   h = seen(P.run('syncCardInner()')).text;
-  assert.ok(/Sync stopped: the sync folder didn’t answer in time; the cloud drive may be busy or offline\. It tries again by itself\./.test(h), h);
+  // a failed attempt with retries going: no "stopped", the cause, the retry, and Retry now
+  assert.ok(/Last attempt failed · the sync folder didn’t answer in time; the cloud drive may be busy or offline\. DJ HQ will retry automatically\./.test(h), h);
+  assert.ok(!/Stopped/.test(h) && /Retry now/.test(h), h);
   P.fixture('paused');
   assert.ok(/Paused/.test(P.run('syncCardInner()')) && /newer DJ HQ/.test(P.run('syncCardInner()')));
   P.fixture('dormant');
@@ -327,7 +329,7 @@ test('the card in Polish: plurals and relative times', () => {
   const P = page('pl');
   P.fixture('synced');
   const h = seen(P.run('syncCardInner()')).text;
-  assert.ok(/Ostatnia synchronizacja: 2 minuty temu/.test(h) && /Windows · 3 minuty temu/.test(h) && /Linux · (2 dni temu|przedwczoraj)/.test(h), h);
+  assert.ok(/Ostatnia udana synchronizacja: 2 minuty temu/.test(h) && /Windows · 3 minuty temu/.test(h) && /Linux · (2 dni temu|przedwczoraj)/.test(h), h);
   P.fixture('conflicts');
   assert.ok(/Przejrzyj 5 różnic/.test(P.run('syncCardInner()')));
   P.fixture('dormant');
@@ -340,7 +342,7 @@ test('the notes: new computer, differences (Later), private links, another compu
   P.fixture('new-computer');
   let h = P.run('syncNotesInner()');
   assert.ok(/Is this a different computer\?/.test(h) && /syncNewComputer\(true\)/.test(h) && /syncNewComputer\(false\)/.test(h));
-  assert.ok(!/Sync stopped/.test(h), 'the engine says error sync_new_computer: the question shows, no failure');
+  assert.ok(!/attempt failed/.test(h), 'the engine says error sync_new_computer: the question shows, no failure');
   const card = P.run('syncCardInner()');
   assert.ok(/Waiting for you/.test(card) && /syncNewComputer\(true\)/.test(card) && !/syncNow\(this\)/.test(card) && /sync-amber/.test(card), card);
   P.fixture('conflicts');
@@ -366,7 +368,7 @@ test('the notes: new computer, differences (Later), private links, another compu
   assert.ok(/In “Trance”, Studio PC is writing tags\./.test(h), h);
   checkHtml(P.run(`syncRootTags({ uid: '${R1}' })`), 'lock tag', 'en');
   assert.ok(/Busy: Studio PC/.test(P.run(`syncRootTagsInner('${R1}')`)) && !P.run(`syncRootTagsInner('${R2}')`));
-  for (const [fx, re] of [['paused', /Sync is paused/], ['read-only', /Sync only reads here/], ['error', /Sync stopped:<\/b> the sync folder didn’t answer in time/], ['waiting', /^$/]]) {
+  for (const [fx, re] of [['paused', /Sync is paused/], ['read-only', /Sync only reads here/], ['error', /Last sync attempt failed:<\/b> the sync folder didn’t answer in time/], ['waiting', /^$/]]) {
     P.fixture(fx);
     assert.ok(re.test(P.run('syncNotesInner()')), fx + ': ' + P.run('syncNotesInner()'));
   }
@@ -428,7 +430,8 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
     P.fixture('conflicts');
     checkHtml(P.run(`syncRevHtml({ items: null, picks: {} })`), 'review loading', lang);
     checkHtml(P.run(`syncRevHtml({ items: [], picks: {} })`), 'review none', lang);
-    checkHtml(P.run(`syncRevHtml({ items: [], picks: {}, err: esc(t('sync.cf.loadFailed', { msg: 'boom' })) })`), 'review error', lang);
+    checkHtml(P.run(`syncRevHtml({ items: [], picks: {}, err: esc(t('sync.cf.loadFailed') + ' boom') })`), 'review error', lang);
+    assert.ok(/syncRevRetry\(\)/.test(P.run(`syncRevHtml({ items: [], picks: {}, err: 'x' })`)), 'a failed load offers Try again');
     ctxItems(P);
     let h = P.run(`syncRevHtml({ items: __items, picks: {} })`);
     checkHtml(h, 'review', lang);
@@ -440,7 +443,9 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
     assert.ok((h.match(/checked/g) || []).length === 2 && !/syncRevApply\(\)" disabled/.test(h));
     if (lang === 'en') {
       const tx = seen(h).text;
-      assert.ok(/2 of 5 chosen/.test(tx) && /Apply 2 choices/.test(tx) && /Keep Studio PC’s/.test(tx), tx);
+      assert.ok(/Selected 2 of 5\./.test(tx) && /Apply selected/.test(tx) && /Select versions from Studio PC/.test(tx), tx);
+      // the differences first, the choice for all of them after the list
+      assert.ok(h.indexOf('sync-cf-list') < h.indexOf('sync-cf-bulk'), 'the bulk choice comes first');
       assert.ok(/Settings/.test(tx) && /Tracks/.test(tx) && /Files/.test(tx), 'grouped by document');
       assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /B 1:04\.5/.test(tx) && /B 1:05\.0/.test(tx) && /Memory 1:36\.2 break/.test(tx), tx);
       // the engine's kinds (track_pin, file_cues, track_edit) tagged in words
@@ -450,7 +455,7 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
       assert.ok(!/>key_format</.test(h) && !/>theme</.test(h), 'no internal name as a label');
     } else {
       const tx = seen(h).text;
-      assert.ok(/Wybrano 2 z 5/.test(tx) && /Zastosuj 2 wybory/.test(tx) && /Punkty cue/.test(tx));
+      assert.ok(/Wybrano 2 z 5\./.test(tx) && /Zastosuj wybrane/.test(tx) && /Punkty cue/.test(tx));
       assert.ok(/Wygląd/.test(tx) && /Format klucza w tagach/.test(tx) && !/key_format/.test(tx), tx);
     }
   }
@@ -731,7 +736,7 @@ test('the join dialog renders every step in both languages', () => {
       const W = page('en', { platform: 'win32', doAll: true });
       W.fixture('join');
       assert.ok(/The same downloads folder: D:\\Downloads/.test(wiz(W, 'join', steps.what)), 'on Windows it is');
-      assert.ok(/value="ask"|name="sync-bulk" checked/.test(what), 'Ask me about each is the default');
+      assert.ok(/value="ask"|name="sync-bulk" data-k="bulk-ask" checked/.test(what), 'Ask me about each is the default');
       assert.ok(!/onchange="syncWizMachine\('inbox_dir', this\.checked\)" checked|checked[^>]*syncWizMachine/.test(what), 'this computer’s own things are off');
       const done = seen(wiz(P, 'join', steps.done)).text;
       assert.ok(/This computer now uses your setup/.test(done) && /1 music folder isn’t on this computer yet/.test(done) && /12 differences wait for your choice/.test(done), done);
@@ -1026,7 +1031,7 @@ test('the differences: load, pick, apply what was chosen, the rest stays', async
   await P.run('syncRevApply()');
   const [, , body] = P.mock.S.calls.find(c => c[1] === '/api/sync/conflicts/resolve');
   assert.deepStrictEqual(body.items, [{ id: 'c1', pick: 'remote' }, { id: 'c3', pick: 'local' }]);
-  assert.ok(P.toasts.some(([m]) => m === '2 differences settled, 3 left for later'), JSON.stringify(P.toasts));
+  assert.ok(P.toasts.some(([m]) => m === 'Selected versions applied. Remaining differences: 3.'), JSON.stringify(P.toasts));
   await tick(10);
   assert.strictEqual(P.run('SYNC.rev.items.length'), 3, 'reloaded');
   P.run(`syncRevAll('local');`);

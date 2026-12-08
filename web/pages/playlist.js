@@ -499,7 +499,7 @@ async function writeTagsAsking(all, progress) {
     if (all && progress) stop = followRun(progress);
     DATA = await qTask(t('app.queue.tags', { lib: qLib() }), () => api('/api/tag', body), { run: !!all });
     tagToast(DATA.tag_report);
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  } catch (e) { toast(t('tags.writeFailed') + ' ' + errText(e), true); }
   finally { if (stop) stop(); }
 }
 /** follows an every-file run (Write tags in every file, Add cover art) through GET /api/tag/progress:
@@ -585,8 +585,11 @@ function tagAllAsk(n, differ, hand, left, cloud) {
     ok: t('tags.writeTags'), icon: 'tag', safe: true,
   });
 }
-/** "in the tags now / from DJ HQ" per file, with what each choice does (tags only, no file is renamed); resolves 'replace', 'keep' or null (cancel).
-   With only names the user chose there is nothing to decide: Write tags or Cancel. */
+/** Which names go into the tags of files whose own artist or title differs: one choice for the whole
+   group, made with two radios before the confirmation (Keep names from files is the default), so the
+   effect is read before Write tags. Changing the radio sends nothing; Write tags resolves 'keep' or
+   'replace', Cancel null. Names the user chose earlier (hand) are listed apart: they need no choice.
+   With only those there is nothing to decide: Write tags or Cancel. Only tags change: no file is renamed. */
 function tagReplaceAsk(list) {
   const ask = list.filter(x => !x.hand), hand = list.filter(x => x.hand);
   const nm = (a, ti) => `${a ? esc(a) : `<span class="faint">${esc(t('names.noArtist'))}</span>`}<span class="faint"> · </span>${esc(ti || '')}`;
@@ -595,19 +598,29 @@ function tagReplaceAsk(list) {
       <div class="tr-names"><span class="tr-lbl">${esc(t('tags.replaceAsk.inFile'))}</span><span class="tr-val">${nm(x.file_artist, x.file_title)}</span>
         <span class="tr-lbl">${esc(t('tags.replaceAsk.willWrite'))}</span><span class="tr-val tr-new">${nm(x.artist, x.title)}</span></div>
     </div>`).join('')}</div>`;
+  const opt = (v, on) => `<label class="tr-opt"><input type="radio" name="tr-how" value="${v}"${on ? ' checked' : ''} aria-describedby="tr-how-${v}">
+      <span class="tr-opt-main"><b>${esc(t('tags.replaceAsk.' + v))}</b><span id="tr-how-${v}">${esc(t('tags.replaceAsk.' + v + 'Help'))}</span></span></label>`;
+  const choice = ask.length ? `<fieldset class="tr-choice"><legend class="tr-legend">${esc(t('tags.replaceAsk.question'))}</legend>
+      ${opt('keep', true)}${opt('replace', false)}</fieldset>
+      <p class="tr-all">${esc(t('tags.replaceAsk.scope'))}</p>` : '';
+  const handPart = hand.length ? `${ask.length ? `<h4 class="tr-head">${esc(t('tags.replaceAsk.handHead'))}</h4>` : ''}${rows(hand)}` : '';
   return dialog({
-    title: esc(ask.length ? tn('tags.replaceAsk.title', ask.length) : tn('tags.replaceAsk.handTitle', hand.length)),
-    sub: th(ask.length ? 'tags.replaceAsk.text' : 'tags.replaceAsk.handText'), wide: true,
-    body: `${ask.length ? `<ul class="tr-help"><li>${th('tags.replaceAsk.keepHelp')}</li><li>${th('tags.replaceAsk.replaceHelp')}</li></ul>${ask.length > 1 ? `<p class="tr-all">${th('tags.replaceAsk.allHelp')}</p>` : ''}` : ''}<div class="tr-scroll">${rows(ask)}${hand.length ? `<h4 class="tr-head">${esc(t('tags.replaceAsk.handHead'))}</h4>${rows(hand)}` : ''}</div>`,
+    title: esc(ask.length ? t('tags.replaceAsk.question') : t('tags.replaceAsk.handTitle')),
+    sub: ask.length ? esc(tn('tags.replaceAsk.title', ask.length)) : esc(t('tags.replaceAsk.handText')), wide: true,
+    body: `${choice}<div class="tr-scroll">${ask.length ? rows(ask) : ''}${handPart}</div>`,
     foot: `<button class="btn" data-close>${esc(t('common.cancel'))}</button><span class="spacer"></span>
-           ${ask.length ? `<button class="btn" data-a="replace">${icon('tag')}${esc(t('tags.replaceAsk.replace'))}</button>
-           <button class="btn btn-primary" data-a="keep">${icon('check')}${esc(t('tags.replaceAsk.keep'))}</button>`
-             : `<button class="btn btn-primary" data-a="replace">${icon('tag')}${esc(t('tags.writeTags'))}</button>`}`,
+           ${ask.length ? `<span class="tr-chosen faint" aria-hidden="true"></span>` : ''}
+           <button class="btn btn-primary" data-a="write">${icon('tag')}${esc(t('tags.writeTags'))}</button>`,
     open(dlg, done) {
-      dlg.querySelector('[data-a=replace]').onclick = () => done('replace');
-      const keep = dlg.querySelector('[data-a=keep]');
-      if (keep) { keep.onclick = () => done('keep'); keep.focus(); }
-      else dlg.querySelector('[data-a=replace]').focus();
+      const how = () => { const r = dlg.querySelector('input[name=tr-how]:checked'); return r ? r.value : 'replace'; };
+      const chosen = dlg.querySelector('.tr-chosen');
+      // the chosen effect stays readable next to Write tags when the body scrolls (small windows)
+      const show = () => { if (chosen) chosen.textContent = t('tags.replaceAsk.' + how()); };
+      dlg.querySelectorAll('input[name=tr-how]').forEach(r => r.onchange = show);
+      show();
+      dlg.querySelector('[data-a=write]').onclick = () => done(how());
+      const first = dlg.querySelector('input[name=tr-how]:checked');
+      (first || dlg.querySelector('[data-close]')).focus();
     },
   });
 }

@@ -255,7 +255,17 @@ module.exports = {
       assert: both(shows(".dialog"), shows(".dialog [data-a=ok]")), leave: reset },
     { id: "DLG-05b", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
       async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list); return true;`); },
-      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head")), leave: reset },
+      // the choice comes before Write tags: two radios, Keep names from files checked and focused
+      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head"), shows(".dialog .tr-choice input[type=radio][value=replace]"),
+        async (win) => (await win.js(`const k = document.querySelector('.dialog input[name=tr-how][value=keep]');
+          return !!k && k.checked && document.activeElement === k && !!document.querySelector('.dialog [data-a=write]')`)) || "Keep names from files is not the checked, focused default"),
+      leave: reset },
+    { id: "DLG-05d", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: [],
+      async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list.filter((x) => x.hand)); return true;`); },
+      // only names chosen earlier: nothing to decide, no radios
+      assert: both(key(".dialog h3", "tags.replaceAsk.handTitle"), shows(".dialog .tr-list .tr-row"),
+        async (win) => (await win.js(`return !document.querySelector('.dialog .tr-choice')`)) || "the names chosen earlier ask for a choice"),
+      leave: reset },
     { id: "DLG-05c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["artAsk"],
       async enter(win) {
         await win.js(`go('have'); artAsk({ writes: DATA.tracks.filter((r) => r.file).length, wav: 2, left: { has_pic: 2, untagged: 1, format: 1, no_art: 3, extra: 1 }, cloud_only: 2 }); return true;`);

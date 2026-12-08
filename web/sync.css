@@ -30,6 +30,18 @@
 .card-icon.red { background: var(--red-soft); color: var(--red); }
 
 .sync-card .st-controls { gap: 10px 8px; }
+/* the result of Sync now / Retry now, where the cause stands */
+.sync-now-res { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 12.5px; color: var(--green); }
+.sync-now-res.err { color: var(--red); }
+.sync-now-res .ic { flex-shrink: 0; width: 14px; height: 14px; margin-top: 2px; }
+/* the what step: the one line of what stays here, and the rest of it behind a disclosure */
+.sync-local { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 4px; font-size: 13px; color: var(--text); }
+.sync-local .ic { flex-shrink: 0; width: 15px; height: 15px; margin-top: 2px; color: var(--text-3); }
+.sync-local-more { margin: 0 0 8px 23px; font-size: 12.5px; }
+.sync-local-more summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--accent-text); list-style: none; min-height: 28px; }
+.sync-local-more summary::-webkit-details-marker { display: none; }
+.sync-local-more summary .ic { width: 13px; height: 13px; transition: transform .12s; }
+.sync-local-more[open] summary .ic { transform: rotate(90deg); }
 .sync-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; width: 100%; font-size: 12.5px; color: var(--text-2); }
 .sync-meta b { color: var(--text); font-weight: 600; }
 .sync-others { width: 100%; display: flex; flex-direction: column; gap: 5px; }
@@ -119,14 +131,21 @@
 .sync-count { font-size: 12.5px; }
 
 /* the differences: both values side by side, a choice per item */
-.sync-cf-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; font-size: 12.5px; }
+/* the choice for all differences: under the list, closed until asked for */
+.sync-cf-bulk { margin: 12px 0 4px; font-size: 12.5px; }
+.sync-cf-bulk summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; color: var(--accent-text); list-style: none; }
+.sync-cf-bulk summary::-webkit-details-marker { display: none; }
+.sync-cf-bulk summary .ic { width: 13px; height: 13px; transition: transform .12s; }
+.sync-cf-bulk[open] summary .ic { transform: rotate(90deg); }
+.sync-cf-bulk-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .sync-cf-group + .sync-cf-group { margin-top: 16px; }
 .sync-cf-group h4 { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 .sync-cf-item { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .sync-cf-item:last-child { border-bottom: 0; }
 .sync-cf-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; font-weight: 600; min-width: 0; }
 .sync-cf-label { overflow-wrap: anywhere; }
-.sync-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* side by side while both fit; one under the other before a side would need a sideways scroll */
+.sync-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 .sync-side {
   position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 30px 9px 11px;
   border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; transition: border-color .12s, background .12s;
@@ -134,6 +153,9 @@
 .sync-side:hover { border-color: var(--line-2); background: var(--surface-2); }
 .sync-side.on { border-color: var(--accent); background: var(--accent-soft); }
 .sync-side input { position: absolute; top: 10px; right: 10px; margin: 0; accent-color: var(--accent); }
+.sync-side-pick { display: flex; flex-direction: column; gap: 5px; min-width: 0; cursor: pointer; }
+.sync-val-more { font-size: 12px; }
+.sync-val-more summary { cursor: pointer; color: var(--accent-text); min-height: 24px; }
 .sync-side-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
 .sync-side-head b { color: var(--text); font-weight: 600; }
 .sync-side-head .ic { width: 13px; height: 13px; color: var(--text-3); flex-shrink: 0; }

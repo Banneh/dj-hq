@@ -98,13 +98,17 @@ I18N.add('en', 'discover', {
     unlikeErr: 'Couldn’t unlike it: {msg}',
     addedTo: 'Added “{title}” to the playlist',
     addedToTrack: 'Added the track to the playlist',
-    signedOut: 'Signed out of SoundCloud',
-    signOutFailed: 'Couldn’t sign out: {msg}',
+    signedOut: 'Signed out of SoundCloud.',
   },
   signOut: {
     title: 'Sign out of SoundCloud?',
     body: 'DJ HQ forgets the SoundCloud session it keeps for the Discover page. Your playlist and files are not touched.',
     ok: 'Sign out',
+    busy: 'Signing out of SoundCloud…',
+    unconfirmed: 'Couldn’t confirm sign-out. Check your connection.',
+    check: 'Check account status',
+    still: 'You’re still signed in.',
+    retry: 'Retry sign-out',
   },
 
   // guide entries (opened with ? on these pages); built when the guide opens

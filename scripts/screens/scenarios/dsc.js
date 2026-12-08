@@ -35,7 +35,7 @@ const pageIs = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)
 async function leave(win) {
   await closeAll(win);
   await win.tick(8000);
-  await win.js(`go('missing'); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; return true;`);
+  await win.js(`go('missing'); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; SC_OUT = null; return true;`);
   await win.idle();
 }
 
@@ -169,7 +169,7 @@ module.exports = {
       assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline")), leave },
 
     // ---- signing out (Settings, the account card)
-    { id: "DSC-07a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["scSignOut#uiConfirm"],
+    { id: "DSC-07a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["scSignOut"],
       async enter(win) {
         win.route("POST /api/sc/status", () => ({ json: D.status() }));
         await win.js(`await dcPoll(); go('settings'); return true;`);
@@ -177,7 +177,7 @@ module.exports = {
         await signOutClick(win);
       },
       assert: both(shows(".dialog"), hasKey(".dialog", "discover.signOut.title")), leave },
-    { id: "DSC-07b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["scSignOut#signedOut"],
+    { id: "DSC-07b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
         win.route("POST /api/sc/status", () => ({ json: D.status() }));
         win.route("POST /api/sc/signout", () => ({ json: { ok: true } }));
@@ -190,7 +190,7 @@ module.exports = {
         await win.tick(300);   // the dialog's own close (180 ms) runs on the page clock
       },
       assert: both(pageIs(`!SC.signed_in`, "still signed in"), hasKey("#toast.show", "discover.toast.signedOut")), leave },
-    { id: "DSC-07c", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["scSignOut#signOutFailed"],
+    { id: "DSC-07c", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
         win.route("POST /api/sc/status", () => ({ json: D.status() }));
         // the native side does not answer: the request fails, as it does when the view is gone
@@ -204,8 +204,28 @@ module.exports = {
         h.fail();
         await win.idle();
         await win.tick(300);   // the dialog's own close (180 ms) runs on the page clock
+        await win.waitFor("#sc-out-act");
       },
-      assert: both(pageIs(`SC.signed_in`, "signed out although the call failed"), shows("#toast.show.err")), leave },
+      // no answer: nothing is said about the session, the next step is to check it, and it has the focus
+      assert: both(pageIs(`SC.signed_in && SC_OUT === 'unconfirmed'`, "the failed sign-out is not left unconfirmed"),
+        hasKey(".sc-out-err", "discover.signOut.unconfirmed"), hasKey("#sc-out-act", "discover.signOut.check"),
+        pageIs(`document.activeElement && document.activeElement.id === 'sc-out-act'`, "Check account status does not have the focus")), leave },
+    { id: "DSC-07d", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        // the side answers with an error, and the session it reports next is still there
+        win.route("POST /api/sc/signout", () => ({ status: 500, json: { error: "sc_view_gone" } }));
+        await win.js(`await dcPoll(); go('settings'); return true;`);
+        await win.idle();
+        await signOutClick(win);
+        await win.waitFor(".dialog [data-a=ok]");
+        await win.js(clickJs(".dialog [data-a=ok]") + "; return true;");
+        await win.idle();
+        await win.tick(300);
+        await win.waitFor("#sc-out-act");
+      },
+      assert: both(pageIs(`SC.signed_in && SC_OUT === 'still'`, "the session that is still there is not said"),
+        hasKey(".sc-out-err", "discover.signOut.still"), hasKey("#sc-out-act", "discover.signOut.retry")), leave },
 
     // ---- Your Likes
     { id: "LIK-01b", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
@@ -220,7 +240,19 @@ module.exports = {
         await openLikes(win, { handler: () => ({ status: 502, json: { error: "sc_status", code: "sc_status", vars: { status: 502, where: "likes" } } }) });
         await win.idle();
       },
-      assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.error`, "no error was read"), hasKey("#page-body", "likes.sub.failed", { html: true })), leave },
+      // the title and Try again; SoundCloud's HTTP code is no instruction, so it isn't shown
+      assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.error`, "no error was read"), hasKey("#page-body", "likes.sub.failed", { html: true }),
+        pageIs(`!/502/.test(document.getElementById('page-body').textContent)`, "the raw HTTP code is on the page")), leave },
+    { id: "LIK-01j", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) {
+        await likesList()(win);
+        win.route("POST /api/sc/likes", () => ({ status: 502, json: { error: "sc_status", code: "sc_status", vars: { status: 502, where: "likes" } } }));
+        await win.js(`await loadLikes({ force: true }); return true;`);
+        await win.idle();
+      },
+      // a refresh that fails keeps the list of the same account, with a line above it
+      assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.refresh_err && LIKES.tracks.length`, "the earlier list is gone"),
+        hasKey("#page-body .note", "likes.refreshFailed"), rowsShown("> 0")), leave },
     { id: "LIK-01e", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
       async enter(win) { await openLikes(win, { answer: D.EMPTY_LIKES }); await win.idle(); },
       assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.tracks && !LIKES.tracks.length`, "the account has likes"), hasKey("#page-body", "likes.empty.noneTitle", { html: true })), leave },

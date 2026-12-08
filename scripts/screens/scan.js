@@ -37,6 +37,7 @@ const WRAPPERS = {
   stAiffToast: { wrapper: false, why: "the report only fills its own toast or dialog" },
   stRbResult: { wrapper: false, why: "the result only fills its own dialog" },
   syncWizard: { wrapper: false, why: "the mode chooses which of its own flows it opens (set up or join)" },
+  scSignOut: { wrapper: false, why: "`again` only skips its confirmation when the user retries a sign-out that was not confirmed" },
 };
 
 /** the source with comments, strings, templates and regexes blanked out (same length), and its top-level functions */

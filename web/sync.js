@@ -197,7 +197,10 @@ function syncPutEl(el, html) {
   if (el._sync === html) return;
   const a = document.activeElement;
   if (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  // a button that had the focus has it again in the new content (the same action), so a poll does not drop it
+  const was = a && el.contains(a) ? (a.getAttribute('onclick') || '') : '';
   el.innerHTML = html; el._sync = html;
+  if (was) { const b = [...el.querySelectorAll('[onclick]')].find(x => x.getAttribute('onclick') === was); if (b) b.focus(); }
 }
 
 /* ---------- the notes on top of every page ---------- */
@@ -220,8 +223,8 @@ function syncNotesInner() {
   if (st.state === 'paused_update') out.push(noteHtml(th('sync.note.paused'), card, 'amber', 'alert'));
   else if (st.state === 'read_only') out.push(noteHtml(th('sync.note.readOnly'), card, 'amber', 'alert'));
   else if (st.state === 'error' && !st.new_computer)   // a new computer's question is the note above
-    out.push(noteHtml(st.error ? th('sync.note.error', { error: syncErrText(st.error) }) : th('sync.note.errorAny'),
-      syncBtn('syncNow(this)', t('sync.card.syncNow'), { ico: 'refresh' }) + card, 'red', 'alert'));
+    out.push(noteHtml(st.error ? th('sync.note.error', { error: syncErrText(st.error).replace(/[.\s]+$/, '') }) : th('sync.note.errorAny'),
+      syncBtn('syncNow(this)', t('sync.card.retryNow'), { ico: 'refresh' }) + card, 'red', 'alert'));
   const n = Number(st.conflicts) || 0;
   if (n > 0 && SYNC.later.conflicts !== n) {
     const who = syncOtherName();
@@ -277,7 +280,7 @@ function syncCardInner() {
       <button class="btn btn-sm btn-primary" onclick="syncSetup()">${icon('cloud')}${esc(t('sync.card.setUp'))}</button>
       ${syncWhatHtml(null)}</div></div>`;
 
-  const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error) }) : th('sync.stateText.errorAny'))
+  const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error).replace(/[.\s]+$/, '') }) : th('sync.stateText.errorAny'))
     : state === 'syncing' && st.detail === 'sync_deferred' ? th('sync.stateText.deferred')   // applying waits for a tag run or Do everything here
     : th('sync.stateText.' + state);
   const folder = `<div class="st-path-row"><div class="path" title="${esc(st.folder || '')}">${icon('cloud')}<span>${esc(shortPath(st.folder || ''))}</span>${
@@ -302,11 +305,13 @@ function syncCardInner() {
   const acts = `<div class="st-path-row sync-acts">${state === 'new_computer'
       ? `<button class="btn btn-sm btn-primary" onclick="syncNewComputer(true)">${icon('monitor')}${esc(t('sync.note.newYes'))}</button>
          <button class="btn btn-sm" onclick="syncNewComputer(false)">${esc(t('sync.note.newNo'))}</button>`
-      : `<button class="btn btn-sm" onclick="syncNow(this)" ${running ? 'disabled' : ''}>${running ? spin() : icon('refresh')}${esc(t(running ? 'sync.card.syncing' : 'sync.card.syncNow'))}</button>
+      : `<button class="btn btn-sm" onclick="syncNow(this)" ${running || SYNC.nowBusy ? 'disabled' : ''}>${running || SYNC.nowBusy ? spin() : icon('refresh')}${
+          esc(t(running || SYNC.nowBusy ? 'sync.card.syncing' : state === 'error' ? 'sync.card.retryNow' : 'sync.card.syncNow'))}</button>
       ${n ? `<button class="btn btn-sm btn-primary" onclick="syncReview()">${icon('swap')}${esc(tn('sync.card.review', n))}</button>` : ''}`}
       <span class="spacer"></span>
       <button class="btn btn-sm btn-ghost" onclick="syncStop()">${icon('cloudOff')}${esc(t('sync.card.stop'))}</button></div>`;
-  return `${ic}<div class="st-body">${head}<p>${text}</p><div class="st-controls">${folder}${meta}${machines}${priv}${away}${acts}${syncWhatHtml(st.scope || null)}</div></div>`;
+  const res = SYNC.nowRes ? `<p class="sync-now-res${SYNC.nowRes.err ? ' err' : ''}" role="status">${icon(SYNC.nowRes.err ? 'alert' : 'checkCircle')}<span>${esc(SYNC.nowRes.text)}</span></p>` : '';
+  return `${ic}<div class="st-body">${head}<p>${text}</p>${res}<div class="st-controls">${folder}${meta}${machines}${priv}${away}${acts}${syncWhatHtml(st.scope || null)}</div></div>`;
 }
 function syncMachineTitle(m) {
   const at = syncMs(m.last_seen);
@@ -322,10 +327,25 @@ function syncWhatHtml(scope) {
 }
 
 /* ---------- the card's actions ---------- */
+/** Sync now / Retry now: one attempt at a time (the button stays busy until it answers); its result is
+ *  said in the card, where the cause was (a toast when the card isn't on the page). A failed attempt
+ *  leaves the last successful sync as it was: the status only moves it on a success. */
 async function syncNow(btn) {
+  if (SYNC.nowBusy) return;
+  SYNC.nowBusy = true; SYNC.nowRes = null; clearTimeout(SYNC.nowResT);
   if (btn) { btn.disabled = true; btn.innerHTML = spin(t('sync.card.syncing')); }
-  try { const st = await api('/api/sync/now', {}); SYNC.sig = ''; syncTake(st); }
-  catch (e) { toast(t('sync.card.nowFailed', { msg: errText(e, 'sync') }), true); }
+  let res;
+  try {
+    const st = await api('/api/sync/now', {}); SYNC.sig = ''; syncTake(st);
+    res = st && st.state === 'error' ? { err: true, text: st.error ? t('sync.card.nowCause', { error: syncErrText(st.error).replace(/[.\s]+$/, '') }) : t('sync.stateText.errorAny') }
+      : st && st.state === 'conflicts' ? { text: tn('sync.card.nowLeft', Number(st.conflicts) || 0) }
+      : st && st.state === 'synced' ? { text: t('sync.card.nowDone') } : null;
+  } catch (e) { res = { err: true, text: t('sync.card.nowFailed', { msg: errText(e, 'sync') }) }; }
+  SYNC.nowBusy = false;
+  if (res && document.querySelector('[data-sync-card]')) {
+    SYNC.nowRes = res;
+    SYNC.nowResT = setTimeout(() => { SYNC.nowRes = null; syncRepaint(); }, 8000);
+  } else if (res && res.err) toast(res.text, true);
   syncRepaint();
   syncSoon(1500);
 }
@@ -418,19 +438,33 @@ async function syncRevLoad() {
     for (const id of Object.keys(R.picks)) if (!ids.has(id)) delete R.picks[id];
   } catch (e) {
     if (SYNC.rev !== R) return;
-    R.items = []; R.err = esc(t('sync.cf.loadFailed', { msg: errText(e, 'sync') }));
+    R.items = []; R.err = esc(t('sync.cf.loadFailed') + ' ' + errText(e, 'sync'));
   }
+  // after a partial apply: the focus on the first difference still left
+  if (R.focusFirst && R.items && R.items.length) { R.focusFirst = false; R.focus = { id: String(R.items[0].id), side: 'local' }; }
   syncRevPaint();
 }
+/** the dialog drawn again: the list keeps its place, the focus stays on the same side of the same
+ *  difference (by id, not by position) or on the same button */
 function syncRevPaint() {
   const R = SYNC.rev; if (!R || !R.dlg) return;
   const html = syncRevHtml(R);
   if (html === R.html) return;
+  const a = document.activeElement, inside = a && R.dlg.contains(a);
+  const want = R.focus || (inside && a.dataset.cf ? { id: a.dataset.cf, side: a.dataset.side } : inside && a.dataset.k ? { k: a.dataset.k } : null);
+  R.focus = null;
   const body = R.dlg.querySelector('.dlg-body'), top = body ? body.scrollTop : 0;
+  const wasOpen = !!R.dlg.querySelector('.sync-cf-bulk[open]');
   R.html = html; R.dlg.innerHTML = html;
   R.dlg.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => R.done(null); });
+  const bulk = R.dlg.querySelector('.sync-cf-bulk'); if (bulk && wasOpen) bulk.open = true;
   const nb = R.dlg.querySelector('.dlg-body'); if (nb) nb.scrollTop = top;
+  const el = !want ? null : want.k ? R.dlg.querySelector(`[data-k="${want.k}"]`)
+    : [...R.dlg.querySelectorAll('input[data-cf]')].find(x => x.dataset.cf === want.id && x.dataset.side === want.side);
+  if (el && !el.disabled) el.focus({ preventScroll: !R.focusScroll });
+  R.focusScroll = false;
 }
+function syncRevRetry() { const R = SYNC.rev; if (!R) return; R.err = ''; R.items = null; syncRevPaint(); syncRevLoad(); }
 /** a document id → the group its differences are listed under */
 function syncDocGroup(doc) {
   const d = String(doc || '');
@@ -439,26 +473,30 @@ function syncDocGroup(doc) {
   if (/^shared\/playlists\//.test(d)) return 'playlist';
   return ['settings', 'collection', 'tracks', 'files', 'playlist'].includes(d) ? d : 'other';
 }
+/** the differences first, each with both values; under them, closed, a choice for all of them (it only
+ *  selects: every pick can still be changed, and nothing is written before Apply selected) */
 function syncRevHtml(R) {
   const items = R.items;
   const head = `<div class="dlg-head"><h3>${esc(t('sync.cf.title'))}</h3><div class="sub">${th('sync.cf.sub')}</div></div>`;
   let body;
-  if (!items) body = `<div class="da-wait">${spin()}<span>${esc(t('sync.cf.loading'))}</span></div>`;
+  if (!items) body = `<div class="da-wait" role="status">${spin()}<span>${esc(t('sync.cf.loading'))}</span></div>`;
   else if (!items.length) body = R.err ? '' : noteHtml(th('sync.cf.none'), '', 'green');
   else {
     const other = syncCfOther(items);
-    const bulk = `<div class="sync-cf-bulk"><span class="faint">${esc(t('sync.cf.bulk'))}</span>
-      <button class="btn btn-sm" onclick="syncRevAll('local')">${icon('monitor')}${esc(t('sync.cf.allLocal'))}</button>
-      <button class="btn btn-sm" onclick="syncRevAll('remote')">${icon('cloud')}${esc(other ? t('sync.cf.allRemote', { machine: other }) : t('sync.cf.allRemoteAny'))}</button></div>`;
     const groups = new Map();
     items.forEach((x, i) => { const g = syncDocGroup(x.doc); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(syncCfItemHtml(R, x, i)); });
-    body = bulk + `<div class="sync-cf-list">${[...groups].map(([g, list]) => `<div class="sync-cf-group"><h4>${esc(t('sync.doc.' + g))}</h4>${list.join('')}</div>`).join('')}</div>`;
+    const bulk = `<details class="sync-cf-bulk"><summary data-k="bulk">${icon('chevronRight')}${esc(t('sync.cf.bulk'))}</summary><div class="sync-cf-bulk-acts">
+      <button class="btn btn-sm" data-k="all-local" onclick="syncRevAll('local')">${icon('monitor')}${esc(t('sync.cf.allLocal'))}</button>
+      <button class="btn btn-sm" data-k="all-remote" onclick="syncRevAll('remote')">${icon('cloud')}${esc(other ? t('sync.cf.allRemote', { machine: other }) : t('sync.cf.allRemoteAny'))}</button></div></details>`;
+    body = `<div class="sync-cf-list">${[...groups].map(([g, list]) => `<div class="sync-cf-group"><h4>${esc(t('sync.doc.' + g))}</h4>${list.join('')}</div>`).join('')}</div>` + bulk;
   }
   const n = Object.keys(R.picks).length, has = !!(items && items.length);
-  const foot = `<div class="dlg-foot">${has ? `<span class="faint sync-count">${esc(t('sync.cf.chosen', { n: I18N.num(n), total: I18N.num(items.length) }))}</span>` : ''}<span class="spacer"></span>
+  // a failed load offers another try in its note; a failed apply keeps the picks and Apply selected tries again
+  const err = R.err ? noteHtml(R.err, !has ? `<button class="btn btn-sm" data-k="retry" onclick="syncRevRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` : '', 'red', 'alert') : '';
+  const foot = `<div class="dlg-foot">${has ? `<span class="faint sync-count" role="status">${esc(t('sync.cf.chosen', { n: I18N.num(n), total: I18N.num(items.length) }))}</span>` : ''}<span class="spacer"></span>
     <button class="btn" data-close>${esc(t(has ? 'common.cancel' : 'common.close'))}</button>
-    ${has ? `<button class="btn btn-primary" onclick="syncRevApply()" ${n && !R.busy ? '' : 'disabled'}>${R.busy ? spin() : icon('check')}${esc(tn('sync.cf.apply', n))}</button>` : ''}</div>`;
-  return head + `<div class="dlg-body sync-body">${R.err ? noteHtml(R.err, '', 'red', 'alert') : ''}${body}</div>` + foot;
+    ${has ? `<button class="btn btn-primary" data-k="apply" onclick="syncRevApply()" ${n && !R.busy ? '' : 'disabled'}>${R.busy ? spin() : icon('check')}${esc(t(R.busy ? 'sync.cf.applying' : 'sync.cf.apply'))}</button>` : ''}</div>`;
+  return head + `<div class="dlg-body sync-body">${err}${body}</div>` + foot;
 }
 /** what a difference is about, in words ('' for none: other, an add-on's): the contract's kinds
  *  (pin, cues …) and the engine's (track_pin, file_cues, playlist_url, folder_label …) */
@@ -478,11 +516,13 @@ function syncCfItemHtml(R, x, i) {
   const side = which => {
     const s = x[which] || {}, at = syncMs(s.at);
     const who = which === 'local' ? t('sync.cf.here') : (s.machine_name || t('sync.someComputer'));
-    return `<label class="sync-side${pick === which ? ' on' : ''}"${which === 'local' && s.machine_name ? ` title="${esc(s.machine_name)}"` : ''}>
-      <input type="radio" name="sync-cf-${i}" ${pick === which ? 'checked' : ''} onchange="syncRevPick(${i}, '${which}')">
+    const own = typeof s.text === 'string' && s.text;   // a server's own words for the value, when it sends them
+    const full = own ? '' : syncValFull(x, s);
+    return `<div class="sync-side${pick === which ? ' on' : ''}"${which === 'local' && s.machine_name ? ` title="${esc(s.machine_name)}"` : ''}><label class="sync-side-pick">
+      <input type="radio" name="sync-cf-${i}" data-cf="${esc(String(x.id))}" data-side="${which}" ${pick === which ? 'checked' : ''} onchange="syncRevPick(${i}, '${which}')">
       <span class="sync-side-head">${icon(which === 'local' ? 'monitor' : 'cloud')}<b>${esc(who)}</b>${at ? `<span class="faint" title="${esc(I18N.dateTime(at))}">${esc(syncAgo(at))}</span>` : ''}</span>
-      <span class="sync-val">${typeof s.text === 'string' && s.text ? esc(s.text)   // a server's own words for the value, when it sends them
-        : syncCfValHtml(x, s)}</span></label>`;
+      <span class="sync-val">${own ? esc(s.text) : syncCfValHtml(x, s)}</span></label>${
+      full ? `<details class="sync-val-more"><summary>${esc(t('sync.cf.showValue'))}</summary><div class="sync-val">${full}</div></details>` : ''}</div>`;
   };
   const kn = syncKindName(x.kind), kind = kn ? tag(kn, 'outline') : '';
   return `<div class="sync-cf-item${pick ? ' picked' : ''}"><div class="sync-cf-head"><span class="sync-cf-label" title="${esc(x.key || '')}">${esc(syncCfLabel(x))}</span>${kind}</div>
@@ -551,6 +591,28 @@ function syncCuesHtml(v) {
   return `<span class="sync-cues">${list.slice(0, MAX).map(one).join('')}${list.length > MAX ? `<span class="faint">${esc(t('sync.cf.more', { n: I18N.num(list.length - MAX) }))}</span>` : ''}</span>`;
 }
 const syncCueTime = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
+/** the whole value behind Show value: '' when the short form already holds all of it. Never for a link
+ *  (a private link is shown no wider than before), a setting in words, cues or a grid */
+function syncValFull(x, s) {
+  const v = s.value, lk = typeof x.label_key === 'string' ? x.label_key : '';
+  if (v === undefined || v === null || s.absent === true || lk.startsWith('shortcut.') || (lk && syncSettingWord(lk, v))) return '';
+  if (/^(file_)?(cues|grid)$/.test(x.kind || '')) return '';
+  const cut = (w, depth = 0) => {
+    if (typeof w === 'string') return !/^https?:/i.test(w) && (w.length > 160 || (/^(\/|[A-Za-z]:\\)/.test(w) && shortPath(w) !== w));
+    if (Array.isArray(w)) return !w.some(y => y && typeof y === 'object') && (w.length > 6 || w.some(y => cut(y, depth + 1)));
+    if (w && typeof w === 'object') { const ks = Object.keys(w); return ks.length > 8 || ks.some(k => depth >= 1 ? w[k] && typeof w[k] === 'object' : cut(w[k], depth + 1)); }
+    return false;
+  };
+  if (!cut(v)) return '';
+  const all = w => {
+    if (w === undefined || w === null || w === '') return `<span class="faint">${esc(t('sync.cf.unset'))}</span>`;
+    if (typeof w === 'string') return /^https?:/i.test(w) ? esc(w.length > 160 ? w.slice(0, 157) + '…' : w) : esc(/^@[^/]+\//.test(w) ? syncKeyName(w) : w);
+    if (typeof w !== 'object') return syncValHtml(w);
+    if (Array.isArray(w)) return w.map(all).join(', ');
+    return `<span class="sync-kv">${Object.keys(w).map(k => `<span><span class="faint">${esc(k)}:</span> ${all(w[k])}</span>`).join('')}</span>`;
+  };
+  return all(v);
+}
 /** a record's value, readable: on/off, a number, a file, a path, a few fields of an object */
 function syncValHtml(v, depth = 0) {
   const faint = k => `<span class="faint">${esc(t(k))}</span>`;
@@ -588,6 +650,8 @@ function syncRevAll(side) {
   R.items.forEach(x => { R.picks[x.id] = side === 'remote' ? 'remote' : 'local'; });
   syncRevPaint();
 }
+/** Apply selected: one call. All settled: the dialog closes. Some left: the list is read again and the
+ *  focus goes to the first one left. A failure keeps the picks (of the ids still there) and the place. */
 async function syncRevApply() {
   const R = SYNC.rev; if (!R || R.busy || !R.items) return;
   const items = R.items.filter(x => R.picks[x.id]).map(x => ({ id: x.id, pick: R.picks[x.id] }));
@@ -599,12 +663,12 @@ async function syncRevApply() {
     if (SYNC.rev !== R) return;
     R.busy = false; R.picks = {};
     const left = Number(r && r.left) || 0;
-    toast(left ? tn('sync.cf.doneLeft', items.length, { left: I18N.num(left) }) : tn('sync.cf.done', items.length));
+    toast(left ? t('sync.cf.done') + ' ' + t('sync.cf.left', { left: I18N.num(left) }) : t('sync.cf.done'));
     if (!left) return R.done(true);
-    R.items = null; syncRevPaint(); syncRevLoad();
+    R.items = null; R.focusFirst = true; R.focusScroll = true; syncRevPaint(); syncRevLoad();
   } catch (e) {
     if (SYNC.rev !== R) return;
-    R.busy = false; R.err = esc(t('sync.cf.applyFailed', { msg: errText(e, 'sync') })); syncRevPaint();
+    R.busy = false; R.err = esc(t('sync.cf.applyFailed') + ' ' + errText(e, 'sync')); R.focus = { k: 'apply' }; syncRevPaint();
   }
 }
 
@@ -665,7 +729,7 @@ function syncWizHtml(W) {
     const back = i > 0 ? `<button class="btn" onclick="syncWizBack()" ${W.busy ? 'disabled' : ''}>${esc(t('common.back'))}</button>` : '';
     const primary = W.step === 'offline'
       ? `<button class="btn btn-primary" data-k="primary" onclick="syncWizApply()" ${W.busy ? 'disabled' : ''}>${W.busy ? spin() : icon('cloud')}${esc(t(W.busy ? 'sync.setup.working' : W.mode === 'join' ? 'sync.join.go' : 'sync.setup.go'))}</button>`
-      : `<button class="btn btn-primary" data-k="primary" onclick="syncWizNext()" ${W.busy || !syncStepReady(W) ? 'disabled' : ''}>${W.busy ? spin() : ''}${esc(t('common.next'))}</button>`;
+      : `<button class="btn btn-primary" data-k="primary" onclick="syncWizNext()" ${W.busy || !syncStepReady(W) ? 'disabled' : ''}>${W.busy ? spin() : ''}${esc(t(W.step === 'what' ? 'sync.what.next' : 'common.next'))}</button>`;
     acts = `${back}<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>${primary}`;
   }
   return head + `<div class="dlg-body cf-body sync-body">${err}${body}</div><div class="dlg-foot">${acts}</div>`;
@@ -967,25 +1031,32 @@ function syncAmbPick(i, j) {
 
 /* step: what to sync (+ private links, the first sync's differences, this computer's own things) */
 const syncWhatReady = W => (W.scope.settings || W.scope.playlists || W.scope.files) && (!(W.privAsk && W.scope.playlists) || !!W.priv);
+/** the step in reading order: what syncs (the groups), what never leaves this computer (one line, the
+ *  rest behind Other local data), the private links when they must be decided, then the join's own
+ *  choices. Every control has a data-k, so the focus stays on it when a change draws the step again;
+ *  nothing is saved here (the wizard's last step does it) */
 function syncWhatStepHtml(W) {
-  const sw = k => `<label class="st-switch"><input type="checkbox" ${W.scope[k] ? 'checked' : ''} onchange="syncWizScope('${k}', this.checked)"><span class="st-track" aria-hidden="true"></span>
+  const sw = k => `<label class="st-switch"><input type="checkbox" data-k="scope-${k}" ${W.scope[k] ? 'checked' : ''} onchange="syncWizScope('${k}', this.checked)"><span class="st-track" aria-hidden="true"></span>
       <span class="st-lbl"><b>${esc(t('sync.what.' + k + '.title'))}</b><span>${th('sync.what.' + k + '.text')}</span></span></label>`;
   const none = !W.scope.settings && !W.scope.playlists && !W.scope.files;
-  return `<p class="cf-p">${th('sync.what.sub')}</p><div class="sync-scope">${['settings', 'playlists', 'files'].map(sw).join('')}</div>`
-    + (none ? `<p class="cf-count cf-bad">${icon('alert')}<span>${esc(t('sync.what.needOne'))}</span></p>` : '')
-    + `<p class="da-small"><b>${esc(t('sync.what.localTitle'))}</b> · ${th(APP.do_all ? 'sync.what.localDa' : 'sync.what.local')}</p><p class="da-small">${th('sync.what.music')}</p>`
+  return `<p class="cf-p">${th('sync.what.sub')}</p><div class="sync-scope" role="group" aria-label="${esc(t('sync.steps.what'))}">${['settings', 'playlists', 'files'].map(sw).join('')}</div>`
+    + (none ? `<p class="cf-count cf-bad" role="alert">${icon('alert')}<span>${esc(t('sync.what.needOne'))}</span></p>` : '')
+    + `<p class="sync-local">${icon('monitor')}<span>${esc(t('sync.what.localLine'))}</span></p>
+      <details class="sync-local-more" ${W.localOpen ? 'open' : ''} ontoggle="if (SYNC.wiz) SYNC.wiz.localOpen = this.open"><summary data-k="local-more">${icon('chevronRight')}${esc(t('sync.what.localMore'))}</summary>
+        <p class="da-small">${th(APP.do_all ? 'sync.what.localMoreDa' : 'sync.what.localMoreText')}</p><p class="da-small">${th('sync.what.music')}</p></details>`
     + (W.privAsk && W.scope.playlists ? syncPrivStepHtml(W) : '')
     + (W.mode === 'join' && W.plan ? syncBulkHtml(W) + syncMachineHtml(W) : '');
 }
+/** the private links: what the choice exposes, before the two answers; Next waits for one */
 function syncPrivStepHtml(W) {
-  const opt = v => `<label class="sync-opt${W.priv === v ? ' on' : ''}"><input type="radio" name="sync-priv" ${W.priv === v ? 'checked' : ''} onchange="syncWizPriv('${v}')">${icon(v === 'accepted' ? 'link' : 'lock')}<span class="sync-opt-main"><b>${
+  const opt = v => `<label class="sync-opt${W.priv === v ? ' on' : ''}"><input type="radio" name="sync-priv" data-k="priv-${v}" ${W.priv === v ? 'checked' : ''} onchange="syncWizPriv('${v}')">${icon(v === 'accepted' ? 'link' : 'lock')}<span class="sync-opt-main"><b>${
     esc(t('sync.priv.' + v + '.title'))}</b><span>${th('sync.priv.' + v + '.text')}</span></span></label>`;
   const names = W.privNames || [];
   const what = names.length ? tnh('sync.priv.names', names.length, { names: I18N.list(names.map(n => t('sync.quoted', { name: n }))) })
     : W.privTracks ? tnh('sync.priv.tracks', W.privTracks) : th('sync.priv.maybe');
-  return `<div class="sync-block"><h4 class="sync-h4">${icon('lock')}${esc(t('sync.priv.title'))}</h4>
+  return `<div class="sync-block" role="radiogroup" aria-labelledby="sync-priv-h"><h4 class="sync-h4" id="sync-priv-h">${icon('lock')}${esc(t('sync.priv.title'))}</h4>
     <p class="cf-p">${what} ${th('sync.priv.text')}</p><div class="sync-opts">${opt('accepted')}${opt('declined')}</div>
-    ${W.priv ? '' : `<p class="da-small">${esc(t('sync.priv.choose'))}</p>`}</div>`;
+    ${W.priv ? '' : `<p class="cf-count cf-bad">${icon('alert')}<span>${esc(t('sync.priv.choose'))}</span></p>`}</div>`;
 }
 /** the other computer of a join: the folder's computers, when there is one */
 function syncWizOther(W) {
@@ -996,7 +1067,7 @@ function syncWizOther(W) {
 function syncBulkHtml(W) {
   const n = Number(W.plan.conflicts_preview) || 0; if (!n) return '';
   const other = syncWizOther(W);
-  const opt = v => `<label class="sync-opt${W.bulk === v ? ' on' : ''}"><input type="radio" name="sync-bulk" ${W.bulk === v ? 'checked' : ''} onchange="syncWizBulk('${v}')">${icon(v === 'ask' ? 'help' : v === 'keep_local' ? 'monitor' : 'cloud')}<span class="sync-opt-main"><b>${
+  const opt = v => `<label class="sync-opt${W.bulk === v ? ' on' : ''}"><input type="radio" name="sync-bulk" data-k="bulk-${v}" ${W.bulk === v ? 'checked' : ''} onchange="syncWizBulk('${v}')">${icon(v === 'ask' ? 'help' : v === 'keep_local' ? 'monitor' : 'cloud')}<span class="sync-opt-main"><b>${
     esc(v === 'keep_remote' ? (other ? t('sync.join.bulk.keep_remote.title', { machine: other }) : t('sync.join.bulk.keep_remote.titleAny')) : t('sync.join.bulk.' + v + '.title'))}</b><span>${th('sync.join.bulk.' + v + '.text')}</span></span></label>`;
   return `<div class="sync-block"><h4 class="sync-h4">${icon('swap')}${esc(t('sync.join.bulkTitle'))}</h4><p class="cf-p">${esc(tn('sync.join.bulkText', n))}</p>
     <div class="sync-opts">${['ask', 'keep_local', 'keep_remote'].map(opt).join('')}</div></div>`;
@@ -1013,7 +1084,7 @@ function syncMachineHtml(W) {
   if (m.do_all && APP.do_all) items.push(['do_all', th('sync.join.mDoAll')]);
   if (!items.length) return '';
   return `<div class="sync-block"><h4 class="sync-h4">${icon('monitor')}${esc(who ? t('sync.join.mTitle', { machine: who }) : t('sync.join.mTitleAny'))}</h4><p class="cf-p">${esc(t('sync.join.mHint'))}</p>${
-    items.map(([k, label]) => `<label class="da-check sync-radio"><input type="checkbox" ${W.machine[k] ? 'checked' : ''} onchange="syncWizMachine('${k}', this.checked)"><span>${label}</span></label>`).join('')}</div>`;
+    items.map(([k, label]) => `<label class="da-check sync-radio"><input type="checkbox" data-k="machine-${k}" ${W.machine[k] ? 'checked' : ''} onchange="syncWizMachine('${k}', this.checked)"><span>${label}</span></label>`).join('')}</div>`;
 }
 function syncWizScope(k, on) { const W = SYNC.wiz; if (W && k in W.scope) { W.scope[k] = !!on; syncWizPaint(); } }
 function syncWizPriv(v) { const W = SYNC.wiz; if (W) { W.priv = v === 'accepted' ? 'accepted' : 'declined'; syncWizPaint(); } }

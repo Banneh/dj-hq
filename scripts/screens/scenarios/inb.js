@@ -149,7 +149,9 @@ module.exports = {
     /* INB-05 the folder picker: list, none, error */
     { id: "INB-05a", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["ibMoveTo"],
       async enter(win) { await openInbox(win); await win.click(MATCHED_MORE); await win.waitFor("#dest-list .dest-row"); },
-      assert: both(hasKey(".dialog h3", "inbox.dest.title"), holds(`document.querySelectorAll('#dest-list .dest-row').length > 0`)), leave: closeAll },
+      // a radio per folder, nothing chosen yet: the footer says so and its button waits
+      assert: both(hasKey(".dialog h3", "inbox.dest.title"), holds(`document.querySelectorAll('#dest-list .dest-row input[type=radio]').length > 0`),
+        hasKey("#dest-sel", "inbox.dest.noneSel"), holds(`document.querySelector('.dialog [data-a=pick]').disabled`, "Move here works with no folder chosen")), leave: closeAll },
     { id: "INB-05b", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["ibMoveTo"],
       async enter(win) {
         await openInbox(win);
@@ -157,7 +159,7 @@ module.exports = {
         await win.click(MATCHED_MORE);
         await win.waitFor("!!document.querySelector('#dest-list .empty') && !document.querySelector('#dest-list .ex-wait')");
       },
-      assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "coll.noRootsTitle")), leave: closeAll },
+      assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "inbox.dest.none")), leave: closeAll },
     { id: "INB-05c", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["ibMoveTo"],
       async enter(win) {
         await openInbox(win);
@@ -165,7 +167,36 @@ module.exports = {
         await win.click(MATCHED_MORE);
         await win.waitFor("!!document.querySelector('#dest-list .empty') && !document.querySelector('#dest-list .ex-wait')");
       },
-      assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "coll.failedTitle"), hasKey("#dest-list .empty", "err.no_collection_folder")), leave: closeAll },
+      assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "inbox.dest.failed"), hasKey("#dest-list .empty", "err.no_collection_folder"),
+        holds(`document.querySelector('#dest-list [data-reload]')`, "the failed list offers no Try again")), leave: closeAll },
+    { id: "INB-05d", kind: "dialog", profile: "typical", layers: [...DLG], covers: [],
+      // a root with a subfolder that opens, one whose subfolders can't be read, and a folder chosen
+      routes: { "POST /api/move-targets": { transform: (req, res) => {
+        const under = req.body && req.body.under;
+        const join = (p, n) => p + (p.includes("\\") ? "\\" : "/") + n;
+        if (!under) {
+          const tg = (res.json && res.json.targets) || [];
+          if (tg[0]) tg[0].dirs = [{ path: join(tg[0].path, "Progressive"), name: "Progressive", has_dirs: true }];
+          return res;
+        }
+        if (/Progressive$/.test(under)) return { status: 500, json: { error: "no_collection_folder" } };
+        return { json: { targets: [{ path: under, dirs: [{ path: join(under, "Progressive"), name: "Progressive", has_dirs: true },
+          { path: join(under, "Uplifting"), name: "Uplifting", has_dirs: false }] }] } };
+      } } },
+      async enter(win) {
+        await openInbox(win);
+        await win.click(MATCHED_MORE);
+        await win.waitFor("#dest-list .dest-x");
+        await win.click('#dest-list [data-x="0"]');
+        await win.waitFor("document.querySelectorAll('#dest-list .dest-row').length > 2");
+        await win.click('#dest-list [data-x="1"]');
+        await win.waitFor("#dest-list .dest-err");
+        await win.click('#dest-list input[name=dest-pick][value="2"]');
+        await win.waitFor("#dest-list .dest-row.on");
+      },
+      assert: both(hasKey("#dest-list .dest-err", "inbox.dest.failedSub"), hasKey("#dest-sel", "inbox.dest.dest"),
+        holds(`document.querySelector('#dest-list [data-x="0"]').getAttribute('aria-expanded') === 'true'`, "the open root does not say it is expanded"),
+        holds(`!document.querySelector('.dialog [data-a=pick]').disabled`, "Move here waits with a folder chosen")), leave: closeAll },
 
     /* INB-06 the menu of a file that matches nothing */
     { id: "INB-06a", kind: "menu", profile: "typical", layers: [...DLG_S, "focus"], covers: ["ibOtherMenu"],

@@ -192,7 +192,11 @@
 .st-sub { display: flex; flex-direction: column; gap: 1px; margin: 0; }
 .st-toc .st-sub button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 400;
   color: var(--text-2); background: none; position: relative; overflow: hidden; }
-.st-toc .st-sub button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long name wraps (Sync between computers): the entry grows with it, nothing is cut */
+.st-toc .st-sub button { height: auto; min-height: 30px; padding-top: 6px; padding-bottom: 6px; text-align: left; line-height: 1.3; }
+.st-toc .st-sub button span { min-width: 0; overflow-wrap: anywhere; }
+.st-anchor h3[tabindex]:focus { outline: none; }
+.st-anchor h3[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 .st-toc .st-sub button svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
 .st-toc .st-sub button:hover { background: none; color: var(--text); }
 .st-toc .st-sub button:hover svg { color: var(--text-2); }

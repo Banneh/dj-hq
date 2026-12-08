@@ -101,10 +101,23 @@ button.co-in:hover { background: var(--surface); }
 .st-switch-sm .st-lbl { font-size: 12px; }
 .st-switch-sm { flex-shrink: 0; }
 .t-file.ib-pending { opacity: .85; }
-.dest-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.dest-row .dest-pick { margin-left: auto; opacity: 0; }
-.dest-row:hover .dest-pick { opacity: 1; }
-.dest-row .dest-x { flex-shrink: 0; }
+/* the destination folder picker (pages/inbox.js ibPickDest): expand button, then the radio with the name */
+.dest-row { display: flex; align-items: center; gap: 4px; min-height: var(--ctl-sm); padding: 2px 8px; border-radius: var(--r-sm); }
+.dest-row:hover { background: var(--surface-2); }
+.dest-row.on { background: var(--accent-soft); }
+.dest-row .dest-x { flex-shrink: 0; width: var(--ctl-sm); height: var(--ctl-sm); }
+.dest-x-gap { flex-shrink: 0; width: var(--ctl-sm); }
+.dest-lbl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: var(--ctl-sm); cursor: pointer; font-size: 13px; }
+.dest-lbl input { margin: 0; flex-shrink: 0; accent-color: var(--accent); }
+.dest-lbl .ic { flex-shrink: 0; color: var(--text-3); }
+.dest-lbl .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dest-row.on .fn { color: var(--accent-text); font-weight: 600; }
+.dest-err { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 8px; font-size: 12px; color: var(--red); }
+.dest-err .ic { flex-shrink: 0; }
+/* the chosen folder under the list, always there; it takes a line of its own when the window is narrow */
+.dlg-foot .dest-sel { flex: 1 1 220px; min-width: 0; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.dlg-foot:has(.dest-sel) { flex-wrap: wrap; }
+.dest-sel .dest-path { color: var(--text); font-weight: 600; }
 .pl-dlg { display: flex; flex-wrap: wrap; gap: 8px; }
 /* a subfolder in the "In" list: the folder's path in a quieter colour, so the collection folders above stand out */
 .co-opt.co-sub .nm { color: var(--text-2); }
