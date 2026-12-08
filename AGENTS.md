@@ -40,6 +40,10 @@ docs checks, the build and the offline suites on macOS, Windows and Linux.
 - **Tests on synthetic data only:** temp folders, copies via `DJHQ_DATA_DIR` / `DJHQ_RB_DB`, audio from
   `node_modules/ffmpeg-static/ffmpeg -nostdin -f lavfi -i "sine=f=440:d=30" …`. The checkout's own
   `djhq.db`, `backups/` and `*.imported-*` files are real data: never change them.
+- **Screens after a change:** capture only the affected states (layers `core` and `min`, plus `stress` when
+  long data is involved) and compare them with the baseline. The full matrix runs only once before a
+  release, as the new baseline. A review gets the list of changed frames, never the whole run
+  ([runbook](docs/runbooks/headless-testing.md#the-screens-tool-npm-run-screensux)).
 - **The SoundCloud login is shared:** `DJHQ_DATA_DIR` doesn't isolate the `persist:soundcloud` partition,
   so an Electron test can like or edit on the real account. Ask before any signed-in write test.
 - **Hidden Electron runs** (screenshots, UI checks): follow

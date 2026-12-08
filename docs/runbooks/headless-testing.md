@@ -60,6 +60,12 @@ npm run screens:ux -- --layer core --out ../../.screens    # a run folder under 
 npm run screens:ux -- --verify <run folder>          # checks a run; writes nothing
 ```
 
+**What to capture.** After a change, capture only the states it affects, layers `core` and `min` (add
+`stress` and `stress-min` when long data is involved), and compare them with the baseline:
+`npm run screens:ux -- --state <ids> --layer core,min --windows 2 --out <folder>`, then
+`--compare <baseline run> --against <that run>`. The full matrix runs only once before a release, and
+that run becomes the new baseline. A review gets the list of changed frames, never the whole run.
+
 `--out` (or `DJHQ_SCREENS_OUT`) is the parent of a new run folder. Its canonical path must be outside
 this repo and, inside another git work tree, ignored there; otherwise exit 3 (branch cleanup removes
 worktrees with everything in them). Selection: `--state`, `--group`, `--layer`, `--lang`, `--mode`,
