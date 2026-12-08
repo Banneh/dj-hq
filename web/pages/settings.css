@@ -16,6 +16,7 @@
 .st-save { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .st-save .ic { flex: none; }
 .st-save-saved { color: var(--green); }
+.st-save-saved > span { min-width: 0; overflow-wrap: anywhere; }
 .st-save-failed { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--red-line); border-radius: var(--r-sm); background: var(--red-soft); color: var(--red); }
 .st-save-failed > span { flex: 1 1 240px; min-width: 0; }
 .st-save-why { color: var(--text-2); overflow-wrap: anywhere; }

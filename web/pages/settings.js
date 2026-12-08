@@ -610,7 +610,7 @@ async function stSave(patch, msg, field = '', typed = field ? stDraftOf(field) :
       render();
       return { ok: false, err: errText(e) };
     }
-  }, () => stSave(patch, msg, field, typed), { key: stPatchKey(patch), field, typed });
+  }, () => stSave(patch, msg, field, typed), { key: stPatchKey(patch), field, typed, value: field ? Object.values(patch)[0] : undefined });
 }
 /** which setting a patch changes: the path of each value in it (convert_rules.flac, do_all.steps.tags) */
 function stPatchKey(patch) {
@@ -627,10 +627,11 @@ function stPatchKey(patch) {
    What is typed into a field of a card is kept as a draft (ST_DRAFT) through every redraw of the page,
    also one that comes from elsewhere (loadInbox({quiet: true}), a poll), until that value is saved; the
    field then differs from the saved value until it is. A save settles only the text it was for: what is
-   typed while it saves, or after a failure before Try again, stays as the next draft. The render an answer brings puts the focus back
+   typed while it saves, or after a failure before Try again, stays as the next draft, and the Saved line then names
+   the value that was saved (Saved: ~/Downloads/B while C waits in the field). The render an answer brings puts the focus back
    on the same control. Opening Settings shows no Saved line. Outside a card (the playlist dialog) the
    toasts say it; a success there still settles the card's failed line of the same setting. */
-const ST_SAVES = new Map();   // setting key -> { key, card, where, field, retry, state: 'saving'|'saved'|'failed', err, timer }
+const ST_SAVES = new Map();   // setting key -> { key, card, where, field, value, retry, state: 'saving'|'saved'|'failed', err, newer, timer }
 const ST_DRAFT = {};          // field id -> the text typed into it and not saved yet
 const ST_FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 document.addEventListener('input', e => {
@@ -645,18 +646,19 @@ function stDraftOf(id) {
 }
 /** the save of the draft `typed` of field `id` is confirmed: that draft goes and the field is free again. A newer
  *  text typed while it saved (or before Try again sent the older one) is still to be saved: it stays, in the
- *  field and in ST_DRAFT */
+ *  field and in ST_DRAFT, and the answer is true (the Saved line then names the value it saved) */
 function stDraftSaved(id, typed) {
-  if (!id) return;
+  if (!id) return false;
   const now = stDraftOf(id);
-  if (now !== undefined && now !== typed) return;
+  if (now !== undefined && now !== typed) return true;
   delete ST_DRAFT[id];
   const x = document.getElementById(id); if (x) x.value = '';
+  return false;
 }
 /** run(inCard) does the request and the render and answers { ok, err }; retry runs the whole save again.
  *  key names the setting (one line each); field is the text field its value was typed into, typed the draft of
- *  that field the save is for */
-async function stTracked(run, retry, { key, field = '', typed }) {
+ *  that field the save is for, value the value it sends */
+async function stTracked(run, retry, { key, field = '', typed, value }) {
   const from = document.activeElement;
   const card = from && from.closest ? from.closest('.st-list .st-card') : null;
   const prev = ST_SAVES.get(key);
@@ -669,13 +671,13 @@ async function stTracked(run, retry, { key, field = '', typed }) {
   const where = prev && from.closest('.st-save') ? prev.where
     : { card: card.id, id: from.id || '', i: [...card.querySelectorAll(ST_FOCUSABLE)].indexOf(from) };
   if (prev) clearTimeout(prev.timer);
-  const s = { key, card: card.id, where, field, retry, state: 'saving', err: '', timer: 0 };
+  const s = { key, card: card.id, where, field, value, retry, state: 'saving', err: '', newer: false, timer: 0 };
   ST_SAVES.set(key, s);
   stSavePaint();
   const r = await run(true);
   if (ST_SAVES.get(key) !== s) return r.ok;   // a newer save of the same setting owns its line now
   s.state = r.ok ? 'saved' : 'failed'; s.err = r.ok ? '' : r.err || '';
-  if (r.ok) stDraftSaved(field, typed);   // saved: that draft goes, a newer one stays
+  if (r.ok) s.newer = stDraftSaved(field, typed);   // saved: that draft goes, a newer one stays
   stSavePaint();
   stFocusBack(where);
   if (r.ok) s.timer = setTimeout(() => { if (ST_SAVES.get(key) === s) { ST_SAVES.delete(key); stSavePaint(); } }, 4000);
@@ -725,9 +727,11 @@ function stSavePaint() {
       line.className = 'st-save st-save-' + s.state;
       line.dataset.key = s.key;
       line.setAttribute('role', s.state === 'failed' ? 'alert' : 'status');
-      const say = k => name ? t('settings.status.' + k + 'Named', { name }) : t('settings.status.' + k);
+      const say = (k, vars) => name ? t('settings.status.' + k + 'Named', { name, ...vars }) : t('settings.status.' + k, vars);
+      // a newer text waits in the field: the line says which value this save was
+      const value = s.state === 'saved' && s.newer && typeof s.value === 'string' && s.value.trim() ? shortPath(s.value.trim()) : '';
       line.innerHTML = s.state === 'saving' ? spin(say('saving'))
-        : s.state === 'saved' ? icon('check') + `<span>${esc(say('saved'))}</span>`
+        : s.state === 'saved' ? icon('check') + `<span>${esc(value ? say('savedValue', { value }) : say('saved'))}</span>`
         : icon('alert') + `<span>${esc(say('failed'))}${s.err ? ` <span class="st-save-why">${esc(s.err)}</span>` : ''}</span>
            <button class="btn btn-sm">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
       const again = line.querySelector('button');

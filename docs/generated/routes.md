@@ -67,7 +67,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/do-all/start` | doAll | `pipeline.start` |
 | `/api/edit` | route | `core.setEdit` |
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
-| `/api/fetch-link` | direct | `core.knownLink`, `directdl.download`, `core.noteDownload` |
+| `/api/fetch-link` | direct | `core.knownLink`, `directdl.download`, `core.scTokenUse` |
 | `/api/find` | route | `core.findTrack` |
 | `/api/find-all` | route | `core.findAll` |
 | `/api/found` | route | `core.setFound` |
@@ -130,15 +130,15 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 
 | Path | Calls |
 | --- | --- |
-| `/api/sc/add` | `sc.token`, `sc.captcha`, `core.scCaptchaError` |
+| `/api/sc/add` | `core.scTokenUse`, `sc.token`, `sc.captcha` |
 | `/api/sc/bounds` | `sc.setBounds` |
 | `/api/sc/hide` | `sc.hide` |
 | `/api/sc/keys` | `sc.setKeys` |
-| `/api/sc/like` | `sc.token`, `sc.captcha`, `core.scCaptchaError` |
-| `/api/sc/likes` | `sc.token`, `core.scLikesCheck` |
+| `/api/sc/like` | `core.scTokenUse`, `sc.token`, `sc.captcha` |
+| `/api/sc/likes` | `sc.token`, `core.scTokenUse`, `core.scLikesCheck` |
 | `/api/sc/nav` | `sc.back`, `sc.navigate`, `core.activeLib` |
 | `/api/sc/player` | `sc.player` |
-| `/api/sc/remove` | `sc.token`, `sc.captcha`, `core.scCaptchaError` |
+| `/api/sc/remove` | `core.scTokenUse`, `sc.token`, `sc.captcha` |
 | `/api/sc/show` | `sc.show` |
 | `/api/sc/signout` | `sc.signOut` |
 | `/api/sc/status` | `sc.token`, `core.scSession`, `core.scCanWrite` |

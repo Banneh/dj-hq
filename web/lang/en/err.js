@@ -54,6 +54,9 @@ I18N.add('en', 'err', {
   dl_timeout: 'took too long and was given up',
   bandcamp_failed: 'Bandcamp could not be searched: {error}',
   sc_sign_in_first: 'sign in to SoundCloud on the Discover page first',
+  sc_cookies_unreadable: 'couldn’t read the SoundCloud session on this computer ({error})',
+  sc_renew_timeout: 'SoundCloud didn’t renew the session in time. Try again in a moment',
+  sc_renew_failed: 'couldn’t open SoundCloud to renew the session ({error})',
   playlist_not_fetched: 'refresh the playlist first',
   not_a_track: 'that is not a SoundCloud track',
   sc_partial_playlist: {

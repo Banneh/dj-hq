@@ -10,7 +10,9 @@
  * SoundCloud's GraphQL (TrackBuyModuleByPermalink); scripts/fixtures/sc-graph-buy-module.json is an
  * answer of the shape SoundCloud gives (its link without a scheme), handed in through a stand-in fetch.
  * The account part answers SoundCloud's `me` through a stand-in transport (made-up tokens, never a real
- * session) and runs the real server against web/pages/discover.js in a node vm with a fake DOM. */
+ * session), runs the token provider (src/sctoken.ts) over a stand-in cookie store and a fake clock, and runs
+ * the real server, with that provider behind its view, against web/pages/discover.js in a node vm with a
+ * fake DOM. */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -216,11 +218,11 @@ const freshToken = () => "made-up-token-" + (++tokenN);   // scMe caches per tok
 async function sessionOf(answer) {
   core.STATE.client_id = core.STATE.client_id || "made-up-client";   // nothing is scraped
   core.setScTransport(answer);
-  try { return await core.scSession(freshToken()); } finally { core.setScTransport(null); }
+  try { return await core.scSession({ state: "token", token: freshToken() }); } finally { core.setScTransport(null); }
 }
 
-test("scSession: a user read is signed in; no token or a 401 is signed out", async () => {
-  assert.deepStrictEqual(await core.scSession(null), { session: "out" });
+test("scSession: a user read is signed in; no session for sure or a 401 is signed out", async () => {
+  assert.deepStrictEqual(await core.scSession({ state: "none" }), { session: "out" });
   const r = await sessionOf(meAnswer(200, ME));
   assert.strictEqual(r.session, "in");
   assert.strictEqual(r.me.id, 7);
@@ -241,6 +243,114 @@ test("scSession: a user that could not be read is unavailable, never signed out"
     const r = await sessionOf(answer);
     assert.deepStrictEqual(r, { session: "unavailable", code }, JSON.stringify(r));
   }
+});
+
+test("scSession: a session the provider could not read is unavailable, never signed out", async () => {
+  for (const code of ["sc_cookies_unreadable", "sc_renew_timeout", "sc_renew_failed"])
+    assert.deepStrictEqual(await core.scSession({ state: "unavailable", code, error: "x" }), { session: "unavailable", code });
+});
+
+// ---------- the token provider (src/sctoken.ts) with a stand-in cookie store and a fake clock ----------
+const { scTokens } = require("../dist/sctoken");
+/** a JWT-shaped made-up token that expires at `exp` (unix seconds) */
+const jwt = (exp) => "made-up." + Buffer.from(JSON.stringify({ exp })).toString("base64url") + ".sig";
+const T0 = 1800000000000;   // the fake clock's start (ms)
+/** a stand-in cookie store: `cookies` by name, `fail` makes every read throw; `tick(ms)` runs on each wait;
+ *  `renewWith` stands in for loading the page (counted). Nothing here can reach a real session. */
+function jar(cookies = {}) {
+  const j = { cookies, fail: null, reads: 0, renews: 0, clock: T0, tick: null, renewWith: null };
+  j.deps = {
+    cookies: async (name) => { j.reads++; if (j.fail) throw j.fail; return [...(j.cookies[name] || [])]; },
+    renew: () => { j.renews++; return j.renewWith ? j.renewWith() : undefined; },
+    now: () => j.clock,
+    sleep: async (ms) => { j.clock += ms; if (j.tick) j.tick(j.clock - T0); },
+  };
+  return j;
+}
+const snapshot = (j) => JSON.stringify(j.cookies);
+
+test("token provider: a cookie store that cannot be read is unavailable, not no session", async () => {
+  const j = jar({ oauth_token: ["made-up-live"], oauth_refresh_token: ["made-up-refresh"] });
+  const before = snapshot(j);
+  j.fail = new Error("cookie store is locked");
+  const r = await scTokens(j.deps).token();
+  assert.deepStrictEqual(r, { state: "unavailable", code: "sc_cookies_unreadable", error: "cookie store is locked" }, JSON.stringify(r));
+  assert.strictEqual(j.renews, 0, "no renewal on a store that cannot be read");
+  assert.strictEqual(snapshot(j), before, "the cookies were changed");
+  // also with no cookies behind it: what the store holds is unknown
+  const k = jar({}); k.fail = new Error("IO error");
+  const rk = await scTokens(k.deps).token();
+  assert.deepStrictEqual([rk && rk.state, rk && rk.code], ["unavailable", "sc_cookies_unreadable"], JSON.stringify(rk));
+});
+
+test("token provider: a refresh cookie but no access token within the limit is unavailable, and recovers", async () => {
+  const j = jar({ oauth_refresh_token: ["made-up-refresh"] });
+  const p = scTokens(j.deps);
+  const r = await p.token();
+  assert.deepStrictEqual(r, { state: "unavailable", code: "sc_renew_timeout" }, JSON.stringify(r));
+  assert.strictEqual(j.renews, 1);
+  assert.ok(j.clock - T0 >= 20000, "gave up before the limit: " + (j.clock - T0));
+  assert.deepStrictEqual(j.cookies, { oauth_refresh_token: ["made-up-refresh"] }, "the cookies were changed");
+  // within the minute after: no second wait, still unavailable (read again from the cookies)
+  const r2 = await p.token();
+  assert.deepStrictEqual([r2 && r2.state, r2 && r2.code, j.renews], ["unavailable", "sc_renew_timeout", 1], JSON.stringify(r2));
+  // the connection is back and the page renewed it: the session is there
+  const fresh = jwt(Math.floor(j.clock / 1000) + 86400);
+  j.cookies.oauth_token = [fresh];
+  assert.deepStrictEqual(await p.token(), { state: "token", token: fresh });
+  // an expired access token with the refresh cookie, and the renewal brings nothing: unavailable as well
+  const k = jar({ oauth_token: [jwt(Math.floor(T0 / 1000) - 3600)], oauth_refresh_token: ["made-up-refresh"] });
+  const rk = await scTokens(k.deps).token();
+  assert.deepStrictEqual([rk && rk.state, rk && rk.code], ["unavailable", "sc_renew_timeout"], JSON.stringify(rk));
+});
+
+test("token provider: a renewal that fails is unavailable with its reason", async () => {
+  // the page cannot be made at all
+  const j = jar({ oauth_refresh_token: ["made-up-refresh"] });
+  j.renewWith = () => { throw new Error("view could not be created"); };
+  const r = await scTokens(j.deps).token();
+  assert.deepStrictEqual(r, { state: "unavailable", code: "sc_renew_failed", error: "view could not be created" }, JSON.stringify(r));
+  // the page fails to load (offline)
+  const k = jar({ oauth_refresh_token: ["made-up-refresh"] });
+  k.renewWith = () => Promise.reject(new Error("ERR_INTERNET_DISCONNECTED (-106) loading 'https://soundcloud.com/discover'"));
+  const rk = await scTokens(k.deps).token();
+  assert.deepStrictEqual([rk && rk.state, rk && rk.code], ["unavailable", "sc_renew_failed"], JSON.stringify(rk));
+  assert.ok(/ERR_INTERNET_DISCONNECTED/.test(rk.error), rk.error);
+  assert.deepStrictEqual(k.cookies, { oauth_refresh_token: ["made-up-refresh"] }, "the cookies were changed");
+  // the store fails while the renewal waits: the reading after it says so
+  const m = jar({ oauth_refresh_token: ["made-up-refresh"] });
+  m.tick = (ms) => { if (ms >= 1000) m.fail = new Error("store gone"); };
+  const rm = await scTokens(m.deps).token();
+  assert.deepStrictEqual([rm && rm.state, rm && rm.code], ["unavailable", "sc_cookies_unreadable"], JSON.stringify(rm));
+});
+
+test("token provider: no session or refresh cookie at all is no session, at once", async () => {
+  const j = jar({});
+  assert.deepStrictEqual(await scTokens(j.deps).token(), { state: "none" });
+  assert.deepStrictEqual([j.renews, j.clock], [0, T0], "no renewal, no wait");
+  // empty values count as none; a renewal that ends with nothing left (the page dropped the session) is none too
+  assert.deepStrictEqual(await scTokens(jar({ oauth_token: [""], oauth_refresh_token: [""] }).deps).token(), { state: "none" });
+  const k = jar({ oauth_refresh_token: ["made-up-refresh"] });
+  k.tick = (ms) => { if (ms >= 2000) k.cookies = {}; };
+  assert.deepStrictEqual(await scTokens(k.deps).token(), { state: "none" });
+});
+
+test("token provider: a token present is used; an expiring one is renewed by the page", async () => {
+  const plain = jar({ oauth_token: ["made-up-plain-token"] });
+  assert.deepStrictEqual(await scTokens(plain.deps).token(), { state: "token", token: "made-up-plain-token" });
+  const live = jwt(Math.floor(T0 / 1000) + 7200), older = jwt(Math.floor(T0 / 1000) + 600);
+  const two = jar({ oauth_token: [older, live] });
+  assert.deepStrictEqual(await scTokens(two.deps).token(), { state: "token", token: live }, "the one that lives longest");
+  assert.strictEqual(two.renews, 0);
+  // expired, with a refresh cookie: the page brings a new one after 3 s
+  const j = jar({ oauth_token: [jwt(Math.floor(T0 / 1000) - 10)], oauth_refresh_token: ["made-up-refresh"] });
+  const renewed = jwt(Math.floor(T0 / 1000) + 86400);
+  j.tick = (ms) => { if (ms >= 3000) j.cookies.oauth_token = [renewed]; };
+  const p = scTokens(j.deps);
+  const [a, b] = await Promise.all([p.token(), p.token()]);
+  assert.deepStrictEqual([a, b], [{ state: "token", token: renewed }, { state: "token", token: renewed }]);
+  assert.strictEqual(j.renews, 1, "one renewal at a time");
+  assert.ok(j.clock - T0 < 20000);
 });
 
 // ---------- the same across the server and the page: POST /api/sc/status from the real route (scRoute) with a
@@ -286,11 +396,16 @@ async function now(name, fn) {
 async function accountAcrossServer() {
   const { startServer } = require("../dist/server");
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-sc-"));
-  let me = meAnswer(200, ME), token = "made-up-session-token", signedOut = 0;
+  // the view's token is the real provider (src/sctoken.ts) over a stand-in cookie store and a fake clock;
+  // its Sign out clears that stand-in store, as the real one clears the session partition
+  let me = meAnswer(200, ME), signedOut = 0;
+  const J = jar({ oauth_token: ["made-up-session-token"] });
+  let provider = scTokens(J.deps);
+  const setToken = (t) => { J.cookies = { ...J.cookies, oauth_token: [t] }; };
   const view = {
     show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, navigate() {}, back() {}, player: async () => ({ ok: false }),
     nowPlaying: async () => null, starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
-    token: async () => token, signOut: async () => { signedOut++; },
+    token: () => provider.token(), signOut: async () => { signedOut++; J.cookies = {}; },
     api: (...a) => me(...a),
   };
   const server = await startServer({ dataDir: data, port: 0, sc: view });
@@ -302,7 +417,7 @@ async function accountAcrossServer() {
       const ok = await status();
       assert.strictEqual(ok.session, "in"); assert.strictEqual(ok.signed_in, true); assert.strictEqual(ok.me.id, 7);
       // another session token (not cached yet), and the read of its user fails on the network
-      token = "made-up-session-token-2";
+      setToken("made-up-session-token-2");
       me = async () => ({ status: 0, body: "net::ERR_NETWORK_CHANGED" });
       const s = await status();
       assert.deepStrictEqual([s.available, s.session, s.signed_in, s.me, s.session_error], [true, "unavailable", null, null, "sc_page_failed"], JSON.stringify(s));
@@ -310,7 +425,7 @@ async function accountAcrossServer() {
     await now("the Discover page: Check account status on an unavailable session leaves it unknown, with no Signed out", async () => {
       const P = discoverPage(port);
       const said = P.run(`t('discover.toast.signedOut')`);
-      token = "made-up-session-token-page";   // a session whose user is not cached, and `me` fails on the network
+      setToken("made-up-session-token-page");   // a session whose user is not cached, and `me` fails on the network
       me = async () => ({ status: 0, body: "net::ERR_NETWORK_CHANGED" });
       // signed in as DJ You; a sign-out answered nothing clear, so the page looks at the session
       P.run(`SC = { available: true, signed_in: true, me: { id: 7, username: 'DJ You' }, can: null, now: null, url: '', captcha: false };`);
@@ -319,14 +434,82 @@ async function accountAcrossServer() {
       assert.deepStrictEqual(JSON.parse(r), { out: "unconfirmed", who: "7", signedIn: true, gen: 0 }, r);
       assert.ok(!P.toasts.includes(said), "the page said it signed out: " + JSON.stringify(P.toasts));
       // SoundCloud now refuses the token (401): that is a sign-out, and the page says so
-      token = "made-up-session-token-3";
+      setToken("made-up-session-token-3");
       me = meAnswer(401, "");
       await P.run(`scCheckSession()`);
       const r2 = P.run(`JSON.stringify({ out: SC_OUT, who: scWho(), signedIn: SC.signed_in })`);
       assert.deepStrictEqual(JSON.parse(r2), { out: null, who: "", signedIn: false }, r2);
       assert.ok(P.toasts.includes(said), "no Signed out after a refused token: " + JSON.stringify(P.toasts));
     });
+    // the two cases of the review, through the real provider, the route and the page: a cookie store that cannot
+    // be read, and a refresh cookie with no access token within the limit. Neither is a sign-out.
+    const signedInPage = () => {
+      const P = discoverPage(port);
+      P.said = P.run(`t('discover.toast.signedOut')`);
+      P.run(`SC = { available: true, signed_in: true, me: { id: 7, username: 'DJ You' }, can: null, now: null, url: '', captcha: false };`);
+      P.state = () => JSON.parse(P.run(`JSON.stringify({ out: SC_OUT, who: scWho(), signedIn: SC.signed_in })`));
+      return P;
+    };
+    await now("provider to page: a cookie store that cannot be read leaves the session unknown, no Signed out", async () => {
+      J.cookies = { oauth_token: ["made-up-session-token-4"], oauth_refresh_token: ["made-up-refresh"] };
+      const before = JSON.stringify(J.cookies);
+      provider = scTokens(J.deps);
+      me = meAnswer(200, ME);
+      J.fail = new Error("cookie store is locked");
+      try {
+        // the page first (what the DJ sees), then the route's own answer
+        const P = signedInPage();
+        await P.run(`scCheckSession()`);
+        assert.ok(!P.toasts.includes(P.said), "the page said it signed out: " + JSON.stringify(P.toasts));
+        assert.deepStrictEqual(P.state(), { out: "unconfirmed", who: "7", signedIn: true });
+        const s = await status();
+        assert.deepStrictEqual([s.available, s.session, s.signed_in, s.me, s.session_error], [true, "unavailable", null, null, "sc_cookies_unreadable"], JSON.stringify(s));
+      } finally { J.fail = null; }
+      assert.strictEqual(JSON.stringify(J.cookies), before, "the cookies were changed");
+    });
+    await now("provider to page: a refresh cookie with no access token within the limit leaves the session unknown, no Signed out", async () => {
+      J.cookies = { oauth_refresh_token: ["made-up-refresh"] };
+      provider = scTokens(J.deps);
+      const t0 = J.clock, renews = J.renews;
+      const P = signedInPage();
+      await P.run(`scCheckSession()`);
+      assert.ok(J.clock - t0 >= 20000 && J.renews === renews + 1, "the provider did not wait for the renewal");
+      assert.ok(!P.toasts.includes(P.said), "the page said it signed out: " + JSON.stringify(P.toasts));
+      assert.deepStrictEqual(P.state(), { out: "unconfirmed", who: "7", signedIn: true });
+      // the route within the minute after: no second wait, the same answer
+      const s = await status();
+      assert.deepStrictEqual([s.available, s.session, s.signed_in, s.me, s.session_error], [true, "unavailable", null, null, "sc_renew_timeout"], JSON.stringify(s));
+      assert.strictEqual(J.renews, renews + 1);
+      assert.deepStrictEqual(J.cookies, { oauth_refresh_token: ["made-up-refresh"] }, "the cookies were changed");
+      // the connection is back and the page renewed the session: Check account status finds it still signed in
+      J.cookies = { ...J.cookies, oauth_token: ["made-up-session-token-5"] };
+      await P.run(`scCheckSession()`);
+      assert.deepStrictEqual(P.state(), { out: "still", who: "7", signedIn: true });
+      assert.ok(!P.toasts.includes(P.said));
+    });
+    await now("provider to page: no session cookies at all is a confirmed sign-out", async () => {
+      J.cookies = {};
+      provider = scTokens(J.deps);
+      const s = await status();
+      assert.deepStrictEqual([s.session, s.signed_in, s.me], ["out", false, null], JSON.stringify(s));
+      const P = signedInPage();
+      await P.run(`scCheckSession()`);
+      assert.deepStrictEqual(P.state(), { out: null, who: "", signedIn: false });
+      assert.ok(P.toasts.includes(P.said), "no Signed out with no session: " + JSON.stringify(P.toasts));
+    });
     await now("the stand-in view was never signed out by the checks", async () => assert.strictEqual(signedOut, 0));
+    await now("provider to page: a successful Sign out is confirmed, and the status after it says signed out", async () => {
+      J.cookies = { oauth_token: ["made-up-session-token-6"], oauth_refresh_token: ["made-up-refresh"] };
+      provider = scTokens(J.deps);
+      me = meAnswer(200, ME);
+      const P = signedInPage();
+      await P.run(`scSignOut(true)`);
+      assert.strictEqual(signedOut, 1);
+      assert.deepStrictEqual(P.state(), { out: null, who: "", signedIn: false });
+      assert.ok(P.toasts.includes(P.said), "no Signed out after Sign out: " + JSON.stringify(P.toasts));
+      const s = await status();
+      assert.deepStrictEqual([s.session, s.signed_in], ["out", false], JSON.stringify(s));
+    });
   } finally {
     server.close();
     core.setScTransport(null);

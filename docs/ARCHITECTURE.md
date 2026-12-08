@@ -41,7 +41,7 @@ flowchart LR
 | Piece | Where | What it does |
 | --- | --- | --- |
 | Electron entry | `src/main.ts` | data folder (`DJHQ_DATA_DIR`, else packaged `userData`, else the repo root); single-instance lock (packaged); the extension host (`addons.init`) before the server; `startServer` with the Electron-only capabilities (pickers, save dialog, reveal, trash, the Discover view, the updater); then the window on `http://127.0.0.1:<port>/`. Quit: `sync.flush` in `before-quit`, `core.shutdown` in `will-quit`. |
-| Discover view | `src/main.ts` `scEnsure` | a sandboxed `WebContentsView` on soundcloud.com (`SC_PARTITION` in `src/partitions.ts`), driven by injected JS (`scEval`): player bar, now playing, api-v2 calls inside the signed-in page (`core.ScTransport`), key forwarding (`SC_KEYS_JS`), the release-card reader (`SC_CARD_JS`, `scCardWatch`). |
+| Discover view | `src/main.ts` `scEnsure` | a sandboxed `WebContentsView` on soundcloud.com (`SC_PARTITION` in `src/partitions.ts`), driven by injected JS (`scEval`): player bar, now playing, api-v2 calls inside the signed-in page (`core.ScTransport`), key forwarding (`SC_KEYS_JS`), the release-card reader (`SC_CARD_JS`, `scCardWatch`); the session token `scSessionToken` (`scTokens` in `src/sctoken.ts`, the cookie store and the page renewal wired in). |
 | HTTP server | `src/server.ts` `startServer` | inits `core`, `syncmusic`, `watch`, `rekordbox`, `pipeline`, `sync`; serves `web/` and the JSON API. Only its own `Host`; a POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
 | Headless | `node dist/server.js` (`npm run headless`) | the same server without Electron, port `DJHQ_PORT` or 8765: pickers, reveal, save, Discover and updater answer `{unsupported: true}`; no extension is loaded. Every integration test uses it. |
 | Renderer | `web/index.html` → `web/app.js` `boot` | plain JS globals, inline `onclick`. `boot`: prefs → i18n → `/api/app` → shortcuts → extension UI → `/api/state` → `render()` → pollers (sync, inbox, Discover, Do everything, updates, playlist refresh). |
@@ -88,6 +88,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `shortcuts.ts` | stored shortcut format v2 (`Mod` = Cmd on mac, Ctrl elsewhere) | `migrateKeys`, `neutralCombo` |
 | `updater.ts`, `updatefeed.ts` | auto-update; which feeds a check asks, in order (testable without Electron) | `createUpdater`, `checkFeeds` |
 | `partitions.ts`, `uid.ts` | session partition names; uids for roots, libraries, machines | `SC_PARTITION`, `newUid` |
+| `sctoken.ts` | the SoundCloud session token from the Discover view's cookies, renewed through the page: a token, no session, or unavailable with a reason (testable without Electron) | `scTokens`, `ScToken` |
 | `access.ts` | access key card: key, signed and encrypted build store, verification | `store`, `verifyIndex`, `openBuild` |
 | `addons.ts` | extension loader and registry, the host API, hooks (§5) | `init`, `route`, `HOST_API` |
 | `sync*.ts`, `cloudroots.ts` | sync between computers through a cloud folder | [arch/sync/core.md](arch/sync/core.md) |
@@ -228,6 +229,7 @@ The app can load one signed extension module; the app's side names nothing about
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |
+| Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |

@@ -14,6 +14,7 @@ import { net } from "electron";
 import * as dlstop from "./dlstop";
 import * as directdl from "./directdl";
 import { SC_PARTITION } from "./partitions";
+import { scTokens } from "./sctoken";
 import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
 import { createUpdater } from "./updater";
@@ -141,53 +142,14 @@ async function scTokenDomain(): Promise<void> {
 
 let scShown = false;
 
-/** A token's expiry (unix seconds) from its JWT; 0 when it is not one. */
-function scTokenExp(v: string): number {
-  try { return Number(JSON.parse(Buffer.from(v.split(".")[1], "base64url").toString("utf8")).exp) || 0; } catch { return 0; }
-}
-/** The session's token as the cookie holds it: the one that lives longest when there are several. */
-async function scCookieToken(): Promise<string | null> {
-  const cookies = await session.fromPartition(SC_PARTITION).cookies.get({ name: "oauth_token", domain: "soundcloud.com" }).catch(() => []);
-  const live = cookies.filter((c) => c.value).map((c) => c.value);
-  if (!live.length) return null;
-  return live.sort((a, b) => scTokenExp(b) - scTokenExp(a))[0];
-}
-/** Whether the session can still be renewed: SoundCloud's lasting sign-in is the refresh token
- *  (half a year); the page trades it for a new oauth_token when it loads. */
-async function scCanRenew(): Promise<boolean> {
-  const c = await session.fromPartition(SC_PARTITION).cookies.get({ name: "oauth_refresh_token", domain: "soundcloud.com" }).catch(() => []);
-  return c.some((x) => !!x.value);
-}
-/** SoundCloud's token lives a day, its cookie a year, and SoundCloud may drop the cookie
- *  altogether, keeping only the refresh token: after a day without a soundcloud.com page there
- *  is a dead token or none, and every call answers 401 or is never made (shown as signed out on
- *  Settings, Likes, everywhere) until a page has loaded and renewed it. So an expired or missing
- *  token (with a refresh token left) makes the hidden view load a page (only when it has none: a
- *  page it already shows is left alone, it may be playing) and waits for the new one. One wait at
- *  a time; a wait that got nothing is not repeated for a minute. */
-const SC_RENEW_MS = 20000;
-let scRenewing: Promise<string | null> | null = null;
-let scRenewFailedAt = 0;
-async function scFreshToken(): Promise<string | null> {
-  const tok = await scCookieToken();
-  if (tok) { const exp = scTokenExp(tok); if (!exp || exp > Date.now() / 1000 + 60) return tok; }
-  else if (!(await scCanRenew())) return null;   // signed out: nothing to renew
-  if (Date.now() - scRenewFailedAt < 60000) return tok;
-  return scRenewing ||= (async () => {
-    try {
-      const wc = scEnsure().webContents;
-      if (!wc.getURL()) wc.loadURL(SC_HOME);
-      const until = Date.now() + SC_RENEW_MS;
-      while (Date.now() < until) {
-        await new Promise((r) => setTimeout(r, 500));
-        const t = await scCookieToken();
-        if (t && scTokenExp(t) > Date.now() / 1000 + 60) return t;
-      }
-      scRenewFailedAt = Date.now();
-      return await scCookieToken();   // none left (the page dropped a dead one): signed out
-    } finally { scRenewing = null; }
-  })();
-}
+/** The session's token for SoundCloud calls (src/sctoken.ts): a token, no session, or unavailable with a
+ *  reason. A renewal loads a soundcloud.com page in the hidden view (only when it has none: a page it
+ *  already shows is left alone, it may be playing). A cookie store that cannot be read, or a renewal
+ *  that brought nothing, is said as such and never as no session; no cookie is cleared for it. */
+const scSessionToken = scTokens({
+  cookies: async (name) => (await session.fromPartition(SC_PARTITION).cookies.get({ name, domain: "soundcloud.com" })).map((c) => c.value),
+  renew: () => { const wc = scEnsure().webContents; if (!wc.getURL()) return wc.loadURL(SC_HOME); },
+});
 
 function scEnsure(): WebContentsView {
   if (scView) return scView;
@@ -588,7 +550,7 @@ const sc: ScView = {
   },
   starting() { return scStart; },
   captcha: scCaptcha,
-  token: scFreshToken,
+  token: scSessionToken.token,
   async api(method, url, headers, body) {
     const wc = scEnsure().webContents;
     if (SC_CAPTCHA_URL.test(wc.getURL())) throw core.scCaptchaError();   // on the check itself: don't navigate away from it

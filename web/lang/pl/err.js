@@ -52,6 +52,9 @@ I18N.add('pl', 'err', {
   dl_timeout: 'trwało za długo i zostało przerwane',
   bandcamp_failed: 'Nie udało się przeszukać Bandcamp: {error}',
   sc_sign_in_first: 'najpierw zaloguj się na SoundCloud na stronie Discover',
+  sc_cookies_unreadable: 'nie udało się odczytać sesji SoundCloud na tym komputerze ({error})',
+  sc_renew_timeout: 'SoundCloud nie odnowił sesji na czas. Spróbuj ponownie za chwilę',
+  sc_renew_failed: 'nie udało się otworzyć SoundCloud, aby odnowić sesję ({error})',
   playlist_not_fetched: 'najpierw odśwież playlistę',
   not_a_track: 'to nie jest utwór z SoundCloud',
   sc_partial_playlist: {

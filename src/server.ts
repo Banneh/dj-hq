@@ -21,6 +21,7 @@ import * as addons from "./addons";
 import * as sync from "./sync";
 import * as syncmusic from "./syncmusic";
 import * as syncfiles from "./syncfiles";
+import type { ScToken } from "./sctoken";
 
 export interface ServerOpts {
   dataDir: string;
@@ -118,8 +119,9 @@ export interface ScView {
   captcha(): Promise<boolean>;
   /** the page the view is on ("" before the first load) */
   url(): string;
-  /** the session's oauth_token cookie, null when nobody is signed in */
-  token(): Promise<string | null>;
+  /** the session's token (src/sctoken.ts): `token`, `none` only when nobody is signed in for sure, or
+   *  `unavailable` with a code when the session could not be read (that is never a sign-out) */
+  token(): Promise<ScToken>;
   /** forget the SoundCloud session (cookies + storage) */
   signOut(): Promise<void>;
   /** run an api-v2 request inside the SoundCloud page (see core.ScTransport) */
@@ -207,10 +209,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       }
       case "signout": await sc.signOut(); return { ok: true };
       case "status": {
-        // signed in, out (no token, or SoundCloud refused it), or unavailable: a token whose user could not be read
-        // (offline, an error) says nothing about the session, so signed_in is null then, never false
-        const token = await sc.token();
-        const who = await core.scSession(token);
+        // signed in, out (no session for sure, or SoundCloud refused the token), or unavailable: a session that
+        // could not be read (the cookie store, a renewal) or a token whose user could not be (offline, an error)
+        // says nothing about the session, so signed_in is null then, never false
+        const tok = await sc.token();
+        const who = await core.scSession(tok);
+        const token = tok && tok.state === "token" ? tok.token : null;
         const me: core.ScUser | null = who.session === "in" ? who.me : null;
         let can: core.ScCan | null = null;
         if (token && me) { try { can = await core.scCanWrite(token); } catch (e: any) { const it = core.errItem("", e); can = { ok: false, why: it.text, why_code: it.code, why_vars: it.vars, likes: false }; } }
@@ -235,22 +239,21 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       }
       case "add": case "remove":
         return enqueue(async () => {   // the token is read right before the write, so a sign-out in the view is respected
-          const token = await sc.token();
-          if (!token) throw core.appError("sc_sign_in_first", "sign in to SoundCloud on the Discover page first");
+          const token = core.scTokenUse(await sc.token());
           if (await sc.captcha()) throw core.scCaptchaError();
           const like = action === "add" && ("like" in data ? !!data.like : !!core.getSettings().like_on_add);
           return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like);
         });
       case "like":   // {url, on}
         return enqueue(async () => {
-          const token = await sc.token();
-          if (!token) throw core.appError("sc_sign_in_first", "sign in to SoundCloud on the Discover page first");
+          const token = core.scTokenUse(await sc.token());
           if (await sc.captcha()) throw core.scCaptchaError();
           return core.scSetLiked(token, String(data.url || ""), !!data.on);
         });
       case "likes": {   // {force?}: the Your Likes page (not a view)
-        const token = await sc.token();
-        if (!token) return { signed_in: false };
+        const tok = await sc.token();
+        if (tok.state === "none") return { signed_in: false };
+        const token = core.scTokenUse(tok);   // a session that could not be read is an error, not a sign-out
         return enqueue(() => core.scLikesCheck(token, !!data.force));
       }
       default: throw core.appError("bad_request", "unknown SoundCloud action");
@@ -561,7 +564,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (!known) return { unsupported: true };
             // a direct file (Drive, Dropbox, an audio file, SoundCloud's own download button)
             if (known.link.direct) {
-              const r = await directdl.download(known.id, url, async () => opts.sc ? opts.sc.token() : null);
+              const r = await directdl.download(known.id, url, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);
               core.noteDownload(known.id, url, r);
               return r;
             }

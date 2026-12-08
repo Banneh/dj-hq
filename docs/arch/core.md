@@ -35,8 +35,9 @@ root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, su
 rescan), `addRoot`, `moveTargets`, `moveDest`.
 
 **soundcloud / account / likes** — `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
-`withClientId`; Discover (`scMe`, `scSession` (signed in, out, or `unavailable` when a token's user could not be
-read: no sign-out is read into that), `scNow`, `scCanWrite`, `scSetInPlaylist`, `ScTransport` via
+`withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
+only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
+is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scCanWrite`, `scSetInPlaylist`, `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).

@@ -1317,7 +1317,7 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/inbox/hide` | `{file, zip?, hidden}` | Don't show (`hidden: true`) or Show again (`hidden: false`) for an unmatched download; a hidden one is listed in the inbox's `hidden` instead of `unmatched`, and the app forgets it once the file leaves the downloads folder |
 | `POST /api/export-xml` | | write `rekordbox.xml` (returns path and counts) |
 | `POST /api/reveal` · `/api/pick-folder` | `{path}` · | Electron only |
-| `POST /api/sc/status` | | Discover: who is signed in (`signed_in: null` with `session: "unavailable"` when the account could not be read), what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view) (not a view; `available: false` headless) |
+| `POST /api/sc/status` | | Discover: who is signed in (`signed_in: null` with `session: "unavailable"` and the reason in `session_error` when the session or the account could not be read; `signed_in: false` only with no session at all or when SoundCloud refuses it), what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view) (not a view; `available: false` headless) |
 | `POST /api/sc/add` · `/api/sc/remove` | `{url, like?}` | add a track to / remove it from the playlist on SoundCloud, signed in on Discover (adds `sc_result`) |
 | `POST /api/sc/like` | `{url, on}` | like / unlike a track (adds `sc_like`) |
 | `POST /api/sc/likes` | `{force?}` | the signed-in account's likes checked against the collection (not a view) |

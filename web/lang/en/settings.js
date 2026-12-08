@@ -10,13 +10,16 @@ I18N.add('en', 'settings', {
     },
   },
   // a setting's own line while it is saved (stSave): next to the card it belongs to. A card with more
-  // than one line names the setting ({name}: the label the card shows for it)
+  // than one line names the setting ({name}: the label the card shows for it). When something newer was
+  // typed into the field while it saved, the line names the value that was saved ({value})
   status: {
     saving: 'Saving…',
     saved: 'Saved',
+    savedValue: 'Saved: {value}',
     failed: 'Could not save this setting. Try again.',
     savingNamed: 'Saving “{name}”…',
     savedNamed: 'Saved “{name}”',
+    savedValueNamed: 'Saved “{name}”: {value}',
     failedNamed: 'Could not save “{name}”. Try again.',
   },
 

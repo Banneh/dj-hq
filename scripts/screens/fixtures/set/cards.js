@@ -130,7 +130,7 @@ const states = [
   },
   // ---- SET-09n: a save settles only the text it was for. Folder A is saved (the answer held) while B is typed into
   // the field: A's answer keeps B in the field and as the draft. Then B is refused, C is typed, and Try again sends B
-  // once more (held): B's answer keeps C. The requests carry A, B and B
+  // once more (held): B's answer keeps C. The requests carry A, B and B, and the Saved line names B (C waits in the field)
   {
     id: "SET-09n", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
     async enter(win) {
@@ -176,7 +176,10 @@ const states = [
       return (await win.js(`const x = document.getElementById('st-inbox');
         if (x.value !== ${JSON.stringify(FOLDER("C"))} || ST_DRAFT['st-inbox'] !== ${JSON.stringify(FOLDER("C"))}) return 'the retried save took C: field ' + JSON.stringify(x.value) + ', draft ' + JSON.stringify(ST_DRAFT['st-inbox']);
         const c = document.querySelector('[data-shot]');
-        if (!c || !c.querySelector('.st-save-saved[data-key="settings:inbox_dir"]')) return 'the retried save has no Saved line';
+        const ok = c && c.querySelector('.st-save-saved[data-key="settings:inbox_dir"]');
+        if (!ok) return 'the retried save has no Saved line';
+        const said = ok.textContent.trim(), want = t('settings.status.savedValue', { value: shortPath(${JSON.stringify(FOLDER("B"))}) });
+        if (said !== want) return 'the Saved line does not name the value it saved: ' + JSON.stringify(said) + ', want ' + JSON.stringify(want);
         return true;`));
     },
     async leave(win) { await win.js(`ST_SAVES.clear(); for (const k of Object.keys(ST_DRAFT)) delete ST_DRAFT[k]; return true;`); await L.cardEnd(win); },

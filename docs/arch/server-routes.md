@@ -44,8 +44,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
 - **`/api/sc/<action>`** goes to `scRoute` (the Discover view); add, remove, like and likes queue themselves.
-  `status` names the session (`core.scSession`): `session: "unavailable"` with `signed_in: null` when a session exists
-  but its user could not be read (offline, an error); only a 401 from SoundCloud or no token is `signed_in: false`.
+  `sc.token()` answers the token provider's three states (`src/sctoken.ts`: `token`, `none`, `unavailable` with a code).
+  `status` names the session (`core.scSession`): `session: "unavailable"` with `signed_in: null` and the code in
+  `session_error` when the session could not be read (the cookie store failed, a renewal brought no token in time or
+  failed) or its user could not be (offline, an error); only `none` (no access or refresh token cookie at all) or a 401
+  from SoundCloud is `signed_in: false`. add, remove, like and the Free DL download take the token through
+  `core.scTokenUse` (`sc_sign_in_first` with no session, the provider's code otherwise); likes answers
+  `{signed_in: false}` only for `none`.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory

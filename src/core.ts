@@ -16,6 +16,7 @@ import { checkXmlFile } from "./rbxml";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
+import type { ScToken } from "./sctoken";
 import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
 
 const AUDIO_EXT = [".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a", ".ogg"];
@@ -1154,19 +1155,35 @@ export async function scMe(token: string): Promise<ScUser> {
   meCache.clear(); meCache.set(token, me);
   return me;
 }
-/** Whether a session token is signed in, and as whom, as far as SoundCloud has said so:
- *  "in" with the user; "out" with no token, or when SoundCloud refuses the token (401: the session is gone);
- *  "unavailable" when the user could not be read (offline, the page could not send the request, a refusal
- *  or status of another kind, an answer without a user). That is no sign-out: nothing is known about the
- *  session, and the page must not say it signed out (code: why the read failed). */
+/** Whether the session (the token provider's answer, src/sctoken.ts) is signed in, and as whom, as far as
+ *  it is known: "in" with the user; "out" only when the provider established that there is no session at
+ *  all, or when SoundCloud refuses the token (401: the session is gone); "unavailable" when the session
+ *  could not be read (the cookie store failed, a renewal brought no token in time or failed) or its user
+ *  could not be (offline, the page could not send the request, a refusal or status of another kind, an
+ *  answer without a user). That is no sign-out: nothing is known about the session, and the page must not
+ *  say it signed out (code: why the read failed). */
 export type ScSession = { session: "in"; me: ScUser } | { session: "out" } | { session: "unavailable"; code: string };
-export async function scSession(token: string | null): Promise<ScSession> {
-  if (!token) return { session: "out" };
+export async function scSession(t: ScToken): Promise<ScSession> {
+  if (!t || typeof t !== "object") return { session: "unavailable", code: "sc_offline" };   // no answer says nothing
+  if (t.state === "none") return { session: "out" };
+  if (t.state !== "token") return { session: "unavailable", code: String(t.code || "sc_offline") };
+  const token = t.token;
   try { return { session: "in", me: await scMe(token) }; }
   catch (e: any) {
     if (e && e.code === "sc_signed_out") return { session: "out" };
     return { session: "unavailable", code: String((e && e.code) || "sc_offline") };
   }
+}
+/** The token of a provider's answer for a signed-in call: with no session, "sign in first"; a session
+ *  that could not be read is said as that (its own code), never as signed out. */
+export function scTokenUse(t: ScToken): string {
+  if (t && t.state === "token") return t.token;
+  if (t && t.state === "none") throw appError("sc_sign_in_first", "sign in to SoundCloud on the Discover page first");
+  const code = (t && t.state === "unavailable" && t.code) || "sc_cookies_unreadable";
+  const error = (t && t.state === "unavailable" && t.error) || "";
+  throw appError(code, code === "sc_renew_timeout" ? "SoundCloud did not renew the session in time. Try again in a moment"
+    : code === "sc_renew_failed" ? "SoundCloud could not be opened to renew the session: " + error
+    : "The SoundCloud session on this computer could not be read: " + error, { error });
 }
 
 const resolveCache = new Map<string, any>();
