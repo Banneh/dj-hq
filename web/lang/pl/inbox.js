@@ -11,7 +11,7 @@ I18N.add('pl', 'inbox', {
   fromDlTip: 'Ten plik przyszedł z linku Free DL tego utworu, więc trafia do niego bez względu na nazwę',
   fromZip: 'z {zip}',
   fromZipTip: 'W archiwum zip w folderze Pobrane; utwór zostanie rozpakowany do kolekcji, a archiwum zostanie na miejscu',
-  replaces: 'Zastępuje {file} · stary plik trafi do kopii',
+  replaces: 'Zastępuje {file}. Poprzedni plik trafi do kopii zapasowej.',
   closeMatch: 'Bliskie dopasowanie · {diff}',
   closeMatchTip: 'Nazwa i długość podobne w {pct}%; długość w porównaniu z utworem na SoundCloud',
   nameDiffers: 'inna nazwa',

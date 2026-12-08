@@ -87,6 +87,7 @@ const PATHS = {
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronUp: '<path d="m18 15-6-6-6 6"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   swap: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
@@ -117,14 +118,63 @@ const tag = (text, kind, ico, title) =>
 /** a page subtitle made of facts: each one a span that wraps whole, so a line breaks between facts. The dot
  *  stays with the fact before it: a line that wraps starts with a word, never with the dot */
 const factsHtml = parts => parts.filter(Boolean).map((p, i, all) => `<span class="fact">${p}${i < all.length - 1 ? '&nbsp;·' : ''}</span>`).join(' ');
+/** where the file name starts in a path: after its last separator, \ or /, whichever system wrote it (for showing
+ *  it only: an operation keeps the original value) */
+const pathCut = s => Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1;
+/** a file name's extension ('.wav'), '' when it has none: no dot is made up, and a hidden name such as '.demo'
+ *  is a name, not an extension */
+const fileExt = base => { const m = /\.[a-z0-9]{1,5}$/i.exec(base); return m && m.index > 0 ? m[0] : ''; };
+/** A known file value with the room it needs, wherever a dialog names a file: line 1 the name with its
+ *  extension (the stem gives way, the extension stays), line 2 the folder it is in, dimmed (its middle
+ *  folders give way first: "D:\…\Set 02", "/Volumes/…/Set 02", "\\NAS\…\Set 02"; no folder, no line).
+ *  When either is cut, a text button shows the value whole under it (selectable, copyable, as it is);
+ *  fpFit hides the buttons of values that fit. No value: "Path unavailable" as plain text */
+function fullPathHtml(value) {
+  const s = String(value == null ? '' : value);
+  if (!s) return `<div class="fp fp-none">${esc(t('common.path.none'))}</div>`;
+  const cut = pathCut(s), base = s.slice(cut), dir = s.slice(0, cut).replace(/[\\/]+$/, '');
+  // the folder in three parts: the root (a drive, a share, a volume's parent), the middle, the folder it is in
+  const lead = (/^(\\\\[^\\/]+|[A-Za-z]:|[\\/]*[^\\/]+)/.exec(dir) || [''])[0], rest = dir.slice(lead.length);
+  const k = Math.max(rest.lastIndexOf('/'), rest.lastIndexOf('\\'));
+  const mid = k > 0 ? rest.slice(0, k) : '', last = k >= 0 ? rest.slice(k) : rest;
+  const dirHtml = dir ? `<div class="fp-dir" dir="ltr"><span class="fp-root"><bdi>${esc(lead)}</bdi></span>${
+    mid ? `<span class="fp-mid"><bdi>${esc(mid)}</bdi></span>` : ''}${last ? `<span class="fp-last"><bdi>${esc(last)}</bdi></span>` : ''}</div>` : '';
+  const which = dir ? 'path' : 'name';
+  return `<div class="fp" data-which="${which}">${fileNameHtml(base, { cls: 'fp-name' })}${dirHtml}
+    <button type="button" class="fp-tog" onclick="fpToggle(this)" aria-expanded="false" hidden>${esc(t('common.' + which + '.show'))}</button>
+    <div class="fp-full" dir="ltr" hidden><bdi>${esc(s)}</bdi></div></div>`;
+}
+/** Show / Collapse the whole value of one file (the focus stays on the button) */
+function fpToggle(b) {
+  const box = b.closest('.fp'), full = box && box.querySelector('.fp-full'); if (!full) return;
+  const open = b.getAttribute('aria-expanded') !== 'true', which = box.dataset.which;
+  full.hidden = !open; b.setAttribute('aria-expanded', String(open));
+  b.textContent = t('common.' + which + (open ? '.collapse' : '.show'));
+}
+/** after a layout change: a value's button shows only while its name or folder is cut (or it is open) */
+function fpFit(root) {
+  (root || document).querySelectorAll('.fp').forEach(box => {
+    const b = box.querySelector('.fp-tog'); if (!b) return;
+    // middle folders that do not fit go as a whole: "D:\…\Set 02" (measured again from the whole text each time)
+    const mid = box.querySelector('.fp-mid > bdi');
+    let gone = false;
+    if (mid) {
+      const p = mid.parentNode;
+      if (p.dataset.full) mid.textContent = p.dataset.full;
+      if (p.scrollWidth > p.clientWidth + 1) { p.dataset.full = mid.textContent; mid.textContent = mid.textContent[0] + '…'; gone = true; }
+    }
+    const cut = gone || [...box.querySelectorAll('.fn-stem, .fp-mid, .fp-last, .fp-root')].some(e => e.scrollWidth > e.clientWidth + 1);
+    b.hidden = !cut && b.getAttribute('aria-expanded') !== 'true';
+  });
+}
 /** A file name for a line that may be too short for it, in three elements: the folder (all up to the last
  *  slash), the stem and the extension. The css (.fn-line) lets them go in that order: the folder first and
  *  whole, then the stem takes the ellipsis; the extension stays ("Glasshou….wav").
  *  opts: title (the tooltip: the full path), click (an onclick attribute value; the name becomes a link),
  *  tail (html that stays right behind the name: the labels), cls (classes of the whole element) */
 function fileNameHtml(name, { title = '', click = '', tail = '', cls = '' } = {}) {
-  const s = String(name == null ? '' : name), cut = s.lastIndexOf('/') + 1;
-  const ext = (/\.[a-z0-9]{1,5}$/i.exec(s.slice(cut)) || [''])[0];
+  const s = String(name == null ? '' : name), cut = pathCut(s);
+  const ext = fileExt(s.slice(cut));
   // the folder and the name are two elements of one link: both carry the click and the tooltip
   const link = click ? ' link' : '', attrs = (click ? ` onclick="${esc(click)}"` : '') + (title ? ` title="${esc(title)}"` : '');
   return `<span class="fn-line${cls ? ' ' + cls : ''}">${cut ? `<span class="fn-dir${link}"${attrs}>${esc(s.slice(0, cut))}</span>` : ''}<span class="fn-keep"><span class="fn${link}"${attrs}><span class="fn-stem">${
@@ -403,12 +453,10 @@ function qClear() { QUEUE = QUEUE.filter(q => q.status === 'running'); qRender()
 function qToggle(anchor) {
   if (qPanel()) return closeMenu();
   closeMenu();
-  const m = document.createElement('div'); m.className = 'menu qpanel'; m._anchor = anchor;
+  const m = document.createElement('div'); m.className = 'menu qpanel'; m._anchor = anchor; m._loc = layerLoc(anchor);
   m.innerHTML = qPanelHtml();
   document.body.appendChild(m);
-  const r = anchor.getBoundingClientRect();
-  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - 8 - m.offsetWidth)) + 'px';
-  m.style.top = (r.bottom + 6) + 'px';
+  placeLayer(m, anchor, { align: 'right' });   // its own list scrolls; the head and the actions stay
   anchor.setAttribute('aria-expanded', 'true');
   MENU = m;
   coverNative(true);
@@ -836,85 +884,279 @@ async function refreshPlaylist({ manual = false } = {}) {
 }
 
 /* ---------- popover menu ----------
-   showMenu(anchorEl, [{ label, icon, onclick, danger, checked, disabled, hint }, '-', { label, header: true }]) */
+   showMenu(anchorEl, [{ label, icon, onclick, danger, checked, disabled, hint, detail, aria }, '-', { label, header: true }])
+   detail: plain-text lines under a bold label (each two lines at most until the item has the pointer or the
+   focus, then whole); aria: the item's full name for a screen reader.
+   Menus, popovers and the queue panel share one placement (placeLayer): inside the window with 8 px to
+   spare, 4 px from the control, below when everything fits, else on the side with more room, and one
+   scroll area with a strip at the edge that has more. A menu is driven by the keyboard as a menu (arrows,
+   Home / End, Tab out, Esc back to its button); a popover keeps the plain Tab order of what it holds. */
 let MENU = null;
+let MENU_FOCUS = '';   // 'first' | 'last': ↓ / ↑ on a menu button opens the next menu with that item focused
 /** pages with a native view over them (Discover) hide it while a menu or dialog is open */
 function coverNative(on) { const pg = PAGES[PAGE]; pg && pg.onCover && pg.onCover(on); }
-function closeMenu() {
+/** where an element is, so it can be found again after a redraw replaced it: its id, its onclick, its row */
+function layerLoc(el) {
+  if (!el || !el.getAttribute || !el.closest) return null;
+  const tr = el.closest('.tr'), rows = tr ? [...document.querySelectorAll('#page-body .tr')] : [];
+  return { id: el.id, click: el.getAttribute('onclick'), row: tr ? rows.indexOf(tr) : -1 };
+}
+/** the element itself while it is on the page; else the one a redraw put in its place (same id, same
+ *  onclick); else the button of the row now at its place in the list, or of the last row; null when none */
+function relocate(el, loc) {
+  if (el && el.isConnected) return el;
+  if (!loc) return null;
+  if (loc.id) { const x = document.getElementById(loc.id); if (x) return x; }
+  if (loc.click) { const x = [...document.querySelectorAll('[onclick]')].find(e => e.getAttribute('onclick') === loc.click); if (x) return x; }
+  if (loc.row >= 0) {
+    const rows = [...document.querySelectorAll('#page-body .tr')], tr = rows[Math.min(loc.row, rows.length - 1)];
+    if (tr) return tr.querySelector('.more') || tr.querySelector('button:not(:disabled)');
+  }
+  return null;
+}
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]';
+/** the focusable elements the Tab key goes through, inside the top dialog while one is open */
+function tabStops() {
+  const ov = topOverlay();
+  return [...(ov || document).querySelectorAll(FOCUSABLE)].filter(x => x.tabIndex >= 0 && x.getClientRects().length && !x.closest('.menu, [inert], [hidden]'));
+}
+/** Tab / Shift+Tab out of a menu: the control after (dir 1) or before (-1) its button */
+function focusFrom(el, dir) {
+  if (!el) return;
+  const all = tabStops(), i = all.indexOf(el);
+  const next = i < 0 ? null : all[i + dir];
+  (next || el).focus();
+}
+/** close the open menu or popover; focus: back to its button (also when the keyboard was in it) */
+function closeMenu(focus) {
   if (!MENU) return;
   const m = MENU; MENU = null;
   coverNative(false);
-  if (m._anchor) m._anchor.removeAttribute('aria-expanded');
+  const had = m.contains(document.activeElement);
+  if (m._anchor) m._anchor.setAttribute('aria-expanded', 'false');
   m.classList.remove('show');
   setTimeout(() => m.remove(), 120);
+  if ((focus === true || had) && !m._mouse) { const a = relocate(m._anchor, m._loc); if (a) a.focus(); }
 }
-function showMenu(anchor, items, opts = {}) {
-  if (MENU && MENU._anchor === anchor) return closeMenu();
-  closeMenu();
-  const m = document.createElement('div'); m.className = 'menu'; m._anchor = anchor;
-  m.innerHTML = items.map((it, i) => it === '-' ? '<div class="menu-sep"></div>'
-    : it.header ? `<div class="menu-label">${esc(it.label)}</div>`
-    // a checkable item (one with a `checked` key) carries a LED on the left, lit when chosen
-    : `<button class="menu-item${it.danger ? ' danger' : ''}${it.checked ? ' checked' : ''}" data-i="${i}"${it.disabled ? ' disabled' : ''}${it.hint ? ` title="${esc(it.hint)}"` : ''}>${
-        'checked' in it ? '<span class="led"></span>' : ''}${it.icon ? icon(it.icon) : 'checked' in it ? '' : '<span class="ic"></span>'}<span>${esc(it.label)}</span></button>`).join('');
-  m.querySelectorAll('.menu-item').forEach(b => b.onclick = e => { e.stopPropagation(); const it = items[+b.dataset.i]; closeMenu(); it.onclick && it.onclick(); });
+/** the frame of a menu or popover: one scroll list between two edge strips (each shown while more is that way) */
+function layerShell(anchor, cls, inner) {
+  const m = document.createElement('div'); m.className = cls; m._anchor = anchor; m._loc = layerLoc(anchor);
+  m.innerHTML = `<span class="menu-more up" aria-hidden="true">${icon('chevronUp')}</span><div class="menu-list">${inner}</div><span class="menu-more down" aria-hidden="true">${icon('chevronDown')}</span>`;
+  return m;
+}
+/** the strips at the edges of a scrolling list: each shows while there is more that way */
+function layerEdges(m) {
+  const list = m.querySelector(':scope > .menu-list'); if (!list) return;
+  const up = m.querySelector(':scope > .menu-more.up'), down = m.querySelector(':scope > .menu-more.down');
+  const paint = () => {
+    if (list.scrollHeight > list.clientHeight + 1) m.classList.add('scrolls');   // grown since it was placed
+    up.classList.toggle('on', list.scrollTop > 1);
+    down.classList.toggle('on', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+  };
+  if (!list._edges) {
+    list._edges = true;
+    list.addEventListener('scroll', paint, { passive: true });
+    list.addEventListener('mouseover', e => { if (e.target.closest && e.target.closest('.mi-rich')) paint(); });   // an item shown whole under the pointer
+    m._paint = paint;
+  }
+  paint();
+}
+/** the keyboard's way to a menu item: the focus, the item whole when it has more to show (.open), in view */
+function menuFocus(it) {
+  const m = it.closest('.menu');
+  if (m) m.querySelectorAll('.mi-rich.open').forEach(x => { if (x !== it) x.classList.remove('open'); });
+  if (it.classList.contains('mi-rich')) it.classList.add('open');
+  it.focus({ preventScroll: true });
+  // in view by layout, not by what is drawn: the menu may still be scaling in when it opens on its last item
+  const list = it.closest('.menu-list');
+  if (list && it.offsetParent === list) {
+    const pad = 6, top = it.offsetTop, bottom = top + it.offsetHeight;
+    if (top - pad < list.scrollTop) list.scrollTop = Math.max(0, top - pad);
+    else if (bottom + pad > list.scrollTop + list.clientHeight) list.scrollTop = bottom + pad - list.clientHeight;
+  } else it.scrollIntoView({ block: 'nearest' });
+  if (m && m._paint) m._paint();
+}
+/** put an open menu, popover or panel next to its anchor, all of it inside the window (8 px to spare):
+ *  measured at the width its labels wrap to; below when everything fits, else on the side with more room
+ *  (its height cut to that room, the list scrolls); with less than three commands' room on both sides, over
+ *  the anchor within the window. opts.align 'right' lines its right edge up with the anchor's */
+function placeLayer(m, anchor, opts = {}) {
+  const E = 8, GAP = 4, de = document.documentElement;
+  const W = de.clientWidth || window.innerWidth, H = de.clientHeight || window.innerHeight;
+  m.classList.remove('scrolls'); m.style.maxHeight = ''; m.style.left = '0px'; m.style.top = '0px';
+  const r = anchor.getBoundingClientRect();
+  const mw = Math.min(m.offsetWidth, W - 2 * E), need = m.offsetHeight;
+  const below = H - E - (r.bottom + GAP), above = r.top - GAP - E;
+  const min = 3 * 34 + 36;   // three commands, the padding and the two strips
+  let y, room = null;
+  if (need <= below) y = r.bottom + GAP;
+  else if (below < min && above < min) { room = H - 2 * E; y = Math.max(E, Math.min(r.bottom + GAP, H - E - Math.min(need, room))); }
+  else if (below >= above) { room = below; y = r.bottom + GAP; }
+  else { room = above; y = r.top - GAP - Math.min(need, room); }
+  let x = opts.align === 'right' ? r.right - mw : r.left;
+  x = Math.max(E, Math.min(x, W - E - mw));
+  if (room != null && need > room) m.classList.add('scrolls');
+  // never past the window's bottom edge, also when an item grows later (an unmatch target shown whole)
+  m.style.maxHeight = Math.floor(Math.min(room != null ? room : below, H - E - y)) + 'px';
+  m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
+  m.style.transformOrigin = (y + 1 < r.top ? 'bottom ' : 'top ') + (opts.align === 'right' ? 'right' : 'left');
+  layerEdges(m);
+}
+/** a menu or popover is open over `anchor` now: placed, marked, its keyboard focus set */
+function layerOpen(m, anchor, opts, how) {
   document.body.appendChild(m);
-  const r = anchor.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
-  const mw = m.offsetWidth, mh = m.offsetHeight;
-  let x = opts.align === 'right' ? r.right - mw : r.left, y = r.bottom + 6;
-  if (x + mw > W - 8) x = W - 8 - mw; if (x < 8) x = 8;
-  if (y + mh > H - 8) y = Math.max(8, r.top - mh - 6);
-  m.style.left = x + 'px'; m.style.top = y + 'px';
+  placeLayer(m, anchor, opts);
   anchor.setAttribute('aria-expanded', 'true');
   MENU = m;
   coverNative(true);
   requestAnimationFrame(() => m.classList.add('show'));
+  if (how) {
+    const its = [...m.querySelectorAll('.menu-item:not(:disabled)')];
+    const it = how === 'last' ? its[its.length - 1] : its[0];
+    if (it) menuFocus(it); else { m.tabIndex = -1; m.focus(); }
+  }
   return m;
+}
+/** how the menu being opened was asked for: 'first' / 'last' by the keyboard (Enter, Space, ↓ / ↑), '' by the mouse */
+function layerHow() {
+  if (MENU_FOCUS) { const f = MENU_FOCUS; MENU_FOCUS = ''; return f; }
+  const ev = window.event;
+  return ev && ((ev.type === 'click' && ev.detail === 0) || ev.type === 'keydown') ? 'first' : '';
+}
+function showMenu(anchor, items, opts = {}) {
+  if (MENU && MENU._anchor === anchor) return closeMenu();
+  const how = layerHow();
+  closeMenu();
+  const wide = items.some(it => it && it.detail);
+  const m = layerShell(anchor, 'menu' + (wide ? ' menu-wide' : ''), items.map((it, i) => it === '-' ? '<div class="menu-sep" role="separator"></div>'
+    : it.header ? `<div class="menu-label" role="presentation">${esc(it.label)}</div>`
+    // a checkable item (one with a `checked` key) carries a LED on the left, lit when chosen
+    : `<button class="menu-item${it.danger ? ' danger' : ''}${it.checked ? ' checked' : ''}${it.detail ? ' mi-rich' : ''}" data-i="${i}" tabindex="-1" role="${'checked' in it ? 'menuitemradio' : 'menuitem'}"${
+        'checked' in it ? ` aria-checked="${!!it.checked}"` : ''}${it.aria ? ` aria-label="${esc(it.aria)}"` : ''}${it.disabled ? ' disabled' : ''}${it.hint ? ` title="${esc(it.hint)}"` : ''}>${
+        'checked' in it ? '<span class="led"></span>' : ''}${it.icon ? icon(it.icon) : 'checked' in it ? '' : '<span class="ic"></span>'}<span class="mi-tx">${
+        it.detail ? `<b class="mi-cmd">${esc(it.label)}</b>${it.detail.map(d => `<span class="mi-val"><bdi>${esc(d)}</bdi></span>`).join('')}` : esc(it.label)}</span></button>`).join(''));
+  m.setAttribute('role', 'menu');
+  const name = anchor.getAttribute ? anchor.getAttribute('aria-label') || anchor.getAttribute('title') : '';   // a point (a right-click) has none
+  if (name) m.setAttribute('aria-label', name);
+  anchor.setAttribute('aria-haspopup', 'menu');
+  m.querySelectorAll('.menu-item').forEach(b => b.onclick = e => {
+    e.stopPropagation(); const it = items[+b.dataset.i];
+    closeMenu(true);   // the focus goes back to the button; a dialog the command opens takes it from there
+    it.onclick && it.onclick();
+  });
+  return layerOpen(m, anchor, opts, how);
 }
 /** a small popover under `anchor` with any html inside; it closes like a menu (outside click, Esc, resize) */
 function showPopover(anchor, html, opts = {}) {
   if (MENU && MENU._anchor === anchor) return closeMenu();
   closeMenu();
-  const m = document.createElement('div'); m.className = 'menu popover' + (opts.cls ? ' ' + opts.cls : ''); m._anchor = anchor;
-  m.innerHTML = html;
-  document.body.appendChild(m);
-  const r = anchor.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
-  const mw = m.offsetWidth, mh = m.offsetHeight;
-  let x = opts.align === 'right' ? r.right - mw : r.left, y = r.bottom + 6;
-  if (x + mw > W - 8) x = W - 8 - mw; if (x < 8) x = 8;
-  if (y + mh > H - 8) y = Math.max(8, r.top - mh - 6);
-  m.style.left = x + 'px'; m.style.top = y + 'px';
-  anchor.setAttribute('aria-expanded', 'true');
-  MENU = m;
-  coverNative(true);
-  requestAnimationFrame(() => m.classList.add('show'));
-  return m;
+  const m = layerShell(anchor, 'menu popover' + (opts.cls ? ' ' + opts.cls : ''), html);
+  return layerOpen(m, anchor, opts, '');
 }
-document.addEventListener('mousedown', e => { if (MENU && !MENU.contains(e.target) && e.target !== MENU._anchor && !MENU._anchor.contains(e.target)) closeMenu(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-window.addEventListener('resize', closeMenu);
+document.addEventListener('mousedown', e => { if (MENU && !MENU.contains(e.target) && e.target !== MENU._anchor && !(MENU._anchor.contains && MENU._anchor.contains(e.target))) closeMenu(); });
+/* the keyboard of an open menu, captured first: a key a menu uses goes no further, so neither the dialog
+   under it nor a page shortcut acts on it. And ↓ / ↑ on a menu button opens its menu */
+document.addEventListener('keydown', e => {
+  const m = MENU;
+  if (!m) {
+    const b = e.target;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.metaKey && !e.ctrlKey && b && b.getAttribute && b.getAttribute('aria-haspopup') === 'menu' && !b.disabled) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      MENU_FOCUS = e.key === 'ArrowDown' ? 'first' : 'last';
+      b.click();
+      MENU_FOCUS = '';
+    }
+    return;
+  }
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (e.key === 'Escape') { stop(); return closeMenu(true); }   // only the top layer; the focus goes back to its button
+  if (m.getAttribute('role') !== 'menu') return;
+  const onAnchor = document.activeElement === m._anchor, inMenu = m.contains(document.activeElement);
+  if (!inMenu && !onAnchor) return;
+  const its = [...m.querySelectorAll('.menu-item:not(:disabled)')], i = its.indexOf(document.activeElement);
+  const to = k => { stop(); if (its.length) menuFocus(its[(k + its.length) % its.length]); };
+  if (e.key === 'ArrowDown') to(i + 1);
+  else if (e.key === 'ArrowUp') to(i < 0 ? its.length - 1 : i - 1);
+  else if (!inMenu) return;
+  else if (e.key === 'Home') to(0);
+  else if (e.key === 'End') to(its.length - 1);
+  else if (e.key === 'Tab') {
+    stop();
+    const loc = m._loc, a = m._anchor;
+    closeMenu(true);
+    focusFrom(relocate(a, loc), e.shiftKey ? -1 : 1);
+  } else if (e.key === 'Enter' || e.key === ' ' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.stopImmediatePropagation();   // the item acts on Enter / Space itself
+}, true);
+window.addEventListener('resize', () => closeMenu());
 
 /* ---------- modal dialogs ----------
-   modal(build): build(dlg, done) fills the .dialog element; done(value) resolves the promise.
-   dialog({title, sub, body, foot, wide, open}): structured head / body / foot. */
+   modal(build, opts): build(dlg, done) fills the .dialog element; done(value) resolves the promise.
+   dialog({title, sub, body, foot, wide, open}): structured head / body / foot (the body is the one part
+   that scrolls). A dialog is modal: named by its heading, Tab stays in the top one, Esc closes only the
+   top one, and on closing the focus goes back to what opened it. */
+const MODALS = [];   // the open overlays, the top one last
+const topOverlay = () => MODALS[MODALS.length - 1] || null;
+/** a dialog's name is its visible heading (called again by a dialog that draws a new head) */
+function dlgName(dlg) {
+  const h = dlg.querySelector('.dlg-head h3');
+  if (!h) return;
+  if (!h.id) h.id = 'dlg-h-' + (++dlgName.n);
+  dlg.setAttribute('aria-labelledby', h.id);
+}
+dlgName.n = 0;
 function modal(build, opts = {}) {
   return new Promise(resolve => {
+    // the opener: the control in focus, or the button of the menu the command came from
+    const from = (MENU && MENU._anchor) || document.activeElement, fromLoc = layerLoc(from);
     closeMenu();
     const ov = document.createElement('div'); ov.className = 'overlay';
     const dlg = document.createElement('div'); dlg.className = 'dialog' + (opts.wide ? ' wide' : '');
+    dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
     ov.appendChild(dlg); document.body.appendChild(ov);
+    MODALS.push(ov);
     coverNative(true);
+    let closed = false;
     const done = v => {
+      if (closed) return;
+      closed = true;
       document.removeEventListener('keydown', onKey);
-      coverNative(false);
+      const k = MODALS.indexOf(ov); if (k >= 0) MODALS.splice(k, 1);
+      if (!MODALS.length) coverNative(false);
       ov.classList.remove('show');
       setTimeout(() => ov.remove(), 180);
+      // back to the opener (or what a redraw put in its place), unless the focus already went on elsewhere
+      const act = document.activeElement;
+      if (!act || act === document.body || ov.contains(act)) {
+        const back = relocate(from, fromLoc), under = topOverlay();
+        if (back && back !== document.body && (!under || under.contains(back))) back.focus();
+        else if (under) { const f = tabStops()[0]; if (f) f.focus(); }
+      }
       resolve(v);
+      // a caller that redraws the page when the dialog resolves replaces the opener: find it again then
+      setTimeout(() => {
+        const a = document.activeElement;
+        if ((!a || a === document.body) && !topOverlay()) { const b = relocate(from, fromLoc); if (b && b !== document.body) b.focus(); }
+      }, 0);
     };
-    const onKey = e => { if (e.key === 'Escape') done(null); };
+    const onKey = e => {
+      if (topOverlay() !== ov) return;   // a dialog over this one has the keys
+      if (e.key === 'Escape') { e.preventDefault(); return done(null); }
+      if (e.key === 'Tab') {   // the focus stays in the top dialog
+        const all = tabStops(); if (!all.length) return e.preventDefault();
+        const i = all.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+        else if (!e.shiftKey && (i < 0 || i === all.length - 1)) { e.preventDefault(); all[0].focus(); }
+      }
+    };
     document.addEventListener('keydown', onKey);
     ov.addEventListener('mousedown', e => { if (e.target === ov) done(null); });
     build(dlg, done);
+    dlgName(dlg);
+    // a dialog that put the focus nowhere starts on its heading (read out with the dialog's name)
+    if (!closed && !dlg.contains(document.activeElement)) {
+      const h = dlg.querySelector('.dlg-head h3');
+      if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else { dlg.tabIndex = -1; dlg.focus({ preventScroll: true }); }
+    }
     requestAnimationFrame(() => ov.classList.add('show'));
   });
 }
@@ -927,7 +1169,8 @@ function dialog({ title, sub, body = '', foot = '', wide = false, open }) {
     open && open(dlg, done);
   }, { wide });
 }
-/** `safe`: Cancel has the focus and Enter is no OK (a long action that touches many files) */
+/** `safe`: Cancel has the focus and Enter is no OK (a long action that touches many files).
+ *  Enter on a button is that button's (Enter on Cancel cancels); elsewhere in the dialog it is OK */
 function uiConfirm({ title, body, ok = t('common.ok'), danger = false, icon: ico, safe = false }) {
   return dialog({
     title: esc(title), body,
@@ -938,7 +1181,9 @@ function uiConfirm({ title, body, ok = t('common.ok'), danger = false, icon: ico
       okb.onclick = () => done(true);
       if (safe) return void dlg.querySelector('[data-close]').focus();
       okb.focus();
-      dlg.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); });
+      dlg.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button, a, input, select, textarea'))) { e.preventDefault(); done(true); }
+      });
     },
   }).then(v => !!v);
 }
@@ -1150,6 +1395,9 @@ function askFolderGone() {
 /* ---------- render ---------- */
 function render() {
   if (!DATA) { if (BOOT_ERR) $('#welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return; }
+  // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
+  const act = document.activeElement, keep = !act || act === document.body ? null
+    : MENU && MENU.contains(act) ? { el: MENU._anchor, loc: MENU._loc } : { el: act, loc: layerLoc(act) };
   closeMenu();
   const noLibs = !(DATA.libraries || []).length;
   const setup = !noLibs && typeof SETUP !== 'undefined' && SETUP && !!PAGES.setup;   // "Before we start", right after the first library
@@ -1189,6 +1437,9 @@ function render() {
   if (typeof scCaptchaRender === 'function') scCaptchaRender();   // SoundCloud's bot check, on top of every page but Discover
   body.scrollTop = top;
   page.after && page.after();
+  if (keep && (!document.activeElement || document.activeElement === document.body) && !topOverlay()) {
+    const b = relocate(keep.el, keep.loc); if (b && b !== document.body) b.focus({ preventScroll: true });
+  }
   setTimeout(askFolderGone, 0);   // a main folder that is gone: asked once per library and session
   if (typeof stAiffResume === 'function') setTimeout(stAiffResume, 0);   // a WAV to AIFF run that goes on after a reload, on any page
 }

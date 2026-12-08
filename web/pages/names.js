@@ -7,7 +7,7 @@
    "Check name" tag on a row (start: a track id, or a file name for a file not in the
    playlist). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
 
-let NC = null;   // { scope, keys, i, dlg, done, editing, busy, onKey }
+let NC = null;   // { scope, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
 
 /** why the artist / title came out the way they did (row.name_why), one sentence each: names.why.<code> */
 const ncWhy = r => r.name_why && I18N.has('names.why.' + r.name_why) ? t('names.why.' + r.name_why) : '';
@@ -31,7 +31,7 @@ function openCheckNames(scope, start) {
   if (NC) return;
   scope = scope || 'check';
   modal((dlg, done) => {
-    NC = { scope, keys: ncList(scope), i: 0, dlg, done, editing: false, busy: false };
+    NC = { scope, keys: ncList(scope), i: 0, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
     if (start != null) NC.i = Math.max(0, NC.keys.findIndex(it => typeof start === 'string' ? it.k === 'x' && it.name === start : it.k === 't' && it.id === start));
     NC.onKey = e => {
       if (!NC) return;
@@ -60,29 +60,40 @@ const ncCurrent = () => NC && NC.i < NC.keys.length ? ncRow(NC.keys[NC.i]) : nul
 function ncGoto(i) {
   if (!NC) return;
   NC.i = Math.max(0, Math.min(i, NC.keys.length));
-  NC.editing = false;
+  NC.editing = false; NC.full = false;   // the next track starts with its names cut again
+  NC.focusTo = NC.focusTo || 'head';     // and the focus on the heading, which reads out where you are
   ncRender();
 }
 function ncNext() { if (NC && !NC.busy) ncGoto(NC.i + 1); }
 function ncBack() { if (NC && !NC.busy && NC.i > 0) ncGoto(NC.i - 1); }
 function ncScope(scope) {
   if (!NC || NC.busy || NC.scope === scope) return;
-  NC.scope = scope; NC.keys = ncList(scope); NC.i = 0; NC.editing = false;
+  NC.scope = scope; NC.keys = ncList(scope); NC.i = 0; NC.editing = false; NC.full = false;
   ncRender();
 }
 
 /* ---------- decisions (all through /api/edit; DATA comes back fresh) ---------- */
+/** the buttons that decide the current name: off while a decision is being saved (no second one for it) */
+function ncBusy(on, msg, err) {
+  if (!NC) return;
+  NC.busy = on;
+  NC.dlg.querySelectorAll('.nc-decide').forEach(b => { b.disabled = on || b.dataset.off === '1'; });
+  const st = NC.dlg.querySelector('#nc-status');
+  if (st) { st.textContent = msg || ''; st.classList.toggle('err', !!err); st.hidden = !msg; st.setAttribute('role', err ? 'alert' : 'status'); }
+}
 async function ncSave(body, advance = true) {
   const nc = NC, it = nc && nc.keys[nc.i]; if (!it || nc.busy) return;
-  nc.busy = true;
+  ncBusy(true, t('names.saving'));
   try {
     DATA = await api('/api/edit', { ...ncTarget(it), ...body });
     if (nc !== NC) { render(); return; }   // closed meanwhile: the lists still get the change
     nc.busy = false;
-    if (advance) ncGoto(nc.i + 1); else { nc.editing = false; ncRender(); }
+    if (advance) ncGoto(nc.i + 1);
+    else { const was = nc.editing; nc.editing = false; nc.focusTo = was ? 'nc-edit' : ''; ncRender(); }
   } catch (e) {
-    nc.busy = false;
-    toast(t('common.error', { msg: errText(e) }), true);
+    if (nc !== NC) return;
+    // the error stays under the values; the choice, the typed text and every decision stay as they were
+    ncBusy(false, t('names.saveFailed'), true);
   }
 }
 /** Keep: confirm the derived name as it is (stored as a confirmation, not a hand edit) */
@@ -114,9 +125,12 @@ function ncSaveEdit() {
   if (!artist && !title) return ncReset();
   ncSave({ artist, title });
 }
-function ncCancelEdit() { if (NC) { NC.editing = false; ncRender(); } }
+/** out of the edit form: nothing saved, the focus back on Edit */
+function ncCancelEdit() { if (NC) { NC.editing = false; NC.focusTo = 'nc-edit'; ncRender(); } }
 /** back to what DJ HQ reads from SoundCloud / the file name */
 function ncReset() { ncSave({ artist: '', title: '' }, false); }
+/** Show full names / Collapse names: every text of the current track whole (wrapping, selectable), or cut again */
+function ncFull() { if (NC) { NC.full = !NC.full; NC.focusTo = 'nc-full'; ncRender(); } }
 
 /* ---------- rendering ---------- */
 function ncState(r) {
@@ -124,6 +138,13 @@ function ncState(r) {
   if (r.check_name) return tag(t('tags.checkName'), 'warn', 'alert');
   if (r.name_ok) return tag(t('names.kept'), 'ok', 'check', t('names.keptTip'));
   return tag(t('names.looksRight'), 'outline', 'check');
+}
+/** the keys of the footer, only those that act right now: "Enter · Keep" one pair each, a pair never split */
+function ncLegend(r) {
+  const k = (key, label) => `<span class="nc-key"><kbd>${esc(key)}</kbd><span class="faint" aria-hidden="true"> · </span>${esc(t('names.legend.' + label))}</span>`;
+  if (NC.editing) return k('Esc', 'cancelEdit');
+  return [k('Enter', 'keep'), r.artist ? k('S', 'swap') : '', k('E', 'edit'), ncHasFile(r) ? k('F', 'useFile') : '',
+    NC.i ? k('←', 'back') : '', k('→', 'skip'), k('Esc', 'close')].filter(Boolean).join('');
 }
 function ncRender() {
   if (!NC) return;
@@ -135,33 +156,48 @@ function ncRender() {
   const n = NC.keys.length;
   const nCheck = ncList('check').length, nAll = ncTracks().length + ncExtras().length;
   const decided = NC.keys.filter(it => { const x = ncRow(it); return x.edited || x.name_ok; }).length;
+  // the focus goes back where it was (the same control, drawn again), unless the step says where
+  const act = document.activeElement, was = act && dlg.contains(act) ? (act.id || (act.dataset && act.dataset.scope ? 'scope-' + act.dataset.scope : '')) : '';
+  const focusTo = NC.focusTo || was; NC.focusTo = '';
   const head = `<div class="dlg-head">
       <div class="wt-top"><span class="wt-step">${esc(r ? t('common.iOfN', { i: I18N.num(NC.i + 1), n: I18N.num(n) }) : t('tags.allDone'))}${decided ? ' · ' + esc(tn('names.decided', decided)) : ''}</span>
         <span class="wt-bar"><i style="width:${n ? Math.round(100 * Math.min(NC.i, n) / n) : 100}%"></i></span></div>
       <div class="nc-headrow"><h3>${th('names.title')}</h3>
         <div class="seg" role="radiogroup" aria-label="${esc(t('names.which'))}">
-          <button role="radio" aria-checked="${NC.scope === 'check'}" class="${NC.scope === 'check' ? 'on' : ''}" data-scope="check">${esc(t('names.scopeCheck'))} <span class="n">${nCheck}</span></button>
-          <button role="radio" aria-checked="${NC.scope === 'all'}" class="${NC.scope === 'all' ? 'on' : ''}" data-scope="all">${esc(t('names.scopeAll'))} <span class="n">${nAll}</span></button>
+          <button role="radio" id="scope-check" aria-checked="${NC.scope === 'check'}" class="${NC.scope === 'check' ? 'on' : ''}" data-scope="check">${esc(t('names.scopeCheck'))} <span class="n">${nCheck}</span></button>
+          <button role="radio" id="scope-all" aria-checked="${NC.scope === 'all'}" class="${NC.scope === 'all' ? 'on' : ''}" data-scope="all">${esc(t('names.scopeAll'))} <span class="n">${nAll}</span></button>
         </div></div>
-      <div class="sub">${th('names.sub')}</div>
     </div>`;
   const wire = () => {
-    dlg.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => ncScope(b.dataset.scope));
+    dlg.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { NC.focusTo = 'scope-' + b.dataset.scope; ncScope(b.dataset.scope); });
     dlg.querySelector('[data-a=done]').onclick = () => done(true);
+    dlgName(dlg);
+    const h = dlg.querySelector('.dlg-head h3'); if (h) h.tabIndex = -1;
+  };
+  // the body keeps where it was scrolled while the same track is drawn again; another track starts at its top
+  const oldBody = dlg.querySelector('.dlg-body'), top = focusTo === 'head' || !oldBody ? 0 : oldBody.scrollTop;
+  const focus = () => {
+    const b = dlg.querySelector('.dlg-body'); if (b) b.scrollTop = top;
+    const el = focusTo && focusTo !== 'head' ? dlg.querySelector('#' + focusTo) : null;
+    if (el && !el.disabled && el.getClientRects().length) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
+    else { const h = dlg.querySelector('.dlg-head h3'); if (h) h.focus({ preventScroll: true }); }
   };
   if (!r) {
+    // every name of the list decided: say so; skipped ones left: the end of the list
+    const all = n && decided === n;
     dlg.innerHTML = head + `<div class="dlg-body">${emptyHtml(n
-      ? emptyOf('checkCircle', 'tags.endOfList', 'names.endText', 'green')
+      ? emptyOf('checkCircle', all ? 'names.allChecked' : 'tags.endOfList', 'names.endText', 'green')
       : emptyOf('checkCircle', 'names.none', 'names.noneText', 'green'))}</div>
-      <div class="dlg-foot">${n ? `<button class="btn" onclick="ncBack()">${esc(t('common.back'))}</button>` : ''}<span class="spacer"></span><button class="btn btn-primary" data-a="done">${esc(t('common.done'))}</button></div>`;
-    wire();
+      <div class="dlg-foot">${n ? `<button class="btn" id="nc-back" onclick="ncBack()">${esc(t('common.back'))}</button>` : ''}<span class="spacer"></span><button class="btn btn-primary" id="nc-done" data-a="done">${esc(t('common.done'))}</button></div>`;
+    wire(); focus();
     return;
   }
   const isTrack = NC.keys[NC.i].k === 't';
+  // each value a cut line (.nc-clip) until Show full names: then whole, wrapping and selectable
   const src = isTrack
-    ? `<div class="nc-src"><span class="nc-lbl">${esc(t('tags.onSoundCloud'))}</span><span class="nc-val" title="${esc(r.sc_title)}">${esc(r.sc_title)}</span></div>
-       <div class="nc-src"><span class="nc-lbl">${esc(t('names.uploadedBy'))}</span><span class="nc-val">${esc(r.user)}</span></div>`
-    : `<div class="nc-src"><span class="nc-lbl">${esc(t('common.file'))}</span><span class="nc-val" title="${esc(r.name)}">${esc(r.name)}</span></div>`;
+    ? `<div class="nc-src"><span class="nc-lbl">${esc(t('tags.onSoundCloud'))}</span><span class="nc-val nc-clip"><bdi>${esc(r.sc_title)}</bdi></span></div>
+       <div class="nc-src"><span class="nc-lbl">${esc(t('names.uploadedBy'))}</span><span class="nc-val nc-clip"><bdi>${esc(r.user)}</bdi></span></div>`
+    : `<div class="nc-src"><span class="nc-lbl">${esc(t('common.file'))}</span><span class="nc-val nc-clip"><bdi>${esc(r.name)}</bdi></span></div>`;
   const lArtist = esc(t('common.artist')), lTitle = esc(t('common.title'));
   const name = NC.editing
     ? `<div class="editform nc-edit">
@@ -171,41 +207,50 @@ function ncRender() {
            <button class="btn btn-sm btn-ghost" id="nc-cancel">${esc(t('common.cancel'))}</button></div>
        </div>`
     : `<div class="nc-name">
-         <div class="nc-row"><span class="nc-lbl">${lArtist}</span><span class="nc-big">${r.artist ? esc(r.artist) : `<span class="faint">${esc(t('names.noArtist'))}</span>`}</span></div>
-         <div class="nc-row"><span class="nc-lbl">${lTitle}</span><span class="nc-big">${esc(r.title)}</span></div>
+         <div class="nc-row"><span class="nc-lbl">${lArtist}</span><span class="nc-big nc-clip">${r.artist ? `<bdi>${esc(r.artist)}</bdi>` : `<span class="faint">${esc(t('names.noArtist'))}</span>`}</span></div>
+         <div class="nc-row"><span class="nc-lbl">${lTitle}</span><span class="nc-big nc-clip"><bdi>${esc(r.title)}</bdi></span></div>
        </div>`;
   const art = isTrack ? `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t('common.openOnSoundCloud'))}">${
       r.art ? `<img src="${esc(r.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>` : '';
   const why = r.edited ? t('names.byHand') : ncWhy(r);
   const sep = '<span class="faint"> · </span>';
+  const off = c => c ? ' disabled data-off="1"' : '';
   const inFile = ncHasFile(r)
-    ? `<div class="nc-src nc-file"><span class="nc-lbl">${esc(t('names.inFile'))}</span><span class="nc-val" title="${esc([r.file_artist, r.file_title].filter(Boolean).join(' · '))}">${
-        r.file_artist ? esc(r.file_artist) : `<span class="faint">${esc(t('names.noArtist'))}</span>`}${sep}${esc(r.file_title)}</span>
-        <button class="btn btn-sm nc-usefile" onclick="ncUseFile()" ${NC.editing ? 'disabled' : ''} title="${esc(t('names.useFileTip'))}">${icon('file')}${esc(t('names.useFile'))}</button></div>` : '';
+    ? `<div class="nc-src nc-file"><span class="nc-lbl">${esc(t('names.inFile'))}</span><span class="nc-val nc-clip">${
+        r.file_artist ? `<bdi>${esc(r.file_artist)}</bdi>` : `<span class="faint">${esc(t('names.noArtist'))}</span>`}${sep}<bdi>${esc(r.file_title)}</bdi></span>
+        <button class="btn btn-sm nc-usefile nc-decide" id="nc-usefile" onclick="ncUseFile()"${off(NC.editing)} title="${esc(t('names.useFileTip'))}">${icon('file')}${esc(t('names.useFile'))}</button></div>` : '';
   dlg.innerHTML = head + `
-    <div class="dlg-body">
+    <div class="dlg-body${NC.full ? ' nc-full' : ''}">
       <div class="wt-card">
         ${art}
         <div class="wt-info">
           ${src}
           ${name}
           ${inFile}
+          <button class="btn btn-sm btn-ghost nc-fullbtn" id="nc-full" onclick="ncFull()" aria-expanded="${!!NC.full}" hidden>${icon(NC.full ? 'chevronUp' : 'chevronDown')}${esc(t(NC.full ? 'names.collapse' : 'names.showFull'))}</button>
+          <div class="nc-status" id="nc-status" role="status" hidden></div>
           <div class="nc-why">${ncState(r)}<span>${esc(why)}</span></div>
-          ${r.edited || r.name_ok ? `<button class="btn btn-sm btn-ghost nc-reset" onclick="ncReset()" title="${esc(t('names.resetTip'))}">${icon('undo')}${esc(t('tags.backToAuto'))}</button>` : ''}
+          ${r.edited || r.name_ok ? `<button class="btn btn-sm btn-ghost nc-reset nc-decide" id="nc-reset" onclick="ncReset()" title="${esc(t('names.resetTip'))}">${icon('undo')}${esc(t('tags.backToAuto'))}</button>` : ''}
         </div>
       </div>
-      <div class="wt-keys">${th('names.keys')}</div>
+      <p class="nc-help">${th('names.sub')}</p>
     </div>
-    <div class="dlg-foot">
-      <button class="btn" onclick="ncBack()" ${NC.i ? '' : 'disabled'}>${esc(t('common.back'))}</button>
-      <button class="btn btn-ghost" onclick="ncNext()">${esc(t('common.skip'))}</button>
-      <span class="spacer"></span>
-      <button class="btn" onclick="ncEdit()" ${NC.editing ? 'disabled' : ''}>${icon('pencil')}${esc(t('common.edit'))}</button>
-      <button class="btn" onclick="ncSwap()" ${NC.editing || !r.artist ? 'disabled' : ''} title="${esc(t('names.swapTip'))}">${icon('swap')}${esc(t('names.swap'))}</button>
-      <button class="btn btn-primary" onclick="ncKeep()" ${NC.editing ? 'disabled' : ''} title="${esc(t('names.keepTip'))}">${icon('check')}${esc(t('names.keep'))}</button>
-      <button class="btn" data-a="done">${esc(t('common.done'))}</button>
+    <div class="dlg-foot nc-foot">
+      <div class="nc-keys">${ncLegend(r)}</div>
+      <div class="nc-btns">
+        <button class="btn" id="nc-back" onclick="ncBack()" ${NC.i ? '' : 'disabled'}>${esc(t('common.back'))}</button>
+        <button class="btn btn-ghost" id="nc-skip" onclick="ncNext()">${esc(t('common.skip'))}</button>
+        <span class="spacer"></span>
+        <button class="btn nc-decide" id="nc-edit" onclick="ncEdit()"${off(NC.editing)}>${icon('pencil')}${esc(t('common.edit'))}</button>
+        <button class="btn nc-decide" id="nc-swap" onclick="ncSwap()"${off(NC.editing || !r.artist)} title="${esc(t('names.swapTip'))}">${icon('swap')}${esc(t('names.swap'))}</button>
+        <button class="btn btn-primary nc-decide" id="nc-keep" onclick="ncKeep()"${off(NC.editing)} title="${esc(t('names.keepTip'))}">${icon('check')}${esc(t('names.keep'))}</button>
+        <button class="btn" id="nc-done" data-a="done">${esc(t('common.done'))}</button>
+      </div>
     </div>`;
   wire();
+  // Show full names only when a value is cut (or while they are shown whole)
+  const fb = dlg.querySelector('#nc-full');
+  if (fb) fb.hidden = !NC.full && ![...dlg.querySelectorAll('.nc-clip')].some(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
   if (NC.editing) {
     const a = dlg.querySelector('#nc-artist'), ti = dlg.querySelector('#nc-title');
     const onKey = e => { if (e.key === 'Enter') { e.preventDefault(); ncSaveEdit(); } };
@@ -213,5 +258,5 @@ function ncRender() {
     dlg.querySelector('#nc-save').onclick = ncSaveEdit;
     dlg.querySelector('#nc-cancel').onclick = ncCancelEdit;
     a.focus(); a.select();
-  }
+  } else focus();
 }

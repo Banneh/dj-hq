@@ -205,7 +205,7 @@ function statusPill(r) {
   const cls = r.na ? 'pill-na' : r.have ? 'pill-have' : 'pill-miss';
   const label = t(r.na ? 'tags.status.na' : r.have ? 'common.have' : 'common.missing');
   const manual = !!r.override || r.na;
-  return `<button class="pill ${cls}${manual ? ' pill-manual' : ''}" onclick="statusMenu(this, ${r.id})" title="${
+  return `<button class="pill ${cls}${manual ? ' pill-manual' : ''}" onclick="statusMenu(this, ${r.id})" aria-haspopup="menu" aria-expanded="false" title="${
     esc(t(r.na ? 'tags.status.tipNa' : manual ? 'tags.status.tipManual' : 'tags.status.tip'))}">${
     manual ? icon('pin', 'pin') : ''}${esc(label)}${icon('chevronDown')}</button>`;
 }
@@ -251,7 +251,7 @@ function trackRow(r, opts = {}) {
       <span class="dur">${esc(r.dur)}</span>
       ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
       ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
-      <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" title="${esc(t('common.more'))}">${icon('more')}</button>
+      <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
 function artHtml(r) {
@@ -590,20 +590,22 @@ function tagAllAsk(n, differ, hand, left, cloud) {
 function tagReplaceAsk(list) {
   const ask = list.filter(x => !x.hand), hand = list.filter(x => x.hand);
   const nm = (a, ti) => `${a ? esc(a) : `<span class="faint">${esc(t('names.noArtist'))}</span>`}<span class="faint"> · </span>${esc(ti || '')}`;
+  // each file: its name with the extension, its folder under it, the whole value on demand (app.js fullPathHtml)
   const rows = xs => `<div class="tr-list">${xs.map(x => `<div class="tr-row">
-      <div class="tr-file" title="${esc(x.key)}">${icon('file')}<span>${esc(x.key)}</span></div>
+      <div class="tr-file">${icon('file')}${fullPathHtml(x.key)}</div>
       <div class="tr-names"><span class="tr-lbl">${esc(t('tags.replaceAsk.inFile'))}</span><span class="tr-val">${nm(x.file_artist, x.file_title)}</span>
         <span class="tr-lbl">${esc(t('tags.replaceAsk.willWrite'))}</span><span class="tr-val tr-new">${nm(x.artist, x.title)}</span></div>
     </div>`).join('')}</div>`;
   return dialog({
     title: esc(ask.length ? tn('tags.replaceAsk.title', ask.length) : tn('tags.replaceAsk.handTitle', hand.length)),
     sub: th(ask.length ? 'tags.replaceAsk.text' : 'tags.replaceAsk.handText'), wide: true,
-    body: `${ask.length ? `<ul class="tr-help"><li>${th('tags.replaceAsk.keepHelp')}</li><li>${th('tags.replaceAsk.replaceHelp')}</li></ul>${ask.length > 1 ? `<p class="tr-all">${th('tags.replaceAsk.allHelp')}</p>` : ''}` : ''}<div class="tr-scroll">${rows(ask)}${hand.length ? `<h4 class="tr-head">${esc(t('tags.replaceAsk.handHead'))}</h4>${rows(hand)}` : ''}</div>`,
+    body: `${ask.length ? `<ul class="tr-help"><li>${th('tags.replaceAsk.keepHelp')}</li><li>${th('tags.replaceAsk.replaceHelp')}</li></ul>${ask.length > 1 ? `<p class="tr-all">${th('tags.replaceAsk.allHelp')}</p>` : ''}` : ''}<div class="tr-lists">${rows(ask)}${hand.length ? `<h4 class="tr-head">${esc(t('tags.replaceAsk.handHead'))}</h4>${rows(hand)}` : ''}</div>`,
     foot: `<button class="btn" data-close>${esc(t('common.cancel'))}</button><span class="spacer"></span>
            ${ask.length ? `<button class="btn" data-a="replace">${icon('tag')}${esc(t('tags.replaceAsk.replace'))}</button>
            <button class="btn btn-primary" data-a="keep">${icon('check')}${esc(t('tags.replaceAsk.keep'))}</button>`
              : `<button class="btn btn-primary" data-a="replace">${icon('tag')}${esc(t('tags.writeTags'))}</button>`}`,
     open(dlg, done) {
+      fpFit(dlg);   // Show full path only where a name or a folder is cut
       dlg.querySelector('[data-a=replace]').onclick = () => done('replace');
       const keep = dlg.querySelector('[data-a=keep]');
       if (keep) { keep.onclick = () => done('keep'); keep.focus(); }

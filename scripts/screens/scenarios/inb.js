@@ -116,7 +116,13 @@ module.exports = {
     /* INB-03 list with the "other" section; the hidden ones expanded; the match labels */
     { id: "INB-03a", kind: "page", profile: "typical", layers: [...PAGE_S, "palettes", "focus", "plain-titlebar"], covers: ["page:inbox", "ibRow"],
       async enter(win) { await openInbox(win); },
-      assert: both(onPage("inbox"), holds(`document.querySelectorAll('${MATCHED} .ib-act').length > 0 && document.querySelectorAll('${OTHER}').length > 0`, "no matched file or no file that matches nothing")),
+      assert: both(onPage("inbox"), holds(`document.querySelectorAll('${MATCHED} .ib-act').length > 0 && document.querySelectorAll('${OTHER}').length > 0`, "no matched file or no file that matches nothing"),
+        // every time whole and at least 8 px from the row's first action (also when the actions went under the text)
+        holds(`[...document.querySelectorAll('${ROW}')].every((row) => { const d = row.querySelector('.dur'), a = row.querySelector('.ib-acts .btn');
+          if (!d || !a || !d.textContent.trim()) return true; const r = d.getBoundingClientRect(), b = a.getBoundingClientRect();
+          return d.scrollWidth <= d.clientWidth + 1 && (b.top >= r.bottom || b.left - r.right >= 8); })`, "a time is cut or comes closer than 8 px to an action"),
+        // a lossless file that replaces one: the replaced file's name with its extension, in its own element
+        holds(`[...document.querySelectorAll('${MATCHED} .ib-up')].every((u) => { const e = u.querySelector('.fn-ext'); return !!e && e.getClientRects().length > 0; })`, "a replaced file shows no extension")),
       leave: closeAll },
     { id: "INB-03b", kind: "page", profile: "typical", layers: [...PAGE_S], covers: ["page:inbox", "ibHiddenSec"],
       async enter(win) {

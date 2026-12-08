@@ -149,8 +149,9 @@ function dcKeysPop(anchor, ev) {
 function dcPopSetup(m, ev, role, label) {
   if (!m) return;
   m.setAttribute('role', role); m.setAttribute('aria-label', label);
-  if (role === 'menu') m.querySelectorAll('.menu-item').forEach(b => b.setAttribute('role', 'menuitem'));
-  if (ev && ev.detail) return void m._anchor.blur();
+  // opened with the mouse: the focus stays off the button, also when the menu closes (Space is the player's)
+  if (ev && ev.detail) { m._mouse = true; return void m._anchor.blur(); }
+  if (role === 'menu') return;   // a menu has the app's menu keys (app.js showMenu): its first item has the focus
   m.tabIndex = -1; m.focus();
   m.addEventListener('keydown', e => {
     const its = [...m.querySelectorAll('button:not(:disabled)')], i = its.indexOf(document.activeElement);

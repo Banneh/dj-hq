@@ -8,6 +8,24 @@
 .nc-name { margin-top: 14px; display: flex; flex-direction: column; gap: var(--sp-2); }
 .nc-row { display: flex; gap: var(--sp-2); align-items: baseline; min-width: 0; }
 .nc-big { font-size: var(--fs-section); font-weight: 700; letter-spacing: -.01em; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+/* the artist and the title: two lines at most, then an ellipsis, until Show full names */
+.nc-big { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* Show full names: every text of the track whole, wrapping, selectable and copyable */
+.nc-full .nc-clip { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text; cursor: text; }
+.nc-fullbtn { margin-top: 8px; }
+.nc-fullbtn[hidden] { display: none; }
+.nc-status { margin-top: 8px; font-size: var(--fs-control); color: var(--text-2); }
+.nc-status.err { color: var(--red); }
+.nc-status[hidden] { display: none; }
+.dlg-body .nc-help { margin-top: 14px; font-size: var(--fs-control); color: var(--text-2); }
+/* the footer of Check names: the keys over the buttons, each key with its action as one piece */
+.dlg-foot.nc-foot { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.nc-keys { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: 20px; color: var(--text-2); }
+.nc-key { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.nc-key kbd { min-width: 20px; padding: 2px 5px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface-2);
+  font: 600 var(--fs-meta)/14px var(--mono); color: var(--text); text-align: center; }
+.nc-btns { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .nc-edit { margin-top: 14px; flex-wrap: wrap; }
 .nc-why { display: flex; gap: var(--sp-2); align-items: flex-start; margin-top: 14px; font-size: var(--fs-control); color: var(--text-2); }
 .nc-why .tag { flex-shrink: 0; }
@@ -18,16 +36,17 @@
 .nc-file { align-items: center; }
 .nc-usefile { flex-shrink: 0; margin-left: 4px; }
 /* Write tags: files whose own name would be replaced (pages/playlist.js tagReplaceAsk) */
-.tr-scroll { max-height: min(52vh, 420px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+/* the list scrolls with the dialog body (one scroll area): no box of its own */
 .dlg-body .tr-help { margin: 0 0 8px; padding-left: 20px; color: var(--text-2); font-size: var(--fs-control); }
 .dlg-body .tr-help li + li { margin-top: 4px; }
 .dlg-body .tr-help b { color: var(--text); }
 .dlg-body .tr-all { margin-bottom: 10px; font-size: var(--fs-control); }
 .tr-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .tr-row { border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 8px 10px; min-width: 0; }
-.tr-file { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-meta); color: var(--text-3); min-width: 0; }
-.tr-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.tr-file svg { width: 13px; height: 13px; flex-shrink: 0; }
+/* the file: its icon, then the name over its folder (app.js fullPathHtml), which shortens its own parts */
+.tr-file { display: flex; gap: var(--sp-2); align-items: flex-start; color: var(--text-3); min-width: 0; }
+.tr-file > .fp { flex: 1 1 auto; }
+.tr-file > svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 4px; }
 .tr-names { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-2); margin-top: 4px; font-size: var(--fs-control); min-width: 0; }
 .tr-lbl { font-size: var(--fs-meta); font-weight: 600; color: var(--text-3); white-space: nowrap; }
 .tr-val { overflow-wrap: anywhere; min-width: 0; color: var(--text-2); }

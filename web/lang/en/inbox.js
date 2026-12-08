@@ -11,7 +11,7 @@ I18N.add('en', 'inbox', {
   fromDlTip: 'This file came from this track’s Free DL link, so it goes to this track whatever its name',
   fromZip: 'from {zip}',
   fromZipTip: 'Inside a zip in your Downloads folder; the track is unpacked into your collection and the zip stays where it is',
-  replaces: 'Replaces {file} · old file goes to backups',
+  replaces: 'Replaces {file}. The previous file will be backed up.',
   closeMatch: 'Close match · {diff}',
   closeMatchTip: 'Name and length {pct}% alike; length compared to the SoundCloud track',
   nameDiffers: 'name differs',

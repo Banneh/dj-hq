@@ -14,7 +14,9 @@ I18N.add('en', 'extras', {
     pickOther: 'Pick a different track…',
     find: 'Find on SoundCloud…',
     forget: 'Forget this match',
-    unpin: 'Unmatch from {track} ({name})',
+    unpin: 'Unmatch from track',
+    unpinList: 'Playlist: {name}',
+    unpinAria: 'Unmatch from {track} in playlist {name}',
     unpinHint: 'This file is not that track. It stays in the collection on its own, and the auto-match stops giving it to that track. You can still match it by hand.',
     searchSite: 'Search on soundcloud.com',
   },
@@ -36,7 +38,9 @@ I18N.add('en', 'extras', {
     scToo: 'Search SoundCloud too',
   },
   forgotten: 'Match forgotten',
-  unpinned: 'Unmatched from {track}',
+  unpinned: 'Unmatched {track}.',
+  unpinning: 'Unmatching track…',
+  unpinFailed: 'Could not unmatch the track. Try again.',
   findAll: {
     found: {
       one: 'Found {n} track',

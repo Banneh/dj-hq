@@ -121,6 +121,34 @@ async function leaveWorkThrough(win) {
 
 const wtDialog = (id, covers, enter, assert, layers = DLG, extra = {}) => ({ id, kind: "dialog", profile: "typical", layers, covers, enter, assert, leave: leaveWorkThrough, ...extra });
 
+/** assert: every edge of the top element matching `sel` is inside the window with `margin` px to spare */
+const inWindow = (sel, margin = 8) => async (win) => {
+  const r = await win.js(`const e = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(x => x.getClientRects().length).pop(); if (!e) return null;
+    const b = e.getBoundingClientRect(), W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
+    return { l: b.left, t: b.top, r: W - b.right, b: H - b.bottom };`);
+  if (!r) return `${sel} is not on screen`;
+  const bad = Object.entries(r).filter(([, v]) => v < margin - 0.5);
+  return bad.length ? `${sel} is ${bad.map(([k, v]) => `${Math.round(v)} px from the ${({ l: "left", t: "top", r: "right", b: "bottom" })[k]} edge`).join(", ")}` : true;
+};
+/** assert: page code `expr` holds; `why` when it does not */
+const holds = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
+/** assert: the focused menu item is the menu's last command and shows whole inside the menu's list */
+const lastItemShown = holds(`(() => { const m = MENU; if (!m) return false; const its = [...m.querySelectorAll('.menu-item:not(:disabled)')];
+  const a = document.activeElement, l = m.querySelector('.menu-list'); if (a !== its[its.length - 1]) return false;
+  const r = a.getBoundingClientRect(), v = l.getBoundingClientRect(); return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5; })()`,
+"the last command of the menu does not have the focus or is not shown whole");
+/** Write tags with names in every shape a file value takes: Polish, CJK and right-to-left names, a name without an
+ *  extension and a hidden one, a Windows drive, a network share, a macOS volume, the same name in two folders */
+const ASK_PATHS = `const keys = ['D:\\\\Muzyka\\\\Sety z klubu\\\\Archiwum 2026\\\\Nagrania na żywo z klubu Pod Ziemią w Łodzi\\\\Sobota, sala główna, od północy do rana\\\\Wersje przygotowane do grania\\\\Set 02\\\\Zażółć gęślą jaźń (Łódź Extended Mix) przygotowane do grania na sali głównej od północy.wav',
+  '\\\\\\\\NAS\\\\music\\\\Promos\\\\Labels\\\\2026\\\\東京の夜 (Extended Mix) 夜明けのリズム.aiff',
+  '/Volumes/DJ Drive/Promos/Labels/Set 02/فرقة الليل - ضوء القمر.flac',
+  '/Volumes/DJ Drive/Promos/Labels/Set 02/Midnight Runner (Club Mix) final master',
+  '/Volumes/DJ Drive/Promos/Labels/Set 01/Midnight Runner (Club Mix) final master',
+  '/Volumes/DJ Drive/Promos/.demo'];
+  const list = keys.map((key, i) => ({ key, file_artist: 'Artist ' + i + ' (file)', file_title: 'Title ' + i + ' [tags]', artist: 'Artist ' + i, title: 'Title ' + i, sig: 'p' + i, hand: false }));`;
+/** the first file of the Write tags question whose name or folder is cut, its whole value shown */
+const OPEN_PATH = `const b = [...document.querySelectorAll('.dialog .fp-tog')].find((x) => !x.hidden); if (!b) throw new Error('no file value is cut');
+  b.click(); b.focus(); return true;`;
 const ASK_FILES = `const rows = DATA.tracks.filter((r) => r.file).sort((a, b) => b.file.length - a.file.length).slice(0, 5);
   const list = rows.map((r, i) => ({ key: r.file, file_artist: i === 1 ? '' : (r.artist || 'Unknown') + ' (file)', file_title: r.title + ' [tags]', artist: r.artist, title: r.title, sig: 's' + i, hand: i === 4 }));`;
 
@@ -162,7 +190,40 @@ module.exports = {
       assert: shows(".menu"), leave: reset },
     { id: "MIS-05b", kind: "menu", profile: "typical", layers: DLG, covers: ["rowMenu"],
       async enter(win) { await win.js(longestMenu(win.profile === "stress" && CASES["links:five"] ? CASES["links:five"][0] : null)); },
-      assert: both(shows(".menu"), key(".menu", "playlist.menu.bandcampNo")), leave: reset },
+      assert: both(shows(".menu"), key(".menu", "playlist.menu.bandcampNo"), inWindow(".menu")), leave: reset },
+    // the same menu from the keyboard: End reaches its last command, which shows whole; the menu stays in the window
+    { id: "MIS-05c", kind: "menu", profile: "typical", layers: DLG, covers: ["rowMenu"],
+      async enter(win) {
+        await win.js(longestMenu(win.profile === "stress" && CASES["links:five"] ? CASES["links:five"][0] : null));
+        await win.js(`document.querySelector('.menu .menu-item:not(:disabled)').focus(); return true;`);
+        await win.press("End");
+      },
+      assert: both(shows(".menu"), inWindow(".menu"), lastItemShown), leave: reset },
+    // the menu keys, each step checked on its own: Space (as Enter) opens with the first command focused, Esc closes and gives the
+    // focus back to ⋯, ↑ opens with the last one, Tab closes and goes on to the control after ⋯, and after a redraw
+    // Esc finds the new ⋯ of the same row. The picture: ↑ once more, the last command focused
+    { id: "MIS-05d", kind: "menu", profile: "typical", layers: ["core", "min"], covers: ["rowMenu"],
+      async enter(win) {
+        const step = async (what, expr) => { if (!(await win.js(`return !!(${expr})`))) throw new Error(what); };
+        const ITEMS = `[...document.querySelectorAll('.menu .menu-item:not(:disabled)')]`;
+        await win.js(`go('missing'); const b = document.querySelector('#page-body .tr .more'); b.focus(); window.__mb = b.getAttribute('onclick');
+          const all = tabStops(); window.__next = all[all.indexOf(b) + 1] || null; return true;`);
+        await win.press("Space");   // the tool sends no keypress for Enter, so a button takes Space here
+        await step("Space did not open the menu on its first command", `MENU && document.activeElement === ${ITEMS}[0] && MENU._anchor.getAttribute('aria-expanded') === 'true'`);
+        await win.press("Escape");
+        await step("Esc did not give the focus back to the menu button", `!MENU && document.activeElement && document.activeElement.getAttribute('onclick') === window.__mb && document.activeElement.getAttribute('aria-expanded') === 'false'`);
+        await win.press("ArrowUp");
+        await step("↑ did not open the menu on its last command", `MENU && document.activeElement === ${ITEMS}.pop()`);
+        await win.press("Tab");
+        await step("Tab did not close the menu and go on to the control after its button", `!MENU && window.__next && document.activeElement === window.__next`);
+        await win.js(`const b = [...document.querySelectorAll('[onclick]')].find((x) => x.getAttribute('onclick') === window.__mb); b.focus(); return true;`);
+        await win.press("ArrowDown");
+        await win.js(`render(); return true;`);   // the list drawn again under the open menu: its button is a new element
+        await win.press("Escape");
+        await step("after a redraw Esc did not find the row's new menu button", `!MENU && document.activeElement && document.activeElement.isConnected && document.activeElement.getAttribute('onclick') === window.__mb`);
+        await win.press("ArrowUp");
+      },
+      assert: both(shows(".menu"), inWindow(".menu"), lastItemShown), leave: reset },
     st("MIS-06a", "page", LIST, ["page:missing"], `go('missing'); EDIT_ID = LAST_ROWS[0].id; render(); return true;`,
       both(onPage("missing"), shows("#page-body .tr-edit #e-artist"))),
     { id: "MIS-07a", kind: "popover", profile: "typical", layers: DLG, covers: ["issuePop"],
@@ -230,10 +291,22 @@ module.exports = {
     // ---- Check names ----
     { id: "DLG-03a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); return true;`); },
-      assert: both(shows(".dialog .nc-name"), shows(".dialog .nc-usefile")), leave: reset },
+      // the keys are read without the pointer, all of their box above the buttons' box, and the frame stays in the window
+      assert: both(shows(".dialog .nc-name"), shows(".dialog .nc-usefile"), shows(".dialog .nc-foot .nc-keys kbd"), inWindow(".dialog", 15.5),
+        holds(`document.querySelector('.dialog .nc-keys').getBoundingClientRect().bottom <= document.querySelector('.dialog .nc-btns').getBoundingClientRect().top`, "the keys are not above the buttons")),
+      leave: reset },
+    // the same with Show full names pressed: every name whole, the button says Collapse names, the focus on it
+    { id: "DLG-03d", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
+      async enter(win) {
+        await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check');
+          ncFull(); return true;`);
+      },
+      assert: both(shows(".dialog .nc-full .nc-name"), key(".dialog #nc-full", "names.collapse"), inWindow(".dialog", 15.5),
+        holds(`document.activeElement && document.activeElement.id === 'nc-full' && document.activeElement.getAttribute('aria-expanded') === 'true'`, "Collapse names does not have the focus")),
+      leave: reset },
     { id: "DLG-03b", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncEdit(); return true;`); },
-      assert: shows(".dialog .nc-edit #nc-artist"), leave: reset },
+      assert: both(shows(".dialog .nc-edit #nc-artist"), key(".dialog .nc-keys", "names.legend.cancelEdit")), leave: reset },
     { id: "DLG-03c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckNames"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 4)); openCheckNames('check'); ncGoto(NC.keys.length); return true;`); },
       assert: both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), leave: reset },
@@ -255,7 +328,41 @@ module.exports = {
       assert: both(shows(".dialog"), shows(".dialog [data-a=ok]")), leave: reset },
     { id: "DLG-05b", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
       async enter(win) { await win.js(`go('have'); ${ASK_FILES} tagReplaceAsk(list); return true;`); },
-      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head")), leave: reset },
+      assert: both(shows(".dialog .tr-list .tr-row"), shows(".dialog .tr-head"), shows(".dialog .tr-row .fn-ext")), leave: reset },
+    // file values of every shape, the first cut one shown whole: its text is the value itself, the foot stays in the window
+    { id: "DLG-05d", kind: "dialog", profile: "typical", layers: DLG, covers: ["tagReplaceAsk"],
+      async enter(win) {
+        await win.js(`go('have'); ${ASK_PATHS} tagReplaceAsk(list); return true;`);
+        await win.js(OPEN_PATH);
+      },
+      assert: both(shows(".dialog .fp-full"), inWindow(".dialog .dlg-foot", 15.5),
+        holds(`(() => { const b = document.activeElement, box = b && b.closest('.fp'); return !!box && b.getAttribute('aria-expanded') === 'true'
+          && ['D:\\\\Muzyka', '\\\\\\\\NAS', '/Volumes/DJ Drive'].some((p) => box.querySelector('.fp-full').textContent.startsWith(p)); })()`, "the open value is not the file's whole path, or its button lost the focus"),
+        holds(`[...document.querySelectorAll('.dialog .fp .fp-name')].every((e) => !e.querySelector('.fn-ext') || e.querySelector('.fn-ext').getClientRects().length)`, "an extension is not shown"),
+        holds(`!document.querySelector('.dialog .tr-scroll')`, "the list scrolls in a box of its own")),
+      leave: reset },
+    // two dialogs, one over the other, each step checked on its own: Enter on Cancel of the top one cancels it (no OK,
+    // nothing sent) and leaves the one under it open with the focus in it; Tab stays in the dialog; Esc closes only
+    // the top one. The picture: the question again, as it opens
+    { id: "DLG-05e", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["tagReplaceAsk"],
+      async enter(win) {
+        const step = async (what, expr) => { if (!(await win.js(`return !!(${expr})`))) throw new Error(what); };
+        await win.js(`go('have'); ${ASK_FILES} window.__r = 'open'; tagReplaceAsk(list).then((v) => { window.__r = v; });
+          window.__c = 'open'; uiConfirm({ title: t('tags.replaceAsk.replace'), body: '' }).then((v) => { window.__c = v; });
+          document.querySelector('.overlay:last-of-type [data-close]').focus(); return true;`);
+        await win.press("Enter");   // the keydown alone: the dialog must not take it as OK
+        await step("Enter on Cancel confirmed the top dialog", `window.__c === 'open' && MODALS.length === 2`);
+        await win.press("Space");
+        await step("Cancel did not cancel the top dialog", `window.__c === false && MODALS.length === 1 && window.__r === 'open'`);
+        await step("the focus did not go back into the dialog under it", `topOverlay().contains(document.activeElement)`);
+        for (let k = 0; k < 6; k++) await win.press("Tab");
+        await step("Tab left the dialog", `topOverlay().contains(document.activeElement)`);
+        await win.press("Escape");
+        await step("Esc did not close the last dialog", `window.__r === null && MODALS.length === 0`);
+        await win.tick(400);
+        await win.js(`${ASK_FILES} tagReplaceAsk(list); return true;`);
+      },
+      assert: both(shows(".dialog .tr-list .tr-row"), holds(`document.querySelectorAll('.overlay').length === 1`, "a closed dialog is still on the page")), leave: reset },
     { id: "DLG-05c", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["artAsk"],
       async enter(win) {
         await win.js(`go('have'); artAsk({ writes: DATA.tracks.filter((r) => r.file).length, wav: 2, left: { has_pic: 2, untagged: 1, format: 1, no_art: 3, extra: 1 }, cloud_only: 2 }); return true;`);

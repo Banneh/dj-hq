@@ -182,4 +182,14 @@ I18N.add('pl', 'common', {
     menuHint: 'Ukryj przycisk. Utwór będzie szukany na Bandcamp do kupienia, co kilka dni.',
     menuAlive: 'Free DL znowu działa ({host})',
   },
+  /* a file's whole value under its shortened name and folder (app.js fullPathHtml) */
+  path: {
+    show: 'Pokaż pełną ścieżkę',
+    collapse: 'Zwiń ścieżkę',
+    none: 'Brak ścieżki',
+  },
+  name: {
+    show: 'Pokaż pełną nazwę',
+    collapse: 'Zwiń nazwę',
+  },
 });

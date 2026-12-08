@@ -44,7 +44,7 @@ function dupGroups(files) {
   return groups;
 }
 
-/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, noFolders } */
+/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, twins, noFolders } */
 const collectionView = (o = {}, ctx = {}) => ({
   transform(_req, res) {
     const j = res && res.json;
@@ -60,6 +60,12 @@ const collectionView = (o = {}, ctx = {}) => ({
       f.in.push({ lib: "lib2", name: "Peak Hour Warm-Ups", track: [f.artist, f.title].filter(Boolean).join(" - "), id: 990000 + k, pinned: false });
       if (k % 2 === 0) f.in.push({ lib: "lib3", name: "Sunday Selects", track: [f.artist, f.title].filter(Boolean).join(" - "), id: 991000 + k, pinned: false });
     });
+    // one file matched to the same long track in two playlists whose names differ in their last word only
+    if (o.twins) {
+      const f = out.files.find(isUsed);
+      if (f) f.in.push(...["A", "B"].map((x, k) => ({ lib: "lib-tw" + k, name: "Warm-Up Selection: Deep and Melodic Afterhours Vol. 2, Part " + x, id: 992000 + k, pinned: false,
+        track: "Aurelia_Kane_Featuring_Velour_Static - SirensOverLisbonClubEditExtendedVersionRemasteredFinalFinalVersionTwoPointOh (Original Mix)" })));
+    }
     out.files = out.files.filter((f) => !DELETED.has(f.name));
     let live = 0;
     groups.forEach((g, gi) => {
@@ -270,6 +276,29 @@ module.exports = {
     { id: "COL-06c", kind: "menu", profile: "typical", layers: OVER_LAYERS, covers: ["exMenu"],
       enter: openOn("exMenu", UNMATCHED),
       assert: both(shows(".menu .menu-item"), showsText(".menu", "t('extras.noSc.mark')"), showsText(".menu", "t('coll.del.menu')"), showsText(".menu", "t('extras.menu.searchSite')")), leave: reset },
+    // the unmatch targets of a file in two playlists that differ in their last word: the second has the focus and
+    // shows whole (command, track, playlist) inside the menu, the menu inside the window, its name the full sentence
+    { id: "COL-06d", kind: "menu", profile: "typical", layers: [...OVER_LAYERS, "focus"], covers: ["exMenu"],
+      routes: { "POST /api/collection/view": collectionView({ twins: true }) },
+      async enter(win) {
+        await openOn("exMenu", "(f.in || []).some(u => u.lib === 'lib-tw1')")(win);
+        // from the keyboard: into the menu, then ↓ until the target in Part B has the focus
+        await win.js(`document.querySelector('.menu .menu-item:not(:disabled)').focus(); return true;`);
+        for (let k = 0; k < 30; k++) {
+          if (await win.js(`return (document.activeElement.getAttribute('aria-label') || '').includes('Part B')`)) return;
+          await win.press("ArrowDown");
+        }
+        throw new Error("no unmatch target in Part B");
+      },
+      assert: both(showsText(".menu .mi-rich.open", "t('extras.menu.unpin')"), showsText(".menu .mi-rich.open", "'Part B'"),
+        pageIs(`(() => { const m = document.querySelector('.menu'), b = m.getBoundingClientRect(), W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
+          const it = document.activeElement, r = it.getBoundingClientRect(), v = m.querySelector('.menu-list').getBoundingClientRect();
+          const whole = [...it.querySelectorAll('.mi-val')].every(e => e.scrollHeight <= e.clientHeight + 1);
+          const name = it.getAttribute('aria-label') || '';
+          return b.left >= 7.5 && b.top >= 7.5 && W - b.right >= 7.5 && H - b.bottom >= 7.5 && b.width <= 416.5 && r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5
+            && whole && name.includes('Part B') && name.includes('TwoPointOh'); })()`,
+          "the focused unmatch target is not whole inside the menu, or the menu leaves the window")),
+      leave: reset },
 
     // ---- COL-07: edit in the row
     { id: "COL-07a", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
