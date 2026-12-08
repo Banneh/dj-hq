@@ -46,7 +46,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-show { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-sm);
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-control); cursor: pointer; text-align: left; }
 .ka-show:hover { border-color: var(--text-3); }
-.ka-show:focus-visible { outline: none; box-shadow: var(--ring); }
+.ka-show:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ka-show .led { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 .ka-show .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ka-show .n { flex: none; font: 600 var(--fs-meta)/1 var(--mono); color: var(--text-2); padding: 4px 7px; border-radius: var(--r-sm); background: var(--surface-3); }
@@ -78,8 +78,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { --kp-bar: inset 3px 0 0 var(--accent); background: var(--accent-soft); box-shadow: var(--kp-bar); }
 .kp-row:focus { outline: none; }
-.kp-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; box-shadow: var(--ring); }
-.kp-row.on:focus-visible { box-shadow: var(--kp-bar), var(--ring); }   /* the selected bar stays under the ring */
+.kp-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .kp-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .kp-rt { font-weight: 600; font-size: var(--fs-control); line-height: 18px; min-width: 0; }
 .kp-rs { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 17px; font-size: var(--fs-meta); line-height: 17px; color: var(--text-3); }
@@ -415,6 +414,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-seg > .btn, .kc-seg > .select-wrap select { height: 26px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .kc-seg > * + * { border-left: 1px solid var(--line) !important; }
 .kc-seg > .btn:hover:not(:disabled) { background: var(--surface-2); }
+/* the group clips what is outside it: the focus ring is drawn inside the control (on a lit one in its own ink) */
+.kc-seg > .btn:focus-visible, .kc-seg > .select-wrap select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.kc-seg > .btn.on:focus-visible { outline-color: var(--on-accent); }
 .kc-seg .kc-v { display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; min-width: 2.6em; font: 600 var(--fs-meta) var(--mono); color: var(--text); }
 .kc-seg .kc-jv { min-width: 0; }
 .kc-seg > .select-wrap select { min-width: 6.5em; padding-top: 0; padding-bottom: 0; font-size: var(--fs-meta); }

@@ -78,7 +78,20 @@ async function run({ ok, section, ...opts }) {
   section("focus indicators: no :focus rule of web/ draws with the bare --accent");
   const bad = focusAccentRules(require("path").join(ROOT, "web"));
   ok(bad.list.length === 0, "a focus rule uses var(--accent), not var(--focus) (or var(--accent-text) on an accent fill): " + bad.list.join("; "));
-  console.log(`  ${bad.rules} focus rules in ${bad.files} style sheets, ${bad.list.length} with the bare --accent`);
+  ok(bad.ringOnly.length === 0, "a focus rule draws with var(--ring) alone (no outline, no border colour): " + bad.ringOnly.join("; "));
+  console.log(`  ${bad.rules} focus rules in ${bad.files} style sheets, ${bad.list.length} with the bare --accent, ${bad.ringOnly.length} with --ring alone`);
+  // the check itself: the rules the second review found are flagged, the solid ones are not
+  {
+    const os = require("os"), fs = require("fs"), path = require("path");
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-focus-rules-"));
+    fs.writeFileSync(path.join(tmp, "x.css"), [".a:focus-visible { outline: none; box-shadow: var(--ring); }", ".b summary:focus-visible { box-shadow: var(--ring); outline: none; }",
+      ".c:focus-visible { box-shadow: var(--ring); }", ".d:focus { border-color: var(--focus); box-shadow: var(--ring); }",
+      ".e:focus-visible { outline: 2px solid var(--focus); box-shadow: var(--ring); }", ".f:focus-visible { outline: 0; box-shadow: var(--ring); }"].join("\n"));
+    try {
+      const r = focusAccentRules(tmp).ringOnly.map((x) => x.replace(/^.*: /, ""));
+      ok(JSON.stringify(r) === JSON.stringify([".a:focus-visible", ".b summary:focus-visible", ".c:focus-visible", ".f:focus-visible"]), "the --ring check flags the ring alone and nothing else: " + JSON.stringify(r));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
 
   section("completeness: pages, openers, branches, wrappers");
   const txt = groups.find((g) => g.id === "txt");
@@ -175,7 +188,10 @@ function focusRingContrast(css) {
 /** Every rule of every style sheet under `dir` whose selector holds :focus, :focus-visible or :focus-within and
  *  whose declarations use var(--accent) itself (not --accent-text, --accent-soft…): such a ring or border
  *  falls under 3:1 in the light palettes. A focus indicator takes var(--focus), or var(--accent-text) on an
- *  accent fill. Returns { files, rules, list: ["path: selector"] } */
+ *  accent fill. Returns { files, rules, list: ["path: selector"], ringOnly }.
+ *  ringOnly: the focus rules that draw with var(--ring) (a translucent glow, about 1.3:1 to 1.7:1 against what is
+ *  around it) and set neither an outline nor a border colour of their own: the glow would then be the only sign of
+ *  the focus. The ring may go with a solid indicator, never stand for one. */
 function focusAccentRules(dir) {
   const fs = require("fs"), path = require("path");
   const sheets = [];
@@ -185,18 +201,22 @@ function focusAccentRules(dir) {
   } };
   walk(dir);
   let rules = 0;
-  const list = [];
+  const list = [], ringOnly = [];
+  // a solid indicator in the rule itself: an outline that draws (not none, not 0 wide), or a border colour
+  const solid = (body) => /(^|;)\s*outline\s*:(?!\s*(none\b|0(px)?\s*(;|$)))[^;]+/.test(body) || /(^|;)\s*border(-[a-z]+)?-color\s*:|(^|;)\s*border\s*:[^;]*var\(--/.test(body);
   for (const f of sheets) {
     const css = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const sel = m[1].trim().replace(/\s+/g, " ");
       if (!/:focus(-visible|-within)?\b/.test(sel)) continue;
       rules++;
-      if (/var\(--accent\)/.test(m[2])) list.push(`${path.relative(path.dirname(dir), f)}: ${sel}`);
+      const where = `${path.relative(path.dirname(dir), f)}: ${sel}`;
+      if (/var\(--accent\)/.test(m[2])) list.push(where);
+      if (/var\(--ring\)/.test(m[2]) && !solid(m[2])) ringOnly.push(where);
     }
   }
   if (!sheets.length || !rules) throw new Error(`no style sheet with a focus rule under ${dir}`);
-  return { files: sheets.length, rules, list };
+  return { files: sheets.length, rules, list, ringOnly };
 }
 
 module.exports = { run, focusRingContrast, focusAccentRules };

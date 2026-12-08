@@ -62,7 +62,7 @@
   font-size: var(--fs-control); font-weight: 600; color: var(--accent-text); border-radius: var(--r-sm);
 }
 .sync-what summary::-webkit-details-marker { display: none; }
-.sync-what summary:focus-visible { box-shadow: var(--ring); outline: none; }
+.sync-what summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sync-what summary .ic { width: 14px; height: 14px; transition: transform .15s; }
 .sync-what[open] summary .ic { transform: rotate(90deg); }
 .sync-what-body { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); max-width: 640px; }

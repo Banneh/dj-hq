@@ -434,6 +434,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
   appearance: none; -webkit-appearance: none; width: 100%; padding: 0 20px 0 2px; border: 0; background: transparent;
   font-size: var(--fs-label); font-weight: 600; color: var(--text); cursor: pointer; outline: none; text-overflow: ellipsis;
 }
+.lib-row select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
 .lib-row::after {
   content: ""; position: absolute; right: 2px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); pointer-events: none;
   background: var(--text-3);

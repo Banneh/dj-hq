@@ -37,7 +37,7 @@ const NOTES = {
   "test:sync-music": "music folders in a cloud drive: leases in virtual time, availability, moves, conflict copies",
   "test:sync-ui": "`web/sync.js` in a node vm with a fake DOM against `scripts/lib/sync-mock.js`; en/pl key parity",
   "test:screens": "the screens tool in plain Node: data profiles built twice and compared, the sandbox, egress and database guards against observers, the route table",
-  "test:screens-ui": "the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity",
+  "test:screens-ui": "the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity, focus indicators of real controls in six palette blocks",
   "test:updater": "update feed order (Banneh/dj-hq, then Banneh/playlist-app; `DJHQ_UPDATE_FEED` alone), stand-in electron-updater",
   dist: "build, then local installers with electron-builder into `release/`",
   screens: "README screenshots from the synthetic home (`scripts/sample-home.js`)",

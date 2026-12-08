@@ -22,7 +22,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows 
 | `npm run test:sync-ui` | `npm run build && node scripts/test-sync-ui.js` | yes | `web/sync.js` in a node vm with a fake DOM against `scripts/lib/sync-mock.js`; en/pl key parity |
 | `npm run test:updater` | `npm run build && node scripts/test-updater.js` | yes | update feed order (Banneh/dj-hq, then Banneh/playlist-app; `DJHQ_UPDATE_FEED` alone), stand-in electron-updater |
 | `npm run test:screens` | `npm run build && node scripts/test-screens.js` | yes | the screens tool in plain Node: data profiles built twice and compared, the sandbox, egress and database guards against observers, the route table |
-| `npm run test:screens-ui` | `npm run build && node scripts/test-screens-ui.js` | yes | the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity |
+| `npm run test:screens-ui` | `npm run build && node scripts/test-screens-ui.js` | yes | the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity, focus indicators of real controls in six palette blocks |
 | `npm run dist` | `npm run build && electron-builder` |  | build, then local installers with electron-builder into `release/` |
 | `npm run screens` | `npm run build && electron scripts/screenshots.js` |  | README screenshots from the synthetic home (`scripts/sample-home.js`) |
 | `npm run screens:sync-e2e` | `npm run build && electron scripts/screens-sync-e2e.js` |  | sync UI screenshots from two real engines (the test:sync-e2e world) → `sync-e2e-screens/` (git-ignored) |

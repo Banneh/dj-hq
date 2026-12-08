@@ -22,7 +22,7 @@
 /* the conversion's report, where Convert files was */
 .pp-rep { margin-top: 12px; border-radius: var(--r-md); }
 .pp-rep:focus { outline: none; }
-.pp-rep:focus-visible { box-shadow: var(--ring); }
+.pp-rep:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pp-rep .note { margin: 0; }
 .pp-rep .txt p { margin: 0; font-size: var(--fs-control); }
 .pp-rep .txt p + p, .pp-rep .txt p + .pp-rep-path { margin-top: 4px; }

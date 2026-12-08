@@ -299,6 +299,15 @@ The trust rule above applies first: run only a file you would run as a script.
   `window-open`; metrics per frame (track rows, primary buttons, the page head's share, the primary
   button's place in a dialog); in the `focus` layer the Tab order, the focus ring and whether a dialog
   keeps the focus. What cannot be computed reliably is listed as `uncomputed`.
+- **Focus indicators.** `npm run test:screens` reads `web/app.css` (each ring against every colour it sits on, in
+  the six palette and mode blocks) and every style sheet of `web/` (no focus rule draws with the bare `--accent`,
+  none with the translucent `--ring` as its only sign: `scripts/screens/test-static.js` `focusAccentRules`).
+  `npm run test:screens-ui` measures the real controls (fixture group `zfocus`, `scripts/screens/focus-ring.js`):
+  ten areas (Settings, the shortcut editor, Track analysis, the differences dialog, a menu, a confirmation and
+  four pages) in the layers `core` and `palettes`; every control the keyboard reaches takes the focus in turn
+  (DevTools focus emulation, since a hidden window is never focused) and its computed outline, ring or border,
+  where it is not clipped, must reach 3:1 against what it touches. It also runs `SYN-review-many` (Tab over
+  1000 differences).
 - **Scope of strings** (`scripts/screens/reach.js`): every key of each language is `feature-only`
   (reachable only while `APP.do_all` is true; excluded), `shared` (a `doall.code.*` key whose code is
   thrown outside `src/pipeline.ts`) or `app`. In scope: `app` and `shared`.

@@ -125,7 +125,9 @@
 .kb-pk.changed b { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); }
 .kb-pk.b.changed b { background: rgba(255,122,26,.3); color: #ffd2b0; }
 .kb-pk.wait b { background: var(--accent); color: var(--on-accent); border-color: var(--accent); animation: kb-blink 1s ease-in-out infinite; }
-.kb-pk:focus-visible { outline: none; box-shadow: var(--ring); }
+/* the piano's keys touch: the ring is drawn inside the focused key (a light one on a black key) */
+.kb-pk:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.kb-pk.b:focus-visible { outline-color: #ffffff; }
 .kb-cols { columns: 2 360px; column-gap: var(--sp-6); margin-top: 20px; }
 .kb-cols .kb-group { break-inside: avoid; margin-bottom: 20px; }
 .kb-group dl { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-1) var(--sp-3); margin: 0; }
@@ -133,7 +135,7 @@
 .kb-group dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .kb-key { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 64px; justify-content: center; padding: 3px 6px; border-radius: var(--r-sm); border: 1px dashed transparent; background: none; cursor: pointer; font: inherit; color: var(--text-2); }
 .kb-key:hover { border-color: var(--line-2); background: var(--surface-2); }
-.kb-key:focus-visible { outline: none; box-shadow: var(--ring); }
+.kb-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .kb-key kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 4px 6px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text); border: 1px solid var(--line-2); }
 .kb-key.changed kbd { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); }
 .kb-key.wait { border-color: var(--accent); background: var(--accent-soft); }
@@ -160,7 +162,7 @@
 .kb-mod { font: 600 var(--fs-meta)/1 var(--mono); padding: 5px 6px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: none; color: var(--text-3); cursor: pointer; }
 .kb-mod:hover { color: var(--text); border-color: var(--text-3); }
 .kb-mod.on { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); }
-.kb-mod:focus-visible { outline: none; box-shadow: var(--ring); }
+.kb-mod:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .kb-group dt .kb-ex { display: flex; align-items: center; gap: 1px; white-space: nowrap; font-size: var(--fs-meta); color: var(--text-3); margin-top: 3px; }
 .kb-group dt .kb-ex kbd:last-of-type { margin-right: 5px; }
 /* a delete modifier's row: label and example on the left, the chips level with the label */
