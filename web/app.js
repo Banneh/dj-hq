@@ -1030,7 +1030,7 @@ function showMenu(anchor, items, opts = {}) {
         'checked' in it ? '<span class="led"></span>' : ''}${it.icon ? icon(it.icon) : 'checked' in it ? '' : '<span class="ic"></span>'}<span class="mi-tx">${
         it.detail ? `<b class="mi-cmd">${esc(it.label)}</b>${it.detail.map(d => `<span class="mi-val"><bdi>${esc(d)}</bdi></span>`).join('')}` : esc(it.label)}</span></button>`).join(''));
   m.setAttribute('role', 'menu');
-  const name = anchor.getAttribute('aria-label') || anchor.getAttribute('title');
+  const name = anchor.getAttribute ? anchor.getAttribute('aria-label') || anchor.getAttribute('title') : '';   // a point (a right-click) has none
   if (name) m.setAttribute('aria-label', name);
   anchor.setAttribute('aria-haspopup', 'menu');
   m.querySelectorAll('.menu-item').forEach(b => b.onclick = e => {
@@ -1047,7 +1047,7 @@ function showPopover(anchor, html, opts = {}) {
   const m = layerShell(anchor, 'menu popover' + (opts.cls ? ' ' + opts.cls : ''), html);
   return layerOpen(m, anchor, opts, '');
 }
-document.addEventListener('mousedown', e => { if (MENU && !MENU.contains(e.target) && e.target !== MENU._anchor && !MENU._anchor.contains(e.target)) closeMenu(); });
+document.addEventListener('mousedown', e => { if (MENU && !MENU.contains(e.target) && e.target !== MENU._anchor && !(MENU._anchor.contains && MENU._anchor.contains(e.target))) closeMenu(); });
 /* the keyboard of an open menu, captured first: a key a menu uses goes no further, so neither the dialog
    under it nor a page shortcut acts on it. And ↓ / ↑ on a menu button opens its menu */
 document.addEventListener('keydown', e => {
