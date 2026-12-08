@@ -272,6 +272,13 @@ async function main(cfgPath) {
             const [hgt, view] = await win.raw(`(() => { const b = document.getElementById('page-body'); if (!b) return [0, 0]; b.scrollTop = 0; return [b.scrollHeight, b.clientHeight]; })()`);
             for (let i = 2, top = view; view > 0 && top < hgt - 8 && i <= 6; i++, top += view - 40) {
               await win.raw(`document.getElementById('page-body').scrollTop = ${top}`);
+              // the part scrolled into view is painted in full before it is taken: what the scroll starts settles
+              // (idle), then frames go by and a throwaway capture makes the compositor raster the new tiles (a large
+              // band, the piano, came out blank after two frames alone)
+              await win.idle();
+              await win.raw("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+              await new Promise((r) => setTimeout(r, 120));
+              await wc.capturePage();
               await win.raw("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
               shots.push({ suffix: "__p" + i, img: await wc.capturePage() });
             }

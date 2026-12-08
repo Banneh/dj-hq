@@ -9,7 +9,8 @@
  *   idle()            no navigation, no request in flight (held ones aside), fonts ready, no timer due,
  *                     the DOM unchanged across two animation frames; never moves the clock; 10 s
  *   tick(ms)          moves the page clock; the timers that fall due run in order; then idle()
- *   press(key)        a key as the keyboard sends it ("Escape", "Tab", "Shift+Tab", "Enter", "a")
+ *   press(key)        a key as the keyboard sends it ("Escape", "Tab", "Shift+Tab", "Enter", "a"): key down,
+ *                     the character it types (Enter's too, so a focused button acts on it), key up
  *   click(selector)   a click as the mouse makes it (detail 1, so no keyboard focus ring)
  *   reload()          a new document (the same boot and state routes)
  *   route(key, h)     a route until the state ends
@@ -105,7 +106,9 @@ class Win {
     const modifiers = parts.map((m) => ({ Shift: "shift", Ctrl: "control", Control: "control", Alt: "alt", Meta: "meta", Cmd: "meta", Mod: process.platform === "darwin" ? "meta" : "control" }[m] || m.toLowerCase()));
     const keyCode = KEYS[key] || key;
     this.wc.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-    if (keyCode.length === 1) this.wc.sendInputEvent({ type: "char", keyCode, modifiers });
+    // the character the key types; Enter's is a carriage return, which is what makes a focused button act on it
+    const ch = keyCode === "Enter" ? "\r" : keyCode.length === 1 ? keyCode : "";
+    if (ch) this.wc.sendInputEvent({ type: "char", keyCode: ch, modifiers });
     this.wc.sendInputEvent({ type: "keyUp", keyCode, modifiers });
     await sleep(0);
     return this.idle();

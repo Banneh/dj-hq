@@ -188,8 +188,9 @@ module.exports = {
   the reason it failed, and no picture is written.
 - `run`: `{ sandbox, commit, profile, log(text) }`. `win`: `lang`, `mode`, `palette`, `profile`,
   `window`, `titlebar`, `layer`; `js(code)` (a string is the body of an async function: use
-  `return`), `waitFor(selectorOrExpression)`, `idle()`, `tick(ms)`, `press(key)`, `click(selector)`,
-  `reload()`, `route(key, handler)`, `hold(key)`, `held(key)`, `requests()`.
+  `return`), `waitFor(selectorOrExpression)`, `idle()`, `tick(ms)`, `press(key)` (key down, the
+  character it types, Enter's carriage return included, so a focused button acts on Enter, key up),
+  `click(selector)`, `reload()`, `route(key, handler)`, `hold(key)`, `held(key)`, `requests()`.
 - Route key: `"<METHOD> <path>"`, the method may be `*`, the path may end with `*`, and it is an
   absolute `https://` URL only for an external fixture. A handler is `(req) => response`,
   `{ file, type }` or `{ transform(req, response) }`; `req` is `{ method, path, query, body }`, a
@@ -317,7 +318,8 @@ Its **public part** is exactly `run.json`, `manifest.json`, `lint.json`, `covera
 extra subfolders and `native/` (pictures made by hand). Copy or upload a run by that list.
 
 - A frame's file: `<group>/<layer>/<state>__<profile>__<WxH>__<palette>-<mode>__<lang>__<titlebar>.png`;
-  a page longer than the window adds `__p2` … `__p6`. Two planned frames with one id, or a file that
+  a page longer than the window adds `__p2` … `__p6`, each taken once the scroll has settled (`idle()`)
+  and a throwaway capture has had the newly shown part painted. Two planned frames with one id, or a file that
   would be overwritten, is exit 3.
 - `run.json`: run id, commit, dirty, diff hash, platform, scale, contract, one entry per invocation
   (selection, start, end, exit, traffic); no path. `manifest.json`: `provenance`, every frame (its
