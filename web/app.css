@@ -402,10 +402,49 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .nav-item .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .sb-foot { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.sb-status { display: flex; align-items: center; gap: 6px; padding: 0 4px; font-size: 11.5px; color: var(--text-3); min-height: 20px; }
-.sb-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
-.sb-status.err { color: var(--red); } .sb-status.err .dot { background: var(--red); }
-.sb-status .trunc { flex: 1; }
+/* ---- B: application state (status line, rail button, narrow strip, status popovers, loading line) ---- */
+/* the playlist's status: a word in a colour that says what it is (tone-*), a dot beside it; a press opens the details */
+.sb-status { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: var(--r-sm); background: transparent;
+  font-size: 11.5px; color: var(--text-2); min-height: 20px; text-align: left; }
+.sb-status:hover { background: var(--surface-3); }
+.sb-status .dot, .strip-btn .dot, .pls-text .dot, .sb-plinfo .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+.sb-status .trunc { flex: 1; min-width: 0; }
+:is(.sb-status, .strip-btn, .pls-text).tone-green .dot { background: var(--green); }
+:is(.sb-status, .pls-text).tone-amber { color: var(--amber); } :is(.sb-status, .strip-btn, .pls-text).tone-amber .dot { background: var(--amber); }
+:is(.sb-status, .pls-text).tone-red { color: var(--red); } :is(.sb-status, .strip-btn, .pls-text).tone-red .dot { background: var(--red); }
+/* the rail's button (narrow window only); its dot carries the tone of an error or a partial read */
+.sb-plinfo { display: none; position: relative; }
+.sb-plinfo .dot { position: absolute; top: 7px; right: 7px; background: transparent; }
+.sb-plinfo.tone-amber .dot { background: var(--amber); } .sb-plinfo.tone-red .dot { background: var(--red); }
+/* the narrow window's strip under the page head: an error or a partial read first, the update beside it */
+.ph-strip { display: none; }
+.strip-btn { max-width: 100%; min-width: 0; }
+.strip-btn .trunc { min-width: 0; }
+.strip-btn.tone-red { border-color: var(--red-line); color: var(--red); }
+.strip-btn.tone-amber { border-color: var(--amber-line); color: var(--amber); }
+/* "Playlist status" and "DJ HQ update": a small dialog over the page */
+.menu.popover.pls-pop { width: 320px; max-width: calc(100vw - 16px); padding: 12px; }
+.pls { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.pls-h { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.pls-name { font-weight: 600; color: var(--text); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.pls-name b { font-weight: 600; }
+.pls-text { display: flex; align-items: baseline; gap: 8px; color: var(--text); }
+.pls-text .dot { position: relative; top: -1px; }
+.pls-why, .pls-last { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.pls-acts, .upd-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pls .upd-body { display: flex; flex-direction: column; gap: 8px; }
+.pls .upd-body .sub { color: var(--text-2); font-size: 12.5px; }
+.pls .upd-bar { height: 4px; border-radius: 2px; background: var(--accent-soft-2); overflow: hidden; }
+.pls .upd-bar i { display: block; height: 100%; background: var(--accent); }
+.pls-dirs summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; }
+.pls-dirs ul { list-style: none; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.pls-path { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+/* from the first paint until the data arrives: one line, the height of a control, in the middle of the window */
+.boot { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); -webkit-app-region: drag; }
+.boot-row { display: flex; align-items: center; gap: 10px; max-width: 440px; min-height: var(--ctl); color: var(--text-2); font-size: 13px; }
+.boot-row .spin { color: var(--accent-text); }
+@media (prefers-reduced-motion: reduce) { .boot-row .spin { display: none; } }
+/* ---- end of B ---- */
 .sb-row { display: flex; align-items: center; gap: 6px; }
 .sb-update { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-soft-2); font-size: 12px; }
 .sb-update .row1 { display: flex; align-items: flex-start; gap: 7px; }
@@ -443,6 +482,9 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
   .lib-card { padding: 6px; }
   .lib-top { justify-content: center; }
   .sb-row { flex-direction: column; }
+  /* B: the status goes to the rail's button and the strip under the page head; one copy of each control per width */
+  .sb-plinfo { display: inline-flex; align-self: center; }
+  .ph-strip { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 }
 
 /* ---------- page ---------- */

@@ -45,13 +45,32 @@ I18N.add('en', 'app', {
     settings: 'Settings…',
   },
 
-  // the sidebar status line and the refresh toasts
+  // the window before the data arrives
+  boot: {
+    loading: 'Loading library…',
+  },
+
+  // what DJ HQ knows about the active playlist: the sidebar's status line, the narrow window's strip, the popover
+  fresh: {
+    title: 'Playlist status',
+    linkMissing: 'Playlist link missing.',
+    fetching: 'Fetching playlist…',
+    failed: 'Couldn’t fetch the playlist.',
+    stale: 'Couldn’t refresh the playlist. Showing saved data.',
+    never: 'Playlist hasn’t been fetched yet.',
+    saved: 'Showing the saved playlist.',
+    checked: 'Playlist checked at {time}.',
+    partial: 'Checked at {time}. Unread tracks: {n}.',
+    lastChecked: 'Last checked at {time}.',
+    shortFailed: 'Refresh failed',
+    shortUnread: 'Unread tracks: {n}',
+    fetch: 'Fetch playlist',
+    folders: { one: 'Collection folder', other: 'Collection folders' },
+  },
+
+  // the refresh toasts
   status: {
-    checking: 'Checking the playlist…',
-    checked: 'Playlist checked {time}',
     unreadable: { one: '{n} track could not be read', other: '{n} tracks could not be read' },
-    failed: 'update failed: {msg}',
-    failedAfter: 'Checked {time} · update failed: {msg}',
     diff: '{added} new, {removed} removed',
     refreshed: 'Playlist and folder refreshed',
     refreshedDiff: 'Playlist and folder refreshed · {diff}',
@@ -148,9 +167,13 @@ I18N.add('en', 'app', {
     pageText: 'See what changed and download the new version on GitHub.',
     download: 'Download {version}',
     openPage: 'Open release page',
-    downloading: 'Downloading the update… {percent}%',
+    downloading: 'Downloading: {percent}%',
     readyText: 'Downloaded. Restart to install it now, or it installs when you quit DJ HQ. Your playlists and settings stay.',
-    restart: 'Restart and update',
+    restart: 'Restart and install',
+    title: 'DJ HQ update',
+    short: 'Update {version}',
+    later: 'Not now',
+    checkFailed: 'Couldn’t check for updates.',
     restarting: 'Restarting to install the update…',
   },
 
@@ -174,7 +197,6 @@ I18N.add('en', 'app', {
     filesReadyOk: 'Yes, it’s complete',
     filesReadyDone: 'The music copy is complete',
     linkMissing: '<b>This playlist has no SoundCloud link yet.</b> It was imported without one, so it isn’t checked for changes. Everything else works with the track list from the file.',
-    linkMissingStatus: 'No SoundCloud link yet · use Change link… in Settings',
     rescanned: 'Folders rescanned · this playlist has no SoundCloud link yet',
     lookAgain: 'Look again',
     lookAgainHint: 'Scan the collection folders again',

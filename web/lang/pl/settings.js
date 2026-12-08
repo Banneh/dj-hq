@@ -222,7 +222,6 @@ I18N.add('pl', 'settings', {
       few: 'Zmieniono link · {same} z {n} utworów było już wcześniej na playliście{unread}',
       many: 'Zmieniono link · {same} z {n} utworów było już wcześniej na playliście{unread}',
     },
-    checked: 'Sprawdzono playlistę o {time}{unread}',
     confirm: {
       title: {
         one: '{n} utwór z {had} nie występuje pod nowym linkiem',

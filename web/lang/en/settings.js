@@ -219,7 +219,6 @@ I18N.add('en', 'settings', {
       one: 'Link changed · {same} of {n} track was in the playlist before{unread}',
       other: 'Link changed · {same} of {n} tracks were in the playlist before{unread}',
     },
-    checked: 'Playlist checked {time}{unread}',
     confirm: {
       title: {
         one: '{n} track of {had} isn’t in the new link',

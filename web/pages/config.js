@@ -482,7 +482,8 @@ async function cfAfterImport() {
     await loadPrefs();
     if (PREFS.theme && PREFS.theme !== THEME) { THEME = PREFS.theme; try { localStorage.setItem(THEME_KEY, THEME); } catch {} applyTheme(); }
   }
-  EDIT_ID = null; LAST_ERR = '';
+  EDIT_ID = null;
+  for (const id of Object.keys(FRESH)) delete FRESH[id];   // another state: what was known about its playlists is gone
   if (DATA && !(DATA.libraries || []).length) return render();
   if (PAGE === 'welcome' || !PAGES[PAGE]) PAGE = 'missing';
   render();

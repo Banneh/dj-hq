@@ -36,6 +36,18 @@ const fieldError = (id, key) => async (win) => {
 /** the library whose playlist was never fetched: the data is not ready (what `noData` is drawn for) */
 const NOT_READY = `window.__data = DATA; DATA = { ...DATA, ready: false };`;
 const noDataShown = async (win) => (await win.js(`return !!document.querySelector('#page-body .wl-nodata .empty') && DATA.ready === false`)) || "the no-data state is not shown";
+/** the playlist's status says what the no-data page shows, never that it was checked (`key`: the expected text) */
+const freshIs = (key) => async (win) => {
+  const r = await win.js(`return { text: document.getElementById('sb-status').textContent, want: t(${JSON.stringify(key)}), green: document.getElementById('sb-status').classList.contains('tone-green') }`);
+  if (r.green) return "the status line is green";
+  return r.text.includes(r.want) || `the status line says "${r.text}", not ${key}`;
+};
+/** the load-error screen: its title, and the focus on Try again */
+const loadErrorShown = async (win) => {
+  const r = await win.js(`return { title: (document.querySelector('.wl-error h4') || {}).textContent || '', want: t('welcome.loadError.title'), focus: document.activeElement && document.activeElement.id }`);
+  if (!r.title.includes(r.want)) return `the title says "${r.title}"`;
+  return r.focus === "wl-retry" || `the focus is on "${r.focus}", not on Try again`;
+};
 
 /** a state of a profile with a long list of folders, as the `stress` layer shows it */
 const WIN_INBOX = "\\\\nas01\\media-share\\DJ Music\\Incoming Downloads\\Unsorted From Friends And Labels 2026";
@@ -130,20 +142,54 @@ module.exports = {
       async enter(win) { await welcome("", "")(win); await win.js(clickJs("#wl-theme") + " return true;"); },
       assert: both(shows("#welcome .welcome-box"), shows(".menu")), leave: restoreWelcome },
 
-    // ---- the app could not load its data (ONB-05)
+    // ---- the app could not load its data (ONB-05): the title, the reason, Try again with the focus
     { id: "ONB-05a", kind: "page", profile: "typical", layers: ["core", "min", "large"], boot: "loadError", covers: ["page:welcome"],
       async enter() {},
-      assert: both(shows(".wl-error"), async (win) => (await win.js(`return BOOT_ERR !== null && !document.querySelector('.wl-error .note')`)) || "the permission note is shown or BOOT_ERR is not set"),
+      assert: both(shows(".wl-error"), loadErrorShown, async (win) => (await win.js(`return BOOT_ERR !== null && !document.querySelector('.wl-error .note')`)) || "the permission note is shown or BOOT_ERR is not set"),
       async leave() {} },
     { id: "ONB-05b", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadErrorPerm", covers: ["page:welcome"],
       async enter() {},
-      assert: both(shows(".wl-error"), async (win) => (await win.js(`return BOOT_ERR !== null && /permission denied/i.test(BOOT_ERR.message) && !!document.querySelector('.wl-error .note')`)) || "the permission note is not shown"),
+      assert: both(shows(".wl-error"), loadErrorShown, async (win) => (await win.js(`return BOOT_ERR !== null && /permission denied/i.test(BOOT_ERR.message) && !!document.querySelector('.wl-error .note')`)) || "the permission note is not shown"),
+      async leave() {} },
+    // Try again pressed twice (Enter, and once more by the page's own handler) while the answer is held: one
+    // request, the loading line in place of the error
+    { id: "ONB-05c", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadError", covers: ["bootRetry"],
+      async enter(win) {
+        win.route("GET /api/state", { forward: {} });
+        const h = win.hold("GET /api/state");
+        await win.press("Enter"); await win.press("Enter");
+        await win.js(`bootRetry(); return true;`);
+        await h.waitFor(1);
+      },
+      assert: both(shows("#boot .boot-row"), async (win) => {
+        const r = await win.js(`return { text: document.getElementById('boot').textContent, want: t('app.boot.loading'), welcome: document.getElementById('welcome').hidden }`);
+        if (!r.text.includes(r.want)) return `the loading line says "${r.text}"`;
+        if (!r.welcome) return "the error screen is still shown";
+        const n = win.held("GET /api/state").total;
+        return n === 1 || `${n} requests for the data after Try again, not one`;
+      }),
+      async leave() {} },
+    // Try again answered: the app starts once, with the playlist
+    { id: "ONB-05d", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadError", covers: ["bootRetry"],
+      async enter(win) {
+        win.route("GET /api/state", { forward: {} });
+        await win.press("Enter");
+        await win.js(`bootRetry(); return true;`);
+        await win.waitFor("BOOTED && !document.getElementById('app').hidden");
+        await win.tick(61000);
+      },
+      assert: both(shows("#app #nav"), async (win) => {
+        const n = win.requests().filter((r) => r.method === "GET" && r.path === "/api/state").length;
+        const boot = await win.js(`return document.getElementById('boot').hidden && BOOT_ERR === null`);
+        if (!boot) return "the loading line or the error is still there";
+        return n === 2 || `${n} requests for the data, not two (the first that failed and one Try again)`;
+      }),
       async leave() {} },
 
     // ---- the playlist was not fetched yet (ONB-06)
     { id: "ONB-06a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar", "stress", "stress-min"], covers: ["page:welcome"],
       async enter(win) { await win.js(`${NOT_READY} render(); return true;`); },
-      assert: noDataShown,
+      assert: both(noDataShown, freshIs("app.fresh.never")),
       async leave(win) { await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
     { id: "ONB-06b", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:welcome"],
       async enter(win) {
@@ -155,10 +201,10 @@ module.exports = {
     { id: "ONB-06c", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:welcome"],
       async enter(win) {
         // the first fetch failed: the header says so
-        await win.js(`${NOT_READY} LAST_ERR = new Error('Could not reach soundcloud.com'); render(); return true;`);
+        await win.js(`${NOT_READY} freshOf(DATA.active).err = new Error('Could not reach soundcloud.com'); render(); return true;`);
       },
-      assert: both(noDataShown, shows("#ph-title .sub", "Could not reach soundcloud.com")),
-      async leave(win) { await win.js(`LAST_ERR = ''; DATA = window.__data; window.__data = null; render(); return true;`); } },
+      assert: both(noDataShown, shows("#ph-title .sub", "Could not reach soundcloud.com"), freshIs("app.fresh.failed")),
+      async leave(win) { await win.js(`freshOf(DATA.active).err = ''; DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- "Before we start" (ONB-07)
     { id: "ONB-07a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar", "palettes", "stress", "stress-min"], covers: ["page:setup"],
@@ -200,11 +246,18 @@ module.exports = {
       assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotSc")),
       leave: closeAll },
 
-    // ---- the first frame before the data arrives (ONB-11)
+    // ---- the first frame before the data arrives (ONB-11): one line says the library is loading
     { id: "ONB-11a", kind: "page", profile: "typical", layers: ["core", "min", "large"], fresh: true, hold: ["GET /api/state"], covers: [],
       async enter(win) { await win.held("GET /api/state").waitFor(1); },
-      // the app has no loading indicator: nothing is drawn until the data is there
-      assert: async (win) => (await win.js(`return (typeof DATA === 'undefined' || DATA === null) && document.getElementById('app').hidden && document.getElementById('welcome').hidden`)) || "the data arrived or a screen is shown",
+      assert: both(shows("#boot .boot-row"), async (win) => {
+        const r = await win.js(`return { none: (typeof DATA === 'undefined' || DATA === null) && document.getElementById('app').hidden && document.getElementById('welcome').hidden,
+          text: document.getElementById('boot').textContent, want: t('app.boot.loading'), role: document.getElementById('boot').getAttribute('role'),
+          tab: [...document.querySelectorAll('#boot *')].some(e => e.tabIndex >= 0) }`);
+        if (!r.none) return "the data arrived or a screen is shown";
+        if (!r.text.includes(r.want)) return `the loading line says "${r.text}"`;
+        if (r.role !== "status") return "the loading line is no status";
+        return !r.tab || "the loading line has a stop of the Tab key";
+      }),
       async leave() {} },
   ],
   missing: [],

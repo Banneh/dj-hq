@@ -561,10 +561,9 @@ async function stSetLink(url, confirm) {
       return ok ? stSetLink(url, true) : toast(t('settings.link.notChanged'));
     }
     DATA = res;
-    LAST_OK = Date.now(); LAST_ERR = '';
+    freshDone(DATA.active, DATA);   // the new link was read: the playlist is checked
     render();
-    const r = DATA.fetch_report || {}, at = LAST_OK;
-    setStatus(() => t('settings.link.checked', { time: fmtTime(at), unread: unreadableNote(r) }));
+    const r = DATA.fetch_report || {};
     const unread = unreadableNote(r);
     if (!r.had) return toast(t('settings.link.changed', { unread }));
     toast(tn('settings.link.changedCount', r.of, { same: I18N.num(r.same), unread }));

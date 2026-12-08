@@ -26,6 +26,9 @@
 </head>
 <body>
 
+<!-- from the first paint until the data arrives: one line that says the app is loading (boot() in app.js) -->
+<div id="boot" class="boot" role="status"><div class="boot-row"><span class="spin" aria-hidden="true"></span><span data-i18n="app.boot.loading">Loading library…</span></div></div>
+
 <!-- first run: no library yet (filled by pages/welcome.js) -->
 <div id="welcome" class="welcome" hidden></div>
 
@@ -54,7 +57,9 @@
 
     <div class="sb-foot">
       <div class="sb-update" id="sb-update" hidden></div>
-      <div class="sb-status" id="sb-status"><span class="dot"></span><span class="trunc" data-i18n="app.status.checking">Checking the playlist…</span></div>
+      <!-- the active playlist's status (paintStatus in app.js); a press opens its details. The rail shows the button below instead -->
+      <button type="button" class="sb-status" id="sb-status" data-stat="pl" aria-haspopup="dialog" hidden></button>
+      <button type="button" class="btn btn-ghost btn-icon sb-plinfo" id="btn-plstatus" data-stat="pl" aria-haspopup="dialog" aria-label="Playlist status" data-i18n-aria-label="app.fresh.title" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span class="dot" aria-hidden="true"></span></button>
       <div class="sb-row">
         <button class="btn btn-ghost btn-sm" id="btn-addlib" title="Link another SoundCloud playlist to the collection" data-i18n-title="app.lib.addHint"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span class="lbl" data-i18n="app.lib.add">Add playlist</span></button>
         <button class="btn btn-ghost btn-sm btn-icon" id="btn-libmenu" title="More" data-i18n-title="app.lib.options"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
@@ -78,6 +83,8 @@
         </div>
       </div>
       <div class="ph-tools" id="ph-tools" hidden></div>
+      <!-- the narrow window (icon rail): a playlist error or partial read and the update, one line (paintStatus) -->
+      <div class="ph-strip" id="ph-strip" hidden></div>
     </div>
     <div class="page-body" id="page-body"><div class="empty"><span class="spin"></span></div></div>
   </main>

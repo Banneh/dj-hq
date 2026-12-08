@@ -154,6 +154,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `STATE_GEN` change.
 - **Playlist refresh:** `refreshPlaylist` (`web/app.js`, every `refresh_min`) → `POST /api/refresh` →
   `core.refresh` → `core.fetchPlaylist` (api-v2 with a scraped `client_id`) → snapshot → `buildView`.
+  The page keeps each library's freshness apart (`FRESH`, `freshOf`, `freshDone`): one request per library,
+  an answer after a switch to another playlist is dropped, and `plStatus` → `paintStatus` draws the status
+  line, the rail's button and the narrow window's strip from it.
   Discover add/remove/like go through `/api/sc/*` with the signed-in page's token.
 - **Matching:** `core.matchFiles` (pure): pins first, then each file to the track whose normalised name
   (`norm`, `sim`) and length are closest, never a `rejected` pair; close calls go to "Check file"

@@ -27,7 +27,7 @@ let EDIT_ID = null;       // track id (or 'x<i>' for a local file) with the inli
 let PREV = null;          // { page, top }: the page before this one and where it was scrolled to
 let INBOX = null;         // last /api/inbox result (pages/inbox.js)
 let INFLIGHT = 0;         // API calls in progress
-let LAST_OK = 0, LAST_ERR = '', RETRY = null;   // LAST_ERR: the last refresh error ('' or an Error from api())
+let RETRY = null;         // a background refresh put off while the user was mid-action
 let BOOT_ERR = null;      // /api/state failed at launch (the load-error screen)
 const refreshMs = () => ((DATA && DATA.settings && DATA.settings.refresh_min) || 15) * 60 * 1000;   // Settings → refresh interval
 const PAGES = {};
@@ -763,32 +763,158 @@ function bcCard() {
   el.querySelector('i').style.width = Math.round(100 * BC.done / Math.max(1, BC.total)) + '%';
 }
 
-/* ---------- playlist refresh: on launch, every 15 min while visible, on demand ---------- */
-/** the sidebar's status line; give a function (() => t(…)) to have it follow a language change (sayStatus) */
-let STATUS_FN = null;
-function setStatus(text, isErr) {
-  STATUS_FN = typeof text === 'function' ? { fn: text, isErr } : null;
-  drawStatus(typeof text === 'function' ? text() : text, isErr);
+/* ---------- playlist refresh: on launch, every 15 min while visible, on demand ----------
+   What DJ HQ knows about a playlist's freshness is kept per library (FRESH[id]). The wide sidebar's status
+   line, the rail's button, the narrow window's strip and the "Playlist status" popover all draw from
+   plStatus(). Only a fetch confirmed for the same library id with a ready view counts as checked: reading
+   the saved snapshot, switching playlists or rescanning the folders does not. */
+const FRESH = {};
+/** one library's freshness: ok (when a fetch for it last succeeded, this session only), tried (the last
+ *  attempt), err (that attempt's error, '' after a success), unread (tracks SoundCloud didn't answer for),
+ *  busy (the request in flight: one per library), manual (someone asked for this one) */
+const freshOf = id => FRESH[id] || (FRESH[id] = { ok: 0, tried: 0, err: '', unread: 0, busy: null, manual: false });
+/** the active playlist's status, resolved in this order: no library, no link, fetching, failed with no data,
+ *  failed with saved data, never fetched, the saved snapshot, checked, checked with unread tracks.
+ *  { kind, tone ('' | 'amber' | 'red' | 'green'), text, short (the narrow strip's label; urgent ones only), err, at } */
+function plStatus() {
+  if (!DATA || !DATA.active || !(DATA.libraries || []).length) return { kind: 'none', tone: '', text: '' };
+  const f = freshOf(DATA.active);
+  if (DATA.link_missing) return { kind: 'link', tone: 'amber', text: t('app.fresh.linkMissing') };
+  if (f.busy) return { kind: 'busy', tone: '', text: t('app.fresh.fetching') };
+  if (f.err) return DATA.ready
+    ? { kind: 'stale', tone: 'red', text: t('app.fresh.stale'), short: t('app.fresh.shortFailed'), err: f.err, at: f.ok }
+    : { kind: 'failed', tone: 'red', text: t('app.fresh.failed'), short: t('app.fresh.shortFailed'), err: f.err };
+  if (!DATA.ready) return { kind: 'never', tone: '', text: t('app.fresh.never') };
+  if (!f.ok) return { kind: 'saved', tone: '', text: t('app.fresh.saved') };
+  if (f.unread > 0) return { kind: 'partial', tone: 'amber', text: t('app.fresh.partial', { time: fmtTime(f.ok), n: I18N.num(f.unread) }),
+    short: t('app.fresh.shortUnread', { n: I18N.num(f.unread) }) };
+  return { kind: 'ok', tone: 'green', text: t('app.fresh.checked', { time: fmtTime(f.ok) }) };
 }
-function drawStatus(text, isErr) {
-  const u = $('#sb-status'); if (!u) return;
-  u.innerHTML = `<span class="dot"></span><span class="trunc" title="${esc(text)}">${esc(text)}</span>`;
-  u.classList.toggle('err', !!isErr);
+/** a fetch for library `id` answered `view` (refresh, a new library, a new link): checked only when the view is
+ *  that library's and ready; returns whether it was */
+function freshDone(id, view) {
+  if (!view || view.active !== id) return false;
+  const f = freshOf(id);
+  f.err = '';
+  if (!view.ready) return false;
+  f.ok = Date.now(); f.unread = (view.fetch_report && view.fetch_report.unreadable) || 0;
+  return true;
 }
-/** say the last status again, in the current language */
-function sayStatus() { if (STATUS_FN) drawStatus(STATUS_FN.fn(), STATUS_FN.isErr); }
-/** " · 3 tracks could not be read" after a fetch that SoundCloud didn't fully answer (view.fetch_report) */
+/** " · 3 tracks could not be read" after a fetch that SoundCloud didn't fully answer (view.fetch_report), for toasts */
 function unreadableNote(r) {
   const n = r && r.unreadable || 0;
   return n ? ' · ' + tn('app.status.unreadable', n) : '';
 }
-/** "Playlist checked 14:07" (+ the unreadable note), redrawn in the current language */
-function setCheckedStatus(report) {
-  const at = LAST_OK;
-  setStatus(() => t('app.status.checked', { time: fmtTime(at) }) + unreadableNote(report));
+/** the first element of `sel` that is on screen (one control per width: the others are display: none) */
+const shownOf = sel => [...document.querySelectorAll(sel)].find(el => el.getClientRects().length > 0) || null;
+/** a selector that finds the same control again after a redraw, or null */
+function focusKey(el) {
+  if (!el || el === document.body || !el.getAttribute) return null;
+  if (el.id) return '#' + CSS.escape(el.id);
+  for (const at of ['data-stat', 'data-fetch', 'data-page', 'data-id'])
+    if (el.hasAttribute(at)) return `[${at}="${CSS.escape(el.getAttribute(at))}"]`;
+  return null;
 }
+/** run a redraw and give the focus back to the same control when the redraw replaced it (a refresh in the
+ *  background never takes the focus; render() keeps the list where it was). The focus inside a popover the
+ *  redraw closed goes back to the popover's button. */
+function keepFocus(fn) {
+  const a = document.activeElement;
+  const key = focusKey(MENU && a && MENU.contains(a) ? MENU._anchor : a);
+  fn();
+  if (!key || (a && document.contains(a) && a.getClientRects().length && document.activeElement === a)) return;
+  const b = shownOf(key);
+  if (b && document.activeElement !== b) b.focus({ preventScroll: true });
+}
+
+/** the status in every place that shows it: the wide sidebar's line, the rail's button and the narrow
+ *  window's strip (an error or a partial read first, the update next to it). CSS shows one copy per width. */
+function paintStatus() {
+  const s = plStatus();
+  const tone = s.tone ? ' tone-' + s.tone : '';
+  const line = $('#sb-status');
+  if (line) {
+    line.hidden = s.kind === 'none';
+    line.className = 'sb-status' + tone + (s.tone === 'red' ? ' err' : '');
+    line.title = s.text;
+    line.innerHTML = `<span class="dot" aria-hidden="true"></span><span class="trunc">${esc(s.text)}</span>`;
+  }
+  const strip = $('#ph-strip'), urgent = !!s.short, upd = !!UPD_SHOWN && !!UPDATE;
+  if (strip) {
+    const a = document.activeElement, had = strip.contains(a) ? a.getAttribute('data-stat') : null;
+    strip.innerHTML = (urgent ? `<button type="button" class="btn btn-sm strip-btn${tone}" data-stat="pl" aria-haspopup="dialog" onclick="plStatusPop(this)" title="${esc(s.text)}"><span class="dot" aria-hidden="true"></span><span class="trunc">${esc(s.short)}</span></button>` : '')
+      + (upd ? `<button type="button" class="btn btn-sm strip-btn" data-stat="upd" aria-haspopup="dialog" onclick="updPop(this)">${icon(updIcon())}<span class="trunc">${esc(updShort())}</span></button>` : '');
+    strip.hidden = !urgent && !upd;
+    if (had) { const b = shownOf(`[data-stat="${had}"]`); if (b) b.focus({ preventScroll: true }); }
+  }
+  const rail = $('#btn-plstatus');
+  if (rail) {
+    rail.hidden = s.kind === 'none' || urgent;   // the strip carries an urgent status: one control for it
+    rail.className = 'btn btn-ghost btn-icon sb-plinfo' + tone;
+    rail.title = t('app.fresh.title') + ': ' + s.text;
+  }
+  // the no-data page's fetch button says it is fetching; a second press joins the same request
+  document.querySelectorAll('[data-fetch]').forEach(b => {
+    const on = s.kind === 'busy';
+    b.setAttribute('aria-disabled', String(on));
+    b.innerHTML = on ? spin(t('app.fresh.fetching')) : icon('refresh') + esc(t(b.getAttribute('data-fetch')));
+  });
+}
+
+/** give the focus back to a status popover's button, or to the control that shows the same thing at this width */
+function popBack(anchor) {
+  const key = anchor && anchor.getAttribute ? anchor.getAttribute('data-stat') : null;
+  const b = anchor && document.contains(anchor) && anchor.getClientRects().length ? anchor
+    : key ? shownOf(`[data-stat="${key}"]`) : null;
+  if (b) b.focus({ preventScroll: true });
+}
+/** a status popover is a small dialog: the focus goes to its first control, Escape closes it and gives the
+ *  focus back to its button */
+function popWire(m, anchor, label) {
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', label); m.tabIndex = -1;
+  m._stat = anchor.getAttribute('data-stat');
+  m.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); popBack(anchor); } });
+  const first = m.querySelector('button:not([disabled]), summary, a[href]');
+  (first || m).focus({ preventScroll: true });
+}
+/** "Playlist status": the playlist's name, what DJ HQ knows, the reason of a failure and the one action
+ *  it needs; on request the collection's folders with their full paths */
+function plStatusPop(anchor) {
+  if (!DATA) return;
+  const s = plStatus(), lib = (DATA.libraries || []).find(l => l.id === DATA.active);
+  const roots = (DATA.collection && DATA.collection.roots) || [];
+  const act = s.kind === 'link' ? (typeof stChangeLink === 'function' ? `<button type="button" class="btn btn-sm btn-primary" data-a="link">${icon('link')}${esc(t('common.changeLink'))}</button>` : '')
+    : s.kind === 'failed' || s.kind === 'stale' ? `<button type="button" class="btn btn-sm btn-primary" data-a="fetch">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`
+    : s.kind === 'never' ? `<button type="button" class="btn btn-sm btn-primary" data-a="fetch">${icon('refresh')}${esc(t('app.fresh.fetch'))}</button>` : '';
+  const m = showPopover(anchor, `<div class="pls">
+      <div class="pls-h">${esc(t('app.fresh.title'))}</div>
+      ${lib ? `<div class="pls-name">${esc(lib.name)}</div>` : ''}
+      <p class="pls-text${s.tone ? ' tone-' + s.tone : ''}"><span class="dot" aria-hidden="true"></span><span>${esc(s.text)}</span></p>
+      ${s.err ? `<p class="pls-why">${errHtml(s.err)}</p>` : ''}
+      ${s.kind === 'stale' && s.at ? `<p class="pls-last">${esc(t('app.fresh.lastChecked', { time: fmtTime(s.at) }))}</p>` : ''}
+      ${act ? `<div class="pls-acts">${act}</div>` : ''}
+      ${roots.length ? `<details class="pls-dirs"><summary>${esc(tn('app.fresh.folders', roots.length))}</summary><ul>${roots.map(r =>
+        `<li><span class="pls-path">${esc(r.path)}</span>${r.subfolders ? ` <span class="faint">${esc(t('app.lib.withSubfolders'))}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
+    </div>`, { cls: 'pls-pop' });
+  if (!m) return;   // the same button again: closed
+  popWire(m, anchor, t('app.fresh.title'));
+  const fb = m.querySelector('[data-a=fetch]'); if (fb) fb.onclick = () => { closeMenu(); popBack(anchor); manualRefresh(); };
+  const lb = m.querySelector('[data-a=link]'); if (lb) lb.onclick = () => { closeMenu(); stChangeLink(); };
+}
+/** a width change closes an open popover (resize): the focus goes to the control that shows the same thing
+ *  at the new width (the rail and the strip below 1040 px, the sidebar's line and card above) */
+const NARROW_MQ = typeof matchMedia === 'function' ? matchMedia('(max-width: 1040px)') : null;
+if (NARROW_MQ && NARROW_MQ.addEventListener) NARROW_MQ.addEventListener('change', () => {
+  const a = document.activeElement;
+  const stat = MENU && MENU._stat ? MENU._stat : a && a.closest && a.closest('[data-stat]') ? a.closest('[data-stat]').getAttribute('data-stat') : null;
+  if (!stat) return;
+  setTimeout(() => { const b = shownOf(`[data-stat="${stat}"]`); if (b) b.focus({ preventScroll: true }); }, 0);
+});
+
 async function refreshPlaylist({ manual = false } = {}) {
-  if (!DATA || !(DATA.libraries || []).length) return;
+  if (!DATA || !DATA.active || !(DATA.libraries || []).length) return;
+  const id = DATA.active, f = freshOf(id);
+  if (f.busy) { if (manual) f.manual = true; return f.busy; }   // one request per library: a second ask joins it
   if (!manual) {
     if (document.hidden) return;
     if (busy()) {   // user is mid-action: try again in a minute
@@ -797,36 +923,48 @@ async function refreshPlaylist({ manual = false } = {}) {
     }
   }
   if (DATA.link_missing) {   // imported without its link: nothing to fetch; a manual refresh still rescans the folders
-    setStatus(() => t('app.safety.linkMissingStatus'));
+    paintStatus();
     if (manual) { try { DATA = await api('/api/rescan', {}); render(); toast(t('app.safety.rescanned')); } catch (e) { toast(t('common.error', { msg: errText(e) }), true); } }
     return;
   }
+  f.manual = manual; f.tried = Date.now();
+  f.busy = refreshRun(id, f);
+  paintStatus();   // "Fetching playlist…" (busy is set only now: refreshRun runs up to its first await before)
+  return f.busy;
+}
+/** one fetch of library `id`; an answer that comes after the user switched to another playlist never
+ *  replaces that one's view or status */
+async function refreshRun(id, f) {
   const before = DATA.ready ? new Set(DATA.tracks.map(tr => tr.id)) : null;
-  try {
-    const fresh = await api('/api/refresh', {});
-    DATA = fresh; LAST_OK = Date.now(); LAST_ERR = '';
-    if (manual || !busy()) render();
-    bandcampRun();
-    buyLookupRun();
-    if (typeof loadInbox === 'function') loadInbox();     // new downloads may have landed meanwhile
-    const unread = unreadableNote(fresh.fetch_report);
-    setCheckedStatus(fresh.fetch_report);
-    let diff = '';
-    if (before && fresh.ready) {
-      const now = new Set(fresh.tracks.map(tr => tr.id));
-      const added = fresh.tracks.filter(tr => !before.has(tr.id)).length;
-      const removed = [...before].filter(id => !now.has(id)).length;
-      if (added || removed) diff = t('app.status.diff', { added: I18N.num(added), removed: I18N.num(removed) });
-    }
-    if (manual) toast((diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread);
-    else if (diff) toast(t('app.status.updated', { diff }));
-  } catch (e) {
-    LAST_ERR = e;
-    const at = LAST_OK;
-    setStatus(() => at ? t('app.status.failedAfter', { time: fmtTime(at), msg: errText(e) }) : t('app.status.failed', { msg: errText(e) }), true);
-    if (manual) toast(t('app.status.fetchFailed', { msg: errText(e) }), true);
-    if (!DATA.ready) render();   // the no-data state shows the reason
+  let fresh = null, err = null;
+  try { fresh = await api('/api/refresh', {}); } catch (e) { err = e; }
+  const manual = f.manual;
+  f.busy = null; f.manual = false;
+  const here = !!DATA && DATA.active === id;
+  if (err) {
+    f.err = err;
+    if (!here) return;
+    if (manual) toast(t('app.status.fetchFailed', { msg: errText(err) }), true);
+    if (!DATA.ready) keepFocus(render);   // the no-data state shows the reason
+    else paintStatus();
+    return;
   }
+  if (!here || fresh.active !== id) { paintStatus(); return; }
+  DATA = fresh; freshDone(id, fresh);
+  if (manual || !busy()) keepFocus(render); else paintStatus();
+  bandcampRun();
+  buyLookupRun();
+  if (typeof loadInbox === 'function') loadInbox();     // new downloads may have landed meanwhile
+  const unread = unreadableNote(fresh.fetch_report);
+  let diff = '';
+  if (before && fresh.ready) {
+    const now = new Set(fresh.tracks.map(tr => tr.id));
+    const added = fresh.tracks.filter(tr => !before.has(tr.id)).length;
+    const removed = [...before].filter(x => !now.has(x)).length;
+    if (added || removed) diff = t('app.status.diff', { added: I18N.num(added), removed: I18N.num(removed) });
+  }
+  if (manual) toast((diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread);
+  else if (diff) toast(t('app.status.updated', { diff }));
 }
 
 /* ---------- popover menu ----------
@@ -1037,9 +1175,8 @@ function applyLang(redraw) {
   if (typeof closeGuide === 'function') closeGuide(true);
   render();
   renderSidebarFoot();
-  const u = $('#sb-update');
-  renderUpdate(!!u && !u.hidden);   // a box shown on purpose (Check for updates) stays
-  sayStatus();
+  renderUpdate(UPD_SHOWN);   // a box shown on purpose (Check for updates) stays
+  paintStatus();
   if (typeof plRender === 'function') { if (typeof PLAYER !== 'undefined') PLAYER.ui = {}; plRender(); }   // the bar redraws only what changed: forget it all
 }
 
@@ -1164,7 +1301,8 @@ function render() {
   const guideBtn = $('#btn-guide');
   if (guideBtn) guideBtn.hidden = !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE];
   if (!DATA.ready) {   // library exists, playlist never fetched (or fetch failed on first run)
-    $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2><div class="sub">${LAST_ERR ? th('app.head.fetchFailed', { msg: errText(LAST_ERR) }) : esc(t('app.head.noData'))}</div>`;
+    const ferr = freshOf(DATA.active).err;
+    $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
     $('#page-body').innerHTML = safetyNotesHtml() + PAGES.welcome.noData();
     page.onHide && page.onHide();
@@ -1228,6 +1366,7 @@ function renderSidebar() {
       show ? badge(c, it.kind ? it.kind() : '') : ''}</button>`;
   }).join('');
   renderSidebarFoot();
+  paintStatus();   // the active playlist's own status: switching playlists redraws it at once
 }
 function renderSidebarFoot() {
   const b = $('#btn-theme'); if (!b) return;
@@ -1249,23 +1388,27 @@ function themeMenu(anchor) {
 /* ---------- library actions (shared by sidebar + onboarding) ---------- */
 async function addLibrary(dir, url) {
   toast(t('app.lib.adding'));
+  const had = DATA ? (DATA.libraries || []).length : 0;
   try {
     DATA = await api('/api/library', { op: 'add', dir, url });
-    LAST_OK = Date.now(); LAST_ERR = ''; PAGE = 'missing';
+    freshDone(DATA.active, DATA); PAGE = 'missing';
     // the very first library: "Before we start" asks for the basics, then offers the tour
     // (the pref survives a quit in between; an install that already had a library never sets it)
     const first = (DATA.libraries || []).length === 1 && !PREFS.setupPending && !PREFS.setupDone && typeof SETUP !== 'undefined' && PAGES.setup;
     if (first) { SETUP = true; setPref('setupPending', true); }
     render();
     const unread = unreadableNote(DATA.fetch_report);
-    setCheckedStatus(DATA.fetch_report);
     if (!first && typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
     if (typeof loadInbox === 'function') loadInbox();
     if (!first || unread) toast(t(first ? 'app.lib.connected' : 'app.lib.added') + unread);
     return true;
   } catch (e) {
     toast(t('app.lib.addFailed', { msg: errText(e) }), true);
-    try { DATA = await api('/api/state'); } catch {}
+    try {
+      DATA = await api('/api/state');
+      // the server keeps a library whose first fetch failed: its status says so
+      if (DATA.active && !DATA.ready && (DATA.libraries || []).length > had) freshOf(DATA.active).err = e;
+    } catch {}
     render();
     return false;
   }
@@ -1427,62 +1570,143 @@ async function checkGithub(manual) {
     renderUpdate(manual);
     if (manual) toast(t('app.update.available', { version: latest }));
   } catch (e) {
-    if (manual) toast(t('app.update.failed', { msg: errText(e) }), true);
+    // asked for: the card (or the narrow window's strip) says the check failed and offers to try again
+    if (manual) { UPDATE = { error: true, msg: errText(e) }; renderUpdate(true); }
   }
+}
+/* The update shows as a card at the foot of the wide sidebar; in the narrow window as a button of the strip
+   under the page head, which opens the same content in a popover ("DJ HQ update"). */
+let UPD_SHOWN = false;   // the card (or the strip's button) is shown
+let UPD_RETRYING = false;
+const updIcon = () => UPDATE && UPDATE.error ? 'alert' : UPDATE && UPDATE.auto === 'downloading' ? 'download' : 'arrowUpCircle';
+/** the strip's label: "Update 3.9.0" */
+const updShort = () => UPDATE && UPDATE.version ? t('app.update.short', { version: UPDATE.version }) : t('app.update.title');
+/** what the update says and offers, the same in the card and the popover; `pop` adds "Not now" */
+function updBodyHtml(pop) {
+  const u = UPDATE, block = pop ? '' : ' btn-block', mark = pop ? '' : ' data-stat="upd"';
+  const acts = main => `<div class="upd-acts">${main}${pop ? `<button type="button" class="btn btn-sm" data-a="later">${esc(t('app.update.later'))}</button>` : ''}</div>`;
+  if (u.error) return `<div class="sub">${esc(t('app.update.checkFailed'))}</div>${u.msg ? `<div class="sub upd-why">${esc(u.msg)}</div>` : ''}
+    ${acts(`<button type="button" class="btn btn-primary btn-sm${block}"${mark} onclick="updRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`)}`;
+  if (u.auto === 'downloading') return `<div class="sub" role="status">${esc(t('app.update.downloading', { percent: u.percent }))}</div>
+    <div class="upd-bar"><i style="width:${Math.max(2, u.percent)}%"></i></div>${pop ? acts('') : ''}`;
+  if (u.auto === 'ready') return `<div class="sub">${th('app.update.readyText')}</div>
+    ${acts(`<button type="button" class="btn btn-primary btn-sm${block}"${mark} onclick="updInstall()">${icon('refresh')}${esc(t('app.update.restart'))}</button>`)}`;
+  const direct = APP.packaged && u.asset;
+  return `<div class="sub">${th(direct ? 'app.update.directText' : 'app.update.pageText')}</div>
+    ${acts(`<a class="btn btn-primary btn-sm${block}"${mark} href="${esc(u.url)}" target="_blank" rel="noopener" title="${esc(u.asset || u.page)}">${icon('download')}${direct ? esc(t('app.update.download', { version: u.version })) : esc(t('app.update.openPage'))}</a>`)}`;
 }
 function renderUpdate(force) {
   const box = $('#sb-update'); if (!box) return;
   const dismissed = PREFS[UPD_KEY] || '';
-  if (!UPDATE || (!force && dismissed === UPDATE.version)) { box.hidden = true; return; }
-  const head = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}
-      <button class="btn btn-ghost btn-sm btn-icon" title="${esc(t('common.notNow'))}" onclick="dismissUpdate()">${icon('x')}</button></div>`;
-  if (UPDATE.auto === 'downloading') {
-    box.hidden = false;
-    box.innerHTML = `${head}<div class="sub">${esc(t('app.update.downloading', { percent: UPDATE.percent }))}</div>
-      <div class="upd-bar"><i style="width:${Math.max(2, UPDATE.percent)}%"></i></div>`;
-    return;
+  UPD_SHOWN = !!UPDATE && (!!force || !!UPDATE.error || dismissed !== UPDATE.version);
+  box.hidden = !UPD_SHOWN;
+  if (UPD_SHOWN) {
+    const a = document.activeElement, had = box.contains(a) ? focusKey(a) || '[data-stat="upd"]' : null;
+    box.innerHTML = `<div class="row1">${icon(updIcon())}${UPDATE.error ? `<b>${esc(t('app.update.title'))}</b>` : th('app.update.isOut', { version: UPDATE.version })}
+      <button type="button" class="btn btn-ghost btn-sm btn-icon" title="${esc(t('app.update.later'))}" aria-label="${esc(t('app.update.later'))}" onclick="dismissUpdate()">${icon('x')}</button></div>
+      ${updBodyHtml(false)}`;
+    if (had) { const b = box.querySelector(had) || box.querySelector('button, a[href]'); if (b) b.focus({ preventScroll: true }); }
+  } else box.innerHTML = '';
+  // an open "DJ HQ update" popover follows: its new content, or closed when there is nothing to show
+  if (MENU && MENU._stat === 'upd') {
+    if (!UPD_SHOWN) closeMenu();
+    else { const body = MENU.querySelector('.upd-body'); if (body) { body.innerHTML = updBodyHtml(true); updWirePop(MENU); } }
   }
-  if (UPDATE.auto === 'ready') {
-    box.hidden = false;
-    box.innerHTML = `${head}<div class="sub">${th('app.update.readyText')}</div>
-      <button class="btn btn-primary btn-sm btn-block" onclick="updInstall()">${icon('refresh')}${esc(t('app.update.restart'))}</button>`;
-    return;
-  }
-  const direct = APP.packaged && UPDATE.asset;
-  box.hidden = false;
-  box.innerHTML = `<div class="row1">${icon('sparkles')}${th('app.update.isOut', { version: UPDATE.version })}
-      <button class="btn btn-ghost btn-sm btn-icon" title="${esc(t('common.notNow'))}" onclick="dismissUpdate()">${icon('x')}</button></div>
-    <div class="sub">${th(direct ? 'app.update.directText' : 'app.update.pageText')}</div>
-    <a class="btn btn-primary btn-sm btn-block" href="${esc(UPDATE.url)}" target="_blank" rel="noopener" title="${esc(UPDATE.asset || UPDATE.page)}">${icon('download')}${direct ? esc(t('app.update.download', { version: UPDATE.version })) : esc(t('app.update.openPage'))}</a>`;
+  paintStatus();
+}
+/** "DJ HQ update": the card's content for the narrow window, opened from the strip */
+function updPop(anchor) {
+  if (!UPDATE) return;
+  const m = showPopover(anchor, `<div class="pls upd-pop">
+      <div class="pls-h">${esc(t('app.update.title'))}</div>
+      ${UPDATE.version ? `<div class="pls-name">${th('app.update.isOut', { version: UPDATE.version })}</div>` : ''}
+      <div class="upd-body">${updBodyHtml(true)}</div>
+    </div>`, { cls: 'pls-pop' });
+  if (!m) return;   // the same button again: closed
+  popWire(m, anchor, t('app.update.title'));
+  updWirePop(m);
+}
+function updWirePop(m) {
+  const later = m.querySelector('[data-a=later]');
+  if (later) later.onclick = () => { const a = m._anchor; closeMenu(); dismissUpdate(); popBack(a); };
+}
+/** the check again after it failed: one at a time; the card stays until it answers */
+function updRetry() {
+  if (UPD_RETRYING) return;
+  UPD_RETRYING = true;
+  checkForUpdates({ manual: true }).finally(() => { UPD_RETRYING = false; });
 }
 function dismissUpdate() {
-  if (UPDATE) setPref(UPD_KEY, UPDATE.version);
-  const box = $('#sb-update'); if (box) box.hidden = true;
+  if (UPDATE && UPDATE.version) setPref(UPD_KEY, UPDATE.version);
+  if (UPDATE && UPDATE.error) UPDATE = null;
+  UPD_SHOWN = false;
+  const box = $('#sb-update'); if (box) { box.hidden = true; box.innerHTML = ''; }
+  if (MENU && MENU._stat === 'upd') closeMenu();
+  paintStatus();
 }
 
 /* ---------- global actions: refresh button, search, keyboard ---------- */
 async function manualRefresh() {
-  const b = $('#btn-refresh'), old = b.innerHTML;
-  b.disabled = true; b.innerHTML = spin();   // icon-only: the spinner alone
-  await refreshPlaylist({ manual: true });
-  b.disabled = false; b.innerHTML = old;
-  I18N.applyDom(b);   // the language may have changed while it ran
+  const b = $('#btn-refresh');
+  if (b.classList.contains('busy')) return refreshPlaylist({ manual: true });   // joins the fetch in flight
+  const old = b.innerHTML;
+  b.classList.add('busy'); b.disabled = true; b.innerHTML = spin();   // icon-only: the spinner alone
+  try { await refreshPlaylist({ manual: true }); }
+  finally {
+    b.classList.remove('busy'); b.disabled = false; b.innerHTML = old;
+    I18N.applyDom(b);   // the language may have changed while it ran
+  }
 }
+
 function copyText(text, msg) {
   if (!text) return toast(t('app.copy.nothing'));
   if (typeof navigator === 'undefined' || !navigator.clipboard) return toast(t('app.copy.noClipboard'), true);
   navigator.clipboard.writeText(text).then(() => toast(msg || t('common.copied')), e => toast(t('app.copy.failed', { msg: errText(e) }), true));
 }
 
-/* ---------- boot ---------- */
+/* ---------- boot ----------
+   From the first paint the window says it is loading (#boot, a static line in index.html): in the language
+   the computer asks for until the preferences arrive, then in the app's own. /api/state is asked once; when
+   it fails the load-error screen offers Try again, which asks once more (a second press while it runs does
+   nothing), and the rest of the start runs once, after the first answer that worked. */
+let BOOT_LOAD = null;     // the /api/state request of the start (or of Try again) while it runs
+let BOOTED = false;       // the start after the data arrived has run
+function bootStatus(on) { const b = $('#boot'); if (b) b.hidden = !on; }
+/** the data for the start: one request at a time */
+function bootLoad() {
+  if (BOOT_LOAD) return BOOT_LOAD;
+  bootStatus(true);
+  BOOT_LOAD = (async () => {
+    try { DATA = await api('/api/state'); }
+    catch (e) {
+      BOOT_ERR = e; BOOT_LOAD = null;
+      bootStatus(false);
+      $('#app').hidden = true; $('#welcome').hidden = false;
+      $('#welcome').innerHTML = PAGES.welcome.loadError(e);
+      const again = $('#wl-retry'); if (again) again.focus({ preventScroll: true });
+      return;
+    }
+    BOOT_ERR = null; BOOT_LOAD = null;
+    if (!BOOTED) { BOOTED = true; await bootStart(); }
+  })();
+  return BOOT_LOAD;
+}
+/** Try again on the load-error screen: the loading line in its place until the answer */
+function bootRetry() {
+  if (BOOT_LOAD || BOOTED) return;
+  $('#welcome').hidden = true; $('#welcome').innerHTML = '';
+  bootLoad();
+}
 async function boot() {
   applyTheme();
+  if (/[?&]titlebar=inset/.test(location.search)) document.documentElement.classList.add('mac-inset');
+  // the loading line, in the computer's language (or ?lang=) before the preferences say otherwise
+  I18N.init('auto'); document.documentElement.lang = I18N.lang; I18N.applyDom($('#boot'));
+  bootStatus(true);
   await loadPrefs();
   I18N.init(PREFS.lang); applyLang(false);
-  setStatus(() => t('app.status.checking'));
   if (PREFS.theme && PREFS.theme !== THEME) { THEME = PREFS.theme; try { localStorage.setItem(THEME_KEY, THEME); } catch {} applyTheme(); }
   if (PREFS.palette && PALETTES.includes(PREFS.palette) && PREFS.palette !== PALETTE) { PALETTE = PREFS.palette; try { localStorage.setItem(PAL_KEY, PALETTE); } catch {} applyTheme(); }
-  if (/[?&]titlebar=inset/.test(location.search)) document.documentElement.classList.add('mac-inset');
   $('#q').oninput = e => { Q = e.target.value; renderTop(); };
   $('#btn-refresh').onclick = manualRefresh;
   $('#lib').onchange = async e => {
@@ -1494,6 +1718,7 @@ async function boot() {
       e.target.value = DATA && DATA.active || '';
       return void (typeof plSettingsDialog === 'function' && plSettingsDialog());
     }
+    // the status line follows at once (render): the other playlist's own freshness, never this one's
     try { DATA = await api('/api/library', { op: 'select', id: e.target.value }); EDIT_ID = null; render(); bandcampRun(); if (typeof loadInbox === 'function') loadInbox(); }
     catch (err) { toast(t('common.error', { msg: errText(err) }), true); }
   };
@@ -1503,6 +1728,8 @@ async function boot() {
   $('#btn-theme').onclick = e => { e.stopPropagation(); themeMenu(e.currentTarget); };
   $('#btn-settings').onclick = () => go('settings');
   $('#btn-guide').onclick = () => typeof openGuide === 'function' && openGuide();
+  $('#sb-status').onclick = e => plStatusPop(e.currentTarget);
+  $('#btn-plstatus').onclick = e => plStatusPop(e.currentTarget);
   renderSidebarFoot();
   document.addEventListener('keydown', e => {
     if (kbIs(e, 'app.search') && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) {
@@ -1513,33 +1740,32 @@ async function boot() {
   KB.map = null; kbLoadLayout(); kbTell();   // your keys (PREFS.keys); Discover's go to the SoundCloud page
   // the addon's own UI (its Settings cards, its page tools) before the first render
   if (typeof loadAddonUI === 'function') await loadAddonUI();
-  try {
-    DATA = await api('/api/state');
-    if (PREFS.setupPending && (DATA.libraries || []).length && typeof SETUP !== 'undefined') SETUP = true;   // quit in the middle of "Before we start"
-    render();
-    if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
-    if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
-    if (APP.sc && typeof dcPoll === 'function') dcPoll();
-    if (typeof daBoot === 'function') daBoot();   // a Do everything run that is going (or was cut off) shows on its button
-    if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
-    if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
-    setTimeout(() => checkForUpdates(), 4000);   // always once at start-up
-    setTimeout(() => { if (typeof stBackupNag === 'function') stBackupNag(); }, 12000);   // pages/settings.js
-    // then as often as Settings → About says (a computer that slept catches up on waking)
-    setInterval(() => { const h = updEvery(); if (h && UPD_LAST && Date.now() - UPD_LAST >= h * 3600000) checkForUpdates(); }, 5 * 60 * 1000);
-    await refreshPlaylist({ manual: !DATA.ready });   // first run with no snapshot: report errors loudly
-    setInterval(() => { if (Date.now() - LAST_OK >= refreshMs()) refreshPlaylist(); }, 60 * 1000);
-    // auto-move: while it is on, look at the downloads folder every minute (the server moves exact matches)
-    setInterval(() => {
-      if (DATA && DATA.ready && DATA.settings && DATA.settings.auto_move && !busy() && typeof loadInbox === 'function') loadInbox({ quiet: true });
-    }, 60 * 1000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && Date.now() - LAST_OK > refreshMs()) refreshPlaylist();
-    });
-  } catch (e) {
-    toast(t('common.error', { msg: errText(e) }), true);
-    BOOT_ERR = e;
-    $('#app').hidden = true; $('#welcome').hidden = false;
-    $('#welcome').innerHTML = PAGES.welcome.loadError(e);
-  }
+  await bootLoad();
+}
+/** a refresh is due: the active playlist was not checked for the interval of Settings (or never, this session) */
+const refreshDue = () => !!DATA && !!DATA.active && Date.now() - freshOf(DATA.active).ok >= refreshMs();
+/** the rest of the start, once the data is there */
+async function bootStart() {
+  if (PREFS.setupPending && (DATA.libraries || []).length && typeof SETUP !== 'undefined') SETUP = true;   // quit in the middle of "Before we start"
+  render();
+  bootStatus(false);
+  if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
+  if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
+  if (APP.sc && typeof dcPoll === 'function') dcPoll();
+  if (typeof daBoot === 'function') daBoot();   // a Do everything run that is going (or was cut off) shows on its button
+  if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
+  if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
+  setTimeout(() => checkForUpdates(), 4000);   // always once at start-up
+  setTimeout(() => { if (typeof stBackupNag === 'function') stBackupNag(); }, 12000);   // pages/settings.js
+  // then as often as Settings → About says (a computer that slept catches up on waking)
+  setInterval(() => { const h = updEvery(); if (h && UPD_LAST && Date.now() - UPD_LAST >= h * 3600000) checkForUpdates(); }, 5 * 60 * 1000);
+  await refreshPlaylist({ manual: !DATA.ready });   // first run with no snapshot: report errors loudly
+  setInterval(() => { if (refreshDue()) refreshPlaylist(); }, 60 * 1000);
+  // auto-move: while it is on, look at the downloads folder every minute (the server moves exact matches)
+  setInterval(() => {
+    if (DATA && DATA.ready && DATA.settings && DATA.settings.auto_move && !busy() && typeof loadInbox === 'function') loadInbox({ quiet: true });
+  }, 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && refreshDue()) refreshPlaylist();
+  });
 }

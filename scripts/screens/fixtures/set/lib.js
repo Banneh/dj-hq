@@ -19,12 +19,12 @@ const music = (...p) => path.join(run().sandbox.music, ...p);
 const data = (...p) => path.join(run().sandbox.data, ...p);
 
 const SAVE = `window.__set = { DATA: structuredClone(DATA), SC: structuredClone(SC), APP: structuredClone(APP), PREFS: structuredClone(PREFS),
-    RBX: structuredClone(ST_RBX), AIFF: ST_AIFF, LAST_OK, LAST_ERR, STATUS_FN, click: HTMLAnchorElement.prototype.click };
+    RBX: structuredClone(ST_RBX), AIFF: ST_AIFF, FRESH: Object.fromEntries(Object.entries(FRESH).map(([k, v]) => [k, { ...v, busy: null }])), click: HTMLAnchorElement.prototype.click };
   return true;`;
 const RESTORE = `const s = window.__set; if (!s) return true;
-  DATA = s.DATA; SC = s.SC; APP = s.APP; PREFS = s.PREFS; ST_RBX = s.RBX; ST_AIFF = s.AIFF; LAST_OK = s.LAST_OK; LAST_ERR = s.LAST_ERR; STATUS_FN = s.STATUS_FN;
+  DATA = s.DATA; SC = s.SC; APP = s.APP; PREFS = s.PREFS; ST_RBX = s.RBX; ST_AIFF = s.AIFF; for (const k of Object.keys(FRESH)) delete FRESH[k]; Object.assign(FRESH, s.FRESH);
   ST_AIFF_ASKING = false; ST_RB_BUSY = false; KB.map = null; HTMLAnchorElement.prototype.click = s.click;
-  CFG.imp = null; window.__set = null; render(); if (typeof sayStatus === 'function') sayStatus(); return true;`;
+  CFG.imp = null; window.__set = null; render(); return true;`;
 
 /** the start of a state: save the view, answer the state's routes, show Settings at the top, run `prep`
  *  (page code that sets the view) */
