@@ -376,6 +376,9 @@ async function main(cfgPath) {
     if (g.module.teardownRun) { try { await watchdog(g.module.teardownRun(runCtx(g)), 120000, `${id} teardownRun`); } catch (e) { log(`${id} teardownRun: ${e.message}`); } }
   }
   say({ type: "timing", seconds: (Date.now() - t0) / 1000 });
+  // every frame is reported: from here an app timer that fires against the closed store (a pending save)
+  // is the app shutting down under it, not a failure of the run (run.js reads this flag)
+  global.__screensClosing = true;
   server.close();
   try { require(path.join(ROOT, "dist", "core.js")).shutdown(); } catch { /* closing */ }
   say({ type: "verdict", verdict: ledger.verdict(), sink: chromium.state.sinkLog.slice(0, 50) });

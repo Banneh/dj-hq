@@ -27,7 +27,7 @@ if (argv[0] === "--worker") {
   const quit = (code) => { try { require("electron").app.exit(code); } catch { process.exit(code); } };
   process.stdout.on("error", () => quit(1)); // EPIPE: the runner closed the pipe
   process.stderr.on("error", () => {});
-  const fail = (e) => { try { process.stderr.write("screens worker: " + ((e && e.stack) || String(e)) + "\n"); } catch { /* no runner */ } quit(1); };
+  const fail = (e) => { if (global.__screensClosing) return; try { process.stderr.write("screens worker: " + ((e && e.stack) || String(e)) + "\n"); } catch { /* no runner */ } quit(1); };
   process.on("uncaughtException", fail);
   process.on("unhandledRejection", fail);
   const parent = process.ppid;
