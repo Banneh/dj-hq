@@ -384,7 +384,7 @@ module.exports = {
       leave: reset },
     // some deleted, some not: both counts, the failures by name, Undo for the ones deleted
     { id: "COL-09e", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#partial"],
-      routes: { "POST /api/collection/delete": deletePartly },
+      routes: { "POST /api/collection/delete": deletePartly, "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
         await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
