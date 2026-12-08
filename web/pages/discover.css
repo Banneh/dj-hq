@@ -11,20 +11,20 @@
 body.has-player .page-body.dc-host { padding-bottom: 92px; }
 
 .dc-bar { padding: 10px 12px 10px 10px; margin-bottom: 12px; flex-shrink: 0; }
-.dc-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.dc-nav { display: flex; align-items: center; gap: 2px; flex-shrink: 0; padding-right: 10px; border-right: 1px solid var(--line); }
-.dc-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.dc-row { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.dc-nav { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; padding-right: 10px; border-right: 1px solid var(--line); }
+.dc-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .dc-art { width: 38px; height: 38px; border-radius: var(--r-sm); object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
-.dc-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.dc-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
+.dc-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.dc-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .dc-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dc-sub { display: flex; align-items: center; gap: 4px; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-sub { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dc-sub .tag { margin-left: 2px; }
 .dc-keys kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); margin: 0 1px; }
-.dc-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.dc-acts { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
 /* a track that is in: its state stands where Add stood, in a place as wide as Add was (an unseen copy of the
    button holds the width), at the end of it next to its ⋯. The bottom bar draws the same (dcActsHtml) */
-.dc-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
+.dc-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-1); }
 .dc-in > .dc-ghost { grid-area: 1 / 1 / 2 / 3; visibility: hidden; }
 .dc-in > .tag { grid-area: 1 / 1; justify-self: end; }
 .dc-in > .btn-icon { grid-area: 1 / 2; }
@@ -39,7 +39,7 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 /* Keys: a ? key cap in the quiet look of the bar's key line, at every width */
 .dc-acts #dc-keys kbd { display: inline-block; margin: 0; padding: 3px 6px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); font: 600 var(--fs-meta)/1 var(--mono); }
 /* the Keys popover (dcKeysPop): one line per key */
-.dc-keylist { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; padding: 3px 9px 6px; font-size: var(--fs-control); color: var(--text-2); white-space: nowrap; }
+.dc-keylist { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--sp-2) var(--sp-3); padding: 3px 9px 6px; font-size: var(--fs-control); color: var(--text-2); white-space: nowrap; }
 
 /* the heart: like / unlike the playing track */
 .dc-heart.on { color: var(--red); border-color: var(--red-line); background: var(--red-soft); }
@@ -48,14 +48,14 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-heart .ic { transition: transform .12s; }
 
 /* the little "playing" bars next to the title */
-.dc-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex-shrink: 0; }
+.dc-eq { display: inline-flex; align-items: flex-end; gap: var(--sp-1); height: 12px; flex-shrink: 0; }
 .dc-eq i { width: 3px; height: 100%; border-radius: 1px; background: var(--accent); animation: dc-eq .9s ease-in-out infinite; transform-origin: bottom; }
 .dc-eq i:nth-child(2) { animation-delay: .25s; }
 .dc-eq i:nth-child(3) { animation-delay: .5s; }
 @keyframes dc-eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
 /* a reason the add button is missing, and feedback (toasts can't show over the view) */
-.dc-note, .dc-msgline { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-control); }
+.dc-note, .dc-msgline { display: flex; align-items: center; gap: var(--sp-2); margin-top: 8px; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-control); }
 .dc-note { background: var(--amber-soft); color: var(--amber); }
 .dc-note .ic, .dc-msgline .ic { flex-shrink: 0; }
 .dc-msgline { background: var(--green-soft); color: var(--green); }
@@ -70,8 +70,8 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 /* below 1280 px the bar is short of room (most of all just past 1040 px, where the sidebar is wide again):
    a bar with ? in it closes up by as much as ? takes, so the title keeps the width it had */
 @media (max-width: 1279px) {
-  .dc-bar:has(#dc-keys) .dc-row, .dc-bar:has(#dc-keys) .dc-now { gap: 8px; }
+  .dc-bar:has(#dc-keys) .dc-row, .dc-bar:has(#dc-keys) .dc-now { gap: var(--sp-2); }
   .dc-bar:has(#dc-keys) .dc-nav { padding-right: 6px; }
-  .dc-bar:has(#dc-keys) .dc-acts { gap: 6px; }
+  .dc-bar:has(#dc-keys) .dc-acts { gap: var(--sp-2); }
   .dc-bar:has(#dc-keys) .dc-acts .btn:not(.btn-icon) { padding: 0 8px; }
 }

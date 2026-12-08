@@ -5,14 +5,14 @@
    (pages/settings.css: st-switch). */
 
 /* ---------- the notes on top of every page (under the data safety notes) ---------- */
-.sync-notes { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.sync-notes { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: 14px; }
 .sync-notes:empty { display: none; }
 #welcome > .sync-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
 
 /* ---------- the Settings card ---------- */
-.sync-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sync-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .sync-pill {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 8px; border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; gap: var(--sp-2); height: 22px; padding: 0 9px 0 8px; border-radius: var(--r-sm);
   background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em;
   text-transform: uppercase; white-space: nowrap; line-height: 1;
 }
@@ -29,17 +29,17 @@
 @media (prefers-reduced-motion: reduce) { .sync-pill.sync-blue::before { animation: none; } }
 .card-icon.red { background: var(--red-soft); color: var(--red); }
 
-.sync-card .st-controls { gap: 10px 8px; }
-.sync-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; width: 100%; font-size: var(--fs-control); color: var(--text-2); }
+.sync-card .st-controls { gap: var(--sp-2) var(--sp-2); }
+.sync-meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); width: 100%; font-size: var(--fs-control); color: var(--text-2); }
 .sync-meta b { color: var(--text); font-weight: 600; }
-.sync-others { width: 100%; display: flex; flex-direction: column; gap: 5px; }
+.sync-others { width: 100%; display: flex; flex-direction: column; gap: var(--sp-1); }
 .sync-others-h { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
-.sync-machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
-.sync-machines li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-control); color: var(--text-2); }
+.sync-machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.sync-machines li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-control); color: var(--text-2); }
 .sync-machines li b { color: var(--text); font-weight: 600; }
 .sync-machines .ic { width: 14px; height: 14px; color: var(--text-3); flex-shrink: 0; }
 .sync-card .st-body p.sync-alone { width: 100%; margin: 0; font-size: var(--fs-control); color: var(--text-3); max-width: none; }
-.sync-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; font-size: var(--fs-control); color: var(--text-2); }
+.sync-line { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; width: 100%; font-size: var(--fs-control); color: var(--text-2); }
 .sync-line > .ic { width: 14px; height: 14px; color: var(--text-3); flex-shrink: 0; }
 .sync-line .btn { margin-left: -4px; }
 .sync-acts { margin-top: 2px; }
@@ -48,7 +48,7 @@
 /* "What is synced" */
 .sync-what { width: 100%; }
 .sync-what summary {
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; user-select: none;
+  display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; list-style: none; user-select: none;
   font-size: var(--fs-control); font-weight: 600; color: var(--accent-text); border-radius: var(--r-sm);
 }
 .sync-what summary::-webkit-details-marker { display: none; }
@@ -57,8 +57,8 @@
 .sync-what[open] summary .ic { transform: rotate(90deg); }
 .sync-what-body { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); max-width: 640px; }
 .sync-what-body h4 { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
-.sync-what-body ul { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sync-what-body li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-control); color: var(--text-2); line-height: 1.45; }
+.sync-what-body ul { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.sync-what-body li { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); line-height: 1.45; }
 .sync-what-body li b { color: var(--text); font-weight: 600; }
 .sync-what-body li > .ic { width: 14px; height: 14px; margin-top: 2px; color: var(--green); flex-shrink: 0; }
 .sync-what-body li.off, .sync-what-body li.off b { color: var(--text-3); }
@@ -67,11 +67,11 @@
 .st-body .sync-what-body p { margin-top: 6px; font-size: var(--fs-control); }
 
 /* ---------- the Collection card (Settings) and the Collection page ---------- */
-.st-root-row .path .sync-root-tags, .sync-root-tags { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; overflow: visible; font-family: var(--font); }
+.st-root-row .path .sync-root-tags, .sync-root-tags { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex-shrink: 0; overflow: visible; font-family: var(--font); }
 .st-root-row .path .sync-root-tags:empty { display: none; }
 .sync-tag { border: 0; cursor: pointer; font-family: inherit; }
 .sync-tag:hover { filter: brightness(.97); box-shadow: inset 0 0 0 1px currentColor; }
-.sync-coll { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.sync-coll { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; }
 .sync-coll:empty { display: none; }
 .sync-dormant .path { color: var(--text-3); font-family: var(--font); }
 .sync-dormant .sync-map { flex-shrink: 0; color: var(--amber); }
@@ -80,13 +80,13 @@
 .sync-welcome { margin-top: 8px; }
 
 /* ---------- the dialogs ---------- */
-.sync-body .sync-h4 { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; font-size: var(--fs-control); font-weight: 600; }
+.sync-body .sync-h4 { display: flex; align-items: center; gap: var(--sp-2); margin: 16px 0 8px; font-size: var(--fs-control); font-weight: 600; }
 .sync-body .sync-h4 .ic { width: 15px; height: 15px; color: var(--accent-text); flex-shrink: 0; }
 .sync-body > .note + .note, .sync-body > .note + .sync-h4, .sync-body .cf-p + .note { margin-top: 10px; }
 .sync-body .note + .cf-p { margin-top: 10px; }
-.sync-opts { display: flex; flex-direction: column; gap: 6px; }
+.sync-opts { display: flex; flex-direction: column; gap: var(--sp-2); }
 .sync-opt {
-  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  display: flex; align-items: flex-start; gap: var(--sp-2); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--surface); cursor: pointer; transition: border-color .12s, background .12s;
 }
 .sync-opt:hover { border-color: var(--line-2); background: var(--surface-2); }
@@ -94,8 +94,8 @@
 .sync-opt input { margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); }
 .sync-opt > .ic { width: 16px; height: 16px; margin-top: 1px; color: var(--text-3); flex-shrink: 0; }
 .sync-opt.on > .ic { color: var(--accent-text); }
-.sync-opt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-control); }
-.sync-opt-main b { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.sync-opt-main { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-control); }
+.sync-opt-main b { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-weight: 600; }
 .sync-opt-main > span { font-size: var(--fs-meta); color: var(--text-2); line-height: 1.45; }
 .sync-path { font: var(--fs-meta)/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
 .sync-opt-main > .sync-path { color: var(--text-3); }
@@ -107,7 +107,7 @@
 .sync-scope .st-switch:first-child { margin-top: 10px; }
 .sync-scope .st-switch + .st-switch { margin-top: 12px; }
 .sync-body .da-small { margin-top: 10px; }
-.sync-keep { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
+.sync-keep { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
 .sync-keep-row b { font-size: var(--fs-control); font-weight: 600; }
 .sync-keep p { font-size: var(--fs-control); color: var(--text-2); line-height: 1.5; }
 .dlg-body .sync-keep p { font-size: var(--fs-control); }
@@ -119,22 +119,22 @@
 .sync-count { font-size: var(--fs-control); }
 
 /* the differences: both values side by side, a choice per item */
-.sync-cf-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; font-size: var(--fs-control); }
+.sync-cf-bulk { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 4px 0 12px; font-size: var(--fs-control); }
 .sync-cf-group + .sync-cf-group { margin-top: 16px; }
 .sync-cf-group h4 { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 .sync-cf-item { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .sync-cf-item:last-child { border-bottom: 0; }
-.sync-cf-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
+.sync-cf-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .sync-cf-label { overflow-wrap: anywhere; }
-.sync-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sync-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 .sync-side {
-  position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 30px 9px 11px;
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: 9px 30px 9px 11px;
   border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; transition: border-color .12s, background .12s;
 }
 .sync-side:hover { border-color: var(--line-2); background: var(--surface-2); }
 .sync-side.on { border-color: var(--accent); background: var(--accent-soft); }
 .sync-side input { position: absolute; top: 10px; right: 10px; margin: 0; accent-color: var(--accent); }
-.sync-side-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-meta); color: var(--text-2); }
+.sync-side-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--text-2); }
 .sync-side-head b { color: var(--text); font-weight: 600; }
 .sync-side-head .ic { width: 13px; height: 13px; color: var(--text-3); flex-shrink: 0; }
 .sync-val { font-size: var(--fs-control); color: var(--text); overflow-wrap: anywhere; line-height: 1.45; }
@@ -144,9 +144,9 @@
 @media (max-width: 560px) { .sync-sides { grid-template-columns: 1fr; } }
 
 /* conflict copies of music files */
-.sync-audio-item { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.sync-audio-item { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .sync-audio-item:last-child { border-bottom: 0; }
-.sync-audio-files { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; font-size: var(--fs-control); overflow-wrap: anywhere; }
+.sync-audio-files { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; max-width: 100%; font-size: var(--fs-control); overflow-wrap: anywhere; }
 .sync-audio-files .ic { width: 13px; height: 13px; color: var(--text-3); vertical-align: -2px; margin-right: 5px; }
 .sync-audio-files .faint { margin-right: 2px; }
 .sync-audio-files .sync-audio-facts { margin-left: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -154,5 +154,5 @@
 .sync-audio-files .sync-audio-gone { text-decoration: line-through; color: var(--text-3); }
 .sync-audio .seg button { padding: 0 10px; font-size: var(--fs-meta); }
 /* pad colours in a difference: eight swatches */
-.sync-sw { display: inline-flex; gap: 3px; vertical-align: middle; }
+.sync-sw { display: inline-flex; gap: var(--sp-1); vertical-align: middle; }
 .sync-sw > span { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-2); }

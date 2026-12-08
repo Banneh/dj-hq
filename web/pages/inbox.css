@@ -5,7 +5,7 @@
 .thead.ib-row, .tr.ib-row { grid-template-columns: 40px minmax(0, 1fr) 48px minmax(216px, max-content); }
 .ib-row .ib-act { flex: 1; }
 .ib-row .dur { min-width: 48px; }
-.ib-acts { display: flex; justify-content: flex-end; gap: 6px; min-width: max-content; flex-shrink: 0; }
+.ib-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); min-width: max-content; flex-shrink: 0; }
 .ib-acts .btn { white-space: nowrap; flex-shrink: 0; }
 .t-file.ib-up, .t-file.ib-up .ic { color: var(--amber); }
 .ib-spin { width: 22px; height: 22px; margin-bottom: 8px; }
@@ -14,13 +14,13 @@
 
 /* downloads that match nothing: two buttons in the action column, the find dialog's add option */
 .ib-other .art.none { display: grid; place-items: center; }
-.ib-addopt { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); color: var(--text-2); }
+.ib-addopt { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
 .ib-addopt input { accent-color: var(--accent); }
 .tr.ib-row.ib-other { grid-template-columns: 40px minmax(0, 1fr) 48px minmax(262px, max-content); }
 @media (max-width: 1040px) { .tr.ib-row.ib-other { grid-template-columns: 40px minmax(0, 1fr) 48px max-content; } }
 
 /* Hidden: downloads that match nothing and were hidden with Don't show. Its heading folds the group (folded by default) */
-.section.ib-hid-head { width: 100%; background: none; border: 0; padding: 0; font-family: inherit; text-align: left; cursor: pointer; gap: 8px; }
+.section.ib-hid-head { width: 100%; background: none; border: 0; padding: 0; font-family: inherit; text-align: left; cursor: pointer; gap: var(--sp-2); }
 .section.ib-hid-head .ic { width: 14px; height: 14px; }
 .section.ib-hid-head:hover, .section.ib-hid-head:focus-visible { color: var(--text-2); }
 .ib-hidden .t-title, .ib-hidden .t-sub { color: var(--text-2); }

@@ -13,24 +13,24 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 .wl-form .fieldrow .btn { flex-shrink: 0; }
 .wl-submit { margin-top: 20px; }
 
-.wl-err { display: flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--red); }
+.wl-err { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--red); }
 .wl-err .ic { width: 13px; height: 13px; }
 .input.wl-invalid, .input.wl-invalid:focus { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
 
-.welcome .features { margin-top: 24px; gap: 14px; }
-.welcome .feat { gap: 4px; align-items: center; text-align: center; }
+.welcome .features { margin-top: 24px; gap: var(--sp-3); }
+.welcome .feat { gap: var(--sp-1); align-items: center; text-align: center; }
 .wl-feat-ico { width: 30px; height: 30px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--accent-soft); margin-bottom: 4px; }
 .wl-more { margin-top: 14px; text-align: center; font-size: var(--fs-control); color: var(--text-2); }
 .wl-more + .wl-privacy { margin-top: 8px; }
-.wl-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 22px; font-size: var(--fs-meta); color: var(--text-3); }
+.wl-privacy { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); margin-top: 22px; font-size: var(--fs-meta); color: var(--text-3); }
 .wl-privacy .ic { width: 13px; height: 13px; }
 
 /* "no playlist data yet" (inside the page body) */
 .wl-nodata { max-width: 620px; margin: 24px auto 0; }
 .wl-nodata .empty { padding: 36px 20px 20px; }
 .wl-nodata .empty p { max-width: 460px; }
-.wl-hints { display: flex; flex-direction: column; gap: 8px; margin: 10px auto 0; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
-.wl-hint { display: flex; align-items: flex-start; gap: 9px; font-size: var(--fs-control); color: var(--text-2); }
+.wl-hints { display: flex; flex-direction: column; gap: var(--sp-2); margin: 10px auto 0; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+.wl-hint { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
 .wl-hint .ic { width: 15px; height: 15px; margin-top: 2px; color: var(--green); flex-shrink: 0; }
 .wl-hint b { color: var(--text); }
 .wl-path { font-family: var(--mono); font-size: var(--fs-meta); color: var(--text-2); }
@@ -41,6 +41,6 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 .wl-error .note { margin-top: 10px; }
 
 /* secondary action under the primary one */
-.wl-or { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--text-3); font-size: var(--fs-meta); }
+.wl-or { display: flex; align-items: center; gap: var(--sp-2); margin: 12px 0; color: var(--text-3); font-size: var(--fs-meta); }
 .wl-or::before, .wl-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .wl-tour { height: 40px; }

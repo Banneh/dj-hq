@@ -1,11 +1,11 @@
 /* Work-through mode (pages/workthrough.js): one missing track at a time inside a wide dialog */
-.wt-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.wt-top { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: 8px; }
 .wt-nav { flex-shrink: 0; width: 24px; height: 24px; margin: 0 -4px; }
 .wt-step { font-size: var(--fs-meta); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); white-space: nowrap; }
 .wt-bar { flex: 1; height: 4px; border-radius: var(--r-sm); background: var(--surface-3); overflow: hidden; }
 .wt-bar i { display: block; height: 100%; border-radius: var(--r-sm); background: var(--accent); transition: width .25s; }
 
-.wt-card { display: flex; gap: 18px; align-items: flex-start; padding: 6px 0 2px; }
+.wt-card { display: flex; gap: var(--sp-4); align-items: flex-start; padding: 6px 0 2px; }
 .wt-art {
   position: relative; width: 120px; height: 120px; flex-shrink: 0; border: 0; padding: 0; border-radius: var(--r-md); overflow: hidden;
   background: var(--surface-3); color: var(--text-3); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-1);
@@ -16,17 +16,17 @@
 .wt-info { flex: 1; min-width: 0; }
 .wt-title { font-size: var(--fs-dialog); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .wt-sub { margin-top: 3px; font-size: var(--fs-control); color: var(--text-2); }
-.wt-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.wt-links { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: 12px; }
 .wt-links .btn { margin-left: 0; }
 
 .wt-status { margin-top: 14px; min-height: 36px; }
-.wt-watch { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); color: var(--text-3); padding: 6px 0; }
-.wt-ok { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 600; color: var(--green); padding: 6px 0; }
+.wt-watch { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-3); padding: 6px 0; }
+.wt-ok { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; color: var(--green); padding: 6px 0; }
 .wt-found .txt b { font-weight: 600; }
 /* a file or zip name with no space in it breaks rather than run out of the note */
 .wt-found .txt { overflow-wrap: anywhere; }
 /* the match label (the tag Downloads shows), then MP3 and the zip as text; what does not fit beside the label goes under it */
-.wt-found .wt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: var(--fs-meta); color: var(--text-2); margin-top: 4px; }
+.wt-found .wt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); margin-top: 4px; }
 .wt-keys { margin-top: 14px; font-size: var(--fs-meta); color: var(--text-3); }
 
 @media (max-width: 640px) {

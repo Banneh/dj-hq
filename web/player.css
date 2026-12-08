@@ -9,7 +9,7 @@
 [data-mode="dark"] .player { box-shadow: 0 -8px 28px rgba(0, 0, 0, .45); }
 [data-mode="light"] .player { box-shadow: 0 -8px 28px rgba(16, 24, 40, .10); }
 .player audio { display: none; }
-.pl-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pl-inner { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pl-inner > .btn { flex-shrink: 0; }
 .pl-toggle { width: 36px; height: 36px; border-radius: 50%; }
 .pl-toggle .spin { width: 14px; height: 14px; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); }
@@ -17,11 +17,11 @@
 .pl-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pl-art .ic { width: 16px; height: 16px; }
 .pl-meta { min-width: 80px; flex: 0 1 260px; display: flex; flex-direction: column; gap: 1px; }
-.pl-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 600; min-width: 0; }
+.pl-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .pl-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pl-sub { font-size: var(--fs-meta); color: var(--text-2); }
 .pl-time { font-size: var(--fs-meta); color: var(--text-2); flex-shrink: 0; min-width: 34px; text-align: center; }
-.pl-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.pl-acts { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
 .pl-acts:empty { display: none; }
 /* the seek line: a tall hit area around a thin track, with a knob that shows on hover and while dragging */
 .pl-bar { position: relative; flex: 1 1 160px; min-width: 80px; height: 20px; cursor: pointer; touch-action: none; }
@@ -37,7 +37,7 @@
 /* the queue as a menu over the bar */
 .pl-qmenu { width: 360px; padding: 4px; }
 .pl-qlist { max-height: min(60vh, 460px); overflow-y: auto; }
-.pl-qrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.pl-qrow { display: flex; align-items: center; gap: var(--sp-2); width: 100%; text-align: left; }
 .pl-qrow .pl-qn { min-width: 2.4em; text-align: right; color: var(--text-3); font-size: var(--fs-meta); }
 .pl-qt { display: flex; flex-direction: column; min-width: 0; }
 .pl-qt b { font-weight: 600; }
