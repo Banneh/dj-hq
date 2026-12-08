@@ -55,8 +55,8 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | dsc | DSC-08b | toast | typical | core, min |  |
 | dsc | DSC-07a | dialog | typical | core, min, focus | `scSignOut` |
 | dsc | DSC-07b | toast | typical | core, min |  |
-| dsc | DSC-07c | page | typical | core, min |  |
-| dsc | DSC-07d | page | typical | core, min |  |
+| dsc | DSC-07c | part | typical | core, min |  |
+| dsc | DSC-07d | part | typical | core, min |  |
 | dsc | LIK-01b | page | typical | core, min, large |  |
 | dsc | LIK-01c | page | typical | core, min, large |  |
 | dsc | LIK-01d | page | typical | core, min, large |  |

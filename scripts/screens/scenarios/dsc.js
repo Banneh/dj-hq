@@ -190,7 +190,7 @@ module.exports = {
         await win.tick(300);   // the dialog's own close (180 ms) runs on the page clock
       },
       assert: both(pageIs(`!SC.signed_in`, "still signed in"), hasKey("#toast.show", "discover.toast.signedOut")), leave },
-    { id: "DSC-07c", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+    { id: "DSC-07c", kind: "part", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [], crop: "#page-body",
       async enter(win) {
         win.route("POST /api/sc/status", () => ({ json: D.status() }));
         // the native side does not answer: the request fails, as it does when the view is gone
@@ -210,7 +210,7 @@ module.exports = {
       assert: both(pageIs(`SC.signed_in && SC_OUT === 'unconfirmed'`, "the failed sign-out is not left unconfirmed"),
         hasKey(".sc-out-err", "discover.signOut.unconfirmed"), hasKey("#sc-out-act", "discover.signOut.check"),
         pageIs(`document.activeElement && document.activeElement.id === 'sc-out-act'`, "Check account status does not have the focus")), leave },
-    { id: "DSC-07d", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+    { id: "DSC-07d", kind: "part", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [], crop: "#page-body",
       async enter(win) {
         win.route("POST /api/sc/status", () => ({ json: D.status() }));
         // the side answers with an error, and the session it reports next is still there
