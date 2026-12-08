@@ -1,4 +1,5 @@
-/* Offline checks of a track's Free DL / Buy links (trackLinks and friends in src/core.ts).
+/* Offline checks of a track's Free DL / Buy links (trackLinks and friends in src/core.ts), and of the
+ * SoundCloud account's state (core.scSession, POST /api/sc/status and the Discover page's reading of it).
  *
  *   npm run test:links
  *
@@ -7,7 +8,9 @@
  * cart icon, purchase_url) points at a gate that is gone, while the page's "Free Download" banner
  * (the release card under the player) holds the working link. The card is also looked up over
  * SoundCloud's GraphQL (TrackBuyModuleByPermalink); scripts/fixtures/sc-graph-buy-module.json is an
- * answer of the shape SoundCloud gives (its link without a scheme), handed in through a stand-in fetch. */
+ * answer of the shape SoundCloud gives (its link without a scheme), handed in through a stand-in fetch.
+ * The account part answers SoundCloud's `me` through a stand-in transport (made-up tokens, never a real
+ * session) and runs the real server against web/pages/discover.js in a node vm with a fake DOM. */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -204,12 +207,141 @@ test("a refused GraphQL lookup changes nothing and stays quiet", async () => {
   core.setScGraphFetch(null);
 });
 
+// ---------- the SoundCloud account: who a session token is (core.scSession) ----------
+/** SoundCloud's `me` as a stand-in transport answers it (status, body) */
+const meAnswer = (status, body) => async () => ({ status, body: typeof body === "string" ? body : JSON.stringify(body) });
+const ME = { id: 7, username: "DJ You", permalink: "djyou", avatar_url: "" };
+let tokenN = 0;
+const freshToken = () => "made-up-token-" + (++tokenN);   // scMe caches per token
+async function sessionOf(answer) {
+  core.STATE.client_id = core.STATE.client_id || "made-up-client";   // nothing is scraped
+  core.setScTransport(answer);
+  try { return await core.scSession(freshToken()); } finally { core.setScTransport(null); }
+}
+
+test("scSession: a user read is signed in; no token or a 401 is signed out", async () => {
+  assert.deepStrictEqual(await core.scSession(null), { session: "out" });
+  const r = await sessionOf(meAnswer(200, ME));
+  assert.strictEqual(r.session, "in");
+  assert.strictEqual(r.me.id, 7);
+  assert.deepStrictEqual(await sessionOf(meAnswer(401, "")), { session: "out" });
+});
+
+test("scSession: a user that could not be read is unavailable, never signed out", async () => {
+  // the page could not send the request (offline), a request that throws, a server error, a refusal, a body without a user
+  const cases = [
+    [async () => ({ status: 0, body: "net::ERR_INTERNET_DISCONNECTED" }), "sc_page_failed"],
+    [async () => { throw Object.assign(new Error("fetch failed"), { code: "sc_offline" }); }, "sc_offline"],
+    [async () => { throw new Error("socket hang up"); }, "sc_offline"],
+    [meAnswer(503, "busy"), "sc_status_detail"],
+    [meAnswer(403, ""), "sc_refused"],
+    [meAnswer(200, {}), "not_signed_in"],
+  ];
+  for (const [answer, code] of cases) {
+    const r = await sessionOf(answer);
+    assert.deepStrictEqual(r, { session: "unavailable", code }, JSON.stringify(r));
+  }
+});
+
+// ---------- the same across the server and the page: POST /api/sc/status from the real route (scRoute) with a
+// stand-in view, read by web/pages/discover.js in a vm (scStatusOk, scCheckSession after an unclear sign-out) ----------
+const WEB = path.join(__dirname, "..", "web");
+/** the page's own scripts in a vm (i18n, the dictionaries, app.js, shortcuts.js, pages/discover.js) with a fake DOM,
+ *  its fetch sent to the real server on `port`; toasts are kept */
+function discoverPage(port) {
+  const vm = require("vm");
+  const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null,
+    removeAttribute() {}, hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+    appendChild: (c) => c, remove() {}, contains: () => false, closest: () => null, focus() {}, innerHTML: "", textContent: "" });
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const ctx = {
+    document: { documentElement: el(), body: el(), hidden: false, activeElement: null, addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [], createElement: () => el(), getElementById: () => null },
+    localStorage: storage, sessionStorage: storage, console, URL, setTimeout, clearTimeout, setInterval, clearInterval,
+    navigator: { language: "en", languages: ["en"], platform: "MacIntel", userAgent: "node" },
+    location: { search: "", href: `http://127.0.0.1:${port}/`, hostname: "127.0.0.1", reload() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: (f) => setTimeout(f, 0),
+    addEventListener() {}, removeEventListener() {},
+    fetch: (u, init) => fetch(String(u).startsWith("/") ? `http://127.0.0.1:${port}${u}` : u, init),
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+  const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
+  for (const f of ["i18n.js", ...langs, "app.js", "shortcuts.js", "pages/discover.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  const P = { toasts: [] };
+  ctx.__P = P;
+  vm.runInContext(`I18N.init('en'); toast = (m) => { __P.toasts.push(String(m)); }; render = () => {}; APP = Object.assign(APP, { sc: true });`, ctx);
+  P.run = (code) => vm.runInContext(code, ctx);
+  return P;
+}
+
+/** run one check at once (the server part runs after the others) */
+async function now(name, fn) {
+  try { await fn(); passed++; console.log("ok   " + name); }
+  catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+}
+
+async function accountAcrossServer() {
+  const { startServer } = require("../dist/server");
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-sc-"));
+  let me = meAnswer(200, ME), token = "made-up-session-token", signedOut = 0;
+  const view = {
+    show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, navigate() {}, back() {}, player: async () => ({ ok: false }),
+    nowPlaying: async () => null, starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
+    token: async () => token, signOut: async () => { signedOut++; },
+    api: (...a) => me(...a),
+  };
+  const server = await startServer({ dataDir: data, port: 0, sc: view });
+  core.STATE.client_id = "made-up-client";   // nothing is scraped: the transport answers every request
+  const port = server.address().port;
+  const status = async () => (await fetch(`http://127.0.0.1:${port}/api/sc/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+  try {
+    await now("POST /api/sc/status: a session whose user could not be read is unavailable (signed_in null), not signed out", async () => {
+      const ok = await status();
+      assert.strictEqual(ok.session, "in"); assert.strictEqual(ok.signed_in, true); assert.strictEqual(ok.me.id, 7);
+      // another session token (not cached yet), and the read of its user fails on the network
+      token = "made-up-session-token-2";
+      me = async () => ({ status: 0, body: "net::ERR_NETWORK_CHANGED" });
+      const s = await status();
+      assert.deepStrictEqual([s.available, s.session, s.signed_in, s.me, s.session_error], [true, "unavailable", null, null, "sc_page_failed"], JSON.stringify(s));
+    });
+    await now("the Discover page: Check account status on an unavailable session leaves it unknown, with no Signed out", async () => {
+      const P = discoverPage(port);
+      const said = P.run(`t('discover.toast.signedOut')`);
+      token = "made-up-session-token-page";   // a session whose user is not cached, and `me` fails on the network
+      me = async () => ({ status: 0, body: "net::ERR_NETWORK_CHANGED" });
+      // signed in as DJ You; a sign-out answered nothing clear, so the page looks at the session
+      P.run(`SC = { available: true, signed_in: true, me: { id: 7, username: 'DJ You' }, can: null, now: null, url: '', captcha: false };`);
+      await P.run(`scCheckSession()`);
+      const r = P.run(`JSON.stringify({ out: SC_OUT, who: scWho(), signedIn: SC.signed_in, gen: DC.outGen || 0 })`);
+      assert.deepStrictEqual(JSON.parse(r), { out: "unconfirmed", who: "7", signedIn: true, gen: 0 }, r);
+      assert.ok(!P.toasts.includes(said), "the page said it signed out: " + JSON.stringify(P.toasts));
+      // SoundCloud now refuses the token (401): that is a sign-out, and the page says so
+      token = "made-up-session-token-3";
+      me = meAnswer(401, "");
+      await P.run(`scCheckSession()`);
+      const r2 = P.run(`JSON.stringify({ out: SC_OUT, who: scWho(), signedIn: SC.signed_in })`);
+      assert.deepStrictEqual(JSON.parse(r2), { out: null, who: "", signedIn: false }, r2);
+      assert.ok(P.toasts.includes(said), "no Signed out after a refused token: " + JSON.stringify(P.toasts));
+    });
+    await now("the stand-in view was never signed out by the checks", async () => assert.strictEqual(signedOut, 0));
+  } finally {
+    server.close();
+    core.setScTransport(null);
+    core.shutdown();
+    try { fs.rmSync(data, { recursive: true, force: true, maxRetries: 3 }); } catch { console.log("(temp folder left: " + data + ")"); }
+  }
+}
+
 (async () => {
   for (const run of pending) await run();
   // the database stays open (and locked) until shutdown: Windows can't delete it before
   core.shutdown();
   try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
   catch { console.log("(temp folder left: " + tmp + ")"); }
+  await accountAcrossServer();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

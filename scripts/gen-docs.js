@@ -29,7 +29,7 @@ const NOTES = {
   headless: "build, then the HTTP server alone on http://localhost:8765 (`DJHQ_PORT`)",
   "test:access": "access key card: key parsing and signed-build verification in `src/access.ts`, with throw-away keys",
   "test:match": "the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state",
-  "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links",
+  "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (`core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",
   "test:sync-e2e": "two headless servers with a music folder in a pretend cloud drive (`scripts/lib/sync-world.js`); nothing lost",

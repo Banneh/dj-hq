@@ -207,12 +207,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       }
       case "signout": await sc.signOut(); return { ok: true };
       case "status": {
+        // signed in, out (no token, or SoundCloud refused it), or unavailable: a token whose user could not be read
+        // (offline, an error) says nothing about the session, so signed_in is null then, never false
         const token = await sc.token();
-        let me: core.ScUser | null = null, can: core.ScCan | null = null;
-        if (token) {
-          try { me = await core.scMe(token); } catch { me = null; }   // a stale cookie: treat as signed out
-          if (me) { try { can = await core.scCanWrite(token); } catch (e: any) { const it = core.errItem("", e); can = { ok: false, why: it.text, why_code: it.code, why_vars: it.vars, likes: false }; } }
-        }
+        const who = await core.scSession(token);
+        const me: core.ScUser | null = who.session === "in" ? who.me : null;
+        let can: core.ScCan | null = null;
+        if (token && me) { try { can = await core.scCanWrite(token); } catch (e: any) { const it = core.errItem("", e); can = { ok: false, why: it.text, why_code: it.code, why_vars: it.vars, likes: false }; } }
         let now: any = null;
         try { now = await sc.nowPlaying(); } catch {}
         if (now && now.url) {
@@ -229,7 +230,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         }
         // one look at the page, cheap enough for the poll; last, since the calls above may be what made the view
         const captcha = await sc.captcha();
-        return { available: true, url: sc.url(), signed_in: !!me, me, can, now, start: sc.starting(), captcha };
+        return { available: true, url: sc.url(), session: who.session, signed_in: who.session === "unavailable" ? null : who.session === "in",
+                 ...(who.session === "unavailable" ? { session_error: who.code } : {}), me, can, now, start: sc.starting(), captcha };
       }
       case "add": case "remove":
         return enqueue(async () => {   // the token is read right before the write, so a sign-out in the view is respected

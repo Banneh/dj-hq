@@ -1154,6 +1154,20 @@ export async function scMe(token: string): Promise<ScUser> {
   meCache.clear(); meCache.set(token, me);
   return me;
 }
+/** Whether a session token is signed in, and as whom, as far as SoundCloud has said so:
+ *  "in" with the user; "out" with no token, or when SoundCloud refuses the token (401: the session is gone);
+ *  "unavailable" when the user could not be read (offline, the page could not send the request, a refusal
+ *  or status of another kind, an answer without a user). That is no sign-out: nothing is known about the
+ *  session, and the page must not say it signed out (code: why the read failed). */
+export type ScSession = { session: "in"; me: ScUser } | { session: "out" } | { session: "unavailable"; code: string };
+export async function scSession(token: string | null): Promise<ScSession> {
+  if (!token) return { session: "out" };
+  try { return { session: "in", me: await scMe(token) }; }
+  catch (e: any) {
+    if (e && e.code === "sc_signed_out") return { session: "out" };
+    return { session: "unavailable", code: String((e && e.code) || "sc_offline") };
+  }
+}
 
 const resolveCache = new Map<string, any>();
 /** resolve a soundcloud.com URL to its api-v2 object (track / playlist / user); cached */

@@ -27,8 +27,11 @@ const scCan = () => !!(APP.sc && SC.signed_in && SC.can && SC.can.ok);
 /** who a status (SC by default) says is signed in: the account's id as text, '' when nobody is */
 const scWho = (s = SC) => s && s.signed_in === true && s.me ? String(s.me.id != null ? s.me.id : s.me.permalink || s.me.username || '') : '';
 /** a status the page can go by: the SoundCloud side is there (available) and says plainly whether it is
- *  signed in, and as whom. {}, {available: false} or a half answer say nothing about the session */
-const scStatusOk = s => !!s && typeof s === 'object' && s.available === true && typeof s.signed_in === 'boolean' && (!s.signed_in || !!scWho(s));
+ *  signed in, and as whom. {}, {available: false}, a half answer or a session the server could not identify
+ *  (session 'unavailable', signed_in null: there is a session but its user could not be read) say nothing
+ *  about the session */
+const scStatusOk = s => !!s && typeof s === 'object' && s.available === true && s.session !== 'unavailable'
+  && typeof s.signed_in === 'boolean' && (!s.signed_in || !!scWho(s));
 const scRelated = url => String(url || '').replace(/[?#].*$/, '').replace(/\/+$/, '') + '/recommended';
 /** why the signed-in account can't add here (SC.can), in the user's language */
 const scCanWhy = () => SC.can ? errText({ code: SC.can.why_code, vars: SC.can.why_vars, text: SC.can.why || '' }) : '';
@@ -647,7 +650,8 @@ async function scSignOut(again) {
 }
 /** the session as the SoundCloud side has it now: a valid status that says signed out ends Sign out, one
  *  that names an account says it is still signed in. No answer, an error, or a status that says nothing
- *  clear ({}, {available: false}, a half answer) leaves the session unknown, with Check account status */
+ *  clear ({}, {available: false}, a half answer, a session whose user could not be read) leaves the session
+ *  unknown, with Check account status */
 async function scCheckSession() {
   SC_OUT = 'busy'; scOutShow();
   const out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
