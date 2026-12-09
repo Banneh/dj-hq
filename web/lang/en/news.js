@@ -6,6 +6,14 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_9_0': {
+      i1: '<b>A calmer look</b>: one set of text sizes, no blur, and a clear focus ring on every control in every colour scheme.',
+      i2: '<b>Menus and dialogs</b> fit in the window, keep their last command and their buttons in reach, and work with the keyboard. Long file names keep their extension in view.',
+      i3: '<b>A status you can trust</b>: while DJ HQ starts the window says <b>Loading library…</b>, and the sidebar says when the playlist was last checked or why a refresh failed. In a narrow window what needs you shows in a line under the page title.',
+      i4: '<b>Prepare for player</b> and <b>Track analysis</b> show your files first. The actions with files to take sit in a bar at the top with their number, the rest under <b>More actions</b>. In a narrow window the track list sits right under the player.',
+      i5: '<b>Clearer texts</b>: a confirmation says what will happen before you decide, and a result says what happened. Deleting originals after conversion is now a distinct, permanent choice with its own confirmation.',
+      i6: '<b>Safer saving</b>: cue edits are kept for each file, and saving by itself writes only the file you edited. Likes, sign-out and settings stay with their own account and setting, and DJ HQ no longer says you are signed out of SoundCloud when it simply could not check.',
+    },
     '3_8_3': {
       i1: 'DJ HQ runs on a newer version of its built-in browser engine, with its latest security fixes. On a Mac it now needs macOS 13 or newer.',
       i2: '<b>Import configuration</b>: a folder picked with <b>Browse…</b> now stays in its field, so <b>Next</b> works.',

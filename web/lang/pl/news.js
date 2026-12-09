@@ -6,6 +6,14 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_9_0': {
+      i1: '<b>Spokojniejszy wygląd</b>: jeden zestaw rozmiarów tekstu, bez rozmycia i z wyraźną obwódką zaznaczenia przy każdej kontrolce w każdej palecie kolorów.',
+      i2: '<b>Menu i okna dialogowe</b> mieszczą się w oknie, ostatnie polecenie i przyciski są zawsze w zasięgu, a wszystko działa z klawiatury. Długie nazwy plików nie gubią rozszerzenia.',
+      i3: '<b>Stan, któremu można ufać</b>: podczas uruchamiania okno pokazuje <b>Wczytywanie biblioteki…</b>, a pasek boczny mówi, kiedy playlista była ostatnio sprawdzona albo dlaczego odświeżenie się nie udało. W wąskim oknie to, co wymaga twojej uwagi, widać w wierszu pod tytułem strony.',
+      i4: '<b>Przygotuj na odtwarzacz</b> i <b>Analiza utworu</b> pokazują najpierw twoje pliki. Działania, które mają pliki do zrobienia, są na pasku u góry z ich liczbą, a reszta w <b>Więcej działań</b>. W wąskim oknie lista utworów jest tuż pod odtwarzaczem.',
+      i5: '<b>Jaśniejsze teksty</b>: potwierdzenie mówi, co się stanie, zanim zdecydujesz, a wynik mówi, co się stało. Usuwanie oryginałów po konwersji to teraz osobny, trwały wybór z własnym potwierdzeniem.',
+      i6: '<b>Bezpieczniejszy zapis</b>: zmiany cue są przechowywane osobno dla każdego pliku, a samoczynny zapis trafia tylko do pliku, który edytowałeś. Polubienia, wylogowanie i ustawienia trzymają się swojego konta i swojego ustawienia, a DJ HQ nie mówi już, że wylogowano cię z SoundCloud, gdy po prostu nie mógł tego sprawdzić.',
+    },
     '3_8_3': {
       i1: 'DJ HQ działa na nowszej wersji wbudowanego silnika przeglądarki, z jego najnowszymi poprawkami bezpieczeństwa. Na Macu wymaga teraz macOS 13 lub nowszego.',
       i2: '<b>Import konfiguracji</b>: folder wybrany przyciskiem <b>Przeglądaj…</b> zostaje teraz w swoim polu, więc <b>Dalej</b> działa.',

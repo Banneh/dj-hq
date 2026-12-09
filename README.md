@@ -145,9 +145,11 @@ SmartScreen says it protected your PC. Click **More info**, then
 DJ HQ looks for a newer version on GitHub every time it starts, then as often as
 **Settings > About DJ HQ** says (every hour, 6 hours, day or week; a day by default),
 and downloads it in the background (since 3.7.5). A small notice at the bottom of the sidebar shows the
-download, then **Restart and update**: click it to install the new version right
+download, then **Restart and install**: click it to install the new version right
 away, or just keep working and it installs when you quit DJ HQ. Your playlists and
-settings stay where they are. **⋯ > Check for updates…** checks right away.
+settings stay where they are. In a narrow window the notice is an **Update** button
+in the line under the page title, with the same actions. **⋯ > Check for updates…**
+checks right away.
 
 If the update can't be installed by itself (versions before 3.7.5, or the Linux
 app run from somewhere other than its AppImage), the notice has a **Download**
@@ -173,7 +175,7 @@ one you had. **⋯ > What's new…** (also in Settings) shows the whole list any
 DJ HQ fetches the playlist, scans the folder and matches files to tracks. That
 takes a few seconds for a few hundred tracks. If SoundCloud won't hand out some
 of the tracks (deleted, blocked in your country, or private and not shared
-with the link), the status line says how many could not be read.
+with the link), the playlist status says how many could not be read.
 
 To point a playlist at another link later, for example after making it
 private, use **Settings > Change link…**. The new link is fetched first; your
@@ -190,7 +192,8 @@ on their own, which player you play on, whether the folders inside your music
 folder count too, light or dark, and the language. Each has a default, so you
 can click **Let's go** right away; all of it can be changed in Settings later.
 
-You land on the **Missing** list, and the sidebar shows how much of the
+While DJ HQ starts, the window says **Loading library…** until your data is
+there. You land on the **Missing** list, and the sidebar shows how much of the
 playlist is already in your folder.
 
 The first time, DJ HQ offers a one-minute tour that points out what each list
@@ -491,11 +494,15 @@ them by ear, or find the key of a file that has none. No music theory needed:
 the page explains each step in plain words.
 
 The tabs **Key** and **Grid & cues** sit beside the page title; the list of
-tracks (title, artist, key and BPM) stays on the right on both. Its rekordbox
-filters show only when rekordbox's analysis can be read on this computer.
+tracks (title, artist, key and BPM) stays beside the deck on both. In a narrow
+window the list sits right under the deck's transport, so you can pick a track
+without scrolling past the piano; once a track is chosen, **Collapse list**
+folds it and **Show track list** brings it back. In the list the arrow keys,
+Home and End move, Enter or Space plays the track. Its rekordbox filters show
+only when rekordbox's analysis can be read on this computer.
 
-Choose a track: it plays in the **deck** at the top, which stays in view while
-you scroll (the player bar at the bottom steps aside on this page). The deck
+Choose a track: it plays in the **deck** at the top (the player bar at the
+bottom steps aside on this page). The deck
 shows the track, its key and BPM, its place in the list (◀ 5 / 10 ▶), a big
 waveform (click or drag it, the wheel zooms; **View** on the waveform chooses 3
 bands, RGB or blue and the cue colours) and where the play head is on the grid
@@ -548,14 +555,19 @@ the deck under the waveform, and what is on lights up:
   hasn't analysed DJ HQ guesses one; **Detect**, **Tap**, the metronome, ÷2 / ×2,
   "here is the 1" and **Narrow / Widen** fix it by hand. DJ HQ also says how far
   its own grid is from rekordbox's; the ear decides which to keep.
-- A bar at the bottom says in one sentence where the cues go, with one lit
-  button. **Save in rekordbox** puts the cues into rekordbox's database (rekordbox
-  closed; master.db is backed up once a session first). Only what changed is
-  touched, and Undo puts every row back as it was. A file that isn't in
-  rekordbox yet gets **Add to rekordbox**. **Export XML** writes them as a
-  rekordbox XML instead. With **Settings › Keys › Save cues into rekordbox by
-  themselves** a change goes in a moment later without the button (it waits while
-  rekordbox is open; each save keeps its Undo).
+- A bar at the bottom says in one sentence how this file's cues stand (the
+  number in DJ HQ and in rekordbox, waiting, saving, saved, or why it failed),
+  with one lit button. **Save cues to rekordbox** puts the cues into rekordbox's
+  database (rekordbox closed; master.db is backed up once a session first).
+  Only what changed is touched, and Undo puts every row back as it was. When the
+  track has no cues in DJ HQ but rekordbox has some, the button is **Remove cues
+  from rekordbox** and asks first. A file that isn't in rekordbox yet gets **Add
+  to rekordbox**. **Use cues from rekordbox** takes rekordbox's cues back into
+  DJ HQ, and **Export XML** writes them as a rekordbox XML instead. Your edits
+  are kept for each file on its own. With **Settings › Keys › Save cues into
+  rekordbox by themselves** a change goes in a moment later without the button,
+  only for the file you edited and only while that setting is on (it waits while
+  rekordbox is open and says so; each save keeps its Undo).
 - When rekordbox has the same recording under another path (a backup copy, say),
   a card lists those paths with their cues and **Take these cues** copies them.
 - **Phrases**: rekordbox's phrase analysis (Intro, Up, Down, Chorus, Outro, Verse,
@@ -720,6 +732,13 @@ tags or conversion, each with its artwork, a play button and what it needs.
 - The card at the top of the sidebar shows the active playlist and how many of
   its tracks are in your collection; the counts next to each list are live.
   **All tracks** is the whole playlist, **Missing** and **Have** split it.
+- The status line at the bottom of the sidebar says what DJ HQ knows about the
+  playlist: when it was last checked on SoundCloud, that it is being fetched,
+  that a refresh failed and saved data is shown, or how many tracks could not
+  be read. In a narrow window the sidebar keeps a small button for it, and a
+  line under the page title shows only what needs you (a failed refresh,
+  unread tracks, an update). Those buttons open **Playlist status**, with the
+  reason, **Try again** and the collection folders.
 - The **⋯** button at the bottom of the sidebar opens the playlist on
   SoundCloud, rescans the music folder, exports the rekordbox XML, replays the
   tour, checks for updates, and adds or removes playlists. The gear next to it
@@ -744,6 +763,10 @@ tracks open (Discover or your browser), and moving or backing up your setup
 (**Export configuration…** and **Import configuration…**). **Application**:
 how often the playlist is checked, appearance, language, keyboard shortcuts,
 [sync between computers](#sync-between-computers), and updates.
+
+Each setting is saved when you change it, and a line next to it says
+**Saved** (with the value, when you have typed something newer meanwhile) or
+that it could not be saved, so you can try again.
 
 **Keyboard shortcuts.** **Change shortcuts…** opens every key you can change:
 the player and its queue, search and the Guide, Discover, and the piano and the
@@ -813,8 +836,10 @@ Settings > **File conversion rules** sets one rule per format: WAV → AIFF, AIF
 always to AIFF or WAV or only when the player can't read them (Prepare › Convert), and MP3 / AAC / OGG
 only when the player can't read them. An "always" rule works when a file is moved into the collection
 and with **Apply now…**. **Originals after conversion** keeps the originals in the backups (Undo and
-Restore originals work), moves them to the trash, or deletes them. Now and then DJ HQ offers to clean
-up backups that have grown past 1 GB.
+Restore originals work), moves them to the trash, or deletes them. Choosing **Delete** asks first
+(**Enable permanent deletion**): nothing is deleted then, but from the next conversion on each
+original is deleted for good once its new file is checked, with no Undo. Now and then DJ HQ offers
+to clean up backups that have grown past 1 GB.
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
 turn WAV files into AIFF files with the same audio at the same sample rate and
@@ -1317,7 +1342,7 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/inbox/hide` | `{file, zip?, hidden}` | Don't show (`hidden: true`) or Show again (`hidden: false`) for an unmatched download; a hidden one is listed in the inbox's `hidden` instead of `unmatched`, and the app forgets it once the file leaves the downloads folder |
 | `POST /api/export-xml` | | write `rekordbox.xml` (returns path and counts) |
 | `POST /api/reveal` · `/api/pick-folder` | `{path}` · | Electron only |
-| `POST /api/sc/status` | | Discover: who is signed in (`signed_in: null` with `session: "unavailable"` and the reason in `session_error` when the session or the account could not be read; `signed_in: false` only with no session at all or when SoundCloud refuses it), what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view) (not a view; `available: false` headless) |
+| `POST /api/sc/status` | | Discover: who is signed in (`session`: `in`, `out` or `unavailable`; `signed_in: null` with `session: "unavailable"` and the reason in `session_error` when the session or the account could not be read; `signed_in: false` only with no session at all or when SoundCloud refuses it), what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view) (not a view; `available: false` headless) |
 | `POST /api/sc/add` · `/api/sc/remove` | `{url, like?}` | add a track to / remove it from the playlist on SoundCloud, signed in on Discover (adds `sc_result`) |
 | `POST /api/sc/like` | `{url, on}` | like / unlike a track (adds `sc_like`) |
 | `POST /api/sc/likes` | `{force?}` | the signed-in account's likes checked against the collection (not a view) |
