@@ -8,6 +8,8 @@
 .sync-notes { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: 14px; }
 .sync-notes:empty { display: none; }
 #welcome > .sync-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
+/* a computer's name may be one long word: it wraps, clear of a note's buttons and the card's edge */
+.sync-notes .note .txt, .sync-card .st-body > p { overflow-wrap: anywhere; }
 
 /* ---------- the Settings card ---------- */
 .sync-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

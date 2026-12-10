@@ -358,6 +358,18 @@ test('the new computer question names both computers, in the note and the card, 
   }
 });
 
+test('a long computer name wraps inside the question, clear of the note’s buttons and the card’s edge', () => {
+  // the page here has no layout: the rule that breaks a long word, and the question drawn where it applies
+  const wraps = [...read('sync.css').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(m => /overflow-wrap:\s*anywhere/.test(m[2])).flatMap(m => m[1].split(',').map(s => s.trim()));
+  for (const sel of ['.sync-notes .note .txt', '.sync-card .st-body > p']) assert.ok(wraps.includes(sel), sel + ' does not wrap a long name');
+  const P = page('en');
+  P.run(`PAGE = 'missing';`);
+  P.fixture('new-computer');
+  assert.ok(/^<div class="sync-notes"[^>]*><div class="note [^"]*">.*?<div class="txt"><b>Is this a different computer/s.test(P.run('syncNotesHtml()')));
+  assert.ok(/class="card st-card sync-card"[^>]*><div class="st-body">.*?<\/div><p><b>Is this a different computer/s.test(P.run('syncSettingsCard()')));
+});
+
 test('the notes: new computer, differences (Later), private links, another computer at work, states', () => {
   const P = page('en');
   P.run(`PAGE = 'missing';`);

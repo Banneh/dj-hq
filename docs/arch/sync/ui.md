@@ -72,7 +72,7 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
 
    A card drawn again by the poll gives the focus back to the button that had it (`syncPutEl`).
 
-   While `new_computer` is set, the card asks "Is this a different computer?" with the Yes and No buttons. Its text and the note's name both computers, from `new_computer_names` (`syncNewText`; two equal names are said as such, no names fall back to the plain question). It doesn't show "Stopped": the engine reports `state: "error"` with `error: "sync_new_computer"` until the user answers.
+   While `new_computer` is set, the card asks "Is this a different computer?" with the Yes and No buttons. Its text and the note's name both computers, from `new_computer_names` (`syncNewText`; two equal names are said as such, no names fall back to the plain question; a long name wraps, `web/sync.css`). It doesn't show "Stopped": the engine reports `state: "error"` with `error: "sync_new_computer"` until the user answers.
 2. **The notes on top of every page.** They cover:
    - the new-computer question, naming both computers, only while sync is on;
    - Paused, Read only, or a failed attempt with its reason and Retry now;
