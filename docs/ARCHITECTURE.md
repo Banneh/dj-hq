@@ -186,8 +186,8 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
 - **Shortcuts:** defaults `KB_DEF` in `web/shortcuts.js`, user keys in prefs (format 2, `Mod`); Discover
   keys travel `kbTell` → `POST /api/sc/keys` → the page's `SC_KEYS_JS` → `dcKey`; a key from the SoundCloud view counts
   only right after its native keydown there (`before-input-event` in `src/main.ts` `scEnsure`); the page's listener
-  also hooks its same-site child frames (the track page's frame), and the system's undo key (`SC_UNDO`, Mod+Z) is
-  forwarded too, for `dcUndoKey`, but only while a removal can be undone (`dcUndoTell` → `POST /api/sc/undokey` →
+  also hooks its same-site child frames (the track page's frame), and the system's undo key (`SC_UNDO`, Mod+Z,
+  the key the layout calls Z: `kbUndo` in `web/shortcuts.js`) is forwarded too, for `dcUndoKey`, but only while a removal can be undone (`dcUndoTell` → `POST /api/sc/undokey` →
   `setUndoKey`); otherwise that key stays the SoundCloud page's. Test: `npm run test:shortcuts`.
 - **Updates:** `checkForUpdates` (`web/app.js`) → `POST /api/update/check` (electron-updater) →
   `POST /api/update/install`; without an updater, `checkGithub` shows a download link. Feed order:

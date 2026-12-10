@@ -215,6 +215,13 @@ function kbCombo(e) {
   if (!e.code || KB_MODS.has(e.code)) return '';
   return (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
 }
+/** the system's undo key (Cmd+Z on a Mac, Ctrl+Z elsewhere), which follows the letter the layout puts on a key and not
+ *  its place: on QWERTZ Z is where a US keyboard has Y. A layout without Latin letters (Cyrillic, Greek) goes by the place.
+ *  src/main.ts reads it the same way for the SoundCloud page (SC_KEYS_JS, scEnsure) */
+function kbUndo(e) {
+  const k = String(e.key || '').toLowerCase(), z = k.length === 1 && k.charCodeAt(0) < 0x250 ? k === 'z' : e.code === 'KeyZ';
+  return z && kbCombo({ code: 'KeyZ', ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey }) === kbPhys('Mod+KeyZ');
+}
 /** the combo a stored key makes on this computer, '' when the menu or the system keeps it here (a
  *  key from another computer that is Ctrl+C on this one, say): what keydowns are matched with */
 function kbLive(c) { const p = kbPhys(c); return p && !kbSystem(p) ? p : ''; }

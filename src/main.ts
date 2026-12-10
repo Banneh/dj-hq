@@ -191,8 +191,11 @@ function scEnsure(): WebContentsView {
   let keyIn: { combo: string; held: boolean; at: number } | null = null;
   wc.on("before-input-event", (_e, i) => {
     if (i.type !== "keyDown") return;
-    const combo = (i.control ? "Ctrl+" : "") + (i.alt ? "Alt+" : "") + (i.shift ? "Shift+" : "") + (i.meta ? "Meta+" : "") + i.code;
-    keyIn = i.code && (scKeys.includes(combo) || combo === SC_UNDO) ? { combo, held: !!i.isAutoRepeat, at: Date.now() } : null;
+    const mods = (i.control ? "Ctrl+" : "") + (i.alt ? "Alt+" : "") + (i.shift ? "Shift+" : "") + (i.meta ? "Meta+" : "");
+    // the undo key is the one the layout calls Z (kbUndo in web/shortcuts.js), reported as SC_UNDO, as the page does
+    const k = String(i.key || "").toLowerCase(), z = k.length === 1 && k.charCodeAt(0) < 0x250 ? k === "z" : i.code === "KeyZ";
+    const combo = !i.code ? "" : scKeys.includes(mods + i.code) ? mods + i.code : z && mods + "KeyZ" === SC_UNDO ? SC_UNDO : "";
+    keyIn = combo ? { combo, held: !!i.isAutoRepeat, at: Date.now() } : null;
   });
   wc.on("console-message", (e) => {
     const m = /^djhq:key:(.+)$/.exec(e.message || ""), k = keyIn, f = e.frame;
@@ -434,7 +437,8 @@ function scCardWatch() {
 let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "Shift+KeyA", "KeyL"];
 /** this computer's undo key (Cmd+Z / Ctrl+Z), reserved by the system and never a shortcut of its own: forwarded
  *  too, so the Discover page can undo its last removal (dcUndoKey in web/pages/discover.js), but only until
- *  scUndoUntil (setUndoKey; Date.now() time, 0: nothing to undo): otherwise the key is the SoundCloud page's own */
+ *  scUndoUntil (setUndoKey; Date.now() time, 0: nothing to undo): otherwise the key is the SoundCloud page's own.
+ *  The name it is reported by: which key it is goes by the layout's Z (kbUndo in web/shortcuts.js) */
 const SC_UNDO = process.platform === "darwin" ? "Meta+KeyZ" : "Ctrl+KeyZ";
 let scUndoUntil = 0;
 const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify(scKeys)}); window.__djhqUndo = ${JSON.stringify({ key: SC_UNDO, until: scUndoUntil })};`;
@@ -448,9 +452,11 @@ const SC_KEYS_JS = () => `(() => {
     doc.__djhqKeys = true;
     doc.addEventListener('keydown', (e) => {
       if (e.isComposing || !e.code) return;
-      const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
-      const undo = window.__djhqUndo;
-      if (!window.__djhqKeySet.has(combo) && !(combo === undo.key && Date.now() < undo.until)) return;
+      const mods = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '');
+      const k = String(e.key || '').toLowerCase(), z = k.length === 1 && k.charCodeAt(0) < 0x250 ? k === 'z' : e.code === 'KeyZ';
+      const undo = window.__djhqUndo, isUndo = z && mods + 'KeyZ' === undo.key && Date.now() < undo.until;
+      const combo = window.__djhqKeySet.has(mods + e.code) ? mods + e.code : isUndo ? undo.key : '';
+      if (!combo) return;
       const el = doc.activeElement, tag = el ? el.tagName : '';
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
       e.preventDefault(); e.stopPropagation();

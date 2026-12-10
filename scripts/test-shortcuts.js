@@ -59,6 +59,10 @@ const key = (combo) => {
 const ev = (pg, fn, combo, ...more) => pg.run(`${fn}(${JSON.stringify(key(combo))}${more.map((m) => ", " + JSON.stringify(m)).join("")})`);
 /** the physical primary modifier of a system, for the expectations */
 const PRIM = { darwin: "Meta", win32: "Ctrl", linux: "Ctrl" };
+/** keys pressed with the primary modifier: what the layout makes of them, their place, whether that is the undo key */
+const UNDO_KEYS = [["z", "KeyZ", true, "QWERTY Z"], ["Z", "KeyZ", true, "QWERTY Z, Caps Lock on"], ["y", "KeyY", false, "QWERTY Y"],
+  ["z", "KeyY", true, "QWERTZ Z"], ["y", "KeyZ", false, "QWERTZ Y"], ["z", "KeyW", true, "AZERTY Z"], ["w", "KeyZ", false, "AZERTY W"],
+  [";", "KeyZ", false, "Dvorak ;"], ["\u044f", "KeyZ", true, "a Cyrillic layout's key in Z's place"], ["z", "Shift+KeyY", false, "redo on QWERTZ"]];
 
 test("the page knows its system from the navigator (and reads an unknown one as Linux)", () => {
   const pg = page("linux");
@@ -591,7 +595,6 @@ test("a held Remove forwarded from the SoundCloud page is one press", () => {
 test("the SoundCloud page's key listener hears the track page's frame too, once per document, never while typing", () => {
   const main = fs.readFileSync(path.join(ROOT, "src/main.ts"), "utf8");
   assert.ok(main.includes('"did-frame-finish-load"'), "the listener is put in again when a frame has loaded");
-  assert.ok(/const SC_UNDO = /.test(main) && main.includes("combo === SC_UNDO"), "the system's undo key is forwarded too");
   // the page script as the view runs it, with a known key set
   const start = main.indexOf("const SC_KEYS_JS = () => `");
   assert.ok(start >= 0, "SC_KEYS_JS not found");
@@ -610,9 +613,9 @@ test("the SoundCloud page's key listener hears the track page's frame too, once 
   vm.runInContext(code, ctx);   // dom-ready, then a frame's load: no second listener anywhere
   assert.deepStrictEqual([top.heard.length, child.heard.length], [1, 1]);
   assert.ok(top.heard[0].capture && child.heard[0].capture);
-  const press = (d, combo) => {
+  const press = (d, combo, letter) => {
     let prevented = false;
-    const e = Object.assign(key(combo), { isComposing: false, preventDefault: () => { prevented = true; }, stopPropagation: () => {} });
+    const e = Object.assign(key(combo), { key: letter, isComposing: false, preventDefault: () => { prevented = true; }, stopPropagation: () => {} });
     for (const l of d.heard) l.fn(e);
     return prevented;
   };
@@ -656,7 +659,32 @@ test("the SoundCloud page's key listener hears the track page's frame too, once 
       d.activeElement = { tagName: "BUTTON" };
       takes(0, false, "called off early");
       assert.strictEqual(press(d, "Shift+KeyA"), true, p + ": Discover's own keys stay");
+      // which key it is goes by the layout's letter; it is reported by the one name
+      tell(UNDO, Date.now() + 5000);
+      for (const [letter, code, ours, why] of UNDO_KEYS) {
+        logged.length = 0;
+        assert.strictEqual(press(d, PRIM[p] + "+" + code, letter), ours, p + ": " + why);
+        assert.deepStrictEqual(logged, ours ? ["djhq:key:" + UNDO] : [], p + ": " + why);
+      }
     }
+  }
+});
+
+test("the native check of a forwarded key knows the undo key by the layout's letter, as the page does", () => {
+  // the handler as the view runs it: keyIn is what a key line from the page must match
+  const main = fs.readFileSync(path.join(ROOT, "src/main.ts"), "utf8"), head = 'wc.on("before-input-event", (_e, i) => {';
+  const start = main.indexOf(head);
+  assert.ok(start >= 0, "the view's native key handler not found");
+  const native = new Function("i", "scKeys", "SC_UNDO", "let keyIn = null; (() => {" + main.slice(start + head.length, main.indexOf("\n  });", start)) + "})(); return keyIn;");
+  for (const p of OSES) {
+    const UNDO = PRIM[p] + "+KeyZ";
+    const hit = (combo, letter) => {
+      const k = key(combo), r = native({ type: "keyDown", key: letter, code: k.code, control: k.ctrlKey, alt: k.altKey, shift: k.shiftKey, meta: k.metaKey }, ["Shift+KeyA"], UNDO);
+      return r && r.combo;
+    };
+    for (const [letter, code, ours, why] of UNDO_KEYS) assert.strictEqual(hit(PRIM[p] + "+" + code, letter), ours ? UNDO : null, p + ": " + why);
+    assert.strictEqual(hit("Shift+KeyA", "A"), "Shift+KeyA", p);
+    assert.strictEqual(hit("KeyZ", "z"), null, p + ": Z on its own");
   }
 });
 
@@ -706,9 +734,9 @@ testAsync("the SoundCloud page is told until when the undo key is ours, and at o
 });
 
 /** a keydown through the document's listeners, as the browser sends it: the capture ones, then the others unless stopped */
-const fireKey = (heard, combo, repeat = false) => {
+const fireKey = (heard, combo, repeat = false, letter) => {
   let stopped = false;
-  const e = Object.assign(key(combo), { repeat, preventDefault: () => {}, stopPropagation: () => { stopped = true; } });
+  const e = Object.assign(key(combo), { key: letter, repeat, preventDefault: () => {}, stopPropagation: () => { stopped = true; } });
   for (const l of heard.filter((l) => l.capture)) l.fn(e);
   if (!stopped) for (const l of heard.filter((l) => !l.capture)) l.fn(e);
 };
@@ -1024,6 +1052,15 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     assert.deepStrictEqual(h.take(), [], p + ": after the offer's time");
     assert.strictEqual(h.pg.run("DC.undo"), null, p);
     h.pg.run("SC.now.in_playlist = true; 0");
+    // the undo key is the one the layout calls Z, wherever it is
+    for (const [letter, code, ours, why] of UNDO_KEYS) {
+      await h.shiftA();
+      h.take();
+      fireKey(h.heard, PRIM[p] + "+" + code, false, letter);
+      await h.settle();
+      assert.deepStrictEqual(h.take().map((x) => x[1]).slice(0, 1), ours ? ["/api/sc/add"] : [], p + ": " + why);
+      h.pg.run("dcUndoDrop(); SC.now.in_playlist = true; 0");
+    }
     // typed in a field, the undo key is the field's; a held one does nothing
     await h.shiftA();
     h.take();

@@ -409,10 +409,10 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
   dcKey(combo, e.repeat);
 }, true);
-// the system's undo key (Cmd+Z on a Mac, Ctrl+Z elsewhere; reserved, never a shortcut of its own) undoes the last removal;
-// with nothing to undo, or typed in a field, it is left alone
+// the system's undo key (kbUndo: Cmd+Z on a Mac, Ctrl+Z elsewhere; reserved, never a shortcut of its own) undoes the last
+// removal; with nothing to undo, typed in a field, or taken by a shortcut above (another layout's Z), it is left alone
 document.addEventListener('keydown', e => {
-  if (kbCombo(e) !== kbPhys('Mod+KeyZ') || (typeof TOUR !== 'undefined' && TOUR)) return;
+  if (!kbUndo(e) || e.defaultPrevented || (typeof TOUR !== 'undefined' && TOUR)) return;
   if (e.isComposing || document.querySelector('.overlay')) return;
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
