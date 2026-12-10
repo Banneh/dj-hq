@@ -1370,7 +1370,10 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   lib.playlist.tracks = lib.playlist.tracks.filter((x) => x.id !== tid);
   lib.snap_at = Date.now();
   if (add) {
-    const row = trackFromApi(t, back ? back.added : Date.now());
+    // an Undo sent again after its answer was lost finds the row it already put back (back is gone by then): that row
+    // keeps its added time, and so does one an add changed nothing for
+    const kept = back || (was && (unchanged || meant.undo !== undefined) ? was : null);
+    const row = trackFromApi(t, kept ? kept.added || 0 : Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row);
     else if (order) lib.playlist.tracks.splice(placeIn(lib.playlist.tracks.map((x) => x.id), order, tid), 0, row);
     else lib.playlist.tracks.push(row);

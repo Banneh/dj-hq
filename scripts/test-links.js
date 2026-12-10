@@ -652,6 +652,32 @@ async function removalChecks({ port, view }) {
         lib0().playlist.tracks = rows();
       }
     });
+    await now("POST /api/sc/add with undo: sent again while the likes are being read, the track keeps its added time", async () => {
+      const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
+      const added = () => lib0().playlist.tracks.find((t) => t.id === 901).added;
+      let release = null, reading = null;
+      try {
+        lib0().playlist.tracks = rows();
+        lib0().playlist.tracks[0].added = 1000;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        const undo = { url: A.permalink_url, lib: "likes", like: false, undo: r.body.sc_result.undo };
+        assert.strictEqual(typeof undo.undo, "number", JSON.stringify(r.body.sc_result));
+        assert.strictEqual((await post("/api/sc/add", undo)).status, 200);
+        assert.strictEqual(added(), 1000);
+        held = new Promise((done) => { release = done; });
+        reading = core.scLikesCheck("made-up-session-token-remove", true);   // beside the server's queue
+        await new Promise((done) => setTimeout(done, 20));
+        writes.length = 0;
+        assert.strictEqual((await post("/api/sc/add", undo)).status, 200);
+        assert.deepStrictEqual(writes, ["PUT /users/7/track_likes/901"], "the list was known, so this test proves nothing");
+        assert.strictEqual(added(), 1000);
+      } finally {
+        if (release) release();
+        held = null;
+        if (reading) await reading;
+        lib0().playlist.tracks = rows();
+      }
+    });
     await now("POST /api/sc/remove: a likes list cut at 1,000 does not prove an older like is gone", async () => {
       const rows = (list) => list.map((t) => core.trackFromApi(t, 0));
       try {
@@ -741,6 +767,9 @@ async function removalChecks({ port, view }) {
         const after = await add(gone.at, gone.undo);
         assert.deepStrictEqual([after.file, after.added, after.is_new, after.manual_match, after.rejected_files, after.is_new_file],
           [file, 1000, false, true, before.rejected_files, before.is_new_file], JSON.stringify(after));
+        // the same Undo again, as when its first answer never reached the page: the row stays as it was put back
+        const replay = await add(gone.at, gone.undo);
+        assert.deepStrictEqual([replay.file, replay.added, replay.is_new, replay.manual_match], [file, 1000, false, true], JSON.stringify(replay));
         // an id of no removal: a plain add
         const again = await remove();
         const plain = await add(again.at, 999999);

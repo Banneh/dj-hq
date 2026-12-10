@@ -47,7 +47,7 @@ it); a list cut at 1,000 never proves a track is not liked, and then the write g
 `setLiked`, so the cached likes follow, also over a likes read still under way; a removal answers the track's
 place, `sc_result.at`, an add with `at` puts it back there (one already there keeps its place on SoundCloud, and the
 snapshot follows it; the row put back lands next to its neighbours from SoundCloud's list, `placeIn`); a removal also answers `sc_result.undo`, and an add with it puts back the track's `added` time
-and the records pruned meanwhile (`putRemoved`); `sc_result.unchanged` when nothing was written; the route's `playing`,
+and the records pruned meanwhile (`putRemoved`; sent again, the row already there keeps that time); `sc_result.unchanged` when nothing was written; the route's `playing`,
 when given, must name the track removed, and its check, run again through `meant.check` after the reads and once more when the page sends the request (`ScTransport`'s `before`), refuses a removal
 with `track_changed` once SoundCloud's player has another track, or a repaired link's badge names another one or
 has no artist), `ScTransport` via
