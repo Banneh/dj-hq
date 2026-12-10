@@ -487,40 +487,51 @@ function scTake(s, seq) {
   else { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); }
   return true;
 }
-/** add (true) or remove (false) a track by URL from the Discover bar */
-async function dcSet(url, add) {
+/** add (true) or remove (false) a track by URL from the Discover bar. lib: the playlist the action was meant
+ *  for; the server refuses the write when another one is active by then */
+async function dcSet(url, add, lib) {
   if (DC.busy) return;
   const say = add ? dcToast : toast;   // a removal is said on any page (toast hands it to the Discover bar there)
   DC.busy = true; dcRenderBar();
   try {
-    DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), { url });
+    DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), lib ? { url, lib } : { url });
     const r = DATA.sc_result || {};
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
     if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;   // the Your Likes page reloads when shown
     // counts changed: Discover keeps its page so the view keeps playing; after a removal other pages redraw from the returned view
-    if (!add && PAGE !== 'discover') { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); } else renderSidebar();
+    if (!add && PAGE !== 'discover') {
+      render();
+      // these two draw from their own snapshot, not from the view
+      if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes();
+      if (PAGE === 'collection' && typeof loadCollection === 'function') loadCollection({ quiet: true });
+    } else renderSidebar();
     if (add && r.like_error) dcToast(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
     else if (add && r.liked) dcToast(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else say(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {
     DC.busy = false;
-    say(t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
+    // the playlist was switched before the write: nothing was removed, a new press says what is meant
+    say(e.code === 'library_changed' ? t('discover.toast.removeRecheck')
+      : t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
     dcPoll();   // a bot check behind it shows at once
   }
   dcRenderBar();
 }
 /** the remove key: SoundCloud's player is asked which track it has now; only when that is still the one the bar
- *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press */
+ *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press.
+ *  The answer takes a moment, so the playlist and the bar must also still be those of the key press */
 async function dcRemoveLive(url) {
   if (DC.busy || DC.removeCheck) return;
   DC.removeCheck = true;
+  const lib = DATA.active, epoch = DC.epoch || 0;   // a file or another track taking the bar moves the epoch on
   let s = null;
   try { s = await scPost('status'); } catch {}
   DC.removeCheck = false;
   const live = scStatusOk(s) && s.now && s.now.url;
-  if (live && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url)) return dcSet(url, false);
+  if (live && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url)
+      && DATA.active === lib && (DC.epoch || 0) === epoch && (dcOnPage() || (DC.barOn && scBarSeen()))) return dcSet(url, false, lib);
   toast(t('discover.toast.removeRecheck'), true);
   dcPoll();
 }

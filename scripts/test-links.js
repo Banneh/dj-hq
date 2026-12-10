@@ -393,6 +393,65 @@ async function now(name, fn) {
   catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
 }
 
+/** POST /api/sc/remove with a stand-in SoundCloud: the library it was meant for, and the cached likes after it.
+ *  Every https request is answered here, none leaves the computer. */
+async function removalChecks({ port, view }) {
+  const raw = (id, name) => ({ id, kind: "track", title: name, permalink_url: "https://soundcloud.com/velourstatic/" + name,
+    duration: 200000, user: { username: "velourstatic" } });
+  const A = raw(901, "first"), B = raw(902, "second");
+  const writes = [], realFetch = global.fetch;
+  const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+  global.fetch = async (u, init) => {
+    const url = new URL(String(u));
+    if (url.hostname === "127.0.0.1") return realFetch(u, init);
+    if (url.pathname === "/users/7/likes") return answer({ collection: [{ track: A }, { track: B }] });   // SoundCloud's list lags behind
+    if (url.pathname === "/tracks") return answer([A, B]);
+    if (url.pathname === "/tracks/901") return answer(A);
+    if (url.pathname === "/resolve") return answer(url.searchParams.get("url").endsWith("/first") ? A : B);
+    throw new Error("unexpected request in a test: " + url.pathname);
+  };
+  const post = async (route, body) => {
+    const r = await realFetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    view.setToken("made-up-session-token-remove");
+    view.answer(async (method, u) => {
+      const p = new URL(u).pathname;
+      if (p === "/me") return { status: 200, body: JSON.stringify(ME) };
+      writes.push(method + " " + p);
+      return { status: 200, body: "{}" };
+    });
+    const row = (t) => core.trackFromApi(t, 0);
+    core.STATE.libraries = [
+      { id: "likes", dir: "", url: "https://soundcloud.com/djyou/likes", playlist: { title: "Likes", url: "", tracks: [row(A), row(B)] } },
+      { id: "other", dir: "", url: "https://soundcloud.com/djyou/likes", playlist: { title: "Other", url: "", tracks: [row(A)] } },
+    ];
+    core.STATE.active = "likes";
+    const liked = async () => (await post("/api/sc/likes")).body.tracks.map((t) => t.id);
+    await now("POST /api/sc/remove: the first unforced read of Your Likes after it no longer lists the track", async () => {
+      assert.deepStrictEqual(await liked(), [901, 902]);
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+      assert.deepStrictEqual(await liked(), [902]);
+      // Add puts it back, in the list too
+      assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url })).status, 200);
+      assert.deepStrictEqual(await liked(), [901, 902]);
+    });
+    await now("POST /api/sc/remove: meant for a playlist that is no longer the active one, nothing is written", async () => {
+      writes.length = 0;
+      // the switch is queued ahead of the removal, as when the user picks another playlist right after the key
+      const [sw, r] = await Promise.all([post("/api/library", { op: "select", id: "other" }),
+        new Promise((done) => setTimeout(done, 20)).then(() => post("/api/sc/remove", { url: A.permalink_url, lib: "likes" }))]);
+      assert.strictEqual(sw.body.active, "other");
+      assert.deepStrictEqual([r.status, r.body.code], [500, "library_changed"], JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.playlist.tracks.map((t) => t.id)), [[901, 902], [901]]);
+    });
+  } finally { global.fetch = realFetch; }
+}
+
 async function accountAcrossServer() {
   const { startServer } = require("../dist/server");
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-sc-"));
@@ -510,6 +569,7 @@ async function accountAcrossServer() {
       const s = await status();
       assert.deepStrictEqual([s.session, s.signed_in], ["out", false], JSON.stringify(s));
     });
+    await removalChecks({ port, view: { setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; } } });
   } finally {
     server.close();
     core.setScTransport(null);

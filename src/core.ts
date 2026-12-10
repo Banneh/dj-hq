@@ -1237,9 +1237,10 @@ export async function scCanWrite(token: string): Promise<ScCan> {
 
 /** Add (or remove) a track to the active library's playlist or likes as the signed-in
  *  user, then patch the snapshot so the UI shows it right away; the next refresh
- *  reconciles with SoundCloud. */
-export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false): Promise<any> {
+ *  reconciles with SoundCloud. libId: the library the caller meant; with another one active nothing is written. */
+export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false, libId = ""): Promise<any> {
   const lib = requireLib();
+  if (libId && lib.id !== libId) throw appError("library_changed", "the active playlist is not the one this was meant for");
   if (!lib.playlist) throw appError("playlist_not_fetched", "fetch the playlist first");
   const can = await scCanWrite(token);
   if (!can.ok) throw appError(can.why_code || "bad_request", can.why || "cannot write to this playlist", can.why_vars);
@@ -1249,8 +1250,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const me = await scMe(token);
   const have = lib.playlist.tracks.some((x) => x.id === tid);
   if (can.likes) {
-    if (add && !have) await scFetch("PUT", `users/${me.id}/track_likes/${tid}`, token);
-    if (!add && have) await scFetch("DELETE", `users/${me.id}/track_likes/${tid}`, token);
+    if (add !== have) await setLiked(token, me, tid, add);   // the cached likes follow (Your Likes reads them)
   } else {
     // the playlist update takes the whole track list: take SoundCloud's current one, not our snapshot,
     // and as the signed-in owner sees it (an anonymous read may leave out their private tracks)

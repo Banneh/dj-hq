@@ -479,11 +479,11 @@ const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
   const { ksel = "a.wav", el = true, loading = null, last = null, inDeck = false, barSeen = where !== "keys", real = false } = o;
   const pg = page(p, keys), heard = [], done = [], said = [];
   Object.assign(pg.ctx, {
-    PAGES: {}, done, said, window: { addEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} },
+    PAGES: {}, done, said, window: { addEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} }, setTimeout, clearTimeout,
     document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: (s) => s === "#player" ? { getClientRects: () => (barSeen ? [{}] : []) } : null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
   });
   for (const [f, src] of KA_SOURCES) vm.runInContext(src, pg.ctx, { filename: f });
-  pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null;
+  pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null, DATA = { active: 'a' };
     KSEL = ${JSON.stringify(ksel)}; KP.el = ${el ? "{}" : "null"}; KP.tab = ${JSON.stringify(tab)}; DC.barOn = true;
     DC.loading = ${loading ? `{ url: ${JSON.stringify(loading)}, at: Date.now() }` : "null"}; KP.last = ${JSON.stringify(last)};
     toast = (msg, isErr) => { const pg = PAGES[PAGE]; if (pg && pg.toast && pg.toast(msg, isErr)) return; said.push(msg); };   // app.js's, without the page
@@ -647,6 +647,64 @@ testAsync("Remove acts only on the track SoundCloud's player has, and the list f
     assert.ok(r.done.includes("poll") && !r.done.includes("render"), p + " " + r.done);
     r = await run(p, "likes", "u", true);
     assert.deepStrictEqual(r.done, ["api /api/sc/remove", "render", "likes"], p);
+  }
+});
+
+testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist or the bar changes under it", async () => {
+  const RECHECK = "Couldn’t confirm which track is playing. Check the bar and press the key again";
+  const player = fs.readFileSync(path.join(ROOT, "web/player.js"), "utf8");
+  /** one Shift+A with the status reply held back; meanwhile: what happens before it comes; fail: how the removal answers */
+  const run = async (p, where, meanwhile = "", fail = "") => {
+    const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), sent = [];
+    vm.runInContext(player, pg.ctx, { filename: "web/player.js" });
+    pg.ctx.sent = sent;
+    pg.run(`var REPLY = null, seen = true;
+      fetch = (u) => u === '/api/sc/status' ? new Promise((r) => { REPLY = () => r({ json: () => ({ available: true, session: 'in',
+        signed_in: true, me: { id: 1 }, now: { url: 'u' } }) }); }) : Promise.resolve({ json: () => ({}) });
+      api = (u, body) => (sent.push([u, body]), ${fail ? `Promise.reject(Object.assign(new Error('x'), { code: '${fail}' }))` : "Promise.resolve({ sc_result: { title: 'T' } })"});
+      document.querySelector = (s) => s === '#player' ? { getClientRects: () => (seen ? [{}] : []) } : null;
+      plEnsure = () => ({ play: () => Promise.resolve(), paused: false }); plSync = () => {}; plRender = () => {};
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; scBarRender = () => {};
+      dcPoll = () => {}; dcTicker = () => {}; document.querySelectorAll = () => [];
+      dcKey('Shift+KeyA', false); ${meanwhile}; REPLY(); 0`);
+    await new Promise((r) => setTimeout(r, 10));
+    pg.run("clearTimeout(DC.pollSoon); clearTimeout(DC.markSoon); 0");
+    return { sent: clone(sent), said: [...said] };
+  };
+  for (const p of OSES) {
+    // nothing changes: the removal goes, and names the playlist the key was pressed for
+    let r = await run(p, "playlist");
+    assert.deepStrictEqual(r.sent, [["/api/sc/remove", { url: "u", lib: "a" }]], p);
+    for (const [name, meanwhile] of [
+      ["another playlist picked", "DATA = { active: 'b' }"],
+      ["a file from disk takes the bar", "playFile('/tmp/sine.wav', 'sine')"],
+      ["a clicked cover starting", "scPlayBg('v')"],
+      ["the bar closed", "DC.barOn = false"],
+      ["Track analysis hides the bar", "PAGE = 'keys'; seen = false"],
+    ]) {
+      r = await run(p, "playlist", meanwhile);
+      assert.deepStrictEqual(r.sent, [], p + ": " + name);
+      assert.deepStrictEqual(r.said, [RECHECK], p + ": " + name);
+    }
+    // the switch reached the server first: it refuses, and the page says to press again
+    r = await run(p, "playlist", "", "library_changed");
+    assert.deepStrictEqual(r.said, [RECHECK], p);
+  }
+});
+
+testAsync("after a Remove on Collection the file loses the playlist's badge and leaves its filter", async () => {
+  const extras = fs.readFileSync(path.join(ROOT, "web/pages/extras.js"), "utf8");
+  for (const p of OSES) {
+    const { pg } = kaSetup(p, undefined, "collection", "cue", { real: true });
+    vm.runInContext(extras, pg.ctx, { filename: "web/pages/extras.js" });
+    pg.run(`fetch = () => Promise.resolve({ json: () => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, now: { url: 'u' } }) });
+      COLL = { roots: [], files: [{ in: [{ lib: 'a' }] }] };
+      api = (u) => Promise.resolve(u === '/api/collection/view' ? { roots: [], files: [{ in: [] }] } : { sc_result: { title: 'T' } });
+      render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {};
+      dcKey('Shift+KeyA', false); 0`);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepStrictEqual(pg.run("COLL.files[0].in"), [], p);
+    assert.strictEqual(pg.run("COLL.files.filter((f) => coIn(f, 'lib:a')).length"), 0, p);
   }
 });
 
