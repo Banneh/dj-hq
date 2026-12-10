@@ -1920,6 +1920,50 @@ test("private links switched off (the engine): the short link inside a removed p
   } finally { E.restore(); }
 });
 
+/** an engine that holds one playlist under LOW and HIGH (as an older build left it), the document of
+ *  LOW not downloaded here; `prior`: that document's envelope */
+async function notHereYet(name) {
+  const E = await lineageEngine(name, {});
+  core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1, 2])), ownLib("lib2", HIGH, ONE, pl("one", [1, 2]))];
+  core.STATE.active = "lib1";
+  core.saveState();
+  const real = S.joinSame;
+  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+  } finally { S.joinSame = real; }
+  const prior = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+  fs.unlinkSync(path.join(E.dir, "shared", "playlists", LOW + ".json"));
+  await E.sync.now();
+  return { ...E, prior, index: async () => Object.keys((await D.readDoc(E.dir, DOC.collection)).env.data.playlists).sort() };
+}
+
+test("same playlist (the engine): not joined while a document of the two isn't here yet: the link it brings may be another one's", async () => {
+  const E = await notHereYet("wait-changed");
+  try {
+    assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], "both wait");
+    const url = "https://soundcloud.com/dj/sets/replacement";
+    const changed = { ...E.prior.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } };
+    assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(D.playlistDoc(LOW), changed,
+      { rev: E.prior.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(E.prior)] }))).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual(await E.index(), [LOW, HIGH]);
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, url], [HIGH, ONE]]);
+  } finally { E.restore(); }
+});
+
+test("same playlist (the engine): joined once the document that wasn't here comes as it was", async () => {
+  const E = await notHereYet("wait-same");
+  try {
+    assert.strictEqual((await D.writeDoc(E.dir, E.prior)).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
+  } finally { E.restore(); }
+});
+
 test("lineage (a): five offline rounds, then the other computer's version on the common one: a clean three-way merge; an earlier build's memory (whole bases) reads too", async () => {
   const E = await lineageEngine("offline5", { 1001: "have" });
   try {
