@@ -4914,6 +4914,9 @@ function userDir(raw: any): string {
  *  target; "" or null clears it) · {op: "files_ready", id?}
  *  (the ops act on the active library unless `id` says otherwise). add may bring a first
  *  folder along (the setup page): it becomes a collection root when it isn't one yet.
+ *  A playlist is in DJ HQ once: add of a link that names one already here opens that library and
+ *  answers view.library_known = true (one whose first read failed is read again instead), and
+ *  set_url refuses another library's playlist (playlist_known).
  *  add and set_url answer with view.fetch_report = {unreadable}, set_url also with {same,
  *  of, had}: how many of the tracks were already in the old playlist. When the new link
  *  misses tracks the library had, set_url changes nothing and answers {confirm: report}
@@ -4930,10 +4933,21 @@ export async function libraryOp(data: any): Promise<any> {
     const url = await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
-    const nid = nextLibId(libs);
-    const lib: Library = { id: nid, uid: newUid(), dir: "", url, playlist: null };
-    libs.push(lib);
-    STATE.active = nid;
+    const key = playlistKey(url);
+    const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
+    let lib = same.find((l) => l.playlist) || same[0];
+    if (lib?.playlist) {   // here already: opened as it is, nothing read from SoundCloud
+      STATE.active = lib.id;
+      saveState();
+      const view = await buildView();
+      view.library_known = true;
+      return view;
+    }
+    if (!lib) {
+      lib = { id: nextLibId(libs), uid: newUid(), dir: "", url, playlist: null };
+      libs.push(lib);
+    } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
+    STATE.active = lib.id;
     const unreadable = await fetchPlaylist(lib); // throws on bad URL / no internet; lib stays for retry
     const view = await buildView();
     view.fetch_report = { unreadable };
@@ -4959,6 +4973,9 @@ export async function libraryOp(data: any): Promise<any> {
     if (lib.url && !!likesUser(url) !== !!likesUser(lib.url))
       throw likesUser(lib.url) ? appError("link_is_likes", "a playlist link can't replace a Likes page; add it as a new playlist")
                                : appError("link_is_playlist", "a Likes page can't replace a playlist link; add it as a new playlist");
+    const key = playlistKey(url);
+    if (key && key !== libraryKey(lib) && libs.some((l) => l !== lib && libraryKey(l) === key))
+      throw appError("playlist_known", "this playlist is already in DJ HQ");
     const r = await readPlaylist(url, lib.playlist);
     const before = new Set((lib.playlist?.tracks || []).map((t) => t.id));
     const same = r.playlist.tracks.filter((t) => before.has(t.id)).length;

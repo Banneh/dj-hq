@@ -128,7 +128,9 @@ preview), `coverFile`, `setTrash`.
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
-(POST /api/library ops), `refresh`, `setDevice`, `setOverride`.
+(POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
+that one and answers `library_known` (one without a snapshot is read again), `set_url` to another library's
+playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
 (max 10 per item, 5000 items, debounced save), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`

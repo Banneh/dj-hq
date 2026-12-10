@@ -24,6 +24,7 @@ I18N.add('pl', 'app', {
     adding: 'Dodawanie playlisty i wczytywanie jej utworów…',
     connected: 'Podłączono playlistę',
     added: 'Dodano playlistę',
+    known: 'Ta playlista jest już w DJ HQ',
     addFailed: 'Nie udało się dodać playlisty: {msg}',
     removeTitle: 'Usunąć „{name}”?',
     removeTitleAnon: 'Usunąć tę playlistę?',

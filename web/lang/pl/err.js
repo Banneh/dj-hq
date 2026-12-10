@@ -13,6 +13,7 @@ I18N.add('pl', 'err', {
   folder_is_library: 'ten folder jest już w kolekcji',
   link_is_likes: 'link do playlisty nie może zastąpić strony polubień; dodaj go jako nową playlistę',
   link_is_playlist: 'strona polubień nie może zastąpić linku do playlisty; dodaj ją jako nową playlistę',
+  playlist_known: 'ta playlista jest już w DJ HQ',
   folder_in_library: 'ten folder już należy do kolekcji',
   folder_same: 'nowe utwory już trafiają do tego folderu',
   folder_inside: '{dir} leży w folderze {parent}, który już jest w kolekcji razem z podfolderami',

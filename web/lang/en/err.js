@@ -15,6 +15,7 @@ I18N.add('en', 'err', {
   folder_is_library: 'this folder is already in the collection',
   link_is_likes: 'a playlist link can’t replace a Likes page; add it as a new playlist',
   link_is_playlist: 'a Likes page can’t replace a playlist link; add it as a new playlist',
+  playlist_known: 'this playlist is already in DJ HQ',
   folder_in_library: 'this folder is already part of the collection',
   folder_same: 'new tracks already go to this folder',
   folder_inside: '{dir} is inside {parent}, which is already in the collection with its subfolders',

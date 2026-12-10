@@ -1049,6 +1049,38 @@ test("playlist link keys; the originals of a joined library are counted, restore
   core.shutdown();
 });
 
+test("one playlist once (this computer): adding a link that is here opens that playlist, and a new link can't be another's", async () => {
+  core.shutdown();
+  core.init(tmpDir("known-data"), false);
+  const secret = "https://soundcloud.com/dj/sets/two/s-Secret1";
+  core.STATE.libraries = [ownLib("lib1", L1, ONE, pl("one", [1])), ownLib("lib2", L2, secret, pl("two", [3]))];
+  core.STATE.active = "lib2";
+  core.saveState();
+  const real = global.fetch;
+  let fetched = 0;
+  global.fetch = async () => { fetched++; throw new Error("offline"); };
+  try {
+    const read = () => JSON.stringify(core.STATE.libraries.map((l) => [l.id, l.url, l.playlist, l.snap_at]));
+    const was = read();
+    const view = await core.libraryOp({ op: "add", url: "https://m.soundcloud.com/DJ/sets/One/?si=x" });
+    assert.deepStrictEqual([view.library_known, view.active, view.libraries.length, fetched], [true, "lib1", 2, 0]);
+    assert.strictEqual(read(), was, "its link and snapshot are not touched");
+
+    const link = "https://soundcloud.com/dj/sets/new/s-New1";
+    await assert.rejects(core.libraryOp({ op: "add", url: link }), { code: "sc_offline" });   // the first read fails: the library stays
+    fetched = 0;
+    await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" }), { code: "sc_offline" });
+    assert.ok(fetched, "read again");
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.url]), [["lib1", ONE], ["lib2", secret], ["lib3", link]], "no second one; the secret stays");
+    assert.strictEqual(core.STATE.active, "lib3");
+
+    fetched = 0;
+    const before = JSON.stringify(core.STATE.libraries);
+    await assert.rejects(core.libraryOp({ op: "set_url", id: "lib1", url: "https://soundcloud.com/dj/sets/Two" }), { code: "playlist_known" });
+    assert.deepStrictEqual([JSON.stringify(core.STATE.libraries), fetched], [before, 0]);
+  } finally { global.fetch = real; core.shutdown(); }
+});
+
 test("machine document: paths per computer, a cloud folder's place, unmapped roots as null", () => {
   const A = A0();
   const cloud = [{ provider: "gdrive", label: "G", path: "/Users/a" }];

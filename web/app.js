@@ -1705,16 +1705,18 @@ async function addLibrary(dir, url) {
   const had = DATA ? (DATA.libraries || []).length : 0;
   try {
     DATA = await api('/api/library', { op: 'add', dir, url });
-    freshDone(DATA.active, DATA); PAGE = 'missing';
+    const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
+    if (!known) freshDone(DATA.active, DATA);
+    PAGE = 'missing';
     // the very first library: "Before we start" asks for the basics, then offers the tour
     // (the pref survives a quit in between; an install that already had a library never sets it)
-    const first = (DATA.libraries || []).length === 1 && !PREFS.setupPending && !PREFS.setupDone && typeof SETUP !== 'undefined' && PAGES.setup;
+    const first = !known && (DATA.libraries || []).length === 1 && !PREFS.setupPending && !PREFS.setupDone && typeof SETUP !== 'undefined' && PAGES.setup;
     if (first) { SETUP = true; setPref('setupPending', true); }
     render();
     const unread = unreadableNote(DATA.fetch_report);
     if (!first && typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
     if (typeof loadInbox === 'function') loadInbox();
-    if (!first || unread) toast(t(first ? 'app.lib.connected' : 'app.lib.added') + unread);
+    if (!first || unread) toast(known ? t('app.lib.known') : t(first ? 'app.lib.connected' : 'app.lib.added') + unread);
     return true;
   } catch (e) {
     toast(t('app.lib.addFailed', { msg: errText(e) }), true);
