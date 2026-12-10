@@ -1327,11 +1327,12 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (can.likes) {
     // no write only when the account's likes list, read just now, says so for certain: a cached one may be behind a
     // like on SoundCloud itself, and a cut one lacks the older likes. Unknown sends the write, and a refusal throws
-    // before the local row or its records are touched
+    // before the local row or its records are touched. An unlike always reads it again: SoundCloud takes the unlike of
+    // a track that is not liked, and the Undo offered after it would like the track
     const fresh: LikesSnap | null = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL ? likesSnap : null;
     const says = (l: LikesSnap | null): boolean | null => !l ? null : l.ids.includes(tid) ? true : l.complete ? false : null;   // null: not known
     let on = says(fresh);
-    if (!fresh || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
+    if (!fresh || !add || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
     await check();
     if (add !== on) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;

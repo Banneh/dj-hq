@@ -633,6 +633,25 @@ async function removalChecks({ port, view }) {
         assert.strictEqual(r.body.sc_result.unchanged, undefined);
       } finally { likeIds = [901, 902]; lib0().playlist.tracks = rows(); }
     });
+    await now("POST /api/sc/remove: a track unliked on SoundCloud itself gets no Undo that would like it again", async () => {
+      const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
+      try {
+        likeIds = [901, 902];
+        await post("/api/sc/likes", { force: true });   // the cache lists A
+        lib0().playlist.tracks = rows();
+        likeIds = [902];   // unliked on SoundCloud: the cache and DJ HQ's list still have it
+        writes.length = 0;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.deepStrictEqual(writes, []);
+        assert.deepStrictEqual([r.body.sc_result.unchanged, r.body.sc_result.undo], [true, undefined]);
+        assert.deepStrictEqual(lib0().playlist.tracks.map((t) => t.id), [902]);
+      } finally {
+        likeIds = [901, 902];
+        await post("/api/sc/likes", { force: true });
+        lib0().playlist.tracks = rows();
+      }
+    });
     await now("POST /api/sc/remove: a likes list cut at 1,000 does not prove an older like is gone", async () => {
       const rows = (list) => list.map((t) => core.trackFromApi(t, 0));
       try {
