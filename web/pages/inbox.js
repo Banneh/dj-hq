@@ -360,7 +360,8 @@ function ibFind(i) {
     else if (r.add && typeof scCan === 'function' && scCan()) {
       try {
         DATA = await api('/api/sc/add', { url: c.url });
-        if (typeof dcUndoDrop === 'function') dcUndoDrop();   // another SoundCloud write: Discover's last removal can no longer be undone
+        // another SoundCloud write: Discover's last removal can no longer be undone (an add that changed nothing is none)
+        if (typeof dcUndoDrop === 'function' && !(DATA.sc_result && DATA.sc_result.unchanged)) dcUndoDrop();
         if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
         toast(t('inbox.find.added', { what }));
       } catch (e) { toast(t('inbox.find.addFailed', { what, msg: errText(e) }), true); }

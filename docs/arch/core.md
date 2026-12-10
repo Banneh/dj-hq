@@ -39,11 +39,13 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with
 "undefined" for the artist: repaired only from exactly one matching page, a cached repair only for the same badge,
-`ScBarFix`), `scBadgeMatches` (a repaired link's track must have the badge's title and artist), `scCanWrite`,
-`scSetInPlaylist` (refuses a write meant for another library or link; on a Likes library it goes through
+`ScBarFix`; one left unrepaired is `unresolved`, so status gives no track and a removal refuses it), `scBadgeMatches` (a repaired link's track must have the badge's title and artist), `scCanWrite`,
+`scSetInPlaylist` (refuses a write meant for another library or link; on a Likes library whether the track is
+liked comes from the account's likes list (`likedIds`), not the library's snapshot, and the write goes through
 `setLiked`, so the cached likes follow, also over a likes read still under way; a removal answers the track's
-place, `sc_result.at`, an add with `at` puts it back there, `sc_result.unchanged` when nothing was written; the
-route's `playing` check, run again through `meant.check` after the reads and right before the write, refuses a removal
+place, `sc_result.at`, an add with `at` puts it back there (one already there keeps its place on SoundCloud, and the
+snapshot follows it), `sc_result.unchanged` when nothing was written; the route's `playing`, when given, must name
+the track removed, and its check, run again through `meant.check` after the reads and right before the write, refuses a removal
 with `track_changed` once SoundCloud's player has another track or a repaired link's badge names another one), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
 

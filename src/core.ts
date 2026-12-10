@@ -1215,8 +1215,9 @@ export interface ScBarFix { bad: string; title: string; artist: string; good: st
  *  with "undefined" for the artist; candidates are the pages it may have been started from (the list's start, the
  *  view's page). Exactly one soundcloud.com candidate with the same last path segment repairs it; two or more
  *  (two artists with the same track slug) repair nothing; none: the last repair only when it was made for this very
- *  badge (link, title and artist), else nothing. `fix`: the repair to keep for the next call. */
-export function scRepairBarUrl(badge: { url: string; title: string; artist: string }, candidates: (string | null | undefined)[], last: ScBarFix | null): { url: string; repaired: boolean; fix: ScBarFix | null } {
+ *  badge (link, title and artist), else nothing. `fix`: the repair to keep for the next call. `unresolved`: the link is
+ *  broken and was not repaired, so it stands for no known track (status gives no track for it, a removal refuses it). */
+export function scRepairBarUrl(badge: { url: string; title: string; artist: string }, candidates: (string | null | undefined)[], last: ScBarFix | null): { url: string; repaired: boolean; fix: ScBarFix | null; unresolved?: boolean } {
   const url = String(badge.url || "");
   if (!/\/\/[^/]+\/undefined\//.test(url)) return { url, repaired: false, fix: last };
   const slug = (u: string) => {
@@ -1234,7 +1235,7 @@ export function scRepairBarUrl(badge: { url: string; title: string; artist: stri
   if (found.length === 1) return { url: found[0], repaired: true, fix: { bad: url, title: badge.title, artist: badge.artist, good: found[0] } };
   if (found.length === 0 && last && last.bad === url && last.title === badge.title && last.artist === badge.artist)
     return { url: last.good, repaired: true, fix: last };
-  return { url, repaired: false, fix: null };
+  return { url, repaired: false, fix: null, unresolved: true };
 }
 /** Whether a resolved track is the one the bar's badge names: same title, and the same artist when the badge
  *  has one (trimmed, inner spaces collapsed, case dropped). */
@@ -1294,11 +1295,17 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const me = await scMe(token);
   const have = lib.playlist.tracks.some((x) => x.id === tid);
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
-  let unchanged = false, removedAt: number | undefined;
+  let unchanged = false, removedAt: number | undefined, pos: number | undefined;
   const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
   if (can.likes) {
+    // whether the account likes it now: the account's likes list (our own writes follow it), not this library's
+    // snapshot, which another library on the same likes or a like elsewhere may have left behind; the snapshot only
+    // while that list is unknown and being read (it may be long), or when it can't be read
+    let liked: LikesSnap | null = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL ? likesSnap : null;
+    if (!liked && !likesLoading) liked = await likedIds(me).catch(() => null);
+    const on = liked ? liked.ids.includes(tid) : have;
     await check();
-    if (add !== have) await setLiked(token, me, tid, add);   // the cached likes follow (Your Likes reads them)
+    if (add !== on) await setLiked(token, me, tid, add);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
   } else {
     // the playlist update takes the whole track list: take SoundCloud's current one, not our snapshot,
@@ -1317,6 +1324,8 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     if (next.length !== ids.length)   // the web player's own shape: plain ids, whole list
       await scFetch("PUT", `playlists/${pl.id}`, token, { playlist: { tracks: next } });
     else unchanged = true;
+    // where it now is in SoundCloud's list: the place asked for, or the one it already had there
+    if (add && (at !== undefined || unchanged)) pos = next.indexOf(tid);
     resolveCache.delete(resolveKey(lib.url));
   }
   // patch the snapshot: likes list newest first, playlists in order of adding
@@ -1325,7 +1334,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (add) {
     const row = trackFromApi(t, Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row);
-    else if (at !== undefined) lib.playlist.tracks.splice(Math.min(at, lib.playlist.tracks.length), 0, row);
+    else if (pos !== undefined && pos >= 0) lib.playlist.tracks.splice(Math.min(pos, lib.playlist.tracks.length), 0, row);
     else lib.playlist.tracks.push(row);
     // a local file previously "found" as this track is now a real match
     for (const k of Object.keys(STATE.found)) if (STATE.found[k].id === tid) delete STATE.found[k];

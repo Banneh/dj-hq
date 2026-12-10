@@ -1007,6 +1007,41 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     assert.deepStrictEqual(h.take(), [], p + ": another account");
     assert.strictEqual(h.pg.run("DC.undo"), null, p);
     h.pg.run("SC.me = { id: 1 }; 0");
+    // the Undo button of an earlier removal undoes nothing, and its toast goes once a newer removal takes the offer
+    h = setup(p);
+    h.pg.run(`var SHOWN = true, BTN = { isConnected: true, closest: () => ({ classList: { remove: () => { SHOWN = false; } } }) };
+      document.querySelector = (q) => q === '#toast .toast-act' ? BTN : q === '#player' ? { getClientRects: () => [{}] } : null; 0`);
+    await h.shiftA();
+    h.pg.run("var FIRST = LAST_ACTION; SC.now.in_playlist = true; 0");
+    await h.shiftA();
+    assert.strictEqual(h.pg.run("SHOWN"), false, p + ": the first removal's toast still offers Undo");
+    h.take();
+    h.pg.run("FIRST.onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": an earlier removal's button");
+    h.pg.run("LAST_ACTION.onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take()[0].slice(0, 2), ["api", "/api/sc/add"], p);
+    // an add that changed nothing (already there) keeps the last removal undoable, from the bar and from other pages
+    h = setup(p);
+    await h.shiftA();
+    h.pg.run("ANSWER = { sc_result: { title: 'W', unchanged: true } }; SC.can = { ok: true }; dcSet('w', true); 0");
+    await h.settle();
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.url"), "u", p + ": dcSet");
+    h.pg.run("scAddUrl('w'); 0");
+    await h.settle();
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.url"), "u", p + ": scAddUrl");
+    // ... and one that wrote ends it
+    h.pg.run("ANSWER = { sc_result: { title: 'W' } }; scAddUrl('w'); 0");
+    await h.settle();
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    // an Undo of a track already put back meanwhile says it is there, not that it was put back
+    h = setup(p);
+    await h.shiftA();
+    h.pg.run("ANSWER = { sc_result: { title: 'T', unchanged: true } }; 0");
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take().pop(), ["said", "Already in the playlist"], p);
     // the server wrote nothing (not there): said so, and no Undo
     h = setup(p);
     h.pg.run("ANSWER = { sc_result: { title: 'T', unchanged: true } }; 0");
@@ -1055,6 +1090,17 @@ testAsync("on Discover a removal's Undo is in the bar's message line, above the 
     pg.run("dcUndoDrop(); 0");
     assert.ok(!pg.run("dcMsgHtml()").includes("dcMsgAct"), p);
     pg.run("clearTimeout(DC.msgTimer); 0");
+  }
+});
+
+testAsync("a Like pressed while a Remove is being checked: the removal says to wait instead of doing nothing", async () => {
+  for (const p of OSES) {
+    const h = heldPage(p, "playlist");
+    h.pg.run("dcKey('Shift+KeyA', false); dcKey('KeyL', false); 0");
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/status", "/api/sc/like"], p);
+    await h.answer("/api/sc/status", h.pg.run("STATUS(true)"));
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/like"], p + ": a removal was sent");
+    assert.deepStrictEqual([...h.said], ["Still saving the last change. Try again in a moment"], p);
   }
 });
 

@@ -548,7 +548,7 @@ const sc: ScView = {
   url() { return scView ? scView.webContents.getURL() : ""; },
   async nowPlaying() {
     // the player bar at the bottom of soundcloud.com; class names are SoundCloud's and may change
-    const now = await scEval<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number; repaired?: boolean }>(`(() => {
+    const now = await scEval<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number; repaired?: boolean; unresolved?: boolean }>(`(() => {
       const badge = document.querySelector('.playbackSoundBadge');
       const t = badge && (badge.querySelector('.playbackSoundBadge__titleLink') || badge.querySelector('a[href][title]:not(.playbackSoundBadge__avatar)'));
       if (!t) return null;
@@ -568,6 +568,7 @@ const sc: ScView = {
       scBarFix = r.fix;
       now.url = r.url;
       if (r.repaired) now.repaired = true;
+      if (r.unresolved) now.unresolved = true;   // a broken link nothing could repair: no known track
     }
     return now;
   },

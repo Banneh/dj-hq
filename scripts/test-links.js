@@ -405,15 +405,15 @@ function discoverPage(port) {
   test("scRepairBarUrl: two artists with the same track slug repair nothing and drop the last repair", () => {
     const last = { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/night-drive" };
     const r = core.scRepairBarUrl(badge, ["https://soundcloud.com/velourstatic/night-drive", "https://soundcloud.com/someoneelse/night-drive"], last);
-    assert.deepStrictEqual(r, { url: bad, repaired: false, fix: null });
+    assert.deepStrictEqual(r, { url: bad, repaired: false, fix: null, unresolved: true });
   });
   test("scRepairBarUrl: no candidate keeps the last repair only for the very same badge", () => {
     const last = { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/night-drive" };
     assert.deepStrictEqual(core.scRepairBarUrl(badge, ["https://soundcloud.com/discover"], last), { url: last.good, repaired: true, fix: last });
     // the same broken link, another artist's track of the same name now: the old repair is not used
-    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, artist: "Someone Else" }, [], last), { url: bad, repaired: false, fix: null });
-    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, title: "Night Drive (Edit)" }, [], last), { url: bad, repaired: false, fix: null });
-    assert.deepStrictEqual(core.scRepairBarUrl(badge, [], null), { url: bad, repaired: false, fix: null });
+    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, artist: "Someone Else" }, [], last), { url: bad, repaired: false, fix: null, unresolved: true });
+    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, title: "Night Drive (Edit)" }, [], last), { url: bad, repaired: false, fix: null, unresolved: true });
+    assert.deepStrictEqual(core.scRepairBarUrl(badge, [], null), { url: bad, repaired: false, fix: null, unresolved: true });
   });
   test("scBadgeMatches: title, and artist when the badge has one, with spaces and case dropped", () => {
     const t = { url: "", id: 1, title: "Night  Drive ", user: "Velour Static", dur: 0, art: "" };
@@ -520,7 +520,8 @@ async function removalChecks({ port, view }) {
     });
     // the track the key was pressed on (playing) against the one SoundCloud's player has now
     const lib0 = () => core.STATE.libraries[0];
-    const putBack = async () => { if (!lib0().playlist.tracks.some((t) => t.id === 901)) assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "likes" })).status, 200); writes.length = 0; };
+    // the account likes A again (a no-op when it does: what counts is the account's likes, not a library's snapshot)
+    const putBack = async () => { assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "likes" })).status, 200); writes.length = 0; };
     await now("POST /api/sc/remove with playing: another track playing in SoundCloud's page now, nothing is written", async () => {
       await post("/api/library", { op: "select", id: "likes" });
       await putBack();
@@ -544,6 +545,41 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(r.status, 200, JSON.stringify(r.body));
       assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
       assert.strictEqual(r.body.sc_result.unchanged, undefined);
+    });
+    await now("POST /api/sc/remove with playing: it must name the track removed, and not be empty", async () => {
+      await putBack();
+      view.playing(async () => ({ url: B.permalink_url, title: "second", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+      for (const playing of [B.permalink_url, "", null, 5]) {
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing });
+        assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(playing) + " " + JSON.stringify(r.body));
+      }
+      assert.deepStrictEqual(writes, []);
+      view.playing(async () => null);
+    });
+    await now("POST /api/sc/remove with playing: a broken bar link nothing could repair stands for no track", async () => {
+      const bad = "https://soundcloud.com/undefined/first";   // it would resolve to A, whatever the badge says
+      view.playing(async () => ({ url: bad, title: "first", artist: "someone else", playing: true, at: 0, of: 0, unresolved: true }));
+      const st = (await post("/api/sc/status")).body;
+      assert.strictEqual(st.now.track, null, JSON.stringify(st.now));
+      const r = await post("/api/sc/remove", { url: bad, lib: "likes", playing: bad });
+      assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      view.playing(async () => null);
+    });
+    await now("POST /api/sc/remove: a second library on the same likes, its snapshot behind, writes nothing (no Undo that would like it)", async () => {
+      await putBack();
+      assert.strictEqual((await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" })).status, 200);
+      assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+      writes.length = 0;
+      await post("/api/library", { op: "select", id: "other" });
+      const lib = core.activeLib();
+      if (!lib.playlist.tracks.some((t) => t.id === 901)) lib.playlist.tracks.unshift(core.trackFromApi(A, 0));   // its snapshot still has A
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "other", link: lib.url });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      assert.strictEqual(r.body.sc_result.unchanged, true);
+      assert.ok(!lib.playlist.tracks.some((t) => t.id === 901), "the snapshot follows the account");
+      await post("/api/library", { op: "select", id: "likes" });
     });
     await now("POST /api/sc/remove: a track not in the likes writes nothing and answers unchanged", async () => {
       writes.length = 0;
@@ -607,6 +643,19 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(plBodies.length, n + 1);
       assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 })).status, 200);
       view.playing(async () => null);
+    });
+    await now("POST /api/sc/add with at: a track already back on SoundCloud keeps its place there, unchanged", async () => {
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL });
+      assert.strictEqual(r.body.sc_result.at, 1);
+      plIds = [900, 902, 901];   // put back at the end on SoundCloud's site meanwhile
+      const n = plBodies.length;
+      const a = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 });
+      assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+      assert.strictEqual(plBodies.length, n, "a PUT was sent");
+      assert.strictEqual(a.body.sc_result.unchanged, true);
+      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 902, 901]);
+      plIds = [900, 901, 902];   // as the next checks expect
+      const lib = core.activeLib(); lib.playlist.tracks = [C, A, B].map((t) => core.trackFromApi(t, 0));
     });
     await now("POST /api/sc/add with like: a track already in the playlist but newly liked is no unchanged", async () => {
       writes.length = 0;

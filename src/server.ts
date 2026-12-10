@@ -112,8 +112,9 @@ export interface ScView {
   /** drive the SoundCloud player bar: "toggle" (play/pause), "pause", "next", "prev", "seek" by n seconds or "seekto" second n */
   player(action: string, n?: number): Promise<{ ok: boolean; at?: number; of?: number }>;
   /** the track the SoundCloud player bar is showing, straight from the page; `repaired`: the bar's link was
-   *  broken and `url` is the address it was taken to stand for (core.scRepairBarUrl) */
-  nowPlaying(): Promise<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number; repaired?: boolean } | null>;
+   *  broken and `url` is the address it was taken to stand for (core.scRepairBarUrl); `unresolved`: the link is broken
+   *  and nothing could repair it, so it stands for no known track */
+  nowPlaying(): Promise<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number; repaired?: boolean; unresolved?: boolean } | null>;
   /** the track a list asked to play last and whether SoundCloud started it; null when none was asked for */
   starting(): { url: string; state: "starting" | "playing" | "failed" | "gone" } | null;
   /** true while SoundCloud's bot check (a DataDome captcha) is up in the view; false when there is no view */
@@ -229,7 +230,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             nowCache = { url, now: r };
           }
           // a repaired link stands for the badge only when the track it resolves to has the badge's title and artist
-          const t = nowCache.now && (!now.repaired || core.scBadgeMatches(nowCache.now, now)) ? nowCache.now : null;
+          const t = nowCache.now && !now.unresolved && (!now.repaired || core.scBadgeMatches(nowCache.now, now)) ? nowCache.now : null;
           const inList = t ? (core.activeLib()?.playlist?.tracks || []).some((x) => x.id === t.id) : false;
           const likedSet = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
           now = { ...now, url, track: t, in_playlist: inList, liked: likedSet && t ? likedSet.has(t.id) : null };
@@ -246,19 +247,23 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // playing: the track the key was pressed on; SoundCloud's own page may have moved on to another since.
           // Looked at now, and again right before the write with the track resolved (t): a link the view repaired
           // stands for it only when the badge names that track (core.scBadgeMatches)
-          const playing = action === "remove" && typeof data.playing === "string" ? data.playing : null;
+          // playing given at all: it must name the track being removed, and the player must still have it
+          const playing = action === "remove" && "playing" in data ? (typeof data.playing === "string" ? data.playing : "") : null;
+          const same = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, "").toLowerCase();
+          const changed = () => core.appError("track_changed", "the track playing is not the one the removal was meant for");
           const stillPlaying = async (t?: { title: string; user: string }) => {
-            let np: { url: string; title: string; artist: string; repaired?: boolean } | null = null;
+            let np: { url: string; title: string; artist: string; repaired?: boolean; unresolved?: boolean } | null = null;
             try { np = await sc.nowPlaying(); } catch {}
-            const same = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, "").toLowerCase();
-            if (!np || !np.url || same(np.url) !== same(playing!) || (t && np.repaired && !core.scBadgeMatches(t, np)))
-              throw core.appError("track_changed", "the track playing is not the one the removal was meant for");
+            if (!np || !np.url || np.unresolved || same(np.url) !== same(playing!) || (t && np.repaired && !core.scBadgeMatches(t, np))) throw changed();
           };
-          if (playing) await stillPlaying();
+          if (playing !== null) {
+            if (!playing || same(playing) !== same(String(data.url || ""))) throw changed();
+            await stillPlaying();
+          }
           const like = action === "add" && ("like" in data ? !!data.like : !!core.getSettings().like_on_add);
           return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like,
             { lib: String(data.lib || ""), link: String(data.link || ""), at: Number.isInteger(data.at) ? data.at : undefined,
-              check: playing ? stillPlaying : undefined });
+              check: playing !== null ? stillPlaying : undefined });
         });
       case "like":   // {url, on}
         return enqueue(async () => {
