@@ -170,7 +170,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   when the folder has the same address without it. This computer's short link stays when the
   folder only has that playlist's address without access; which playlist that is: the address in its
   snapshot, else the folder's link at the last sync, else (the first one it sees) the same title and
-  a common track.
+  every track of this computer's snapshot; otherwise the folder's link is taken.
 
 - **One SoundCloud playlist, once** (`joinSame`, before the documents are merged; this computer's
   libraries and the folder's playlist index): uids naming the same playlist are joined. The same =

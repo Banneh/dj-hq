@@ -1117,6 +1117,19 @@ test("same playlist: a link changed to a copy with the same title and tracks arr
   }
 });
 
+test("same playlist: a link changed on another computer arrives where only a short link is known", () => {
+  const short = "https://on.soundcloud.com/TestShort", link = "https://soundcloud.com/second-account/sets/mix";
+  const A = A0(), B = B0(), folder = new Map();
+  A.st.libraries = [ownLib("lib1", L1, short, { ...pl("Mix", [1, 2]), url: short })];
+  syncRound(A, folder);
+  syncRound(B, folder);
+  Object.assign(libOf(B, L1), { url: link, playlist: { ...pl("Mix", [1, 3]), url: link }, snap_at: 2000 });
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [link, [1, 3]]);
+  for (const m of [A, B]) assert.deepStrictEqual(syncRound(m, folder).published, [], m.name);
+});
+
 test("private links not shared: a short link inside a playlist's snapshot stays out of the folder", () => {
   const short = "https://on.soundcloud.com/TestShort";
   const A = A0(), folder = new Map();

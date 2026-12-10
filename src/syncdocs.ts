@@ -1212,14 +1212,15 @@ const isShortLink = (u: string) => isPrivateLink(u) && !core.scSecret(u);
 /** Is the folder's address `url` the playlist behind this computer's short link? By the address
  *  known of it: its snapshot's (`mine`), else the folder's at the last sync (`before`). With neither
  *  (the first address this computer ever sees): the folder's snapshot (`there`) has the same title
- *  and a track of `mine`. */
+ *  and every track of `mine`. One track less and it may be another playlist: its link is taken, or
+ *  this computer would show the new tracks and go on reading the old playlist. */
 function samePlaylist(mine: Library["playlist"] | undefined, before: unknown, there: any, url: string): boolean {
   const key = core.playlistKey(url);
   const was = core.playlistKey(mine?.url) ?? core.playlistKey(isStr(before) ? before as string : "");
   if (!key || was) return !!key && was === key;
   const theirs = there?.snapshot?.playlist;
   const ids = new Set<number>((theirs?.tracks || []).map((t: any) => t.id));
-  return !!mine && mine.title === theirs?.title && mine.tracks.some((t) => ids.has(t.id));
+  return !!mine && mine.tracks.length > 0 && mine.title === theirs?.title && mine.tracks.every((t) => ids.has(t.id));
 }
 /** The uids that name the same playlist, in groups of two or more (each sorted): the same link key
  *  (core.playlistKey); one without a key goes to the only keyed group with its title and tracks, or
