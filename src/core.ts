@@ -1280,10 +1280,11 @@ const PRUNED_MAPS = ["assigned", "by_hand", "rejected", "match_ok"];
 /** the last track scSetInPlaylist removed, as it was: what its Undo puts back (this session only) */
 let scRemoved: { id: number; gen: number; lib: string; tid: number; added: number; snap: Snap } | null = null;
 let scRemovedSeq = 0;
-/** put the removed track's records back: only those that are gone now; a file pinned to another track since stays there */
-function putRemoved(r: { tid: number; snap: Snap }, tracks: PlTrack[]): void {
+/** put the removed track's records back: only those that are gone now; a file pinned to another track since, in any
+ *  playlist, stays there (assignFile: a file belongs to at most one track) */
+function putRemoved(r: { tid: number; snap: Snap }): void {
   const tid = String(r.tid), file = r.snap.find(([m]) => m === "assigned")?.[2];
-  const noPin = tid in STATE.assigned || (!!file && tracks.some((x) => x.id !== r.tid && STATE.assigned[String(x.id)] === file));
+  const noPin = tid in STATE.assigned || (!!file && Object.keys(STATE.assigned).some((k) => k !== tid && STATE.assigned[k] === file));
   putSnap(r.snap.filter(([m, k, v]) => v !== null && !(k in ((STATE as any)[m] || {})) && !(noPin && (m === "assigned" || m === "by_hand"))));
 }
 
@@ -1365,7 +1366,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     else lib.playlist.tracks.push(row);
     // a local file previously "found" as this track is now a real match
     for (const k of Object.keys(STATE.found)) if (STATE.found[k].id === tid) delete STATE.found[k];
-    if (back) { putRemoved(back, lib.playlist.tracks); scRemoved = null; }
+    if (back) { putRemoved(back); scRemoved = null; }
   }
   saveState();
   const view = await buildView();

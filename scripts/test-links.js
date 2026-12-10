@@ -684,11 +684,24 @@ async function removalChecks({ port, view }) {
         const plain = await add(again.at, 999999);
         assert.strictEqual(plain.is_new, true);
         assert.ok(!("901" in S.assigned));
+        // the file pinned meanwhile to a track of another playlist stays with that one; the rest comes back
+        S.assigned["901"] = file; S.by_hand["901"] = 1; S.rejected["901"] = [other];
+        S.libraries = [lib, { id: "second", dir: "", url: "https://soundcloud.com/djyou/sets/second",
+          playlist: { title: "Second", url: "", tracks: [core.trackFromApi(D, 0)] } }];
+        const moved = await remove();
+        await post("/api/library", { op: "select", id: "second" });
+        assert.strictEqual((await post("/api/assign", { id: 903, file })).status, 200);
+        await post("/api/library", { op: "select", id: "warmup" });
+        const shared = await add(moved.at, moved.undo);
+        assert.deepStrictEqual(Object.keys(S.assigned).filter((k) => S.assigned[k] === file), ["903"]);
+        assert.ok(!("901" in S.assigned) && !("901" in S.by_hand));
+        assert.deepStrictEqual([shared.manual_match, shared.rejected_files], [false, [other]], JSON.stringify(shared));
       } finally {
         S.collection.roots = roots; S.libraries = libraries; lib.seen_mark = mark;
         const t = lib.playlist.tracks.find((x) => x.id === 901);
         if (t) t.added = added;
-        for (const m of ["assigned", "by_hand", "rejected", "match_ok"]) delete S[m]["901"];
+        for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides"]) for (const k of ["901", "903"]) delete S[m][k];
+        delete S.history["t:903"];
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
       }
     });
