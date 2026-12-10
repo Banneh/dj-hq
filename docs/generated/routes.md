@@ -126,7 +126,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update/check` | direct |  |
 | `/api/update/install` | inline |  |
 
-## POST /api/sc/<action> (12, `scRoute`)
+## POST /api/sc/<action> (13, `scRoute`)
 
 | Path | Calls |
 | --- | --- |
@@ -142,3 +142,4 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/sc/show` | `sc.show` |
 | `/api/sc/signout` | `sc.signOut` |
 | `/api/sc/status` | `sc.token`, `core.scSession`, `core.scCanWrite` |
+| `/api/sc/undokey` | `sc.setUndoKey` |

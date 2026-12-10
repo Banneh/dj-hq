@@ -433,9 +433,11 @@ function scCardWatch() {
  *  Ctrl, Alt, Shift, Meta, then e.code; never the stored 'Mod' */
 let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "Shift+KeyA", "KeyL"];
 /** this computer's undo key (Cmd+Z / Ctrl+Z), reserved by the system and never a shortcut of its own: forwarded
- *  too, so the Discover page can undo its last removal (dcUndoKey in web/pages/discover.js) */
+ *  too, so the Discover page can undo its last removal (dcUndoKey in web/pages/discover.js), but only until
+ *  scUndoUntil (setUndoKey; Date.now() time, 0: nothing to undo): otherwise the key is the SoundCloud page's own */
 const SC_UNDO = process.platform === "darwin" ? "Meta+KeyZ" : "Ctrl+KeyZ";
-const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify([...scKeys, SC_UNDO])});`;
+let scUndoUntil = 0;
+const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify(scKeys)}); window.__djhqUndo = ${JSON.stringify({ key: SC_UNDO, until: scUndoUntil })};`;
 /** the listener goes on the page's document and on each frame's it can reach (the new track page puts the track
  *  in a frame of the same site, and a click there moves the focus into it); each document once. The listener and
  *  its console line are the main window's, so the frame check of the console line in scEnsure holds */
@@ -447,7 +449,8 @@ const SC_KEYS_JS = () => `(() => {
     doc.addEventListener('keydown', (e) => {
       if (e.isComposing || !e.code) return;
       const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
-      if (!window.__djhqKeySet.has(combo)) return;
+      const undo = window.__djhqUndo;
+      if (!window.__djhqKeySet.has(combo) && !(combo === undo.key && Date.now() < undo.until)) return;
       const el = doc.activeElement, tag = el ? el.tagName : '';
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
       e.preventDefault(); e.stopPropagation();
@@ -539,6 +542,7 @@ const sc: ScView = {
   },
   setBounds(rect: ScRect) { if (scView && scShown) { scView.setBounds(rect); scFit(scView, rect.width); } },
   setKeys(keys: string[], taken: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); freeMenuKeys(taken); },
+  setUndoKey(until: number) { scUndoUntil = until; if (scView) scEval(scKeysSetJs()); },
   navigate(url: string, play?: boolean) { scGo(scEnsure(), url, play); },
   back() { const h = scView?.webContents.navigationHistory; if (h && h.canGoBack()) h.goBack(); },
   async player(action: string, n?: number) {

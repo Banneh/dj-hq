@@ -781,11 +781,11 @@ async function accountAcrossServer() {
   // the view's token is the real provider (src/sctoken.ts) over a stand-in cookie store and a fake clock;
   // its Sign out clears that stand-in store, as the real one clears the session partition
   let me = meAnswer(200, ME), signedOut = 0, playing = async () => null;
-  const J = jar({ oauth_token: ["made-up-session-token"] });
+  const J = jar({ oauth_token: ["made-up-session-token"] }), undoKey = [];
   let provider = scTokens(J.deps);
   const setToken = (t) => { J.cookies = { ...J.cookies, oauth_token: [t] }; };
   const view = {
-    show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, navigate() {}, back() {}, player: async () => ({ ok: false }),
+    show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, setUndoKey: (until) => undoKey.push(until), navigate() {}, back() {}, player: async () => ({ ok: false }),
     nowPlaying: () => playing(), starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
     token: () => provider.token(), signOut: async () => { signedOut++; J.cookies = {}; },
     api: (...a) => me(...a),
@@ -892,6 +892,11 @@ async function accountAcrossServer() {
       assert.ok(P.toasts.includes(P.said), "no Signed out after Sign out: " + JSON.stringify(P.toasts));
       const s = await status();
       assert.deepStrictEqual([s.session, s.signed_in], ["out", false], JSON.stringify(s));
+    });
+    await now("POST /api/sc/undokey: until when the SoundCloud page takes the undo key, 0 for anything that is no time", async () => {
+      for (const body of [{ until: 1700000000000 }, { until: 0 }, {}, { until: "x" }])
+        assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/sc/undokey`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status, 200);
+      assert.deepStrictEqual(undoKey, [1700000000000, 0, 0, 0]);
     });
     await removalChecks({ port, view: { setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; }, playing: (f) => { playing = f; } } });
   } finally {

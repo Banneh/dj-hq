@@ -596,7 +596,7 @@ test("the SoundCloud page's key listener hears the track page's frame too, once 
   const start = main.indexOf("const SC_KEYS_JS = () => `");
   assert.ok(start >= 0, "SC_KEYS_JS not found");
   const from = start + "const SC_KEYS_JS = () => `".length;
-  const code = main.slice(from, main.indexOf("`;", from)).replace("${scKeysSetJs()}", 'window.__djhqKeySet = new Set(["Shift+KeyA"]);');
+  const code = main.slice(from, main.indexOf("`;", from)).replace("${scKeysSetJs()}", 'window.__djhqKeySet = new Set(["Shift+KeyA"]); window.__djhqUndo = { key: "Meta+KeyZ", until: 0 };');
   assert.ok(!code.includes("${") && !code.includes("\\"), "the page script has no other template part and no backslash");
   /** a stand-in document: its keydown listeners, its focus, its frames */
   const doc = (frames = []) => { const d = { heard: [], activeElement: null, querySelectorAll: (s) => (s === "iframe" ? frames : []),
@@ -632,6 +632,77 @@ test("the SoundCloud page's key listener hears the track page's frame too, once 
   press(top, "Shift+KeyA");
   press(child, "Shift+KeyA");
   assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA", "djhq:key:Shift+KeyA"]);
+  // the undo key is the page's own, unless a removal can be undone: until its time, or until it is called off.
+  // The state as src/main.ts writes it into the page (scKeysSetJs)
+  const set = /const scKeysSetJs = \(\) => `(.*)`;/.exec(main);
+  assert.ok(set, "scKeysSetJs not found");
+  const tell = (key, until) => vm.runInContext(new Function("scKeys", "SC_UNDO", "scUndoUntil", "return `" + set[1] + "`")(["Shift+KeyA"], key, until), ctx);
+  for (const p of OSES) {
+    const UNDO = PRIM[p] + "+KeyZ";
+    for (const d of [top, child]) {
+      d.activeElement = { tagName: "BUTTON" };
+      const takes = (until, want, why) => {
+        tell(UNDO, until);
+        logged.length = 0;
+        assert.strictEqual(press(d, UNDO), want, p + ": " + why);
+        assert.deepStrictEqual(logged, want ? ["djhq:key:" + UNDO] : [], p + ": " + why);
+      };
+      takes(0, false, "no removal to undo");
+      takes(Date.now() + 5000, true, "a removal can be undone");
+      takes(Date.now() - 1, false, "its time is over");
+      takes(Date.now() + 5000, true, "a newer removal");
+      d.activeElement = { tagName: "INPUT" };
+      assert.strictEqual(press(d, UNDO), false, p + ": typed in a field");
+      d.activeElement = { tagName: "BUTTON" };
+      takes(0, false, "called off early");
+      assert.strictEqual(press(d, "Shift+KeyA"), true, p + ": Discover's own keys stay");
+    }
+  }
+});
+
+testAsync("the SoundCloud page is told until when the undo key is ours, and at once when no longer", async () => {
+  for (const p of OSES) {
+    const { pg, heard } = kaSetup(p, undefined, "playlist", "cue", { real: true });
+    const told = [];
+    pg.ctx.told = told;
+    const ready = `api = () => Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], sc_result: { title: 'T', at: 3 } });
+      SC.me = { id: 1 }; SC.now.in_playlist = true; 0`;
+    pg.run(`fetch = (u, init) => (u === '/api/sc/undokey' && told.push(JSON.parse(init.body).until),
+        Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+          me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: true, track: {} } } : {}) }));
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; ${ready}`);
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    /** a removal: the page is told the offer's own end */
+    const remove = async (why) => {
+      pg.run(ready);
+      fireKey(heard, "Shift+KeyA");
+      await settle();
+      assert.strictEqual(told[told.length - 1], pg.run("DC.undo.until"), p + ": " + why);
+    };
+    /** after this the key is no longer ours, said once */
+    const ends = async (code, why) => {
+      const n = told.length;
+      pg.run(code + "; 0");
+      await settle();
+      assert.deepStrictEqual(told.slice(n), [0], p + ": " + why);
+    };
+    await remove("a removal");
+    await ends("dcUndoKey(false)", "undone");
+    await remove("removed again");
+    await ends("dcLike('u', true)", "a like in between");
+    await remove("removed again");
+    await ends("dcSet('w', true)", "an add in between");
+    await remove("removed again");
+    await ends("scTake({ available: true, signed_in: true, me: { id: 2 }, now: SC.now }, 1e9)", "another account");
+    // nothing to undo: nothing to say
+    const n = told.length;
+    pg.run("SC.me = { id: 1 }; dcUndoDrop(); 0");
+    await settle();
+    assert.strictEqual(told.length, n, p);
+    // a second removal replaces the first: the last word is the newer one's time
+    await remove("the first");
+    await remove("the second");
+  }
 });
 
 /** a keydown through the document's listeners, as the browser sends it: the capture ones, then the others unless stopped */
@@ -783,7 +854,8 @@ testAsync("after a Remove on Collection the file loses the playlist's badge and 
 /** a Discover page whose requests wait to be answered by hand: `asked` lists them in order, each with answer(value) */
 const heldPage = (p, where, file) => {
   const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), asked = [];
-  pg.ctx.held = (url) => new Promise((answer) => asked.push({ url, answer }));
+  // what the page only tells the SoundCloud side (dcUndoTell) is answered at once: no read or write of these tests
+  pg.ctx.held = (url) => url === "/api/sc/undokey" ? Promise.resolve({ ok: true }) : new Promise((answer) => asked.push({ url, answer }));
   if (file) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), pg.ctx, { filename: file });
   pg.run(`SC.me = { id: 1 };
     var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },

@@ -135,7 +135,7 @@ const TABLE = {
   "POST /api/update/check": F("the app's own updater (a routine fixture answers)"),
   "POST /api/update/install": F("the app's own updater (a routine fixture answers)"),
 };
-for (const a of ["add", "bounds", "hide", "keys", "like", "likes", "nav", "player", "remove", "show", "signout", "status"]) TABLE[`POST /api/sc/${a}`] = F(SC);
+for (const a of ["add", "bounds", "hide", "keys", "like", "likes", "nav", "player", "remove", "show", "signout", "status", "undokey"]) TABLE[`POST /api/sc/${a}`] = F(SC);
 
 /** the routes the runbook says are fake at the least */
 const MUST_FAKE = ["POST /api/refresh", "POST /api/find", "POST /api/find-all", "POST /api/inbox-find", "POST /api/buy-lookup", "POST /api/bandcamp/start",

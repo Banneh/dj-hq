@@ -107,6 +107,8 @@ export interface ScView {
    *  'Mod'): forwarded from the SoundCloud page;
    *  `taken`: every shortcut with Cmd / Ctrl, so the app menu lets go of those keys */
   setKeys(keys: string[], taken: string[]): void;
+  /** the system's undo key is forwarded from the SoundCloud page too, until this time (Date.now()'s; 0: not at all) */
+  setUndoKey(until: number): void;
   navigate(url: string, play?: boolean): void;
   back(): void;
   /** drive the SoundCloud player bar: "toggle" (play/pause), "pause", "next", "prev", "seek" by n seconds or "seekto" second n */
@@ -192,6 +194,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         const combos = (v: unknown, n: number) => Array.isArray(v) ? v.filter((k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9+]{1,40}$/.test(k)).slice(0, n) : [];
         sc.setKeys(combos(data.keys, 20), combos(data.taken, 200)); return { ok: true };
       }
+      case "undokey": sc.setUndoKey(Number(data.until) || 0); return { ok: true };   // {until}
       case "nav": {
         if (data.action === "back") sc.back();
         else if (data.action === "signin") sc.navigate("https://soundcloud.com/signin");
