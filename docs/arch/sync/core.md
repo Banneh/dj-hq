@@ -155,14 +155,16 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   pass through, unless the moves journal took the key elsewhere (above).
 - Unknown keys (a newer DJ HQ) pass through untouched; `validateDoc` allows them.
 - Private links: without `includePrivateLinks` every share-link secret is cut out of
-  what this computer writes, a short `on.soundcloud.com` link isn't written at all, and a secret
+  what this computer writes, a short `on.soundcloud.com` link isn't written at all (a playlist's, and
+  every one inside its snapshot or a found track: `cutSecrets`), and a secret
   another computer shared stays in the folder (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
   secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
   computers keep what they got, and one that shares private links itself writes its own back.
   That also covers a playlist document with no library here any more (joined into another,
-  removed): it is read and only those records are rewritten (`withoutOwnSecrets`). Spelling
+  removed): it is read and only those records are rewritten (`withoutOwnSecrets`), only when something was
+  cut. Spelling
   doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
   stays as written there (one another computer shared keeps its secret), and a secret here stays
   when the folder has the same address without it. This computer's short link stays when the

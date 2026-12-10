@@ -1117,6 +1117,26 @@ test("same playlist: a link changed to a copy with the same title and tracks arr
   }
 });
 
+test("private links not shared: a short link inside a playlist's snapshot stays out of the folder", () => {
+  const short = "https://on.soundcloud.com/TestShort";
+  const A = A0(), folder = new Map();
+  Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short } });
+  syncRound(A, folder);
+  assert.ok(!JSON.stringify([...folder.values()]).includes("on.soundcloud.com"));
+  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.url], [short, short], "this computer keeps its own");
+  assert.deepStrictEqual(syncRound(A, folder).published, []);
+});
+
+test("private links shared by one computer only: its short link inside the snapshot stays in the folder, nothing is rewritten", () => {
+  const short = "https://on.soundcloud.com/TestShort";
+  const { A, B, folder } = joined();
+  A.includePrivateLinks = true;
+  Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short }, snap_at: 2000 });
+  for (const m of [A, B, A]) syncRound(m, folder);
+  assert.strictEqual(folder.get(D.playlistDoc(L1)).snapshot.playlist.url, short);
+  for (const m of [A, B]) assert.deepStrictEqual(syncRound(m, folder).published.filter((d) => D.docKind(d) === "playlist"), [], m.name);
+});
+
 test("playlist link keys; the originals of a joined library are counted, restored and cleaned, and its id is never given again", async () => {
   const k = core.playlistKey;
   for (const u of ["soundcloud.com/DJ/sets/One?si=x", "https://m.soundcloud.com/dj/sets/one/", "https://soundcloud.com/dj/sets/one/s-AbC1"])
@@ -1874,6 +1894,29 @@ test("private links switched off (the engine): this computer's secret leaves the
     assert.deepStrictEqual([(await doc(LOW)).url, (await doc(HIGH)).url], [bare, bare]);
     assert.ok(!JSON.stringify([await doc(LOW), await doc(HIGH)]).includes("s-Secret1"));
     assert.strictEqual(core.STATE.libraries[0].url, two, "this computer keeps its link");
+  } finally { E.restore(); }
+});
+
+test("private links switched off (the engine): the short link inside a removed playlist's snapshot leaves the folder, and the document is written once", async () => {
+  const E = await lineageEngine("unshare-removed", {});
+  try {
+    const short = "https://on.soundcloud.com/TestShort";
+    core.STATE.libraries = [ownLib("lib1", LOW, short, { ...pl("one", [1, 2]), url: short }), ownLib("lib2", HIGH, "https://soundcloud.com/dj/sets/two", pl("two", [3]))];
+    core.STATE.active = "lib2";
+    core.saveState();
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "accepted" });
+    await E.sync.now();
+    const env = async () => (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+    assert.deepStrictEqual([(await env()).data.url, (await env()).data.snapshot.playlist.url], [short, short], "shared");
+    await core.libraryOp({ op: "remove", id: "lib1" });
+    await E.sync.now();
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    const first = await env();
+    assert.ok(!JSON.stringify(first).includes("TestShort"), "gone from the folder");
+    await E.sync.now();
+    await E.sync.now();
+    assert.strictEqual((await env()).rev, first.rev, "not written again");
   } finally { E.restore(); }
 });
 

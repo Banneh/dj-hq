@@ -426,6 +426,15 @@ export function hasSecret(v: unknown): boolean {
   if (isObj(v)) return Object.values(v as Record<string, unknown>).some(hasSecret);
   return false;
 }
+/** A value as it may go into the folder without the user's yes: no share-link secret anywhere in it,
+ *  and "" for a string that is a phone app's short link (it may hide one that can't be cut out). */
+function cutSecrets<T>(v: T): T {
+  const walk = (x: any): any => isStr(x) ? (isShortLink(x) ? "" : x)
+    : Array.isArray(x) ? x.map(walk)
+    : isObj(x) ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]))
+    : x;
+  return walk(scrubSecrets(v));
+}
 /** two links of one playlist or likes page, however they are spelled (core.playlistKey) */
 const sameAddress = (a: unknown, b: unknown): boolean => {
   const key = isStr(a) ? core.playlistKey(a as string) : null;
@@ -455,7 +464,7 @@ export function keepSecrets<T>(remote: T, local: unknown): T {
 }
 
 /** A document with the records this computer published with a secret (`own`) taken back, as
- *  encodeAll writes them with sharing off; null when it holds none. For a playlist document this
+ *  encodeAll writes them with sharing off; null when there is nothing to cut. For a playlist document this
  *  computer has no playlist for any more (joined into another, removed): nothing else rewrites it. */
 export function withoutOwnSecrets(doc: string, data: Record<string, unknown>,
                                   own: (doc: string, key: FlatKey, value: unknown) => boolean): Record<string, unknown> | null {
@@ -463,8 +472,9 @@ export function withoutOwnSecrets(doc: string, data: Record<string, unknown>,
   let changed = false;
   for (const [k, v] of f) {
     if (!own(doc, k, v)) continue;
-    // (a short link can't lose its secret: it goes whole)
-    f.set(k, !isStr(v) ? scrubSecrets(clone(v)) : isShortLink(v as string) ? "" : scrubSecrets(v));
+    const cut = cutSecrets(v);
+    if (canonical(cut) === canonical(v)) continue;   // nothing to take out: not written again
+    f.set(k, cut);
     changed = true;
   }
   return changed ? unflatten(f) : null;
@@ -521,6 +531,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   };
   const dirKey = (p: unknown): string | null => isStr(p) && p ? pathKey(p as string, ctx.roots, ctx.platform) : null;
   const scrub = <T>(v: T): T => ctx.includePrivateLinks ? clone(v) : scrubSecrets(clone(v));
+  const cut = <T>(v: T): T => ctx.includePrivateLinks ? clone(v) : cutSecrets(clone(v));
   const docs = new Map<string, Record<string, unknown>>();
 
   // shared/settings
@@ -575,11 +586,12 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     // only SoundCloud's links travel (another computer fetches them)
     const d: Record<string, unknown> = { url: asThere || (short && keepBase) ? baseUrl : short ? "" : scLinkOut(scrub(l.url || "")) };
     if (l.playlist) {
-      const pl: any = scrub(l.playlist);
+      const pl: any = cut(l.playlist);
       if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
-      // (the address the snapshot was read from: the folder's spelling, never one with a secret)
+      // (the address the snapshot was read from: the folder's spelling, never one with a secret; a
+      // short link left out doesn't replace an address the folder has)
       const was = (bases.get(playlistDoc(l.uid!)) as any)?.snapshot?.playlist?.url;
-      if (!ctx.includePrivateLinks && !hasSecret(was) && sameAddress(pl.url, was)) pl.url = was;
+      if (!ctx.includePrivateLinks && isStr(was) && !hasSecret(was) && (isShortLink(l.playlist.url) || sameAddress(pl.url, was))) pl.url = was;
       d.snapshot = { at: l.snap_at || 0, playlist: pl };
     }
     if (l.seen_mark) d.seen_mark = l.seen_mark;
@@ -617,7 +629,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   const byX = (m: unknown, fn: (k: string, v: any) => void) => {
     if (isObj(m)) for (const [x, v] of Object.entries(m as Record<string, unknown>)) if (x.startsWith("x:")) { const k = fileKey(x.slice(2)); if (k) fn(k, v); }
   };
-  byX(st.found, (k, v) => { frec(k).found = scrub(v); });
+  byX(st.found, (k, v) => { frec(k).found = cut(v); });
   byX(st.no_sc, (k, v) => { frec(k).no_sc = clone(v); });
   byX(st.edits, (k, v) => { frec(k).edit = clone(v); });
   const cues = (st as any).cues, grids = (st as any).grids;
@@ -650,11 +662,13 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const base = bases.get(doc);
     if (!base) continue;
     const lf = flatDoc(doc, data), bf = flatDoc(doc, base);
+    // cut as it was written above (or two computers would rewrite each other's document for ever)
+    const bare = doc === DOC.tracks ? scrubSecrets : cutSecrets;
     let changed = false;
     for (const [k, v] of lf) {
       if (!bf.has(k)) continue;
       const b = bf.get(k), cv = canonical(v);
-      if (canonical(b) !== cv && canonical(scrubSecrets(clone(b))) === cv && !ctx.ownSecret?.(doc, k, b)) { lf.set(k, clone(b)); changed = true; }
+      if (canonical(b) !== cv && canonical(bare(clone(b))) === cv && !ctx.ownSecret?.(doc, k, b)) { lf.set(k, clone(b)); changed = true; }
     }
     if (changed) docs.set(doc, unflatten(lf));
   }
