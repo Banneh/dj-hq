@@ -1231,6 +1231,13 @@ testAsync("on a Likes library the remove key asks the server, though DJ HQ's lis
     await settle();
     assert.deepStrictEqual(clone(log), [sent, ["said", "Not in your Likes"]], p);
     assert.strictEqual(pg.run("DC.undo"), null, p);
+    // sent, but nothing says the account liked it: said as removed, with no Undo
+    log.length = 0;
+    pg.run("SC.now.in_playlist = false; ANSWER = { sc_result: { title: 'T', unsure: true } }; 0");
+    fireKey(heard, "Shift+KeyA");
+    await settle();
+    assert.deepStrictEqual(clone(log), [sent, ["said", "Removed “T”"]], p);
+    assert.strictEqual(pg.run("DC.undo"), null, p);
   }
 });
 

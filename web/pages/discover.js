@@ -561,6 +561,7 @@ async function dcSet(url, add, meant, o = {}) {
     else if (add && r.unchanged) dcToast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
+    else if (r.unsure) toast(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));   // an Undo could like a track that never was
     else dcUndoOffer({ id: ++DC.undoSeq, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title },
       dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {

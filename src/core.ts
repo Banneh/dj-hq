@@ -1279,7 +1279,7 @@ export async function scCanWrite(token: string): Promise<ScCan> {
 /** the records buildView prunes for a track that is in no playlist any more */
 const PRUNED_MAPS = ["assigned", "by_hand", "rejected", "match_ok"];
 /** the last track scSetInPlaylist removed, as it was: what its Undo puts back (this session only) */
-let scRemoved: { id: number; gen: number; lib: string; tid: number; added: number; snap: Snap } | null = null;
+let scRemoved: { id: number; gen: number; lib: string; tid: number; added: number | null; snap: Snap } | null = null;   // added null: DJ HQ's list had no row
 let scRemovedSeq = 0;
 /** put the removed track's records back: only those that are gone now; a file pinned to another track since, in any
  *  playlist, stays there (assignFile: a file belongs to at most one track) */
@@ -1303,6 +1303,7 @@ function placeIn(have: number[], order: number[], tid: number): number {
  *  another link on it, nothing is written. meant.at (add to a playlist): the place to put the track back at, as a
  *  removal answered it (sc_result.at, its index in SoundCloud's list); else it goes to the end (likes: on top).
  *  sc_result.unchanged: nothing was written (already there, or not there to remove, and no like either).
+ *  sc_result.unsure (a removal on Likes): the unlike was sent, but nothing says the track was liked: no Undo.
  *  meant.check: called with the track (title, artist) after the reads, and again when the write goes out; a throw
  *  writes nothing (the route's check that SoundCloud's player still has the track a removal was meant for).
  *  meant.undo (add): the sc_result.undo of the removal this add undoes; the track then gets back its added time
@@ -1321,7 +1322,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const tid = Number(t.id);
   const me = await scMe(token);
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
-  let unchanged = false, removedAt: number | undefined, order: number[] | null = null;
+  let unchanged = false, unsure = false, removedAt: number | undefined, order: number[] | null = null;
   const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
   const before = meant.check ? check : undefined;   // once more when the request really goes out: the page may have to load first
   if (can.likes) {
@@ -1333,11 +1334,16 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     const says = (l: LikesSnap | null): boolean | null => !l ? null : l.ids.includes(tid) ? true : l.complete ? false : null;   // null: not known
     let on = says(fresh);
     if (!fresh || !add || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
-    // the remove key (meant.check) can be pressed on any track that plays: when the list can't tell, and neither DJ HQ's
-    // list nor the cached likes have the track, nothing is sent, so no Undo can like one that may never have been liked
-    const stray = !add && on === null && !!meant.check && !lib.playlist.tracks.some((x) => x.id === tid) && !fresh?.ids.includes(tid);
+    // for the same reason an unlike on "unknown" gets an Undo only when something says the track was liked: the list
+    // read just now (else the last one read) has it; or that list is cut off, or none was ever read, and DJ HQ's list
+    // has it. An empty list says nothing for either (the last like may be gone)
+    if (!add && on === null) {
+      const known = likesSnap && likesSnap.userId === me.id ? likesSnap : null;
+      const listed = lib.playlist.tracks.some((x) => x.id === tid);
+      unsure = !(known ? known.ids.includes(tid) || (listed && !known.complete && known.ids.length > 0) : listed);
+    }
     await check();
-    if (add !== on && !stray) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
+    if (add !== on) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
   } else {
     // the playlist update takes the whole track list: take SoundCloud's current one, not our snapshot,
@@ -1363,9 +1369,9 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   // a removal keeps what its Undo puts back; an add that undoes it (the last one, of this track here) takes it
   const was = lib.playlist.tracks.find((x) => x.id === tid);
   let undo: number | undefined;
-  if (!add && !unchanged && was) {
+  if (!add && !unchanged && !unsure) {   // also without a row here: SoundCloud had the track, so there is something to undo
     undo = ++scRemovedSeq;
-    scRemoved = { id: undo, gen: STATE_GEN, lib: lib.id, tid, added: was.added || 0, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(tid)])) };
+    scRemoved = { id: undo, gen: STATE_GEN, lib: lib.id, tid, added: was ? was.added || 0 : null, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(tid)])) };
   }
   const back = add && scRemoved && meant.undo === scRemoved.id && scRemoved.gen === STATE_GEN
     && scRemoved.lib === lib.id && scRemoved.tid === tid ? scRemoved : null;
@@ -1375,8 +1381,8 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (add) {
     // an Undo sent again after its answer was lost finds the row it already put back (back is gone by then): that row
     // keeps its added time, and so does one an add changed nothing for
-    const kept = back || (was && (unchanged || meant.undo !== undefined) ? was : null);
-    const row = trackFromApi(t, kept ? kept.added || 0 : Date.now());
+    const added = back ? back.added : was && (unchanged || meant.undo !== undefined) ? was.added || 0 : null;
+    const row = trackFromApi(t, added ?? Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row);
     else if (order) lib.playlist.tracks.splice(placeIn(lib.playlist.tracks.map((x) => x.id), order, tid), 0, row);
     else lib.playlist.tracks.push(row);
@@ -1387,7 +1393,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   saveState();
   const view = await buildView();
   view.sc_result = { id: tid, added: add, title: t.title || "", user: t.user?.username || "",
-                     ...(unchanged ? { unchanged: true } : {}), ...(removedAt !== undefined ? { at: removedAt } : {}),
+                     ...(unchanged ? { unchanged: true } : {}), ...(unsure ? { unsure: true } : {}), ...(removedAt !== undefined ? { at: removedAt } : {}),
                      ...(undo !== undefined ? { undo } : {}) };
   if (add && alsoLike && !can.likes) {   // "also like what I add": a failure here must not undo the add
     try { await setLiked(token, me, tid, true); view.sc_result.liked = true; }

@@ -652,6 +652,24 @@ async function removalChecks({ port, view }) {
         lib0().playlist.tracks = rows();
       }
     });
+    await now("POST /api/sc/remove: the account's last like, unliked on SoundCloud itself, gets no Undo", async () => {
+      const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
+      try {
+        likeIds = [901];
+        await post("/api/sc/likes", { force: true });   // the cache and DJ HQ's list have A
+        lib0().playlist.tracks = rows();
+        likeIds = [];   // an empty public list proves nothing: the unlike still goes
+        writes.length = 0;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+        assert.deepStrictEqual([r.body.sc_result.unsure, r.body.sc_result.undo], [true, undefined]);
+      } finally {
+        likeIds = [901, 902];
+        await post("/api/sc/likes", { force: true });
+        lib0().playlist.tracks = rows();
+      }
+    });
     await now("POST /api/sc/add with undo: sent again while the likes are being read, the track keeps its added time", async () => {
       const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
       const added = () => lib0().playlist.tracks.find((t) => t.id === 901).added;
@@ -710,24 +728,27 @@ async function removalChecks({ port, view }) {
         view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0 }));
         likeIds = [901, 902];
         await post("/api/sc/likes", { force: true });
-        assert.strictEqual((await key()).unchanged, undefined);
+        const first = await key();
+        assert.deepStrictEqual([first.unchanged, typeof first.undo], [undefined, "number"]);   // also with no row in DJ HQ's list
         assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
         // not liked any more: nothing is written
         assert.strictEqual((await key()).unchanged, true);
         assert.deepStrictEqual(writes, []);
-        // a list cut at 1,000 can't tell, and nothing else has the track: nothing is sent, so no Undo could like it
+        // a list cut at 1,000 can't tell: the unlike goes, but with nothing that says the track was liked there is no
+        // Undo (it could like a track that never was)
         cut();
         await post("/api/sc/likes", { force: true });
-        const stray = await key();
-        assert.deepStrictEqual([stray.unchanged, stray.undo], [true, undefined]);
-        assert.deepStrictEqual(writes, []);
+        const older = await key();
+        assert.deepStrictEqual([older.unchanged, older.unsure, older.undo], [undefined, true, undefined]);
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
         // a read under way: the cached list that has the track is enough to send the unlike
         likeIds = [901, 902]; likesMore = false;
         await post("/api/sc/likes", { force: true });
         held = new Promise((done) => { release = done; });
         reading = core.scLikesCheck("made-up-session-token-remove", true);   // beside the server's queue
         await new Promise((done) => setTimeout(done, 20));
-        assert.strictEqual((await key()).unchanged, undefined);
+        const going = await key();
+        assert.deepStrictEqual([going.unchanged, going.unsure, typeof going.undo], [undefined, undefined, "number"]);
         assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
       } finally {
         if (release) release();
