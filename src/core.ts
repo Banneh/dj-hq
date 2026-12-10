@@ -164,29 +164,41 @@ export function nextLibId(libs: Library[], retired: string[] = []): string {
   const n = [...retired, ...libs.flatMap((l) => [l.id, ...(l.former_ids || [])])].filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
   return "lib" + (1 + Math.max(0, ...n));
 }
+/** are there backups under a library id (whoever's: one removed by an older DJ HQ left its folder too)? */
+const hasOriginals = (id: string): boolean => !!DATA_DIR && fs.existsSync(path.join(DATA_DIR, "originals", id));
 /** a playlist is being removed: the ids its backups are under are remembered for its link
- *  (AppState.removed_libs), and no other removed playlist claims them any more */
+ *  (AppState.removed_libs), next to those remembered for it already (a second copy of the same
+ *  playlist removed before), and no other removed playlist claims them any more */
 export function rememberRemoved(st: AppState, lib: Library): void {
   const key = libraryKey(lib);
   if (!key) return;   // it can't be recognised when it is added again
   const ids = [lib.id, ...(lib.former_ids || [])];
   const out: NonNullable<AppState["removed_libs"]> = {};   // a new object: the one before may be the live state's (sync.stateCopy)
+  const kept = ids.filter(hasOriginals);
+  let aiff = lib.aiff_from;
   for (const [k, e] of Object.entries(st.removed_libs || {})) {
-    const left = e.ids.filter((id) => !ids.includes(id));
-    if (k !== key && left.length) out[k] = { ...e, ids: left };
+    const left = e.ids.filter((id) => !ids.includes(id) && (k !== key || hasOriginals(id)));
+    if (!left.length) continue;
+    if (k !== key) { out[k] = { ...e, ids: left }; continue; }
+    kept.push(...left);
+    if (e.aiff_from) aiff = { ...e.aiff_from, ...aiff };
   }
-  const kept = ids.filter((id) => !!DATA_DIR && fs.existsSync(path.join(DATA_DIR, "originals", id)));
-  if (kept.length) out[key] = { ids: kept, ...(lib.aiff_from ? { aiff_from: lib.aiff_from } : {}) };
+  if (kept.length) out[key] = { ids: kept, ...(aiff ? { aiff_from: aiff } : {}) };
   if (Object.keys(out).length) st.removed_libs = out; else delete st.removed_libs;
 }
 /** the ids of a playlist that is being added (`key`: its libraryKey): the ones it had when it was
- *  removed, with the backups under them, where no other library has them; else a new id */
+ *  removed, with the backups under them, where no other library has them; else a new id, never one
+ *  that has backups on disk (Clean up in the new playlist would delete another one's originals) */
 export function newLibIds(st: AppState, key: string | null): Pick<Library, "id" | "former_ids" | "aiff_from"> {
   const removed = st.removed_libs || {}, retired = st.retired_ids || [];
   const had = key && Object.prototype.hasOwnProperty.call(removed, key) ? removed[key] : null;
   const taken = new Set(st.libraries.flatMap((l) => [l.id, ...(l.former_ids || [])]));
   const free = (had?.ids || []).filter((id) => !taken.has(id));
-  const id = free.find((x) => !retired.includes(x)) ?? nextLibId(st.libraries, [...retired, ...Object.values(removed).flatMap((e) => e.ids)]);
+  let id = free.find((x) => !retired.includes(x));
+  if (!id) {
+    const reserved = [...retired, ...Object.values(removed).flatMap((e) => e.ids)];
+    while (hasOriginals(id = nextLibId(st.libraries, reserved))) reserved.push(id);
+  }
   const former = free.filter((x) => x !== id);
   return { id, ...(former.length ? { former_ids: former } : {}), ...(free.length && had?.aiff_from ? { aiff_from: { ...had.aiff_from } } : {}) };
 }

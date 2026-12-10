@@ -1242,6 +1242,7 @@ async function withOriginals(name) {
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, Buffer.alloc(3000, 1));
       fs.writeFileSync(path.join(music, file), Buffer.alloc(10, 2));
+      return f;
     },
     size: (file) => fs.statSync(path.join(music, file)).size,
     restored: async () => (await core.restoreAll()).restore_report.done,
@@ -1269,6 +1270,32 @@ test("a removed playlist added again after others were joined: it has its id and
     const back = await w.add(TWO);
     assert.deepStrictEqual([back.id, back.former_ids], ["lib2", undefined]);
     assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+  } finally { core.shutdown(); }
+});
+
+test("a new playlist never gets an id with originals on disk: cleaning its backups deletes nobody else's", async () => {
+  const w = await withOriginals("not-mine");
+  try {
+    // two copies of one playlist, each with an original, removed one after the other
+    core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib3", L2, TWO, pl("two", [3]), { aiff_from: { "@r1/x.wav": "@r1/x.aiff" } }),
+                            ownLib("lib4", HIGH, TWO, pl("two", [3]), { aiff_from: { "@r1/y.wav": "@r1/y.aiff" } })];
+    core.STATE.active = "lib1";
+    core.saveState();
+    const a = w.backup("lib3", "a.mp3"), b = w.backup("lib4", "b.mp3");
+    await core.libraryOp({ op: "remove", id: "lib4" });
+    await core.libraryOp({ op: "remove", id: "lib3" });
+    const other = await w.add("https://soundcloud.com/dj/sets/new");
+    assert.ok(!["lib3", "lib4"].includes(other.id), other.id);
+    assert.deepStrictEqual([(await core.cleanBackups()).clean_report.files, fs.existsSync(a), fs.existsSync(b)], [0, true, true]);
+    const back = await w.add(TWO);
+    assert.deepStrictEqual([back.id, back.former_ids, back.aiff_from], ["lib3", ["lib4"], { "@r1/x.wav": "@r1/x.aiff", "@r1/y.wav": "@r1/y.aiff" }]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3"), w.size("b.mp3")], [2, 3000, 3000]);
+
+    // a folder nothing remembers (a playlist removed by an older DJ HQ)
+    const n = 1 + Math.max(...core.STATE.libraries.map((l) => Number(l.id.slice(3))), 4);
+    const old = w.backup("lib" + n, "c.mp3");
+    assert.notStrictEqual((await w.add("https://soundcloud.com/dj/sets/newer")).id, "lib" + n);
+    assert.deepStrictEqual([(await core.cleanBackups()).clean_report.files, fs.existsSync(old)], [0, true]);
   } finally { core.shutdown(); }
 });
 

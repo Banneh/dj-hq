@@ -16,7 +16,8 @@ are legacy pre-collection fields; `former_ids`: libraries joined into this one; 
 keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again;
 `AppState.removed_libs`: link key of a removed playlist to its ids that have backups under `originals/`
 (and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`); a
-playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do;
+playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
+and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without it keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
