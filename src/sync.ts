@@ -429,17 +429,18 @@ async function exists(p: string): Promise<boolean> {
 
 // ---------------- this computer ----------------
 
+/** a hostname as shown: its first label, else the whole; 64 characters at most */
+const shortName = (h: string): string => (h.split(".")[0] || h).slice(0, 64);
 function hostName(): string {
   const t = PACKAGED ? "" : process.env.DJHQ_SYNC_MACHINE_NAME;
   if (t) return t.slice(0, 64);
-  const h = os.hostname() || "";
-  return (h.split(".")[0] || h || "computer").slice(0, 64);
+  return shortName(os.hostname() || "") || "computer";
 }
 /** this computer as the sync folder knows it (null while the database can't say: blocked) */
 export function machineInfo(): { id: string; name: string; platform: string } | null {
   try { const m = store.machineInfo(); return { id: m.id, name: hostName(), platform: PLATFORM }; } catch { return null; }
 }
-/** the data folder was copied, or the computer renamed: is this another computer? (asked once) */
+/** the data folder came from another computer (store.machineInfo): is this a different one? */
 function newComputerPending(): boolean {
   try { return !!store.machineInfo().changed; } catch { return false; }
 }
@@ -1319,6 +1320,8 @@ export async function status(): Promise<Record<string, unknown>> {
   computeState();
   const me = machineInfo();
   const enabled = !!CFG?.enabled;
+  // asked only while sync is on: off, nothing writes as this computer
+  const asking = enabled && newComputerPending();
   const machines: Record<string, unknown>[] = [];
   if (enabled && me) {
     const mine = MACHINES.get(me.id)?.data;
@@ -1350,7 +1353,8 @@ export async function status(): Promise<Record<string, unknown>> {
     ...(STATE_NAME === "error" && ERROR ? { error: ERROR } : {}),
     last_sync: CFG?.last_sync ?? null,
     machine: me ? { id: me.id, name: me.name, platform: me.platform } : null,
-    new_computer: newComputerPending(),
+    new_computer: asking,
+    ...(asking ? { new_computer_names: { was: shortName(store.machineInfo().hostname), now: hostName() } } : {}),
     machines,
     conflicts: unresolvedCount(),
     scope: CFG?.scope ?? normScope(null),
@@ -1674,8 +1678,10 @@ export async function check(data: any): Promise<Record<string, any>> {
 
 function assertCanStart(): { id: string } {
   if (CFG?.enabled) throw fail("sync_already_on", 409);
-  if (newComputerPending()) throw fail("sync_new_computer", 409);
   if (!core.canSave()) throw fail("store_blocked", 500);
+  // another computer's data, and no question while sync is off: a new id, which never makes two
+  // computers one
+  if (newComputerPending()) store.newMachineId();
   const me = machineInfo();
   if (!me) throw fail("store_blocked", 500);
   return me;

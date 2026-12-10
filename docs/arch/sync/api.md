@@ -56,7 +56,6 @@ fills the text, `message` is English for logs.
 | `sync_no_profile` | 409 | `join/*` on a folder without one |
 | `sync_update_needed` | 409 | `join/*` on a folder of a newer format than this DJ HQ reads |
 | `sync_already_on` | 409 | `enable` / `join/apply` while sync is on |
-| `sync_new_computer` | 409 | `enable` / `join/apply` before `new-computer` is answered |
 | `sync_other_profile` | 409 | `disable {remove: "all"}` of a folder that holds another profile now |
 | `sync_root_taken` | 409 | `join/apply`, `roots/map`: the folder or the uid is another shared folder's `{uid, dir}` |
 | `folder_not_found` | 400 | `join/apply`, `roots/map`: not an existing absolute folder `{dir}` |
@@ -67,6 +66,11 @@ fills the text, `message` is English for logs.
 `status.error` (state `error`): `sync_manifest_missing` (the folder lost its manifest: never set up
 again), `sync_other_profile`, `sync_folder_error`, `sync_write_failed`, `sync_new_computer`,
 `sync_backup_failed`, `store_blocked`, `sync_failed`.
+
+**Another computer's data:** `new_computer` is true only while sync is on (rounds then stop with
+`sync_new_computer` until `new-computer` is answered), and only then the status adds
+`new_computer_names: {was, now}`: the short name of the computer the data was last used on, and this
+computer's. With sync off nothing is asked: `enable` / `join/apply` take a new machine id quietly.
 
 **`GET /api/sync/status`** adds: `data_gen` (n, goes up whenever a sync applied changes here) and
 `data_changed_at`; `detail` (why it waits or syncs: `sync_folder_missing`, `sync_folder_offline`,

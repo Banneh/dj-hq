@@ -20,9 +20,9 @@ const MARKER = ".djhq-screens-sandbox";
 const SLOTS = 8;
 const MACHINE_HW = "djhq-screens-synthetic-hw";
 const MACHINE_NAME = "Screens Mac";
-/** the host name every capture worker reports (os.hostname): the app notes it on its first look at
- *  this computer and asks "is this a different computer?" when it changes, which a real host name may
- *  do while a long run goes on (a busy network, a second computer of the same name) */
+/** the host name every capture worker reports (os.hostname): the app notes the host name of this
+ *  computer, and a real one may change while a long run goes on (a busy network, a second computer
+ *  of the same name) */
 const MACHINE_HOSTNAME = "djhq-screens";
 
 class GuardError extends Error {

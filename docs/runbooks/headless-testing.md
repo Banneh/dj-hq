@@ -109,9 +109,9 @@ installed before any `dist/` module loads.
   at a path where no file is ever made, `DJHQ_DATA_DIR` at the profile's data folder,
   `DJHQ_MACHINE_HW` and `DJHQ_SYNC_MACHINE_NAME` at fixed values; every other `DJHQ_*` / `DJ_HQ_*`
   variable is cleared; a worker's `os.hostname()` answers a fixed name (`sandbox.js` `fixHostname`;
-  the app asks "is this a different computer?" when the name it noted changes, which a real one may
-  do during a run); Electron's `userData` and `sessionData` are set with `app.setPath`. A slot left
-  by a run that died is emptied before it is taken again. The
+  the app notes the host name, and a real one may change during a run); Electron's `userData` and
+  `sessionData` are set with `app.setPath`. A slot left by a run that died is emptied before it is
+  taken again. The
   canonical `masterDbPath()`, home, data folder, `userData` and `sessionData` must lie inside: exit 3.
 - **Egress, Node side** (`scripts/screens/egress.js`): every outbound connection, datagram and name
   look-up (`fetch`, `http`, `https`, `http2`, `net`, `tls`, `dgram`, `dns`) is refused as

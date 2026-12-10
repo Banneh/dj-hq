@@ -915,6 +915,22 @@ test("machine id: a data folder copied to another computer with the same name an
   assert.deepStrictEqual(store.machineInfo({ hostname: "Studio", platform: "darwin", hw: "d".repeat(32) }).changed, { hardware: true });
   assert.ok(/^([0-9a-f]{32})?$/.test(store.hardwareKey()), "only a hash of the OS's id is kept");
 });
+test("machine id: on the same hardware a changed host name is never asked about, and the stored one follows", () => {
+  core.init(tmpDir("data-hw-name"), false);
+  const at = (hostname, hw = "a".repeat(32)) => ({ hostname, platform: "darwin", hw });
+  const a = store.machineInfo(at("Jans-MacBook-Pro.local"));
+  for (const name of ["Jans-MacBook-Pro.local", "mac.home", "Jans-MacBook-Pro.local"]) {
+    const m = store.machineInfo(at(name));
+    assert.deepStrictEqual([m.changed, m.id, m.since, m.hostname], [null, a.id, a.since, name]);
+  }
+  assert.deepStrictEqual(store.machineInfo(at("Studio.local", "b".repeat(32))).changed, { hardware: true }, "the hardware alone says it");
+});
+test("machine id: without the OS's id for the computer the host name still decides", () => {
+  core.init(tmpDir("data-hw-none"), false);
+  store.machineInfo({ hostname: "Jans-MacBook-Pro.local", platform: "darwin", hw: "a".repeat(32) });
+  assert.deepStrictEqual(store.machineInfo({ hostname: "mac.home", platform: "darwin", hw: "" }).changed,
+    { hostname: { was: "Jans-MacBook-Pro.local", now: "mac.home" } });
+});
 test("uids: a new root gets one, a given one is kept unless taken; old states get theirs on load", async () => {
   const m1 = tmpDir("m1"), m2 = tmpDir("m2"), m3 = tmpDir("m3");
   const roots = () => core.STATE.collection.roots;
@@ -1745,12 +1761,40 @@ test("machine id: sync waits on a computer whose hardware id differs from the on
   try {
     await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
     const id = E.sync.machineInfo().id;
-    store.keepMachineId({ hostname: os.hostname(), platform: process.platform, hw: "e".repeat(32) });   // the folder was made on other hardware
+    store.keepMachineId({ hostname: "Old-Mac.local", platform: process.platform, hw: "e".repeat(32) });   // the folder was made on other hardware
     let st = await E.sync.status();
     assert.deepStrictEqual([st.new_computer, E.sync.syncFolder()], [true, null], "the copy doesn't write as the other computer");
+    assert.deepStrictEqual(st.new_computer_names, { was: "Old-Mac", now: E.sync.machineInfo().name }, "the question names both");
     st = await E.sync.newComputer({ is_new: true });
     assert.strictEqual(st.new_computer, false);
+    assert.strictEqual(st.new_computer_names, undefined);
     assert.ok(E.sync.machineInfo().id !== id && E.sync.syncFolder() === E.dir, "a new id of its own; sync goes on");
+  } finally { E.restore(); }
+});
+test("machine id: a computer whose network name changes is not asked about, and sync goes on", async () => {
+  if (!store.hardwareKey()) return;   // an OS that gives none: the host name decides
+  const E = await lineageEngine("renamed", { 1001: "have" });
+  const real = os.hostname;
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    os.hostname = () => "renamed-by-the-network.home";
+    await E.sync.now();
+    const st = await E.sync.status();
+    assert.deepStrictEqual([st.new_computer, st.new_computer_names, E.sync.syncFolder()], [false, undefined, E.dir]);
+    assert.notStrictEqual(st.state, "error");
+  } finally { os.hostname = real; E.restore(); }
+});
+test("machine id: with sync off nothing is asked, and switching it on with another computer's data takes a new id", async () => {
+  if (!store.hardwareKey()) return;
+  const E = await lineageEngine("hwoff", { 1001: "have" });
+  try {
+    const id = (await E.sync.status()).machine.id;
+    store.keepMachineId({ hostname: "Old-Mac.local", platform: process.platform, hw: "e".repeat(32) });
+    let st = await E.sync.status();
+    assert.deepStrictEqual([st.new_computer, st.new_computer_names], [false, undefined]);
+    st = await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: true, files: true }, private_links: "declined" });
+    assert.notStrictEqual(st.machine.id, id, "a new id of its own");
+    assert.deepStrictEqual([st.new_computer, E.sync.syncFolder()], [false, E.dir]);
   } finally { E.restore(); }
 });
 test("the merge and the join plan list the music folders without blocking (async, before the merge); what they find is listAudioKeys'", async () => {

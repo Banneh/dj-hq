@@ -51,4 +51,5 @@ and one table per map in `MAPS`. Maps not in `MAPS` (history, rejected, no_sc, �
 `snapshot(dst)`; pre-upgrade snapshots in `<data>/backups/`. A new migration = new `vN` function +
 `SCHEMA_VERSION`. This computer's id for sync: `machineId()`/`machineInfo()` (UUID in `meta`, with hostname,
 platform and `hardwareKey()`, a hash of the OS's machine id: a data dir copied to another computer is
-noticed → "new computer"). Test knobs `DJHQ_TEST_FAIL_COMMIT`, `DJHQ_TEST_FAIL_IMPORT`, `DJHQ_MACHINE_HW`.
+noticed by it → "new computer" while sync is on; hostname and platform are compared only while it is
+unknown). Test knobs `DJHQ_TEST_FAIL_COMMIT`, `DJHQ_TEST_FAIL_IMPORT`, `DJHQ_MACHINE_HW`.

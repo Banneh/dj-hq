@@ -245,7 +245,8 @@ moves first).
 **Never** (see [Invariants](#invariants)): a document that isn't here yet read as deleted; a folder whose
 manifest went missing set up again (`error: sync_manifest_missing`; back when the manifest is); a
 conflict settled without the user (except the kinds `autoResolve` settles); a round while "is this a new
-computer?" waits (`error: sync_new_computer`; the machine id may be another computer's too).
+computer?" waits (`error: sync_new_computer`; the machine id may be another computer's too). The question
+exists only while sync is on; switching sync on with another computer's data takes a new id quietly.
 
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
@@ -289,9 +290,9 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | Export | |
 | --- | --- |
 | `interface HostInfo {hostname, platform, hw?}`, `thisHost()` | the computer running now; `hw` = `hardwareKey()` |
-| `hardwareKey()` | a hash (32 hex) of the OS's id for the computer: macOS IOPlatformUUID, Windows MachineGuid (`reg.exe`), Linux `/etc/machine-id`; "" when unreadable (not compared); read once; kept only in `meta` (`machine_hw`), never in the sync folder; `DJHQ_MACHINE_HW` stands in (not packaged). A data folder copied to a computer with the same name (Migration Assistant) is noticed by it; an id an earlier build made gets it noted on the first run that reads it |
-| `interface MachineInfo {id, hostname, platform, since, changed}` | `changed`: `{hostname?: {was, now}, platform?: {was, now}, hardware?: true}` or null |
-| `machineInfo(host?)` | the id (made once, with hostname/OS, in `meta`); throws `store_blocked` if it must be made while nothing may be saved |
+| `hardwareKey()` | a hash (32 hex) of the OS's id for the computer: macOS IOPlatformUUID, Windows MachineGuid (`reg.exe`), Linux `/etc/machine-id`; "" when unreadable (not compared); read once; kept only in `meta` (`machine_hw`), never in the sync folder; `DJHQ_MACHINE_HW` stands in (not packaged). Known on both sides, it alone says whether the data folder is on another computer: one copied to a computer with the same name (Migration Assistant) is noticed, a computer whose network name changes is not asked about; an id an earlier build made gets it noted on the first run that reads it |
+| `interface MachineInfo {id, hostname, platform, since, changed}` | `changed`: null, `{hardware: true}` (the hardware id is known on both sides and differs: it alone decides) or `{hostname?: {was, now}, platform?: {was, now}}` (compared only while a hardware id is unknown) |
+| `machineInfo(host?)` | the id (made once, with hostname/OS, in `meta`); with the same hardware id the stored hostname and OS follow the computer's, quietly (`since` stays); throws `store_blocked` if it must be made while nothing may be saved |
 | `machineId(host?)` | the id only |
 | `newMachineId(host?)` | "this is a new computer": a new id |
 | `keepMachineId(host?)` | "the same computer": the id stays, the host is updated |

@@ -631,10 +631,11 @@ export function open(dataDir: string, withDefaults: (st: any) => any): OpenResul
 
 // ---------------- this computer's id (sync) ----------------
 
-/** The computer as the app can tell it apart: its hostname and OS, and `hw`, a hash of the id the
- *  OS keeps for this computer (hardwareKey; "" or none: unknown, not compared). A data folder
- *  copied to another computer (Migration Assistant, a backup restored there, a copy by hand) may
- *  bring the same hostname along, never the same hardware id. */
+/** The computer as the app can tell it apart: `hw`, a hash of the id the OS keeps for this
+ *  computer (hardwareKey; "" or none: unknown, not compared), and its hostname and OS, which are
+ *  compared only while the hardware id is unknown (a hostname may follow the network the computer
+ *  is on). A data folder copied to another computer (Migration Assistant, a backup restored there,
+ *  a copy by hand) may bring the same hostname along, never the same hardware id. */
 export interface HostInfo { hostname: string; platform: string; hw?: string; }
 export const thisHost = (): HostInfo => ({ hostname: os.hostname(), platform: process.platform, hw: hardwareKey() });
 
@@ -672,12 +673,14 @@ const hostKey = (h: string) => String(h || "").trim().toLowerCase().split(".")[0
 export interface MachineInfo {
   /** random UUID, made once (machines/<id>.json in the sync folder) */
   id: string;
-  /** the computer the id was made on (or last confirmed on, keepMachineId) */
+  /** the computer the id was made on (or last confirmed on, keepMachineId); on the same hardware
+   *  the stored name and OS follow the computer's own */
   hostname: string; platform: string; since: string;
-  /** what differs on the computer running now: the data folder was copied from another computer
-   *  (two computers would share one id), or this one was renamed. null when nothing does; the
-   *  UI asks "is this a new computer?" and calls newMachineId or keepMachineId. `hardware`: the
-   *  OS's id for the computer is another one (hostname and OS may be the same). */
+  /** what says the data folder was copied from another computer (two computers would share one
+   *  id), null when nothing does; while sync is on the UI then asks "is this a different
+   *  computer?" and calls newMachineId or keepMachineId. `hardware`, alone: the OS's id for the
+   *  computer is another one (hostname and OS may be the same). `hostname` / `platform`: they
+   *  differ and a hardware id is unknown on one side, so nothing better can tell. */
   changed: { hostname?: { was: string; now: string }; platform?: { was: string; now: string }; hardware?: true } | null;
 }
 
@@ -706,11 +709,25 @@ export function machineInfo(host: HostInfo = thisHost()): MachineInfo {
   if (!isMachineId(id)) { id = newMachineUuid(); writeMachine(host, id); }
   const was = { hostname: metaGet("machine_host") ?? "", platform: metaGet("machine_platform") ?? "", hw: metaGet("machine_hw") ?? "" };
   const changed: NonNullable<MachineInfo["changed"]> = {};
-  if (hostKey(was.hostname) !== hostKey(host.hostname)) changed.hostname = { was: was.hostname, now: host.hostname };
-  if (was.platform !== host.platform) changed.platform = { was: was.platform, now: host.platform };
-  if (was.hw && host.hw && was.hw !== host.hw) changed.hardware = true;
-  // an id an earlier build made (no hardware noted): this computer's, noted now while nothing differs
-  if (!was.hw && host.hw && !Object.keys(changed).length && canSave()) { try { metaSet("machine_hw", host.hw); } catch { /* next time */ } }
+  if (was.hw && host.hw) {
+    // the hardware id is known on both sides: it alone decides
+    if (was.hw !== host.hw) changed.hardware = true;
+    else {
+      const name = String(host.hostname || ""), platform = String(host.platform || "");
+      if ((was.hostname !== name || was.platform !== platform) && canSave()) {
+        try {
+          metaSet("machine_host", name);
+          metaSet("machine_platform", platform);
+          was.hostname = name; was.platform = platform;
+        } catch { /* next time */ }
+      }
+    }
+  } else {
+    if (hostKey(was.hostname) !== hostKey(host.hostname)) changed.hostname = { was: was.hostname, now: host.hostname };
+    if (was.platform !== host.platform) changed.platform = { was: was.platform, now: host.platform };
+    // an id an earlier build made (no hardware noted): this computer's, noted now while nothing differs
+    if (!was.hw && host.hw && !Object.keys(changed).length && canSave()) { try { metaSet("machine_hw", host.hw); } catch { /* next time */ } }
+  }
   return { id, hostname: was.hostname, platform: was.platform, since: metaGet("machine_since") ?? "",
            changed: Object.keys(changed).length ? changed : null };
 }
@@ -723,8 +740,8 @@ export function newMachineId(host: HostInfo = thisHost()): string {
   writeMachine(host, id);
   return id;
 }
-/** "This is the same computer" (renamed, or the OS reports another name): the id stays, the
- *  computer running now becomes the one it is compared with. */
+/** "This is the same computer" (its hardware id changed, or without one its name or OS): the id
+ *  stays, the computer running now becomes the one it is compared with. */
 export function keepMachineId(host: HostInfo = thisHost()): MachineInfo {
   machineInfo(host);   // made first if there is none yet
   writeMachine(host);
