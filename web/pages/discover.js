@@ -555,6 +555,7 @@ async function dcSet(url, add, meant, o = {}) {
     else if (undo) toast(dcTitled(r, 'discover.toast.restored', 'discover.toast.restoredTrack'));
     else if (add && r.like_error) dcToast(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
     else if (add && r.liked) dcToast(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
+    else if (add && r.unchanged) dcToast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else {
@@ -669,7 +670,8 @@ async function scAddUrl(url) {
     const r = DATA.sc_result || {};
     if (!r.unchanged) dcUndoDrop();   // as in dcLike; an add that changed nothing leaves the last removal undoable
     render();
-    toast(dcTitled(r, 'discover.toast.addedTo', 'discover.toast.addedToTrack'));
+    toast(r.unchanged ? t(SC.can && SC.can.likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')
+      : dcTitled(r, 'discover.toast.addedTo', 'discover.toast.addedToTrack'));
   } catch (e) { toast(t('discover.toast.addFailed', { msg: errText(e) }), true); dcPoll(); }
 }
 /** open a SoundCloud URL on Discover; with play, the track on it starts playing right where you

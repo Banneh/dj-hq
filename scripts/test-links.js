@@ -458,11 +458,17 @@ async function removalChecks({ port, view }) {
   const plAnswer = () => ({ id: 55, kind: "playlist", user_id: 7, user: { username: "DJ You" }, track_count: plIds.length, tracks: plIds.map((id) => ({ id })) });
   const writes = [], realFetch = global.fetch;
   let held = null;   // set: SoundCloud's likes list answers only once it resolves
+  let likeIds = [901, 902], likesMore = false;   // SoundCloud's likes list (the writes below follow it); more: a page after it
   const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
   global.fetch = async (u, init) => {
     const url = new URL(String(u));
     if (url.hostname === "127.0.0.1") return realFetch(u, init);
-    if (url.pathname === "/users/7/likes") { await held; return answer({ collection: [{ track: A }, { track: B }] }); }   // SoundCloud's list lags behind
+    if (url.pathname === "/users/7/likes") {
+      // the list as it was when asked: held, it lags behind the writes made meanwhile
+      const collection = likeIds.map((id) => ({ track: { id } })), more = likesMore;
+      await held;
+      return answer({ collection, ...(more ? { next_href: "https://api-v2.soundcloud.com/users/7/likes?client_id=x&offset=1000" } : {}) });
+    }
     if (url.pathname === "/tracks") return answer([A, B]);
     if (url.pathname === "/tracks/901") return answer(A);
     if (url.pathname === "/resolve" && url.searchParams.get("url") === PL) return answer(plAnswer());
@@ -483,6 +489,8 @@ async function removalChecks({ port, view }) {
       if (onWriteWait) onWriteWait();
       if (before) await before();
       writes.push(method + " " + p);
+      const like = p.match(/^\/users\/7\/track_likes\/(\d+)$/);
+      if (like) { const id = Number(like[1]); likeIds = likeIds.filter((x) => x !== id); if (method === "PUT") likeIds.unshift(id); }
       if (method === "PUT" && p === "/playlists/55") { const ids = JSON.parse(body).playlist.tracks; plBodies.push(ids); plIds = ids; }
       return { status: 200, body: "{}" };
     });
@@ -606,6 +614,41 @@ async function removalChecks({ port, view }) {
       assert.deepStrictEqual(writes, []);
       assert.strictEqual(r.body.sc_result.unchanged, true);
       await putBack();
+    });
+    await now("POST /api/sc/add and remove: a likes list changed on SoundCloud itself since it was read, the write goes", async () => {
+      const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
+      try {
+        assert.ok((await liked()).includes(901), "the cache does not list A, so this test proves nothing");
+        likeIds = [902];   // unliked on SoundCloud
+        writes.length = 0;
+        assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "likes" })).status, 200);
+        assert.deepStrictEqual(writes, ["PUT /users/7/track_likes/901"]);
+        assert.strictEqual((await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" })).status, 200);
+        likeIds = [901, 902];   // liked again on SoundCloud
+        lib0().playlist.tracks = rows();
+        writes.length = 0;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+        assert.strictEqual(r.body.sc_result.unchanged, undefined);
+      } finally { likeIds = [901, 902]; lib0().playlist.tracks = rows(); }
+    });
+    await now("POST /api/sc/remove: a likes list cut at 1,000 does not prove an older like is gone", async () => {
+      const rows = (list) => list.map((t) => core.trackFromApi(t, 0));
+      try {
+        likeIds = Array.from({ length: 1000 }, (_, i) => 5000 + i); likesMore = true;
+        assert.strictEqual((await post("/api/sc/likes", { force: true })).status, 200);
+        lib0().playlist.tracks = rows([B, A]);
+        writes.length = 0;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+        assert.strictEqual(typeof r.body.sc_result.undo, "number");
+      } finally {
+        likeIds = [901, 902]; likesMore = false;
+        await post("/api/sc/likes", { force: true });
+        lib0().playlist.tracks = rows([A, B]);
+      }
     });
     await now("POST /api/sc/remove and add on a playlist: the removal answers the track's place, add with at puts it back there", async () => {
       const row = (t) => core.trackFromApi(t, 0);
@@ -751,6 +794,27 @@ async function removalChecks({ port, view }) {
       assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 902, 901]);
       plIds = [900, 901, 902];   // as the next checks expect
       const lib = core.activeLib(); lib.playlist.tracks = [C, A, B].map((t) => core.trackFromApi(t, 0));
+    });
+    await now("POST /api/sc/add with at: the row goes next to its neighbours on SoundCloud, not at the same index", async () => {
+      const lib = core.activeLib(), rows = (list) => list.map((t) => core.trackFromApi(t, 0));
+      const ids = () => lib.playlist.tracks.map((t) => t.id);
+      const undo = async () => {
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        const a = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: r.body.sc_result.at });
+        assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+      };
+      try {
+        // 950 is on SoundCloud only: DJ HQ's list lacks it
+        plIds = [900, 950, 901, 902]; lib.playlist.tracks = rows([C, A, B]);
+        await undo();
+        assert.deepStrictEqual(ids(), [900, 901, 902]);
+        assert.deepStrictEqual(plIds, [900, 950, 901, 902]);
+        // neither neighbour before it is local: it goes before the one after it
+        plIds = [950, 901, 902]; lib.playlist.tracks = rows([A, B]);
+        await undo();
+        assert.deepStrictEqual(ids(), [901, 902]);
+      } finally { plIds = [900, 901, 902]; lib.playlist.tracks = rows([C, A, B]); }
     });
     await now("POST /api/sc/add with like: a track already in the playlist but newly liked is no unchanged", async () => {
       writes.length = 0;

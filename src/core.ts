@@ -947,8 +947,9 @@ async function withClientId<T>(page: string | (() => Promise<string>), fn: () =>
   }
 }
 
-/** Track ids a user has liked, newest first (public likes only; capped at 1000). */
-async function fetchLikeIds(userId: number): Promise<number[]> {
+/** Track ids a user has liked, newest first (public likes only; capped at 1000). complete: this is all of them,
+ *  so an id not in it is not liked (an empty list proves nothing: the likes may be private). */
+async function fetchLikeIds(userId: number): Promise<{ ids: number[]; complete: boolean }> {
   const ids: number[] = [];
   const seen = new Set<number>();
   let next: string | null = `https://api-v2.soundcloud.com/users/${userId}/likes?client_id=${STATE.client_id}&limit=200&offset=0&linked_partitioning=1`;
@@ -960,7 +961,7 @@ async function fetchLikeIds(userId: number): Promise<number[]> {
     }
     next = j.next_href ? (j.next_href.includes("client_id=") ? j.next_href : `${j.next_href}&client_id=${STATE.client_id}`) : null;
   }
-  return ids.slice(0, 1000);
+  return { ids: ids.slice(0, 1000), complete: !next && ids.length > 0 && ids.length <= 1000 };
 }
 
 /** Fetch the library's playlist (or likes) into its snapshot. Returns how many of its tracks
@@ -1010,7 +1011,7 @@ async function readPlaylist(rawUrl: string, prev: Playlist | null): Promise<{ pl
     if (!m) throw appError("likes_unreadable", "could not read the likes page (is the profile public?)");
     const user = hyd.find((i: any) => i.hydratable === "user")?.data;
     if (!user || typeof user.id !== "number") throw appError("sc_no_user", "no SoundCloud user found at this URL");
-    ids = await withClientId(html, () => fetchLikeIds(user.id));
+    ids = (await withClientId(html, () => fetchLikeIds(user.id))).ids;
     if (!ids.length) throw appError("likes_none_public", "no public likes found (are your likes public?)");
     title = `${user.username || likes}'s likes`;
   } else {
@@ -1288,6 +1289,14 @@ function putRemoved(r: { tid: number; snap: Snap }): void {
   putSnap(r.snap.filter(([m, k, v]) => v !== null && !(k in ((STATE as any)[m] || {})) && !(noPin && (m === "assigned" || m === "by_hand"))));
 }
 
+/** where tid goes in the local list: next to its neighbours in SoundCloud's order (the local list may lack tracks) */
+function placeIn(have: number[], order: number[], tid: number): number {
+  const i = order.indexOf(tid);
+  for (let k = i - 1; k >= 0; k--) { const h = have.indexOf(order[k]); if (h >= 0) return h + 1; }
+  for (let k = i + 1; k < order.length; k++) { const h = have.indexOf(order[k]); if (h >= 0) return h; }
+  return have.length;
+}
+
 /** Add (or remove) a track to the active library's playlist or likes as the signed-in
  *  user, then patch the snapshot so the UI shows it right away; the next refresh
  *  reconciles with SoundCloud. meant: the library and the link the caller saw; with another library active, or
@@ -1311,18 +1320,18 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (!t || t.kind !== "track") throw appError("not_a_track", "that is not a SoundCloud track");
   const tid = Number(t.id);
   const me = await scMe(token);
-  const have = lib.playlist.tracks.some((x) => x.id === tid);
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
-  let unchanged = false, removedAt: number | undefined, pos: number | undefined;
+  let unchanged = false, removedAt: number | undefined, order: number[] | null = null;
   const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
   const before = meant.check ? check : undefined;   // once more when the request really goes out: the page may have to load first
   if (can.likes) {
-    // whether the account likes it now: the account's likes list (our own writes follow it), not this library's
-    // snapshot, which another library on the same likes or a like elsewhere may have left behind; the snapshot only
-    // while that list is unknown and being read (it may be long), or when it can't be read
-    let liked: LikesSnap | null = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL ? likesSnap : null;
-    if (!liked && !likesLoading) liked = await likedIds(me).catch(() => null);
-    const on = liked ? liked.ids.includes(tid) : have;
+    // no write only when the account's likes list, read just now, says so for certain: a cached one may be behind a
+    // like on SoundCloud itself, and a cut one lacks the older likes. Unknown sends the write, and a refusal throws
+    // before the local row or its records are touched
+    const fresh: LikesSnap | null = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL ? likesSnap : null;
+    const says = (l: LikesSnap | null): boolean | null => !l ? null : l.ids.includes(tid) ? true : l.complete ? false : null;   // null: not known
+    let on = says(fresh);
+    if (!fresh || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
     await check();
     if (add !== on) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
@@ -1344,7 +1353,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
       await scFetch("PUT", `playlists/${pl.id}`, token, { playlist: { tracks: next } }, before);
     else unchanged = true;
     // where it now is in SoundCloud's list: the place asked for, or the one it already had there
-    if (add && (at !== undefined || unchanged)) pos = next.indexOf(tid);
+    if (add && (at !== undefined || unchanged)) order = next;
     resolveCache.delete(resolveKey(lib.url));
   }
   // a removal keeps what its Undo puts back; an add that undoes it (the last one, of this track here) takes it
@@ -1362,7 +1371,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (add) {
     const row = trackFromApi(t, back ? back.added : Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row);
-    else if (pos !== undefined && pos >= 0) lib.playlist.tracks.splice(Math.min(pos, lib.playlist.tracks.length), 0, row);
+    else if (order) lib.playlist.tracks.splice(placeIn(lib.playlist.tracks.map((x) => x.id), order, tid), 0, row);
     else lib.playlist.tracks.push(row);
     // a local file previously "found" as this track is now a real match
     for (const k of Object.keys(STATE.found)) if (STATE.found[k].id === tid) delete STATE.found[k];
@@ -1383,7 +1392,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
 
 // ---------------- likes (the Discover bar's heart, the Your Likes page) ----------------
 
-interface LikesSnap { userId: number; at: number; ids: number[]; tracks: PlTrack[] | null; }
+interface LikesSnap { userId: number; at: number; ids: number[]; complete: boolean; tracks: PlTrack[] | null; }
 let likesSnap: LikesSnap | null = null;
 let likesLoading: Promise<LikesSnap> | null = null;
 /** likes and unlikes made while that read is under way: it may have seen the list from before them */
@@ -1400,15 +1409,16 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
     likesLate = [];
     try {
       await ensureClientId();
-      let ids: number[];
-      try { ids = await fetchLikeIds(me.id); }
+      let read: { ids: number[]; complete: boolean };
+      try { read = await fetchLikeIds(me.id); }
       catch (e: any) {
         if (e.status !== 401 && e.status !== 403) throw e;
         STATE.client_id = null; await ensureClientId();   // stale client id: scrape it again, once
-        ids = await fetchLikeIds(me.id);
+        read = await fetchLikeIds(me.id);
       }
+      let { ids } = read;
       for (const w of likesLate) if (w.userId === me.id) ids = likedWith(ids, w.tid, w.on);
-      likesSnap = { userId: me.id, at: Date.now(), ids, tracks: null };
+      likesSnap = { userId: me.id, at: Date.now(), ids, complete: read.complete, tracks: null };
       return likesSnap;
     } finally { likesLoading = null; }
   })();
