@@ -17,6 +17,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 const core = require("../dist/core");
 
 let failed = 0, passed = 0;
@@ -628,6 +629,52 @@ async function removalChecks({ port, view }) {
       assert.deepStrictEqual(plBodies[plBodies.length - 1], [900, 902]);
       assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 })).status, 200);
       assert.deepStrictEqual(plIds, [900, 901, 902]);
+    });
+    await now("POST /api/sc/add with undo: the track keeps its file and is not new", async () => {
+      // two files whose names match no track; only the "warmup" library, for with 901 in another one nothing is pruned
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-music-")));
+      const file = path.join(dir, "some other name.wav"), other = path.join(dir, "not this one.wav");
+      for (const [f, hz] of [[file, 440], [other, 550]])
+        execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", `sine=f=${hz}:d=2`, f]);
+      const S = core.STATE, roots = S.collection.roots, libraries = S.libraries, lib = core.activeLib();
+      const mark = lib.seen_mark, added = lib.playlist.tracks.find((t) => t.id === 901).added;
+      const rowOf = (v) => v.tracks.find((r) => r.id === 901);
+      try {
+        S.collection.roots = [{ id: "r1", path: dir }];
+        S.libraries = [lib];
+        lib.seen_mark = 5000;
+        lib.playlist.tracks.find((t) => t.id === 901).added = 1000;
+        S.assigned["901"] = file; S.by_hand["901"] = 1; S.rejected["901"] = [other];
+        const before = rowOf((await post("/api/rescan")).body);
+        assert.deepStrictEqual([before.file, before.is_new, before.manual_match], [file, false, true], JSON.stringify(before));
+        const remove = async () => {
+          const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL });
+          assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+          assert.strictEqual(typeof r.body.sc_result.undo, "number");
+          assert.ok(!("901" in S.assigned), "the pin was not pruned, so this test proves nothing");
+          return r.body.sc_result;
+        };
+        const add = async (at, undo) => {
+          const r = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at, undo });
+          assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+          return rowOf(r.body);
+        };
+        const gone = await remove();
+        const after = await add(gone.at, gone.undo);
+        assert.deepStrictEqual([after.file, after.added, after.is_new, after.manual_match, after.rejected_files, after.is_new_file],
+          [file, 1000, false, true, before.rejected_files, before.is_new_file], JSON.stringify(after));
+        // an id of no removal: a plain add
+        const again = await remove();
+        const plain = await add(again.at, 999999);
+        assert.strictEqual(plain.is_new, true);
+        assert.ok(!("901" in S.assigned));
+      } finally {
+        S.collection.roots = roots; S.libraries = libraries; lib.seen_mark = mark;
+        const t = lib.playlist.tracks.find((x) => x.id === 901);
+        if (t) t.added = added;
+        for (const m of ["assigned", "by_hand", "rejected", "match_ok"]) delete S[m]["901"];
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      }
     });
     await now("POST /api/sc/remove with playing: a repaired bar link whose badge names another track writes nothing", async () => {
       const n = plBodies.length;

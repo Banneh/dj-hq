@@ -1272,6 +1272,18 @@ export async function scCanWrite(token: string): Promise<ScCan> {
   return { ok: true, likes: false };
 }
 
+/** the records buildView prunes for a track that is in no playlist any more */
+const PRUNED_MAPS = ["assigned", "by_hand", "rejected", "match_ok"];
+/** the last track scSetInPlaylist removed, as it was: what its Undo puts back (this session only) */
+let scRemoved: { id: number; gen: number; lib: string; tid: number; added: number; snap: Snap } | null = null;
+let scRemovedSeq = 0;
+/** put the removed track's records back: only those that are gone now; a file pinned to another track since stays there */
+function putRemoved(r: { tid: number; snap: Snap }, tracks: PlTrack[]): void {
+  const tid = String(r.tid), file = r.snap.find(([m]) => m === "assigned")?.[2];
+  const noPin = tid in STATE.assigned || (!!file && tracks.some((x) => x.id !== r.tid && STATE.assigned[String(x.id)] === file));
+  putSnap(r.snap.filter(([m, k, v]) => v !== null && !(k in ((STATE as any)[m] || {})) && !(noPin && (m === "assigned" || m === "by_hand"))));
+}
+
 /** Add (or remove) a track to the active library's playlist or likes as the signed-in
  *  user, then patch the snapshot so the UI shows it right away; the next refresh
  *  reconciles with SoundCloud. meant: the library and the link the caller saw; with another library active, or
@@ -1279,9 +1291,11 @@ export async function scCanWrite(token: string): Promise<ScCan> {
  *  removal answered it (sc_result.at, its index in SoundCloud's list); else it goes to the end (likes: on top).
  *  sc_result.unchanged: nothing was written (already there, or not there to remove, and no like either).
  *  meant.check: called with the track (title, artist) after the reads and right before the write; a throw
- *  writes nothing (the route's check that SoundCloud's player still has the track a removal was meant for). */
+ *  writes nothing (the route's check that SoundCloud's player still has the track a removal was meant for).
+ *  meant.undo (add): the sc_result.undo of the removal this add undoes; the track then gets back its added time
+ *  and the records pruned since (putRemoved). */
 export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false,
-  meant: { lib?: string; link?: string; at?: number; check?: (t: { title: string; user: string }) => Promise<void> } = {}): Promise<any> {
+  meant: { lib?: string; link?: string; at?: number; undo?: number; check?: (t: { title: string; user: string }) => Promise<void> } = {}): Promise<any> {
   const lib = requireLib();
   if ((meant.lib && meant.lib !== lib.id)
       || (meant.link && meant.link !== lib.url && await expandScUrl(meant.link) !== lib.url))   // healLibUrl may have expanded a short link since
@@ -1328,21 +1342,32 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     if (add && (at !== undefined || unchanged)) pos = next.indexOf(tid);
     resolveCache.delete(resolveKey(lib.url));
   }
+  // a removal keeps what its Undo puts back; an add that undoes it (the last one, of this track here) takes it
+  const was = lib.playlist.tracks.find((x) => x.id === tid);
+  let undo: number | undefined;
+  if (!add && !unchanged && was) {
+    undo = ++scRemovedSeq;
+    scRemoved = { id: undo, gen: STATE_GEN, lib: lib.id, tid, added: was.added || 0, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(tid)])) };
+  }
+  const back = add && scRemoved && meant.undo === scRemoved.id && scRemoved.gen === STATE_GEN
+    && scRemoved.lib === lib.id && scRemoved.tid === tid ? scRemoved : null;
   // patch the snapshot: likes list newest first, playlists in order of adding
   lib.playlist.tracks = lib.playlist.tracks.filter((x) => x.id !== tid);
   lib.snap_at = Date.now();
   if (add) {
-    const row = trackFromApi(t, Date.now());
+    const row = trackFromApi(t, back ? back.added : Date.now());
     if (can.likes) lib.playlist.tracks.unshift(row);
     else if (pos !== undefined && pos >= 0) lib.playlist.tracks.splice(Math.min(pos, lib.playlist.tracks.length), 0, row);
     else lib.playlist.tracks.push(row);
     // a local file previously "found" as this track is now a real match
     for (const k of Object.keys(STATE.found)) if (STATE.found[k].id === tid) delete STATE.found[k];
+    if (back) { putRemoved(back, lib.playlist.tracks); scRemoved = null; }
   }
   saveState();
   const view = await buildView();
   view.sc_result = { id: tid, added: add, title: t.title || "", user: t.user?.username || "",
-                     ...(unchanged ? { unchanged: true } : {}), ...(removedAt !== undefined ? { at: removedAt } : {}) };
+                     ...(unchanged ? { unchanged: true } : {}), ...(removedAt !== undefined ? { at: removedAt } : {}),
+                     ...(undo !== undefined ? { undo } : {}) };
   if (add && alsoLike && !can.likes) {   // "also like what I add": a failure here must not undo the add
     try { await setLiked(token, me, tid, true); view.sc_result.liked = true; }
     catch (e: any) { const it = errItem("", e); view.sc_result.liked = false; view.sc_result.like_error = e.message; view.sc_result.like_error_code = it.code; view.sc_result.like_error_vars = it.vars; }

@@ -240,7 +240,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         return { available: true, url: sc.url(), session: who.session, signed_in: who.session === "unavailable" ? null : who.session === "in",
                  ...(who.session === "unavailable" ? { session_error: who.code } : {}), me, can, now, start: sc.starting(), captcha };
       }
-      case "add": case "remove":   // {url, like?, lib?, link?, at?, playing?}
+      case "add": case "remove":   // {url, like?, lib?, link?, at?, undo?, playing?}
         return enqueue(async () => {   // the token is read right before the write, so a sign-out in the view is respected
           const token = core.scTokenUse(await sc.token());
           if (await sc.captcha()) throw core.scCaptchaError();
@@ -263,6 +263,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           const like = action === "add" && ("like" in data ? !!data.like : !!core.getSettings().like_on_add);
           return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like,
             { lib: String(data.lib || ""), link: String(data.link || ""), at: Number.isInteger(data.at) ? data.at : undefined,
+              undo: Number.isInteger(data.undo) ? data.undo : undefined,
               check: playing !== null ? stillPlaying : undefined });
         });
       case "like":   // {url, on}

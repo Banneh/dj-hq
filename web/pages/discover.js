@@ -22,6 +22,7 @@ let SC = { available: false, signed_in: false, me: null, can: null, now: null, u
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
              bar: '', barOn: false, dismissed: false, loading: null,   // bottom bar: last html, shown, closed by hand, { url, meta, at } while a track starts
              undo: null, undoSeq: 0, undoBtn: null };   // the last removal, while it can be undone: { id, url, meant, at, who, title,
+             // back: the server's id of it (sc_result.undo), which brings the track's file and added time back,
              // until: when the offer ends } (dcSet, dcUndoRemove); undoBtn: the global toast's Undo button of it, when it went there
 
 /** how long a removal's Undo is offered, in ms: its button and the system's undo key alike */
@@ -527,7 +528,7 @@ async function dcSet(url, add, meant, o = {}) {
   const likesLib = () => !!(SC.can && SC.can.likes);
   const body = { url, ...meant };
   if (o.playing) body.playing = o.playing;
-  if (undo) { body.like = false; if (typeof undo.at === 'number') body.at = undo.at; }
+  if (undo) { body.like = false; if (typeof undo.at === 'number') body.at = undo.at; if (typeof undo.back === 'number') body.undo = undo.back; }
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), body);
@@ -557,7 +558,7 @@ async function dcSet(url, add, meant, o = {}) {
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else {
       const id = ++DC.undoSeq;
-      DC.undo = { id, url, meant: meant || dcTarget(), at: r.at, who: scWho(), title: r.title, until: Date.now() + DC_UNDO_MS };
+      DC.undo = { id, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title, until: Date.now() + DC_UNDO_MS };
       // the button undoes this removal only, never a later one; on Discover the native view would cover the toast and
       // its button: the bar's line says it, Undo included
       const text = dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'), act = { label: t('common.undo'), onclick: () => dcUndoRemove(id), undoId: id };
