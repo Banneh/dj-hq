@@ -10,7 +10,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | --- | --- | --- |
 | `djhq.db` | store.ts | SQLite, exclusive lock (`db_in_use` when a second process opens it). Tables `meta`, `kv`, `prefs`, `libraries`, `tracks`, plus one table per map in `MAPS` (`MAPS` in `src/store.ts`: assigned, by_hand, overrides, edits, found, na, acquired, dur_cache, zip_cache); other `STATE` keys whole in `kv`. Schema v1 (`SCHEMA_VERSION`). |
 | `backups/` | store.ts, sync.ts | pre-upgrade snapshots, `<time>-before-sync.djhq.db` |
-| `originals/<lib>/` (+ `replaced/`) | core.ts | untouched originals of converted files; replaced MP3s, deleted files, undone AIFFs. A library also reads the folders of its `former_ids` (libraries joined into it) |
+| `originals/<lib>/` (+ `replaced/`) | core.ts | untouched originals of converted files; replaced MP3s, deleted files, undone AIFFs. A library also reads the folders of its `former_ids` (libraries joined into it). Removing a playlist leaves the folder; the same playlist added again has its id back (`AppState.removed_libs`) |
 | `fingerprints.json` | core.ts | duplicate-detection fingerprints (`fpLoad`/`fpSaveSoon`) |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |

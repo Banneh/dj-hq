@@ -164,6 +164,32 @@ export function nextLibId(libs: Library[], retired: string[] = []): string {
   const n = [...retired, ...libs.flatMap((l) => [l.id, ...(l.former_ids || [])])].filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
   return "lib" + (1 + Math.max(0, ...n));
 }
+/** a playlist is being removed: the ids its backups are under are remembered for its link
+ *  (AppState.removed_libs), and no other removed playlist claims them any more */
+export function rememberRemoved(st: AppState, lib: Library): void {
+  const key = libraryKey(lib);
+  if (!key) return;   // it can't be recognised when it is added again
+  const ids = [lib.id, ...(lib.former_ids || [])];
+  const out: NonNullable<AppState["removed_libs"]> = {};   // a new object: the one before may be the live state's (sync.stateCopy)
+  for (const [k, e] of Object.entries(st.removed_libs || {})) {
+    const left = e.ids.filter((id) => !ids.includes(id));
+    if (k !== key && left.length) out[k] = { ...e, ids: left };
+  }
+  const kept = ids.filter((id) => !!DATA_DIR && fs.existsSync(path.join(DATA_DIR, "originals", id)));
+  if (kept.length) out[key] = { ids: kept, ...(lib.aiff_from ? { aiff_from: lib.aiff_from } : {}) };
+  if (Object.keys(out).length) st.removed_libs = out; else delete st.removed_libs;
+}
+/** the ids of a playlist that is being added (`key`: its libraryKey): the ones it had when it was
+ *  removed, with the backups under them, where no other library has them; else a new id */
+export function newLibIds(st: AppState, key: string | null): Pick<Library, "id" | "former_ids" | "aiff_from"> {
+  const removed = st.removed_libs || {}, retired = st.retired_ids || [];
+  const had = key && Object.prototype.hasOwnProperty.call(removed, key) ? removed[key] : null;
+  const taken = new Set(st.libraries.flatMap((l) => [l.id, ...(l.former_ids || [])]));
+  const free = (had?.ids || []).filter((id) => !taken.has(id));
+  const id = free.find((x) => !retired.includes(x)) ?? nextLibId(st.libraries, [...retired, ...Object.values(removed).flatMap((e) => e.ids)]);
+  const former = free.filter((x) => x !== id);
+  return { id, ...(former.length ? { former_ids: former } : {}), ...(free.length && had?.aiff_from ? { aiff_from: { ...had.aiff_from } } : {}) };
+}
 
 // dur_cache entry: [size, mtime, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, ver]]
 // info: a WAV's LIST/INFO [artist, title], null without one (and for other formats);
@@ -180,6 +206,10 @@ export interface AppState {
   /** ids of libraries that were joined into another (Library.former_ids), kept when that one is
    *  removed too: their backups are still in originals/<id>/, so no new library takes such an id */
   retired_ids?: string[];
+  /** removed playlists whose backups are still under originals/<id>/: the link key (libraryKey) -> those
+   *  ids (and Library.aiff_from), so the same playlist added again finds its originals and no other
+   *  one gets them (rememberRemoved, newLibIds). Assigned whole, never changed in place */
+  removed_libs?: Record<string, { ids: string[]; aiff_from?: Record<string, string> }>;
   /** the music collection (see Collection); absent only in a pre-collection state, filled by migration */
   collection?: Collection;
   dur_cache: Record<string, any[]>;
@@ -504,6 +534,7 @@ export function replaceState(next: AppState): () => void {
   const prev = STATE;
   ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
   if (prev.retired_ids) next.retired_ids = [...new Set([...(next.retired_ids || []), ...prev.retired_ids])];
+  if (!next.removed_libs && prev.removed_libs) next.removed_libs = prev.removed_libs;
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -4957,7 +4988,7 @@ export async function libraryOp(data: any): Promise<any> {
       return view;
     }
     if (!lib) {
-      lib = { id: nextLibId(libs, STATE.retired_ids), uid: newUid(), dir: "", url, playlist: null };
+      lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null };
       libs.push(lib);
     } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
     STATE.active = lib.id;
@@ -5008,6 +5039,8 @@ export async function libraryOp(data: any): Promise<any> {
     if (libs.some((l) => l.id === data.id)) STATE.active = data.id;
   } else if (op === "remove") {
     if (libs.length <= 1) throw appError("last_library", "the last playlist can't be removed");
+    const gone = libs.find((l) => l.id === data.id);
+    if (gone) rememberRemoved(STATE, gone);
     STATE.libraries = libs.filter((l) => l.id !== data.id);
     if (STATE.active === data.id) STATE.active = STATE.libraries[0].id;
   } else if (op === "files_ready") {

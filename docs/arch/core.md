@@ -13,7 +13,11 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one; `AppState.retired_ids`
-keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again;
+`AppState.removed_libs`: link key of a removed playlist to its ids that have backups under `originals/`
+(and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`); a
+playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do;
+a whole new state without it keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;

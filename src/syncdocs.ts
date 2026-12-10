@@ -1076,7 +1076,8 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
             if (!lib) {
               const d = env.playlistData?.(uid);
               if (!d) { no(c); continue; }
-              const nl = libraryFrom(core.nextLibId(st.libraries, st.retired_ids), uid, d, env);
+              const nl = libraryFrom("", uid, d, env);
+              Object.assign(nl, core.newLibIds(st, core.libraryKey(nl)));
               st.libraries.push(nl);
               if (!st.active) st.active = nl.id;
               res.libraries.added.push(nl.id);
@@ -1085,6 +1086,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           } else {
             if (lib) {
               if (st.libraries.length <= 1) { no(c); continue; }   // the last playlist stays (as libraryOp)
+              core.rememberRemoved(st, lib);
               st.libraries = st.libraries.filter((l) => l !== lib);
               if (st.active === lib.id) st.active = st.libraries[0]?.id ?? null;
               res.libraries.removed.push(lib.id);

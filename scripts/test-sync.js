@@ -1215,6 +1215,88 @@ test("a joined playlist that is removed: its former ids stay taken; any other re
   core.shutdown();
 });
 
+/** core on a fresh data folder with one music folder: `backup(id, name)` keeps an original of a file of
+ *  the collection under originals/<id>/; `add(url)` adds a playlist that can't be read (offline) */
+async function withOriginals(name) {
+  core.shutdown();
+  const data = tmpDir(name + "-data"), music = tmpDir(name + "-music");
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  const root = "@" + core.STATE.collection.roots[0].id;
+  return {
+    backup: (id, file) => {
+      const f = path.join(data, "originals", id, root, file);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, Buffer.alloc(3000, 1));
+      fs.writeFileSync(path.join(music, file), Buffer.alloc(10, 2));
+    },
+    size: (file) => fs.statSync(path.join(music, file)).size,
+    restored: async () => (await core.restoreAll()).restore_report.done,
+    add: async (url) => {
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      return core.STATE.libraries[core.STATE.libraries.length - 1];
+    },
+  };
+}
+const TWO = "https://soundcloud.com/dj/sets/two";
+
+test("a removed playlist added again after others were joined: it has its id and its originals back, another playlist gets neither", async () => {
+  const w = await withOriginals("again");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", L2, TWO, pl("two", [3])), ownLib("lib3", HIGH, ONE, pl("one", [1]))];
+    core.STATE.active = "lib1";
+    S.joinSame(core.STATE, { base: null, remote: null, env: {} });
+    core.saveState();
+    w.backup("lib2", "a.mp3");
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    assert.strictEqual((await w.add("https://soundcloud.com/dj/sets/new")).id, "lib4");
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [0, 10], "they aren't the other playlist's");
+    const back = await w.add(TWO);
+    assert.deepStrictEqual([back.id, back.former_ids], ["lib2", undefined]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+  } finally { core.shutdown(); }
+});
+
+test("a joined playlist removed and added again: the originals under an id it took in are its own again, under a new id", async () => {
+  const w = await withOriginals("again-joined");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", L2, TWO, pl("two", [3]), { former_ids: ["lib9"], aiff_from: { "@r1/x.wav": "@r1/x.aiff" } })];
+    core.STATE.retired_ids = ["lib9"];
+    core.STATE.active = "lib1";
+    core.saveState();
+    w.backup("lib9", "a.mp3");
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    const back = await w.add(TWO + "?si=x");
+    assert.notStrictEqual(back.id, "lib9");
+    assert.deepStrictEqual([back.former_ids, back.aiff_from], [["lib9"], { "@r1/x.wav": "@r1/x.aiff" }]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+    // a state that comes in whole (an import, a sync) keeps what is remembered
+    const known = clone(core.STATE.removed_libs), next = clone(core.STATE);
+    delete next.removed_libs;
+    core.replaceState(next);
+    assert.deepStrictEqual([known, core.STATE.removed_libs], [{ "dj/sets/two": { ids: ["lib9"], aiff_from: { "@r1/x.wav": "@r1/x.aiff" } } }, known]);
+  } finally { core.shutdown(); }
+});
+
+test("a playlist another computer removed and added again under another uid: its library has its id and its originals back", async () => {
+  const w = await withOriginals("again-synced");
+  try {
+    const st = core.STATE;
+    st.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", L2, TWO, pl("two", [3])), ownLib("lib3", L1, "https://soundcloud.com/dj/sets/three", pl("three", [4]))];
+    st.active = "lib1";
+    w.backup("lib2", "a.mp3");
+    const env = { roots: [], aliases: new S.Aliases(), resolved: new Map(), playlistData: (u) => u === HIGH ? { url: TWO } : null };
+    const index = (uid, has) => S.applyDoc(DOC.collection, st, {}, [{ key: JSON.stringify(["playlists", uid]), path: ["playlists", uid], has, ...(has ? { value: { pos: 9 } } : {}) }], env);
+    assert.deepStrictEqual(index(L2, false).libraries, { added: [], removed: ["lib2"] });
+    assert.deepStrictEqual(index(HIGH, true).libraries, { added: ["lib2"], removed: [] });
+    assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid]), [["lib1", LOW], ["lib3", L1], ["lib2", HIGH]]);
+    st.active = "lib2";   // Restore is the open playlist's
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+  } finally { core.shutdown(); }
+});
+
 test("the original of a joined library stays the backup: a later conversion doesn't hide it", async () => {
   core.shutdown();
   const data = tmpDir("kept-data"), music = tmpDir("kept-music");
