@@ -235,6 +235,8 @@ function scBarRender() {
 const scRowArts = () => [...document.querySelectorAll('#page-body .art[data-url]')].filter(a => a.dataset.url && a.offsetParent !== null);
 /** the SoundCloud track the bar has now: the one starting, else the one playing or paused there */
 const scBarUrl = () => DC.loading ? DC.loading.url : SC.now && !DC.dismissed ? SC.now.url : '';
+/** the bottom bar is really on screen: Track analysis hides it (keys.css), and a key that changes the playlist must not act there unseen */
+const scBarSeen = () => { const el = document.querySelector('#player'); return !!el && el.getClientRects().length > 0; };
 function scMarkRows() {
   const cur = APP.sc && !(typeof PLAYER !== 'undefined' && PLAYER.path) ? scBarUrl() : '';
   document.querySelectorAll('.art[data-url]').forEach(a => {
@@ -318,17 +320,20 @@ const dcOnPage = () => PAGE === 'discover' && DC.active && (!DC.covered || !!(ME
 function dcKey(combo, repeat = false) {
   if (!dcOnPage() && !DC.barOn) return false;
   const act = dcKeyAction(combo); if (!act) return false;
-  if (act === 'remove' && repeat) return true;   // a held key is one press: one removal, and the key is still ours
+  if (act === 'remove' && !dcOnPage() && !scBarSeen()) return false;   // the bar is hidden (Track analysis): the key is not ours there
+  // a held key is one press, and the key is still ours: releasing Shift while A is held must not run Add
+  if (repeat && /^(add|remove|like)$/.test(act)) return true;
   const n = SC.now, tr = n && n.track;
   const likes = !!(SC.can && SC.can.likes);
+  const say = act === 'remove' ? toast : dcToast;   // Remove is said on any page (toast hands it to the Discover bar there)
   const needTrack = () => {
     // a clicked cover is still starting: the bar shows that track (and no buttons), so the key must not act on the one still
     // playing; said on any page (toast hands it to the Discover bar there)
     if (DC.loading && !(n && dcSameUrl(n.url, DC.loading.url))) return toast(t('discover.toast.lookingUp'), true), false;
-    if (!n) return dcToast(t('discover.toast.nothingPlaying'), true), false;
-    if (!SC.signed_in) return dcToast(t(act === 'add' ? 'discover.toast.signInToAdd'
+    if (!n) return say(t('discover.toast.nothingPlaying'), true), false;
+    if (!SC.signed_in) return say(t(act === 'add' ? 'discover.toast.signInToAdd'
       : act === 'remove' ? 'discover.toast.signInToRemove' : 'discover.toast.signInToLike'), true), false;
-    if (!tr) return dcToast(t('discover.toast.lookingUp'), true), false;
+    if (!tr) return say(t('discover.toast.lookingUp'), true), false;
     return true;
   };
   switch (act) {
@@ -345,9 +350,9 @@ function dcKey(combo, repeat = false) {
       break;
     case 'remove':
       if (!needTrack()) break;
-      if (SC.can && !SC.can.ok) { dcToast(scCanWhy() || t('discover.toast.cantRemove'), true); break; }
-      if (!n.in_playlist) { dcToast(t(likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); break; }
-      dcSet(n.url, false);
+      if (SC.can && !SC.can.ok) { toast(scCanWhy() || t('discover.toast.cantRemove'), true); break; }
+      if (!n.in_playlist) { toast(t(likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); break; }
+      dcRemoveLive(n.url);
       break;
     case 'like':
       if (!needTrack()) break;
@@ -379,12 +384,8 @@ document.addEventListener('keydown', e => {
   if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbKey(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
   const act = dcKeyAction(combo);
   if (!act) return;
-  if (act === 'remove' && PAGE === 'keys') {
-    // Track analysis' keys don't clash with Discover's in the editor: where one of them acts on Shift+A, it wins
-    const kaPiano = !!kpKeyAct(e);   // keys.js: the piano's own test, with its tab, last note and focus
-    const kaCue = !!kcKeyAct(e);   // cues.js: the cue keys' own test, with the selected track and the piano first on the Key tab
-    if (kaPiano || kaCue) return;
-  }
+  // the bar is hidden (Track analysis): Remove leaves the key to that page, unstopped
+  if (act === 'remove' && !dcOnPage() && !scBarSeen()) return;
   // a file in the bar at the bottom keeps the keys the two players share (Space, ← →) while SoundCloud is not the one playing (player.js)
   if (/^(toggle|back|fwd)$/.test(act) && combo === kbKey('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
@@ -489,6 +490,7 @@ function scTake(s, seq) {
 /** add (true) or remove (false) a track by URL from the Discover bar */
 async function dcSet(url, add) {
   if (DC.busy) return;
+  const say = add ? dcToast : toast;   // a removal is said on any page (toast hands it to the Discover bar there)
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), { url });
@@ -496,17 +498,31 @@ async function dcSet(url, add) {
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
     if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;   // the Your Likes page reloads when shown
-    renderSidebar();   // counts changed; the page itself stays put so the player keeps playing
+    // counts changed: Discover keeps its page so the view keeps playing; after a removal other pages redraw from the returned view
+    if (!add && PAGE !== 'discover') { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); } else renderSidebar();
     if (add && r.like_error) dcToast(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
     else if (add && r.liked) dcToast(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
-    else dcToast(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
+    else say(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {
     DC.busy = false;
-    dcToast(t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
+    say(t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
     dcPoll();   // a bot check behind it shows at once
   }
   dcRenderBar();
+}
+/** the remove key: SoundCloud's player is asked which track it has now; only when that is still the one the bar
+ *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press */
+async function dcRemoveLive(url) {
+  if (DC.busy || DC.removeCheck) return;
+  DC.removeCheck = true;
+  let s = null;
+  try { s = await scPost('status'); } catch {}
+  DC.removeCheck = false;
+  const live = scStatusOk(s) && s.now && s.now.url;
+  if (live && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url)) return dcSet(url, false);
+  toast(t('discover.toast.removeRecheck'), true);
+  dcPoll();
 }
 /** like (true) or unlike (false) the track in the Discover bar */
 async function dcLike(url, on) {

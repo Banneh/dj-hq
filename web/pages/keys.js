@@ -1025,26 +1025,18 @@ function kpTyping() {
    Tab sustain, Q drone, [ ] prima, Enter: the last note is the prima, M marks it, 1 / 2 dur / moll.
    Space and ← → stay the player's (player.js). A held note is known by its physical key (e.code). */
 const KP_DOWN = new Map();
-/** what the piano does with a key now: 'note', a piano.* action, or '' when it does nothing with it
- *  (the listener below; Discover's Remove gives way on this page only to a key the piano really acts on) */
-function kpKeyAct(e) {
-  if (PAGE !== 'keys' || !KP.el || KP.tab === 'cue') return '';
-  if (kbNote(e) >= 0) return 'note';
-  const id = kbFind(e, 'piano.'); if (!id) return '';
-  const el = document.activeElement, tg = (el && el.tagName) || '';
-  if (id === 'piano.sustain' && el && el.closest && el.closest('.kp-deck, .ka-list')) return '';   // there Tab goes on to the list and the editor
-  if (id === 'piano.rootLast' && (tg === 'BUTTON' || KP.last == null)) return '';   // Enter on a button presses the button
-  if (id === 'piano.mark' && KP.last == null) return '';
-  return id;
-}
 document.addEventListener('keydown', e => {
-  if (e.isComposing) return;
+  if (PAGE !== 'keys' || !KP.el || KP.tab === 'cue' || e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  const id = kpKeyAct(e);
-  if (id === 'note') { e.preventDefault(); if (KP_DOWN.has(e.code)) return; const m = 12 * (KP.oct + 1) + kbNote(e); KP_DOWN.set(e.code, m); kpDown(m); kpTyping(); return; }
+  const n = kbNote(e);
+  if (n >= 0) { e.preventDefault(); if (KP_DOWN.has(e.code)) return; const m = 12 * (KP.oct + 1) + n; KP_DOWN.set(e.code, m); kpDown(m); kpTyping(); return; }
+  const id = kbFind(e, 'piano.');
   if (!id || e.repeat) return;
+  if (id === 'piano.sustain' && el && el.closest && el.closest('.kp-deck, .ka-list')) return;   // there Tab goes on to the list and the editor
+  if (id === 'piano.rootLast' && (tg === 'BUTTON' || KP.last == null)) return;   // Enter on a button presses the button
+  if (id === 'piano.mark' && KP.last == null) return;
   e.preventDefault();
   switch (id) {
     case 'piano.octDown': kpOct(KP.oct - 1); kpTyping(); break;

@@ -22,6 +22,8 @@ function test(name, fn) {
   try { fn(); passed++; console.log("ok   " + name); }
   catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
 }
+/** a test that awaits: run in order after the synchronous ones */
+const LATER = []; function testAsync(name, fn) { LATER.push([name, fn]); }
 const OSES = ["darwin", "win32", "linux"];
 
 // ---------------- the page (web/shortcuts.js) in a sandbox per system ----------------
@@ -471,13 +473,14 @@ test("an upgrade keeps a saved Shift+A: Remove has no key there until that key i
 const KA_SOURCES = ["web/lang/en/discover.js", "web/pages/discover.js", "web/pages/keys.js", "web/pages/cues.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
 /** those pages with these saved keys, on this page and tab of Track analysis, SoundCloud's bar up and a track
  *  in the playlist playing; o: the selected file (ksel), a piano shown (el), a clicked cover still loading (loading: its URL),
- *  the piano's last note (last), the focus inside the piano's deck (inDeck). `said`: the app's toasts */
+ *  the piano's last note (last), the focus inside the piano's deck (inDeck), the bottom bar on screen (barSeen: hidden on
+ *  Track analysis), the real dcSet and dcRemoveLive (real). `said`: the app's toasts */
 const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
-  const { ksel = "a.wav", el = true, loading = null, last = null, inDeck = false } = o;
+  const { ksel = "a.wav", el = true, loading = null, last = null, inDeck = false, barSeen = where !== "keys", real = false } = o;
   const pg = page(p, keys), heard = [], done = [], said = [];
   Object.assign(pg.ctx, {
     PAGES: {}, done, said, window: { addEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} },
-    document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: () => null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
+    document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: (s) => s === "#player" ? { getClientRects: () => (barSeen ? [{}] : []) } : null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
   });
   for (const [f, src] of KA_SOURCES) vm.runInContext(src, pg.ctx, { filename: f });
   pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null;
@@ -485,13 +488,13 @@ const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
     DC.loading = ${loading ? `{ url: ${JSON.stringify(loading)}, at: Date.now() }` : "null"}; KP.last = ${JSON.stringify(last)};
     toast = (msg, isErr) => { const pg = PAGES[PAGE]; if (pg && pg.toast && pg.toast(msg, isErr)) return; said.push(msg); };   // app.js's, without the page
     SC = { signed_in: true, can: { ok: true }, now: { url: 'u', in_playlist: true, track: {} } };
-    dcSet = (url, add) => done.push(add ? 'add' : 'remove');
+    ${real ? "" : "dcSet = (url, add) => { done.push(add ? 'add' : 'remove'); SC.now.in_playlist = add; }; dcRemoveLive = (url) => dcSet(url, false);"}
     kcTap = () => done.push('tap'); kcDelHot = () => done.push('delHot'); kpOct = () => done.push('octave'); kpTyping = () => {};
     kpPaint = () => done.push('mark'); kpSetRoot = () => done.push('root'); kpSus = () => done.push('sustain'); 0`);
   return { pg, heard, done, said };
 };
 
-test("on Track analysis its own Shift+A wins over Remove: one press, one action, no removal", () => {
+test("on Track analysis Shift+A never removes (the bar is hidden there); its own Shift+A still acts", () => {
   /** what one Shift+A does there (o as kaSetup's, plus repeat: a held key's repeat) */
   const press = (p, keys, where, tab = "cue", o = {}) => {
     const { heard, done, said } = kaSetup(p, keys, where, tab, o);
@@ -509,14 +512,15 @@ test("on Track analysis its own Shift+A wins over Remove: one press, one action,
     assert.deepStrictEqual(press(p, tap, "keys", "key"), ["tap"], p);
     assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "key"), ["octave"], p);
     assert.deepStrictEqual(press(p, { $v: 2, "hot.0": "KeyA" }, "keys"), ["delHot"], p);   // Shift is the delete modifier
-    // Shift+A goes on removing everywhere else, and on Track analysis when none of its keys is Shift+A
+    // Shift+A goes on removing everywhere else; on Track analysis (the bar hidden) never, even when none of its keys is Shift+A
     assert.deepStrictEqual(press(p, tap, "discover"), ["remove"], p);
     assert.deepStrictEqual(press(p, tap, "playlist"), ["remove"], p);
-    assert.deepStrictEqual(press(p, undefined, "keys"), ["remove"], p);
-    // ... and where its Shift+A would do nothing: the piano on Grid & cues or not shown, a cue key with no track selected
-    assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "cue"), ["remove"], p);
-    assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "key", { el: false }), ["remove"], p);
-    assert.deepStrictEqual(press(p, { $v: 2, "cue.tap": "Shift+KeyA" }, "keys", "cue", { ksel: "" }), ["remove"], p);
+    assert.deepStrictEqual(press(p, undefined, "keys"), [], p);
+    assert.deepStrictEqual(press(p, undefined, "playlist", "cue", { barSeen: false }), [], p);
+    // ... nor where its Shift+A would do nothing: the piano on Grid & cues or not shown, a cue key with no track selected
+    assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "cue"), [], p);
+    assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "key", { el: false }), [], p);
+    assert.deepStrictEqual(press(p, { $v: 2, "cue.tap": "Shift+KeyA" }, "keys", "cue", { ksel: "" }), [], p);
     // a held key removes once; a clicked cover still loading (the bar shows it) keeps the playing track
     assert.deepStrictEqual(press(p, undefined, "discover", "cue", { repeat: true }), [], p);
     assert.deepStrictEqual(press(p, undefined, "discover", "cue", { loading: "v" }), [], p);
@@ -527,18 +531,18 @@ test("on Track analysis its own Shift+A wins over Remove: one press, one action,
       assert.deepStrictEqual(press(p, undefined, where, "cue", { loading: "v", said }), [], p + " " + where);
       assert.deepStrictEqual(said, ["Still looking this track up, try again in a moment"], p + " " + where);
     }
-    // a piano key that can't act now (no note played yet, or Tab in the deck) leaves Shift+A to Remove; once it can, it wins
+    // a piano key that can't act now (no note played yet, or Tab in the deck) does nothing, and Remove neither; once it can, it acts
     const mark = { $v: 2, "piano.mark": "Shift+KeyA" }, rootLast = { $v: 2, "piano.rootLast": "Shift+KeyA" }, sus = { $v: 2, "piano.sustain": "Shift+KeyA" };
-    assert.deepStrictEqual(press(p, mark, "keys", "key"), ["remove"], p);
+    assert.deepStrictEqual(press(p, mark, "keys", "key"), [], p);
     assert.deepStrictEqual(press(p, mark, "keys", "key", { last: 60 }), ["mark"], p);
-    assert.deepStrictEqual(press(p, rootLast, "keys", "key"), ["remove"], p);
+    assert.deepStrictEqual(press(p, rootLast, "keys", "key"), [], p);
     assert.deepStrictEqual(press(p, rootLast, "keys", "key", { last: 60 }), ["root"], p);
-    assert.deepStrictEqual(press(p, sus, "keys", "key", { inDeck: true }), ["remove"], p);
+    assert.deepStrictEqual(press(p, sus, "keys", "key", { inDeck: true }), [], p);
     assert.deepStrictEqual(press(p, sus, "keys", "key"), ["sustain"], p);
     // a piano key and a cue key on the same Shift+A: on the Key tab the piano comes first, so with no note to
-    // mark neither acts and Remove does; once a note is played the piano marks it, and on Grid & cues the cue taps
+    // mark neither acts (nor Remove); once a note is played the piano marks it, and on Grid & cues the cue taps
     const both = { $v: 2, "piano.mark": "Shift+KeyA", "cue.tap": "Shift+KeyA" };
-    assert.deepStrictEqual(press(p, both, "keys", "key"), ["remove"], p);
+    assert.deepStrictEqual(press(p, both, "keys", "key"), [], p);
     assert.deepStrictEqual(press(p, both, "keys", "key", { last: 60 }), ["mark"], p);
     assert.deepStrictEqual(press(p, both, "keys", "cue"), ["tap"], p);
   }
@@ -582,5 +586,75 @@ test("a held Remove forwarded from the SoundCloud page is one press", () => {
   }
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+/** a keydown through the document's listeners, as the browser sends it: the capture ones, then the others unless stopped */
+const fireKey = (heard, combo, repeat = false) => {
+  let stopped = false;
+  const e = Object.assign(key(combo), { repeat, preventDefault: () => {}, stopPropagation: () => { stopped = true; } });
+  for (const l of heard.filter((l) => l.capture)) l.fn(e);
+  if (!stopped) for (const l of heard.filter((l) => !l.capture)) l.fn(e);
+};
+
+test("a held key adds, removes or likes once, even when Shift is let go", () => {
+  for (const p of OSES) {
+    const { heard, done } = kaSetup(p, undefined, "playlist");
+    fireKey(heard, "Shift+KeyA", false);
+    fireKey(heard, "KeyA", true);
+    fireKey(heard, "KeyL", true);
+    assert.deepStrictEqual([...done], ["remove"], p);
+    fireKey(heard, "KeyA", false);
+    assert.deepStrictEqual([...done], ["remove", "add"], p);
+  }
+});
+
+test("Remove says why it can't act on a bottom-bar page", () => {
+  for (const p of OSES) {
+    const a = kaSetup(p, undefined, "playlist");
+    a.pg.run("SC.now.in_playlist = false; 0");
+    fireKey(a.heard, "Shift+KeyA");
+    assert.deepStrictEqual([...a.said], ["Not in the playlist"], p);
+    assert.deepStrictEqual([...a.done], [], p);
+    const b = kaSetup(p, undefined, "playlist");
+    b.pg.run("SC.signed_in = false; 0");
+    fireKey(b.heard, "Shift+KeyA");
+    assert.deepStrictEqual([...b.said], ["Sign in on SoundCloud below to remove tracks"], p);
+    assert.deepStrictEqual([...b.done], [], p);
+  }
+});
+
+testAsync("Remove acts only on the track SoundCloud's player has, and the list follows", async () => {
+  /** one Shift+A on this page, SoundCloud's player having LIVE, the removal answering (ok) or failing */
+  const run = async (p, where, live, ok) => {
+    const { pg, done, said } = kaSetup(p, undefined, where, "cue", { real: true });
+    pg.run(`var LIVE = ${JSON.stringify(live)}, OK = ${ok};
+      fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+        me: { id: 1 }, now: { url: LIVE } } : {}) });
+      api = (u) => (done.push('api ' + u), OK ? Promise.resolve({ sc_result: { title: 'T' } }) : Promise.reject(new Error('offline')));
+      errText = (e) => e.message; render = () => done.push('render'); renderSidebar = () => {}; dcRenderBar = () => {};
+      dcPoll = () => done.push('poll'); loadLikes = () => done.push('likes');
+      dcKey('Shift+KeyA', false); 0`);
+    await new Promise((r) => setTimeout(r, 10));
+    return { done: [...done], said: [...said] };
+  };
+  for (const p of OSES) {
+    let r = await run(p, "playlist", "u", true);
+    assert.deepStrictEqual(r.done, ["api /api/sc/remove", "render"], p);
+    assert.deepStrictEqual(r.said, ["Removed “T”"], p);
+    r = await run(p, "playlist", "v", true);
+    assert.deepStrictEqual(r.done, ["poll"], p);
+    assert.deepStrictEqual(r.said, ["Couldn’t confirm which track is playing. Check the bar and press the key again"], p);
+    r = await run(p, "playlist", "u", false);
+    assert.deepStrictEqual(r.said, ["Couldn’t remove it: offline"], p);
+    assert.ok(r.done.includes("poll") && !r.done.includes("render"), p + " " + r.done);
+    r = await run(p, "likes", "u", true);
+    assert.deepStrictEqual(r.done, ["api /api/sc/remove", "render", "likes"], p);
+  }
+});
+
+(async () => {
+  for (const [name, fn] of LATER) {
+    try { await fn(); passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

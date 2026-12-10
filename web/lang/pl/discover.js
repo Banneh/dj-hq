@@ -92,6 +92,7 @@ I18N.add('pl', 'discover', {
     removedTrack: 'Usunięto utwór',
     addFailed: 'Nie udało się go dodać: {msg}',
     removeFailed: 'Nie udało się go usunąć: {msg}',
+    removeRecheck: 'Nie udało się potwierdzić, który utwór gra. Sprawdź pasek i naciśnij klawisz jeszcze raz',
     liked: 'Polubiono „{title}”',
     likedTrack: 'Polubiono utwór',
     unliked: 'Cofnięto polubienie „{title}”',

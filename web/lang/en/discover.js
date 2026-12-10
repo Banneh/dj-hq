@@ -94,6 +94,7 @@ I18N.add('en', 'discover', {
     removedTrack: 'Removed the track',
     addFailed: 'Couldn’t add it: {msg}',
     removeFailed: 'Couldn’t remove it: {msg}',
+    removeRecheck: 'Couldn’t confirm which track is playing. Check the bar and press the key again',
     liked: 'Liked “{title}”',
     likedTrack: 'Liked the track',
     unliked: 'Unliked “{title}”',
