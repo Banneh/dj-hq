@@ -184,9 +184,21 @@ function scEnsure(): WebContentsView {
   wc.on("did-navigate", scCardWatch);
   wc.on("did-navigate-in-page", scCardWatch);
   wc.on("did-frame-navigate", scCardWatch);
+  // a forwarded key counts only right after its native keydown in this view: native input is the
+  // only thing a page script cannot fake; the page's console line only says the focus was not in a
+  // text field. The held-key flag comes from the native input too
+  let keyIn: { combo: string; repeat: boolean; at: number } | null = null;
+  wc.on("before-input-event", (_e, i) => {
+    if (i.type !== "keyDown") return;
+    const combo = (i.control ? "Ctrl+" : "") + (i.alt ? "Alt+" : "") + (i.shift ? "Shift+" : "") + (i.meta ? "Meta+" : "") + i.code;
+    keyIn = i.code && scKeys.includes(combo) ? { combo, repeat: !!i.isAutoRepeat, at: Date.now() } : null;
+  });
   wc.on("console-message", (e) => {
-    const m = /^djhq:key:(repeat:)?(.+)$/.exec(e.message || "");   // a held key comes marked: Remove acts once per press
-    if (m && win) win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(m[2])}, ${m[1] ? "true" : "false"})`, true).catch(() => {});
+    const m = /^djhq:key:(.+)$/.exec(e.message || ""), k = keyIn, f = e.frame;
+    if (!m || !win || !k || k.combo !== m[1] || Date.now() - k.at > 1000) return;
+    if (!f || f.parent || !/^https:\/\/([a-z0-9-]+\.)*soundcloud\.com\//i.test(f.url)) return;
+    keyIn = null;   // one native press, at most one key
+    win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(k.combo)}, ${k.repeat})`, true).catch(() => {});
   });
   scView = v;
   return v;
@@ -429,7 +441,7 @@ const SC_KEYS_JS = () => `(() => {
     const el = document.activeElement, tag = el ? el.tagName : '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
     e.preventDefault(); e.stopPropagation();
-    console.log('djhq:key:' + (e.repeat ? 'repeat:' : '') + combo);
+    console.log('djhq:key:' + combo);
   }, true);
 })()`;
 /** the player bar at the bottom of soundcloud.com, driven from outside: play/pause, the

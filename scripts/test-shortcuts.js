@@ -569,8 +569,10 @@ test("a file played from disk takes the bar, and Shift+A no longer removes the S
 
 test("a held Remove forwarded from the SoundCloud page is one press", () => {
   const main = fs.readFileSync(path.join(ROOT, "src/main.ts"), "utf8");
-  assert.ok(main.includes("'djhq:key:' + (e.repeat ? 'repeat:' : '') + combo"), "the SoundCloud page marks a repeat");
-  assert.ok(main.includes("/^djhq:key:(repeat:)?(.+)$/"), "the app reads the marker");
+  assert.ok(main.includes('wc.on("before-input-event"'), "the app watches the view's native key presses");
+  assert.ok(main.includes("isAutoRepeat"), "a held key is marked by the native input");
+  assert.ok(main.includes("console.log('djhq:key:' + combo);"), "the SoundCloud page reports only the combo");
+  assert.ok(!main.includes("'repeat:'"), "the page no longer marks a repeat itself");
   for (const p of OSES) {
     const { pg, done } = kaSetup(p, undefined, "discover");
     pg.run("dcKey('Shift+KeyA', true)");
