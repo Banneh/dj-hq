@@ -6,6 +6,10 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_10_1': {
+      i1: '<b>„Czy to inny komputer?”</b> nie pojawia się już tylko dlatego, że komputer dostał nową nazwę w sieci, na przykład od routera. DJ HQ rozpoznaje teraz komputery po sprzęcie i pyta tylko przy włączonej synchronizacji.',
+      i2: '<b>Nazwy obu komputerów</b>: gdy DJ HQ jednak pyta, mówi, na którym komputerze jego dane były ostatnio używane i na którym działa teraz.',
+    },
     '3_10_0': {
       i1: '<b>Usuwanie klawiszem</b>: na stronie Discover i na każdej innej stronie, gdy na dole widać pasek SoundCloud, Shift+A usuwa grający utwór z playlisty (z polubień, gdy playlista je śledzi). Klawisz zmienisz w Ustawieniach, w skrótach klawiszowych. Jeśli Shift+A jest już twoim klawiszem do czegoś innego, tak zostaje, a usuwanie nie ma klawisza, dopóki go nie wybierzesz.',
       i2: '<b>Cofanie usunięcia</b>: przez siedem sekund po usunięciu utworu, klawiszem albo z menu ⋯, przywraca go <b>Cofnij</b>, a także Cmd+Z (Ctrl+Z na Windows i Linuksie). Na playliście wraca na to samo miejsce.',

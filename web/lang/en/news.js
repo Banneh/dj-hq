@@ -6,6 +6,10 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_10_1': {
+      i1: '<b>“Is this a different computer?”</b> no longer shows up just because your computer got a new network name, for example from your router. DJ HQ now tells computers apart by their hardware, and asks only while sync is on.',
+      i2: '<b>Both computers are named</b>: when DJ HQ does ask, it says which computer its data was last used on and which one this is.',
+    },
     '3_10_0': {
       i1: '<b>Remove with a key</b>: on Discover, and on any page while the SoundCloud bar at the bottom is up, Shift+A removes the playing track from the playlist (from your Likes when the playlist follows them). You can change the key under Keyboard shortcuts in Settings. If Shift+A is already your key for something else, it stays that way and removing has no key until you choose one.',
       i2: '<b>Undo a removal</b>: for seven seconds after you remove a track, with the key or from the ⋯ menu, <b>Undo</b> puts it back, and so does Cmd+Z (Ctrl+Z on Windows and Linux). In a playlist it returns to the same place.',
