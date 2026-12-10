@@ -2153,6 +2153,38 @@ test("private links another computer shares (the engine): a computer that joins 
   } finally { E.restore(); }
 });
 
+test("private links another computer shares (the engine): a computer that joins again without sharing, with the playlists it has already, leaves them in the folder", async () => {
+  const E = await lineageEngine("rejoin-unshared", {});
+  try {
+    const short = "https://on.soundcloud.com/TestShort", full = TWO + "/s-Secret1";
+    const data = (url, p) => ({ url, snapshot: { at: 900, playlist: { ...p, url } } });
+    const first = { [D.playlistDoc(L1)]: data(short, pl("one", [1, 2])), [D.playlistDoc(L2)]: data(full, pl("two", [3])),
+                    [DOC.tracks]: { t: { 1: { dl_dead: { urls: ["https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } } };
+    await folderOf(E.dir, U.newMachineUuid(), { [DOC.collection]: { roots: {}, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } } }, ...first }, true);
+    const join = async (bulk) => {
+      await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk });
+      await E.sync.now();
+      await E.sync.now();
+      for (const [doc, d] of Object.entries(first)) {
+        const env = (await D.readDoc(E.dir, doc)).env;
+        assert.deepStrictEqual([env.rev, env.data], [1, d], `${bulk}: ${doc}`);
+      }
+      return (await E.sync.status()).conflicts;
+    };
+    assert.strictEqual(await join("keep_local"), 0);
+    for (const bulk of ["keep_local", "ask"]) {
+      await E.sync.disable({ remove: "none" });
+      assert.strictEqual(await join(bulk), 0, bulk);
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [short, full]);
+    }
+    // another link here is a real difference: asked
+    await E.sync.disable({ remove: "none" });
+    core.STATE.libraries[0].url = "https://soundcloud.com/dj/sets/other";
+    core.saveState();
+    assert.strictEqual(await join("ask"), 1);
+  } finally { E.restore(); }
+});
+
 test("lineage (a): five offline rounds, then the other computer's version on the common one: a clean three-way merge; an earlier build's memory (whole bases) reads too", async () => {
   const E = await lineageEngine("offline5", { 1001: "have" });
   try {

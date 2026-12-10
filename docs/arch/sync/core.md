@@ -118,7 +118,7 @@ files), re-encoding after each apply:
    blocking (`core.listAudioKeysAsync`, kept `LIST_TTL_MS` and while no scan found the collection
    changed, `core.COLL_VERSION`): the merge runs in the request queue and never walks a folder
    tree itself (nor do the join's plan, probe and preview).
-4. `encodeAll(st, prefs, ctx, bases)` → this computer's data for every document, plus `origins`.
+4. `encodeAll(st, prefs, ctx, bases, there)` → this computer's data for every document, plus `origins`.
 5. `reconcileDoc({doc, st: <a copy of STATE>, prefs, base, local, remote, carry, resolutions, env})`
    → `publish` (data to write, or null), new `base`, new `carry`, `conflicts`, `apply`
    (`prefs` patch, libraries added/removed). The state copy goes in with `core.replaceState`
@@ -158,7 +158,9 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   what this computer writes, a short `on.soundcloud.com` link isn't written at all (a playlist's, and
   every one inside its snapshot or a found track: `cutSecrets`), and a secret
   another computer shared stays in the folder, from the round that brings the playlist in (its document
-  is the base then, `bases` in `phaseB`) on (`keepSecrets` on apply puts this computer's own
+  is the base then, `bases` in `phaseB`) on, and where a computer that joins again (no bases) has the
+  record with that very secret already (`encodeAll`, `there`; any other difference is merged two-way)
+  (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
   secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
@@ -400,7 +402,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
 | `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `withoutOwnSecrets(doc, data, own)`, `scrubSecrets`, `isPrivateLink` | private links (Merge rules) |
-| `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?)` | state → documents |
+| `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?, there?)` | state → documents |
 | `stickyPos(order, base)` | playlist positions that don't churn |
 | `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?, synced?})`, `syncedOf(machineData, doc)`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |

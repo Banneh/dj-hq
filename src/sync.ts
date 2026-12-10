@@ -1156,7 +1156,8 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     for (const u of [...(same?.adopted || []), ...added]) { const d = D.playlistDoc(u), data = playlistData(u); if (!m.has(d) && data) m.set(d, data); }
     return m;
   };
-  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, bases()));
+  const there = new Map<string, unknown>([...remotes].filter(([, r]) => r.kind === "ok").map(([d, r]) => [d, r.data]));
+  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, bases(), there));
   const env = (rm: Remote): S.ApplyEnv => ({ ...codecCtx(st), moved: movedKey, resolved, origins: encoded().origins, isDir, playlistData,
                                             keysLocal: keysLocal(prefs), keysOk: rm.keysOk });
   const patchPrefs = (p: Record<string, unknown> | null) => {

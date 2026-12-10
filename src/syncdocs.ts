@@ -518,8 +518,11 @@ const clone = <T>(v: T): T => v === undefined ? v : JSON.parse(JSON.stringify(v)
 
 /** Every document this computer writes (not machines/<id>: encodeMachine), from its state, its
  *  preferences and the bases (doc id -> the data last synced, for the values that stick: a
- *  folder's label, a file's hint, a playlist's place, a secret another computer shared). */
-export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: CodecCtx, bases: Map<string, unknown> = new Map()): Encoded {
+ *  folder's label, a file's hint, a playlist's place, a secret another computer shared). `there`: the
+ *  folder's documents (data), for those without a base (this computer joined again and has them
+ *  already): a shared secret it has just the same stays there too. */
+export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: CodecCtx, bases: Map<string, unknown> = new Map(),
+                          there: Map<string, unknown> = new Map()): Encoded {
   const origins = new Map<string, string>();
   let localOnly = 0;
   const fileKey = (p: unknown): string | null => {
@@ -671,6 +674,18 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
       if (canonical(b) !== cv && canonical(bare(clone(b))) === cv && !ctx.ownSecret?.(doc, k, b)) { lf.set(k, clone(b)); changed = true; }
     }
     if (changed) docs.set(doc, unflatten(lf));
+  }
+  // without a base the same holds only for a record this computer has with that very secret (what it
+  // would write if it shared them): any other difference is merged as one
+  const unmet = ctx.includePrivateLinks ? [] : [...there].filter(([doc, data]) => docs.has(doc) && !bases.has(doc) && hasSecret(data));
+  if (unmet.length) {
+    const whole = encodeAll(st, prefs, { ...ctx, includePrivateLinks: true }, bases).docs;
+    for (const [doc, data] of unmet) {
+      const lf = flatDoc(doc, docs.get(doc)), wf = flatDoc(doc, whole.get(doc));
+      for (const [k, v] of flatDoc(doc, data))
+        if (hasSecret(v) && wf.has(k) && canonical(wf.get(k)) === canonical(v) && !ctx.ownSecret?.(doc, k, v)) lf.set(k, clone(v));
+      docs.set(doc, unflatten(lf));
+    }
   }
   return { docs, origins, local_only: localOnly };
 }
