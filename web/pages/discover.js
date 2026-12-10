@@ -148,9 +148,10 @@ function dcKeysPop(anchor, ev) {
   const k = 'discover.bar.keysList.', title = t('discover.bar.keysTitle');
   const rows = [[['dc.toggle'], t(k + 'toggle')], [['dc.back', 'dc.fwd'], t(k + 'seek')], [['dc.next', 'dc.prev'], t(k + 'step')],
     // a Likes link: Add is the like, so both keys add
-    ...(dcLikes() ? [[['dc.add', 'dc.like'], t('discover.bar.addLikes')]] : [[['dc.add'], t('discover.bar.addPlaylist')], [['dc.like'], t(k + 'like')]])];
+    ...(dcLikes() ? [[['dc.add', 'dc.like'], t('discover.bar.addLikes')], [['dc.remove'], t('discover.bar.removeHintLikes')]]
+      : [[['dc.add'], t('discover.bar.addPlaylist')], [['dc.remove'], t('discover.bar.removeHintPlaylist')], [['dc.like'], t(k + 'like')]])];
   dcPopSetup(showPopover(anchor, `<div class="pop-title">${esc(title)}</div><dl class="dc-keys dc-keylist">${
-    rows.map(([ks, what]) => `<dt>${ks.map(kbKbd).join('')}</dt><dd>${esc(what)}</dd>`).join('')}</dl>
+    rows.filter(([ks]) => ks.some(kbGet)).map(([ks, what]) => `<dt>${ks.map(kbKbd).join('')}</dt><dd>${esc(what)}</dd>`).join('')}</dl>
     <button class="btn btn-sm btn-ghost dc-keys-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`, { align: 'right', cls: 'dc-keys-pop' }), ev, 'dialog', title);
 }
 /** what a menu or popover of the bar (m, null when the click closed it) gets on top of showMenu / showPopover:
@@ -320,7 +321,8 @@ function dcKey(combo) {
   const likes = !!(SC.can && SC.can.likes);
   const needTrack = () => {
     if (!n) return dcToast(t('discover.toast.nothingPlaying'), true), false;
-    if (!SC.signed_in) return dcToast(t(act === 'add' ? 'discover.toast.signInToAdd' : 'discover.toast.signInToLike'), true), false;
+    if (!SC.signed_in) return dcToast(t(act === 'add' ? 'discover.toast.signInToAdd'
+      : act === 'remove' ? 'discover.toast.signInToRemove' : 'discover.toast.signInToLike'), true), false;
     if (!tr) return dcToast(t('discover.toast.lookingUp'), true), false;
     return true;
   };
@@ -335,6 +337,12 @@ function dcKey(combo) {
       if (SC.can && !SC.can.ok) { dcToast(scCanWhy() || t('discover.toast.cantAdd'), true); break; }
       if (n.in_playlist) { dcToast(t(likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')); break; }
       dcSet(n.url, true);
+      break;
+    case 'remove':
+      if (!needTrack()) break;
+      if (SC.can && !SC.can.ok) { dcToast(scCanWhy() || t('discover.toast.cantRemove'), true); break; }
+      if (!n.in_playlist) { dcToast(t(likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); break; }
+      dcSet(n.url, false);
       break;
     case 'like':
       if (!needTrack()) break;
@@ -366,6 +374,8 @@ document.addEventListener('keydown', e => {
   if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbKey(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
   const act = dcKeyAction(combo);
   if (!act) return;
+  // Track analysis' keys don't clash with Discover's in the editor, so one may be Remove's too: there it wins
+  if (act === 'remove' && PAGE === 'keys' && (kbHot(e) || kbMem(e) || kbFind(e, 'cue.') || kbFind(e, 'piano.') || kbNote(e) >= 0)) return;
   // a file in the bar at the bottom keeps the keys the two players share (Space, ← →) while SoundCloud is not the one playing (player.js)
   if (/^(toggle|back|fwd)$/.test(act) && combo === kbKey('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
@@ -550,6 +560,8 @@ function scOpenArt(el) {
 /* ---------- the Guide: the two Discover pages, and what the artwork does here ----------
    Texts under discover.guide.<page>: title, lead, s<i>.h, s<i>.i<j>.name / .text (items), s<i>.t<j> (tips).
    They are looked up each time the guide reads them, so the guide follows a language change. */
+/** a tip's key: the one that names the remove key has a form without it, for a set where that action has none */
+const dcTipKey = key => key === 'discover.guide.discover.s2.t2' && !kbGet('dc.remove') ? key + 'NoRemove' : key;
 /** a guide entry: shape lists each section, as the icons of its items or the number of its tips */
 function dcGuide(page, ico, shape) {
   const k = 'discover.guide.' + page + '.';
@@ -562,7 +574,7 @@ function dcGuide(page, ico, shape) {
         const p = k + 's' + (i + 1) + '.';
         return Array.isArray(sec)
           ? { h: t(p + 'h'), items: sec.map((ic, j) => [ic, t(p + 'i' + (j + 1) + '.name'), th(p + 'i' + (j + 1) + '.text')]) }
-          : { h: t(p + 'h'), tips: Array.from({ length: sec }, (_, j) => th(p + 't' + (j + 1))) };
+          : { h: t(p + 'h'), tips: Array.from({ length: sec }, (_, j) => th(dcTipKey(p + 't' + (j + 1)))) };
       });
     },
   };

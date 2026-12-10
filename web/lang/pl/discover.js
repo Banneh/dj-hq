@@ -78,6 +78,10 @@ I18N.add('pl', 'discover', {
     cantAdd: 'Stąd nie można dodawać',
     alreadyLikes: 'Już jest w twoich polubieniach',
     alreadyPlaylist: 'Już jest na playliście',
+    signInToRemove: 'Zaloguj się na SoundCloud poniżej, aby usuwać utwory',
+    cantRemove: 'Stąd nie można usuwać',
+    notInPlaylist: 'Nie ma go na playliście',
+    notInLikes: 'Nie ma go w twoich polubieniach',
     added: 'Dodano „{title}”. Jest teraz na stronie Brakujące',
     addedTrack: 'Dodano utwór. Jest teraz na stronie Brakujące',
     addedLiked: 'Dodano i polubiono „{title}”. Jest teraz na stronie Brakujące',
@@ -125,7 +129,8 @@ I18N.add('pl', 'discover', {
       s2: {
         h: 'Klawisze',
         t1: '<kbd>{k_dc_toggle}</kbd> odtwarza i wstrzymuje, <kbd>{k_dc_back}</kbd> i <kbd>{k_dc_fwd}</kbd> przeskakują o 10 sekund do tyłu lub do przodu, <kbd>{k_dc_next}</kbd> i <kbd>{k_dc_prev}</kbd> przechodzą do następnego lub poprzedniego utworu w kolejce SoundCloud.',
-        t2: '<kbd>{k_dc_add}</kbd> dodaje grający utwór do playlisty (albo do twoich polubień, gdy playlista je śledzi), <kbd>{k_dc_like}</kbd> dodaje go do polubień albo cofa polubienie.',
+        t2: '<kbd>{k_dc_add}</kbd> dodaje grający utwór do playlisty (albo do twoich polubień, gdy playlista je śledzi), <kbd>{k_dc_remove}</kbd> go stamtąd usuwa, <kbd>{k_dc_like}</kbd> dodaje go do polubień albo cofa polubienie.',
+        t2NoRemove: '<kbd>{k_dc_add}</kbd> dodaje grający utwór do playlisty (albo do twoich polubień, gdy playlista je śledzi), <kbd>{k_dc_like}</kbd> dodaje go do polubień albo cofa polubienie.',
         t3: 'Działają niezależnie od tego, czy ostatnio kliknięto pasek, czy stronę SoundCloud, chyba że piszesz w polu tekstowym. Działają też na każdej innej stronie, gdy na dole widać pasek odtwarzania.',
       },
       s3: {

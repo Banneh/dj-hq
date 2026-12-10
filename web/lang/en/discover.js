@@ -80,6 +80,10 @@ I18N.add('en', 'discover', {
     cantAdd: 'Can’t add from here',
     alreadyLikes: 'Already in your Likes',
     alreadyPlaylist: 'Already in the playlist',
+    signInToRemove: 'Sign in on SoundCloud below to remove tracks',
+    cantRemove: 'Can’t remove from here',
+    notInPlaylist: 'Not in the playlist',
+    notInLikes: 'Not in your Likes',
     added: 'Added “{title}”. It’s in Missing now',
     addedTrack: 'Added the track. It’s in Missing now',
     addedLiked: 'Added “{title}” and liked it. It’s in Missing now',
@@ -127,7 +131,8 @@ I18N.add('en', 'discover', {
       s2: {
         h: 'Keys',
         t1: '<kbd>{k_dc_toggle}</kbd> plays and pauses, <kbd>{k_dc_back}</kbd> and <kbd>{k_dc_fwd}</kbd> jump 10 seconds back or forward, <kbd>{k_dc_next}</kbd> and <kbd>{k_dc_prev}</kbd> go to the next or previous track in SoundCloud’s queue.',
-        t2: '<kbd>{k_dc_add}</kbd> adds the playing track to the playlist (to your Likes when the playlist follows them), <kbd>{k_dc_like}</kbd> likes or unlikes it.',
+        t2: '<kbd>{k_dc_add}</kbd> adds the playing track to the playlist (to your Likes when the playlist follows them), <kbd>{k_dc_remove}</kbd> removes it again, <kbd>{k_dc_like}</kbd> likes or unlikes it.',
+        t2NoRemove: '<kbd>{k_dc_add}</kbd> adds the playing track to the playlist (to your Likes when the playlist follows them), <kbd>{k_dc_like}</kbd> likes or unlikes it.',
         t3: 'They work whether you last clicked the bar or the SoundCloud page, unless you are typing in a field. They also work on every other page while the bar at the bottom is up.',
       },
       s3: {

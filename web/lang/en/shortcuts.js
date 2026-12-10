@@ -68,7 +68,7 @@ I18N.add('en', 'shortcuts', {
     player: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward' },
     queue: { prev: 'Previous track in the queue', next: 'Next track in the queue', menu: 'Show the queue' },
     app: { search: 'Search', guide: 'Guide for this page' },
-    dc: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward', next: 'Next track', prev: 'Previous track', add: 'Add to the playlist', like: 'Like / unlike' },
+    dc: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward', next: 'Next track', prev: 'Previous track', add: 'Add to the playlist', remove: 'Remove from the playlist', like: 'Like / unlike' },
     piano: { octDown: 'Octave down', octUp: 'Octave up', sustain: 'Sustain', drone: 'Hold the home note', rootPrev: 'Previous home note', rootNext: 'Next home note',
       rootLast: 'The last note played becomes the home note', mark: 'Mark the last note played', dur: 'Hear it happy (major)', moll: 'Hear it sad (minor)' },
     hot: 'Hot cue {l}', hotDel: 'Delete hot cue {l}', memDel: 'Delete memory cue',

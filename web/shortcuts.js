@@ -28,7 +28,9 @@
    Track analysis' Key tab, 'cue' on Track analysis (both tabs; on the Key tab the piano's keys come
    first). Two keys clash when their places overlap, unless both have the same `share` (Space plays /
    pauses whichever player has the track). A clash is never kept: a key another action has swaps
-   with it, and what can't be swapped is refused. Elsewhere keys are read through kbIs(e, id),
+   with it, and what can't be swapped is refused. An action added after you could have taken its
+   default key is marked `late`: where a key you saved is that default, yours stays and the new action
+   has no key ('') until you choose one or free that key. Elsewhere keys are read through kbIs(e, id),
    kbFind(e, prefix), kbNote(e), kbHot(e), kbMem(e), kbText(id) and kbKbd(id); a dictionary text
    names one as {k_<group>_<name>}, e.g. {k_cue_loop} (i18n.js fills it in). */
 
@@ -47,6 +49,7 @@ const KB_DEF = [
   { g: 'dc', id: 'dc.next', k: 'KeyN', ctx: 'dc' },
   { g: 'dc', id: 'dc.prev', k: 'KeyP', ctx: 'dc' },
   { g: 'dc', id: 'dc.add', k: 'KeyA', ctx: 'dc' },
+  { g: 'dc', id: 'dc.remove', k: 'Shift+KeyA', ctx: 'dc', late: true },
   { g: 'dc', id: 'dc.like', k: 'KeyL', ctx: 'dc' },
   { g: 'piano', id: 'piano.octDown', k: 'KeyZ', ctx: 'piano' },
   { g: 'piano', id: 'piano.octUp', k: 'KeyX', ctx: 'piano' },
@@ -194,11 +197,16 @@ const KB = { map: null, layout: null };
 
 /** PREFS.keys as it was saved (a set of another kind counts as none) */
 const kbStored = () => { const k = typeof PREFS === 'object' && PREFS && PREFS.keys; return k && typeof k === 'object' && !Array.isArray(k) ? k : {}; };
-/** the key of an action: yours or the default, as stored ('Mod+KeyK') */
+/** a saved key of an action in a set, '' when it has none there */
+const kbOwn = (mine, id) => typeof mine[id] === 'string' ? mine[id] : '';
+/** whether a key saved in this set, in an overlapping place, is the default of d on this computer */
+const kbTaken = (d, mine) => KB_DEF.some(x => x !== d && !x.mod && kbOverlap(x.ctx, d.ctx) && kbPhys(kbOwn(mine, x.id)) === kbPhys(d.k));
+/** the key of an action: yours or the default, as stored ('Mod+KeyK'); '' for a `late` action whose
+ *  default is a key you saved for something else */
 function kbGet(id) {
   if (!KB.map) {
     const mine = kbStored();
-    KB.map = Object.fromEntries(KB_DEF.map(d => [d.id, typeof mine[d.id] === 'string' && mine[d.id] ? mine[d.id] : d.k]));
+    KB.map = Object.fromEntries(KB_DEF.map(d => [d.id, kbOwn(mine, d.id) || (d.late && kbTaken(d, mine) ? '' : d.k)]));
   }
   return KB.map[id] || '';
 }
@@ -361,6 +369,7 @@ function kbSave(map) {
   for (const k of Object.keys(was)) if (k !== KB_FORMAT_FIELD && k !== '__proto__' && !KB_BY_ID[k]) mine[k] = up(was[k]);
   for (const d of KB_DEF) if (KB.map[d.id] && KB.map[d.id] !== d.k) mine[d.id] = KB.map[d.id];
   setPref('keys', mine);
+  KB.map = null;   // read again from the set: a `late` action gets its default back once that key is free
   kbTell();
 }
 /** back to the defaults; whatever clashes with them then goes back too */
@@ -506,8 +515,8 @@ function kbLabel(id) {
 const kbIsChanged = id => kbGet(id) !== KB_BY_ID[id].k;
 function kbKeyBtn(id) {
   const on = KBE && KBE.wait === id;
-  return `<button class="kb-key${on ? ' wait' : ''}${kbIsChanged(id) ? ' changed' : ''}" data-id="${id}" aria-label="${esc(kbLabel(id) + ': ' + kbText(id))}" title="${esc(t('shortcuts.clickTip'))}">${
-    on ? `<span class="kb-press">${esc(t('shortcuts.press'))}</span>` : kbKbd(id)}</button>`;
+  return `<button class="kb-key${on ? ' wait' : ''}${kbIsChanged(id) ? ' changed' : ''}" data-id="${id}" aria-label="${esc([kbLabel(id), kbText(id)].filter(Boolean).join(': '))}" title="${esc(t('shortcuts.clickTip'))}">${
+    on ? `<span class="kb-press">${esc(t('shortcuts.press'))}</span>` : kbKbd(id) || '<kbd>&nbsp;</kbd>'}</button>`;   // no key: an empty cap to click
 }
 /** the mark of a key that may not work on some system (kbWarnings): its words in the tip, and in the foot when clicked */
 function kbWarnBtn(id, ix) {

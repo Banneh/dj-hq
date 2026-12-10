@@ -68,7 +68,7 @@ I18N.add('pl', 'shortcuts', {
     player: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód' },
     queue: { prev: 'Poprzedni utwór w kolejce', next: 'Następny utwór w kolejce', menu: 'Pokaż kolejkę' },
     app: { search: 'Szukaj', guide: 'Przewodnik po tej stronie' },
-    dc: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód', next: 'Następny utwór', prev: 'Poprzedni utwór', add: 'Dodaj do playlisty', like: 'Polub / cofnij polubienie' },
+    dc: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód', next: 'Następny utwór', prev: 'Poprzedni utwór', add: 'Dodaj do playlisty', remove: 'Usuń z playlisty', like: 'Polub / cofnij polubienie' },
     piano: { octDown: 'Oktawa niżej', octUp: 'Oktawa wyżej', sustain: 'Pedał', drone: 'Trzymaj nutę „domową”', rootPrev: 'Poprzednia nuta „domowa”', rootNext: 'Następna nuta „domowa”',
       rootLast: 'Ostatnio zagrana nuta staje się „domową”', mark: 'Oznacz ostatnio zagraną nutę', dur: 'Posłuchaj: wesoło (dur)', moll: 'Posłuchaj: smutno (moll)' },
     hot: 'Hot cue {l}', hotDel: 'Usuń hot cue {l}', memDel: 'Usuń memory cue',

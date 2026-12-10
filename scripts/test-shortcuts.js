@@ -408,5 +408,100 @@ test("starting the app rewrites the saved set once and keeps it (a temp database
   }
 });
 
+test("Discover's remove key: Shift+A by default, forwarded from the SoundCloud page, changeable", () => {
+  for (const p of OSES) {
+    const pg = page(p);
+    assert.strictEqual(pg.call("kbGet", "dc.remove"), "Shift+KeyA", p);
+    assert.strictEqual(ev(pg, "kbFind", "Shift+KeyA", "dc."), "dc.remove", p);
+    assert.strictEqual(ev(pg, "kbFind", "KeyA", "dc."), "dc.add", p);
+    assert.ok(pg.run("kbDiscoverCombos()").includes("Shift+KeyA"), p);
+    assert.strictEqual(pg.run("kbConflict((kbGet(''), KB.map))"), null, p);
+    const mine = page(p, { $v: 2, "dc.remove": "Mod+Backspace" });
+    assert.strictEqual(ev(mine, "kbFind", `${PRIM[p]}+Backspace`, "dc."), "dc.remove", p);
+    assert.strictEqual(page(p, undefined, "pl").call("kbLabel", "dc.remove"), "Usuń z playlisty", p);
+    assert.strictEqual(page(p, undefined, "en").call("kbLabel", "dc.remove"), "Remove from the playlist", p);
+  }
+  // the SoundCloud page forwards these before the first kbTell (no Discover default has Mod: one system stands for all)
+  const main = fs.readFileSync(path.join(ROOT, "src/main.ts"), "utf8");
+  const initial = JSON.parse(/let scKeys: string\[\] = (\[[^\]]*\]);/.exec(main)[1]);
+  assert.deepStrictEqual(initial, page("linux").run("kbDiscoverCombos()"));
+});
+
+test("an upgrade keeps a saved Shift+A: Remove has no key there until that key is free or one is chosen", () => {
+  const saved = { $v: 2, "dc.like": "Shift+KeyA" };
+  for (const p of OSES) {
+    const pg = page(p, saved);
+    assert.strictEqual(pg.call("kbGet", "dc.remove"), "", p);
+    assert.strictEqual(pg.call("kbText", "dc.remove"), "", p);
+    assert.ok(pg.call("kbKeyBtn", "dc.remove").includes("<kbd>&nbsp;</kbd></button>"), p);   // the editor still has a cap to click
+    assert.strictEqual(ev(pg, "kbFind", "Shift+KeyA", "dc."), "dc.like", p);
+    assert.strictEqual(pg.run("kbConflict((kbGet(''), KB.map))"), null, p);
+    assert.strictEqual(pg.run("kbDiscoverCombos()").filter((c) => c === "Shift+KeyA").length, 1, p);
+    assert.deepStrictEqual(pg.keys(), saved, p);   // reading the set writes nothing
+    // a set from before Mod, and a key that works everywhere, win the same way
+    assert.strictEqual(page(p, { "dc.like": "Shift+KeyA" }).call("kbGet", "dc.remove"), "", p);
+    const guide = page(p, { $v: 2, "app.guide": "Shift+KeyA" });
+    assert.strictEqual(guide.call("kbGet", "dc.remove"), "", p);
+    assert.strictEqual(ev(guide, "kbFind", "Shift+KeyA", "dc."), "", p);
+    // a key that works on Track analysis only takes nothing from Discover
+    assert.strictEqual(page(p, { $v: 2, "cue.tap": "Shift+KeyA" }).call("kbGet", "dc.remove"), "Shift+KeyA", p);
+    // the key freed: Remove has its default at once
+    const freed = page(p, saved);
+    assert.deepStrictEqual(freed.call("kbSet", "dc.like", "KeyL"), {}, p);
+    assert.strictEqual(freed.call("kbGet", "dc.remove"), "Shift+KeyA", p);
+    assert.deepStrictEqual(freed.keys(), { $v: 2 }, p);
+    // Remove's reset in the editor gives it Shift+A and sends Like back to its default
+    const reset = page(p, saved);
+    reset.call("kbReset", ["dc.remove"]);
+    assert.strictEqual(reset.call("kbGet", "dc.remove"), "Shift+KeyA", p);
+    assert.strictEqual(reset.call("kbGet", "dc.like"), "KeyL", p);
+    // another key chosen for Remove: both are saved
+    const chosen = page(p, saved);
+    assert.deepStrictEqual(chosen.call("kbSet", "dc.remove", "Mod+Backspace"), {}, p);
+    assert.deepStrictEqual(chosen.keys(), { $v: 2, "dc.remove": "Mod+Backspace", "dc.like": "Shift+KeyA" }, p);
+    // a change elsewhere leaves Remove without a key
+    const other = page(p, saved);
+    other.call("kbSet", "dc.next", "KeyJ");
+    assert.strictEqual(other.call("kbGet", "dc.remove"), "", p);
+    assert.deepStrictEqual(other.keys(), { $v: 2, "dc.next": "KeyJ", "dc.like": "Shift+KeyA" }, p);
+  }
+});
+
+test("on Track analysis its own Shift+A wins over Remove: one press, one action, no removal", () => {
+  // the three pages that listen, in index.html's order, and the document's two phases
+  const sources = ["web/pages/discover.js", "web/pages/keys.js", "web/pages/cues.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
+  /** what one Shift+A does with these saved keys, on this page and tab of Track analysis, SoundCloud's bar up */
+  const press = (p, keys, where, tab = "cue") => {
+    const pg = page(p, keys), heard = [], done = [];
+    Object.assign(pg.ctx, {
+      PAGES: {}, done, window: { addEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} },
+      document: { activeElement: null, querySelector: () => null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
+    });
+    for (const [f, src] of sources) vm.runInContext(src, pg.ctx, { filename: f });
+    pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null;
+      KSEL = 'a.wav'; KP.el = {}; KP.tab = ${JSON.stringify(tab)}; DC.barOn = true;
+      SC = { signed_in: true, can: { ok: true }, now: { url: 'u', in_playlist: true, track: {} } };
+      dcSet = (url, add) => done.push(add ? 'add' : 'remove');
+      kcTap = () => done.push('tap'); kcDelHot = () => done.push('delHot'); kpOct = () => done.push('octave'); kpTyping = () => {}; 0`);
+    let stopped = false;
+    const e = Object.assign(key("Shift+KeyA"), { preventDefault: () => {}, stopPropagation: () => { stopped = true; } });
+    // every capture listener of the document hears it; the others only when none stopped it
+    for (const l of heard.filter((l) => l.capture)) l.fn(e);
+    if (!stopped) for (const l of heard.filter((l) => !l.capture)) l.fn(e);
+    return [...done];
+  };
+  for (const p of OSES) {
+    const tap = { $v: 2, "cue.tap": "Shift+KeyA" };
+    assert.deepStrictEqual(press(p, tap, "keys"), ["tap"], p);
+    assert.deepStrictEqual(press(p, tap, "keys", "key"), ["tap"], p);
+    assert.deepStrictEqual(press(p, { $v: 2, "piano.octDown": "Shift+KeyA" }, "keys", "key"), ["octave"], p);
+    assert.deepStrictEqual(press(p, { $v: 2, "hot.0": "KeyA" }, "keys"), ["delHot"], p);   // Shift is the delete modifier
+    // Shift+A goes on removing everywhere else, and on Track analysis when none of its keys is Shift+A
+    assert.deepStrictEqual(press(p, tap, "discover"), ["remove"], p);
+    assert.deepStrictEqual(press(p, tap, "playlist"), ["remove"], p);
+    assert.deepStrictEqual(press(p, undefined, "keys"), ["remove"], p);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

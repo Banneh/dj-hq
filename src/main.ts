@@ -417,7 +417,7 @@ function scCardWatch() {
  *  the SoundCloud page when the focus is there and nothing is being typed; everything else stays with
  *  the page. A key is a combo as this computer presses it (kbCombo in shortcuts.js): 'Alt+Shift+KeyL' =
  *  Ctrl, Alt, Shift, Meta, then e.code; never the stored 'Mod' */
-let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "KeyL"];
+let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "Shift+KeyA", "KeyL"];
 const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify(scKeys)});`;
 const SC_KEYS_JS = () => `(() => {
   ${scKeysSetJs()}
