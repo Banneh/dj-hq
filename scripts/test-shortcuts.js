@@ -941,6 +941,17 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     h.pg.run("LAST_ACTION.onclick(); 0");
     await h.settle();
     assert.deepStrictEqual(h.take()[0], ["api", "/api/sc/add", { url: "u", lib: "a", link: "link", like: false, at: 3 }], p);
+    // the offer ends with its time (7 s): later the key is not ours and the button does nothing
+    await h.shiftA();
+    h.take();
+    assert.ok(h.pg.run("DC.undo.until > Date.now() && DC.undo.until <= Date.now() + 7000"), p);
+    h.pg.run("DC.undo.until = Date.now() - 1; 0");
+    assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), false, p);
+    h.pg.run("LAST_ACTION.onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": after the offer's time");
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    h.pg.run("SC.now.in_playlist = true; 0");
     // typed in a field, the undo key is the field's; a held one does nothing
     await h.shiftA();
     h.take();

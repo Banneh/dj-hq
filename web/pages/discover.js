@@ -21,9 +21,11 @@
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
              bar: '', barOn: false, dismissed: false, loading: null,   // bottom bar: last html, shown, closed by hand, { url, meta, at } while a track starts
-             undo: null, undoSeq: 0, undoBtn: null };   // the last removal, while it can be undone: { id, url, meant, at, who, title } (dcSet,
-             // dcUndoRemove); undoBtn: the global toast's Undo button of it, when it went there
+             undo: null, undoSeq: 0, undoBtn: null };   // the last removal, while it can be undone: { id, url, meant, at, who, title,
+             // until: when the offer ends } (dcSet, dcUndoRemove); undoBtn: the global toast's Undo button of it, when it went there
 
+/** how long a removal's Undo is offered, in ms: its button and the system's undo key alike */
+const DC_UNDO_MS = 7000;
 const scPost = (action, body) => fetch('/api/sc/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
 const scCan = () => !!(APP.sc && SC.signed_in && SC.can && SC.can.ok);
 /** who a status (SC by default) says is signed in: the account's id as text, '' when nobody is */
@@ -555,12 +557,12 @@ async function dcSet(url, add, meant, o = {}) {
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else {
       const id = ++DC.undoSeq;
-      DC.undo = { id, url, meant: meant || dcTarget(), at: r.at, who: scWho(), title: r.title };
+      DC.undo = { id, url, meant: meant || dcTarget(), at: r.at, who: scWho(), title: r.title, until: Date.now() + DC_UNDO_MS };
       // the button undoes this removal only, never a later one; on Discover the native view would cover the toast and
       // its button: the bar's line says it, Undo included
       const text = dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'), act = { label: t('common.undo'), onclick: () => dcUndoRemove(id), undoId: id };
-      if (!dcToast(text, false, 0, act)) {
-        toast(text, false, 0, act);
+      if (!dcToast(text, false, DC_UNDO_MS, act)) {
+        toast(text, false, DC_UNDO_MS, act);
         const btn = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#toast .toast-act') : null;
         DC.undoBtn = btn ? { id, btn } : null;
       }
@@ -578,11 +580,11 @@ async function dcSet(url, add, meant, o = {}) {
   dcRenderBar();
 }
 /** put the last removal back (its toast's or bar line's Undo, the system's undo key): at its old place, not liked.
- *  True when the offer was taken (or kept because a write is still under way). A removal made as another account
- *  is not undone, and no longer offered */
+ *  True when the offer was taken (or kept because a write is still under way). A removal made as another account,
+ *  or longer than DC_UNDO_MS ago, is not undone, and no longer offered */
 function dcUndoRemove(id) {
   if (!DC.undo || (id !== undefined && DC.undo.id !== id)) return false;   // a button of an earlier removal undoes nothing
-  if (DC.undo.who !== scWho()) { dcUndoDrop(); return false; }
+  if (Date.now() >= DC.undo.until || DC.undo.who !== scWho()) { dcUndoDrop(); return false; }
   if (DC.busy || DC.removeCheck) { toast(t('discover.toast.busy'), true); return true; }   // the offer stays for a new try
   const u = DC.undo;
   dcUndoDrop();
