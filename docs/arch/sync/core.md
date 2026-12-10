@@ -162,10 +162,13 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
   computers keep what they got, and one that shares private links itself writes its own back.
   That also covers a playlist document with no library here any more (joined into another,
-  removed): it is read and only those records are rewritten (`withoutOwnSecrets`). A link another
-  computer shared stays as written when this computer's link is the same `core.playlistKey`
-  spelled otherwise; this computer's short link stays when the folder only has the same playlist's
-  address without access.
+  removed): it is read and only those records are rewritten (`withoutOwnSecrets`). Spelling
+  doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
+  stays as written there (one another computer shared keeps its secret), and a secret here stays
+  when the folder has the same address without it. This computer's short link stays when the
+  folder only has that playlist's address without access; which playlist that is: the address in its
+  snapshot, else the folder's link at the last sync, else (the first one it sees) the same title and
+  a common track.
 
 - **One SoundCloud playlist, once** (`joinSame`, before the documents are merged; this computer's
   libraries and the folder's playlist index): uids naming the same playlist are joined. The same =

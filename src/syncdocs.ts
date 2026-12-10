@@ -426,12 +426,19 @@ export function hasSecret(v: unknown): boolean {
   if (isObj(v)) return Object.values(v as Record<string, unknown>).some(hasSecret);
   return false;
 }
+/** two links of one playlist or likes page, however they are spelled (core.playlistKey) */
+const sameAddress = (a: unknown, b: unknown): boolean => {
+  const key = isStr(a) ? core.playlistKey(a as string) : null;
+  return !!key && isStr(b) && core.playlistKey(b as string) === key;
+};
 /** A value from the documents with this computer's secrets put back: where the remote string is
  *  this computer's string without its secret (the other computer may not share them), this
- *  computer's stays. Lists of objects with an id are matched by id (playlist tracks). */
+ *  computer's stays; a playlist's address also when it is spelled otherwise. Lists of objects with
+ *  an id are matched by id (playlist tracks). */
 export function keepSecrets<T>(remote: T, local: unknown): T {
   // (a phone app's short link can't lose its secret: a computer that stops sharing it writes "")
-  if (typeof remote === "string") return (typeof local === "string" && local !== remote && (scrubSecrets(local) === remote || (remote === "" && isPrivateLink(local))) ? local : remote) as any;
+  if (typeof remote === "string") return (typeof local === "string" && local !== remote
+    && (scrubSecrets(local) === remote || (remote === "" && isPrivateLink(local)) || (!!core.scSecret(local) && !hasSecret(remote) && sameAddress(local, remote))) ? local : remote) as any;
   if (Array.isArray(remote)) {
     const loc = Array.isArray(local) ? local : [];
     const byId = new Map<unknown, unknown>();
@@ -562,15 +569,17 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const baseUrl: any = (bases.get(playlistDoc(l.uid!)) as any)?.url;
     // (the one this computer shared itself leaves: the user stopped sharing private links)
     const keepBase = isStr(baseUrl) && !ctx.ownSecret?.(playlistDoc(l.uid!), keyOf(["url"]), baseUrl);
-    // a link another computer shared stays as it wrote it: the same playlist spelled otherwise here,
-    // without the secret, would take that computer's access away
-    const key = core.playlistKey(l.url);
-    const shared = !ctx.includePrivateLinks && keepBase && !!core.scSecret(baseUrl) && !!key && core.playlistKey(baseUrl) === key;
+    // without the user's yes the folder's link of the same playlist stays as it is written there: one
+    // another computer shared keeps its secret, and two spellings don't replace each other
+    const asThere = !ctx.includePrivateLinks && keepBase && sameAddress(l.url, baseUrl);
     // only SoundCloud's links travel (another computer fetches them)
-    const d: Record<string, unknown> = { url: shared || (short && keepBase) ? baseUrl : short ? "" : scLinkOut(scrub(l.url || "")) };
+    const d: Record<string, unknown> = { url: asThere || (short && keepBase) ? baseUrl : short ? "" : scLinkOut(scrub(l.url || "")) };
     if (l.playlist) {
       const pl: any = scrub(l.playlist);
       if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
+      // (the address the snapshot was read from: the folder's spelling, never one with a secret)
+      const was = (bases.get(playlistDoc(l.uid!)) as any)?.snapshot?.playlist?.url;
+      if (!ctx.includePrivateLinks && !hasSecret(was) && sameAddress(pl.url, was)) pl.url = was;
       d.snapshot = { at: l.snap_at || 0, playlist: pl };
     }
     if (l.seen_mark) d.seen_mark = l.seen_mark;
@@ -879,6 +888,8 @@ export interface ApplyEnv extends CodecCtx {
   /** false: the document's shortcuts can't be read yet (normalizeKeys: whose they are isn't
    *  known); they pass through */
   keysOk?: boolean;
+  /** a playlist document: its link at the version merged from (reconcileDoc), when there is one */
+  urlWas?: unknown;
 }
 /** the path key a record of a tracks or files document is about (a file's record, a track's
  *  rejected file), else null */
@@ -1051,7 +1062,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
             if (!lib) {
               const d = env.playlistData?.(uid);
               if (!d) { no(c); continue; }
-              const nl = libraryFrom(core.nextLibId(st.libraries), uid, d, env);
+              const nl = libraryFrom(core.nextLibId(st.libraries, st.retired_ids), uid, d, env);
               st.libraries.push(nl);
               if (!st.active) st.active = nl.id;
               res.libraries.added.push(nl.id);
@@ -1073,7 +1084,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
         if (p[0] === "url") {
           // this computer's short link stays where the folder only has the playlist's address without access
           const url = c.has ? (c.value as string) : "";
-          const keep = c.has && isShortLink(lib.url) && !hasSecret(url) && samePlaylist(had.get(lib.id), env.playlistData?.(lib.uid!), url);
+          const keep = c.has && isShortLink(lib.url) && !hasSecret(url) && samePlaylist(had.get(lib.id), env.urlWas, env.playlistData?.(lib.uid!), url);
           if (!keep) lib.url = c.has ? keepSecrets(url, lib.url) : "";
           ok(c);
         }
@@ -1182,10 +1193,17 @@ function signature(p: any): string | null {
 }
 /** a phone app's short link: it says nothing about its playlist, and may carry a secret */
 const isShortLink = (u: string) => isPrivateLink(u) && !core.scSecret(u);
-/** is the folder's link `url` (its document `there`) the playlist a library holds as `mine`? */
-function samePlaylist(mine: Library["playlist"] | undefined, there: any, url: string): boolean {
-  const key = core.playlistKey(url), sig = signature(mine);
-  return !!key && (core.playlistKey(mine?.url) === key || (!!sig && sig === signature(there?.snapshot?.playlist)));
+/** Is the folder's address `url` the playlist behind this computer's short link? By the address
+ *  known of it: its snapshot's (`mine`), else the folder's at the last sync (`before`). With neither
+ *  (the first address this computer ever sees): the folder's snapshot (`there`) has the same title
+ *  and a track of `mine`. */
+function samePlaylist(mine: Library["playlist"] | undefined, before: unknown, there: any, url: string): boolean {
+  const key = core.playlistKey(url);
+  const was = core.playlistKey(mine?.url) ?? core.playlistKey(isStr(before) ? before as string : "");
+  if (!key || was) return !!key && was === key;
+  const theirs = there?.snapshot?.playlist;
+  const ids = new Set<number>((theirs?.tracks || []).map((t: any) => t.id));
+  return !!mine && mine.title === theirs?.title && mine.tracks.some((t) => ids.has(t.id));
 }
 /** The uids that name the same playlist, in groups of two or more (each sorted): the same link key
  *  (core.playlistKey); one without a key goes to the only keyed group with its title and tracks, or
@@ -1252,6 +1270,7 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
   if (!gone.length) return;
 
   into.former_ids = [...new Set([...(into.former_ids || []), ...gone.flatMap((l) => [l.id, ...(l.former_ids || [])])])];
+  st.retired_ids = [...new Set([...(st.retired_ids || []), ...into.former_ids])];
   const goneIds = new Set(gone.map((l) => l.id));
   const acquired: AppState["acquired"] = {}, moved: [string, AppState["acquired"][string]][] = [];
   for (const [k, v] of Object.entries(st.acquired || {})) {
@@ -1509,7 +1528,7 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
     }
   }
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
-  const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), i.env, unflatten(merge.local));
+  const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), { ...i.env, urlWas: bf?.get(keyOf(["url"])) }, unflatten(merge.local));
   const base = new Map(merge.base);
   // a deletion this computer can't take yet (a move that hasn't reached it): the base keeps the
   // record, so the next sync finds the same deletion again and nothing of it goes back out

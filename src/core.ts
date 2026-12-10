@@ -158,14 +158,11 @@ export interface Library {
    *  no new library takes such an id (nextLibId) */
   former_ids?: string[];
 }
-/** a new library's id: past every "lib<number>" a library has or had (former_ids) */
-export function nextLibId(libs: Library[]): string {
-  const n = libs.flatMap((l) => [l.id, ...(l.former_ids || [])]).filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
-  let next = 1 + Math.max(0, ...n);
-  // a removed library leaves its backups in originals/<id>/, and nothing else remembers its id (or
-  // its former_ids): whoever got such an id would clean those backups up with its own
-  while (DATA_DIR && fs.existsSync(path.join(DATA_DIR, "originals", "lib" + next))) next++;
-  return "lib" + next;
+/** a new library's id: past every "lib<number>" a library has or had (former_ids), and past the ids
+ *  of joined libraries (`retired`: AppState.retired_ids) */
+export function nextLibId(libs: Library[], retired: string[] = []): string {
+  const n = [...retired, ...libs.flatMap((l) => [l.id, ...(l.former_ids || [])])].filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
+  return "lib" + (1 + Math.max(0, ...n));
 }
 
 // dur_cache entry: [size, mtime, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, ver]]
@@ -180,6 +177,9 @@ type CacheEntry = [number, number, number, [string, number, number], [string, st
 export interface AppState {
   libraries: Library[];
   active: string | null;
+  /** ids of libraries that were joined into another (Library.former_ids), kept when that one is
+   *  removed too: their backups are still in originals/<id>/, so no new library takes such an id */
+  retired_ids?: string[];
   /** the music collection (see Collection); absent only in a pre-collection state, filled by migration */
   collection?: Collection;
   dur_cache: Record<string, any[]>;
@@ -503,6 +503,7 @@ export function replaceState(next: AppState): () => void {
   if (SAVE_BLOCKED) throw appError("store_blocked", "DJ HQ can't save right now, so nothing was imported");
   const prev = STATE;
   ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
+  if (prev.retired_ids) next.retired_ids = [...new Set([...(next.retired_ids || []), ...prev.retired_ids])];
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -4956,7 +4957,7 @@ export async function libraryOp(data: any): Promise<any> {
       return view;
     }
     if (!lib) {
-      lib = { id: nextLibId(libs), uid: newUid(), dir: "", url, playlist: null };
+      lib = { id: nextLibId(libs, STATE.retired_ids), uid: newUid(), dir: "", url, playlist: null };
       libs.push(lib);
     } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
     STATE.active = lib.id;

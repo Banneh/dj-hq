@@ -1060,6 +1060,63 @@ test("same playlist: a short link here is not replaced by the same playlist's ad
   assert.deepStrictEqual([uidsOf(A3), libOf(A3, L1).url], [[L1, L2], short]);
 });
 
+test("same playlist: private links not shared by either, spelled otherwise: both keep their secret", () => {
+  const link = "https://soundcloud.com/dj/sets/two/s-Secret1", other = "https://soundcloud.com/DJ/sets/Two/s-Secret1";
+  const A = A0(), B = B0(), folder = new Map();
+  syncRound(A, folder);
+  B.st.libraries = [ownLib("lib1", HIGH, other, pl("two", [3]))];
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual([libOf(A, L2).url, libOf(B, L2).url], [link, other]);
+  assert.ok(!JSON.stringify([...folder.values()]).includes("s-Secret1"));
+  // the folder's addresses written in another spelling (an older DJ HQ) take no secret away either:
+  // the link, and the address in the snapshot that "Open on SoundCloud" uses
+  libOf(A, L2).playlist.url = link;
+  const doc = folder.get(D.playlistDoc(L2));
+  doc.url = doc.snapshot.playlist.url = "https://soundcloud.com/DJ/sets/Two";
+  doc.snapshot.at = 5000;
+  for (const m of [A, B, A]) assert.deepStrictEqual(syncRound(m, folder).published.filter((d) => D.docKind(d) === "playlist"), []);
+  assert.deepStrictEqual([libOf(A, L2).url, libOf(B, L2).url, libOf(A, L2).playlist.url], [link, other, link]);
+  assert.ok(!JSON.stringify([...folder.values()]).includes("s-Secret1"));
+});
+
+/** A holds a phone app's short link, B joins with the full private one; neither shares */
+function shortAndFull(snapAt) {
+  const short = "https://on.soundcloud.com/TestShort";
+  const A = A0(), B = B0(), folder = new Map();
+  Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short } });
+  syncRound(A, folder);
+  B.st.libraries = [ownLib("lib1", HIGH, ONE + "/s-AbC1", pl("one", [1, 2]), { snap_at: snapAt })];
+  syncRound(B, folder);
+  return { A, B, folder, short };
+}
+
+test("same playlist: a short link stays when the playlist gained a track before this computer was back", () => {
+  const { A, B, folder, short } = shortAndFull(900);
+  Object.assign(libOf(B, L1), { playlist: pl("one", [1, 2, 3]), snap_at: 3000 });
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [short, [1, 2, 3]]);
+  Object.assign(libOf(B, L1), { playlist: pl("one", [3, 4]), snap_at: 4000 });
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.strictEqual(libOf(A, L1).url, short);
+});
+
+test("same playlist: a link changed to a copy with the same title and tracks arrives where a short link is", () => {
+  // the address known from the folder's snapshot (newer than A's), or only from the folder's link
+  for (const snapAt of [2000, 900]) {
+    const { A, B, folder, short } = shortAndFull(snapAt);
+    syncRound(A, folder);
+    assert.strictEqual(libOf(A, L1).url, short);
+    const copy = "https://soundcloud.com/second-account/sets/one";
+    Object.assign(libOf(B, L1), { url: copy, playlist: { ...pl("one", [1, 2]), url: copy }, snap_at: 5000 });
+    syncRound(B, folder);
+    syncRound(A, folder);
+    assert.strictEqual(libOf(A, L1).url, copy, String(snapAt));
+  }
+});
+
 test("playlist link keys; the originals of a joined library are counted, restored and cleaned, and its id is never given again", async () => {
   const k = core.playlistKey;
   for (const u of ["soundcloud.com/DJ/sets/One?si=x", "https://m.soundcloud.com/dj/sets/one/", "https://soundcloud.com/dj/sets/one/s-AbC1"])
@@ -1094,24 +1151,47 @@ test("playlist link keys; the originals of a joined library are counted, restore
   core.shutdown();
 });
 
-test("a joined playlist that is removed: its former ids are not given again while their backups are there", async () => {
+test("a joined playlist that is removed: its former ids stay taken; any other removed one, added again, finds its originals", async () => {
   core.shutdown();
-  const data = tmpDir("retired-data"), old = path.join(data, "originals", "lib3", "@r1", "a.wav");
+  const data = tmpDir("retired-data"), music = tmpDir("retired-music");
   core.init(data, false);
-  core.STATE.libraries = [ownLib("lib1", L1, ONE, pl("one", [1]), { former_ids: ["lib3"] }),
-                          ownLib("lib2", L2, "https://soundcloud.com/dj/sets/two", pl("two", [3]))];
+  await core.collectionOp({ op: "add_root", dir: music });
+  const root = "@" + core.STATE.collection.roots[0].id;
+  const backup = (id, name) => {
+    const f = path.join(data, "originals", id, root, name);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.alloc(3000, 1));
+    return f;
+  };
+  core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", L2, "https://soundcloud.com/dj/sets/two", pl("two", [3])),
+                          ownLib("lib3", HIGH, ONE, pl("one", [1]))];
   core.STATE.active = "lib2";
+  S.joinSame(core.STATE, { base: null, remote: null, env: {} });
   core.saveState();
-  fs.mkdirSync(path.dirname(old), { recursive: true });
-  fs.writeFileSync(old, "original");
+  const old = backup("lib3", "a.mp3");
   await core.libraryOp({ op: "remove", id: "lib1" });
   const real = global.fetch;
   global.fetch = async () => { throw new Error("offline"); };
-  try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }
-  finally { global.fetch = real; }
-  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib2", "lib4"]);
-  await core.cleanBackups();
-  assert.ok(fs.existsSync(old), "the removed playlist's original is still there");
+  const add = () => assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" }));
+  try {
+    await add();
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib2", "lib4"]);
+    await core.cleanBackups();
+    assert.ok(fs.existsSync(old), "the joined playlist's original is still there");
+    // a playlist that was never joined, removed and added again: its id and so its originals are back
+    backup("lib4", "b.mp3");
+    fs.writeFileSync(path.join(music, "b.mp3"), Buffer.alloc(10, 2));
+    await core.libraryOp({ op: "remove", id: "lib4" });
+    await add();
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib2", "lib4"]);
+    assert.strictEqual((await core.restoreAll()).restore_report.done, 1);
+    assert.strictEqual(fs.statSync(path.join(music, "b.mp3")).size, 3000);
+  } finally { global.fetch = real; }
+  // a state that comes in whole (an import, a sync) keeps the joined ids taken
+  const next = clone(core.STATE);
+  delete next.retired_ids;
+  core.replaceState(next);
+  assert.deepStrictEqual(core.STATE.retired_ids, ["lib3"]);
   core.shutdown();
 });
 
