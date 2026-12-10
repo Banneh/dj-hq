@@ -515,7 +515,7 @@ function kbLabel(id) {
 const kbIsChanged = id => kbGet(id) !== KB_BY_ID[id].k;
 function kbKeyBtn(id) {
   const on = KBE && KBE.wait === id;
-  return `<button class="kb-key${on ? ' wait' : ''}${kbIsChanged(id) ? ' changed' : ''}" data-id="${id}" aria-label="${esc([kbLabel(id), kbText(id)].filter(Boolean).join(': '))}" title="${esc(t('shortcuts.clickTip'))}">${
+  return `<button class="kb-key${on ? ' wait' : ''}${kbIsChanged(id) ? ' changed' : ''}" data-id="${id}" aria-label="${esc(kbLabel(id) + ': ' + (kbText(id) || t('shortcuts.noKey')))}" title="${esc(t('shortcuts.clickTip'))}">${
     on ? `<span class="kb-press">${esc(t('shortcuts.press'))}</span>` : kbKbd(id) || '<kbd>&nbsp;</kbd>'}</button>`;   // no key: an empty cap to click
 }
 /** the mark of a key that may not work on some system (kbWarnings): its words in the tip, and in the foot when clicked */

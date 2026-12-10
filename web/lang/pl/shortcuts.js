@@ -8,6 +8,7 @@ I18N.add('pl', 'shortcuts', {
   space: 'Spacja',
   press: 'Naciśnij klawisz…',
   clickTip: 'Kliknij, potem naciśnij nowy klawisz',
+  noKey: 'brak klawisza',
   resetOne: 'Przywróć {key}',
   resetNotes: 'Domyślne litery',
   resetAll: 'Przywróć wszystkie domyślne',

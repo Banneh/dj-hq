@@ -37,9 +37,13 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 **soundcloud / account / likes** — `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
 `withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
-is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scCanWrite`, `scSetInPlaylist` (refuses a write meant for another
-library or link; on a Likes library it goes through `setLiked`, so the cached likes follow, also over a likes read
-still under way), `ScTransport` via
+is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with
+"undefined" for the artist: repaired only from exactly one matching page, a cached repair only for the same badge,
+`ScBarFix`), `scBadgeMatches` (a repaired link's track must have the badge's title and artist), `scCanWrite`,
+`scSetInPlaylist` (refuses a write meant for another library or link; on a Likes library it goes through
+`setLiked`, so the cached likes follow, also over a likes read still under way; a removal answers the track's
+place, `sc_result.at`, an add with `at` puts it back there, `sc_result.unchanged` when nothing was written; the
+route's `playing` check refuses a removal with `track_changed` once SoundCloud's player has another track), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).

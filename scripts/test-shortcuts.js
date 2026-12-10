@@ -436,6 +436,8 @@ test("an upgrade keeps a saved Shift+A: Remove has no key there until that key i
     assert.strictEqual(pg.call("kbGet", "dc.remove"), "", p);
     assert.strictEqual(pg.call("kbText", "dc.remove"), "", p);
     assert.ok(pg.call("kbKeyBtn", "dc.remove").includes("<kbd>&nbsp;</kbd></button>"), p);   // the editor still has a cap to click
+    assert.ok(pg.call("kbKeyBtn", "dc.remove").includes('aria-label="Remove from the playlist: no key"'), p);   // and a screen reader hears there is no key
+    assert.ok(page(p, saved, "pl").call("kbKeyBtn", "dc.remove").includes('aria-label="Usuń z playlisty: brak klawisza"'), p);
     assert.strictEqual(ev(pg, "kbFind", "Shift+KeyA", "dc."), "dc.like", p);
     assert.strictEqual(pg.run("kbConflict((kbGet(''), KB.map))"), null, p);
     assert.strictEqual(pg.run("kbDiscoverCombos()").filter((c) => c === "Shift+KeyA").length, 1, p);
@@ -662,7 +664,7 @@ test("Remove says why it can't act on a bottom-bar page", () => {
     const b = kaSetup(p, undefined, "playlist");
     b.pg.run("SC.signed_in = false; 0");
     fireKey(b.heard, "Shift+KeyA");
-    assert.deepStrictEqual([...b.said], ["Sign in on SoundCloud below to remove tracks"], p);
+    assert.deepStrictEqual([...b.said], ["Sign in on SoundCloud on the Discover page to remove tracks"], p);
     assert.deepStrictEqual([...b.done], [], p);
   }
 });
@@ -720,9 +722,9 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
     return { sent: clone(sent), said: [...said] };
   };
   for (const p of OSES) {
-    // nothing changes: the removal goes, and names the playlist the key was pressed for
+    // nothing changes: the removal goes, and names the playlist and the track the key was pressed for
     let r = await run(p, "playlist");
-    assert.deepStrictEqual(r.sent, [["/api/sc/remove", { url: "u", lib: "a", link: "link" }]], p);
+    assert.deepStrictEqual(r.sent, [["/api/sc/remove", { url: "u", lib: "a", link: "link", playing: "u" }]], p);
     // a seek or a next that was answered before the key press holds nothing back
     r = await run(p, "discover", "", "", "DC.epoch = 5; DC.stepping = false");
     assert.strictEqual(r.sent.length, 1, p);
@@ -746,8 +748,11 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
       assert.deepStrictEqual(r.sent, [], p + ": " + name);
       assert.deepStrictEqual(r.said, [RECHECK], p + ": " + name);
     }
-    // the switch reached the server first: it refuses, and the page says to press again
+    // the switch reached the server first: it refuses, and the page says nothing was removed
     r = await run(p, "playlist", "", "library_changed");
+    assert.deepStrictEqual(r.said, ["The active playlist changed, so nothing was removed"], p);
+    // SoundCloud's own page moved on to another track first: nothing was removed, press again
+    r = await run(p, "playlist", "", "track_changed");
     assert.deepStrictEqual(r.said, [RECHECK], p);
   }
 });
@@ -860,6 +865,129 @@ testAsync("a status poll from before a Remove, Add or Like does not bring the ol
     await h.answer("/api/sc/like", { sc_like: {} });
     await h.answer("/api/sc/status", h.pg.run("STATUS(true, false)"));
     assert.strictEqual(h.pg.run("SC.now.liked"), true, p);
+  }
+});
+
+testAsync("a removal by the key can be undone, from its toast or the system's undo key, and every outcome is said", async () => {
+  const common = fs.readFileSync(path.join(ROOT, "web/lang/en/common.js"), "utf8");
+  /** a page with the real dcSet and dcRemoveLive; api answers ANSWER (an object, or {code} to fail with that code),
+   *  the status says inList; `log`: what was asked of the server and what was said, with an action's label */
+  const setup = (p, where = "playlist") => {
+    const { pg, heard } = kaSetup(p, undefined, where, "cue", { real: true }), log = [];
+    vm.runInContext(common, pg.ctx, { filename: "web/lang/en/common.js" });
+    pg.ctx.log = log;
+    pg.run(`var ANSWER = { sc_result: { title: 'T', at: 3 } }, IN_LIST = true;
+      fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+        me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: IN_LIST, track: {} } } : {}) });
+      api = (u, body) => (log.push(['api', u, JSON.parse(JSON.stringify(body))]),
+        ANSWER.code ? Promise.reject(Object.assign(new Error('x'), { code: ANSWER.code }))
+          : Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], ...JSON.parse(JSON.stringify(ANSWER)) }));   // the view, with the same playlist
+      toast = (msg, isErr, ms, action) => { log.push(['said', msg].concat(action ? [action.label] : [])); if (action) LAST_ACTION = action; };
+      var LAST_ACTION = null;
+      inboxChanged = () => log.push(['inbox']);
+      SC.me = { id: 1 };
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    const shiftA = async () => { fireKey(heard, "Shift+KeyA"); await settle(); };
+    const take = () => { const l = clone(log); log.length = 0; return l; };
+    return { pg, heard, settle, shiftA, take };
+  };
+  for (const p of OSES) {
+    const UNDO = PRIM[p] + "+KeyZ";
+    // the fresh status says the track is not there any more: no write, and it says so
+    let h = setup(p);
+    h.pg.run("IN_LIST = false; 0");
+    await h.shiftA();
+    assert.deepStrictEqual(h.take(), [["said", "Not in the playlist"]], p);
+    // a write still under way: the key says to wait
+    h = setup(p);
+    h.pg.run("DC.busy = true; 0");
+    await h.shiftA();
+    assert.deepStrictEqual(h.take(), [["said", "Still saving the last change. Try again in a moment"]], p);
+    // the server refuses: another playlist active, another track in SoundCloud's player
+    for (const [code, text] of [["library_changed", "The active playlist changed, so nothing was removed"],
+      ["track_changed", "Couldn’t confirm which track is playing. Check the bar and press the key again"]]) {
+      h = setup(p);
+      h.pg.run(`ANSWER = { code: '${code}' }; 0`);
+      await h.shiftA();
+      assert.deepStrictEqual(h.take(), [["api", "/api/sc/remove", { url: "u", lib: "a", link: "link", playing: "u" }], ["said", text]], p + " " + code);
+      assert.strictEqual(h.pg.run("DC.undo"), null, p + " " + code);
+    }
+    // removed: the toast offers Undo, Downloads looks again
+    h = setup(p);
+    await h.shiftA();
+    assert.deepStrictEqual(h.take(), [["api", "/api/sc/remove", { url: "u", lib: "a", link: "link", playing: "u" }], ["inbox"], ["said", "Removed “T”", "Undo"]], p);
+    // the system's undo key puts it back at its place, without a like
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [["api", "/api/sc/add", { url: "u", lib: "a", link: "link", like: false, at: 3 }], ["inbox"], ["said", "Put “T” back"]], p);
+    // once only
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p);
+    // the toast's Undo does the same
+    await h.shiftA();
+    h.take();
+    h.pg.run("LAST_ACTION.onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take()[0], ["api", "/api/sc/add", { url: "u", lib: "a", link: "link", like: false, at: 3 }], p);
+    // typed in a field, the undo key is the field's; a held one does nothing
+    await h.shiftA();
+    h.take();
+    h.pg.run("document.activeElement = { tagName: 'INPUT' }; 0");
+    fireKey(h.heard, UNDO);
+    fireKey(h.heard, UNDO, true);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p);
+    h.pg.run("document.activeElement = null; 0");
+    fireKey(h.heard, UNDO, true);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": held");
+    // forwarded from the SoundCloud page (dcKey) it acts as the key does
+    assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), true, p);
+    await h.settle();
+    assert.deepStrictEqual(h.take().map((x) => x.slice(0, 2)), [["api", "/api/sc/add"], ["inbox"], ["said", "Put “T” back"]], p);
+    assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), false, p);
+    // the undo refused because the playlist changed, or failing otherwise
+    for (const [code, text] of [["library_changed", "The active playlist changed, so the track wasn’t put back"], ["sc_offline", "Couldn’t undo: x"]]) {
+      h.pg.run("ANSWER = { sc_result: { title: 'T', at: 3 } }; SC.now.in_playlist = true; 0");   // the bar again, after a failed undo
+      await h.shiftA();
+      h.take();
+      h.pg.run(`ANSWER = { code: '${code}' }; 0`);
+      fireKey(h.heard, UNDO);
+      await h.settle();
+      assert.deepStrictEqual(h.take().pop(), ["said", text], p + " " + code);
+    }
+    // signed in as someone else since: not undone, and no longer offered
+    h.pg.run("ANSWER = { sc_result: { title: 'T', at: 3 } }; SC.now.in_playlist = true; 0");
+    await h.shiftA();
+    h.take();
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.who"), "1", p);
+    h.pg.run("SC.me = { id: 2 }; 0");
+    assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), false, p);
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    h.pg.run("SC.me = { id: 1 }; SC.now.in_playlist = true; 0");
+    // another write drops the offer
+    await h.shiftA();
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.at"), 3, p);
+    h.pg.run("dcSet('w', true); 0");
+    await h.settle();
+    h.take();
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": after another write");
+    // the server wrote nothing (not there): said so, and no Undo
+    h = setup(p);
+    h.pg.run("ANSWER = { sc_result: { title: 'T', unchanged: true } }; 0");
+    await h.shiftA();
+    assert.deepStrictEqual(h.take().pop(), ["said", "Not in the playlist"], p);
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    // a Likes library says Likes
+    h = setup(p);
+    h.pg.run("ANSWER = { sc_result: { title: 'T', unchanged: true } }; SC.can = { ok: true, likes: true }; 0");
+    h.pg.run("dcSet('u', false); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take().pop(), ["said", "Not in your Likes"], p);
   }
 });
 

@@ -8,6 +8,7 @@ I18N.add('en', 'shortcuts', {
   space: 'Space',
   press: 'Press a key…',
   clickTip: 'Click, then press the new key',
+  noKey: 'no key',
   resetOne: 'Back to {key}',
   resetNotes: 'Default letters',
   resetAll: 'Restore all defaults',
