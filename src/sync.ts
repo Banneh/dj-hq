@@ -1139,11 +1139,11 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   const playlistData = (u: string) => { const r = remotes.get(D.playlistDoc(u)); return r && r.kind === "ok" ? r.data : null; };
   let enc: S.Encoded | null = null;
   let same: S.SamePlaylists | undefined;
-  /** the bases, and for a playlist taken over from the folder (never synced here) its document: a
-   *  secret another computer shared stays there */
+  /** the bases, and for a playlist taken over or brought in from the folder in this round (never
+   *  synced here) its document: a secret another computer shared stays there */
   const bases = (): Map<string, unknown> => {
     const m = basesMap();
-    for (const u of same?.adopted || []) { const d = D.playlistDoc(u), data = playlistData(u); if (!m.has(d) && data) m.set(d, data); }
+    for (const u of [...(same?.adopted || []), ...added]) { const d = D.playlistDoc(u), data = playlistData(u); if (!m.has(d) && data) m.set(d, data); }
     return m;
   };
   const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, bases()));

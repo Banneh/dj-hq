@@ -614,15 +614,18 @@ function syncRound(m, folder, o = {}) {
   const same = S.joinSame(m.st, { base: m.bases.get(DOC.collection) || null, remote: folder.has(DOC.collection) ? clone(folder.get(DOC.collection)) : null,
     env: { ...ctx0, resolved, isDir, playlistData } });
   out.same = same;
+  const added = new Set();   // the uids the index brought in this round
   const step = (doc) => {
     const ctx = { ...ctxOf(m), ...(moved ? { moved: (k) => moved.get(k) ?? null } : {}) };
     const bases = new Map(m.bases);
-    for (const u of same.adopted) { const d = D.playlistDoc(u); if (!bases.has(d) && folder.has(d)) bases.set(d, folder.get(d)); }
+    for (const u of [...same.adopted, ...added]) { const d = D.playlistDoc(u); if (!bases.has(d) && folder.has(d)) bases.set(d, folder.get(d)); }
     const enc = S.encodeAll(m.st, m.prefs, ctx, bases);
     const remote = folder.has(doc) ? clone(folder.get(doc)) : null;
     const env = { ...ctx, resolved, origins: enc.origins, isDir, playlistData };
-    const r = S.reconcileDoc({ doc, st: m.st, prefs: m.prefs, base: m.bases.get(doc) || null, local: clone(enc.docs.get(doc) || {}), remote,
+    const isNew = D.docKind(doc) === "playlist" && added.has(doc.slice(doc.lastIndexOf("/") + 1));
+    const r = S.reconcileDoc({ doc, st: m.st, prefs: m.prefs, base: m.bases.get(doc) || (isNew ? clone(remote) : null), local: clone(enc.docs.get(doc) || {}), remote,
       carry: m.carry.get(doc), resolutions: o.resolutions?.[doc], env, same });
+    for (const id of r.apply.libraries.added) added.add(m.st.libraries.find((l) => l.id === id).uid);
     if (r.apply.prefs) for (const [k, v] of Object.entries(r.apply.prefs)) if (v === undefined) delete m.prefs[k]; else m.prefs[k] = v;
     if (r.publish) { S.validateDoc(doc, r.publish); folder.set(doc, clone(r.publish)); out.published.push(doc); }
     m.bases.set(doc, clone(r.base)); m.carry.set(doc, r.carry);
@@ -1142,12 +1145,17 @@ test("private links not shared: a short link inside a playlist's snapshot stays 
 
 test("private links shared by one computer only: its short link inside the snapshot stays in the folder, nothing is rewritten", () => {
   const short = "https://on.soundcloud.com/TestShort";
-  const { A, B, folder } = joined();
-  A.includePrivateLinks = true;
-  Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short }, snap_at: 2000 });
-  for (const m of [A, B, A]) syncRound(m, folder);
-  assert.strictEqual(folder.get(D.playlistDoc(L1)).snapshot.playlist.url, short);
-  for (const m of [A, B]) assert.deepStrictEqual(syncRound(m, folder).published.filter((d) => D.docKind(d) === "playlist"), [], m.name);
+  // B is new, or synced with A before
+  for (const { A, B, folder } of [{ A: A0(), B: B0(), folder: new Map() }, joined()]) {
+    A.includePrivateLinks = true;
+    Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short }, snap_at: 2000 });
+    for (const m of [A, B, A]) {
+      syncRound(m, folder);
+      const d = folder.get(D.playlistDoc(L1));
+      assert.deepStrictEqual([d.url, d.snapshot.playlist.url], [short, short], m.name);
+    }
+    for (const m of [A, B]) assert.deepStrictEqual(syncRound(m, folder).published.filter((d) => D.docKind(d) === "playlist"), [], m.name);
+  }
 });
 
 test("playlist link keys; the originals of a joined library are counted, restored and cleaned, and its id is never given again", async () => {
@@ -2083,6 +2091,23 @@ test("same playlist (the engine): joined once the document that wasn't here come
     await E.sync.now();
     await E.sync.now();
     assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
+  } finally { E.restore(); }
+});
+
+test("private links another computer shares (the engine): a computer that joins without sharing leaves them in the folder", async () => {
+  const E = await lineageEngine("join-unshared", {});
+  try {
+    const short = "https://on.soundcloud.com/TestShort", full = TWO + "/s-Secret1";
+    const data = (url, p) => ({ url, snapshot: { at: 900, playlist: { ...p, url } } });
+    const first = { [D.playlistDoc(L1)]: data(short, pl("one", [1, 2])), [D.playlistDoc(L2)]: data(full, pl("two", [3])) };
+    await folderOf(E.dir, U.newMachineUuid(), { [DOC.collection]: { roots: {}, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } } }, ...first }, true);
+    await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
+    await E.sync.now();
+    for (const [doc, d] of Object.entries(first)) {
+      const env = (await D.readDoc(E.dir, doc)).env;
+      assert.deepStrictEqual([env.rev, env.data], [1, d], doc);
+    }
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => l.url), (await E.sync.status()).conflicts], [[short, full], 0]);
   } finally { E.restore(); }
 });
 
