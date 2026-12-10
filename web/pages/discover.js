@@ -368,7 +368,8 @@ function dcKey(combo, repeat = false) {
     case 'remove':
       if (!needTrack()) break;
       if (SC.can && !SC.can.ok) { toast(scCanWhy() || t('discover.toast.cantRemove'), true); break; }
-      if (!n.in_playlist) { toast(t(likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); break; }
+      // on a Likes library DJ HQ's list may be behind the account: the server says whether the track is liked
+      if (!n.in_playlist && !likes) { toast(t('discover.toast.notInPlaylist')); break; }
       dcRemoveLive(n.url);
       break;
     case 'like':
@@ -652,8 +653,9 @@ async function dcRemoveLive(url) {
   // the fresh answer must have the track resolved (a repaired link whose badge names another track has none)
   if (live && s.now.track && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url) && !stepping && (DC.epoch || 0) === epoch
       && (dcOnPage() || (DC.barOn && scBarSeen()))) {
-    // SoundCloud's fresh answer says it is not there (any more): nothing to remove, and no Removed
-    if (s.now.in_playlist === false) { toast(t(SC.can && SC.can.likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); return; }
+    // the fresh status says it is not in the playlist (any more): nothing to remove, and no Removed. Not so on a Likes
+    // library, where that is DJ HQ's list only (see dcKey)
+    if (s.now.in_playlist === false && !(SC.can && SC.can.likes)) { toast(t('discover.toast.notInPlaylist')); return; }
     return dcSet(url, false, meant, { playing: url });
   }
   toast(t('discover.toast.removeRecheck'), true);

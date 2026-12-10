@@ -695,6 +695,50 @@ async function removalChecks({ port, view }) {
         lib0().playlist.tracks = rows([A, B]);
       }
     });
+    await now("POST /api/sc/remove with playing: the account's likes say whether the key's track is liked, not DJ HQ's list", async () => {
+      const rows = (list) => list.map((t) => core.trackFromApi(t, 0));
+      const key = async () => {
+        lib0().playlist.tracks = rows([B]);   // DJ HQ's list is behind: A is not in it
+        writes.length = 0;
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing: A.permalink_url });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        return r.body.sc_result;
+      };
+      const cut = () => { likeIds = Array.from({ length: 1000 }, (_, i) => 5000 + i); likesMore = true; };
+      let release = null, reading = null;
+      try {
+        view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+        likeIds = [901, 902];
+        await post("/api/sc/likes", { force: true });
+        assert.strictEqual((await key()).unchanged, undefined);
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+        // not liked any more: nothing is written
+        assert.strictEqual((await key()).unchanged, true);
+        assert.deepStrictEqual(writes, []);
+        // a list cut at 1,000 can't tell, and nothing else has the track: nothing is sent, so no Undo could like it
+        cut();
+        await post("/api/sc/likes", { force: true });
+        const stray = await key();
+        assert.deepStrictEqual([stray.unchanged, stray.undo], [true, undefined]);
+        assert.deepStrictEqual(writes, []);
+        // a read under way: the cached list that has the track is enough to send the unlike
+        likeIds = [901, 902]; likesMore = false;
+        await post("/api/sc/likes", { force: true });
+        held = new Promise((done) => { release = done; });
+        reading = core.scLikesCheck("made-up-session-token-remove", true);   // beside the server's queue
+        await new Promise((done) => setTimeout(done, 20));
+        assert.strictEqual((await key()).unchanged, undefined);
+        assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+      } finally {
+        if (release) release();
+        held = null;
+        if (reading) await reading;
+        view.playing(async () => null);
+        likeIds = [901, 902]; likesMore = false;
+        await post("/api/sc/likes", { force: true });
+        lib0().playlist.tracks = rows([A, B]);
+      }
+    });
     await now("POST /api/sc/remove and add on a playlist: the removal answers the track's place, add with at puts it back there", async () => {
       const row = (t) => core.trackFromApi(t, 0);
       core.STATE.libraries.push({ id: "warmup", dir: "", url: PL, playlist: { title: "Warm-up", url: PL, tracks: [row(C), row(A), row(B)] } });

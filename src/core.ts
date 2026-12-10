@@ -1333,8 +1333,11 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     const says = (l: LikesSnap | null): boolean | null => !l ? null : l.ids.includes(tid) ? true : l.complete ? false : null;   // null: not known
     let on = says(fresh);
     if (!fresh || !add || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
+    // the remove key (meant.check) can be pressed on any track that plays: when the list can't tell, and neither DJ HQ's
+    // list nor the cached likes have the track, nothing is sent, so no Undo can like one that may never have been liked
+    const stray = !add && on === null && !!meant.check && !lib.playlist.tracks.some((x) => x.id === tid) && !fresh?.ids.includes(tid);
     await check();
-    if (add !== on) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
+    if (add !== on && !stray) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
   } else {
     // the playlist update takes the whole track list: take SoundCloud's current one, not our snapshot,

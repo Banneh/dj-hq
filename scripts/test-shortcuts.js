@@ -1197,6 +1197,32 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
   }
 });
 
+testAsync("on a Likes library the remove key asks the server, though DJ HQ's list lacks the track", async () => {
+  for (const p of OSES) {
+    const { pg, heard } = kaSetup(p, undefined, "playlist", "cue", { real: true }), log = [], settle = () => new Promise((r) => setTimeout(r, 10));
+    pg.ctx.log = log;
+    pg.run(`SC.me = { id: 1 }; SC.can = { ok: true, likes: true }; SC.now.in_playlist = false;
+      var ANSWER = { sc_result: { title: 'T' } };
+      fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+        me: { id: 1 }, can: { ok: true, likes: true }, now: { url: 'u', in_playlist: false, liked: true, track: {} } } : {}) });
+      api = (u, body) => (log.push(['api', u, JSON.parse(JSON.stringify(body))]),
+        Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], ...JSON.parse(JSON.stringify(ANSWER)) }));
+      toast = (msg, isErr, ms, action) => log.push(['said', msg].concat(action ? [action.label] : []));
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+    const sent = ["api", "/api/sc/remove", { url: "u", lib: "a", link: "link", playing: "u" }];
+    fireKey(heard, "Shift+KeyA");
+    await settle();
+    assert.deepStrictEqual(clone(log), [sent, ["said", "Removed “T”", "Undo"]], p);
+    // the account does not like it either: the server says so, and nothing is offered
+    log.length = 0;
+    pg.run("dcUndoDrop(); SC.now.in_playlist = false; ANSWER = { sc_result: { title: 'T', unchanged: true } }; 0");
+    fireKey(heard, "Shift+KeyA");
+    await settle();
+    assert.deepStrictEqual(clone(log), [sent, ["said", "Not in your Likes"]], p);
+    assert.strictEqual(pg.run("DC.undo"), null, p);
+  }
+});
+
 testAsync("on Discover a removal's Undo is in the bar's message line, above the SoundCloud view", async () => {
   for (const p of OSES) {
     const { pg, heard } = kaSetup(p, undefined, "discover", "cue", { real: true }), log = [];
