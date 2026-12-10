@@ -187,18 +187,18 @@ function scEnsure(): WebContentsView {
   // a forwarded key counts only right after its native keydown in this view: native input is the
   // only thing a page script cannot fake; the page's console line only says the focus was not in a
   // text field. The held-key flag comes from the native input too
-  let keyIn: { combo: string; repeat: boolean; at: number } | null = null;
+  let keyIn: { combo: string; held: boolean; at: number } | null = null;
   wc.on("before-input-event", (_e, i) => {
     if (i.type !== "keyDown") return;
     const combo = (i.control ? "Ctrl+" : "") + (i.alt ? "Alt+" : "") + (i.shift ? "Shift+" : "") + (i.meta ? "Meta+" : "") + i.code;
-    keyIn = i.code && scKeys.includes(combo) ? { combo, repeat: !!i.isAutoRepeat, at: Date.now() } : null;
+    keyIn = i.code && scKeys.includes(combo) ? { combo, held: !!i.isAutoRepeat, at: Date.now() } : null;
   });
   wc.on("console-message", (e) => {
     const m = /^djhq:key:(.+)$/.exec(e.message || ""), k = keyIn, f = e.frame;
     if (!m || !win || !k || k.combo !== m[1] || Date.now() - k.at > 1000) return;
     if (!f || f.parent || !/^https:\/\/([a-z0-9-]+\.)*soundcloud\.com\//i.test(f.url)) return;
     keyIn = null;   // one native press, at most one key
-    win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(k.combo)}, ${k.repeat})`, true).catch(() => {});
+    win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(k.combo)}, ${k.held})`, true).catch(() => {});
   });
   scView = v;
   return v;
