@@ -1129,12 +1129,132 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
 /** A library made from a shared playlist document (the playlist index named one this computer
  *  hasn't got). */
 function libraryFrom(st: AppState, uid: string, d: Record<string, any>, env: ApplyEnv): Library {
-  const n = 1 + Math.max(0, ...st.libraries.filter((l) => /^lib\d+$/.test(l.id)).map((l) => parseInt(l.id.slice(3), 10)));
-  const lib: Library = { id: "lib" + n, uid, dir: "", url: isStr(d.url) ? d.url : "", playlist: null };
+  const lib: Library = { id: core.nextLibId(st.libraries), uid, dir: "", url: isStr(d.url) ? d.url : "", playlist: null };
   if (isObj(d.snapshot)) { lib.playlist = clone(d.snapshot.playlist) ?? null; if (isNum(d.snapshot.at)) lib.snap_at = d.snapshot.at; }
   if (isNum(d.seen_mark)) lib.seen_mark = d.seen_mark;
   if (isStr(d.target)) { const t = resolveDir(d.target, env.roots, env.isDir || (() => false), env.platform); if (t) lib.target = t; }
   return lib;
+}
+
+// ---------------- one SoundCloud playlist, once ----------------
+
+export interface SamePlaylists {
+  /** uids that give way -> the uid every computer keeps */
+  uids: Map<string, string>;
+  /** kept uids (in the folder) a library of this computer takes over in this round */
+  adopted: Set<string>;
+  /** this computer's libraries joined into another: gone id -> kept id */
+  joined: Map<string, string>;
+}
+/** title and track ids of a snapshot with tracks, else null: what tells playlists without a link key apart */
+function signature(p: any): string | null {
+  const ids = Array.isArray(p?.tracks) ? [...new Set<number>(p.tracks.map((t: any) => t.id))].sort((a, b) => a - b) : [];
+  return ids.length ? JSON.stringify([p.title, ids]) : null;
+}
+/** The uids that name the same playlist, in groups of two or more (each sorted): the same link key
+ *  (core.playlistKey); one without a key goes to the only keyed group with its title and tracks, or
+ *  with the other keyless ones that have them. */
+function sameGroups(members: string[], lib: (uid: string) => Library | undefined, doc: (uid: string) => any): string[][] {
+  const keyed = new Map<string, { uids: string[]; sigs: Set<string> }>();
+  const keyless: { uid: string; sigs: string[] }[] = [];
+  for (const uid of members) {
+    const l = lib(uid), d = doc(uid);
+    const here = l ? core.libraryKey(l) : null;
+    const there = d ? core.libraryKey({ url: d.url, playlist: d.snapshot?.playlist }) : null;
+    if (here && there && here !== there) continue;   // its link is changing: not known which playlist it is now
+    const sigs = [l?.playlist, d?.snapshot?.playlist].map(signature).filter((x): x is string => !!x);
+    const key = here ?? there;
+    if (!key) { keyless.push({ uid, sigs }); continue; }
+    const g = keyed.get(key) || { uids: [], sigs: new Set<string>() };
+    g.uids.push(uid);
+    for (const x of sigs) g.sigs.add(x);
+    keyed.set(key, g);
+  }
+  let loose: { uids: string[]; sigs: Set<string> }[] = [];
+  for (const m of keyless) {
+    const hits = [...keyed.values()].filter((g) => m.sigs.some((x) => g.sigs.has(x)));
+    if (hits.length === 1) hits[0].uids.push(m.uid);
+    if (hits.length) continue;   // more than one: which one it is isn't known
+    const near = loose.filter((g) => m.sigs.some((x) => g.sigs.has(x)));
+    loose = [...loose.filter((g) => !near.includes(g)),
+             { uids: [m.uid, ...near.flatMap((g) => g.uids)], sigs: new Set([...m.sigs, ...near.flatMap((g) => [...g.sigs])]) }];
+  }
+  return [...keyed.values(), ...loose].map((g) => g.uids.sort()).filter((g) => g.length > 1);
+}
+/** this computer's libraries of one playlist made one, in `st`: `from` is the winner's document when
+ *  this computer didn't have the winner uid (one more source for what the library holds) */
+function joinLibraries(st: AppState, mine: Library[], winner: string, from: Library | null, joined: Map<string, string>): void {
+  const num = (l: Library) => { const m = /^lib(\d+)$/.exec(l.id); return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER; };
+  const into = mine.find((l) => l.dir) ?? [...mine].sort((a, b) => num(a) - num(b))[0];
+  const won = mine.find((l) => l.uid === winner);
+  const sources = [...new Set([...(won ? [won] : []), into, ...mine])];
+  const others = [...(from ? [from] : []), ...sources.filter((l) => l !== into)];
+  const gone = mine.filter((l) => l !== into);
+
+  if (!core.scSecret(into.url)) {
+    const better = others.find((l) => core.scSecret(l.url)) ?? others.find((l) => core.playlistKey(l.url));
+    if (better) into.url = better.url;
+  }
+  let newest = into;
+  for (const l of others) if (l.playlist && (!newest.playlist || (l.snap_at || 0) > (newest.snap_at || 0))) newest = l;
+  if (newest !== into) {
+    into.playlist = keepSecrets(newest.playlist, into.playlist);
+    if (newest.snap_at !== undefined) into.snap_at = newest.snap_at; else delete into.snap_at;
+  }
+  const seen = Math.max(0, ...[into, ...others].map((l) => l.seen_mark || 0));
+  if (seen) into.seen_mark = seen;
+  if (mine.some((l) => l.acq_init)) into.acq_init = true;
+  if (mine.some((l) => l.files_pending)) into.files_pending = true;
+  const target = sources.find((l) => l.target !== undefined)?.target ?? from?.target;
+  if (target !== undefined) into.target = target;
+  const aiff = Object.assign({}, ...gone.map((l) => l.aiff_from || {}), into.aiff_from || {});
+  if (Object.keys(aiff).length) into.aiff_from = aiff;
+  into.uid = winner;
+  if (!gone.length) return;
+
+  into.former_ids = [...new Set([...(into.former_ids || []), ...gone.flatMap((l) => [l.id, ...(l.former_ids || [])])])];
+  const goneIds = new Set(gone.map((l) => l.id));
+  const acquired: AppState["acquired"] = {}, moved: [string, AppState["acquired"][string]][] = [];
+  for (const [k, v] of Object.entries(st.acquired || {})) {
+    const c = k.indexOf(":");
+    if (goneIds.has(k.slice(0, c))) moved.push([into.id + k.slice(c), v]); else acquired[k] = v;
+  }
+  for (const [k, v] of moved) if (!(k in acquired)) acquired[k] = v;
+  st.acquired = acquired;   // a new object: the one before may be the live state's (sync.stateCopy)
+  const at = st.libraries.indexOf(mine[0]);
+  const rest = st.libraries.filter((l) => !mine.includes(l));
+  rest.splice(at, 0, into);
+  st.libraries = rest;
+  if (st.active && goneIds.has(st.active)) st.active = into.id;
+  for (const l of gone) joined.set(l.id, into.id);
+}
+
+/** The same SoundCloud playlist is in DJ HQ once, with one uid on every computer: the uids that name
+ *  it (this computer's libraries and the folder's playlist index) are joined into one. The uid that
+ *  stays: the smallest the folder's index names, else the smallest here that another computer isn't
+ *  deleting (one this computer synced and the folder no longer names: the merge is about to remove
+ *  it). `base` / `remote`: the collection document's data. Changes `st` (this computer's libraries);
+ *  what reconcileDoc has to know of it is returned. */
+export function joinSame(st: AppState, i: { base: Record<string, unknown> | null; remote: Record<string, unknown> | null; env: ApplyEnv }): SamePlaylists {
+  const out: SamePlaylists = { uids: new Map(), adopted: new Set(), joined: new Map() };
+  const index = (d: any): Record<string, unknown> => isObj(d?.playlists) ? d.playlists : {};
+  const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  const named = index(i.remote), before = index(i.base);
+  const local = new Map((st.libraries || []).filter((l) => isUid(l.uid)).map((l) => [l.uid!, l]));
+  const doc = (uid: string): any => i.env.playlistData?.(uid) ?? null;
+  const members = [...new Set([...local.keys(), ...Object.keys(named).filter((u) => isUid(u) && doc(u))])].sort();
+  for (const group of sameGroups(members, (u) => local.get(u), doc)) {
+    // (a winner this computer hasn't got is a member for its document: never one that can't be read)
+    const winner = group.find((u) => has(named, u)) ?? group.find((u) => local.has(u) && !(i.remote && has(before, u)));
+    if (!winner) continue;   // another computer is deleting every one of them
+    for (const u of group) if (u !== winner) out.uids.set(u, winner);
+    const mine = (st.libraries || []).filter((l) => !!l.uid && group.includes(l.uid));
+    if (!mine.length) continue;
+    const adopt = !local.has(winner) && has(named, winner);
+    joinLibraries(st, mine, winner, adopt ? libraryFrom(st, winner, doc(winner), i.env) : null, out.joined);
+    if (adopt) out.adopted.add(winner);
+  }
+  return out;
 }
 
 // ---------------- validation of documents from the cloud folder ----------------
@@ -1300,6 +1420,8 @@ export interface ReconcileIn {
   base: Record<string, unknown> | null; local: Record<string, unknown> | null; remote: Record<string, unknown> | null;
   carry?: Carry; resolutions?: Map<FlatKey, Resolution>;
   env: ApplyEnv;
+  /** the playlists joinSame made one in `st` before this round's documents */
+  same?: SamePlaylists;
 }
 export interface ReconcileOut {
   merge: DocMerge; apply: ApplyResult;
@@ -1316,7 +1438,8 @@ export interface ReconcileOut {
  *  used here, and what to publish. The caller reads and validates the folder's copy first, writes
  *  `publish` (syncdir.writeDoc) and keeps `base` and `carry` only once that write is checked. */
 export function reconcileDoc(i: ReconcileIn): ReconcileOut {
-  const lf = flatDoc(i.doc, i.local || {}), bf = i.base ? flatDoc(i.doc, i.base) : null, rf = i.remote ? flatDoc(i.doc, i.remote) : null;
+  const lf = flatDoc(i.doc, i.local || {}), rf = i.remote ? flatDoc(i.doc, i.remote) : null;
+  let bf = i.base ? flatDoc(i.doc, i.base) : null;
   // the document's shortcuts can't be read here (a newer format): this computer neither takes
   // them nor writes its own into that set (each of its keys passes through as the document has
   // it), and its base keeps the keys it had, so a set the document has again later merges with
@@ -1326,9 +1449,26 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   if (keysAside) for (const k of [...lf.keys()]) if (isKey(k)) lf.delete(k);
   // a record carried for a key the moves journal took elsewhere isn't carried on: it went with the
   // file (CodecCtx.moved), so this computer not having it is a deletion like any other
-  const carry = i.carry && i.env.moved
+  let carry = i.carry && i.env.moved
     ? new Map([...i.carry].filter(([k]) => { const fk = recordFileKey(i.doc, pathOf(k)); return !fk || !i.env.moved!(fk); }))
     : i.carry;
+  // joined playlists (joinSame): in the index, the base of a uid that gave way and of one taken over
+  // is what the folder has, so the first reads as deleted here (and leaves the index) and the second
+  // asks nothing about its place; the playlist document of one taken over, never synced here, starts
+  // from the folder's link (the spelling of a link is never asked)
+  if (i.same && rf) {
+    if (docKind(i.doc) === "collection") {
+      for (const uid of [...i.same.uids.keys(), ...i.same.adopted]) {
+        const k = keyOf(["playlists", uid]);
+        if (!rf.has(k)) continue;
+        bf = new Map(bf || []).set(k, rf.get(k));
+        if (carry?.has(k)) { carry = new Map(carry); carry.delete(k); }
+      }
+    } else if (docKind(i.doc) === "playlist" && !bf && i.same.adopted.has(i.doc.slice(i.doc.lastIndexOf("/") + 1))) {
+      const k = keyOf(["url"]);
+      if (rf.has(k)) bf = new Map([[k, rf.get(k)]]);
+    }
+  }
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), i.env, unflatten(merge.local));
   const base = new Map(merge.base);

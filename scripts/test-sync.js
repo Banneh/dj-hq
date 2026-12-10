@@ -609,13 +609,19 @@ function syncRound(m, folder, o = {}) {
   for (const [from, to] of moved || []) { keys.add(from); keys.add(to); }   // as the orchestrator: the journal's keys too
   const resolved = S.resolveKeys(keys,
     { platform: m.platform, roots: ctx0.roots, list: (r) => m.files[r.uid] || [], hints: S.hintsOf(folder.get(DOC.files)), info: ctx0.info, aliases: m.aliases });
+  const isDir = (p) => m.dirs.has(p), playlistData = (u) => folder.get(D.playlistDoc(u)) || null;
+  const same = S.joinSame(m.st, { base: m.bases.get(DOC.collection) || null, remote: folder.has(DOC.collection) ? clone(folder.get(DOC.collection)) : null,
+    env: { ...ctx0, resolved, isDir, playlistData } });
+  out.same = same;
   const step = (doc) => {
     const ctx = { ...ctxOf(m), ...(moved ? { moved: (k) => moved.get(k) ?? null } : {}) };
-    const enc = S.encodeAll(m.st, m.prefs, ctx, m.bases);
+    const bases = new Map(m.bases);
+    for (const u of same.adopted) { const d = D.playlistDoc(u); if (!bases.has(d) && folder.has(d)) bases.set(d, folder.get(d)); }
+    const enc = S.encodeAll(m.st, m.prefs, ctx, bases);
     const remote = folder.has(doc) ? clone(folder.get(doc)) : null;
-    const env = { ...ctx, resolved, origins: enc.origins, isDir: (p) => m.dirs.has(p), playlistData: (u) => folder.get(D.playlistDoc(u)) || null };
+    const env = { ...ctx, resolved, origins: enc.origins, isDir, playlistData };
     const r = S.reconcileDoc({ doc, st: m.st, prefs: m.prefs, base: m.bases.get(doc) || null, local: clone(enc.docs.get(doc) || {}), remote,
-      carry: m.carry.get(doc), resolutions: o.resolutions?.[doc], env });
+      carry: m.carry.get(doc), resolutions: o.resolutions?.[doc], env, same });
     if (r.apply.prefs) for (const [k, v] of Object.entries(r.apply.prefs)) if (v === undefined) delete m.prefs[k]; else m.prefs[k] = v;
     if (r.publish) { S.validateDoc(doc, r.publish); folder.set(doc, clone(r.publish)); out.published.push(doc); }
     m.bases.set(doc, clone(r.base)); m.carry.set(doc, r.carry);
@@ -851,6 +857,198 @@ test("codec: hints stick, a secret another computer shared stays, nothing churns
   assert.deepStrictEqual(syncRound(A, folder).published, []);
   assert.strictEqual(folder.get(D.playlistDoc(L2)).url, "https://soundcloud.com/dj/sets/two");
 });
+// ---------------- one SoundCloud playlist, once ----------------
+
+/** uids below and above L1 */
+const LOW = "0a0a0a0a0a0a0a0a", HIGH = "9999999999999999";
+const ONE = "https://soundcloud.com/dj/sets/one";
+/** a library a computer added by itself, under its own uid */
+const ownLib = (id, uid, url, playlist, o = {}) => ({ id, uid, dir: "", url, playlist, snap_at: 900, ...o });
+const libOf = (m, uid) => m.st.libraries.find((l) => l.uid === uid);
+const uidsOf = (m) => m.st.libraries.map((l) => l.uid).sort();
+const indexOfFolder = (folder) => Object.keys(folder.get(DOC.collection).playlists).sort();
+const askedAboutPlaylists = (r) => r.conflicts.filter((c) => c.doc === DOC.collection || D.docKind(c.doc) === "playlist").map((c) => c.doc + " " + c.path.join("."));
+const noneJoined = (x) => assert.deepStrictEqual([[...x.uids], [...x.adopted], [...x.joined]], [[], [], []]);
+
+test("same playlist: one a computer added under its own uid joins the folder's, whatever the spelling of the link", () => {
+  for (const uid of [LOW, HIGH]) {
+    const A = A0(), B = B0(), folder = new Map();
+    syncRound(A, folder);
+    B.st.libraries = [ownLib("lib7", uid, "https://www.soundcloud.com/DJ/sets/One?si=x", pl("one", [1, 2]))];
+    B.st.active = "lib7";
+    const r = syncRound(B, folder);
+    assert.deepStrictEqual(B.st.libraries.map((l) => [l.id, l.uid]), [["lib7", L1], ["lib8", L2]], uid);
+    assert.deepStrictEqual([B.st.active, libOf(B, L1).url, libOf(B, L1).seen_mark, libOf(B, L1).snap_at], ["lib7", ONE, 500, 1000]);
+    assert.deepStrictEqual([indexOfFolder(folder), folder.has(D.playlistDoc(uid)), askedAboutPlaylists(r)], [[L1, L2], false, []]);
+    const was = JSON.stringify(A.st), ra = syncRound(A, folder);
+    assert.deepStrictEqual([ra.published, askedAboutPlaylists(ra)], [[], []]);
+    assert.strictEqual(JSON.stringify(A.st), was, "A is as it was");
+  }
+});
+
+/** A with a third playlist, B joined; then both computers and the folder hold it as the same as L1,
+ *  as an earlier version left it (two uids for one playlist, both synced) */
+function doubled(uid) {
+  const A = A0(), B = B0(), folder = new Map();
+  A.st.libraries.push(ownLib("lib3", uid, "https://soundcloud.com/dj/sets/three", pl("three", [8])));
+  syncRound(A, folder);
+  const first = syncRound(B, folder);
+  syncRound(B, folder, { resolutions: choose(first.conflicts, "remote") });
+  syncRound(A, folder);
+  const snap = () => pl("one", [1, 2, 9]);
+  const make = (d) => { d.url = ONE; d.snapshot = { at: 2000, playlist: snap() }; };
+  make(folder.get(D.playlistDoc(uid)));
+  for (const m of [A, B]) {
+    make(m.bases.get(D.playlistDoc(uid)));
+    Object.assign(libOf(m, uid), { url: ONE, playlist: snap(), snap_at: 2000 });
+  }
+  return { A, B, folder };
+}
+
+test("same playlist: two that were synced already are joined at the next sync, on both computers, under the smaller uid", () => {
+  for (const uid of [LOW, HIGH]) {
+    const { A, B, folder } = doubled(uid);
+    const keep = uid < L1 ? uid : L1;
+    Object.assign(libOf(A, uid), { seen_mark: 700, target: "/Users/a/Music/Techno" });
+    A.st.active = "lib3";
+    const acquired = A.st.acquired = { "lib1:1": 123, "lib3:1": 999, "lib3:9": 456 };
+    const ra = syncRound(A, folder);
+    assert.deepStrictEqual([...ra.same.joined], [["lib3", "lib1"]], uid);
+    assert.deepStrictEqual(A.st.libraries.map((l) => [l.id, l.uid]), [["lib1", keep], ["lib2", L2]]);
+    const l = libOf(A, keep);
+    assert.deepStrictEqual([A.st.active, A.st.acquired, l.snap_at, l.playlist.tracks.map((t) => t.id), l.seen_mark, l.target, l.former_ids],
+      ["lib1", { "lib1:1": 123, "lib1:9": 456 }, 2000, [1, 2, 9], 700, "/Users/a/Music/Techno", ["lib3"]]);
+    assert.deepStrictEqual(acquired, { "lib1:1": 123, "lib3:1": 999, "lib3:9": 456 }, "the object before is left as it was");
+    assert.deepStrictEqual([indexOfFolder(folder), askedAboutPlaylists(ra)], [[keep, L2].sort(), []]);
+    const rb = syncRound(B, folder);
+    assert.deepStrictEqual([rb.same.joined.size, uidsOf(B), askedAboutPlaylists(rb)], [1, [keep, L2].sort(), []]);
+    assert.deepStrictEqual([libOf(B, keep).playlist.tracks.map((t) => t.id), libOf(B, keep).seen_mark], [[1, 2, 9], 700]);
+    for (const m of [A, B]) {
+      const was = JSON.stringify(m.st), r = syncRound(m, folder);
+      assert.deepStrictEqual(r.published, [], m.name + " has nothing more to say");
+      assert.strictEqual(JSON.stringify(m.st), was);
+      noneJoined(r.same);
+    }
+    assert.deepStrictEqual(indexOfFolder(folder), [keep, L2].sort());
+  }
+});
+
+test("same playlist: joining never loses one that another computer or this one removed", () => {
+  const lost = (...uids) => {
+    const x = doubled(HIGH);
+    for (const u of uids) delete x.folder.get(DOC.collection).playlists[u];
+    syncRound(x.A, x.folder);
+    return x;
+  };
+  let x = lost(L1);
+  assert.deepStrictEqual([uidsOf(x.A), indexOfFolder(x.folder)], [[L2, HIGH], [L2, HIGH]], "the folder lost the smaller uid");
+  x = lost(L1, HIGH);
+  assert.deepStrictEqual([uidsOf(x.A), indexOfFolder(x.folder)], [[L2], [L2]], "the folder lost both");
+  for (const removed of [L1, HIGH]) {
+    const { A, folder } = doubled(HIGH);
+    A.st.libraries = A.st.libraries.filter((l) => l.uid !== removed);
+    syncRound(A, folder);
+    assert.deepStrictEqual([uidsOf(A), indexOfFolder(folder)], [[L1, L2], [L1, L2]], "removed here: " + removed);
+  }
+});
+
+test("same playlist: a uid that gave way and comes back (an older DJ HQ) leaves again, also when its document comes a round later", () => {
+  const { A, folder } = doubled(HIGH);
+  syncRound(A, folder);
+  folder.get(DOC.collection).playlists[HIGH] = { pos: 5 };
+  syncRound(A, folder);
+  assert.deepStrictEqual([uidsOf(A), indexOfFolder(folder)], [[L1, L2], [L1, L2]]);
+  const doc = folder.get(D.playlistDoc(HIGH));
+  folder.delete(D.playlistDoc(HIGH));
+  folder.get(DOC.collection).playlists[HIGH] = { pos: 5 };
+  syncRound(A, folder);
+  assert.deepStrictEqual([uidsOf(A), indexOfFolder(folder)], [[L1, L2], [L1, L2, HIGH]], "not known yet which playlist it is: carried");
+  folder.set(D.playlistDoc(HIGH), doc);
+  syncRound(A, folder);
+  assert.deepStrictEqual([uidsOf(A), indexOfFolder(folder)], [[L1, L2], [L1, L2]]);
+});
+
+test("same playlist: private links not shared: both keep their secret, the folder gets none", () => {
+  const A = A0(), B = B0(), folder = new Map(), link = "https://soundcloud.com/dj/sets/two/s-Secret1";
+  syncRound(A, folder);
+  B.st.libraries = [ownLib("lib1", HIGH, link, pl("two", [3]))];
+  const r = syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual([uidsOf(B), uidsOf(A), askedAboutPlaylists(r)], [[L1, L2], [L1, L2], []]);
+  assert.deepStrictEqual([libOf(B, L2).url, libOf(A, L2).url], [link, link]);
+  assert.ok(!JSON.stringify([...folder.values()]).includes("s-Secret1"));
+});
+
+test("same playlist: without a link in the folder (a short link, not shared) title and tracks tell: the same ones join, others don't", () => {
+  const short = "https://on.soundcloud.com/x";
+  for (const ids of [[1, 2], [1, 2, 5]]) {
+    const A = A0(), B = B0(), folder = new Map();
+    Object.assign(A.st.libraries[0], { url: short, playlist: { ...pl("one", [1, 2]), url: short } });
+    syncRound(A, folder);
+    assert.strictEqual(folder.get(D.playlistDoc(L1)).url, "");
+    B.st.libraries = [ownLib("lib1", HIGH, ONE, pl("one", ids))];
+    syncRound(B, folder);
+    const joins = ids.length === 2;
+    assert.deepStrictEqual(uidsOf(B), joins ? [L1, L2] : [L1, L2, HIGH]);
+    assert.strictEqual(libOf(B, joins ? L1 : HIGH).url, ONE, "B keeps its link");
+  }
+});
+
+test("same playlist: two sets of one user whose names look like a secret stay two", () => {
+  const A = A0(), B = B0(), folder = new Map();
+  const set = (name, ids) => ({ ...pl(name, ids), title: "Mix" });
+  A.st.libraries = [ownLib("lib1", L1, "https://soundcloud.com/dj/sets/s-one", set("s-one", [1])),
+                    ownLib("lib2", L2, "https://soundcloud.com/dj/sets/s-two", set("s-two", [2]))];
+  syncRound(A, folder);
+  for (const m of [B, B, A]) noneJoined(syncRound(m, folder).same);
+  assert.deepStrictEqual([uidsOf(A), uidsOf(B), indexOfFolder(folder)], [[L1, L2], [L1, L2], [L1, L2]]);
+});
+
+test("same playlist: two different move targets at a join are asked, neither is taken silently", () => {
+  const A = A0(), B = B0(), folder = new Map(), house = "C:\\Users\\b\\Muzyka\\House";
+  A.st.libraries[0].target = "/Users/a/Music/Techno";
+  syncRound(A, folder);
+  B.dirs = new Set([house, "C:\\Users\\b\\Muzyka\\Techno"]);
+  B.st.libraries = [ownLib("lib1", HIGH, ONE, pl("one", [1, 2]), { target: house })];
+  const r = syncRound(B, folder);
+  assert.deepStrictEqual(askedAboutPlaylists(r), [D.playlistDoc(L1) + " target"]);
+  assert.deepStrictEqual([libOf(B, L1).target, folder.get(D.playlistDoc(L1)).target], [house, `@${R1}/Techno`]);
+});
+
+test("playlist link keys; the originals of a joined library are counted, restored and cleaned, and its id is never given again", async () => {
+  const k = core.playlistKey;
+  for (const u of ["soundcloud.com/DJ/sets/One?si=x", "https://m.soundcloud.com/dj/sets/one/", "https://soundcloud.com/dj/sets/one/s-AbC1"])
+    assert.strictEqual(k(u), "dj/sets/one", u);
+  assert.strictEqual(k("https://soundcloud.com/DJ/likes"), "dj/likes");
+  for (const u of ["", "https://on.soundcloud.com/x", "https://soundcloud.com/dj/sets", "https://soundcloud.com/you/likes", "https://example.com/dj/sets/one"])
+    assert.strictEqual(k(u), null, u);
+  assert.strictEqual(core.nextLibId([{ id: "lib2", former_ids: ["lib9"] }, { id: "lib4" }]), "lib10");
+
+  core.shutdown();
+  const data = tmpDir("former-data"), music = tmpDir("former-music"), former = path.join(data, "originals", "lib9");
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  core.STATE.libraries = [{ id: "lib2", uid: L1, dir: "", url: ONE, playlist: pl("one", [1]), former_ids: ["lib9"] }];
+  core.STATE.active = "lib2";
+  core.saveState();
+  fs.mkdirSync(path.join(former, "@r1"), { recursive: true });
+  fs.writeFileSync(path.join(former, "@r1", "a.mp3"), Buffer.alloc(3000, 1));
+  fs.writeFileSync(path.join(former, "relative.mp3"), Buffer.alloc(10, 1));   // an older key: meant that library's own folders
+  fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(2000, 2));
+  assert.strictEqual(core.backupBytes(core.STATE.libraries[0]), 3010);
+  const restored = await core.restoreAll();
+  assert.deepStrictEqual([restored.restore_report.done, restored.restore_report.errors, fs.statSync(path.join(music, "a.mp3")).size], [1, [], 3000]);
+  assert.ok(!fs.existsSync(path.join(music, "relative.mp3")));
+  const cleaned = await core.cleanBackups();
+  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3010, files: 2 }, false]);
+  const real = global.fetch;
+  global.fetch = async () => { throw new Error("offline"); };
+  try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }
+  finally { global.fetch = real; }
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib2", "lib10"]);
+  core.shutdown();
+});
+
 test("machine document: paths per computer, a cloud folder's place, unmapped roots as null", () => {
   const A = A0();
   const cloud = [{ provider: "gdrive", label: "G", path: "/Users/a" }];
@@ -1413,6 +1611,34 @@ test("lineage: a version of the folder that names no version this computer knows
     await E.sync.now();
     assert.strictEqual((await tracksOf(E.dir)).data.t[1003].override, "have");
     assert.strictEqual((await E.sync.status()).conflicts, 0);
+  } finally { E.restore(); }
+});
+
+test("same playlist (the engine): what was asked about a joined playlist's document goes with the join, and a backup is made for it however new the last one", async () => {
+  const E = await lineageEngine("join-same", {});
+  try {
+    const two = "https://soundcloud.com/dj/sets/two";
+    core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1, 2])), ownLib("lib2", HIGH, two, pl("two", [3]))];
+    core.STATE.active = "lib2";
+    core.saveState();
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+    const backups = () => { try { return fs.readdirSync(path.join(E.data, "backups")).filter((f) => f.endsWith("-before-sync.djhq.db")).length; } catch { return 0; } };
+    // another computer wrote the second playlist's document afresh: the link spelled otherwise (asked), a seen mark (applied: a backup)
+    const O = U.newMachineUuid();
+    assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(D.playlistDoc(HIGH),
+      { url: "https://soundcloud.com/DJ/sets/Two", snapshot: { at: 900, playlist: pl("two", [3]) }, seen_mark: 5 }, { rev: 5, writer: O }))).state, "ok");
+    await E.sync.now();
+    assert.deepStrictEqual([(await E.sync.status()).conflicts, E.sync.conflicts().items[0].key, backups()], [1, JSON.stringify(["url"]), 1]);
+    // the first playlist's link changed to the second one's: joined once the folder says so too
+    Object.assign(core.STATE.libraries[0], { url: two, playlist: pl("two", [3]), snap_at: 1000 });
+    core.saveState();
+    await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.length, backups()], [2, 1]);
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib1", LOW, ["lib2"]]]);
+    assert.deepStrictEqual([core.STATE.active, (await E.sync.status()).conflicts, E.sync.conflicts().items, backups()], ["lib1", 0, [], 2]);
+    assert.deepStrictEqual(Object.keys((await D.readDoc(E.dir, DOC.collection)).env.data.playlists), [LOW]);
   } finally { E.restore(); }
 });
 

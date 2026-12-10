@@ -1,6 +1,6 @@
 # src/core.ts by section
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 84cb6c2, 2026-12-10.
 
 The state and every action of the app. Overview and flows: [../ARCHITECTURE.md](../ARCHITECTURE.md) §4.
 
@@ -12,7 +12,8 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
-are legacy pre-collection fields), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+are legacy pre-collection fields; `former_ids`: libraries joined into this one, `nextLibId(libs)` never
+gives such an id again), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
@@ -34,7 +35,9 @@ model (`libPath` still resolves old relative keys via `legacyLibPath`).
 root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
 rescan), `addRoot`, `moveTargets`, `moveDest`.
 
-**soundcloud / account / likes** — `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
+**soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
+link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
+`fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
 `withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with
@@ -90,7 +93,8 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 `keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
-replaced MP3s, deleted files, AIFFs undone. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
+those of `former_ids`; size, restore, clean up and rename cover them all. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 `aiffOfBackup`, `restorable(lib)`, `restorableCount`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),

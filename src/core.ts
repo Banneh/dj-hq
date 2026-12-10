@@ -153,6 +153,15 @@ export interface Library {
   /** backups that Convert WAV files to AIFF made: the WAV's key -> the AIFF's key it became, so
    *  Restore originals can undo that (the WAV back, the AIFF to replaced/, the records back) */
   aiff_from?: Record<string, string>;
+  /** ids of libraries joined into this one (the same SoundCloud playlist added twice, syncdocs.joinSame):
+   *  their backed-up originals stay under originals/<id>/, so Restore still reaches them there, and
+   *  no new library takes such an id (nextLibId) */
+  former_ids?: string[];
+}
+/** a new library's id: past every "lib<number>" a library has or had (former_ids) */
+export function nextLibId(libs: Library[]): string {
+  const n = libs.flatMap((l) => [l.id, ...(l.former_ids || [])]).filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
+  return "lib" + (1 + Math.max(0, ...n));
 }
 
 // dur_cache entry: [size, mtime, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, ver]]
@@ -779,7 +788,7 @@ export function backupBytes(lib: Library | null): number {
     try { for (const e of fs.readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? walk(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size; } catch {}
     return n;
   };
-  return walk(backupDir(lib));
+  return backupDirs(lib).reduce((n, d) => n + walk(d), 0);
 }
 
 export function activeLib(): Library | null {
@@ -925,6 +934,20 @@ export function scSecret(url: string): string | null {
   if (!/^s-[A-Za-z0-9]+$/.test(last)) return null;
   return (segs.length === 4 && segs[1] === "sets") || (segs.length === 3 && segs[1] !== "sets") ? last : null;
 }
+/** What names a playlist or a likes page whatever the spelling of its link: "<user>/sets/<name>" or
+ *  "<user>/likes", lower case, without a share link's secret. null for anything else (a short link,
+ *  another site, "you", a link cut to "/<user>/sets"): such a link says nothing about which one it is. */
+export function playlistKey(url: string | null | undefined): string | null {
+  const u = normScUrl(url || "");
+  if (!u.startsWith("https://soundcloud.com/")) return null;
+  const segs = u.slice("https://soundcloud.com/".length).split("/").filter(Boolean);
+  if (scSecret(u)) segs.pop();
+  if (!segs.length || segs[0].toLowerCase() === "you") return null;
+  const ok = (segs.length === 3 && segs[1].toLowerCase() === "sets") || (segs.length === 2 && segs[1].toLowerCase() === "likes");
+  return ok ? segs.join("/").toLowerCase() : null;
+}
+/** playlistKey of a library (or a playlist document's {url, playlist}): its link's, else its snapshot's */
+export const libraryKey = (l: { url?: string; playlist?: { url?: string } | null }) => playlistKey(l.url) ?? playlistKey(l.playlist?.url);
 /** a URL with its share-link secret blanked, for error messages */
 const noSecret = (url: string) => { const s = scSecret(url); return s ? url.split(s).join("s-…") : url; };
 
@@ -2995,22 +3018,33 @@ function copyPreservingTimes(src: string, dst: string): void {
 // ---------------- view ----------------
 
 const backupDir = (lib: Library) => path.join(DATA_DIR, "originals", lib.id);
+/** every folder with backups of a library: its own (where new ones go), then those of the
+ *  libraries joined into it (former_ids) */
+const backupDirs = (lib: Library) => [backupDir(lib), ...(lib.former_ids || []).map((id) => path.join(DATA_DIR, "originals", id))];
 
 /** Backed-up originals of a library: [key, backup path], key as scanLocal hands it
  *  out (backups mirror the library's folder layout under originals/<lib>/; the
- *  replaced/ folder holds MP3s that lossless downloads replaced and is not one). */
+ *  replaced/ folder holds MP3s that lossless downloads replaced and is not one).
+ *  From the folder of a library joined into this one only "@…" keys count (an older,
+ *  relative key meant that library's own folders), and a key listed already is skipped. */
 function backupEntries(lib: Library): [string, string][] {
-  const bdir = backupDir(lib);
-  const out: [string, string][] = [];
-  const walk = (dir: string, rel: string): void => {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      if (e.isDirectory()) { if (!(dir === bdir && e.name === "replaced")) walk(path.join(dir, e.name), rel + e.name + "/"); }
-      else if (e.isFile()) out.push([rel + e.name, path.join(dir, e.name)]);
-    }
-  };
-  walk(bdir, "");
+  const out: [string, string][] = [], seen = new Set<string>();
+  backupDirs(lib).forEach((bdir, i) => {
+    const walk = (dir: string, rel: string): void => {
+      let entries: fs.Dirent[];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+        if (e.isDirectory()) { if (!(dir === bdir && e.name === "replaced")) walk(path.join(dir, e.name), rel + e.name + "/"); }
+        else if (e.isFile()) {
+          const key = rel + e.name;
+          if ((i > 0 && !key.startsWith("@")) || seen.has(key)) continue;
+          seen.add(key);
+          out.push([key, path.join(dir, e.name)]);
+        }
+      }
+    };
+    walk(bdir, "");
+  });
   return out;
 }
 
@@ -4841,10 +4875,10 @@ export async function restoreAll(): Promise<any> {
   return view;
 }
 
-/** Delete every backup of the active library (originals/<lib>/, including replaced/). */
+/** Delete every backup of the active library (originals/<lib>/, including replaced/, and the
+ *  folders of the libraries joined into it). */
 export async function cleanBackups(): Promise<any> {
   const lib = requireLib();
-  const bdir = backupDir(lib);
   let files = 0, freed = 0;
   const walk = (d: string): void => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -4853,7 +4887,7 @@ export async function cleanBackups(): Promise<any> {
       else { freed += fs.statSync(p).size; files++; }
     }
   };
-  if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
+  for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
   if (lib.aiff_from) { delete lib.aiff_from; saveState(); }   // nothing left to undo
   const view = await buildView();
   view.clean_report = { freed_bytes: freed, files };
@@ -4896,8 +4930,7 @@ export async function libraryOp(data: any): Promise<any> {
     const url = await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
-    const nid = "lib" + (Math.max(0, ...libs
-      .filter((l) => /^lib\d+$/.test(l.id)).map((l) => parseInt(l.id.slice(3), 10))) + 1);
+    const nid = nextLibId(libs);
     const lib: Library = { id: nid, uid: newUid(), dir: "", url, playlist: null };
     libs.push(lib);
     STATE.active = nid;
@@ -5492,9 +5525,10 @@ function renameOne(from: string, to: string): void {
       if (from in l.aiff_from) { l.aiff_from[to] = l.aiff_from[from]; delete l.aiff_from[from]; }
     }
     // the original's backup follows, so Restore original puts it back under the new name
-    const bdir = backupDir(l);
-    const ob = path.join(bdir, ...backupKeyFor(from).split("/")), nb = path.join(bdir, ...backupKeyFor(to).split("/"));
-    if (ob !== nb && fs.existsSync(ob) && !fs.existsSync(nb)) { fs.mkdirSync(path.dirname(nb), { recursive: true }); fs.renameSync(ob, nb); }
+    for (const bdir of backupDirs(l)) {
+      const ob = path.join(bdir, ...backupKeyFor(from).split("/")), nb = path.join(bdir, ...backupKeyFor(to).split("/"));
+      if (ob !== nb && fs.existsSync(ob) && !fs.existsSync(nb)) { fs.mkdirSync(path.dirname(nb), { recursive: true }); fs.renameSync(ob, nb); }
+    }
   }
   const h = STATE.history;
   if (h && h["f:" + from]) {

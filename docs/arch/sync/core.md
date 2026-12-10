@@ -1,6 +1,6 @@
 # Sync between computers: the core and the engine
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 84cb6c2, 2026-12-10.
 
 Settings, playlists and file records kept the same on several computers through a "DJ HQ Sync/" folder
 inside a folder the user's cloud drive syncs. `djhq.db` never goes into the cloud: the sync folder holds
@@ -162,6 +162,20 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
   computers keep what they got, and one that shares private links itself writes its own back.
 
+- **One SoundCloud playlist, once** (`joinSame`, before the documents are merged; this computer's
+  libraries and the folder's playlist index): uids naming the same playlist are joined. The same =
+  the same link key (`core.playlistKey`: `<user>/sets/<name>` or `<user>/likes`, whatever the
+  spelling or secret); one without a key (a short link not shared, a link left out) only when title
+  and the set of track ids (at least one) are equal, and only when that points at one group. The uid
+  that stays is the smallest the folder's index names; if it names none, the smallest of this computer
+  that another computer isn't deleting (a uid in the base index that the folder no longer names never
+  wins: the merge is about to remove it, and the playlist would be lost everywhere). It runs in every
+  round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
+  can bring a duplicate back. In the index the other uids then read as deleted here; their documents
+  stay in the folder. This computer's libraries become one under one of its library ids, the others
+  kept in `Library.former_ids` (their backed-up originals), and what was asked about their documents
+  leaves the conflict list. No message and no Undo: the before-sync backup is the way back.
+
 ### Files on a different layout
 
 A file is named `@<root uid>/<rel>` ("/", NFC). `resolveKeys` finds it here by: the remembered alias;
@@ -251,8 +265,8 @@ exists only while sync is on; switching sync on with another computer's data tak
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
-the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, the newest 5
-kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder
+the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, and one before
+playlists of this computer are joined; the newest 5 kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder
 when run from source).
 
 **State** (`status.state`): `error` (`status.error`) before `paused_update` (a newer format) before
@@ -377,6 +391,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
 | `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |
+| `interface SamePlaylists {uids, adopted, joined}`, `joinSame(state, {base, remote, env})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone; `ReconcileIn.same` |
 | `interface ReconcileIn / ReconcileOut`, `reconcileDoc(i)` | one document, start to end |
 | `docIds(state)`, `keysIn(docs)`, `hintsOf(files)`, `infoFromCache(state)`, `dormantCounts(resolved)`, `isMachineId`, `keyOf`, `ABSENT` | helpers |
 

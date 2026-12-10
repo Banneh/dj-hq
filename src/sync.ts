@@ -743,6 +743,8 @@ interface PhaseB {
   moved: { applied: number; deferred: number; skipped: number } | null;
   addons: { sid: string; data: Record<string, unknown> }[];
   newMoves: MovesData | null;
+  /** the playlists made one in this round (syncdocs.joinSame) */
+  same?: S.SamePlaylists;
 }
 
 /** one sync with the folder (see the top of this file); rounds asked for while one runs make one more */
@@ -946,7 +948,10 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
                  remote_at: kept ? was!.remote_at : x.at, remote_writer: kept ? was!.remote_writer : x.writer, found_at: was?.found_at || nowIso(),
                  local_at: prev.get(id)?.sigs?.local === x.c.sigs.local && prev.get(id)?.local_at ? prev.get(id)!.local_at : localAt(p.doc, x.c.key, x.c.sigs.local) });
   }
-  QUEUE.items = [...keep, ...items];
+  // a playlist joined into another (b.same) has no library here any more: its document isn't
+  // merged again, so what was asked or answered about it goes
+  const gone = new Set([...(b.same?.uids.keys() || [])].map((u) => D.playlistDoc(u)));
+  QUEUE.items = [...keep, ...items].filter((i) => !gone.has(i.doc));
   // a choice is used up once its merge was written (or needed no write); one made on values
   // that changed since (a conflict with other values, or none) is dropped
   const used = new Set<string>();
@@ -954,7 +959,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const live = new Map(QUEUE.items.map((i) => [i.id, i]));
   QUEUE.resolutions = QUEUE.resolutions.filter((r) => {
     const id = qid(r.doc, r.key, r.src);
-    if (used.has(id)) return false;
+    if (used.has(id) || gone.has(r.doc)) return false;
     if (!done.has(r.doc)) return true;
     const it = live.get(id);
     return !!it && it.sigs.local === r.local && it.sigs.remote === r.remote;
@@ -1119,7 +1124,15 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   DORMANT_FILES = dc.unmapped + dc.missing + dc.ambiguous;
   const playlistData = (u: string) => { const r = remotes.get(D.playlistDoc(u)); return r && r.kind === "ok" ? r.data : null; };
   let enc: S.Encoded | null = null;
-  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, basesMap()));
+  let same: S.SamePlaylists | undefined;
+  /** the bases, and for a playlist taken over from the folder (never synced here) its document: a
+   *  secret another computer shared stays there */
+  const bases = (): Map<string, unknown> => {
+    const m = basesMap();
+    for (const u of same?.adopted || []) { const d = D.playlistDoc(u), data = playlistData(u); if (!m.has(d) && data) m.set(d, data); }
+    return m;
+  };
+  const encoded = (): S.Encoded => enc || (enc = S.encodeAll(st, prefs, { ...codecCtx(st), moved: movedKey }, bases()));
   const env = (rm: Remote): S.ApplyEnv => ({ ...codecCtx(st), moved: movedKey, resolved, origins: encoded().origins, isDir, playlistData,
                                             keysLocal: keysLocal(prefs), keysOk: rm.keysOk });
   const patchPrefs = (p: Record<string, unknown> | null) => {
@@ -1143,7 +1156,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       const cbase = lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null);
       const local = encoded().docs.get(doc) ?? null;
       if (!local) continue;
-      const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: cp.data, resolutions: resolutionsFor(doc, cp.file), env: env(rm) });
+      const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: cp.data, resolutions: resolutionsFor(doc, cp.file), env: env(rm), same });
       noteLocal(mem, r, !!cbase, roundNow);
       patchPrefs(r.apply.prefs);
       if (r.apply.applied.length) enc = null;
@@ -1167,7 +1180,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       for (const c of dry.conflicts) resolutions.set(c.key, { pick: cfg.bulk === "keep_local" ? "local" : "remote", ...c.sigs });
     }
     const r = S.reconcileDoc({ doc, st, prefs, base, local: clone(local || {}), remote: remote ? clone(remote) : null,
-                               carry: new Map(mem.carry), resolutions, env: env(rm) });
+                               carry: new Map(mem.carry), resolutions, env: env(rm), same });
     noteLocal(mem, r, !!base, roundNow);
     patchPrefs(r.apply.prefs);
     for (const id of r.apply.libraries.added) { const l = st.libraries.find((x) => x.id === id); if (l?.uid) added.add(l.uid); }
@@ -1182,6 +1195,15 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     plan.parents = lineageOf(doc, mem, rm, cleanVids, cleanParents);
     plans.push(plan);
   };
+
+  // one SoundCloud playlist once: joined before the documents are merged (every round: an older
+  // DJ HQ on another computer can bring a duplicate back)
+  const coll = remotes.get(D.DOC.collection);
+  if (cfg.scope.playlists && coll && coll.kind !== "skip") {
+    same = out.same = S.joinSame(st, { base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
+                                       remote: coll.kind === "absent" ? null : coll.data, env: env(coll) });
+    enc = null;
+  }
 
   if (cfg.scope.settings) stateDoc(D.DOC.settings);
   if (cfg.scope.playlists) {
@@ -1199,7 +1221,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   const side = out.addons.length > 0 || !!out.newMoves;
   if ((changed || prefsChanged || side) && busyNow()) { out.deferred = true; return out; }
   if (changed || prefsChanged) {
-    backupBeforeSync();
+    backupBeforeSync(!!same?.joined.size);
     APPLYING = true;
     try {
       if (changed) core.replaceState(st);
@@ -1220,11 +1242,12 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   return out;
 }
 
-/** backups/<time>-before-sync.djhq.db before the first change a sync makes in BACKUP_EVERY_MS;
- *  the newest BACKUP_KEEP are kept. Throws (nothing is applied without one). */
-function backupBeforeSync(): void {
+/** backups/<time>-before-sync.djhq.db before the first change a sync makes in BACKUP_EVERY_MS,
+ *  and (`now`) before playlists are joined; the newest BACKUP_KEEP are kept. Throws (nothing is
+ *  applied without one). */
+function backupBeforeSync(now = false): void {
   const cfg = CFG!;
-  if (cfg.last_backup && Date.now() - cfg.last_backup < BACKUP_EVERY_MS) return;
+  if (!now && cfg.last_backup && Date.now() - cfg.last_backup < BACKUP_EVERY_MS) return;
   const dir = path.join(DATA, "backups");
   try {
     fs.mkdirSync(dir, { recursive: true });
