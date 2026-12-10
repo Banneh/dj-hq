@@ -774,6 +774,13 @@ async function removalChecks({ port, view }) {
       const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
       assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
       assert.strictEqual(plBodies.length, n);
+      // a badge with no artist could be anyone's track of that name
+      for (const artist of ["", "  "]) {
+        view.playing(async () => ({ url: A.permalink_url, title: "first", artist, playing: true, at: 0, of: 0, repaired: true }));
+        const bare = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
+        assert.deepStrictEqual([bare.status, bare.body.code], [500, "track_changed"], JSON.stringify(artist) + " " + JSON.stringify(bare.body));
+        assert.strictEqual(plBodies.length, n, "a PUT was sent");
+      }
       // the badge names A: it goes
       view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0, repaired: true }));
       const ok = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });

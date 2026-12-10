@@ -249,7 +249,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           if (await sc.captcha()) throw core.scCaptchaError();
           // playing: the track the key was pressed on; SoundCloud's own page may have moved on to another since.
           // Looked at now, and again right before the write with the track resolved (t): a link the view repaired
-          // stands for it only when the badge names that track (core.scBadgeMatches)
+          // stands for it only when the badge names that track (core.scBadgeMatches) and has an artist: without one it
+          // could be another artist's track of the same name
           // playing given at all: it must name the track being removed, and the player must still have it
           const playing = action === "remove" && "playing" in data ? (typeof data.playing === "string" ? data.playing : "") : null;
           const same = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, "").toLowerCase();
@@ -257,7 +258,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           const stillPlaying = async (t?: { title: string; user: string }) => {
             let np: { url: string; title: string; artist: string; repaired?: boolean; unresolved?: boolean } | null = null;
             try { np = await sc.nowPlaying(); } catch {}
-            if (!np || !np.url || np.unresolved || same(np.url) !== same(playing!) || (t && np.repaired && !core.scBadgeMatches(t, np))) throw changed();
+            if (!np || !np.url || np.unresolved || same(np.url) !== same(playing!) || (t && np.repaired && (!String(np.artist || "").trim() || !core.scBadgeMatches(t, np)))) throw changed();
           };
           if (playing !== null) {
             if (!playing || same(playing) !== same(String(data.url || ""))) throw changed();
