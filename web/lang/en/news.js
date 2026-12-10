@@ -6,6 +6,12 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_10_2': {
+      i1: '<b>One playlist, once</b>: with sync on, the same SoundCloud playlist added on two computers, or twice on one, now becomes one playlist, including copies you already have. Update DJ HQ on all your computers.',
+      i2: '<b>Adding it again</b>: a link that is already in DJ HQ now opens that playlist instead of adding a second one.',
+      i3: '<b>Originals are not mixed up</b>: a new playlist no longer takes over the backed-up originals of a removed one.',
+      i4: '<b>Private links</b>: with sync on, a computer that does not share them no longer removes the ones another computer shared.',
+    },
     '3_10_1': {
       i1: '<b>“Is this a different computer?”</b> no longer shows up just because your computer got a new network name, for example from your router. DJ HQ now tells computers apart by their hardware, and asks only while sync is on.',
       i2: '<b>Both computers are named</b>: when DJ HQ does ask, it says which computer its data was last used on and which one this is.',

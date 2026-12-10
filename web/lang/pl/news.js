@@ -6,6 +6,12 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '3_10_2': {
+      i1: '<b>Jedna playlista tylko raz</b>: przy włączonej synchronizacji ta sama playlista SoundCloud dodana na dwóch komputerach, albo dwa razy na jednym, staje się teraz jedną, także gdy kopie już masz. Zaktualizuj DJ HQ na wszystkich swoich komputerach.',
+      i2: '<b>Ponowne dodanie</b>: link, który już jest w DJ HQ, otwiera teraz tę playlistę zamiast dodawać drugą.',
+      i3: '<b>Oryginały się nie mieszają</b>: nowa playlista nie przejmuje już zachowanych oryginałów usuniętej playlisty.',
+      i4: '<b>Prywatne linki</b>: przy włączonej synchronizacji komputer, który ich nie udostępnia, nie usuwa już tych udostępnionych przez inny komputer.',
+    },
     '3_10_1': {
       i1: '<b>„Czy to inny komputer?”</b> nie pojawia się już tylko dlatego, że komputer dostał nową nazwę w sieci, na przykład od routera. DJ HQ rozpoznaje teraz komputery po sprzęcie i pyta tylko przy włączonej synchronizacji.',
       i2: '<b>Nazwy obu komputerów</b>: gdy DJ HQ jednak pyta, mówi, na którym komputerze jego dane były ostatnio używane i na którym działa teraz.',
