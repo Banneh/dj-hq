@@ -1241,6 +1241,28 @@ testAsync("on a Likes library the remove key asks the server, though DJ HQ's lis
   }
 });
 
+testAsync("on a Likes library Add comes back, in the bar and on its keys, once the account no longer likes the track", async () => {
+  for (const p of OSES) {
+    // DJ HQ's list still has the track; liked: what the status knows of the account (null: its list can't tell)
+    for (const key of ["KeyA", "KeyL"]) {
+      for (const [liked, offered] of [[false, true], [true, false], [null, false]]) {
+        const { pg, heard } = kaSetup(p, undefined, "playlist", "cue", { real: true }), log = [], why = `${p} ${key} liked ${liked}`;
+        pg.ctx.log = log;
+        pg.run(`SC.me = { id: 1 }; SC.can = { ok: true, likes: true }; SC.now.in_playlist = true; SC.now.liked = ${liked};
+          api = (u) => (log.push(u), Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], sc_result: { title: 'T' } }));
+          dcToast = (msg) => (log.push(msg), true); toast = (msg) => log.push(msg);
+          errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+        const bar = () => pg.run("dcActsHtml(SC.now, false)");
+        assert.deepStrictEqual([bar().includes("dcSet('u',true)"), bar().includes('class="dc-in"')], [offered, !offered], why + ": the bar");
+        fireKey(heard, key);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.deepStrictEqual(clone(log), offered ? ["/api/sc/add", "Added “T”. It’s in Missing now"] : ["Already in your Likes"], why);
+        assert.ok(bar().includes('class="dc-in"'), why + ": in after it");
+      }
+    }
+  }
+});
+
 testAsync("on Discover a removal's Undo is in the bar's message line, above the SoundCloud view", async () => {
   for (const p of OSES) {
     const { pg, heard } = kaSetup(p, undefined, "discover", "cue", { real: true }), log = [];

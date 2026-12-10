@@ -52,7 +52,8 @@ and the records pruned meanwhile (`putRemoved`; sent again, the row already ther
 when given, must name the track removed, and its check, run again through `meant.check` after the reads and once more when the page sends the request (`ScTransport`'s `before`), refuses a removal
 with `track_changed` once SoundCloud's player has another track, or a repaired link's badge names another one or
 has no artist), `ScTransport` via
-`setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
+`setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`; `likedIdsCached`
+and `likesSay` give status its `liked`, null when the list can't tell).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
 

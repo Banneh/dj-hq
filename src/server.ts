@@ -235,8 +235,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // a repaired link stands for the badge only when the track it resolves to has the badge's title and artist
           const t = nowCache.now && !now.unresolved && (!now.repaired || core.scBadgeMatches(nowCache.now, now)) ? nowCache.now : null;
           const inList = t ? (core.activeLib()?.playlist?.tracks || []).some((x) => x.id === t.id) : false;
-          const likedSet = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
-          now = { ...now, url, track: t, in_playlist: inList, liked: likedSet && t ? likedSet.has(t.id) : null };
+          const likes = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
+          now = { ...now, url, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null };   // null: not known
         }
         // one look at the page, cheap enough for the poll; last, since the calls above may be what made the view
         const captcha = await sc.captcha();

@@ -65,6 +65,9 @@ const dcLikes = () => SC.can ? SC.can.likes : /\/likes\/?$/.test(DATA.playlist_u
 /** the quiet state of a track that is in: "In playlist ✓", the words first and the check after them */
 const dcInTag = likes => `<span class="tag tag-ok"><span class="tx">${esc(t(likes ? 'discover.bar.inLikes' : 'discover.bar.inPlaylist'))}</span>${icon('check')}</span>`;
 const dcSignin = () => `<button class="btn btn-sm btn-primary" onclick="dcOpen('https://soundcloud.com/signin')" title="${esc(t('discover.bar.signInHint'))}">${icon('cloud')}${esc(t('discover.bar.signIn'))}</button>`;
+/** the playing track is in, as far as the page can tell. On a Likes library DJ HQ's list may be behind the account:
+ *  when the status says for certain it is not liked (liked false), Add is offered again, and the server looks once more */
+const dcIn = (n, likes) => !!n.in_playlist && !(likes && n.liked === false);
 /** the account can add to the playlist: the bar's buttons then hold Add, or the state of a track that is in */
 const dcCanSet = () => SC.signed_in && !(SC.can && !SC.can.ok);
 /** the heart and Add for the playing track n. A track that is in says so where Add stood, at the
@@ -87,7 +90,7 @@ function dcActsHtml(n, compact) {
   // Add's face; on the Discover page it ends in its key, from 1100 px up (discover.css)
   const addLabel = t(likes ? 'discover.bar.addLikes' : 'discover.bar.addPlaylist');
   const addFace = `${icon('plus')}${esc(addLabel)}${compact ? '' : kbKbd('dc.add')}`;
-  if (n.in_playlist) return `${related}${heart}<span class="dc-in"><span class="btn btn-sm btn-primary dc-ghost" aria-hidden="true">${addFace}</span>${
+  if (dcIn(n, likes)) return `${related}${heart}<span class="dc-in"><span class="btn btn-sm btn-primary dc-ghost" aria-hidden="true">${addFace}</span>${
     dcInTag(likes)
     }<button class="btn btn-ghost btn-sm btn-icon" id="${compact ? 'pl-more' : 'dc-more'}" data-url="${esc(n.url)}" ${DC.busy ? 'disabled' : ''} onclick="dcMore(this, event)" aria-haspopup="menu" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button></span>${keys}`;
   const addHint = likes ? 'discover.bar.addHintLikes' : DATA.settings && DATA.settings.like_on_add ? 'discover.bar.addHintPlaylistLike' : 'discover.bar.addHintPlaylist';
@@ -362,7 +365,7 @@ function dcKey(combo, repeat = false) {
     case 'add':
       if (!needTrack()) break;
       if (SC.can && !SC.can.ok) { dcToast(scCanWhy() || t('discover.toast.cantAdd'), true); break; }
-      if (n.in_playlist) { dcToast(t(likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')); break; }
+      if (dcIn(n, likes)) { dcToast(t(likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')); break; }
       dcSet(n.url, true);
       break;
     case 'remove':
@@ -374,7 +377,7 @@ function dcKey(combo, repeat = false) {
       break;
     case 'like':
       if (!needTrack()) break;
-      if (likes) { if (n.in_playlist) dcToast(t('discover.toast.alreadyLikes')); else dcSet(n.url, true); break; }   // a Likes library: Add is the like
+      if (likes) { if (dcIn(n, likes)) dcToast(t('discover.toast.alreadyLikes')); else dcSet(n.url, true); break; }   // a Likes library: Add is the like
       dcLike(n.url, !n.liked);
       break;
   }
@@ -540,7 +543,7 @@ async function dcSet(url, add, meant, o = {}) {
     // only the last removal can be undone, and only while nothing else was written since (a no-op writes nothing)
     if (undo || !r.unchanged) dcUndoDrop();
     DC.epoch = (DC.epoch || 0) + 1;   // a status asked for before this still has the old membership
-    if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
+    if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (likesLib()) SC.now.liked = add; else if (r.liked) SC.now.liked = true; }
     DC.busy = false;
     if (typeof inboxChanged === 'function') inboxChanged();   // Downloads: a track in the playlist or not is matched or not (app.js)
     const redraw = !add || !!undo;   // the list changed under a page that shows it

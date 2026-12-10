@@ -1332,7 +1332,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     // Unknown (also while another read is under way, which is not waited for) sends the write, and a refusal throws
     // before the local row or its records are touched
     const read = likesLoading ? null : await likedIds(me, true).catch(() => null);
-    const on: boolean | null = !read ? null : read.ids.includes(tid) ? true : read.complete ? false : null;   // null: not known
+    const on = likesSay(read, tid);
     if (add && on) order = read!.ids;   // liked already: its row goes where the account has it, not on top
     if (add) newThere = on === false;
     // SoundCloud takes the unlike of a track that is not liked, and the Undo offered after it would like the track: an
@@ -1440,12 +1440,17 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
   })();
   return likesLoading;
 }
-/** What the Discover bar may already know: the liked ids when they are fresh, else null
- *  (and a refresh starts in the background, so the next poll has them). */
-export function likedIdsCached(me: ScUser): Set<number> | null {
+/** Whether a likes list says the track is liked. null: it can't tell (no list, or one that lacks it but is cut at
+ *  1,000 or empty, which a private profile's is too). */
+export function likesSay(list: LikesSnap | null, tid: number): boolean | null {
+  return !list ? null : list.ids.includes(tid) ? true : list.complete ? false : null;
+}
+/** What the Discover bar may already know: the likes list as read last, else null; when it is not fresh,
+ *  a refresh starts in the background, so a later poll has it. */
+export function likedIdsCached(me: ScUser): LikesSnap | null {
   const fresh = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL;
   if (!fresh) likedIds(me).catch(() => {});
-  return likesSnap && likesSnap.userId === me.id ? new Set(likesSnap.ids) : null;
+  return likesSnap && likesSnap.userId === me.id ? likesSnap : null;
 }
 /** The liked tracks as snapshot rows (fetched once per likes snapshot). */
 async function likedTracks(me: ScUser, force = false): Promise<PlTrack[]> {

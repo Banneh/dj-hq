@@ -698,6 +698,19 @@ async function removalChecks({ port, view }) {
         lib0().playlist.tracks = [A, B].map((t) => core.trackFromApi(t, 0));
       }
     });
+    await now("POST /api/sc/status: liked is false only when the account's list says so for certain", async () => {
+      const liked = async () => (await post("/api/sc/status")).body.now.liked;
+      const read = async (ids, more) => { likeIds = ids; likesMore = more; await post("/api/sc/likes", { force: true }); };
+      try {
+        view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+        await read([901, 902], false);
+        assert.strictEqual(await liked(), true);
+        await read([902], false);
+        assert.strictEqual(await liked(), false);
+        await read(Array.from({ length: 1000 }, (_, i) => 5000 + i), true);   // cut: an older like may be A
+        assert.strictEqual(await liked(), null);
+      } finally { view.playing(async () => null); await read([901, 902], false); }
+    });
     await now("POST /api/sc/add with undo: sent again while the likes are being read, the track keeps its added time", async () => {
       const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
       const added = () => lib0().playlist.tracks.find((t) => t.id === 901).added;
