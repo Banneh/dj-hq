@@ -6,6 +6,10 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '3_10_0': {
+      i1: '<b>Remove with a key</b>: on Discover, and on any page while the SoundCloud bar at the bottom is up, Shift+A removes the playing track from the playlist (from your Likes when the playlist follows them). You can change the key under Keyboard shortcuts in Settings. If Shift+A is already your key for something else, it stays that way and removing has no key until you choose one.',
+      i2: '<b>Undo a removal</b>: for seven seconds after you remove a track, with the key or from the ⋯ menu, <b>Undo</b> puts it back, and so does Cmd+Z (Ctrl+Z on Windows and Linux). In a playlist it returns to the same place.',
+    },
     '3_9_0': {
       i1: '<b>A calmer look</b>: one set of text sizes, no blur, and a clear focus ring on every control in every colour scheme.',
       i2: '<b>Menus and dialogs</b> fit in the window, keep their last command and their buttons in reach, and work with the keyboard. Long file names keep their extension in view.',

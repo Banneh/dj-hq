@@ -360,6 +360,10 @@ tekstowym):
 | `Shift+A` | usuń grający utwór z playlisty (z polubień, gdy playlista je śledzi) |
 | `L` | polub go / cofnij polubienie |
 
+Przez siedem sekund po usunięciu utworu, klawiszem albo z menu **⋯** na
+pasku, przywraca go **Cofnij**, a także `Cmd+Z` (`Ctrl+Z` na Windows
+i Linuksie). Na playliście wraca na to samo miejsce.
+
 Odtwarzacz z Discover obsługuje też resztę aplikacji. Kliknij okładkę utworu
 na dowolnej liście, a zacznie grać na SoundCloud, podczas gdy ty zostajesz na
 liście; pasek na dole okna pokazuje utwór z przyciskami odtwórz/pauza,

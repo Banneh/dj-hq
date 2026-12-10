@@ -356,6 +356,10 @@ bar or the SoundCloud page (as long as you aren't typing in a field):
 | `Shift+A` | remove the playing track from the playlist (from your Likes when the playlist follows them) |
 | `L` | like / unlike it |
 
+For seven seconds after you remove a track, with the key or from the bar's
+**⋯** menu, **Undo** puts it back, and so does `Cmd+Z` (`Ctrl+Z` on Windows
+and Linux). In a playlist it returns to the same place.
+
 Discover's player also serves the rest of the app. Click a track's cover on
 any list and it starts playing on SoundCloud while you stay on the list; a bar
 at the bottom of the window shows the track with play/pause, previous and
