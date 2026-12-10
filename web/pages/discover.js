@@ -16,7 +16,7 @@
    next to that (dcMore), and ? at the end of the Discover bar lists the player keys (dcKeysPop).
    The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes SC;
    scWho names the account, and Your Likes (likes.js) binds its reads to it.
-   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(key), scBarRender(), scCaptchaRender(). */
+   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), scBarRender(), scCaptchaRender(). */
 
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
@@ -266,6 +266,7 @@ function scYield() {
   if (!APP.sc) return;
   const had = !!(SC.now || DC.loading);
   DC.loading = null; DC.dismissed = true;
+  DC.barOn = false;   // the bar is the file's now: Discover's keys (Remove, Add, Like) must not act on the SoundCloud track behind it
   DC.epoch = (DC.epoch || 0) + 1;   // a status asked for before this says nothing about now
   if (SC.now) SC.now = { ...SC.now, playing: false };
   if (had) scPost('player', { action: 'pause' }).catch(() => {});
@@ -314,12 +315,16 @@ const dcKeyAction = combo => kbFindCombo(combo, 'dc.').slice(3);
 const dcOnPage = () => PAGE === 'discover' && DC.active && (!DC.covered || !!(MENU && MENU.classList.contains('dc-keys-pop')));
 /** a player key, wherever it was pressed (the Discover page, the SoundCloud page, or any page
  *  while the bottom bar is up); true when it was one of ours */
-function dcKey(combo) {
+function dcKey(combo, repeat = false) {
   if (!dcOnPage() && !DC.barOn) return false;
   const act = dcKeyAction(combo); if (!act) return false;
+  if (act === 'remove' && repeat) return true;   // a held key is one press: one removal, and the key is still ours
   const n = SC.now, tr = n && n.track;
   const likes = !!(SC.can && SC.can.likes);
   const needTrack = () => {
+    // a clicked cover is still starting: the bar shows that track (and no buttons), so the key must not act on the one still
+    // playing; said on any page (toast hands it to the Discover bar there)
+    if (DC.loading && !(n && dcSameUrl(n.url, DC.loading.url))) return toast(t('discover.toast.lookingUp'), true), false;
     if (!n) return dcToast(t('discover.toast.nothingPlaying'), true), false;
     if (!SC.signed_in) return dcToast(t(act === 'add' ? 'discover.toast.signInToAdd'
       : act === 'remove' ? 'discover.toast.signInToRemove' : 'discover.toast.signInToLike'), true), false;
@@ -374,12 +379,16 @@ document.addEventListener('keydown', e => {
   if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbKey(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');
   const act = dcKeyAction(combo);
   if (!act) return;
-  // Track analysis' keys don't clash with Discover's in the editor, so one may be Remove's too: there it wins
-  if (act === 'remove' && PAGE === 'keys' && (kbHot(e) || kbMem(e) || kbFind(e, 'cue.') || kbFind(e, 'piano.') || kbNote(e) >= 0)) return;
+  if (act === 'remove' && PAGE === 'keys') {
+    // Track analysis' keys don't clash with Discover's in the editor: where one of them acts on Shift+A, it wins
+    const kaPiano = !!kpKeyAct(e);   // keys.js: the piano's own test, with its tab, last note and focus
+    const kaCue = !!kcKeyAct(e);   // cues.js: the cue keys' own test, with the selected track and the piano first on the Key tab
+    if (kaPiano || kaCue) return;
+  }
   // a file in the bar at the bottom keeps the keys the two players share (Space, ← →) while SoundCloud is not the one playing (player.js)
   if (/^(toggle|back|fwd)$/.test(act) && combo === kbKey('player.' + act) && typeof PLAYER !== 'undefined' && PLAYER.path && !(SC.now && SC.now.playing)) return;
   e.preventDefault(); e.stopPropagation();   // ahead of the file player's keys (player.js) and the page scroll
-  dcKey(combo);
+  dcKey(combo, e.repeat);
 }, true);
 
 /* ---------- the native view ---------- */

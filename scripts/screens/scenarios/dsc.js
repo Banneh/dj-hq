@@ -147,6 +147,18 @@ module.exports = {
     { id: "DSC-05a", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["dcKeysPop"],
       async enter(win) { await discover(playing(D.OUTSIDE, false))(win); await win.js(press("dc-keys")); },
       assert: both(shows(".menu, .popover, .pop"), hasKey(".dc-keys-pop", "discover.bar.keysTitle")), leave },
+    // a set saved before Remove existed, with Shift+A for Like: Remove has no key, so the list leaves it out
+    { id: "DSC-05b", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await win.js(`window.__dsc05bKeys = PREFS.keys; PREFS.keys = { $v: 2, 'dc.like': 'Shift+KeyA' }; KB.map = null; return true;`);
+        await discover(playing(D.OUTSIDE, false))(win); await win.js(press("dc-keys"));
+      },
+      assert: both(hasKey(".dc-keys-pop", "discover.bar.keysTitle"),
+        pageIs("kbGet('dc.remove') === '' && !document.querySelector('.dc-keys-pop').textContent.includes(t('discover.bar.removeHintPlaylist'))", "the list names Remove")),
+      async leave(win) {
+        await win.js(`if (window.__dsc05bKeys === undefined) delete PREFS.keys; else PREFS.keys = window.__dsc05bKeys; delete window.__dsc05bKeys; KB.map = null; return true;`);
+        await leave(win);
+      } },
     { id: "DSC-06a", kind: "page", profile: "typical", layers: [...SC_ON, "palettes"], boot: "sc", covers: [],
       enter: discover(playing(D.OUTSIDE, false, { captcha: true })),
       assert: hasKey("#dc-bar .dc-note", "discover.bar.captcha", { html: true }), leave },

@@ -70,4 +70,6 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 - **shortcuts.js**: `KB_DEF` (id, default combo `'Alt+Shift+KeyL'` = mods + `e.code`, ctx), user keys in
   `PREFS.keys`, `kbIs/kbFind/kbNote` for handlers, `kbText/kbKbd` for hints (`{k_cue_loop}` in any dictionary
   string), the Settings editor (piano for note letters, swap on clash). New key? add it to `KB_DEF`, never
-  hard-code `e.key`.
+  hard-code `e.key`. An action added to an existing group gets `late: true`: `kbGet` gives it no key ('') while a
+  key saved for another action in an overlapping place is its default (`kbTaken`), and `kbSave` reads the map
+  again so it gets its default once that key is free.

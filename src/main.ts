@@ -185,8 +185,8 @@ function scEnsure(): WebContentsView {
   wc.on("did-navigate-in-page", scCardWatch);
   wc.on("did-frame-navigate", scCardWatch);
   wc.on("console-message", (e) => {
-    const m = /^djhq:key:(.+)$/.exec(e.message || "");
-    if (m && win) win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(m[1])})`, true).catch(() => {});
+    const m = /^djhq:key:(repeat:)?(.+)$/.exec(e.message || "");   // a held key comes marked: Remove acts once per press
+    if (m && win) win.webContents.executeJavaScript(`typeof dcKey === "function" && dcKey(${JSON.stringify(m[2])}, ${m[1] ? "true" : "false"})`, true).catch(() => {});
   });
   scView = v;
   return v;
@@ -429,7 +429,7 @@ const SC_KEYS_JS = () => `(() => {
     const el = document.activeElement, tag = el ? el.tagName : '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
     e.preventDefault(); e.stopPropagation();
-    console.log('djhq:key:' + combo);
+    console.log('djhq:key:' + (e.repeat ? 'repeat:' : '') + combo);
   }, true);
 })()`;
 /** the player bar at the bottom of soundcloud.com, driven from outside: play/pause, the

@@ -975,15 +975,22 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
 }
 
 /* ---------- keys (shortcuts.js, cue.*; by default with Shift / Alt (Option), so the piano keeps the letters) ---------- */
+/** what the cue keys do with a key now: { hot, mem, id } (one of them set), null when they leave it
+ *  (the listener below; Discover's Remove gives way on Track analysis only to a key a cue really acts on) */
+function kcKeyAct(e) {
+  if (PAGE !== 'keys' || !KSEL) return null;
+  // on the Key tab the piano's letters come first
+  if (kpTabNow() !== 'cue' && (kbNote(e) >= 0 || kbFind(e, 'piano.'))) return null;
+  const hot = kbHot(e), mem = hot ? '' : kbMem(e), id = hot || mem ? '' : kbFind(e, 'cue.');
+  return hot || mem || id ? { hot, mem, id } : null;
+}
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KSEL || e.isComposing) return;
+  if (e.isComposing) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  // on the Key tab the piano's letters come first
-  if (kpTabNow() !== 'cue' && (kbNote(e) >= 0 || kbFind(e, 'piano.'))) return;
-  const hot = kbHot(e), mem = hot ? '' : kbMem(e), id = hot || mem ? '' : kbFind(e, 'cue.');
-  if (!hot && !mem && !id) return;
+  const k = kcKeyAct(e); if (!k) return;
+  const { hot, mem, id } = k;
   e.preventDefault(); e.stopPropagation();
   // with the beat check open, the hot cue keys go to its boxes: 1–8, with the delete modifier 9–12
   if (hot && kcPart() === 'grid' && KC.grid && kq('#kc-check')) {

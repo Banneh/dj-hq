@@ -37,6 +37,13 @@ const states = [
     { prep: "PREFS.keys = { $v: 2, 'piano.octDown': 'Alt+F4' }; KB.map = null; return true;" }),
   // a key that another action has: the question whether the two swap
   editor("SET-12f", [], click("dc.add") + key("KeyL"), has("document.querySelector('.kb-ask')", "no swap question")),
+  // a set saved before Remove existed, with Shift+A for Like: Remove has no key, an empty cap to click
+  editor("SET-12g", [], "document.querySelector('.kb-dlg [data-id=\"dc.remove\"]').scrollIntoView({ block: 'center' });",
+    has(`kbGet('dc.remove') === '' && (() => { const k = document.querySelector('.kb-dlg [data-id="dc.remove"]'); if (!k) return false;
+      const r = k.getBoundingClientRect(); let s = k.parentElement; while (s && s.scrollHeight <= s.clientHeight) s = s.parentElement;
+      const v = (s || document.documentElement).getBoundingClientRect();
+      return r.height > 0 && r.top >= Math.max(v.top, 0) && r.bottom <= Math.min(v.bottom, innerHeight); })()`, "Remove has a key or is not in view"),
+    { prep: "PREFS.keys = { $v: 2, 'dc.like': 'Shift+KeyA' }; KB.map = null; return true;" }),
 ];
 
 module.exports = { states, missing: [] };
