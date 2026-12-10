@@ -1323,20 +1323,22 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const me = await scMe(token);
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
   let unchanged = false, unsure = false, removedAt: number | undefined, order: number[] | null = null;
+  let newThere = false;   // an add: SoundCloud's list showed the track was not there
   const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
   const before = meant.check ? check : undefined;   // once more when the request really goes out: the page may have to load first
   if (can.likes) {
-    // no write only when the account's likes list, read just now, says so for certain: a cached one may be behind a
-    // like on SoundCloud itself, and a cut one lacks the older likes. Unknown sends the write, and a refusal throws
-    // before the local row or its records are touched. An unlike always reads it again: SoundCloud takes the unlike of
-    // a track that is not liked, and the Undo offered after it would like the track
-    const fresh: LikesSnap | null = likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL ? likesSnap : null;
-    const says = (l: LikesSnap | null): boolean | null => !l ? null : l.ids.includes(tid) ? true : l.complete ? false : null;   // null: not known
-    let on = says(fresh);
-    if (!fresh || !add || on === add) on = likesLoading ? null : says(await likedIds(me, true).catch(() => null));
-    // for the same reason an unlike on "unknown" gets an Undo only when something says the track was liked: the list
-    // read just now (else the last one read) has it; or that list is cut off, or none was ever read, and DJ HQ's list
-    // has it. An empty list says nothing for either (the last like may be gone)
+    // the account's likes list, read just now, says whether the write is needed: a cached one may be behind a like or
+    // unlike made on SoundCloud itself. No write only when it says so for certain (a cut one lacks the older likes).
+    // Unknown (also while another read is under way, which is not waited for) sends the write, and a refusal throws
+    // before the local row or its records are touched
+    const read = likesLoading ? null : await likedIds(me, true).catch(() => null);
+    const on: boolean | null = !read ? null : read.ids.includes(tid) ? true : read.complete ? false : null;   // null: not known
+    if (add && on) order = read!.ids;   // liked already: its row goes where the account has it, not on top
+    if (add) newThere = on === false;
+    // SoundCloud takes the unlike of a track that is not liked, and the Undo offered after it would like the track: an
+    // unlike on "unknown" gets an Undo only when something says the track was liked: the list read just now (else the
+    // last one read) has it; or that list is cut off, or none was ever read, and DJ HQ's list has it. An empty list
+    // says nothing for either (the last like may be gone)
     if (!add && on === null) {
       const known = likesSnap && likesSnap.userId === me.id ? likesSnap : null;
       const listed = lib.playlist.tracks.some((x) => x.id === tid);
@@ -1362,6 +1364,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     if (next.length !== ids.length)   // the web player's own shape: plain ids, whole list
       await scFetch("PUT", `playlists/${pl.id}`, token, { playlist: { tracks: next } }, before);
     else unchanged = true;
+    if (add) newThere = !unchanged;
     // where it now is in SoundCloud's list: the place asked for, or the one it already had there
     if (add && (at !== undefined || unchanged)) order = next;
     resolveCache.delete(resolveKey(lib.url));
@@ -1379,12 +1382,12 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   lib.playlist.tracks = lib.playlist.tracks.filter((x) => x.id !== tid);
   lib.snap_at = Date.now();
   if (add) {
-    // an Undo sent again after its answer was lost finds the row it already put back (back is gone by then): that row
-    // keeps its added time, and so does one an add changed nothing for
-    const added = back ? back.added : was && (unchanged || meant.undo !== undefined) ? was.added || 0 : null;
+    // a row that is here already keeps its added time unless the track is new on SoundCloud; also for an Undo sent
+    // again after its answer was lost (back is gone by then)
+    const added = back ? back.added : was && (!newThere || meant.undo !== undefined) ? was.added || 0 : null;
     const row = trackFromApi(t, added ?? Date.now());
-    if (can.likes) lib.playlist.tracks.unshift(row);
-    else if (order) lib.playlist.tracks.splice(placeIn(lib.playlist.tracks.map((x) => x.id), order, tid), 0, row);
+    if (order) lib.playlist.tracks.splice(placeIn(lib.playlist.tracks.map((x) => x.id), order, tid), 0, row);
+    else if (can.likes) lib.playlist.tracks.unshift(row);
     else lib.playlist.tracks.push(row);
     // a local file previously "found" as this track is now a real match
     for (const k of Object.keys(STATE.found)) if (STATE.found[k].id === tid) delete STATE.found[k];

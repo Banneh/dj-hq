@@ -41,9 +41,9 @@ is read into that), `scTokenUse` (the token for a signed-in call, or the error t
 "undefined" for the artist: repaired only from exactly one matching page, a cached repair only for the same badge,
 `ScBarFix`; one left unrepaired is `unresolved`, so status gives no track and a removal refuses it), `scBadgeMatches` (a repaired link's track must have the badge's title and artist), `scCanWrite`,
 `scSetInPlaylist` (refuses a write meant for another library or link; on a Likes library whether the track is
-liked comes from the account's likes list (`likedIds`), not the library's snapshot, read again before a write is
-skipped and before every unlike (SoundCloud takes the unlike of a track that is not liked, and its Undo would like
-it); an unlike sent on "unknown" gets an Undo only when something says the track was liked (else
+liked comes from the account's likes list (`likedIds`), not the library's snapshot, read again before every like and
+unlike; a like it already has changes nothing, and its row keeps its added time and takes the account's place
+(`placeIn`); SoundCloud takes the unlike of a track that is not liked, and its Undo would like it, so an unlike sent on "unknown" gets an Undo only when something says the track was liked (else
 `sc_result.unsure`, no `sc_result.undo`); a list cut at 1,000 never proves a track is not liked, and then the write goes; the write goes through
 `setLiked`, so the cached likes follow, also over a likes read still under way; a removal answers the track's
 place, `sc_result.at`, an add with `at` puts it back there (one already there keeps its place on SoundCloud, and the

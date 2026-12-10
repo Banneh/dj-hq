@@ -670,6 +670,34 @@ async function removalChecks({ port, view }) {
         lib0().playlist.tracks = rows();
       }
     });
+    await now("POST /api/sc/add: a track liked on SoundCloud itself is no new addition, and keeps its date and place", async () => {
+      const rows = (list) => list.map((t) => core.trackFromApi(t, 1000));
+      const local = () => lib0().playlist.tracks.map((t) => [t.id, t.added]);
+      const add = async (extra) => {
+        writes.length = 0;
+        const r = await post("/api/sc/add", { url: A.permalink_url, lib: "likes", like: false, ...extra });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.deepStrictEqual([r.body.sc_result.unchanged, writes], [true, []]);
+      };
+      try {
+        likeIds = [902];
+        await post("/api/sc/likes", { force: true });   // the cache lacks A
+        likeIds = [902, 901];
+        lib0().playlist.tracks = rows([B, A]);
+        await add({});
+        assert.deepStrictEqual(local(), [[902, 1000], [901, 1000]]);
+        // liked again on SoundCloud before the Undo, behind a newer like: the row goes back there, not on top
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+        likeIds = [902, 901];
+        await post("/api/sc/likes", { force: true });
+        await add({ undo: r.body.sc_result.undo });
+        assert.deepStrictEqual(local(), [[902, 1000], [901, 1000]]);
+      } finally {
+        likeIds = [901, 902];
+        await post("/api/sc/likes", { force: true });
+        lib0().playlist.tracks = [A, B].map((t) => core.trackFromApi(t, 0));
+      }
+    });
     await now("POST /api/sc/add with undo: sent again while the likes are being read, the track keeps its added time", async () => {
       const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
       const added = () => lib0().playlist.tracks.find((t) => t.id === 901).added;
