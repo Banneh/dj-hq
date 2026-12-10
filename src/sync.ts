@@ -530,6 +530,13 @@ function noteSecrets(doc: string, mem: DocMem, published: Record<string, unknown
     for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) out[k] = secretHash(v);
   if (Object.keys(out).length) mem.secrets = out; else delete mem.secrets;
 }
+/** the playlist documents this computer put a share-link secret into (noteSecrets) */
+function secretDocs(): string[] {
+  let names: string[] = [];
+  try { names = fs.readdirSync(docsDir()); } catch { return []; }
+  return names.map((n) => /^shared~playlists~([0-9a-f]+)\.json$/.exec(n)?.[1]).filter(isUid)
+    .map((uid) => D.playlistDoc(uid)).filter((doc) => !!memOf(doc).secrets);
+}
 function basesMap(): Map<string, unknown> {
   const m = new Map<string, unknown>();
   for (const d of [D.DOC.collection, D.DOC.tracks, D.DOC.files]) { const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
@@ -855,6 +862,13 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     const uids = new Set<string>((core.STATE.libraries || []).map((l) => l.uid!).filter(isUid));
     if (isObj(cd?.data?.playlists)) for (const u of Object.keys(cd!.data!.playlists)) if (isUid(u)) uids.add(u);
     for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await readRemote(dir, D.playlistDoc(u), now, known));
+    // sharing off: also the documents with a secret of this computer that no playlist here or in the
+    // index names (phaseB takes it back; one that can't be read now is not waited for)
+    if (cfg.private_links !== "accepted") for (const doc of secretDocs()) {
+      if (remotes.has(doc)) continue;
+      const r = await readRemote(dir, doc, now, known);
+      if (r.kind === "ok") remotes.set(doc, r);
+    }
   }
   // a document that stands in for its base only while the folder is otherwise healthy
   if (![...remotes.values()].some((r) => r.kind === "ok"))
@@ -1209,6 +1223,18 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   if (cfg.scope.playlists) {
     stateDoc(D.DOC.collection);
     for (const l of [...st.libraries]) if (isUid(l.uid)) stateDoc(D.playlistDoc(l.uid!));
+    // sharing off: this computer's secrets leave the documents it has no playlist for any more too
+    // (a playlist joined into another or removed: no merge writes those again)
+    if (cfg.private_links !== "accepted") {
+      const here = new Set(st.libraries.map((l) => l.uid && D.playlistDoc(l.uid)));
+      for (const [doc, rm] of remotes) {
+        if (D.docKind(doc) !== "playlist" || rm.kind !== "ok" || here.has(doc)) continue;
+        const data = S.withoutOwnSecrets(doc, rm.data!, ownSecret);
+        const mem = memOf(doc);
+        if (data) plans.push({ doc, remote: rm, publish: data, base: data, baseR: rm.data, carry: mem.carry, conflicts: [], settled: [],
+                               parents: lineageOf(doc, mem, rm, [], []), copies: [] });
+      }
+    }
     stateDoc(D.DOC.tracks);
   }
   if (cfg.scope.files) stateDoc(D.DOC.files);

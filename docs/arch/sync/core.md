@@ -161,6 +161,11 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
   sharing they leave the folder at the next write (cut out, a short link `""`); the other
   computers keep what they got, and one that shares private links itself writes its own back.
+  That also covers a playlist document with no library here any more (joined into another,
+  removed): it is read and only those records are rewritten (`withoutOwnSecrets`). A link another
+  computer shared stays as written when this computer's link is the same `core.playlistKey`
+  spelled otherwise; this computer's short link stays when the folder only has the same playlist's
+  address without access.
 
 - **One SoundCloud playlist, once** (`joinSame`, before the documents are merged; this computer's
   libraries and the folder's playlist index): uids naming the same playlist are joined. The same =
@@ -173,7 +178,8 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
   can bring a duplicate back. In the index the other uids then read as deleted here; their documents
   stay in the folder. This computer's libraries become one under one of its library ids, the others
-  kept in `Library.former_ids` (their backed-up originals), and what was asked about their documents
+  kept in `Library.former_ids` (their backed-up originals); its link is one with a secret, else a short
+  link, before an address without access. What was asked about their documents
   leaves the conflict list. No message and no Undo: the before-sync backup is the way back.
 
 ### Files on a different layout
@@ -384,7 +390,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type MoveKind`, `interface MoveEntry`, `MOVE_KINDS`, `MOVES_MAX`, `MOVES_MAX_AGE_MS`, `cleanMoveEntry(e)`, `moveEntryId(e)`, `appendMoveEntries(list, add, {now?, max?, maxAgeMs?})`, `moveRecordId(e)`, `movesDoc(list)`, `movesList(doc)`, `movedAway(entries)` | the moves journal (the music side's rules); the keys it took elsewhere |
 | `SHARED_SETTINGS`, `SHARED_PREFS` | |
 | `leafRule(kind)`, `flatDoc(doc, data)`, `unflatten` | where records start |
-| `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `scrubSecrets`, `isPrivateLink` | private links (Merge rules) |
+| `hasPrivateLinks(state)`, `hasSecret(value)`, `keepSecrets(remote, local)`, `withoutOwnSecrets(doc, data, own)`, `scrubSecrets`, `isPrivateLink` | private links (Merge rules) |
 | `interface CodecCtx {platform?, roots, aliases, includePrivateLinks?, info?}`, `interface Encoded {docs, origins, local_only}`, `encodeAll(state, prefs, ctx, bases?)` | state → documents |
 | `stickyPos(order, base)` | playlist positions that don't churn |
 | `interface MachineData`, `encodeMachine(state, {name, platform, app_version, now?, known?, cloud?, inbox_dir?, capabilities?, synced?})`, `syncedOf(machineData, doc)`, `proposeRoot(uid, machineDocs, cloud, o?)` | the machine document |

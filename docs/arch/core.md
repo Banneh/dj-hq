@@ -13,7 +13,7 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, `nextLibId(libs)` never
-gives such an id again), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+gives such an id again, nor one whose `originals/<id>/` is still there), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
@@ -94,7 +94,8 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
-those of `former_ids`; size, restore, clean up and rename cover them all. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
+them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 `aiffOfBackup`, `restorable(lib)`, `restorableCount`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
@@ -129,7 +130,8 @@ preview), `coverFile`, `setTrash`.
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
-that one and answers `library_known` (one without a snapshot is read again), `set_url` to another library's
+that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
+library in the error's `library`), `set_url` to another library's
 playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`

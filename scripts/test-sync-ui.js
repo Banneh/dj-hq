@@ -196,6 +196,21 @@ function dictionaries() {
 const varsOf = v => new Set((typeof v === 'string' ? [v] : isPlural(v) ? Object.values(v) : v && v.html ? [v.html] : [])
   .flatMap(s => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1])));
 
+test('a playlist added again after a failed read: its page says why this attempt failed', async () => {
+  const P = page('en');
+  P.view = { ...VIEW(), ready: false };
+  const refuse = (json) => { P.server['POST /api/library'] = () => ({ status: 500, json }); };
+  const add = () => P.run(`addLibrary('', 'https://soundcloud.com/you/sets/trance-selection')`);
+  P.run(`freshOf('lib1').err = Object.assign(new Error('offline'), { code: 'sc_offline' });`);
+  refuse({ error: 'SoundCloud did not answer', code: 'sc_unreachable', library: 'lib1' });
+  await add();
+  assert.strictEqual(P.run(`freshOf('lib1').err.code`), 'sc_unreachable');
+  // a refusal that read no playlist says nothing about this one
+  refuse({ error: 'please give a full link', code: 'url_not_full' });
+  await add();
+  assert.strictEqual(P.run(`freshOf('lib1').err.code`), 'sc_unreachable');
+});
+
 test('index.html loads sync.css, sync.js and both dictionaries', () => {
   assert.ok(/<link rel="stylesheet" href="sync\.css">/.test(INDEX));
   assert.ok(LANG.includes('lang/en/sync.js') && LANG.includes('lang/pl/sync.js'));

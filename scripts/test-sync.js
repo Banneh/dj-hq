@@ -5,13 +5,14 @@
  *
  *   npm run test:sync
  *
- * Everything runs in temp folders and on made-up states, paths and listings: no music file is
- * read, no real data folder, rekordbox database or cloud folder is touched. Other OSes' paths
+ * Everything runs in temp folders and on made-up states, paths and listings: the only audio is
+ * the test's own sine waves, no real data folder, rekordbox database or cloud folder is touched. Other OSes' paths
  * and cloud folders are played through an in-memory file system (memFs). */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 const core = require("../dist/core");
 const store = require("../dist/store");
 const M = require("../dist/syncmerge");
@@ -1015,6 +1016,50 @@ test("same playlist: two different move targets at a join are asked, neither is 
   assert.deepStrictEqual([libOf(B, L1).target, folder.get(D.playlistDoc(L1)).target], [house, `@${R1}/Techno`]);
 });
 
+test("same playlist: the folder's shared link stays when the computer that joins spells it otherwise", () => {
+  const link = "https://soundcloud.com/dj/sets/two/s-Secret1";
+  for (const mine of ["https://soundcloud.com/DJ/sets/Two/s-Secret1", "https://soundcloud.com/DJ/sets/Two"]) {
+    const A = A0(), B = B0(), folder = new Map();
+    A.includePrivateLinks = true;
+    syncRound(A, folder);
+    B.st.libraries = [ownLib("lib1", HIGH, mine, pl("two", [3]))];
+    syncRound(B, folder);
+    syncRound(A, folder);
+    assert.deepStrictEqual([uidsOf(B), folder.get(D.playlistDoc(L2)).url, libOf(A, L2).url], [[L1, L2], link, link], mine);
+    assert.deepStrictEqual(syncRound(B, folder).published.filter((d) => D.docKind(d) === "playlist"), [], mine);
+  }
+});
+
+test("same playlist: a short link here is not replaced by the same playlist's address without access", () => {
+  const short = "https://on.soundcloud.com/TestShort", full = ONE + "/s-AbC1";
+  const shortLib = () => ({ url: short, playlist: { ...pl("one", [1, 2]), url: short } });
+  // A holds the short link, B joins with the full private one; neither shares
+  const A = A0(), B = B0(), folder = new Map();
+  Object.assign(A.st.libraries[0], shortLib());
+  syncRound(A, folder);
+  B.st.libraries = [ownLib("lib1", HIGH, full, pl("one", [1, 2]))];
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual([folder.get(D.playlistDoc(L1)).url, libOf(A, L1).url, libOf(B, L1).url], [ONE, short, full]);
+  assert.deepStrictEqual(syncRound(A, folder).published, []);
+  // another playlist set as the link elsewhere still arrives
+  Object.assign(libOf(B, L1), { url: "https://soundcloud.com/dj/sets/three", playlist: pl("three", [8]), snap_at: 3000 });
+  syncRound(B, folder);
+  syncRound(A, folder);
+  assert.strictEqual(libOf(A, L1).url, "https://soundcloud.com/dj/sets/three");
+  // B holds the short link and joins the folder's address without access
+  const A2 = A0(), B2 = B0(), folder2 = new Map();
+  syncRound(A2, folder2);
+  B2.st.libraries = [ownLib("lib1", HIGH, short, pl("one", [1, 2]))];
+  syncRound(B2, folder2);
+  assert.deepStrictEqual([uidsOf(B2), libOf(B2, L1).url, folder2.get(D.playlistDoc(L1)).url], [[L1, L2], short, ONE]);
+  // two of one computer joined: the short link is the one that stays
+  const A3 = A0();
+  A3.st.libraries.push(ownLib("lib3", HIGH, short, pl("one", [1, 2])));
+  syncRound(A3, new Map());
+  assert.deepStrictEqual([uidsOf(A3), libOf(A3, L1).url], [[L1, L2], short]);
+});
+
 test("playlist link keys; the originals of a joined library are counted, restored and cleaned, and its id is never given again", async () => {
   const k = core.playlistKey;
   for (const u of ["soundcloud.com/DJ/sets/One?si=x", "https://m.soundcloud.com/dj/sets/one/", "https://soundcloud.com/dj/sets/one/s-AbC1"])
@@ -1049,6 +1094,59 @@ test("playlist link keys; the originals of a joined library are counted, restore
   core.shutdown();
 });
 
+test("a joined playlist that is removed: its former ids are not given again while their backups are there", async () => {
+  core.shutdown();
+  const data = tmpDir("retired-data"), old = path.join(data, "originals", "lib3", "@r1", "a.wav");
+  core.init(data, false);
+  core.STATE.libraries = [ownLib("lib1", L1, ONE, pl("one", [1]), { former_ids: ["lib3"] }),
+                          ownLib("lib2", L2, "https://soundcloud.com/dj/sets/two", pl("two", [3]))];
+  core.STATE.active = "lib2";
+  core.saveState();
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.writeFileSync(old, "original");
+  await core.libraryOp({ op: "remove", id: "lib1" });
+  const real = global.fetch;
+  global.fetch = async () => { throw new Error("offline"); };
+  try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }
+  finally { global.fetch = real; }
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib2", "lib4"]);
+  await core.cleanBackups();
+  assert.ok(fs.existsSync(old), "the removed playlist's original is still there");
+  core.shutdown();
+});
+
+test("the original of a joined library stays the backup: a later conversion doesn't hide it", async () => {
+  core.shutdown();
+  const data = tmpDir("kept-data"), music = tmpDir("kept-music");
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  const root = "@" + core.STATE.collection.roots[0].id;
+  const ffmpeg = require("ffmpeg-static");
+  const wav = (file, bits) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:a", `pcm_s${bits}le`, "-ar", "44100", file]);
+    return fs.readFileSync(file);
+  };
+  // lib9 (joined into lib2) prepared both files from 24-bit originals it kept
+  const a = path.join(music, "a.wav"), b = path.join(music, "b.wav");
+  const originalA = wav(path.join(data, "originals", "lib9", root, "a.wav"), 24);
+  wav(path.join(data, "originals", "lib9", root, "b.wav"), 24);
+  wav(a, 16);
+  wav(b, 24);
+  core.STATE.libraries = [ownLib("lib2", L1, ONE, pl("one", [1]), { former_ids: ["lib9"] })];
+  core.STATE.active = "lib2";
+  core.STATE.assigned = { 1: b };
+  core.STATE.device = "xdj-700";
+  core.saveState();
+  const converted = await core.convertAll();   // b.wav down to 16 bit: no second backup of it
+  assert.deepStrictEqual([converted.convert_report.done, converted.convert_report.errors], [1, []]);
+  assert.ok(!fs.existsSync(path.join(data, "originals", "lib2", root, "b.wav")));
+  await core.wavToAiff(core.STATE.libraries[0], a);
+  await core.restoreAll();
+  assert.ok(fs.readFileSync(a).equals(originalA), "the 24-bit original comes back");
+  core.shutdown();
+});
+
 test("one playlist once (this computer): adding a link that is here opens that playlist, and a new link can't be another's", async () => {
   core.shutdown();
   core.init(tmpDir("known-data"), false);
@@ -1069,7 +1167,8 @@ test("one playlist once (this computer): adding a link that is here opens that p
     const link = "https://soundcloud.com/dj/sets/new/s-New1";
     await assert.rejects(core.libraryOp({ op: "add", url: link }), { code: "sc_offline" });   // the first read fails: the library stays
     fetched = 0;
-    await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" }), { code: "sc_offline" });
+    // (the answer names the library that was read again: its page shows this attempt's reason)
+    await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" }), { code: "sc_offline", body: { library: "lib3" } });
     assert.ok(fetched, "read again");
     assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.url]), [["lib1", ONE], ["lib2", secret], ["lib3", link]], "no second one; the secret stays");
     assert.strictEqual(core.STATE.active, "lib3");
@@ -1671,6 +1770,30 @@ test("same playlist (the engine): what was asked about a joined playlist's docum
     assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib1", LOW, ["lib2"]]]);
     assert.deepStrictEqual([core.STATE.active, (await E.sync.status()).conflicts, E.sync.conflicts().items, backups()], ["lib1", 0, [], 2]);
     assert.deepStrictEqual(Object.keys((await D.readDoc(E.dir, DOC.collection)).env.data.playlists), [LOW]);
+  } finally { E.restore(); }
+});
+
+test("private links switched off (the engine): this computer's secret leaves the document of a playlist joined into another, too", async () => {
+  const E = await lineageEngine("unshare-joined", {});
+  try {
+    const bare = "https://soundcloud.com/dj/sets/two", two = bare + "/s-Secret1";
+    core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1, 2])), ownLib("lib2", HIGH, two, pl("two", [3]))];
+    core.STATE.active = "lib1";
+    core.saveState();
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "accepted" });
+    await E.sync.now();
+    Object.assign(core.STATE.libraries[0], { url: two, playlist: pl("two", [3]), snap_at: 1000 });
+    core.saveState();
+    await E.sync.now();
+    await E.sync.now();
+    const doc = async (u) => (await D.readDoc(E.dir, D.playlistDoc(u))).env.data;
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => l.uid), (await doc(LOW)).url, (await doc(HIGH)).url], [[LOW], two, two]);
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([(await doc(LOW)).url, (await doc(HIGH)).url], [bare, bare]);
+    assert.ok(!JSON.stringify([await doc(LOW), await doc(HIGH)]).includes("s-Secret1"));
+    assert.strictEqual(core.STATE.libraries[0].url, two, "this computer keeps its link");
   } finally { E.restore(); }
 });
 

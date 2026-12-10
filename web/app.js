@@ -1702,7 +1702,6 @@ function themeMenu(anchor) {
 /* ---------- library actions (shared by sidebar + onboarding) ---------- */
 async function addLibrary(dir, url) {
   toast(t('app.lib.adding'));
-  const had = DATA ? (DATA.libraries || []).length : 0;
   try {
     DATA = await api('/api/library', { op: 'add', dir, url });
     const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
@@ -1722,8 +1721,8 @@ async function addLibrary(dir, url) {
     toast(t('app.lib.addFailed', { msg: errText(e) }), true);
     try {
       DATA = await api('/api/state');
-      // the server keeps a library whose first fetch failed: its status says so
-      if (DATA.active && !DATA.ready && (DATA.libraries || []).length > had) freshOf(DATA.active).err = e;
+      // the server keeps a library whose read failed, new or tried again, and names it: its status says why
+      if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
     } catch {}
     render();
     return false;

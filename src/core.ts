@@ -161,7 +161,11 @@ export interface Library {
 /** a new library's id: past every "lib<number>" a library has or had (former_ids) */
 export function nextLibId(libs: Library[]): string {
   const n = libs.flatMap((l) => [l.id, ...(l.former_ids || [])]).filter((id) => /^lib\d+$/.test(id)).map((id) => parseInt(id.slice(3), 10));
-  return "lib" + (1 + Math.max(0, ...n));
+  let next = 1 + Math.max(0, ...n);
+  // a removed library leaves its backups in originals/<id>/, and nothing else remembers its id (or
+  // its former_ids): whoever got such an id would clean those backups up with its own
+  while (DATA_DIR && fs.existsSync(path.join(DATA_DIR, "originals", "lib" + next))) next++;
+  return "lib" + next;
 }
 
 // dur_cache entry: [size, mtime, duration, [codec, sr, bits], [artist, title, genre], [key, pn, info, id3, pic, ver]]
@@ -3022,6 +3026,11 @@ const backupDir = (lib: Library) => path.join(DATA_DIR, "originals", lib.id);
  *  libraries joined into it (former_ids) */
 const backupDirs = (lib: Library) => [backupDir(lib), ...(lib.former_ids || []).map((id) => path.join(DATA_DIR, "originals", id))];
 
+/** the backup of a collection file (backupKeyFor) that is there already, in whichever folder of the
+ *  library, else null: asked before another is written, which would hide it (backupEntries) */
+const backupThere = (lib: Library, p: string): string | null =>
+  backupDirs(lib).map((d) => path.join(d, ...backupKeyFor(p).split("/"))).find((b) => fs.existsSync(b)) ?? null;
+
 /** Backed-up originals of a library: [key, backup path], key as scanLocal hands it
  *  out (backups mirror the library's folder layout under originals/<lib>/; the
  *  replaced/ folder holds MP3s that lossless downloads replaced and is not one).
@@ -4393,9 +4402,11 @@ async function convertRun(): Promise<any> {
     const keepOrig = originalsPolicy() === "keep";
     try {
       if (keepOrig) {
-        const bpath = path.join(bdir, ...backupKeyFor(f.path).split("/"));
-        fs.mkdirSync(path.dirname(bpath), { recursive: true });
-        if (!fs.existsSync(bpath)) copyPreservingTimes(f.path, bpath);
+        if (!backupThere(lib, f.path)) {
+          const bpath = path.join(backupDir(lib), ...backupKeyFor(f.path).split("/"));
+          fs.mkdirSync(path.dirname(bpath), { recursive: true });
+          copyPreservingTimes(f.path, bpath);
+        }
       }
       if (why === "WAV header") {
         // only the header: the samples and every chunk byte for byte
@@ -4577,7 +4588,7 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     else {
       const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/"));
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
-      backupMove(src, fs.existsSync(bpath) ? replacedName(lib, path.basename(at)) : bpath);
+      backupMove(src, backupThere(lib, at) ? replacedName(lib, path.basename(at)) : bpath);
     }
   } catch (e: any) {
     if (e?.code === "original_drop_failed") { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
@@ -4737,16 +4748,17 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string } 
   // - otherwise the backup is the original a Convert on the Prepare page kept: it stays the backup
   //   (Restore originals puts that original back) and this WAV goes to replaced/.
   try {
-    const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/"));
+    const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/")), had = backupThere(lib, at);
     if (originalsPolicy() !== "keep") await dropOriginal(src);
-    else if (!fs.existsSync(bpath)) {
+    else if (!had) {
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
       backupMove(src, bpath);
-    } else if (srcMd5 && (await pcmMd5(bpath, md5As)) === srcMd5) fs.unlinkSync(src);
+    } else if (srcMd5 && (await pcmMd5(had, md5As)) === srcMd5) fs.unlinkSync(src);
     else if (lib.aiff_from?.[key]) {
-      const keep = replacedName(lib, path.basename(bpath));
-      backupMove(bpath, keep);
-      try { backupMove(src, bpath); } catch (e) { try { backupMove(keep, bpath); } catch { /* ignore */ } throw e; }
+      const keep = replacedName(lib, path.basename(had));
+      backupMove(had, keep);
+      try { fs.mkdirSync(path.dirname(bpath), { recursive: true }); backupMove(src, bpath); }
+      catch (e) { try { backupMove(keep, had); } catch { /* ignore */ } throw e; }
     } else backupMove(src, replacedName(lib, path.basename(at)));
   } catch (e: any) {
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
@@ -4948,7 +4960,8 @@ export async function libraryOp(data: any): Promise<any> {
       libs.push(lib);
     } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
     STATE.active = lib.id;
-    const unreadable = await fetchPlaylist(lib); // throws on bad URL / no internet; lib stays for retry
+    // throws on a bad URL / no internet; the library stays for a retry and the answer names it
+    const unreadable = await fetchPlaylist(lib).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;

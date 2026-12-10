@@ -99,6 +99,11 @@ const states = [
     routes: { "POST /api/library": REPORT({ had: 14, of: 15, same: 14, unreadable: 1 }) } }),
   toast("SET-10q", ["stSetLink#failed"], `stSetLink(${JSON.stringify(LINK)});`, "t('settings.link.failed', { msg: errText({ code: 'sc_playlist_private' }) })", {
     routes: { "POST /api/library": () => ({ json: { error: "sc_playlist_private" } }) } }),
+  // one playlist once: a link that is here already, as another playlist's new link and as a playlist added
+  toast("SET-10u", ["stSetLink#failed"], `stSetLink(${JSON.stringify(LINK)});`, "t('settings.link.failed', { msg: errText({ code: 'playlist_known' }) })", {
+    routes: { "POST /api/library": () => ({ json: { error: "this playlist is already in DJ HQ", code: "playlist_known" } }) } }),
+  toast("SET-10v", ["addLibrary#known"], `addLibrary('', ${JSON.stringify(LINK)});`, "t('app.lib.known')", {
+    routes: { "POST /api/library": async () => ({ json: await L.view({ library_known: true }) }) } }),
   toast("SET-10r", ["stCleanBackups#freed"], "stCleanBackups();", "t('settings.toast.freed', { size: stBytes(1.8e9) })", {
     routes: { "POST /api/clean-backups": async () => ({ json: await L.view({ clean_report: { freed_bytes: 1.8e9 }, backup_bytes: 0 }) }) },
     prep: "DATA.backup_bytes = 1.8e9; render(); return true;", clicks: [".dialog [data-a=ok]"] }),
