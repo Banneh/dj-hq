@@ -575,7 +575,7 @@ const sc: ScView = {
   starting() { return scStart; },
   captcha: scCaptcha,
   token: scSessionToken.token,
-  async api(method, url, headers, body) {
+  async api(method, url, headers, body, before) {
     const wc = scEnsure().webContents;
     if (SC_CAPTCHA_URL.test(wc.getURL())) throw core.scCaptchaError();   // on the check itself: don't navigate away from it
     // the page must be a loaded soundcloud.com page (the user may add from Not in playlist before ever opening Discover)
@@ -591,6 +591,8 @@ const sc: ScView = {
     }
     // the bot check is up: the request would only be refused again (or wait for the check)
     if (await scCaptcha()) throw core.scCaptchaError();
+    // the wait above can take many seconds and the player may move on: the caller's last check
+    if (before) await before();
     const code = `(async () => {
       try {
         const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)},

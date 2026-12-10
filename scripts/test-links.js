@@ -416,6 +416,15 @@ function discoverPage(port) {
     assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, title: "Night Drive (Edit)" }, [], last), { url: bad, repaired: false, fix: null, unresolved: true });
     assert.deepStrictEqual(core.scRepairBarUrl(badge, [], null), { url: bad, repaired: false, fix: null, unresolved: true });
   });
+  test("src/main.ts: the check runs after the waits, right before the request", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "src", "main.ts"), "utf8");
+    const from = src.indexOf("async api(method, url, headers, body, before)");
+    assert.ok(from >= 0);
+    const api = src.slice(from), send = api.indexOf("executeJavaScript(code"), check = api.indexOf("await before()");
+    assert.ok(send > 0);
+    const wait = api.slice(0, send).lastIndexOf("await scCaptcha()");
+    assert.ok(wait > 0 && check > wait && check < send, JSON.stringify({ wait, check, send }));
+  });
   test("scBadgeMatches: title, and artist when the badge has one, with spaces and case dropped", () => {
     const t = { url: "", id: 1, title: "Night  Drive ", user: "Velour Static", dur: 0, art: "" };
     assert.strictEqual(core.scBadgeMatches(t, { title: "night drive", artist: " velour   static" }), true);
@@ -442,6 +451,7 @@ async function removalChecks({ port, view }) {
   let plIds = [900, 901, 902];
   const plBodies = [];
   let onPlRead = null;   // set: runs when SoundCloud's playlist is read for a write (the player may move on meanwhile)
+  let onWriteWait = null;   // set: runs while a write waits for SoundCloud's page, before the request goes out
   const plAnswer = () => ({ id: 55, kind: "playlist", user_id: 7, user: { username: "DJ You" }, track_count: plIds.length, tracks: plIds.map((id) => ({ id })) });
   const writes = [], realFetch = global.fetch;
   let held = null;   // set: SoundCloud's likes list answers only once it resolves
@@ -462,10 +472,12 @@ async function removalChecks({ port, view }) {
   };
   try {
     view.setToken("made-up-session-token-remove");
-    view.answer(async (method, u, headers, body) => {
+    view.answer(async (method, u, headers, body, before) => {
       const url = new URL(u), p = url.pathname;
       if (p === "/me") return { status: 200, body: JSON.stringify(ME) };
       if (method === "GET" && p === "/resolve" && url.searchParams.get("url") === PL) { if (onPlRead) onPlRead(); return { status: 200, body: JSON.stringify(plAnswer()) }; }
+      if (onWriteWait) onWriteWait();
+      if (before) await before();
       writes.push(method + " " + p);
       if (method === "PUT" && p === "/playlists/55") { const ids = JSON.parse(body).playlist.tracks; plBodies.push(ids); plIds = ids; }
       return { status: 200, body: "{}" };
@@ -675,6 +687,25 @@ async function removalChecks({ port, view }) {
         for (const m of ["assigned", "by_hand", "rejected", "match_ok"]) delete S[m]["901"];
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
       }
+    });
+    await now("POST /api/sc/remove with playing: the player moving on while the request waits for the page writes nothing", async () => {
+      const nowPlaying = (t) => view.playing(async () => ({ url: t.permalink_url, title: t.title, artist: "velourstatic", playing: true, at: 0, of: 0 }));
+      for (const [id, link] of [["warmup", PL], ["likes", "https://soundcloud.com/djyou/likes"]]) {
+        await post("/api/library", { op: "select", id });
+        if (id === "likes") await putBack();
+        nowPlaying(A);
+        writes.length = 0;
+        let waited = 0;
+        onWriteWait = () => { waited++; nowPlaying(B); };
+        try {
+          const r = await post("/api/sc/remove", { url: A.permalink_url, lib: id, link, playing: A.permalink_url });
+          assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], id + " " + JSON.stringify(r.body));
+          assert.strictEqual(waited, 1, id);
+          assert.deepStrictEqual(writes, [], id);
+          assert.ok(core.activeLib().playlist.tracks.some((t) => t.id === 901), id);
+        } finally { onWriteWait = null; view.playing(async () => null); }
+      }
+      await post("/api/library", { op: "select", id: "warmup" });
     });
     await now("POST /api/sc/remove with playing: a repaired bar link whose badge names another track writes nothing", async () => {
       const n = plBodies.length;

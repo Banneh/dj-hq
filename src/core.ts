@@ -1090,8 +1090,9 @@ const SC_DISCOVER = "https://soundcloud.com/discover";
 
 /** Signed-in calls go through the embedded SoundCloud page when one is available: SoundCloud's
  *  bot protection (DataDome) only accepts writes that carry a real browser's fingerprint and
- *  cookies. The transport runs fetch() inside that page and returns status + body text. */
-export type ScTransport = (method: string, url: string, headers: Record<string, string>, body?: string) => Promise<{ status: number; body: string }>;
+ *  cookies. The transport runs fetch() inside that page and returns status + body text.
+ *  before: called once the page is ready, right before the request; a throw sends nothing. */
+export type ScTransport = (method: string, url: string, headers: Record<string, string>, body?: string, before?: () => Promise<void>) => Promise<{ status: number; body: string }>;
 let scTransport: ScTransport | null = null;
 /** what every SoundCloud action says while the bot check is up in the view (see main.ts) */
 export const SC_CAPTCHA = "SoundCloud wants to check you are human. Open Discover and solve the check there first";
@@ -1111,8 +1112,9 @@ async function ensureClientId(): Promise<string> {
 }
 
 /** api-v2 request, optionally as the signed-in user; rescrapes the client_id once when
- *  SoundCloud rejects it (a 401 *with* a token means the session is gone, not the id). */
-async function scFetch(method: string, pathAndQuery: string, token?: string | null, body?: any): Promise<any> {
+ *  SoundCloud rejects it (a 401 *with* a token means the session is gone, not the id).
+ *  before: called right before the request goes out; a throw sends nothing. */
+async function scFetch(method: string, pathAndQuery: string, token?: string | null, body?: any, before?: () => Promise<void>): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     const cid = await ensureClientId();
     const sep = pathAndQuery.includes("?") ? "&" : "?";
@@ -1123,9 +1125,10 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
     if (payload !== undefined) headers["Content-Type"] = "application/json";
     let status: number, txt: string;
     if (token && scTransport) {
-      ({ status, body: txt } = await scTransport(method, url, headers, payload));
+      ({ status, body: txt } = await scTransport(method, url, headers, payload, before));
       if (status === 0) throw appError("sc_page_failed", "SoundCloud page could not send the request: " + txt, { error: txt });
     } else {
+      if (before) await before();
       let r: Response;
       try { r = await fetch(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload }); }
       catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }
@@ -1290,7 +1293,7 @@ function putRemoved(r: { tid: number; snap: Snap }, tracks: PlTrack[]): void {
  *  another link on it, nothing is written. meant.at (add to a playlist): the place to put the track back at, as a
  *  removal answered it (sc_result.at, its index in SoundCloud's list); else it goes to the end (likes: on top).
  *  sc_result.unchanged: nothing was written (already there, or not there to remove, and no like either).
- *  meant.check: called with the track (title, artist) after the reads and right before the write; a throw
+ *  meant.check: called with the track (title, artist) after the reads, and again when the write goes out; a throw
  *  writes nothing (the route's check that SoundCloud's player still has the track a removal was meant for).
  *  meant.undo (add): the sc_result.undo of the removal this add undoes; the track then gets back its added time
  *  and the records pruned since (putRemoved). */
@@ -1311,6 +1314,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
   let unchanged = false, removedAt: number | undefined, pos: number | undefined;
   const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
+  const before = meant.check ? check : undefined;   // once more when the request really goes out: the page may have to load first
   if (can.likes) {
     // whether the account likes it now: the account's likes list (our own writes follow it), not this library's
     // snapshot, which another library on the same likes or a like elsewhere may have left behind; the snapshot only
@@ -1319,7 +1323,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     if (!liked && !likesLoading) liked = await likedIds(me).catch(() => null);
     const on = liked ? liked.ids.includes(tid) : have;
     await check();
-    if (add !== on) await setLiked(token, me, tid, add);   // the cached likes follow (Your Likes reads them)
+    if (add !== on) await setLiked(token, me, tid, add, before);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
   } else {
     // the playlist update takes the whole track list: take SoundCloud's current one, not our snapshot,
@@ -1336,7 +1340,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     const next = add ? (ids.includes(tid) ? ids : at !== undefined ? [...ids.slice(0, at), tid, ...ids.slice(at)] : [...ids, tid])
       : ids.filter((n) => n !== tid);
     if (next.length !== ids.length)   // the web player's own shape: plain ids, whole list
-      await scFetch("PUT", `playlists/${pl.id}`, token, { playlist: { tracks: next } });
+      await scFetch("PUT", `playlists/${pl.id}`, token, { playlist: { tracks: next } }, before);
     else unchanged = true;
     // where it now is in SoundCloud's list: the place asked for, or the one it already had there
     if (add && (at !== undefined || unchanged)) pos = next.indexOf(tid);
@@ -1429,8 +1433,8 @@ async function likedTracks(me: ScUser, force = false): Promise<PlTrack[]> {
   return snap.tracks;
 }
 
-async function setLiked(token: string, me: ScUser, tid: number, on: boolean): Promise<void> {
-  await scFetch(on ? "PUT" : "DELETE", `users/${me.id}/track_likes/${tid}`, token);
+async function setLiked(token: string, me: ScUser, tid: number, on: boolean, before?: () => Promise<void>): Promise<void> {
+  await scFetch(on ? "PUT" : "DELETE", `users/${me.id}/track_likes/${tid}`, token, undefined, before);
   if (likesLoading) likesLate.push({ userId: me.id, tid, on });
   if (likesSnap && likesSnap.userId === me.id) {   // keep the cache in step
     likesSnap.ids = likedWith(likesSnap.ids, tid, on);
