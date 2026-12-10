@@ -1308,6 +1308,21 @@ testAsync("an Undo still on its way is not sent twice, and one called off meanwh
   }
 });
 
+testAsync("the toast of a failed Undo keeps its reason when its button goes", async () => {
+  for (const p of OSES) {
+    const h = heldPage(p, "playlist");
+    h.pg.run(`var SHOWN = true, BUTTON = true, BTN = { isConnected: true, remove: () => { BUTTON = false; },
+        closest: () => ({ classList: { remove: () => { SHOWN = false; } } }) };
+      document.querySelector = (q) => q === '#toast .toast-act' ? BTN : q === '#player' ? { getClientRects: () => [{}] } : null; 0`);
+    await h.remove();
+    h.pg.run(`dcPoll = () => {}; dcKey(${JSON.stringify(PRIM[p] + "+KeyZ")}, false); SHOWN = true; 0`);
+    h.asked.shift().answer(Promise.reject(Object.assign(new Error("x"), { code: "sc_offline" })));
+    await h.settle();
+    h.pg.run("dcUndoDrop(); 0");   // as when the next status says the account is signed out (scTake)
+    assert.deepStrictEqual(clone(h.pg.run("[SHOWN, BUTTON, DC.undo]")), [true, false, null], p);
+  }
+});
+
 testAsync("on Discover a failed Undo is said in the bar's message line, with Undo again", async () => {
   for (const p of OSES) {
     const { pg, heard } = kaSetup(p, undefined, "discover", "cue", { real: true }), settle = () => new Promise((r) => setTimeout(r, 10));

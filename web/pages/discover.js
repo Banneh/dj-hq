@@ -593,7 +593,7 @@ function dcUndoOffer(u, text, isErr) {
   if (!dcToast(text, !!isErr, DC_UNDO_MS, act)) {
     toast(text, !!isErr, DC_UNDO_MS, act);
     const btn = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#toast .toast-act') : null;
-    DC.undoBtn = btn ? { id: u.id, btn } : null;
+    DC.undoBtn = btn ? { id: u.id, btn, err: !!isErr } : null;
   }
 }
 /** put the last removal back (its toast's or bar line's Undo, the system's undo key): at its old place, not liked.
@@ -627,11 +627,13 @@ function dcUndoDrop() {
   dcUndoHide();
 }
 /** the offer's button goes, in the bar's line and in the global toast (that one still shows only while nothing
- *  replaced it) */
+ *  replaced it). A toast that says why an Undo failed stays without its button; the removal's own goes whole */
 function dcUndoHide() {
   if (DC.msg && DC.msg.action && DC.msg.action.undoId) { DC.msg = { ...DC.msg, action: null }; dcRenderBar(); }
   const b = DC.undoBtn; DC.undoBtn = null;
-  if (b && b.btn && b.btn.isConnected) { const el = b.btn.closest('#toast'); if (el) el.classList.remove('show'); }
+  if (!b || !b.btn || !b.btn.isConnected) return;
+  if (b.err) { b.btn.remove(); return; }
+  const el = b.btn.closest('#toast'); if (el) el.classList.remove('show');
 }
 /** the remove key: SoundCloud's player is asked which track it has now; only when that is still the one the bar
  *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press.
