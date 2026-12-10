@@ -336,6 +336,28 @@ test('the card in Polish: plurals and relative times', () => {
   assert.ok(/2 synchronizowane foldery z muzyką nie są jeszcze ustawione/.test(P.run('syncCardInner()')));
 });
 
+test('the new computer question names both computers, in the note and the card, and only while sync is on', () => {
+  for (const [lang, same, plainText] of [
+    ['en', /also named <b>MacBook Air<\/b>/, /looks copied from a computer that already syncs/],
+    ['pl', /też nazywa się <b>MacBook Air<\/b>/, /skopiowane z komputera, który już synchronizuje/],
+  ]) {
+    const P = page(lang);
+    P.run(`PAGE = 'missing';`);
+    P.fixture('new-computer');
+    // the note, and the card's own text (the card says this computer's name again further down)
+    const both = () => [P.run('syncNotesInner()'), /<p>(.*?)<\/p>/.exec(P.run('syncCardInner()'))[1]];
+    for (const h of both()) assert.ok(h.includes('<b>Old MacBook</b>') && h.includes('<b>MacBook Air</b>'), h);
+    P.run(`syncTake(Object.assign({}, SYNC.st, { new_computer_names: { was: 'macbook air', now: 'MacBook Air' } }));`);
+    for (const h of both()) assert.ok(same.test(h) && !h.includes('macbook air'), h);
+    P.run(`syncTake(Object.assign({}, SYNC.st, { new_computer_names: undefined }));`);
+    for (const h of both()) assert.ok(plainText.test(h) && !h.includes('MacBook Air'), h);
+    // sync off: never asked, whatever the status says
+    P.run('syncTake(Object.assign({}, SYNC.st, { enabled: false }));');
+    assert.strictEqual(P.run('SYNC.st.new_computer'), true);
+    assert.ok(!/syncNewComputer/.test(P.run('syncNotesInner()')));
+  }
+});
+
 test('the notes: new computer, differences (Later), private links, another computer at work, states', () => {
   const P = page('en');
   P.run(`PAGE = 'missing';`);

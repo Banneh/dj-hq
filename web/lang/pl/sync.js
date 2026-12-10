@@ -19,6 +19,8 @@ I18N.add('pl', 'sync', {
 
   note: {
     newComputer: '<b>Czy to inny komputer?</b> Dane DJ HQ wyglądają tu na skopiowane z komputera, który już synchronizuje. Synchronizacja czeka na twoją odpowiedź, żeby te dwa komputery nigdy nie zapisywały jako jeden.',
+    newComputerNamed: '<b>Czy to inny komputer?</b> Z tych danych DJ HQ korzystał ostatnio komputer <b>{was}</b>, a ten komputer to <b>{now}</b>. Synchronizacja czeka na twoją odpowiedź, żeby dwa komputery nigdy nie zapisywały jako jeden.',
+    newComputerSame: '<b>Czy to inny komputer?</b> Dane DJ HQ wyglądają tu na skopiowane z innego komputera, który też nazywa się <b>{now}</b>. Synchronizacja czeka na twoją odpowiedź, żeby dwa komputery nigdy nie zapisywały jako jeden.',
     newYes: 'Tak, to inny komputer',
     newNo: 'Nie, ten sam',
     newDone: 'Ten komputer synchronizuje teraz jako osobny komputer',
@@ -63,7 +65,6 @@ I18N.add('pl', 'sync', {
     conflicts: 'Niektóre zmiany różnią się między tym komputerem a innym. Nic nie zostanie nadpisane, dopóki nie wybierzesz.',
     error: 'Nieudana próba · {error}. DJ HQ spróbuje ponownie automatycznie.',
     errorAny: 'Ostatnia próba synchronizacji nie powiodła się. DJ HQ spróbuje ponownie automatycznie.',
-    new_computer: 'Dane DJ HQ wyglądają tu na skopiowane z komputera, który już synchronizuje. Czy to inny komputer? Synchronizacja czeka na twoją odpowiedź.',
     other: 'Synchronizacja jest włączona.',
   },
 

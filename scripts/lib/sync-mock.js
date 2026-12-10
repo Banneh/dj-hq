@@ -126,7 +126,7 @@
                       scanning: false, unsynced_cloud: [R1] },
     }),
     // the engine stops with error sync_new_computer until the question is answered
-    'new-computer': (w, now) => ({ status: Object.assign(ON(w, now), { new_computer: true, state: 'error', error: 'sync_new_computer' }) }),
+    'new-computer': (w, now) => ({ status: Object.assign(ON(w, now), { new_computer: true, new_computer_names: { was: 'Old MacBook', now: SELF.name }, state: 'error', error: 'sync_new_computer' }) }),
     'private-unset': (w, now) => ({ status: Object.assign(ON(w, now), { private_links: 'unset', private_links_count: 2 }) }),
     waiting: (w, now) => ({ status: Object.assign(ON(w, now), { state: 'waiting_drive', error: 'offline' }) }),
     'not-downloaded': (w, now) => ({ status: Object.assign(ON(w, now), { state: 'not_downloaded' }) }),
@@ -220,6 +220,7 @@
       'POST /api/sync/private-links': b => { S.st.private_links = b.accept ? 'accepted' : 'declined'; return ok(status()); },
       'POST /api/sync/new-computer': () => {
         S.st.new_computer = false;
+        delete S.st.new_computer_names;
         if (S.st.error === 'sync_new_computer') { delete S.st.error; S.st.state = 'synced'; }
         return ok(status());
       },

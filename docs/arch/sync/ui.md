@@ -72,9 +72,9 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
 
    A card drawn again by the poll gives the focus back to the button that had it (`syncPutEl`).
 
-   While `new_computer` is set, the card asks "Is this a different computer?" with the Yes and No buttons. It doesn't show "Stopped": the engine reports `state: "error"` with `error: "sync_new_computer"` until the user answers.
+   While `new_computer` is set, the card asks "Is this a different computer?" with the Yes and No buttons. Its text and the note's name both computers, from `new_computer_names` (`syncNewText`; two equal names are said as such, no names fall back to the plain question). It doesn't show "Stopped": the engine reports `state: "error"` with `error: "sync_new_computer"` until the user answers.
 2. **The notes on top of every page.** They cover:
-   - the new-computer question;
+   - the new-computer question, naming both computers, only while sync is on;
    - Paused, Read only, or a failed attempt with its reason and Retry now;
    - differences, with Review or Later. Later waits until the count changes.
    - the private-links question. It is only asked while playlists are synced and `private_links_count` isn't 0.
@@ -131,6 +131,7 @@ Everything follows [api.md](api.md). Additions are only read when present, and t
 - **Additions it reads** (the engine's, [api.md](api.md)):
   - `data_gen`: the mark for data put in place from another computer.
   - `private_links_count`: 0 means there is nothing to ask.
+  - `new_computer_names: {was, now}`: the computer the data was last used on and this one, for the new-computer question.
   - `detail: "sync_deferred"` while syncing: the card says changes wait until a tag run or Do everything here is done.
 - **Additions it doesn't read:** `data_changed_at`, `syncing`, `pending`, `read_only` (the state says it), `waiting`, `profile_id`, `log`, and `detail`'s `sync_folder_missing` / `sync_folder_offline` (the Waiting for the drive text covers both).
 - **`error`:** a code, said through `sync.folder.<code>` or `err.<code>`. Unknown words are shown as they come.

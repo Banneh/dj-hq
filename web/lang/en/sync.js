@@ -22,6 +22,8 @@ I18N.add('en', 'sync', {
   // the notes on top of every page
   note: {
     newComputer: '<b>Is this a different computer?</b> DJ HQ’s data here looks copied from a computer that already syncs. Sync waits for your answer, so the two never write as one.',
+    newComputerNamed: '<b>Is this a different computer?</b> DJ HQ’s data here was last used on <b>{was}</b>, and this computer is <b>{now}</b>. Sync waits for your answer, so two computers never write as one.',
+    newComputerSame: '<b>Is this a different computer?</b> DJ HQ’s data here looks copied from another computer, also named <b>{now}</b>. Sync waits for your answer, so two computers never write as one.',
     newYes: 'Yes, a different computer',
     newNo: 'No, the same one',
     newDone: 'This computer now syncs as a computer of its own',
@@ -65,7 +67,6 @@ I18N.add('en', 'sync', {
     conflicts: 'Some changes differ between this computer and another one. Nothing is overwritten until you choose.',
     error: 'Last attempt failed · {error}. DJ HQ will retry automatically.',
     errorAny: 'The last sync attempt failed. DJ HQ will retry automatically.',
-    new_computer: 'DJ HQ’s data here looks copied from a computer that already syncs. Is this a different computer? Sync waits for your answer.',
     other: 'Sync is on.',
   },
 

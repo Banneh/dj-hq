@@ -170,7 +170,7 @@ function syncRebase() {
 /** what the notes, the card and the Collection parts show (relative times included: they age) */
 function syncSig() {
   const st = SYNC.st;
-  return JSON.stringify([SYNC.none, I18N.lang, st && [st.enabled, st.state, st.error, st.folder, st.provider, st.new_computer, st.conflicts,
+  return JSON.stringify([SYNC.none, I18N.lang, st && [st.enabled, st.state, st.error, st.folder, st.provider, st.new_computer, st.new_computer_names, st.conflicts,
     st.private_links, st.private_links_count, st.scope, st.dormant, st.locks, st.cloud_only, st.machine, syncAgo(st.last_sync),
     (st.machines || []).map(m => m && [m.id, m.name, m.platform, m.app_version, m.self, syncAgo(m.last_seen)])],
     SYNC.later, SYNC.avail, SYNC.audio, SYNC.whatOpen, (DATA && DATA.collection && DATA.collection.roots || []).map(r => r.uid),
@@ -212,13 +212,13 @@ function syncNotesInner() {
   const st = SYNC.st;
   if (!st || !DATA || syncTour()) return '';
   const out = [];
-  if (st.new_computer)
-    out.push(noteHtml(th('sync.note.newComputer'), syncBtn('syncNewComputer(true)', t('sync.note.newYes'), { ico: 'monitor', kind: 'primary' })
-      + syncBtn('syncNewComputer(false)', t('sync.note.newNo')), 'amber', 'monitor'));
   if (!st.enabled) {   // sync off: on the Collection page, files only in the cloud and music folders in a cloud drive
     if (PAGE === 'collection') out.push(syncCollPageInner());
     return out.join('');
   }
+  if (st.new_computer)
+    out.push(noteHtml(syncNewText(), syncBtn('syncNewComputer(true)', t('sync.note.newYes'), { ico: 'monitor', kind: 'primary' })
+      + syncBtn('syncNewComputer(false)', t('sync.note.newNo')), 'amber', 'monitor'));
   const card = syncBtn('syncShowCard()', t('sync.note.open'), { ico: 'settings' });
   if (st.state === 'paused_update') out.push(noteHtml(th('sync.note.paused'), card, 'amber', 'alert'));
   else if (st.state === 'read_only') out.push(noteHtml(th('sync.note.readOnly'), card, 'amber', 'alert'));
@@ -240,6 +240,12 @@ function syncNotesInner() {
   }
   if (PAGE === 'collection') out.push(syncCollPageInner());   // files only in the cloud, folders not here, conflict copies
   return out.join('');
+}
+/** "Is this a different computer?" (the note and the card), naming both computers when the server does */
+function syncNewText() {
+  const { was, now } = (SYNC.st && SYNC.st.new_computer_names) || {};
+  if (!was || !now) return th('sync.note.newComputer');
+  return was.toLowerCase() === now.toLowerCase() ? th('sync.note.newComputerSame', { now }) : th('sync.note.newComputerNamed', { was, now });
 }
 /** "Later" on the differences note: back when their number changes */
 function syncLater() { if (SYNC.st) { SYNC.later.conflicts = SYNC.st.conflicts; syncPaint(); } }
@@ -281,6 +287,7 @@ function syncCardInner() {
 
   const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error).replace(/[.\s]+$/, '') }) : th('sync.stateText.errorAny'))
     : state === 'syncing' && st.detail === 'sync_deferred' ? th('sync.stateText.deferred')   // applying waits for a tag run or Do everything here
+    : state === 'new_computer' ? syncNewText()
     : th('sync.stateText.' + state);
   const folder = `<div class="st-path-row"><div class="path" title="${esc(st.folder || '')}">${icon('cloud')}<span>${esc(shortPath(st.folder || ''))}</span>${
       st.provider ? tag(syncProvName(st.provider), 'outline') : ''}</div>
