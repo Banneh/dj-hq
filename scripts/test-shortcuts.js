@@ -586,6 +586,52 @@ test("a held Remove forwarded from the SoundCloud page is one press", () => {
   }
 });
 
+test("the SoundCloud page's key listener hears the track page's frame too, once per document, never while typing", () => {
+  const main = fs.readFileSync(path.join(ROOT, "src/main.ts"), "utf8");
+  assert.ok(main.includes('"did-frame-finish-load"'), "the listener is put in again when a frame has loaded");
+  assert.ok(/const SC_UNDO = /.test(main) && main.includes("combo === SC_UNDO"), "the system's undo key is forwarded too");
+  // the page script as the view runs it, with a known key set
+  const start = main.indexOf("const SC_KEYS_JS = () => `");
+  assert.ok(start >= 0, "SC_KEYS_JS not found");
+  const from = start + "const SC_KEYS_JS = () => `".length;
+  const code = main.slice(from, main.indexOf("`;", from)).replace("${scKeysSetJs()}", 'window.__djhqKeySet = new Set(["Shift+KeyA"]);');
+  assert.ok(!code.includes("${") && !code.includes("\\"), "the page script has no other template part and no backslash");
+  /** a stand-in document: its keydown listeners, its focus, its frames */
+  const doc = (frames = []) => { const d = { heard: [], activeElement: null, querySelectorAll: (s) => (s === "iframe" ? frames : []),
+    addEventListener: (type, fn, capture) => { if (type === "keydown") d.heard.push({ fn, capture: !!capture }); } }; return d; };
+  const child = doc();
+  const top = doc([{ contentDocument: child }, { contentDocument: null }, { get contentDocument() { throw new Error("another site's frame"); } }]);
+  const logged = [];
+  const ctx = vm.createContext({ console: { log: (m) => logged.push(String(m)) }, document: top });
+  ctx.window = ctx;
+  vm.runInContext(code, ctx);
+  vm.runInContext(code, ctx);   // dom-ready, then a frame's load: no second listener anywhere
+  assert.deepStrictEqual([top.heard.length, child.heard.length], [1, 1]);
+  assert.ok(top.heard[0].capture && child.heard[0].capture);
+  const press = (d, combo) => {
+    let prevented = false;
+    const e = Object.assign(key(combo), { isComposing: false, preventDefault: () => { prevented = true; }, stopPropagation: () => {} });
+    for (const l of d.heard) l.fn(e);
+    return prevented;
+  };
+  assert.strictEqual(press(child, "Shift+KeyA"), true);
+  assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA"]);
+  assert.strictEqual(press(child, "KeyQ"), false);   // not a Discover key: the page's own
+  assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA"]);
+  child.activeElement = { tagName: "INPUT" };
+  assert.strictEqual(press(child, "Shift+KeyA"), false);
+  assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA"], "a key typed in the frame's field is forwarded");
+  child.activeElement = { tagName: "DIV", isContentEditable: true };
+  press(child, "Shift+KeyA");
+  assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA"]);
+  // the focus in the main document's own field, the frame's being a button: only the frame's press goes
+  top.activeElement = { tagName: "TEXTAREA" };
+  child.activeElement = { tagName: "BUTTON" };
+  press(top, "Shift+KeyA");
+  press(child, "Shift+KeyA");
+  assert.deepStrictEqual(logged, ["djhq:key:Shift+KeyA", "djhq:key:Shift+KeyA"]);
+});
+
 /** a keydown through the document's listeners, as the browser sends it: the capture ones, then the others unless stopped */
 const fireKey = (heard, combo, repeat = false) => {
   let stopped = false;

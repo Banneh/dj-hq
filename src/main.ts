@@ -180,6 +180,7 @@ function scEnsure(): WebContentsView {
   // reports them through the console (the view is sandboxed, with no preload), and they are
   // handed to the UI's dcKey(), the same place that handles keys pressed on the app's own page
   wc.on("dom-ready", () => { scEval(SC_KEYS_JS()); });
+  wc.on("did-frame-finish-load", () => { scEval(SC_KEYS_JS()); });   // a frame of the page, such as the track's
   // a track page opened (in the frame of the new page too): its release card may hold a link
   wc.on("did-navigate", scCardWatch);
   wc.on("did-navigate-in-page", scCardWatch);
@@ -191,7 +192,7 @@ function scEnsure(): WebContentsView {
   wc.on("before-input-event", (_e, i) => {
     if (i.type !== "keyDown") return;
     const combo = (i.control ? "Ctrl+" : "") + (i.alt ? "Alt+" : "") + (i.shift ? "Shift+" : "") + (i.meta ? "Meta+" : "") + i.code;
-    keyIn = i.code && scKeys.includes(combo) ? { combo, held: !!i.isAutoRepeat, at: Date.now() } : null;
+    keyIn = i.code && (scKeys.includes(combo) || combo === SC_UNDO) ? { combo, held: !!i.isAutoRepeat, at: Date.now() } : null;
   });
   wc.on("console-message", (e) => {
     const m = /^djhq:key:(.+)$/.exec(e.message || ""), k = keyIn, f = e.frame;
@@ -431,19 +432,30 @@ function scCardWatch() {
  *  the page. A key is a combo as this computer presses it (kbCombo in shortcuts.js): 'Alt+Shift+KeyL' =
  *  Ctrl, Alt, Shift, Meta, then e.code; never the stored 'Mod' */
 let scKeys: string[] = ["Space", "ArrowLeft", "ArrowRight", "KeyN", "KeyP", "KeyA", "Shift+KeyA", "KeyL"];
-const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify(scKeys)});`;
+/** this computer's undo key (Cmd+Z / Ctrl+Z), reserved by the system and never a shortcut of its own: forwarded
+ *  too, so the Discover page can undo its last removal (dcUndoKey in web/pages/discover.js) */
+const SC_UNDO = process.platform === "darwin" ? "Meta+KeyZ" : "Ctrl+KeyZ";
+const scKeysSetJs = () => `window.__djhqKeySet = new Set(${JSON.stringify([...scKeys, SC_UNDO])});`;
+/** the listener goes on the page's document and on each frame's it can reach (the new track page puts the track
+ *  in a frame of the same site, and a click there moves the focus into it); each document once. The listener and
+ *  its console line are the main window's, so the frame check of the console line in scEnsure holds */
 const SC_KEYS_JS = () => `(() => {
   ${scKeysSetJs()}
-  if (window.__djhqKeys) return; window.__djhqKeys = true;
-  document.addEventListener('keydown', (e) => {
-    if (e.isComposing || !e.code) return;
-    const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
-    if (!window.__djhqKeySet.has(combo)) return;
-    const el = document.activeElement, tag = el ? el.tagName : '';
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-    e.preventDefault(); e.stopPropagation();
-    console.log('djhq:key:' + combo);
-  }, true);
+  const hook = (doc) => {
+    if (!doc || doc.__djhqKeys) return;
+    doc.__djhqKeys = true;
+    doc.addEventListener('keydown', (e) => {
+      if (e.isComposing || !e.code) return;
+      const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Meta+' : '') + e.code;
+      if (!window.__djhqKeySet.has(combo)) return;
+      const el = doc.activeElement, tag = el ? el.tagName : '';
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
+      e.preventDefault(); e.stopPropagation();
+      console.log('djhq:key:' + combo);
+    }, true);
+  };
+  hook(document);
+  for (const f of document.querySelectorAll('iframe')) { try { hook(f.contentDocument); } catch (err) {} }
 })()`;
 /** the player bar at the bottom of soundcloud.com, driven from outside: play/pause, the
  *  previous or next track of SoundCloud's queue, a jump of n seconds or to second n (class names are SoundCloud's) */
