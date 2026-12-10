@@ -23,7 +23,8 @@ const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, ht
              bar: '', barOn: false, dismissed: false, loading: null,   // bottom bar: last html, shown, closed by hand, { url, meta, at } while a track starts
              undo: null, undoSeq: 0, undoBtn: null };   // the last removal, while it can be undone: { id, url, meant, at, who, title,
              // back: the server's id of it (sc_result.undo), which brings the track's file and added time back,
-             // until: when the offer ends } (dcSet, dcUndoRemove; dcUndoTell says it to the SoundCloud page);
+             // until: when the offer ends, going: its add is out } (dcSet, dcUndoOffer, dcUndoRemove; dcUndoTell says it
+             // to the SoundCloud page);
              // undoBtn: the global toast's Undo button of it, when it went there; undoTold: dcUndoTell's last message
 
 /** how long a removal's Undo is offered, in ms: its button and the system's undo key alike */
@@ -521,7 +522,8 @@ const dcTarget = () => ({ lib: DATA.active, link: ((DATA.libraries || []).find(l
  *  was meant for; the server refuses the write when another one is active or its link changed by then.
  *  o.playing: the track the key was pressed on (the server writes nothing once SoundCloud's player has another);
  *  o.undo: this add puts back a removal (DC.undo), at its old place and without a like.
- *  A removal offers Undo in its toast and on the system's undo key (dcUndoRemove); any other write drops that offer */
+ *  A removal offers Undo in its toast and on the system's undo key (dcUndoRemove), and so does an Undo that failed;
+ *  any other write drops that offer */
 async function dcSet(url, add, meant, o = {}) {
   if (DC.busy) return;
   const undo = o.undo || null;
@@ -535,7 +537,7 @@ async function dcSet(url, add, meant, o = {}) {
     DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), body);
     const r = DATA.sc_result || {};
     // only the last removal can be undone, and only while nothing else was written since (a no-op writes nothing)
-    if (!undo && !r.unchanged) dcUndoDrop();
+    if (undo || !r.unchanged) dcUndoDrop();
     DC.epoch = (DC.epoch || 0) + 1;   // a status asked for before this still has the old membership
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
@@ -558,40 +560,51 @@ async function dcSet(url, add, meant, o = {}) {
     else if (add && r.unchanged) dcToast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
-    else {
-      const id = ++DC.undoSeq;
-      DC.undo = { id, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title, until: Date.now() + DC_UNDO_MS };
-      dcUndoTell();
-      // the button undoes this removal only, never a later one; on Discover the native view would cover the toast and
-      // its button: the bar's line says it, Undo included
-      const text = dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'), act = { label: t('common.undo'), onclick: () => dcUndoRemove(id), undoId: id };
-      if (!dcToast(text, false, DC_UNDO_MS, act)) {
-        toast(text, false, DC_UNDO_MS, act);
-        const btn = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#toast .toast-act') : null;
-        DC.undoBtn = btn ? { id, btn } : null;
-      }
-    }
+    else dcUndoOffer({ id: ++DC.undoSeq, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title },
+      dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {
     DC.busy = false;
     // the playlist was switched or relinked before the write: nothing was written; SoundCloud's player has another
     // track by now: nothing was removed, a new press says what is meant
-    say(e.code === 'library_changed' ? t(undo ? 'discover.toast.undoPlaylistChanged' : !add ? 'discover.toast.removePlaylistChanged' : 'discover.toast.removeRecheck')
+    const text = e.code === 'library_changed' ? t(undo ? 'discover.toast.undoPlaylistChanged' : !add ? 'discover.toast.removePlaylistChanged' : 'discover.toast.removeRecheck')
       : e.code === 'track_changed' ? t('discover.toast.removeRecheck')
       : undo ? t('common.undoFailed', { msg: errText(e) })
-      : t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
+      : t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) });
+    // an Undo that failed is offered again (the server kept what it puts back), unless a write or another account
+    // ended it meanwhile, or the playlist it was meant for is not the active one
+    if (undo && DC.undo === undo && undo.who === scWho() && e.code !== 'library_changed') dcUndoOffer(undo, text, true);
+    else {
+      if (undo && DC.undo === undo) dcUndoDrop();
+      say(text, true);
+    }
     dcPoll();   // a bot check behind it shows at once
   }
   dcRenderBar();
+}
+/** offer to undo the removal u for DC_UNDO_MS from now, with text as its message. The button undoes this removal only,
+ *  never a later one; on Discover the native view would cover the toast and its button: the bar's line says it, Undo
+ *  included */
+function dcUndoOffer(u, text, isErr) {
+  u.going = false; u.until = Date.now() + DC_UNDO_MS;
+  DC.undo = u;
+  dcUndoTell();
+  const act = { label: t('common.undo'), onclick: () => dcUndoRemove(u.id), undoId: u.id };
+  if (!dcToast(text, !!isErr, DC_UNDO_MS, act)) {
+    toast(text, !!isErr, DC_UNDO_MS, act);
+    const btn = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#toast .toast-act') : null;
+    DC.undoBtn = btn ? { id: u.id, btn } : null;
+  }
 }
 /** put the last removal back (its toast's or bar line's Undo, the system's undo key): at its old place, not liked.
  *  True when the offer was taken (or kept because a write is still under way). A removal made as another account,
  *  or longer than DC_UNDO_MS ago, is not undone, and no longer offered */
 function dcUndoRemove(id) {
   if (!DC.undo || (id !== undefined && DC.undo.id !== id)) return false;   // a button of an earlier removal undoes nothing
+  if (DC.undo.going) { toast(t('discover.toast.busy'), true); return true; }
   if (Date.now() >= DC.undo.until || DC.undo.who !== scWho()) { dcUndoDrop(); return false; }
   if (DC.busy || DC.removeCheck) { toast(t('discover.toast.busy'), true); return true; }   // the offer stays for a new try
   const u = DC.undo;
-  dcUndoDrop();
+  u.going = true; dcUndoHide();   // the offer stays until the answer: a failure offers it again
   dcSet(u.url, true, u.meant, { undo: u });
   return true;
 }
@@ -606,10 +619,15 @@ function dcUndoKey(repeat) {
 function dcUndoTell() {
   DC.undoTold = (DC.undoTold || Promise.resolve()).then(() => scPost('undokey', { until: DC.undo ? DC.undo.until : 0 })).catch(() => {});
 }
-/** the removal can no longer be undone (taken, another SoundCloud write, another account): the offer goes, and its
- *  button with it, in the bar's line and in the global toast (that one still shows only while nothing replaced it) */
+/** the removal can no longer be undone (undone, another SoundCloud write, another account): the offer goes, and its
+ *  button with it */
 function dcUndoDrop() {
   if (DC.undo) { DC.undo = null; dcUndoTell(); }
+  dcUndoHide();
+}
+/** the offer's button goes, in the bar's line and in the global toast (that one still shows only while nothing
+ *  replaced it) */
+function dcUndoHide() {
   if (DC.msg && DC.msg.action && DC.msg.action.undoId) { DC.msg = { ...DC.msg, action: null }; dcRenderBar(); }
   const b = DC.undoBtn; DC.undoBtn = null;
   if (b && b.btn && b.btn.isConnected) { const el = b.btn.closest('#toast'); if (el) el.classList.remove('show'); }

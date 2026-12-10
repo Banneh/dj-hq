@@ -1079,15 +1079,35 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     assert.deepStrictEqual(h.take().map((x) => x.slice(0, 2)), [["api", "/api/sc/add"], ["inbox"], ["said", "Put “T” back"]], p);
     assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), false, p);
     // the undo refused because the playlist changed, or failing otherwise
-    for (const [code, text] of [["library_changed", "The active playlist changed, so the track wasn’t put back"], ["sc_offline", "Couldn’t undo: x"]]) {
+    for (const [code, said] of [["library_changed", ["said", "The active playlist changed, so the track wasn’t put back"]],
+      ["sc_offline", ["said", "Couldn’t undo: x", "Undo"]]]) {
       h.pg.run("ANSWER = { sc_result: { title: 'T', at: 3 } }; SC.now.in_playlist = true; 0");   // the bar again, after a failed undo
       await h.shiftA();
       h.take();
       h.pg.run(`ANSWER = { code: '${code}' }; 0`);
       fireKey(h.heard, UNDO);
       await h.settle();
-      assert.deepStrictEqual(h.take().pop(), ["said", text], p + " " + code);
+      assert.deepStrictEqual(h.take().pop(), said, p + " " + code);
+      if (code === "library_changed") assert.strictEqual(h.pg.run("DC.undo"), null, p + " " + code);
     }
+    // a failed Undo is offered again: the key sends the same add once more
+    assert.ok(h.pg.run("DC.undo.until > Date.now() && DC.undo.until <= Date.now() + 7000"), p + ": offered again");
+    h.pg.run("ANSWER = { sc_result: { title: 'T', at: 3 } }; 0");
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [["api", "/api/sc/add", { url: "u", lib: "a", link: "link", like: false, at: 3 }], ["inbox"], ["said", "Put “T” back"]], p);
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    // ... for its own 7 seconds only
+    h.pg.run("SC.now.in_playlist = true; 0");
+    await h.shiftA();
+    h.pg.run("ANSWER = { code: 'sc_offline' }; 0");
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    h.take();
+    h.pg.run("DC.undo.until = Date.now() - 1; 0");
+    assert.strictEqual(h.pg.run(`dcKey(${JSON.stringify(UNDO)}, false)`), false, p + ": after the second offer's time");
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p);
     // signed in as someone else since: not undone, and no longer offered
     h.pg.run("ANSWER = { sc_result: { title: 'T', at: 3 } }; SC.now.in_playlist = true; 0");
     await h.shiftA();
@@ -1221,6 +1241,66 @@ testAsync("a Like pressed while a Remove is being checked: the removal says to w
     await h.answer("/api/sc/status", h.pg.run("STATUS(true)"));
     assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/like"], p + ": a removal was sent");
     assert.deepStrictEqual([...h.said], ["Still saving the last change. Try again in a moment"], p);
+  }
+});
+
+testAsync("an Undo still on its way is not sent twice, and one called off meanwhile is not offered again", async () => {
+  for (const p of OSES) {
+    const key = `dcKey(${JSON.stringify(PRIM[p] + "+KeyZ")}, false)`;
+    /** a removal, then its Undo whose add is still out */
+    const going = async () => {
+      const h = heldPage(p, "playlist");
+      await h.remove();
+      // before the key: dcSet takes the toast to say with when it starts
+      h.pg.run("dcPoll = () => {}; var SAID = []; toast = (msg, isErr, ms, action) => SAID.push([msg, action ? action.label : null]); 0");
+      assert.strictEqual(h.pg.run(key), true, p);
+      assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/add"], p);
+      return h;
+    };
+    const fail = async (h) => {
+      h.asked.shift().answer(Promise.reject(Object.assign(new Error("x"), { code: "sc_offline" })));
+      await h.settle();
+    };
+    let h = await going();
+    assert.strictEqual(h.pg.run(key), true, p);
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/add"], p + ": sent twice");
+    assert.deepStrictEqual(clone(h.pg.run("SAID")), [["Still saving the last change. Try again in a moment", null]], p);
+    // its time running out while the add is out does not end it
+    h.pg.run("DC.undo.until = Date.now() - 1; 0");
+    assert.strictEqual(h.pg.run(key), true, p);
+    await fail(h);
+    assert.deepStrictEqual(clone(h.pg.run("SAID.pop()")), ["Couldn’t undo: x", "Undo"], p);
+    assert.ok(h.pg.run("DC.undo && !DC.undo.going && DC.undo.until > Date.now()"), p);
+    // called off by another write, or by another account, before the failure
+    for (const [off, why] of [["dcUndoDrop()", "another write"], ["SC.me = { id: 2 }", "another account"]]) {
+      h = await going();
+      h.pg.run(off + "; 0");
+      await fail(h);
+      assert.deepStrictEqual(clone(h.pg.run("SAID.pop()")), ["Couldn’t undo: x", null], p + ": " + why);
+      assert.strictEqual(h.pg.run("DC.undo"), null, p + ": " + why);
+    }
+  }
+});
+
+testAsync("on Discover a failed Undo is said in the bar's message line, with Undo again", async () => {
+  for (const p of OSES) {
+    const { pg, heard } = kaSetup(p, undefined, "discover", "cue", { real: true }), settle = () => new Promise((r) => setTimeout(r, 10));
+    pg.run(`DC.active = true; SC.me = { id: 1 };
+      var FAIL = false, ADDS = 0;
+      fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+        me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: true, track: {} } } : {}) });
+      api = (u) => (u === '/api/sc/add' && ADDS++, FAIL ? Promise.reject(Object.assign(new Error('x'), { code: 'sc_offline' }))
+        : Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], sc_result: { title: 'T', at: 3 } }));
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+    fireKey(heard, "Shift+KeyA");
+    await settle();
+    pg.run("FAIL = true; clearTimeout(DC.msgTimer); dcMsgAct(); 0");
+    await settle();
+    assert.deepStrictEqual(clone(pg.run("[DC.msg.text, DC.msg.err, DC.msg.action.label]")), ["Couldn’t undo: x", true, "Undo"], p);
+    pg.run("FAIL = false; clearTimeout(DC.msgTimer); dcMsgAct(); 0");
+    await settle();
+    assert.deepStrictEqual(clone(pg.run("[ADDS, DC.msg.text, DC.msg.action, DC.undo]")), [2, "Put “T” back", null, null], p);
+    pg.run("clearTimeout(DC.msgTimer); 0");
   }
 });
 
