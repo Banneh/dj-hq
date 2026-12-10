@@ -16,7 +16,7 @@
    next to that (dcMore), and ? at the end of the Discover bar lists the player keys (dcKeysPop).
    The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes SC;
    scWho names the account, and Your Likes (likes.js) binds its reads to it.
-   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), scBarRender(), scCaptchaRender(). */
+   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), dcUndoDrop(), scBarRender(), scCaptchaRender(). */
 
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
@@ -111,8 +111,16 @@ function dcBarHtml() {
   const acts = dcActsHtml(n, false);
   const note = SC.captcha ? `<div class="dc-note">${icon('alert')}<span>${th('discover.bar.captcha')}</span></div>`
     : SC.signed_in && SC.can && !SC.can.ok ? `<div class="dc-note">${icon('alert')}<span>${esc(scCanWhy())}</span></div>` : '';
-  const msg = DC.msg ? `<div class="dc-msgline${DC.msg.err ? ' err' : ''}">${icon(DC.msg.err ? 'alert' : 'checkCircle')}<span>${esc(DC.msg.text)}</span></div>` : '';
-  return `<div class="dc-row">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}${msg}`;
+  return `<div class="dc-row">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}${dcMsgHtml()}`;
+}
+/** the bar's message line (dcToast), with its action's button when it has one (a removal's Undo) */
+const dcMsgHtml = () => !DC.msg ? '' : `<div class="dc-msgline${DC.msg.err ? ' err' : ''}">${icon(DC.msg.err ? 'alert' : 'checkCircle')}<span>${esc(DC.msg.text)}</span>${
+  DC.msg.action ? `<button class="btn btn-sm btn-ghost dc-msg-act" onclick="dcMsgAct()">${icon(DC.msg.action.icon || 'undo')}${esc(DC.msg.action.label)}</button>` : ''}</div>`;
+/** the message line's button: the line goes, then its action runs */
+function dcMsgAct() {
+  const a = DC.msg && DC.msg.action;
+  clearTimeout(DC.msgTimer); DC.msg = null; dcRenderBar();
+  if (a) a.onclick();
 }
 function dcRenderBar() {
   scBarRender();
@@ -495,6 +503,7 @@ function scTake(s, seq) {
   const changed = scWho(SC) !== scWho(s);
   DC.pollDone = seq; SC = s; DC.posAt = Date.now();
   if (!changed) return true;
+  if (DC.undo) dcUndoDrop();   // a removal made as the account before is not undone as this one
   if (typeof lkForget === 'function') lkForget();
   if (!s.signed_in && SC_OUT) SC_OUT = null;   // the sign-out did happen
   if (PAGE === 'discover') { const sub = document.querySelector('#ph-title .sub'); if (sub) sub.innerHTML = PAGES.discover.sub(); }
@@ -519,15 +528,15 @@ async function dcSet(url, add, meant, o = {}) {
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), body);
-    if (!undo) DC.undo = null;   // only the last removal can be undone, and only while nothing else was written since
+    if (!undo) dcUndoDrop();   // only the last removal can be undone, and only while nothing else was written since
     DC.epoch = (DC.epoch || 0) + 1;   // a status asked for before this still has the old membership
     const r = DATA.sc_result || {};
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
     if (typeof inboxChanged === 'function') inboxChanged();   // Downloads: a track in the playlist or not is matched or not (app.js)
     const redraw = !add || !!undo;   // the list changed under a page that shows it
-    // the Your Likes page reloads when shown; after a removal a likes read still out is old too and writes nothing
-    if (!add && typeof lkForget === 'function') lkForget();
+    // the Your Likes page reloads when shown; after a removal or its undo a likes read still out is old too and writes nothing
+    if (redraw && typeof lkForget === 'function') lkForget();
     else if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     // counts changed: Discover keeps its page so the view keeps playing; after a removal or its undo other pages redraw from the returned view
     if (redraw && PAGE !== 'discover') {
@@ -543,7 +552,9 @@ async function dcSet(url, add, meant, o = {}) {
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else {
       DC.undo = { url, meant: meant || dcTarget(), at: r.at, who: scWho(), title: r.title };
-      toast(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'), false, 0, { label: t('common.undo'), onclick: dcUndoRemove });
+      // on Discover the native view would cover the toast and its button: the bar's line says it, Undo included
+      const text = dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'), act = { label: t('common.undo'), onclick: dcUndoRemove };
+      if (!dcToast(text, false, 0, act)) toast(text, false, 0, act);
     }
   } catch (e) {
     DC.busy = false;
@@ -557,21 +568,28 @@ async function dcSet(url, add, meant, o = {}) {
   }
   dcRenderBar();
 }
-/** put the last removal back (its toast's Undo, the system's undo key): at its old place, not liked */
+/** put the last removal back (its toast's or bar line's Undo, the system's undo key): at its old place, not liked.
+ *  True when the offer was taken (or kept because a write is still under way). A removal made as another account
+ *  is not undone, and no longer offered */
 function dcUndoRemove() {
-  if (!DC.undo) return;
-  if (DC.busy || DC.removeCheck) { toast(t('discover.toast.busy'), true); return; }   // the offer stays for a new try
+  if (!DC.undo) return false;
+  if (DC.undo.who !== scWho()) { dcUndoDrop(); return false; }
+  if (DC.busy || DC.removeCheck) { toast(t('discover.toast.busy'), true); return true; }   // the offer stays for a new try
   const u = DC.undo;
   DC.undo = null;
   dcSet(u.url, true, u.meant, { undo: u });
+  return true;
 }
-/** the system's undo key, on the app's page or forwarded from the SoundCloud page: true when it undid a removal.
- *  A held key does nothing; a removal made as another account is not undone (and no longer offered) */
+/** the system's undo key, on the app's page or forwarded from the SoundCloud page: true when it was ours.
+ *  A held key does nothing */
 function dcUndoKey(repeat) {
   if (repeat || !DC.undo) return false;
-  if (DC.undo.who !== scWho()) { DC.undo = null; return false; }
-  dcUndoRemove();
-  return true;
+  return dcUndoRemove();
+}
+/** the removal can no longer be undone (another SoundCloud write, another account): the offer goes, its bar button too */
+function dcUndoDrop() {
+  DC.undo = null;
+  if (DC.msg && DC.msg.action && DC.msg.action.onclick === dcUndoRemove) { DC.msg = { ...DC.msg, action: null }; dcRenderBar(); }
 }
 /** the remove key: SoundCloud's player is asked which track it has now; only when that is still the one the bar
  *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press.
@@ -586,8 +604,10 @@ async function dcRemoveLive(url) {
   DC.removeCheck = false;
   const live = scStatusOk(s) && s.now && s.now.url;
   const now = dcTarget();
-  if (live && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url)
-      && now.lib === meant.lib && now.link === meant.link && !stepping && (DC.epoch || 0) === epoch
+  // another playlist picked, or its link changed, meanwhile: a new press would act on that one, so say so
+  if (now.lib !== meant.lib || now.link !== meant.link) { toast(t('discover.toast.removePlaylistChanged'), true); dcPoll(); return; }
+  // the fresh answer must have the track resolved (a repaired link whose badge names another track has none)
+  if (live && s.now.track && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url) && !stepping && (DC.epoch || 0) === epoch
       && (dcOnPage() || (DC.barOn && scBarSeen()))) {
     // SoundCloud's fresh answer says it is not there (any more): nothing to remove, and no Removed
     if (s.now.in_playlist === false) { toast(t(SC.can && SC.can.likes ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist')); return; }
@@ -602,6 +622,7 @@ async function dcLike(url, on) {
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/like', { url, on });
+    dcUndoDrop();   // another write: the last removal can no longer be undone
     DC.epoch = (DC.epoch || 0) + 1;   // as in dcSet
     const r = DATA.sc_like || {};
     if (SC.now && SC.now.url === url) { SC.now.liked = on; if (r.id && SC.can && SC.can.likes) SC.now.in_playlist = on; }
@@ -621,6 +642,7 @@ async function scAddUrl(url) {
   if (!scCan()) return dcOpen(url);
   try {
     DATA = await api('/api/sc/add', { url });
+    dcUndoDrop();   // as in dcLike
     const r = DATA.sc_result || {};
     render();
     toast(dcTitled(r, 'discover.toast.addedTo', 'discover.toast.addedToTrack'));
@@ -693,12 +715,13 @@ if (typeof GUIDES !== 'undefined') {
   const s2 = GUIDES.missing && GUIDES.missing.sections && GUIDES.missing.sections[2];
   if (s2 && Array.isArray(s2.tips) && s2.tips.length > 2) Object.defineProperty(s2.tips, 2, { get: () => th('discover.guide.missingTip'), enumerable: true, configurable: true });
 }
-/** toasts can't be seen under the native view: the bar shows them instead */
-function dcToast(msg, isErr, ms) {
+/** toasts can't be seen under the native view: the bar shows them instead (action: {label, onclick, icon?}, a
+ *  button in the line, as toast() has one) */
+function dcToast(msg, isErr, ms, action) {
   if (PAGE !== 'discover' || !DC.active) return false;
-  DC.msg = { text: msg, err: !!isErr };
+  DC.msg = { text: msg, err: !!isErr, action: action || null };
   clearTimeout(DC.msgTimer);
-  DC.msgTimer = setTimeout(() => { DC.msg = null; dcRenderBar(); }, ms || (isErr ? 6000 : 3200));
+  DC.msgTimer = setTimeout(() => { DC.msg = null; dcRenderBar(); }, ms || (action ? 7000 : isErr ? 6000 : 3200));
   dcRenderBar();
   return true;
 }

@@ -440,6 +440,7 @@ async function removalChecks({ port, view }) {
   const PL = "https://soundcloud.com/djyou/sets/warmup";
   let plIds = [900, 901, 902];
   const plBodies = [];
+  let onPlRead = null;   // set: runs when SoundCloud's playlist is read for a write (the player may move on meanwhile)
   const plAnswer = () => ({ id: 55, kind: "playlist", user_id: 7, user: { username: "DJ You" }, track_count: plIds.length, tracks: plIds.map((id) => ({ id })) });
   const writes = [], realFetch = global.fetch;
   let held = null;   // set: SoundCloud's likes list answers only once it resolves
@@ -463,7 +464,7 @@ async function removalChecks({ port, view }) {
     view.answer(async (method, u, headers, body) => {
       const url = new URL(u), p = url.pathname;
       if (p === "/me") return { status: 200, body: JSON.stringify(ME) };
-      if (method === "GET" && p === "/resolve" && url.searchParams.get("url") === PL) return { status: 200, body: JSON.stringify(plAnswer()) };
+      if (method === "GET" && p === "/resolve" && url.searchParams.get("url") === PL) { if (onPlRead) onPlRead(); return { status: 200, body: JSON.stringify(plAnswer()) }; }
       writes.push(method + " " + p);
       if (method === "PUT" && p === "/playlists/55") { const ids = JSON.parse(body).playlist.tracks; plBodies.push(ids); plIds = ids; }
       return { status: 200, body: "{}" };
@@ -573,6 +574,48 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(u.body.sc_result.unchanged, true);
       assert.strictEqual(u.body.sc_result.at, undefined);
       assert.strictEqual(plBodies.length, 2);
+    });
+    await now("POST /api/sc/remove with playing: the player moving on while the playlist is read writes nothing", async () => {
+      const playingA = async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0 });
+      view.playing(playingA);
+      onPlRead = () => view.playing(async () => ({ url: B.permalink_url, title: "second", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+      try {
+        const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
+        assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
+        assert.strictEqual(plBodies.length, 2, "a PUT was sent");
+        assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 901, 902]);
+      } finally { onPlRead = null; }
+      // still A after the read: it goes
+      view.playing(playingA);
+      const ok = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+      assert.deepStrictEqual(plBodies[plBodies.length - 1], [900, 902]);
+      assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 })).status, 200);
+      assert.deepStrictEqual(plIds, [900, 901, 902]);
+    });
+    await now("POST /api/sc/remove with playing: a repaired bar link whose badge names another track writes nothing", async () => {
+      const n = plBodies.length;
+      // the same broken link stands for A, but the badge names another artist's track of that name
+      view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "someone else", playing: true, at: 0, of: 0, repaired: true }));
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
+      assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
+      assert.strictEqual(plBodies.length, n);
+      // the badge names A: it goes
+      view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0, repaired: true }));
+      const ok = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
+      assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+      assert.strictEqual(plBodies.length, n + 1);
+      assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 })).status, 200);
+      view.playing(async () => null);
+    });
+    await now("POST /api/sc/add with like: a track already in the playlist but newly liked is no unchanged", async () => {
+      writes.length = 0;
+      const r = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: true });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, ["PUT /users/7/track_likes/901"]);
+      assert.deepStrictEqual([r.body.sc_result.liked, r.body.sc_result.unchanged], [true, undefined]);
+      const n = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false });
+      assert.strictEqual(n.body.sc_result.unchanged, true);
     });
     await now("POST /api/sc/status: a repaired bar link resolves to a track only when the badge's title and artist match it", async () => {
       const status = async () => (await post("/api/sc/status")).body;

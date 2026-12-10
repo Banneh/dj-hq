@@ -243,17 +243,22 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         return enqueue(async () => {   // the token is read right before the write, so a sign-out in the view is respected
           const token = core.scTokenUse(await sc.token());
           if (await sc.captcha()) throw core.scCaptchaError();
-          // playing: the track the key was pressed on; SoundCloud's own page may have moved on to another since
-          if (action === "remove" && typeof data.playing === "string") {
-            let np: { url: string } | null = null;
+          // playing: the track the key was pressed on; SoundCloud's own page may have moved on to another since.
+          // Looked at now, and again right before the write with the track resolved (t): a link the view repaired
+          // stands for it only when the badge names that track (core.scBadgeMatches)
+          const playing = action === "remove" && typeof data.playing === "string" ? data.playing : null;
+          const stillPlaying = async (t?: { title: string; user: string }) => {
+            let np: { url: string; title: string; artist: string; repaired?: boolean } | null = null;
             try { np = await sc.nowPlaying(); } catch {}
             const same = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, "").toLowerCase();
-            if (!np || !np.url || same(np.url) !== same(data.playing))
+            if (!np || !np.url || same(np.url) !== same(playing!) || (t && np.repaired && !core.scBadgeMatches(t, np)))
               throw core.appError("track_changed", "the track playing is not the one the removal was meant for");
-          }
+          };
+          if (playing) await stillPlaying();
           const like = action === "add" && ("like" in data ? !!data.like : !!core.getSettings().like_on_add);
           return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like,
-            { lib: String(data.lib || ""), link: String(data.link || ""), at: Number.isInteger(data.at) ? data.at : undefined });
+            { lib: String(data.lib || ""), link: String(data.link || ""), at: Number.isInteger(data.at) ? data.at : undefined,
+              check: playing ? stillPlaying : undefined });
         });
       case "like":   // {url, on}
         return enqueue(async () => {

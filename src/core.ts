@@ -1238,7 +1238,7 @@ export function scRepairBarUrl(badge: { url: string; title: string; artist: stri
 }
 /** Whether a resolved track is the one the bar's badge names: same title, and the same artist when the badge
  *  has one (trimmed, inner spaces collapsed, case dropped). */
-export function scBadgeMatches(t: ScNow, badge: { title: string; artist: string }): boolean {
+export function scBadgeMatches(t: { title: string; user: string }, badge: { title: string; artist: string }): boolean {
   const norm = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   if (norm(t.title) !== norm(badge.title)) return false;
   return !norm(badge.artist) || norm(t.user) === norm(badge.artist);
@@ -1276,8 +1276,11 @@ export async function scCanWrite(token: string): Promise<ScCan> {
  *  reconciles with SoundCloud. meant: the library and the link the caller saw; with another library active, or
  *  another link on it, nothing is written. meant.at (add to a playlist): the place to put the track back at, as a
  *  removal answered it (sc_result.at, its index in SoundCloud's list); else it goes to the end (likes: on top).
- *  sc_result.unchanged: nothing was written (already there, or not there to remove). */
-export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false, meant: { lib?: string; link?: string; at?: number } = {}): Promise<any> {
+ *  sc_result.unchanged: nothing was written (already there, or not there to remove, and no like either).
+ *  meant.check: called with the track (title, artist) after the reads and right before the write; a throw
+ *  writes nothing (the route's check that SoundCloud's player still has the track a removal was meant for). */
+export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false,
+  meant: { lib?: string; link?: string; at?: number; check?: (t: { title: string; user: string }) => Promise<void> } = {}): Promise<any> {
   const lib = requireLib();
   if ((meant.lib && meant.lib !== lib.id)
       || (meant.link && meant.link !== lib.url && await expandScUrl(meant.link) !== lib.url))   // healLibUrl may have expanded a short link since
@@ -1292,7 +1295,9 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   const have = lib.playlist.tracks.some((x) => x.id === tid);
   const at = Number.isInteger(meant.at) && (meant.at as number) >= 0 ? meant.at as number : undefined;
   let unchanged = false, removedAt: number | undefined;
+  const check = async () => { if (meant.check) await meant.check({ title: t.title || "", user: t.user?.username || "" }); };
   if (can.likes) {
+    await check();
     if (add !== have) await setLiked(token, me, tid, add);   // the cached likes follow (Your Likes reads them)
     else unchanged = true;
   } else {
@@ -1305,6 +1310,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
     if (typeof pl.track_count === "number" && ids.length < pl.track_count)
       throw appError("sc_partial_playlist", `SoundCloud showed DJ HQ only ${ids.length} of the playlist's ${pl.track_count} tracks, so it was left unchanged `
         + "(saving would remove the ones it can't see). Add or remove the track on SoundCloud instead.", { seen: ids.length, total: pl.track_count, n: pl.track_count });
+    await check();   // the read above takes a moment: the player may have moved on meanwhile
     if (!add && ids.indexOf(tid) >= 0) removedAt = ids.indexOf(tid);
     const next = add ? (ids.includes(tid) ? ids : at !== undefined ? [...ids.slice(0, at), tid, ...ids.slice(at)] : [...ids, tid])
       : ids.filter((n) => n !== tid);
@@ -1331,6 +1337,7 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
   if (add && alsoLike && !can.likes) {   // "also like what I add": a failure here must not undo the add
     try { await setLiked(token, me, tid, true); view.sc_result.liked = true; }
     catch (e: any) { const it = errItem("", e); view.sc_result.liked = false; view.sc_result.like_error = e.message; view.sc_result.like_error_code = it.code; view.sc_result.like_error_vars = it.vars; }
+    if (view.sc_result.liked) delete view.sc_result.unchanged;   // the like was a write
   }
   return view;
 }

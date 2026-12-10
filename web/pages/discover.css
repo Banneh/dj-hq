@@ -60,6 +60,7 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-note .ic, .dc-msgline .ic { flex-shrink: 0; }
 .dc-msgline { background: var(--green-soft); color: var(--green); }
 .dc-msgline.err { background: var(--red-soft); color: var(--red); }
+.dc-msgline .dc-msg-act { margin-left: auto; flex-shrink: 0; color: inherit; }
 
 /* placeholder under the native view (visible for a moment before it attaches) */
 .dc-frame { flex: 1; min-height: 200px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; color: var(--text-3); }

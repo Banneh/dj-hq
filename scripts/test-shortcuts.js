@@ -472,7 +472,7 @@ test("an upgrade keeps a saved Shift+A: Remove has no key there until that key i
 });
 
 // the three pages that listen, in index.html's order, and the document's two phases
-const KA_SOURCES = ["web/lang/en/discover.js", "web/pages/discover.js", "web/pages/keys.js", "web/pages/cues.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
+const KA_SOURCES = ["web/lang/en/common.js", "web/lang/en/discover.js", "web/pages/discover.js", "web/pages/keys.js", "web/pages/cues.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
 /** those pages with these saved keys, on this page and tab of Track analysis, SoundCloud's bar up and a track
  *  in the playlist playing; o: the selected file (ksel), a piano shown (el), a clicked cover still loading (loading: its URL),
  *  the piano's last note (last), the focus inside the piano's deck (inDeck), the bottom bar on screen (barSeen: hidden on
@@ -675,7 +675,7 @@ testAsync("Remove acts only on the track SoundCloud's player has, and the list f
     const { pg, done, said } = kaSetup(p, undefined, where, "cue", { real: true });
     pg.run(`var LIVE = ${JSON.stringify(live)}, OK = ${ok};
       fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
-        me: { id: 1 }, now: { url: LIVE } } : {}) });
+        me: { id: 1 }, now: { url: LIVE, track: {} } } : {}) });
       api = (u) => (done.push('api ' + u), OK ? Promise.resolve({ sc_result: { title: 'T' } }) : Promise.reject(new Error('offline')));
       errText = (e) => e.message; render = () => done.push('render'); renderSidebar = () => {}; dcRenderBar = () => {};
       dcPoll = () => done.push('poll'); loadLikes = () => done.push('likes');
@@ -709,7 +709,7 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
     pg.ctx.sent = sent;
     pg.run(`var REPLY = null, seen = true;
       fetch = (u) => u === '/api/sc/status' ? new Promise((r) => { REPLY = () => r({ json: () => ({ available: true, session: 'in',
-        signed_in: true, me: { id: 1 }, now: { url: 'u' } }) }); })
+        signed_in: true, me: { id: 1 }, now: { url: 'u', track: {} } }) }); })
         : u === '/api/sc/player' && ${!!before} ? new Promise(() => {}) : Promise.resolve({ json: () => ({}) });
       api = (u, body) => (sent.push([u, body]), ${fail ? `Promise.reject(Object.assign(new Error('x'), { code: '${fail}' }))` : "Promise.resolve({ sc_result: { title: 'T' } })"});
       document.querySelector = (s) => s === '#player' ? { getClientRects: () => (seen ? [{}] : []) } : null;
@@ -734,9 +734,16 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
       assert.deepStrictEqual(r.sent, [], p + ": " + step);
       assert.deepStrictEqual(r.said, [RECHECK], p + ": " + step);
     }
+    // another playlist picked, or its link changed, while the status was asked: a new press would act on that one
     for (const [name, meanwhile] of [
       ["another playlist picked", "DATA = { active: 'b' }"],
       ["the playlist's link changed", "DATA = { active: 'a', libraries: [{ id: 'a', url: 'new link' }] }"],
+    ]) {
+      r = await run(p, "playlist", meanwhile);
+      assert.deepStrictEqual(r.sent, [], p + ": " + name);
+      assert.deepStrictEqual(r.said, ["The active playlist changed, so nothing was removed"], p + ": " + name);
+    }
+    for (const [name, meanwhile] of [
       ["Next pressed", "dcKey('KeyN', false)"],
       ["Previous pressed", "dcKey('KeyP', false)"],
       ["a file from disk takes the bar", "playFile('/tmp/sine.wav', 'sine')"],
@@ -762,7 +769,7 @@ testAsync("after a Remove on Collection the file loses the playlist's badge and 
   for (const p of OSES) {
     const { pg } = kaSetup(p, undefined, "collection", "cue", { real: true });
     vm.runInContext(extras, pg.ctx, { filename: "web/pages/extras.js" });
-    pg.run(`fetch = () => Promise.resolve({ json: () => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, now: { url: 'u' } }) });
+    pg.run(`fetch = () => Promise.resolve({ json: () => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, now: { url: 'u', track: {} } }) });
       COLL = { roots: [], files: [{ in: [{ lib: 'a' }] }] };
       api = (u) => Promise.resolve(u === '/api/collection/view' ? { roots: [], files: [{ in: [] }] } : { sc_result: { title: 'T' } });
       render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {};
@@ -869,16 +876,14 @@ testAsync("a status poll from before a Remove, Add or Like does not bring the ol
 });
 
 testAsync("a removal by the key can be undone, from its toast or the system's undo key, and every outcome is said", async () => {
-  const common = fs.readFileSync(path.join(ROOT, "web/lang/en/common.js"), "utf8");
   /** a page with the real dcSet and dcRemoveLive; api answers ANSWER (an object, or {code} to fail with that code),
    *  the status says inList; `log`: what was asked of the server and what was said, with an action's label */
   const setup = (p, where = "playlist") => {
     const { pg, heard } = kaSetup(p, undefined, where, "cue", { real: true }), log = [];
-    vm.runInContext(common, pg.ctx, { filename: "web/lang/en/common.js" });
     pg.ctx.log = log;
-    pg.run(`var ANSWER = { sc_result: { title: 'T', at: 3 } }, IN_LIST = true;
+    pg.run(`var ANSWER = { sc_result: { title: 'T', at: 3 } }, IN_LIST = true, TRACK = {};
       fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
-        me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: IN_LIST, track: {} } } : {}) });
+        me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: IN_LIST, track: TRACK } } : {}) });
       api = (u, body) => (log.push(['api', u, JSON.parse(JSON.stringify(body))]),
         ANSWER.code ? Promise.reject(Object.assign(new Error('x'), { code: ANSWER.code }))
           : Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], ...JSON.parse(JSON.stringify(ANSWER)) }));   // the view, with the same playlist
@@ -899,6 +904,11 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     h.pg.run("IN_LIST = false; 0");
     await h.shiftA();
     assert.deepStrictEqual(h.take(), [["said", "Not in the playlist"]], p);
+    // the fresh status could not tell which track it is (a repaired link naming another one): press again, not "not there"
+    h = setup(p);
+    h.pg.run("IN_LIST = false; TRACK = null; 0");
+    await h.shiftA();
+    assert.deepStrictEqual(h.take(), [["said", "Couldn’t confirm which track is playing. Check the bar and press the key again"]], p);
     // a write still under way: the key says to wait
     h = setup(p);
     h.pg.run("DC.busy = true; 0");
@@ -976,6 +986,27 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     fireKey(h.heard, UNDO);
     await h.settle();
     assert.deepStrictEqual(h.take(), [], p + ": after another write");
+    // a Like in between: the removal can no longer be undone
+    h.pg.run("SC.now.in_playlist = true; 0");
+    await h.shiftA();
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.at"), 3, p);
+    h.pg.run("dcLike('u', true); 0");
+    await h.settle();
+    h.take();
+    fireKey(h.heard, UNDO);
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": after a Like");
+    // the toast's Undo after a change of account: nothing sent, the offer gone
+    h.pg.run("SC.now.in_playlist = true; 0");
+    await h.shiftA();
+    h.take();
+    const button = h.pg.run("LAST_ACTION");
+    assert.ok(button, p);
+    h.pg.run("SC.me = { id: 2 }; LAST_ACTION.onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.take(), [], p + ": another account");
+    assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    h.pg.run("SC.me = { id: 1 }; 0");
     // the server wrote nothing (not there): said so, and no Undo
     h = setup(p);
     h.pg.run("ANSWER = { sc_result: { title: 'T', unchanged: true } }; 0");
@@ -988,6 +1019,57 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     h.pg.run("dcSet('u', false); 0");
     await h.settle();
     assert.deepStrictEqual(h.take().pop(), ["said", "Not in your Likes"], p);
+  }
+});
+
+testAsync("on Discover a removal's Undo is in the bar's message line, above the SoundCloud view", async () => {
+  for (const p of OSES) {
+    const { pg, heard } = kaSetup(p, undefined, "discover", "cue", { real: true }), log = [];
+    pg.ctx.log = log;
+    pg.run(`DC.active = true; SC.me = { id: 1 };
+      fetch = (u) => Promise.resolve({ json: () => (u === '/api/sc/status' ? { available: true, session: 'in', signed_in: true,
+        me: { id: 1 }, can: { ok: true }, now: { url: 'u', in_playlist: true, track: {} } } : {}) });
+      api = (u, body) => (log.push(['api', u, JSON.parse(JSON.stringify(body))]),
+        Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], sc_result: { title: 'T', at: 3 } }));
+      var GLOBAL = [];
+      toast = (msg, isErr, ms, action) => { if (!action && PAGES[PAGE].toast(msg, isErr, ms)) return; GLOBAL.push([msg, action ? action.label : null]); };
+      errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+    fireKey(heard, "Shift+KeyA");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepStrictEqual(pg.run("GLOBAL"), [], p + ": nothing went to the toast under the view");
+    assert.deepStrictEqual(pg.run("[DC.msg.text, DC.msg.action.label]"), ["Removed “T”", "Undo"], p);
+    const html = pg.run("dcMsgHtml()");
+    assert.ok(html.includes('onclick="dcMsgAct()"') && html.includes(">Undo</button>") && html.includes("Removed “T”"), html);
+    pg.run("clearTimeout(DC.msgTimer); dcMsgAct(); 0");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepStrictEqual(clone(log).map((x) => x.slice(0, 2)), [["api", "/api/sc/remove"], ["api", "/api/sc/add"]], p);
+    assert.deepStrictEqual(clone(log[1][2]), { url: "u", lib: "a", link: "link", like: false, at: 3 }, p);
+    assert.strictEqual(pg.run("DC.msg && DC.msg.text"), "Put “T” back", p);
+    assert.strictEqual(pg.run("DC.msg.action"), null, p);
+    pg.run("clearTimeout(DC.msgTimer); 0");
+    // another write while the line still offers Undo: its button goes
+    pg.run("SC.now.in_playlist = true; 0");
+    fireKey(heard, "Shift+KeyA");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(pg.run("DC.msg.action.label"), "Undo", p);
+    pg.run("dcUndoDrop(); 0");
+    assert.ok(!pg.run("dcMsgHtml()").includes("dcMsgAct"), p);
+    pg.run("clearTimeout(DC.msgTimer); 0");
+  }
+});
+
+testAsync("a likes read from before the Undo of a removal does not hide the track again", async () => {
+  const likes = (...ids) => ({ tracks: ids.map((id) => ({ id })) });
+  for (const p of OSES) {
+    const h = heldPage(p, "likes", "web/pages/likes.js");
+    await h.remove();   // on Your Likes: the list is read again (the read held)
+    h.pg.run(`dcKey(${JSON.stringify(PRIM[p] + "+KeyZ")}, false); 0`);
+    await h.answer("/api/sc/add", { sc_result: { title: "T" } });   // the undo: read again too
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/likes", "/api/sc/likes"], p);
+    await h.answer("/api/sc/likes", likes(902));   // the read from before the undo answers first
+    assert.notDeepStrictEqual(h.pg.run("LIKES && LIKES.tracks.map((t) => t.id)"), [902], p);
+    await h.answer("/api/sc/likes", likes(901, 902));
+    assert.deepStrictEqual(h.pg.run("LIKES.tracks.map((t) => t.id)"), [901, 902], p);
   }
 });
 

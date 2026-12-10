@@ -43,7 +43,8 @@ is read into that), `scTokenUse` (the token for a signed-in call, or the error t
 `scSetInPlaylist` (refuses a write meant for another library or link; on a Likes library it goes through
 `setLiked`, so the cached likes follow, also over a likes read still under way; a removal answers the track's
 place, `sc_result.at`, an add with `at` puts it back there, `sc_result.unchanged` when nothing was written; the
-route's `playing` check refuses a removal with `track_changed` once SoundCloud's player has another track), `ScTransport` via
+route's `playing` check, run again through `meant.check` after the reads and right before the write, refuses a removal
+with `track_changed` once SoundCloud's player has another track or a repaired link's badge names another one), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
