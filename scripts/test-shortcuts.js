@@ -1175,6 +1175,17 @@ testAsync("a removal by the key can be undone, from its toast or the system's un
     h.pg.run("ANSWER = { sc_result: { title: 'W' } }; scAddUrl('w'); 0");
     await h.settle();
     assert.strictEqual(h.pg.run("DC.undo"), null, p);
+    // an add that changed nothing says the track is there already, not Added: from the Discover bar and from other pages
+    for (const [likes, text] of [[false, "Already in the playlist"], [true, "Already in your Likes"]]) {
+      h = setup(p);
+      h.pg.run(`ANSWER = { sc_result: { title: 'W', unchanged: true } }; SC.can = { ok: true, likes: ${likes} };
+        dcToast = (msg) => (log.push(['bar', msg]), true); dcSet('w', true); 0`);
+      await h.settle();
+      assert.deepStrictEqual(h.take().pop(), ["bar", text], p + ": dcSet");
+      h.pg.run("scAddUrl('w'); 0");
+      await h.settle();
+      assert.deepStrictEqual(h.take().pop(), ["said", text], p + ": scAddUrl");
+    }
     // an Undo of a track already put back meanwhile says it is there, not that it was put back
     h = setup(p);
     await h.shiftA();
