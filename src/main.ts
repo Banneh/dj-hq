@@ -338,8 +338,9 @@ const scStartJs = (url: string, ms: number) => `(() => {
  *  bottom bar shows its spinner until this says the track plays (or could not be started) */
 let scStart: { url: string; state: "starting" | "playing" | "failed" | "gone" } | null = null;
 let scGoSeq = 0;
-/** the bar's broken link of the track playing now, and the address it stands for (see nowPlaying) */
-let scBarFix: { bad: string; good: string } | null = null;
+/** the bar's broken link of the track playing now, the badge it was seen with, and the address it stands for
+ *  (see nowPlaying, core.scRepairBarUrl) */
+let scBarFix: core.ScBarFix | null = null;
 const SC_START_MS = 20000;
 
 /** open a page in the view and, when asked, start the track on it */
@@ -535,7 +536,7 @@ const sc: ScView = {
   url() { return scView ? scView.webContents.getURL() : ""; },
   async nowPlaying() {
     // the player bar at the bottom of soundcloud.com; class names are SoundCloud's and may change
-    const now = await scEval<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number }>(`(() => {
+    const now = await scEval<{ url: string; title: string; artist: string; playing: boolean; at: number; of: number; repaired?: boolean }>(`(() => {
       const badge = document.querySelector('.playbackSoundBadge');
       const t = badge && (badge.querySelector('.playbackSoundBadge__titleLink') || badge.querySelector('a[href][title]:not(.playbackSoundBadge__avatar)'));
       if (!t) return null;
@@ -550,13 +551,11 @@ const sc: ScView = {
     })()`);
     // a track started from SoundCloud's new track page can sit in the bar with a link that has
     // "undefined" for the artist: the page it was started from has the real address
-    if (now && /\/\/[^/]+\/undefined\//.test(now.url)) {
-      const slug = (u: string) => scPath(u).split("/").pop();
-      if (scBarFix?.bad !== now.url) {
-        const real = [scStart?.url, scView?.webContents.getURL()].find((u) => !!u && scOnSite(u) && slug(u) === slug(now.url));
-        scBarFix = real ? { bad: now.url, good: real.split(/[?#]/)[0] } : null;
-      }
-      if (scBarFix) now.url = scBarFix.good;
+    if (now) {
+      const r = core.scRepairBarUrl(now, [scStart?.url, scView?.webContents.getURL()], scBarFix);
+      scBarFix = r.fix;
+      now.url = r.url;
+      if (r.repaired) now.repaired = true;
     }
     return now;
   },

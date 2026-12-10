@@ -387,6 +387,43 @@ function discoverPage(port) {
   return P;
 }
 
+// the player bar's link with "undefined" for the artist (core.scRepairBarUrl, used by the view's nowPlaying)
+{
+  const bad = "https://soundcloud.com/undefined/night-drive";
+  const badge = { url: bad, title: "Night Drive", artist: "Velour Static" };
+  test("scRepairBarUrl: a link with a real artist stays as it is, and the last repair is kept", () => {
+    const last = { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/night-drive" };
+    const r = core.scRepairBarUrl({ ...badge, url: "https://soundcloud.com/velourstatic/night-drive" }, ["https://soundcloud.com/other/night-drive"], last);
+    assert.deepStrictEqual(r, { url: "https://soundcloud.com/velourstatic/night-drive", repaired: false, fix: last });
+  });
+  test("scRepairBarUrl: exactly one soundcloud.com page with the same last segment repairs it", () => {
+    const r = core.scRepairBarUrl(badge, [null, "https://soundcloud.com/velourstatic/Night-Drive?in=x#t=3", "https://soundcloud.com/velourstatic/night-drive",
+      "https://evil.example/velourstatic/night-drive", "https://soundcloud.com/discover"], null);
+    assert.deepStrictEqual(r, { url: "https://soundcloud.com/velourstatic/Night-Drive", repaired: true,
+      fix: { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/Night-Drive" } });
+  });
+  test("scRepairBarUrl: two artists with the same track slug repair nothing and drop the last repair", () => {
+    const last = { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/night-drive" };
+    const r = core.scRepairBarUrl(badge, ["https://soundcloud.com/velourstatic/night-drive", "https://soundcloud.com/someoneelse/night-drive"], last);
+    assert.deepStrictEqual(r, { url: bad, repaired: false, fix: null });
+  });
+  test("scRepairBarUrl: no candidate keeps the last repair only for the very same badge", () => {
+    const last = { bad, title: "Night Drive", artist: "Velour Static", good: "https://soundcloud.com/velourstatic/night-drive" };
+    assert.deepStrictEqual(core.scRepairBarUrl(badge, ["https://soundcloud.com/discover"], last), { url: last.good, repaired: true, fix: last });
+    // the same broken link, another artist's track of the same name now: the old repair is not used
+    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, artist: "Someone Else" }, [], last), { url: bad, repaired: false, fix: null });
+    assert.deepStrictEqual(core.scRepairBarUrl({ ...badge, title: "Night Drive (Edit)" }, [], last), { url: bad, repaired: false, fix: null });
+    assert.deepStrictEqual(core.scRepairBarUrl(badge, [], null), { url: bad, repaired: false, fix: null });
+  });
+  test("scBadgeMatches: title, and artist when the badge has one, with spaces and case dropped", () => {
+    const t = { url: "", id: 1, title: "Night  Drive ", user: "Velour Static", dur: 0, art: "" };
+    assert.strictEqual(core.scBadgeMatches(t, { title: "night drive", artist: " velour   static" }), true);
+    assert.strictEqual(core.scBadgeMatches(t, { title: "Night Drive", artist: "" }), true);
+    assert.strictEqual(core.scBadgeMatches(t, { title: "Night Drive", artist: "Someone Else" }), false);
+    assert.strictEqual(core.scBadgeMatches(t, { title: "Day Drive", artist: "Velour Static" }), false);
+  });
+}
+
 /** run one check at once (the server part runs after the others) */
 async function now(name, fn) {
   try { await fn(); passed++; console.log("ok   " + name); }
@@ -398,7 +435,12 @@ async function now(name, fn) {
 async function removalChecks({ port, view }) {
   const raw = (id, name) => ({ id, kind: "track", title: name, permalink_url: "https://soundcloud.com/velourstatic/" + name,
     duration: 200000, user: { username: "velourstatic" } });
-  const A = raw(901, "first"), B = raw(902, "second");
+  const A = raw(901, "first"), B = raw(902, "second"), C = raw(900, "zeroth"), D = raw(903, "third");
+  // a playlist of the signed-in user (id 7): SoundCloud's list of it, and the bodies of its PUTs
+  const PL = "https://soundcloud.com/djyou/sets/warmup";
+  let plIds = [900, 901, 902];
+  const plBodies = [];
+  const plAnswer = () => ({ id: 55, kind: "playlist", user_id: 7, user: { username: "DJ You" }, track_count: plIds.length, tracks: plIds.map((id) => ({ id })) });
   const writes = [], realFetch = global.fetch;
   let held = null;   // set: SoundCloud's likes list answers only once it resolves
   const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
@@ -408,7 +450,8 @@ async function removalChecks({ port, view }) {
     if (url.pathname === "/users/7/likes") { await held; return answer({ collection: [{ track: A }, { track: B }] }); }   // SoundCloud's list lags behind
     if (url.pathname === "/tracks") return answer([A, B]);
     if (url.pathname === "/tracks/901") return answer(A);
-    if (url.pathname === "/resolve") return answer(url.searchParams.get("url").endsWith("/first") ? A : B);
+    if (url.pathname === "/resolve" && url.searchParams.get("url") === PL) return answer(plAnswer());
+    if (url.pathname === "/resolve") { const r = url.searchParams.get("url"); return answer(r.endsWith("/first") ? A : r.endsWith("/third") ? D : B); }
     throw new Error("unexpected request in a test: " + url.pathname);
   };
   const post = async (route, body) => {
@@ -417,10 +460,12 @@ async function removalChecks({ port, view }) {
   };
   try {
     view.setToken("made-up-session-token-remove");
-    view.answer(async (method, u) => {
-      const p = new URL(u).pathname;
+    view.answer(async (method, u, headers, body) => {
+      const url = new URL(u), p = url.pathname;
       if (p === "/me") return { status: 200, body: JSON.stringify(ME) };
+      if (method === "GET" && p === "/resolve" && url.searchParams.get("url") === PL) return { status: 200, body: JSON.stringify(plAnswer()) };
       writes.push(method + " " + p);
+      if (method === "PUT" && p === "/playlists/55") { const ids = JSON.parse(body).playlist.tracks; plBodies.push(ids); plIds = ids; }
       return { status: 200, body: "{}" };
     });
     const row = (t) => core.trackFromApi(t, 0);
@@ -472,7 +517,75 @@ async function removalChecks({ port, view }) {
       assert.strictEqual((await post("/api/sc/remove", { url: A.permalink_url, lib: "other", link: lib.url })).status, 200);
       assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
     });
-  } finally { global.fetch = realFetch; }
+    // the track the key was pressed on (playing) against the one SoundCloud's player has now
+    const lib0 = () => core.STATE.libraries[0];
+    const putBack = async () => { if (!lib0().playlist.tracks.some((t) => t.id === 901)) assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "likes" })).status, 200); writes.length = 0; };
+    await now("POST /api/sc/remove with playing: another track playing in SoundCloud's page now, nothing is written", async () => {
+      await post("/api/library", { op: "select", id: "likes" });
+      await putBack();
+      view.playing(async () => ({ url: B.permalink_url, title: "second", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing: A.permalink_url });
+      assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      assert.ok(lib0().playlist.tracks.some((t) => t.id === 901));
+    });
+    await now("POST /api/sc/remove with playing: nothing playing now, nothing is written", async () => {
+      writes.length = 0;
+      view.playing(async () => null);
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing: A.permalink_url });
+      assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+    });
+    await now("POST /api/sc/remove with playing: the same track still playing (another case, a query, a slash), it is removed", async () => {
+      writes.length = 0;
+      view.playing(async () => ({ url: A.permalink_url.toUpperCase().replace("HTTPS", "https") + "/?in=x#t=1", title: "first", artist: "velourstatic", playing: true, at: 0, of: 0 }));
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing: A.permalink_url });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
+      assert.strictEqual(r.body.sc_result.unchanged, undefined);
+    });
+    await now("POST /api/sc/remove: a track not in the likes writes nothing and answers unchanged", async () => {
+      writes.length = 0;
+      view.playing(async () => null);
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      assert.strictEqual(r.body.sc_result.unchanged, true);
+      await putBack();
+    });
+    await now("POST /api/sc/remove and add on a playlist: the removal answers the track's place, add with at puts it back there", async () => {
+      const row = (t) => core.trackFromApi(t, 0);
+      core.STATE.libraries.push({ id: "warmup", dir: "", url: PL, playlist: { title: "Warm-up", url: PL, tracks: [row(C), row(A), row(B)] } });
+      await post("/api/library", { op: "select", id: "warmup" });
+      writes.length = 0;
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.strictEqual(r.body.sc_result.at, 1);
+      assert.deepStrictEqual(plBodies, [[900, 902]]);
+      const a = await post("/api/sc/add", { url: A.permalink_url, lib: "warmup", link: PL, like: false, at: 1 });
+      assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+      assert.deepStrictEqual(plBodies, [[900, 902], [900, 901, 902]]);
+      assert.deepStrictEqual(writes, ["PUT /playlists/55", "PUT /playlists/55"]);
+      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 901, 902]);
+      // a removal of a track SoundCloud's list does not have: no PUT, unchanged, no place
+      const u = await post("/api/sc/remove", { url: D.permalink_url, lib: "warmup", link: PL });
+      assert.strictEqual(u.status, 200, JSON.stringify(u.body));
+      assert.strictEqual(u.body.sc_result.unchanged, true);
+      assert.strictEqual(u.body.sc_result.at, undefined);
+      assert.strictEqual(plBodies.length, 2);
+    });
+    await now("POST /api/sc/status: a repaired bar link resolves to a track only when the badge's title and artist match it", async () => {
+      const status = async () => (await post("/api/sc/status")).body;
+      view.playing(async () => ({ url: A.permalink_url, title: "second", artist: "velourstatic", playing: true, at: 0, of: 0, repaired: true }));
+      const s = await status();
+      assert.strictEqual(s.now.track, null, JSON.stringify(s.now));
+      assert.strictEqual(s.now.in_playlist, false);
+      view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0, repaired: true }));
+      const s2 = await status();
+      assert.strictEqual(s2.now.track && s2.now.track.id, 901, JSON.stringify(s2.now));
+      assert.strictEqual(s2.now.in_playlist, true);
+    });
+  } finally { global.fetch = realFetch; view.playing(async () => null); }
 }
 
 async function accountAcrossServer() {
@@ -480,13 +593,13 @@ async function accountAcrossServer() {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-sc-"));
   // the view's token is the real provider (src/sctoken.ts) over a stand-in cookie store and a fake clock;
   // its Sign out clears that stand-in store, as the real one clears the session partition
-  let me = meAnswer(200, ME), signedOut = 0;
+  let me = meAnswer(200, ME), signedOut = 0, playing = async () => null;
   const J = jar({ oauth_token: ["made-up-session-token"] });
   let provider = scTokens(J.deps);
   const setToken = (t) => { J.cookies = { ...J.cookies, oauth_token: [t] }; };
   const view = {
     show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, navigate() {}, back() {}, player: async () => ({ ok: false }),
-    nowPlaying: async () => null, starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
+    nowPlaying: () => playing(), starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
     token: () => provider.token(), signOut: async () => { signedOut++; J.cookies = {}; },
     api: (...a) => me(...a),
   };
@@ -592,7 +705,7 @@ async function accountAcrossServer() {
       const s = await status();
       assert.deepStrictEqual([s.session, s.signed_in], ["out", false], JSON.stringify(s));
     });
-    await removalChecks({ port, view: { setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; } } });
+    await removalChecks({ port, view: { setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; }, playing: (f) => { playing = f; } } });
   } finally {
     server.close();
     core.setScTransport(null);
