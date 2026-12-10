@@ -31,6 +31,9 @@ function test(name, fn) {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-"));
 core.init(tmp, false);
+/** every view lists the downloads folder: an empty one of the test's own, never this computer's */
+const ownDownloads = (dir) => { core.STATE.inbox_dir = path.join(dir, "downloads"); fs.mkdirSync(core.STATE.inbox_dir); };
+ownDownloads(tmp);
 
 const api = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sc-track-dead-buy-link.json"), "utf8"));
 const track = core.trackFromApi(api, 0);
@@ -466,6 +469,7 @@ async function removalChecks({ port, view }) {
     if (url.pathname === "/resolve") { const r = url.searchParams.get("url"); return answer(r.endsWith("/first") ? A : r.endsWith("/third") ? D : B); }
     throw new Error("unexpected request in a test: " + url.pathname);
   };
+  assert.ok(path.resolve(core.inboxDir()) !== path.join(os.homedir(), "Downloads"), "the checks would list this computer's downloads");
   const post = async (route, body) => {
     const r = await realFetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     return { status: r.status, body: await r.json() };
@@ -774,6 +778,7 @@ async function accountAcrossServer() {
     api: (...a) => me(...a),
   };
   const server = await startServer({ dataDir: data, port: 0, sc: view });
+  ownDownloads(data);
   core.STATE.client_id = "made-up-client";   // nothing is scraped: the transport answers every request
   const port = server.address().port;
   const status = async () => (await fetch(`http://127.0.0.1:${port}/api/sc/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
