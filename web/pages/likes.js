@@ -21,8 +21,8 @@ function lkFiltered(q) {
   return lkRows().filter(r => lkMatches(r, q)).filter(r =>
     LKFILTER === 'all' ? true : LKFILTER === 'missing' ? !r.have : LKFILTER === 'have' ? !!r.have : !r.in_active);
 }
-/** the account changed (signed out, or in as someone else): its list goes, and a read still on its way
- *  for it writes nothing when it answers (loadLikes keeps its own record of the read) */
+/** the list is old (signed out or in as someone else, or a track was removed): it goes, and a read still
+ *  on its way writes nothing when it answers (loadLikes keeps its own record of the read) */
 function lkForget() { LIKES = null; LK_BUSY = null; }
 
 /** read the likes of the account signed in now (scWho). The read is bound to that account: its answer,

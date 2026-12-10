@@ -284,6 +284,7 @@ function scSeekTo(secs) {
 }
 function scBarClose() {
   DC.dismissed = true; DC.loading = null;
+  DC.epoch = (DC.epoch || 0) + 1;   // a Remove being checked must not go through once the bar is closed (dcRemoveLive)
   if (SC.now && SC.now.playing) dcPlayer('toggle');
   scBarRender();
 }
@@ -499,17 +500,20 @@ async function dcSet(url, add, meant) {
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), { url, ...meant });
+    DC.epoch = (DC.epoch || 0) + 1;   // a status asked for before this still has the old membership
     const r = DATA.sc_result || {};
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
-    if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;   // the Your Likes page reloads when shown
+    // the Your Likes page reloads when shown; after a removal a likes read still out is old too and writes nothing
+    if (!add && typeof lkForget === 'function') lkForget();
+    else if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     // counts changed: Discover keeps its page so the view keeps playing; after a removal other pages redraw from the returned view
     if (!add && PAGE !== 'discover') {
       render();
-      // these two draw from their own snapshot, not from the view
-      if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes();
-      if (PAGE === 'collection' && typeof loadCollection === 'function') loadCollection({ quiet: true });
+      if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes();   // it draws from its own snapshot, not from the view
     } else renderSidebar();
+    // so does Collection: read it again when it is shown, or when a read from before the removal is still out
+    if (!add && typeof loadCollection === 'function' && (PAGE === 'collection' || COLL_BUSY)) loadCollection({ quiet: true });
     if (add && r.like_error) dcToast(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
     else if (add && r.liked) dcToast(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
     else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
@@ -548,6 +552,7 @@ async function dcLike(url, on) {
   DC.busy = true; dcRenderBar();
   try {
     DATA = await api('/api/sc/like', { url, on });
+    DC.epoch = (DC.epoch || 0) + 1;   // as in dcSet
     const r = DATA.sc_like || {};
     if (SC.now && SC.now.url === url) { SC.now.liked = on; if (r.id && SC.can && SC.can.likes) SC.now.in_playlist = on; }
     if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;

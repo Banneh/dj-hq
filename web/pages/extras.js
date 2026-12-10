@@ -10,15 +10,22 @@
 
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
+let COLL_SEQ = 0, COLL_READ = null;   // the newest read, the only one that writes COLL
 let CSTATE = 'all';   // 'all' | 'unmatched' | 'tags'
 let CIN = '';         // '' | 'lib:<id>' | 'root:<id>' | 'dir:<root id>/<subfolder>'
 
-async function loadCollection({ quiet = false } = {}) {
-  if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;   // the tour shows sample data
+function loadCollection({ quiet = false } = {}) {
+  if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return Promise.resolve();   // the tour shows sample data
+  return COLL_READ = readCollection(++COLL_SEQ, quiet);
+}
+async function readCollection(seq, quiet) {
   COLL_BUSY = true;
   if (PAGE === 'collection' && !quiet) render();
-  try { COLL = await api('/api/collection/view', {}); COLL.error = null; }
-  catch (e) { COLL = { error: e.message, err: e, files: [], roots: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0 }; }
+  let got;
+  try { got = await api('/api/collection/view', {}); got.error = null; }
+  catch (e) { got = { error: e.message, err: e, files: [], roots: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0 }; }
+  if (seq !== COLL_SEQ) return COLL_READ;   // a newer read started meanwhile: its answer counts, and this caller waits for it
+  COLL = got;
   COLL_BUSY = false;
   if (PAGE === 'collection') render();
   // duplicates are found by the files' audio, fingerprinted in the background: ask again until that is done

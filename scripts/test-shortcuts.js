@@ -693,7 +693,7 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
       ["Previous pressed", "dcKey('KeyP', false)"],
       ["a file from disk takes the bar", "playFile('/tmp/sine.wav', 'sine')"],
       ["a clicked cover starting", "scPlayBg('v')"],
-      ["the bar closed", "DC.barOn = false"],
+      ["the playing bar closed", "SC.now.playing = true; scBarClose()"],
       ["Track analysis hides the bar", "PAGE = 'keys'; seen = false"],
     ]) {
       r = await run(p, "playlist", meanwhile);
@@ -719,6 +719,101 @@ testAsync("after a Remove on Collection the file loses the playlist's badge and 
     await new Promise((r) => setTimeout(r, 10));
     assert.deepStrictEqual(pg.run("COLL.files[0].in"), [], p);
     assert.strictEqual(pg.run("COLL.files.filter((f) => coIn(f, 'lib:a')).length"), 0, p);
+  }
+});
+
+/** a Discover page whose requests wait to be answered by hand: `asked` lists them in order, each with answer(value) */
+const heldPage = (p, where, file) => {
+  const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), asked = [];
+  pg.ctx.held = (url) => new Promise((answer) => asked.push({ url, answer }));
+  if (file) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), pg.ctx, { filename: file });
+  pg.run(`SC.me = { id: 1 };
+    var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },
+      now: { url: 'u', in_playlist: inList, liked, track: {} } });
+    fetch = (u) => held(u).then((v) => ({ json: () => v })); api = held;
+    errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcTicker = () => {}; 0`);
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  /** answer the oldest request to url that still waits */
+  const answer = async (url, value) => {
+    const i = asked.findIndex((a) => a.url === url);
+    assert.ok(i >= 0, "nothing asked " + url + " (" + asked.map((a) => a.url) + ")");
+    asked.splice(i, 1)[0].answer(clone(value));
+    await settle();
+  };
+  /** one removal by the key: its status check, then the write */
+  const remove = async () => {
+    pg.run("dcKey('Shift+KeyA', false); 0");
+    const check = asked.map((a) => a.url).lastIndexOf("/api/sc/status");   // the newest one: a poll may wait before it
+    asked.splice(check, 1)[0].answer(pg.run("STATUS(true)"));
+    await settle();
+    await answer("/api/sc/remove", { sc_result: { title: "T" } });
+  };
+  return { pg, said, asked, answer, remove, settle };
+};
+
+testAsync("a likes or Collection read from before a Remove does not bring the track back", async () => {
+  const likes = (...ids) => ({ tracks: ids.map((id) => ({ id })) });
+  const files = (...libs) => ({ roots: [], files: [{ in: libs.map((lib) => ({ lib })) }] });
+  for (const p of OSES) {
+    for (const where of ["likes", "playlist"]) {
+      const h = heldPage(p, where, "web/pages/likes.js");
+      h.pg.run("loadLikes(); 0");
+      await h.remove();
+      if (where === "likes") {
+        // the old read answers last: the new one was started in spite of it, and stays
+        h.asked.reverse();
+        await h.answer("/api/sc/likes", likes(902));
+        await h.answer("/api/sc/likes", likes(901, 902));
+        assert.deepStrictEqual(h.pg.run("LIKES.tracks.map((t) => t.id)"), [902], p);
+      } else {
+        await h.answer("/api/sc/likes", likes(901, 902));
+        assert.strictEqual(h.pg.run("LIKES"), null, p);   // read again when the page is shown
+      }
+    }
+    for (const where of ["collection", "playlist"]) {
+      const h = heldPage(p, where, "web/pages/extras.js");
+      h.pg.run("COLL = { roots: [], files: [{ in: [{ lib: 'a' }] }] }; var DONE = false; loadCollection({ quiet: true }).then(() => { DONE = true; }); 0");
+      await h.remove();
+      const old = h.asked.shift();
+      assert.strictEqual(old.url, "/api/collection/view", p + " " + where);
+      // the old read answers first here: its caller waits for the newer one
+      old.answer(files("a"));
+      await h.settle();
+      assert.strictEqual(h.pg.run("DONE"), false, p + " " + where);
+      await h.answer("/api/collection/view", files());
+      assert.deepStrictEqual(h.pg.run("[DONE, COLL_BUSY, COLL.files.filter((f) => coIn(f, 'lib:a')).length]"), [true, false, 0], p + " " + where);
+      // and when it answers last, it writes nothing
+      h.pg.run("loadCollection({ quiet: true }); loadCollection({ quiet: true }); 0");
+      h.asked.reverse();
+      await h.answer("/api/collection/view", files());
+      await h.answer("/api/collection/view", files("a"));
+      assert.deepStrictEqual(h.pg.run("[COLL_BUSY, COLL.files[0].in]"), [false, []], p + " " + where);
+    }
+  }
+});
+
+testAsync("a status poll from before a Remove, Add or Like does not bring the old state back", async () => {
+  for (const p of OSES) {
+    // Remove, then A puts the track back at once
+    let h = heldPage(p, "playlist");
+    h.pg.run("dcPoll(); 0");
+    await h.remove();
+    await h.answer("/api/sc/status", h.pg.run("STATUS(true)"));
+    assert.strictEqual(h.pg.run("SC.now.in_playlist"), false, p);
+    h.pg.run("dcKey('KeyA', false); 0");
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/add"], p);
+    // Add
+    h = heldPage(p, "playlist");
+    h.pg.run("SC.now.in_playlist = false; dcPoll(); dcKey('KeyA', false); 0");
+    await h.answer("/api/sc/add", { sc_result: {} });
+    await h.answer("/api/sc/status", h.pg.run("STATUS(false)"));
+    assert.strictEqual(h.pg.run("SC.now.in_playlist"), true, p);
+    // the heart
+    h = heldPage(p, "playlist");
+    h.pg.run("dcPoll(); dcKey('KeyL', false); 0");
+    await h.answer("/api/sc/like", { sc_like: {} });
+    await h.answer("/api/sc/status", h.pg.run("STATUS(true, false)"));
+    assert.strictEqual(h.pg.run("SC.now.liked"), true, p);
   }
 });
 
