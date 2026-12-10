@@ -38,7 +38,8 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 `withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scCanWrite`, `scSetInPlaylist` (refuses a write meant for another
-library; on a Likes library it goes through `setLiked`, so the cached likes follow), `ScTransport` via
+library or link; on a Likes library it goes through `setLiked`, so the cached likes follow, also over a likes read
+still under way), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).

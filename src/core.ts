@@ -1237,10 +1237,13 @@ export async function scCanWrite(token: string): Promise<ScCan> {
 
 /** Add (or remove) a track to the active library's playlist or likes as the signed-in
  *  user, then patch the snapshot so the UI shows it right away; the next refresh
- *  reconciles with SoundCloud. libId: the library the caller meant; with another one active nothing is written. */
-export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false, libId = ""): Promise<any> {
+ *  reconciles with SoundCloud. meant: the library and the link the caller saw; with another library active, or
+ *  another link on it, nothing is written. */
+export async function scSetInPlaylist(token: string, url: string, add: boolean, alsoLike = false, meant: { lib?: string; link?: string } = {}): Promise<any> {
   const lib = requireLib();
-  if (libId && lib.id !== libId) throw appError("library_changed", "the active playlist is not the one this was meant for");
+  if ((meant.lib && meant.lib !== lib.id)
+      || (meant.link && meant.link !== lib.url && await expandScUrl(meant.link) !== lib.url))   // healLibUrl may have expanded a short link since
+    throw appError("library_changed", "the active playlist is not the one this was meant for");
   if (!lib.playlist) throw appError("playlist_not_fetched", "fetch the playlist first");
   const can = await scCanWrite(token);
   if (!can.ok) throw appError(can.why_code || "bad_request", can.why || "cannot write to this playlist", can.why_vars);
@@ -1290,6 +1293,9 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
 interface LikesSnap { userId: number; at: number; ids: number[]; tracks: PlTrack[] | null; }
 let likesSnap: LikesSnap | null = null;
 let likesLoading: Promise<LikesSnap> | null = null;
+/** likes and unlikes made while that read is under way: it may have seen the list from before them */
+let likesLate: { userId: number; tid: number; on: boolean }[] = [];
+const likedWith = (ids: number[], tid: number, on: boolean) => { const rest = ids.filter((x) => x !== tid); return on ? [tid, ...rest] : rest; };
 const LIKES_TTL = 5 * 60 * 1000;
 
 /** The signed-in user's liked track ids, newest first, cached for a few minutes
@@ -1298,6 +1304,7 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
   if (!force && likesSnap && likesSnap.userId === me.id && Date.now() - likesSnap.at < LIKES_TTL) return likesSnap;
   if (likesLoading) return likesLoading;
   likesLoading = (async () => {
+    likesLate = [];
     try {
       await ensureClientId();
       let ids: number[];
@@ -1307,6 +1314,7 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
         STATE.client_id = null; await ensureClientId();   // stale client id: scrape it again, once
         ids = await fetchLikeIds(me.id);
       }
+      for (const w of likesLate) if (w.userId === me.id) ids = likedWith(ids, w.tid, w.on);
       likesSnap = { userId: me.id, at: Date.now(), ids, tracks: null };
       return likesSnap;
     } finally { likesLoading = null; }
@@ -1335,9 +1343,9 @@ async function likedTracks(me: ScUser, force = false): Promise<PlTrack[]> {
 
 async function setLiked(token: string, me: ScUser, tid: number, on: boolean): Promise<void> {
   await scFetch(on ? "PUT" : "DELETE", `users/${me.id}/track_likes/${tid}`, token);
+  if (likesLoading) likesLate.push({ userId: me.id, tid, on });
   if (likesSnap && likesSnap.userId === me.id) {   // keep the cache in step
-    likesSnap.ids = likesSnap.ids.filter((x) => x !== tid);
-    if (on) likesSnap.ids.unshift(tid);
+    likesSnap.ids = likedWith(likesSnap.ids, tid, on);
     if (likesSnap.tracks) {
       likesSnap.tracks = likesSnap.tracks.filter((x) => x.id !== tid);
       if (on) { try { likesSnap.tracks.unshift(trackFromApi(await scFetch("GET", `tracks/${tid}`), 0)); } catch { likesSnap.tracks = null; } }

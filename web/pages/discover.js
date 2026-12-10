@@ -366,12 +366,14 @@ function dcKey(combo, repeat = false) {
 async function dcPlayer(action, n) {
   if (DC.keyBusy) return;
   DC.keyBusy = true;
+  // next, previous and a seek past the end change the track: a Remove being checked must not go through (dcRemoveLive)
+  if (action !== 'toggle') { DC.stepping = true; DC.epoch = (DC.epoch || 0) + 1; }
   try {
     const r = await scPost('player', { action, n });
     if (r && r.ok && r.at != null && SC.now) { SC.now = { ...SC.now, at: r.at }; DC.posAt = Date.now(); scBarRender(); }   // a jump shows on the seek line at once
     if (r && r.ok === false) dcToast(t(action === 'toggle' ? 'discover.toast.nothingToPlay' : 'discover.toast.nothingPlaying'), true);
   } catch {}
-  DC.keyBusy = false;
+  DC.keyBusy = false; DC.stepping = false;
   clearTimeout(DC.pollSoon); DC.pollSoon = setTimeout(dcPoll, 400);   // the bar follows the change without waiting for the next poll
 }
 document.addEventListener('keydown', e => {
@@ -487,14 +489,16 @@ function scTake(s, seq) {
   else { render(); if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes(); }
   return true;
 }
-/** add (true) or remove (false) a track by URL from the Discover bar. lib: the playlist the action was meant
- *  for; the server refuses the write when another one is active by then */
-async function dcSet(url, add, lib) {
+/** the playlist an action means: the active one's id and its SoundCloud link */
+const dcTarget = () => ({ lib: DATA.active, link: ((DATA.libraries || []).find(l => l.id === DATA.active) || {}).url || '' });
+/** add (true) or remove (false) a track by URL from the Discover bar. meant (dcTarget): the playlist the action
+ *  was meant for; the server refuses the write when another one is active or its link changed by then */
+async function dcSet(url, add, meant) {
   if (DC.busy) return;
   const say = add ? dcToast : toast;   // a removal is said on any page (toast hands it to the Discover bar there)
   DC.busy = true; dcRenderBar();
   try {
-    DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), lib ? { url, lib } : { url });
+    DATA = await api('/api/sc/' + (add ? 'add' : 'remove'), { url, ...meant });
     const r = DATA.sc_result || {};
     if (SC.now && SC.now.url === url) { SC.now.in_playlist = add; if (r.liked) SC.now.liked = true; }
     DC.busy = false;
@@ -512,7 +516,7 @@ async function dcSet(url, add, lib) {
     else say(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {
     DC.busy = false;
-    // the playlist was switched before the write: nothing was removed, a new press says what is meant
+    // the playlist was switched or relinked before the write: nothing was removed, a new press says what is meant
     say(e.code === 'library_changed' ? t('discover.toast.removeRecheck')
       : t(add ? 'discover.toast.addFailed' : 'discover.toast.removeFailed', { msg: errText(e) }), true);
     dcPoll();   // a bot check behind it shows at once
@@ -525,13 +529,16 @@ async function dcSet(url, add, lib) {
 async function dcRemoveLive(url) {
   if (DC.busy || DC.removeCheck) return;
   DC.removeCheck = true;
-  const lib = DATA.active, epoch = DC.epoch || 0;   // a file or another track taking the bar moves the epoch on
+  // a file, another track or a player step moves the epoch on; a step still on its way may not show in the answer
+  const meant = dcTarget(), epoch = DC.epoch || 0, stepping = DC.stepping;
   let s = null;
   try { s = await scPost('status'); } catch {}
   DC.removeCheck = false;
   const live = scStatusOk(s) && s.now && s.now.url;
+  const now = dcTarget();
   if (live && dcSameUrl(live, url) && SC.now && dcSameUrl(SC.now.url, url)
-      && DATA.active === lib && (DC.epoch || 0) === epoch && (dcOnPage() || (DC.barOn && scBarSeen()))) return dcSet(url, false, lib);
+      && now.lib === meant.lib && now.link === meant.link && !stepping && (DC.epoch || 0) === epoch
+      && (dcOnPage() || (DC.barOn && scBarSeen()))) return dcSet(url, false, meant);
   toast(t('discover.toast.removeRecheck'), true);
   dcPoll();
 }

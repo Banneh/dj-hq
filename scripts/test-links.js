@@ -400,11 +400,12 @@ async function removalChecks({ port, view }) {
     duration: 200000, user: { username: "velourstatic" } });
   const A = raw(901, "first"), B = raw(902, "second");
   const writes = [], realFetch = global.fetch;
+  let held = null;   // set: SoundCloud's likes list answers only once it resolves
   const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
   global.fetch = async (u, init) => {
     const url = new URL(String(u));
     if (url.hostname === "127.0.0.1") return realFetch(u, init);
-    if (url.pathname === "/users/7/likes") return answer({ collection: [{ track: A }, { track: B }] });   // SoundCloud's list lags behind
+    if (url.pathname === "/users/7/likes") { await held; return answer({ collection: [{ track: A }, { track: B }] }); }   // SoundCloud's list lags behind
     if (url.pathname === "/tracks") return answer([A, B]);
     if (url.pathname === "/tracks/901") return answer(A);
     if (url.pathname === "/resolve") return answer(url.searchParams.get("url").endsWith("/first") ? A : B);
@@ -429,6 +430,18 @@ async function removalChecks({ port, view }) {
     ];
     core.STATE.active = "likes";
     const liked = async () => (await post("/api/sc/likes")).body.tracks.map((t) => t.id);
+    // first, while no likes are cached yet
+    await now("POST /api/sc/remove: a likes read under way during it does not bring the track back", async () => {
+      let release;
+      held = new Promise((r) => { release = r; });
+      assert.strictEqual(core.likedIdsCached(ME), null);   // the status poll's background read starts, and waits
+      const r = await post("/api/sc/remove", { url: A.permalink_url });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      release(); held = null;
+      assert.deepStrictEqual(await liked(), [902]);
+      assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url })).status, 200);
+      writes.length = 0;
+    });
     await now("POST /api/sc/remove: the first unforced read of Your Likes after it no longer lists the track", async () => {
       assert.deepStrictEqual(await liked(), [901, 902]);
       const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
@@ -448,6 +461,16 @@ async function removalChecks({ port, view }) {
       assert.deepStrictEqual([r.status, r.body.code], [500, "library_changed"], JSON.stringify(r.body));
       assert.deepStrictEqual(writes, []);
       assert.deepStrictEqual(core.STATE.libraries.map((l) => l.playlist.tracks.map((t) => t.id)), [[901, 902], [901]]);
+    });
+    await now("POST /api/sc/remove: meant for a link the playlist no longer has, nothing is written", async () => {
+      writes.length = 0;
+      const lib = core.STATE.libraries[1], link = lib.url;
+      lib.url = "https://soundcloud.com/djyou/likes?replaced";   // Change link keeps the library's id
+      const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "other", link });
+      assert.deepStrictEqual([r.status, r.body.code], [500, "library_changed"], JSON.stringify(r.body));
+      assert.deepStrictEqual(writes, []);
+      assert.strictEqual((await post("/api/sc/remove", { url: A.permalink_url, lib: "other", link: lib.url })).status, 200);
+      assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
     });
   } finally { global.fetch = realFetch; }
 }

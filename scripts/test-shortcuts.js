@@ -483,7 +483,7 @@ const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
     document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: (s) => s === "#player" ? { getClientRects: () => (barSeen ? [{}] : []) } : null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
   });
   for (const [f, src] of KA_SOURCES) vm.runInContext(src, pg.ctx, { filename: f });
-  pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null, DATA = { active: 'a' };
+  pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null, DATA = { active: 'a', libraries: [{ id: 'a', url: 'link' }] };
     KSEL = ${JSON.stringify(ksel)}; KP.el = ${el ? "{}" : "null"}; KP.tab = ${JSON.stringify(tab)}; DC.barOn = true;
     DC.loading = ${loading ? `{ url: ${JSON.stringify(loading)}, at: Date.now() }` : "null"}; KP.last = ${JSON.stringify(last)};
     toast = (msg, isErr) => { const pg = PAGES[PAGE]; if (pg && pg.toast && pg.toast(msg, isErr)) return; said.push(msg); };   // app.js's, without the page
@@ -653,20 +653,22 @@ testAsync("Remove acts only on the track SoundCloud's player has, and the list f
 testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist or the bar changes under it", async () => {
   const RECHECK = "Couldn’t confirm which track is playing. Check the bar and press the key again";
   const player = fs.readFileSync(path.join(ROOT, "web/player.js"), "utf8");
-  /** one Shift+A with the status reply held back; meanwhile: what happens before it comes; fail: how the removal answers */
-  const run = async (p, where, meanwhile = "", fail = "") => {
+  /** one Shift+A with the status reply held back; meanwhile: what happens before it comes; fail: how the removal answers;
+   *  before: what happens ahead of the key press (a player request made there gets no answer) */
+  const run = async (p, where, meanwhile = "", fail = "", before = "") => {
     const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), sent = [];
     vm.runInContext(player, pg.ctx, { filename: "web/player.js" });
     pg.ctx.sent = sent;
     pg.run(`var REPLY = null, seen = true;
       fetch = (u) => u === '/api/sc/status' ? new Promise((r) => { REPLY = () => r({ json: () => ({ available: true, session: 'in',
-        signed_in: true, me: { id: 1 }, now: { url: 'u' } }) }); }) : Promise.resolve({ json: () => ({}) });
+        signed_in: true, me: { id: 1 }, now: { url: 'u' } }) }); })
+        : u === '/api/sc/player' && ${!!before} ? new Promise(() => {}) : Promise.resolve({ json: () => ({}) });
       api = (u, body) => (sent.push([u, body]), ${fail ? `Promise.reject(Object.assign(new Error('x'), { code: '${fail}' }))` : "Promise.resolve({ sc_result: { title: 'T' } })"});
       document.querySelector = (s) => s === '#player' ? { getClientRects: () => (seen ? [{}] : []) } : null;
       plEnsure = () => ({ play: () => Promise.resolve(), paused: false }); plSync = () => {}; plRender = () => {};
       errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; scBarRender = () => {};
       dcPoll = () => {}; dcTicker = () => {}; document.querySelectorAll = () => [];
-      dcKey('Shift+KeyA', false); ${meanwhile}; REPLY(); 0`);
+      ${before}; dcKey('Shift+KeyA', false); ${meanwhile}; REPLY(); 0`);
     await new Promise((r) => setTimeout(r, 10));
     pg.run("clearTimeout(DC.pollSoon); clearTimeout(DC.markSoon); 0");
     return { sent: clone(sent), said: [...said] };
@@ -674,9 +676,21 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
   for (const p of OSES) {
     // nothing changes: the removal goes, and names the playlist the key was pressed for
     let r = await run(p, "playlist");
-    assert.deepStrictEqual(r.sent, [["/api/sc/remove", { url: "u", lib: "a" }]], p);
+    assert.deepStrictEqual(r.sent, [["/api/sc/remove", { url: "u", lib: "a", link: "link" }]], p);
+    // a seek or a next that was answered before the key press holds nothing back
+    r = await run(p, "discover", "", "", "DC.epoch = 5; DC.stepping = false");
+    assert.strictEqual(r.sent.length, 1, p);
+    // next or previous still on its way at the key press
+    for (const step of ["dcKey('KeyN', false)", "dcKey('KeyP', false)"]) {
+      r = await run(p, "discover", "", "", step);
+      assert.deepStrictEqual(r.sent, [], p + ": " + step);
+      assert.deepStrictEqual(r.said, [RECHECK], p + ": " + step);
+    }
     for (const [name, meanwhile] of [
       ["another playlist picked", "DATA = { active: 'b' }"],
+      ["the playlist's link changed", "DATA = { active: 'a', libraries: [{ id: 'a', url: 'new link' }] }"],
+      ["Next pressed", "dcKey('KeyN', false)"],
+      ["Previous pressed", "dcKey('KeyP', false)"],
       ["a file from disk takes the bar", "playFile('/tmp/sine.wav', 'sine')"],
       ["a clicked cover starting", "scPlayBg('v')"],
       ["the bar closed", "DC.barOn = false"],

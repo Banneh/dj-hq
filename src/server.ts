@@ -242,7 +242,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           const token = core.scTokenUse(await sc.token());
           if (await sc.captcha()) throw core.scCaptchaError();
           const like = action === "add" && ("like" in data ? !!data.like : !!core.getSettings().like_on_add);
-          return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like, String(data.lib || ""));
+          return core.scSetInPlaylist(token, String(data.url || ""), action === "add", like, { lib: String(data.lib || ""), link: String(data.link || "") });
         });
       case "like":   // {url, on}
         return enqueue(async () => {
