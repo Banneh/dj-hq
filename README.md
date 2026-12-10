@@ -353,6 +353,7 @@ bar or the SoundCloud page (as long as you aren't typing in a field):
 | `←` `→` | 10 seconds back / forward |
 | `N` `P` | next / previous track: in SoundCloud's queue on Discover, in the list on screen for a track started from a list |
 | `A` | add the playing track to the playlist (to your Likes when the playlist follows them) |
+| `Shift+A` | remove the playing track from the playlist (from your Likes when the playlist follows them) |
 | `L` | like / unlike it |
 
 Discover's player also serves the rest of the app. Click a track's cover on

@@ -357,6 +357,7 @@ tekstowym):
 | `←` `→` | 10 sekund wstecz / do przodu |
 | `N` `P` | następny / poprzedni utwór: na Discover w kolejce SoundCloud, a dla utworu uruchomionego z listy na liście widocznej na ekranie |
 | `A` | dodaj grający utwór do playlisty (do polubień, gdy playlista je śledzi) |
+| `Shift+A` | usuń grający utwór z playlisty (z polubień, gdy playlista je śledzi) |
 | `L` | polub go / cofnij polubienie |
 
 Odtwarzacz z Discover obsługuje też resztę aplikacji. Kliknij okładkę utworu
