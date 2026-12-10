@@ -883,7 +883,8 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .toast.info .ic { color: var(--text-2); }
 /* a toast with a button (Undo) takes clicks while it shows */
 .toast.act.show { pointer-events: auto; padding-right: 8px; }
-.toast-act { margin-left: 4px; color: var(--accent, var(--text)); }
+.toast > span { min-width: 0; overflow-wrap: anywhere; }
+.toast-act { margin-left: 4px; flex-shrink: 0; color: var(--accent, var(--text)); }
 /* a row's own Undo of its last change, in the title line next to its labels */
 .row-undo { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: 8px; padding: 1px 7px; height: 20px; border-radius: var(--r-sm);
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font-size: var(--fs-meta); cursor: pointer; flex-shrink: 0; vertical-align: middle; }
