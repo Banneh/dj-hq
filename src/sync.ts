@@ -124,6 +124,11 @@ interface DocMem {
   carry: [FlatKey, string][];
   /** missing or unreadable since (ms): "not here yet" for GRACE_MS, then the base stands in */
   trouble_since: number | null;
+  /** the folder's copy is one this computer wrote because the document didn't come for GRACE_MS
+   *  (from its base, or as new): it says nothing of what another computer may have changed, so no
+   *  playlist is joined by it. Until another computer wrote the document, or says it synced the
+   *  folder's version (readRemote) */
+  stood_in?: true;
   /** when this computer's value of a record changed, as far as a round saw it: each record it
    *  published or asked about → [a hash of its value, the time (ms) a round first saw that
    *  value; null when it was there before this computer's first merge of the document]. For
@@ -297,6 +302,7 @@ function memOf(doc: string): DocMem {
     m = isObj(j) && Array.isArray(j.hist)
       ? { hist: loadHist(doc, j.hist),
           carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null,
+          ...(j.stood_in === true ? { stood_in: true as const } : {}),
           ...(isObj(j.seen) ? { seen: Object.fromEntries(Object.entries(j.seen).filter(([, v]: [string, any]) =>
             Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}),
           ...(isObj(j.secrets) ? { secrets: Object.fromEntries(Object.entries(j.secrets).filter(([, v]) => typeof v === "string")) as Record<string, string> } : {}) }
@@ -685,6 +691,8 @@ interface Remote {
   keysWait?: boolean;
   /** kind "base": the version whose base stands in (the write that follows names it) */
   standIn?: string;
+  /** kind "absent": it should have been there, but didn't come for GRACE_MS */
+  late?: boolean;
   why?: string;
 }
 interface Copy { file: string; doc: string; env: D.Envelope; data: Record<string, unknown>; own: boolean; }
@@ -703,6 +711,7 @@ async function readRemote(dir: string, doc: string, now: number, known: (doc: st
     try { S.validateDoc(doc, r.env.data); }
     catch (e: any) { note(`${doc} is damaged (${e?.vars?.what || "invalid"}): not merged`); return skip("sync_invalid"); }
     mem.trouble_since = null;
+    if (mem.stood_in && (r.env.writer !== myId() || othersSynced(doc).includes(D.versionId(r.env)))) delete mem.stood_in;
     let data = r.env.data as Record<string, unknown>, keysOk = true, keysWait = false;
     if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; keysWait = !!n.wait; }
     return { doc, kind: "ok", env: r.env, data, keysOk, ...(keysWait ? { keysWait } : {}) };
@@ -711,7 +720,7 @@ async function readRemote(dir: string, doc: string, now: number, known: (doc: st
     const k = known(doc);
     if (k === "absent") { mem.trouble_since = null; return { doc, kind: "absent", env: null, data: null, keysOk: true }; }
     if (!mem.trouble_since) mem.trouble_since = now;
-    if (now - mem.trouble_since >= GRACE_MS) { note(`${doc}: not here for ${Math.round(GRACE_MS / 60000)} min (${k}): written as new`); return { doc, kind: "absent", env: null, data: null, keysOk: true }; }
+    if (now - mem.trouble_since >= GRACE_MS) { note(`${doc}: not here for ${Math.round(GRACE_MS / 60000)} min (${k}): written as new`); return { doc, kind: "absent", env: null, data: null, keysOk: true, late: true }; }
     return skip("not_downloaded");
   }
   if (r.state === "newer") return skip("newer");
@@ -939,6 +948,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
       if (p.baseR && p.remote.env) pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.baseR, w: p.remote.env.writer });
       pushHist(p.doc, mem, { vid: p.written, base: p.base, w: me.id });
       mem.trouble_since = null;
+      if (p.remote.kind === "base" || p.remote.late) mem.stood_in = true;
       if (p.publish) noteSecrets(p.doc, mem, p.publish, p.remote.data);
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
@@ -1211,11 +1221,13 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   };
 
   // one SoundCloud playlist once: joined before the documents are merged (every round: an older
-  // DJ HQ on another computer can bring a duplicate back)
+  // DJ HQ on another computer can bring a duplicate back). A document this computer put there itself
+  // for one that didn't come counts as one that isn't here (DocMem.stood_in)
   const coll = remotes.get(D.DOC.collection);
   if (cfg.scope.playlists && coll && coll.kind !== "skip") {
     same = out.same = S.joinSame(st, { base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
-                                       remote: coll.kind === "absent" ? null : coll.data, env: env(coll) });
+                                       remote: coll.kind === "absent" ? null : coll.data,
+                                       env: { ...env(coll), playlistData: (u) => memOf(D.playlistDoc(u)).stood_in ? null : playlistData(u) } });
     enc = null;
   }
 

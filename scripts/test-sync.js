@@ -2052,8 +2052,8 @@ test("private links switched off (the engine): the short link inside a removed p
 
 /** an engine that holds one playlist under LOW and HIGH (as an older build left it), the document of
  *  LOW not downloaded here; `prior`: that document's envelope */
-async function notHereYet(name) {
-  const E = await lineageEngine(name, {});
+async function notHereYet(name, knobs) {
+  const E = await lineageEngine(name, {}, knobs);
   core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1, 2])), ownLib("lib2", HIGH, ONE, pl("one", [1, 2]))];
   core.STATE.active = "lib1";
   core.saveState();
@@ -2092,6 +2092,48 @@ test("same playlist (the engine): joined once the document that wasn't here come
     await E.sync.now();
     assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
   } finally { E.restore(); }
+});
+
+test("same playlist (the engine): a document this computer wrote itself, as the real one didn't come in time, joins nothing until another computer confirms it", async () => {
+  const doc = D.playlistDoc(LOW);
+  for (const how of ["changed", "confirmed", "from scratch"]) {
+    const E = await notHereYet("grace-" + how.replace(" ", "-"), { DJHQ_SYNC_GRACE_MS: "0" });   // (the document is written again at once)
+    try {
+      const here = async () => (await D.readDoc(E.dir, doc)).env;
+      if (how === "from scratch") {
+        // sync switched off and on again: nothing is remembered, and the document still isn't here
+        const real = S.joinSame;
+        S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+        try {
+          await E.sync.disable({ remove: "none" });
+          fs.unlinkSync(path.join(E.dir, "shared", "playlists", LOW + ".json"));
+          await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
+        } finally { S.joinSame = real; }
+      }
+      assert.strictEqual((await here()).writer, E.sync.machineInfo().id, "written by this computer");
+      await E.sync.now();
+      await E.sync.now();
+      // (after a restart too)
+      E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+      await E.sync.now();
+      assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], how + ": both wait");
+      if (how === "confirmed") {
+        await otherMachine(E.dir, U.newMachineUuid(), { [doc]: D.versionId(await here()) });
+        await E.sync.now();
+        await E.sync.now();
+        assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]], "joined");
+        continue;
+      }
+      // the real one comes: another link
+      const url = "https://soundcloud.com/dj/sets/replacement";
+      assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(doc, { ...E.prior.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } },
+        { rev: E.prior.rev + 5, writer: U.newMachineUuid(), parents: [D.versionId(how === "changed" ? E.prior : await here())] }))).state, "ok");
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual(await E.index(), [LOW, HIGH]);
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, url], [HIGH, ONE]]);
+    } finally { E.restore(); }
+  }
 });
 
 test("private links another computer shares (the engine): a computer that joins without sharing leaves them in the folder", async () => {

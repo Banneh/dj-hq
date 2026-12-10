@@ -1320,7 +1320,8 @@ export function joinSame(st: AppState, i: { base: Record<string, unknown> | null
   const members = [...new Set([...local.keys(), ...Object.keys(named).filter((u) => isUid(u) && doc(u))])].sort();
   for (const group of sameGroups(members, (u) => local.get(u), doc)) {
     // a document the index names that can't be read now (the cloud is still downloading it) may bring
-    // another link: the next round looks again
+    // another link: the next round looks again (sync.ts gives null too for one it put there itself
+    // meanwhile)
     if (group.some((u) => has(named, u) && !doc(u))) continue;
     // (a winner this computer hasn't got is a member for its document: never one that can't be read)
     const winner = group.find((u) => has(named, u)) ?? group.find((u) => local.has(u) && !(i.remote && has(before, u)));

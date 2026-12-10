@@ -183,7 +183,9 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   wins: the merge is about to remove it, and the playlist would be lost everywhere). It runs in every
   round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
   can bring a duplicate back. A group waits while the index names one of its uids whose document can't
-  be read now (the cloud is still downloading it: it may bring another link). In the index the other uids then read as deleted here; their documents
+  be read now (the cloud is still downloading it: it may bring another link), also after `GRACE`, when this
+  computer has written the document itself (`DocMem.stood_in`): until another computer wrote it or its
+  machine document (`synced`) names the folder's version. In the index the other uids then read as deleted here; their documents
   stay in the folder. This computer's libraries become one under one of its library ids, the others
   kept in `Library.former_ids` (their backed-up originals); its link is one with a secret, else a short
   link, before an address without access. What was asked about their documents
