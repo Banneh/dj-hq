@@ -1037,6 +1037,7 @@ document.addEventListener('keydown', e => {
     case 'cue.quant': KC.quant = !KC.quant; kcRender(); break;
     case 'cue.tap': if (!e.repeat) kcTap(); break;
     case 'cue.metro': KC.metro = !KC.metro; kcRender(); break;
+    case 'cue.suggest': if (!e.repeat && typeof ksugKey === 'function') ksugKey(); break;
     case 'cue.zoomOut': kpZoom(1); break;
     case 'cue.zoomIn': kpZoom(-1); break;
   }

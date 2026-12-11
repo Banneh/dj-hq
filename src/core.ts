@@ -399,6 +399,7 @@ export interface AppState {
                wave_style?: "3band" | "rgb" | "blue";
                cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
                /** Track analysis: cue changes go into rekordbox by themselves (rekordbox closed) */ cue_autosave?: boolean;
+               /** Track analysis: suggested cues are asked for when a file is opened on Grid & cues (this computer only) */ cue_suggest?: boolean;
                /** the file conversion rules (convertRules): flac / alac "auto" | "aiff" | "wav" | "keep",
                 *  other (lossy, only when the player can't read it) "aiff" | "wav" | "keep", aiff "keep" | "wav";
                 *  v: 2 once saved by the rules card (older values meant "only when the player can't read it") */
@@ -699,7 +700,7 @@ export function getSettings(): any {
     convert_rules: convertRules(), originals: originalsPolicy(), can_trash: !!TRASH,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
-    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave,
+    cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave, cue_suggest: !!s.cue_suggest,
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -797,6 +798,7 @@ export async function setSettings(data: any): Promise<any> {
   if ("cue_view" in data) s.cue_view = data.cue_view === "classic" ? "classic" : "color";
   if ("grid_round" in data) s.grid_round = !!data.grid_round;
   if ("cue_autosave" in data) s.cue_autosave = !!data.cue_autosave;
+  if ("cue_suggest" in data) s.cue_suggest = !!data.cue_suggest;
   if ("cue_colors" in data) {
     if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
       throw appError("bad_request", "cue colours must be 8 colours like #28d24a");

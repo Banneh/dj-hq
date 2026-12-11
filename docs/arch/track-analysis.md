@@ -36,7 +36,7 @@ Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y
 **Cues** (web/pages/cues.js, `KC`; a switch on top shows Cues & loops or Grid, `kcPart`, localStorage `djhq.keys.part`; the loop / jump / quantize card is moved into the deck's `#kp-cuebar` under the transport): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
 cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's auto switch), beat jump with sizes
 `KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
-(hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
+(hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+S (`cue.suggest`: Suggest cues, `ksugKey`), Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
 so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
@@ -90,8 +90,13 @@ the sound changes most.
 to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lists them (`from` the phrase, 1-based,
 `beat` its new start); the suggestions already use the corrected starts. The first phrase never moves.
 Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
+Settings `cue_suggest` ("Suggest cues by itself", off by default, per computer like `cue_autosave`, not synced): `ksugAuto` asks once per file and
+page session (`SUG.auto`, so not again after the card was closed) when the open file is on Grid & cues, Cues & loops part, its cues
+are read and it has a grid; an ask nobody made leaves no card for an error, "nothing found" or "all set". The phrase
+corrections ask for themselves as before, whatever the setting.
 The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
-`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (at the end of
+`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugAuto` (from `ksugBind` and `kpTab`),
+`ksugDraw` (at the end of
 `kcDraw`), `ksugGridStart` and `ksugGridDone` (`kcSetGrid`: a changed grid closes the card at once; once the
 newest change of the open file is saved, so after a run of nudges or a drag only once, `ksugGridDone` moves the cues
 added from suggestions in this page session and not changed since (`SUG.added`: kind, pad, place, loop end and description

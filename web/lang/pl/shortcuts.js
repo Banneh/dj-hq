@@ -74,6 +74,6 @@ I18N.add('pl', 'shortcuts', {
       rootLast: 'Ostatnio zagrana nuta staje się „domową”', mark: 'Oznacz ostatnio zagraną nutę', dur: 'Posłuchaj: wesoło (dur)', moll: 'Posłuchaj: smutno (moll)' },
     hot: 'Hot cue {l}', hotDel: 'Usuń hot cue {l}', memDel: 'Usuń memory cue',
     cue: { jumpBack: 'Beat jump wstecz', jumpFwd: 'Beat jump naprzód', jumpMore: 'Dłuższy skok', jumpLess: 'Krótszy skok', memory: 'Memory cue', loop: 'Pętla',
-      loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
+      loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
   },
 });

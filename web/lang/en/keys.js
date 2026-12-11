@@ -133,6 +133,7 @@ I18N.add('en', 'settings', {
     formats: { camelot: 'Camelot (8A)', musical: 'Musical (Am, F#m)', openkey: 'Open Key (1m)' },
     names: 'Note names',
     cuesTitle: 'Cues', cuesText: 'How Track analysis shows hot cues and memory cues, and whether it saves them into rekordbox by itself.',
+    suggest: 'Suggest cues by itself', suggestHint: 'When you open a track on Grid & cues, DJ HQ looks for good places once and shows them in the card. Nothing is set until you add it.',
     autosave: 'Save cues into rekordbox by themselves', autosaveHint: 'A change on Track analysis goes into rekordbox a moment later, without the Save button (rekordbox must be closed; it waits while it is open). Every save keeps its Undo.',
     round: 'Round the tempo to whole BPM', roundHint: 'A detected tempo within half a BPM of a whole one (e.g. 143.16) becomes whole (143), its beats placed anew. Turn off for recordings without a steady tempo: old, from vinyl, played live.',
     cueView: 'Hot cues', cueColors: 'Pad colours A–H', cueColorsReset: 'Defaults',

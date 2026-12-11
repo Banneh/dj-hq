@@ -76,6 +76,7 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.quant', k: 'Alt+KeyQ', ctx: 'cue' },
   { g: 'cue', id: 'cue.tap', k: 'Alt+KeyT', ctx: 'cue' },
   { g: 'cue', id: 'cue.metro', k: 'Alt+KeyK', ctx: 'cue' },
+  { g: 'cue', id: 'cue.suggest', k: 'Alt+KeyS', ctx: 'cue' },
   { g: 'cue', id: 'cue.zoomOut', k: 'Alt+Minus', ctx: 'cue' },
   { g: 'cue', id: 'cue.zoomIn', k: 'Alt+Equal', ctx: 'cue' },
   // the piano's notes, C up to the F above it: a key alone, no modifiers

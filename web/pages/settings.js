@@ -96,6 +96,11 @@ PAGES.settings = {
          <span class="st-track" aria-hidden="true"></span>
          <span class="st-lbl"><b>${esc(t('settings.keys.autosave'))}</b><span>${esc(t('settings.keys.autosaveHint'))}</span></span>
        </label>
+       <label class="st-switch">
+         <input type="checkbox" id="st-cuesuggest" ${S.cue_suggest ? 'checked' : ''} onchange="stCueSuggest(this)">
+         <span class="st-track" aria-hidden="true"></span>
+         <span class="st-lbl"><b>${esc(t('settings.keys.suggest'))}</b><span>${esc(t('settings.keys.suggestHint'))}</span></span>
+       </label>
        <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueView'))}</span>
          <div class="select-wrap st-select"><select id="st-cueview" aria-label="${esc(t('settings.keys.cueView'))}" onchange="stSave({ cue_view: this.value }, t('settings.keys.saved'))">${
            ['color', 'classic'].map(v => `<option value="${v}"${(S.cue_view || 'color') === v ? ' selected' : ''}>${esc(t('keys.cue.view.' + v))}</option>`).join('')}</select></div></div>
@@ -1101,6 +1106,11 @@ async function stCueColor(reset) {
 async function stCueAuto(el) {
   const ok = await stSave({ cue_autosave: !!el.checked }, t('settings.keys.saved'));
   if (ok && el.checked && typeof kcAutoSoon === 'function') kcAutoSoon(0);
+}
+
+/** Settings › suggest cues by themselves: the cue card asks when a file is opened on Grid & cues (cuesuggest.js) */
+async function stCueSuggest(el) {
+  await stSave({ cue_suggest: !!el.checked }, t('settings.keys.saved'));
 }
 
 /** Settings › round the tempo: the detected grids of the open file are asked for again */

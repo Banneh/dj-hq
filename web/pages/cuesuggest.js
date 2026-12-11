@@ -7,10 +7,12 @@
 /** cur: the last search, { path, busy, err, list: the suggestions not skipped, got: the ids the search returned,
  *  sel: the id last moved or listened to }; null while the card is closed. A suggestion with `alt` (the second cue)
  *  has two places: `ms` is the one shown, `alt` the other, `early` whether the shown one is the earlier. */
-const SUG = { cur: null, added: [], again: null };
+const SUG = { cur: null, added: [], again: null, auto: new Set(), soon: false };
 /* added: the cues added from suggestions in this page session, as added ({ path, kind, slot, ms, out, comment, beats: a
  *  loop's length in beats }); one the user has not changed since moves to the nearest bar start when the grid is
- *  corrected (ksugGridDone). again: the file whose card was open when its grid changed; asked again once the grid is saved */
+ *  corrected (ksugGridDone). again: the file whose card was open when its grid changed; asked again once the grid is saved.
+ *  auto: the files already asked for by themselves (Settings › Suggest cues by itself), once per file and page session;
+ *  soon: that ask is waiting for the redraw that found it to end */
 /** the beats of each suggested loop */
 const KSUG_BEATS = { intro: 16, out: 128 };
 /** the hot cue pad of each suggestion (an index into KC_HOT): A, B, C */
@@ -70,7 +72,30 @@ function ksugRefocus(was) {
     .find(e => e && !e.disabled && e.getClientRects().length);
   if (el) el.focus({ preventScroll: true });
 }
-async function ksugAsk() {
+/** the key: ask on the open file's Cues & loops part, also while the card is open (not while a search is on its way) */
+function ksugKey() {
+  if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue') return;
+  if (kcPart() !== 'cue') kcPartSet('cue');
+  const cur = ksugShown();
+  if (kcReady() && !(cur && cur.busy)) ksugAsk();
+}
+/** Settings › Suggest cues by itself: the open file is asked for once per file and page session, when it is on Grid & cues,
+ *  the Cues & loops part, its cues are read and it has a grid. Never after the card was closed, and a search that
+ *  fails (a long file, no grid) leaves no card behind. Called from every redraw of the cue panel (ksugBind) and when the
+ *  tab opens; the ask itself waits for that redraw to end */
+function ksugAuto() {
+  const ok = () => !!(DATA && DATA.settings && DATA.settings.cue_suggest) && PAGE === 'keys' && kcReady() && !!kcGrid()
+    && !SUG.auto.has(KC.path) && (typeof kpTabNow !== 'function' || kpTabNow() === 'cue') && kcPart() === 'cue' && !!KP.cueEl && !KP.cueEl.hidden;
+  if (SUG.soon || !ok()) return;
+  SUG.soon = true;
+  setTimeout(() => {
+    SUG.soon = false;
+    if (!ok()) return;
+    SUG.auto.add(KC.path);
+    if (!ksugShown()) ksugAsk(true);
+  }, 0);
+}
+async function ksugAsk(auto = false) {
   if (!kcReady()) return;
   const had = !!document.activeElement && document.activeElement.id === 'kc-suggest';
   const cur = SUG.cur = { path: KC.path, busy: true, err: '', list: [], got: new Set() };
@@ -80,9 +105,11 @@ async function ksugAsk() {
     if (SUG.cur !== cur) return;   // closed, asked again, or the grid changed meanwhile
     cur.list = r.suggestions || [];
     cur.got = new Set(cur.list.map(x => x.id));
+    if (auto && !ksugPlan().length) SUG.cur = null;   // nobody asked: no card for "nothing found" or "all set"
   } catch (e) {
     if (SUG.cur !== cur) return;
     cur.err = e;
+    if (auto) SUG.cur = null;   // nobody asked: no error card
   }
   cur.busy = false;
   kcRender(); kpDraw();
@@ -236,7 +263,8 @@ function ksugCard() {
   </section>`;
 }
 function ksugBind(box) {
-  const ask = box.querySelector('#kc-suggest'); if (ask) ask.onclick = ksugAsk;
+  const ask = box.querySelector('#kc-suggest'); if (ask) ask.onclick = () => ksugAsk();
+  ksugAuto();
   box.querySelectorAll('.ksug [data-sa]').forEach(b => { b.onclick = () => {
     const act = b.dataset.sa, id = b.dataset.sid;
     if (act === 'close') ksugClose();

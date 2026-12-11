@@ -74,6 +74,6 @@ I18N.add('en', 'shortcuts', {
       rootLast: 'The last note played becomes the home note', mark: 'Mark the last note played', dur: 'Hear it happy (major)', moll: 'Hear it sad (minor)' },
     hot: 'Hot cue {l}', hotDel: 'Delete hot cue {l}', memDel: 'Delete memory cue',
     cue: { jumpBack: 'Beat jump back', jumpFwd: 'Beat jump forward', jumpMore: 'Longer jump', jumpLess: 'Shorter jump', memory: 'Memory cue', loop: 'Loop',
-      loopLess: 'Shorter loop', loopMore: 'Longer loop', quant: 'Quantize on / off', tap: 'Tap tempo', metro: 'Metronome', zoomOut: 'Zoom out', zoomIn: 'Zoom in' },
+      loopLess: 'Shorter loop', loopMore: 'Longer loop', quant: 'Quantize on / off', tap: 'Tap tempo', metro: 'Metronome', suggest: 'Suggest cues', zoomOut: 'Zoom out', zoomIn: 'Zoom in' },
   },
 });

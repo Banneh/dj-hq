@@ -668,7 +668,7 @@ const A0 = () => machine("A", "darwin", {
     dl_origin: { "/Users/a/Music/Techno/Artist - Track.wav": { track: 1, url: "https://x.example/dl", at: 1 } },
     history: { "t:1": [{ at: 1, kind: "pin" }] },
     settings: { auto_move: true, key_format: "camelot", cue_colors: ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff", "#000000"],
-                rekordbox: { on: true }, do_all: { on: true, pn_app: "/Applications/PN.app" }, cue_autosave: true },
+                rekordbox: { on: true }, do_all: { on: true, pn_app: "/Applications/PN.app" }, cue_autosave: true, cue_suggest: true },
     device: "cdj-3000",
     collection: { move_target: "/Users/a/Music/Techno" },
     inbox_dir: "/Users/a/Downloads/dj",
@@ -704,7 +704,7 @@ test("codec: the first computer's documents hold what is shared and nothing of t
   assert.deepStrictEqual(f[`@${R1}/Dup/Same.mp3`].hint, { size: 1000, dur: 100 });
   assert.deepStrictEqual(f[`@${R3}/Set1.wav`].cues[0].comment, "intro");
   const all = JSON.stringify([...folder.values()]);
-  for (const local of ["/Users/a", "rekordbox", "do_all", "newsSeen", "setupDone", "cue_autosave", "dl_origin", "history", "lib1:1", "Downloads"])
+  for (const local of ["/Users/a", "rekordbox", "do_all", "newsSeen", "setupDone", "cue_autosave", "cue_suggest", "dl_origin", "history", "lib1:1", "Downloads"])
     assert.ok(!all.includes(local), local + " must not be in the documents");
   const again = syncRound(A, folder);
   assert.deepStrictEqual([again.published, again.conflicts], [[], []], "nothing changed: nothing written");

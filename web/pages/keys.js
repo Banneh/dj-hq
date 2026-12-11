@@ -490,6 +490,7 @@ function kpTab(v) {
   if (KP.deckEl) KP.deckEl.classList.toggle('tab-cue', cue);
   if (KP.el) KP.el.hidden = cue;
   if (KP.cueEl) KP.cueEl.hidden = !cue;
+  if (cue && typeof ksugAuto === 'function') ksugAuto();
   if (cue && KP.drone) kpDroneOff();   // Q can't stop it on the Cues tab
   kpWaveFit();
 }
@@ -539,7 +540,7 @@ function kpHelpHtml() {
     row(kbModKbd(kbGet('mod.hotDel')) + KB_PLUS + '<kbd>…</kbd>', esc(t('shortcuts.help.hotDel'))),
     act('cue.memory'),
     row(kbComboKbd(kbDerived().find(x => x.id === 'memDel').c), esc(t('shortcuts.help.memDel'))),
-    ...['cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
+    ...['cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.suggest', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
   return `<div class="kp-help-cols"><div>${piano}${player}</div><div>${cue}</div></div>`
     + `<button class="btn btn-sm kp-help-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`;
 }

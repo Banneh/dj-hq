@@ -1503,6 +1503,56 @@ testAsync("a grid correction with the card closed moves the cues but does not op
   assert.deepStrictEqual(cueRows(pg), [["hot", 1, 60500, null]]);
 });
 
+testAsync("Suggest cues by itself asks once per file on Grid & cues; the key asks again, even with the card open", async () => {
+  const { pg } = deckSetup(), asked = [];
+  let fail = false;
+  pg.ctx.api = async (url) => { asked.push(url); if (fail) throw new Error("no"); return { suggestions: [{ id: "in", ms: 60000, out: null }], fixes: [] }; };
+  pg.run(`kcRender = () => {}; KP.cueEl = { hidden: false }; KC.loading = false; KC.hand = { bpm: 120, ms: 0 }; DATA.settings = { cue_suggest: false }; 0`);
+  const wait = () => new Promise((r) => setTimeout(r, 5));
+  const open = (name) => pg.run(`KSEL = ${JSON.stringify(name)}; KC.path = KSEL; KC.loading = false; 0`);
+  const card = () => pg.run("!!SUG.cur && !SUG.cur.busy");
+  pg.run("ksugAuto(); 0"); await wait();
+  assert.deepStrictEqual(asked, [], "the setting is off");
+  pg.run("DATA.settings.cue_suggest = true; ksugAuto(); ksugAuto(); 0"); await wait();
+  assert.deepStrictEqual(asked, ["/api/track/suggest"], "once, however often it is called");
+  assert.strictEqual(card(), true);
+  pg.run("ksugClose(); ksugAuto(); 0"); await wait();
+  assert.strictEqual(asked.length, 1, "not again for a file whose card was closed");
+  // not while the grid or the cues are missing, or on another tab or part
+  open("b.wav"); pg.run("KC.hand = null; KC.auto = null; KC.rb = null; ksugAuto(); 0"); await wait();
+  assert.strictEqual(asked.length, 1, "no grid yet");
+  pg.run("KC.hand = { bpm: 120, ms: 0 }; KC.loading = true; ksugAuto(); 0"); await wait();
+  assert.strictEqual(asked.length, 1, "cues not read yet");
+  pg.run("KC.loading = false; KP.tab = 'key'; ksugAuto(); 0"); await wait();
+  assert.strictEqual(asked.length, 1, "the Key tab");
+  pg.run("KP.tab = 'cue'; ksugAuto(); 0"); await wait();
+  assert.strictEqual(asked.length, 2, "another file is asked for in turn");
+  assert.strictEqual(card(), true);
+  // the key asks again with the card open, and not while a search is on its way
+  pg.run("ksugKey(); 0"); await wait();
+  assert.strictEqual(asked.length, 3);
+  pg.run("SUG.cur.busy = true; ksugKey(); 0"); await wait();
+  assert.strictEqual(asked.length, 3);
+  // an error nobody asked for leaves no card
+  fail = true; open("c.wav"); pg.run("SUG.cur = null; ksugAuto(); 0"); await wait();
+  assert.deepStrictEqual([asked.length, pg.run("SUG.cur")], [4, null]);
+  // the key's own error shows
+  pg.run("ksugKey(); 0"); await wait();
+  assert.strictEqual(pg.run("!!SUG.cur && !!SUG.cur.err"), true);
+});
+
+test("Suggest cues has a free Alt key of its own on every system and a name in both languages", () => {
+  for (const p of OSES) for (const lang of ["en", "pl"]) {
+    const pg = page(p, undefined, lang);
+    assert.strictEqual(pg.call("kbGet", "cue.suggest"), "Alt+KeyS", p);
+    assert.deepStrictEqual(pg.call("kbWarnings", "cue.suggest"), [], p);
+    const others = pg.run("KB_DEF.filter(d => d.id !== 'cue.suggest' && kbGet(d.id) === 'Alt+KeyS').map(d => d.id)");
+    assert.deepStrictEqual(others, [], "no other action has Alt+S: " + p);
+  }
+  assert.strictEqual(page("linux", undefined, "en").run("kbLabel('cue.suggest')"), "Suggest cues");
+  assert.strictEqual(page("linux", undefined, "pl").run("kbLabel('cue.suggest')"), "Proponuj cue");
+});
+
 test("Listen on a file the player does not hold loads it and plays from the suggestion, not from 0:00", () => {
   const { pg, audio } = deckSetup();
   const listen = () => pg.run(`KSEL = KC.path; PLAYER.path = ''; KP.loop = null; ${SUGGEST_CARD}
