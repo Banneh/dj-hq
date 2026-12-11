@@ -484,6 +484,32 @@ test("after Clean up backups no older Undo takes another file's backup of the sa
   same(w.replaced("v.wav"), bytesG, "the other file's backup is still its own");
 });
 
+test("a clean up that may not look into the backups keeps their Undo", async () => {
+  const w = await world("clean-locked");
+  const a = w.file("a.wav"), b = w.file("b.flac");
+  wav24(a); const origB = flac(b);
+  w.pin(1, a); w.pin(2, b);
+  await w.convert();
+  const convA = fs.readFileSync(a);
+  await core.restoreAll(filesOf(await core.backupsView()).filter((f) => f.name === "a.wav").map((f) => f.id));
+  const records = w.records(), from = { ...core.STATE.libraries[0].aiff_from };
+  // the folder is there, but may not be read: the file system says so to every look inside
+  const kept = path.join(w.data, "originals"), real = {}, denied = () => { throw Object.assign(new Error("permission denied"), { code: "EACCES" }); };
+  for (const fn of ["statSync", "lstatSync", "readdirSync", "unlinkSync", "rmSync"]) {
+    real[fn] = fs[fn];
+    fs[fn] = (p, ...rest) => String(p).startsWith(kept) ? denied() : real[fn](p, ...rest);
+  }
+  const existsSync = fs.existsSync;
+  fs.existsSync = (p) => existsSync(p) && (!String(p).startsWith(kept) || path.dirname(String(p)) === kept);
+  try { await assert.rejects(core.cleanBackups(), (e) => e.code === "EACCES"); }
+  finally { Object.assign(fs, real); fs.existsSync = existsSync; }
+  assert.deepStrictEqual([w.records(), core.STATE.libraries[0].aiff_from], [records, from]);
+  await w.undo(a);
+  same(a, convA, "the Undo of the restore");
+  await w.undo(w.file("b.aif"));
+  same(b, origB, "the Undo of a conversion");
+});
+
 test("a clean up of the backups that fails half way takes the Undo from what it deleted, and only from that", async () => {
   const w = await world("clean-half");
   const a = w.file(path.join("s1", "x.wav")), b = w.file(path.join("s2", "x.wav")), c = w.file("c.wav");
