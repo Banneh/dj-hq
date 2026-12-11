@@ -112,8 +112,7 @@ async function accessDevicesLoad() {
   let r;
   try { r = await api('/api/access/devices', {}); } catch { r = { ok: false, problem: 'offline' }; }
   if (seq !== ACCESS_DEVICES_SEQ) return;
-  // what the key loaded is stopped by now: a reload drops its page side too, and the card says why
-  if (r.problem === 'revoked' || r.problem === 'released') return location.reload();
+  if (r.problem === 'revoked' || r.problem === 'released') return accessTurnedOff();
   ACCESS_DEVICES = r;
   if (r.devices && APP.access) APP.access.devices = r.devices;
   accessDevicesPaint();
@@ -132,7 +131,7 @@ async function accessDeactivate(id) {
   finally { ACCESS_DEACTIVATING = ''; }
   if (r.ok) toast(t('settings.access.deactivated', { code }));
   else if (r.problem === 'offline') toast(t('settings.access.offline'), true);
-  else if (r.problem === 'revoked' || r.problem === 'released') return location.reload();   // the card says why
+  else if (r.problem === 'revoked' || r.problem === 'released') return accessTurnedOff();
   else toast(t('settings.access.refused'), true);
   await accessDevicesLoad();
   // the pressed button was drawn anew while disabled, or its row is gone: the keyboard goes on from the card
@@ -173,6 +172,28 @@ function accessSettingsCard() {
   </div>`;
 }
 
+/** set before the reload of accessTurnedOff, read once by the start after it */
+const ACCESS_OFF_FLAG = 'djhq.accessOff';
+/** The key service turned the key off here, and what the key loaded is stopped by now. On Settings a
+ *  reload drops its page side too and the start after it says why (accessOffShow). On any other page
+ *  nothing jumps and a playing track goes on: only /api/app is read again. */
+async function accessTurnedOff() {
+  if (PAGE !== 'settings') return accessRefresh();
+  try { sessionStorage.setItem(ACCESS_OFF_FLAG, '1'); } catch { /* no toast then; the card still says why */ }
+  location.reload();
+}
+/** The start after that reload: Settings again, with the reason. */
+function accessOffShow() {
+  try {
+    if (!sessionStorage.getItem(ACCESS_OFF_FLAG)) return;
+    sessionStorage.removeItem(ACCESS_OFF_FLAG);
+  } catch { return; }
+  const a = APP.access;
+  if (!a || a.on || !a.note) return;
+  go('settings');
+  toast(accessNote(a.note, a), true);
+}
+
 /** the card again, from a fresh /api/app; on Settings the key's computers are asked for again */
 async function accessRefresh() {
   try { APP = await (await fetch('/api/app')).json(); } catch {}
@@ -200,7 +221,7 @@ async function accessCheckNow(btn) {
   try {
     const r = await api('/api/access/check', {});
     if (r.problem === 'offline') toast(t('settings.access.offline'), true);
-    else if (r.problem === 'revoked' || r.problem === 'released') return location.reload();   // the card says why
+    else if (r.problem === 'revoked' || r.problem === 'released') return accessTurnedOff();
     else if (r.result === 'updated') toast(t('settings.access.restartHint'));
     else if (r.ok) toast(t('settings.access.checkedNow'));
   } catch (e) { toast(errText(e), true); }

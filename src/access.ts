@@ -449,6 +449,9 @@ export function store(ctx: StoreCtx) {
   /** why the list or a deactivation did not work; "" for a 200. 404: an older key service. */
   const trouble = (r: { status: number; json: any } | null): string =>
     !r ? "offline" : r.status === 200 ? "" : r.status === 404 ? "unsupported" : refusal(r) || "offline";
+  /** `dev` is still this computer's device key and the key is still here. While a request waits for
+   *  its answer the key may be removed, and unlocked again: that answer is about the old device key. */
+  const stillHere = (dev: Device): boolean => hasKey() && device()?.id === dev.id;
 
   return {
     hasKey,
@@ -582,13 +585,13 @@ export function store(ctx: StoreCtx) {
       const dev = device();
       if (!dev || !key()) return { error: "unavailable" };
       const r = await post("/v1/devices", {}, dev, AbortSignal.timeout(ADDON_TIMEOUT_MS));
+      if (!stillHere(dev)) return { error: "unavailable" };
       const no = trouble(r);
       if (no) return { error: no };
       const computers = parseComputers(r!.json?.list, dev.id);
       if (!computers) return { error: "refused" };
       const devices = parseDevices(r!.json.devices);
-      // the state is read again here; after Remove a write would bring the folder back
-      if (devices && hasKey()) saveState({ ...state(), devices });
+      if (devices) saveState({ ...state(), devices });   // read again: a check may have saved meanwhile
       return { computers, devices };
     },
 
@@ -598,7 +601,9 @@ export function store(ctx: StoreCtx) {
       const dev = device();
       if (!dev || !key()) return { error: "unavailable" };
       if (!COMPUTER_ID.test(id) || id === dev.id) return { error: "refused" };
-      const no = trouble(await post("/v1/devices/release", { id }, dev, AbortSignal.timeout(ADDON_TIMEOUT_MS)));
+      const r = await post("/v1/devices/release", { id }, dev, AbortSignal.timeout(ADDON_TIMEOUT_MS));
+      if (!stillHere(dev)) return { error: "unavailable" };
+      const no = trouble(r);
       return no ? { error: no } : { ok: true };
     },
 

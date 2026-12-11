@@ -359,8 +359,11 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     dir, base, channel: o.channel || "stable", signers: SIGNERS, api: API, appVersion: o.app || "3.3.0",
     request: async (url, init) => {
       if (!svc.up) throw new Error("offline");
-      const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: init.method === "GET" ? "follow" : "error" });
-      return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
+      const send = async () => {
+        const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: init.method === "GET" ? "follow" : "error" });
+        return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
+      };
+      return o.via ? o.via(url, send) : send();
     },
     writeAtomic: (p, data, mode) => { fs.writeFileSync(p + ".tmp", data, { mode }); fs.renameSync(p + ".tmp", p); },
     now: () => (o.skew || 0) + clock,
@@ -673,6 +676,61 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       svc.keys.get(12).revoked = false;
       await so.release();
     });
+    /** A store whose requests to the computer routes wait until `go()`. `when` "request": it reaches the
+     *  fake service only then, which answers by what it knows by then; "answer": the service has answered
+     *  already and the answer is on its way. `status()` is that of the held answer. */
+    const holding = (d, when) => {
+      let go, arrived, status = 0;
+      const gate = new Promise((r) => { go = r; }), waiting = new Promise((r) => { arrived = r; });
+      const held = makeStore(d, {
+        via: async (url, send) => {
+          if (!new URL(url).pathname.startsWith("/v1/devices")) return send();
+          const early = when === "answer" ? await send() : null;
+          arrived();
+          await gate;
+          const r = early || await send();
+          status = r.status;
+          return r;
+        },
+      });
+      return { st: held, waiting, go, status: () => status };
+    };
+    await test("store: an answer that arrives after the key was removed is 'unavailable' and brings no folder back", async () => {
+      svc.keys.get(12).devices.clear();
+      const d = path.join(tmp, "late-removed");
+      const h = holding(d, "answer");
+      assert.ok((await h.st.unlock(key.text)).body);
+      const asked = h.st.computers();
+      await h.waiting;
+      assert.deepStrictEqual(await h.st.release(), { released: true });
+      h.go();
+      assert.deepStrictEqual(await asked, { error: "unavailable" });
+      assert.strictEqual(h.status(), 200);
+      assert.strictEqual(fs.existsSync(d), false);
+    });
+    for (const [name, ask] of [["computers", (s) => s.computers()], ["deactivate", (s) => s.deactivate("someOtherComputer00000")]]) {
+      await test(`store: ${name}: a late 'released' for the old device key says nothing about a key unlocked again meanwhile`, async () => {
+        svc.keys.get(12).devices.clear();
+        const d = path.join(tmp, "late-again-" + name);
+        const h = holding(d, "request");
+        assert.ok((await h.st.unlock(key.text)).body);
+        const old = idIn(d);
+        const asked = ask(h.st);
+        await h.waiting;
+        remember();
+        assert.deepStrictEqual(await h.st.release(), { released: true });
+        assert.ok((await h.st.unlock(key.text)).body);
+        const now = idIn(d);
+        assert.notStrictEqual(now, old);
+        h.go();
+        assert.deepStrictEqual(await asked, { error: "unavailable" });
+        assert.strictEqual(h.status(), 403);   // the service's answer was `released`
+        assert.ok(h.st.hasKey());
+        assert.strictEqual(idIn(d), now);
+        assert.strictEqual((await h.st.check()).result, "ok");
+        await h.st.release();
+      });
+    }
     await test("parseComputers: anything but a list of computers is null; this one comes first", () => {
       const id = "aaaaaaaaaaaaaaaaaaaaaa", own = "bbbbbbbbbbbbbbbbbbbbbb";
       const good = { id, boundAt: 1, lastSeen: 2, app: "3.10.2", stale: false };

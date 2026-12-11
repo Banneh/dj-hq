@@ -2064,6 +2064,7 @@ async function bootStart() {
   if (PREFS.setupPending && (DATA.libraries || []).length && typeof SETUP !== 'undefined') SETUP = true;   // quit in the middle of "Before we start"
   render();
   bootStatus(false);
+  if (typeof accessOffShow === 'function') accessOffShow();   // after a reload because the access key was turned off (addons.js)
   if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
   if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
   if (APP.sc && typeof dcPoll === 'function') dcPoll();
