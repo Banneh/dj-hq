@@ -57,6 +57,106 @@ const states = [
   ...FOLDERS.map(folder),
 ];
 
+// ---- SHL-12n to u: changes waiting for rekordbox: the note, and the dialog that saves or drops them ----
+/** what `POST /api/rekordbox` answers here: three changes waiting, and for op "plan" the list of them */
+const RB_PLAN = { stamp: "s1", more: 2, new_tracks: true, error: null, items: [
+  { kind: "add", name: "Trance/Oriel - Tidal Wave.wav", path: "/n/1.wav", what: "write" },
+  { kind: "add", name: "Trance/Vesper Sound - Night Drive (Extended Club Mix).ogg", path: "/n/2.ogg", what: "format" },
+  { kind: "path", name: "Trance/Aurelia Kane - Glasshouse.aif", path: "/n/3.aif", from: "/n/3.flac", what: "write" },
+  { kind: "path", name: "Trance/Kessler & Monroe - Half Light.wav", path: "/n/4.wav", from: "/n/old.wav", what: "unknown" },
+  { kind: "file", name: "Trance/Luma District - Northern Sky.wav", path: "/n/5.wav", what: "write" },
+] };
+/** the same on the stress data: names no line holds, folders in folders, and every reason nothing is written */
+const LONG_DIR = "Warehouse Recordings 2019 to 2026, Extended Club Mixes and Unreleased Edits/Peak Time, Driving and Hypnotic Techno from the Northern Harbour Sessions/";
+const LONG_NAME = "Aurelia_Kane_and_the_Meridian_Light_Orchestra-Glasshouse_Pt2_Extended_Original_Club_Mix_Remastered_24bit_Vinyl_Rip_Final_Master_v3";
+const RB_PLAN_LONG = { stamp: "s1", more: 1234, new_tracks: true, error: null, items: [
+  { kind: "add", name: LONG_DIR + LONG_NAME + ".wav", path: "/n/1.wav", what: "write" },
+  { kind: "add", name: LONG_DIR + LONG_NAME + ".ogg", path: "/n/2.ogg", what: "format" },
+  { kind: "path", name: LONG_DIR + "Kessler & Monroe feat. The Northern Quarter Choir - Half Light (Vesper Sound's Seven in the Morning Reinterpretation).aif", path: "/n/3.aif", from: "/n/3.flac", what: "unknown" },
+  { kind: "path", name: LONG_NAME + ".aif", path: "/n/4.aif", from: "/n/4.flac", what: "gone" },
+  { kind: "file", name: "Short.wav", path: "/n/5.wav", what: "there" },
+  { kind: "file", name: LONG_DIR + LONG_NAME + LONG_NAME + ".wav", path: "/n/6.wav", what: "write" },
+] };
+const rbPlan = (win) => win.profile === "stress" ? RB_PLAN_LONG : RB_PLAN;
+const rbStatusOf = (o) => ({ on: true, driver: true, db_found: true, db_path: "", running: false, pending: 3, renames: 1, waiting: 3, adds: 0, held: true, analysis: "ask",
+  backup: null, last: null, sync: { min: 0, at: null, n: 0, error: null, copy: false }, ...o });
+/** the page holds the view of a rekordbox link with changes waiting, and has looked at rekordbox once */
+async function rbEnter(win, o) {
+  const s = rbStatusOf(o);
+  win.route("POST /api/rekordbox", (req) => ({ json: req.body && req.body.op === "plan" ? { ...s, plan: rbPlan(win) } : s }));
+  await win.js(`${GO_MISSING} window.__shlRb = DATA.rb; DATA.rb = { on: true, waiting: 0 }; render(); rbStatus(${JSON.stringify(s)}); return true;`);
+}
+async function rbLeave(win) {
+  await closeAll(win);
+  await win.tick(300);
+  await win.js(`DATA.rb = window.__shlRb; RBN.running = undefined; RBN.later = 0; RBN.said = ''; clearTimeout(RBN.timer); RBN.timer = 0; render(); return true;`);
+  await home(win);
+}
+const rbNote = (id, o, key) => ({ id, kind: "part", profile: "typical", layers: CM, crop: ".rb-notes", covers: [], leave: rbLeave,
+  async enter(win) { await rbEnter(win, o); },
+  async assert(win) {
+    const want = await ask(win, `t('rb.note.${key}')`);
+    return shows(".rb-notes .note-amber", want)(win);
+  } });
+/** page code: what does not fit in the dialog's width, or a button that is outside the window ('' when all is well) */
+const RB_FITS = `(() => {
+  const d = document.querySelector('.dialog.rb-save'), box = d.getBoundingClientRect(), body = d.querySelector('.dlg-body');
+  if (body.scrollWidth > body.clientWidth) return 'the dialog scrolls sideways';
+  for (const e of d.querySelectorAll('.rb-list bdi, .rb-why, .rb-auto label span')) {
+    const r = e.getBoundingClientRect();
+    if (r.left < box.left || r.right > box.right) return 'cut: ' + e.textContent.slice(0, 60);
+  }
+  for (const b of d.querySelectorAll('.dlg-foot .btn')) {
+    const r = b.getBoundingClientRect();
+    if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) return 'outside the window: ' + b.textContent;
+  }
+  return '';
+})()`;
+const rbDialog = (id, o, covers, { drop = false, end = false, layers = CM, check }) => ({ id, kind: "dialog", profile: "typical", layers, covers, leave: rbLeave,
+  async enter(win) {
+    await rbEnter(win, o);
+    await win.js(`openRbSave(); return true;`);
+    await win.waitFor(".dialog.rb-save .rb-list");
+    if (end) { await win.js(`const b = document.querySelector('.dialog.rb-save .dlg-body'); b.scrollTop = b.scrollHeight; return true;`); await win.idle(); }
+    if (drop) {
+      await win.js(`document.querySelector('.dialog.rb-save [data-a=drop]').click(); return true;`);
+      await win.waitFor(".dialog:not(.rb-save) [data-a=ok]");
+    }
+  },
+  assert: async (win) => win.js(check) });
+
+const rbStates = [
+  rbNote("SHL-12n", { running: true }, "open"),
+  rbNote("SHL-12o", { running: false }, "closed"),
+  rbNote("SHL-12p", { running: false, held: false, adds: 2 }, "ask"),
+  rbDialog("SHL-12q", { adds: 2 }, ["openRbSave"], { layers: ST, check: `const d = document.querySelector('.dialog.rb-save');
+    return ${RB_FITS} || !!d.querySelector('.rb-auto input[value=add]:checked') && !d.querySelector('[data-a=ok]').disabled || 'no choice about auto analysis, or nothing can be saved';` }),
+  // the same list scrolled to its end: the choice about auto analysis
+  rbDialog("SHL-12u", { adds: 2 }, [], { layers: ["stress", "stress-min"], end: true, check: `const b = document.querySelector('.dialog.rb-save .dlg-body').getBoundingClientRect(), a = document.querySelector('.dialog.rb-save .rb-remember').getBoundingClientRect();
+    return ${RB_FITS} || a.top >= b.top && a.bottom <= b.bottom || 'the end of the list is not in view';` }),
+  rbDialog("SHL-12r", { running: true }, [], { check: `const d = document.querySelector('.dialog.rb-save');
+    return d.querySelector('[data-a=ok]').disabled && d.textContent.includes(t('rb.dlg.open')) && !!d.querySelector('[data-a=again]') || 'Save is on while rekordbox is open';` }),
+  rbDialog("SHL-12s", {}, ["rbDrop"], { drop: true, check: `const d = [...document.querySelectorAll('.dialog')].pop();
+    return d.textContent.includes(t('rb.dlg.dropText')) && document.activeElement === d.querySelector('[data-close]') || 'the question is not asked, or Cancel has no focus';` }),
+  { id: "SHL-12t", kind: "toast", profile: "typical", layers: CM, covers: ["rbDrop#dropped"], leave: async (win) => { await win.tick(8000); await rbLeave(win); },
+    async enter(win) {
+      await rbEnter(win, {});
+      win.route("POST /api/rekordbox", (req) => {
+        const s = rbStatusOf(req.body.op === "discard" ? { waiting: 0, pending: 0, renames: 0, held: false } : {});
+        return { json: req.body.op === "plan" ? { ...s, plan: rbPlan(win) } : s };
+      });
+      await win.js(`openRbSave(); return true;`);
+      await win.waitFor(".dialog.rb-save .rb-list");
+      await win.js(`document.querySelector('.dialog.rb-save [data-a=drop]').click(); return true;`);
+      await win.waitFor(".dialog:not(.rb-save) [data-a=ok]");
+      await win.js(`[...document.querySelectorAll('.dialog')].pop().querySelector('[data-a=ok]').click(); return true;`);
+      await win.waitFor("#toast.show");
+      await win.tick(300);
+    },
+    assert: async (win) => (await win.js(`return document.querySelector('#toast').textContent.includes(t('rb.dlg.dropped')) && !document.querySelector('.rb-notes .note')`)) || "no toast, or the note is still there" },
+];
+states.push(...rbStates);
+
 // ---- on the broken data (real answers of the server) ----
 const brokenStates = [
   notes("SHL-12m", { profile: "broken", leave: home,

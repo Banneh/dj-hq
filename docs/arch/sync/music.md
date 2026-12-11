@@ -159,8 +159,8 @@ request queue, never while a tag run or Do everything works; the timer goes when
 off), for 7 days at most. A chain (x → y → z) is applied as one step, and its moves wait
 together. Records that follow: pins, "This is it" and "Not this file" (values); found, names,
 "Not on SoundCloud", Free DL records, cues, beat grids, the probe cache (dropped for a conversion);
-the file's history is merged. A record the new path has already is kept. Renames and moves (not
-conversions) are queued for this computer's rekordbox like a rename made here (only while the
+the file's history is merged. A record the new path has already is kept. Renames, moves and
+conversions are queued for this computer's rekordbox like a rename made here (only while the
 rekordbox link is on).
 
 **Spelling:** a key is NFC in the letters of the computer that wrote it; here a name may be
@@ -315,7 +315,7 @@ ffmpeg, skipped without), and Undo asking about a changed file.
 - Do everything's tag, Platinum Notes and Mixed In Key steps write the files where they are (covered
   by the lease, not staged); PN and MIK write files themselves.
 - Not following remote moves: `fingerprints.json`, backups (`originals/`), this computer's Undo lines
-  naming the old path (their Undo reports the file gone), rekordbox for conversions.
+  naming the old path (their Undo reports the file gone).
 - Conflict names of Dropbox (and others) in languages other than English aren't detected yet.
 - OneDrive copies named after a computer are told by the name alone: `X-EDIT2.wav` beside `X.wav`
   in OneDrive is listed too (the user keeps both once; nothing happens without asking).

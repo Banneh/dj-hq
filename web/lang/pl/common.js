@@ -162,6 +162,7 @@ I18N.add('pl', 'common', {
       art: 'Dodano okładkę',
       aiff: 'Zamieniono WAV na AIFF ({from})',
       convert: 'Przekonwertowano do {to}',
+      restore: 'Przywrócono oryginał: {file}',
       rename: 'Zmieniono nazwę z {from}',
       found: 'Znaleziono na SoundCloud: {name}',
       found_forget: 'Usunięto dopasowanie z SoundCloud: {name}',

@@ -1,0 +1,23 @@
+/* DJ HQ strings: Restore originals (pages/backups.js), Polish. */
+I18N.add('pl', 'backups', {
+  title: 'Przywróć oryginały',
+  open: 'Przywróć oryginały…',
+  sub: 'Zachowane: {n}, {size}',
+  lead: 'DJ HQ zachowuje oryginał każdego pliku konwertowanego dla odtwarzacza. Cofnij przywraca go, a przekonwertowany plik trafia do kopii zapasowych.',
+  loading: 'Odczytywanie kopii zapasowych…',
+  failed: 'Nie udało się odczytać kopii zapasowych: {msg}',
+  empty: 'Nie ma jeszcze zachowanych oryginałów.',
+  gPlayer: 'Konwersja dla {player}',
+  gRules: 'Konwersja według reguł',
+  gMove: 'Konwersja przy przenoszeniu do kolekcji',
+  gEarlier: 'Wcześniejsze konwersje',
+  files: { one: '{n} plik', few: '{n} pliki', many: '{n} plików', other: '{n} pliku' },
+  now: '{from}, teraz {to}',
+  undo: 'Cofnij',
+  undoAll: 'Cofnij wszystkie ({n})',
+  undoRun: 'Cofnij konwersję…',
+  stBack: 'Oryginał przywrócony',
+  stFolder: 'Nie ma jego folderu',
+  stTwin: 'Jego miejsce zajmuje inny plik',
+  other: 'Zachowane są też pliki zastąpione i usunięte: {n}, {size}. Cofniesz je w historii pliku.',
+});

@@ -483,7 +483,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             catch (e) { return json(errBody(e), 500); }
             return route(() => core.convertAll());
           }
-          case "/api/restore":  return idle(() => core.restoreAll());
+          case "/api/backups":  return route(() => core.backupsView());
+          case "/api/restore":  return idle(() => core.restoreAll(data.ids));
           case "/api/clean-backups": return idle(() => core.cleanBackups());
           case "/api/library": {   // set_dir: refused while a run works on the files (it would follow the old folder)
             if (data && data.op === "set_dir") {

@@ -119,10 +119,14 @@ those of `former_ids`; size, restore, clean up and rename cover them all, and a 
 them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPath(id, key)` (where a backup goes
 back: an old relative key only through the folders of the id it is under, `foldersOf`; null when those aren't known
 or it wouldn't be an absolute path, and Restore skips it), `backupEntries` (one per destination over several
-folders), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
-`aiffOfBackup`, `restorable(lib)`, `restorableCount`. `unplaced(lib)`: what Restore has no place for and only the
-user can put back (`@@/` keys, old relative keys whose folders aren't known), under any of its ids; `backupBytes`
+folders, but one with a conversion's record always), `backupPlace` (where a backup goes back: its conversion's record
+first, else its key), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+`aiffOfBackup`, `restorable(lib)` (one backup for each place, the latest conversion's), `restorableCount`. `unplaced(lib)`: what Restore has no place for and only the
+user can put back (`@@/` keys, old relative keys whose folders aren't known, without a conversion's record), under any of its ids; `backupBytes`
 doesn't count it and `cleanBackups` leaves it.
+`keptOriginals(lib)` (every one, plus the recorded files
+in `replaced/`; the rest of `replaced/` only counted) → `backupsView` (/api/backups: per playlist, grouped by
+conversion).
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -164,12 +168,33 @@ the file's history, first in `tag_report.undo`, where `original` marks a line wh
 `addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
-preview), `coverFile`, `setTrash`.
+preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
+`settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
+`keep`). `moving` (`wavToAiff`, `toCopy`, from `inboxMoveIn`) tells rekordbox nothing: the move itself names
+the download and the final file. A different backup already under a file's name is left, the new original then goes to `replaced/`. Only a
+byte-identical one (`sameBytes`) stands for the file, and takes its dates (`takeTimes`).
+
+**conversion records** — `STATE.conversions` (`Conversion {run, at, kind: player|rules|move, device?, from,
+to, root?}` (`root`: the uid of the folder of `from`), keyed by `backupId(path)` = the backup's path under `originals/`): `noteConversion` writes one while a
+run holds `CONV` (else kind `move`, one run per day); `moveConversion`, `renameConversions` (rename) and
+`dropConversions` (`replacedName`, `cleanBackups`) keep them in step. Assigned whole, never mutated. Local
+only (`replaceState` keeps them). `backupItem` says where one kept original goes (its record's `from` when
+that is in the collection, else its key's place, unless the root number in the key belongs to another folder
+than the record's `root` by now) and what Undo does: `can`, `back` (it is already there:
+`sameStamp`), `twin` (another extension has its place), `folder` (not there, or not in the collection any
+more). A conversion's history line names its backup (`undo.backup`, `backupOf`; `moveConversion` takes it
+along): `restoreOriginal` restores that one, and without it goes by the newest record naming the file, else
+by the file's place.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
-`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
-folders, but for `unplaced`; a `tags` history line whose copy went loses its Undo), `libraryOp`
+`restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
+made into paths; `restoreEntry` copies a different file in the way to `replaced/` first; each restore that
+changed something gets a `restore` line in the file's history, undone by `undoRestore`, which first copies a
+file edited since to `replaced/`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
+folders, but for `unplaced`; `forgetBackups`
+then takes the Undo off history lines that need a deleted file (the copy of a `tags` line too), also when the clean up failed half way (one it only can't look
+at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
@@ -183,7 +208,7 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
-`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `tags` (`undoTags`: Write tags in a file in
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `restore` (`undoRestore`), `tags` (`undoTags`: Write tags in a file in
 no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
 way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
@@ -192,7 +217,11 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
 and the files in no playlist with `loose` or when `keys` names the files; `setRbRenameHook` → rekordbox
-`queueRename`). `nameTaken` guards the preview and the rename: a change of letter case alone goes
+`queueRename`). The other rekordbox hooks: `rbFollow` (a conversion that made
+another file, its undo, another computer's move), `setRbChangeHook` (rewritten in place, with the
+`fileStamp` it had before), `setRbBackHook`
+(`undoMove`), `setRbView` (the view's `rb`).
+`nameTaken` guards the preview and the rename: a change of letter case alone goes
 through only when no other file in the folder has the new name, by way of a short temporary name that is
 new each time and not built on the file's (`renameCase`). A file in no playlist reads its names from its file name: when the new name would read
 otherwise, `keepLooseName` stores them as an edit, which Undo takes back (`dropKeptName`).
@@ -214,7 +243,9 @@ playlist (`renameParked`) the original follows only when the file is the one the
 Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`restamp`, once the file was replaced), conversions
 (`convertedStamp`) and renames (`followStamp`), and dropped by `cleanBackups`. When that isn't sure (another
 recording has the name by now, or the backup is from an older DJ HQ) the backup goes under `@@/` in its folder,
-where Restore originals leaves it for recovery by hand.
+where Restore originals leaves it for recovery by hand. The conversions' records
+(`AppState.conversions`) go the same way: they follow the file where the backups do (`moveConversion`,
+`renameConversions`), and one whose backup may be of another recording is dropped.
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

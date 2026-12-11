@@ -690,14 +690,17 @@ after a new copy. **Sync now** takes one at once.
    player can't take stays in its format. A format the player can't read at
    all (FLAC, ALAC or OGG on some players, an MP3 at an odd rate) becomes an
    AIFF or WAV file (as your conversion rules say) with the same names, key
-   and cover; since its name changes, update your rekordbox export afterwards
-   with **Update a rekordbox export…** in Settings > File conversion rules.
-   The confirmation says what happens to the originals, as Settings >
-   Originals after conversion has it: kept as a backup (**Restore originals**,
-   in **More actions**, puts them back whenever you like), moved to the trash,
-   or deleted for good. The report stays on the page until you close it: what
-   was converted, left alone by the rules or failed, and which files got a new
-   extension.
+   and cover. With **Keep rekordbox in step with my files** on (Settings >
+   rekordbox collection), your rekordbox collection follows the new files;
+   without it, update your rekordbox export afterwards with **Update a
+   rekordbox export…** in Settings > File conversion rules.
+   Converting for a player always keeps the originals. **Restore originals**
+   (in **More actions**, and in Settings > Backups) lists them by playlist and
+   by conversion, and undoes one file or a whole conversion. The converted file
+   it replaces goes to the backups. The report stays on the page until you
+   close it: what was converted, left alone by the rules or failed, and which
+   files got a new extension. Its **Undo conversion…** opens that conversion in
+   the list.
 4. **Export XML** writes a rekordbox playlist with every matched file and
    shows you how to import it. In rekordbox: *Preferences > Advanced >
    Database > rekordbox xml*, browse to the file once; a *rekordbox xml* item
@@ -720,6 +723,20 @@ The bar at the top holds the actions that have files to take, each with
 their number, and **More actions** holds every action of the page. The
 **Files needing attention** list under it shows the files that still need
 tags or conversion, each with its artwork, a play button and what it needs.
+
+#### Changes saved into rekordbox
+
+With **Keep rekordbox in step with my files** on (Settings > rekordbox
+collection), a file that DJ HQ moves, renames, converts or restores is updated
+in rekordbox too, and the track keeps its playlists, cue points and grid. With
+rekordbox closed this happens by itself. If rekordbox was open, the changes wait
+and a note on every page says so. **Review and save…** lists them; nothing is
+written until you choose **Save in rekordbox**, and **Don’t save…** drops them.
+
+New tracks are different, because rekordbox’s auto analysis may set its own
+key, beat grid and cue points for them. DJ HQ asks before it adds them, until
+you choose to remember the answer. Settings > rekordbox collection holds that
+choice.
 
 ### Appearance, search and the sidebar
 
@@ -840,10 +857,11 @@ files there that match nothing in your playlists.
 Settings > **File conversion rules** sets one rule per format: WAV → AIFF, AIFF → WAV, FLAC and ALAC
 always to AIFF or WAV or only when the player can't read them (Prepare › Convert), and MP3 / AAC / OGG
 only when the player can't read them. An "always" rule works when a file is moved into the collection
-and with **Apply now…**. **Originals after conversion** keeps the originals in the backups (Undo and
-Restore originals work), moves them to the trash, or deletes them. Choosing **Delete** asks first
-(**Enable permanent deletion**): nothing is deleted then, but from the next conversion on each
-original is deleted for good once its new file is checked, with no Undo. Now and then DJ HQ offers
+and with **Apply now…**. **Originals after conversion by these rules** keeps the originals in the
+backups (Undo and Restore originals work), moves them to the trash, or deletes them. Converting for a
+player always keeps them. Choosing **Delete** asks first (**Enable permanent deletion**): nothing is
+deleted then, but from the next conversion by the rules on each original is deleted for good once its
+new file is checked, with no Undo. Now and then DJ HQ offers
 to clean up backups that have grown past 1 GB.
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
@@ -852,7 +870,8 @@ bit depth: switch on **Convert new WAV files to AIFF** in Settings > AIFF
 instead of WAV for new downloads, or use **Convert WAV files to AIFF…** there
 for the files you have. Each copy is compared with its WAV before the WAV goes
 to the backups. **Restore originals** on the Prepare page undoes it: the WAV
-comes back and the AIFF goes to the backups. rekordbox then sees
+comes back and the AIFF goes to the backups. With **Keep rekordbox in step with
+my files** on, the rekordbox collection follows. Without it, rekordbox sees
 new files without cue points: export your collection in rekordbox with File >
 Export Collection in xml format, choose that file with **Update a rekordbox
 export…**, and import from the new file DJ HQ writes next to it the playlists
@@ -1321,6 +1340,8 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/config/import/apply` | `{plan, folders: [[main, extra \| null, …] per library], confirm_replace?, no_files?: [library index], machine?}` | saves a copy of `djhq.db` in `backups/`, replaces the playlists, the collection folders and settings, answers the view with `import_report`; refuses with `confirm_replace`, `no_files_found`, `folder_*`, `job_active`, `store_blocked` (nothing can be saved right now) |
 | `GET /api/file?path=` | | streams a local audio file for the preview (collection and downloads folders only) |
 | | | file keys (`file`, `name`) are relative to the collection folder, `/`-separated; files of an extra folder carry its name in front |
+| `POST /api/backups` | | the kept originals of every playlist, the active one first: `{libs: [{id, name, active, groups: [{run, at, kind, device, files: [{id, name, from_ext, to_ext, bytes, state}]}], other: {files, bytes}}], bytes}`; `groups` are the conversions, newest first (`earlier`: originals without a record); `state` is `can`, `back`, `twin` or `folder` (not a view) |
+| `POST /api/restore` | `{ids?}` | puts originals back (adds `restore_report`): without `ids` every one of the active playlist, with `ids` (from `/api/backups`) exactly those that can be, of any playlist; a different file in an original's place is copied to `originals/<lib>/replaced/` first |
 | `POST /api/clean-backups` | | deletes the active playlist's backups (adds `clean_report`) |
 | `POST /api/override` | `{id, status: "have" \| "missing" \| "na" \| null}` | status override / not available now |
 | `POST /api/assign` | `{id, file}` (`""` = no file, `null` = automatic) | pin a file to a track |
@@ -1335,7 +1356,7 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/tag` | `{preview?, replace?, keep_file?, seen?, all?}` | write tags (adds `tag_report`; files whose own different name would be replaced are left and listed in `kept` unless `replace`, or `keep_file` makes their names hand edits first; both apply only to the previewed replaces whose `sig` is in `seen`); `preview` writes nothing and answers `{writes, replaces}`; `all` takes every file of the active playlist, tagged or not (preview and `tag_report` add `left`: tagged files whose rewrite would lose something; `tag_report` also `all`, `total` and `changed`: files that changed on disk during the run), one run at a time: meanwhile every `/api/tag`, convert, restore and clean-backups is refused with code `tag_running` |
 | `GET /api/tag/progress` | | `{running, kind, done, total, report, run, started}` of the `all` run, of `/api/art`, `/api/aiff` or `/api/convert` (`kind` `tags`, `art`, `aiff` or `convert`; not queued; `report`: the last run's report; `run`: the id of the attempt that started it, `started`: when; a refused request changes neither) |
 | `POST /api/art` | `{preview?}` | Add cover art: the track's SoundCloud artwork (500x500, then 300x300, then the stored link, each step only on a 404/410) goes into each matched file that is tagged, has an ID3v2.3/2.4 tag DJ HQ writes and no picture; adds `art_report` `{done, errors, error_items, changed, total, left, offline?}` (`offline`: files not tried after three links in a row failed to download); `preview` writes and downloads nothing and answers `{writes, wav, left}` (`left` by reason: `has_pic`, `untagged`, `format`, `no_art`, `extra`; the view's `art` has the same counts). One file-writing run at a time with Write tags in every file: while it runs those calls are refused with `art_running`, and it is refused with `tag_running` during theirs |
-| `POST /api/convert` · `/api/restore` | `{run?}` (convert) | convert / restore originals (adds a report); `run`: the caller's id for this attempt (letters, digits, `.:_-`, at most 64), echoed in `/api/tag/progress` |
+| `POST /api/convert` | `{run?}` | convert for the player (adds `convert_report`; the originals are always kept); `run`: the caller's id for this attempt (letters, digits, `.:_-`, at most 64), echoed in `/api/tag/progress` |
 | `POST /api/aiff` | `{preview?}` | Convert WAV files to AIFF (16, 24 and 32 bit PCM only, same rate and depth; tags, cover and the other tag frames carried; decoded audio compared before the WAV goes to the backups); adds `aiff_report` `{done, total, kept, errors, error_items, changed, backup_dir}`; `preview` answers `{wav, convert, skip: {format, exists}, kept, bytes, free_bytes, backup_dir}` (`kept`: the files that stay WAV, with the reason). `POST /api/restore` undoes a conversion: the WAV back, the AIFF to `originals/<lib>/replaced/`. An every-file run like `/api/art` (`kind` `aiff` in `/api/tag/progress`, refused with `aiff_running` meanwhile). The view's `aiff` is `{on, wav}` |
 | `POST /api/aiff/rekordbox` | `{pick: true}` · `{path}` | writes `<export> AIFF.xml` (`<export> moved.xml` when no WAV became an AIFF) next to a collection exported from rekordbox, with converted or moved tracks pointing at their new files (cue points and grids kept, cue-less duplicates left out, an entry of the new file that has cue points of its own kept and listed in the playlists instead, changed playlists renamed with the same suffix); answers `{file, out, total, remapped, wav_to_aiff, folder_moved, missing, missing_names, dropped, own_cues, cues, no_cues, playlists, loose, suffix}` (`out` null when nothing needed it; `loose`: remapped tracks no playlist lists) |
 | `POST /api/find` | `{file, q?}` | SoundCloud candidates for a local file (not a view) |
@@ -1381,11 +1402,12 @@ them, and in local beta builds, they are ad-hoc signed.
 ### Out of scope
 
 Spotify and Apple Music playlists, and private playlists read through a SoundCloud
-sign-in instead of their share link. A download gate opens in your browser. The
-rekordbox database is only ever added
-to: with **Add moved files to rekordbox** on (Settings > Integrations), tracks DJ HQ
-moves into the collection are added while rekordbox is closed, after a backup of the
-database. Nothing already in rekordbox is changed or removed. Issues and PRs welcome.
+sign-in instead of their share link. A download gate opens in your browser. With
+**Keep rekordbox in step with my files** on (Settings > Integrations), DJ HQ adds the
+tracks it moves into the collection and updates the tracks whose files it renames,
+converts or restores (the file's path, type, size and format). It writes only while
+rekordbox is closed, after a backup of the database. It never removes a track, and
+playlists, cue points and grids stay. Issues and PRs welcome.
 
 ## License
 

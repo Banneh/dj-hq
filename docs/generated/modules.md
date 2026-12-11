@@ -15,7 +15,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/bandcamp.ts` | `find`, `findOne`, `Hit`, `RUN`, `start`, `Wanted` |
 | `src/cloudroots.ts` | `candidates`, `checkSyncFolder`, `cloudOf`, `cloudRef`, `CloudRef`, `CloudRoot`, `dataDirInCloud`, `DetectOptions`, `forgetHungDrives`, `proposeRootPath`, `Provider`, `Rule`, `RULES`, `SyncFolderCheck`, `within` |
 | `src/config.ts` | `apply`, `buildExport`, `exportFileName`, `exportInfo`, `FORMAT`, `FORMAT_VERSION`, `plan`, `probe`, `readConfig`, `relKeyOk` |
-| `src/core.ts` | `activeLib`, `addArt`, `aiffAll`, `allowedDirs`, `alwaysTarget`, `appError`, `AppState`, `backupBytes`, `backupDb`, `BANDCAMP_DAYS`, `BANDCAMP_RULES`, `bandcampFound`, `bandcampNo`, `bandcampReject`, `bandcampWanted`, `bareHttps`, `BatchFile`, `batchInfo`, `buildView`, `BuyLink`, `buyModuleCard`, `canSave`, `claimTagRun`, `cleanBackups`, `cleanCues`, `cleanTitle`, `COLL_VERSION`, `collDirty`, `collDisplay`, `collection`, `Collection`, `collectionFiles`, `collectionOp`, `CollectionRoot`, `collectionView`, `collRoots`, `compact`, `compatReason`, `convertAll`, `ConvertRule`, `convertRules`, `coverFile`, `CUE_COLORS`, `cueColors`, `cuesXmlPath`, `dataDir`, `deleteFiles`, `detectGrid`, `DEV_MODE`, `Device`, `DEVICES`, `directKind`, `DirectKind`, `DO_ALL_FEATURE`, `DoAll`, `doAllStatus`, `driveFileId`, `driveMissing`, `DUP_JOB`, `ensureUids`, `errItem`, `ErrorItem`, `exportCuesXml`, `exportRekordboxXml`, `extractLinks`, `fetchPlaylist`, `FFMPEG`, `FFPROBE`, `fileAvail`, `fileCarries`, `fileLease`, `FileLease`, `findAll`, `findTrack`, `folderTrouble`, `Found`, `freeLinks`, `getPrefs`, `getSettings`, `GridGuess`, `guessGrid`, `HistEntry`, `historyLog`, `historyOf`, `historyPut`, `historySnap`, `historyUndo`, `HistRef`, `hostOf`, `inboxDir`, `inboxFind`, `inboxMove`, `inboxMoveAll`, `inboxMoveOne`, `inboxMovePlan`, `inboxView`, `init`, `isPresave`, `keepFolders`, `keyFormat`, `keyNames`, `keysList`, `knownLink`, `lastScan`, `lastUndo`, `LeaseOptions`, `legacySettings`, `libName`, `Library`, `libraryKey`, `libraryOp`, `likedIdsCached`, `likesSay`, `likesUser`, `linksOf`, `listAudioKeys`, `listAudioKeysAsync`, `listedNames`, `markSeen`, `MatchHow`, `matchInternals`, `matchKeys`, `migrateKeyPrefs`, `migrateToCollection`, `moveDest`, `moveTargets`, `nameParts`, `nameTokens`, `newLibIds`, `nextLibId`, `normScUrl`, `noteDownload`, `originalsPolicy`, `peaks`, `peaksFine`, `Playlist`, `playlistKey`, `PlTrack`, `previewAs`, `RB_PALETTE`, `rbColorIndex`, `rbFollow`, `rbPathKey`, `rbWriteCues`, `rbWritePhrases`, `recordsFollow`, `refresh`, `REFRESH_CHOICES`, `rekordboxXmlPath`, `rememberRemoved`, `RENAME_PATTERNS`, `renameFiles`, `replaceState`, `restoreAll`, `rootOf`, `rootRelKey`, `sameDir`, `saveState`, `SC_CAPTCHA`, `scanBusy`, `scBadgeMatches`, `ScBarFix`, `scBuyLookup`, `ScCan`, `scCanWrite`, `scCaptchaBody`, `scCaptchaError`, `scCardSeen`, `scDownloadUrl`, `scLikesCheck`, `scMe`, `scNow`, `ScNow`, `scPermalink`, `scProfileLinks`, `scRepairBarUrl`, `scSecret`, `scSession`, `ScSession`, `scSetInPlaylist`, `scSetLiked`, `scTokenUse`, `ScTransport`, `ScUser`, `searchText`, `setAddonViews`, `setAssign`, `setDevice`, `setDlDead`, `setEdit`, `setFileKey`, `setFound`, `setInboxHidden`, `setLinkClaim`, `setNoSc`, `setOverride`, `setPnMode`, `setPrefs`, `setRbHook`, `setRbRenameHook`, `setRbTrack`, `setRootGuard`, `setSaveHook`, `setScGraphFetch`, `setScTransport`, `setSettings`, `setSyncHooks`, `setSyncView`, `setTrackCues`, `setTrackGrid`, `setTrash`, `setWatching`, `shutdown`, `Snap`, `STATE`, `stateProblem`, `stemKey`, `SyncHooks`, `TAG_RUN`, `tagAll`, `tagFile`, `tagIdle`, `TagPlan`, `TrackCue`, `trackFreeUrls`, `trackFromApi`, `trackLinks`, `trackOf`, `typedPath`, `UA`, `unprocessedFiles`, `wavToAiff`, `withDefaults`, `writeFileAtomic` |
+| `src/core.ts` | `activeLib`, `addArt`, `aiffAll`, `allowedDirs`, `alwaysTarget`, `appError`, `AppState`, `backupBytes`, `backupDb`, `backupsView`, `BANDCAMP_DAYS`, `BANDCAMP_RULES`, `bandcampFound`, `bandcampNo`, `bandcampReject`, `bandcampWanted`, `bareHttps`, `BatchFile`, `batchInfo`, `buildView`, `BuyLink`, `buyModuleCard`, `canSave`, `claimTagRun`, `cleanBackups`, `cleanCues`, `cleanTitle`, `COLL_VERSION`, `collDirty`, `collDisplay`, `collection`, `Collection`, `collectionFiles`, `collectionOp`, `CollectionRoot`, `collectionView`, `collRoots`, `compact`, `compatReason`, `Conversion`, `convertAll`, `ConvertRule`, `convertRules`, `coverFile`, `CUE_COLORS`, `cueColors`, `cuesXmlPath`, `dataDir`, `deleteFiles`, `detectGrid`, `DEV_MODE`, `Device`, `DEVICES`, `directKind`, `DirectKind`, `DO_ALL_FEATURE`, `DoAll`, `doAllStatus`, `driveFileId`, `driveMissing`, `DUP_JOB`, `ensureUids`, `errItem`, `ErrorItem`, `exportCuesXml`, `exportRekordboxXml`, `extractLinks`, `fetchPlaylist`, `FFMPEG`, `FFPROBE`, `fileAvail`, `fileCarries`, `fileLease`, `FileLease`, `fileStamp`, `findAll`, `findTrack`, `folderTrouble`, `Found`, `freeLinks`, `getPrefs`, `getSettings`, `GridGuess`, `guessGrid`, `HistEntry`, `historyLog`, `historyOf`, `historyPut`, `historySnap`, `historyUndo`, `HistRef`, `hostOf`, `inboxDir`, `inboxFind`, `inboxMove`, `inboxMoveAll`, `inboxMoveOne`, `inboxMovePlan`, `inboxView`, `init`, `isPresave`, `keepFolders`, `keyFormat`, `keyNames`, `keysList`, `knownLink`, `lastScan`, `lastUndo`, `LeaseOptions`, `legacySettings`, `libName`, `Library`, `libraryKey`, `libraryOp`, `likedIdsCached`, `likesSay`, `likesUser`, `linksOf`, `listAudioKeys`, `listAudioKeysAsync`, `listedNames`, `markSeen`, `MatchHow`, `matchInternals`, `matchKeys`, `migrateKeyPrefs`, `migrateToCollection`, `moveDest`, `moveTargets`, `nameParts`, `nameTokens`, `newLibIds`, `nextLibId`, `normScUrl`, `noteDownload`, `originalsPolicy`, `peaks`, `peaksFine`, `Playlist`, `playlistKey`, `PlTrack`, `previewAs`, `RB_PALETTE`, `rbColorIndex`, `rbFollow`, `rbOwnRow`, `rbPathKey`, `rbWriteCues`, `rbWritePhrases`, `recordsFollow`, `refresh`, `REFRESH_CHOICES`, `rekordboxXmlPath`, `rememberRemoved`, `RENAME_PATTERNS`, `renameFiles`, `replaceState`, `restoreAll`, `rootOf`, `rootRelKey`, `sameDir`, `saveState`, `SC_CAPTCHA`, `scanBusy`, `scBadgeMatches`, `ScBarFix`, `scBuyLookup`, `ScCan`, `scCanWrite`, `scCaptchaBody`, `scCaptchaError`, `scCardSeen`, `scDownloadUrl`, `scLikesCheck`, `scMe`, `scNow`, `ScNow`, `scPermalink`, `scProfileLinks`, `scRepairBarUrl`, `scSecret`, `scSession`, `ScSession`, `scSetInPlaylist`, `scSetLiked`, `scTokenUse`, `ScTransport`, `ScUser`, `searchText`, `setAddonViews`, `setAssign`, `setDevice`, `setDlDead`, `setEdit`, `setFileKey`, `setFound`, `setInboxHidden`, `setLinkClaim`, `setNoSc`, `setOverride`, `setPnMode`, `setPrefs`, `setRbBackHook`, `setRbChangeHook`, `setRbHook`, `setRbRenameHook`, `setRbTrack`, `setRbView`, `setRootGuard`, `setSaveHook`, `setScGraphFetch`, `setScTransport`, `setSettings`, `setSyncHooks`, `setSyncView`, `setTrackCues`, `setTrackGrid`, `setTrash`, `setWatching`, `shutdown`, `Snap`, `STATE`, `stateProblem`, `stemKey`, `SyncHooks`, `TAG_RUN`, `tagAll`, `tagFile`, `tagIdle`, `TagPlan`, `TrackCue`, `trackFreeUrls`, `trackFromApi`, `trackLinks`, `trackOf`, `typedPath`, `UA`, `unprocessedFiles`, `wavToAiff`, `withDefaults`, `writeFileAtomic` |
 | `src/cuefix.ts` | `anlzDirs`, `cueFixFile`, `CueFixPlan`, `CueFixResult`, `cueFixRoute`, `CueFixTrack`, `planCueFix`, `readAnlz`, `readGrids` |
 | `src/directdl.ts` | `dispositionName`, `download`, `fileUrl`, `safeName`, `save` |
 | `src/dlstop.ts` | `fetchSignal`, `isStop`, `onStop`, `signal`, `stopAll`, `stopped`, `timedOut`, `until` |
@@ -29,7 +29,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/phrases.ts` | `editPhrases`, `KINDS`, `PhraseEdit`, `PhraseEntry`, `PhraseInfo`, `readPhrases`, `shaOf` |
 | `src/pipeline.ts` | `accessibility`, `checkSettingsPatch`, `controlJob`, `detect`, `init`, `Item`, `ItemState`, `ItemStep`, `Job`, `Msg`, `start`, `status`, `StepId`, `StepRec`, `TEXT` |
 | `src/rbxml.ts` | `checkXmlFile`, `El`, `escapeAttr`, `locationKey`, `mergeIntoFile`, `MergeResult`, `mergeXml`, `OWNED_PLAYLIST`, `parse`, `parseKey`, `RbTrackIn`, `readXmlText`, `rewriteXmlFile`, `today`, `unescapeXml`, `verifyMerge`, `XmlWrite` |
-| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `queueAdd`, `queueRename`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
+| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `applyKey`, `Confirm`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `PlanItem`, `queueAdd`, `queueBack`, `queueChanged`, `queueRename`, `RefreshResult`, `refreshRows`, `Rename`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `SweepResult`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
 | `src/shortcuts.ts` | `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `migrateKeys`, `neutralCombo`, `primaryMod` |
@@ -48,7 +48,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (27 files)
+## web/ scripts (29 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -59,9 +59,11 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/i18n.js` | yes |  |
 | `web/news.js` | yes |  |
 | `web/player.js` | yes |  |
+| `web/rbsave.js` | yes |  |
 | `web/shortcuts.js` | yes |  |
 | `web/sync.js` | yes |  |
 | `web/tour.js` | yes |  |
+| `web/pages/backups.js` | yes |  |
 | `web/pages/checkfile.js` | yes |  |
 | `web/pages/config.js` | yes |  |
 | `web/pages/cues.js` | yes |  |
@@ -80,11 +82,12 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (26)
+## web/lang/ string areas (28)
 
 | Area | en | pl |
 | --- | --- | --- |
 | `app` | yes | yes |
+| `backups` | yes | yes |
 | `collection` | yes | yes |
 | `common` | yes | yes |
 | `config` | yes | yes |
@@ -102,6 +105,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `player` | yes | yes |
 | `playlist` | yes | yes |
 | `prepare` | yes | yes |
+| `rekordbox` | yes | yes |
 | `settings` | yes | yes |
 | `setup` | yes | yes |
 | `shortcuts` | yes | yes |

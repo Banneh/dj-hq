@@ -22,12 +22,15 @@ What is synced between computers: [sync/core.md](sync/core.md).
 `libraries[]` (one SoundCloud playlist each, with `playlist` snapshot), `collection.roots[]`, per-track
 maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
 `sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`),
-`dl_origin`, `history`, `settings`, `cues`, `grids`, caches `dur_cache`/`zip_cache`. Every change →
+`dl_origin`, `history`, `settings`, `cues`, `grids`, `conversions` (which run made each kept original,
+and from which folder; never synced), caches `dur_cache`/`zip_cache`. Every change →
 `saveState()` → `store.save(STATE)` (diff, one transaction) → save hook → `sync.markDirty`.
 UI prefs (theme, lang, `keys`, `newsSeen` …) are `getPrefs/setPrefs` (`POST /api/prefs`, not queued).
 
 **rekordbox master.db**: SQLCipher, opened with `better-sqlite3-multiple-ciphers` (lazy `loadDriver`),
-path `masterDbPath()` (`DJHQ_RB_DB` override, unpackaged only). Writes only while rekordbox is closed,
+path `masterDbPath()` (`DJHQ_RB_DB` override, unpackaged only). What waits to be written is in
+`settings.rekordbox` (`pending`, `renames`, `changed`, `before`, `others`, `held`, `analysis`; this computer only),
+and the marks of files that replaced one with a rekordbox row (`replaced`: that row's path, where the new file is now, how many replacements). Writes only while rekordbox is closed,
 after a backup. Tests must use a copy.
 
 **Synced vs local** (sync on): shared docs `shared/settings` (`SHARED_SETTINGS`, `SHARED_PREFS` in

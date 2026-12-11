@@ -306,13 +306,14 @@ I18N.add('pl', 'settings', {
     fmt: { wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', alac: 'ALAC (Apple Lossless)', other: 'MP3, AAC, OGG' },
     opt: { keep: 'Zostaw bez zmian', alwaysAiff: 'Zawsze na AIFF', alwaysWav: 'Zawsze na WAV', autoAiff: 'Na AIFF, gdy odtwarzacz go nie czyta', autoWav: 'Na WAV, gdy odtwarzacz go nie czyta' },
     saved: 'Reguła zapisana',
-    originals: 'Oryginały po konwersji',
+    originals: 'Oryginały po konwersji według tych reguł',
+    origHint: 'Konwersja dla odtwarzacza zawsze zachowuje oryginały.',
     orig: { keep: 'Zachowaj w kopiach zapasowych (działa Cofnij)', trash: 'Przenieś do Kosza', delete: 'Usuń' },
     origSaved: { keep: 'Oryginały zostaną w kopiach zapasowych', trash: 'Oryginały trafią do Kosza', delete: 'Włączono usuwanie oryginałów po konwersji.' },
     delAsk: {
       // the confirmation sets a rule for later conversions: nothing is deleted when it is chosen
       title: 'Trwale usuwać oryginały po konwersji?',
-      when: 'Przy kolejnych konwersjach DJ HQ usunie oryginał po sprawdzeniu nowego pliku.',
+      when: 'Gdy plik skonwertują te reguły, DJ HQ usunie oryginał po sprawdzeniu nowego pliku.',
       noUndo: 'Nie będzie można go przywrócić w DJ HQ ani cofnąć usunięcia.',
       ok: 'Włącz trwałe usuwanie',
     },

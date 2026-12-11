@@ -53,6 +53,7 @@ const TABLE = {
   "POST /api/aiff/rekordbox": F(DIALOG + "; " + RB),
   "POST /api/art": P("writes artwork into sandbox files"),
   "POST /api/assign": P(SANDBOX),
+  "POST /api/backups": P(SANDBOX),
   "POST /api/bandcamp/find": F(NET),
   "POST /api/bandcamp/reject": P(SANDBOX),
   "POST /api/bandcamp/start": F(NET),

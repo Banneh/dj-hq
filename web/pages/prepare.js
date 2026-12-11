@@ -112,6 +112,7 @@ function ppConvOutHtml() {
   if (o.error) { s.parts.unshift(esc(t('prepare.rep.failed')) + ' ' + esc(errText(o.error))); s.kind = 'red'; s.ico = 'alert'; }
   const last = !r && o.last && o.last.report ? o.last : null;
   const acts = [
+    r && r.run && r.done ? `<button class="btn btn-sm" onclick="openBackups(PP_CONV_OUT.report.run)">${icon('history')}${esc(t('backups.undoRun'))}</button>` : '',
     s.ext ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',
     s.items.length ? `<button class="btn btn-sm btn-ghost" aria-expanded="${!!o.open}" aria-controls="pp-rep-list" onclick="ppConvDetails()">${esc(t(o.open ? 'prepare.rep.hide' : 'prepare.rep.details'))}</button>` : '',
     last ? `<button class="btn btn-sm btn-ghost" id="pp-rep-lastb" aria-expanded="${!!o.lastOpen}" aria-controls="pp-rep-last" onclick="ppConvLast()">${esc(t(o.lastOpen ? 'prepare.rep.lastHide' : 'prepare.rep.lastShow'))}</button>` : '',
@@ -268,6 +269,7 @@ function ppDevicePop(anchor) {
 /** More actions: what is not a step, those with nothing to do left out */
 function ppMore(anchor) {
   const files = DATA.local_count || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
+  const kept = b || DATA.backup_bytes;
   const free = !PP_ALL && !PP_ALL_ASKING && !PP_CONV;
   const cm = (DATA.tracks || []).filter(r => r.check_match).length;   // Check file, one at a time (pages/checkfile.js)
   const items = [
@@ -278,7 +280,7 @@ function ppMore(anchor) {
     '-',
     ...((DATA.have || (DATA.loose || []).length) && free ? [{ label: t('prepare.rename.pattern'), icon: 'pencil', onclick: () => openRename(null, { loose: true }) }] : []),
     // the backups can be restored whether anything is left to convert or not
-    ...(b && free ? [{ label: t('prepare.compat.restore') + ` (${I18N.num(b)})`, icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: ppRestore }] : []),
+    ...(kept && free ? [{ label: t('prepare.compat.restore') + (b ? ` (${I18N.num(b)})` : ''), icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: () => openBackups() }] : []),
     { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
     '-',
     { label: t('prepare.cues.button'), icon: 'sliders', hint: t('prepare.cues.tip'), onclick: ppCueFix },
@@ -377,22 +379,21 @@ function ppAllResume() {
 }
 
 /* ---------- Convert files: one confirmation that names what happens to the originals, then the run and its report ---------- */
-/** the confirmation: the files, what becomes of the originals (Settings › Originals after conversion, as the server applies it), rekordbox */
+/** the confirmation: the files, the originals (always kept for a player), rekordbox */
 function ppConvertAsk(n) {
-  const pol = (DATA.settings && DATA.settings.originals) || 'keep', del = pol === 'delete', dev = ppDevice().label;
+  const dev = ppDevice().label;
   const bdir = DATA.backup_dir || '';
-  const orig = pol === 'trash' ? `<p>${esc(t('prepare.conv.trash'))}</p>`
-    : del ? `<p class="pp-conv-del">${icon('alert')}<span>${esc(t('prepare.conv.delete'))}</span></p>`
-    : `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
+  const orig = `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
+  const rb = t(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'prepare.conv.rb');
   return dialog({
     wide: true,
     title: `${esc(t('prepare.conv.title'))} <span class="pp-conv-n">· ${esc(t('prepare.conv.count', { n: I18N.num(n) }))}</span>`,
     sub: dev ? esc(dev) : '',
     body: `<section class="pp-conv-sec" aria-labelledby="pp-conv-h1"><h4 id="pp-conv-h1">${esc(t('prepare.conv.filesH'))}</h4><p>${esc(t('prepare.conv.files'))}</p></section>
       <section class="pp-conv-sec" aria-labelledby="pp-conv-h2"><h4 id="pp-conv-h2">${esc(t('prepare.conv.origH'))}</h4>${orig}</section>
-      <section class="pp-conv-sec" aria-labelledby="pp-conv-h3"><h4 id="pp-conv-h3">${esc(t('prepare.conv.rbH'))}</h4><p>${esc(t('prepare.conv.rb'))}</p></section>`,
+      <section class="pp-conv-sec" aria-labelledby="pp-conv-h3"><h4 id="pp-conv-h3">${esc(t('prepare.conv.rbH'))}</h4><p>${esc(rb)}</p></section>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
-           <button class="btn ${del ? 'btn-danger' : 'btn-primary'}" data-a="ok">${icon(del ? 'trash' : 'sliders')}${esc(t(del ? 'prepare.conv.okDelete' : 'prepare.conv.ok'))}</button>`,
+           <button class="btn btn-primary" data-a="ok">${icon('sliders')}${esc(t('prepare.conv.ok'))}</button>`,
     open(dlg, done) {
       dlg.classList.add('pp-conv');
       dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
@@ -457,24 +458,6 @@ async function ppConvert() {
   const rep = $('#pp-conv-out');
   if (!err && !DATA.incompatible) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
 }
-async function ppRestore() {
-  const b = DATA.backups || 0;
-  const ok = await uiConfirm({
-    title: tn('prepare.restoreAsk.title', b),
-    body: `<p>${th('prepare.restoreAsk.p1')}</p>
-           <p>${th('prepare.restoreAsk.p2')}</p>`,
-    ok: t('prepare.restoreAsk.ok'), icon: 'history',
-  });
-  if (!ok) return;
-  ppBusy('#pp-more', t('prepare.restoring'));
-  try {
-    DATA = await qTask(t('app.queue.restore'), () => api('/api/restore', {}));
-    const [msg, err] = fileReport(DATA.restore_report, 'prepare.restoreFailed', 'prepare.restoreDone');
-    toast(msg, err);
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
-  render();
-}
-
 /* ---------- rekordbox XML export (also called from the sidebar menu) ---------- */
 async function exportXml() {
   const b = $('#pp-export'), old = b ? b.innerHTML : '';

@@ -1,0 +1,18 @@
+/* Restore originals (pages/backups.js): playlists, their conversions, one row a file */
+
+.bk-load { margin: var(--sp-3) 0; }
+.bk-lib { margin-top: var(--sp-4); }
+.bk-lib > h4 { margin: 0; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 700; overflow-wrap: anywhere; }
+.bk-group { margin-top: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.bk-group > summary { cursor: pointer; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
+.bk-gt { font-weight: 600; color: var(--text); }
+.bk-meta { margin-left: var(--sp-2); color: var(--text-2); font-size: var(--fs-meta); }
+.bk-all { padding: 0 var(--sp-3) var(--sp-2); }
+.bk-files { list-style: none; margin: 0; padding: 0; }
+.bk-file { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); }
+.bk-file > div { flex: 1; min-width: 0; }
+.bk-name { font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
+.bk-fmt { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.bk-file > .btn { flex: none; }
+.bk-state { flex: 0 1 auto; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); text-align: right; }
+.bk-other { margin-top: var(--sp-2); }
