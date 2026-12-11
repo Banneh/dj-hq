@@ -1,11 +1,12 @@
 /** Suggested cues for one track (Track analysis): a 4-bar loop at the end of the intro, the first place
- *  where bass and drums play together, and a 32-bar loop near the end; also the phrase starts the sound
+ *  where everything plays (bass, drums, mids and highs) after it, and a 32-bar loop near the end; also the phrase starts the sound
  *  contradicts. Pure: from the waveform's three bands, the time of every beat, how much drums and bass
  *  each beat has (`beatLevels`) and, where rekordbox has them, its phrases. Places are indexes into
  *  `beats`; a bar is 4 of them. */
 
-/** one suggestion in whole ms; `out` is the end of a loop, null for a point */
-export interface Suggestion { id: "intro" | "in" | "out"; ms: number; out: number | null }
+/** one suggestion in whole ms; `out` is the end of a loop, null for a point. `alt` (the `in` cue only): the
+ *  earlier place where everything plays, before the intro loop's end, when `ms` is the first one after it */
+export interface Suggestion { id: "intro" | "in" | "out"; ms: number; out: number | null; alt?: number }
 /** a phrase of the track: where it starts and whether it is an Intro */
 export interface SuggestPhrase { ms: number; intro: boolean }
 /** what a search reads of a track */
@@ -49,6 +50,11 @@ const REF_PCT = 0.8;
 const SILENT = 1e-9;
 /** a bar under this part of the loud level is quiet (about -14 dB) */
 const QUIET = 0.04;
+/** the intro loop's second try, when the quiet bars before it leave less than 4 bars: a soft, ambient intro counts
+ *  (down to about -34 dB), digital silence does not */
+const QUIET_SOFT = QUIET / 100;
+/** the second cue: over its 8 bars the mids and the highs each have at least this part of their loud level */
+const FULL_BAND = 0.3;
 /** a band whose loud level is under this does not count when two bars are compared */
 const BAND_MIN = 1e-6;
 /** a bar with at least this much of the loud level has drums (has bass) */
@@ -178,7 +184,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
   const { durMs, beats: T, first, by } = input, N = T.length;
   const wave = reader(input);
   if (!wave || wave.refT < SILENT) return [];
-  const { bar, refT } = wave;
+  const { bar, refT, ref } = wave;
   const quiet = (i: number) => sum(bar(i)) < QUIET * refT;
   const drums = (i: number) => barMean(input.drums, i), bass = (i: number) => barMean(input.bass, i);
 
@@ -208,18 +214,29 @@ export function suggest(input: SuggestInput): Suggestion[] {
 
   // the entry: the first phrase from which bass and drums play together
   const both = (i: number) => drums(i) >= HAS && bass(i) >= HAS;
-  const entry = starts.find((s) => s + ENTRY <= N && both(s) && both(s + BAR)
-    && Array.from({ length: ENTRY / BAR }, (_, k) => s + k * BAR).filter(both).length >= ENTRY_BARS) ?? -1;
+  const plain = (s: number) => s + ENTRY <= N && both(s) && both(s + BAR)
+    && Array.from({ length: ENTRY / BAR }, (_, k) => s + k * BAR).filter(both).length >= ENTRY_BARS;
+  const entry = starts.find(plain) ?? -1;
+  // the second cue: where everything plays, the mids and the highs too (a band the track hardly has is ignored)
+  const fuller = (s: number) => plain(s) && [1, 2].every((b) => {
+    if (ref[b] < BAND_MIN) return true;
+    let m = 0;
+    for (let k = 0; k < ENTRY / BAR; k++) m += bar(s + k * BAR)[b];
+    return m / (ENTRY / BAR) >= FULL_BAND * ref[b];
+  });
 
   const out: Suggestion[] = [];
   const add = (id: Suggestion["id"], s: number, len: number | null) =>
     out.push({ id, ms: Math.round(T[s]), out: len == null ? null : Math.round(T[s + len]) });
 
-  // the intro loop: the last 4 bars before the intro's end, earlier only when the low band is gone in them
-  const E = introEnd >= 0 ? introEnd : entry;
-  if (E >= INTRO_LOOP) {
+  // the intro loop: the last 4 bars before the intro's end, earlier only when the low band is gone in them. The
+  // end is where rekordbox's Intro phrase ends, else (or when that gives no loop) the entry. Quiet bars at the start
+  // are left out; when that leaves less than 4 bars, again with a much lower limit, so a soft ambient intro counts
+  const loopBefore = (E: number, limit: number): number => {
+    if (E < INTRO_LOOP) return -1;
     let a = E % BAR;
-    while (a < E && quiet(a)) a += BAR;
+    while (a < E && sum(bar(a)) < limit * refT) a += BAR;
+    if (E - a < INTRO_LOOP) return -1;
     const lows: number[] = [];
     for (let i = a; i < E; i += BAR) lows.push(bar(i)[0]);
     const med = median(lows);
@@ -227,10 +244,32 @@ export function suggest(input: SuggestInput): Suggestion[] {
     let s = E - INTRO_LOOP;
     // never back onto the first 4 bars
     for (let step = 0; step < MAX_STEPS && s - INTRO_LOOP > a && ending(s); step++) s -= INTRO_LOOP;
-    if (s >= a) add("intro", s, INTRO_LOOP);
+    return s >= a ? s : -1;
+  };
+  let loop = -1;
+  for (const E of [...new Set([introEnd, entry].filter((e) => e >= 0))]) {
+    for (const limit of [QUIET, QUIET_SOFT]) { loop = loopBefore(E, limit); if (loop >= 0) break; }
+    if (loop >= 0) break;
   }
+  if (loop >= 0) add("intro", loop, INTRO_LOOP);
 
-  if (entry >= 0) add("in", entry, null);
+  // the second cue: the first place where everything plays, after the intro loop. One before the loop's end (the
+  // first of them) is the alternative; with none after it, the earlier one is the cue
+  const fullAt = starts.filter(fuller), plainAt = starts.filter(plain);
+  const second = fullAt.length ? fullAt : plainAt;
+  if (second.length) {
+    const first = second[0];
+    if (loop < 0) add("in", first, null);
+    else {
+      const to = loop + INTRO_LOOP;
+      const after = second.find((c) => c >= to) ?? (second === fullAt ? plainAt.find((c) => c >= to) : undefined);
+      if (after === undefined) add("in", first, null);
+      else {
+        add("in", after, null);
+        if (first < to) out[out.length - 1].alt = Math.round(T[first]);
+      }
+    }
+  }
 
   // the end loop: from a phrase start (or 8 bars into a phrase) to one, before any fade or loss of drums or bass
   const places = new Set<number>();

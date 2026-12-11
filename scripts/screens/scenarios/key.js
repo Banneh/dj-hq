@@ -545,18 +545,65 @@ module.exports = {
 
     // ---- suggested cues (KEY-10) ----
     { ...base, id: "KEY-10a", kind: "page", layers: FILES, covers: ["page:keys"],
-      // three places suggested, each with where it would go; nothing is set yet
-      routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
-      assert: both(onPage("keys"), onCue, L.holds("document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 4"), L.hasKey(".ksug", "keys.sug.title")) },
+      // the usual case: no pad has a cue, so the three places go on A, B and C; the second cue has an earlier place too
+      // (After A is shown, Before A is the other); nothing is set yet
+      routes: L.routes({ track: { free: 4 }, suggest: { alt: true } }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.holds(`document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 0
+          && ksugPlan().every(r => r.slot === KSUG_PAD[r.s.id] && !r.taken) && !document.querySelector('.ksug [data-sa="add"]:disabled')
+          && document.querySelector('.ksug-alt [data-sa="after"]').getAttribute('aria-pressed') === 'true'
+          && document.querySelector('.ksug-alt [data-sa="before"]').getAttribute('aria-pressed') === 'false'`), L.hasKey(".ksug", "keys.sug.title")) },
+    { ...base, id: "KEY-10d", kind: "page", layers: FILES, covers: ["page:keys"],
+      // the pads A to D hold cues of rekordbox's: the suggestions never use another pad and never overwrite one. The
+      // intro loop and the second cue can't be added (Pad A is taken, Pad B is taken); the end loop adds its memory loop only
+      routes: L.routes({ suggest: { alt: true } }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.holds(`(() => {
+          const say = s => String(s).replace(/[\u2060-\u2064]/g, ''), rows = [...document.querySelectorAll('.ksug-row')], off = id => !!document.querySelector('.ksug [data-sa="add"][data-sid="' + id + '"]').disabled;
+          return rows.length === 3 && document.querySelectorAll('.kc-pad.set').length === 4 && ksugPlan().every(r => r.taken && r.slot == null)
+            && off('intro') && off('in') && !off('out')
+            && say(rows[0].textContent).includes(say(t('keys.sug.to.taken', { l: 'A' }))) && say(rows[1].textContent).includes(say(t('keys.sug.to.taken', { l: 'B' })))
+            && say(rows[2].textContent).includes(say(t('keys.sug.to.takenMem', { l: 'C' })));
+        })()`, "the rows do not say that pads A, B and C are taken")) },
+    { ...base, id: "KEY-10e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the search found a place for the second cue only: a faint line says why the others are missing, where their rows
+      // would be (not a row: the card counts one row)
+      routes: L.routes({ track: { free: 4 }, suggest: { omit: ["intro", "out"] } }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.holds(`(() => {
+          const say = s => String(s).replace(/[\u2060-\u2064]/g, ''), miss = [...document.querySelectorAll('.ksug .ksug-miss')].map(e => say(e.textContent));
+          return document.querySelectorAll('.ksug-row').length === 1 && miss.length === 2 && !document.querySelector('.ksug-miss.ksug-row')
+            && miss[0] === say(t('keys.sug.miss.intro', { l: 'A' })) && miss[1] === say(t('keys.sug.miss.out', { l: 'C' }));
+        })()`, "the card does not say which places are missing")) },
+    { ...base, id: "KEY-10f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the second cue's earlier place chosen with the keyboard's focus kept on the switch; moving then moves that place only
+      routes: L.routes({ track: { free: 4 }, suggest: { alt: true } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await suggest(win);
+        const seen = {};
+        SUGGEST_SEEN.set(win, seen);
+        seen.at = await win.js(`const s = SUG.cur.list.find(x => x.id === 'in'); return [s.ms, s.alt];`);
+        await win.js(`document.querySelector('.ksug [data-sa="before"]').focus(); ${click('.ksug [data-sa="before"]')}`);
+        seen.focus = await win.js(`const e = document.activeElement; return [e.dataset.sa, e.dataset.sid].join(' ');`);
+        seen.now = await win.js(`const s = SUG.cur.list.find(x => x.id === 'in'); return [s.ms, s.alt, !!s.early];`);
+        await win.js(`document.activeElement.blur(); document.querySelector('.ksug').scrollIntoView({ block: 'center' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.holds(`document.querySelector('.ksug-alt [data-sa="before"]').getAttribute('aria-pressed') === 'true'
+          && document.querySelector('.ksug-alt [data-sa="after"]').getAttribute('aria-pressed') === 'false' && document.querySelectorAll('.ksug-row').length === 3`),
+        async (win) => {
+          const { at, focus, now } = SUGGEST_SEEN.get(win);
+          if (focus !== "before in") return `the focus is on "${focus}", not on the Before button`;
+          return (now[0] === at[1] && now[1] === at[0] && now[2]) || `the places did not trade: ${JSON.stringify(at)} became ${JSON.stringify(now)}`;
+        }) },
     { ...base, id: "KEY-10b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // no grid in the file: the card says so
       routes: L.routes({ extra: { "POST /api/track/suggest": () => ({ status: 500, json: { error: "suggest_no_grid" } }) } }),
       enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
       assert: both(onPage("keys"), onCue, L.hasKey(".ksug .ksug-state", "err.suggest_no_grid"), L.holds("!document.querySelector('.ksug-row')")) },
     { ...base, id: "KEY-10c", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      // Add all: pads E to G and one memory loop more, the track's own auto loop stays the only one. Then a cue's loop
-      // waits ahead of the play head: a pad and + Memory cue still set a point there, a beat jump leaves the loop alone
-      routes: L.routes({ extra: L.WRITES }),
+      // Add all: pads A to C and one memory loop more (pad D is rekordbox's), the track's own auto loop stays the only one.
+      // Then a cue's loop waits ahead of the play head: a pad and + Memory cue still set a point there, a beat jump leaves
+      // the loop alone
+      routes: L.routes({ track: { free: 3 }, extra: L.WRITES }),
       async enter(win) {
         await L.open(win, { tab: "cue", part: "cue", file: "same" });
         await suggest(win);
@@ -614,7 +661,7 @@ module.exports = {
         const off = Object.keys(want).filter((k) => focus[k] !== want[k]);
         if (off.length) return `the focus: ${off.map((k) => `after ${k} on "${focus[k]}", not "${want[k]}"`).join(", ")}`;
         if (!(Math.abs(l.at - l.want) < 50 && Math.abs(l.loop - l.want) < 50 && l.rows === 3)) return `Listen on an unloaded file: ${JSON.stringify(l)}`;
-        if (after.pads.join() !== "0,1,2,3,4,5,6" || after.loops !== before.loops + 1) return `Add all: pads ${after.pads.join()}, ${after.loops} memory loops (before ${before.loops})`;
+        if (after.pads.join() !== "0,1,2,3" || before.pads.join() !== "3" || after.loops !== before.loops + 1) return `Add all: pads ${after.pads.join()}, ${after.loops} memory loops (before ${before.loops})`;
         if (after.auto.length !== 1 || after.auto[0] !== before.auto[0]) return `auto loops at ${after.auto.join()}, not the track's own at ${before.auto.join()}`;
         return (!!w.pad && w.pad[0] === w.here && w.pad[1] == null && !!w.mem && w.mem[1] == null && w.moved === 0)
           || `with a loop waiting ahead, at ${w.here}: pad ${JSON.stringify(w.pad)}, memory cue ${JSON.stringify(w.mem)}, the loop moved by ${w.moved} s`;
@@ -622,8 +669,9 @@ module.exports = {
     // ---- suggestions over set cues, phrase corrections, the loop player (KEY-11) ----
     { ...base, id: "KEY-11a", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // the intro loop lies over rekordbox's memory loop and the second cue on hot cue C; the intro loop was moved on,
-      // so it is the one that stands out
-      routes: L.routes({ extra: { "POST /api/track/suggest": (req) => ({ json: overlapping(req.body && req.body.path) }) } }),
+      // so it is the one that stands out. Pads A and B are free (the intro loop and the second cue go there), C and D are
+      // rekordbox's: the end loop can only add its memory loop
+      routes: L.routes({ track: { free: 2 }, extra: { "POST /api/track/suggest": (req) => ({ json: overlapping(req.body && req.body.path) }) } }),
       async enter(win) {
         await L.open(win, { tab: "cue", part: "cue", file: "same", at: 0.45, zoom: 48 });
         await suggest(win);
@@ -632,7 +680,8 @@ module.exports = {
         await win.js(`if (innerHeight < 700) document.getElementById('page-body').scrollTop = 0; return true;`);
         await L.freeze(win);
       },
-      assert: both(onPage("keys"), onCue, L.holds("document.querySelectorAll('.ksug-row').length === 3 && SUG.cur.sel === 'intro'")) },
+      assert: both(onPage("keys"), onCue, L.holds(`document.querySelectorAll('.ksug-row').length === 3 && SUG.cur.sel === 'intro'
+          && ksugPlan().map(r => [r.s.id, r.slot, r.taken]).join() === 'intro,0,false,in,1,false,out,,true'`)) },
     { ...base, id: "KEY-11b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // two corrections offered: one taken (an edit, nothing sent), the other one left. Turning that one down leaves the
       // edit as it is; it is put back for the picture

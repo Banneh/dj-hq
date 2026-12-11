@@ -73,9 +73,16 @@ beat of the grid in use (grid priority as above), the drums and bass of each bea
 rekordbox's grid, also under a hand grid, with their end `end_beat`).
 `beatLevels` reads drums and bass from the cached 8 kHz audio (`rawOf`): the bass is the low band between the kicks, the
 drums the low band's punch at the beat or its click high up; 1 = the track's loud level, a bar has it from 0.35.
-`suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run, else the entry),
-earlier only when the low band is gone in at least 3 of them, never onto the first 4 bars; fill-ins don't move it. `in`
-is the first phrase start from which bass and drums play together. `out` is the latest 32-bar loop from and to a phrase
+`suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run), else, when that
+gives no loop (the phrase ends before 16 beats, or leaves no room), before the entry (the first phrase start from which
+bass and drums play together); earlier only when the low band is gone in at least 3 of them, never onto the first 4
+bars; fill-ins don't move it. Bars that are quiet (under `QUIET` of the loud level) are left out of the start; when that
+leaves less than 4 bars, again with `QUIET_SOFT` (about -34 dB), so a soft ambient intro counts and digital silence does
+not. `in` is the first phrase start after the intro loop's end from which everything plays: the entry's rule (bass and
+drums in 6 of 8 bars) and, over those 8 bars, the mids and the highs at `FULL_BAND` (0.3) of their loud level each
+(`fuller`); with no such start in the track, the entry's rule alone. A candidate before the loop's end (the first one)
+goes on the suggestion as `alt` (ms) when one after it is the cue; with only earlier ones, the earlier one is the cue and
+there is no `alt`; with no intro loop, the first candidate and no `alt`. `out` is the latest 32-bar loop from and to a phrase
 start (or a multiple of 8 bars into a phrase) that stays loud and keeps its drums and bass to its end, so it stops
 before a fade-out or a stripped tail; none passing, no `out`. Without phrases, phrase starts are every 8 bars from where
 the sound changes most.
@@ -90,8 +97,13 @@ The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.
 has: a line at a point and at both ends of a loop, hatching inside a loop, a named bar or flag above the beat tags of the
 close-up and a bar or flag above the track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker
 lines, a light fill and a filled name. Earlier and Later (`ksugMove`) move by the beat jump's length (`KC.jump`) and
-their tooltips say how far. `ksugPlan` says what each row would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
-the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
+their tooltips say how far. `ksugPlan` says what each row would add: the pads are fixed (`KSUG_PAD`: intro A, in B, out C),
+a pad another cue has is never used or overwritten (the row says `taken`, Add stays off; the end loop still adds its
+memory loop, auto only while the track has no auto loop, below `KC_MEM_MAX`); a row whose cues are set is left out. A place
+the search returned none for (`SUG.cur.got`) is a faint `.ksug-miss` line where its row would be (not a `.ksug-row`); none
+at all keeps the plain "no good places" text. The second cue's `alt` makes an After / Before switch in its row
+(`ksugAlt`, `data-sa` after / before, `aria-pressed`): the shown and the other place trade (`s.ms`, `s.alt`, `s.early`),
+the focus stays on the pressed button, moving moves the shown one only. Add and Add all end in one `kcChanged`, so the added
 cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
 starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
 (`loadedmetadata`), unless another file was loaded or the row is gone by then. When Add, Skip or Close take the focused

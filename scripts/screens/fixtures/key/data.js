@@ -129,22 +129,27 @@ function phrases(sec) {
   return { mood: 1, end_beat: Math.max(list[list.length - 1].beat + 4, total + 1), list, editable: true, sha: "0".repeat(8) };
 }
 
+/** the cues without the hot cues of the first `n` pads (the suggestions go on pads A to C: a state that adds them needs those free) */
+const free = (list, n = 0) => list.filter((c) => !(c.kind === "hot" && c.slot < n));
+
 /** the answer of POST /api/track: what DJ HQ keeps (a draft of cues, a grid by hand) and what rekordbox has */
 function track(p, o = {}) {
   const sec = lengthOf(p);
   const rb = o.rb === "none" ? { in_rb: false, cues: [], grid: null }
     : o.rb === "error" ? { in_rb: false, cues: [], grid: null, error: o.error || "rb_db_missing" }
-    : { in_rb: true, cues: cues(sec), grid: beats(sec), phrases: o.phrases === false ? null : phrases(sec) };
+    : { in_rb: true, cues: free(cues(sec), o.free), grid: beats(sec), phrases: o.phrases === false ? null : phrases(sec) };
   return { path: p, cues: o.draft ? o.draft(rb.cues || []) : null, grid: o.hand || null, rb };
 }
 
 /** the answer of POST /api/track/suggest: a loop of 4 bars, a point and a loop of 32 bars (shorter in a short file),
- *  on whole beats inside the track and clear of the cues rekordbox has */
-function suggestions(p) {
+ *  on whole beats inside the track and clear of the cues rekordbox has. o: { alt: the point has an earlier place too,
+ *  omit: ids the search found none for } */
+function suggestions(p, o = {}) {
   const total = Math.max(8, Math.floor((lengthOf(p) * 1000 - OFFSET_MS) / BEAT_MS));
   const at = (b) => Math.round(OFFSET_MS + Math.min(total, b) * BEAT_MS);
   const [a, b, c] = [0.16, 0.26, 0.74].map((f) => Math.round(f * total));
-  return { suggestions: [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null }, { id: "out", ms: at(c), out: at(c + 128) }], fixes: [] };
+  const list = [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null, ...(o.alt ? { alt: at(Math.max(0, a - 24)) } : {}) }, { id: "out", ms: at(c), out: at(c + 128) }];
+  return { suggestions: list.filter((s) => !(o.omit || []).includes(s.id)), fixes: [] };
 }
 
 /** the answer of POST /api/rekordbox (op status) of a computer that has rekordbox: a copy of its database every 15 minutes */

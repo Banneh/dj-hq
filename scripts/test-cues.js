@@ -25,10 +25,13 @@ function test(name, fn) {
 const BEAT = 60000 / 128, BAR = 4 * BEAT, FIRST = 130, COLS = 2400;
 /** the three bytes (low, mid, high) of a column in each kind of section */
 const SOUND = { FULL: [230, 180, 120], KICK: [220, 40, 110], HATS: [0, 0, 110], BREAK: [20, 170, 60], QUIET: [6, 10, 4],
-  BASS: [200, 120, 20], PAD: [230, 180, 120] };
+  BASS: [200, 120, 20], PAD: [230, 180, 120],
+  // a soft ambient intro (about -27 dB, under the 4 % a bar needs to count), digital silence, and bass and drums with
+  // hardly any mids or highs above them (one band's power at 0.2 % of its loud level)
+  AMBIENT: [48, 40, 20], SILENT: [0, 0, 0], THIN: [220, 40, 20] };
 /** the drums and bass of a beat in each kind of section, 1 = the track's loud level */
 const LEVELS = { FULL: [1, 1], KICK: [1, 0.1], HATS: [0, 0], BREAK: [0, 0.05], QUIET: [0, 0], BASS: [0, 1],
-  PAD: [0, 1] };
+  PAD: [0, 1], AMBIENT: [0, 0], SILENT: [0, 0], THIN: [1, 1] };
 const CASE1 = [["KICK", 32], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]];
 /** a section is [kind, bars, [gain at its start, at its end]?] */
 const barKinds = (sections) => sections.flatMap(([kind, n]) => Array(n).fill(kind));
@@ -74,6 +77,8 @@ function same(got, want, { first = FIRST, within = 2 } = {}) {
     assert.ok(Number.isInteger(s.ms) && Math.abs(s.ms - at(from, first)) <= within, s.id + " starts elsewhere: " + say);
     if (to == null) assert.strictEqual(s.out, null, s.id + " is a point: " + say);
     else assert.ok(Number.isInteger(s.out) && Math.abs(s.out - at(to, first)) <= within, s.id + " ends elsewhere: " + say);
+    if (want.alt && s.id === "in") assert.ok(Number.isInteger(s.alt) && Math.abs(s.alt - at(want.alt, first)) <= within, "the alternative is elsewhere: " + say);
+    else assert.strictEqual(s.alt, undefined, s.id + " has an alternative: " + say);
   }
 }
 
@@ -166,6 +171,65 @@ test("13. phrase corrections: only the start the sound contradicts, by whole bar
   const fixes = (bars) => phraseFixes(t, bars.map((b) => b * 4), 128 * 4);
   assert.deepStrictEqual(fixes([0, 16, 48, 64, 96]), [{ i: 1, bars: -8 }]);
   assert.deepStrictEqual(fixes([0, 8, 48, 64, 96]), []);
+});
+
+/** phrases at these bars, the ones before `ends` Intro phrases */
+const introsTo = (bars, ends) => bars.map((b) => ({ ms: at(b), intro: b < ends }));
+const REST = [["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]];
+
+test("14. a soft ambient intro, under 4 % of the loud level the whole way: the loop is still its last 4 bars", () => {
+  const got = suggest(track([["AMBIENT", 16], ...REST]));
+  same(got, { intro: [12, 16], in: [16], out: [96, 128] });
+});
+
+test("14. a really silent lead-in: no intro loop, the others stay", () => {
+  const got = suggest(track([["SILENT", 16], ...REST]));
+  same(got, { in: [16], out: [96, 128] });
+});
+
+test("14. the entry on the first beat: no room for an intro loop", () => {
+  same(suggest(track(REST)), { in: [0], out: [80, 112] });
+});
+
+test("14. quiet bars first and a soft intro after them: the loop is the last 4 bars before the entry", () => {
+  same(suggest(track([["SILENT", 8], ["AMBIENT", 8], ...REST])), { intro: [12, 16], in: [16], out: [96, 128] });
+});
+
+test("15. an Intro phrase that ends before 4 bars, the entry later: the loop is before the entry", () => {
+  const phrases = [0, 2, 16, 48, 64, 96].map((b, i) => ({ ms: at(b), intro: b < 2 }));
+  same(suggest({ ...track([["KICK", 16], ...REST]), phrases }), { intro: [12, 16], in: [16], out: [96, 128] });
+});
+
+test("15. a 3-bar Intro phrase over a silent lead-in leaves no loop: the entry has one", () => {
+  const phrases = introsTo([0, 3, 16, 48, 64, 96], 3);
+  same(suggest({ ...track([["SILENT", 3], ["KICK", 13], ...REST]), phrases }), { intro: [12, 16], in: [16], out: [96, 128] });
+});
+
+test("16. the second cue is where the mids and the highs play too, not only bass and drums", () => {
+  const got = suggest(track([["KICK", 8], ["THIN", 16], ["FULL", 24], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]));
+  const inn = got.find((x) => x.id === "in");
+  assert.ok(Math.abs((inn.ms - FIRST) / BAR - 24) < 0.01, JSON.stringify(got));
+});
+
+test("16. no place where everything plays: the first place where bass and drums play does", () => {
+  const got = suggest(track([["KICK", 8], ["THIN", 40], ["BREAK", 16], ["THIN", 32], ["KICK", 32]]));
+  const inn = got.find((x) => x.id === "in");
+  assert.ok(inn && Math.abs((inn.ms - FIRST) / BAR - 8) < 0.01 && inn.alt === undefined, JSON.stringify(got));
+});
+
+test("17. an Intro phrase that ends after the entry: the second cue is after the loop, the earlier place is its alternative", () => {
+  const phrases = [0, 16, 32, 64, 80, 112].map((b) => ({ ms: at(b), intro: b < 32 }));
+  same(suggest({ ...track([["KICK", 16], ["FULL", 48], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]), phrases }),
+    { intro: [28, 32], in: [32], out: [112, 144], alt: 16 });
+});
+
+test("17. nothing after the loop but earlier places: the earlier one is the cue, with no alternative", () => {
+  const phrases = [0, 8, 28].map((b) => ({ ms: at(b), intro: b < 28 }));
+  same(suggest({ ...track([["KICK", 8], ["FULL", 24]]), phrases }), { intro: [24, 28], in: [8] });
+});
+
+test("17. without an intro loop the first place is the cue, with no alternative", () => {
+  same(suggest(track([["KICK", 8], ["FULL", 24]])), { intro: [4, 8], in: [8] });
 });
 
 // ---------------- through core.suggestCues, on a synthetic WAV ----------------

@@ -1,13 +1,19 @@
 /* Track analysis, suggested cues (loaded after pages/cues.js, which calls the ksug* hooks): "Suggest cues" asks DJ HQ
-   for up to three places in the open file (POST /api/track/suggest: intro loop, entry, end loop). Each can be listened
-   to, moved by the beat jump's length, added or skipped. Nothing is set until it is added, and an added one is an
-   ordinary cue of the draft; the cues the file has are never changed. */
+   for up to three places in the open file (POST /api/track/suggest: intro loop, where everything plays, end loop). Each
+   can be listened to, moved by the beat jump's length, added or skipped. Nothing is set until it is added, and an added
+   one is an ordinary cue of the draft; the cues the file has are never changed. The pads are fixed: the intro loop is
+   hot cue A, the second cue B, the end loop C. A pad another cue has is never used or overwritten: its row says so. */
 
-/** cur: the last search, { path, busy, err, list: the suggestions not skipped, sel: the id last moved or listened to };
- *  null while the card is closed */
+/** cur: the last search, { path, busy, err, list: the suggestions not skipped, got: the ids the search returned,
+ *  sel: the id last moved or listened to }; null while the card is closed. A suggestion with `alt` (the second cue)
+ *  has two places: `ms` is the one shown, `alt` the other, `early` whether the shown one is the earlier. */
 const SUG = { cur: null };
 /** the beats of each suggested loop */
 const KSUG_BEATS = { intro: 16, out: 128 };
+/** the hot cue pad of each suggestion (an index into KC_HOT): A, B, C */
+const KSUG_PAD = { intro: 0, in: 1, out: 2 };
+/** the order the card lists them in */
+const KSUG_IDS = ['intro', 'in', 'out'];
 /** a cue this close (ms) in both ends is the suggested one already */
 const KSUG_SAME = 30;
 
@@ -32,12 +38,13 @@ function ksugRefocus(was) {
 async function ksugAsk() {
   if (!kcReady()) return;
   const had = !!document.activeElement && document.activeElement.id === 'kc-suggest';
-  const cur = SUG.cur = { path: KC.path, busy: true, err: '', list: [] };
+  const cur = SUG.cur = { path: KC.path, busy: true, err: '', list: [], got: new Set() };
   kcRender(); kpDraw();
   try {
     const r = await api('/api/track/suggest', { path: cur.path });
     if (SUG.cur !== cur) return;   // closed, asked again, or the grid changed meanwhile
     cur.list = r.suggestions || [];
+    cur.got = new Set(cur.list.map(x => x.id));
   } catch (e) {
     if (SUG.cur !== cur) return;
     cur.err = e;
@@ -50,12 +57,11 @@ async function ksugAsk() {
     if (b) b.focus({ preventScroll: true });
   }
 }
-/** what each suggestion would add, in list order: its hot cue on the next free pad (`slot`, null: not needed or no pad)
- *  and, for the end loop, a memory loop (`mem`; `auto` while the track has no auto loop). One with nothing left to add
- *  is left out. */
+/** what each suggestion would add, in list order: its hot cue on its own pad (`slot`; null when another cue has the pad
+ *  (`taken`, `pad` is the pad then) or nothing is needed) and, for the end loop, a memory loop (`mem`; `auto` while the
+ *  track has no auto loop). One with nothing left to add is left out. A taken pad is never used: no other, no overwrite. */
 function ksugPlan() {
   const cur = ksugShown(); if (!cur) return [];
-  const free = KC_HOT.map((_, i) => i).filter(i => !KC.cues.some(c => c.kind === 'hot' && c.slot === i));
   let mems = KC.cues.filter(c => c.kind === 'memory').length;
   const auto = !KC.cues.some(c => c.active && c.out);
   const rows = [];
@@ -64,15 +70,17 @@ function ksugPlan() {
       && (s.out == null || Math.abs(c.out - s.out) <= KSUG_SAME));
     const wantHot = !has('hot'), wantMem = s.id === 'out' && !has('memory');
     if (!wantHot && !wantMem) continue;
-    const slot = wantHot && free.length ? free.shift() : null;
+    const pad = KSUG_PAD[s.id], taken = wantHot && KC.cues.some(c => c.kind === 'hot' && c.slot === pad);
+    const slot = wantHot && !taken ? pad : null;
     const mem = wantMem && mems < KC_MEM_MAX;
     if (mem) mems++;
-    rows.push({ s, slot, mem, auto: mem && auto });
+    rows.push({ s, slot, pad, taken, mem, auto: mem && auto });
   }
   return rows;
 }
 const ksugCan = r => r.slot != null || r.mem;
-const ksugColor = r => kcColor(r.slot != null ? { kind: 'hot', slot: r.slot, out: r.s.out } : { kind: 'memory', out: r.s.out });
+/** the pad's colour, the memory cue's when that is all the row can add; a taken pad with nothing to add shows its own colour */
+const ksugColor = r => kcColor(r.slot != null || !r.mem ? { kind: 'hot', slot: r.pad, out: r.s.out } : { kind: 'memory', out: r.s.out });
 /** where a suggestion moved by `beats` would be; null when that leaves the track (or the grid is not there yet) */
 function ksugMoved(s, beats) {
   if (!kcGrid()) return null;
@@ -89,6 +97,16 @@ function ksugMove(id, beats) {
   if (!to) return;
   Object.assign(s, to); cur.sel = id;
   kcRender(); kpDraw();
+}
+/** the second cue's two places: After (the first place where everything plays after the intro loop, the default) or
+ *  Before (the earlier one). The shown place and the other trade; moving afterwards moves the shown one only */
+function ksugAlt(id, early) {
+  const cur = ksugShown(), s = cur && cur.list.find(x => x.id === id);
+  if (!s || s.alt == null || !!s.early === early) return;
+  const was = ksugFocused();
+  [s.ms, s.alt] = [s.alt, s.ms]; s.early = early; cur.sel = id;
+  kcRender(); kpDraw();
+  ksugRefocus(was);
 }
 /** the suggestions of `ids` become cues of the draft, on the pads their rows name; one edit for all of them */
 function ksugAdd(ids) {
@@ -141,11 +159,17 @@ function ksugBtn() {
 }
 /** where a row's cues go, in words */
 function ksugTo(r) {
-  if (!ksugCan(r)) return t('keys.sug.full');
-  const l = r.slot != null ? KC_HOT[r.slot] : '';
+  const l = KC_HOT[r.pad];
+  if (r.taken) return t(r.mem ? (r.auto ? 'keys.sug.to.takenMemAuto' : 'keys.sug.to.takenMem') : 'keys.sug.to.taken', { l });
+  if (!ksugCan(r)) return t('keys.sug.memFull');
   if (!r.mem) return t('keys.sug.to.hot', { l });
   if (r.slot == null) return t(r.auto ? 'keys.sug.to.memAuto' : 'keys.sug.to.mem');
   return t(r.auto ? 'keys.sug.to.bothAuto' : 'keys.sug.to.both', { l });
+}
+/** the second cue's After / Before switch (two buttons, the shown place pressed) */
+function ksugAltHtml(s) {
+  const l = KC_HOT[KSUG_PAD.intro], pos = (act, on) => `<button class="btn btn-sm${on ? ' on' : ''}" data-sa="${act}" data-sid="${s.id}" aria-pressed="${on}">${esc(t('keys.sug.' + act, { l }))}</button>`;
+  return `<span class="kc-seg ksug-alt" role="group" aria-label="${esc(t('keys.sug.altLabel', { l: KC_HOT[KSUG_PAD[s.id]] }))}">${pos('after', !s.early)}${pos('before', !!s.early)}</span>`;
 }
 function ksugRow(r) {
   const s = r.s, id = s.id;
@@ -155,7 +179,7 @@ function ksugRow(r) {
   const len = kcJumpText(KC.jump);
   return `<div class="ksug-row">
     <span class="ksug-what"><i class="kc-sq" style="--c:${ksugColor(r)}"></i><b>${esc(t('keys.sug.name.' + id))}</b><span class="tnum ksug-time">${esc(time)}</span><span class="faint">${esc(ksugTo(r))}</span></span>
-    <span class="ksug-acts"><span class="kc-seg">${btn('earlier', t('keys.sug.earlier', { len }), icon('arrowLeft'), !ksugMoved(s, -KC.jump), ' btn-icon', true)}${btn('later', t('keys.sug.later', { len }), icon('arrowRight'), !ksugMoved(s, KC.jump), ' btn-icon', true)}</span>
+    <span class="ksug-acts">${s.alt != null ? ksugAltHtml(s) : ''}<span class="kc-seg">${btn('earlier', t('keys.sug.earlier', { len }), icon('arrowLeft'), !ksugMoved(s, -KC.jump), ' btn-icon', true)}${btn('later', t('keys.sug.later', { len }), icon('arrowRight'), !ksugMoved(s, KC.jump), ' btn-icon', true)}</span>
       ${btn('listen', '', icon('play') + esc(t('keys.sug.listen')), false)}
       ${btn('add', '', icon('plus') + esc(t('keys.sug.add')), !ksugCan(r))}
       ${btn('skip', t('keys.sug.skip'), icon('x'), false, ' btn-icon btn-ghost', true)}</span>
@@ -169,7 +193,11 @@ function ksugCard() {
     <div class="kc-h"><b>${esc(t('keys.sug.title'))}</b><span class="faint kc-hint">${esc(t('keys.sug.hint'))}</span><span class="spacer"></span>
       ${rows.filter(ksugCan).length > 1 ? `<button class="btn btn-sm" data-sa="all" data-sid="">${icon('plus')}${esc(t('keys.sug.all'))}</button>` : ''}
       <button class="btn btn-sm btn-icon btn-ghost" data-sa="close" data-sid="" title="${esc(t('keys.sug.close'))}" aria-label="${esc(t('keys.sug.close'))}">${icon('x')}</button></div>
-    ${say ? `<div class="ksug-state${cur.err ? ' err' : ''}" role="status">${say}</div>` : rows.map(ksugRow).join('')}
+    ${say ? `<div class="ksug-state${cur.err ? ' err' : ''}" role="status">${say}</div>` : KSUG_IDS.map(id => {
+      const r = rows.find(x => x.s.id === id);
+      // a place the search found none for says so, where its row would be (not a row: nothing to do with it)
+      return r ? ksugRow(r) : cur.got.has(id) ? '' : `<div class="ksug-miss faint">${esc(t('keys.sug.miss.' + id, { l: KC_HOT[KSUG_PAD[id]] }))}</div>`;
+    }).join('')}
   </section>`;
 }
 function ksugBind(box) {
@@ -181,6 +209,7 @@ function ksugBind(box) {
     else if (act === 'add') ksugAdd([id]);
     else if (act === 'listen') ksugListen(id);
     else if (act === 'skip') ksugSkip(id);
+    else if (act === 'after' || act === 'before') ksugAlt(id, act === 'before');
     else ksugMove(id, act === 'earlier' ? -KC.jump : KC.jump);
   }; });
 }

@@ -283,14 +283,17 @@ I18N.add('en', 'keys', { phr: {
 /* suggested cues (pages/cuesuggest.js) */
 I18N.add('en', 'keys', { sug: {
   btn: 'Suggest cues',
-  btnTip: 'DJ HQ proposes three cues: a 4-bar loop at the end of the intro, the place where bass and drums first play together, and a 32-bar loop near the end. Nothing is set until you add it.',
+  btnTip: 'DJ HQ proposes up to three cues: a 4-bar loop at the end of the intro (hot cue A), the first place after it where everything plays (hot cue B) and a 32-bar loop near the end (hot cue C). A pad that is taken is never used. Nothing is set until you add it.',
   title: 'Suggested cues', hint: 'Listen, move, then add the ones you want.',
   busy: 'Looking for good places…', none: 'No good places found in this track.', have: 'All the suggested cues are set.',
   range: '{from} to {to}',
-  name: { intro: '4-bar loop, end of intro', in: 'Bass and drums together', out: '32-bar loop, end of track' },
+  name: { intro: '4-bar loop, end of intro', in: 'Everything plays', out: '32-bar loop, end of track' },
+  miss: { intro: '{l}: no 4-bar intro in this track', in: '{l}: no place where everything plays', out: '{l}: no steady 32 bars near the end' },
+  after: 'After {l}', before: 'Before {l}', altLabel: 'Place of cue {l}',
   note: { intro: 'Intro loop', in: 'Bass + drums', out: 'Outro loop' },
-  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto' },
-  full: 'All hot cue pads are taken',
+  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto',
+    taken: 'Pad {l} is taken', takenMem: 'Pad {l} is taken, memory cue', takenMemAuto: 'Pad {l} is taken, memory cue, auto' },
+  memFull: 'The track has the most memory cues already',
   listen: 'Listen', earlier: '{len} earlier', later: '{len} later',
   add: 'Add', all: 'Add all', skip: 'Skip this one', close: 'Close',
 } });

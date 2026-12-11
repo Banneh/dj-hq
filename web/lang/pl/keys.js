@@ -283,14 +283,17 @@ I18N.add('pl', 'keys', { phr: {
 /* suggested cues (pages/cuesuggest.js) */
 I18N.add('pl', 'keys', { sug: {
   btn: 'Zaproponuj cue',
-  btnTip: 'DJ HQ proponuje trzy cue: pętlę na 4 takty na końcu intra, miejsce, od którego bas i perkusja grają razem, i pętlę na 32 takty pod koniec utworu. Nic się nie ustawi, dopóki tego nie dodasz.',
+  btnTip: 'DJ HQ proponuje do trzech cue: pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce po niej, w którym gra wszystko (hot cue B), i pętlę na 32 takty pod koniec utworu (hot cue C). Zajęty pad nigdy nie jest używany. Nic się nie ustawi, dopóki tego nie dodasz.',
   title: 'Proponowane cue', hint: 'Posłuchaj, przesuń i dodaj te, które chcesz.',
   busy: 'Szukam dobrych miejsc…', none: 'Nie udało się znaleźć dobrych miejsc w tym utworze.', have: 'Wszystkie proponowane cue są już ustawione.',
   range: '{from} do {to}',
-  name: { intro: 'Pętla 4 takty, koniec intra', in: 'Bas i perkusja razem', out: 'Pętla 32 takty, koniec utworu' },
+  name: { intro: 'Pętla 4 takty, koniec intra', in: 'Gra wszystko', out: 'Pętla 32 takty, koniec utworu' },
+  miss: { intro: '{l}: w tym utworze nie ma intra na 4 takty', in: '{l}: nie ma miejsca, w którym gra wszystko', out: '{l}: pod koniec nie ma równych 32 taktów' },
+  after: 'Po {l}', before: 'Przed {l}', altLabel: 'Miejsce cue {l}',
   note: { intro: 'Pętla intro', in: 'Bas + perkusja', out: 'Pętla outro' },
-  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto' },
-  full: 'Wszystkie pady hot cue są zajęte',
+  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto',
+    taken: 'Pad {l} jest zajęty', takenMem: 'Pad {l} jest zajęty, memory cue', takenMemAuto: 'Pad {l} jest zajęty, memory cue, auto' },
+  memFull: 'Utwór ma już najwięcej memory cue',
   listen: 'Posłuchaj', earlier: '{len} wcześniej', later: '{len} później',
   add: 'Dodaj', all: 'Dodaj wszystkie', skip: 'Pomiń', close: 'Zamknij',
 } });

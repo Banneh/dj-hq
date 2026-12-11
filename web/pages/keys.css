@@ -348,6 +348,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ksug-what { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); flex: 1 1 240px; min-width: 0; }
 .ksug-time { font: 500 var(--fs-meta) var(--mono); white-space: nowrap; }
 .ksug-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.ksug-miss { font-size: var(--fs-meta); }
 .ksug-state { color: var(--text-2); font-size: var(--fs-control); }
 .ksug-state.err { color: var(--red); }
 .kc-mrow b { font: 600 var(--fs-meta) var(--mono); color: var(--text-3); min-width: 1.4em; }
