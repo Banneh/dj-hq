@@ -32,7 +32,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (89)
+## POST (90)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -44,9 +44,9 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/aiff/rekordbox` | route | `remapExport` |
 | `/api/art` | route | `pipeline.status`, `core.claimTagRun`, `core.addArt` |
 | `/api/assign` | route | `core.setAssign` |
-| `/api/bandcamp/find` | direct | `bandcamp.findOne` |
+| `/api/bandcamp/find` | direct | `linksearch.findOne` |
 | `/api/bandcamp/reject` | route | `core.bandcampReject` |
-| `/api/bandcamp/start` | direct | `bandcamp.start` |
+| `/api/bandcamp/start` | direct | `linksearch.start` |
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | route | `core.collectionOp`, `watch.sync` |
@@ -60,7 +60,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/convert` | route | `core.claimTagRun`, `core.convertAll` |
 | `/api/cue-fix` | route | `cueFixRoute` |
 | `/api/device` | route | `core.setDevice` |
-| `/api/dl-dead` | route | `core.setDlDead`, `bandcamp.start` |
+| `/api/dl-dead` | route | `core.setDlDead`, `linksearch.start` |
 | `/api/do-all/access` | doAll | `pipeline.accessibility` |
 | `/api/do-all/control` | direct | `pipeline.controlJob` |
 | `/api/do-all/detect` | doAll | `pipeline.detect` |
@@ -89,6 +89,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/pick-file` | inline |  |
 | `/api/pick-folder` | inline |  |
 | `/api/prefs` | inline (not queued) |  |
+| `/api/proposals` | route | `lookups.answer` |
 | `/api/refresh` | route | `core.refresh` |
 | `/api/rekordbox` | direct | `rekordbox.op` |
 | `/api/rename` | route / idle | `core.renameFiles` |

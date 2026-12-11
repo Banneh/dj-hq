@@ -22,7 +22,7 @@ flowchart LR
     M[src/main.ts<br/>window, menu, dialogs,<br/>Discover WebContentsView,<br/>extension host, updater]
     S[src/server.ts<br/>HTTP 127.0.0.1:port<br/>request queue]
     C[src/core.ts<br/>STATE + all actions]
-    X[rekordbox.ts · pipeline.ts · config.ts<br/>bandcamp.ts · directdl.ts · sync*.ts]
+    X[rekordbox.ts · pipeline.ts · config.ts<br/>linksearch.ts · directdl.ts · sync*.ts]
     DB[(djhq.db<br/>store.ts)]
   end
   W[BrowserWindow<br/>web/index.html + app.js + pages]
@@ -77,7 +77,9 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `cuefix.ts` | cue points one beat late, fixed from ANLZ beat grids | `cueFixRoute`, `planCueFix`, `readAnlz` |
 | `pipeline.ts` | "Do everything": move → tag → Platinum Notes → Mixed In Key → XML; queues its own file ops | `start`, `status`, `controlJob` |
 | `extapps.ts` | Platinum Notes / Mixed In Key detection, launch, quit; macOS and Windows implementations | `platformApps`, `ExtApps` |
-| `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link: a sure hit, else near misses | `start`, `findOne`, `find` |
+| `linksearch.ts` | the background link search: which tracks are due, SoundCloud then Bandcamp, pauses per source, what is kept | `start`, `findOne`, `RUN` |
+| `bandcamp.ts` | Bandcamp lookup over HTTP: a sure hit, else near misses | `find` |
+| `scfind.ts` | SoundCloud lookup without signing in: another upload of the track that says where to get it | `hints`, `find` |
 | `lookups.ts` | what the link searches found and what the user said about it (`link-lookups.json`), handed to core's rows through `core.setFoundLinks` | `links`, `proposals`, `say` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
@@ -166,7 +168,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   (`MATCH_DOUBT`). Test: `npm run test:match`.
 - **Where-to-get-it links:** `core.linkCandidates` collects a track's links (purchase button, description,
   release card, SoundCloud's download button, Bandcamp); `core.trackLinks` picks one Buy and one Free,
-  skipping links marked dead. The release card is read off the Discover page or looked up over GraphQL
+  skipping links marked dead. Missing tracks without a good link are searched on SoundCloud and Bandcamp
+  (`linksearch.start`): a sure hit becomes a link, a near miss a suggestion (`lookups.ts`). Test:
+  `npm run test:lookups`. The release card is read off the Discover page or looked up over GraphQL
   (`core.scBuyLookup`). Test: `npm run test:links`.
 - **Downloads and the Tasks queue:** `freeDownload` (`web/app.js`) → `qTask` row → `POST /api/fetch-link` →
   `core.knownLink` → `directdl.download` or the extension's `download` hook → `core.noteDownload` → inbox
@@ -227,6 +231,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Error code text | `web/lang/{en,pl}/err.js` or `<area>.code.*`; `core.appError` |
 | Matching wrong | `src/core.ts` `norm`, `sim`, `trackMatchNames`, `matchFiles`, `MATCH_DOUBT`, `betterFile`; `scripts/test-match.js` |
 | Free DL / Buy links wrong | `src/core.ts` `extractLinks`, `classify`, `linkCandidates`, `trackLinks`, `trackFreeUrls`, `scCardSeen`, `scBuyLookup`; `src/main.ts` `SC_CARD_JS`; `web/app.js buyLookupRun`; `scripts/test-links.js` |
+| Link search or suggestions wrong | `src/linksearch.ts` `start`, `scDue`, `bcDue`; `src/bandcamp.ts` `find`, `queries`, `sameTitle`; `src/scfind.ts` `find`; `src/lookups.ts`; `web/app.js` `bandcampRun`, `bcRows`; `scripts/test-lookups.js` |
 | Download fails | `src/directdl.ts`, `core.knownLink`, `web/app.js freeDownload` |
 | Tasks panel | `web/app.js` `qTask`, `qRender`, `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll` |
 | Tags written wrong | `src/core.ts` `writeTags`, `mergedTag`; `src/id3.ts` |

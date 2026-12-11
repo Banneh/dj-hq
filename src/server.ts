@@ -7,8 +7,8 @@ import * as http from "http";
 import * as path from "path";
 import * as core from "./core";
 import * as config from "./config";
-import * as bandcamp from "./bandcamp";
-import "./lookups";   // what the link searches found reaches core's rows through its hook
+import * as linksearch from "./linksearch";
+import * as lookups from "./lookups";   // what the link searches found reaches core's rows through its hook
 import * as directdl from "./directdl";
 import * as dlstop from "./dlstop";
 import * as pipeline from "./pipeline";
@@ -321,7 +321,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/collection/availability") return json(syncmusic.availability());
       if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
-      if (req.url === "/api/bandcamp/progress") return json(bandcamp.RUN);
+      if (req.url === "/api/bandcamp/progress") return json(linksearch.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
         if (!localHost(req)) return send(403, "text/plain", "forbidden");   // it carries private links and paths
         return void enqueue(async () => JSON.stringify(core.STATE)).then((text) => {
@@ -568,10 +568,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sync/audio-conflicts/resolve": return idle(() => syncmusic.resolveAudioConflicts(data));
           // Rename files: {preview, pattern, keys?} the plan; {pattern, keys?} the renames (not during a run over the files)
           case "/api/rename":   return data.preview ? route(() => core.renameFiles(data)) : idle(() => core.renameFiles(data));
-          // "Free DL doesn't work now" (dead: false takes it off); the Bandcamp search looks for it to buy
+          // "Free DL doesn't work now" (dead: false takes it off); the link search looks for another
           case "/api/dl-dead":  return route(async () => {
             const v = await core.setDlDead(data);
-            if (data.dead !== false) void bandcamp.start().catch(() => { /* the search has its own errors */ });
+            if (data.dead !== false) void linksearch.start().catch(() => { /* the search has its own errors */ });
             return v;
           });
           case "/api/seen":     return route(() => core.markSeen());
@@ -602,10 +602,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           });
           // the Stop of Download all: every download and file transfer in flight ends now
           case "/api/free-download/stop": dlstop.stopAll(); return json({ ok: true });
-          // the Bandcamp search only reads files' names; it writes its findings to the saved data
-          case "/api/bandcamp/start":  return direct(() => bandcamp.start({ force: !!data.force }));
-          case "/api/bandcamp/find":   return direct(() => bandcamp.findOne(data.id));
+          // the link search (SoundCloud and Bandcamp) only reads names; it writes its findings to the saved data
+          case "/api/bandcamp/start":  return direct(() => linksearch.start({ force: !!data.force }));
+          case "/api/bandcamp/find":   return direct(() => linksearch.findOne(data.id));
           case "/api/bandcamp/reject": return route(() => core.bandcampReject(data));
+          // a suggestion taken, refused, or the answer taken back: {id, url, say}
+          case "/api/proposals":       return route(() => lookups.answer(data));
           // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
           case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
           case "/api/inbox":          return route(() => core.inboxView());

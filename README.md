@@ -223,15 +223,19 @@ that isn't in your folder, with the links to get it.
 - **Buy** is a shop: Bandcamp, Beatport, Juno, Traxsource and similar shops. When a
   track has both, Buy comes first, because shops sell lossless files and free
   downloads are often MP3s. Hover a button to see where it goes.
-- **Bandcamp search.** When the uploader gave no shop link, DJ HQ looks for the
-  track on Bandcamp in the background: the artist's page first, then the title.
-  Only the artist's or uploader's own page and labels count, never a stranger's.
-  Tracks without any link come first, a card in the corner shows the progress, and
-  the button appears in the row as soon as a link is found. It sends the artist
-  and title to Bandcamp. Settings > Bandcamp switches it off, sets how often tracks
-  that were not found are tried again (every day to every month, or never), and
-  has **Search now**. **⋯ > Wrong Bandcamp track** removes a link that is not the
-  right one, **⋯ > Search Bandcamp** looks one track up again.
+- **Link search.** When the uploader gave no shop link, DJ HQ looks for the
+  track on SoundCloud and Bandcamp in the background. A link appears in the row
+  only when DJ HQ is sure of it. On Bandcamp only the artist's or uploader's own
+  page and labels count, never a stranger's. On SoundCloud it takes another upload
+  of the same recording with a shop link, or with a free download on the artist's
+  own page. Tracks you only have as a lossy file are looked up on Bandcamp. Tracks
+  without any link come first, a card in the corner shows the progress, and the
+  button appears in the row as soon as a link is found. It sends the artist and
+  title to SoundCloud and Bandcamp, without signing in. Settings > Finding links
+  switches it off, sets how often tracks that were not found are tried again
+  (every day to every month, or never), and has **Search now**. **⋯ > Wrong
+  Bandcamp track** or **⋯ > Wrong link** removes a link that is not the right
+  one, **⋯ > Search for a link** looks one track up again.
 
 **To work through the list**
 
@@ -1062,7 +1066,7 @@ finds them there. In such a folder:
   file, or choose *No file*. The status pill lets you set Have or Missing by
   hand.
 - **No Free DL or Buy button on a track.** The uploader set no purchase link
-  and wrote none in the description, and the track was not found on Bandcamp. If SoundCloud
+  and wrote none in the description, and the link search did not find the track on SoundCloud or Bandcamp. If SoundCloud
   shows a Free DL button on the track's page, open the track on the Discover page once and the
   button appears in DJ HQ too. The **⋯** menu still opens the track on
   SoundCloud.
@@ -1117,6 +1121,7 @@ Windows. Running from source uses the project folder instead. In there:
 | `originals/<playlist>/` | originals backed up before a conversion (`<playlist>` is the playlist's internal id) |
 | `originals/<playlist>/replaced/` | MP3s replaced by a lossless download |
 | `rekordbox.xml` | the last rekordbox export |
+| `link-lookups.json` | what the link search found on SoundCloud, the near misses and the pages you took or refused |
 | `backups/` | copies of `djhq.db` from before each configuration import (the last five, and all of the past week) and before a sync changed something here (`<time>-before-sync.djhq.db`, the last five) |
 | `sync-base/` | sync between computers: its settings on this computer, the last synced version of each of the sync folder's files (what a change is compared with), and which file here each file record was found as |
 | `sync-conflicts/` | the differences waiting for your choice, the sync folder's conflicted copies once merged, and in `audio/` the music files set aside from conflict copies |
@@ -1225,7 +1230,10 @@ npm run dist        # build installers locally into release/
 | `web/shortcuts.js` | keyboard shortcuts: every changeable key, its default, yours (`PREFS.keys`, the same on every computer), matching a keydown, the editor in Settings and its warnings about other systems' keys |
 | `web/pages/setup.js` | the "Before we start" screen shown once after the first playlist |
 | `web/player.js` | the preview player |
-| `src/bandcamp.ts` | the Bandcamp search: artist pages first, then the title, over plain HTTP |
+| `src/linksearch.ts` | the background link search: which tracks are due, SoundCloud then Bandcamp, and what is kept |
+| `src/bandcamp.ts` | the Bandcamp lookup: artist and label pages, then the title, over plain HTTP |
+| `src/scfind.ts` | the SoundCloud lookup: another upload of a missing track that says where to get it |
+| `src/lookups.ts` | what the searches found and what you said about it (`link-lookups.json`) |
 | `src/directdl.ts` | free downloads that need no page (Drive, Dropbox, audio files, SoundCloud's button) |
 | `src/zip.ts` | minimal zip reader for Bandcamp downloads |
 | `src/config.ts` | configuration export and import: the file format, its checks, re-pointing the collection folders, the backup before an import |
@@ -1328,9 +1336,10 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/fetch-link` | `{id, url}` | fetch one of that track's own links into the downloads folder (a Drive, Dropbox or audio file, SoundCloud's button); answers `{file}`, null when a page came back, or `{unsupported: true}` for a link the app can't fetch, which the page then opens in the browser (not a view, not queued) |
 | `POST /api/free-download/stop` | | stops every download in flight |
 | `POST /api/access/unlock` · `/check` · `/remove` | `{key}` · · | the Access key card in Settings (not in the headless server) |
-| `POST /api/bandcamp/start` · `GET /api/bandcamp/progress` | `{force?}` | look for the active playlist's tracks without a good link, in the background (new ones join a run; `force`: also those not found before): `{running, done, total, found, error, now, now_id, paused_until, pending, links}` (not a view, not queued) |
-| `POST /api/bandcamp/find` | `{id}` | look one track up now; answers `{found, title?}` (not a view, not queued) |
-| `POST /api/bandcamp/reject` | `{id}` | the found link is not this track: removed, and that page is not offered again |
+| `POST /api/bandcamp/start` · `GET /api/bandcamp/progress` | `{force?}` | look for the active playlist's tracks without a good link on SoundCloud and Bandcamp, in the background (new ones join a run; `force`: also those not found before): `{running, done, total, found, error, now, now_id, paused_until, pending, links, log, stopped, checked, proposals}` (`stopped`: the sources that refused; `checked`: `{sc_at, bc_at}` per answered track) (not a view, not queued) |
+| `POST /api/bandcamp/find` | `{id}` | look one track up now on both; answers `{found, title?, proposals}`, `proposals` the number of near misses (not a view, not queued) |
+| `POST /api/bandcamp/reject` | `{id}` | the Bandcamp link found is not this track: removed, and that page is not offered again |
+| `POST /api/proposals` | `{id, url, say: "yes" \| "no" \| null}` | use a suggested link, say a page is not this track, or take either back; the view plus `proposal_was` (the answer replaced), `unchanged` when nothing changed |
 | `POST /api/seen` | | mark all as seen |
 | `POST /api/tag` | `{preview?, replace?, keep_file?, seen?, all?}` | write tags (adds `tag_report`; files whose own different name would be replaced are left and listed in `kept` unless `replace`, or `keep_file` makes their names hand edits first; both apply only to the previewed replaces whose `sig` is in `seen`); `preview` writes nothing and answers `{writes, replaces}`; `all` takes every file of the active playlist, tagged or not (preview and `tag_report` add `left`: tagged files whose rewrite would lose something; `tag_report` also `all`, `total` and `changed`: files that changed on disk during the run), one run at a time: meanwhile every `/api/tag`, convert, restore and clean-backups is refused with code `tag_running` |
 | `GET /api/tag/progress` | | `{running, kind, done, total, report, run, started}` of the `all` run, of `/api/art`, `/api/aiff` or `/api/convert` (`kind` `tags`, `art`, `aiff` or `convert`; not queued; `report`: the last run's report; `run`: the id of the attempt that started it, `started`: when; a refused request changes neither) |

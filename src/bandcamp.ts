@@ -16,10 +16,10 @@
  *  certain hit the closest search results are given as suggestions, for the user to judge.
  *
  *  Bandcamp's search page answers with a browser check, so the JSON calls behind its search
- *  box and its mobile app are used instead. They are not documented: a refusal (429, 403, 5xx)
- *  ends the run, nothing is recorded for the tracks not reached, and a later run goes on.
+ *  box and its mobile app are used instead. They are not documented: a refusal (429, 403, 5xx, no
+ *  answer, a page instead of data) is thrown as Refused and the run (linksearch.ts) stops asking.
  *
- *  What was found is kept in STATE.bandcamp; core.trackLinks turns it into a Buy (or Free DL) link. */
+ *  The run keeps what was found in STATE.bandcamp; core.trackLinks turns it into a Buy (or Free DL) link. */
 import * as core from "./core";
 import type { Proposal } from "./lookups";
 
@@ -29,11 +29,9 @@ let gap = 1000;
 const GAP_MAX_MS = 4000;
 /** tests: the pause between two requests */
 export function setGap(ms: number): void { gap = ms; }
-/** the wait after a 429 that names none, and the longest one a background run sits out */
-const LIMIT_MS = 90 * 1000, LIMIT_MAX_MS = 5 * 60 * 1000;
+/** the wait after a 429 that names none */
+const LIMIT_MS = 90 * 1000;
 const TIMEOUT_MS = 20000;
-/** after Bandcamp refused, automatic runs wait this long */
-const PAUSE_MS = 60 * 60 * 1000;
 /** albums opened per artist page when no release has the track's title */
 const MAX_ALBUMS = 8;
 /** requests one track may use before no new stage starts */
@@ -44,10 +42,10 @@ const MAX_NEAR = 3;
 const MAX_QUERIES = 8;
 
 /** Bandcamp said no (or is down): stop asking */
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /** Bandcamp asked for a pause of `ms` */
-class Limited extends Refused { constructor(public ms: number) { super("Bandcamp answered 429"); } }
+export class Limited extends Refused { constructor(public ms: number) { super("Bandcamp answered 429"); } }
 
 let last = 0;
 /** requests sent so far */
@@ -59,17 +57,18 @@ async function call(url: string, body?: unknown): Promise<string> {
   last = at;
   if (at > Date.now()) await sleep(at - Date.now());
   requests++;
+  const unreachable = (e: any): never => { throw new Refused("Bandcamp could not be reached: " + String(e?.cause?.code || e?.message || e)); };
   const r = await fetch(url, {
     method: body === undefined ? "GET" : "POST",
     headers: { "User-Agent": core.UA, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  }).catch(unreachable);
   if (r.status === 429) gap = Math.min(GAP_MAX_MS, gap * 2);
   if (r.status === 429) throw new Limited((Number(r.headers.get("retry-after")) || 0) * 1000 || LIMIT_MS);
   if ( r.status === 403 || r.status >= 500) throw new Refused("Bandcamp answered " + r.status);
   if (!r.ok) throw new Error("Bandcamp answered " + r.status);
-  return r.text();
+  return r.text().catch(unreachable);
 }
 const callJson = async (url: string, body?: unknown): Promise<any> => {
   const txt = await call(url, body);
@@ -441,107 +440,4 @@ export async function find(wanted: Wanted, maybe?: Proposal[]): Promise<Hit | nu
   const found = await stages();
   if (!found && maybe) maybe.push(...await suggestions(w.id, [...misses.values()]));
   return found;
-}
-
-// ---------------- the background run ----------------
-
-/** now: the track being looked up; pending: the tracks without any link still to come; links: what the
- *  tracks found in this run have now, so the list can show it without a new view; log: how each
- *  track of this run went (the newest last, at most LOG_MAX), for the Tasks list */
-const LOG_MAX = 500;
-export const RUN = {
-  running: false, done: 0, total: 0, found: 0, error: "", now: "", now_id: 0, paused_until: 0,
-  pending: [] as number[], links: {} as Record<string, core.BuyLink[]>,
-  log: [] as { id: number; name: string; found: string; err: string }[],
-};
-function logged(w: Wanted, found: string, err: string): void {
-  RUN.log.push({ id: w.id, name: [w.artist, w.title].filter(Boolean).join(" - "), found, err });
-  if (RUN.log.length > LOG_MAX) RUN.log.splice(0, RUN.log.length - LOG_MAX);
-}
-/** a lookup from the menu is going on: the run waits with its next track */
-let manual = 0;
-let todo: Wanted[] = [];
-let current: Wanted | null = null;
-
-const sigOf = (w: Wanted) => `${w.artist}\t${w.title}`;
-/** never looked up, under another name then, or not found and the time from Settings is over */
-const due = (w: Wanted) => {
-  const r = core.STATE.bandcamp![String(w.id)], days = core.getSettings().bandcamp_days;
-  return !r || r.v !== core.BANDCAMP_RULES || (!r.url && (r.sig !== sigOf(w) || (days > 0 && Date.now() - r.at > days * 24 * 3600 * 1000)));
-};
-function record(w: Wanted, h: Hit | null): void {
-  const map = core.STATE.bandcamp!, k = String(w.id), no = map[k]?.no;
-  map[k] = { at: Date.now(), sig: sigOf(w), v: core.BANDCAMP_RULES, ...(h ? { url: h.url, title: h.title, ...(h.free ? { free: true as const } : {}) } : {}), ...(no ? { no } : {}) };
-}
-const pending = () => { RUN.pending = [...(current ? [current] : []), ...todo].filter((w) => w.prio === 0).map((w) => w.id); };
-
-/** Look for the active library's tracks that lack a good link; answers at once, the page follows
- *  GET /api/bandcamp/progress. While a run is going, new tracks join it. `force` (Settings > Search
- *  now): also the ones looked up before and not found. */
-export async function start(opts: { force?: boolean } = {}): Promise<typeof RUN> {
-  if (!core.getSettings().bandcamp) return RUN;
-  if (opts.force) RUN.paused_until = 0;
-  if (Date.now() < RUN.paused_until) return RUN;
-  const wanted = await core.bandcampWanted();
-  // from here on nothing waits: two calls at once can't both begin, and a run can't end in between
-  const begin = !RUN.running;
-  if (begin) {
-    Object.assign(RUN, { done: 0, total: 0, found: 0, error: "", now: "", now_id: 0, pending: [], links: {}, log: [] });
-    todo = []; current = null;
-  }
-  const known = new Set([...todo.map((w) => w.id), ...(current ? [current.id] : [])]);
-  const more = wanted.filter((w) => !known.has(w.id) && (opts.force ? !core.bandcampFound(w.id) : due(w)));
-  todo = [...todo, ...more].sort((x, y) => x.prio - y.prio);   // stable: newest first within each
-  RUN.total += more.length;
-  pending();
-  if (begin && todo.length) {
-    RUN.running = true;
-    void run().finally(() => { forget(); current = null; todo = []; pending(); RUN.now = ""; RUN.now_id = 0; RUN.running = false; });
-  }
-  return RUN;
-}
-async function run(): Promise<void> {
-  let failed = 0, waits = 0;
-  for (;;) {
-    while (manual) await sleep(300);
-    if (!core.getSettings().bandcamp) break;   // switched off meanwhile
-    const w = current || todo.shift();
-    if (!w) break;
-    current = w;
-    RUN.now = [w.artist, w.title].filter(Boolean).join(" - "); RUN.now_id = w.id;
-    pending();
-    try {
-      const h = await find(w);
-      record(w, h);
-      if (h) { RUN.found++; RUN.links[String(w.id)] = core.linksOf(w.id); core.saveState(); }
-      logged(w, h ? h.title || h.url : "", "");
-      failed = 0; waits = 0;
-    } catch (e: any) {
-      if (e instanceof Limited && e.ms <= LIMIT_MAX_MS && waits < 2) { waits++; await sleep(e.ms); continue; }   // wait as told, then the same track again
-      logged(w, "", String(e?.message || e));
-      if (e instanceof Refused || ++failed >= 3) {
-        RUN.error = String(e?.message || e);
-        RUN.paused_until = Date.now() + PAUSE_MS;
-        break;
-      }
-    }
-    current = null;
-    RUN.done++;
-    if (RUN.done % 10 === 0) core.saveState();
-  }
-  core.saveState();
-}
-
-/** Look one track up now (the row's menu), whatever is recorded for it. */
-export async function findOne(id: unknown): Promise<{ found: boolean; title?: string }> {
-  const w = (await core.bandcampWanted(String(id)))[0];
-  if (!w) throw core.appError("bad_request", "that track isn't in this playlist");
-  manual++;
-  try {
-    const h = await find(w);
-    if (h || !core.bandcampFound(w.id)) { record(w, h); core.saveState(); }
-    return h ? { found: true, title: h.title } : { found: false };
-  } catch (e: any) {
-    throw core.appError("bandcamp_failed", "Bandcamp could not be searched: " + String(e?.message || e), { error: String(e?.message || e) });
-  } finally { manual--; if (!RUN.running) forget(); }
 }

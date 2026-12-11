@@ -106,6 +106,15 @@ export function say(id: number, url: string, what: Answer | null): Answer | null
   return was;
 }
 
+/** POST /api/proposals {id, url, say: "yes" | "no" | null}: the view, with what the answer replaced
+ *  (`proposal_was`, what the page's Undo sends back), `unchanged` when it replaced nothing new */
+export async function answer(body: any): Promise<any> {
+  const id = Number(body?.id), url = body?.url, what = body?.say;
+  if (!id || !isHttps(url) || ![null, "yes", "no"].includes(what)) throw core.appError("bad_request", "that is not an answer to a suggestion");
+  const was = say(id, url, what);
+  return { ...(await core.buildView()), proposal_was: was, ...(was === what ? { unchanged: true } : {}) };
+}
+
 /** the links the searches add to a track: what the user took first, then the SoundCloud search's own */
 export function links(id: number): core.BuyLink[] {
   const out: core.BuyLink[] = [];

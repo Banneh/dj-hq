@@ -204,8 +204,17 @@ purchase-button gate (`buyLookupWanted`); at most 20 per call, 1.5 s apart, once
 (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure, errors stay quiet; `buyModuleCard`
 parses, `keepCard` stores in `sc_card`. Test: `npm run test:links`.
 Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, if the loaded extension claims it,
-`via/badge/tone` (`freeProvider` → `claimFn`). Bandcamp background search: `bandcampRun` (app.js) →
-`POST /api/bandcamp/start` → `bandcamp.start`, progress `GET /api/bandcamp/progress`.
+`via/badge/tone` (`freeProvider` → `claimFn`).
+
+**Link search.** `bandcampRun` (app.js) → `POST /api/bandcamp/start` → `linksearch.start` over
+`core.bandcampWanted` (missing tracks without a good link, and lossy files), progress
+`GET /api/bandcamp/progress` (`linksearch.RUN`). One track: SoundCloud when due (`scDue`; missing tracks
+only), then Bandcamp when due (`bcDue`) and no good Buy link is there (`core.goodBuy`). `scfind.find` asks
+api-v2 without a token (`core.scSearchTracks`, `core.scTracksInfo`; at most one request per 1500 ms) and
+takes an upload's link with `core.uploadLink`; `bandcamp.find` gives a sure hit or near misses. Sure finds:
+Bandcamp's in `STATE.bandcamp`, SoundCloud's in `link-lookups.json` (`lookups.setLooked`), near misses
+there too (`setSeen`). A source that refuses is paused for an hour while the other goes on. The row's menu:
+`linksearch.findOne`. Settings `bandcamp` / `bandcamp_days` govern both. Test: `npm run test:lookups`.
 
 **Downloads + the Tasks queue.** Free DL button with `data-freedl` (link where `ownFetch(l)` = direct or
 `via`) → `freeDownload(url, btn, opts)` (`web/app.js`) → `qTask(label, fn, {parent, task})` (
@@ -216,7 +225,7 @@ keyed `inboxDir()` + the file's name) → `inboxSoon()` → `loadInbox`. Until t
 seen the file, the row shows a disabled Downloaded button instead of its links (`FREEDL_GOT` in `web/app.js`,
 `gotBtn` in `web/pages/playlist.js`, ended by `freeDlSeen`); then Move in (`waitingBtn`) or, after an auto-move,
 Have takes over. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
-kicks the Bandcamp search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
+kicks the link search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
 → `dlstop.stopAll`. `opts.parent`/`opts.bulk` group many downloads under one bulk task row (`qItemHtml`,
 `qBulkResult`, `qRetry`; "Retry all failed" = `qRetryAll`, `task.width` at a time); no page in this repo
 starts a bulk download itself. `qRender` updates the badge and coalesces panel paints to one per frame;
