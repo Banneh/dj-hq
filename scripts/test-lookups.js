@@ -667,6 +667,14 @@ test("the page: SoundCloud playing takes Bandcamp's card away, not while it is s
   assert.strictEqual(web("t('proposals.linkRemoved')"), "Usunięto link");
 });
 
+test("the app's window hands only web addresses to the system", () => {
+  for (const url of ["http://example.com/a", "https://velour.bandcamp.com/track/glass-lanterns", "HTTPS://EXAMPLE.COM", "http://127.0.0.1:8765/"])
+    assert.strictEqual(core.isWebUrl(url), true, url);
+  for (const url of ["file:///etc/hosts", "javascript:alert(1)", "smb://host/share", "x-apple.systempreferences:com.apple.preference.security",
+    "ms-settings:privacy", "", "not a url", "//example.com/a", "https://"])
+    assert.strictEqual(core.isWebUrl(url), false, url);
+});
+
 (async () => {
   for (const t of pending) await t();
   globalThis.fetch = realFetch;

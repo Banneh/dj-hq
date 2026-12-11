@@ -836,8 +836,9 @@ app.whenReady().then(async () => {
     // macOS: the window chrome blends into the sidebar (traffic lights over it)
     ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
   });
+  // the window also frames another site's player, so what it asks to open is not all the app's own
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (core.isWebUrl(url)) shell.openExternal(url).catch(() => {});
     return { action: "deny" };
   });
   // the page follows the system language (Settings → Language: Automatic); navigator.language may only be the app's locale

@@ -2607,6 +2607,14 @@ export function bareHttps(raw: string): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return "";   // mailto:, javascript: …
   return /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?([\/?#]|$)/i.test(s) ? "https://" + s : "";
 }
+/** May this address be handed to the system to open? Only a web address: any other protocol could
+ *  start another program. For what the app's window is asked to open, framed pages included. */
+export function isWebUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch { return false; }
+}
 /** SoundCloud's redirect around an outside link (gate.sc / exit.sc ?url=): the link itself */
 function unwrapSc(url: string): string {
   try {
