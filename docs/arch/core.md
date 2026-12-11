@@ -178,7 +178,10 @@ place they go back to, under every id (`backupsAt`: the `@rN/` key and, with the
 and moved to the new name's key in the same folder (`moveBackups`). One that can't be (that key is taken, or two keys
 meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. Before that,
 `otherBackups` picks the ones that may be of another recording, and they go under `@@/` too (`setAside`): old relative
-keys that go back to the old name, and what a removed playlist's id (taken over or parked) has for the new name. One
+keys that go back to the old name, what a removed playlist's id (taken over or parked) has for the new name, and a WAV
+of any playlist, here or removed, whose AIFF the file would pass for under the new name (`aiffRecordsAt`: its
+`aiff_from` record names a file that is gone, and `aiffOfBackup` would find this one). Such a record is dropped as
+well, also when it has no backup, or Restore would move the file out and Clean up delete it. A backup
 stays when the id's record or the whole sound (`soundsLike`) says it is this file's; in doubt it goes. For a removed
 playlist (`renameParked`) the original follows only when the file is the one the backup is of: `AppState.backups_of`
 `files`, the file's size and time recorded when DJ HQ made the backup (`convertRun`, `toCopy`, `wavToAiff`) or

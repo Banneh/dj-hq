@@ -1676,7 +1676,7 @@ test("a rename of another recording that took the name of a removed playlist's f
   }
 });
 
-/** a WAV (or FLAC) whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as
+/** a WAV (AIFF, FLAC) whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as
  *  the sound tells (a plain sine says nothing about which one it is); `o`: its length, its sample rate,
  *  and an edit of it (how it sounds from one second to another, for ffmpeg's aevalsrc) */
 function tune(file, rate, bits = 16, o = {}) {
@@ -1684,7 +1684,7 @@ function tune(file, rate, bits = 16, o = {}) {
   const sound = `0.7*sin(2*PI*440*t)*(0.5+0.45*sin(2*PI*${rate}*t*t))`;
   execFileSync(require("ffmpeg-static"), ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
     `aevalsrc=${o.edit ? `if(between(t\\,${o.edit[0]}\\,${o.edit[1]})\\,${o.edit[2]}\\,${sound})` : sound}:d=${o.d || 12}:s=${o.sr || 44100}`,
-    ...(file.endsWith(".flac") ? [] : ["-c:a", `pcm_s${bits}le`]), file]);
+    ...(file.endsWith(".flac") ? [] : ["-c:a", `pcm_s${bits}${/\.aiff?$/.test(file) ? "be" : "le"}`]), file]);
   return fs.readFileSync(file);
 }
 /** core on a fresh data folder with one music folder, offline while a playlist is added again */
@@ -1781,6 +1781,72 @@ test("a rename onto a name a removed copy's original has: that original is set a
       assert.ok(fs.readFileSync(name).equals(mine || (same ? theirs : content)), how + ": the renamed file");
       assert.deepStrictEqual(w.aside("lib2").map((b) => b.equals(theirs)), same ? [] : [true], how + ": kept for recovery by hand");
       if (aiff) assert.ok(fs.existsSync(other), how + ": the other playlist's AIFF stays");
+    });
+  }
+});
+
+test("a rename onto the name of an AIFF that is gone: the WAV it was made of is set aside, so Restore originals and Clean up leave the renamed file alone", async () => {
+  for (const how of ["of a removed copy of the playlist", "of a removed playlist, added again", "of the playlist itself", "the name by its WAV only",
+                     "the name by its WAV only, of a removed playlist, added again", "no original left", "the same recording", "an Undo of a rename"]) {
+    await renaming("aiff-name", async (w) => {
+      const parked = how.includes("added again"), itself = how.includes("itself") || how.includes("Undo"), same = how.startsWith("the same"), undo = how.includes("Undo");
+      const start = path.join(w.music, "Recording.aif"), target = path.join(w.music, "U - T1.aif"), taken = undo ? start : target;
+      const wavFile = taken.replace(/\.aif$/, ".wav"), id = itself ? "lib1" : "lib2";
+      const content = tune(start, 0.05);
+      const record = { [wavFile]: how.includes("WAV only") ? path.join(w.music, "Moved.aif") : taken };
+      const ready = () => {   // (the AIFF made of that WAV is gone)
+        if (how === "no original left") { fs.mkdirSync(path.join(w.data, "originals", id), { recursive: true }); return null; }
+        return tune(path.join(w.data, "originals", id, w.root, path.basename(wavFile)), same ? 0.05 : 0.13, 24);
+      };
+      let original = undo ? null : ready();
+      core.STATE.libraries = [ownLib("lib1", LOW, parked ? ONE : TWO, pl("two", [1]), itself && !undo ? { aiff_from: record } : {}),
+                              ...(itself ? [] : [ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: record })])];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: start };
+      core.saveState();
+      if (!itself) await core.libraryOp({ op: "remove", id: "lib2" });
+      if (undo) {
+        const refs = (await core.renameFiles({ pattern: "at" })).rename_report.undo;
+        original = ready();
+        core.STATE.libraries[0].aiff_from = record;
+        assert.strictEqual((await core.historyUndo({ refs })).undo_report.done, 1, how);
+      } else await w.rename(how, ".aif");
+      assert.ok(fs.readFileSync(taken).equals(content), how + ": renamed");
+      const records = [...core.STATE.libraries, ...Object.values(core.STATE.removed_libs || {})].map((x) => x.aiff_from || {}).filter((x) => Object.keys(x).length);
+      assert.deepStrictEqual(records, same ? [record] : [], how + ": the record");
+      if (parked) await w.again(TWO);
+      const { done, aiff_undone } = (await core.restoreAll()).restore_report;
+      assert.deepStrictEqual([done, aiff_undone], same ? [1, 1] : [0, 0], how);
+      if (same) {
+        assert.deepStrictEqual([fs.existsSync(taken), fs.readFileSync(wavFile).equals(original)], [false, true], how + ": it is that conversion's AIFF");
+        return;
+      }
+      await core.cleanBackups();
+      assert.ok(fs.readFileSync(taken).equals(content), how + ": the renamed file is as it was");
+      assert.deepStrictEqual(w.aside(id).map((b) => b.equals(original)), original ? [true] : [], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a WAV made an AIFF and renamed still goes back to its WAV, also when another playlist's record names a gone file that had the new name", async () => {
+  for (const how of ["alone", "with the other record"]) {
+    await renaming("aiff-back", async (w) => {
+      const source = path.join(w.music, "Recording.wav"), original = tune(source, 0.05, 24);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: source };
+      core.saveState();
+      await core.wavToAiff(core.STATE.libraries[0], source);
+      const other = path.join(w.music, "U - T1.wav");
+      if (how.startsWith("with")) {
+        tune(path.join(w.data, "originals", "lib2", w.root, "U - T1.wav"), 0.13, 24);
+        core.STATE.libraries[1].aiff_from = { [other]: path.join(w.music, "U - T1.aif") };
+      }
+      const renamed = await w.rename(how, ".aif");
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.aiff_from || {}), [{ [source]: renamed }, {}], how);
+      assert.strictEqual((await core.restoreAll()).restore_report.aiff_undone, 1, how);
+      assert.deepStrictEqual([fs.readFileSync(source).equals(original), fs.existsSync(renamed), core.STATE.assigned[1]], [true, false, source], how);
+      assert.strictEqual(w.aside("lib2").length, how === "alone" ? 0 : 1, how);
     });
   }
 });

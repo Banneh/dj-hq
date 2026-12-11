@@ -5777,8 +5777,8 @@ export async function renameFiles(data: any): Promise<any> {
 /** Rename one collection file in its folder; everything DJ HQ keeps about it follows (pins, names,
  *  "Not this file", its history, a Convert's WAV link, the original's backup (moveBackups); those two
  *  of a removed playlist as well, renameParked) and so does rekordbox's row for it (queued until
- *  rekordbox is closed). `others` (otherBackups, asked before) are set aside first. */
-function renameOne(from: string, to: string, others: [id: string, backup: string, at: string][]): void {
+ *  rekordbox is closed). `others` (otherBackups, asked before) are set aside and forgotten first. */
+function renameOne(from: string, to: string, others: OtherBackups): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   const caseOnly = from.toLowerCase() === to.toLowerCase();
   if (!caseOnly && fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
@@ -5786,14 +5786,16 @@ function renameOne(from: string, to: string, others: [id: string, backup: string
   else fs.renameSync(from, to);
   const ids = new Set(STATE.libraries.flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
   moveRecords(ids, from, to, from, to);
-  for (const [id, b] of others) setAside(id, b);
-  const gone = others.some(([, , at]) => at === to);   // (an AIFF noted for the new name was that backup's)
+  for (const [id, b] of others.backups) setAside(id, b);
+  // (before the records of `from` get the new name; an AIFF noted for that name was the backup's set aside)
+  const stillSo = (af: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(af).filter(([w, a]) =>
+    !(others.gone && w === to) && !others.records.some(([wav, aiff]) => w === wav && a === aiff)));
   const renameAiff = (af: Record<string, string>): Record<string, string> => {
     for (const [w, a] of Object.entries(af)) if (a === from) af[w] = to;
     if (from in af) { af[to] = af[from]; delete af[from]; }
     return af;
   };
-  for (const l of STATE.libraries) if (l.aiff_from) { if (gone) delete l.aiff_from[to]; renameAiff(l.aiff_from); }
+  for (const l of STATE.libraries) if (l.aiff_from) l.aiff_from = renameAiff(stillSo(l.aiff_from));
   // the original's backup follows, so Restore original puts it back under the new name
   const live = new Set(STATE.libraries.flatMap(backupIds));
   for (const id of live) {
@@ -5804,11 +5806,10 @@ function renameOne(from: string, to: string, others: [id: string, backup: string
   // then. (An id a playlist has by now is that one's, whatever the entry says: done above)
   if (STATE.removed_libs) STATE.removed_libs = Object.fromEntries(Object.entries(STATE.removed_libs).map(([k, e]) => {
     const parked = e.ids.filter((id) => !live.has(id));
-    if (!parked.length) return [k, e];
     const own = new Set(parked.filter((id) => renameParked(id, e.aiff_from || {}, from, to)));
     if (!e.aiff_from) return [k, e];
-    const had = Object.fromEntries(Object.entries(e.aiff_from).filter(([w]) => !gone || w !== to));
-    const af = own.size ? renameAiff(had) : Object.fromEntries(Object.entries(had).filter(([w, a]) => w !== from && a !== from));
+    const had = stillSo(e.aiff_from);
+    const af = !parked.length ? had : own.size ? renameAiff(had) : Object.fromEntries(Object.entries(had).filter(([w, a]) => w !== from && a !== from));
     return [k, { ...e, aiff_from: af }];
   }));
   const h = STATE.history;
@@ -5833,22 +5834,60 @@ function backupsAt(id: string, p: string): string[] {
     return !!at && path.relative(at, p) === "";
   }).map((k) => path.join(originalsDir(id), ...k.split("/"))).filter((b) => fs.existsSync(b));
 }
+/** the WAV-to-AIFF records (Library.aiff_from, and those kept for removed playlists) by which Restore
+ *  originals would take a file that gets the free name `to` for the AIFF (aiffOfBackup): [the WAV, the
+ *  AIFF it became, the ids its backup can be under], each record once */
+function aiffRecordsAt(to: string): [wav: string, aiff: string, ids: string[]][] {
+  const out = new Map<string, [string, string, string[]]>();
+  const low = (s: string) => s.normalize("NFC").toLowerCase(), isAiff = /\.aiff?$/i.test(to);
+  const take = (af: Record<string, string> | undefined, ids: string[]) => {
+    for (const [wav, aiff] of Object.entries(af || {})) {
+      if (fs.existsSync(aiff) || !(low(aiff) === low(to) || (isAiff && stemKey(to) === stemKey(wav)))) continue;
+      const k = JSON.stringify([wav, aiff]);
+      out.set(k, [wav, aiff, [...new Set([...(out.get(k)?.[2] || []), ...ids])]]);
+    }
+  };
+  for (const l of STATE.libraries) take(l.aiff_from, backupIds(l));
+  for (const e of Object.values(STATE.removed_libs || {})) take(e.aiff_from, e.ids);
+  return [...out.values()];
+}
+/** what a rename must not bring the renamed file together with (otherBackups) */
+interface OtherBackups {
+  /** the backups to set aside: the library id each is under, its path */
+  backups: [id: string, backup: string][];
+  /** is one of them kept for the new name itself? */
+  gone: boolean;
+  /** the WAV-to-AIFF records to forget, in whichever playlist's they are */
+  records: [wav: string, aiff: string][];
+}
 /** The backups a rename of `from` to `to` must neither take along nor bring the file under, each
  *  unless it is surely of this recording (the record of its id, AppState.backups_of, else all of the sound):
- *  those under an old relative key that go back to `from`, of the playlists that are here, and those
- *  kept for `to` by a removed playlist (taken over or parked). Another recording can have had either
- *  name. */
-async function otherBackups(from: string, to: string): Promise<[string, string, string][]> {
+ *  those under an old relative key that go back to `from`, of the playlists that are here; those
+ *  kept for `to` by a removed playlist (taken over or parked); and a WAV, of any playlist, whose AIFF
+ *  the file would pass for under the new name (aiffRecordsAt: Restore originals would take it out of
+ *  the collection). Another recording can have had either name. */
+async function otherBackups(from: string, to: string): Promise<OtherBackups> {
   const own = new Set(STATE.libraries.map((l) => l.id)), live = new Set(STATE.libraries.flatMap(backupIds));
-  const asked: [string, string, string][] = [];
-  for (const id of live)
-    for (const b of backupsAt(id, from)) if (!/^@r\d+/.test(path.relative(originalsDir(id), b))) asked.push([id, b, from]);
-  if (from.toLowerCase() !== to.toLowerCase())
-    for (const id of new Set([...live, ...Object.values(STATE.removed_libs || {}).flatMap((e) => e.ids)]))
-      if (!own.has(id)) for (const b of backupsAt(id, to)) asked.push([id, b, to]);
-  const out: [string, string, string][] = [];
-  for (const [id, b, at] of asked)
-    if (STATE.backups_of?.[id]?.files?.[at] !== exactStamp(from) && !(await soundsLike(b, from))) out.push([id, b, at]);
+  const at = (id: string, p: string): [string, string][] => backupsAt(id, p).map((b) => [id, b]);
+  const old = [...live].flatMap((id) => at(id, from)).filter(([id, b]) => !/^@r\d+/.test(path.relative(originalsDir(id), b)));
+  const free = from.toLowerCase() !== to.toLowerCase();
+  const kept = !free ? [] : [...new Set([...live, ...Object.values(STATE.removed_libs || {}).flatMap((e) => e.ids)])]
+    .filter((id) => !own.has(id)).flatMap((id) => at(id, to));
+  const aiffs = !free ? [] : aiffRecordsAt(to).map(([wav, aiff, ids]) => ({ wav, aiff, backups: ids.flatMap((id) => at(id, wav)) }));
+  const out: OtherBackups = { backups: [], gone: false, records: [] };
+  /** (`p`: the file the backup is of) */
+  const others = async (asked: [string, string][], p: string): Promise<number> => {
+    let n = 0;
+    for (const [id, b] of asked) {
+      if (STATE.backups_of?.[id]?.files?.[p] === exactStamp(from) || await soundsLike(b, from)) continue;
+      if (!out.backups.some(([, x]) => x === b)) out.backups.push([id, b]);
+      n++;
+    }
+    return n;
+  };
+  await others(old, from);
+  out.gone = await others(kept, to) > 0;
+  for (const { wav, aiff, backups } of aiffs) if (await others(backups, aiff) || !backups.length) out.records.push([wav, aiff]);
   return out;
 }
 /** a backup of a library id that Restore originals must not put anywhere by itself: to "@@/", under a
