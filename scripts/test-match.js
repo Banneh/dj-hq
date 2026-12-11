@@ -428,6 +428,82 @@ testAsync("a file of two playlists reads in Collection as the active one has it"
   } finally { core.STATE.active = "lib1"; }
 });
 
+testAsync("Undo of Write tags asks before it takes a later change by another app with it", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Pia Roth - Late Note.wav", 35, 540);
+  await looseSetup();
+  const before = fs.readFileSync(p);
+  const ref = (await core.tagAll({ only: p })).tag_report.undo;
+  // a comment typed in a tag editor afterwards: the same audio
+  const other = p + ".other.wav";
+  cp.spawnSync(core.FFMPEG, ["-v", "error", "-y", "-i", p, "-c", "copy", "-metadata", "comment=cue at bar 33", other]);
+  fs.renameSync(other, p);
+  const edited = fs.readFileSync(p);
+  let v = await core.historyUndo({ refs: ref });
+  assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors, v.undo_report.changed?.length], [0, [], 1], JSON.stringify(v.undo_report));
+  assert.ok(edited.equals(fs.readFileSync(p)), "the comment is gone");
+  v = await core.historyUndo({ refs: ref, confirm_changed: true });
+  assert.strictEqual(v.undo_report.done, 1, JSON.stringify(v.undo_report));
+  assert.ok(before.equals(fs.readFileSync(p)));
+});
+
+testAsync("a file renamed on disk is its other playlist's before that playlist is viewed", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const old = fold("pier take.wav", 36, 550), p = path.join(LOOSE, "Ivo Stern - Glass Pier.wav");
+  await looseSetup();
+  core.STATE.libraries.find((l) => l.id === "lib2").playlist.tracks.push(track(71, "Glass Pier", "Ivo Stern", 36));
+  core.STATE.assigned["71"] = old;
+  fs.renameSync(old, p);
+  core.collDirty();
+  const before = fs.readFileSync(p);
+  const v = await core.buildView();
+  assert.ok(!looseOf(v, p), "listed as a file in no playlist");
+  await core.tagAll({ loose: true });
+  assert.ok(before.equals(fs.readFileSync(p)), "the file was rewritten");
+});
+
+testAsync("Clean up backups takes the Undo of a tag write with its copy; the change before it can be undone", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Rho Mint - Paper Kite.wav", 37, 560);
+  await looseSetup();
+  const named = (await core.setEdit({ file: p, artist: "Rho Mint", title: "Paper Kite II" })).undo_ref;
+  const write = async () => {
+    const ref = (await core.tagAll({ only: p })).tag_report.undo[0];
+    return core.STATE.history[ref.key].find((e) => e.at === ref.at).undo.before;
+  };
+  const first = await write();
+  await core.cleanBackups();
+  const lines = core.historyOf({ file: p }).entries.map((e) => [e.kind, e.undoable, e.can_undo]);
+  assert.deepStrictEqual(lines, [["tags", false, false], ["name", true, true]]);
+  const v = await core.historyUndo({ refs: [named] });
+  assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [1, []]);
+  // a later copy gets a path no earlier Undo line names
+  await core.setEdit({ file: p, artist: "Rho Mint", title: "Paper Kite III" });
+  assert.notStrictEqual(await write(), first);
+});
+
+testAsync("the name of another playlist's file saved as Collection shows it changes nothing", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Dusk - Summer Bells.wav", 38, 570);
+  await looseSetup();
+  core.STATE.libraries.find((l) => l.id === "lib2").playlist.tracks.push(track(81, "Summer Bells", "Dusk", 38));
+  core.collDirty();
+  const row = (await core.collectionView()).files.find((f) => f.name === p);
+  assert.deepStrictEqual([row.in[0].lib, row.in[0].id], ["lib2", 81]);
+  const v = await core.setEdit({ id: 81, lib: "lib2", artist: row.artist, title: row.title });
+  assert.deepStrictEqual([v.unchanged, v.undo_ref, core.STATE.edits["81"]], [true, undefined, undefined]);
+  await core.setEdit({ id: 81, lib: "lib2", artist: "Dusk", title: "Winter Bells" });
+  assert.deepStrictEqual(core.STATE.edits["81"], { artist: "Dusk", title: "Winter Bells" });
+});
+
+test("Delete backups says that tag writes into files in no playlist lose their Undo, in both languages", () => {
+  for (const [lang, words] of [["en", "files in no playlist"], ["pl", "plikach bez playlisty"]]) {
+    let s;
+    new Function("I18N", fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, "settings.js"), "utf8"))({ add: (_l, _a, v) => { s = v; } });
+    for (const body of [s.cleanBackups.body1, s.cleanBackups.body2]) assert.ok(body.includes(words), `${lang}: ${body}`);
+  }
+});
+
 test("the Guide's tips on files in no playlist name Write tags and Rename files, in both languages", () => {
   for (const lang of ["en", "pl"]) {
     const s = {};

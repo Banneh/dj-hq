@@ -3701,20 +3701,25 @@ function matchInput(trackIds: Set<number>): { manual: Map<number, string>; rejec
 }
 
 /** the keys of the files matched to a track of any library (the rest are in no playlist) */
-function matchedKeys(files: LocalFile[], keep: boolean): Set<string> {
+function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boolean): Set<string> {
   const out = new Set<string>();
-  const there = new Set(files.map((f) => f.name));
+  const fmap = new Map(files.map((f) => [f.name, f]));
   for (const l of STATE.libraries) {
     if (!l.playlist) continue;
     const ids = libTrackIds(l);
+    // what that playlist's own view settles first: pins that wait for their files, and pins to files
+    // that are gone, whose tracks then look for another file (renamed on disk, say)
+    if (l.files_pending) filesPending(l, files, fmap, ids);
+    const keep = away || !!l.files_pending;
     const { manual, rejected } = matchInput(ids);
+    if (!keep) for (const [tid, file] of manual) if (file && !fmap.has(file) && gone(file)) manual.delete(tid);
     // a SoundCloud track found for a file (Downloads, Find on SoundCloud) becomes its pin when the
     // playlist of that track is next viewed: the same rules as there, so it counts as matched already
     for (const [k, found] of Object.entries(STATE.found)) {
       const file = k.slice(2), tid = Number(found.id);
-      if (!k.startsWith("x:") || !there.has(file) || !ids.has(tid)) continue;
+      if (!k.startsWith("x:") || !fmap.has(file) || !ids.has(tid)) continue;
       const has = manual.get(tid);
-      if (has && (keep || there.has(has))) continue;   // the track keeps its file, or waits for its folder
+      if (has && (keep || fmap.has(has))) continue;   // the track keeps its file, or waits for its folder
       for (const [other, name] of manual) if (name === file) manual.delete(other);
       manual.set(tid, file);
     }
@@ -3967,7 +3972,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   // the files in no playlist go with the page's own view only (the active library, no argument)
   let loose: any[] | null = null;
   if (!libArg) {
-    const used = matchedKeys(files, keep);
+    const used = matchedKeys(files, notAvailable.some((a) => a.why !== "waiting"), gone);
     loose = files.filter((f) => !used.has(f.name)).map((f) => looseRow(f, dev));
   }
   const renames = renamePlanOf(loose ? [...rows, ...loose] : rows, renamePattern(), undefined, false).items;
@@ -4230,12 +4235,15 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     else if (all && fileStamp(p) !== stamps.get(x.key)) changed.push(x.key);
     else try {
       // a file in no playlist has no conversion backup behind it: a copy made now is what its Undo puts back
-      const before = x.loose ? replacedName(lib, path.basename(p)) : "";
-      if (before) copyPreservingTimes(p, before);
-      try { await writeTags(p, x.plan.artist, x.plan.title, x.genre, same); }
-      catch (e) { if (before) fs.rmSync(before, { force: true }); throw e; }
-      undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title },
-        { ...(before ? { type: "tags", before } : { type: "original" }), file: x.key, stamp: fileStamp(p) }));
+      const before = x.loose ? tagCopyPath(lib, p) : "";
+      try {
+        if (before) copyPreservingTimes(p, before);
+        await writeTags(p, x.plan.artist, x.plan.title, x.genre, same);
+      } catch (e) { if (before) dropTagCopy(before); throw e; }
+      // `after`: the written file's checksum, so Undo knows a later change by another app
+      const undo = before ? { type: "tags", file: x.key, before, after: await fileSha(p).catch(() => "") }
+        : { type: "original", file: x.key, stamp: fileStamp(p) };
+      undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, undo));
       done++;
     } catch (e: any) {
       errors.push(`${x.key}: ${e.message}`);
@@ -4248,6 +4256,21 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}),
     ...(all ? { all: true, total: todo.length, left: left.length, changed } : {}) };
   return view;
+}
+
+/** Where Write tags copies a file in no playlist first: a folder of its own in replaced/, never named
+ *  twice, so an Undo line can't be handed a copy that something else put there later. */
+function tagCopyPath(lib: Library, p: string): string {
+  const dir = path.join(backupDir(lib), "replaced", "tags-" + require("crypto").randomBytes(8).toString("hex"));
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, path.basename(p));
+}
+const dropTagCopy = (copy: string) => fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+/** SHA-1 of a whole file */
+async function fileSha(p: string): Promise<string> {
+  const hash = require("crypto").createHash("sha1");
+  for await (const piece of fs.createReadStream(p)) hash.update(piece);
+  return hash.digest("hex");
 }
 
 /** Add cover art: the SoundCloud artwork of each playlist track goes into its file when the
@@ -5023,7 +5046,11 @@ export async function cleanBackups(): Promise<any> {
     }
   };
   for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
-  if (lib.aiff_from) { delete lib.aiff_from; saveState(); }   // nothing left to undo
+  if (lib.aiff_from) delete lib.aiff_from;   // nothing left to undo
+  // a tag write whose copy went keeps its history line without an Undo, so the changes before it can be undone
+  for (const list of Object.values(STATE.history || {})) for (const e of list)
+    if (e.undo?.type === "tags" && !e.undone && !fs.existsSync(String(e.undo.before))) delete e.undo;
+  saveState();
   const view = await buildView();
   view.clean_report = { freed_bytes: freed, files };
   return view;
@@ -5439,7 +5466,7 @@ function undoPaths(r: HistRef): string[] {
 }
 /** the file an Undo line puts back over, when DJ HQ kept its stamp (size:mtime) after the change */
 function undoWatch(u: any): string | null {
-  const p = u.type === "rename" ? u.to : u.type === "original" || u.type === "tags" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
+  const p = u.type === "rename" ? u.to : u.type === "original" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
   return typeof p === "string" && path.isAbsolute(p) && typeof u.stamp === "string" ? p : null;
 }
 async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
@@ -5459,7 +5486,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   if (u.type === "snap") putSnap(u.snap);
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file));
-  else if (u.type === "tags") await undoTags(u);
+  else if (u.type === "tags") await undoTags(u, confirmChanged);
   else if (u.type === "rename") { renameOne(String(u.to), String(u.from)); if (u.pin) dropKeptName(String(u.from), u.pin); }
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
@@ -5503,8 +5530,9 @@ function restoreOriginal(file: string): void {
 }
 
 /** Undo of Write tags in a file in no playlist: the copy made just before the write takes the file's
- *  place. Only tags go back: a file whose audio changed since is left alone. */
-async function undoTags(u: any): Promise<void> {
+ *  place. A file whose audio changed since is left alone; one changed otherwise since (a comment or a
+ *  key from another app, which the old copy doesn't have) only with `confirmChanged`. */
+async function undoTags(u: any, confirmChanged: boolean): Promise<void> {
   const p = String(u.file), before = String(u.before), name = path.basename(p);
   if (!fs.existsSync(p)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
   if (!fs.existsSync(before)) throw appError("undo_no_backup", `${name}: there is no backup of it`, { name });
@@ -5513,6 +5541,7 @@ async function undoTags(u: any): Promise<void> {
     fs.copyFileSync(before, tmp);
     const md5 = await audioMd5(tmp);
     if (!md5 || md5 !== await audioMd5(p)) throw appError("audio_would_change", "audio data would change, left untouched");
+    if (!confirmChanged && await fileSha(p) !== u.after) throw appError("undo_file_changed", `${name} was changed since; undo it anyway?`, { name });
     await keepFileMeta(p, tmp);
     fs.renameSync(tmp, p);
   } catch (e) {
@@ -5520,7 +5549,7 @@ async function undoTags(u: any): Promise<void> {
     throw e;
   } finally { LIVE_TMP.delete(tmp); }
   await refreshCache(p);
-  fs.rmSync(before, { force: true });
+  dropTagCopy(before);
 }
 
 /** "Free DL doesn't work now" on a track's link: the button goes, the track counts as having no
@@ -7094,12 +7123,14 @@ export async function setEdit(data: any): Promise<any> {
   const lib = requireLib();
   const key = data.file ? "x:" + libPath(lib, String(data.file)) : String(data.id);
   const a = (data.artist || "").trim(), ti = (data.title || "").trim();
-  // a file's row is one of the files in no playlist, which only the view without an argument has
+  // a file's row is one of the files in no playlist, which only the view without an argument has; a track's
+  // row is the active playlist's, or the one of the playlist the page shows it from (`data.lib`, Collection)
   const rowOf = (v: any) => data.file ? (v.loose || []).find((x: any) => x.name === String(data.file)) : (v.tracks || []).find((x: any) => String(x.id) === key);
   if (!data.confirm && (a || ti)) {
     // the name on screen saved as it is: nothing changes, and no hand edit that only repeats it
     const v = await buildView();
-    const r = rowOf(v);
+    const other = data.file ? undefined : STATE.libraries.find((l) => l.id === data.lib && l !== lib);
+    const r = rowOf(other ? await buildView(other) : v);
     if (r && (r.artist || "") === a && (r.title || "") === ti) return { ...v, unchanged: true };
   }
   const ref = logSnap(data.file ? "f:" + String(data.file) : "t:" + key,

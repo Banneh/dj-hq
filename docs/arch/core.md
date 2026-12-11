@@ -122,8 +122,8 @@ union-find) → `{groups, pending}`.
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
 `sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
 also carries `loose`, one `looseRow` per collection file matched to no track of any library
-(`matchedKeys`, with `matchInput` per library plus the pins that library's next view would make of
-`found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
+(`matchedKeys`: `matchInput` per library, settled as that library's next view would: waiting pins
+(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
 `collectionView()`: every file with `in`
 (playlists using it, built by calling buildView per library; the active one first, and the row's names are
@@ -136,7 +136,7 @@ those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
 playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one
-it copies the file to replaced/, which its Undo puts back),
+it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back),
 `addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
@@ -144,7 +144,8 @@ preview), `coverFile`, `setTrash`.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
-`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/; a `tags` history line whose copy went loses
+its Undo), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
@@ -158,7 +159,8 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
 `snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `tags` (`undoTags`: Write tags in a file in
-no playlist; the copy goes back when the audio is still the same), `rename` (`renameOne` back), `deleted`
+no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
+way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
@@ -192,7 +194,8 @@ columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-ana
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
 `setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
-`setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows).
+`setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
+playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
 track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
 because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as

@@ -82,9 +82,16 @@ function coInCheck() {
    Narrow windows fold key and to do into the second line as compact labels. */
 const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
 /** Check names at this file: its track when a playlist has it (the active one's first), else the file */
-function coCheckName(i) {
+async function coCheckName(i) {
   const f = COLL && COLL.files[i]; if (!f) return;
   const used = f.in || [], u = used.find(x => x.lib === DATA.active) || used[0];
+  // Check names goes by the page's view, and Collection reads the folders on its own: a file that came or
+  // changed since that view was made is not in it as the row shows it, so the view is read again first
+  const known = (u ? DATA.tracks || [] : DATA.loose || []).some(r => r.check_name && (u ? r.id === u.id : r.name === f.name));
+  if (!known && (!u || u.lib === DATA.active)) {
+    try { DATA = await api('/api/rescan', {}); render(); }
+    catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
+  }
   openCheckNames('check', u ? u.id : f.name);
 }
 /** the "Needs tags" menu of a collection file */
@@ -216,8 +223,9 @@ function exMenu(anchor, i) {
 }
 
 /* ---------- inline edit ---------- */
-/** what /api/edit takes for a file: a playlist reads its names by the track, not by the file */
-const exTarget = f => (f.in || []).length ? { id: f.in[0].id } : { file: f.name };
+/** what /api/edit takes for a file: a playlist reads its names by the track, not by the file; `lib` says
+ *  which playlist's row is on screen, so a save of the name as it is changes nothing */
+const exTarget = f => (f.in || []).length ? { id: f.in[0].id, lib: f.in[0].lib } : { file: f.name };
 async function saveExtra(i) {
   const target = exTarget(COLL.files[i]);
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();

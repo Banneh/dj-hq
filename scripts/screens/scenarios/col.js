@@ -455,6 +455,28 @@ module.exports = {
         await win.idle();
         await reset(win);
       } },
+    // a file Collection has read that the page's view does not (it came since): Check name reads the view again
+    // and opens at it, with no word of another playlist
+    { id: "COL-10a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await collection(win);
+        const name = await win.js(`const i = COLL.files.findIndex(f => !(f.in || []).length && f.artist);
+          COLL.files[i].check_name = true; render(); window.__colData = JSON.parse(JSON.stringify(DATA)); DATA.loose = [];
+          window.coNew = COLL.files[i].name; return window.coNew;`);
+        win.route("POST /api/rescan", async () => {
+          const v = await RUN.api("/api/rescan");
+          for (const r of v.loose || []) if (r.name === name) r.check_name = true;
+          return { json: v };
+        });
+        await win.click('#page-body [onclick*="coCheckName("]');
+        await until(win, "!!document.querySelector('.dialog .nc-name') || !!document.querySelector('#toast.show')");
+      },
+      assert: both(shows(".dialog .nc-name"), pageIs("!document.querySelector('#toast.show') && DATA.loose.some(r => r.name === window.coNew)", "the file is said to be another playlist's")),
+      async leave(win) {
+        await closeAll(win);
+        await win.js(`if (window.__colData) { DATA = window.__colData; window.__colData = null; } return true;`);
+        await reset(win);
+      } },
   ],
   missing: [],
 };

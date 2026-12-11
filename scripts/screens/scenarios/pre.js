@@ -267,8 +267,11 @@ module.exports = {
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
+        await win.tick(500);   // the step's focus waits for the dialog to give it back
       },
-      assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion"),
+      // the last file converted: the report is there, and the focus is on the next step
+      assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion",
+        async (win) => (await win.js(`return !!document.activeElement && document.activeElement.id === 'pp-export'`)) || "the focus is not on Export XML"),
       leave: leaveView },
     { id: "PRE-04d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#toast"],
       async enter(win) {

@@ -445,7 +445,9 @@ async function ppConvert() {
   render();
   const [msg, err] = ppConvSummary(PP_CONV_OUT);
   toast(msg, err);
-  const rep = $('#pp-conv-out'); if (rep) rep.focus({ preventScroll: false });
+  // the last file converted: on to the next step, the report stays over the list. Else the report is read first
+  const rep = $('#pp-conv-out');
+  if (!err && !DATA.incompatible) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
 }
 async function ppRestore() {
   const b = DATA.backups || 0;
