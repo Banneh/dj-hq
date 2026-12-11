@@ -33,7 +33,8 @@ globalThis.fetch = async (input, opts = {}) => {
   const u = new URL(String(input));
   if (u.protocol !== "https:" || u.hostname !== "musicbrainz.org") { strays.push(u.href); throw new Error("not MusicBrainz"); }
   const what = u.pathname.replace("/ws/2/", "");
-  asked.push({ what, query: u.searchParams.get("query"), url: u, agent: opts.headers && opts.headers["User-Agent"], at: Date.now() });
+  asked.push({ what, query: u.searchParams.get("query"), url: u, agent: opts.headers && opts.headers["User-Agent"], at: performance.now() });
+  if (MB.onAsk) MB.onAsk();
   if (MB.offline) throw new TypeError("fetch failed");
   if (MB.status) return new Response("slow down", { status: MB.status });
   if (MB.body !== undefined) return new Response(MB.body, { status: 200 });
@@ -287,11 +288,27 @@ test("a \"not available\" mark has the same signature with and without a found l
   assert.strictEqual(core.STATE.na["1"].sig, sig);
 });
 
+// timers may be coarse (steps of about 16 ms on Windows): a gap of 100 ms counts from 80
+const apart = (i) => assert.ok(asked[i].at - asked[i - 1].at >= 80, `gap before request ${i + 1}: ${asked[i].at - asked[i - 1].at}`);
+
 test("requests are at least the gap apart", async () => {
-  beatport.setBeatportGap(60);
+  beatport.setBeatportGap(100);
   await run();
   assert.strictEqual(asked.length, 3);
-  for (let i = 1; i < asked.length; i++) assert.ok(asked[i].at - asked[i - 1].at >= 55, "gap " + (asked[i].at - asked[i - 1].at));
+  apart(1);
+  apart(2);
+});
+
+test("a request held up by a busy app does not shorten the gap before the next one", async () => {
+  beatport.setBeatportGap(100);
+  // after the first request the event loop is blocked well past the time planned for the second
+  MB.onAsk = () => {
+    if (asked.length === 1) setTimeout(() => { for (const until = performance.now() + 250; performance.now() < until;); }, 20);
+  };
+  await run();
+  assert.strictEqual(asked.length, 3);
+  assert.ok(asked[1].at - asked[0].at >= 250, "the second request was held up");
+  apart(2);
 });
 
 (async () => {

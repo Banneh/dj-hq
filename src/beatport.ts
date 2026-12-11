@@ -29,9 +29,10 @@ const MAX_NO = 20;
 
 /** between two requests */
 let gap = 1100;
-let last = 0;
+/** when the last request was sent, by performance.now() (a clock that does not jump) */
+let last = -Infinity;
 /** tests: the pause between requests (no argument: the real one) */
-export function setBeatportGap(ms = 1100): void { gap = ms; last = 0; }
+export function setBeatportGap(ms = 1100): void { gap = ms; last = -Infinity; }
 
 /** The canonical address of a Beatport track or release page; "" for anything else */
 export function beatportUrl(s: unknown): string {
@@ -45,9 +46,11 @@ export function beatportUrl(s: unknown): string {
 /** One request to MusicBrainz, one at a time at its pace. null: it has nothing at that address;
  *  throws when it refuses, is down or sends something else than data. */
 async function call(url: string): Promise<any> {
-  const at = Math.max(Date.now(), last + gap);
-  last = at;
-  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
+  // The gap counts from when a request is really sent: a timer fires late while the app is busy. No
+  // await between the last check and the assignment, so two callers at once keep the gap too.
+  for (let wait = last + gap - performance.now(); wait > 0; wait = last + gap - performance.now())
+    await new Promise((r) => setTimeout(r, wait));
+  last = performance.now();
   const r = await fetch(url, { headers: { "User-Agent": AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (r.status === 429 || r.status === 403 || r.status >= 500) throw new Error("MusicBrainz answered " + r.status);
   if (!r.ok) return null;
