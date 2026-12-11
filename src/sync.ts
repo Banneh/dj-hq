@@ -15,7 +15,9 @@
  *       changed into a copy of the state, then one core.replaceState (after a before-sync
  *       backup) and one preferences patch. Deferred while a tag run, "Do everything" or a
  *       blocked store is on;
- *    C. write (async): every document that has something new, atomically and read back; the
+ *    C. write (async): every document that has something new, atomically and read back (one that
+ *       would put a share-link secret of this computer there only once own-links.json says so,
+ *       noteAhead); the
  *       base, carry and history of a document are kept only after its write checked out; the
  *       conflict copies that merged clean go to <data dir>/sync-conflicts/ (and, sharing off, those
  *       of a playlist that is nowhere any more with a link this computer shared, takeOutCopies);
@@ -224,6 +226,8 @@ let OWN_CHANGED = false;
 /** what an earlier build remembered (docs/*.json) is in OWN only: those files stay as they are until
  *  own-links.json is written */
 let OWN_CARRIED = false;
+/** new documents a round didn't write because own-links.json couldn't be (noteAhead) */
+const HELD = new Set<string>();
 /** the joins this computer made lately (syncdocs.unjoinLate), joined.json */
 let JOINED: S.JoinRecord[] = [];
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
@@ -476,7 +480,7 @@ function clearMemory(): void {
   JOINED = [];
   try { fs.rmSync(joinedFile(), { force: true }); } catch { /* gone */ }
   MACHINES = new Map(); REMOTE_COLL = null; DORMANT_FILES = 0; FOLDER_SIG = ""; MACHINE_WRITTEN = ""; LAST_LOCAL_SIG = "";
-  WAITING_DOCS = []; COPY_SEEN.clear();
+  WAITING_DOCS = []; COPY_SEEN.clear(); HELD.clear();
 }
 
 const normScope = (s: unknown): Scope => {
@@ -629,6 +633,38 @@ function ownOrWithdrawn(doc: string, key: FlatKey, value: unknown): boolean {
 const uidOf = (doc: string): string => doc.slice(doc.lastIndexOf("/") + 1);
 const indexNames = (index: Record<string, unknown>, doc: string): boolean =>
   isObj(index.playlists) && Object.prototype.hasOwnProperty.call(index.playlists, uidOf(doc));
+/** the records a write of `published` over `before` puts a share-link secret of this computer's into
+ *  the folder with (sharing on), as [record, hash of its value] */
+function secretsPut(doc: string, published: Record<string, unknown>, before: Record<string, unknown> | null): [FlatKey, string][] {
+  if (CFG?.private_links !== "accepted") return [];
+  const bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
+  return [...S.flatDoc(doc, published)].filter(([k, v]) => S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v)))
+    .map(([k, v]) => [k, secretHash(v)]);
+}
+/** Before a round's writes: what they would note (noteSecrets) is added, nothing forgotten, and
+ *  saved, so a link in the folder is known as this computer's also when DJ HQ stops right after the
+ *  write. Where that can't be saved, nothing is kept of it and the documents that would put a new
+ *  one there are the answer: they are not written this time. */
+function noteAhead(plans: Plan[]): Set<string> {
+  const held = new Set<string>();
+  if (!CFG) return held;
+  const had = OWN.get(CFG.profile_id), docs = new Map(had), dirty = OWN_CHANGED;
+  for (const p of plans) {
+    if (!p.publish) continue;
+    const records = { ...docs.get(p.doc) };
+    for (const [k, h] of secretsPut(p.doc, p.publish, p.remote.data)) if (!records[k]?.includes(h)) { addHash(records, k, h); held.add(p.doc); }
+    if (held.has(p.doc)) docs.set(p.doc, records);
+  }
+  if (!held.size) return held;
+  OWN.set(CFG.profile_id, docs);
+  try { saveOwnLinks(); held.clear(); }
+  catch (e: any) {
+    note(`own-links.json not saved, private links not written: ${e?.code || e?.message || e}`);
+    if (had) OWN.set(CFG.profile_id, had); else OWN.delete(CFG.profile_id);
+    OWN_CHANGED = dirty;
+  }
+  return held;
+}
 /** after a write: the records with a secret that this computer's write put there (sharing on);
  *  the ones the document no longer holds as written here are forgotten (but for those `elsewhere`
  *  in the folder: in a conflict copy that has to go yet), a playlist's into OWN_GONE */
@@ -637,11 +673,10 @@ function noteSecrets(doc: string, published: Record<string, unknown>, before: Re
   if (!CFG) return;
   const docs = OWN.get(CFG.profile_id) || new Map<string, Record<FlatKey, string[]>>();
   const was = docs.get(doc) || {};
-  const pf = S.flatDoc(doc, published), bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
+  const pf = S.flatDoc(doc, published);
   const out: Record<FlatKey, string[]> = {};
   for (const [k, hs] of Object.entries(was)) for (const h of hs) if ((pf.has(k) && secretHash(pf.get(k)) === h) || elsewhere(k, h)) addHash(out, k, h);
-  if (CFG.private_links === "accepted")
-    for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) addHash(out, k, secretHash(v));
+  for (const [k, h] of secretsPut(doc, published, before)) addHash(out, k, h);
   if (canonical(out) === canonical(was)) return;
   if (D.docKind(doc) === "playlist") withdraw(doc, was, out);
   if (Object.keys(out).length) docs.set(doc, out); else docs.delete(doc);
@@ -990,6 +1025,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const someSay = [...machines.entries()].some(([id, m]) => id !== me.id && isObj(m.data.synced));
   const known = (doc: string): Known => {
     if ([...machines.values()].some((m) => S.syncedOf(m.data, doc))) return "present";
+    if (HELD.has(doc)) return "absent";
     if (D.docKind(doc) === "playlist") {
       const c = coll(), uid = doc.slice(doc.lastIndexOf("/") + 1);
       if (c?.kind === "ok" && isObj(c.data?.playlists)) return Object.prototype.hasOwnProperty.call(c.data!.playlists, uid) ? "present" : "absent";
@@ -1068,14 +1104,15 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const index = coll();
   const left = cfg.private_links !== "accepted" && index ? await takeOutCopies(dir, me.id, scan, index.kind === "ok" ? index.data : null, writable, now) : null;
   if (writable && b.plans.some((p) => p.publish)) {
-    {
-      for (const p of b.plans) {
-        if (!p.publish) continue;
-        const env = D.makeEnvelope(p.doc, p.publish, { rev: (p.remote.env?.rev ?? 0) + 1, writer: me.id, parents: p.parents });
-        const w = await D.writeDoc(dir, env, io());
-        if (w.state === "ok") { p.written = D.versionId(env); published++; }
-        else { p.failed = w.state === "changed" ? "changed" : w.code; note(`${p.doc}: write ${p.failed}`); }
-      }
+    const held = noteAhead(b.plans);
+    for (const p of b.plans) {
+      if (!p.publish) continue;
+      // (one that was to be new: the index names it already, so it isn't waited for next time)
+      if (held.has(p.doc)) { p.failed = "own_links"; if (p.remote.kind === "absent") HELD.add(p.doc); continue; }
+      const env = D.makeEnvelope(p.doc, p.publish, { rev: (p.remote.env?.rev ?? 0) + 1, writer: me.id, parents: p.parents });
+      const w = await D.writeDoc(dir, env, io());
+      if (w.state === "ok") { p.written = D.versionId(env); published++; HELD.delete(p.doc); }
+      else { p.failed = w.state === "changed" ? "changed" : w.code; note(`${p.doc}: write ${p.failed}`); }
     }
   }
   const failed = b.plans.filter((p) => p.failed);
@@ -1746,6 +1783,7 @@ export function init(o: InitOptions): void {
   CFG = loadConfig();
   MEM.clear();
   MEM_SAVED.clear();
+  HELD.clear();
   const q = readJson(queueFile());
   QUEUE = isObj(q) && Array.isArray(q.items) && Array.isArray(q.resolutions) ? { v: 1, items: q.items, resolutions: q.resolutions } : { v: 1, items: [], resolutions: [] };
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);

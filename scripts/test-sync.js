@@ -3067,6 +3067,39 @@ test("private links (the engine): a copy or an old version of a removed playlist
   } finally { E.restore(); }
 });
 
+test("private links (the engine): while own-links.json can't be written, no link of this computer goes into the folder; once it can they do, and are known as its own after a restart", async () => {
+  const E = await lineageEngine("own-links-ahead", {});
+  const own = path.join(E.data, "sync-base", "own-links.json");
+  let blocked = false;
+  try {
+    core.STATE.libraries = [ownLib("lib1", L1, SHORT, { ...pl("one", [1, 2]), url: SHORT })];
+    core.STATE.active = "lib1";
+    core.saveState();
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+    const holds = () => [folderText(E.dir).includes("TestShort"), folderText(E.dir).includes("s-Secret1")];
+    assert.deepStrictEqual(holds(), [false, false]);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    await E.sync.privateLinks({ accept: true });
+    // a playlist with a secret and one without, both new
+    core.STATE.libraries = [...core.STATE.libraries, ownLib("lib2", L2, FULL, { ...pl("two", [3]), url: FULL }), ownLib("lib3", HIGH, ONE, pl("one", [1]))];
+    core.saveState();
+    for (let i = 0; i < 2; i++) {
+      await E.sync.now();
+      assert.deepStrictEqual(holds(), [false, false], "nothing goes out before it is on record");
+      assert.strictEqual((await E.sync.status()).error, "sync_write_failed");
+      assert.strictEqual((await D.readDoc(E.dir, D.playlistDoc(HIGH))).state, "ok", "the others go out");
+    }
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    await E.sync.now();
+    assert.deepStrictEqual(holds(), [true, true], "shared");
+    restart(E);
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    assert.deepStrictEqual(holds(), [false, false], "and taken back");
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
 test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {
   const data = { t: { 1: { dl_dead: { urls: [SHORT, "https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } };
   const out = S.withoutOwnSecrets(DOC.tracks, data, () => true);

@@ -163,7 +163,9 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
   secret while sharing are remembered per profile (`<data>/sync-base/own-links.json`, `ctx.ownSecret`;
-  switching sync off keeps it, a new machine id drops it, as those were another computer's): while the
+  switching sync off keeps it, a new machine id drops it, as those were another computer's). A record is saved
+  before the document that puts its secret into the folder is written (`noteAhead`; when `own-links.json` can't be
+  written, that document waits and the round answers `sync_write_failed`), and forgotten only after a write: while the
   user doesn't share them (stopped sharing, or switched sync
   off and joined again without sharing) they leave the folder at the next sync without a question.
   `phaseB` merges the folder's version, its base and the conflict copies as if those records were cut
