@@ -367,6 +367,27 @@ gtest("U2: a private track with a bare link: taken out it goes without a notice,
   assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2], true, 1]);
 });
 
+gtest("U3: a gone track offers its other free link, not SoundCloud's dead download, and its N/A mark stays", async () => {
+  const gate = "https://hypeddit.com/velour/song2";
+  await fresh([1, 2], { 2: { downloadable: true, has_downloads_left: true, purchase_url: gate, purchase_title: "Free Download" } });
+  core.STATE.na = {};
+  const free = (view) => view.tracks.find((r) => r.id === 2).links.filter((l) => l.kind === "free").map((l) => l.url);
+  assert.deepStrictEqual(free(await core.buildView()), [SONG2]);
+  await core.setOverride({ id: 2, status: "na" });
+  const mark = { ...core.STATE.na["2"] };
+  vanish(2);
+  const view = await core.refresh();
+  assert.ok(row(2).gone > 0);
+  assert.deepStrictEqual(free(view), [gate]);
+  assert.deepStrictEqual([view.reavailable, view.tracks.find((r) => r.id === 2).na, core.STATE.na["2"]], [[], true, mark]);
+  // only a file that turns up ends it
+  const music = folder("na-music");
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  wav(music, "Velour Static - Song 2.wav");
+  const found = await core.buildView();
+  assert.deepStrictEqual([found.tracks.find((r) => r.id === 2).have, found.tracks.find((r) => r.id === 2).na, core.STATE.na["2"]], [true, false, undefined]);
+});
+
 gtest("a track that comes back gets a fresh row without the mark", async () => {
   await fresh([1, 2, 3]);
   const added = row(2).added;

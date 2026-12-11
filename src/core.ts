@@ -2603,7 +2603,8 @@ function linkCandidates(t: PlTrack): { l: BuyLink; card: boolean }[] {
     const host = hostOf(card.url), kind = host ? cardKind(card.url, card.title) : null;
     if (kind) add(card.url, kind, card.title, host, false, false, true);
   }
-  if (t.sc_dl && t.url) add(t.url, "free", "Download on SoundCloud", "soundcloud.com", true);
+  // a gone track's download button is gone with it: it must not hide another free link
+  if (t.sc_dl && t.url && t.gone === undefined) add(t.url, "free", "Download on SoundCloud", "soundcloud.com", true);
   const bc = bandcampFound(t.id);
   if (bc?.url) add(bc.url, bc.free ? "free" : "buy", bc.title || "", hostOf(bc.url), false, true);
   return out;
@@ -4000,11 +4001,12 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     const deadUrls = STATE.dl_dead?.[String(t.id)]?.urls || [];
     const links = deadUrls.length ? trackLinks(t, deadUrls) : allLinks;
     const dead_links = deadUrls.map((u) => ({ url: u, host: hostOf(u) }));
-    // "not available now" ends by itself when a file turns up or the links change
+    // "not available now" ends by itself when a file turns up or the links change (a gone track's links only
+    // change by dying with it: that makes nothing available)
     let na = false;
     const naRec = STATE.na[String(t.id)];
     if (naRec) {
-      if (have || naRec.sig !== linksSig(allLinks)) {
+      if (have || (t.gone === undefined && naRec.sig !== linksSig(allLinks))) {
         delete STATE.na[String(t.id)]; naDirty = true;
         if (!have) reavailable.push(`${a} - ${ti}`);
       } else na = true;

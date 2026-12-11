@@ -197,7 +197,8 @@ because another track's file has it (generic names such as "Master.wav"), and `i
 
 **Where-to-get-it links.** `linkCandidates(t)` collects every link of a track: the uploader's purchase
 button (`buy_url`), description links (`extractLinks` + `classify`), the release card (`STATE.sc_card`,
-the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`), the Bandcamp search's
+the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`, not for a gone track, whose
+"not available now" mark only a file ends), the Bandcamp search's
 find. `trackLinks(t, skip)` picks at most one Buy and one Free from them, skipping links marked
 "doesn't work now" (`dl_dead`, checked against every free link via `trackFreeUrls`) so the next one shows.
 Free tiers: a real file (SoundCloud's download button, a Drive / Dropbox / file link) > the release card >
