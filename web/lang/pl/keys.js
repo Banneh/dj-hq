@@ -295,6 +295,7 @@ I18N.add('pl', 'keys', { sug: {
     taken: 'Pad {l} jest zajęty', takenMem: 'Pad {l} jest zajęty, memory cue', takenMemAuto: 'Pad {l} jest zajęty, memory cue, auto' },
   memFull: 'Utwór ma już najwięcej memory cue',
   listen: 'Posłuchaj', earlier: '{len} wcześniej', later: '{len} później',
+  moved: { one: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', few: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', many: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', other: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.' },
   add: 'Dodaj', all: 'Dodaj wszystkie', skip: 'Pomiń', close: 'Zamknij',
 } });
 I18N.add('pl', 'err', {

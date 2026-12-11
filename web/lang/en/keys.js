@@ -295,6 +295,7 @@ I18N.add('en', 'keys', { sug: {
     taken: 'Pad {l} is taken', takenMem: 'Pad {l} is taken, memory cue', takenMemAuto: 'Pad {l} is taken, memory cue, auto' },
   memFull: 'The track has the most memory cues already',
   listen: 'Listen', earlier: '{len} earlier', later: '{len} later',
+  moved: { one: 'Moved {n} suggested cue to the nearest bar start of the new grid.', other: 'Moved {n} suggested cues to the nearest bar start of the new grid.' },
   add: 'Add', all: 'Add all', skip: 'Skip this one', close: 'Close',
 } });
 I18N.add('en', 'err', {

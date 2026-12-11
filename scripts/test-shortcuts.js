@@ -1460,6 +1460,49 @@ test("Earlier and Later move a suggestion by the beat jump's length and say how 
   assert.ok(card().includes('title="32 bars later"'), card());
 });
 
+/** a card with all three places (intro loop 8 s to 16 s at 120 BPM, entry at 60 s, end loop 200 s to 264 s), 120 BPM grid */
+const GRID_CARD = `KP.wavePath = KSEL; KP.wave = { dur: 600 }; KC.loading = false; KC.hand = { bpm: 120, ms: 0 };
+  SUG.cur = { path: KSEL, busy: false, err: '', got: new Set(['intro', 'in', 'out']), list: [{ id: 'intro', ms: 8000, out: 16000 }, { id: 'in', ms: 60000, out: null }, { id: 'out', ms: 200000, out: 264000 }] };`;
+/** the page's api answering the grid save and the search, and what it was asked */
+const gridApi = (pg) => { const asked = []; pg.ctx.api = async (url) => { asked.push(url); return url === "/api/track/suggest" ? { suggestions: [], fixes: [] } : {}; }; return asked; };
+/** a page function that answers a promise (run copies its answer, which loses it) */
+const later = (pg, code) => vm.runInContext(code, pg.ctx);
+const cueRows = (pg) => clone(pg.run("KC.cues.map(c => [c.kind, c.slot ?? null, c.ms, c.out ?? null])"));
+
+testAsync("a corrected grid moves the cues added from suggestions to the nearest bar start, asks the card again and leaves other cues alone", async () => {
+  const { pg } = deckSetup(), asked = gridApi(pg);
+  pg.run(`${GRID_CARD} KC.cues.push({ kind: 'memory', ms: 12345, out: null }); ksugAdd(['intro', 'in', 'out']); 0`);
+  assert.strictEqual(pg.run("KC.cues.length"), 5, "hot A, B, C, a memory loop and the user's own cue");
+  // the user changes one of them: its description
+  pg.run("KC.cues.find(c => c.kind === 'hot' && c.slot === 1).comment = 'mine'; 0");
+  assert.strictEqual(pg.run("!!SUG.cur"), true);
+  // three nudges in a row: one move, one search
+  await Promise.all([300, 310, 320].map((ms) => later(pg, `kcSetGrid({ bpm: 120, ms: ${ms} })`)));
+  assert.deepStrictEqual(asked, ["/api/track/grid", "/api/track/grid", "/api/track/grid", "/api/track/suggest"]);
+  assert.deepStrictEqual(cueRows(pg), [
+    ["hot", 0, 8320, 16320], ["memory", null, 12345, null], ["hot", 1, 60000, null], ["hot", 2, 200320, 264320], ["memory", null, 200320, 264320]]);
+  assert.ok(pg.ctx.said.length === 1 && /^Moved 3 suggested cues/.test(pg.ctx.said[0]), pg.ctx.said.join("|"));
+  assert.strictEqual(pg.run("!!SUG.cur && !SUG.cur.busy"), true, "the card asked again");
+  // the same grid again: nothing moves, no toast
+  pg.ctx.said.length = 0;
+  await later(pg, "kcSetGrid({ bpm: 120, ms: 320 })");
+  assert.strictEqual(pg.ctx.said.length, 0);
+  // the cue added moved with the grid; a later correction moves it again
+  await later(pg, "kcSetGrid({ bpm: 120, ms: 1000 })");
+  assert.deepStrictEqual(cueRows(pg)[0], ["hot", 0, 9000, 17000]);
+});
+
+testAsync("a grid correction with the card closed moves the cues but does not open it; a failed save moves nothing", async () => {
+  const { pg } = deckSetup(), asked = gridApi(pg);
+  pg.run(`${GRID_CARD} ksugAdd(['in']); ksugClose(); 0`);
+  await later(pg, "kcSetGrid({ bpm: 120, ms: 500 })");
+  assert.deepStrictEqual(asked, ["/api/track/grid"], "no search");
+  assert.deepStrictEqual(cueRows(pg), [["hot", 1, 60500, null]]);
+  pg.ctx.api = async () => { throw new Error("no"); };
+  assert.strictEqual(await later(pg, "kcSetGrid({ bpm: 120, ms: 0 })"), false);
+  assert.deepStrictEqual(cueRows(pg), [["hot", 1, 60500, null]]);
+});
+
 test("Listen on a file the player does not hold loads it and plays from the suggestion, not from 0:00", () => {
   const { pg, audio } = deckSetup();
   const listen = () => pg.run(`KSEL = KC.path; PLAYER.path = ''; KP.loop = null; ${SUGGEST_CARD}

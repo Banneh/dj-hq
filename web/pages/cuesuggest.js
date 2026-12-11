@@ -7,7 +7,10 @@
 /** cur: the last search, { path, busy, err, list: the suggestions not skipped, got: the ids the search returned,
  *  sel: the id last moved or listened to }; null while the card is closed. A suggestion with `alt` (the second cue)
  *  has two places: `ms` is the one shown, `alt` the other, `early` whether the shown one is the earlier. */
-const SUG = { cur: null };
+const SUG = { cur: null, added: [], again: null };
+/* added: the cues added from suggestions in this page session, as added ({ path, kind, slot, ms, out, comment, beats: a
+ *  loop's length in beats }); one the user has not changed since moves to the nearest bar start when the grid is
+ *  corrected (ksugGridDone). again: the file whose card was open when its grid changed; asked again once the grid is saved */
 /** the beats of each suggested loop */
 const KSUG_BEATS = { intro: 16, out: 128 };
 /** the hot cue pad of each suggestion (an index into KC_HOT): A, B, C */
@@ -20,6 +23,38 @@ const KSUG_SAME = 30;
 /** the card of the open file, null while there is none */
 const ksugShown = () => SUG.cur && SUG.cur.path === KC.path ? SUG.cur : null;
 function ksugDrop() { SUG.cur = null; }
+/** a grid change begins (kcSetGrid): the card's places came from the grid there was, so it closes; if it was open (a
+ *  search on its way or an error too), the file's suggestions are asked for again once the new grid is saved */
+function ksugGridStart() {
+  if (ksugShown()) SUG.again = KC.path;
+  ksugDrop();
+}
+/** the new grid of `p` is saved (the newest change of the open file): the cues added from suggestions and not changed
+ *  since go to the nearest bar start of the new grid (a loop keeps its length in beats), as one draft edit; then the
+ *  card, if it was open, asks again. Cues that did not come from a suggestion never move. */
+function ksugGridDone(p) {
+  const again = SUG.again === p; SUG.again = null;
+  if (KC.path !== p || !kcReady()) return;
+  if (kcGrid()) {
+    const dur = KP.wavePath === p && KP.wave && KP.wave.dur ? KP.wave.dur * 1000 : Infinity, used = new Set();
+    let moved = 0;
+    for (const e of SUG.added) {
+      if (e.path !== p) continue;
+      // still the cue as it was added: same kind, pad, place, loop end and description
+      const c = KC.cues.find(x => !used.has(x) && x.kind === e.kind && (e.kind !== 'hot' || x.slot === e.slot) && x.ms === e.ms
+        && (x.out ?? null) === (e.out ?? null) && (x.comment || '') === (e.comment || ''));
+      if (!c) continue;
+      used.add(c);
+      const ms = Math.round(kcSnap(c.ms, 4)), out = e.out == null ? null : Math.round(kcBeatsFrom(ms, e.beats));
+      if ((out ?? ms) > dur) continue;
+      if (ms !== c.ms || out !== (c.out ?? null)) moved++;
+      c.ms = e.ms = ms;
+      if (out != null) c.out = e.out = out;
+    }
+    if (moved) { kcChanged(); toast(tn('keys.sug.moved', moved)); }
+  }
+  if (again) ksugAsk();
+}
 /** the card's button that has the focus, as what it does and its row's place (-1: in the header); null: none has */
 function ksugFocused() {
   const el = document.activeElement, b = el && el.closest && el.closest('.ksug [data-sa]');
@@ -115,9 +150,9 @@ function ksugAdd(ids) {
   if (!rows.length) return;
   const was = ksugFocused();
   for (const { s, slot, mem, auto } of rows) {
-    const comment = t('keys.sug.note.' + s.id);
-    if (slot != null) KC.cues.push({ kind: 'hot', slot, ms: s.ms, out: s.out, comment });
-    if (mem) KC.cues.push({ kind: 'memory', ms: s.ms, out: s.out, comment, ...(auto ? { active: true } : {}) });
+    const comment = t('keys.sug.note.' + s.id), beats = s.out == null ? null : KSUG_BEATS[s.id];
+    if (slot != null) { KC.cues.push({ kind: 'hot', slot, ms: s.ms, out: s.out, comment }); SUG.added.push({ path: KC.path, kind: 'hot', slot, ms: s.ms, out: s.out, comment, beats }); }
+    if (mem) { KC.cues.push({ kind: 'memory', ms: s.ms, out: s.out, comment, ...(auto ? { active: true } : {}) }); SUG.added.push({ path: KC.path, kind: 'memory', ms: s.ms, out: s.out, comment, beats }); }
   }
   kcChanged();
   ksugRefocus(was);

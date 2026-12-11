@@ -92,7 +92,13 @@ to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lis
 Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
 The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
 `ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (at the end of
-`kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card).
+`kcDraw`), `ksugGridStart` and `ksugGridDone` (`kcSetGrid`: a changed grid closes the card at once; once the
+newest change of the open file is saved, so after a run of nudges or a drag only once, `ksugGridDone` moves the cues
+added from suggestions in this page session and not changed since (`SUG.added`: kind, pad, place, loop end and description
+as added, plus a loop's length in beats) to the nearest bar start of the new grid, a loop keeping its beats, as one
+`kcChanged` with a toast naming how many; no Undo, as draft edits have none; cues not from a suggestion never move; then,
+if the card was open or showed an error, it asks again). The phrase corrections need no new ask after a grid change: `fixes`
+are judged on rekordbox's own beats, which a hand grid does not change.
 `ksugDraw` puts the suggestions on both waveforms over the set cues and loops, in white with a dark edge, which no cue
 has: a line at a point and at both ends of a loop, hatching inside a loop, a named bar or flag above the beat tags of the
 close-up and a bar or flag above the track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker

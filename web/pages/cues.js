@@ -393,9 +393,12 @@ function kcSetLoop(n) {
 /* the grid by hand (files rekordbox has no grid of) */
 async function kcSetGrid(g) {
   const p = KC.path; if (!p || !kcReady()) return false;
-  if (typeof ksugDrop === 'function') ksugDrop();   // suggested places came from the grid there was
+  const seq = KC.gridSeq = (KC.gridSeq || 0) + 1;
+  if (typeof ksugGridStart === 'function') ksugGridStart();   // suggested places came from the grid there was
   KC.hand = g; kcRender(); kpDraw();
   try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); return false; }
+  // once the newest change of the open file is saved, the suggested cues follow it (one go for a run of nudges)
+  if (KC.path === p && KC.gridSeq === seq && typeof ksugGridDone === 'function') ksugGridDone(p);
   return true;
 }
 /** a grid of one tempo to edit: the current one; rekordbox's from its first bar */
