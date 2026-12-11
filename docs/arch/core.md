@@ -112,6 +112,10 @@ them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p
 `matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds → "Check file"), `sameRecording(a,b)` (same stem
 or norm name, dur ±2 s), `betterFile(a,b,cur,aiffFirst)` (lossless > lossy, PCM > FLAC/ALAC, higher res,
 keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchNames`, `dlBound`, `matchLib`.
+A gone row whose recording a live row of the same playlist lists again (`goneDoubles`: length within 3 s and the
+same uploader and title, or the same artist and title as shown) takes no part in matching, the downloads folder's
+included (`matchable`); `buildView` moves its pin to that live row, unless the live row has a pin of its own
+(`""` too) or rejected the file. Every other gone row keeps its file.
 
 **duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,

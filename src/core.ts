@@ -3749,6 +3749,32 @@ function trackMatchNames(tracks: PlTrack[]): Map<number, string[]> {
     return [t.id, [...new Set([t.title, `${t.user} ${t.title}`, artist ? `${artist} - ${title}` : title].filter(Boolean))]];
   }));
 }
+/** The gone rows (PlTrack.gone) whose recording the same playlist lists again, as after a new upload: a live row
+ *  with the length within 3 s (both known) and the same uploader and title, or the same artist and title as the
+ *  rows show them (looseEq; the bare title is not enough). Gone track id -> those live ids. Such a gone row takes
+ *  no part in matching (matchable), so a live row never loses its file to it. */
+function goneDoubles(tracks: PlTrack[]): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const old = tracks.filter((t) => t.gone !== undefined && t.dur > 0);
+  if (!old.length) return out;
+  const names = libraryNames(tracks);
+  const shown = (t: PlTrack) => shownName(names.get(t.id)!, STATE.edits[String(t.id)]);
+  // two names, who and what: each part apart, so titles norm() cannot read never pass for equal behind one uploader
+  const same = (who: string, what: string, who2: string, what2: string) => !!who && !!who2 && looseEq(who, who2) && looseEq(what, what2);
+  for (const g of old) {
+    const was = shown(g);
+    const ids = tracks.filter((t) => {
+      if (t.gone !== undefined || !(t.dur > 0) || Math.abs(t.dur - g.dur) > 3) return false;
+      if (same(g.user, g.title, t.user, t.title)) return true;
+      const is = shown(t);
+      return same(was.artist, was.title, is.artist, is.title);
+    }).map((t) => t.id);
+    if (ids.length) out.set(g.id, ids);
+  }
+  return out;
+}
+/** the tracks files are matched with: all but the gone rows a live row stands in for */
+const matchable = (tracks: PlTrack[], doubles = goneDoubles(tracks)): PlTrack[] => doubles.size ? tracks.filter((t) => !doubles.has(t.id)) : tracks;
 /** every normalised word of a track's names: a file sharing none of them is never a candidate */
 const nameToks = (names: string[]): Set<string> => new Set(names.flatMap((n) => norm(n).split(" ")).filter(Boolean));
 /** the name part of a match score: the best sim of any of a file's names with any of a track's */
@@ -3899,16 +3925,30 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2)) && gone(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
     if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
   }
+  // a gone row's pin goes to the live row of the same recording (goneDoubles), unless that one said no to it. It is
+  // saved: Forget on the old row would drop it
+  const doubles = goneDoubles(pl.tracks);
+  for (const [old, ids] of doubles) {
+    const file = STATE.assigned[old];
+    const to = file ? ids.find((id) => !(id in STATE.assigned) && !STATE.rejected[id]?.includes(file)) : undefined;
+    if (to === undefined) continue;
+    STATE.assigned[to] = file;
+    if (STATE.by_hand[old]) STATE.by_hand[to] = true; else delete STATE.by_hand[to];
+    delete STATE.assigned[old]; delete STATE.by_hand[old];
+    assignedDirty = true;
+  }
   if (assignedDirty) saveState();
   const manual = new Map<number, string>(); // track id -> file name ("" = no file)
   for (const [k, fname] of Object.entries(STATE.assigned)) {
     if (!trackIds.has(Number(k))) continue;   // another library's pin: its file name means nothing here
+    if (doubles.has(Number(k))) continue;     // a gone row that stands aside
     manual.set(Number(k), fname);
   }
   const rejected = new Map<number, Set<string>>();
   for (const [k, fs_] of Object.entries(STATE.rejected))
     if (trackIds.has(Number(k)) && fs_.length) rejected.set(Number(k), new Set(fs_));
-  const { matched, fileHit, doubt } = matchLib(lib, files, pl.tracks, manual, rejected);
+  const forFiles = matchable(pl.tracks, doubles);
+  const { matched, fileHit, doubt } = matchLib(lib, files, forFiles, manual, rejected);
   // the inbox is part of the index: a fresh download already matches its track and the row
   // says "in inbox" instead of "missing", before anything is moved into the collection
   const inboxMatch = new Map<number, { name: string; zip: string | null; score: number }>();
@@ -3916,7 +3956,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     const idir = inboxDir();
     if (fs.existsSync(idir) && !collRoots().some((r) => sameDir(r.path, idir))) {
       const ifiles = (await scanInbox(idir)).files;
-      const trackFor = inboxMatcher(idir, ifiles, pl.tracks);
+      const trackFor = inboxMatcher(idir, ifiles, forFiles);
       for (const f of ifiles) {
         if (fmap.has(f.path)) continue;   // the inbox lies inside a root: the file is in the collection already
         const [t, score] = trackFor(f);
@@ -6800,7 +6840,7 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   const scan = await scanInbox(dir);
   base.zip_errors = scan.errors;
   base.zip_error_items = scan.error_items;
-  const trackFor = inboxMatcher(dir, scan.files, lib.playlist.tracks);
+  const trackFor = inboxMatcher(dir, scan.files, matchable(lib.playlist.tracks));
   const hidden = inboxHidden(dir, scan.files);
   const orig = STATE.dl_origin || {};
   for (const f of scan.files) {

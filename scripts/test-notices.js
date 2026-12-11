@@ -420,6 +420,95 @@ gtest("a configuration document keeps a gone mark and refuses one that is no tim
   for (const bad of ["x", null, true]) assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", String(bad));
 });
 
+// ---- a re-upload: the gone row and a live row of the same recording ----
+
+const rowOf = (view, id) => view.tracks.find((r) => r.id === id);
+/** `[have, file]` of the gone row 2 and of the new upload 9 */
+const pair = (view) => [2, 9].map((id) => [rowOf(view, id).have, rowOf(view, id).file]);
+/** Track 2 is deleted and the artist's new upload, 9, is in the playlist; one file in the collection.
+ *  `old` / `again`: what SoundCloud says of 2 and of 9; `before(file)`: the choices made before the refresh. */
+async function reupload(dirName, { file = "Velour Static - Song 2.wav", old = {}, again = {}, before } = {}) {
+  await fresh([1, 2], { 2: old });
+  const music = folder(dirName);
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  const f = wav(music, file);
+  if (before) before(f);
+  soundcloud([1, 2, 9], { 9: { title: "Velour Static - Song 2", ...again } });
+  vanish(2);
+  const view = await core.refresh();
+  assert.ok(row(2).gone > 0 && !row(9).gone);
+  return { f, view };
+}
+const byHand = (f) => { core.STATE.assigned = { 2: f }; core.STATE.by_hand = { 2: true }; };
+
+gtest("U1: a re-uploaded track gets the file the gone row had matched by itself, and gives it back when it leaves", async () => {
+  const { f, view } = await reupload("again-auto");
+  assert.deepStrictEqual(pair(view), [[false, null], [true, f]]);
+  assert.strictEqual(view.tracks.filter((r) => r.file === f).length, 1, "the playlist's matched files hold it once");
+  assert.ok(rowOf(view, 2).gone > 0, "the old row keeps its label");
+  // the new upload is taken out of the playlist: the old row has the file again
+  soundcloud([1]);
+  SC.one.set(9, apiTrack(9));
+  const after = await core.refresh();
+  assert.deepStrictEqual([ids(), rowOf(after, 2).have, rowOf(after, 2).file], [[1, 2], true, f]);
+});
+
+gtest("U1: a pin made by hand moves to the re-upload, and Forget or its Undo on the old row leaves it there", async () => {
+  const { f, view } = await reupload("again-pin", { file: "some other name.wav", before: byHand });
+  assert.deepStrictEqual(pair(view), [[false, null], [true, f]]);
+  assert.deepStrictEqual([rowOf(view, 9).manual_match, rowOf(view, 2).pinned], [true, false]);
+  assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand], [{ 9: f }, { 9: true }], "pinned to one track");
+  const forgot = await core.goneForget({ id: 2 });
+  assert.deepStrictEqual([ids(), rowOf(forgot, 9).file, core.STATE.assigned], [[1, 9], f, { 9: f }]);
+  const undone = await core.historyUndo({ refs: [forgot.undo_ref] });
+  assert.deepStrictEqual([undone.undo_report.errors, ids(), rowOf(undone, 9).file, rowOf(undone, 2).file], [[], [1, 2, 9], f, null]);
+  assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand], [{ 9: f }, { 9: true }]);
+  assert.ok(fs.existsSync(f));
+});
+
+gtest("U1: another length, or another uploader and name, leaves the file with the gone row", async () => {
+  const other = { user: { username: "Other Act" } };
+  const cases = [
+    ["length", { again: { duration: 60000 } }],
+    ["name", { again: { title: "Other Act - Elsewhere", ...other } }],
+    ["bare-title", { old: { title: "Song 2" }, again: { title: "Song 2", ...other } }],
+    ["not-latin", { old: { title: "Первая" }, again: { title: "Вторая" } }],
+  ];
+  for (const [name, opts] of cases) {
+    const { f, view } = await reupload("keeps-" + name, { file: "some other name.wav", before: byHand, ...opts });
+    assert.deepStrictEqual([rowOf(view, 2).have, rowOf(view, 2).file, rowOf(view, 9).file, core.STATE.assigned], [true, f, null, { 2: f }], name);
+  }
+});
+
+gtest("U1: a re-upload that said no to the file, or to any file, does not get the pin", async () => {
+  for (const [name, said, pins] of [
+    ["rejected", (f) => { core.STATE.rejected = { 9: [f] }; }, (f) => ({ 2: f })],
+    ["no-file", () => { core.STATE.assigned[9] = ""; }, (f) => ({ 2: f, 9: "" })],
+  ]) {
+    const { f, view } = await reupload("said-" + name, { before: (file) => { byHand(file); said(file); } });
+    assert.deepStrictEqual(pair(view), [[false, null], [false, null]], name);
+    assert.deepStrictEqual(core.STATE.assigned, pins(f), name);
+  }
+});
+
+gtest("U1: a new download goes to the re-upload, also one the old track's Free DL brought", async () => {
+  const was = core.STATE.inbox_dir;
+  const inbox = folder("again-downloads");
+  try {
+    for (const dl of [false, true]) {
+      core.STATE.inbox_dir = was;
+      await reupload("again-inbox-" + dl, { file: "unrelated.wav" });
+      core.STATE.inbox_dir = inbox;
+      const file = wav(inbox, "Velour Static - Song 2.wav");
+      core.STATE.dl_origin = dl ? { [file]: { track: 2, at: Date.now() } } : {};
+      const view = await core.buildView();
+      assert.deepStrictEqual([rowOf(view, 2).in_inbox, rowOf(view, 9).in_inbox?.name], [null, "Velour Static - Song 2.wav"], String(dl));
+      const r = await core.inboxView({ auto: false });
+      assert.deepStrictEqual(r.items.map((i) => i.id), [9], String(dl));
+    }
+  } finally { core.STATE.inbox_dir = was; core.STATE.dl_origin = {}; }
+});
+
 async function goneChecks() {
   const realFetch = global.fetch;
   global.fetch = standIn(realFetch);
