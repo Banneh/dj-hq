@@ -25,7 +25,7 @@ function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
   const rows = [];
   for (const t of DATA.tracks) if (t.file && (t.tagged === false || t.incompat))
-    rows.push({ name: t.file, disp: t.file_disp || t.file, path: t.path, title: t.title, artist: t.artist, tagged: t.tagged, incompat: t.incompat, lossy: t.lossy, dur: durs.get(t.file) || '', art: t.art, url: t.url,
+    rows.push({ name: t.file, disp: t.file_disp || t.file, path: t.path, title: t.title, artist: t.artist, tagged: t.tagged, incompat: t.incompat, lossy: t.lossy, dur: durs.get(t.file) || '', art: t.art, url: t.url, gone: t.gone,
                 cloud_only: !!t.cloud_only, unprobed: !!t.unprobed });
   return rows;
 }
@@ -39,7 +39,7 @@ function ppRow(r) {
   // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js)
   const who = r.title ? esc(r.artist || '') : `<span class="via">${esc(t('tags.notInPlaylist'))}</span>`;
   return `<div class="tr pp-tr" role="row">
-    ${r.art ? artHtml({ art: r.art, url: r.url }) : `<span class="pp-fico">${icon('music')}</span>`}
+    ${r.art ? artHtml({ art: r.art, url: r.url, gone: r.gone }) : `<span class="pp-fico">${icon('music')}</span>`}
     <div class="t-meta" role="cell">
       <div class="t-title"><span title="${esc(head)}">${esc(head)}</span></div>
       <div class="t-sub has-file">${who ? `<span class="t-artist">${who}</span><span class="t-dot">·</span>` : ''}<span class="t-file">${

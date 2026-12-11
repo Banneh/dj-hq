@@ -95,7 +95,8 @@ const NOTICES = `(() => {
   const now = Date.now(), stress = DATA.tracks.length > 100;
   const rows = stress ? [...DATA.tracks].sort((a, b) => (b.artist + b.title).length - (a.artist + a.title).length) : DATA.tracks;
   const name = (r) => [r.artist, r.title].filter(Boolean).join(' - ');
-  const item = (r, o) => ({ text: name(r), find: r.title, lib: DATA.active, ...o });
+  const lib = (DATA.libraries.find((l) => l.id === DATA.active) || {}).uid;
+  const item = (r, o) => ({ text: name(r), find: r.title, lib, ...o });
   const gone = rows.slice(0, stress ? 24 : 2).map((r) => item(r)), playlist = qLib();
   return [
     { id: 4, at: now - 120000, read: false, kind: 'sc_gone', tone: 'warn', vars: { n: gone.length, playlist }, items: gone },

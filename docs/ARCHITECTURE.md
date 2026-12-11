@@ -156,8 +156,13 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `STATE_GEN` change.
 - **Playlist refresh:** `refreshPlaylist` (`web/app.js`, every `refresh_min`) → `POST /api/refresh` →
   `core.refresh` → `core.fetchPlaylist` (api-v2 with a scraped `client_id`) → snapshot → `buildView`.
-  A row the read no longer returns goes, unless SoundCloud answers 404 for its track: then it stays, marked `gone`,
-  so matching and tags go on working on it; the refresh notes that and the playlist's changes (`src/notices.ts`).
+  A row the read no longer returns is checked (`core.lostRows`). SoundCloud answers 404 or 410 for its track: it
+  vanished, and the row stays, marked `gone`, so matching and tags go on working on it. The track is alive and no
+  longer in the playlist: it was removed, and the row goes. So does an unlisted track with a private link, without
+  asking: removed and deleted can't be told apart there. Everything else keeps the row unmarked for a later read:
+  alive but still listed, any other error or an answer that isn't that track, and a track past the 20 asked one by
+  one per read (those go first next time, `Library.gone_asked`). The refresh notes the vanished tracks and the
+  playlist's changes (`src/notices.ts`).
   The page keeps each library's freshness apart (`FRESH`, `freshOf`, `freshDone`): one request per library,
   an answer after a switch to another playlist is dropped, and `plStatus` → `paintStatus` draws the status
   line, the rail's button and the narrow window's strip from it.

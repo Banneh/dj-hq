@@ -44,7 +44,7 @@ function ntKnow(s) {
   if (s && s.rev >= NT.rev) NT = { rev: s.rev, unread: s.unread };
   ntBadge();
 }
-/** the end of render(): the view's count when it is newer than the one known */
+/** every render() that shows the header: the view's count when it is newer than the one known */
 function ntSync() {
   const s = DATA && DATA.notices;
   if (s && s.rev > NT.rev) NT = { rev: s.rev, unread: s.unread };
@@ -181,13 +181,15 @@ async function ntGo(id, k) {
   if (!item || !item.lib || !item.find) return;
   closeMenu();
   const gone = () => toast(t('notices.plGone'), false, 0, null, 'info');
-  if (DATA.active !== item.lib) {
-    if (!(DATA.libraries || []).some(l => l.id === item.lib)) return gone();
-    try { DATA = await api('/api/library', { op: 'select', id: item.lib }); }
+  // by its uid: the id of a removed playlist may be another one's by now
+  const lib = (DATA.libraries || []).find(l => l.uid === item.lib);
+  if (!lib) return gone();
+  if (DATA.active !== lib.id) {
+    try { DATA = await api('/api/library', { op: 'select', id: lib.id }); }
     catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
     EDIT_ID = null; render(); bandcampRun();
     if (typeof loadInbox === 'function') loadInbox();
-    if (DATA.active !== item.lib) return gone();
+    if (DATA.active !== lib.id) return gone();
   }
   Q = item.find;
   $('#q').value = item.find;

@@ -1,6 +1,6 @@
 /* Offline checks of the notification list (src/notices.ts, GET / POST /api/notices) and of the tracks that
  * vanished from SoundCloud (core.fetchPlaylist, core.goneForget), the list's first source; the panel's row
- * (web/notices.js) in a node vm.
+ * (web/notices.js), its links and badge, and a gone track's cover on Prepare, in a node vm.
  *
  *   npm run test:notices
  *
@@ -204,7 +204,8 @@ for (const listed of [true, false]) {
     assert.ok(!("gone" in view.tracks[0]));
     assert.deepStrictEqual([notices.list().items.length, notices.summary().unread], [1, 1]);
     const n = ofKind("sc_gone")[0];
-    assert.deepStrictEqual([n.tone, n.vars, n.items], ["warn", { n: 1, playlist: "Warm up" }, [{ text: "Velour Static - Song 2", find: "Song 2", lib: "lib1" }]]);
+    assert.deepStrictEqual([n.tone, n.vars, n.items], ["warn", { n: 1, playlist: "Warm up" }, [{ text: "Velour Static - Song 2", find: "Song 2", lib: lib().uid }]]);
+    assert.strictEqual(view.libraries[0].uid, lib().uid);
     // the next refresh: nothing asked about it, nothing new noted, the snapshot's time kept
     const at = lib().snap_at = 1234;
     SC.calls = [];
@@ -242,7 +243,7 @@ gtest("alive but no longer listed: the row goes as before, one pl_changed alread
   assert.deepStrictEqual([ofKind("sc_gone").length, notices.list().items.length, notices.summary().unread], [0, 1, 0]);
   const n = ofKind("pl_changed")[0];
   assert.deepStrictEqual([n.read, n.vars], [true, { playlist: "Warm up", added: 1, removed: 1 }]);
-  assert.deepStrictEqual(n.items, [{ text: "Velour Static - Song 4", find: "Song 4", lib: "lib1", mark: "add" },
+  assert.deepStrictEqual(n.items, [{ text: "Velour Static - Song 4", find: "Song 4", lib: lib().uid, mark: "add" },
     { text: "Velour Static - Song 2", find: "Song 2", mark: "remove" }]);
 });
 
@@ -270,6 +271,56 @@ gtest("a 503 for the track, or a failed batch: the row stays unmarked and the ne
   SC.one.set(2, 410);
   view = await core.refresh();
   assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2, 3], true, 1]);
+});
+
+gtest("an answer that is not the track (an error page, an empty or another one) keeps the row and its pin", async () => {
+  await fresh([1, 2, 3]);
+  const music = folder("unsure-music");
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  const file = wav(music, "kept by hand.wav");
+  core.STATE.assigned = { 2: file };
+  core.STATE.by_hand = { 2: true };
+  // no longer listed and not in the batch: only the track's own answer may take the row out
+  SC.listed = [1, 3];
+  SC.handed.delete(2);
+  for (const body of ["<html><body>Service unavailable</body></html>", "", "{}", "null", "[]", apiTrack(99)]) {
+    SC.one.set(2, body);
+    SC.calls = [];
+    const view = await core.refresh();
+    const what = JSON.stringify(body);
+    assert.deepStrictEqual([ids(), row(2).gone, core.STATE.assigned["2"], view.fetch_report.gone], [[1, 2, 3], undefined, file, 0], what);
+    assert.strictEqual(SC.calls.filter((c) => /^\/tracks\/2\?/.test(c)).length, 1, what);
+    assert.strictEqual(notices.list().items.length, 0, what);
+  }
+  SC.one.set(2, apiTrack(2));
+  await core.refresh();
+  assert.deepStrictEqual(ids(), [1, 3]);
+});
+
+gtest("more lost tracks than one refresh asks about: the ones left waiting are asked first next time", async () => {
+  const all = Array.from({ length: 22 }, (_, i) => i + 1);
+  await fresh(all);
+  // 2 to 21 are listed, missing from the batch and alive on their own, read after read; 22 is deleted
+  for (const id of all.slice(1, 21)) { SC.handed.delete(id); SC.one.set(id, apiTrack(id)); }
+  vanish(22, true);
+  const asked = () => SC.calls.map((c) => /^\/tracks\/(\d+)\?/.exec(c)).filter(Boolean).map((m) => Number(m[1]));
+  let view = await core.refresh();
+  assert.deepStrictEqual([asked(), view.fetch_report.gone, row(22).gone], [all.slice(1, 21), 0, undefined]);
+  const at = lib().snap_at = 1234;
+  SC.calls = [];
+  view = await core.refresh();
+  assert.deepStrictEqual([asked(), view.fetch_report.gone, row(22).gone > 0], [[22, ...all.slice(1, 20)], 1, true]);
+  SC.calls = [];
+  await core.refresh();
+  assert.deepStrictEqual(asked(), [21, ...all.slice(1, 20)], "the one left out goes first, a gone one is not asked");
+  assert.ok(!lib().gone_asked.includes(22) && lib().gone_asked.length === 20, JSON.stringify(lib().gone_asked));
+  assert.notStrictEqual(lib().snap_at, at);   // 22 got its mark
+  const kept = lib().snap_at = 5678;
+  await core.refresh();
+  assert.strictEqual(lib().snap_at, kept, "turns alone change no snapshot");
+  soundcloud(all);
+  await core.refresh();
+  assert.ok(!("gone_asked" in lib()), "nothing is waiting any more");
 });
 
 gtest("a private-link track that is no longer listed is removed without asking; a listed one is asked with its secret", async () => {
@@ -377,7 +428,7 @@ async function goneChecks() {
 // ---------------- the panel's row (web/notices.js) ----------------
 
 /** the page's strings, app.js and notices.js in a vm with a DOM that does nothing */
-function noticesPage() {
+function noticesPage(extra = []) {
   const vm = require("vm");
   const WEB = path.join(__dirname, "..", "web");
   const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null,
@@ -397,7 +448,7 @@ function noticesPage() {
   vm.createContext(ctx);
   const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of ["i18n.js", ...langs, "app.js", "notices.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  for (const f of ["i18n.js", ...langs, "app.js", "notices.js", ...extra]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
   vm.runInContext("I18N.init('en')", ctx);
   return (code) => vm.runInContext(code, ctx);
 }
@@ -426,6 +477,63 @@ test("a row's words: the kind's strings with their plural in both languages, els
   run("I18N.init('pl')");
   assert.strictEqual(words({ kind: "moved_in", vars: { n: 5 } }).title, "5 pobranych plików przeniesionych do kolekcji");
   assert.strictEqual(words({ kind: "pl_changed", vars: { playlist: "Warm up", added: 2, removed: 0 } }).text, "Warm up: dodano 2, usunięto 0");
+});
+
+/** a page whose elements keep what is written into them, for render() and the badge */
+function drawnPage() {
+  const run = noticesPage();
+  run(`const SEEN = new Map();
+    const make = (key) => ({ hidden: false, innerHTML: '', textContent: '', className: '', title: '', parentElement: {}, setAttribute() {}, getAttribute: () => null,
+      querySelector: (s) => find(key + ' ' + s), classList: { add() {}, remove() {}, toggle() {}, contains: () => false } });
+    const find = (s) => { if (!SEEN.has(s)) SEEN.set(s, make(s)); return SEEN.get(s); };
+    document.querySelector = (s) => s === '.overlay' ? null : find(s);
+    renderSidebar = () => {}; safetyNotesHtml = () => ''; paintStatus = () => {}; bandcampRun = () => {}; buyLookupRun = () => {}; toast = () => {};
+    PAGES.missing = { title: () => 'Missing', body: () => '' }; PAGES.welcome = { noData: () => '' };`);
+  return run;
+}
+const BADGE = `[find('#btn-notices .q-badge').textContent, find('#btn-notices .q-badge').className].join('|')`;
+
+test("the bell counts the unread entries of a playlist that was never read", () => {
+  const run = drawnPage();
+  run(`DATA = { active: 'lib1', libraries: [{ id: 'lib1' }], ready: false, notices: { rev: 5, unread: 2 } }; render();`);
+  assert.strictEqual(run(BADGE), "2|q-badge on");
+});
+
+test("the bell counts what a refresh brought while the user is busy and the page is not redrawn", async () => {
+  const run = drawnPage();
+  await run(`DATA = { active: 'lib1', libraries: [{ id: 'lib1' }], ready: true, tracks: [] }; EDIT_ID = 1;
+    api = async () => ({ ...DATA, notices: { rev: 6, unread: 1 } });
+    refreshRun('lib1', { manual: false })`);
+  assert.strictEqual(run(BADGE), "1|q-badge on");
+});
+
+test("a notice opens the playlist it is about, never another that has its old id", async () => {
+  const run = drawnPage();
+  const click = async (libs) => {
+    await run(`var SAID = [], ASKED = [], WENT = [];
+      toast = (m) => SAID.push(String(m)); go = (p) => WENT.push(p); render = () => {}; Q = '';
+      api = async (p, body) => { ASKED.push(body.id); return { ...DATA, active: body.id }; };
+      DATA = { active: 'lib2', libraries: ${JSON.stringify(libs)} };
+      NT_LIST = [{ id: 1, kind: 'sc_gone', items: [{ text: 'A - Song 2', find: 'Song 2', lib: 'uid-old' }] }];
+      ntGo(1, 0)`);
+    return JSON.parse(run("JSON.stringify({ said: SAID, asked: ASKED, went: WENT, q: Q })"));
+  };
+  // removed, and the playlist added next got its id: the one on screen or not
+  assert.deepStrictEqual(await click([{ id: "lib2", uid: "uid-new" }]), { said: ["This playlist is no longer in DJ HQ"], asked: [], went: [], q: "" });
+  assert.deepStrictEqual(await click([{ id: "lib1", uid: "uid-new" }, { id: "lib2", uid: "uid-other" }]).then((r) => [r.said.length, r.asked, r.went]), [1, [], []]);
+  // still here, under any id
+  assert.deepStrictEqual(await click([{ id: "lib2", uid: "uid-old" }]), { said: [], asked: [], went: ["all"], q: "Song 2" });
+  assert.deepStrictEqual(await click([{ id: "lib2", uid: "uid-new" }, { id: "lib7", uid: "uid-old" }]), { said: [], asked: ["lib7"], went: ["all"], q: "Song 2" });
+});
+
+test("the cover of a gone track opens nothing on Prepare either", () => {
+  const run = noticesPage(["player.js", "pages/playlist.js", "pages/prepare.js"]);
+  const html = (gone) => run(`DATA = { devices: [], local_files: [], tracks: [{ id: 2, file: '/m/a.wav', path: '/m/a.wav', title: 'Song 2', artist: 'A', tagged: false,
+      art: 'https://i1.sndcdn.com/a.jpg', url: 'https://soundcloud.com/velourstatic/song-2'${gone ? ", gone: 1234" : ""} }] };
+    fileIssueTags = () => []; playBtn = () => ''; ppRow(ppAttention()[0])`);
+  assert.ok(html(false).includes('onclick="scOpenArt(this)"'), html(false));
+  const gone = html(true);
+  assert.ok(gone.includes('<span class="art">') && !gone.includes("scOpenArt") && !gone.includes("soundcloud.com"), gone);
 });
 
 // ---------------- the server ----------------

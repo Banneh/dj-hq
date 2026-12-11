@@ -46,9 +46,11 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`
-  (`ntSync` at the end of `render()`, only a newer `rev`). A row's words are `notices.kind.<kind>.title` /
+  (`ntSync` in every `render()` that shows the header, only a newer `rev`; `refreshRun` also hands its answer to
+  `ntKnow`, for a refresh that redraws nothing). A row's words are `notices.kind.<kind>.title` /
   `.text` (`ntWords`), else the entry's own `vars.label` / `vars.result` (a finished task, posted by `qTask`
-  through `ntTask`). An item with `lib` and `find` opens that playlist and searches All tracks (`ntGo`);
+  through `ntTask`). An item with `lib` (the playlist's uid, found in `DATA.libraries`) and `find` opens that playlist and searches
+  All tracks (`ntGo`);
   `noticeAct(kind, {label, run})` gives a kind's rows a button. The top of the file says how to add a source.
 - **A track gone from SoundCloud** (a row with `gone`, pages/playlist.js): a tag in `trackRow`, a cover that
   opens nothing (`artHtml`), and in `rowMenu` its link and Forget (`forgetGone` → `POST /api/gone/forget`)

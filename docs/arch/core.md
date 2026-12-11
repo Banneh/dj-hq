@@ -44,8 +44,9 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
 `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
 `withClientId`; tracks that vanished (`PlTrack.gone`: `lostRows` sorts the rows a read did not return, 404 / 410
-for the track alone = gone and kept, alive and not listed = removed, anything else kept unmarked, at most 20 asked
-one by one; `keepRows` puts kept rows back in place; `noteRead` writes the `sc_gone` and `pl_changed`
+for the track alone = gone and kept, alive (the answer is that very track) and not listed = removed, as is an
+unlisted private-link track without asking, anything else kept unmarked, at most 20 asked one by one, the ones
+left waiting first next time (`Library.gone_asked`, this computer's); `keepRows` puts kept rows back in place; `noteRead` writes the `sc_gone` and `pl_changed`
 notifications; `goneForget` takes a gone row off, with Undo); Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with

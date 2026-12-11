@@ -7,7 +7,8 @@ import * as path from "path";
 
 export interface NoticeItem {
   text: string; note?: string; mark?: "ok" | "fail" | "miss" | "add" | "remove";
-  /** with `find`: clicking opens that playlist searched for it */
+  /** with `find`: clicking opens that playlist searched for it. `lib` is the playlist's uid (Library.uid):
+   *  its id is this computer's and a playlist added later may get it again */
   lib?: string; find?: string;
 }
 export interface Notice {

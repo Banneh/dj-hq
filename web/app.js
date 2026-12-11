@@ -998,6 +998,7 @@ async function refreshRun(id, f) {
   const before = DATA.ready ? new Set(DATA.tracks.map(tr => tr.id)) : null;
   let fresh = null, err = null;
   try { fresh = await api('/api/refresh', {}); } catch (e) { err = e; }
+  if (fresh && typeof ntKnow === 'function') ntKnow(fresh.notices);   // also when nothing below redraws the page
   const manual = f.manual;
   f.busy = null; f.manual = false;
   const here = !!DATA && DATA.active === id;
@@ -1607,6 +1608,7 @@ function render() {
   if (setup) { $('#welcome').innerHTML = safetyNotesHtml() + PAGES.setup.body(); PAGES.setup.after && PAGES.setup.after(); return; }
 
   renderSidebar();
+  if (typeof ntSync === 'function') ntSync();   // the bell's badge: the header shows from here on, with a playlist read or not
   const page = PAGES[PAGE] || PAGES.missing;
   const q = Q.trim().toLowerCase();
   const search = $('#q');
@@ -1641,7 +1643,6 @@ function render() {
   }
   setTimeout(askFolderGone, 0);   // a main folder that is gone: asked once per library and session
   if (typeof stAiffResume === 'function') setTimeout(stAiffResume, 0);   // a WAV to AIFF run that goes on after a reload, on any page
-  if (typeof ntSync === 'function') ntSync();   // the bell's badge
 }
 /** redraw the page and start at the top (a new search, another chip) */
 function renderTop() { render(); const b = $('#page-body'); if (b) b.scrollTop = 0; }
