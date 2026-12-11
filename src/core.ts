@@ -5209,12 +5209,16 @@ export async function restoreAll(ids?: unknown): Promise<any> {
   return view;
 }
 
-/** The backups in `dirs` are gone, and replacedName gives their names to other files: no history line
- *  may lead there any more. An Undo that needs one of them goes; the Undo of a move stays, without
- *  the file that move had replaced. */
-function forgetBackups(dirs: string[]): void {
-  const folders = dirs.map((d) => path.resolve(d) + path.sep);
-  const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f));
+/** Backups in the folders of `lib` were deleted (all of them, or some before an error), and their
+ *  names go to other files: nothing may lead to one that is gone. Its conversion record goes, and so
+ *  does an Undo that needs it; the Undo of a move stays, without the file that move had replaced.
+ *  What leads to a backup that is still there stays (the caller saves the state). */
+function forgetBackups(lib: Library): void {
+  const folders = backupDirs(lib).map((d) => path.resolve(d) + path.sep);
+  const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f)) && !fs.existsSync(p);
+  dropConversions((id) => gone(path.join(DATA_DIR, "originals", ...id.split("/"))));
+  for (const wav of Object.keys(lib.aiff_from || {})) if (!backupThere(lib, wav)) delete lib.aiff_from![wav];
+  if (lib.aiff_from && !Object.keys(lib.aiff_from).length) delete lib.aiff_from;
   for (const list of Object.values(STATE.history || {})) {
     for (const e of list) {
       const u = e.undo;
@@ -5237,12 +5241,12 @@ export async function cleanBackups(): Promise<any> {
       else { freed += fs.statSync(p).size; files++; }
     }
   };
-  for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
-  const folders = backupDirs(lib).map((d) => backupId(d) + "/");
-  dropConversions((id) => folders.some((f) => id.startsWith(f)));
-  forgetBackups(backupDirs(lib));
-  delete lib.aiff_from;   // nothing left to undo
-  saveState();
+  try {
+    for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
+  } finally {   // one that fails half way has deleted some of them too
+    forgetBackups(lib);
+    saveState();
+  }
   const view = await buildView();
   view.clean_report = { freed_bytes: freed, files };
   return view;

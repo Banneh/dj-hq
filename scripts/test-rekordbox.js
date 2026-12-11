@@ -484,6 +484,41 @@ test("after Clean up backups no older Undo takes another file's backup of the sa
   same(w.replaced("v.wav"), bytesG, "the other file's backup is still its own");
 });
 
+test("a clean up of the backups that fails half way takes the Undo from what it deleted, and only from that", async () => {
+  const w = await world("clean-half");
+  const a = w.file(path.join("s1", "x.wav")), b = w.file(path.join("s2", "x.wav")), c = w.file("c.wav");
+  const origA = wav24(a);
+  wav24(c, 330);
+  w.pin(1, a); w.pin(3, c);
+  await w.convert();
+  const convC = fs.readFileSync(c);
+  await core.restoreAll(filesOf(await core.backupsView()).map((x) => x.id));
+  const rmSync = fs.rmSync;
+  fs.rmSync = () => {   // one folder of them can't be removed
+    for (const p of [w.backup(path.join("s1", "x.wav")), w.replaced("x.wav")]) fs.unlinkSync(p);
+    throw Object.assign(new Error("not empty"), { code: "ENOTEMPTY" });
+  };
+  try { await assert.rejects(core.cleanBackups(), (e) => e.code === "ENOTEMPTY"); } finally { fs.rmSync = rmSync; }
+  core.shutdown();
+  core.init(w.data, false);   // it is remembered
+  assert.deepStrictEqual(Object.values(w.records()).map((r) => r.from), [c]);
+
+  wav24(b, 550);
+  core.STATE.assigned = { 2: b };
+  await w.convert();
+  const convB = fs.readFileSync(b);
+  await core.restoreAll(filesOf(await core.backupsView()).filter((f) => f.name.includes("s2")).map((f) => f.id));
+  same(w.replaced("x.wav"), convB, "the name is another file's now");
+  const line = (p) => core.historyOf({ file: p }).entries.find((e) => e.kind === "restore");
+  const undo = async (p) => (await core.historyUndo({ refs: [{ key: line(p).key, at: line(p).at }] })).undo_report;
+  assert.deepStrictEqual([line(a).undoable, (await undo(a)).done], [false, 0]);
+  same(a, origA);
+  assert.deepStrictEqual((await undo(b)).errors, []);
+  same(b, convB);
+  assert.deepStrictEqual((await undo(c)).errors, []);
+  same(c, convC, "a backup that is still there still undoes");
+});
+
 // ======================= the page =======================
 
 const WEB = path.join(__dirname, "..", "web");
