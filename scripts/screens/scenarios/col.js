@@ -432,6 +432,27 @@ module.exports = {
       },
       assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('#toast.show .toast-act')", "an Undo for nothing deleted")),
       leave: reset },
+    // Delete pressed, the answer not in yet: no dialog; the files' rows are busy and not offered again
+    { id: "COL-09g", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#deleting"],
+      routes: { "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
+        const hold = win.hold("POST /api/collection/delete");
+        await win.click("#ph-actions .btn-danger");
+        await win.waitFor(".dialog [data-a=go]");
+        await win.click(".dialog [data-a=go]");
+        await hold.waitFor(1);
+        await win.tick(500);   // the dialog's own closing timer
+      },
+      assert: both(showsText("#toast.show", "t('coll.del.deleting').replace('…', '')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open"),
+        pageIs("window.coDeleting > 0 && document.querySelectorAll('#page-body .tr.ex-row[aria-busy=\"true\"]').length === window.coDeleting", "the rows of the files being deleted are not busy"),
+        pageIs("coSpares().length === 0 && !document.querySelector('#ph-actions .btn-danger')", "Delete unmatched copies still counts them")),
+      async leave(win) {
+        win.held("POST /api/collection/delete").releaseAll({ status: 500, json: { error: "delete_gone", vars: { name: "x" } } });
+        await win.idle();
+        await reset(win);
+      } },
   ],
   missing: [],
 };
