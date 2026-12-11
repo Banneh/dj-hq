@@ -12,10 +12,15 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
-are legacy pre-collection fields; `former_ids`: libraries joined into this one; `AppState.retired_ids`
+are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
+playlist, whose originals it reads; `AppState.retired_ids`
 keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again;
 `AppState.removed_libs`: link key of a removed playlist to its ids that have backups under `originals/`
-(and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`); a
+(and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`). While
+another library of the same link key is here, nothing is parked: that library takes the ids into its
+`former_ids` and the `aiff_from` records (its own win; its Clean up deletes those originals too), and
+`libraryOp` add of a playlist that is here takes over an entry an earlier DJ HQ left for it. A rename
+reaches the originals and `aiff_from` kept in an entry (`renameOne`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without it keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
@@ -152,7 +157,8 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
-`setRbRenameHook` → rekordbox `queueRename`).
+`setRbRenameHook` → rekordbox `queueRename`). `renameOne` takes along the originals' backups and
+`aiff_from` records of every library and of the removed playlists (`removed_libs`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

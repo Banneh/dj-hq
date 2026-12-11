@@ -1307,6 +1307,95 @@ test("a new playlist never gets an id with originals on disk: cleaning its backu
   } finally { core.shutdown(); }
 });
 
+test("a removed copy of a playlist: its originals go to the copy that stays", async () => {
+  const w = await withOriginals("copy-stays");
+  try {
+    const two = (id, uid, o) => ownLib(id, uid, TWO, pl("two", [3]), o);
+    core.STATE.libraries = [two("lib1", LOW, { aiff_from: { "@r1/x.wav": "@r1/x.aiff" } }),
+                            two("lib2", HIGH, { aiff_from: { "@r1/x.wav": "@r1/other.aiff", "@r1/y.wav": "@r1/y.aiff" } })];
+    core.STATE.active = "lib1";
+    core.saveState();
+    w.backup("lib2", "a.mp3");
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    const view = await core.libraryOp({ op: "add", url: TWO });
+    const l = core.STATE.libraries[0];
+    assert.deepStrictEqual([view.library_known, core.STATE.libraries.length, core.STATE.removed_libs], [true, 1, undefined]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+    assert.deepStrictEqual([l.former_ids, core.STATE.retired_ids, l.aiff_from], [["lib2"], ["lib2"], { "@r1/x.wav": "@r1/x.aiff", "@r1/y.wav": "@r1/y.aiff" }]);
+  } finally { core.shutdown(); }
+});
+
+test("originals parked for a playlist that is here (removed by an earlier build): adding its link gives them to it, also when its first read had failed", async () => {
+  for (const read of [true, false]) {
+    const w = await withOriginals("copy-parked-" + (read ? "read" : "unread"));
+    try {
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, read ? pl("two", [3]) : null)];
+      core.STATE.active = "lib1";
+      core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib2"] }, "dj/sets/one": { ids: ["lib7"] } };
+      core.saveState();
+      w.backup("lib2", "a.mp3");
+      if (read) assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true);
+      else await w.add(TWO);
+      assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.id, l.former_ids]), core.STATE.removed_libs],
+        [[["lib1", ["lib2"]]], { "dj/sets/one": { ids: ["lib7"] } }]);
+      assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+    } finally { core.shutdown(); }
+  }
+});
+
+test("a copy of a playlist another computer removed: its originals go to the copy that stays", async () => {
+  const w = await withOriginals("copy-synced");
+  try {
+    const st = core.STATE;
+    st.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    st.active = "lib1";
+    w.backup("lib2", "a.mp3");
+    const env = { roots: [], aliases: new S.Aliases(), resolved: new Map(), playlistData: () => null };
+    const r = S.applyDoc(DOC.collection, st, {}, [{ key: JSON.stringify(["playlists", HIGH]), path: ["playlists", HIGH], has: false }], env);
+    assert.deepStrictEqual([r.libraries.removed, st.libraries[0].former_ids, st.removed_libs], [["lib2"], ["lib2"], undefined]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+  } finally { core.shutdown(); }
+});
+
+test("a rename reaches the originals kept for a removed playlist: Restore originals writes the renamed file, never another recording under the old name", async () => {
+  const ffmpeg = require("ffmpeg-static");
+  for (const rename of ["before the removal", "after the removal"]) {
+    core.shutdown();
+    const data = tmpDir("parked-rename-data"), music = tmpDir("parked-rename-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id;
+      const wav = (file, bits, f = 440) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_s${bits}le`, "-ar", "44100", file]);
+        return fs.readFileSync(file);
+      };
+      const recording = path.join(music, "Recording.wav"), gone = path.join(music, "Gone.wav");
+      const original = wav(path.join(data, "originals", "lib2", root, "Recording.wav"), 24);
+      wav(recording, 16);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: { [gone]: recording } })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      const remove = () => core.libraryOp({ op: "remove", id: "lib2" });
+      if (rename === "after the removal") await remove();
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1);
+      const renamed = core.STATE.assigned[1];
+      assert.notStrictEqual(renamed, recording);
+      if (rename === "before the removal") await remove();
+      assert.deepStrictEqual(core.STATE.removed_libs["dj/sets/two"].aiff_from, { [gone]: renamed }, rename);
+      const other = wav(recording, 16, 880);
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url: TWO }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      await core.restoreAll();
+      assert.ok(fs.readFileSync(recording).equals(other), rename + ": the other recording is as it was");
+      assert.ok(fs.readFileSync(renamed).equals(original), rename + ": the renamed file has the original's bytes");
+    } finally { core.shutdown(); }
+  }
+});
+
 test("a joined playlist removed and added again: the originals under an id it took in are its own again, under a new id", async () => {
   const w = await withOriginals("again-joined");
   try {
