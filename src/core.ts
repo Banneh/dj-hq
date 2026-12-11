@@ -1146,16 +1146,17 @@ function noteRead(lib: Library, prev: PlTrack[], vanished: PlTrack[]): void {
     const added = rows.filter((t) => !had.has(t.id)), removed = prev.filter((t) => !has.has(t.id));
     if (!vanished.length && !added.length && !removed.length) return;
     const nowNames = libraryNames(rows), wasNames = libraryNames(prev), playlist = libName(lib);
-    // "Artist - Title" as the row shows it; `find`: what the click searches the playlist for
+    // "Artist - Title" as the row shows it; `find`: what the click searches the playlist for when the row,
+    // looked up by `track`, is not there
     const item = (names: Map<number, Named>, t: PlTrack) => {
       const { artist, title } = shownName(names.get(t.id)!, STATE.edits[String(t.id)]);
       return { text: `${artist} - ${title}`, find: title };
     };
     if (vanished.length)
-      notices.add({ kind: "sc_gone", tone: "warn", vars: { n: vanished.length, playlist }, items: vanished.map((t) => ({ ...item(nowNames, t), lib: lib.uid })) });
+      notices.add({ kind: "sc_gone", tone: "warn", vars: { n: vanished.length, playlist }, items: vanished.map((t) => ({ ...item(nowNames, t), lib: lib.uid, track: String(t.id) })) });
     if (added.length || removed.length)
       notices.add({ kind: "pl_changed", tone: "info", read: true, vars: { playlist, added: added.length, removed: removed.length },
-        items: [...added.map((t) => ({ ...item(nowNames, t), lib: lib.uid, mark: "add" as const })),
+        items: [...added.map((t) => ({ ...item(nowNames, t), lib: lib.uid, track: String(t.id), mark: "add" as const })),
                 ...removed.map((t) => ({ ...item(wasNames, t), mark: "remove" as const }))] });
   } catch (e: any) { console.error("DJ HQ could not note the playlist's changes: " + String(e?.message || e)); }
 }

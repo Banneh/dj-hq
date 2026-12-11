@@ -50,7 +50,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `ntKnow`, for a refresh that redraws nothing). A row's words are `notices.kind.<kind>.title` /
   `.text` (`ntWords`), else the entry's own `vars.label` / `vars.result` (a finished task, posted by `qTask`
   through `ntTask`). An item with `lib` (the playlist's uid, found in `DATA.libraries`) and `find` opens that playlist and searches
-  All tracks (`ntGo`);
+  All tracks (`ntGo`) for the current title of the row with the item's `track` id, for `find` without one;
   `noticeAct(kind, {label, run})` gives a kind's rows a button. The top of the file says how to add a source.
 - **A track gone from SoundCloud** (a row with `gone`, pages/playlist.js): a tag in `trackRow`, a cover that
   opens nothing (`artHtml`), and in `rowMenu` its link and Forget (`forgetGone` → `POST /api/gone/forget`)

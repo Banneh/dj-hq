@@ -191,8 +191,10 @@ async function ntGo(id, k) {
     if (typeof loadInbox === 'function') loadInbox();
     if (DATA.active !== lib.id) return gone();
   }
-  Q = item.find;
-  $('#q').value = item.find;
+  // the row's title as it is now (Check names may have changed it); what was stored when the row is not there
+  const row = item.track && (DATA.tracks || []).find(r => String(r.id) === item.track);
+  Q = (row && row.title) || item.find;
+  $('#q').value = Q;
   go('all');
 }
 

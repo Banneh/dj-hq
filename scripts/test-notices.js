@@ -73,6 +73,15 @@ test("at most 200 entries and 100 items each, every string cut to 300 characters
   assert.deepStrictEqual([n.vars.playlist.length, n.items[0].text.length, n.items[0].note.length, n.items[0].find.length], [300, 300, 300, 300]);
 });
 
+test("U4: an item keeps its track id; one that is no string drops the entry", () => {
+  const d = folder("track-id");
+  open(d);
+  notices.add({ kind: "sc_gone", items: [{ text: "A - B", track: "7" }] });
+  notices.add({ kind: "sc_gone", items: [{ text: "A - B", track: 7 }] });
+  open(d);
+  assert.deepStrictEqual(notices.list().items.map((n) => n.items), [[{ text: "A - B", track: "7" }]]);
+});
+
 test("an invalid entry is dropped without an error and changes nothing", () => {
   open(folder("invalid"));
   for (const bad of [null, {}, { kind: "Bad kind" }, { kind: "9x" }, { kind: "task", vars: { a: {} } }, { kind: "task", vars: [1] },
@@ -204,7 +213,7 @@ for (const listed of [true, false]) {
     assert.ok(!("gone" in view.tracks[0]));
     assert.deepStrictEqual([notices.list().items.length, notices.summary().unread], [1, 1]);
     const n = ofKind("sc_gone")[0];
-    assert.deepStrictEqual([n.tone, n.vars, n.items], ["warn", { n: 1, playlist: "Warm up" }, [{ text: "Velour Static - Song 2", find: "Song 2", lib: lib().uid }]]);
+    assert.deepStrictEqual([n.tone, n.vars, n.items], ["warn", { n: 1, playlist: "Warm up" }, [{ text: "Velour Static - Song 2", find: "Song 2", lib: lib().uid, track: "2" }]]);
     assert.strictEqual(view.libraries[0].uid, lib().uid);
     // the next refresh: nothing asked about it, nothing new noted, the snapshot's time kept
     const at = lib().snap_at = 1234;
@@ -243,7 +252,7 @@ gtest("alive but no longer listed: the row goes as before, one pl_changed alread
   assert.deepStrictEqual([ofKind("sc_gone").length, notices.list().items.length, notices.summary().unread], [0, 1, 0]);
   const n = ofKind("pl_changed")[0];
   assert.deepStrictEqual([n.read, n.vars], [true, { playlist: "Warm up", added: 1, removed: 1 }]);
-  assert.deepStrictEqual(n.items, [{ text: "Velour Static - Song 4", find: "Song 4", lib: lib().uid, mark: "add" },
+  assert.deepStrictEqual(n.items, [{ text: "Velour Static - Song 4", find: "Song 4", lib: lib().uid, track: "4", mark: "add" },
     { text: "Velour Static - Song 2", find: "Song 2", mark: "remove" }]);
 });
 
@@ -386,6 +395,31 @@ gtest("U3: a gone track offers its other free link, not SoundCloud's dead downlo
   wav(music, "Velour Static - Song 2.wav");
   const found = await core.buildView();
   assert.deepStrictEqual([found.tracks.find((r) => r.id === 2).have, found.tracks.find((r) => r.id === 2).na, core.STATE.na["2"]], [true, false, undefined]);
+});
+
+gtest("U4: after the title is edited in Check names, clicking the notice still finds the row", async () => {
+  await fresh([1, 2, 3]);
+  // no file for the row: its name in the file would answer the old search too
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: folder("renamed-music") }] };
+  vanish(2);
+  await core.refresh();
+  const view = await core.setEdit({ id: 2, artist: "Velour Static", title: "Another Name" });
+  const run = drawnPage();
+  run(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "playlist.js"), "utf8"));
+  /** the list as it survives a restart, then a click on its first item */
+  const click = async (change) => {
+    open(folder("gone-data"));
+    const n = JSON.parse(JSON.stringify(ofKind("sc_gone")[0]));
+    change(n.items[0]);
+    await run(`go = () => {}; render = () => {}; Q = '';
+      DATA = ${JSON.stringify({ active: view.active, libraries: view.libraries, tracks: view.tracks })};
+      NT_LIST = [${JSON.stringify(n)}]; ntGo(${n.id}, 0)`);
+    return JSON.parse(run("JSON.stringify([Q, DATA.tracks.filter(r => matchesQ(r, Q.trim().toLowerCase())).map(r => r.id)])"));
+  };
+  assert.deepStrictEqual(await click(() => {}), ["Another Name", [2]]);
+  // an entry from before the id was kept, and one whose track is no longer listed: what was stored
+  assert.deepStrictEqual(await click((item) => { delete item.track; }), ["Song 2", []]);
+  assert.deepStrictEqual(await click((item) => { item.track = "99"; }), ["Song 2", []]);
 });
 
 gtest("a track that comes back gets a fresh row without the mark", async () => {

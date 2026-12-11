@@ -10,6 +10,8 @@ export interface NoticeItem {
   /** with `find`: clicking opens that playlist searched for it. `lib` is the playlist's uid (Library.uid):
    *  its id is this computer's and a playlist added later may get it again */
   lib?: string; find?: string;
+  /** the track's id: the click searches for the title its row has by then, `find` when it is not listed */
+  track?: string;
 }
 export interface Notice {
   id: number; at: number; kind: string; vars: Record<string, string | number>; tone: "info" | "ok" | "warn" | "fail";
@@ -40,7 +42,7 @@ const cut = (s: string) => s.slice(0, MAX_TEXT);
 function cleanItem(v: any): NoticeItem | null {
   if (!isObj(v) || typeof v.text !== "string") return null;
   const out: NoticeItem = { text: cut(v.text) };
-  for (const k of ["note", "lib", "find"] as const) {
+  for (const k of ["note", "lib", "find", "track"] as const) {
     if (v[k] === undefined) continue;
     if (typeof v[k] !== "string") return null;
     out[k] = cut(v[k]);
