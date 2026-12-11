@@ -1975,6 +1975,7 @@ function ratio(a: string, b: string): number {
   return (2 * matches) / (a.length + b.length);
 }
 
+export function nameSim(a: string, b: string): number { return sim(a, b); }
 function sim(a: string, b: string): number {
   const na = norm(a), nb = norm(b);
   const ta = new Set(na.split(" ").filter(Boolean));
@@ -2788,9 +2789,22 @@ export async function scProfileLinks(profile: string): Promise<string[]> {
   return Array.isArray(list) ? list.map((x: any) => String(x?.url || "")).filter(Boolean) : [];
 }
 
+/** words of a title that say nothing about which version it is, and the ones that make it a remix
+ *  (the link searches' name rules, src/bandcamp.ts) */
+export const PLAIN_WORDS = new Set(["extended", "original", "mix", "version", "radio", "club", "short", "full", "free", "dl", "download",
+  "premiere", "out", "now", "the", "a", "master", "unreleased", "preview", "snippet", "clip", "teaser", "exclusive", "forthcoming",
+  "unmastered", "wip"]);
+export const REMIX_WORDS = new Set(["remix", "edit", "bootleg", "rework", "flip", "refix", "mashup", "vip", "dub", "tool"]);
+/** the label a title brackets last ("Title [Some Label]"): no catalogue number, remix or filler word */
+function bracketLabel(title: string): string[] {
+  const x = [...String(title || "").matchAll(/\[([^\]]*)\]/g)].pop()?.[1].trim() || "";
+  const w = nameTokens(x);
+  return w.length && !/\d/.test(x) && !w.some((t) => REMIX_WORDS.has(t)) && !w.every((t) => PLAIN_WORDS.has(t)) ? [x] : [];
+}
+
 /** The active library's tracks worth a Bandcamp search: missing ones (not found links that are
  *  good already) and lossy files, newest first; with an id that track alone, whatever it has. */
-export async function bandcampWanted(id?: string): Promise<{ id: number; artist: string; title: string; names: string[]; dur: number; prio: number; profile: string; hosts: string[] }[]> {
+export async function bandcampWanted(id?: string): Promise<{ id: number; artist: string; title: string; names: string[]; dur: number; prio: number; profile: string; hosts: string[]; raw: string; sure: boolean; labels: string[] }[]> {
   const lib = requireLib();
   const view = await buildView(lib);
   const rows = new Map<number, any>((view.tracks || []).map((r: any) => [r.id, r]));
@@ -2803,7 +2817,8 @@ export async function bandcampWanted(id?: string): Promise<{ id: number; artist:
     const slug = /soundcloud\.com\/([^/?#]+)/i.exec(t.url || "")?.[1] || "";
     const names = [...new Set([...nameParts(r.artist), r.artist, ...uploaderNames(t)].map((n: string) => n.trim()).filter((n) => compact(n)))];
     const hosts = [...new Set([t.buy_url || "", STATE.sc_card?.[String(t.id)]?.url || "", ...(t.desc_links || []).map((d) => d[0])].map(hostOf).filter((h) => /\.bandcamp\.com$/i.test(h)))];
-    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts } });
+    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts,
+      raw: t.title, sure: r.name_conf === "high" || !!r.name_ok || !!r.edited, labels: bracketLabel(t.title) } });
   }
   return out.sort((a, b) => Number(a.row.have) - Number(b.row.have) || (b.row.added || 0) - (a.row.added || 0)).map((x) => x.w);
 }

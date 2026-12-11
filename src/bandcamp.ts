@@ -6,9 +6,14 @@
  *  title, and the albums of a page are opened when no single matches. Only then a search for
  *  "artist title" and for the title alone, where the artist has to fit as well.
  *
+ *  A remixer named in the title counts as one of the names, a label the title brackets is looked
+ *  through like an artist, and a name the app is not sure of is searched with artist and title
+ *  swapped. One track gets no new stage after MAX_REQUESTS requests.
+ *
  *  Whose page it is decides: the artist's or the uploader's own (by its name, or because they link
  *  to it), or a label's (Bandcamp says so) that credits the artist. Anybody else's page is never
- *  offered, whatever it is called there: a re-upload, a mix, a bootleg collection.
+ *  a certain hit, whatever it is called there: a re-upload, a mix, a bootleg collection. Without a
+ *  certain hit the closest search results are given as suggestions, for the user to judge.
  *
  *  Bandcamp's search page answers with a browser check, so the JSON calls behind its search
  *  box and its mobile app are used instead. They are not documented: a refusal (429, 403, 5xx)
@@ -16,11 +21,14 @@
  *
  *  What was found is kept in STATE.bandcamp; core.trackLinks turns it into a Buy (or Free DL) link. */
 import * as core from "./core";
+import type { Proposal } from "./lookups";
 
 const API = "https://bandcamp.com/api/";
 /** between two requests; at two a second Bandcamp answers 429 after a while. Every 429 doubles it. */
 let gap = 1000;
 const GAP_MAX_MS = 4000;
+/** tests: the pause between two requests */
+export function setGap(ms: number): void { gap = ms; }
 /** the wait after a 429 that names none, and the longest one a background run sits out */
 const LIMIT_MS = 90 * 1000, LIMIT_MAX_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 20000;
@@ -28,6 +36,12 @@ const TIMEOUT_MS = 20000;
 const PAUSE_MS = 60 * 60 * 1000;
 /** albums opened per artist page when no release has the track's title */
 const MAX_ALBUMS = 8;
+/** requests one track may use before no new stage starts */
+const MAX_REQUESTS = 30;
+/** a search result is a suggestion from this score on (scoreOf), the best MAX_NEAR of them */
+export const MIN_SCORE = 0.55;
+const MAX_NEAR = 3;
+const MAX_QUERIES = 8;
 
 /** Bandcamp said no (or is down): stop asking */
 class Refused extends Error {}
@@ -36,12 +50,15 @@ class Refused extends Error {}
 class Limited extends Refused { constructor(public ms: number) { super("Bandcamp answered 429"); } }
 
 let last = 0;
+/** requests sent so far */
+let requests = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function call(url: string, body?: unknown): Promise<string> {
   // one at a time: the slot is taken before the wait, so a lookup from the menu during a run keeps the pace too
   const at = Math.max(Date.now(), last + gap);
   last = at;
   if (at > Date.now()) await sleep(at - Date.now());
+  requests++;
   const r = await fetch(url, {
     method: body === undefined ? "GET" : "POST",
     headers: { "User-Agent": core.UA, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -73,7 +90,7 @@ function once<K, V>(m: Map<K, Promise<V>>, k: K, fn: () => Promise<V>): Promise<
   if (!p) { p = fn(); p.catch(() => m.delete(k)); m.set(k, p); }
   return p;
 }
-const forget = () => { bands = new Map(); albums = new Map(); hosts = new Map(); profiles = new Map(); };
+export const forget = () => { bands = new Map(); albums = new Map(); hosts = new Map(); profiles = new Map(); };
 
 const search = async (text: string, filter: "b" | "t"): Promise<any[]> =>
   (await callJson(API + "bcsearch_public_api/1/autocomplete_elastic",
@@ -97,14 +114,14 @@ const bandOfHost = (host: string) => once(hosts, host, async () => {
 
 // ---------------- names ----------------
 
-/** words that say nothing about which version it is */
-const PLAIN = new Set(["extended", "original", "mix", "version", "radio", "club", "short", "full", "free", "dl", "download",
-  "premiere", "out", "now", "the", "a", "master", "unreleased"]);
-const REMIX = new Set(["remix", "edit", "bootleg", "rework", "flip", "refix", "mashup", "vip", "dub", "tool"]);
+const PLAIN = core.PLAIN_WORDS, REMIX = core.REMIX_WORDS;
 /** words of a version that is a different recording: both titles say them or neither does */
 const VARIANT = new Set(["mixed", "live", "instrumental", "acapella", "acappella", "sped", "slowed", "nightcore", "interlude", "reprise"]);
 const PLAIN_EDITS = /\b(?:radio|short|extended|club|original|full)\s+(?:edit|mix|version)\b/gi;
-const words = (s: string) => core.nameTokens(s.replace(/['’`´]/g, ""));
+/** letters NFKD leaves as they are */
+const LETTERS: Record<string, string> = { "ł": "l", "ø": "o", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe" };
+const words = (s: string) => core.nameTokens(s.replace(/['’`´]/g, "").toLowerCase().replace(/[łøđßæœ]/g, (c) => LETTERS[c]));
+const compact = (s: string) => words(s).join("");
 
 /** credit: the remixer's words of a remix; full: every word, no name taken out */
 interface Title { key: string; remix: boolean; variant: string; credit: string[]; full: string; }
@@ -148,26 +165,36 @@ export interface Wanted {
   prio: number;
   /** the uploader's SoundCloud profile, and Bandcamp hosts the track itself links to */
   profile: string; hosts: string[];
+  /** the title as SoundCloud has it */
+  raw: string;
+  /** the artist and title are sure (derived with confidence, confirmed or typed) */
+  sure: boolean;
+  /** names of labels that may carry the release */
+  labels: string[];
 }
 /** own: the page is the artist's (or uploader's), by its name */
 export interface Hit { url: string; title: string; free: boolean; dur: number; own: boolean; }
 
 /** the page of one of the track's names: "TRIBE Records" is uploader TRIBE's */
-const ownPage = (w: Wanted, name: string) =>
+export const ownPage = (w: Wanted, name: string) =>
   artistOk(w, name, name.replace(/\s+(records?|recordings|recs|music|label|official)\.?$/i, ""));
-const artistOk = (w: Wanted, ...cands: string[]) => {
-  const mine = new Set(w.names.map(core.compact).filter(Boolean));
-  return cands.some((c) => !!c && [c, ...core.nameParts(c)].some((p) => mine.has(core.compact(p))));
+export const artistOk = (w: Wanted, ...cands: string[]) => {
+  const mine = new Set(w.names.map(compact).filter(Boolean));
+  return cands.some((c) => !!c && [c, ...core.nameParts(c)].some((p) => mine.has(compact(p))));
 };
-/** same title; `extra` are names only the Bandcamp side uses (its page, the release's artist) */
-function sameTitle(w: Wanted, title: string, ...extra: string[]): boolean {
+/** the two titles as titleOf reads them, with every name of either side taken out */
+function titlePair(w: Wanted, title: string, extra: string[]): [Title, Title] {
   const lists = [...new Set([...w.names, ...extra.flatMap((e) => [e, ...core.nameParts(e)])])]
     .map(words).filter((l) => l.length).sort((a, b) => b.length - a.length);
-  const a = titleOf(w.title, lists), b = titleOf(title, lists);
+  return [titleOf(w.title, lists), titleOf(title, lists)];
+}
+/** same title; `extra` are names only the other side uses (its page, the release's artist) */
+export function sameTitle(w: Wanted, title: string, ...extra: string[]): boolean {
+  const [a, b] = titlePair(w, title, extra);
   if (!a.key || a.key !== b.key || a.remix !== b.remix || a.variant !== b.variant) return false;
   if (!a.remix) return true;
   // the same original is not enough: the remixer has to be the same one
-  const has = (l: string[], names: string[]) => names.some((n) => !!core.compact(n) && l.join("").includes(words(n).join("")));
+  const has = (l: string[], names: string[]) => names.some((n) => !!compact(n) && l.join("").includes(compact(n)));
   if (a.credit.length && b.credit.length)
     return a.credit.every((x) => b.credit.includes(x)) || b.credit.every((x) => a.credit.includes(x));
   if (a.credit.length) return has(a.credit, extra.flatMap((e) => [e, ...core.nameParts(e)]));   // "(Remix)" on the remixer's own page
@@ -177,9 +204,32 @@ function sameTitle(w: Wanted, title: string, ...extra: string[]): boolean {
 /** lengths that can be the same recording: a preview or an extended mix is fine, a different piece is not */
 const durOk = (a: number, b: number) => !a || !b || (a / b > 0.4 && a / b < 2.5);
 
-const near = (a: number, b: number) => !!a && !!b && Math.abs(a - b) <= Math.max(5, a * 0.05);
+export const near = (a: number, b: number) => !!a && !!b && Math.abs(a - b) <= Math.max(5, a * 0.05);
+
+/** how close a search result's name is, for a suggestion; `fits`: one of the track's artists is on it */
+export const scoreOf = (w: Wanted, by: string, name: string, fits: boolean) =>
+  Math.max(core.nameSim(`${w.artist} ${w.title}`, `${by} ${name}`), fits ? core.nameSim(w.title, name) : 0);
+/** Why a near miss is not a certain hit. `title`: the titles are the same; `page`: the page is the
+ *  artist's, the uploader's or a label's; `artist`: the artist is on it. */
+export function whyOf(w: Wanted, name: string, extra: string[], f: { title: boolean; page: boolean; artist: boolean; dur: number }): Proposal["why"] {
+  if (f.title && !f.page) return "uploader";
+  if (f.title && !near(w.dur, f.dur)) return "length";
+  if (!f.title && f.artist) {
+    const [a, b] = titlePair(w, name, extra);
+    if (a.remix !== b.remix || a.variant !== b.variant || [...a.credit].sort().join(" ") !== [...b.credit].sort().join(" ")) return "version";
+  }
+  return "name";
+}
 
 // ---------------- one track ----------------
+
+/** can a track be bought or downloaded there, alone or with its album? */
+async function buyable(bandId: number, d: any): Promise<boolean> {
+  if (d.is_purchasable || d.free_download) return true;
+  if (!d.album_id) return false;
+  const a = await album(bandId, Number(d.album_id)).catch((e) => { if (e instanceof Refused) throw e; return null; });
+  return !!(a && (a.is_purchasable || a.free_download));
+}
 
 /** A track's page when it can be bought or downloaded there, alone or with its album. */
 async function hit(w: Wanted, bandId: number, trackId: number): Promise<Hit | null> {
@@ -188,12 +238,7 @@ async function hit(w: Wanted, bandId: number, trackId: number): Promise<Hit | nu
   if (!/^https?:\/\//i.test(url) || core.bandcampNo(w.id, url)) return null;
   const dur = Number(d.tracks?.[0]?.duration) || 0;
   if (!durOk(w.dur, dur)) return null;
-  let ok = !!d.is_purchasable || !!d.free_download;
-  if (!ok && d.album_id) {
-    const a = await album(bandId, Number(d.album_id)).catch((e) => { if (e instanceof Refused) throw e; return null; });
-    ok = !!(a && (a.is_purchasable || a.free_download));
-  }
-  return ok ? { url, title: String(d.title || ""), free: !!d.free_download && !d.is_purchasable, dur, own: ownPage(w, String(d.band?.name || "")) } : null;
+  return await buyable(bandId, d) ? { url, title: String(d.title || ""), free: !!d.free_download && !d.is_purchasable, dur, own: ownPage(w, String(d.band?.name || "")) } : null;
 }
 
 /** Look through one artist page. `trusted`: the track or its uploader links to it, so its
@@ -231,17 +276,46 @@ async function onPage(w: Wanted, bandId: number, trusted: boolean): Promise<Hit 
   return best;
 }
 /** "Artist - Title" on a label's page -> the artist */
-const dashArtist = (s: unknown) => /^(.+?)\s+[-–—]\s+/.exec(String(s || ""))?.[1] || "";
+export const dashArtist = (s: unknown) => /^(.+?)\s+[-–—]\s+/.exec(String(s || ""))?.[1] || "";
+
+/** the remixer a bracket of the title names ("(Kloud's Edit)" -> "Kloud"), "" when there is none */
+export function remixerOf(title: string): string {
+  for (const m of title.matchAll(/[\[(]([^\])]*)[\])]/g)) {
+    const n = /^(.*?)\s*\b(?:remix|edit|bootleg|rework|flip|refix|mashup|vip|dub)\b/i.exec(m[1])?.[1].replace(/['’]s$/i, "").trim();
+    if (n && words(n).some((x) => !PLAIN.has(x) && !VARIANT.has(x))) return n;
+  }
+  return "";
+}
 
 /** What to type into the search box, which wants every word: no "(Extended Mix)", catalogue number
- *  or guest, first with the remix credit and then without */
-function queries(w: Wanted): string[] {
+ *  or guest, first with the remix credit and then without; then the other artists and the remixer,
+ *  the plain letters of the first one, and the longest words of a long title */
+export function queries(w: Wanted): string[] {
   const tidy = (s: string) => s.replace(/[\[(]\s*[\])]/g, " ").replace(/[()[\]]/g, " ").replace(/\s+/g, " ").trim();
   const t = core.cleanTitle(w.title).replace(PLAIN_EDITS, " ");
   const full = tidy(t.replace(/[\[(]([^\])]*)[\])]/g, (m, x: string) => words(x).some((y) => REMIX.has(y)) ? m : " "));
   const bare = tidy(t.replace(/[\[(][^\])]*[\])]/g, " ").replace(/\b(?:feat|ft|featuring)\b\.?.*$/i, " "));
-  const artist = core.nameParts(w.artist)[0] || w.artist;
-  return [...new Set([`${artist} ${full || bare}`, full, `${artist} ${bare}`, bare].map((q) => q.trim()).filter((q) => words(q).join("").length > 2))];
+  const parts = core.nameParts(w.artist);
+  const artist = parts[0] || w.artist;
+  const first = `${artist} ${full || bare}`;
+  const list = [first, full, `${artist} ${bare}`, bare, ...parts.slice(1, 3).map((p) => `${p} ${bare}`)];
+  const remixer = remixerOf(w.title);
+  if (remixer) list.push(`${remixer} ${bare}`);
+  list.push(words(first).join(" "));
+  const long = bare.split(" ").filter(Boolean);
+  if (long.length > 5) {
+    const keepers = new Set([...long].sort((x, y) => y.length - x.length).slice(0, 4));
+    list.push(`${artist} ${long.filter((x) => keepers.delete(x)).join(" ")}`);
+  }
+  // the same words once: case and punctuation do not make another query, other letters do
+  const seen = new Set<string>(), out: string[] = [];
+  for (const q of list.map((x) => x.trim())) {
+    const k = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+    if (words(q).join("").length <= 2 || seen.has(k)) continue;
+    seen.add(k);
+    out.push(q);
+  }
+  return out.slice(0, MAX_QUERIES);
 }
 
 /** is this release on a label's page? (a page on its own domain can't be told: no) */
@@ -250,58 +324,123 @@ const labelPage = async (url: string) => {
   return /\.bandcamp\.com$/i.test(h) && (await bandOfHost(h)).label;
 };
 
-export async function find(w: Wanted): Promise<Hit | null> {
+/** a search result that did not make a certain hit, and the wanted names it was compared with */
+interface Miss { w: Wanted; bandId: number; id: number; name: string; by: string; score: number; }
+
+/** the closest misses as suggestions, one look at each */
+async function suggestions(id: number, misses: Miss[]): Promise<Proposal[]> {
+  const out: Proposal[] = [];
+  const quiet = <T>(fallback: T) => (e: unknown): T => { if (e instanceof Refused) throw e; return fallback; };
+  for (const m of misses.sort((a, b) => b.score - a.score).slice(0, MAX_NEAR)) {
+    const d = await detail(m.bandId, "t", m.id).catch(quiet<any>(null));
+    const url = String(d?.bandcamp_url || "");
+    if (!/^https:\/\//i.test(url) || core.bandcampNo(id, url) || out.some((p) => p.url === url)) continue;
+    const by = String(d.band?.name || m.by), title = String(d.title || m.name), dur = Number(d.tracks?.[0]?.duration) || 0;
+    const artist = artistOk(m.w, m.by, dashArtist(m.name)), same = sameTitle(m.w, m.name, m.by);
+    const page = ownPage(m.w, by) || (artist && same && await labelPage(url).catch(quiet(false)));
+    out.push({ src: "bandcamp", url, title, by, dur: Math.round(dur), embed: m.id,
+      ...(await buyable(m.bandId, d) ? { link: { url, kind: "buy" as const, title } } : {}),
+      why: whyOf(m.w, m.name, [m.by], { title: same, page, artist, dur }), score: m.score });
+  }
+  return out;
+}
+
+/** The track's page on Bandcamp when DJ HQ is sure of it, else null; then `maybe` gets the near misses. */
+export async function find(wanted: Wanted, maybe?: Proposal[]): Promise<Hit | null> {
+  const remixer = remixerOf(wanted.title);
+  const w = remixer && !wanted.names.some((n) => compact(n) === compact(remixer)) ? { ...wanted, names: [...wanted.names, remixer] } : wanted;
+  const from = requests;
+  const spent = () => requests - from >= MAX_REQUESTS;
+  const misses = new Map<number, Miss>();
+  const miss = (v: Wanted, x: any) => {
+    const id = Number(x.id), name = String(x.name || ""), by = String(x.band_name || "");
+    if (!maybe || !id || misses.has(id) || core.bandcampNo(w.id, String(x.item_url_path || ""))) return;
+    const score = scoreOf(v, by, name, artistOk(v, by, dashArtist(name)));
+    if (score >= MIN_SCORE) misses.set(id, { w: v, bandId: Number(x.band_id), id, name, by, score });
+  };
   const seen = new Set<number>();
-  const page = async (id: number, trusted: boolean) => {
+  const page = async (v: Wanted, id: number, trusted: boolean) => {
     if (!id || seen.has(id)) return null;
     seen.add(id);
-    return onPage(w, id, trusted);
+    return onPage(v, id, trusted);
   };
-  // 0. one search for both
-  const qs = queries(w), asked = new Set<string>();
+  const asked = new Set<string>();
   let other: Hit | null = null;   // the right page but another length: when nothing better turns up
-  const byTitle = async (q: string): Promise<Hit | null> => {
-    if (asked.has(q)) return null;
-    asked.add(q);
+  const byTitle = async (v: Wanted, q: string): Promise<Hit | null> => {
+    const key = v.artist + "\n" + q;
+    if (asked.has(key)) return null;
+    asked.add(key);
     let tries = 0;
     for (const x of await search(q, "t")) {
       const name = String(x.name || ""), by = String(x.band_name || "");
-      if (!artistOk(w, by, dashArtist(name)) || !sameTitle(w, name, by) || ++tries > 4) continue;
-      const r = await hit(w, Number(x.band_id), Number(x.id));
-      if (!r) continue;
-      if (near(w.dur, r.dur) && (r.own || await labelPage(r.url))) return r;
-      if (r.own && (!other || Math.abs(r.dur - w.dur) < Math.abs(other.dur - w.dur))) other = r;
+      if (!artistOk(v, by, dashArtist(name)) || !sameTitle(v, name, by) || ++tries > 4) { miss(v, x); continue; }
+      const r = await hit(v, Number(x.band_id), Number(x.id));
+      if (r) {
+        if (near(v.dur, r.dur) && (r.own || await labelPage(r.url))) return r;
+        if (r.own && (!other || Math.abs(r.dur - v.dur) < Math.abs(other.dur - v.dur))) other = r;
+      }
+      miss(v, x);
     }
     return null;
   };
-  const quick = qs.length ? await byTitle(qs[0]) : null;
-  if (quick) return quick;
-  // 1. pages the track or its uploader names
-  const own = [...w.hosts];
-  for (const u of await once(profiles, w.profile, () => core.scProfileLinks(w.profile)).catch(() => [] as string[])) {
-    const h = core.hostOf(u);
-    if (/\.bandcamp\.com$/i.test(h) && !own.includes(h)) own.push(h);
-  }
-  for (const h of own.slice(0, 3)) {
-    const r = await page((await bandOfHost(h)).id, true);
-    if (r) return r;
-  }
-  // 2. the artist by name
-  const uniq = w.names.filter((n, i) => w.names.findIndex((m) => core.compact(m) === core.compact(n)) === i);
-  for (const n of uniq.slice(0, 3)) {
-    const res = (await search(n, "b")).filter((x) => core.compact(String(x.name || "")) === core.compact(n));
-    for (const x of res.slice(0, 3)) {
-      const r = await page(Number(x.id), false);
-      if (r) return r;
+  /** the pages whose name is `name` */
+  const named = async (name: string) => (await search(name, "b")).filter((x) => compact(String(x.name || "")) === compact(name)).slice(0, 3);
+  const stages = async (): Promise<Hit | null> => {
+    // 0. one search for both
+    const qs = queries(w);
+    const quick = qs.length ? await byTitle(w, qs[0]) : null;
+    if (quick) return quick;
+    // 1. pages the track or its uploader names
+    if (!spent()) {
+      const own = [...w.hosts];
+      for (const u of await once(profiles, w.profile, () => core.scProfileLinks(w.profile)).catch(() => [] as string[])) {
+        const h = core.hostOf(u);
+        if (/\.bandcamp\.com$/i.test(h) && !own.includes(h)) own.push(h);
+      }
+      for (const h of own.slice(0, 3)) {
+        if (spent()) break;
+        const r = await page(w, (await bandOfHost(h)).id, true);
+        if (r) return r;
+      }
     }
-  }
-  // 3. the title
-  if (other) return other;
-  for (const q of qs) {
-    const r = await byTitle(q);
-    if (r || other) return r || other;
-  }
-  return null;
+    // 2. the artist by name
+    const uniq = w.names.filter((n, i) => w.names.findIndex((m) => compact(m) === compact(n)) === i);
+    for (const n of uniq.slice(0, 3)) {
+      if (spent()) break;
+      for (const x of await named(n)) {
+        const r = await page(w, Number(x.id), false);
+        if (r) return r;
+      }
+    }
+    //    and the label by name: its page has to be a label's (or the artist's own)
+    for (const n of w.labels.slice(0, 2)) {
+      if (spent()) break;
+      for (const x of await named(n)) {
+        const r = await page(w, Number(x.id), false);
+        if (r && (r.own || await labelPage(r.url))) return r;
+      }
+    }
+    // 3. the title
+    if (other) return other;
+    for (const q of qs) {
+      if (spent()) break;
+      const r = await byTitle(w, q);
+      if (r || other) return r || other;
+    }
+    // 4. an unsure name may be the wrong way round
+    if (!w.sure && w.artist && w.title) {
+      const swapped = { ...w, artist: w.title, title: w.artist, names: [...new Set([...core.nameParts(w.title), ...w.names])] };
+      for (const q of queries(swapped)) {
+        if (spent()) break;
+        const r = await byTitle(swapped, q);
+        if (r || other) return r || other;
+      }
+    }
+    return null;
+  };
+  const found = await stages();
+  if (!found && maybe) maybe.push(...await suggestions(w.id, [...misses.values()]));
+  return found;
 }
 
 // ---------------- the background run ----------------

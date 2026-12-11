@@ -77,7 +77,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `cuefix.ts` | cue points one beat late, fixed from ANLZ beat grids | `cueFixRoute`, `planCueFix`, `readAnlz` |
 | `pipeline.ts` | "Do everything": move → tag → Platinum Notes → Mixed In Key → XML; queues its own file ops | `start`, `status`, `controlJob` |
 | `extapps.ts` | Platinum Notes / Mixed In Key detection, launch, quit; macOS and Windows implementations | `platformApps`, `ExtApps` |
-| `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link | `start`, `findOne` |
+| `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link: a sure hit, else near misses | `start`, `findOne`, `find` |
 | `lookups.ts` | what the link searches found and what the user said about it (`link-lookups.json`), handed to core's rows through `core.setFoundLinks` | `links`, `proposals`, `say` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
