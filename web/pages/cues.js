@@ -273,14 +273,21 @@ const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues
 const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0, (c.comment || '').trim()]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
 /* ---------- actions ---------- */
-/** the active loop as a cue's out point (ms), when one plays */
-const kcLoopOut = from => KP.loop ? Math.round(from + KP.loop.len * 1000) : null;
+/** the loop new cues and beat jumps go by. A cue's loop (beats -1: the auto loop armed when the file loaded, or one
+ *  chosen from a cue) counts only while the play head is in it */
+function kcLoopHere() {
+  const L = KP.loop; if (!L) return null;
+  const s = kcNow() / 1000;
+  return L.beats === -1 && (s < L.from - .05 || s >= L.from + L.len + .05) ? null : L;
+}
+/** that loop's length as a cue's out point (ms), when there is one */
+const kcLoopOut = from => { const L = kcLoopHere(); return L ? Math.round(from + L.len * 1000) : null; };
 function kcHot(i) {
   if (!KSEL || !kpAudio()) { if (KSEL) kpToggle(); return; }
   if (!kcReady()) return;
   const c = KC.cues.find(x => x.kind === 'hot' && x.slot === i);
   if (c) { kcGo(c); return; }
-  const ms = Math.round(KP.loop ? KP.loop.from * 1000 : kcQ(kcNow()));
+  const L = kcLoopHere(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
   KC.cues.push({ kind: 'hot', slot: i, ms, out: kcLoopOut(ms) });
   kcChanged();
 }
@@ -299,7 +306,7 @@ function kcGo(c) {
 const KC_MEM_MAX = 10;
 function kcMemory() {
   if (!KSEL || !kpAudio() || !kcReady()) return;
-  const ms = Math.round(KP.loop ? KP.loop.from * 1000 : kcQ(kcNow()));
+  const L = kcLoopHere(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
   if (KC.cues.some(c => c.kind === 'memory' && Math.abs(c.ms - ms) < 5)) return;
   if (KC.cues.filter(c => c.kind === 'memory').length >= KC_MEM_MAX) { toast(t('keys.cue.memFull', { n: KC_MEM_MAX }), true); return; }
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });
@@ -331,8 +338,8 @@ function kcDelMemory() {
 function kcDelHot(slot) { const i = KC.cues.findIndex(c => c.kind === 'hot' && c.slot === slot); if (i >= 0) kcDel(i); }
 function kcJump(dir) {
   const a = kpAudio(); if (!a) return;
-  const to = Math.max(0, kcBeatsFrom(kcNow(), dir * KC.jump));
-  if (KP.loop) KP.loop.from = Math.max(0, KP.loop.from + (to - kcNow()) / 1000);
+  const to = Math.max(0, kcBeatsFrom(kcNow(), dir * KC.jump)), L = kcLoopHere();
+  if (L) L.from = Math.max(0, L.from + (to - kcNow()) / 1000);
   plSeekTo(to / 1000); kpDraw();
 }
 function kcJumpSize(d) {
