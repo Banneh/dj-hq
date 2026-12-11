@@ -515,12 +515,28 @@ test("Later holds only until the count of waiting changes moves, also through ze
   assert.ok(page.rbNotice(), "the next change is announced again");
 });
 
+test("the heading of Restore originals gives the size of the originals it counts", async () => {
+  const ctx = vm.createContext({ t: (k, v) => k + " " + JSON.stringify(v || {}), tn: (k) => k, esc: String, icon: () => "", fmtDate: () => "", fmtTime: () => "",
+    I18N: { num: String, bytes: (n) => n + " B" }, document: { activeElement: null } });
+  vm.runInContext(fs.readFileSync(path.join(WEB, "pages", "backups.js"), "utf8"), ctx);
+  const parts = { "#bk-body": { innerHTML: "", querySelectorAll: () => [], contains: () => false }, "#bk-sub": { textContent: "" } };
+  ctx.dlg = { querySelector: (sel) => parts[sel] };
+  const file = (bytes) => ({ id: "f" + bytes, name: "f", from_ext: "wav", to_ext: "wav", bytes, state: "can" });
+  ctx.view = { bytes: 10000, libs: [
+    { id: "lib1", name: "One", groups: [{ run: "r", at: 1, kind: "rules", files: [file(100), file(20)] }, { run: "earlier", at: 0, kind: "earlier", files: [file(3)] }], other: { files: 2, bytes: 9000 } },
+    { id: "lib2", name: "Two", groups: [{ run: "s", at: 1, kind: "rules", files: [file(4)] }], other: { files: 0, bytes: 0 } } ] };
+  vm.runInContext("BK = { dlg, run: '', view, error: null, busy: false, groups: [], files: [], open: null, focus: '', group: '' }; bkPaint();", ctx);
+  assert.strictEqual(parts["#bk-sub"].textContent, 'backups.sub {"n":"4","size":"127 B"}');
+  assert.ok(parts["#bk-body"].innerHTML.includes('"size":"9000 B"'), "the other files have their own line");
+});
+
 test("the guide says a player conversion always keeps the original, and names the rules' setting as Settings does", async () => {
   for (const [lang, gone] of [["en", /trash|delet/i], ["pl", /kosz[au]|usuni/i]]) {
     const guide = dict(lang, "guide"), convert = guide.prepare.s1.i6.text;
     assert.ok(!gone.test(convert), lang + ": " + convert);
     assert.ok(convert.includes(lang === "en" ? "always kept" : "zawsze zostaje"), lang + ": " + convert);
     assert.ok(guide.settings.s1.i10.text.includes(dict(lang, "settings").conv.originals), lang + ": the setting's name");
+    assert.strictEqual(dict(lang, "sync").label.setting.originals, dict(lang, "settings").conv.originals, lang + ": on the sync screen too");
   }
 });
 

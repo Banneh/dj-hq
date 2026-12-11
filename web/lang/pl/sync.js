@@ -210,7 +210,7 @@ I18N.add('pl', 'sync', {
     setting: {
       auto_move: 'Samo przenoś dokładne dopasowania', refresh_min: 'Częstotliwość odświeżania', like_on_add: 'Dodawaj też do polubień dodawane utwory',
       sc_open: 'Otwieranie linków SoundCloud', aiff_auto: 'Konwertuj nowe pliki WAV do AIFF', convert_rules: 'Reguły konwersji plików',
-      originals: 'Oryginały po konwersji', bandcamp: 'Szukaj na Bandcamp', bandcamp_days: 'Ponowne szukanie na Bandcamp',
+      originals: 'Oryginały po konwersji według tych reguł', bandcamp: 'Szukaj na Bandcamp', bandcamp_days: 'Ponowne szukanie na Bandcamp',
       key_format: 'Format klucza w tagach', key_names: 'Nazwy nut', wave_style: 'Waveform', cue_view: 'Kolory hot cue',
       cue_colors: 'Kolory padów A–H', grid_round: 'Zaokrąglaj tempo do pełnych BPM',
     },

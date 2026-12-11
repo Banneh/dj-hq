@@ -75,8 +75,8 @@ function bkPaint() {
   if (!bk.view) { body.innerHTML = `<p class="bk-load" role="status">${spin(t('backups.loading'))}</p>`; return; }
   const libs = bk.view.libs || [];
   const all = libs.flatMap(l => l.groups.map(g => ({ key: l.id + '/' + g.run, g })));
-  const n = all.reduce((k, x) => k + x.g.files.length, 0);
-  if (n) sub.textContent = t('backups.sub', { n: I18N.num(n), size: I18N.bytes(bk.view.bytes || 0) });
+  const files = all.flatMap(x => x.g.files), n = files.length;
+  if (n) sub.textContent = t('backups.sub', { n: I18N.num(n), size: I18N.bytes(files.reduce((k, f) => k + f.bytes, 0)) });
   if (!bk.open) {
     const asked = all.filter(x => x.g.run === bk.run);
     bk.open = new Set((asked.length ? asked : all.slice(0, 1)).map(x => x.key));
