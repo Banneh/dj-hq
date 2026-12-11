@@ -482,6 +482,23 @@ test("POST /api/proposals: the view with what the answer replaced, unchanged whe
   await assert.rejects(lookups.answer({ id: 1, url: SC_PAGE, say: "maybe" }), { code: "bad_request" });
 });
 
+test("an answer given while a search runs is not undone by the run's own copy", async () => {
+  twoTracks();
+  world([]);
+  scWorld([upload(35, "Rip Station", "Velour - Tidewater", GATE)]);
+  const R = await run();
+  const url = R.proposals["2"][0].url;
+  lookups.say(2, url, "no");
+  linksearch.refresh(2);
+  assert.deepStrictEqual(R.proposals["2"], []);
+  lookups.say(2, url, null);
+  linksearch.refresh(2);
+  assert.deepStrictEqual(R.proposals["2"].map((p) => p.url), [url]);
+  lookups.say(2, url, "yes");
+  linksearch.refresh(2);
+  assert.deepStrictEqual([R.proposals["2"], R.links["2"]], [[], undefined], "the view carries a link taken, not the run");
+});
+
 (async () => {
   for (const t of pending) await t();
   globalThis.fetch = realFetch;

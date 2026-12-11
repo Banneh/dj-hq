@@ -9,6 +9,7 @@ I18N.add('pl', 'app', {
     likes: 'Twoje polubienia',
     new: 'Nowe',
     inbox: 'Pobrane',
+    proposals: 'Propozycje',
     extras: 'Spoza playlisty',
     prepare: 'Przygotuj',
   },
@@ -106,9 +107,9 @@ I18N.add('pl', 'app', {
     restore: 'Przywracanie oryginalnych plików',
     moveAll: 'Przenoszenie pobranych plików do kolekcji',
     lib: 'playlista',
-    bandcamp: 'Szukanie utworów na Bandcamp',
+    bandcamp: 'Szukanie linków do utworów',
     bandcampFound: { one: 'znaleziono {n} utwór', few: 'znaleziono {n} utwory', many: 'znaleziono {n} utworów' },
-    bandcampStopped: 'Bandcamp poprosił o przerwę, DJ HQ dokończy później.',
+    bandcampStopped: '{name} prosi o przerwę, DJ HQ dokończy później.',
     noFileBulk: 'nie przyszedł żaden plik',
     saved: 'Zapisano',
     noFileShort: 'Brak pliku',
@@ -126,11 +127,11 @@ I18N.add('pl', 'app', {
     nRunning: 'w toku: {n}',
   },
 
-  // the Bandcamp search's card
+  // the link search's card
   bc: {
-    title: 'Szukam na Bandcamp: {n} z {total}',
+    title: 'Szukam linków: {n} z {total}',
     hide: 'Ukryj, szukanie trwa dalej',
-    end: 'Koniec szukania na Bandcamp: {found}',
+    end: 'Koniec szukania linków: {found}',
   },
 
   // niebieski przycisk Free DL: link, który aplikacja pobiera sama

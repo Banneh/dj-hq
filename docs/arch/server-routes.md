@@ -38,6 +38,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
   when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo
   posts `proposal_was` back.
+- A change of one track's links or suggestions while a search runs (`/api/proposals`,
+  `/api/bandcamp/reject`, `/api/dl-dead`, `/api/bandcamp/find`) also updates the run's copy
+  (`linksearch.refresh`), so progress does not put the old one back into the row.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.

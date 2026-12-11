@@ -222,6 +222,7 @@ function plRender() {
 /** start a file, or pause/resume it when it is the one already loaded */
 function playFile(filePath, label, sub) {
   if (!filePath) return;
+  if (typeof bcpClose === 'function') bcpClose();   // one thing plays at a time: Bandcamp's player goes (pages/proposals.js)
   const a = plEnsure();
   if (PLAYER.path === filePath) return togglePlay();
   if (typeof scYield === 'function') scYield();   // one thing plays at a time: SoundCloud pauses and hands the bar over

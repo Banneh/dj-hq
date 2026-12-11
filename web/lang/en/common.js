@@ -178,12 +178,12 @@ I18N.add('en', 'common', {
   },
   dlDead: {
     mark: 'Doesn’t work',
-    done: 'Free DL marked as not working. The track is looked up on Bandcamp to buy.',
+    done: 'Free DL marked as not working. DJ HQ looks for another link.',
     alive: 'Free DL is offered again',
     note: 'Free DL down',
     noteTip: 'You marked the Free DL on {host} as not working. Click to offer it again.',
     menu: 'Free DL doesn’t work ({host})',
-    menuHint: 'Hide the button. The track is looked up on Bandcamp to buy, again every few days.',
+    menuHint: 'Hide the button. DJ HQ looks for another link, again every few days.',
     menuAlive: 'Free DL works again ({host})',
   },
   /* a file's whole value under its shortened name and folder (app.js fullPathHtml) */

@@ -314,12 +314,15 @@ function rowMenu(anchor, id, withStatus) {
     ...scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true),
   ];
   for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
-  for (const l of (r.links || []).filter(x => x.kind === 'free'))
+  // a link the search or you added (l.pick) is not marked as not working: "Wrong link" takes it away
+  for (const l of (r.links || []).filter(x => x.kind === 'free' && !x.pick))
     items.push({ label: t('common.dlDead.menu', { host: l.host }), icon: 'xCircle', hint: t('common.dlDead.menuHint'), onclick: () => markDlDead(id, l.url) });
   for (const l of r.dead_links || [])
     items.push({ label: t('common.dlDead.menuAlive', { host: l.host }), icon: 'download', onclick: () => markDlDead(id, l.url, false) });
   items.push('-', { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) });
-  if ((r.links || []).some(l => l.found)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  if ((r.links || []).some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  for (const l of (r.links || []).filter(x => x.pick))
+    items.push({ label: t('playlist.menu.linkNo'), icon: 'x', hint: t('playlist.menu.linkNoHint'), onclick: () => prpSay(id, l.pick, 'no') });
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
@@ -332,12 +335,11 @@ async function bandcampFind(id) {
   try {
     const f = await qTask(t('playlist.bandcamp.task', { name: [r.artist, r.title].filter(Boolean).join(' - ') }), async (task) => {
       const f = await api('/api/bandcamp/find', { id });
-      task.msg = f.found ? f.title : t('playlist.bandcamp.none');
+      task.msg = f.found ? f.title : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none');
       return f;
     }, { quiet: true });
-    if (!f.found) return void toast(t('playlist.bandcamp.none'));
-    DATA = await api('/api/rescan', {}); render();
-    toast(t('playlist.bandcamp.found', { title: f.title }));
+    DATA = await api('/api/rescan', {}); render();   // the link, the suggestions or the date of the miss
+    toast(f.found ? t('playlist.bandcamp.found', { title: f.title }) : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none'));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function bandcampReject(id) {

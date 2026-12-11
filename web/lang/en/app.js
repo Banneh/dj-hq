@@ -9,6 +9,7 @@ I18N.add('en', 'app', {
     likes: 'Your Likes',
     new: 'New',
     inbox: 'Downloads',
+    proposals: 'Suggestions',
     extras: 'Not in playlist',
     prepare: 'Prepare',
   },
@@ -102,9 +103,9 @@ I18N.add('en', 'app', {
     restore: 'Restoring the original files',
     moveAll: 'Moving downloads into the collection',
     lib: 'your playlist',
-    bandcamp: 'Looking for tracks on Bandcamp',
+    bandcamp: 'Looking for links to tracks',
     bandcampFound: { one: '{n} track found', other: '{n} tracks found' },
-    bandcampStopped: 'Bandcamp asked for a break, DJ HQ goes on later.',
+    bandcampStopped: '{name} asked for a break, DJ HQ goes on later.',
     noFileBulk: 'no file came back',
     saved: 'Saved',
     noFileShort: 'No file',
@@ -122,11 +123,11 @@ I18N.add('en', 'app', {
     nRunning: '{n} in progress',
   },
 
-  // the Bandcamp search's card
+  // the link search's card
   bc: {
-    title: 'Searching Bandcamp: {n} of {total}',
+    title: 'Searching for links: {n} of {total}',
     hide: 'Hide, the search goes on',
-    end: 'Bandcamp search done: {found}',
+    end: 'Link search done: {found}',
   },
 
   // the green Free DL button: a link the app fetches itself

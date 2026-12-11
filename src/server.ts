@@ -571,6 +571,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // "Free DL doesn't work now" (dead: false takes it off); the link search looks for another
           case "/api/dl-dead":  return route(async () => {
             const v = await core.setDlDead(data);
+            linksearch.refresh(data.id);
             if (data.dead !== false) void linksearch.start().catch(() => { /* the search has its own errors */ });
             return v;
           });
@@ -605,9 +606,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // the link search (SoundCloud and Bandcamp) only reads names; it writes its findings to the saved data
           case "/api/bandcamp/start":  return direct(() => linksearch.start({ force: !!data.force }));
           case "/api/bandcamp/find":   return direct(() => linksearch.findOne(data.id));
-          case "/api/bandcamp/reject": return route(() => core.bandcampReject(data));
+          case "/api/bandcamp/reject": return route(async () => { const v = await core.bandcampReject(data); linksearch.refresh(data.id); return v; });
           // a suggestion taken, refused, or the answer taken back: {id, url, say}
-          case "/api/proposals":       return route(() => lookups.answer(data));
+          case "/api/proposals":       return route(async () => { const v = await lookups.answer(data); linksearch.refresh(data.id); return v; });
           // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
           case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
           case "/api/inbox":          return route(() => core.inboxView());

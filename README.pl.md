@@ -239,6 +239,13 @@ ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
   albo nigdy), i znajdziesz **Szukaj teraz**. **⋯ > Zły utwór z Bandcamp** albo
   **⋯ > Zły link** usuwa nietrafiony link, **⋯ > Szukaj linku** szuka jednego
   utworu ponownie.
+- **Propozycje.** Strony podobne do brakującego utworu, których DJ HQ nie jest
+  pewien, trafiają na stronę **Propozycje** na pasku bocznym. Przy każdej widać,
+  skąd ta niepewność: inna wersja, inna długość, ta sama nazwa na innej stronie
+  albo podobna nazwa. Posłuchaj jej albo ją otwórz, a potem wybierz **Użyj tego
+  linku** albo **To nie ten utwór**. W komunikacie, który się pojawi, jest
+  **Cofnij**. Propozycja z Bandcamp gra w odtwarzaczu Bandcamp w rogu,
+  a z SoundCloud tak jak po kliknięciu okładki utworu.
 
 **Jak przejść przez listę**
 
@@ -1240,9 +1247,10 @@ logujesz się na własne konto, i tylko wtedy, gdy dodajesz albo usuwasz utwór 
 klikasz serce (nie zmieni playlisty, której nie widzi w całości, bo zapis usunąłby
 utwory, których nie widzi); DJ HQ nigdy nie widzi twojego hasła, bo logowanie
 odbywa się na soundcloud.com w aplikacji. Playlista jest wczytywana przy
-starcie, co 15 minut, gdy okno jest otwarte, i gdy klikniesz Odśwież;
-wyszukiwanie utworów działa tylko wtedy, gdy używasz Znajdź na SoundCloud albo
-Znajdź wszystkie.
+starcie, co 15 minut, gdy okno jest otwarte, i gdy klikniesz Odśwież.
+Wyszukiwanie utworów działa, gdy używasz Znajdź na SoundCloud albo Znajdź
+wszystkie, oraz w tle przy szukaniu linków do brakujących utworów, bez
+logowania (wyłączysz je w Ustawienia > Szukanie linków).
 
 ## Poza zakresem
 

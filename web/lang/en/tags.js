@@ -10,7 +10,7 @@ I18N.add('en', 'tags', {
     found: 'found by DJ HQ',
     searching: 'Searching…',
     queued: 'In the queue',
-    queuedTip: 'This track is about to be looked up on Bandcamp',
+    queuedTip: 'This track is about to be looked up on SoundCloud and Bandcamp',
     notFound: 'Not on Bandcamp',
     notFoundTip: 'Looked up on {date}. Settings > Bandcamp says when it is tried again',
     waiting: 'Move in',

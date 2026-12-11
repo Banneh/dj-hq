@@ -24,7 +24,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/id3.ts` | `apicFrame`, `appendChunks`, `buildId3v23`, `carriedChunks`, `carriedFrames`, `Chunk`, `copyAfterTag`, `Frame`, `id3Names`, `id3Version`, `infoAsFrames`, `infoFields`, `KeyInfo`, `otherChunks`, `pictureTag`, `plainPcmCopy`, `prependTag`, `rawTagFrames`, `readKeyInfo`, `replaceTagChunk`, `rewriteLosses` |
 | `src/keys.ts` | `camelotNum`, `formatKey`, `Key`, `KEY_FORMATS`, `KeyFormat`, `parseKey`, `sameKey` |
 | `src/lang.ts` | `Lang`, `MainKey`, `mainLang`, `mt` |
-| `src/linksearch.ts` | `bcDue`, `findOne`, `RUN`, `scDue`, `start` |
+| `src/linksearch.ts` | `bcDue`, `findOne`, `refresh`, `RUN`, `scDue`, `start` |
 | `src/lookups.ts` | `answer`, `Answer`, `FoundAt`, `links`, `looked`, `Looked`, `Proposal`, `proposals`, `said`, `say`, `setLooked`, `setSeen`, `Source` |
 | `src/main.ts` | none |
 | `src/partitions.ts` | `SC_PARTITION` |
@@ -51,7 +51,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (27 files)
+## web/ scripts (28 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -78,12 +78,13 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/phrases.js` | yes |  |
 | `web/pages/playlist.js` | yes | `missing`, `have`, `all`, `new` |
 | `web/pages/prepare.js` | yes | `prepare` |
+| `web/pages/proposals.js` | yes | `proposals` |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (26)
+## web/lang/ string areas (27)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -105,6 +106,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `player` | yes | yes |
 | `playlist` | yes | yes |
 | `prepare` | yes | yes |
+| `proposals` | yes | yes |
 | `settings` | yes | yes |
 | `setup` | yes | yes |
 | `shortcuts` | yes | yes |

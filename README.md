@@ -236,6 +236,13 @@ that isn't in your folder, with the links to get it.
   (every day to every month, or never), and has **Search now**. **⋯ > Wrong
   Bandcamp track** or **⋯ > Wrong link** removes a link that is not the right
   one, **⋯ > Search for a link** looks one track up again.
+- **Suggestions.** Pages that look close to a missing track, but that DJ HQ is
+  not sure of, are listed on **Suggestions** in the sidebar. Each one says why:
+  another version, another length, the same name on another page or a similar
+  name. Play it or open it, then pick **Use this link** or **Not this track**.
+  The message that follows has **Undo**. A Bandcamp suggestion plays in
+  Bandcamp's own player in the corner, a SoundCloud one as a click on a track's
+  artwork does.
 
 **To work through the list**
 
@@ -1175,8 +1182,9 @@ and only when you add, remove or like a track (it won't change a playlist it
 can't see in full, since saving would drop the tracks it can't see); DJ HQ never sees your password,
 since the sign-in happens on soundcloud.com inside the app. The playlist is
 fetched on launch, every 15 minutes while the window is open, and when you
-press Refresh; a track search runs only when you use Find on SoundCloud or
-Find all.
+press Refresh. A track search runs when you use Find on SoundCloud or Find all,
+and in the background link search for missing tracks, which does not sign in
+(Settings > Finding links switches it off).
 
 ## Technical details
 

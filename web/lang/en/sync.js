@@ -211,7 +211,7 @@ I18N.add('en', 'sync', {
     setting: {
       auto_move: 'Move exact matches in by themselves', refresh_min: 'Refresh interval', like_on_add: 'Also like tracks you add',
       sc_open: 'Open SoundCloud links', aiff_auto: 'Convert new WAV files to AIFF', convert_rules: 'File conversion rules',
-      originals: 'Originals after conversion', bandcamp: 'Look tracks up on Bandcamp', bandcamp_days: 'Look on Bandcamp again',
+      originals: 'Originals after conversion', bandcamp: 'Search for links', bandcamp_days: 'Search for links again',
       key_format: 'Key format in tags', key_names: 'Note names', wave_style: 'Waveform', cue_view: 'Hot cue colours',
       cue_colors: 'Pad colours A–H', grid_round: 'Round the tempo to whole BPM',
     },

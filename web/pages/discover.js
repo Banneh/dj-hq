@@ -308,6 +308,7 @@ function scBarClose() {
 }
 /** start a track on SoundCloud without leaving the page you are on (the cover, Play in a row menu) */
 function scPlayBg(url, meta) {
+  if (typeof bcpClose === 'function') bcpClose();   // Bandcamp's player goes (pages/proposals.js)
   if (SC.captcha) return toast(scCaptchaMsg(), true);   // it would never start: the check comes first
   DC.dismissed = false;
   DC.loading = { url, meta: meta || null, at: Date.now() };

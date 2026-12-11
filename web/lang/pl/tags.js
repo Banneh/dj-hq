@@ -8,7 +8,7 @@ I18N.add('pl', 'tags', {
     found: 'znaleziony przez DJ HQ',
     searching: 'Szukam…',
     queued: 'W kolejce',
-    queuedTip: 'Ten utwór zaraz będzie szukany na Bandcamp',
+    queuedTip: 'Ten utwór zaraz będzie szukany na SoundCloud i Bandcamp',
     notFound: 'Nie ma na Bandcamp',
     notFoundTip: 'Sprawdzono {date}. Kiedy ponowić, ustawisz w Ustawienia > Bandcamp',
     waiting: 'Przenieś',

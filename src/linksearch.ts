@@ -110,6 +110,14 @@ async function onBandcamp(w: Wanted): Promise<{ hit: bandcamp.Hit | null; maybe:
   }
 }
 
+/** What a track has changed outside the run (a suggestion answered, a found link refused or marked
+ *  dead, a lookup from the menu): the run's own copy follows, or the page would put the old one back */
+export function refresh(id: unknown): void {
+  const n = Number(id), k = String(n);
+  if (RUN.links[k]) RUN.links[k] = core.linksOf(n);
+  if (RUN.proposals[k]) RUN.proposals[k] = core.rowProposals(n, false, !!core.STATE.na[k], core.linksOf(n));
+}
+
 // ---------------- the run ----------------
 
 /** Look for the active library's tracks that lack a good link; answers at once, the page follows
@@ -178,7 +186,7 @@ async function run(): Promise<void> {
     if (answered) {
       const k = String(w.id), rec = core.STATE.bandcamp![k];
       RUN.checked[k] = { sc_at: lookups.looked(w.id)?.at || 0, bc_at: rec?.v === core.BANDCAMP_RULES ? rec.at : 0 };
-      RUN.proposals[k] = proposalsOf(w);
+      if (w.prio < 2) RUN.proposals[k] = proposalsOf(w);
     }
     if (found) { RUN.found++; RUN.links[String(w.id)] = core.linksOf(w.id); core.saveState(); }
     if (answered || errors.length) logged(w, found, answered ? "" : errors.join("; "));
@@ -211,6 +219,7 @@ export async function findOne(id: unknown): Promise<{ found: boolean; title?: st
     } catch (e) { errors.push(messageOf(e)); }
     if (!sc && !bc) throw core.appError("bandcamp_failed", "The link search failed: " + errors.join("; "), { error: errors.join("; ") });
     core.saveState();
+    refresh(w.id);
     const title = bc?.hit ? bc.hit.title : sc?.link ? sc.title : undefined;
     return { found: !!(bc?.hit || sc?.link), ...(title ? { title } : {}), proposals: proposalsOf(w).length };
   } finally { manual--; if (!RUN.running) { bandcamp.forget(); scfind.forget(); } }
