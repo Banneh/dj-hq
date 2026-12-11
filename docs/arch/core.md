@@ -28,7 +28,8 @@ reaches the originals and `aiff_from` kept in an entry, but only of a file that 
 the playlist was removed (size and time kept in `backups_of`, `renameOne`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
-a whole new state without them keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
+was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;

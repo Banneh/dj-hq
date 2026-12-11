@@ -1531,6 +1531,22 @@ test("a rename of another recording that took the name of a removed playlist's f
   }
 });
 
+test("a synced removal that takes up the last originals parked for a playlist: the parked entry doesn't come back with the new state", async () => {
+  const w = await withOriginals("parked-emptied");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    core.STATE.active = "lib1";
+    core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib3"] } };
+    core.saveState();
+    w.backup("lib3", "a.mp3");
+    const st = { ...core.STATE, libraries: clone(core.STATE.libraries) };   // (as the sync copies it)
+    const env = { roots: [], aliases: new S.Aliases(), resolved: new Map(), playlistData: () => null };
+    S.applyDoc(DOC.collection, st, {}, [{ key: JSON.stringify(["playlists", HIGH]), path: ["playlists", HIGH], has: false }], env);
+    core.replaceState(st);
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.id, l.former_ids]), core.STATE.removed_libs], [[["lib1", ["lib3"]]], undefined]);
+  } finally { core.shutdown(); }
+});
+
 test("a joined playlist removed and added again: the originals under an id it took in are its own again, under a new id", async () => {
   const w = await withOriginals("again-joined");
   try {

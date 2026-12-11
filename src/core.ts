@@ -207,7 +207,7 @@ function reclaimRemoved(st: AppState, lib: Library, key: string): void {
   const { [key]: had, ...rest } = removed;
   const taken = new Set(st.libraries.filter((l) => l !== lib).flatMap((l) => [l.id, ...(l.former_ids || [])]));
   takeBackups(st, lib, had.ids.filter((id) => !taken.has(id) && hasOriginals(id)), had.aiff_from);
-  if (Object.keys(rest).length) st.removed_libs = rest; else delete st.removed_libs;
+  st.removed_libs = Object.keys(rest).length ? rest : undefined;   // (there, and empty: replaceState)
 }
 /** a playlist is being removed: the ids its backups are under are remembered for its link
  *  (AppState.removed_libs), next to those remembered for it already (a second copy of the same
@@ -238,7 +238,7 @@ export function rememberRemoved(st: AppState, lib: Library): void {
     // (those parked earlier keep the stamps of then)
     for (const id of kept) if (ids.includes(id)) keepStamps(st, id, lib.aiff_from);
   }
-  if (Object.keys(out).length) st.removed_libs = out; else delete st.removed_libs;
+  st.removed_libs = Object.keys(out).length ? out : undefined;   // (there, and empty: replaceState)
 }
 /** the ids of a playlist that is being added (`key`: its libraryKey): the ones it had when it was
  *  removed, with the backups under them, where no other library has them; else a new id, never one
@@ -607,7 +607,8 @@ export function replaceState(next: AppState): () => void {
   const prev = STATE;
   ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
   if (prev.retired_ids) next.retired_ids = [...new Set([...(next.retired_ids || []), ...prev.retired_ids])];
-  if (!next.removed_libs && prev.removed_libs) next.removed_libs = prev.removed_libs;
+  // (a sync that emptied it leaves it there, undefined: only a state that never had it takes the old one's)
+  if (!("removed_libs" in next) && prev.removed_libs) next.removed_libs = prev.removed_libs;
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   store.save(next);
   STATE = next;
