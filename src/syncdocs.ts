@@ -1220,8 +1220,9 @@ export interface SamePlaylists {
   /** this computer's libraries joined into another: gone id -> kept id */
   joined: Map<string, string>;
   /** the joins this computer made itself (a uid another computer took out isn't one): the uid that
-   *  gave way -> the kept one, and the library ids (with their former_ids) the join moved into the
-   *  kept library. What unjoinLate needs, should the kept one's link turn out to be another */
+   *  gave way -> the kept one, and the library ids (with their former_ids) it had here before the
+   *  join, so its originals' (whichever library the join kept). What unjoinLate needs, should the
+   *  kept one's link turn out to be another */
   took: Map<string, { kept: string; ids: string[] }>;
 }
 /** title and track ids of a snapshot with tracks, else null: what tells playlists without a link key apart */
@@ -1277,7 +1278,7 @@ function sameGroups(members: string[], lib: (uid: string) => Library | undefined
 /** this computer's libraries of one playlist made one, in `st`: `from` is the winner's document when
  *  this computer didn't have the winner uid (one more source for what the library holds). Answers the
  *  library ids (with their former_ids) moved into the one that stays */
-function joinLibraries(st: AppState, mine: Library[], winner: string, from: Library | null, joined: Map<string, string>): string[] {
+function joinLibraries(st: AppState, mine: Library[], winner: string, from: Library | null, joined: Map<string, string>): void {
   const num = (l: Library) => { const m = /^lib(\d+)$/.exec(l.id); return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER; };
   const into = mine.find((l) => l.dir) ?? [...mine].sort((a, b) => num(a) - num(b))[0];
   const won = mine.find((l) => l.uid === winner);
@@ -1307,10 +1308,9 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
   const aiff = Object.assign({}, ...gone.map((l) => l.aiff_from || {}), into.aiff_from || {});
   if (Object.keys(aiff).length) into.aiff_from = aiff;
   into.uid = winner;
-  if (!gone.length) return [];
+  if (!gone.length) return;
 
-  const ids = gone.flatMap((l) => [l.id, ...(l.former_ids || [])]);
-  into.former_ids = [...new Set([...(into.former_ids || []), ...ids])];
+  into.former_ids = [...new Set([...(into.former_ids || []), ...gone.flatMap((l) => [l.id, ...(l.former_ids || [])])])];
   st.retired_ids = [...new Set([...(st.retired_ids || []), ...into.former_ids])];
   const goneIds = new Set(gone.map((l) => l.id));
   const acquired: AppState["acquired"] = {}, moved: [string, AppState["acquired"][string]][] = [];
@@ -1326,7 +1326,6 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
   st.libraries = rest;
   if (st.active && goneIds.has(st.active)) st.active = into.id;
   for (const l of gone) joined.set(l.id, into.id);
-  return ids;
 }
 
 /** The same SoundCloud playlist is in DJ HQ once, with one uid on every computer: the uids that name
@@ -1365,9 +1364,12 @@ export function joinSame(st: AppState, i: { base: Record<string, unknown> | null
     const mine = (st.libraries || []).filter((l) => !!l.uid && group.includes(l.uid));
     if (!mine.length) continue;
     const adopt = !local.has(winner) && has(named, winner);
-    const ids = joinLibraries(st, mine, winner, adopt ? libraryFrom("", winner, doc(winner), i.env) : null, out.joined);
+    // before the join, which renames and merges the libraries
+    const held = group.filter((u) => u !== winner && !takenOut(u))
+      .map((u) => [u, mine.filter((l) => l.uid === u).flatMap((l) => [l.id, ...(l.former_ids || [])])] as const);
+    joinLibraries(st, mine, winner, adopt ? libraryFrom("", winner, doc(winner), i.env) : null, out.joined);
     if (adopt) out.adopted.add(winner);
-    for (const u of group) if (u !== winner && !takenOut(u)) out.took.set(u, { kept: winner, ids });
+    for (const [u, ids] of held) out.took.set(u, { kept: winner, ids });
   }
   return out;
 }
@@ -1392,18 +1394,29 @@ export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: stri
     if (!kept || core.libraryKey(kept) !== r.key || libByUid(st, r.gone) || st.libraries.some((l) => l !== kept && core.libraryKey(l) === r.key)) return false;
     const late = docs(r.kept).some((d) => { const k = isStr(d?.url) ? core.playlistKey(d.url) : null; return !!k && k !== r.key; });
     if (!late) return true;
-    const back: Library = { ...core.newLibIds(st, r.key), uid: r.gone, dir: "", url: kept.url, playlist: clone(kept.playlist) };
+    // the ids of the copies that gave way here: their originals are the returned playlist's again
+    const theirs = new Set(records.filter((x) => x.kept === r.kept && x.key === r.key).flatMap((x) => x.ids));
+    const former = (kept.former_ids || []).filter((id) => !theirs.has(id));
+    const moved = (kept.former_ids || []).filter((id) => theirs.has(id));
+    let ids: Pick<Library, "id" | "former_ids" | "aiff_from">;
+    if (theirs.has(kept.id)) {
+      // the join kept a library of theirs: it goes back with them, and the kept playlist takes up
+      // its own id again (a new one where it had none here)
+      const was = kept.id;
+      ids = { id: was };
+      kept.id = former.shift() ?? core.newLibIds(st, null).id;
+      if (st.active === was) st.active = kept.id;
+      const acquired = { ...st.acquired };   // a new object: the one before may be the live state's (sync.stateCopy)
+      for (const [k, v] of Object.entries(st.acquired || {})) if (k.startsWith(was + ":")) acquired[kept.id + k.slice(was.length)] ??= v;
+      st.acquired = acquired;
+    } else ids = core.newLibIds(st, r.key);
+    const back: Library = { ...ids, uid: r.gone, dir: "", url: kept.url, playlist: clone(kept.playlist) };
     if (kept.snap_at !== undefined) back.snap_at = kept.snap_at;
     if (kept.seen_mark !== undefined) back.seen_mark = kept.seen_mark;
     if (kept.target !== undefined) back.target = kept.target;
     if (kept.aiff_from) back.aiff_from = { ...back.aiff_from, ...kept.aiff_from };
-    // the originals the join moved are the returned playlist's again
-    const moved = (kept.former_ids || []).filter((id) => r.ids.includes(id));
-    if (moved.length) {
-      back.former_ids = [...new Set([...(back.former_ids || []), ...moved])];
-      const left = kept.former_ids!.filter((id) => !moved.includes(id));
-      if (left.length) kept.former_ids = left; else delete kept.former_ids;
-    }
+    if (moved.length) back.former_ids = [...new Set([...(back.former_ids || []), ...moved])];
+    if (former.length) kept.former_ids = former; else delete kept.former_ids;
     const at = st.libraries.indexOf(kept) + 1;
     st.libraries = [...st.libraries.slice(0, at), back, ...st.libraries.slice(at)];
     return false;

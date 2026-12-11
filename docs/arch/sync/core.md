@@ -201,8 +201,11 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   A join can come before another computer's change of the kept playlist's link: this computer
   remembers each join it made (`SamePlaylists.took`, `<data>/sync-base/joined.json`), and when a version
   of the kept playlist's document (or a conflicted copy) names another playlist, the one that gave way
-  comes back first (`unjoinLate`: its uid, the kept one's link and snapshot, the originals the join
-  moved), is not joined again in that round, and the kept one then takes the new link. A link changed on
+  comes back first (`unjoinLate`: its uid, the kept one's link and snapshot, and the library ids it had
+  before the join with their originals; where the join kept a library of its, that library goes back to
+  it and the kept playlist takes up its own id), is not joined again in that round, and the kept one then
+  takes the new link. That happens in the round that merges the version, with or without the collection
+  document; while the playlist's own document isn't here, both wait. A link changed on
   this computer is deliberate and brings nothing back. The limit: a join is remembered for 30 days, and
   within them a deliberate link change on another computer brings the old playlist back too, listed next
   to the new one.

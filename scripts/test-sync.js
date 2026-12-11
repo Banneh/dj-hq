@@ -2250,13 +2250,13 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
 
 /** an engine that holds one playlist under LOW (lib1) and HIGH (lib2, with the link `high`), both
  *  synced and not joined (as an older build left it); `original()` keeps an original under HIGH's
- *  library id of a file of the collection and answers the file's path */
-async function syncedTwice(name, high = ONE, knobs = {}) {
+ *  library id of a file of the collection and answers the file's path; `ids`: the two library ids */
+async function syncedTwice(name, high = ONE, knobs = {}, ids = ["lib1", "lib2"]) {
   const E = await lineageEngine(name, {}, knobs);
   const music = tmpDir(name + "-music");
   await core.collectionOp({ op: "add_root", dir: music });
-  core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1, 2])), ownLib("lib2", HIGH, high, pl("one", [1, 2]))];
-  core.STATE.active = "lib1";
+  core.STATE.libraries = [ownLib(ids[0], LOW, ONE, pl("one", [1, 2])), ownLib(ids[1], HIGH, high, pl("one", [1, 2]))];
+  core.STATE.active = ids[0];
   core.saveState();
   const real = S.joinSame;
   S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
@@ -2265,7 +2265,7 @@ async function syncedTwice(name, high = ONE, knobs = {}) {
     await E.sync.now();
   } finally { S.joinSame = real; }
   const original = () => {
-    const f = path.join(E.data, "originals", "lib2", "@" + core.STATE.collection.roots[0].id, "a.mp3");
+    const f = path.join(E.data, "originals", ids[1], "@" + core.STATE.collection.roots[0].id, "a.mp3");
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, Buffer.alloc(3000, 1));
     fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(10, 2));
@@ -2330,8 +2330,8 @@ test("same playlist (the engine): the document from before comes back over the o
 
 /** LOW and HIGH of one playlist, synced, then joined by a round; `late()` is another computer's
  *  version of LOW with another link, written from the version before the join */
-async function joinedTwice(name) {
-  const E = await syncedTwice(name);
+async function joinedTwice(name, ids) {
+  const E = await syncedTwice(name, ONE, {}, ids);
   const file = E.original();
   const before = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
   await E.sync.now();
@@ -2364,6 +2364,54 @@ test("same playlist (the engine): another computer's link change that comes afte
       assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(E.file).size], [1, 3000], how);
     } finally { E.restore(); }
   }
+});
+
+test("same playlist (the engine): a link change that comes while a document of the folder isn't here still brings the joined playlist back", async () => {
+  for (const how of ["the playlist index isn't here", "the changed playlist's own document isn't here, a conflicted copy is"]) {
+    const index = how === "the playlist index isn't here";
+    const E = await joinedTwice(index ? "late-no-index" : "late-copy-only");
+    try {
+      const file = path.join(E.dir, "shared", ...(index ? ["collection.json"] : ["playlists", LOW + ".json"]));
+      const held = fs.readFileSync(file);
+      fs.unlinkSync(file);
+      if (index) assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+      else fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(E.late()));
+      await E.sync.now();
+      await E.sync.now();
+      fs.writeFileSync(file, held);
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, E.url], [HIGH, ONE]], how);
+      assert.deepStrictEqual([await E.index(), (await E.sync.status()).conflicts], [[LOW, HIGH], 0], how);
+    } finally { E.restore(); }
+  }
+});
+
+test("same playlist (the engine): the playlist that comes back gets its own originals, also when the join kept its library", async () => {
+  // HIGH's library has the smaller id, so the join keeps it (under LOW's uid)
+  const E = await joinedTwice("late-own-library", ["lib2", "lib1"]);
+  try {
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib1", LOW, ["lib2"]]]);
+    assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib2", LOW, undefined], ["lib1", HIGH, undefined]]);
+    assert.strictEqual(core.STATE.active, "lib2", "the playlist that was open stays open");
+    assert.strictEqual((await core.restoreAll()).restore_report.done, 0, "not the other one's");
+    core.STATE.active = "lib1";
+    assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(E.file).size], [1, 3000]);
+  } finally { E.restore(); }
+});
+
+test("same playlist: a join that takes over a uid of the folder gives the library back to the playlist that comes back", () => {
+  const st = core.withDefaults({ libraries: [ownLib("lib1", HIGH, ONE, pl("one", [1]))], active: "lib1" });
+  const data = { url: ONE, snapshot: { at: 900, playlist: pl("one", [1]) } };
+  const same = S.joinSame(st, { base: null, remote: { playlists: { [LOW]: { pos: 0 } } }, env: { roots: [], playlistData: () => data } });
+  assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid]), [["lib1", LOW]]);
+  const records = [...same.took].map(([gone, t]) => ({ gone, ...t, key: core.libraryKey(st.libraries[0]), at: 0 }));
+  S.unjoinLate(st, records, () => [{ url: TWO }]);
+  assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib2", LOW, undefined], ["lib1", HIGH, undefined]]);
+  assert.strictEqual(st.active, "lib2");
 });
 
 test("same playlist (the engine): a link changed on this computer after the join is deliberate: nothing comes back", async () => {

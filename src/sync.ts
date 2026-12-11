@@ -1301,24 +1301,29 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   // one SoundCloud playlist once: joined before the documents are merged (every round: an older
   // DJ HQ on another computer can bring a duplicate back). A document this computer put there itself
   // for one that didn't come counts as one that isn't here (DocMem.stood_in). First, a join made
-  // before a link change of another computer arrived is undone (unjoinLate)
+  // before a link change of another computer arrived is undone (unjoinLate), whether or not the
+  // collection document is here: the playlist's own document is merged without it too
   const coll = remotes.get(D.DOC.collection);
   /** the joins to remember once this round's changes are in */
   let joins: S.JoinRecord[] | null = null;
-  if (cfg.scope.playlists && coll && coll.kind !== "skip") {
+  if (cfg.scope.playlists) {
+    // the versions this round's merge takes in: none while the document itself isn't here (stateDoc)
     const versions = (u: string) => {
-      const data = playlistData(u);
-      return [...(data ? [data] : []), ...(copies.get(D.playlistDoc(u)) || []).map((c) => c.data)];
+      const doc = D.playlistDoc(u), rm = remotes.get(doc), data = playlistData(u);
+      if (!rm || rm.kind === "skip") return [];
+      return [...(data ? [data] : []), ...(copies.get(doc) || []).map((c) => c.data)];
     };
     const had = new Set(st.libraries.map((l) => l.uid));
     joins = S.unjoinLate(st, JOINED.filter((r) => roundNow - r.at < JOIN_KEEP_MS), versions);
     const apart = new Set(st.libraries.map((l) => l.uid!).filter((u) => !had.has(u)));
-    same = out.same = S.joinSame(st, { apart, base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
-                                       remote: coll.kind === "absent" ? null : coll.data,
-                                       env: { ...env(coll), playlistData: (u) => memOf(D.playlistDoc(u)).stood_in ? null : playlistData(u) } });
-    for (const [gone, { kept, ids }] of same.took) {
-      const lib = st.libraries.find((l) => l.uid === kept), key = lib && core.libraryKey(lib);
-      if (key && !joins.some((r) => r.gone === gone && r.kept === kept)) joins.push({ gone, kept, key, ids, at: roundNow });
+    if (coll && coll.kind !== "skip") {
+      same = out.same = S.joinSame(st, { apart, base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
+                                         remote: coll.kind === "absent" ? null : coll.data,
+                                         env: { ...env(coll), playlistData: (u) => memOf(D.playlistDoc(u)).stood_in ? null : playlistData(u) } });
+      for (const [gone, { kept, ids }] of same.took) {
+        const lib = st.libraries.find((l) => l.uid === kept), key = lib && core.libraryKey(lib);
+        if (key && !joins.some((r) => r.gone === gone && r.kept === kept)) joins.push({ gone, kept, key, ids, at: roundNow });
+      }
     }
     enc = null;
   }
