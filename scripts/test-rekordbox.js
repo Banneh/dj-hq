@@ -493,6 +493,7 @@ test("a clean up that may not look into the backups keeps their Undo", async () 
   const convA = fs.readFileSync(a);
   await core.restoreAll(filesOf(await core.backupsView()).filter((f) => f.name === "a.wav").map((f) => f.id));
   const records = w.records(), from = { ...core.STATE.libraries[0].aiff_from };
+  const tags = [a, w.file("b.aif")].map((p) => core.historyLog("f:" + p, "tags", {}, { type: "original", file: p }));
   // the folder is there, but may not be read: the file system says so to every look inside
   const kept = path.join(w.data, "originals"), real = {}, denied = () => { throw Object.assign(new Error("permission denied"), { code: "EACCES" }); };
   for (const fn of ["statSync", "lstatSync", "readdirSync", "unlinkSync", "rmSync"]) {
@@ -504,6 +505,11 @@ test("a clean up that may not look into the backups keeps their Undo", async () 
   try { await assert.rejects(core.cleanBackups(), (e) => e.code === "EACCES"); }
   finally { Object.assign(fs, real); fs.existsSync = existsSync; }
   assert.deepStrictEqual([w.records(), core.STATE.libraries[0].aiff_from], [records, from]);
+  for (const t of tags) {
+    const list = core.STATE.history[t.key], line = list.find((e) => e.at === t.at);
+    assert.ok(line.undo, "the Undo of a tag write");
+    list.splice(list.indexOf(line), 1);
+  }
   await w.undo(a);
   same(a, convA, "the Undo of the restore");
   await w.undo(w.file("b.aif"));
@@ -543,6 +549,57 @@ test("a clean up of the backups that fails half way takes the Undo from what it 
   same(b, convB);
   assert.deepStrictEqual((await undo(c)).errors, []);
   same(c, convC, "a backup that is still there still undoes");
+});
+
+test("after Clean up backups an older Undo of a conversion or a tag write never takes a newer file's backup", async () => {
+  let w = await world("clean-conv");
+  const src = w.file("mix.flac"), aif = w.file("mix.aif");
+  flac(src);
+  w.pin(1, src);
+  await w.convert();
+  const old = core.historyOf({ file: aif }).entries.find((e) => e.kind === "convert");
+  assert.ok(old.can_undo);
+  core.historyLog("f:" + aif, "tags", {}, { type: "original", file: aif });
+  await core.cleanBackups();
+  // a new version of the track takes its place: the same name, and so the same name for its backup
+  core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+  const orig = flac(path.join(w.inbox, "mix.flac"), 330);
+  const one = await core.inboxMoveOne({ file: "mix.flac", id: 1 });
+  assert.strictEqual(one.path, aif);
+  same(w.backup("mix.flac"), orig);
+  const newer = fs.readFileSync(aif), records = w.records();
+  const lines = core.historyOf({ file: aif }).entries;
+  assert.deepStrictEqual(lines.filter((e) => e.undoable), []);
+  for (const e of lines) {
+    const r = (await core.historyUndo({ refs: [{ key: e.key, at: e.at }] })).undo_report;
+    assert.deepStrictEqual([r.done, r.errors.length], [0, 1], e.kind);
+  }
+  same(aif, newer);
+  same(w.backup("mix.flac"), orig);
+  assert.ok(!fs.existsSync(src));
+  assert.deepStrictEqual(w.records(), records);
+
+  // what another playlist keeps, or a clean up that failed half way left, still serves
+  w = await world("clean-conv-kept");
+  core.STATE.libraries.push(library("lib2", [11]));
+  const file = (n) => w.file(n + ".wav"), names = ["theirs", "mirror", "left", "gone", "never"];
+  names.forEach((n, i) => wav24(file(n), 300 + 50 * i));
+  core.STATE.active = "lib2";
+  w.pin(11, file("theirs"));
+  await w.convert("lib2");   // its conversion
+  fs.mkdirSync(path.dirname(w.backup("mirror.wav", "lib2")), { recursive: true });
+  fs.copyFileSync(file("mirror"), w.backup("mirror.wav", "lib2"));   // an original kept without a record
+  core.STATE.active = "lib1";
+  core.STATE.assigned = { 1: file("left"), 2: file("gone") };
+  await w.convert("lib1");
+  for (const n of names) core.historyLog("f:" + file(n), "tags", {}, { type: "original", file: file(n) });
+  const undoable = () => names.map((n) => core.historyOf({ file: file(n) }).entries.filter((e) => e.undoable).map((e) => e.kind).sort());
+  const rmSync = fs.rmSync;
+  fs.rmSync = () => { fs.unlinkSync(w.backup("gone.wav")); throw Object.assign(new Error("not empty"), { code: "ENOTEMPTY" }); };
+  try { await assert.rejects(core.cleanBackups(), (e) => e.code === "ENOTEMPTY"); } finally { fs.rmSync = rmSync; }
+  assert.deepStrictEqual(undoable(), [["convert", "tags"], ["tags"], ["convert", "tags"], [], []]);
+  await core.cleanBackups();
+  assert.deepStrictEqual(undoable(), [["convert", "tags"], ["tags"], [], [], []]);
 });
 
 // ======================= the page =======================

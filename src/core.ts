@@ -3094,6 +3094,8 @@ const backupThere = (lib: Library, p: string): string | null =>
 
 /** a backup's id: its path under originals/, "/"-separated */
 const backupId = (p: string) => path.relative(path.join(DATA_DIR, "originals"), p).split(path.sep).join("/");
+/** the backup with that id */
+const backupPath = (id: string) => path.join(DATA_DIR, "originals", ...id.split("/"));
 /** the conversion run under way (convertRun, aiffRun); none: a file converted on its way in */
 let CONV: { run: string; kind: "player" | "rules"; device?: string } | null = null;
 /** a conversion succeeded and `backup` holds its original (the caller saves the state) */
@@ -5215,19 +5217,31 @@ function deleted(p: string): boolean {
 }
 /** Backups in the folders of `lib` were deleted (all of them, or some before an error), and their
  *  names go to other files: nothing may lead to one that is gone. Its conversion record goes, and so
- *  does an Undo that needs it; the Undo of a move stays, without the file that move had replaced.
+ *  does an Undo that needs it (one that names no backup: when no playlist has one for its file any
+ *  more); the Undo of a move stays, without the file that move had replaced.
  *  What leads to a backup that is still there stays (the caller saves the state). */
 function forgetBackups(lib: Library): void {
   const folders = backupDirs(lib).map((d) => path.resolve(d) + path.sep);
   const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f)) && deleted(p);
-  dropConversions((id) => gone(path.join(DATA_DIR, "originals", ...id.split("/"))));
+  dropConversions((id) => gone(backupPath(id)));
   for (const wav of Object.keys(lib.aiff_from || {})) if (backupDirs(lib).every((d) => deleted(path.join(d, ...backupKeyFor(wav).split("/"))))) delete lib.aiff_from![wav];
   if (lib.aiff_from && !Object.keys(lib.aiff_from).length) delete lib.aiff_from;
+  // what restoreOriginal would find for a file now, or might once it can look there again (a folder
+  // it may not read, a music folder that is away)
+  const kept = Object.entries(STATE.conversions || {}).filter(([id]) => !deleted(backupPath(id))).map(([, c]) => c);
+  const backed = STATE.libraries.map((l) => ({ l, found: restorable(l),
+    there: (p: string) => backupDirs(l).some((d) => !deleted(path.join(d, ...backupKeyFor(p).split("/")))) }));
+  const served = (file: string): boolean => backed.some(({ l, found, there }) => {
+    const p = libPath(l, file);
+    return kept.some((c) => c.to === p || c.from === p) || there(p) || !!mirrored(found, file, p)
+      || Object.entries(l.aiff_from || {}).some(([was, now]) => now === p && there(was));
+  });
   for (const list of Object.values(STATE.history || {})) {
     for (const e of list) {
       const u = e.undo;
       if (!u || e.undone) continue;
-      if (u.type === "restore" ? gone(u.was) || gone(u.set) || gone(u.orig)
+      if (u.type === "original" ? (typeof u.backup === "string" ? gone(backupPath(u.backup)) : !served(String(u.file)))
+        : u.type === "restore" ? gone(u.was) || gone(u.set) || gone(u.orig)
         : (u.type === "deleted" || u.type === "sync") && gone(u.at)) delete e.undo;
       else if (u.type === "move" && Array.isArray(u.kept) && gone(u.kept[1])) delete u.kept;
     }
@@ -5724,6 +5738,9 @@ function undoMove(u: any): void {
   if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? String(u.src) : null); } catch { /* never the undo's problem */ }
 }
 
+/** of a playlist's `restorable` originals, the one a file's history means by the file's own place */
+const mirrored = (list: ReturnType<typeof restorable>, file: string, p: string) =>
+  list.find(([, , dst, aiff]) => aiff ? aiff[0] === file || aiff[1] === p : dst === p);
 /** Put back the original a file's backup holds (a file's history). A conversion's line names its own
  *  `backup`: that one or nothing. Without it (older lines, tag and cover writes): what the newest
  *  conversion that made this file kept, else (no record) the backup of its place. */
@@ -5731,7 +5748,7 @@ function restoreOriginal(file: string, backup?: string): void {
   const lib = requireLib();
   const p = libPath(lib, file);
   const gone = () => appError("undo_no_backup", `${path.basename(p)}: there is no backup of it`, { name: path.basename(p) });
-  const kept = (id: string, rec: Conversion) => ({ src: path.join(DATA_DIR, "originals", ...id.split("/")), rec });
+  const kept = (id: string, rec: Conversion) => ({ src: backupPath(id), rec });
   const newest = Object.entries(STATE.conversions || {}).filter(([id, c]) => c.to === p && (backup === undefined || id === backup))
     .sort((a, b) => b[1].at - a[1].at).map(([id, rec]) => kept(id, rec)).find((x) => fs.existsSync(x.src));
   if (backup !== undefined && !newest) throw gone();
@@ -5742,7 +5759,7 @@ function restoreOriginal(file: string, backup?: string): void {
     restoreEntry(owner, ["", newest.src, dst!, aiff]);
     return;
   }
-  const e = restorable(lib).find(([, , dst, aiff]) => aiff ? aiff[0] === file || aiff[1] === p : dst === p);
+  const e = mirrored(restorable(lib), file, p);
   if (!e) throw gone();
   restoreEntry(lib, e);
 }

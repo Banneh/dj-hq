@@ -157,7 +157,7 @@ made into paths; `restoreEntry` copies a different file in the way to `replaced/
 changed something gets a `restore` line in the file's history, undone by `undoRestore`, which first copies a
 file edited since to `replaced/`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/; `forgetBackups`
 then takes the Undo off history lines that need a deleted file, also when the clean up failed half way (one it only can't look
-at keeps its Undo), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
+at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
