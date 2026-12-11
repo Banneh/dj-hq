@@ -341,7 +341,7 @@ function stRbxCard() {
     if (!s.driver) lines.push(esc(t('settings.rbx.noDriver')));
     else if (!s.db_found) lines.push(esc(t('settings.rbx.noDb')));
     else lines.push(esc(t(s.running ? 'settings.rbx.dbRunning' : s.running === null ? 'settings.rbx.dbUnknown' : 'settings.rbx.dbFound')));
-    if (s.on && s.pending) lines.push(esc(tn('settings.rbx.pending', s.pending)));
+    if (s.on && s.waiting) lines.push(esc(tn('settings.rbx.pending', s.waiting)));
     if (s.on && s.last) lines.push(esc(s.last.error ? t('settings.rbx.lastFailed', { msg: s.last.error }) : tn('settings.rbx.lastAdded', s.last.added)));
     // not in this build: the note alone, no switch that can't be switched
     if (s.driver) controls = `<label class="st-switch">
@@ -350,7 +350,8 @@ function stRbxCard() {
         <span class="st-lbl"><b>${esc(t('settings.rbx.on'))}</b>
           <span>${th('settings.rbx.onHint')}</span></span>
       </label>
-      ${s.on && s.pending ? `<button class="btn btn-sm" onclick="stRbxFlush(this)">${icon('folderIn')}${esc(t('settings.rbx.flush'))} ${badge(s.pending)}</button>` : ''}
+      ${s.on ? stRbxAutoRow(s.analysis || 'ask') : ''}
+      ${s.on && s.waiting ? `<button class="btn btn-sm" onclick="openRbSave()">${icon('folderIn')}${esc(t('settings.rbx.flush'))} ${badge(s.waiting)}</button>` : ''}
       ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}">${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
       ${s.db_found ? stRbxSyncRow(s.sync || { min: 0 }) : ''}`;
   }
@@ -358,6 +359,17 @@ function stRbxCard() {
     `<div class="st-path-row st-wide"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
 }
 /** periodic sync: how often DJ HQ refreshes its copy of rekordbox's database, when it last did */
+/** what happens to new tracks, which rekordbox's auto analysis may take over */
+function stRbxAutoRow(value) {
+  const opts = ['ask', 'add', 'skip'].map(v => `<option value="${v}"${value === v ? ' selected' : ''}>${esc(t('settings.rbx.autoOpt.' + v))}</option>`).join('');
+  return `<div class="st-path-row st-wide"><span>${esc(t('settings.rbx.auto'))}</span>
+    <div class="select-wrap st-select"><select id="st-rbauto" onchange="stRbxAuto(this.value)" aria-label="${esc(t('settings.rbx.auto'))}">${opts}</select></div></div>`;
+}
+async function stRbxAuto(value) {
+  try { ST_RBX = await api('/api/rekordbox', { op: 'analysis', value }); rbStatus(ST_RBX); }
+  catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  render();
+}
 function stRbxSyncRow(y) {
   const opts = [0, 1, 5, 15, 30].map(m => `<option value="${m}"${y.min === m ? ' selected' : ''}>${esc(m ? tn('settings.rbx.syncEvery', m) : t('settings.rbx.syncOff'))}</option>`).join('');
   const when = y.min && y.at ? t('settings.rbx.syncAt', { time: I18N.time(new Date(y.at)) }) : '';
@@ -380,18 +392,10 @@ async function stRbxToggle(el) {
   const on = !!el.checked;
   try {
     ST_RBX = await api('/api/rekordbox', { op: 'set', on });
+    rbStatus(ST_RBX);
     render();
     toast(t(on ? 'settings.rbx.toastOn' : 'settings.rbx.toastOff'));
   } catch (e) { el.checked = !on; toast(t('common.saveFailed', { msg: errText(e) }), true); }
-}
-async function stRbxFlush(btn) {
-  if (btn) { btn.disabled = true; btn.innerHTML = spin(''); }
-  try {
-    ST_RBX = await api('/api/rekordbox', { op: 'flush' });
-    const r = ST_RBX.result || { added: [], skipped: [], errors: [] };
-    toast(tn('settings.rbx.flushed', r.added.length) + (r.errors.length ? ' · ' + esc(r.errors[0].error) : ''), !!r.errors.length);
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
-  render();
 }
 async function stRbxRestore() {
   const ok = await uiConfirm({

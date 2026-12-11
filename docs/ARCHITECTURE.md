@@ -69,7 +69,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `store.ts` | `djhq.db` (node:sqlite): row-diff save, schema, legacy import, snapshots, machine id. **All SQL lives here** | `open`, `save`, `machineId` |
 | `id3.ts` | ID3v2.3/2.4 reader and writer, RIFF/AIFF chunks | `readKeyInfo`, `buildId3v23`, `carriedFrames` |
 | `keys.ts` | musical key parse/format (Camelot, Open Key, musical) | `parseKey`, `formatKey`, `sameKey` |
-| `rekordbox.ts` | master.db bridge: add/rename paths, cues, phrases, analysis read, backups, periodic copy | [arch/rekordbox.md](arch/rekordbox.md) |
+| `rekordbox.ts` | master.db bridge: add/rename/refresh rows, the queue of what waits and its confirmation, cues, phrases, analysis read, backups, periodic copy | [arch/rekordbox.md](arch/rekordbox.md) |
 | `phrases.ts` | rekordbox's phrase section (PSSI) of ANLZ `.EXT` files | `readPhrases`, `editPhrases` |
 | `rbxml.ts` | text-level merge into the user's rekordbox XML | `mergeIntoFile`, `checkXmlFile` |
 | `aiff.ts` | remap a rekordbox collection export after WAV → AIFF or folder moves | `remapExport` |

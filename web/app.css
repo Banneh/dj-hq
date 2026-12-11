@@ -594,6 +594,24 @@ html.mac-inset .page-head { padding-top: 30px; }
 .safety-notes { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: 14px; }
 #welcome > .safety-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
 
+/* changes waiting for rekordbox (rbsave.js): the note's box, and the dialog's lists and choice */
+.rb-notes { margin-bottom: 14px; }
+.rb-notes:empty { display: none; }
+#welcome > .rb-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
+.dialog.rb-save .dlg-body .note { margin-bottom: var(--sp-3); }
+.rb-list { margin-top: var(--sp-4); }
+.rb-list h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 600; color: var(--text); }
+.rb-list ul { list-style: none; margin: 0; padding: 0; }
+.rb-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); }
+.rb-list bdi { min-width: 0; overflow-wrap: anywhere; }
+.rb-why { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.rb-auto { margin: var(--sp-4) 0 var(--sp-1); padding: var(--sp-3); border: 1px solid var(--amber-line); border-radius: var(--r-sm); min-width: 0; }
+.rb-auto legend { padding: 0 var(--sp-1); font-size: var(--fs-control); font-weight: 600; color: var(--text); }
+.rb-auto p { margin-bottom: var(--sp-2); }
+.rb-auto label { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-control); line-height: var(--lh-control); }
+.rb-auto .rb-remember { margin-top: var(--sp-2); }
+.rb-auto input { accent-color: var(--accent); }
+
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); padding: 18px; }
 .card h3 { font-size: var(--fs-label); font-weight: 600; display: flex; align-items: center; gap: var(--sp-2); }

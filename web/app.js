@@ -1552,8 +1552,10 @@ function safetyNotesHtml() {
       // the folder is gone (not an unplugged drive): its row in Settings is where it can be fixed
       + (folderGone(a) ? `<button class="btn btn-sm" onclick="go('settings')" title="${esc(t('app.safety.folderMovedHint'))}">${icon('folder')}${esc(t('app.safety.folderMoved'))}</button>` : ''), 'amber', 'alert');
   }
-  // sync between computers (sync.js): its notes have a box of their own, updated in place by its poll
-  return (out ? `<div class="safety-notes">${out}</div>` : '') + (typeof syncNotesHtml === 'function' ? syncNotesHtml() : '');
+  // changes waiting for rekordbox (rbsave.js) and sync between computers (sync.js): a box of their
+  // own each, updated in place by their polls
+  return (out ? `<div class="safety-notes">${out}</div>` : '') + (typeof rbNoteHtml === 'function' ? rbNoteHtml() : '')
+    + (typeof syncNotesHtml === 'function' ? syncNotesHtml() : '');
 }
 
 /** a collection folder that is gone (deleted, renamed, moved), not merely away (an unplugged drive,

@@ -748,6 +748,20 @@ liczbą, a **Więcej działań** mieści wszystkie działania strony. Lista
 **Pliki wymagające uwagi** pod nim pokazuje pliki, które wciąż wymagają tagów
 albo konwersji, każdy z okładką, przyciskiem odtwarzania i tym, czego wymaga.
 
+#### Zmiany zapisywane w rekordboxie
+
+Gdy włączone jest **Aktualizuj rekordboxa razem z plikami** (Ustawienia >
+Kolekcja rekordbox), plik, który DJ HQ przenosi, przemianowuje, konwertuje albo
+przywraca, jest aktualizowany także w rekordboxie, a utwór zachowuje playlisty,
+punkty cue i siatkę. Przy zamkniętym rekordboxie dzieje się to od razu. Jeśli
+rekordbox był otwarty, zmiany czekają i mówi o tym informacja na każdej stronie.
+**Sprawdź i zapisz…** pokazuje je; nic nie zostaje zapisane, dopóki nie
+wybierzesz **Zapisz w rekordboxie**, a **Nie zapisuj…** je porzuca.
+
+Z nowymi utworami jest inaczej, bo autoanaliza rekordboxa może ustawić im
+własną tonację, siatkę i punkty cue. DJ HQ pyta, zanim je doda, dopóki nie
+zapamiętasz odpowiedzi. Ten wybór jest w Ustawienia > Kolekcja rekordbox.
+
 ### Wygląd, wyszukiwanie i pasek boczny
 
 ![DJ HQ w trybie ciemnym](docs/screens/missing-dark.png)

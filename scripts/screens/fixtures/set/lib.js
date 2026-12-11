@@ -83,7 +83,7 @@ const press = (sel) => `const e = document.querySelector(${JSON.stringify(sel)})
   e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window })); return true;`;
 
 /** the rekordbox card's status as the app answers `POST /api/rekordbox` with op "status" */
-const rbx = (o) => ({ on: false, driver: true, db_found: true, db_path: "", running: false, pending: 0, renames: 0, backup: null, last: null,
+const rbx = (o) => ({ on: false, driver: true, db_found: true, db_path: "", running: false, pending: 0, renames: 0, waiting: 0, adds: 0, held: false, analysis: "ask", backup: null, last: null,
   sync: { min: 0, at: null, n: 0, error: null, copy: false }, ...o });
 const rbxRoute = (o) => (req) => ((req.body && req.body.op) === "status" ? { json: rbx(o) } : { json: { error: "unexpected rekordbox call " + (req.body && req.body.op) } });
 

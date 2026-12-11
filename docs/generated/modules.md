@@ -29,7 +29,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/phrases.ts` | `editPhrases`, `KINDS`, `PhraseEdit`, `PhraseEntry`, `PhraseInfo`, `readPhrases`, `shaOf` |
 | `src/pipeline.ts` | `accessibility`, `checkSettingsPatch`, `controlJob`, `detect`, `init`, `Item`, `ItemState`, `ItemStep`, `Job`, `Msg`, `start`, `status`, `StepId`, `StepRec`, `TEXT` |
 | `src/rbxml.ts` | `checkXmlFile`, `El`, `escapeAttr`, `locationKey`, `mergeIntoFile`, `MergeResult`, `mergeXml`, `OWNED_PLAYLIST`, `parse`, `parseKey`, `RbTrackIn`, `readXmlText`, `rewriteXmlFile`, `today`, `unescapeXml`, `verifyMerge`, `XmlWrite` |
-| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `applyKey`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `queueAdd`, `queueBack`, `queueChanged`, `queueRename`, `RefreshResult`, `refreshRows`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
+| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `applyKey`, `Confirm`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `PlanItem`, `queueAdd`, `queueBack`, `queueChanged`, `queueRename`, `RefreshResult`, `refreshRows`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `SweepResult`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
 | `src/shortcuts.ts` | `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `migrateKeys`, `neutralCombo`, `primaryMod` |
@@ -48,7 +48,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (28 files)
+## web/ scripts (29 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -59,6 +59,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/i18n.js` | yes |  |
 | `web/news.js` | yes |  |
 | `web/player.js` | yes |  |
+| `web/rbsave.js` | yes |  |
 | `web/shortcuts.js` | yes |  |
 | `web/sync.js` | yes |  |
 | `web/tour.js` | yes |  |
@@ -81,7 +82,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (27)
+## web/lang/ string areas (28)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -104,6 +105,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `player` | yes | yes |
 | `playlist` | yes | yes |
 | `prepare` | yes | yes |
+| `rekordbox` | yes | yes |
 | `settings` | yes | yes |
 | `setup` | yes | yes |
 | `shortcuts` | yes | yes |

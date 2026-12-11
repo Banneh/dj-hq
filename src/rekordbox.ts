@@ -7,7 +7,8 @@
  *
  *  Safety rules, in order: the feature is off until switched on in Settings; writes happen
  *  only while rekordbox itself is not running (the rekordboxAgent background process does
- *  not count, as in pyrekordbox); before the first write of a session master.db (and its
+ *  not count, as in pyrekordbox), and what waited while it was open is held until the user
+ *  confirms it; new tracks go in by themselves only when the user chose so; before the first write of a session master.db (and its
  *  WAL) is copied to <data>/rekordbox-backups/, and the last few backups are kept; only
  *  additive inserts of tracks (a changed file's path, type, size and format are the only updates
  *  of a row), and a file's cues only
@@ -41,7 +42,7 @@ const FILE_TYPE: Record<string, number> = { ".mp3": 1, ".m4a": 4, ".flac": 5, ".
 const BACKUP_KEEP = 5;
 let LAST: { at: number; added: number; skipped: number; renamed?: number; error?: string } | null = null;
 let SWEEP_TIMER: NodeJS.Timeout | null = null;
-let SWEEPING = false;
+let SWEEPING: Promise<unknown> | null = null;
 let BACKED_UP_SESSION = false;
 
 /** the master.db of this computer's rekordbox 6 / 7 (DJHQ_RB_DB overrides it in tests;
@@ -105,11 +106,16 @@ export function runningState(): Promise<boolean | null> {
     }
   });
 }
+/** why a write can't go ahead (`st`: runningState), or null when rekordbox is known to be closed */
+function notClosed(st: boolean | null, msg: string): Error | null {
+  if (st === true) return core.appError("rb_running", msg);
+  if (st === null) return core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
+  return null;
+}
 /** a write goes ahead only when rekordbox is known to be closed */
 async function assertClosed(msg = "close rekordbox first: it keeps its database open"): Promise<void> {
-  const st = await runningState();
-  if (st === true) throw core.appError("rb_running", msg);
-  if (st === null) throw core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
+  const why = notClosed(await runningState(), msg);
+  if (why) throw why;
 }
 export function isRunning(): Promise<boolean> {
   const test = testRunning();
@@ -227,6 +233,8 @@ function rbNow(): string {
 const rbToday = () => { const d = new Date(); const z = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 
 export interface AddResult { added: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
+/** what a sweep did: the files added, and how many were written (`saved`) or stay queued (`failed`) */
+export interface SweepResult extends AddResult { saved: number; failed: number; }
 export interface RenameResult { renamed: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
 export interface RefreshResult { refreshed: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
 
@@ -365,10 +373,17 @@ export function refreshRows(paths: string[]): RefreshResult {
 export function queueAdd(p: string, from?: string): void {
   if (!isOn()) return;
   if (from) queueRename(from, p);
+  if (rbSettings().analysis === "skip") return;   // new tracks stay out of rekordbox
   const pending = pendingList();
   if (!pending.includes(p)) pending.push(p);
   core.saveState();
   scheduleSweep();
+}
+const queued = (): boolean => !!(pendingList().length || renameList().length || changedList().length);
+/** save the queue; with nothing left in it nothing is held any more either */
+function saveQueue(): void {
+  if (!queued()) delete rbSettings().held;
+  core.saveState();
 }
 /** the entry of `list` for `from` is for `to` now (true when there was one) */
 function followIn(list: string[], from: string, to: string): boolean {
@@ -387,7 +402,7 @@ export function queueRename(from: string, to: string): void {
   const list = renameList(), waiting = list.filter((x) => x.to === from);
   for (const x of waiting) { x.to = to; if (x.from === to) list.splice(list.indexOf(x), 1); }
   if (!added && !waiting.length) list.push({ from, to });
-  core.saveState();
+  saveQueue();
   scheduleSweep();
 }
 /** A file DJ HQ rewrote under its own name: rekordbox's row takes its new type, size and format. */
@@ -409,7 +424,7 @@ export function queueBack(at: string, to: string | null): void {
   const waiting = list.filter((x) => x.to === at);
   for (const x of waiting) { if (to === null || x.from === to) list.splice(list.indexOf(x), 1); else x.to = to; }
   if (added < 0 && !waiting.length && to !== null) list.push({ from: at, to });
-  core.saveState();
+  saveQueue();
   scheduleSweep();
 }
 function scheduleSweep(): void {
@@ -418,42 +433,123 @@ function scheduleSweep(): void {
   SWEEP_TIMER.unref?.();
 }
 
-/** Write the pending files into the rekordbox collection when that is possible right now
- *  (feature on, database there, rekordbox closed). `manual` also throws the reason. */
-export async function sweep(manual = false): Promise<AddResult | null> {
-  if (SWEEPING) return null;
+/** names one state of the queue: what the user looked at before confirming or dropping it */
+const queueStamp = (): string => (require("crypto") as typeof import("crypto")).createHash("sha1")
+  .update(JSON.stringify([pendingList(), renameList(), changedList()])).digest("hex");
+const planChanged = () => core.appError("rb_plan_changed", "the list changed meanwhile, check it again");
+
+/** a confirmed write: `stamp` of the plan the user saw, `adds` false leaves the new tracks out for
+ *  good, `remember` keeps that choice for the ones to come */
+export interface Confirm { stamp?: string; adds?: boolean; remember?: boolean; }
+
+/** Write what waits into the rekordbox collection when that is possible right now (feature on,
+ *  rekordbox closed). By itself (not `manual`) it never writes what was held because rekordbox was
+ *  open, and adds new tracks only when the user chose "add". `manual` writes everything the user
+ *  confirmed and also throws the reason it can't. */
+export async function sweep(manual = false, confirm: Confirm = {}): Promise<SweepResult | null> {
+  while (SWEEPING) {
+    if (!manual) return null;
+    await SWEEPING.catch(() => { /* its own caller hears of it */ });
+  }
+  const run = sweepNow(manual, confirm);
+  SWEEPING = run;
+  try { return await run; } finally { SWEEPING = null; }
+}
+async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult | null> {
+  const nothing: SweepResult = { added: [], skipped: [], errors: [], saved: 0, failed: 0 };
+  const stale = () => manual && confirm.stamp !== undefined && confirm.stamp !== queueStamp();
   if (!isOn()) { if (manual) throw core.appError("rb_off", "switch the rekordbox connection on first (Settings > Integrations)"); return null; }
-  if (!pendingList().length && !renameList().length && !changedList().length) return { added: [], skipped: [], errors: [] };
-  SWEEPING = true;
+  if (!queued()) {
+    if (stale()) throw planChanged();
+    if (rbSettings().held) saveQueue();
+    return nothing;
+  }
+  if (!manual && rbSettings().held) return null;
+  const running = await runningState();
+  if (running !== false) {
+    if (manual) throw notClosed(running, "close rekordbox first, then try again")!;
+    if (running === true && queued()) { rbSettings().held = true; core.saveState(); }
+    return null;
+  }
+  // everything from here to the end happens in one go: nothing joins the queue in between
+  if (stale()) throw planChanged();
+  if (manual && confirm.remember) rbSettings().analysis = confirm.adds === false ? "skip" : "add";
+  if (manual && confirm.adds === false) rbSettings().pending = [];
+  const adds = manual || rbSettings().analysis === "add" ? [...pendingList()] : [];
+  const renames = [...renameList()];
+  if (!adds.length && !renames.length && !changedList().length) {
+    delete rbSettings().held;
+    core.saveState();
+    return nothing;
+  }
   try {
-    if ((await runningState()) !== false) {
-      if (manual) await assertClosed("close rekordbox first, then try again");
-      return null;   // the queue waits; the next move or a manual Add now tries again
-    }
     if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
     // renames first: a file renamed and then moved again is looked up under the path rekordbox has
-    const renames = [...renameList()];
     const rr: RenameResult = renames.length ? renamePaths(renames) : { renamed: [], skipped: [], errors: [] };
     const notRenamed = new Set(rr.errors.map((e) => e.path));
     rbSettings().renames = renames.filter((x) => notRenamed.has(x.to));
-    const adds = [...pendingList()];
     const r: AddResult = adds.length ? addPaths(adds) : { added: [], skipped: [], errors: [] };
     const done = new Set([...r.added, ...r.skipped]);
-    rbSettings().pending = adds.filter((p) => !done.has(p));
+    rbSettings().pending = pendingList().filter((p) => !done.has(p));
     // then the rows whose file is another one now (a renamed row may be a converted file)
     const fresh = [...new Set([...changedList(), ...rr.renamed])];
     const rf: RefreshResult = fresh.length ? refreshRows(fresh) : { refreshed: [], skipped: [], errors: [] };
     rbSettings().changed = rf.errors.map((e) => e.path);
+    delete rbSettings().held;
     core.saveState();
     const error = (r.errors[0] || rr.errors[0] || rf.errors[0])?.error;
     LAST = { at: Date.now(), added: r.added.length, skipped: r.skipped.length, renamed: rr.renamed.length, ...(error ? { error } : {}) };
-    return r;
+    const files = (...lists: string[][]) => new Set(lists.flat()).size;
+    return { ...r, saved: files(r.added, rr.renamed, rf.refreshed), failed: files([r, rr, rf].flatMap((x) => x.errors.map((e) => e.path))) };
   } catch (e: any) {
     LAST = { at: Date.now(), added: 0, skipped: 0, error: String(e?.message || e) };
     if (manual) throw e;
     return null;
-  } finally { SWEEPING = false; afterWrite(); }
+  } finally { afterWrite(); }
 }
+
+/** one thing that waits, and what writing it would do: "write", or why it changes nothing */
+export interface PlanItem { kind: "path" | "add" | "file"; name: string; path: string; from?: string;
+  what?: "write" | "there" | "unknown" | "gone" | "format"; }
+const PLAN_MAX = 500;
+/** What waits, compared with rekordbox's collection (read only: the copy of sync while rekordbox may
+ *  be open). When it can't be read, `error` says why and the items say nothing of what they would do. */
+function plan(closed: boolean): { stamp: string; items: PlanItem[]; more: number; error: string | null } {
+  const pending = pendingList(), renames = renameList(), changed = changedList();
+  const item = (kind: PlanItem["kind"], p: string, extra: Partial<PlanItem> = {}): PlanItem => ({ kind, name: core.collDisplay(p), path: p, ...extra });
+  let items: PlanItem[] = [], error: string | null = null, db: any = null;
+  try {
+    db = openDb(true, closed ? masterDbPath() : readPath());
+    const cols = columns(db), has = (p: string) => rowPath(db, p) !== null;
+    const reached = new Set(renames.filter((x) => has(x.from)).map((x) => x.to));
+    for (const x of renames) {
+      const known = has(x.from);
+      if (!known && pending.includes(x.to)) continue;   // the new track says it all
+      const old = rowPath(db, x.from), other = rowPath(db, x.to);
+      const what = other !== null && other !== old ? "there" : known ? "write" : "unknown";
+      items.push(item("path", x.to, { from: x.from, what }));
+    }
+    for (const p of pending) {
+      if (reached.has(p)) continue;   // rekordbox has it under its old path, which the rename above changes
+      const what = !FILE_TYPE[path.extname(p).toLowerCase()] ? "format" : !fs.existsSync(p) ? "gone" : has(p) ? "there" : "write";
+      items.push(item("add", p, { what }));
+    }
+    for (const p of changed) {
+      if (pending.includes(p)) continue;
+      const found = rowPath(db, p);
+      const what = !FILE_TYPE[path.extname(p).toLowerCase()] ? "format" : !fs.existsSync(p) ? "gone"
+        : reached.has(p) ? "write" : found === null ? "unknown" : rowSays(db, found, fileFields(cols, p)) ? "there" : "write";
+      items.push(item("file", p, { what }));
+    }
+  } catch (e: any) {
+    error = String(e?.code || "rb_db_unreadable");
+    items = [...renames.map((x) => item("path", x.to, { from: x.from })), ...pending.map((p) => item("add", p)), ...changed.map((p) => item("file", p))];
+  } finally { try { db?.close(); } catch { /* ignore */ } }
+  return { stamp: queueStamp(), items: items.slice(0, PLAN_MAX), more: Math.max(0, items.length - PLAN_MAX), error };
+}
+
+/** how many files something waits for, by the path each ends at */
+const waitingCount = (r: any): number => new Set([...(r.pending || []), ...(r.renames || []).map((x: any) => x.to), ...(r.changed || [])]).size;
 
 /** GET-ish status for the Settings card. */
 export async function status(): Promise<any> {
@@ -468,6 +564,10 @@ export async function status(): Promise<any> {
     running: found ? await runningState() : false,   // null: couldn't tell
     pending: pendingList().length + renameList().length + changedList().length,
     renames: renameList().length,
+    waiting: waitingCount(rbSettings()),
+    adds: pendingList().length,
+    held: !!rbSettings().held,
+    analysis: rbSettings().analysis || "ask",
     backup: latestBackup() ? path.basename(latestBackup()!) : null,
     last: LAST,
     sync: { min: syncMin(), at: SYNC.at, n: SYNC.n, error: SYNC.error, copy: syncMin() > 0 && fs.existsSync(syncPath()) },
@@ -487,11 +587,12 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   if (r.errors.length) throw core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error: r.errors[0].error });
   // a file waiting in the queue is done now
   const pending = pendingList(), i = pending.indexOf(p);
-  if (i >= 0) { pending.splice(i, 1); core.saveState(); }
+  if (i >= 0) { pending.splice(i, 1); saveQueue(); }
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
-/** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "flush"} · {op: "restore"} */
+/** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore"} */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
   if (what === "status") return status();
@@ -502,9 +603,31 @@ export async function op(data: any): Promise<any> {
     if (data.on) scheduleSweep();
     return status();
   }
+  if (what === "plan") {
+    const s = await status();
+    return { ...s, plan: plan(s.running === false) };
+  }
   if (what === "flush") {
-    const r = await sweep(true);
+    const r = await sweep(true, {
+      ...(data.stamp !== undefined ? { stamp: String(data.stamp) } : {}),
+      ...(data.adds !== undefined ? { adds: !!data.adds } : {}),
+      remember: !!data.remember,
+    });
     return { ...(await status()), result: r };
+  }
+  if (what === "discard") {
+    if (data.stamp !== queueStamp()) throw planChanged();
+    rbSettings().pending = []; rbSettings().renames = []; rbSettings().changed = [];
+    delete LAST?.error;
+    saveQueue();
+    return status();
+  }
+  if (what === "analysis") {
+    if (!["ask", "add", "skip"].includes(data.value)) throw core.appError("bad_request", "analysis must be ask, add or skip");
+    if (data.value === "ask") delete rbSettings().analysis; else rbSettings().analysis = data.value;
+    core.saveState();
+    if (data.value === "add") scheduleSweep();
+    return status();
   }
   if (what === "add") return addOne(String(data?.path || ""));
   if (what === "sync_set") {
@@ -524,10 +647,12 @@ export async function op(data: any): Promise<any> {
   throw core.appError("bad_request", "unknown rekordbox op");
 }
 
-/** the view's `rb`: read without touching the settings */
-function viewState(): { on: boolean; waiting: number } {
+/** the view's `rb` (read without touching the settings): `ask`: new tracks wait for the user's choice
+ *  about rekordbox's auto analysis; `error`: why the last write failed, while something still waits */
+function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolean; error: string | null } {
   const r = (core.STATE.settings as any)?.rekordbox || {};
-  return { on: !!r.on, waiting: (r.pending?.length || 0) + (r.renames?.length || 0) + (r.changed?.length || 0) };
+  const waiting = waitingCount(r);
+  return { on: !!r.on, waiting, held: !!r.held, ask: !!r.pending?.length && !r.analysis, error: (waiting && LAST?.error) || null };
 }
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
@@ -537,7 +662,7 @@ export function init(): void {
   core.setRbChangeHook((p) => queueChanged(p));
   core.setRbBackHook((at, to) => queueBack(at, to));
   core.setRbView(viewState);
-  if (isOn() && (pendingList().length || renameList().length || changedList().length)) scheduleSweep();
+  if (isOn() && queued()) scheduleSweep();
   syncSchedule();
   if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();
 }

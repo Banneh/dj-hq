@@ -18,9 +18,19 @@ Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in
 Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
 (`setRbBackHook`: a move undone). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
-`scheduleSweep` → `sweep(manual)` (renames, adds, then `refreshRows` of changed and renamed paths; what
-failed stays queued; errors `rb_off`, `rb_running`). `core.setRbView` puts the view's `rb`. `op(data)` (POST
-/api/rekordbox): status|set|flush|add|restore|sync_set|sync; `add` = `addOne(path)` (codes `rb_add_gone`,
+`scheduleSweep` → `sweep(manual, confirm)` (renames, adds, then `refreshRows` of changed and renamed paths;
+what failed stays queued; errors `rb_off`, `rb_running`, `rb_check_failed`, `rb_plan_changed`; one at a
+time, a manual one waits).
+
+**Held and new tracks.** An automatic sweep that finds rekordbox open sets `settings.rekordbox.held`; while
+set only a manual flush writes (also after a restart). It goes after a sweep that didn't throw, or when the
+queue is empty. `settings.rekordbox.analysis` ("add" | "skip" | absent = ask, because rekordbox's auto
+analysis may change a new track's key, grid and cues): an automatic sweep adds tracks only with "add" and
+writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add.
+`core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
+/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds
+`{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
+error}`, `stamp` = hash of the three lists; `flush {stamp?, adds?, remember?}`; `discard {stamp}`); `add` = `addOne(path)` (codes `rb_add_gone`,
 `rb_add_format`). Cues: `writeCues` / `undoCues`; phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
 phrases.ts). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads
 djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 by `core.rbPathKey(FolderPath)`), cached by

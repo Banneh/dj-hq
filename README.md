@@ -724,6 +724,20 @@ their number, and **More actions** holds every action of the page. The
 **Files needing attention** list under it shows the files that still need
 tags or conversion, each with its artwork, a play button and what it needs.
 
+#### Changes saved into rekordbox
+
+With **Keep rekordbox in step with my files** on (Settings > rekordbox
+collection), a file that DJ HQ moves, renames, converts or restores is updated
+in rekordbox too, and the track keeps its playlists, cue points and grid. With
+rekordbox closed this happens by itself. If rekordbox was open, the changes wait
+and a note on every page says so. **Review and save…** lists them; nothing is
+written until you choose **Save in rekordbox**, and **Don’t save…** drops them.
+
+New tracks are different, because rekordbox’s auto analysis may set its own
+key, beat grid and cue points for them. DJ HQ asks before it adds them, until
+you choose to remember the answer. Settings > rekordbox collection holds that
+choice.
+
 ### Appearance, search and the sidebar
 
 ![DJ HQ in dark mode](docs/screens/missing-dark.png)

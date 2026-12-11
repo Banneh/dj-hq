@@ -57,6 +57,76 @@ const states = [
   ...FOLDERS.map(folder),
 ];
 
+// ---- SHL-12n to s: changes waiting for rekordbox: the note, and the dialog that saves or drops them ----
+/** what `POST /api/rekordbox` answers here: three changes waiting, and for op "plan" the list of them */
+const RB_PLAN = { stamp: "s1", more: 2, error: null, items: [
+  { kind: "add", name: "Trance/Oriel - Tidal Wave.wav", path: "/n/1.wav", what: "write" },
+  { kind: "add", name: "Trance/Vesper Sound - Night Drive (Extended Club Mix).ogg", path: "/n/2.ogg", what: "format" },
+  { kind: "path", name: "Trance/Aurelia Kane - Glasshouse.aif", path: "/n/3.aif", from: "/n/3.flac", what: "write" },
+  { kind: "path", name: "Trance/Kessler & Monroe - Half Light.wav", path: "/n/4.wav", from: "/n/old.wav", what: "unknown" },
+  { kind: "file", name: "Trance/Luma District - Northern Sky.wav", path: "/n/5.wav", what: "write" },
+] };
+const rbStatusOf = (o) => ({ on: true, driver: true, db_found: true, db_path: "", running: false, pending: 3, renames: 1, waiting: 3, adds: 0, held: true, analysis: "ask",
+  backup: null, last: null, sync: { min: 0, at: null, n: 0, error: null, copy: false }, ...o });
+/** the page holds the view of a rekordbox link with changes waiting, and has looked at rekordbox once */
+async function rbEnter(win, o) {
+  const s = rbStatusOf(o);
+  win.route("POST /api/rekordbox", (req) => ({ json: req.body && req.body.op === "plan" ? { ...s, plan: RB_PLAN } : s }));
+  await win.js(`${GO_MISSING} window.__shlRb = DATA.rb; DATA.rb = { on: true, waiting: 0 }; render(); rbStatus(${JSON.stringify(s)}); return true;`);
+}
+async function rbLeave(win) {
+  await closeAll(win);
+  await win.tick(300);
+  await win.js(`DATA.rb = window.__shlRb; RBN.running = undefined; RBN.later = 0; RBN.said = ''; clearTimeout(RBN.timer); RBN.timer = 0; render(); return true;`);
+  await home(win);
+}
+const rbNote = (id, o, key) => ({ id, kind: "part", profile: "typical", layers: CM, crop: ".rb-notes", covers: [], leave: rbLeave,
+  async enter(win) { await rbEnter(win, o); },
+  async assert(win) {
+    const want = await ask(win, `t('rb.note.${key}')`);
+    return shows(".rb-notes .note-amber", want)(win);
+  } });
+const rbDialog = (id, o, covers, { drop = false, check }) => ({ id, kind: "dialog", profile: "typical", layers: CM, covers, leave: rbLeave,
+  async enter(win) {
+    await rbEnter(win, o);
+    await win.js(`openRbSave(); return true;`);
+    await win.waitFor(".dialog.rb-save .rb-list");
+    if (drop) {
+      await win.js(`document.querySelector('.dialog.rb-save [data-a=drop]').click(); return true;`);
+      await win.waitFor(".dialog:not(.rb-save) [data-a=ok]");
+    }
+  },
+  assert: async (win) => win.js(check) });
+
+const rbStates = [
+  rbNote("SHL-12n", { running: true }, "open"),
+  rbNote("SHL-12o", { running: false }, "closed"),
+  rbNote("SHL-12p", { running: false, held: false, adds: 2 }, "ask"),
+  rbDialog("SHL-12q", { adds: 2 }, ["openRbSave"], { check: `const d = document.querySelector('.dialog.rb-save');
+    return !!d.querySelector('.rb-auto input[value=add]:checked') && !d.querySelector('[data-a=ok]').disabled || 'no choice about auto analysis, or nothing can be saved';` }),
+  rbDialog("SHL-12r", { running: true }, [], { check: `const d = document.querySelector('.dialog.rb-save');
+    return d.querySelector('[data-a=ok]').disabled && d.textContent.includes(t('rb.dlg.open')) && !!d.querySelector('[data-a=again]') || 'Save is on while rekordbox is open';` }),
+  rbDialog("SHL-12s", {}, ["rbDrop"], { drop: true, check: `const d = [...document.querySelectorAll('.dialog')].pop();
+    return d.textContent.includes(t('rb.dlg.dropText')) && document.activeElement === d.querySelector('[data-close]') || 'the question is not asked, or Cancel has no focus';` }),
+  { id: "SHL-12t", kind: "toast", profile: "typical", layers: CM, covers: ["rbDrop#dropped"], leave: async (win) => { await win.tick(8000); await rbLeave(win); },
+    async enter(win) {
+      await rbEnter(win, {});
+      win.route("POST /api/rekordbox", (req) => {
+        const s = rbStatusOf(req.body.op === "discard" ? { waiting: 0, pending: 0, renames: 0, held: false } : {});
+        return { json: req.body.op === "plan" ? { ...s, plan: RB_PLAN } : s };
+      });
+      await win.js(`openRbSave(); return true;`);
+      await win.waitFor(".dialog.rb-save .rb-list");
+      await win.js(`document.querySelector('.dialog.rb-save [data-a=drop]').click(); return true;`);
+      await win.waitFor(".dialog:not(.rb-save) [data-a=ok]");
+      await win.js(`[...document.querySelectorAll('.dialog')].pop().querySelector('[data-a=ok]').click(); return true;`);
+      await win.waitFor("#toast.show");
+      await win.tick(300);
+    },
+    assert: async (win) => (await win.js(`return document.querySelector('#toast').textContent.includes(t('rb.dlg.dropped')) && !document.querySelector('.rb-notes .note')`)) || "no toast, or the note is still there" },
+];
+states.push(...rbStates);
+
 // ---- on the broken data (real answers of the server) ----
 const brokenStates = [
   notes("SHL-12m", { profile: "broken", leave: home,

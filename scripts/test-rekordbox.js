@@ -19,7 +19,7 @@ process.env.DJHQ_RB_DB = path.join(TMP, "rekordbox", "master.db");
 process.env.DJHQ_TEST_RB_RUNNING = "yes";
 
 const core = require("../dist/core");
-const rb = require("../dist/rekordbox");
+let rb = require("../dist/rekordbox");
 const ffmpeg = require("ffmpeg-static");
 
 const tests = [];
@@ -399,6 +399,165 @@ rbTest("a move undone while it waits leaves nothing queued", async () => {
   assert.deepStrictEqual(queue(), EMPTY);
   await write();
   assert.deepStrictEqual(rows(), []);
+});
+
+// ======================= what waits, and who says it may be written =======================
+
+const unknown = () => { process.env.DJHQ_TEST_RB_RUNNING = "unknown"; };
+/** DJ HQ closed and started again on the same data: the state read from disk, the module anew */
+function restart(w) {
+  core.shutdown();
+  core.init(w.data, false);
+  delete require.cache[require.resolve("../dist/rekordbox")];
+  rb = require("../dist/rekordbox");
+  rb.init();
+}
+const backedUp = (w) => fs.existsSync(path.join(w.data, "rekordbox-backups"));
+const view = async () => (await core.buildView()).rb;
+const plan = async () => (await rb.op({ op: "plan" })).plan;
+const said = (p) => p.items.map((i) => [i.kind, i.name, i.what]);
+const code = (c) => (e) => e.code === c;
+
+rbTest("what waited because rekordbox was open is held, also after a restart, until the user saves it", async () => {
+  const w = await rbWorld("rb-held");
+  const a = w.file("a.wav");
+  wav24(a);
+  w.pin(1, a);
+  masterDb([a]);
+  await core.renameFiles({});
+  assert.strictEqual(await rb.sweep(), null);
+  assert.deepStrictEqual(await view(), { on: true, waiting: 1, held: true, ask: false, error: null });
+
+  restart(w);
+  closed();
+  assert.strictEqual(await rb.sweep(), null, "rekordbox is closed now, but only the user writes what was held");
+  assert.strictEqual(row(1000).FolderPath, a);
+  assert.deepStrictEqual([(await view()).held, backedUp(w)], [true, false]);
+  const p = await plan();
+  assert.deepStrictEqual([said(p), p.more, p.error], [[["path", "U - T1.wav", "write"]], 0, null]);
+  const s = await rb.op({ op: "flush", stamp: p.stamp });
+  assert.deepStrictEqual([s.waiting, s.held, s.result.errors], [0, false, []]);
+  assert.strictEqual(row(1000).FolderPath, w.file("U - T1.wav"));
+  assert.ok(backedUp(w));
+  opened();
+});
+
+rbTest("with rekordbox closed from the start a change is written by itself; unknown writes nothing", async () => {
+  const w = await rbWorld("rb-closed");
+  const a = w.file("a.wav");
+  wav24(a);
+  w.pin(1, a);
+  masterDb([a]);
+  unknown();
+  await core.renameFiles({});
+  const to = w.file("U - T1.wav");
+  assert.strictEqual(await rb.sweep(), null);
+  assert.deepStrictEqual([(await view()).held, row(1000).FolderPath], [false, a]);
+  await assert.rejects(rb.op({ op: "flush" }), code("rb_check_failed"));
+  opened();
+  await assert.rejects(rb.op({ op: "flush" }), code("rb_running"));
+  assert.strictEqual(row(1000).FolderPath, a);
+  closed();
+  await rb.sweep();
+  assert.strictEqual(row(1000).FolderPath, to);
+  assert.deepStrictEqual(await view(), { on: true, waiting: 0, held: false, ask: false, error: null });
+  opened();
+});
+
+rbTest("a list that changed meanwhile is neither written nor dropped; the right one can be dropped", async () => {
+  const w = await rbWorld("rb-stamp");
+  const a = w.file("a.wav"), b = w.file("b.wav");
+  wav24(a); wav24(b, 330);
+  w.pin(1, a);
+  masterDb([a, b]);
+  const before = rows();
+  await core.renameFiles({});
+  const old = (await plan()).stamp;
+  w.pin(2, b);
+  await core.renameFiles({});
+  closed();
+  await assert.rejects(rb.op({ op: "flush", stamp: old }), code("rb_plan_changed"));
+  await assert.rejects(rb.op({ op: "discard", stamp: old }), code("rb_plan_changed"));
+  await assert.rejects(rb.op({ op: "discard" }), code("rb_plan_changed"));
+  opened();
+  assert.deepStrictEqual(rows(), before);
+  assert.strictEqual(queue().renames.length, 2);
+  await rb.sweep();   // held again
+  const s = await rb.op({ op: "discard", stamp: (await plan()).stamp });
+  assert.deepStrictEqual([s.waiting, s.held, queue()], [0, false, EMPTY]);
+  assert.deepStrictEqual(rows(), before);
+});
+
+rbTest("new tracks go in by themselves only once the user chose to add them", async () => {
+  const w = await rbWorld("rb-ask");
+  const known = path.join(w.inbox, "k.wav");
+  masterDb();
+  const move = async (name, id, freq) => { tone(path.join(w.inbox, name), undefined, freq); return core.inboxMoveOne({ file: name, id }); };
+  restart(w);
+  closed();
+  const one = await move("one.wav", 1, 440);
+  await rb.sweep();   // the rename of a download rekordbox doesn't know goes, the new track waits
+  assert.deepStrictEqual([queue(), rows(), await view()],
+    [{ pending: [one.path], renames: [], changed: [] }, [], { on: true, waiting: 1, held: false, ask: true, error: null }]);
+  await rb.sweep();
+  assert.strictEqual(rows().length, 0);
+
+  // Add, remembered
+  let s = await rb.op({ op: "flush", stamp: (await plan()).stamp, adds: true, remember: true });
+  assert.deepStrictEqual([s.analysis, s.adds, rows().map((r) => r.FolderPath)], ["add", 0, [one.path]]);
+  const two = await move("two.wav", 2, 330);
+  assert.strictEqual((await view()).ask, false);
+  await rb.sweep();
+  assert.deepStrictEqual(rows().map((r) => r.FolderPath).sort(), [one.path, two.path]);
+
+  // Don't add, remembered: nothing is queued as a new track
+  s = await rb.op({ op: "analysis", value: "skip" });
+  assert.strictEqual(s.analysis, "skip");
+  await move("three.wav", 3, 550);
+  assert.deepStrictEqual(queue().pending, []);
+
+  // Don't add, this time only
+  await rb.op({ op: "analysis", value: "ask" });
+  opened();
+  await move("four.wav", 4, 660);
+  closed();
+  s = await rb.op({ op: "flush", stamp: (await plan()).stamp, adds: false });
+  assert.deepStrictEqual([s.analysis, s.waiting, rows().length], ["ask", 0, 2]);
+  await assert.rejects(rb.op({ op: "analysis", value: "maybe" }), code("bad_request"));
+  opened();
+});
+
+rbTest("with only new tracks waiting for a choice nothing is written, not even a backup", async () => {
+  const w = await rbWorld("rb-nobackup");
+  masterDb();
+  const p = w.file("n.wav");
+  tone(p);
+  restart(w);
+  rb.queueAdd(p);
+  closed();
+  await rb.sweep();
+  assert.deepStrictEqual([backedUp(w), rows().length, queue().pending], [false, 0, [p]]);
+  opened();
+});
+
+rbTest("the plan says of each change why it would change nothing", async () => {
+  const w = await rbWorld("rb-plan");
+  const there = w.file("there.wav"), fresh = w.file("fresh.wav"), ogg = w.file("o.ogg"), gone = w.file("gone.wav");
+  tone(there); tone(fresh, undefined, 330);
+  fs.writeFileSync(ogg, "x");
+  masterDb([there]);
+  for (const p of [there, fresh, ogg, gone]) rb.queueAdd(p);
+  rb.queueRename(w.file("never.wav"), w.file("else.wav"));
+  rb.queueChanged(there);
+  const p = await plan();
+  assert.deepStrictEqual(said(p).sort(), [["add", "fresh.wav", "write"], ["add", "gone.wav", "gone"], ["add", "o.ogg", "format"],
+    ["path", "else.wav", "unknown"]].concat([["add", "there.wav", "there"]]).sort());
+  assert.ok(/^[0-9a-f]{40}$/.test(p.stamp));
+
+  fs.writeFileSync(dbFile, "not a database");
+  const broken = await plan();
+  assert.strictEqual(broken.error, "rb_db_unreadable");
+  assert.ok(broken.items.length >= 5 && broken.items.every((i) => i.what === undefined));
 });
 
 (async () => {
