@@ -11,8 +11,9 @@ const RBN = { running: undefined, later: 0, timer: 0, said: '' };
  *  whoever listens for "djhq:notice" on the document, each time it changes */
 function rbNotice() {
   const r = DATA && DATA.rb;
+  // "Later" holds only while the count stays what it was, also when nothing waited in between
+  if (r && RBN.later && RBN.later !== r.waiting) RBN.later = 0;
   if (!r || !r.on || !r.waiting || !(r.held || r.ask || r.error)) return null;
-  if (RBN.later && RBN.later !== r.waiting) RBN.later = 0;
   if (RBN.later) return null;
   const why = r.error ? 'failed'
     : RBN.running === undefined ? ''
@@ -122,8 +123,9 @@ async function rbLoad(box) {
   catch (e) { box.error = e; }
   rbBody(box);
 }
-/** new tracks that would go in (or can't be told): the choice about rekordbox's auto analysis comes with them */
-const rbAsksAbout = view => view.plan.items.some(i => i.kind === 'add' && (!i.what || i.what === 'write'));
+/** new tracks that would go in (or can't be told), also past the end of the shown list: the choice
+ *  about rekordbox's auto analysis comes with them */
+const rbAsksAbout = view => !!view.plan.new_tracks;
 
 function rbButtons(box) {
   const v = box.view, ready = !!v && !box.busy && v.plan.items.length > 0;

@@ -59,7 +59,7 @@ const states = [
 
 // ---- SHL-12n to s: changes waiting for rekordbox: the note, and the dialog that saves or drops them ----
 /** what `POST /api/rekordbox` answers here: three changes waiting, and for op "plan" the list of them */
-const RB_PLAN = { stamp: "s1", more: 2, error: null, items: [
+const RB_PLAN = { stamp: "s1", more: 2, new_tracks: true, error: null, items: [
   { kind: "add", name: "Trance/Oriel - Tidal Wave.wav", path: "/n/1.wav", what: "write" },
   { kind: "add", name: "Trance/Vesper Sound - Night Drive (Extended Club Mix).ogg", path: "/n/2.ogg", what: "format" },
   { kind: "path", name: "Trance/Aurelia Kane - Glasshouse.aif", path: "/n/3.aif", from: "/n/3.flac", what: "write" },

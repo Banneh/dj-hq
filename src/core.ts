@@ -3108,13 +3108,18 @@ function dropConversions(gone: (id: string) => boolean): void {
   const left = all.filter(([id]) => !gone(id));
   if (left.length !== all.length) STATE.conversions = Object.fromEntries(left);
 }
-/** a backup file moved: its record goes along */
+/** a backup file moved: its record, and the history lines that undo from it, go along */
 function moveConversion(from: string, to: string): void {
-  const c = STATE.conversions?.[backupId(from)];
-  if (!c) return;
-  dropConversions((id) => id === backupId(from));
-  STATE.conversions = { ...STATE.conversions, [backupId(to)]: c };
+  const a = backupId(from), b = backupId(to), c = STATE.conversions?.[a];
+  dropConversions((id) => id === a || id === b);   // `b`: a record left of a file that is gone
+  if (c) STATE.conversions = { ...STATE.conversions, [b]: c };
+  for (const list of Object.values(STATE.history || {}))
+    for (const e of list) if (e.undo?.type === "original" && e.undo.backup === a) e.undo.backup = b;
 }
+/** the backup the conversion that just made `p` kept (the newest record): what its history line
+ *  undoes from */
+const backupOf = (p: string): string | undefined =>
+  Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === p).sort((a, b) => b[1].at - a[1].at)[0]?.[0];
 /** a collection file got another name: the records that name its path follow */
 function renameConversions(from: string, to: string): void {
   const all = Object.entries(STATE.conversions || {});
@@ -3205,15 +3210,16 @@ function aiffOfBackup(lib: Library, abs: string): [string, string] | null {
  *  (or root) is gone, and one whose file is now there under another extension that DJ HQ did
  *  not convert it to (converted by hand): putting the original back would double the file. */
 function restorable(lib: Library): [string, string, string, [string, string] | null][] {
-  const out: [string, string, string, [string, string] | null][] = [];
+  // one for each place: two backups can name the same one (a rename to a name that had a backup),
+  // and then the one of the latest conversion counts
+  const places = new Map<string, { at: number; entry: [string, string, string, [string, string] | null] }>();
   for (const [key, src] of backupEntries(lib)) {
-    const dst = backupKeyPath(lib, key);
-    if (!dst || !fs.existsSync(path.dirname(dst))) continue;
-    const aiff = aiffOfBackup(lib, dst);
-    if (!aiff && !fs.existsSync(dst) && otherExt(dst).length) continue;
-    out.push([key, src, dst, aiff]);
+    const { dst, aiff, rec, state } = backupItem(lib, src, key, STATE.conversions?.[backupId(src)] || null);
+    if (state === "folder" || state === "twin") continue;
+    const at = rec?.at || 0, had = places.get(dst!);
+    if (!had || at > had.at) places.set(dst!, { at, entry: [key, src, dst!, aiff] });
   }
-  return out;
+  return [...places.values()].map((x) => x.entry);
 }
 
 function restorableCount(lib: Library | null): number {
@@ -3235,11 +3241,13 @@ type BackupState = "can" | "back" | "twin" | "folder";
 interface BackupItem { id: string; src: string; key: string | null; dst: string | null; aiff: [string, string] | null; rec: Conversion | null; state: BackupState; }
 
 /** one kept original: `key` of a backup that mirrors the folder layout, null for one in replaced/,
- *  whose place only its record names. The same cases as restorable() leaves out, told apart */
+ *  whose place only its record names. It goes where its conversion recorded, which follows renames
+ *  (the backup itself can't when an older one has the new name's key), as long as that is in the
+ *  collection; else where its key says. Neither, or a folder that is not there: "folder" */
 function backupItem(lib: Library, src: string, key: string | null, rec: Conversion | null): BackupItem {
-  const id = backupId(src), dst = key !== null ? backupKeyPath(lib, key) : rec!.from;
+  const id = backupId(src), dst = rec && rootOf(rec.from) ? rec.from : key !== null ? backupKeyPath(lib, key) : null;
   if (!dst || !fs.existsSync(path.dirname(dst))) return { id, src, key, dst, aiff: null, rec, state: "folder" };
-  const aiff: [string, string] | null = rec && rec.to !== rec.from && fs.existsSync(rec.to) ? [rec.to, rec.to] : aiffOfBackup(lib, dst);
+  const aiff: [string, string] | null = rec && rec.to !== rec.from && rootOf(rec.to) && fs.existsSync(rec.to) ? [rec.to, rec.to] : aiffOfBackup(lib, dst);
   const state: BackupState = aiff ? "can" : !fs.existsSync(dst) && otherExt(dst).length ? "twin" : sameStamp(src, dst) ? "back" : "can";
   return { id, src, key, dst, aiff, rec, state };
 }
@@ -4214,7 +4222,7 @@ function leaveTagged(p: string): boolean {
 }
 /** size and whole-second mtime, as dur_cache keeps them; `cached`: the entry the view (and
  *  so the plan) was made from */
-const fileStamp = (p: string, cached = false) => {
+export const fileStamp = (p: string, cached = false) => {
   if (cached) { const c = STATE.dur_cache[p]; return c ? c[0] + ":" + c[1] : "-"; }
   try { const st = fs.statSync(p); return st.size + ":" + Math.floor(st.mtimeMs / 1000); } catch { return ""; }
 };
@@ -4579,9 +4587,10 @@ async function convertRun(): Promise<any> {
     if (!pcm && !same) {
       const target = ruleFor(codec);   // never "skip" here: convertWould filtered those out
       try {
-        const nk = await toCopy(lib, f, newSr, /^(pcm|flac|alac)/.test(codec) ? newBits : 16, target === "wav" ? "wav" : "aiff", true);
+        const nk = await toCopy(lib, f, newSr, /^(pcm|flac|alac)/.test(codec) ? newBits : 16, target === "wav" ? "wav" : "aiff", { keep: true });
         target === "wav" ? wav++ : aiff++; done++;
-        logAction("f:" + nk, "convert", { to: target === "wav" ? "WAV" : "AIFF" }, { type: "original", file: nk, stamp: fileStamp(libPath(lib, nk)) });
+        const at = libPath(lib, nk);
+        logAction("f:" + nk, "convert", { to: target === "wav" ? "WAV" : "AIFF" }, { type: "original", file: nk, stamp: fileStamp(at), backup: backupOf(at) });
       }
       catch (e: any) { fail(f.name, e); }
       continue;
@@ -4638,12 +4647,13 @@ async function convertRun(): Promise<any> {
         if (!isAiff) plainWav(tmp);
       }
       await keepFileMeta(f.path, tmp);
+      const was = fileStamp(f.path);
       fs.renameSync(tmp, f.path);
       converted = true;
       noteConversion(kept, f.path, f.path);
       await refreshCache(f.path);
-      rbChanged(f.path);
-      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name, stamp: fileStamp(f.path) });
+      rbChanged(f.path, was);
+      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name, stamp: fileStamp(f.path), backup: backupId(kept) });
       done++;
     } catch (e: any) {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
@@ -4744,7 +4754,8 @@ export async function coverFile(p: string): Promise<string | null> {
  *  records it, so Update a rekordbox export points the tracks at the copy. `keep`: the original
  *  goes to the backups, else to the trash or away (Settings; Convert for a player always keeps it).
  *  Returns the new key. */
-async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt: "aiff" | "wav", keep = originalsPolicy() === "keep"): Promise<string> {
+async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt: "aiff" | "wav", o: { keep?: boolean; moving?: boolean } = {}): Promise<string> {
+  const keep = o.keep ?? originalsPolicy() === "keep";
   // `key` names the file in the collection; `src` is where it is now: the same file, or a download
   // that goes into the collection already converted (inboxMoveOne, a cloud folder: finishFirst)
   const key = f.name, src = f.path, at = libPath(lib, key);
@@ -4804,7 +4815,9 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
-  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); rbFollow(at, dst); }
+  // `moving`: rekordbox never saw the file under its collection name, only the move tells it where
+  // the download went (RB_HOOK); a rename from here could take the row of an earlier file of the name
+  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); if (!o.moving) rbFollow(at, dst); }
   return newKey;
 }
 
@@ -4895,7 +4908,7 @@ function replacedName(lib: Library, base: string): string {
  *  so Restore originals can put it back; an older backup of that key is kept), and everything
  *  DJ HQ remembers about the file follows it. On any doubt the WAV stays and the copy is
  *  deleted. Returns the new key. */
-export async function wavToAiff(lib: Library, key: string, o: { from?: string } = {}): Promise<string> {
+export async function wavToAiff(lib: Library, key: string, o: { from?: string; moving?: boolean } = {}): Promise<string> {
   // `key` names the WAV in the collection; `src` is where it is now: there, or (o.from) a download
   // that goes into the collection as the finished AIFF (inboxMoveOne, a cloud folder: finishFirst)
   const at = libPath(lib, key), src = o.from || at;
@@ -4984,7 +4997,7 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string } 
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
-  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); rbFollow(at, dst); }
+  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); if (!o.moving) rbFollow(at, dst); }   // `moving`: as in toCopy
   return newKey;
 }
 
@@ -5043,7 +5056,8 @@ async function aiffRun(preview: boolean): Promise<any> {
       const keepOrig = originalsPolicy() === "keep";
       if (isWav(f)) {
         const nk = await wavToAiff(lib, f.name);
-        logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, keepOrig ? { type: "original", file: nk, stamp: fileStamp(libPath(lib, nk)) } : undefined);
+        const at = libPath(lib, nk);
+        logAction("f:" + nk, "aiff", { from: path.basename(f.name) }, keepOrig ? { type: "original", file: nk, stamp: fileStamp(at), backup: backupOf(at) } : undefined);
       } else {
         const why = ruleSkip(f);
         if (why === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
@@ -5594,7 +5608,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   }
   if (u.type === "snap") putSnap(u.snap);
   else if (u.type === "move") undoMove(u);
-  else if (u.type === "original") restoreOriginal(String(u.file));
+  else if (u.type === "original") restoreOriginal(String(u.file), typeof u.backup === "string" ? u.backup : undefined);
   else if (u.type === "rename") renameOne(String(u.to), String(u.from));
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
@@ -5631,14 +5645,17 @@ function undoMove(u: any): void {
   if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to); } catch { /* never the undo's problem */ }
 }
 
-/** Put back the original a file's backup holds (Restore originals, for this one file): what the
- *  newest conversion that made this file kept, else (no record) the backup of its place. */
-function restoreOriginal(file: string): void {
+/** Put back the original a file's backup holds (a file's history). A conversion's line names its own
+ *  `backup`: that one or nothing. Without it (older lines, tag and cover writes): what the newest
+ *  conversion that made this file kept, else (no record) the backup of its place. */
+function restoreOriginal(file: string, backup?: string): void {
   const lib = requireLib();
   const p = libPath(lib, file);
   const gone = () => appError("undo_no_backup", `${path.basename(p)}: there is no backup of it`, { name: path.basename(p) });
-  const newest = Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === p).sort((a, b) => b[1].at - a[1].at)
-    .map(([id, rec]) => ({ src: path.join(DATA_DIR, "originals", ...id.split("/")), rec })).find((x) => fs.existsSync(x.src));
+  const kept = (id: string, rec: Conversion) => ({ src: path.join(DATA_DIR, "originals", ...id.split("/")), rec });
+  const newest = Object.entries(STATE.conversions || {}).filter(([id, c]) => c.to === p && (backup === undefined || id === backup))
+    .sort((a, b) => b[1].at - a[1].at).map(([id, rec]) => kept(id, rec)).find((x) => fs.existsSync(x.src));
+  if (backup !== undefined && !newest) throw gone();
   if (newest) {
     const owner = STATE.libraries.find((l) => backupDirs(l).some((d) => newest.src.startsWith(d + path.sep))) || lib;
     const { dst, aiff, state } = backupItem(owner, newest.src, null, newest.rec);
@@ -5871,10 +5888,11 @@ export function rbFollow(from: string, to: string): void {
 }
 /** a file rewritten under its own name (converted in place, its original restored): rekordbox's
  *  row for it takes the new type, size and format */
-let RB_CHANGE_HOOK: ((p: string) => void) | null = null;
-export function setRbChangeHook(fn: ((p: string) => void) | null): void { RB_CHANGE_HOOK = fn; }
-function rbChanged(p: string): void {
-  if (RB_CHANGE_HOOK) try { RB_CHANGE_HOOK(p); } catch { /* never the action's problem */ }
+let RB_CHANGE_HOOK: ((p: string, was?: string) => void) | null = null;
+export function setRbChangeHook(fn: ((p: string, was?: string) => void) | null): void { RB_CHANGE_HOOK = fn; }
+/** `was`: the file's stamp (fileStamp) before this change; none from a restore */
+function rbChanged(p: string, was?: string): void {
+  if (RB_CHANGE_HOOK) try { RB_CHANGE_HOOK(p, was); } catch { /* never the action's problem */ }
 }
 /** what the view says about the rekordbox link (`rb`) */
 let RB_VIEW: (() => Record<string, unknown> | null) | null = null;
@@ -7114,7 +7132,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   if (dest.chosen) { collection().last_target = dest.dir; }
   if (first) { /* converted on the way in, or moved as it is after a conversion that failed */ }
   else if (toAiff) {
-    try { key = await wavToAiff(lib, dst); at = key; aiff = { ok: true }; }
+    try { key = await wavToAiff(lib, dst, { moving: true }); at = key; aiff = { ok: true }; }
     catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
   } else if (/\.(aiff?|flac|m4a)$/i.test(name)) {   // the other "always" rules: AIFF to WAV, FLAC / ALAC to AIFF or WAV
     const pa = await probeAudio(dst);
@@ -7123,7 +7141,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
       try {
         const f = { name: dst, path: dst, fmt: [pa.codec, pa.sr, pa.bits] } as unknown as LocalFile;
         if (ruleSkip(f) === "exists") throw appError("aiff_exists", "a file with the new name is already there, so the file was left alone");
-        key = await toCopy(lib, f, pa.sr || 44100, /^(pcm|flac|alac)/.test(pa.codec) ? pa.bits || 16 : 16, target); at = key; aiff = { ok: true };
+        key = await toCopy(lib, f, pa.sr || 44100, /^(pcm|flac|alac)/.test(pa.codec) ? pa.bits || 16 : 16, target, { moving: true }); at = key; aiff = { ok: true };
         logAction("f:" + key, "convert", { to: target.toUpperCase() });
       } catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
     }

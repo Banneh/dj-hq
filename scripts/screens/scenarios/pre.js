@@ -234,6 +234,9 @@ module.exports = {
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
       async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+    { id: "PRE-04n", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
     // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
     { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min"], covers: ["openBackups"],
       async enter(win) { await panel(win); },

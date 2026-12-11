@@ -12,10 +12,10 @@ const preview = (o) => (req) => (req.body && req.body.preview ? { json: o } : { 
 const ASK = () => ({ convert: 5, wav: 7, skip: { format: 1, exists: 1 }, kept: KEPT, originals: "keep", bytes: 126e6, free_bytes: 48e9, backup_dir: L.data("originals"), cloud_only: 2 });
 
 /** a state that starts at the page's Convert button, so the question the preview raises is shown */
-const ask = (id, kind, covers, answer, text, { layers = ["core", "min"], clicks = [] } = {}) => ({
+const ask = (id, kind, covers, answer, text, { layers = ["core", "min"], clicks = [], prep = PREP } = {}) => ({
   id, kind, profile: "typical", layers, covers,
   async enter(win) {
-    await L.begin(win, { routes: { "POST /api/aiff": (req) => preview(answer())(req) }, prep: PREP });
+    await L.begin(win, { routes: { "POST /api/aiff": (req) => preview(answer())(req) }, prep });
     await win.js(L.press("#st-aiff-convert"));
     await win.idle();
     for (const sel of clicks) { await win.js(L.press(sel)); await win.tick(300); }
@@ -47,6 +47,8 @@ const OK = ".dialog [data-a=ok]";
 
 const states = [
   ask("SET-11a", "dialog", ["stAiffAsk#uiConfirm"], ASK, "tn('settings.conv.ask.title', 5)", { layers: STRESS }),
+  // the rekordbox link on: the question says the collection follows the new files
+  ask("SET-11k", "dialog", [], ASK, "t('prepare.conv.rbOn')", { prep: PREP.replace("render();", "DATA.rb = { on: true, waiting: 0 }; render();") }),
   ask("SET-11b", "dialog", ["stAiffAsk#dialog"], () => ({ convert: 0, wav: 4, kept: KEPT }), "t('settings.conv.title')", { layers: STRESS }),
   direct("SET-11c", "dialog", ["stAiffToast#dialog"], REPORT, "t('settings.aiff.report.title')", { layers: STRESS }),
   direct("SET-11d", "dialog", ["stAiffRekordboxGo#dialog"], GO, "t('settings.aiff.rb.before')"),

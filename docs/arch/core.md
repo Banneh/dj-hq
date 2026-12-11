@@ -101,7 +101,8 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
 them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
-`aiffOfBackup`, `restorable(lib)`, `restorableCount`. `keptOriginals(lib)` (the same, plus the recorded files
+`aiffOfBackup`, `restorable(lib)` (one backup for each place, the latest conversion's), `restorableCount`.
+`keptOriginals(lib)` (every one, plus the recorded files
 in `replaced/`; the rest of `replaced/` only counted) → `backupsView` (/api/backups: per playlist, grouped by
 conversion).
 
@@ -133,15 +134,19 @@ page's id for the attempt, else one made here; a refused claim leaves the last r
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
 `settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
-`keep`). A different backup already under a file's name is left, the new original then goes to `replaced/`.
+`keep`). `moving` (`wavToAiff`, `toCopy`, from `inboxMoveIn`) tells rekordbox nothing: the move itself names
+the download and the final file. A different backup already under a file's name is left, the new original then goes to `replaced/`.
 
 **conversion records** — `STATE.conversions` (`Conversion {run, at, kind: player|rules|move, device?, from,
 to}`, keyed by `backupId(path)` = the backup's path under `originals/`): `noteConversion` writes one while a
 run holds `CONV` (else kind `move`, one run per day); `moveConversion`, `renameConversions` (rename) and
 `dropConversions` (`replacedName`, `cleanBackups`) keep them in step. Assigned whole, never mutated. Local
-only (`replaceState` keeps them). `backupItem` says what one kept original does: `can`, `back` (it is
-already where it was: `sameStamp`), `twin` (another extension has its place), `folder` (gone).
-`restoreOriginal` goes by the newest record naming the file, else by the file's place.
+only (`replaceState` keeps them). `backupItem` says where one kept original goes (its record's `from` when
+that is in the collection, else its key's place) and what Undo does: `can`, `back` (it is already there:
+`sameStamp`), `twin` (another extension has its place), `folder` (not there, or not in the collection any
+more). A conversion's history line names its backup (`undo.backup`, `backupOf`; `moveConversion` takes it
+along): `restoreOriginal` restores that one, and without it goes by the newest record naming the file, else
+by the file's place.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
@@ -166,7 +171,8 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
 `setRbRenameHook` → rekordbox `queueRename`). The other rekordbox hooks: `rbFollow` (a conversion that made
-another file, its undo, another computer's move), `setRbChangeHook` (rewritten in place), `setRbBackHook`
+another file, its undo, another computer's move), `setRbChangeHook` (rewritten in place, with the
+`fileStamp` it had before), `setRbBackHook`
 (`undoMove`), `setRbView` (the view's `rb`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
