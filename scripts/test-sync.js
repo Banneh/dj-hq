@@ -2493,6 +2493,9 @@ async function sharedLinks(name) {
   assert.ok(folderText(E.dir).includes("s-Secret1") && folderText(E.dir).includes("TestShort"), "shared");
   return E;
 }
+/** the revisions of what a sync of the two playlists of sharedLinks writes */
+const linksRevs = (E) => Promise.all([DOC.collection, DOC.tracks, D.playlistDoc(L1), D.playlistDoc(L2)]
+  .map(async (d) => { const r = await D.readDoc(E.dir, d); return r.state === "ok" ? r.env.rev : r.state; }));
 const linksOut = (E, what) => {
   assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort")], [false, false], what);
   assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [SHORT, FULL], what + ": this computer keeps its links");
@@ -2508,11 +2511,10 @@ test("private links (the engine): after sharing, sync off and joining again with
       await linksJoin(E, "declined", bulk);
       linksOut(E, bulk);
       assert.strictEqual((await E.sync.status()).conflicts, 0, bulk);
-      const revs = async () => Promise.all([DOC.collection, D.playlistDoc(L1), D.playlistDoc(L2)].map(async (d) => (await D.readDoc(E.dir, d)).env.rev));
-      const was = await revs();
+      const was = await linksRevs(E);
       await E.sync.now();
       await E.sync.now();
-      assert.deepStrictEqual(await revs(), was, bulk + ": nothing more to write");
+      assert.deepStrictEqual(await linksRevs(E), was, bulk + ": nothing more to write");
     } finally { E.restore(); }
   }
 });
@@ -2520,13 +2522,41 @@ test("private links (the engine): after sharing, sync off and joining again with
 test("private links (the engine): joined again with sharing (nothing rewritten), then sharing stopped: this computer's links leave", async () => {
   const E = await sharedLinks("own-links-again");
   try {
+    const was = await linksRevs(E);
     await E.sync.disable({ remove: "none" });
     restart(E);
     await linksJoin(E, "accepted", "keep_local");
+    assert.deepStrictEqual(await linksRevs(E), was, "nothing rewritten");
     await E.sync.privateLinks({ accept: false });
     await E.sync.now();
     linksOut(E, "stopped after the rejoin");
   } finally { E.restore(); }
+});
+
+test("private links (the engine): on another computer the data was copied to, the links the first one shared stay in the folder", async () => {
+  const store = require("../dist/store");
+  if (!store.hardwareKey()) return;   // (a system that names no hardware id)
+  const copied = () => store.keepMachineId({ hostname: "Old-Mac.local", platform: process.platform, hw: "e".repeat(32) });
+  for (const how of ["joins without sharing", "says it is a new one, then stops sharing", "says it is the same one, then stops sharing"]) {
+    const E = await sharedLinks("own-links-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      if (how === "joins without sharing") await E.sync.disable({ remove: "none" });
+      copied();
+      restart(E);
+      if (how === "joins without sharing") await linksJoin(E, "declined", "keep_local");
+      else {
+        await E.sync.newComputer({ is_new: how.includes("a new one") });
+        await E.sync.privateLinks({ accept: false });
+      }
+      await E.sync.now();
+      await E.sync.now();
+      if (how.includes("the same one")) { linksOut(E, how); continue; }
+      restart(E);
+      await E.sync.now();
+      assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort")], [true, true], how);
+      assert.strictEqual((await E.sync.status()).conflicts, 0, how);
+    } finally { E.restore(); }
+  }
 });
 
 test("private links (the engine): what an earlier build remembered as shared (in each document's memory) is carried over", async () => {

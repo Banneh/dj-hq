@@ -163,7 +163,7 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
   secret while sharing are remembered per profile (`<data>/sync-base/own-links.json`, `ctx.ownSecret`;
-  switching sync off keeps it): while the user doesn't share them (stopped sharing, or switched sync
+  switching sync off keeps it, a new machine id drops it, as those were another computer's): while the user doesn't share them (stopped sharing, or switched sync
   off and joined again without sharing) they leave the folder at the next sync without a question.
   `phaseB` merges the folder's version, its base and the conflict copies as if those records were cut
   out already (`withoutOwnSecrets`: cut out, a short link `""`, in the tracks document only the secret)
@@ -303,8 +303,8 @@ exists only while sync is on; switching sync on with another computer's data tak
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal;
 `own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash>}}}}`, the share-link
-secrets this computer published: it stays when sync is switched off, and a profile's entry goes only
-with its whole sync folder; the `secrets` an earlier build kept in `docs/` are carried over at start;
+secrets this computer published: it stays when sync is switched off, a profile's entry goes only
+with its whole sync folder, and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`); the `secrets` an earlier build kept in `docs/` are carried over at start;
 `joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
 off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of

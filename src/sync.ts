@@ -505,6 +505,13 @@ function newComputerPending(): boolean {
   try { return !!store.machineInfo().changed; } catch { return false; }
 }
 const myId = (): string => machineInfo()?.id || "";
+/** an id of this computer's own, its data folder being another computer's: the links published
+ *  from that data are that one's, and no longer taken back here (OWN) */
+function takeNewMachineId(): void {
+  store.newMachineId();
+  OWN = new Map();
+  saveOwnLinks();   // (the file, empty: loadOwnLinks carries nothing over from the documents' memory)
+}
 /** the format of this computer's set of shortcuts (core.migrateKeyPrefs made it format 2 at start;
  *  null: no set yet, or one without "$v", which applyDoc makes format 2 as a shared key goes in) */
 const keysLocal = (prefs: Record<string, unknown>): number | null => S.keysFormat(prefs.keys);
@@ -1843,7 +1850,7 @@ function assertCanStart(): { id: string } {
   if (!core.canSave()) throw fail("store_blocked", 500);
   // another computer's data, and no question while sync is off: a new id, which never makes two
   // computers one
-  if (newComputerPending()) store.newMachineId();
+  if (newComputerPending()) takeNewMachineId();
   const me = machineInfo();
   if (!me) throw fail("store_blocked", 500);
   return me;
@@ -2274,7 +2281,7 @@ export async function privateLinks(data: any): Promise<Record<string, unknown>> 
 
 /** POST /api/sync/new-computer {is_new} */
 export async function newComputer(data: any): Promise<Record<string, unknown>> {
-  if (data?.is_new === true) store.newMachineId();
+  if (data?.is_new === true) takeNewMachineId();
   else store.keepMachineId();
   const me = machineInfo();
   if (CFG && me) { CFG.machine_id = me.id; saveConfig(); }
