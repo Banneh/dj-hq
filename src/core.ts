@@ -186,10 +186,15 @@ function setStamp(id: string, p: string, stamp: string): void {
   STATE.backups_of = { ...STATE.backups_of, [id]: { ...had, files } };
 }
 /** the ids whose record says that `p`, as it is now, is the file their backups are of: asked before
- *  DJ HQ rewrites or converts it (keepFileMeta, convertedStamp) */
+ *  DJ HQ rewrites or converts it (restamp, convertedStamp) */
 function stampedIds(p: string): string[] {
   const stamp = exactStamp(p);
   return stamp ? Object.entries(STATE.backups_of || {}).filter(([, b]) => b.files?.[p] === stamp).map(([id]) => id) : [];
+}
+/** DJ HQ's own rewrite replaced `p`: to the backups of the ids in `was` (stampedIds(p), asked before)
+ *  it is still the same file (renameParked). Only once it did: a replace that fails changes nothing */
+function restamp(p: string, was: string[]): void {
+  for (const id of was) setStamp(id, p, exactStamp(p));
 }
 /** a conversion made the file `dst` of `src`: the records of `was` (stampedIds(src), asked before)
  *  say so of `dst` now, and so does the library's own when this conversion backed `src` up (`made`) */
@@ -3002,7 +3007,9 @@ async function writeTags(p: string, artist: string, title: string, genre: string
     if (newKey !== undefined && (readKeyInfo(tmp).key || null) !== (newKey || null))
       throw appError("key_not_written", "the key did not come out in the file's tag, so the file was left as it was");
     await keepFileMeta(p, tmp);
+    const was = stampedIds(p);
     fs.renameSync(tmp, p);   // in here: a rename that fails (a locked file) leaves no copy behind
+    restamp(p, was);
   } catch (e) {
     if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
     throw e;
@@ -3020,8 +3027,6 @@ async function keepFileMeta(p: string, tmp: string): Promise<void> {
     const now = new Date();
     if (st.birthtimeMs > 0) { fs.utimesSync(tmp, st.atime, st.birthtime); fs.utimesSync(tmp, st.atime, now); }
   } catch { /* ignore */ }
-  // DJ HQ's own rewrite in place: to the file's backup it is still the same file (renameParked)
-  if (tmp.startsWith(p + ".")) for (const id of stampedIds(p)) setStamp(id, p, exactStamp(tmp));
   if (process.platform !== "darwin") return;
   const names = (await run("/usr/bin/xattr", [p], 10000).catch(() => null))?.stdout.split("\n").filter(Boolean) || [];
   for (const n of names) {
@@ -3139,7 +3144,9 @@ async function writePicture(p: string, pic: Picture): Promise<void> {
       throw appError("art_check_failed", "the copy with the picture did not come out as planned, left untouched");
     if ((await audioMd5(tmp)) !== md5) throw appError("audio_would_change", "audio data would change, left untouched");
     await keepFileMeta(p, tmp);
+    const was = stampedIds(p);
     fs.renameSync(tmp, p);
+    restamp(p, was);
   } catch (e) {
     if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
     throw e;
@@ -3635,6 +3642,12 @@ function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
 }
 async function fingerprintFile(p: string, dur: number): Promise<void> {
   const st = fs.statSync(p);
+  const fp = await soundPrint(p, dur);
+  FP.set(p, { size: st.size, mtime: Math.floor(st.mtimeMs), fp });
+  fpSaveSoon();
+}
+/** the fingerprint of a file's sound, computed now */
+async function soundPrint(p: string, dur: number): Promise<Fingerprint> {
   const lp = (x: Float32Array, fc: number) => {
     const a = 1 - Math.exp(-2 * Math.PI * fc / FP_SR), y = new Float32Array(x.length);
     let v = 0;
@@ -3659,8 +3672,7 @@ async function fingerprintFile(p: string, dur: number): Promise<void> {
     }
     fp.push(bands);
   }
-  FP.set(p, { size: st.size, mtime: Math.floor(st.mtimeMs), fp });
-  fpSaveSoon();
+  return fp;
 }
 function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
   let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
@@ -3673,6 +3685,15 @@ function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
   if (n < 50) return 0;
   const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
   return va <= 1e-9 || vb <= 1e-9 ? 0 : (sab - sa * sb / n) / Math.sqrt(va * vb);
+}
+/** is `b` (a backup) the recording `p` is, by their sound as duplicates are compared: one length and
+ *  matching fingerprints? false as well when that can't be told (unreadable, too short, no change in
+ *  its loudness) */
+async function soundsLike(b: string, p: string): Promise<boolean> {
+  try {
+    const x = await probeDuration(b), y = await probeDuration(p);
+    return !!x && !!y && Math.abs(x - y) <= 1 && fpSimilarity(await soundPrint(b, x), await soundPrint(p, y)) >= FP_SAME;
+  } catch { return false; }
 }
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
 function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
@@ -4602,9 +4623,10 @@ async function convertRun(): Promise<any> {
         if (!isAiff) plainWav(tmp);
       }
       await keepFileMeta(f.path, tmp);
+      const was = stampedIds(f.path);
       if (originalsPolicy() === "trash") await dropOriginal(f.path);   // "delete": the rename replaces it
       fs.renameSync(tmp, f.path);
-      if (backedUp) setStamp(lib.id, f.path, exactStamp(f.path));   // (an older backup's: keepFileMeta above)
+      restamp(f.path, backedUp ? [...was, lib.id] : was);
       await refreshCache(f.path);
       logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, keepOrig ? { type: "original", file: f.name, stamp: fileStamp(f.path) } : undefined);
       done++;
@@ -5523,7 +5545,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   if (u.type === "snap") putSnap(u.snap);
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file));
-  else if (u.type === "rename") renameOne(String(u.to), String(u.from));
+  else if (u.type === "rename") renameOne(String(u.to), String(u.from), await otherBackups(String(u.to), String(u.from)));
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
@@ -5715,7 +5737,7 @@ export async function renameFiles(data: any): Promise<any> {
     if (it.conflict) continue;
     if ((stopped = leaseLost(lease))) break;
     try {
-      renameOne(it.from, it.to);
+      renameOne(it.from, it.to, await otherBackups(it.from, it.to));
       undo.push(logAction("f:" + it.to, "rename", { from: it.from_name, to: it.to_name }, { type: "rename", from: it.from, to: it.to, stamp: fileStamp(it.to) }));
       done++;
     } catch (e: any) { errors.push(`${it.from_name}: ${e.message}`); error_items.push(errItem(it.from_name, e)); }
@@ -5730,8 +5752,8 @@ export async function renameFiles(data: any): Promise<any> {
 /** Rename one collection file in its folder; everything DJ HQ keeps about it follows (pins, names,
  *  "Not this file", its history, a Convert's WAV link, the original's backup (moveBackups); those two
  *  of a removed playlist as well, renameParked) and so does rekordbox's row for it (queued until
- *  rekordbox is closed). */
-function renameOne(from: string, to: string): void {
+ *  rekordbox is closed). `others` (otherBackups, asked before) are set aside first. */
+function renameOne(from: string, to: string, others: [id: string, backup: string, at: string][]): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   const caseOnly = from.toLowerCase() === to.toLowerCase();
   if (!caseOnly && fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
@@ -5739,12 +5761,14 @@ function renameOne(from: string, to: string): void {
   else fs.renameSync(from, to);
   const ids = new Set(STATE.libraries.flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
   moveRecords(ids, from, to, from, to);
+  for (const [id, b] of others) setAside(id, b);
+  const gone = others.some(([, , at]) => at === to);   // (an AIFF noted for the new name was that backup's)
   const renameAiff = (af: Record<string, string>): Record<string, string> => {
     for (const [w, a] of Object.entries(af)) if (a === from) af[w] = to;
     if (from in af) { af[to] = af[from]; delete af[from]; }
     return af;
   };
-  for (const l of STATE.libraries) if (l.aiff_from) renameAiff(l.aiff_from);
+  for (const l of STATE.libraries) if (l.aiff_from) { if (gone) delete l.aiff_from[to]; renameAiff(l.aiff_from); }
   // the original's backup follows, so Restore original puts it back under the new name
   const live = new Set(STATE.libraries.flatMap(backupIds));
   for (const id of live) {
@@ -5758,7 +5782,8 @@ function renameOne(from: string, to: string): void {
     if (!parked.length) return [k, e];
     const own = new Set(parked.filter((id) => renameParked(id, e.aiff_from || {}, from, to)));
     if (!e.aiff_from) return [k, e];
-    const af = own.size ? renameAiff({ ...e.aiff_from }) : Object.fromEntries(Object.entries(e.aiff_from).filter(([w, a]) => w !== from && a !== from));
+    const had = Object.fromEntries(Object.entries(e.aiff_from).filter(([w]) => !gone || w !== to));
+    const af = own.size ? renameAiff(had) : Object.fromEntries(Object.entries(had).filter(([w, a]) => w !== from && a !== from));
     return [k, { ...e, aiff_from: af }];
   }));
   const h = STATE.history;
@@ -5783,16 +5808,40 @@ function backupsAt(id: string, p: string): string[] {
     return !!at && path.relative(at, p) === "";
   }).map((k) => path.join(originalsDir(id), ...k.split("/"))).filter((b) => fs.existsSync(b));
 }
+/** The backups a rename of `from` to `to` must neither take along nor bring the file under, each
+ *  unless it is of this recording (the record of its id, AppState.backups_of, else the sound):
+ *  those under an old relative key that go back to `from`, of the playlists that are here, and those
+ *  kept for `to` by a removed playlist (taken over or parked). Another recording can have had either
+ *  name. */
+async function otherBackups(from: string, to: string): Promise<[string, string, string][]> {
+  const own = new Set(STATE.libraries.map((l) => l.id)), live = new Set(STATE.libraries.flatMap(backupIds));
+  const asked: [string, string, string][] = [];
+  for (const id of live)
+    for (const b of backupsAt(id, from)) if (!/^@r\d+/.test(path.relative(originalsDir(id), b))) asked.push([id, b, from]);
+  if (from.toLowerCase() !== to.toLowerCase())
+    for (const id of new Set([...live, ...Object.values(STATE.removed_libs || {}).flatMap((e) => e.ids)]))
+      if (!own.has(id)) for (const b of backupsAt(id, to)) asked.push([id, b, to]);
+  const out: [string, string, string][] = [];
+  for (const [id, b, at] of asked)
+    if (STATE.backups_of?.[id]?.files?.[at] !== exactStamp(from) && !(await soundsLike(b, from))) out.push([id, b, at]);
+  return out;
+}
+/** a backup of a library id that Restore originals must not put anywhere by itself: to "@@/", under a
+ *  free name */
+function setAside(id: string, backup: string): void {
+  const nb = freeName(path.join(originalsDir(id), "@@"), path.basename(backup));
+  fs.mkdirSync(path.dirname(nb), { recursive: true });
+  fs.renameSync(backup, nb);
+}
 /** renameOne for the backups under one library id: those that go back to one of `places` follow to
  *  the key of `to` (`follow`). What can't (another backup has that key, a second one meant the same
  *  place, or `follow` is false) is set aside under "@@/" with a free name, where Restore originals
  *  leaves it for recovery by hand: after a rename no backup goes back to the old name, and none is
  *  written over. */
 function moveBackups(id: string, places: string[], to: string, follow: boolean): void {
-  const bdir = originalsDir(id);
   for (const ob of places.flatMap((p) => backupsAt(id, p))) {
-    let nb = path.join(bdir, ...backupKeyFor(to).split("/"));
-    if (!follow || (fs.existsSync(nb) && !sameButCase(ob, nb))) nb = freeName(path.join(bdir, "@@"), path.basename(ob));
+    const nb = path.join(originalsDir(id), ...backupKeyFor(to).split("/"));
+    if (!follow || (fs.existsSync(nb) && !sameButCase(ob, nb))) { setAside(id, ob); continue; }
     fs.mkdirSync(path.dirname(nb), { recursive: true });
     fs.renameSync(ob, nb);
   }

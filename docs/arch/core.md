@@ -26,7 +26,7 @@ changes hands (`keepFolders`: removed, joined into another): the old relative ke
 read with those wherever the id goes. Its `files` say which file the backups under an id are of (see file names);
 all of it is only on this computer. A rename
 reaches the originals and `aiff_from` kept in an entry, but only of a file that is surely still the one DJ HQ made
-the backup of (`renameParked`). A
+the backup of (`renameParked`); see file names for the originals it sets aside. A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
@@ -128,7 +128,8 @@ keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchName
 
 **duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
-`fpSaveSoon`, `fpOf` checks size+mtime); `fingerprintFile` (ffmpeg raw s16le), `fpSimilarity`
+`fpSaveSoon`, `fpOf` checks size+mtime); `soundPrint` (ffmpeg raw s16le), `fingerprintFile` (cached),
+`soundsLike` (is a backup the same recording as a file, for a rename), `fpSimilarity`
 (worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
 (3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
 union-find) → `{groups, pending}`.
@@ -174,10 +175,13 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 `aiff_from` records of every library, and those of the removed playlists (`removed_libs`). Backups are found by the
 place they go back to, under every id (`backupsAt`: the `@rN/` key and, with the id's own folders, old relative keys)
 and moved to the new name's key in the same folder (`moveBackups`). One that can't be (that key is taken, or two keys
-meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. For a removed
+meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. Before that,
+`otherBackups` picks the ones that may be of another recording, and they go under `@@/` too (`setAside`): old relative
+keys that go back to the old name, and what a removed playlist's id (taken over or parked) has for the new name. One
+stays when the id's record or the sound (`soundsLike`) says it is this file's. For a removed
 playlist (`renameParked`) the original follows only when the file is the one the backup is of: `AppState.backups_of`
 `files`, the file's size and time recorded when DJ HQ made the backup (`convertRun`, `toCopy`, `wavToAiff`) or
-Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`keepFileMeta`), conversions
+Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`restamp`, once the file was replaced), conversions
 (`convertedStamp`) and renames (`followStamp`), and dropped by `cleanBackups`. When that isn't sure (another
 recording has the name by now, or the backup is from an older DJ HQ) the backup goes under `@@/` in its folder,
 where Restore originals leaves it for recovery by hand.

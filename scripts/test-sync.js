@@ -1519,7 +1519,6 @@ test("Clean up leaves what Restore originals has no place for, under every id of
 });
 
 test("a rename reaches the originals a playlist took over under their old keys: Restore originals writes the renamed file, never another recording under the old name", async () => {
-  const ffmpeg = require("ffmpeg-static");
   for (const how of ["an old relative key", "both keys", "the new name's key is taken", "only the letter case changes"]) {
     core.shutdown();
     const data = tmpDir("old-key-data"), music = tmpDir("old-key-music");
@@ -1527,23 +1526,18 @@ test("a rename reaches the originals a playlist took over under their old keys: 
     try {
       await core.collectionOp({ op: "add_root", dir: music });
       const root = "@" + core.STATE.collection.roots[0].id, dir = path.join(data, "originals", "lib2");
-      const make = (file, f, bits = 16) => {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_s${bits}le`, "-ar", "44100", file]);
-        return fs.readFileSync(file);
-      };
       const name = how.includes("letter case") ? "u - t1.wav" : "Recording.wav", recording = path.join(music, name);
       // (the letter case: a backup under the new kind of key, which the new name's key is on macOS and Windows)
-      const original = make(path.join(dir, how.includes("letter case") ? root : "", name), 440, 24);
-      make(recording, 440);
+      const original = tune(path.join(dir, how.includes("letter case") ? root : "", name), 0.05, 24);
+      tune(recording, 0.05);
       core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]), { dir: music })];
       core.STATE.active = "lib1";
       core.STATE.assigned = { 1: recording };
       core.saveState();
       await core.libraryOp({ op: "remove", id: "lib2" });
       assert.deepStrictEqual(core.STATE.libraries[0].former_ids, ["lib2"], how);
-      const second = how === "both keys" ? make(path.join(dir, root, name), 330, 24) : null;
-      const taken = how.includes("taken") ? make(path.join(dir, root, "U - T1.wav"), 550, 24) : null;
+      const second = how === "both keys" ? tune(path.join(dir, root, name), 0.09, 24) : null;
+      const taken = how.includes("taken") ? tune(path.join(dir, root, "U - T1.wav"), 0.13, 24) : null;
       assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
       const renamed = core.STATE.assigned[1];
       assert.strictEqual(path.basename(renamed), "U - T1.wav", how);
@@ -1553,11 +1547,10 @@ test("a rename reaches the originals a playlist took over under their old keys: 
       assert.deepStrictEqual(fs.readdirSync(path.join(dir, root)), ["U - T1.wav"], how);
       assert.strictEqual(set.length, second || taken ? 1 : 0, how);
       if (second) assert.ok(set[0].equals(original), how + ": the extra one is kept");
-      if (taken) assert.ok(set[0].equals(original) && fs.readFileSync(path.join(dir, root, "U - T1.wav")).equals(taken), how + ": nothing was written over");
-      const other = how.includes("letter case") ? null : make(recording, 880);
+      if (taken) assert.ok(set[0].equals(taken) && fs.readFileSync(path.join(dir, root, "U - T1.wav")).equals(original), how + ": the other recording's is the one set aside");
+      const other = how.includes("letter case") ? null : tune(recording, 0.17);
       assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how);
-      // (the backup that had the new name's key before is still there: what it holds is its own business)
-      if (!taken) assert.ok(fs.readFileSync(renamed).equals(second || original), how + ": the renamed file");
+      assert.ok(fs.readFileSync(renamed).equals(second || original), how + ": the renamed file");
       if (other) assert.ok(fs.readFileSync(recording).equals(other), how + ": the other recording is as it was");
     } finally { core.shutdown(); }
   }
@@ -1680,6 +1673,118 @@ test("a rename of another recording that took the name of a removed playlist's f
       assert.ok(fs.readFileSync(renamed).equals(follows ? original : other), how + ": the renamed file");
       assert.ok(fs.readFileSync(wavFile).equals(late), how + ": the file under the old name");
     } finally { core.shutdown(); }
+  }
+});
+
+/** a WAV whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as the
+ *  sound tells (a plain sine says nothing about which one it is) */
+function tune(file, rate, bits = 16) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  execFileSync(require("ffmpeg-static"), ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+    `aevalsrc=sin(2*PI*440*t)*(0.5+0.45*sin(2*PI*${rate}*t*t)):d=12:s=44100`, "-c:a", `pcm_s${bits}le`, file]);
+  return fs.readFileSync(file);
+}
+/** core on a fresh data folder with one music folder, offline while a playlist is added again */
+async function renaming(name, run) {
+  core.shutdown();
+  const data = tmpDir(name + "-data"), music = tmpDir(name + "-music");
+  core.init(data, false);
+  try {
+    await core.collectionOp({ op: "add_root", dir: music });
+    await run({
+      data, music, root: "@" + core.STATE.collection.roots[0].id,
+      again: async (url) => {
+        const real = global.fetch;
+        global.fetch = async () => { throw new Error("offline"); };
+        try { await assert.rejects(core.libraryOp({ op: "add", url }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      },
+      aside: (id) => {
+        const dir = path.join(data, "originals", id, "@@");
+        return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f))) : [];
+      },
+      rename: async (how) => {
+        assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+        assert.strictEqual(path.basename(core.STATE.assigned[1]), "U - T1.wav", how);
+        return core.STATE.assigned[1];
+      },
+    });
+  } finally { core.shutdown(); }
+}
+
+test("a rename in a playlist that is here takes an original under an old relative key along only while it is of that recording", async () => {
+  for (const how of ["the recording it was made of", "another recording that took its name"]) {
+    await renaming("old-key-whose", async (w) => {
+      const recording = path.join(w.music, "Recording.wav");
+      const original = tune(path.join(w.data, "originals", "lib1", "Recording.wav"), 0.05, 24);
+      const content = tune(recording, how.startsWith("another") ? 0.13 : 0.05);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1]), { dir: w.music })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      const renamed = await w.rename(how), follows = how.startsWith("the recording");
+      assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(follows ? original : content), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib1").map((b) => b.equals(original)), follows ? [] : [true], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename onto a name a removed copy's original has: that original is set aside, unless it is of this recording", async () => {
+  for (const how of ["taken over by the playlist that is here", "parked for a removed playlist", "of this recording", "of a WAV that became an AIFF"]) {
+    await renaming("name-has-original", async (w) => {
+      const recording = path.join(w.music, "Recording.wav"), name = path.join(w.music, "U - T1.wav");
+      const parked = how.startsWith("parked"), same = how === "of this recording", aiff = how.includes("AIFF");
+      const kept = path.join(w.data, "originals", "lib2", w.root, "U - T1.wav");
+      const theirs = tune(kept, same ? 0.05 : 0.13, 24), content = tune(recording, 0.05);
+      const other = path.join(w.music, "Other.aif");
+      if (aiff) fs.writeFileSync(other, "the AIFF of the other WAV");
+      const mine = aiff ? tune(path.join(w.data, "originals", "lib1", w.root, "Recording.wav"), 0.05, 24) : null;
+      core.STATE.libraries = [ownLib("lib1", LOW, parked ? ONE : TWO, pl("two", [1])),
+                              ownLib("lib2", HIGH, TWO, pl("two", [1]), aiff ? { aiff_from: { [name]: other } } : {})];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      await w.rename(how);
+      if (parked) await w.again(TWO);
+      assert.strictEqual((await core.restoreAll()).restore_report.done, same || mine ? 1 : 0, how);
+      assert.ok(fs.readFileSync(name).equals(mine || (same ? theirs : content)), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib2").map((b) => b.equals(theirs)), same ? [] : [true], how + ": kept for recovery by hand");
+      if (aiff) assert.ok(fs.existsSync(other), how + ": the other playlist's AIFF stays");
+    });
+  }
+});
+
+test("a rewrite that does not replace the file leaves the record of which file the original is of", async () => {
+  for (const how of ["Write tags", "Convert"]) {
+    await renaming("rewrite-fails", async (w) => {
+      const recording = path.join(w.music, "Recording.wav");
+      const original = tune(path.join(w.data, "originals", "lib2", w.root, "Recording.wav"), 0.05, 24);
+      const content = tune(recording, 0.05, how === "Convert" ? 24 : 16);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]))];
+      core.STATE.active = "lib2";
+      core.STATE.assigned = { 1: recording };
+      core.STATE.device = "xdj-700";
+      const stamp = stampOf(recording);
+      core.STATE.backups_of = { lib2: { files: { [recording]: stamp } } };
+      core.saveState();
+      const real = fs.renameSync;
+      let refused = 0;
+      fs.renameSync = (a, b) => {
+        if (b === recording) { refused++; throw Object.assign(new Error("locked"), { code: "EBUSY" }); }
+        return real(a, b);
+      };
+      try { await (how === "Convert" ? core.convertAll() : core.tagAll({ replace: true })); } finally { fs.renameSync = real; }
+      assert.deepStrictEqual([refused, fs.readFileSync(recording).equals(content)], [1, true], how);
+      assert.deepStrictEqual(core.STATE.backups_of.lib2.files, { [recording]: stamp }, how);
+      core.STATE.active = "lib1";
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      const renamed = await w.rename(how);
+      await w.again(TWO);
+      assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how);
+      assert.ok(fs.readFileSync(renamed).equals(original), how + ": the renamed file has the original's bytes");
+    });
   }
 });
 
