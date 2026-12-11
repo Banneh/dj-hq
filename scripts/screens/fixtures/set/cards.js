@@ -50,7 +50,8 @@ const deactivateToast = (id, cover, answer, text, check = "return true;") => ({
     const routes = accessRoutes(UNLOCKED, () => (gone ? { ok: true, devices: { used: 1, max: 3 }, computers: two().computers.slice(0, 1) } : two()));
     routes["POST /api/access/deactivate"] = () => { gone = !!answer.ok; return { json: answer }; };
     await L.cardEnter(ACCESS, { routes, prep: "await accessRefresh(); return true;" })(win);
-    await win.js(`accessDeactivate(${JSON.stringify(SECOND)}); return true;`);
+    // pressed as a user does, from its button: the dialog gives the focus back to it
+    await win.js(`const b = document.querySelector(${JSON.stringify(`[onclick="accessDeactivate('${SECOND}')"]`)}); b.focus(); b.click(); return true;`);
     await win.waitFor(".overlay .dialog [data-a=ok]");
     await win.click(".overlay .dialog [data-a=ok]");
     await win.waitFor("#toast.show");
@@ -129,9 +130,11 @@ const states = [
     assert: L.dialogSays(`t('settings.access.deactivateAsk', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`),
     leave: L.cardEnd,
   },
-  // SET-08h to j: after yes, each answer's toast; after an ok the row is gone and the count is lower
+  // SET-08h to j: after yes, each answer's toast; after an ok the row is gone, the count is lower and the
+  // keyboard is on Check now
   deactivateToast("SET-08h", "accessDeactivate#deactivated", { ok: true }, `t('settings.access.deactivated', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`,
     `if (document.querySelector("[onclick^='accessDeactivate']")) return 'the deactivated computer still has its row';
+     if (!document.activeElement.matches("[onclick^='accessCheckNow']")) return 'the focus is not on Check now';
      const want = tn('settings.access.devices', 3, { used: I18N.num(1), max: I18N.num(3) });
      return document.getElementById('st-access-devices').textContent.includes(want) || 'the count is not lower';`),
   deactivateToast("SET-08i", "accessDeactivate#offline", { ok: false, problem: "offline" }, "t('settings.access.offline')"),

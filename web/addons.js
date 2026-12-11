@@ -112,11 +112,8 @@ async function accessDevicesLoad() {
   let r;
   try { r = await api('/api/access/devices', {}); } catch { r = { ok: false, problem: 'offline' }; }
   if (seq !== ACCESS_DEVICES_SEQ) return;
-  if (r.problem === 'revoked' || r.problem === 'released') {   // the card says why
-    ACCESS_DEVICES = null;
-    await accessRefresh();
-    return;
-  }
+  // what the key loaded is stopped by now: a reload drops its page side too, and the card says why
+  if (r.problem === 'revoked' || r.problem === 'released') return location.reload();
   ACCESS_DEVICES = r;
   if (r.devices && APP.access) APP.access.devices = r.devices;
   accessDevicesPaint();
@@ -135,9 +132,14 @@ async function accessDeactivate(id) {
   finally { ACCESS_DEACTIVATING = ''; }
   if (r.ok) toast(t('settings.access.deactivated', { code }));
   else if (r.problem === 'offline') toast(t('settings.access.offline'), true);
-  else if (r.problem === 'revoked' || r.problem === 'released') { await accessRefresh(); return; }
+  else if (r.problem === 'revoked' || r.problem === 'released') return location.reload();   // the card says why
   else toast(t('settings.access.refused'), true);
   await accessDevicesLoad();
+  // the pressed button was drawn anew while disabled, or its row is gone: the keyboard goes on from the card
+  if (PAGE === 'settings' && !topOverlay() && document.activeElement === document.body) {
+    const check = document.querySelector('[onclick^="accessCheckNow"]');
+    if (check) check.focus({ preventScroll: true });
+  }
 }
 
 function accessSettingsCard() {
