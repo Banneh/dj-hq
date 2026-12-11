@@ -9,7 +9,8 @@
  *  only while rekordbox itself is not running (the rekordboxAgent background process does
  *  not count, as in pyrekordbox); before the first write of a session master.db (and its
  *  WAL) is copied to <data>/rekordbox-backups/, and the last few backups are kept; only
- *  additive inserts of tracks (a renamed file's path is the one update), and a file's cues only
+ *  additive inserts of tracks (a changed file's path, type, size and format are the only updates
+ *  of a row), and a file's cues only
  *  when the user saves them on Track analysis (old cue rows marked deleted, new ones inserted,
  *  see writeCues); the schema is checked
  *  before anything is written, so an unknown future rekordbox fails softly; and any failure
@@ -75,10 +76,25 @@ const renameList = (): { from: string; to: string }[] => {
   return r.renames;
 };
 
-/** rekordbox (the main app, not rekordboxAgent) is running right now */
-/** whether rekordbox runs: true, false, or null when the check itself failed (then a write
- *  must not go ahead). pgrep answers 1 when nothing matches; tasklist prints "INFO: No tasks". */
+/** files rewritten under their own name that wait for rekordbox to be closed */
+const changedList = (): string[] => {
+  const r = rbSettings();
+  if (!Array.isArray(r.changed)) r.changed = [];
+  return r.changed;
+};
+
+/** DJHQ_TEST_RB_RUNNING (yes / no / unknown) stands in for the process check in tests; never in
+ *  the packaged app */
+function testRunning(): boolean | null | undefined {
+  const v = !__dirname.includes("app.asar") && process.env.DJHQ_TEST_RB_RUNNING;
+  return v === "yes" ? true : v === "no" ? false : v === "unknown" ? null : undefined;
+}
+/** whether rekordbox (the main app, not rekordboxAgent) runs: true, false, or null when the check
+ *  itself failed (then a write must not go ahead). pgrep answers 1 when nothing matches; tasklist
+ *  prints "INFO: No tasks". */
 export function runningState(): Promise<boolean | null> {
+  const test = testRunning();
+  if (test !== undefined) return Promise.resolve(test);
   return new Promise((resolve) => {
     if (process.platform === "win32") {
       execFile("tasklist", ["/FI", "IMAGENAME eq rekordbox.exe", "/NH"], { timeout: 10000 }, (e, out) =>
@@ -96,6 +112,8 @@ async function assertClosed(msg = "close rekordbox first: it keeps its database 
   if (st === null) throw core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
 }
 export function isRunning(): Promise<boolean> {
+  const test = testRunning();
+  if (test !== undefined) return Promise.resolve(test === true);
   return new Promise((resolve) => {
     if (process.platform === "win32") {
       execFile("tasklist", ["/FI", "IMAGENAME eq rekordbox.exe", "/NH"], { timeout: 10000 }, (e, out) =>
@@ -142,6 +160,14 @@ export async function restoreBackup(): Promise<{ restored: string }> {
   return { restored: path.basename(src) };
 }
 
+/** what opens an SQLCipher database with rekordbox's key (openDb; the tests make their own) */
+export function applyKey(db: any): void {
+  db.pragma("cipher='sqlcipher'");
+  db.pragma("legacy=4");
+  db.pragma(`key='${dbKey()}'`);
+  db.pragma("busy_timeout = 5000");
+}
+
 /** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable */
 function openDb(readonly: boolean, file?: string): any {
   const Driver = loadDriver();
@@ -150,10 +176,7 @@ function openDb(readonly: boolean, file?: string): any {
   if (!fs.existsSync(p)) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: p });
   const db = new Driver(p, { readonly });
   try {
-    db.pragma("cipher='sqlcipher'");
-    db.pragma("legacy=4");
-    db.pragma(`key='${dbKey()}'`);
-    db.pragma("busy_timeout = 5000");
+    applyKey(db);
     db.prepare("SELECT count(*) FROM djmdContent").get();
   } catch (e: any) {
     try { db.close(); } catch { /* ignore */ }
@@ -205,6 +228,17 @@ const rbToday = () => { const d = new Date(); const z = (n: number) => String(n)
 
 export interface AddResult { added: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
 export interface RenameResult { renamed: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
+export interface RefreshResult { refreshed: string[]; skipped: string[]; errors: { path: string; error: string }[]; }
+
+/** The FolderPath rekordbox has for a file, or null: looked up as the path is, with composed and
+ *  with decomposed accents, and on Windows also with the forward slashes rekordbox keeps there. */
+function rowPath(db: any, p: string): string | null {
+  const forms = [p, p.normalize("NFC"), p.normalize("NFD")];
+  if (process.platform === "win32") forms.push(...forms.map((q) => q.replace(/\\/g, "/")));
+  const st = db.prepare("SELECT 1 FROM djmdContent WHERE FolderPath = ? LIMIT 1");
+  for (const f of new Set(forms)) if (st.get(f)) return f;
+  return null;
+}
 
 /** A file DJ HQ renamed: the row rekordbox has for its old path gets the new one (FolderPath and
  *  FileNameL), so its cues, beat grid, analysis and playlist places stay (they hang on the row's
@@ -216,14 +250,12 @@ export function renamePaths(list: { from: string; to: string }[]): RenameResult 
   const db = openDb(false);
   try {
     checkSchema(db);
-    // rekordbox on Windows keeps C:/... with forward slashes: a path is looked up both ways
-    const forms = (q: string) => process.platform === "win32" ? [...new Set([q, q.replace(/\\/g, "/")])] : [q];
     const tx = db.transaction((from: string, to: string): boolean => {
-      let found = "";
-      for (const f of forms(from)) if (db.prepare("SELECT 1 FROM djmdContent WHERE FolderPath = ? LIMIT 1").get(f)) { found = f; break; }
-      if (!found) return false;
+      const found = rowPath(db, from);
+      if (found === null) return false;
       const toForm = found.includes("/") && !found.includes("\\") && process.platform === "win32" ? to.replace(/\\/g, "/") : to;
-      if (db.prepare("SELECT 1 FROM djmdContent WHERE FolderPath = ? LIMIT 1").get(toForm)) return false;
+      const other = rowPath(db, toForm);
+      if (other !== null && other !== found) return false;
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
       db.prepare("UPDATE djmdContent SET FolderPath = ?, FileNameL = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE FolderPath = ?")
@@ -267,8 +299,7 @@ export function addPaths(paths: string[]): AddResult {
       try {
         if (!FILE_TYPE[path.extname(p).toLowerCase()]) { out.skipped.push(p); continue; }   // a format rekordbox has no type for (OGG)
         if (!fs.existsSync(p)) { out.skipped.push(p); continue; }
-        const have = db.prepare("SELECT 1 FROM djmdContent WHERE FolderPath = ? LIMIT 1").get(p);
-        if (have) { out.skipped.push(p); continue; }
+        if (rowPath(db, p) !== null) { out.skipped.push(p); continue; }
         tx(p);
         out.added.push(p);
       } catch (e: any) {
@@ -279,25 +310,105 @@ export function addPaths(paths: string[]): AddResult {
   return out;
 }
 
-/** A file DJ HQ just moved into the collection: queued, and written out as soon as
- *  rekordbox is closed (right away when it already is). Never throws into the move. */
-export function queueAdd(p: string): void {
+/** what a row says about its file: type and size, and the sample rate and depth DJ HQ has read
+ *  from the file as it is now (columns this rekordbox lacks are left out) */
+function fileFields(cols: Set<string>, p: string): Record<string, number> {
+  const size = fs.statSync(p).size, type = FILE_TYPE[path.extname(p).toLowerCase()];
+  const set: Record<string, number> = { FileSize: size, ...(type ? { FileType: type } : {}) };
+  const cached = core.STATE.dur_cache[p];
+  if (cached && cached[0] === size && cached[3]) {
+    const [, sr, bits] = cached[3];
+    if (sr && cols.has("SampleRate")) set.SampleRate = Number(sr);
+    if (bits && cols.has("BitDepth")) set.BitDepth = Number(bits);
+  }
+  return set;
+}
+const columns = (db: any) => new Set((db.prepare("PRAGMA table_info(djmdContent)").all() as any[]).map((c) => String(c.name)));
+/** the row at `found` already says all of `set` */
+function rowSays(db: any, found: string, set: Record<string, number>): boolean {
+  const row = db.prepare(`SELECT ${Object.keys(set).join(", ")} FROM djmdContent WHERE FolderPath = ? LIMIT 1`).get(found) as any;
+  return Object.entries(set).every(([k, v]) => Number(row[k]) === v);
+}
+
+/** Files that are other files than rekordbox last saw (converted, restored): their rows take the
+ *  new type, size and format, so cues, grid, analysis and playlist places stay on the same row.
+ *  Nothing happens to a file rekordbox doesn't know, or to a row that says it all already. */
+export function refreshRows(paths: string[]): RefreshResult {
+  const out: RefreshResult = { refreshed: [], skipped: [], errors: [] };
+  const db = openDb(false);
+  try {
+    checkSchema(db);
+    const cols = columns(db);
+    const tx = db.transaction((p: string): boolean => {
+      const found = rowPath(db, p);
+      if (found === null) return false;
+      const set = fileFields(cols, p);
+      if (rowSays(db, found, set)) return false;
+      const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
+      const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
+      db.prepare(`UPDATE djmdContent SET ${Object.keys(set).map((k) => k + " = ?").join(", ")}, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE FolderPath = ?`)
+        .run(...Object.values(set), rbNow(), usn, found);
+      if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+      return true;
+    });
+    for (const p of paths) {
+      try { if (fs.existsSync(p) && tx(p)) out.refreshed.push(p); else out.skipped.push(p); }
+      catch (e: any) { out.errors.push({ path: p, error: String(e?.message || e) }); }
+    }
+  } finally { try { db.close(); } catch { /* ignore */ } }
+  return out;
+}
+
+/** A file DJ HQ just moved into the collection (`from`: where in the downloads folder it was, which
+ *  rekordbox may know it by): queued, and written out as soon as rekordbox is closed (right away
+ *  when it already is). Never throws into the move. */
+export function queueAdd(p: string, from?: string): void {
   if (!isOn()) return;
+  if (from) queueRename(from, p);
   const pending = pendingList();
-  if (!pending.includes(p)) { pending.push(p); core.saveState(); }
+  if (!pending.includes(p)) pending.push(p);
+  core.saveState();
   scheduleSweep();
 }
-/** A file DJ HQ renamed: rekordbox's row for it follows when rekordbox is closed. A file still
- *  waiting to be added goes in under its new name; a rename of a rename keeps the first old path. */
+/** the entry of `list` for `from` is for `to` now (true when there was one) */
+function followIn(list: string[], from: string, to: string): boolean {
+  const i = list.indexOf(from);
+  if (i < 0) return false;
+  if (list.includes(to)) list.splice(i, 1); else list[i] = to;
+  return true;
+}
+/** A file DJ HQ renamed, or one that became another file: rekordbox's row for it follows when
+ *  rekordbox is closed. A file still waiting to be added goes in under its new name; a rename of a
+ *  rename keeps the first old path. */
 export function queueRename(from: string, to: string): void {
   if (!isOn() || from === to) return;
-  const pending = pendingList();
-  const i = pending.indexOf(from);
-  if (i >= 0) { pending[i] = to; core.saveState(); return; }
-  const list = renameList();
-  const prev = list.find((x) => x.to === from);
-  if (prev) { prev.to = to; if (prev.from === prev.to) list.splice(list.indexOf(prev), 1); }
-  else list.push({ from, to });
+  const added = followIn(pendingList(), from, to);
+  followIn(changedList(), from, to);
+  const list = renameList(), waiting = list.filter((x) => x.to === from);
+  for (const x of waiting) { x.to = to; if (x.from === to) list.splice(list.indexOf(x), 1); }
+  if (!added && !waiting.length) list.push({ from, to });
+  core.saveState();
+  scheduleSweep();
+}
+/** A file DJ HQ rewrote under its own name: rekordbox's row takes its new type, size and format. */
+export function queueChanged(p: string): void {
+  if (!isOn()) return;
+  const changed = changedList();
+  if (!changed.includes(p)) { changed.push(p); core.saveState(); }
+  scheduleSweep();
+}
+/** A move into the collection was undone: `at` is not to be added, and what waited for it ends at
+ *  `to` (back in the downloads folder), or goes (null: the file came out of a zip). */
+export function queueBack(at: string, to: string | null): void {
+  if (!isOn()) return;
+  const pending = pendingList(), changed = changedList(), list = renameList();
+  const added = pending.indexOf(at);
+  if (added >= 0) pending.splice(added, 1);
+  const c = changed.indexOf(at);
+  if (c >= 0) changed.splice(c, 1);
+  const waiting = list.filter((x) => x.to === at);
+  for (const x of waiting) { if (to === null || x.from === to) list.splice(list.indexOf(x), 1); else x.to = to; }
+  if (added < 0 && !waiting.length && to !== null) list.push({ from: at, to });
   core.saveState();
   scheduleSweep();
 }
@@ -312,8 +423,7 @@ function scheduleSweep(): void {
 export async function sweep(manual = false): Promise<AddResult | null> {
   if (SWEEPING) return null;
   if (!isOn()) { if (manual) throw core.appError("rb_off", "switch the rekordbox connection on first (Settings > Integrations)"); return null; }
-  const pending = pendingList(), renames = renameList();
-  if (!pending.length && !renames.length) return { added: [], skipped: [], errors: [] };
+  if (!pendingList().length && !renameList().length && !changedList().length) return { added: [], skipped: [], errors: [] };
   SWEEPING = true;
   try {
     if ((await runningState()) !== false) {
@@ -322,19 +432,21 @@ export async function sweep(manual = false): Promise<AddResult | null> {
     }
     if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
     // renames first: a file renamed and then moved again is looked up under the path rekordbox has
-    let renamed = 0;
-    if (renames.length) {
-      const rr = renamePaths([...renames]);
-      const failed = new Set(rr.errors.map((e) => e.path));
-      rbSettings().renames = renames.filter((x) => failed.has(x.to));
-      renamed = rr.renamed.length;
-      if (rr.errors.length) LAST = { at: Date.now(), added: 0, skipped: 0, error: rr.errors[0].error };
-    }
-    const r = addPaths([...pendingList()]);
+    const renames = [...renameList()];
+    const rr: RenameResult = renames.length ? renamePaths(renames) : { renamed: [], skipped: [], errors: [] };
+    const notRenamed = new Set(rr.errors.map((e) => e.path));
+    rbSettings().renames = renames.filter((x) => notRenamed.has(x.to));
+    const adds = [...pendingList()];
+    const r: AddResult = adds.length ? addPaths(adds) : { added: [], skipped: [], errors: [] };
     const done = new Set([...r.added, ...r.skipped]);
-    rbSettings().pending = pending.filter((p) => !done.has(p));
+    rbSettings().pending = adds.filter((p) => !done.has(p));
+    // then the rows whose file is another one now (a renamed row may be a converted file)
+    const fresh = [...new Set([...changedList(), ...rr.renamed])];
+    const rf: RefreshResult = fresh.length ? refreshRows(fresh) : { refreshed: [], skipped: [], errors: [] };
+    rbSettings().changed = rf.errors.map((e) => e.path);
     core.saveState();
-    LAST = { at: Date.now(), added: r.added.length, skipped: r.skipped.length, renamed, ...(r.errors.length ? { error: r.errors[0].error } : LAST?.error && renames.length ? { error: LAST.error } : {}) };
+    const error = (r.errors[0] || rr.errors[0] || rf.errors[0])?.error;
+    LAST = { at: Date.now(), added: r.added.length, skipped: r.skipped.length, renamed: rr.renamed.length, ...(error ? { error } : {}) };
     return r;
   } catch (e: any) {
     LAST = { at: Date.now(), added: 0, skipped: 0, error: String(e?.message || e) };
@@ -354,7 +466,7 @@ export async function status(): Promise<any> {
     db_found: fs.existsSync(dbp),
     db_path: dbp,
     running: found ? await runningState() : false,   // null: couldn't tell
-    pending: pendingList().length + renameList().length,
+    pending: pendingList().length + renameList().length + changedList().length,
     renames: renameList().length,
     backup: latestBackup() ? path.basename(latestBackup()!) : null,
     last: LAST,
@@ -412,12 +524,20 @@ export async function op(data: any): Promise<any> {
   throw core.appError("bad_request", "unknown rekordbox op");
 }
 
-/** Wire the module in: core calls the hook for every file a move put in place. */
+/** the view's `rb`: read without touching the settings */
+function viewState(): { on: boolean; waiting: number } {
+  const r = (core.STATE.settings as any)?.rekordbox || {};
+  return { on: !!r.on, waiting: (r.pending?.length || 0) + (r.renames?.length || 0) + (r.changed?.length || 0) };
+}
+/** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
   core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
-  core.setRbHook((p) => queueAdd(p));
+  core.setRbHook((p, from) => queueAdd(p, from));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
-  if (isOn() && (pendingList().length || renameList().length)) scheduleSweep();
+  core.setRbChangeHook((p) => queueChanged(p));
+  core.setRbBackHook((at, to) => queueBack(at, to));
+  core.setRbView(viewState);
+  if (isOn() && (pendingList().length || renameList().length || changedList().length)) scheduleSweep();
   syncSchedule();
   if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();
 }

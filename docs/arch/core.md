@@ -165,7 +165,9 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
-`setRbRenameHook` → rekordbox `queueRename`).
+`setRbRenameHook` → rekordbox `queueRename`). The other rekordbox hooks: `rbFollow` (a conversion that made
+another file, its undo, another computer's move), `setRbChangeHook` (rewritten in place), `setRbBackHook`
+(`undoMove`), `setRbView` (the view's `rb`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

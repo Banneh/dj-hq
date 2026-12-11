@@ -94,7 +94,8 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `sync*.ts`, `cloudroots.ts` | sync between computers through a cloud folder | [arch/sync/core.md](arch/sync/core.md) |
 
 **Cross-module hooks** (core can't import its callers, so they register): `core.setRbTrack`,
-`core.setRbHook` and `core.setRbRenameHook` (from `rekordbox.init`); `core.setSyncHooks` (from
+`core.setRbHook`, `setRbRenameHook`, `setRbChangeHook`, `setRbBackHook` and `setRbView` (from
+`rekordbox.init`); `core.setSyncHooks` (from
 `syncmusic.init`); `core.setSaveHook`, `core.setRootGuard`, `core.setSyncView` (from `sync.init`);
 `core.setLinkClaim`, `core.setAddonViews` (from the extension host); `core.setScTransport`,
 `core.setTrash` (from `startServer`).
@@ -229,7 +230,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Tasks panel | `web/app.js` `qTask`, `qRender`, `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll` |
 | Tags written wrong | `src/core.ts` `writeTags`, `mergedTag`; `src/id3.ts` |
 | Convert / AIFF | `src/core.ts` `convertAll`, `wavToAiff`, `aiffAll`; `src/aiff.ts` (export remap) |
-| rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster` |
+| rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `refreshRows`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster` |
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |

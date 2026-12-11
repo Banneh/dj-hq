@@ -15,8 +15,11 @@ const { execFileSync } = require("child_process");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-rb-test-"));
 process.env.DJHQ_DATA_DIR = path.join(TMP, "env-data");
 process.env.DJHQ_RB_DB = path.join(TMP, "rekordbox", "master.db");
+// the process check is stood in for: nothing is written until a test says rekordbox is closed
+process.env.DJHQ_TEST_RB_RUNNING = "yes";
 
 const core = require("../dist/core");
+const rb = require("../dist/rekordbox");
 const ffmpeg = require("ffmpeg-static");
 
 const tests = [];
@@ -248,6 +251,154 @@ test("a folder that is gone, and a file that has another's place, are named and 
   const r = await core.restoreAll(files.map((f) => f.id));
   assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [0, []]);
   assert.ok(!fs.existsSync(path.dirname(a)) && !fs.existsSync(b));
+});
+
+// ======================= rekordbox follows the files =======================
+
+let Driver = null;
+try { Driver = require("better-sqlite3-multiple-ciphers"); new Driver(":memory:").close(); }
+catch (e) { Driver = null; console.log("skip rekordbox tests: the database driver does not load here (" + e.message.split("\n")[0] + ")"); }
+const rbTest = (name, fn) => { if (Driver) test(name, fn); };
+
+const COLS = ["ID", "UUID", "ContentLink", "DateCreated", "DeviceID", "FileNameL", "FileSize", "FileType", "FolderPath",
+  "HotCueAutoLoad", "MasterDBID", "MasterSongID", "StockDate", "rb_file_id", "rb_local_usn", "created_at", "updated_at",
+  "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced", "SampleRate", "BitDepth", "BPM", "KeyID", "Title"];
+const dbFile = process.env.DJHQ_RB_DB;
+/** open the made-up master.db the way DJ HQ opens the real one */
+function withDb(fn) {
+  const db = new Driver(dbFile);
+  try { rb.applyKey(db); return fn(db); } finally { db.close(); }
+}
+/** a new made-up database that already holds the given files */
+function masterDb(files = []) {
+  fs.rmSync(path.dirname(dbFile), { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+  withDb((db) => {
+    db.exec(`CREATE TABLE djmdContent (${COLS.map((c) => `"${c}"`).join(", ")});
+      CREATE TABLE djmdDevice (ID, MasterDBID);
+      CREATE TABLE djmdMenuItems (Name, rb_local_usn);
+      CREATE TABLE agentRegistry (registry_id, int_1);
+      CREATE TABLE djmdKey (ID, ScaleName);
+      INSERT INTO djmdDevice VALUES ('1', '2');
+      INSERT INTO djmdMenuItems VALUES ('TRACK', 5);
+      INSERT INTO agentRegistry VALUES ('localUpdateCount', 100);`);
+    files.forEach((p, i) => {
+      const ext = path.extname(p).toLowerCase();
+      db.prepare("INSERT INTO djmdContent (ID, UUID, FolderPath, FileNameL, FileSize, FileType, SampleRate, BitDepth, rb_local_usn, rb_local_deleted, Title) VALUES (?, ?, ?, ?, ?, ?, 44100, ?, 7, 0, ?)")
+        .run(String(1000 + i), "uuid-" + i, p, path.basename(p), fs.existsSync(p) ? fs.statSync(p).size : 1,
+          { ".wav": 11, ".flac": 5, ".mp3": 1, ".aif": 12 }[ext], 24, "title " + i);
+    });
+  });
+}
+const rows = () => withDb((db) => db.prepare("SELECT * FROM djmdContent ORDER BY ID").all());
+const row = (id) => rows().find((r) => r.ID === String(id));
+const shows = (id) => { const r = row(id); return [r.FolderPath, r.FileNameL, r.FileType, r.FileSize, r.BitDepth]; };
+const fileShows = (p, type, bits) => [p, path.basename(p), type, fs.statSync(p).size, bits];
+
+const closed = () => { process.env.DJHQ_TEST_RB_RUNNING = "no"; };
+const opened = () => { process.env.DJHQ_TEST_RB_RUNNING = "yes"; };
+const queue = () => {
+  const r = core.STATE.settings?.rekordbox || {};
+  return { pending: r.pending || [], renames: r.renames || [], changed: r.changed || [] };
+};
+const EMPTY = { pending: [], renames: [], changed: [] };
+/** a world with the rekordbox link on, rekordbox open, and the module wired into core */
+async function rbWorld(name) {
+  opened();
+  const w = await world(name);
+  rb.init();
+  await rb.op({ op: "set", on: true });
+  return w;
+}
+/** rekordbox is closed for one write of what waits, then open again */
+async function write() {
+  closed();
+  try { return await rb.op({ op: "flush" }); } finally { opened(); }
+}
+
+rbTest("a converted, renamed and restored file stays the same rekordbox track", async () => {
+  const w = await rbWorld("rb-follow");
+  const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.wav");
+  const origA = wav24(a), origB = flac(b);
+  wav24(c, 330);
+  w.pin(1, a); w.pin(2, b);
+  masterDb([a, b, c]);
+  const untouched = row(1002);
+  await w.convert();
+  assert.deepStrictEqual(queue(), { pending: [], renames: [{ from: b, to: w.file("b.aif") }], changed: [a] });
+  assert.strictEqual(core.STATE.settings.rekordbox.on, true);
+  assert.deepStrictEqual((await core.buildView()).rb.waiting, 2);
+  assert.deepStrictEqual(rows().map((r) => r.FolderPath), [a, b, c], "nothing is written while rekordbox is open");
+
+  await write();
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.deepStrictEqual(shows(1000), fileShows(a, 11, 16));
+  assert.deepStrictEqual(shows(1001), fileShows(w.file("b.aif"), 12, 16));
+  assert.deepStrictEqual([row(1001).UUID, row(1001).Title, row(1001).SampleRate], ["uuid-1", "title 1", 44100]);
+  assert.ok(row(1001).rb_local_usn > 100);
+
+  const v = await core.renameFiles({});
+  assert.deepStrictEqual(v.rename_report.errors, []);
+  const to = v.rename_report.undo.map((u) => u.key.slice(2)).sort((x, y) => path.extname(x).localeCompare(path.extname(y)));
+  const [aif2, a2] = to;
+  await write();
+  assert.deepStrictEqual(shows(1000), fileShows(a2, 11, 16));
+  assert.deepStrictEqual(shows(1001), fileShows(aif2, 12, 16));
+
+  const files = filesOf(await core.backupsView());
+  const r = await core.restoreAll(files.map((f) => f.id));
+  assert.deepStrictEqual(r.restore_report.errors, []);
+  await write();
+  assert.deepStrictEqual(queue(), EMPTY);
+  same(a2, origA);
+  same(b, origB, "the FLAC is back under the name it was kept with");
+  assert.ok(!fs.existsSync(aif2));
+  assert.deepStrictEqual(shows(1000), fileShows(a2, 11, 24));
+  assert.deepStrictEqual(shows(1001), fileShows(b, 5, 16));
+  assert.deepStrictEqual(rows().map((x) => x.ID), ["1000", "1001", "1002"]);
+  assert.deepStrictEqual(row(1002), untouched, "a row of another file is identical in every column");
+});
+
+rbTest("a conversion undone while it waits leaves nothing to write for another file", async () => {
+  const w = await rbWorld("rb-undone");
+  const b = w.file("b.flac");
+  flac(b);
+  w.pin(2, b);
+  masterDb([b]);
+  const before = rows();
+  await w.convert();
+  await w.undo(w.file("b.aif"));
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.deepStrictEqual(rows(), before);
+});
+
+rbTest("a move into the collection: known by its downloads path, unknown, and its Undo", async () => {
+  const w = await rbWorld("rb-move");
+  const known = path.join(w.inbox, "k.wav"), unknown = path.join(w.inbox, "u.wav");
+  tone(known); tone(unknown, undefined, 330);
+  masterDb([known]);
+  const one = await core.inboxMoveOne({ file: "k.wav", id: 1 }), two = await core.inboxMoveOne({ file: "u.wav", id: 2 });
+  assert.deepStrictEqual(queue(), { pending: [one.path, two.path], renames: [{ from: known, to: one.path }, { from: unknown, to: two.path }], changed: [] });
+  await write();
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.strictEqual(row(1000).FolderPath, one.path, "the track rekordbox had follows the file");
+  assert.deepStrictEqual(rows().map((r) => r.FolderPath).sort(), [one.path, two.path]);
+
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  assert.deepStrictEqual(queue(), { pending: [], renames: [{ from: one.path, to: known }], changed: [] });
+  await write();
+  assert.strictEqual(row(1000).FolderPath, known);
+});
+
+rbTest("a move undone while it waits leaves nothing queued", async () => {
+  const w = await rbWorld("rb-move-undo");
+  tone(path.join(w.inbox, "m.wav"));
+  masterDb();
+  const one = await core.inboxMoveOne({ file: "m.wav", id: 1 });
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  assert.deepStrictEqual(queue(), EMPTY);
+  await write();
+  assert.deepStrictEqual(rows(), []);
 });
 
 (async () => {

@@ -3832,6 +3832,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     settings: getSettings(),
     addons: viewsFn ? viewsFn() : null,
     sync: syncViewFn ? syncViewFn() : null,
+    rb: rbView(),
     backup_bytes: backupBytes(lib),
     state_problem: STATE_PROBLEM,
     // imported without its SoundCloud link: nothing is fetched until Change link… sets one
@@ -4641,6 +4642,7 @@ async function convertRun(): Promise<any> {
       converted = true;
       noteConversion(kept, f.path, f.path);
       await refreshCache(f.path);
+      rbChanged(f.path);
       logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name, stamp: fileStamp(f.path) });
       done++;
     } catch (e: any) {
@@ -4802,7 +4804,7 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
-  if (src === at) movedFiles([{ from: at, to: dst, kind: "convert" }]);
+  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); rbFollow(at, dst); }
   return newKey;
 }
 
@@ -4982,7 +4984,7 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string } 
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
   await refreshCache(dst);
   saveState();
-  if (src === at) movedFiles([{ from: at, to: dst, kind: "convert" }]);
+  if (src === at) { movedFiles([{ from: at, to: dst, kind: "convert" }]); rbFollow(at, dst); }
   return newKey;
 }
 
@@ -5088,10 +5090,11 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
     throw e;
   }
   if (!same) { delete STATE.dur_cache[dst]; COLL_DIRTY = true; }
-  if (!aiff) return false;
+  if (!aiff) { if (!same) rbChanged(dst); return false; }
   renameRecords(lib, aiff[0], dst);
   delete STATE.dur_cache[aiff[1]];
   movedFiles([{ from: libPath(lib, aiff[0]), to: dst, kind: "convert" }]);
+  rbFollow(libPath(lib, aiff[0]), dst);
   return true;
 }
 /** POST /api/restore. Without `ids`: every original of the open playlist that mirrors its folders.
@@ -5608,6 +5611,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
 function undoMove(u: any): void {
   const lib = STATE.libraries.find((l) => l.id === u.lib) || requireLib();
   const at = String(u.at);
+  let to: string | null = null;   // where the file is in the downloads folder again (not for a zip)
   if (!fs.existsSync(at)) throw appError("undo_file_gone", `${path.basename(at)}: no longer in the collection`, { name: path.basename(at) });
   if (u.zip) backupMove(at, replacedName(lib, path.basename(at)));
   else {
@@ -5617,12 +5621,14 @@ function undoMove(u: any): void {
     const ext = path.extname(back), stem = back.slice(0, back.length - ext.length);
     for (let i = 2; fs.existsSync(back); i++) back = `${stem} (${i})${ext}`;
     moveFile(at, back);
+    to = back;
     if (u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[String(u.src)]; o[back] = u.origin; }
   }
   delete STATE.dur_cache[at];
   if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) moveFile(u.kept[1], u.kept[0]);
   putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === String(u.src))));
   COLL_DIRTY = true;
+  if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to); } catch { /* never the undo's problem */ }
 }
 
 /** Put back the original a file's backup holds (Restore originals, for this one file): what the
@@ -5856,11 +5862,25 @@ export function recordsFollow(from: string, to: string): void {
 let RB_RENAME_HOOK: ((from: string, to: string) => void) | null = null;
 let RB_RENAME_ON: (() => boolean) | null = null;
 export function setRbRenameHook(fn: ((from: string, to: string) => void) | null, on?: () => boolean): void { RB_RENAME_HOOK = fn; RB_RENAME_ON = on || null; }
-/** for syncmusic.ts: another computer renamed or moved a file of a cloud music folder, and the
- *  cloud client did the same here; rekordbox on this computer still knows the old path, so it is
- *  queued like a rename made here (only while the rekordbox link is on). Never throws. */
+/** A file that became another file under another name (a conversion, its undo), or one another
+ *  computer renamed or moved in a cloud music folder (syncmusic.ts): rekordbox on this computer still
+ *  knows the old path, so it is queued like a rename made here (only while the rekordbox link is on).
+ *  Never throws. */
 export function rbFollow(from: string, to: string): void {
-  if (RB_RENAME_HOOK && from !== to) try { RB_RENAME_HOOK(from, to); } catch { /* never the sync's problem */ }
+  if (RB_RENAME_HOOK && from !== to) try { RB_RENAME_HOOK(from, to); } catch { /* never the action's problem */ }
+}
+/** a file rewritten under its own name (converted in place, its original restored): rekordbox's
+ *  row for it takes the new type, size and format */
+let RB_CHANGE_HOOK: ((p: string) => void) | null = null;
+export function setRbChangeHook(fn: ((p: string) => void) | null): void { RB_CHANGE_HOOK = fn; }
+function rbChanged(p: string): void {
+  if (RB_CHANGE_HOOK) try { RB_CHANGE_HOOK(p); } catch { /* never the action's problem */ }
+}
+/** what the view says about the rekordbox link (`rb`) */
+let RB_VIEW: (() => Record<string, unknown> | null) | null = null;
+export function setRbView(fn: (() => Record<string, unknown> | null) | null): void { RB_VIEW = fn; }
+function rbView(): Record<string, unknown> | null {
+  try { return RB_VIEW ? RB_VIEW() : null; } catch { return null; }
 }
 
 // ---------------- soundcloud search (local files not in the playlist) ----------------
@@ -6987,10 +7007,14 @@ export function moveDest(lib: Library | null): string | null {
   try { return resolveMoveDest(lib, undefined).dir; } catch { return null; }
 }
 
-/** Called with the final path of every file a move put into the collection (src/rekordbox.ts
- *  queues it for the rekordbox collection). Never throws into the move. */
-let RB_HOOK: ((p: string) => void) | null = null;
-export function setRbHook(fn: ((p: string) => void) | null): void { RB_HOOK = fn; }
+/** Called with the final path of every file a move put into the collection, and with where in the
+ *  downloads folder it came from (not for one out of a zip); src/rekordbox.ts queues it for the
+ *  rekordbox collection. Never throws into the move. */
+let RB_HOOK: ((p: string, from?: string) => void) | null = null;
+export function setRbHook(fn: ((p: string, from?: string) => void) | null): void { RB_HOOK = fn; }
+/** Undo of such a move: the collection path, and where the file went back to (null: out of a zip) */
+let RB_BACK_HOOK: ((at: string, to: string | null) => void) | null = null;
+export function setRbBackHook(fn: ((at: string, to: string | null) => void) | null): void { RB_BACK_HOOK = fn; }
 
 type MoveResult = { key: string; path: string; track_id: number | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } };
 /** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves) */
@@ -7127,7 +7151,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
   }
   saveState();
-  if (RB_HOOK) try { RB_HOOK(at); } catch { /* never the move's problem */ }
+  if (RB_HOOK) try { RB_HOOK(at, zip ? undefined : src); } catch { /* never the move's problem */ }
   return { key, path: at, track_id: tid ? Number(tid) : null, ref, ...(aiff ? { aiff } : {}) };
 }
 

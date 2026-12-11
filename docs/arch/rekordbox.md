@@ -8,9 +8,18 @@ unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchem
 running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5;
 `restoreBackup`). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
-fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath. Queue: `queueAdd`/`queueRename`
-(wired in `init()` via `core.setRbHook` / `setRbRenameHook`), persisted in `settings.rekordbox.pending`/
-`renames`; `scheduleSweep` → `sweep(manual)` (errors `rb_off`, `rb_running`). `op(data)` (POST
+fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
+UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
+row that says it already is left). All three find a row through `rowPath` (as is, NFC, NFD, Windows forward
+slashes). `applyKey` (the four key pragmas) is exported for `openDb` and the tests;
+`DJHQ_TEST_RB_RUNNING` (yes|no|unknown, unpackaged only) stands in for the process check.
+
+Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in; `from` = where it was in
+Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
+`core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
+(`setRbBackHook`: a move undone). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
+`scheduleSweep` → `sweep(manual)` (renames, adds, then `refreshRows` of changed and renamed paths; what
+failed stays queued; errors `rb_off`, `rb_running`). `core.setRbView` puts the view's `rb`. `op(data)` (POST
 /api/rekordbox): status|set|flush|add|restore|sync_set|sync; `add` = `addOne(path)` (codes `rb_add_gone`,
 `rb_add_format`). Cues: `writeCues` / `undoCues`; phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
 phrases.ts). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads

@@ -370,8 +370,8 @@ export function applyRemoteMoves(entries: unknown[], o: { resolve?: (key: string
     if (waiting.has(p.id)) SAVED.pending.push(byId.get(p.id)!);
     else { SAVED.applied.push(p.id); applied++; }
   }
-  // rekordbox here knows the file by its old path: renamed there too (a converted file is another file)
-  for (const p of r.applied) if (p.kind !== "convert") core.rbFollow(p.from, p.to);
+  // rekordbox here knows the file by its old path: renamed there too
+  for (const p of r.applied) core.rbFollow(p.from, p.to);
   if (r.changed) { core.collDirty(); core.saveState(); }
   save();
   return { applied, deferred: SAVED.pending.length, skipped };
