@@ -273,7 +273,7 @@ const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues
 const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0, (c.comment || '').trim()]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
 /* ---------- actions ---------- */
-/** the loop new cues and beat jumps go by. A cue's loop (beats -1: the auto loop armed when the file loaded, or one
+/** the loop new cues, beat jumps and the loop length go by. A cue's loop (beats -1: the auto loop armed when the file loaded, or one
  *  chosen from a cue) counts only while the play head is in it */
 function kcLoopHere() {
   const L = KP.loop; if (!L) return null;
@@ -374,13 +374,14 @@ function kcLoopSize(d) {
   if (KC.link) kcSetJump(n);
   kcSetLoop(n);
 }
-/** the loop's length in beats; a loop that plays now takes it at once */
+/** the loop's length in beats; the loop in play (kcLoopHere) takes it at once, a cue's loop that only waits keeps its own */
 function kcSetLoop(n) {
   KC.loopBeats = n;
-  if (KP.loop && kcGrid()) {
-    const from = KP.loop.from * 1000; KP.loop.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; KP.loop.beats = KC.loopBeats;
+  const L = kcLoopHere();
+  if (L && kcGrid()) {
+    const from = L.from * 1000; L.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; L.beats = KC.loopBeats;
     // a shorter loop now behind the play head: the play head goes to the same place in the new loop
-    const a = kpAudio(), L = KP.loop;
+    const a = kpAudio();
     if (a && a.currentTime >= L.from + L.len) { a.currentTime = L.from + ((a.currentTime - L.from) % L.len); L.lastCt = a.currentTime; }
   }
   kcRender(); kpDraw();

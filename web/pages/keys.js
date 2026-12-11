@@ -823,10 +823,12 @@ function kpLoop() {
     const a = kpAudio();
     if (a && KP.loop) {
       const L = KP.loop, end = L.from + L.len, ct = a.currentTime;
-      // a jump (the play head moved far between two frames) that lands outside the loop ends it;
+      // a jump (the play head moved far between two frames) that lands outside the loop ends it, except a cue's loop
+      // (beats -1) still waiting ahead when the jump stays before it;
       // played into the end (or a shorter loop now behind the play head): back inside the loop
       const jumped = L.lastCt != null && Math.abs(ct - L.lastCt) > .3;
-      if (jumped && (ct < L.from - .05 || ct >= end + .05)) { KP.loop = null; kpDeck(); if (typeof kcRender === 'function') kcRender(); }
+      const ahead = L.beats === -1 && L.lastCt < L.from - .05 && ct < L.from - .05;
+      if (jumped && !ahead && (ct < L.from - .05 || ct >= end + .05)) { KP.loop = null; kpDeck(); if (typeof kcRender === 'function') kcRender(); }
       else if (ct >= end) {
         a.currentTime = ct < end + .25 ? L.from : L.from + ((ct - L.from) % L.len);
         if (typeof KC !== 'undefined') KC.next = 0;   // the metronome clicks the loop's first beat again

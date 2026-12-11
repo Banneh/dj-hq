@@ -1473,6 +1473,52 @@ test("Listen on a file the player does not hold loads it and plays from the sugg
   assert.deepStrictEqual(now(), [0, null]);
 });
 
+const WAITING = { from: 200, len: 7.5, beats: -1 };
+/** the track's auto loop as it waits (16 beats at 200 s), or another loop in its place */
+const armLoop = (pg, beats = -1) => pg.run(`KP.loop = { from: 200, len: 7.5, beats: ${beats} }; 0`);
+const loopNow = (pg) => { const L = clone(pg.run("KP.loop")); if (L) delete L.lastCt; return L; };
+
+test("a waiting auto loop keeps its place and length when the loop or jump length changes", () => {
+  const { pg, audio } = deckSetup();
+  audio.currentTime = 10;
+  armLoop(pg);
+  pg.run("kcLoopSize(1); kcHot(0); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(pg.run("KC.loopBeats"), 8);
+  assert.deepStrictEqual(clone(pg.run("KC.cues.map(c => [c.ms, c.out])")), [[9844, null]], "a point at the play head");
+  // "loop = jump" on: the jump's length goes to the loop length the same way
+  pg.run("kcLinkSet(true); kcJumpSize(1); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
+  // in the loop it takes the new length at once
+  audio.currentTime = 201;
+  pg.run("kcLoopSize(-1); 0");
+  const beats = pg.run("KC.loopBeats");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: beats * 60 / 128, beats });
+});
+
+test("a jump that stays before a waiting auto loop leaves it waiting; one out of a loop still ends it", () => {
+  const { pg, audio, frame } = deckSetup();
+  /** a loop armed with the play head at `from`, then moved by `go`; the loop after the next frame */
+  const after = (from, go, beats = -1) => {
+    audio.currentTime = from;
+    armLoop(pg, beats);
+    frame();
+    go();
+    frame();
+    return loopNow(pg);
+  };
+  const to = (s) => () => { audio.currentTime = s; };
+  pg.run("kpLoop(); 0");
+  assert.deepStrictEqual(after(10, () => pg.run("kcJump(1); 0")), WAITING, "a beat jump forward");
+  assert.ok(audio.currentTime > 11, "the jump itself happened");
+  assert.deepStrictEqual(after(10, () => pg.run("kcJump(-1); 0")), WAITING, "a beat jump back");
+  assert.strictEqual(after(10, to(300)), null, "past its end");
+  assert.strictEqual(after(201, to(10)), null, "out of the loop it was in");
+  assert.strictEqual(after(300, to(10)), null, "from past its end");
+  assert.strictEqual(after(10, to(12), 16), null, "a loop of the Loop button");
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

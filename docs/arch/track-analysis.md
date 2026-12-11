@@ -34,7 +34,7 @@ session; row-level: a cue already there (kind, in, out, comment) keeps its row a
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
 (0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
 Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H; a memory loop's `active` (one per track, the "auto" switch on its chip)
-= ActiveLoop 1, changed in place, armed as KP.loop when the track loads. A cue's loop in KP.loop (`beats: -1`: that one, or one chosen from a cue) counts for new pads, + Memory cue and beat jumps only while the play head is in it (`kcLoopHere`). Cues show in two banks: Hot cue A–H and Memory cue 1–10
+= ActiveLoop 1, changed in place, armed as KP.loop when the track loads. A cue's loop in KP.loop (`beats: -1`: that one, or one chosen from a cue) counts for new pads, + Memory cue, beat jumps and the loop length only while the play head is in it (`kcLoopHere`; `kcSetLoop` always sets `KC.loopBeats` but leaves a waiting loop as it is). A jump of the play head that lands outside the loop ends it (`kpLoop`), except a `beats: -1` loop still ahead when the jump stays before it; a click on the waveform outside any loop ends it (`kcLeaveLoop`). Cues show in two banks: Hot cue A–H and Memory cue 1–10
 (KC_MEM_MAX = 10 added from DJ HQ; more read from rekordbox are still shown and kept). Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
 every column, inserted removed, colours back; refused if any row changed since),
 `/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
