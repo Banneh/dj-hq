@@ -1421,6 +1421,8 @@ test("machine document: paths per computer, a cloud folder's place, unmapped roo
     [R3]: { path: "/Users/a/Sets", cloud: { provider: "gdrive", rel: "Sets" } },
   });
   S.validateDoc(D.machineDoc(U.newMachineUuid()), md);
+  // a capability only an older DJ HQ wrote still validates
+  S.validateDoc(D.machineDoc(U.newMachineUuid()), { ...md, capabilities: { rekordbox: true, do_all: true } });
   // its own downloads folder (when chosen), with its place in a cloud drive: what a joining computer may offer to take
   const mi = S.encodeMachine(A.st, { name: "Jan's Mac", platform: "darwin", app_version: "3.8.0", now: new Date(0), cloud, inbox_dir: "/Users/a/Downloads/DJ" });
   assert.deepStrictEqual([mi.inbox_dir, mi.inbox_cloud], ["/Users/a/Downloads/DJ", { provider: "gdrive", rel: "Downloads/DJ" }]);
@@ -2628,6 +2630,56 @@ test("a save that changes nothing leaves sync quiet (every scan ends with one; o
     const st = await E.sync.status();
     assert.deepStrictEqual([st.state, st.pending], ["syncing", true], "a save that wrote something is pending");
   } finally { E.restore(); }
+});
+
+// ---------------- data an older DJ HQ left behind ----------------
+
+test("data of a DJ HQ that had Do everything loads, unused", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  const data = tmpDir("older-data"), music = tmpDir("older-music"), inbox = tmpDir("older-inbox");
+  const old = { on: true, pn_app: "/Applications/PN.app", mik_app: "/Applications/MIK.app", mik_db: "/tmp/Collection.mikdb", rb_xml: "/tmp/rekordbox.xml",
+                steps: { pn: true, mik: false, xml: true }, close_apps: false, press_start: true, include_pending: true,
+                pn_mode: "replace", pn_mode_at: 1, pn_replace_confirmed: true };
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  core.STATE.libraries = [{ id: "lib1", dir: "", url: "https://soundcloud.com/dj-x/sets/old",
+    playlist: { title: "Old", url: "https://soundcloud.com/dj-x/sets/old",
+                tracks: [{ id: 42, title: "T", user: "u", pub_artist: null, dur: 100, url: "https://soundcloud.com/dj-x/t", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.ensureUids(core.STATE);
+  core.STATE.settings = { auto_move: true, do_all: clone(old) };
+  core.saveState();
+  core.shutdown();
+  const job = path.join(data, "pipeline.json");
+  const jobText = JSON.stringify({ id: "j1", version: 1, created: 1, updated: 2, lib: "lib1", status: "running", steps: [], items: [] }, null, 1);
+  fs.writeFileSync(job, jobText);
+
+  // it loads; nothing of the old settings shows, and the job file is left as it is
+  core.init(data, false);
+  const got = core.getSettings();
+  assert.strictEqual(got.auto_move, true);
+  assert.deepStrictEqual(Object.keys(got).filter((k) => k.startsWith("do_all")), []);
+  assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
+
+  // an old page's patch: its other fields apply, do_all stays as it was stored
+  await core.setSettings({ do_all: { on: false }, refresh_min: 30 });
+  assert.strictEqual(core.getSettings().refresh_min, 30);
+  core.shutdown();
+  core.init(data, false);
+  assert.deepStrictEqual(core.STATE.settings.do_all, old);
+
+  // never written out again
+  const doc = config.buildExport({});
+  assert.ok(!("do_all" in doc.machine), JSON.stringify(doc.machine));
+
+  // a configuration file of an older DJ HQ: the folder is taken, the rest ignored
+  const plan = config.plan(JSON.stringify({ ...doc, machine: { inbox_dir: inbox, do_all: old } }));
+  assert.deepStrictEqual(plan.machine, { inbox_dir: inbox, same_platform: true });
+  await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true, machine: true });
+  assert.strictEqual(core.STATE.inbox_dir, path.resolve(inbox));
+  assert.ok(!("do_all" in core.STATE.settings), JSON.stringify(core.STATE.settings));
+  assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
 });
 
 (async () => {
