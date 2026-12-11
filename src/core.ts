@@ -5124,7 +5124,8 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
 }
 /** Undo of Restore originals (a file's history): the converted file comes back to its place, what the
  *  restore wrote over comes back too, and what DJ HQ remembers follows. Nothing is deleted that no
- *  backup holds. */
+ *  backup holds: a file that is no longer the original the restore put there (edited since) is
+ *  copied to replaced/ first. */
 function undoRestore(u: any): void {
   const lib = STATE.libraries.find((l) => l.id === u.lib) || requireLib();
   const dst = String(u.file), name = path.basename(dst), aiff = u.set ? String(u.aiff) : "";
@@ -5132,13 +5133,20 @@ function undoRestore(u: any): void {
   if ([u.was, u.set].some((p) => p && !fs.existsSync(p))) throw appError("undo_no_backup", `${name}: there is no backup of it`, { name });
   if (aiff && fs.existsSync(aiff)) throw appError("name_taken", `${path.basename(aiff)}: a file with this name is already in the collection`, { name: path.basename(aiff) });
   if (aiff) copyPreservingTimes(u.set, aiff);
+  let edited = "";
   try {
-    if (u.was) copyPreservingTimes(u.was, dst);
-    else if (u.made) {
+    if (u.was) {
+      if (!fs.existsSync(u.orig) || !sameBytes(u.orig, dst)) { const to = replacedName(lib, name); copyPreservingTimes(dst, to); edited = to; }
+      copyPreservingTimes(u.was, dst);
+    } else if (u.made) {
       // the restore made this file: it goes again (into replaced/ when it is not the kept original any more)
       if (fs.existsSync(u.orig) && sameBytes(u.orig, dst)) fs.unlinkSync(dst); else backupMove(dst, replacedName(lib, name));
     }
   } catch (e) {
+    if (edited) try {
+      if (!fs.existsSync(dst) || !sameBytes(edited, dst)) copyPreservingTimes(edited, dst);
+      fs.unlinkSync(edited);
+    } catch { /* the copy in replaced/ stays */ }
     if (aiff) try { fs.unlinkSync(aiff); } catch { /* the backup holds it */ }
     throw e;
   }
@@ -5201,6 +5209,22 @@ export async function restoreAll(ids?: unknown): Promise<any> {
   return view;
 }
 
+/** The backups in `dirs` are gone, and replacedName gives their names to other files: no history line
+ *  may lead there any more. An Undo that needs one of them goes; the Undo of a move stays, without
+ *  the file that move had replaced. */
+function forgetBackups(dirs: string[]): void {
+  const folders = dirs.map((d) => path.resolve(d) + path.sep);
+  const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f));
+  for (const list of Object.values(STATE.history || {})) {
+    for (const e of list) {
+      const u = e.undo;
+      if (!u || e.undone) continue;
+      if (u.type === "restore" ? gone(u.was) || gone(u.set) || gone(u.orig)
+        : (u.type === "deleted" || u.type === "sync") && gone(u.at)) delete e.undo;
+      else if (u.type === "move" && Array.isArray(u.kept) && gone(u.kept[1])) delete u.kept;
+    }
+  }
+}
 /** Delete every backup of the active library (originals/<lib>/, including replaced/, and the
  *  folders of the libraries joined into it). */
 export async function cleanBackups(): Promise<any> {
@@ -5216,6 +5240,7 @@ export async function cleanBackups(): Promise<any> {
   for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
   const folders = backupDirs(lib).map((d) => backupId(d) + "/");
   dropConversions((id) => folders.some((f) => id.startsWith(f)));
+  forgetBackups(backupDirs(lib));
   delete lib.aiff_from;   // nothing left to undo
   saveState();
   const view = await buildView();

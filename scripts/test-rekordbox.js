@@ -383,6 +383,107 @@ test("what Restore originals set aside comes back from the file's history", asyn
   for (const lang of ["en", "pl"]) assert.ok(dict(lang, "common").history.kind.restore.includes("{file}"), lang);
 });
 
+test("a file edited after Restore originals is kept when the restore is undone", async () => {
+  const w = await world("unrestore-edited");
+  const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.wav");
+  wav24(a); flac(b); wav24(c, 330);
+  w.pin(1, a); w.pin(2, b); w.pin(3, c);
+  await w.convert();
+  const convA = fs.readFileSync(a), convB = fs.readFileSync(w.file("b.aif")), convC = fs.readFileSync(c);
+  await core.restoreAll(filesOf(await core.backupsView()).map((x) => x.id));
+
+  // an Undo that fails leaves the edit in its place, and no copy of it
+  const editA = wav24(a, 880), held = fs.readdirSync(path.dirname(w.replaced("a.wav"))).sort();
+  const line = core.historyOf({ file: a }).entries.find((e) => e.can_undo), copyFileSync = fs.copyFileSync;
+  fs.copyFileSync = (src, dst) => { if (src === w.replaced("a.wav")) throw new Error("no space"); return copyFileSync(src, dst); };
+  let v;
+  try { v = await core.historyUndo({ refs: [{ key: line.key, at: line.at }] }); } finally { fs.copyFileSync = copyFileSync; }
+  assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [0, ["no space"]]);
+  same(a, editA);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(w.replaced("a.wav"))).sort(), held);
+
+  await w.undo(a);
+  same(a, convA, "the file from before the restore is back");
+  same(w.replaced("a (2).wav"), editA, "and the edit is kept");
+  // the restore made this file: the edit goes the same way
+  const editB = flac(b, 880);
+  await w.undo(b);
+  same(w.file("b.aif"), convB);
+  same(w.replaced("b.flac"), editB);
+  // the kept original is gone: nothing says the file there is still in the backups
+  const origC = fs.readFileSync(c);
+  fs.unlinkSync(w.backup("c.wav"));
+  await w.undo(c);
+  same(c, convC);
+  same(w.replaced("c (2).wav"), origC);
+});
+
+test("after Clean up backups no older Undo takes another file's backup of the same name", async () => {
+  const w = await world("clean");
+  core.STATE.libraries.push(library("lib10", [11]));   // its folder's name starts like the cleaned one's
+  const a = w.file(path.join("s1", "x.wav")), b = w.file(path.join("s2", "x.wav")), c = w.file("c.wav");
+  const origA = wav24(a), undoLine = (p, kind) => core.historyOf({ file: p }).entries.find((e) => e.kind === kind);
+  const undo = async (e) => (await core.historyUndo({ refs: [{ key: e.key, at: e.at }] })).undo_report;
+  wav24(c, 330);
+  const convert = async (id, p) => { core.STATE.assigned = { [id]: p }; await w.convert("run-" + path.basename(p) + id); };
+  const restore = async (id) => core.restoreAll(filesOf(await core.backupsView(), id).map((x) => x.id));
+  core.STATE.active = "lib10";
+  await convert(11, c);
+  const convC = fs.readFileSync(c);
+  await restore("lib10");
+  core.STATE.active = "lib1";
+
+  // a restored file
+  await convert(1, a);
+  await restore("lib1");
+  same(a, origA);
+  await core.cleanBackups();
+  wav24(b, 550);
+  await convert(2, b);
+  const convB = fs.readFileSync(b);
+  await restore("lib1");
+  same(w.replaced("x.wav"), convB, "the name is another file's now");
+  const old = undoLine(a, "restore");
+  assert.deepStrictEqual([old.undoable, old.can_undo], [false, false]);
+  let r = await undo(old);
+  assert.deepStrictEqual([r.done, r.errors.length], [0, 1]);
+  same(a, origA);
+  r = await undo(undoLine(b, "restore"));
+  assert.deepStrictEqual([r.done, r.errors], [1, []]);
+  same(b, convB);
+  // another playlist's backups are there, and so is their Undo
+  r = await undo(undoLine(c, "restore"));
+  assert.deepStrictEqual([r.done, r.errors], [1, []]);
+  same(c, convC);
+
+  // a deleted file, and one a sync conflict put aside there
+  const d = w.file(path.join("s1", "y.wav")), e = w.file(path.join("s2", "y.wav"));
+  tone(d); const bytesE = tone(e, undefined, 330);
+  await core.deleteFiles({ files: [d] });
+  core.historyLog("f:" + w.file("z.wav"), "conflict_keep_copy", { file: "z.wav" }, { type: "sync", action: "keep_copy", at: w.replaced("y.wav") });
+  await core.cleanBackups();
+  await core.deleteFiles({ files: [e] });
+  assert.strictEqual(undoLine(w.file("z.wav"), "conflict_keep_copy").undoable, false);
+  r = await undo(undoLine(d, "delete"));
+  assert.deepStrictEqual([r.done, r.errors.length, fs.existsSync(d)], [0, 1, false]);
+  r = await undo(undoLine(e, "delete"));
+  assert.deepStrictEqual([r.done, r.errors], [1, []]);
+  same(e, bytesE);
+
+  // a file that a download replaced: the move itself can still be undone
+  const f = w.file(path.join("s1", "v.wav")), g = w.file(path.join("s2", "v.wav"));
+  tone(f); const bytesG = tone(g, undefined, 330), download = path.join(w.inbox, "d.wav"), bytesD = tone(download, undefined, 660);
+  core.STATE.assigned = { 1: f };
+  const move = await core.inboxMoveOne({ file: "d.wav", id: 1 });
+  assert.ok(!fs.existsSync(f) && fs.existsSync(w.replaced("v.wav")));
+  await core.cleanBackups();
+  await core.deleteFiles({ files: [g] });
+  r = await undo(move.ref);
+  assert.deepStrictEqual([r.done, r.errors, fs.existsSync(f)], [1, [], false]);
+  same(download, bytesD);
+  same(w.replaced("v.wav"), bytesG, "the other file's backup is still its own");
+});
+
 // ======================= the page =======================
 
 const WEB = path.join(__dirname, "..", "web");

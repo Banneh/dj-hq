@@ -154,7 +154,10 @@ by the file's place.
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
 made into paths; `restoreEntry` copies a different file in the way to `replaced/` first; each restore that
-changed something gets a `restore` line in the file's history, undone by `undoRestore`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+changed something gets a `restore` line in the file's history, undone by `undoRestore`, which first copies a
+file edited since to `replaced/`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/; `forgetBackups`
+then takes the Undo off history lines that need a file there, because `replacedName` gives the names out
+again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
