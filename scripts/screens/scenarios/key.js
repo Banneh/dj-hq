@@ -73,6 +73,16 @@ const hasMs = (cues, ms) => (cues || []).some((c) => c.ms === ms);
 /** the two cues the states set: one in the first file, one in the second (or a second one in the same file) */
 const MS_A = 61111, MS_B = 62222;
 
+/** Suggest cues pressed on the open file, its card brought on screen */
+async function suggest(win) {
+  await win.js(click("#kc-suggest"));
+  await L.until(win, "SUG.cur && !SUG.cur.busy && !!document.querySelector('.ksug')");
+  await win.js(`document.querySelector('.ksug').scrollIntoView({ block: 'center' }); return true;`);
+}
+const SUGGESTED = { "POST /api/track/suggest": (req) => ({ json: D.suggestions(req.body && req.body.path) }) };
+/** what KEY-10c reads in the page, kept per window */
+const SUGGEST_SEEN = new WeakMap();
+
 const onKey = L.holds("PAGE === 'keys' && KSEL && !KP.el.hidden");
 /** the transport, the list's filter and its first row are all on the first screen at once (both layouts) */
 const LIST_AT_HAND = L.holds(`(() => { const b = document.getElementById('page-body').getBoundingClientRect();
@@ -493,6 +503,51 @@ module.exports = {
         routes: L.routes(),
         async enter(win) { syncRoute(win, sync); await L.open(win, { file: "same" }); await L.until(win, "K_RBW.s && K_RBW.s.sync && !!document.querySelector('#ka-sync .ka-sync')"); await L.freeze(win); },
         assert: both(onPage("keys"), onKey, L.hasKey("#ka-sync .ka-sync a", link)) })),
+
+    // ---- suggested cues (KEY-10) ----
+    { ...base, id: "KEY-10a", kind: "page", layers: FILES, covers: ["page:keys"],
+      // three places suggested, each with where it would go; nothing is set yet
+      routes: L.routes({ extra: SUGGESTED }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.holds("document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 4"), L.hasKey(".ksug", "keys.sug.title")) },
+    { ...base, id: "KEY-10b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // no grid in the file: the card says so
+      routes: L.routes({ extra: { "POST /api/track/suggest": () => ({ status: 500, json: { error: "suggest_no_grid" } }) } }),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.hasKey(".ksug .ksug-state", "err.suggest_no_grid"), L.holds("!document.querySelector('.ksug-row')")) },
+    { ...base, id: "KEY-10c", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // Add all: pads E to G and one memory loop more, the track's own auto loop stays the only one. Then a cue's loop
+      // waits ahead of the play head: a pad and + Memory cue still set a point there, a beat jump leaves the loop alone
+      routes: L.routes({ extra: { ...L.WRITES, ...SUGGESTED } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await suggest(win);
+        const seen = {};
+        SUGGEST_SEEN.set(win, seen);
+        const read = `return { pads: KC.cues.filter(c => c.kind === 'hot').map(c => c.slot).sort(), loops: KC.cues.filter(c => c.kind === 'memory' && c.out).length,
+          auto: KC.cues.filter(c => c.active).map(c => c.ms) };`;
+        seen.before = await win.js(read);
+        await win.js(click('.ksug [data-sa="all"]'));
+        seen.after = await win.js(read);
+        await win.tick(500);   // the draft goes 400 ms after the edit
+        // three beats on, past the memory cue that stands at the play head
+        await win.js(`plSeekTo(PLAYER.audio.currentTime + ${3 * D.BEAT_MS / 1000}); return true;`);
+        await win.waitFor("!PLAYER.audio.seeking", 10000).catch(() => {});
+        seen.waiting = await win.js(`const from = PLAYER.audio.currentTime + 30; KP.loop = { from, len: ${16 * D.BEAT_MS / 1000}, beats: -1 };
+          const here = Math.round(kcQ(kcNow())); kcHot(7); kcMemory();
+          const pad = KC.cues.find(c => c.kind === 'hot' && c.slot === 7), mem = KC.cues.find(c => c.kind === 'memory' && c.ms === here);
+          kcJump(1);
+          return { here, pad: pad && [pad.ms, pad.out], mem: mem && [mem.ms, mem.out], moved: KP.loop.from - from };`);
+        await win.tick(500);
+        await win.js(`document.querySelector('.ksug').scrollIntoView({ block: 'center' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.hasKey(".ksug .ksug-state", "keys.sug.have"), async (win) => {
+        const { before, after, waiting: w } = SUGGEST_SEEN.get(win);
+        if (after.pads.join() !== "0,1,2,3,4,5,6" || after.loops !== before.loops + 1) return `Add all: pads ${after.pads.join()}, ${after.loops} memory loops (before ${before.loops})`;
+        if (after.auto.length !== 1 || after.auto[0] !== before.auto[0]) return `auto loops at ${after.auto.join()}, not the track's own at ${before.auto.join()}`;
+        return (!!w.pad && w.pad[0] === w.here && w.pad[1] == null && !!w.mem && w.mem[1] == null && w.moved === 0)
+          || `with a loop waiting ahead, at ${w.here}: pad ${JSON.stringify(w.pad)}, memory cue ${JSON.stringify(w.mem)}, the loop moved by ${w.moved} s`;
+      }) },
   ].map(deckVolatile),
   missing: [],
 };

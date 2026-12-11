@@ -276,3 +276,22 @@ I18N.add('en', 'keys', { phr: {
   splitHere: 'Split here (bar {bar})', splitOut: 'The split point has to be inside the selected phrase', splitDone: 'Phrase split in two',
   dragHint: 'On the waveform: drag a phrase’s start (it snaps to bars, Shift: to beats), right-click a phrase for its kind, split and merge.',
 } });
+
+/* suggested cues (pages/cuesuggest.js) */
+I18N.add('en', 'keys', { sug: {
+  btn: 'Suggest cues',
+  btnTip: 'DJ HQ proposes three cues: a 4-bar loop before the end of the intro, the place where everything comes in, and a 32-bar loop near the end. Nothing is set until you add it.',
+  title: 'Suggested cues', hint: 'Listen, move, then add the ones you want.',
+  busy: 'Looking for good places…', none: 'No good places found in this track.', have: 'All the suggested cues are set.',
+  range: '{from} to {to}',
+  name: { intro: '4-bar loop, end of intro', in: 'Everything comes in', out: '32-bar loop, end of track' },
+  note: { intro: 'Intro loop', in: 'All in', out: 'Outro loop' },
+  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto' },
+  full: 'All hot cue pads are taken',
+  listen: 'Listen', earlier: '4 bars earlier', later: '4 bars later',
+  add: 'Add', all: 'Add all', skip: 'Skip this one', close: 'Close',
+} });
+I18N.add('en', 'err', {
+  suggest_no_grid: 'no beat grid was found in this track; set one by hand first',
+  suggest_too_long: 'cues are only suggested for tracks up to 20 minutes',
+});

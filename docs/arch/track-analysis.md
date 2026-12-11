@@ -2,7 +2,7 @@
 
 Verified at 2b572b2, 2026-12-06.
 
-web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js; phrase part web/pages/phrases.js.
+web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js.
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
@@ -58,3 +58,9 @@ grid in use (grid priority as above) and rekordbox's phrases (as ms along rekord
 phrase start where nearly everything plays; `out`: the latest phrase start a 32-bar loop fits after, its last 8 bars not
 quiet. Without phrases, phrase starts are every 8 bars from where the sound changes most. Refused with `suggest_no_grid`,
 or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
+The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
+`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (both
+waveforms, in `kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card). `ksugPlan` says what each row
+would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
+the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
+cues are ordinary draft cues.

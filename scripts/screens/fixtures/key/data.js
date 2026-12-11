@@ -138,8 +138,17 @@ function track(p, o = {}) {
   return { path: p, cues: o.draft ? o.draft(rb.cues || []) : null, grid: o.hand || null, rb };
 }
 
+/** the answer of POST /api/track/suggest: a loop of 4 bars, a point and a loop of 32 bars (shorter in a short file),
+ *  on whole beats inside the track and clear of the cues rekordbox has */
+function suggestions(p) {
+  const total = Math.max(8, Math.floor((lengthOf(p) * 1000 - OFFSET_MS) / BEAT_MS));
+  const at = (b) => Math.round(OFFSET_MS + Math.min(total, b) * BEAT_MS);
+  const [a, b, c] = [0.16, 0.26, 0.74].map((f) => Math.round(f * total));
+  return { suggestions: [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null }, { id: "out", ms: at(c), out: at(c + 128) }] };
+}
+
 /** the answer of POST /api/rekordbox (op status) of a computer that has rekordbox: a copy of its database every 15 minutes */
 const rbStatus = (sync) => ({ on: false, driver: true, db_found: true, running: false, pending: 0, renames: 0, backup: null, last: null,
   sync: { min: 0, at: null, n: 0, error: null, copy: false, ...sync } });
 
-module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, rbStatus };
+module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rbStatus };

@@ -389,6 +389,7 @@ function kcSetLoop(n) {
 /* the grid by hand (files rekordbox has no grid of) */
 async function kcSetGrid(g) {
   const p = KC.path; if (!p || !kcReady()) return false;
+  if (typeof ksugDrop === 'function') ksugDrop();   // suggested places came from the grid there was
   KC.hand = g; kcRender(); kpDraw();
   try { await api('/api/track/grid', { path: p, grid: g }); } catch (e) { toast(errText(e), true); return false; }
   return true;
@@ -706,9 +707,10 @@ function kcRender() {
       `<button role="tab" data-part="${v}" class="${part === v ? 'on' : ''}" aria-selected="${part === v}">${esc(t('keys.parts.' + v))}</button>`).join('')}</div>
     ${otherHtml}
     <section class="card kc-card kc-p-cue">
-      <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span></div>
+      <div class="kc-h"><b>${esc(t('keys.cue.bankHot'))}</b><span class="faint tnum">${hotN} / 8</span><span class="faint kc-hint">${esc(t('keys.cue.hotHint'))}</span>${typeof ksugBtn === 'function' ? ksugBtn() : ''}</div>
       <div class="kc-pads">${pads}</div>
     </section>
+    ${typeof ksugCard === 'function' ? ksugCard() : ''}
     <section class="card kc-card kc-p-cue">
       <div class="kc-h"><b>${esc(t('keys.cue.bankMem'))}</b><span class="faint tnum">${memIdx.length} / ${KC_MEM_MAX}</span><span class="spacer"></span>
         <button class="btn btn-sm" data-mnew="1" title="${esc(t(memFull ? 'keys.cue.memFull' : 'keys.cue.memTip', { n: KC_MEM_MAX }))}"${memFull ? ' disabled' : ''}>${icon('plus')}${esc(t('keys.cue.mem'))} ${kbKbd('cue.memory')}</button></div>
@@ -767,6 +769,7 @@ function kcRender() {
   q('[data-mnew]').onclick = e => { e.currentTarget.blur(); kcMemory(); };
   box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => kcPartSet(b.dataset.part); });
   if (typeof kphBind === 'function') kphBind(box);
+  if (typeof ksugBind === 'function') ksugBind(box);
   box.querySelectorAll('[data-other]').forEach(b => { b.onclick = () => kcFromOther(+b.dataset.other); });
   const mm = q('.kc-mlist'); if (mm) {
     mm.onclick = e => {
@@ -962,6 +965,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     else { const t = (size < 14 ? 4 : 6) * dpr; ctx.beginPath(); ctx.moveTo(px - t, 0); ctx.lineTo(px + t + lw, 0); ctx.lineTo(px + lw / 2, t * 1.3); ctx.fill(); }
   };
   if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue' && !kpKeyCues()) return;
+  if (typeof ksugDraw === 'function') ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
   for (const c of KC.cues) {
     const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
     if (c.out) {
