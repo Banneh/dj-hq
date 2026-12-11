@@ -613,7 +613,7 @@ async function openRename(keys, opts = {}) {
   };
   const rbHtml = () => `<p class="hint" style="margin:10px 0 0">${icon(plan.rb_on ? 'checkCircle' : 'alert')} ${esc(t(plan.rb_on ? 'common.rename.rbOn' : 'common.rename.rbOff'))}</p>`;
   const patterns = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');
-  dialog({
+  return dialog({
     title: th('common.rename.title'),
     sub: keys && keys.length === 1 ? esc(t('common.rename.subOne')) : th('common.rename.sub'),
     body: `<div class="select-wrap" style="width:100%"><select id="rn-pat" aria-label="${esc(t('common.rename.patternLabel'))}">${patterns()}</select></div>
@@ -1493,6 +1493,8 @@ function applyLang(redraw) {
 /* ---------- navigation: in the order a track travels (Dig, Get, Crate, Ready) ---------- */
 /* A filled (accent) count waits for you: New, Missing, Downloads, Prepare. A plain count is a
    total: All tracks, Have, Collection. In the narrow rail only the waiting ones keep a dot. */
+/** the files Prepare lists (pages/prepare.js), for its count in the sidebar */
+const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
   { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '' },
   { sec: 'app.nav.secDig', n: 1, when: () => !!APP.sc },
@@ -1507,7 +1509,7 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { id: 'collection', label: 'app.nav.collection', icon: 'folder', count: () => DATA.local_count || 0 },
   { id: 'keys', label: 'app.nav.keys', icon: 'key', count: () => '' },
   { sec: 'app.nav.secReady', n: 4 },
-  { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => (DATA.untagged || 0) + (DATA.incompatible || 0), kind: () => (DATA.untagged || 0) + (DATA.incompatible || 0) ? 'accent' : '', hideZero: true },
+  { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => prepareCount(), kind: () => prepareCount() ? 'accent' : '', hideZero: true },
 ];
 function go(page) {
   if (!PAGES[page]) return;

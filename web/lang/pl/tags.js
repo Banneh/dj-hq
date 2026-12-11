@@ -30,7 +30,7 @@ I18N.add('pl', 'tags', {
   needsTags: 'Wymaga tagów',
   // etykiety problemów: po jednym słowie, zdanie trafia do dymka i na listę pod +N
   issue: {
-    convert: 'Do konwersji', tags: 'Brak tagów', name: 'Sprawdź nazwę', lossless: 'Bezstratny', match: 'Sprawdź plik',
+    convert: 'Do konwersji', tags: 'Brak tagów', name: 'Sprawdź nazwę', lossless: 'Bezstratny', match: 'Sprawdź plik', file: 'Nazwa pliku',
     wavHeader: 'NAGŁÓWEK WAV',
     notes: { one: '{n} uwaga do tego pliku', few: '{n} uwagi do tego pliku', many: '{n} uwag do tego pliku', other: '{n} uwagi do tego pliku' },
     fix: 'Napraw w: {page}',
@@ -38,6 +38,7 @@ I18N.add('pl', 'tags', {
   checkMatchWhyTip: '{why} Kliknij, żeby to sprawdzić.',
   checkMatchTip: 'Ten plik dopasowano automatycznie i może nie być właściwy. Kliknij, żeby porównać go z pozycją na playliście.',
   needsTagsTip: 'W pliku brakuje wykonawcy / tytułu albo różnią się od nazwy widocznej tutaj',
+  issueFileTip: 'Nazwa pliku różni się od wykonawcy i tytułu w DJ HQ. Poprawi ją przycisk Zmień nazwy plików.',
   convert: 'Do konwersji · {codec}',
   bits: { one: '{n} bit', few: '{n} bity', many: '{n} bitów' },
   unsupported: 'odtwarzacz nie czyta {codec}',
@@ -58,7 +59,6 @@ I18N.add('pl', 'tags', {
   editedTip: 'Wykonawca / tytuł zmienione ręcznie',
   checkName: 'Sprawdź nazwę',
   via: '· wgrywający: {user}',
-  notInPlaylist: 'Spoza playlisty',
   onSoundCloud: 'Na SoundCloud',
   status: {
     na: 'N/D',

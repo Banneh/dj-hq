@@ -32,7 +32,7 @@ I18N.add('en', 'tags', {
   needsTags: 'Needs tags',
   // problem labels: one word each, the sentence goes to the tooltip and the +N list
   issue: {
-    convert: 'Convert', tags: 'Needs tags', name: 'Check name', lossless: 'Lossless', match: 'Check file',
+    convert: 'Convert', tags: 'Needs tags', name: 'Check name', lossless: 'Lossless', match: 'Check file', file: 'File name',
     wavHeader: 'WAV HEADER',
     notes: { one: '{n} note on this file', other: '{n} notes on this file' },
     fix: 'Fix in {page}',
@@ -40,6 +40,7 @@ I18N.add('en', 'tags', {
   checkMatchWhyTip: '{why} Click to check it.',
   checkMatchTip: 'This file was matched automatically and may not be the right one. Click to compare it with the playlist entry.',
   needsTagsTip: 'The artist / title in the file are missing or differ from the name shown here',
+  issueFileTip: 'The file name differs from the artist and title in DJ HQ. Rename files changes it.',
   convert: 'Convert · {codec}',
   bits: { one: '{n}-bit', other: '{n}-bit' },
   unsupported: 'the player doesn’t read {codec}',
@@ -60,7 +61,6 @@ I18N.add('en', 'tags', {
   editedTip: 'Artist / title edited by hand',
   checkName: 'Check name',
   via: '· via {user}',
-  notInPlaylist: 'Not in the playlist',
   onSoundCloud: 'On SoundCloud',
   status: {
     na: 'N/A',

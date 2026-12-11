@@ -42,7 +42,7 @@ function openCheckNames(scope, start, opts = {}) {
     if (i < 0) { scope = 'all'; keys = ncList(scope, files); i = at(); }
     if (i < 0) return void toast(t('names.elsewhere'));
   }
-  modal((dlg, done) => {
+  return modal((dlg, done) => {
     NC = { scope, files, keys, i, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
     NC.onKey = e => {
       // a confirmation or a menu over this dialog has the keys: Enter on its Cancel is its Cancel, never Keep

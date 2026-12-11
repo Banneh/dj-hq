@@ -140,7 +140,7 @@ I18N.add('en', 'guide', {
 
   prepare: {
     title: 'Prepare for player',
-    lead: 'Get the matched files ready for rekordbox and the players at the club. The line under the title names your player; <b>Change</b> picks another, and the steps below depend on what it can play. The bar under it holds the actions with files to take, each with their number; the lit one is the next job, and <b>More actions</b> holds every action.',
+    lead: 'Follow the steps from top to bottom. Each shows how many files it has left, and the highlighted button is the next one. Write tags and Rename files also cover files in no playlist; Convert files covers only this playlist. The line under the title names your player, and <b>Change</b> picks another.',
     s1: {
       h: 'The steps',
       i1: { name: 'Target player', text: 'What each player reads, from Pioneer’s manuals. Every one plays MP3, AAC, WAV and AIFF. The XDJ-700, XDJ-1000 and CDJ-2000NXS take only 16-bit WAV and AIFF at up to 48 kHz and read no FLAC or ALAC; the others take 24 bits. The XDJ-XZ and XDJ-RX3 add FLAC, the XDJ-1000MK2 FLAC and ALAC, all at up to 48 kHz. The CDJ-2000NXS2, CDJ-3000 and OPUS-QUAD play all of them at up to 96 kHz, and the CDJ-3000X also takes 32-bit files. Not sure? Keep the strictest: what it accepts plays everywhere.' },

@@ -101,7 +101,7 @@ function incompatText(s) {
    at most a short fact in mono ("24-BIT", "FLAC"); the sentence lives in the tooltip and in the
    +N list. Two sizes: full (word and fact, the To do column and Prepare) and compact (icon and
    fact, file lines). A file line shows at most two labels, most important first, then +N. */
-const ISSUE_ICON = { convert: 'sliders', tags: 'tag', name: 'alert', lossless: 'arrowUp', match: 'link', cloud: 'cloud' };
+const ISSUE_ICON = { convert: 'sliders', tags: 'tag', name: 'alert', file: 'pencil', lossless: 'arrowUp', match: 'link', cloud: 'cloud' };
 /** the short fact for a file's incompat reason ("24-bit" > 24-BIT, "X unsupported" > X) */
 function incompatFact(s) {
   let m = /^(\d+)-bit$/.exec(s); if (m) return m[1] + '-BIT';
@@ -110,9 +110,10 @@ function incompatFact(s) {
   m = /^(\S+) unsupported$/.exec(s); if (m) return m[1] === 'UNKNOWN' ? '?' : m[1].toUpperCase();
   return String(s || '').toUpperCase();
 }
-/** one problem label. kind: convert | tags | name | lossless; size: 'full' | 'compact';
- *  click: an onclick attribute value (Check name opens its dialog) */
-function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '' }) {
+/** one problem label. kind: convert | tags | name | file | lossless; size: 'full' | 'compact';
+ *  click: an onclick attribute value (Check name opens its dialog); aria: a full label that has it
+ *  is a real button with this name */
+function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '', aria = '' }) {
   const shortFact = fact.length > 12 ? fact.slice(0, 11) + '…' : fact;
   const title = tip ? `${label}: ${tip}${shortFact !== fact ? ` (${fact})` : ''}` : label + (shortFact !== fact ? ` (${fact})` : '');
   const cls = `itag ${size === 'compact' ? 'it-c' : 'it-f'}${kind === 'lossless' ? ' it-info' : ''}${click ? ' link' : ''}`;
@@ -120,6 +121,7 @@ function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '' 
   const factHtml = fact ? `<span class="fact">${esc(shortFact)}</span>` : '';
   return size === 'compact'
     ? `<span class="${cls}" title="${esc(title)}" aria-label="${esc(label + (fact ? ' ' + fact : ''))}"${on}>${icon(ISSUE_ICON[kind])}${factHtml}</span>`
+    : click && aria ? `<button type="button" class="${cls}" title="${esc(title)}" aria-label="${esc(aria)}"${on}><span class="w"><i class="dot"></i>${esc(label)}</span>${factHtml}</button>`
     : `<span class="${cls}" title="${esc(title)}"${on}><span class="w"><i class="dot"></i>${esc(label)}</span>${factHtml}</span>`;
 }
 /** what a file line says about a file, most important first: problems (kind + word + fact + sentence),
@@ -172,9 +174,17 @@ function issuePop(btn) {
     ${items.map(it => `<div class="pop-note"><span class="pop-tag">${issueHtml(it, 'full')}</span><span class="pop-tx">${esc(it.tip || '')}</span></div>`).join('')}
     ${fix ? `<a class="pop-link" href="#" onclick="event.preventDefault();closeMenu();go('prepare')">${esc(t('tags.issue.fix', { page: t('prepare.title') }))}</a>` : ''}`, { cls: 'pop-notes' });
 }
-/** Prepare and older callers: the full-size labels of a file's problems and MP3 */
+/** Prepare: the full-size labels of a file's problems and MP3, in the order of the page's steps. Check name
+ *  is a button that opens Check names at this file (a track id, or the file's name when it is in no playlist) */
 function fileIssueTags(r, convertTip) {
-  return fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip }).map(it => issueHtml(it, 'full'));
+  const items = fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip });
+  const steps = [];
+  if (r.check_name) steps.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), aria: `${t('tags.issue.name')}: ${r.disp || r.name}`,
+    click: `openCheckNames('check', ${JSON.stringify(r.id != null ? r.id : r.name)}, { files: true })` });
+  steps.push(...items.filter(it => it.kind === 'tags'));
+  if (r.rename) steps.push({ kind: 'file', label: t('tags.issue.file'), tip: t('tags.issueFileTip') });
+  steps.push(...items.filter(it => it.kind === 'convert'));
+  return [...items.filter(it => it.kind === 'cloud'), ...steps, ...items.filter(it => !['cloud', 'tags', 'convert'].includes(it.kind))].map(it => issueHtml(it, 'full'));
 }
 const keyTag = r => r.key ? tag(r.key, 'outline', '', t('tags.keyTip')) : '';
 

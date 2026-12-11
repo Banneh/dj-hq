@@ -1,7 +1,8 @@
 /* Page: Prepare for player — pick the target player, write tags, convert incompatible
    files (with backup / restore) and export the rekordbox playlist XML.
-   The page is one bar of actions (each with the files it takes), the files that still need
-   something, and a short list of the other actions under it; More actions holds every action.
+   The page is five steps in order (artist and title, tags, file names, format, rekordbox), each with
+   what it has left, then the files that still need something: this playlist's and those in no
+   playlist (DATA.loose). More actions, in the page's header, holds what is not a step.
    Also owns the global exportXml() used by the sidebar library menu. */
 
 const ppDevice = () => (DATA.devices || []).find(d => d.id === DATA.device) || { label: '' };   // no label: the "…Any" keys
@@ -13,21 +14,25 @@ const ppOn = (key, anyKey, html) => { const p = ppDevice().label, f = html ? th 
 let PP_CHECK = { state: '', err: null };
 /** the conversion while it runs: {done, total, run} from GET /api/tag/progress (done counts a file as it starts), else null */
 let PP_CONV = null, PP_CONV_ASKING = false, PP_CONV_SEQ = 0;
-/** the last conversion's outcome, shown where Convert files was until closed: {run, report, error, open, last, lastOpen}.
+/** the last conversion's outcome, shown under the steps until closed: {run, report, error, open, last, lastOpen}.
  *  `report` is only ever this attempt's: its answer, or the server's report that carries this attempt's run id.
  *  `last` is an earlier run's report ({report, started}), shown only behind its own button and labelled as such. */
 let PP_CONV_OUT = null;
 /** an id for one attempt at Convert files: the server keeps it with the run it starts (GET /api/tag/progress `run`) */
 const ppConvRunId = () => `conv-${Date.now().toString(36)}-${++PP_CONV_SEQ}-${Math.random().toString(36).slice(2, 8)}`;
 
-/* files in the folder that still need something before they are player-ready */
+/** the files that still need something, one row each, sorted by the first step open on them: this playlist's
+ *  files and the files in no playlist (Convert files takes only the playlist's, so a loose row never says
+ *  Convert). The sidebar's Prepare count is this list's length. */
 function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
-  const rows = [];
-  for (const t of DATA.tracks) if (t.file && (t.tagged === false || t.incompat))
-    rows.push({ name: t.file, disp: t.file_disp || t.file, path: t.path, title: t.title, artist: t.artist, tagged: t.tagged, incompat: t.incompat, lossy: t.lossy, dur: durs.get(t.file) || '', art: t.art, url: t.url,
-                cloud_only: !!t.cloud_only, unprobed: !!t.unprobed });
-  return rows;
+  const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : -1;
+  const row = (r, more) => ({ disp: r.file_disp || more.name, path: r.path, title: r.title, artist: r.artist, tagged: r.tagged, rename: r.rename || '',
+    check_name: !!r.check_name, name_why: r.name_why || '', lossy: r.lossy, cloud_only: !!r.cloud_only, unprobed: !!r.unprobed, ...more });
+  return [
+    ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url })),
+    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: null, dur: r.dur || '' })),
+  ].filter(r => step(r) >= 0).sort((a, b) => step(a) - step(b));
 }
 function ppIssueTags(r) {
   const p = ppDevice().label;
@@ -35,14 +40,16 @@ function ppIssueTags(r) {
 }
 /** a file's row: line 1 the track, line 2 the artist · ▶ the file's name; the reason; the length */
 function ppRow(r) {
-  const disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // a file not in the playlist: its name
-  // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js)
-  const who = r.title ? esc(r.artist || '') : `<span class="via">${esc(t('tags.notInPlaylist'))}</span>`;
+  const disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // no title: the file's name
+  // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js);
+  // a file in no playlist says so after its artist
+  const who = [r.artist ? `<span class="t-artist">${esc(r.artist)}</span>` : '',
+    r.loose ? `<span class="t-artist"><span class="via">${esc(t('prepare.list.noPl'))}</span></span>` : ''].filter(Boolean);
   return `<div class="tr pp-tr" role="row">
     ${r.art ? artHtml({ art: r.art, url: r.url }) : `<span class="pp-fico">${icon('music')}</span>`}
     <div class="t-meta" role="cell">
       <div class="t-title"><span title="${esc(head)}">${esc(head)}</span></div>
-      <div class="t-sub has-file">${who ? `<span class="t-artist">${who}</span><span class="t-dot">·</span>` : ''}<span class="t-file">${
+      <div class="t-sub has-file">${who.map(w => `${w}<span class="t-dot">·</span>`).join('')}<span class="t-file">${
         playBtn(filePath(r, r.name), head, r.artist || '') || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(disp, { title: r.path || r.name })}</span></div>
     </div>
     <div class="pp-issues" role="cell">${ppIssueTags(r)}</div>
@@ -91,7 +98,7 @@ function ppRepSay(r) {
   const bdir = r.backup_dir && r.done ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
   return { parts, kind, ico, items, ext, bdir };
 }
-/** the conversion's report where its button was. After a failed request only this attempt's own report counts;
+/** the conversion's report, under the steps. After a failed request only this attempt's own report counts;
  *  an earlier run's report is offered behind "Show the last report", inside a block that says whose it is */
 function ppConvOutHtml() {
   const o = PP_CONV_OUT;
@@ -116,7 +123,71 @@ function ppConvOutHtml() {
 }
 function ppConvDetails() { if (!PP_CONV_OUT) return; PP_CONV_OUT.open = !PP_CONV_OUT.open; render(); const b = document.querySelector('#pp-conv-out [aria-controls="pp-rep-list"]'); if (b) b.focus(); }
 function ppConvLast() { if (!PP_CONV_OUT) return; PP_CONV_OUT.lastOpen = !PP_CONV_OUT.lastOpen; render(); const b = $('#pp-rep-lastb'); if (b) b.focus(); }
-function ppConvClose() { PP_CONV_OUT = null; render(); const b = $('#pp-convert') || $('#pp-more'); if (b) b.focus(); }
+function ppConvClose() { PP_CONV_OUT = null; render(); const b = $('#pp-convert:not(:disabled)'); if (b) b.focus(); else ppFocusStep('format'); }
+
+/* ---------- the five steps ---------- */
+/** what was read and what was not: this playlist's files and the files in no playlist */
+function ppFiles() {
+  const mine = (DATA.tracks || []).filter(r => r.file), loose = DATA.loose || [];
+  const unread = r => !!(r.unprobed || r.cloud_only);
+  return { mine, loose, mineUnread: mine.filter(unread).length, unread: mine.filter(unread).length + loose.filter(unread).length };
+}
+/** no file of this playlist and none in no playlist: no steps, one sentence */
+const ppNoFiles = f => !(DATA.local_count || 0) || (!f.mine.length && !f.loose.length);
+/** the steps in order, each with what it has left. A green check stands only for files that were read, and
+ *  only after a look at them that did not fail; rekordbox is never checked */
+function ppStepsHtml(rows, f) {
+  const busy = !!(PP_ALL || PP_CONV), failed = PP_CHECK.state === 'failed';
+  const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
+  const num = k => I18N.num(k);
+  /** a step's state: count > 0 what is left; 0 done, or done as far as the files could be read */
+  const say = (count, todo, unread, done = 'prepare.step.done') => failed ? { text: t('prepare.step.unknown') }
+    : count ? { text: t(todo, { n: num(count) }) }
+    : unread ? { text: t('prepare.step.doneSome') } : { text: t(done), ok: true };
+  const names = rows.filter(r => r.check_name).length;
+  const tags = (DATA.untagged || 0) + (DATA.loose_untagged || 0);
+  const renames = (DATA.renames || 0) + (DATA.loose_renames || 0);
+  const convert = DATA.incompatible || 0;
+  const kept = rows.filter(r => r.incompat && !r.cloud_only).length;   // listed, and your rules leave them as they are
+  const format = !failed && !f.mine.length ? { text: t('prepare.step.noFiles') }
+    : !failed && !convert && kept ? { text: t('prepare.step.formatKept', { n: num(kept) }) }
+    : say(convert, 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone');
+  const steps = [
+    { id: 'names', name: t('prepare.step.names'), ...say(names, 'prepare.step.namesTodo', f.unread),
+      btn: names && { id: 'pp-names', icon: 'listMusic', label: t('names.title'), run: "ppNames()" } },
+    { id: 'tags', name: t('prepare.step.tags'), ...say(tags, 'prepare.step.tagsTodo', f.unread),
+      btn: tags && { id: 'pp-tag', icon: 'tag', label: t('tags.writeTags'), run: 'ppTag()', tip: t('prepare.ops.tagsTip') } },
+    { id: 'files', name: t('prepare.rename.title'), ...say(renames, 'prepare.step.filesTodo', f.unread),
+      btn: renames && { id: 'pp-rename', icon: 'pencil', label: t('prepare.rename.button'), run: 'ppRename()' } },
+    { id: 'format', name: t('prepare.step.format'), ...format,
+      btn: (convert || PP_CONV) && { id: 'pp-convert', icon: 'sliders', label: t('prepare.ops.convert'), run: 'ppConvert()', tip: t('prepare.ops.convertTip'),
+        html: PP_CONV ? spin(t('prepare.converting')) : '' } },
+  ];
+  const first = busy ? null : steps.find(s => s.btn);
+  const li = (s, i, button) => `<li class="pp-step" data-step="${s.id}">
+    <span class="pp-step-n${s.ok ? ' ok' : ''}" aria-hidden="true">${s.ok ? icon('check') : num(i + 1)}</span>
+    <span class="pp-step-h">${esc(s.name)}</span>
+    <span class="pp-step-v" id="pp-step-${s.id}">${esc(s.text)}</span>
+    <span class="pp-step-acts">${button}</span></li>`;
+  const button = s => !s.btn ? '' : `<button class="btn btn-sm${s === first ? ' btn-primary' : ''}" id="${s.btn.id}" onclick="${s.btn.run}" aria-describedby="pp-step-${s.id}" ${
+    busy ? `disabled title="${busyTip}"` : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
+  const rb = { id: 'rekordbox', name: 'rekordbox', text: t('prepare.step.rb') };
+  return `<ol class="pp-steps" aria-label="${esc(t('prepare.step.label'))}">${steps.map((s, i) => li(s, i, button(s))).join('')}${
+    li(rb, steps.length, DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()" aria-describedby="pp-step-rekordbox">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : '')}</ol>`;
+}
+/** after a step's action: the focus stays on its button while it has something left; once it is done, the
+ *  next enabled step button takes it, else More actions. A focus that went elsewhere stays there */
+function ppFocusStep(step) {
+  setTimeout(() => {   // after a closing dialog has given the focus back
+    const act = document.activeElement;
+    if (PAGE !== 'prepare' || topOverlay() || (act && act !== document.body && act.isConnected)) return;
+    const steps = [...document.querySelectorAll('.pp-steps > li')];
+    const from = steps.findIndex(li => li.dataset.step === step);
+    if (from < 0) return;
+    const next = steps.slice(from).map(li => li.querySelector('button:not(:disabled)')).find(Boolean) || $('#pp-more');
+    if (next) next.focus();
+  }, 20);
+}
 
 PAGES.prepare = {
   title: () => t('prepare.title'),
@@ -126,25 +197,17 @@ PAGES.prepare = {
     return factsHtml([p ? th('prepare.player', { player: p }) : esc(t('prepare.playerAny')),
       `<a href="#" class="pp-change" onclick="event.preventDefault();ppDevicePop(this)" aria-haspopup="dialog">${esc(t('prepare.change'))}</a>`]);
   },
+  actions: () => `<button class="btn pp-more" id="pp-more" onclick="ppMore(this)" aria-haspopup="menu">${icon('more')}${esc(t('prepare.more'))}</button>`,
   search: false,
   body: () => {
-    const n = DATA.untagged || 0, c = DATA.incompatible || 0;
-    const rows = ppAttention();
+    const rows = ppAttention(), f = ppFiles();
     ppAllResume();   // once: a run started before a reload
-    const busy = !!(PP_ALL || PP_CONV);
-    const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
-    // the bar: an action shows only with files to take, each with their number; one accent, tags first, then convert
-    const acts = [];
-    if (n) acts.push(`<button class="btn btn-primary" id="pp-tag" onclick="ppTag()" ${busy ? 'disabled' : ''} title="${busyTip || esc(t('prepare.ops.tagsTip'))}">${icon('tag')}${esc(t('tags.writeTags'))} ${badge(I18N.num(n))}</button>`);
-    if (c || PP_CONV) acts.push(`<button class="btn${n ? '' : ' btn-primary'}" id="pp-convert" onclick="ppConvert()" ${busy ? 'disabled' : ''} title="${busyTip || esc(t('prepare.ops.convertTip'))}">${
-      PP_CONV ? spin(t('prepare.converting')) : `${icon('sliders')}${esc(t('prepare.ops.convert'))} ${badge(I18N.num(c))}`}</button>`);
-    acts.push(`<button class="btn pp-more" id="pp-more" onclick="ppMore(this)" aria-haspopup="menu">${icon('more')}${esc(t('prepare.more'))}</button>`);
+    const steps = ppNoFiles(f) ? '' : ppStepsHtml(rows, f);
     // this playlist's files a cloud drive keeps only online: every run here leaves them out (how to keep them: sync.js)
     const co = Number(DATA.cloud_only) || 0;
-    const cloud = co ? `<span class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
-      typeof syncKeepHelp === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="syncKeepHelp(syncMainProvider())">${esc(t('prepare.st.cloudHow'))}</button>` : ''}</span>` : '';
-    const bar = `<div class="pp-ops" aria-label="${esc(t('prepare.ops.label'))}">${acts.join('')}${cloud}</div>`;
-    // Do everything (pages/doall.js; nothing while it is switched off): over the list while it runs, under it at rest
+    const cloud = co ? `<div class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
+      typeof syncKeepHelp === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="syncKeepHelp(syncMainProvider())">${esc(t('prepare.st.cloudHow'))}</button>` : ''}</div>` : '';
+    // Do everything (pages/doall.js; nothing while it is switched off): over the steps while it runs, under the list at rest
     const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
     const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
     // the list, or one sentence for what it would hold
@@ -152,37 +215,32 @@ PAGES.prepare = {
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
       : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(t('prepare.st.failed'))}${PP_CHECK.err ? ' ' + esc(errText(PP_CHECK.err)) : ''}</p>`,
         `<button class="btn btn-sm" onclick="ppRescan()">${icon('refresh')}${esc(t('prepare.st.rescan'))}</button>`, 'red', 'alert') : '';
-    const head = `<div class="section pp-head"><span>${esc(t('prepare.attention'))}</span>${rows.length ? ' ' + badge(I18N.num(rows.length)) : ''}${stale}</div>`;
+    const lib = (DATA.libraries || []).find(l => l.id === DATA.active);
     const list = rows.length ? `
+      <div class="section pp-head"><span>${esc(t('prepare.attention'))}</span> ${badge(I18N.num(rows.length))}<span class="pp-scope">${esc(t('prepare.list.scope', { playlist: lib ? lib.name : '' }))}</span>${stale}</div>
       <div class="table pp-table" role="table" aria-label="${esc(t('prepare.attention'))}">
         <div class="thead pp-tr" role="row"><span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
         ${rows.map(ppRow).join('')}
-      </div>` : `<div class="table pp-state">${ppStateHtml()}</div>`;
-    // the other actions, short: file names, rekordbox (its settings: the state of the link is read there), the conversion rules
-    const rn = DATA.renames || 0;
-    const aux = `<div class="pp-aux" aria-label="${esc(t('prepare.aux.label'))}">
-      <div class="pp-aux-row"><span class="pp-aux-h">${esc(t('prepare.rename.title'))}</span>
-        <span class="pp-aux-v">${esc(rn ? tn('prepare.rename.differ', rn).replace(/<[^>]+>/g, '') : t('prepare.rename.allNamed'))}</span>
-        <span class="pp-aux-acts">${DATA.have ? `<button class="btn btn-sm" id="pp-rename" onclick="openRename()" ${busy ? 'disabled' : ''}>${icon('pencil')}${esc(t('prepare.rename.button'))}</button>` : ''}</span></div>
-      <div class="pp-aux-row"><span class="pp-aux-h">rekordbox</span><span class="pp-aux-v"></span>
-        <span class="pp-aux-acts"><button class="btn btn-sm" onclick="ppRbSettings()">${icon('settings')}${esc(t('prepare.aux.rbSettings'))}</button>${
-          DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : ''}</span></div>
-      <div class="pp-aux-row"><span class="pp-aux-h">${esc(t('prepare.rules.title'))}</span><span class="pp-aux-v"></span>
-        <span class="pp-aux-acts"><button class="btn btn-sm" onclick="ppOpenRules()" aria-label="${esc(t('prepare.aux.rulesLabel'))}">${icon('swap')}${esc(t('prepare.aux.rulesEdit'))}</button></span></div>
-    </div>`;
-    return bar + ppConvOutHtml() + ppJobHtml() + (daNow ? doAll : '') + head + check + list + aux + (daNow ? '' : doAll);
+      </div>` : `<div class="table pp-state">${ppStateHtml(f)}</div>`;
+    return (daNow ? doAll : '') + steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list + (daNow ? '' : doAll);
   },
 };
-/** the list is empty: why, in one sentence. Ready only for files read here, with nothing running and nothing left unread */
-function ppStateHtml() {
-  const have = (DATA.tracks || []).some(x => x.file);
-  if (!have || !(DATA.local_count || 0)) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
+/** the list is empty: what was checked, and no more. The green check only when every file was read, nothing
+ *  runs and the last look at the files did not fail */
+function ppStateHtml(f) {
+  if (ppNoFiles(f)) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
     acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('prepare.st.openColl'))}</button>` });
-  if (PP_CHECK.state || PP_ALL || PP_CONV) return '';   // the line over the list says what goes on
-  const unread = (DATA.tracks || []).filter(x => x.file && (x.unprobed || x.cloud_only)).length;
-  const local = (DATA.tracks || []).some(x => x.file && !x.unprobed && !x.cloud_only);
-  if (unread && !local) return emptyHtml({ ico: 'cloud', title: esc(t('prepare.st.cloud', { n: I18N.num(unread) })) });
-  return emptyHtml({ ico: 'checkCircle', kind: 'green', title: esc(t(unread ? 'prepare.st.readyLocal' : 'prepare.st.ready')) });
+  const read = r => !r.unprobed && !r.cloud_only;
+  const mine = f.mine.filter(read).length, all = mine + f.loose.filter(read).length;
+  const player = ppDevice().label, n = I18N.num(mine);
+  const lines = [
+    t('prepare.st.okNames', { n: I18N.num(all) }),
+    player ? t('prepare.st.okFormat', { player, n }) : t('prepare.st.okFormatAny', { n }),
+    f.unread ? t('prepare.st.notRead', { n: I18N.num(f.unread) }) : '',
+    (DATA.libraries || []).length > 1 ? t('prepare.st.others') : '',
+  ].filter(Boolean);
+  const green = !f.unread && !PP_ALL && !PP_CONV && !PP_CHECK.state;
+  return emptyHtml({ ...(green ? { kind: 'green' } : {}), title: esc(t('prepare.st.ready')), text: lines.map(esc).join('<br>') });
 }
 /** Settings, at the file conversion rules (the card that holds their controls) */
 function ppOpenRules() {
@@ -199,23 +257,22 @@ function ppDevicePop(anchor) {
     <p class="pop-tx">${th('prepare.device.text')}</p></div>`, { cls: 'pp-dev' });
   const sel = m && m.querySelector('select'); if (sel) sel.focus();
 }
-/** More actions: every action of the page, those with nothing to do left out (the bar shows the first ones too) */
+/** More actions: what is not a step, those with nothing to do left out */
 function ppMore(anchor) {
-  const files = DATA.local_count || 0, nc = DATA.name_checks || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
+  const files = DATA.local_count || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
   const free = !PP_ALL && !PP_ALL_ASKING && !PP_CONV;
   const cm = (DATA.tracks || []).filter(r => r.check_match).length;   // Check file, one at a time (pages/checkfile.js)
   const items = [
-    { label: t('names.title') + (nc ? ` (${I18N.num(nc)})` : ''), icon: 'listMusic', hint: t(nc ? 'prepare.tags.checkTip' : 'prepare.tags.checkAllTip'), onclick: () => openCheckNames(nc ? 'check' : 'all') },
+    { label: t('prepare.tags.every'), icon: 'listMusic', hint: t('prepare.tags.checkAllTip'), onclick: () => openCheckNames('all') },
     ...(cm ? [{ label: t('playlist.check.menu') + ` (${I18N.num(cm)})`, icon: 'link', hint: t('playlist.check.menuTip'), onclick: () => openCheckMatch() }] : []),
     ...(files && free ? [{ label: t('prepare.tags.all'), icon: 'refresh', hint: t('prepare.tags.allTip'), onclick: ppTagAll }] : []),
     ...(na && free ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
     '-',
+    ...((DATA.have || (DATA.loose || []).length) && free ? [{ label: t('prepare.rename.pattern'), icon: 'pencil', onclick: () => openRename(null, { loose: true }) }] : []),
     // the backups can be restored whether anything is left to convert or not
     ...(b && free ? [{ label: t('prepare.compat.restore') + ` (${I18N.num(b)})`, icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: ppRestore }] : []),
-    ...(DATA.have && free ? [{ label: t('prepare.rename.button'), icon: 'pencil', onclick: () => openRename() }] : []),
     { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
     '-',
-    ...(DATA.have ? [{ label: t('prepare.aux.export'), icon: 'upload', onclick: exportXml }] : []),
     { label: t('prepare.cues.button'), icon: 'sliders', hint: t('prepare.cues.tip'), onclick: ppCueFix },
     { label: t('prepare.aux.rbSettings'), icon: 'settings', onclick: ppRbSettings },
   ].filter((x, i, all) => x !== '-' || (i > 0 && all[i - 1] !== '-'));
@@ -249,10 +306,22 @@ function ppBusy(id, text) {
   const b = $(id); if (!b) return;
   b.disabled = true; b.innerHTML = spin(text);
 }
+/** step 1: the names worth a look, this playlist's files and those in no playlist */
+async function ppNames() {
+  await openCheckNames('check', null, { files: true });
+  ppFocusStep('names');
+}
+/** step 2: tags into this playlist's files and those in no playlist that miss them */
 async function ppTag() {
   ppBusy('#pp-tag', t('tags.writingTags'));
-  await writeTagsAsking();   // pages/playlist.js: asks before a file's own name is replaced
+  await writeTagsAsking(false, null, true);   // pages/playlist.js: asks before a file's own name is replaced
   render();
+  ppFocusStep('tags');
+}
+/** step 3: the preview of the new names, the files in no playlist included */
+async function ppRename() {
+  await openRename(null, { loose: true });   // app.js: settles once the files are renamed or the dialog is closed
+  ppFocusStep('files');
 }
 /** The every-file run (Write tags in every file, or Add cover art: `kind` 'tags' / 'art'): null, or
     {kind, done, total} while it runs (kept here so a re-render keeps the count). One at a time, as on the server. */
@@ -276,7 +345,7 @@ const ppTagAll = () => ppRun('tags', progress => writeTagsAsking(true, progress)
 const ppArt = () => ppRun('art', addArtAsking);
 /** The page was reloaded (or opened anew) while a run goes on the server: follow its count,
     and when it ends show its report from GET /api/tag/progress and the fresh view. A conversion
-    comes back as the bar over the list and its report where Convert files was. */
+    comes back as the bar over the list and its report under the steps. */
 function ppAllResume() {
   if (PP_ALL_LOOKED) return;
   PP_ALL_LOOKED = true;

@@ -8,10 +8,19 @@
 .pp-dev-pop .select-wrap { display: block; }
 .pp-dev-pop .pop-tx { min-width: 0; }
 
-/* the bar of actions over the list: each action with the files it takes, More actions at its end */
-.pp-ops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.pp-ops .badge { font-variant-numeric: tabular-nums; }
-.pp-skip { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: 4px; font-size: var(--fs-control); color: var(--text-2); }
+/* the five steps in order: number or check, name, what is left, button; packed left */
+.pp-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.pp-step { display: grid; grid-template-columns: 20px 14em minmax(0, 26em) auto; align-items: center; column-gap: var(--sp-3);
+  min-height: 44px; padding: 6px 14px; font-size: var(--fs-control); }
+.pp-step + .pp-step { border-top: 1px solid var(--line); }
+.pp-step-n { display: grid; place-items: center; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.pp-step-n.ok { color: var(--green); }
+.pp-step-n .ic { width: 16px; height: 16px; }
+.pp-step-h { font-weight: 600; color: var(--text); }
+.pp-step-v { min-width: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pp-step-acts { display: flex; white-space: nowrap; }
+@media (max-width: 980px) { .pp-step { grid-template-columns: 20px 11.5em minmax(0, 1fr) auto; } }
+.pp-skip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 8px 2px 0; font-size: var(--fs-control); color: var(--text-2); }
 .pp-skip > .ic { width: 15px; height: 15px; flex: none; color: var(--amber); }
 /* the task that runs: what it does, how far, its details */
 .pp-job { display: flex; align-items: center; gap: var(--sp-3); margin-top: 12px; padding: 6px 8px 6px 12px; min-height: 40px;
@@ -19,7 +28,7 @@
 .pp-job-tx { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-variant-numeric: tabular-nums; }
 .pp-job-bar { flex: 1; min-width: 60px; height: 4px; border-radius: var(--r-sm); background: var(--surface-3); overflow: hidden; }
 .pp-job-bar i { display: block; height: 100%; background: var(--accent); }
-/* the conversion's report, where Convert files was */
+/* the conversion's report, under the steps */
 .pp-rep { margin-top: 12px; border-radius: var(--r-md); }
 .pp-rep:focus { outline: none; }
 .pp-rep:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -38,9 +47,10 @@
 
 /* files needing attention: two-line rows of 44 px */
 .pp-head { margin: 16px 0 8px; }
+.pp-scope { margin-left: 4px; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-control); font-weight: 400; color: var(--text-3); }
 .pp-stale { margin-left: 4px; padding: 2px 8px; border-radius: var(--r-sm); background: var(--amber-soft); color: var(--amber); font-size: var(--fs-meta); font-weight: 600; }
-.pp-check { display: flex; align-items: center; gap: var(--sp-2); margin: 0 2px 8px; font-size: var(--fs-control); color: var(--text-2); }
-.pp-head + .note { margin: 0 0 8px; }
+.pp-check { display: flex; align-items: center; gap: var(--sp-2); margin: 12px 2px 0; font-size: var(--fs-control); color: var(--text-2); }
+.pp-steps ~ .note { margin: 12px 0 0; }
 .pp-table { margin-top: 0; }
 .pp-table .thead.pp-tr, .pp-table .tr.pp-tr { grid-template-columns: 32px minmax(0, 1fr) minmax(200px, auto) 48px; }
 .pp-table .tr.pp-tr { min-height: 44px; padding-top: 3px; padding-bottom: 2px; }
@@ -51,19 +61,17 @@
 .pp-fico { background: var(--surface-3); color: var(--text-3); display: grid; place-items: center; flex-shrink: 0; }
 .pp-fico .ic { width: 16px; height: 16px; }
 .pp-issues { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-start; padding: 2px 0; }
+.pp-issues button.itag { border: 0; padding: 0; font-family: inherit; cursor: pointer; }
 @media (max-width: 980px) {
   .pp-table .thead.pp-tr, .pp-table .tr.pp-tr { grid-template-columns: 32px minmax(0, 1fr) minmax(150px, auto) 48px; }
 }
+.pp-state { margin-top: 16px; }
 .pp-state .empty { padding: 20px 16px; }
 
-/* the other actions, one short row each */
-.pp-aux { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
-.pp-aux-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-height: 44px; padding: 6px 14px; }
-.pp-aux-row + .pp-aux-row { border-top: 1px solid var(--line); }
-.pp-aux-h { flex: 0 0 11em; font-size: var(--fs-control); font-weight: 600; color: var(--text); }
-.pp-aux-v { flex: 1 1 8em; min-width: 0; font-size: var(--fs-control); color: var(--text-2); }
-.pp-aux-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.pp-aux + .da-slot, .pp-aux + .da-slot > * { margin-top: 16px; }
+/* Do everything's card at rest, under the list */
+.pp-table + .da-slot, .pp-table + .da-slot > *, .pp-state + .da-slot, .pp-state + .da-slot > * { margin-top: 16px; }
+/* Do everything's card while it runs, over the steps */
+.da-slot + .pp-steps { margin-top: 16px; }
 
 /* the conversion's confirmation: the goal and the count in the head, three short sections */
 .dialog.pp-conv .dlg-head h3 { overflow-wrap: anywhere; }
