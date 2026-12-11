@@ -170,6 +170,7 @@ I18N.add('en', 'common', {
       found_forget: 'Forgot the SoundCloud match: {name}',
       no_sc: 'Marked as not on SoundCloud',
       no_sc_off: 'Marked to look for on SoundCloud again',
+      sc_forget: 'Taken off the list (gone from SoundCloud)',
       delete: 'Deleted (in the backups): {file}',
       // a cloud drive's conflict copy of a music file ({file}: the copy's name)
       conflict_keep_original: 'Original kept, conflict copy set aside: {file}',

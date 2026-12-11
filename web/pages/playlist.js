@@ -240,7 +240,8 @@ function trackRow(r, opts = {}) {
       ${opts.num ? `<span class="num">${r.n}</span>` : ''}
       ${artHtml(r)}
       <div class="t-meta">
-        <div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span>${typeof titleLink === 'function' ? titleLink(r.url) : ''}${
+        <div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span>${r.gone ? tag(t('tags.gone'), 'warn', 'cloudOff', t('tags.goneTip', { date: fmtDate(r.gone) }))
+          : typeof titleLink === 'function' ? titleLink(r.url) : ''}${
           r.is_new ? tag(t('tags.isNew'), 'new', '', t('tags.isNewTip', { date: fmtDate(r.added) })) : ''}${
           r.is_new_file ? tag(t('tags.newFile'), 'newfile', '', t('tags.newFileTip', { date: fmtDate(r.acquired) })) : ''}${
           r.edited ? tag(t('tags.edited'), 'outline', 'pencil', t('tags.editedTip')) : ''}${
@@ -255,9 +256,11 @@ function trackRow(r, opts = {}) {
     </div>`;
 }
 function artHtml(r) {
+  const pic = () => r.art ? `<img src="${esc(r.art)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music');
+  if (r.gone) return `<span class="art${r.art ? '' : ' none'}">${pic()}</span>`;   // nothing on SoundCloud to open
   const inApp = typeof scInApp === 'function' && scInApp();   // plays on SoundCloud inside DJ HQ, here on the list; otherwise the browser
   return `<button class="art${r.art ? '' : ' none'}" data-url="${esc(r.url)}" data-title="${esc(r.title)}" data-artist="${esc(r.artist)}" data-art="${esc(r.art || '')}" onclick="scOpenArt(this)" title="${esc(t(inApp ? 'common.play' : 'common.openOnSoundCloud'))}">${
-    r.art ? `<img src="${esc(r.art)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}<span class="ov">${icon(inApp ? 'play' : 'external')}</span></button>`;
+    pic()}<span class="ov">${icon(inApp ? 'play' : 'external')}</span></button>`;
 }
 /** the ⋯ menu items that open a SoundCloud track (shared with the Not in playlist rows) */
 function scMenuItems(url, meta, related) {
@@ -296,6 +299,15 @@ async function applyStatus(id, status) {
     if (!same) toast(t('common.history.statusDone'), false, 0, undoAction(ref));   // the status it had already: nothing to say
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
+/** take a track that is gone from SoundCloud off the playlist (a track that is still there never offers this) */
+async function forgetGone(id) {
+  try {
+    const v = await api('/api/gone/forget', { id, lib: DATA.active });
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
+    DATA = v; render(); inboxChanged();
+    if (!same) toast(t('playlist.forgotten'), false, 0, undoAction(ref));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+}
 function rowMenu(anchor, id, withStatus) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
   // an Upgrade row shows only the shop: its Free DL is here
@@ -311,7 +323,10 @@ function rowMenu(anchor, id, withStatus) {
     { label: t('tags.menu.edit'), icon: 'pencil', onclick: () => { EDIT_ID = id; render(); const a = $('#e-artist'); a && a.focus(); } },
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !r.artist, hint: t('tags.menu.swapHintUpload'), onclick: () => swapName(id) },
     '-',
-    ...scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true),
+    // a track gone from SoundCloud: its link to keep, and the way off the list
+    ...(r.gone ? [{ label: t('common.copyScLink'), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) },
+                  { label: t('playlist.menu.forget'), icon: 'x', hint: t('playlist.menu.forgetHint'), onclick: () => forgetGone(id) }]
+      : scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true)),
   ];
   for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
   for (const l of (r.links || []).filter(x => x.kind === 'free'))

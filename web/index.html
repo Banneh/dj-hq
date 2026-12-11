@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="pages/doall.css">
 <link rel="stylesheet" href="pages/config.css">
 <link rel="stylesheet" href="sync.css">
+<link rel="stylesheet" href="notices.css">
 <link rel="stylesheet" href="pages/keys.css">
 <link rel="stylesheet" href="player.css">
 </head>
@@ -79,6 +80,7 @@
           <div class="search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="q" placeholder="Search artist or title…" spellcheck="false" autocomplete="off"><kbd>/</kbd></div>
           <button class="btn btn-icon" id="btn-refresh" title="Fetch the playlist from SoundCloud again and rescan the music folder (also happens automatically every 15 minutes)" aria-label="Refresh" data-i18n-title="app.head.refreshHint" data-i18n-aria-label="common.refresh"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
           <button class="btn btn-ghost btn-icon q-btn" id="btn-queue" title="Tasks" aria-label="Tasks" data-i18n-title="app.queue.title" data-i18n-aria-label="app.queue.title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg><span class="q-badge"></span></button>
+          <button class="btn btn-ghost btn-icon q-btn" id="btn-notices" title="Notifications" aria-label="Notifications" data-i18n-title="notices.title" data-i18n-aria-label="notices.title" onclick="event.stopPropagation(); ntToggle(this)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="q-badge"></span></button>
           <button class="btn btn-ghost btn-icon" id="btn-guide" title="Guide to this page (?)" aria-label="Guide to this page" data-i18n-title="app.head.guideHint" data-i18n-aria-label="app.head.guide" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button>
         </div>
       </div>
@@ -121,6 +123,7 @@
 <script src="lang/en/demo.js"></script>
 <script src="lang/en/shortcuts.js"></script>
 <script src="lang/en/sync.js"></script>
+<script src="lang/en/notices.js"></script>
 <script src="lang/pl/common.js"></script>
 <script src="lang/pl/err.js"></script>
 <script src="lang/pl/app.js"></script>
@@ -147,6 +150,7 @@
 <script src="lang/pl/demo.js"></script>
 <script src="lang/pl/shortcuts.js"></script>
 <script src="lang/pl/sync.js"></script>
+<script src="lang/pl/notices.js"></script>
 <script src="app.js"></script>
 <script src="shortcuts.js"></script>
 <script src="addons.js"></script>
@@ -169,6 +173,7 @@
 <script src="pages/doall.js"></script>
 <script src="pages/config.js"></script>
 <script src="sync.js"></script>
+<script src="notices.js"></script>
 <script src="pages/keys.js"></script>
   <script src="pages/cues.js"></script>
   <script src="pages/phrases.js"></script>

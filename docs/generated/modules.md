@@ -49,7 +49,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (27 files)
+## web/ scripts (28 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -59,6 +59,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/guide.js` | yes |  |
 | `web/i18n.js` | yes |  |
 | `web/news.js` | yes |  |
+| `web/notices.js` | yes |  |
 | `web/player.js` | yes |  |
 | `web/shortcuts.js` | yes |  |
 | `web/sync.js` | yes |  |
@@ -81,7 +82,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (26)
+## web/lang/ string areas (27)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -100,6 +101,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `likes` | yes | yes |
 | `names` | yes | yes |
 | `news` | yes | yes |
+| `notices` | yes | yes |
 | `player` | yes | yes |
 | `playlist` | yes | yes |
 | `prepare` | yes | yes |

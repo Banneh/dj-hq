@@ -103,7 +103,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 **web/** (plain JS, all globals; map: [arch/web.md](arch/web.md)): `web/index.html` (layout and script
 order), `web/app.js` (shell: `DATA`, `PAGES`, `NAV`, `go`, `render`, `api`, Tasks queue, Undo, updates),
 `web/i18n.js`, `web/lang/en/` + `web/lang/pl/` (strings per area), `web/shortcuts.js`, `web/player.js`,
-`web/sync.js`, `web/addons.js` (extension UI, access key card), `web/pages/*.js` (one per page or dialog).
+`web/sync.js`, `web/notices.js` (the Notifications panel), `web/addons.js` (extension UI, access key card), `web/pages/*.js` (one per page or dialog).
 
 **Outside src/ and web/:** `scripts/test-*.js`, `scripts/lib/`, `scripts/fixtures/` (offline tests);
 `scripts/sample-home.js` (synthetic home for screenshots); `scripts/screens/` (the screens tool: sandbox,
@@ -239,8 +239,8 @@ The app can load one signed extension module; the app's side names nothing about
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
-| Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; `scripts/test-notices.js` |
-| A track gone from SoundCloud | `src/core.ts` `lostRows`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `scripts/test-notices.js` |
+| Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; panel `web/notices.js` `ntToggle`, `noticeAct`; `scripts/test-notices.js` |
+| A track gone from SoundCloud | `src/core.ts` `lostRows`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `web/pages/playlist.js` `trackRow`, `forgetGone`; `scripts/test-notices.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |

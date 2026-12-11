@@ -52,6 +52,8 @@ I18N.add('pl', 'tags', {
   fileTip: '{file} · kliknij, aby dopasować inny plik',
   isNew: 'Nowy',
   isNewTip: 'Dodany do playlisty {date}',
+  gone: 'Zniknął z SoundCloud',
+  goneTip: 'Tego utworu nie ma już na SoundCloud (zauważono {date}). DJ HQ zachował jego dane, więc nadal możesz dopasować plik i zapisać tagi.',
   newFile: 'Nowy plik',
   newFileTip: 'Plik pojawił się {date}',
   edited: 'Edytowane',

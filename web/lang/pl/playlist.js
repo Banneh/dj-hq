@@ -13,7 +13,10 @@ I18N.add('pl', 'playlist', {
     bandcampHint: 'Od razu szuka tego utworu na Bandcamp, najpierw po wykonawcy, potem po tytule',
     bandcampNo: 'Zły utwór z Bandcamp',
     bandcampNoHint: 'Usuwa link znaleziony przez DJ HQ i nie proponuje już tej strony dla tego utworu',
+    forget: 'Zapomnij ten utwór',
+    forgetHint: 'Usuwa go z listy w DJ HQ. Plik na dysku zostaje, a zmianę można cofnąć.',
   },
+  forgotten: 'Utwór usunięty z listy',
   bandcamp: {
     looking: 'Szukam na Bandcamp…',
     task: 'Bandcamp: {name}',

@@ -1,5 +1,6 @@
 /* Offline checks of the notification list (src/notices.ts, GET / POST /api/notices) and of the tracks that
- * vanished from SoundCloud (core.fetchPlaylist, core.goneForget), the list's first source.
+ * vanished from SoundCloud (core.fetchPlaylist, core.goneForget), the list's first source; the panel's row
+ * (web/notices.js) in a node vm.
  *
  *   npm run test:notices
  *
@@ -372,6 +373,60 @@ async function goneChecks() {
   try { for (const run of gonePending) await run(); }
   finally { core.shutdown(); global.fetch = realFetch; }
 }
+
+// ---------------- the panel's row (web/notices.js) ----------------
+
+/** the page's strings, app.js and notices.js in a vm with a DOM that does nothing */
+function noticesPage() {
+  const vm = require("vm");
+  const WEB = path.join(__dirname, "..", "web");
+  const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null,
+    removeAttribute() {}, hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+    appendChild: (c) => c, remove() {}, contains: () => false, closest: () => null, focus() {}, innerHTML: "", textContent: "" });
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const ctx = {
+    document: { documentElement: el(), body: el(), hidden: false, activeElement: null, addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [], createElement: () => el(), getElementById: () => null },
+    localStorage: storage, sessionStorage: storage, console, URL, setTimeout, clearTimeout, setInterval, clearInterval,
+    navigator: { language: "en", languages: ["en"], platform: "MacIntel", userAgent: "node" },
+    location: { search: "", href: "http://127.0.0.1/", hostname: "127.0.0.1", reload() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: (f) => setTimeout(f, 0),
+    addEventListener() {}, removeEventListener() {},
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+  const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
+  for (const f of ["i18n.js", ...langs, "app.js", "notices.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  vm.runInContext("I18N.init('en')", ctx);
+  return (code) => vm.runInContext(code, ctx);
+}
+
+test("a row shows a title, a second line and items with markup as text", () => {
+  const run = noticesPage();
+  const bad = "<img src=x onerror=alert(1)>";
+  const entry = { id: 7, at: Date.now(), kind: "task", tone: "fail", vars: { label: bad, result: bad },
+    items: [{ text: bad, note: bad, mark: "fail" }, { text: bad, lib: "a", find: bad }] };
+  const html = run(`NT_OPEN.add(7); ntRowHtml(${JSON.stringify(entry)})`);
+  assert.ok(!html.includes("<img"), html);
+  assert.ok(html.includes('<div class="q-label">&lt;img src=x onerror=alert(1)&gt;</div>'), html);
+  assert.ok(html.includes('aria-expanded="true"') && html.includes("2 items") && html.includes('onclick="ntGo(7, 1)"'), html);
+  const kept = run(`ntRowHtml(${JSON.stringify({ id: 8, at: Date.now(), kind: "sc_gone", tone: "warn", vars: { n: 2, playlist: bad } })})`);
+  assert.ok(!kept.includes("<img"), kept);
+  assert.ok(kept.includes("2 tracks are no longer on SoundCloud") && kept.includes("&lt;img"), kept);
+});
+
+test("a row's words: the kind's strings with their plural in both languages, else what the entry says", () => {
+  const run = noticesPage();
+  const words = (n) => JSON.parse(run(`JSON.stringify(ntWords(${JSON.stringify(n)}))`));
+  const gone = { kind: "sc_gone", vars: { n: 1, playlist: "Warm up" } };
+  assert.deepStrictEqual(words(gone), { title: "1 track is no longer on SoundCloud", text: "Warm up. DJ HQ kept its details, so you can still write its tags." });
+  assert.deepStrictEqual(words({ kind: "task", vars: { label: "Convert", result: "2 files" } }), { title: "Convert", text: "2 files" });
+  assert.deepStrictEqual(words({ kind: "not_known" }), { title: "", text: "" });
+  run("I18N.init('pl')");
+  assert.strictEqual(words({ kind: "moved_in", vars: { n: 5 } }).title, "5 pobranych plików przeniesionych do kolekcji");
+  assert.strictEqual(words({ kind: "pl_changed", vars: { playlist: "Warm up", added: 2, removed: 0 } }).text, "Warm up: dodano 2, usunięto 0");
+});
 
 // ---------------- the server ----------------
 
