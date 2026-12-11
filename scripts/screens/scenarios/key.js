@@ -523,6 +523,20 @@ module.exports = {
         await suggest(win);
         const seen = {};
         SUGGEST_SEEN.set(win, seen);
+        // the keyboard's focus: after Skip on the same button of the row now there, after a search on Suggest cues
+        // again, but not when it moved on while the search ran
+        const press = (sel) => `document.querySelector(${JSON.stringify(sel)}).focus(); ${click(sel)}`;
+        const focused = `const e = document.activeElement; return e.id || [e.dataset.sa, e.dataset.sid].join(' ');`;
+        const searched = () => L.until(win, "SUG.cur && !SUG.cur.busy");
+        const focus = seen.focus = {};
+        await win.js(press('.ksug [data-sa="skip"][data-sid="intro"]'));
+        focus.skip = await win.js(focused);
+        await win.js(press("#kc-suggest"));
+        await searched();
+        focus.search = await win.js(focused);
+        await win.js(`document.querySelector('#kc-suggest').focus(); document.querySelector('#kc-suggest').click(); document.querySelector('#kc-q').focus(); return true;`);
+        await searched();
+        focus.moved = await win.js(focused);
         // Listen on a file the player no longer holds: it is loaded again and, once its length is read, the play head
         // goes to the suggestion; then the play head and the loop go back where they were
         const was = await win.js(`window.__loop = KP.loop; const at = PLAYER.audio.currentTime; stopPlayer(); return at;`);
@@ -535,7 +549,12 @@ module.exports = {
         const read = `return { pads: KC.cues.filter(c => c.kind === 'hot').map(c => c.slot).sort(), loops: KC.cues.filter(c => c.kind === 'memory' && c.out).length,
           auto: KC.cues.filter(c => c.active).map(c => c.ms) };`;
         seen.before = await win.js(read);
-        await win.js(click('.ksug [data-sa="all"]'));
+        // Add on the first row, then Add all (which leaves no row: the focus goes to the card's close button)
+        await win.js(press('.ksug [data-sa="add"][data-sid="intro"]'));
+        focus.add = await win.js(focused);
+        await win.js(press('.ksug [data-sa="all"]'));
+        focus.all = await win.js(focused);
+        await win.js(`document.activeElement.blur(); return true;`);
         seen.after = await win.js(read);
         await win.tick(500);   // the draft goes 400 ms after the edit
         // three beats on, past the memory cue that stands at the play head
@@ -551,7 +570,10 @@ module.exports = {
         await L.freeze(win);
       },
       assert: both(onPage("keys"), onCue, L.hasKey(".ksug .ksug-state", "keys.sug.have"), async (win) => {
-        const { before, after, waiting: w, listen: l } = SUGGEST_SEEN.get(win);
+        const { before, after, waiting: w, listen: l, focus } = SUGGEST_SEEN.get(win);
+        const want = { skip: "skip in", search: "kc-suggest", moved: "kc-q", add: "add in", all: "close " };
+        const off = Object.keys(want).filter((k) => focus[k] !== want[k]);
+        if (off.length) return `the focus: ${off.map((k) => `after ${k} on "${focus[k]}", not "${want[k]}"`).join(", ")}`;
         if (!(Math.abs(l.at - l.want) < 50 && Math.abs(l.loop - l.want) < 50 && l.rows === 3)) return `Listen on an unloaded file: ${JSON.stringify(l)}`;
         if (after.pads.join() !== "0,1,2,3,4,5,6" || after.loops !== before.loops + 1) return `Add all: pads ${after.pads.join()}, ${after.loops} memory loops (before ${before.loops})`;
         if (after.auto.length !== 1 || after.auto[0] !== before.auto[0]) return `auto loops at ${after.auto.join()}, not the track's own at ${before.auto.join()}`;

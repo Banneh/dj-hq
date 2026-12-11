@@ -13,8 +13,24 @@ const KSUG_SAME = 30;
 /** the card of the open file, null while there is none */
 const ksugShown = () => SUG.cur && SUG.cur.path === KC.path ? SUG.cur : null;
 function ksugDrop() { SUG.cur = null; }
+/** the card's button that has the focus, as what it does and its row's place (-1: in the header); null: none has */
+function ksugFocused() {
+  const el = document.activeElement, b = el && el.closest && el.closest('.ksug [data-sa]');
+  return b ? { act: b.dataset.sa, at: [...KP.cueEl.querySelectorAll('.ksug-row')].indexOf(b.closest('.ksug-row')) } : null;
+}
+/** the focus after a redraw that may have taken the button `was` away: the same button of the row now in its place,
+ *  else of the last row, else the card's close button, else Suggest cues */
+function ksugRefocus(was) {
+  if (!was) return;
+  const box = KP.cueEl, rows = was.at < 0 ? [] : [...box.querySelectorAll('.ksug-row')];
+  const el = [rows[was.at], rows[rows.length - 1]].map(r => r && r.querySelector(`[data-sa="${was.act}"]`))
+    .concat(box.querySelector('.ksug [data-sa="close"]'), box.querySelector('#kc-suggest'))
+    .find(e => e && !e.disabled && e.getClientRects().length);
+  if (el) el.focus({ preventScroll: true });
+}
 async function ksugAsk() {
   if (!kcReady()) return;
+  const had = !!document.activeElement && document.activeElement.id === 'kc-suggest';
   const cur = SUG.cur = { path: KC.path, busy: true, err: '', list: [] };
   kcRender(); kpDraw();
   try {
@@ -27,6 +43,11 @@ async function ksugAsk() {
   }
   cur.busy = false;
   kcRender(); kpDraw();
+  // the button was off while the search ran: the focus goes back to it, unless it is on something else by now
+  if (had && ksugShown() === cur && (!document.activeElement || document.activeElement === document.body)) {
+    const b = KP.cueEl.querySelector('#kc-suggest');
+    if (b) b.focus({ preventScroll: true });
+  }
 }
 /** what each suggestion would add, in list order: its hot cue on the next free pad (`slot`, null: not needed or no pad)
  *  and, for the end loop, a memory loop (`mem`; `auto` while the track has no auto loop). One with nothing left to add
@@ -72,12 +93,14 @@ function ksugAdd(ids) {
   if (!ksugShown() || !kcReady()) return;
   const rows = ksugPlan().filter(r => ids.includes(r.s.id) && ksugCan(r));
   if (!rows.length) return;
+  const was = ksugFocused();
   for (const { s, slot, mem, auto } of rows) {
     const comment = t('keys.sug.note.' + s.id);
     if (slot != null) KC.cues.push({ kind: 'hot', slot, ms: s.ms, out: s.out, comment });
     if (mem) KC.cues.push({ kind: 'memory', ms: s.ms, out: s.out, comment, ...(auto ? { active: true } : {}) });
   }
   kcChanged();
+  ksugRefocus(was);
 }
 /** Listen: the file plays from the suggestion (a loop plays round). A file the player does not hold, or whose length it
  *  has not read yet, is loaded first and goes there once it has: nothing then if another file was opened meanwhile or
@@ -96,9 +119,16 @@ function ksugListen(id) {
 }
 function ksugSkip(id) {
   const cur = ksugShown(); if (!cur) return;
+  const was = ksugFocused();
   cur.list = cur.list.filter(x => x.id !== id);
   if (!ksugPlan().length) ksugDrop();
   kcRender(); kpDraw();
+  ksugRefocus(was);
+}
+function ksugClose() {
+  const was = ksugFocused();
+  ksugDrop(); kcRender(); kpDraw();
+  ksugRefocus(was);
 }
 
 /** the end of the hot cue card's header */
@@ -142,7 +172,7 @@ function ksugBind(box) {
   const ask = box.querySelector('#kc-suggest'); if (ask) ask.onclick = ksugAsk;
   box.querySelectorAll('.ksug [data-sa]').forEach(b => { b.onclick = () => {
     const act = b.dataset.sa, id = b.dataset.sid;
-    if (act === 'close') { ksugDrop(); kcRender(); kpDraw(); }
+    if (act === 'close') ksugClose();
     else if (act === 'all') ksugAdd(ksugPlan().map(r => r.s.id));
     else if (act === 'add') ksugAdd([id]);
     else if (act === 'listen') ksugListen(id);

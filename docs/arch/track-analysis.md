@@ -65,4 +65,7 @@ would add: hot cues take the free pads in order, the end loop also a memory loop
 the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
 cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
 starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
-(`loadedmetadata`), unless another file was loaded or the row is gone by then.
+(`loadedmetadata`), unless another file was loaded or the row is gone by then. When Add, Skip or Close take the focused
+button away, `ksugRefocus` puts the focus on the same button of the row now there, else of the last row, else on the
+card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
+search began and is on nothing else now.
