@@ -1400,6 +1400,79 @@ testAsync("a likes read from before the Undo of a removal does not hide the trac
   }
 });
 
+// ---------------- Track analysis' deck: a cue's loop and Listen on a suggested cue ----------------
+
+/** an audio element as far as the deck uses one: a new `src` forgets the length, `meta()` brings it */
+const fakeAudio = () => {
+  let waiting = [];
+  return {
+    paused: true, currentTime: 0, duration: NaN,
+    set src(_url) { this.currentTime = 0; this.duration = NaN; this.paused = true; },
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+    addEventListener(type, fn) { if (type === "loadedmetadata") waiting.push(fn); },   // `once` ones, all of them here
+    meta(sec = 600) { this.duration = sec; const l = waiting; waiting = []; for (const fn of l) fn(); },
+  };
+};
+/** Track analysis with 'a.wav' (600 s, a hand grid of 128 BPM) open, loaded and paused; `frame` runs the deck's
+ *  animation frame once */
+const deckSetup = () => {
+  const { pg } = kaSetup("linux", undefined, "keys", "cue", { el: false });
+  for (const f of ["web/player.js", "web/pages/cuesuggest.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+  const audio = fakeAudio(), frames = [];
+  pg.ctx.document.querySelectorAll = () => [];
+  Object.assign(pg.ctx, { AUDIO: audio, $: () => null, requestAnimationFrame: (fn) => frames.push(fn) });
+  pg.run(`PLAYER.audio = AUDIO; PLAYER.path = KSEL; KC.path = KSEL; KC.hand = { bpm: 128, ms: 0 };
+    KEYS = { files: [{ path: KSEL, base: 'a.wav', disp: 'a.wav' }] };
+    scYield = () => {}; plSync = () => {}; kcKeep = () => {}; kcAutoSoon = () => {}; 0`);
+  audio.duration = 600;
+  const frame = () => { assert.ok(frames.length, "the deck asked for no frame"); frames.shift()(); };
+  return { pg, audio, frame };
+};
+/** a card with the entry (a point at 60 s) and the end loop (200 s to 260 s) suggested for the open file */
+const SUGGEST_CARD = `SUG.cur = { path: KSEL, busy: false, err: '', list: [{ id: 'in', ms: 60000, out: null }, { id: 'out', ms: 200000, out: 260000 }] };`;
+const END_LOOP = { from: 200, len: 60, beats: -1 };
+
+test("Listen plays from the suggestion: a paused file starts, a playing one goes on", () => {
+  const { pg, audio } = deckSetup();
+  const now = () => [audio.currentTime, audio.paused, clone(pg.run("KP.loop"))];
+  audio.currentTime = 10;
+  pg.run(`${SUGGEST_CARD} ksugListen('out'); 0`);
+  assert.deepStrictEqual(now(), [200, false, END_LOOP]);
+  pg.run("ksugListen('in'); 0");
+  assert.deepStrictEqual(now(), [60, false, null]);
+  assert.strictEqual(pg.run("KC.cues.length"), 0, "listening sets nothing");
+});
+
+test("Listen on a file the player does not hold loads it and plays from the suggestion, not from 0:00", () => {
+  const { pg, audio } = deckSetup();
+  const listen = () => pg.run(`KSEL = KC.path; PLAYER.path = ''; KP.loop = null; ${SUGGEST_CARD}
+    KC.cues = [{ kind: 'memory', ms: 1000, out: null }]; ksugListen('out'); 0`);
+  const now = () => [audio.currentTime, clone(pg.run("KP.loop"))];
+  listen();
+  assert.strictEqual(pg.run("PLAYER.path"), "a.wav");
+  assert.deepStrictEqual(now(), [0, null], "nothing before the length is there");
+  audio.meta();
+  assert.deepStrictEqual(now(), [200, END_LOOP]);
+  assert.strictEqual(audio.paused, false);
+  assert.deepStrictEqual(clone(pg.run("[SUG.cur.list.length, KC.cues.length]")), [2, 1], "the card and the draft stay");
+  // the suggestion is gone by the time the length arrives
+  listen();
+  pg.run("ksugSkip('out'); 0");
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+  // another file was opened meanwhile ...
+  listen();
+  pg.run("KSEL = 'b.wav'; playFile('b.wav'); 0");
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+  // ... also when it is the first one again, loaded anew
+  listen();
+  pg.run("playFile('b.wav'); playFile('a.wav'); PLAYER.since++; 0");   // ++: a later load, here within the same millisecond
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

@@ -79,10 +79,20 @@ function ksugAdd(ids) {
   }
   kcChanged();
 }
+/** Listen: the file plays from the suggestion (a loop plays round). A file the player does not hold, or whose length it
+ *  has not read yet, is loaded first and goes there once it has: nothing then if another file was opened meanwhile or
+ *  the suggestion is gone */
 function ksugListen(id) {
-  const cur = ksugShown(), s = cur && cur.list.find(x => x.id === id);
-  if (!s) return;
-  if (!kpAudio()) kpToggle(); else kcGo({ ms: s.ms, out: s.out });
+  const cur = ksugShown(), find = () => cur && cur.list.find(x => x.id === id);
+  if (!find()) return;
+  const go = a => { const s = find(); kcGo({ ms: s.ms, out: s.out }); if (a.paused) togglePlay(); };
+  if (!kpAudio()) kpToggle();
+  const a = kpAudio(); if (!a) return;
+  if (isFinite(a.duration) && a.duration > 0) return go(a);   // plSeekTo needs the length
+  const load = PLAYER.since;   // changes with every file the player loads
+  a.addEventListener('loadedmetadata', () => {
+    if (PLAYER.since === load && KSEL === cur.path && kpAudio() === a && ksugShown() === cur && find()) go(a);
+  }, { once: true });
 }
 function ksugSkip(id) {
   const cur = ksugShown(); if (!cur) return;

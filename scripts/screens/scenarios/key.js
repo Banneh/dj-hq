@@ -523,6 +523,15 @@ module.exports = {
         await suggest(win);
         const seen = {};
         SUGGEST_SEEN.set(win, seen);
+        // Listen on a file the player no longer holds: it is loaded again and, once its length is read, the play head
+        // goes to the suggestion; then the play head and the loop go back where they were
+        const was = await win.js(`window.__loop = KP.loop; const at = PLAYER.audio.currentTime; stopPlayer(); return at;`);
+        await win.js(click('.ksug [data-sa="listen"][data-sid="out"]'));
+        await win.waitFor("PLAYER.audio.readyState >= 1 && !PLAYER.audio.seeking && PLAYER.audio.currentTime > 0", 10000).catch(() => {});
+        seen.listen = await win.js(`return { at: PLAYER.audio.currentTime * 1000, loop: KP.loop && KP.loop.from * 1000,
+          want: SUG.cur.list.find(x => x.id === 'out').ms, rows: document.querySelectorAll('.ksug-row').length };`);
+        await win.js(`KP.loop = window.__loop; plSeekTo(${was}); kpDeck(); return true;`);
+        await win.waitFor("!PLAYER.audio.seeking", 10000).catch(() => {});
         const read = `return { pads: KC.cues.filter(c => c.kind === 'hot').map(c => c.slot).sort(), loops: KC.cues.filter(c => c.kind === 'memory' && c.out).length,
           auto: KC.cues.filter(c => c.active).map(c => c.ms) };`;
         seen.before = await win.js(read);
@@ -542,7 +551,8 @@ module.exports = {
         await L.freeze(win);
       },
       assert: both(onPage("keys"), onCue, L.hasKey(".ksug .ksug-state", "keys.sug.have"), async (win) => {
-        const { before, after, waiting: w } = SUGGEST_SEEN.get(win);
+        const { before, after, waiting: w, listen: l } = SUGGEST_SEEN.get(win);
+        if (!(Math.abs(l.at - l.want) < 50 && Math.abs(l.loop - l.want) < 50 && l.rows === 3)) return `Listen on an unloaded file: ${JSON.stringify(l)}`;
         if (after.pads.join() !== "0,1,2,3,4,5,6" || after.loops !== before.loops + 1) return `Add all: pads ${after.pads.join()}, ${after.loops} memory loops (before ${before.loops})`;
         if (after.auto.length !== 1 || after.auto[0] !== before.auto[0]) return `auto loops at ${after.auto.join()}, not the track's own at ${before.auto.join()}`;
         return (!!w.pad && w.pad[0] === w.here && w.pad[1] == null && !!w.mem && w.mem[1] == null && w.moved === 0)

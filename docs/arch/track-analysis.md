@@ -63,4 +63,6 @@ The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.
 waveforms, in `kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card). `ksugPlan` says what each row
 would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
 the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
-cues are ordinary draft cues.
+cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
+starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
+(`loadedmetadata`), unless another file was loaded or the row is gone by then.
