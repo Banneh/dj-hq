@@ -7,7 +7,8 @@
  *  here are never copied to another computer. The build itself sits next to a signed index as
  *  static files; the signature is checked against keys pinned in the app, so the service can never
  *  make the app run anything else. "Remove from this computer" tells the service to let go of this
- *  computer, so its place can be used by another one.
+ *  computer, so its place can be used by another one. A computer that holds the key can also ask
+ *  for the list of the key's computers and tell the service to let go of another one.
  *
  *  The device key is an Ed25519 pair made on this computer. The service only ever sees its public
  *  half; nothing else about the computer is sent.
@@ -162,6 +163,27 @@ export function parseDevices(d: any): Devices | null {
   if (!d || typeof d !== "object") return null;
   const ok = (n: unknown) => isInt(n) && (n as number) <= 1_000_000;
   return ok(d.used) && ok(d.max) ? { used: d.used, max: d.max } : null;
+}
+
+/** One computer of the key as the key service lists it; times in unix seconds. `current`: this one.
+ *  `stale`: not seen for a long time, so it does not count toward the limit. */
+export interface KeyComputer { id: string; current: boolean; boundAt: number; lastSeen: number | null; app: string; stale: boolean }
+const COMPUTER_ID = /^[A-Za-z0-9_-]{22}$/;
+/** `list` from an answer of the key service, this computer first; null when it is not a list of
+ *  computers. */
+export function parseComputers(list: any, ownId: string): KeyComputer[] | null {
+  if (!Array.isArray(list) || list.length > 1000) return null;
+  const own: KeyComputer[] = [], others: KeyComputer[] = [];
+  for (const c of list) {
+    if (!c || typeof c !== "object" || typeof c.id !== "string" || !COMPUTER_ID.test(c.id) || !isInt(c.boundAt)
+        || (c.lastSeen != null && !isInt(c.lastSeen))) return null;
+    const current = c.id === ownId;
+    (current ? own : others).push({
+      id: c.id, current, boundAt: c.boundAt, lastSeen: c.lastSeen ?? null,
+      app: typeof c.app === "string" && c.app.length <= 60 ? c.app : "", stale: c.stale === true,
+    });
+  }
+  return [...own, ...others];
 }
 
 // ---------------- the index and the build ----------------
@@ -363,17 +385,18 @@ export function store(ctx: StoreCtx) {
     try { return verifyIndex(b, ctx.signers); } catch { return null; }
   };
 
-  /** A JSON POST to the key service, signed by `dev` when given. Null on network trouble. */
-  async function post(p: string, body: object, dev: Device | null): Promise<{ status: number; json: any } | null> {
+  /** A JSON POST to the key service, signed by `dev` when given. Null on network trouble and when
+   *  `signal` ends it. */
+  async function post(p: string, body: object, dev: Device | null, signal?: AbortSignal): Promise<{ status: number; json: any } | null> {
     const url = ctx.base + p;
     const raw = Buffer.from(JSON.stringify(body), "utf8");
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (dev) Object.assign(headers, signRequest(dev, "POST", new URL(url).pathname, raw, Math.floor(now() / 1000)));
     try {
-      const r = await ctx.request(url, { method: "POST", headers, body: raw });
+      const r = await ctx.request(url, { method: "POST", headers, body: raw, signal });
       let json: any = null;
       try { json = JSON.parse((await r.bytes()).toString("utf8")); } catch {}
-      return { status: r.status, json };
+      return signal?.aborted ? null : { status: r.status, json };
     } catch { return null; }
   }
   async function get(name: string): Promise<Buffer | null> {
@@ -423,6 +446,12 @@ export function store(ctx: StoreCtx) {
     if (r.status >= 400 && r.status < 500) return "refused";
     return null;   // 5xx: the service is in trouble, the same as offline
   };
+  /** why the list or a deactivation did not work; "" for a 200. 404: an older key service. */
+  const trouble = (r: { status: number; json: any } | null): string =>
+    !r ? "offline" : r.status === 200 ? "" : r.status === 404 ? "unsupported" : refusal(r) || "offline";
+  /** `dev` is still this computer's device key and the key is still here. While a request waits for
+   *  its answer the key may be removed, and unlocked again: that answer is about the old device key. */
+  const stillHere = (dev: Device): boolean => hasKey() && device()?.id === dev.id;
 
   return {
     hasKey,
@@ -549,6 +578,33 @@ export function store(ctx: StoreCtx) {
       }
       fs.rmSync(ctx.dir, { recursive: true, force: true });
       return { released };
+    },
+
+    /** The computers the key is active on, this one first; their count is kept with the state. */
+    async computers(): Promise<{ computers: KeyComputer[]; devices: Devices | null } | { error: string }> {
+      const dev = device();
+      if (!dev || !key()) return { error: "unavailable" };
+      const r = await post("/v1/devices", {}, dev, AbortSignal.timeout(ADDON_TIMEOUT_MS));
+      if (!stillHere(dev)) return { error: "unavailable" };
+      const no = trouble(r);
+      if (no) return { error: no };
+      const computers = parseComputers(r!.json?.list, dev.id);
+      if (!computers) return { error: "refused" };
+      const devices = parseDevices(r!.json.devices);
+      if (devices) saveState({ ...state(), devices });   // read again: a check may have saved meanwhile
+      return { computers, devices };
+    },
+
+    /** Tell the key service to let go of another computer of the key. This computer lets go of
+     *  its own place with release(). */
+    async deactivate(id: string): Promise<{ ok: true } | { error: string }> {
+      const dev = device();
+      if (!dev || !key()) return { error: "unavailable" };
+      if (!COMPUTER_ID.test(id) || id === dev.id) return { error: "refused" };
+      const r = await post("/v1/devices/release", { id }, dev, AbortSignal.timeout(ADDON_TIMEOUT_MS));
+      if (!stillHere(dev)) return { error: "unavailable" };
+      const no = trouble(r);
+      return no ? { error: no } : { ok: true };
     },
 
     /** A signed POST for the add-on's own routes (/v1/addon/<name>), only while a key is

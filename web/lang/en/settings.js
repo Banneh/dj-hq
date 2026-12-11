@@ -108,6 +108,22 @@ I18N.add('en', 'settings', {
     removed: 'Key removed. Its place is free for another computer.',
     removedOffline: 'Key removed from this computer, but the key service couldn’t be reached. This computer may still count toward the key’s limit; ask whoever gave you the key to free its place.',
     checking: 'Checking…',
+    // the list of the key's computers (a code is the start of a computer's id)
+    devList: 'Computers with this key',
+    devLoading: 'Loading the list of computers…',
+    devFailed: 'Couldn’t load the list of computers. Press Check now to try again.',
+    devThis: 'This computer',
+    devOther: 'Computer',
+    devAdded: 'Added {date}.',
+    devSeen: 'Last checked in {ago}.',
+    devApp: 'DJ HQ {version}.',
+    devStale: 'It hasn’t checked in for a long time, so it doesn’t count toward the limit.',
+    devHint: 'To find out which computer a code belongs to, open this card on that computer.',
+    deactivate: 'Deactivate',
+    deactivateLabel: 'Deactivate the key on computer {code}',
+    deactivateAsk: 'Deactivate the key on computer {code}?',
+    deactivateText: 'The key stops working on that computer the next time DJ HQ checks it there: at the next start or within about 6 hours, once it is online. To use the key there again, paste it there.',
+    deactivated: 'The key is deactivated on computer {code}.',
   },
 
   // the refresh interval card

@@ -196,7 +196,7 @@ PAGES.settings = {
       ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); if (typeof accessDevicesLoad === 'function') accessDevicesLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); stSavePaint(); },
 };
 

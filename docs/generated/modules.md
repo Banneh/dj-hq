@@ -8,8 +8,8 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 
 | File | Exports |
 | --- | --- |
-| `src/access.ts` | `acceptBody`, `AccessError`, `AccessKey`, `AccessState`, `ADDON_BODY_MAX`, `ADDON_PATH`, `ADDON_TIMEOUT_MS`, `addonRequest`, `BASE`, `BuildFiles`, `channelOf`, `checkBin`, `CROCKFORD`, `Device`, `deviceFromPem`, `deviceIdOf`, `Devices`, `formatKey`, `Grant`, `IndexBody`, `newDevice`, `OFFLINE_DAYS`, `openBuild`, `Opened`, `parseDevices`, `parseGrant`, `parseKey`, `Problem`, `rawPublicKey`, `Refusal`, `Response`, `serviceUrl`, `signingString`, `signRequest`, `store`, `Store`, `StoreCtx`, `verifyIndex`, `versionAtLeast` |
-| `src/addons.ts` | `accessState`, `Addon`, `AddonFactory`, `AddonHost`, `busy`, `check`, `crashed`, `devSource`, `dispose`, `download`, `HOST_API`, `init`, `InitOpts`, `LinkClaim`, `list`, `onSignOut`, `relaunch`, `remove`, `route`, `SIGNERS`, `uiFile`, `unlock`, `whenIdle` |
+| `src/access.ts` | `acceptBody`, `AccessError`, `AccessKey`, `AccessState`, `ADDON_BODY_MAX`, `ADDON_PATH`, `ADDON_TIMEOUT_MS`, `addonRequest`, `BASE`, `BuildFiles`, `channelOf`, `checkBin`, `CROCKFORD`, `Device`, `deviceFromPem`, `deviceIdOf`, `Devices`, `formatKey`, `Grant`, `IndexBody`, `KeyComputer`, `newDevice`, `OFFLINE_DAYS`, `openBuild`, `Opened`, `parseComputers`, `parseDevices`, `parseGrant`, `parseKey`, `Problem`, `rawPublicKey`, `Refusal`, `Response`, `serviceUrl`, `signingString`, `signRequest`, `store`, `Store`, `StoreCtx`, `verifyIndex`, `versionAtLeast` |
+| `src/addons.ts` | `accessState`, `Addon`, `AddonFactory`, `AddonHost`, `busy`, `check`, `crashed`, `deactivate`, `devices`, `devSource`, `dispose`, `download`, `HOST_API`, `init`, `InitOpts`, `LinkClaim`, `list`, `onSignOut`, `relaunch`, `remove`, `route`, `SIGNERS`, `uiFile`, `unlock`, `whenIdle` |
 | `src/aiff.ts` | `remapExport`, `RemapReport` |
 | `src/aifplay.ts` | `aifAsWav`, `AifView` |
 | `src/bandcamp.ts` | `artistOk`, `dashArtist`, `find`, `forget`, `Hit`, `Limited`, `MIN_SCORE`, `near`, `ownPage`, `queries`, `Refused`, `remixerOf`, `sameTitle`, `scoreOf`, `setGap`, `Wanted`, `whyOf` |

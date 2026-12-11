@@ -217,7 +217,9 @@ The app can load one signed extension module; the app's side names nothing about
   verifies the build's signature against the pinned `SIGNERS` (`verifyIndex`), checks app version, host
   API and sequence (`acceptBody`) and decrypts the build (`openBuild`); checked again in the background.
 - **Access key card:** `GET /api/app` `.access`; `POST /api/access/unlock`, `check`, `remove`, `restart`;
-  UI `accessSettingsCard` in `web/addons.js`. Test: `npm run test:access`.
+  the key's computers and deactivating another one: `POST /api/access/devices`, `/api/access/deactivate`
+  (`src/addons.ts` `devices`, `deactivate`). UI `accessSettingsCard` in `web/addons.js`.
+  Test: `npm run test:access`.
 - **Compiled** with `vm.compileFunction` and a restricted `require` (not a sandbox). A throw from a hook,
   or an uncaught exception from its code, switches it off for the run (`crashed`).
 - **Host API** (`AddonHost` in `src/addons.ts`, built in `src/main.ts`; `HOST_API` = 1.2, minor = new

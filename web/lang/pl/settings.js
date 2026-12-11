@@ -109,6 +109,22 @@ I18N.add('pl', 'settings', {
     removed: 'Klucz usunięty. Jego miejsce może teraz zająć inny komputer.',
     removedOffline: 'Klucz usunięty z tego komputera, ale nie udało się połączyć z usługą kluczy. Ten komputer może nadal być liczony do limitu klucza; poproś osobę, od której masz klucz, o zwolnienie jego miejsca.',
     checking: 'Sprawdzanie…',
+    // lista komputerów klucza (kod to początek identyfikatora komputera)
+    devList: 'Komputery z tym kluczem',
+    devLoading: 'Wczytywanie listy komputerów…',
+    devFailed: 'Nie udało się wczytać listy komputerów. Naciśnij Sprawdź teraz, żeby spróbować ponownie.',
+    devThis: 'Ten komputer',
+    devOther: 'Komputer',
+    devAdded: 'Dodany {date}.',
+    devSeen: 'Ostatnio zgłosił się {ago}.',
+    devApp: 'DJ HQ {version}.',
+    devStale: 'Nie zgłaszał się od dawna, więc nie liczy się do limitu.',
+    devHint: 'Żeby sprawdzić, do którego komputera należy kod, otwórz tę kartę na tamtym komputerze.',
+    deactivate: 'Dezaktywuj',
+    deactivateLabel: 'Dezaktywuj klucz na komputerze {code}',
+    deactivateAsk: 'Dezaktywować klucz na komputerze {code}?',
+    deactivateText: 'Klucz przestanie działać na tamtym komputerze, gdy DJ HQ następnym razem go tam sprawdzi: przy najbliższym uruchomieniu albo w ciągu około 6 godzin, gdy będzie online. Żeby znów używać tam klucza, trzeba go tam wkleić.',
+    deactivated: 'Klucz został dezaktywowany na komputerze {code}.',
   },
 
   // the refresh interval card

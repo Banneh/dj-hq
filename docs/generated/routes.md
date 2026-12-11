@@ -33,11 +33,13 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (91)
+## POST (93)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
 | `/api/access/check` | direct | `addons.check` |
+| `/api/access/deactivate` | direct | `addons.deactivate` |
+| `/api/access/devices` | direct | `addons.devices` |
 | `/api/access/remove` | direct | `addons.remove` |
 | `/api/access/restart` | inline | `addons.relaunch` |
 | `/api/access/unlock` | direct | `addons.unlock` |

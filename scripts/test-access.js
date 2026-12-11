@@ -5,9 +5,11 @@
  * Everything is made here with throw-away keys: two signing keys, access keys, builds. The
  * signers are handed to the functions under test; the app's pinned ones are never touched. The
  * last part runs the store against a fake key service on 127.0.0.1 (it follows the contract:
- * activate, refresh, release and the static files; a key works on up to `max` computers and the
+ * activate, refresh, release, the list of a key's computers (/v1/devices), letting go of another
+ * one (/v1/devices/release) and the static files; a key works on up to `max` computers and the
  * answers say how many it is on, and a key marked `old` answers like the older service: one
- * computer, 409 in_use, no count) in a temp folder. Nothing leaves this computer. */
+ * computer, 409 in_use, no count, 404 for the two computer routes) in a temp folder. Nothing
+ * leaves this computer. */
 const assert = require("assert");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -254,14 +256,14 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
   // ---------------- the store, against a fake key service ----------------
   let clock = Date.parse("2026-11-30T12:00:00Z");
   const svc = {
-    keys: new Map(),   // keyNo -> { secretSha, revoked, max, old, devices: Map deviceId -> raw pub }
+    keys: new Map(),   // keyNo -> { secretSha, revoked, max, old, devices: Map deviceId -> raw pub, seen: Map deviceId -> { boundAt, lastSeen, app } }
     builds: [],        // { seq, ck, minApp, channel, index, bin }
     requests: 0,
     up: true,
     failedActivate: 0,
     addonPosts: 0,
   };
-  const addKey = (k, o = {}) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, max: o.max ?? 3, old: !!o.old, devices: new Map() });
+  const addKey = (k, o = {}) => svc.keys.set(k.keyNo, { secretSha: sha256hex(k.secret), revoked: false, max: o.max ?? 3, old: !!o.old, devices: new Map(), seen: new Map() });
   const on = (keyNo) => [...svc.keys.get(keyNo).devices.keys()].sort();
   /** the count the answers carry; none from an older service, a bad one when the test asks for it */
   const countOf = (row) => (row.old ? {} : { devices: svc.badDevices ? { used: String(row.devices.size), max: row.max } : { used: row.devices.size, max: row.max } });
@@ -308,7 +310,9 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
           if ([...row.devices.keys()].filter((d) => d !== id).length >= (row.old ? 1 : row.max)) return send(409, { error: row.old ? "in_use" : "device_limit" });
           for (const r of svc.keys.values()) r.devices.delete(id);
           row.devices.set(id, pub);
+          row.seen.set(id, { boundAt: Math.floor(clock / 1000), lastSeen: null, app: null });
         }
+        Object.assign(row.seen.get(id), { lastSeen: Math.floor(clock / 1000), app: body.app });
         return send(200, { keyNo: k.keyNo, grant: grantFor(body.app, body.channel), ...countOf(row) });
       }
       // signed
@@ -326,7 +330,20 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       if (!ok) return send(401, { error: "bad_signature" });
       if (url.pathname === "/v1/refresh") {
         if (row.revoked) return send(403, { error: "revoked" });
+        Object.assign(row.seen.get(dev), { lastSeen: Math.floor(clock / 1000), app: body.app });
         return send(200, { keyNo, grant: grantFor(body.app, body.channel), ...countOf(row) });
+      }
+      if (url.pathname === "/v1/devices" || url.pathname === "/v1/devices/release") {
+        if (row.old) return send(404, { error: "not_found" });
+        if (row.revoked) return send(403, { error: "revoked" });
+        if (url.pathname === "/v1/devices/release") {
+          if (!/^[A-Za-z0-9_-]{22}$/.test(String(body.id)) || body.id === dev) return send(400, { error: "bad_request" });
+          row.devices.delete(body.id);   // also when it is already gone
+          return send(200, { ok: true });
+        }
+        const list = [...row.devices.keys()].map((id) => ({ id, ...row.seen.get(id), stale: false }))
+          .sort((a, z) => z.lastSeen - a.lastSeen);
+        return send(200, { keyNo, ...countOf(row), list });
       }
       if (url.pathname === "/v1/release") { row.devices.delete(dev); return send(200, { ok: true }); }   // this computer only
       if (url.pathname === "/v1/addon/echo") { svc.addonPosts++; return send(200, { keyNo, got: body }); }
@@ -342,8 +359,11 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
     dir, base, channel: o.channel || "stable", signers: SIGNERS, api: API, appVersion: o.app || "3.3.0",
     request: async (url, init) => {
       if (!svc.up) throw new Error("offline");
-      const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: init.method === "GET" ? "follow" : "error" });
-      return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
+      const send = async () => {
+        const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: init.method === "GET" ? "follow" : "error" });
+        return { status: r.status, bytes: async () => Buffer.from(await r.arrayBuffer()) };
+      };
+      return o.via ? o.via(url, send) : send();
     },
     writeAtomic: (p, data, mode) => { fs.writeFileSync(p + ".tmp", data, { mode }); fs.renameSync(p + ".tmp", p); },
     now: () => (o.skew || 0) + clock,
@@ -593,6 +613,138 @@ const pubFromRaw = (raw) => crypto.createPublicKey({ key: Buffer.concat([Buffer.
       await sa.release();
       await assert.rejects(sa.addonPost("/v1/addon/echo", {}), /no access key/);
       assert.strictEqual(svc.addonPosts, 2);
+    });
+    const idIn = (d) => A.deviceFromPem(fs.readFileSync(path.join(d, "device.pem"))).id;
+    await test("store: the list has every computer of the key, this one first; another one can be deactivated", async () => {
+      svc.keys.get(12).devices.clear();
+      const mineDir = path.join(tmp, "list-mine"), theirDir = path.join(tmp, "list-theirs");
+      const mine = makeStore(mineDir), theirs = makeStore(theirDir);
+      assert.ok((await mine.unlock(key.text)).body);
+      clock += 60000;   // the other one was seen last, so the service lists it first
+      assert.ok((await theirs.unlock(key.text)).body);
+      const [a, b] = [idIn(mineDir), idIn(theirDir)];
+      assert.deepStrictEqual(mine.state().devices, { used: 1, max: 3 });
+      const r = await mine.computers();
+      assert.deepStrictEqual(r.computers.map((c) => [c.id, c.current, c.app, c.stale]), [[a, true, "3.3.0", false], [b, false, "3.3.0", false]]);
+      assert.strictEqual(r.computers[1].boundAt, Math.floor(clock / 1000));
+      assert.strictEqual(r.computers[1].lastSeen, Math.floor(clock / 1000));
+      assert.deepStrictEqual(r.devices, { used: 2, max: 3 });
+      assert.deepStrictEqual(mine.state().devices, r.devices);
+      remember();
+      assert.deepStrictEqual(await mine.deactivate(b), { ok: true });
+      assert.deepStrictEqual(on(12), [a]);
+      assert.strictEqual((await theirs.check()).result, "released");
+      assert.strictEqual((await mine.check()).result, "ok");
+      assert.deepStrictEqual(await mine.deactivate(b), { ok: true });   // already gone
+      assert.deepStrictEqual((await theirs.computers()), { error: "released" });
+      theirs.remove();
+      await mine.release();
+    });
+    await test("store: its own id or something that is no id is refused and not sent", async () => {
+      const d = path.join(tmp, "list-own");
+      const so = makeStore(d);
+      assert.ok((await so.unlock(key.text)).body);
+      const before = svc.requests;
+      assert.deepStrictEqual(await so.deactivate(idIn(d)), { error: "refused" });
+      assert.deepStrictEqual(await so.deactivate("nope"), { error: "refused" });
+      assert.strictEqual(svc.requests, before);
+      await so.release();
+    });
+    await test("store: the list and a deactivation say why they did not work; without a key nothing is sent", async () => {
+      const someId = "someOtherComputer00000";
+      const noDir = path.join(tmp, "list-none");
+      const none = makeStore(noDir);
+      const before = svc.requests;
+      assert.deepStrictEqual(await none.computers(), { error: "unavailable" });
+      assert.deepStrictEqual(await none.deactivate(someId), { error: "unavailable" });
+      assert.strictEqual(svc.requests, before);
+      assert.strictEqual(fs.existsSync(noDir), false);
+      const older = makeStore(path.join(tmp, "list-older"));
+      assert.ok((await older.unlock(oldKey.text)).body);
+      assert.deepStrictEqual(await older.computers(), { error: "unsupported" });
+      assert.deepStrictEqual(await older.deactivate(someId), { error: "unsupported" });
+      await older.release();
+      const so = makeStore(path.join(tmp, "list-trouble"));
+      assert.ok((await so.unlock(key.text)).body);
+      svc.up = false;
+      assert.deepStrictEqual(await so.computers(), { error: "offline" });
+      assert.deepStrictEqual(await so.deactivate(someId), { error: "offline" });
+      svc.up = true;
+      svc.keys.get(12).revoked = true;
+      assert.deepStrictEqual(await so.computers(), { error: "revoked" });
+      assert.deepStrictEqual(await so.deactivate(someId), { error: "revoked" });
+      svc.keys.get(12).revoked = false;
+      await so.release();
+    });
+    /** A store whose requests to the computer routes wait until `go()`. `when` "request": it reaches the
+     *  fake service only then, which answers by what it knows by then; "answer": the service has answered
+     *  already and the answer is on its way. `status()` is that of the held answer. */
+    const holding = (d, when) => {
+      let go, arrived, status = 0;
+      const gate = new Promise((r) => { go = r; }), waiting = new Promise((r) => { arrived = r; });
+      const held = makeStore(d, {
+        via: async (url, send) => {
+          if (!new URL(url).pathname.startsWith("/v1/devices")) return send();
+          const early = when === "answer" ? await send() : null;
+          arrived();
+          await gate;
+          const r = early || await send();
+          status = r.status;
+          return r;
+        },
+      });
+      return { st: held, waiting, go, status: () => status };
+    };
+    await test("store: an answer that arrives after the key was removed is 'unavailable' and brings no folder back", async () => {
+      svc.keys.get(12).devices.clear();
+      const d = path.join(tmp, "late-removed");
+      const h = holding(d, "answer");
+      assert.ok((await h.st.unlock(key.text)).body);
+      const asked = h.st.computers();
+      await h.waiting;
+      assert.deepStrictEqual(await h.st.release(), { released: true });
+      h.go();
+      assert.deepStrictEqual(await asked, { error: "unavailable" });
+      assert.strictEqual(h.status(), 200);
+      assert.strictEqual(fs.existsSync(d), false);
+    });
+    for (const [name, ask] of [["computers", (s) => s.computers()], ["deactivate", (s) => s.deactivate("someOtherComputer00000")]]) {
+      await test(`store: ${name}: a late 'released' for the old device key says nothing about a key unlocked again meanwhile`, async () => {
+        svc.keys.get(12).devices.clear();
+        const d = path.join(tmp, "late-again-" + name);
+        const h = holding(d, "request");
+        assert.ok((await h.st.unlock(key.text)).body);
+        const old = idIn(d);
+        const asked = ask(h.st);
+        await h.waiting;
+        remember();
+        assert.deepStrictEqual(await h.st.release(), { released: true });
+        assert.ok((await h.st.unlock(key.text)).body);
+        const now = idIn(d);
+        assert.notStrictEqual(now, old);
+        h.go();
+        assert.deepStrictEqual(await asked, { error: "unavailable" });
+        assert.strictEqual(h.status(), 403);   // the service's answer was `released`
+        assert.ok(h.st.hasKey());
+        assert.strictEqual(idIn(d), now);
+        assert.strictEqual((await h.st.check()).result, "ok");
+        await h.st.release();
+      });
+    }
+    await test("parseComputers: anything but a list of computers is null; this one comes first", () => {
+      const id = "aaaaaaaaaaaaaaaaaaaaaa", own = "bbbbbbbbbbbbbbbbbbbbbb";
+      const good = { id, boundAt: 1, lastSeen: 2, app: "3.10.2", stale: false };
+      const bad = [null, undefined, {}, "list", Array(1001).fill(good), [null], ["x"], [5], [{}],
+        [{ ...good, id: "short" }], [{ ...good, id: id + "a" }], [{ ...good, id: "a a".padEnd(22, "a") }], [{ ...good, id: 5 }],
+        [{ ...good, boundAt: undefined }], [{ ...good, boundAt: null }], [{ ...good, boundAt: -1 }], [{ ...good, boundAt: 1.5 }], [{ ...good, boundAt: "1" }],
+        [{ ...good, lastSeen: -1 }], [{ ...good, lastSeen: 1.5 }], [{ ...good, lastSeen: "2" }], [good, null]];
+      for (const l of bad) assert.strictEqual(A.parseComputers(l, own), null, String(JSON.stringify(l)).slice(0, 80));
+      assert.deepStrictEqual(A.parseComputers([], own), []);
+      assert.deepStrictEqual(A.parseComputers([{ id, boundAt: 0, lastSeen: null, app: null }, { id: own, boundAt: 3, app: "x".repeat(61), stale: 1 }], own), [
+        { id: own, current: true, boundAt: 3, lastSeen: null, app: "", stale: false },
+        { id, current: false, boundAt: 0, lastSeen: null, app: "", stale: false },
+      ]);
+      assert.deepStrictEqual(A.parseComputers([{ ...good, stale: true }], own), [{ ...good, current: false, stale: true }]);
     });
     await test("store: ten failed activations in a row are rate limited", async () => {
       for (let i = 0; svc.failedActivate < 10; i++) await st.unlock(makeKey(100 + i).text);
