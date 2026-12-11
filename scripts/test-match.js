@@ -657,6 +657,21 @@ testAsync("a file renamed on disk is its other playlist's before that playlist i
   assert.ok(before.equals(fs.readFileSync(p)), "the file was rewritten");
 });
 
+testAsync("a file pinned to an old upload is its new upload's in another playlist, not in no playlist", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("untitled bounce 4.wav", 33, 640);
+  await looseSetup();
+  const st = core.STATE, rows = st.libraries.find((l) => l.id === "lib2").playlist.tracks, had = rows.length;
+  rows.push({ ...track(82, "Salt Road", "Nia Holt", 200), was: [{ id: 81, at: 1, names: ["Nia Holt - Salt Road"] }] });
+  st.assigned["81"] = p;
+  core.collDirty();
+  assert.ok(!looseOf(await core.buildView(), p), "listed as a file in no playlist");
+  rows.length = had;
+  delete st.assigned["81"];
+  core.collDirty();
+  assert.ok(looseOf(await core.buildView(), p));
+});
+
 testAsync("Clean up backups takes the Undo of a tag write with its copy; the change before it can be undone", async () => {
   if (!HAS_FFMPEG) return "no ffmpeg here";
   const p = fold("Rho Mint - Paper Kite.wav", 37, 560);

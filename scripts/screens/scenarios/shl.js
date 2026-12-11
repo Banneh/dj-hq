@@ -1,6 +1,7 @@
 /* Sidebar, header and shared parts (group shl). The states live in scripts/screens/fixtures/shl/:
  *   sidebar.js  the playlist card, the status line, the two menus, the update card   (SHL-01 to SHL-06)
  *   panels.js   Tasks, the guide, search, the player, the toasts                     (SHL-07 to SHL-11)
+ *               and the Notifications panel                                         (SHL-19)
  *   notes.js    the data notes above a page, "Folder is gone"                        (SHL-12, SHL-13)
  *   dialogs.js  What's new, history, confirmations, rename, the tag menu             (SHL-14 to SHL-18)
  * Nothing here writes: the writes a page makes by itself (preferences) are answered here, the ones a state

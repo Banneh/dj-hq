@@ -35,7 +35,7 @@ function ppAttention() {
   const row = (r, more) => ({ disp: r.file_disp || more.name, path: r.path, title: r.title, artist: r.artist, tagged: r.tagged, rename: r.rename || '',
     check_name: !!r.check_name, name_why: r.name_why || '', lossy: r.lossy, cloud_only: !!r.cloud_only, unprobed: !!r.unprobed, ...more });
   return [
-    ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url })),
+    ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url, gone: r.gone })),
     ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: null, dur: r.dur || '' })),
   ].filter(r => step(r) >= 0).sort((a, b) => step(a) - step(b));
 }
@@ -51,7 +51,7 @@ function ppRow(r) {
   const who = [r.artist ? `<span class="t-artist">${esc(r.artist)}</span>` : '',
     r.loose ? `<span class="t-artist"><span class="via">${esc(t('prepare.list.noPl'))}</span></span>` : ''].filter(Boolean);
   return `<div class="tr pp-tr" role="row">
-    ${r.art ? artHtml({ art: r.art, url: r.url }) : `<span class="pp-fico">${icon('music')}</span>`}
+    ${r.art ? artHtml({ art: r.art, url: r.url, gone: r.gone }) : `<span class="pp-fico">${icon('music')}</span>`}
     <div class="t-meta" role="cell">
       <div class="t-title"><span title="${esc(head)}">${esc(head)}</span></div>
       <div class="t-sub has-file">${who.map(w => `${w}<span class="t-dot">·</span>`).join('')}<span class="t-file">${

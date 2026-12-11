@@ -132,6 +132,15 @@ const inWindow = (sel, margin = 8) => async (win) => {
 };
 /** assert: page code `expr` holds; `why` when it does not */
 const holds = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
+/** Missing or All tracks with one or two of its first rows marked as gone from SoundCloud */
+const goneRows = (page, n) => `go('${page}');
+  const ids = DATA.tracks.filter((r) => ${page === "missing" ? "!r.have && !r.na" : "true"}).slice(0, ${n}).map((r) => r.id);
+  __pls.put(DATA.tracks.map((r) => ids.includes(r.id) ? { ...r, gone: Date.now() - 86400000, is_new: false } : r));`;
+/** assert: a gone row has its mark, no link behind the title and a cover that opens nothing */
+const goneRow = holds(`(() => { const tag = document.querySelector('#page-body .t-title .tag-warn');
+  if (!tag || !tag.textContent.includes(t('tags.gone'))) return false;
+  const row = tag.closest('.tr');
+  return !!row.querySelector('span.art') && !row.querySelector('button.art, .art .ov, .t-title a, .t-title button'); })()`, "the row does not look gone");
 /** assert: the focused menu item is the menu's last command and shows whole inside the menu's list */
 const lastItemShown = holds(`(() => { const m = MENU; if (!m) return false; const its = [...m.querySelectorAll('.menu-item:not(:disabled)')];
   const a = document.activeElement, l = m.querySelector('.menu-list'); if (a !== its[its.length - 1]) return false;
@@ -248,6 +257,10 @@ module.exports = {
         await win.press("ArrowUp");
       },
       assert: both(shows(".menu"), inWindow(".menu"), lastItemShown), leave: reset },
+    // the menu of a track gone from SoundCloud: its link to copy and Forget, nothing that opens SoundCloud
+    { id: "MIS-05e", kind: "menu", profile: "typical", layers: ["core", "min"], covers: ["rowMenu"],
+      async enter(win) { await win.js(`${goneRows("missing", 1)} ${clickJs("#page-body .tr .more")} return true;`); },
+      assert: both(shows(".menu"), key(".menu", "playlist.menu.forget"), key(".menu", "common.copyScLink"), goneRow, inWindow(".menu")), leave: reset },
     st("MIS-06a", "page", LIST, ["page:missing"], `go('missing'); EDIT_ID = LAST_ROWS[0].id; render(); return true;`,
       both(onPage("missing"), shows("#page-body .tr-edit #e-artist"))),
     { id: "MIS-07a", kind: "popover", profile: "typical", layers: DLG, covers: ["issuePop"],
@@ -280,6 +293,7 @@ module.exports = {
     page("ALL-01a", "all", { layers: [...LIST, "plain-titlebar"], leave: reset }),
     st("ALL-01b", "page", LIST_EMPTY, ["page:all"], `go('all'); __pls.search('zzzqx'); return true;`,
       both(onPage("all"), key("#page-body .empty h4", "tags.empty.noTracks"))),
+    st("ALL-01c", "page", LIST, ["page:all"], `${goneRows("all", 2)} return true;`, both(onPage("all"), goneRow)),
 
     // ---- Match a file ----
     { id: "DLG-01a", kind: "dialog", profile: "typical", layers: [...DLG, "focus"], covers: ["openAssign"],

@@ -52,6 +52,7 @@ const PATHS = {
   headphones: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   tasks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   folderIn: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
@@ -292,7 +293,7 @@ async function qTask(label, fn, opts = {}) {
     if (Q_RUN === task) Q_RUN = null;
     if (!qPanel() && !opts.quiet && !parent) Q_UNSEEN++;
     qRender();
-    if (!opts.quiet && !parent) qNotify(task);
+    if (!opts.quiet && !parent) { qNotify(task); if (typeof ntTask === 'function') ntTask(task); }
   }
 }
 /** a run's progress from GET /api/tag/progress (followRun) */
@@ -1004,6 +1005,7 @@ async function refreshRun(id, f) {
   const before = DATA.ready ? new Set(DATA.tracks.map(tr => tr.id)) : null;
   let fresh = null, err = null;
   try { fresh = await api('/api/refresh', {}); } catch (e) { err = e; }
+  if (fresh && typeof ntKnow === 'function') ntKnow(fresh.notices);   // also when nothing below redraws the page
   const manual = f.manual;
   f.busy = null; f.manual = false;
   const here = !!DATA && DATA.active === id;
@@ -1032,7 +1034,10 @@ async function refreshRun(id, f) {
   }
   // the toast says what the status line says: "refreshed" only for a fetch that counts as a check (a view
   // that is not ready leaves the playlist unchecked, and the toast says so in the status line's words)
-  if (manual) {
+  // tracks gone from SoundCloud are the one thing to say then
+  const gone = fresh.fetch_report && fresh.fetch_report.gone || 0;
+  if (gone) toast(tn('notices.kind.sc_gone.title', gone), false, 9000, typeof ntShow === 'function' ? { label: t('notices.show'), icon: 'bell', onclick: () => ntShow() } : null, 'info');
+  else if (manual) {
     if (checked) toast((diff ? t('app.status.refreshedDiff', { diff }) : t('app.status.refreshed')) + unread);
     else toast(plStatus().text, false, 0, null, 'info');   // not a confirmed check: no success mark either
   }
@@ -1622,6 +1627,7 @@ function render() {
   if (setup) { $('#welcome').innerHTML = safetyNotesHtml() + PAGES.setup.body(); PAGES.setup.after && PAGES.setup.after(); return; }
 
   renderSidebar();
+  if (typeof ntSync === 'function') ntSync();   // the bell's badge: the header shows from here on, with a playlist read or not
   const page = PAGES[PAGE] || PAGES.missing;
   const q = Q.trim().toLowerCase();
   const search = $('#q');

@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (19)
+## GET (20)
 
 | Path | Calls |
 | --- | --- |
@@ -21,6 +21,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/config/export?…` |  |
 | `/api/cover?…` |  |
 | `/api/file?…` |  |
+| `/api/notices` | `notices.list` |
 | `/api/prefs` |  |
 | `/api/state` | `core.buildView` |
 | `/api/state/raw` |  |
@@ -31,7 +32,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (85)
+## POST (87)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -68,6 +69,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/find-all` | route | `core.findAll` |
 | `/api/found` | route | `core.setFound` |
 | `/api/free-download/stop` | inline | `dlstop.stopAll` |
+| `/api/gone/forget` | route | `core.goneForget` |
 | `/api/history` | route | `core.historyOf` |
 | `/api/inbox` | route | `core.inboxView` |
 | `/api/inbox-find` | route | `core.inboxFind` |
@@ -79,6 +81,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/library` | route | `core.libraryOp`, `watch.sync` |
 | `/api/move-targets` | direct | `core.moveTargets` |
 | `/api/no-sc` | route | `core.setNoSc` |
+| `/api/notices` | direct | `notices.op` |
 | `/api/override` | route | `core.setOverride` |
 | `/api/peaks` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
 | `/api/peaks/fine` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |

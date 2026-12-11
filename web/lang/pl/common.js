@@ -168,6 +168,7 @@ I18N.add('pl', 'common', {
       found_forget: 'Usunięto dopasowanie z SoundCloud: {name}',
       no_sc: 'Oznaczono: nie ma na SoundCloud',
       no_sc_off: 'Oznaczono: szukaj znów na SoundCloud',
+      sc_forget: 'Usunięty z listy (zniknął z SoundCloud)',
       delete: 'Usunięto (w kopiach zapasowych): {file}',
       conflict_keep_original: 'Zostawiono oryginał, kopię konfliktową odłożono: {file}',
       conflict_keep_copy: 'Kopia konfliktowa zastąpiła oryginał: {file}',

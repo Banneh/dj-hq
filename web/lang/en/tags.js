@@ -55,6 +55,8 @@ I18N.add('en', 'tags', {
   fileTip: '{file} · click to match a different file',
   isNew: 'New',
   isNewTip: 'Added to the playlist {date}',
+  gone: 'Gone from SoundCloud',
+  goneTip: 'This track is gone from SoundCloud (noticed on {date}). DJ HQ kept its details, so you can still match its file and write its tags.',
   newFile: 'New file',
   newFileTip: 'File arrived {date}',
   edited: 'Edited',

@@ -1,8 +1,8 @@
 /* The header and the parts that stay over a page: the Tasks panel (SHL-07), the guide (SHL-08), the search
- * field (SHL-09), the player (SHL-10) and the toasts (SHL-11). */
+ * field (SHL-09), the player (SHL-10), the toasts (SHL-11) and the Notifications panel (SHL-19). */
 "use strict";
 const { clickJs } = require("../../scenario-lib");
-const { CM, ST, ask, home, calm, closeAll, shows, both } = require("./lib");
+const { CM, ST, VIEW, ask, home, calm, closeAll, shows, both } = require("./lib");
 
 // ---- SHL-07: the Tasks panel ----
 /** one Download all with `n` tracks of the playlist's own list (every other one brought no file) */
@@ -88,6 +88,54 @@ const toastState = (id, code, expr, o = {}) => ({ id, kind: "toast", profile: "t
   },
   async leave(win) { await calm(win); await home(win); }, ...o });
 
+// ---- SHL-19: the Notifications panel ----
+/** the panel's entries from the page's own names and clock, newest first: tracks gone from SoundCloud (new,
+ *  its list unfolded), a playlist that changed, downloads moved in (yesterday) and a task that failed */
+const NOTICES = `(() => {
+  const now = Date.now(), stress = DATA.tracks.length > 100;
+  const rows = stress ? [...DATA.tracks].sort((a, b) => (b.artist + b.title).length - (a.artist + a.title).length) : DATA.tracks;
+  const name = (r) => [r.artist, r.title].filter(Boolean).join(' - ');
+  const lib = (DATA.libraries.find((l) => l.id === DATA.active) || {}).uid;
+  const item = (r, o) => ({ text: name(r), find: r.title, lib, ...o });
+  const gone = rows.slice(0, stress ? 24 : 2).map((r) => item(r)), playlist = qLib();
+  return [
+    { id: 4, at: now - 120000, read: false, kind: 'sc_gone', tone: 'warn', vars: { n: gone.length, playlist }, items: gone },
+    { id: 3, at: now - 300000, read: true, kind: 'pl_changed', tone: 'info', vars: { playlist, added: 3, removed: 1 },
+      items: [...rows.slice(2, 5).map((r) => item(r, { mark: 'add' })), { text: name(rows[5]), mark: 'remove' }] },
+    { id: 2, at: now - 90000000, read: true, kind: 'moved_in', tone: 'ok', vars: { n: 2 }, items: rows.slice(6, 8).map((r) => ({ text: name(r) + '.wav' })) },
+    { id: 1, at: now - 93600000, read: true, kind: 'task', tone: 'fail',
+      vars: { label: t('app.queue.tags', { lib: playlist }), result: t('app.queue.failed', { msg: 'Could not write ' + name(rows[0]) + '.wav: the file is read-only' }) } },
+  ];
+})()`;
+/** the panel opened by the bell on a list of the state's own: GET answers it, POST (mark as read) the same, read */
+const noticesState = (id, items, o) => ({ id, kind: "popover", profile: "typical", layers: CM, covers: ["ntToggle"],
+  async enter(win) {
+    const list = await win.js(`go('missing'); return ${items};`);
+    const unread = list.filter((n) => !n.read).length;
+    win.route("GET /api/notices", () => ({ json: { rev: 1000, unread, items: list } }));
+    win.route("POST /api/notices", () => ({ json: { rev: 1001, unread: 0, items: list.map((n) => ({ ...n, read: true })) } }));
+    await win.js(`NT_OPEN.clear(); ${unread ? "NT_OPEN.add(4);" : ""} ntKnow({ rev: 999, unread: ${unread} }); ${clickJs("#btn-notices")} return true;`);
+    if (o.steps) { await win.idle(); await o.steps(win); }
+  },
+  async leave(win) { await closeAll(win); await win.js(`NT_OPEN.clear(); NT = { rev: -1, unread: 0 }; ntSync(); return true;`); await home(win); },
+  ...o });
+/** Esc and a real mouse click outside close the panel and give the focus back to the bell; then it is open again */
+async function closesBack(win) {
+  const step = async (what, expr) => { if (!(await win.js(`return !!(${expr});`))) throw new Error(what); };
+  const closed = `!MENU && document.activeElement && document.activeElement.id === 'btn-notices' && document.activeElement.getAttribute('aria-expanded') === 'false'`;
+  await win.press("Escape");
+  await step("Esc did not close the panel and give the focus back to the bell", closed);
+  await win.click("#btn-notices");
+  const at = await win.js(`document.activeElement.blur(); const r = document.getElementById('ph-title').getBoundingClientRect(); return { x: Math.round(r.left + 4), y: Math.round(r.top + r.height / 2) };`);
+  for (const type of ["mouseDown", "mouseUp"]) win.wc.sendInputEvent({ type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+  await win.idle();
+  await win.tick(50);
+  await step("a click outside did not close the panel and give the focus back to the bell", closed);
+  await win.click("#btn-notices");
+}
+/** assert: the badge went when the panel opened */
+const noBadge = async (win) => (await win.js(`return !document.querySelector('#btn-notices .q-badge.on');`)) || "the bell still has its badge";
+
 const states = [
   // SHL-07: the Tasks panel. SHL-07a is ported
   { ...tasks("SHL-07a", (win) => (win.profile === "stress" ? RUNNING_STRESS : RUNNING_TYPICAL), { layers: ST }) },
@@ -140,6 +188,22 @@ const states = [
   toastState("SHL-11d", `const r = DATA.tracks.reduce((a, b) => (a.title || '').length >= (b.title || '').length ? a : b);
     window.__shlLong = t('common.error', { msg: 'Could not write the tags to ' + [r.artist, r.title].filter(Boolean).join(' - ') + '.wav: the file is read-only, its drive is full or another program holds it open, so nothing was changed.' });
     toast(window.__shlLong, true);`, `window.__shlLong`, { layers: ST }),
+
+  // SHL-19: notifications. 19a the list, 19b nothing yet, 19c the toast of a refresh that lost tracks
+  noticesState("SHL-19a", NOTICES, { layers: ST,
+    assert: both(shows(".ntpanel .q-row.nt-warn .nt-new"), shows(".ntpanel .q-items .q-item button.q-iline"), shows(".ntpanel .q-row.nt-fail"), noBadge) }),
+  noticesState("SHL-19b", "[]", { steps: closesBack, async assert(win) { return both(shows(".ntpanel .q-empty", await ask(win, `t('notices.empty')`)), noBadge)(win); } }),
+  { id: "SHL-19c", kind: "toast", profile: "typical", layers: CM, covers: ["toast", "ntSync"],
+    async enter(win) {
+      const view = await win.js(`go('missing'); return ${VIEW};`);
+      win.route("POST /api/refresh", () => ({ json: { ...view, fetch_report: { unreadable: 0, gone: 2 }, notices: { rev: 1000, unread: 1 } } }));
+      await win.js(`await refreshPlaylist(true); return true;`);
+    },
+    async assert(win) {
+      const [title, show] = await ask(win, `[tn('notices.kind.sc_gone.title', 2), t('notices.show')]`);
+      return both(shows("#toast.show", title), shows("#toast .toast-act", show), shows("#btn-notices .q-badge.on", "1"))(win);
+    },
+    async leave(win) { await win.tick(10000); await win.js(`NT = { rev: -1, unread: 0 }; ntSync(); return true;`); await home(win); } },
 ];
 
 /** the states that need the boot with a SoundCloud view (the sidebar then lists Discover and Likes) */

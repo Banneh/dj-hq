@@ -11,12 +11,13 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `index.html` | layout shell (the loading line `#boot`, sidebar with the status line `#sb-status` and the rail's `#btn-plstatus`, page head with `#ph-actions`/`#ph-tools` and the narrow window's strip `#ph-strip`, `#page-body`, `#player`, `#toast`) and the script order; ends with `boot()` |
 | `app.js` | shell: `DATA`, `PAGE`, `PAGES`, `NAV`, `go`, `render`, `api`, `toast`, menus/`modal`/`dialog`/`uiConfirm`, Tasks queue (`qTask`, `qRender` → `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll`), free downloads (`freeDownload`, `ownFetch`, `dlStopAll`), release-card lookup (`buyLookupRun`), Bandcamp card (`bandcampRun`), history/Undo (`undoAction`, `openHistory`, `undoChip`), playlist refresh (`refreshPlaylist` → `refreshRun`) and its per-library status (`FRESH`, `plStatus`, `paintStatus`, the "Playlist status" popover `plStatusPop`), theme/lang, updates (`checkForUpdates`, `checkGithub` → `latestRelease` over `RELEASES_APIS`, `renderUpdate`, the narrow window's `updPop`, `updInstall`), the start (`boot` → `bootLoad` → `bootStart`; `bootRetry` on the load-error screen) |
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
-| `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, settings, config, discover, guide, tour, news, demo, shortcuts, sync |
+| `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, settings, config, discover, guide, tour, news, demo, shortcuts, sync, notices |
 | `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbUndo` (the system's undo key, by the layout's Z), `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
 | `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`) |
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
 | `rbsave.js` | changes waiting for rekordbox: the note on every page (`rbNotice`, `rbNoteHtml` in `safetyNotesHtml`, event `djhq:notice`; while something waits it reads the status after 3 s and then every 15 s, `rbPoll`) and the dialog that saves or drops them (`openRbSave`); strings area `rb` in `lang/{en,pl}/rekordbox.js` |
+| `notices.js` + `notices.css` | the Notifications panel behind the bell `#btn-notices`: `ntToggle`, `ntShow`, badge `ntSync`, finished tasks `ntTask`, `noticeAct`; below |
 | `guide.js` / `tour.js` / `demo.js` / `news.js` | `?` Guide panel (`GUIDES`), guided tour on sample data (`demo.js`), What's new (`NEWS`, `maybeShowNews`) |
 | `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), status/row menus, tag runs (`/api/tag`, `/api/art`) |
 | `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection` (only the newest read writes `COLL`), `exRow`, the edit form (`EDIT_ID` = 'x' + the file's name, `exEditFile`; `exKeepDraft` keeps what is typed through redraws), `openFind`, `markNoSc`, `coDelete`, `findAll` |
@@ -43,7 +44,19 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
   demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
-- **Layers** (app.js): menus, popovers and the Tasks panel share `placeLayer` (inside the window with 8 px
+- **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
+  Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
+  marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`
+  (`ntSync` in every `render()` that shows the header, only a newer `rev`; `refreshRun` also hands its answer to
+  `ntKnow`, for a refresh that redraws nothing). A row's words are `notices.kind.<kind>.title` /
+  `.text` (`ntWords`), else the entry's own `vars.label` / `vars.result` (a finished task, posted by `qTask`
+  through `ntTask`). An item with `lib` (the playlist's uid, found in `DATA.libraries`) and `find` opens that playlist and searches
+  All tracks (`ntGo`) for the current title of the row with the item's `track` id, for `find` without one;
+  `noticeAct(kind, {label, run})` gives a kind's rows a button. The top of the file says how to add a source.
+- **A track gone from SoundCloud** (a row with `gone`, pages/playlist.js): a tag in `trackRow`, a cover that
+  opens nothing (`artHtml`), and in `rowMenu` its link and Forget (`forgetGone` → `POST /api/gone/forget`)
+  in place of `scMenuItems`. A refresh that finds new ones says so in one toast (`refreshRun`).
+- **Layers** (app.js): menus, popovers and the Tasks and Notifications panels share `placeLayer` (inside the window with 8 px
   to spare, the side with more room, one scroll list with edge strips, `layerEdges`); a menu has the menu
   keys (arrows, Home/End, Tab out, Esc back to its button) in one captured `keydown` listener, and items may
   carry `detail` lines and an `aria` name; a `checked` item is a radio of a set, with `toggle: true` an

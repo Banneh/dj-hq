@@ -10,7 +10,7 @@ lists them. Each paragraph below is one section, in file order.
 **ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
 timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
-**state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+**state** — interfaces `PlTrack` (`was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
 playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`
@@ -54,7 +54,12 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 **soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
 `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
-`withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
+`withClientId`; tracks that vanished (`PlTrack.gone`: `lostRows` sorts the rows a read did not return, 404 / 410
+for the track alone = gone and kept, alive (the answer is that very track) and not listed = removed, as is an
+unlisted private track without asking (`PlTrack.priv`, set by `trackFromApi`, or a secret in its link; a listed
+`priv` track whose link has no secret is not asked about at all), anything else kept unmarked, at most 20 asked one by one, the ones
+left waiting first next time (`Library.gone_asked`, this computer's); `keepRows` puts kept rows back in place; `noteRead` writes the `sc_gone` and `pl_changed`
+notifications; `goneForget` takes a gone row off, with Undo); Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with
 "undefined" for the artist: repaired only from exactly one matching page, a cached repair only for the same badge,
@@ -132,6 +137,18 @@ conversion).
 `matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds → "Check file"), `sameRecording(a,b)` (same stem
 or norm name, dur ±2 s), `betterFile(a,b,cur,aiffFirst)` (lossless > lossy, PCM > FLAC/ALAC, higher res,
 keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchNames`, `dlBound`, `matchLib`.
+A gone row whose recording a live row of the same playlist lists again (`goneDoubles`: length within 3 s and the
+same uploader and title, or the same artist and title as shown) is an old upload, and the live row stands in for it.
+`withFormer` writes that on the live row (`PlTrack.was`: the old id, when it was found gone, its match names) with
+every read of the playlist and before `goneForget` takes a row off, so the link outlives the old row and a later
+change of the new title; an old track listed alive again is its own. In matching (`standIns`, `forMatching`, in
+`matchLib` and `inboxMatcher`) the old row sits out, and the new one is matched by the old names too, a Check names
+edit included, gets its "Not this file" and its Free DLs, and uses its pin, unless it has a pin of its own (`""`
+too) or rejected the file. No file choice is rewritten for that, so a playlist that lists only the old track and
+every Undo find the pin where it was made; the records of an old upload stay while a row names it (`keptIds`, in
+`buildView`'s pruning, the renames and the configuration export). `setAssign` and `inboxMoveIn` take a lent pin
+(`lentPin`) into their snapshot; back to automatic marks the link `free` instead (`freePins`, `setFreed`, undone
+with the line), so the row leaves the old pin in one step. Every other gone row keeps its file.
 
 **duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
@@ -210,7 +227,8 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 `snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `restore` (`undoRestore`), `tags` (`undoTags`: Write tags in a file in
 no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
 way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
-(`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
+(`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `gone` (`undoForget`: the forgotten row back, with the
+records pruned since), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
@@ -281,7 +299,8 @@ because another track's file has it (generic names such as "Master.wav"), and `i
 
 **Where-to-get-it links.** `linkCandidates(t)` collects every link of a track: the uploader's purchase
 button (`buy_url`), description links (`extractLinks` + `classify`), the release card (`STATE.sc_card`,
-the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`), the Bandcamp search's
+the page's "Free Download" banner), SoundCloud's own download button (`sc_dl`, not for a gone track, whose
+"not available now" mark only a file ends), the Bandcamp search's
 find. `trackLinks(t, skip)` picks at most one Buy and one Free from them, skipping links marked
 "doesn't work now" (`dl_dead`, checked against every free link via `trackFreeUrls`) so the next one shows.
 Free tiers: a real file (SoundCloud's download button, a Drive / Dropbox / file link) > the release card >

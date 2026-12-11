@@ -1,0 +1,34 @@
+/* The Notifications panel (.menu.ntpanel, opened by the bell). It is of the Tasks panel's family: head, rows
+   and item lines are the .q-* classes of app.css; here is only what differs. Not .qpanel: the Tasks code
+   finds its own panel by that class. */
+.ntpanel { width: 360px; }
+.ntpanel > * { flex: none; }
+.ntpanel > .q-list { flex: 0 1 auto; min-height: 0; overscroll-behavior: contain; }   /* gives way to the room placeLayer leaves */
+
+/* a row. Its icon says the tone and removes it: a 24 px target in the 16 px column, level with the title */
+.ntpanel .q-row > .q-drop { align-self: flex-start; align-items: center; width: 24px; height: 24px; padding: 0;
+  margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0; color: var(--text-2); }
+.ntpanel .q-row.nt-ok > .q-drop { color: var(--green); }
+.ntpanel .q-row.nt-warn > .q-drop { color: var(--amber); }
+.ntpanel .q-row.nt-fail > .q-drop { color: var(--red); }
+/* title and explanation are read whole: they wrap */
+.ntpanel .q-label { white-space: normal; overflow-wrap: anywhere; }
+.ntpanel .q-st span:first-child { white-space: normal; overflow-wrap: anywhere; color: var(--text-2); }
+.ntpanel .nt-new { height: 16px; margin-left: var(--sp-1); }
+
+/* item lines: plain and button lines have one height and one left edge */
+.ntpanel .q-items { padding-left: var(--sp-1); }
+.ntpanel .q-item { padding: 0; }
+.ntpanel .q-iline { min-height: 24px; padding: 0 var(--sp-1); }
+.ntpanel button.q-iline { width: 100%; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
+.ntpanel button.q-iline:hover { background: var(--surface-2); }
+.ntpanel button.q-iline:focus-visible { outline-offset: -2px; }   /* inside the scrolling list, not cut by it */
+.ntpanel .q-imsg { flex: 0 1 auto; max-width: 45%; }
+.ntpanel .q-item .q-ic { color: var(--text-2); }
+.ntpanel .q-item.nt-ok .q-ic { color: var(--green); }
+.ntpanel .q-item.nt-fail :is(.q-ic, .q-imsg) { color: var(--red); }
+.ntpanel .q-item.nt-miss .q-ic { color: var(--text-3); }
+.ntpanel .nt-rest { padding: var(--sp-1); color: var(--text-3); }
+
+/* a track gone from SoundCloud keeps its cover, which opens nothing (pages/playlist.js artHtml) */
+span.art { cursor: default; }

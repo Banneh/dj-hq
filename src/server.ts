@@ -19,6 +19,7 @@ import * as addons from "./addons";
 import * as sync from "./sync";
 import * as syncmusic from "./syncmusic";
 import * as syncfiles from "./syncfiles";
+import * as notices from "./notices";
 import type { ScToken } from "./sctoken";
 
 export interface ServerOpts {
@@ -289,6 +290,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/state")
         return void core.buildView().then(json, (e) => json(errBody(e), 500));
       if (req.url === "/api/prefs") return json(readPrefs());
+      if (req.url === "/api/notices") return json(notices.list());
       if (req.url === "/api/update") return json(opts.updater ? opts.updater.status() : { supported: false, state: "idle" });
       // the running addon's page side, from memory, never cached
       {
@@ -488,6 +490,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/update/install": return json({ ok: !!opts.updater?.install() });
           case "/api/collection":      return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
           case "/api/collection/view": return route(() => core.collectionView());
+          // the notification list (notices.ts): not queued, it never waits behind a run over the files
+          case "/api/notices":         return direct(async () => notices.op(data));
           case "/api/move-targets":    return direct(async () => ({ targets: core.moveTargets(data.under ? String(data.under) : undefined) }));
           // the rekordbox connection: status polls are cheap, the writes guard themselves (closed rekordbox, backup, additive only)
           case "/api/rekordbox":       return direct(() => rekordbox.op(data));
@@ -530,6 +534,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return v;
           });
           case "/api/seen":     return route(() => core.markSeen());
+          // "Forget this track" on a row of a track that vanished from SoundCloud: {id, lib?}
+          case "/api/gone/forget": return route(() => core.goneForget(data));
           case "/api/find":     return route(() => core.findTrack(data));
           case "/api/found":    return route(() => core.setFound(data));
           case "/api/find-all": return route(() => core.findAll());

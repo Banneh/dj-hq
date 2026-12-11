@@ -14,7 +14,10 @@ I18N.add('en', 'playlist', {
     bandcampHint: 'Looks for this track on Bandcamp now, by the artist first and then by the title',
     bandcampNo: 'Wrong Bandcamp track',
     bandcampNoHint: 'Removes the link DJ HQ found and never offers that page for this track again',
+    forget: 'Forget this track',
+    forgetHint: 'Takes it off the list in DJ HQ. The file on disk stays, and you can undo this.',
   },
+  forgotten: 'Track taken off the list',
   bandcamp: {
     looking: 'Searching Bandcamp…',
     task: 'Bandcamp: {name}',
