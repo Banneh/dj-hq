@@ -306,7 +306,9 @@ carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of th
 `own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash>}}}}`, the share-link
 secrets this computer published: it stays when sync is switched off, a profile's entry goes only
 with its whole sync folder, and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`);
-the `secrets` an earlier build kept in `docs/` are carried over at start;
+the `secrets` an earlier build kept in `docs/` are carried over at start (a write that fails then stops
+nothing: the next round tries again before anything else, and until it is written those `docs/` files are
+neither changed nor deleted, and sync isn't set up anew);
 `joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
 off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of

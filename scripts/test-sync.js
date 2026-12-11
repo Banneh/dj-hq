@@ -2706,6 +2706,56 @@ test("private links (the engine): what an earlier build remembered as shared (in
   } finally { E.restore(); }
 });
 
+test("private links (the engine): own-links.json can't be written at the start: DJ HQ starts, forgets nothing, and writes it once it can", async () => {
+  for (const how of ["the file", "the folder"]) {
+    if (how === "the folder" && (process.platform === "win32" || process.getuid() === 0)) continue;   // (no read-only folders there)
+    const E = await sharedLinks("own-links-unwritable-" + how.slice(4));
+    const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+    const block = () => how === "the file" ? fs.mkdirSync(own + ".tmp") : fs.chmodSync(base, 0o555);
+    const free = () => how === "the file" ? fs.rmdirSync(own + ".tmp") : fs.chmodSync(base, 0o755);
+    let blocked = false;
+    try {
+      const docs = Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0], mem = {};
+      for (const [doc, secrets] of Object.entries(docs)) {
+        const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+        fs.writeFileSync(f, mem[f] = JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+      }
+      const kept = () => { for (const [f, t] of Object.entries(mem)) assert.strictEqual(fs.readFileSync(f, "utf8"), t, how + ": the earlier build's memory is as it was"); };
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      restart(E);
+      core.STATE.libraries[0].seen_mark = 5;
+      core.saveState();
+      await E.sync.now();
+      kept();
+      free(); blocked = false;
+      await E.sync.now();
+      assert.deepStrictEqual(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0], docs, how);
+      await E.sync.privateLinks({ accept: false });
+      await E.sync.now();
+      linksOut(E, how);
+
+      // switched off meanwhile: not forgotten either, also over the next join
+      for (const [f, t] of Object.entries(mem)) fs.writeFileSync(f, t);
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      restart(E);
+      await E.sync.disable({ remove: "none" });
+      kept();
+      await assert.rejects(linksJoin(E, "accepted", "keep_local"));
+      kept();
+      free(); blocked = false;
+      await linksJoin(E, "accepted", "keep_local");
+      assert.ok(fs.existsSync(own));
+      if (how === "the folder") continue;   // (nothing at all can be saved there: the answer below is refused)
+      // and a new machine id
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      await E.sync.newComputer({ is_new: true });
+    } finally { if (blocked) free(); E.restore(); }
+  }
+});
+
 test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {
   const data = { t: { 1: { dl_dead: { urls: [SHORT, "https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } };
   const out = S.withoutOwnSecrets(DOC.tracks, data, () => true);

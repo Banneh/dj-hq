@@ -211,7 +211,11 @@ let MOVES: MovesData = { m: {} };
  *  sharing, or joins again without sharing, these leave the folder. Kept in own-links.json, which
  *  clearMemory leaves alone: switching sync off doesn't take the links out of the folder. */
 let OWN = new Map<string, Map<string, Record<FlatKey, string>>>();
+/** OWN isn't in own-links.json yet (a change, or a write that failed: the next round tries again) */
 let OWN_CHANGED = false;
+/** what an earlier build remembered (docs/*.json) is in OWN only: those files stay as they are until
+ *  own-links.json is written */
+let OWN_CARRIED = false;
 /** the joins this computer made lately (syncdocs.unjoinLate), joined.json */
 let JOINED: S.JoinRecord[] = [];
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
@@ -355,6 +359,7 @@ const MEM_SAVED = new Map<string, string>();
 function saveMem(doc: string): void {
   const m = MEM.get(doc);
   if (!m) return;
+  if (OWN_CARRIED) saveOwnLinks();   // (or the round fails: what it would write over is only there)
   const text = JSON.stringify(m);
   const sig = crypto.createHash("sha1").update(text).digest("base64");
   if (MEM_SAVED.get(doc) === sig && fs.existsSync(docMemFile(doc))) return;
@@ -411,14 +416,19 @@ function loadJoined(): S.JoinRecord[] {
 const hashes = (v: unknown): Record<FlatKey, string> =>
   Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, h]) => typeof h === "string")) as Record<FlatKey, string>;
 function saveOwnLinks(): void {
+  OWN_CHANGED = true;
   writeJson(ownLinksFile(), { v: 1, profiles: Object.fromEntries([...OWN].map(([p, docs]) => [p, Object.fromEntries(docs)])) });
-  OWN_CHANGED = false;
+  OWN_CHANGED = OWN_CARRIED = false;
+}
+/** the same where a file that can't be written must stop nothing: kept in memory, tried again later */
+function trySaveOwnLinks(): void {
+  try { saveOwnLinks(); } catch (e: any) { note(`own-links.json not saved yet: ${e?.code || e?.message || e}`); }
 }
 /** own-links.json (a damaged one: nothing is own). Without the file, what an earlier build kept in
  *  each document's memory (`secrets`) goes to the profile in use. */
 function loadOwnLinks(): void {
   OWN = new Map();
-  OWN_CHANGED = false;
+  OWN_CHANGED = OWN_CARRIED = false;
   const take = (profile: string, doc: string, v: unknown) => {
     const h = hashes(v);
     if (!D.docKind(doc) || !Object.keys(h).length) return;
@@ -436,13 +446,15 @@ function loadOwnLinks(): void {
   let names: string[] = [];
   try { names = fs.readdirSync(docsDir()); } catch { /* nothing synced yet */ }
   for (const n of names) if (n.endsWith(".json")) take(CFG.profile_id, n.slice(0, -5).replace(/~/g, "/"), readJson(path.join(docsDir(), n))?.secrets);
-  saveOwnLinks();
+  OWN_CARRIED = true;
+  trySaveOwnLinks();
 }
 /** forget everything synced (another profile, sync switched off): the next merge starts anew */
 function clearMemory(): void {
   MEM.clear();
   MEM_SAVED.clear();
-  try { fs.rmSync(docsDir(), { recursive: true, force: true }); } catch { /* gone */ }
+  if (OWN_CARRIED) trySaveOwnLinks();
+  if (!OWN_CARRIED) try { fs.rmSync(docsDir(), { recursive: true, force: true }); } catch { /* gone */ }
   QUEUE = { v: 1, items: [], resolutions: [] };
   try { fs.rmSync(queueFile(), { force: true }); } catch { /* gone */ }
   MOVES = { m: {} };
@@ -510,7 +522,8 @@ const myId = (): string => machineInfo()?.id || "";
 function takeNewMachineId(): void {
   store.newMachineId();
   OWN = new Map();
-  saveOwnLinks();   // (the file, empty: loadOwnLinks carries nothing over from the documents' memory)
+  OWN_CARRIED = false;
+  trySaveOwnLinks();   // (the file, empty: loadOwnLinks carries nothing over from the documents' memory)
 }
 /** the format of this computer's set of shortcuts (core.migrateKeyPrefs made it format 2 at start;
  *  null: no set yet, or one without "$v", which applyDoc makes format 2 as a shared key goes in) */
@@ -874,6 +887,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const me = machineInfo();
   if (!me) { R.err = "store_blocked"; return; }
   if (cfg.machine_id !== me.id) { cfg.machine_id = me.id; saveConfig(); PRESENCE_DUE = true; }
+  if (OWN_CHANGED) saveOwnLinks();
 
   // A. the folder
   const fsr = await D.folderState(dir, { ...io(), profileId: cfg.profile_id });
@@ -1853,6 +1867,9 @@ function assertCanStart(): { id: string } {
   if (newComputerPending()) takeNewMachineId();
   const me = machineInfo();
   if (!me) throw fail("store_blocked", 500);
+  // (starting anew forgets the documents' memory, which may be all there is of the links shared before)
+  if (OWN_CARRIED) trySaveOwnLinks();
+  if (OWN_CARRIED) throw fail("sync_failed", 500);
   return me;
 }
 function start(cfg: Config): void {
@@ -2136,7 +2153,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
       try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
     }
     note(`disabled (${remove})` + (removed ? `: ${removed.removed} files of DJ HQ's removed, ` + (removed.gone ? "the folder too" : `the folder stays (${removed.left.slice(0, 5).join(", ")})`) : ""));
-    if (removed?.gone && OWN.delete(cfg.profile_id)) saveOwnLinks();
+    if (removed?.gone && OWN.delete(cfg.profile_id)) trySaveOwnLinks();
     CFG = null;
     try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
     clearMemory();
