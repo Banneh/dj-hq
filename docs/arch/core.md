@@ -211,7 +211,9 @@ Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, 
 `GET /api/bandcamp/progress` (`linksearch.RUN`). One track: SoundCloud when due (`scDue`; missing tracks
 only), then Bandcamp when due (`bcDue`) and no good Buy link is there (`core.goodBuy`). `scfind.find` asks
 api-v2 without a token (`core.scSearchTracks`, `core.scTracksInfo`; at most one request per 1500 ms) and
-takes an upload's link with `core.uploadLink`; `bandcamp.find` gives a sure hit or near misses (with artist
+takes an upload's link with `core.uploadLink` (never a purchase button to a social or streaming site,
+`NOISE_HOSTS`); of the sure uploads a shop's release (`core.goodBuy`) goes before another Buy, then Free,
+then the nearest length. `bandcamp.find` gives a sure hit or near misses (with artist
 and title swapped, sure only for the swapped name's page or artist at a near length). A SoundCloud find counts,
 and stops `scDue`, only while the row shows it. `bcDue` asks again until Bandcamp itself has answered (the
 `bc` mark of the record). Sure finds:

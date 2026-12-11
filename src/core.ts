@@ -2560,10 +2560,13 @@ export function trackLinks(t: PlTrack, skip: readonly string[] = []): BuyLink[] 
 /** a Buy link good enough that no search is needed: a shop's release, not a smart link or a bare page */
 export const goodBuy = (l: BuyLink): boolean => l.kind === "buy" && linkRank(l) >= 2;
 /** Where another upload of a track says to get it (src/scfind.ts): its Buy link, else its Free one.
- *  SoundCloud's own button opens the upload's page. Never another SoundCloud address or an artist's
- *  Bandcamp page. */
+ *  SoundCloud's own button opens the upload's page. Never another SoundCloud address, an artist's
+ *  Bandcamp page or a purchase button to a social or streaming site (NOISE_HOSTS: a "Follow" or
+ *  "Stream" button is not where to get the track). */
 export function uploadLink(apiTrack: any): { url: string; kind: "buy" | "free"; title: string } | null {
   const t = trackFromApi(apiTrack, 0);
+  // dropped before trackLinks picks: on a tie the button would push out the description's link
+  if (t.buy_url && NOISE_HOSTS.test(hostOf(t.buy_url))) t.buy_url = null;
   for (const l of trackLinks(t)) {
     const url = l.sc_dl ? t.url : l.url;
     if (!/^https:\/\//i.test(url) || (/(^|\.)soundcloud\.com$/i.test(hostOf(url)) && url !== t.url) || (BANDCAMP.test(l.host) && bandcampRoot(url))) continue;

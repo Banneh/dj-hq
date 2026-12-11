@@ -59,10 +59,12 @@ function judge(w: Wanted, t: any, isrc: string): Candidate {
     link: core.uploadLink(t), same, fits, own: ownPage(w, by), strict };
 }
 
-/** the upload DJ HQ is sure of: Buy before Free, then the nearest length */
+/** a link's place among sure ones: a shop's release, then any other Buy, then Free */
+const tier = (l: FoundAt) => l.kind !== "buy" ? 2 : core.goodBuy(core.foundLink(l.url, l.kind, l.title)) ? 0 : 1;
+/** the upload DJ HQ is sure of: the best placed link (tier), then the nearest length */
 const sure = (w: Wanted, list: Candidate[]): Candidate | undefined => list
   .filter((c) => c.strict && !!c.link && (c.link.kind === "buy" || c.own))
-  .sort((a, b) => Number(a.link!.kind !== "buy") - Number(b.link!.kind !== "buy") || Math.abs(a.dur - w.dur) - Math.abs(b.dur - w.dur))[0];
+  .sort((a, b) => tier(a.link!) - tier(b.link!) || Math.abs(a.dur - w.dur) - Math.abs(b.dur - w.dur))[0];
 
 /** `link` and its `page` (with the upload's `title`) when DJ HQ is sure of one; `proposals`: the near misses */
 export interface ScResult { link?: FoundAt; page?: string; title?: string; proposals: Proposal[]; }

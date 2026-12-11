@@ -375,6 +375,56 @@ test("SoundCloud: a refused page never returns", async () => {
   assert.deepStrictEqual([r.link, r.proposals], [undefined, []]);
 });
 
+const IG = (words) => ({ purchase_url: "https://instagram.com/ripstation", purchase_title: words });
+
+test("SoundCloud: a purchase button to a social or streaming site is no link, whatever its words say", async () => {
+  reset();
+  const w = wanted("Velour", TITLE);
+  for (const url of ["https://instagram.com/ripstation", "https://www.patreon.com/ripstation", "https://open.spotify.com/track/abc"])
+    for (const words of ["Buy", "Follow", "Support", "Stream", "Download", "Free Download"]) {
+      const button = { purchase_url: url, purchase_title: words };
+      const stranger = await onSc(w, [upload(23, "Rip Station", "Velour - " + TITLE, button)]);
+      assert.strictEqual(stranger.link, undefined, `${words} ${url}`);
+      assert.deepStrictEqual(stranger.proposals.map((p) => [p.why, p.link]), [["uploader", undefined]], `${words} ${url}`);
+      assert.strictEqual((await onSc(w, [upload(22, "Velour", TITLE, button)])).link, undefined, `own page: ${words} ${url}`);
+    }
+  // SoundCloud's own download button next to such a button still works
+  const own = await onSc(w, [upload(24, "Velour", TITLE, { ...IG("Buy"), downloadable: true, has_downloads_left: true })]);
+  assert.deepStrictEqual(own.link, { url: "https://soundcloud.com/velour/u24", kind: "free", title: "Download on SoundCloud" });
+});
+
+test("SoundCloud: such a button does not push out the shop or gate link in the description", async () => {
+  reset();
+  const w = wanted("Velour", TITLE);
+  const smart = "https://somelabel.lnk.to/lanterns", shop = "https://www.beatport.com/track/lanterns/1", gate = "https://hypeddit.com/velour/lanterns";
+  for (const [words, description, url, kind] of [["Buy", "Buy: " + smart, smart, "buy"], ["Follow", "Buy: " + shop, shop, "buy"], ["Download", "Free DL: " + gate, gate, "free"]]) {
+    const u = upload(23, "Rip Station", "Velour - " + TITLE, { ...IG(words), description });
+    const link = core.uploadLink(u);
+    assert.deepStrictEqual([link.url, link.kind], [url, kind]);
+    const r = await onSc(w, [u]);
+    // a stranger's free link stays a suggestion
+    if (kind === "buy") assert.strictEqual(r.link.url, url);
+    else assert.deepStrictEqual([r.link, r.proposals.map((p) => p.link.url)], [undefined, [url]]);
+  }
+});
+
+test("SoundCloud: a label's Beatport link wins over an Instagram button and the artist's Free DL", async () => {
+  reset();
+  const r = await onSc(wanted("Velour", TITLE), [
+    upload(41, "Rip Station", "Velour - " + TITLE, IG("Buy")),
+    upload(42, "Velour", TITLE, GATE),
+    upload(43, "Some Label", "Velour - " + TITLE, { ...BUY("www.beatport.com"), full_duration: 303000 })]);
+  assert.deepStrictEqual([r.link.kind, r.link.url, r.page], ["buy", "https://www.beatport.com/track/lanterns", "https://soundcloud.com/some-label/u43"]);
+});
+
+test("SoundCloud: a shop's release wins over a smart link, even at the farther length", async () => {
+  reset();
+  const r = await onSc(wanted("Velour", TITLE), [
+    upload(44, "Smart Label", "Velour - " + TITLE, { purchase_url: "https://velour.lnk.to/lanterns", purchase_title: "Buy" }),
+    upload(45, "Some Label", "Velour - " + TITLE, { ...BUY("www.beatport.com"), full_duration: 306000 })]);
+  assert.deepStrictEqual([r.link.url, r.page], ["https://www.beatport.com/track/lanterns", "https://soundcloud.com/some-label/u45"]);
+});
+
 // ---------------- the run ----------------
 
 const finished = async () => { for (let i = 0; i < 2000 && linksearch.RUN.running; i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(!linksearch.RUN.running, "the run ends"); };
