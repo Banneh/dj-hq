@@ -58,11 +58,19 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   from SoundCloud is `signed_in: false`. add, remove, like and the Free DL download take the token through
   `core.scTokenUse` (`sc_sign_in_first` with no session, the provider's code otherwise); likes answers
   `{signed_in: false}` only for `none`.
+  `status` reads the session and the player side by side. The session read (`sc.token()`, `core.scSession`) is one
+  promise the polls share (joined while under way and less than 30 s old; `signout` forgets it before and after the
+  sign-out). Without `{wait: true}` the answer comes at most 2.5 s after the request: a session not known by then is
+  `unavailable` with `session_error: "sc_slow"`, and a `core.scCanWrite` not done by then gives the last `can` read for
+  that user, library and link, else `null`. The track lookup (`core.scNow`) is waited for at most 1 s (`track` is
+  null meanwhile, the next poll has it) and tried again 3 s after a failure.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory
   (`no-store`).
+- **`GET /api/libraries`**: the Playlists screen's numbers (`core.librariesInfo`), not a view; it waits its turn
+  in the request queue, errors answer `errBody` with 500.
 - **`GET /api/app`**: version, platform, arch, packaged, the capabilities (`sc`, `updater`,
   `dev_mode`) and the extension and access-key-card state.
 

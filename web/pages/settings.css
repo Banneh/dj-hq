@@ -31,6 +31,9 @@
 .st-path-row .path { flex: 1; min-width: 220px; }
 .st-path-row .path .tag { margin-left: auto; flex-shrink: 0; }
 .st-path-row.st-wide { margin-top: 4px; }
+/* the playlist's link, a line of its own above its buttons */
+.st-controls .st-link-box { width: 100%; min-width: 0; }
+.st-link-box .ic { flex-shrink: 0; }
 .st-path-row .faint { font-size: var(--fs-meta); flex-shrink: 0; }
 /* the note after a path nobody chose, "(first folder)": in the reading font (line-height 1, so the box stays as tall as its neighbours), wrapping as one piece */
 .st-path-row .path .st-src { font-family: var(--font); line-height: 1; white-space: nowrap; }

@@ -35,6 +35,7 @@ const TABLE = {
   "GET /api/config/export?…": F("a download of the configuration (the save form)"),
   "GET /api/cover?…": P(SANDBOX),
   "GET /api/file?…": P("streams a sandbox audio file to the player"),
+  "GET /api/libraries": P(SANDBOX),
   "GET /api/notices": P(SANDBOX),
   "GET /api/prefs": P(SANDBOX),
   "GET /api/state": P(SANDBOX),

@@ -170,7 +170,66 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   // Discover page: the embedded SoundCloud view and the signed-in user's actions.
   // Status calls are not queued (they poll); add/remove touch the saved data, so they are.
   const rect = (d: any): ScRect => ({ x: Math.round(+d.x || 0), y: Math.round(+d.y || 0), width: Math.max(0, Math.round(+d.width || 0)), height: Math.max(0, Math.round(+d.height || 0)) });
-  let nowCache: { url: string; now: core.ScNow | null } = { url: "", now: null };
+  // The status poll reads the session and the player side by side, and the player's part never waits long for the
+  // rest: the bar follows the player also while the session is slow or can't be read.
+  /** how long a poll waits for the session and what the account can do, unless it asks for them ({wait: true});
+   *  how long for the lookup of a new track; when a lookup that failed is tried again; how old a session read
+   *  under way may be for a poll to join it */
+  const SC_STATUS_MS = 2500, SC_LOOKUP_MS = 1000, SC_LOOKUP_RETRY_MS = 3000, SC_SESSION_JOIN_MS = 30000;
+  /** p's value, or late() when it is not there by `until` (Date.now()'s; 0: no limit). p goes on either way,
+   *  and what it does later, an error too, is no one's concern here */
+  const inTime = <T>(p: Promise<T>, until: number, late: () => T): Promise<T> => !until ? p : new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(late()), Math.max(0, until - Date.now()));
+    p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+  /** the session read under way, which polls share: a renewal takes longer than a poll waits */
+  type ScRead = { token: string | null; who: core.ScSession };
+  let sessionRead: { at: number; p: Promise<ScRead> } | null = null;
+  const readSession = (sc: ScView): Promise<ScRead> => {
+    if (sessionRead && Date.now() - sessionRead.at < SC_SESSION_JOIN_MS) return sessionRead.p;
+    const read = { at: Date.now(), p: (async (): Promise<ScRead> => {
+      const tok = await sc.token();
+      return { token: tok && tok.state === "token" ? tok.token : null, who: await core.scSession(tok) };
+    })() };
+    sessionRead = read;
+    const done = () => { if (sessionRead === read) sessionRead = null; };
+    read.p.then(done, done);
+    return read.p;
+  };
+  /** what the account could do the last time it was read, for a poll that can't wait for it again */
+  let canKnown: { user: number; lib: string; link: string; can: core.ScCan } | null = null;
+  const readCan = (token: string, me: core.ScUser, until: number): Promise<core.ScCan | null> => {
+    const lib = core.activeLib();
+    const read = core.scCanWrite(token).then((can) => {
+      if (lib) canKnown = { user: me.id, lib: lib.id, link: lib.url, can };
+      return can;
+    }, (e: any): core.ScCan => { const it = core.errItem("", e); return { ok: false, why: it.text, why_code: it.code, why_vars: it.vars, likes: false }; });
+    return inTime<core.ScCan | null>(read, until, () =>
+      canKnown && lib && canKnown.user === me.id && canKnown.lib === lib.id && canKnown.link === lib.url ? canKnown.can : null);
+  };
+  /** the track behind the player's link: looked up once, kept for the polls after, tried again after a failure */
+  let nowCache: { url: string; now: core.ScNow | null; done: boolean; run: Promise<void> | null; failedAt: number } =
+    { url: "", now: null, done: false, run: null, failedAt: 0 };
+  async function lookUp(url: string): Promise<core.ScNow | null> {
+    if (url !== nowCache.url) nowCache = { url, now: null, done: false, run: null, failedAt: 0 };
+    if (!nowCache.done && !nowCache.run && Date.now() - nowCache.failedAt >= SC_LOOKUP_RETRY_MS)
+      nowCache.run = core.scNow(url).then(
+        (r) => { if (nowCache.url === url) Object.assign(nowCache, { now: r, done: true, run: null }); },
+        () => { if (nowCache.url === url) Object.assign(nowCache, { run: null, failedAt: Date.now() }); });
+    if (nowCache.run) await inTime(nowCache.run, Date.now() + SC_LOOKUP_MS, () => undefined);
+    return nowCache.url === url ? nowCache.now : null;
+  }
+  /** the player's part of the status: what its bar shows, with the track it stands for (null while it is not known) */
+  async function readPlayer(sc: ScView): Promise<{ now: any; track: core.ScNow | null }> {
+    let now: Awaited<ReturnType<ScView["nowPlaying"]>> = null;
+    try { now = await sc.nowPlaying(); } catch {}
+    if (!now || !now.url) return { now, track: null };
+    const url = now.url.split(/[?#]/)[0];
+    const found = await lookUp(url);
+    // a repaired link stands for the badge only when the track it resolves to has the badge's title and artist
+    const track = found && !now.unresolved && (!now.repaired || core.scBadgeMatches(found, now)) ? found : null;
+    return { now: { ...now, url }, track };
+  }
   async function scRoute(action: string, data: any): Promise<any> {
     const sc = opts.sc;
     if (!sc) return { available: false };
@@ -200,31 +259,31 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         const n = Number(data.n) || 0;
         return sc.player(a, a === "seekto" ? Math.max(0, Math.min(86400, n)) : Math.max(-600, Math.min(600, n)));
       }
-      case "signout": await sc.signOut(); return { ok: true };
-      case "status": {
+      case "signout": {
+        // a read begun before, or while it ran, still has the old account: no later poll gets it
+        sessionRead = null;
+        try { await sc.signOut(); } finally { sessionRead = null; }
+        return { ok: true };
+      }
+      case "status": {   // {wait?}: true waits for the session however long it takes
+        // reads sc.token() and core.scSession() (readSession), core.scCanWrite() (readCan) and the player (readPlayer)
         // signed in, out (no session for sure, or SoundCloud refused the token), or unavailable: a session that
-        // could not be read (the cookie store, a renewal) or a token whose user could not be (offline, an error)
-        // says nothing about the session, so signed_in is null then, never false
-        const tok = await sc.token();
-        const who = await core.scSession(tok);
-        const token = tok && tok.state === "token" ? tok.token : null;
-        const me: core.ScUser | null = who.session === "in" ? who.me : null;
-        let can: core.ScCan | null = null;
-        if (token && me) { try { can = await core.scCanWrite(token); } catch (e: any) { const it = core.errItem("", e); can = { ok: false, why: it.text, why_code: it.code, why_vars: it.vars, likes: false }; } }
-        let now: any = null;
-        try { now = await sc.nowPlaying(); } catch {}
+        // could not be read (the cookie store, a renewal), a token whose user could not be (offline, an error) or
+        // one not read in time (sc_slow) says nothing about the session, so signed_in is null then, never false
+        const until = data.wait === true ? 0 : Date.now() + SC_STATUS_MS;
+        const account = async () => {
+          const { token, who } = await inTime<ScRead>(readSession(sc), until,
+            () => ({ token: null, who: { session: "unavailable", code: "sc_slow" } }));
+          const me: core.ScUser | null = who.session === "in" ? who.me : null;
+          return { who, me, can: token && me ? await readCan(token, me, until) : null };
+        };
+        const [{ who, me, can }, player] = await Promise.all([account(), readPlayer(sc)]);
+        const t = player.track;
+        let now: any = player.now;
         if (now && now.url) {
-          const url = now.url.split(/[?#]/)[0];
-          if (url !== nowCache.url) {
-            let r: core.ScNow | null = null;
-            try { r = await core.scNow(url); } catch {}
-            nowCache = { url, now: r };
-          }
-          // a repaired link stands for the badge only when the track it resolves to has the badge's title and artist
-          const t = nowCache.now && !now.unresolved && (!now.repaired || core.scBadgeMatches(nowCache.now, now)) ? nowCache.now : null;
           const inList = t ? (core.activeLib()?.playlist?.tracks || []).some((x) => x.id === t.id) : false;
           const likes = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
-          now = { ...now, url, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null };   // null: not known
+          now = { ...now, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null };   // null: not known
         }
         // one look at the page, cheap enough for the poll; last, since the calls above may be what made the view
         const captcha = await sc.captcha();
@@ -291,6 +350,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         return send(200, "text/html; charset=utf-8", fs.readFileSync(indexPath));
       if (req.url === "/api/state")
         return void core.buildView().then(json, (e) => json(errBody(e), 500));
+      // the Playlists screen: it builds every library's view, so it waits its turn behind file operations
+      if (req.url === "/api/libraries") return void enqueue(() => core.librariesInfo()).then((r) => json(r), (e) => json(errBody(e), 500));
       if (req.url === "/api/prefs") return json(readPrefs());
       if (req.url === "/api/notices") return json(notices.list());
       if (req.url === "/api/update") return json(opts.updater ? opts.updater.status() : { supported: false, state: "idle" });

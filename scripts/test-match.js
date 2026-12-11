@@ -118,6 +118,29 @@ test("a path is compared with rekordbox's in NFC on a Mac, as it is elsewhere", 
   assert.strictEqual(core.rbPathKey(p.normalize("NFD")) === core.rbPathKey(p.normalize("NFC")), process.platform === "darwin");
 });
 
+// ---------- the Playlists screen's data (core.librariesInfo) ----------
+const stest = [];   // async checks that need no ffprobe
+stest.push(["librariesInfo: counts, and the libraries that are one playlist again, by link or by their tracks", async () => {
+  const st = core.STATE, was = { libraries: st.libraries, active: st.active, inbox: st.inbox_dir };
+  const lib = (id, url, ids, snap_at) => ({ id, dir: "", url, ...(snap_at ? { snap_at } : {}),
+    playlist: ids ? { title: id, url, tracks: ids.map((n) => track(n, "Made Up " + n, "Nobody", 100 + n)) } : null });
+  const SET = "https://soundcloud.com/me/sets/";
+  st.inbox_dir = path.join(tmp, "info-downloads");   // never this computer's downloads
+  st.libraries = [lib("a", SET + "warm", [901, 902], 1700000000000), lib("b", SET + "warm/s-AbC123", [901]),
+                  lib("c", SET + "copy", [902, 901]), lib("d", SET + "later", null), lib("e", SET + "empty", [])];
+  st.active = "a";
+  try {
+    const { libraries } = await core.librariesInfo();
+    assert.deepStrictEqual(libraries, [
+      { id: "a", tracks: 2, have: 0, missing: 2, snap_at: 1700000000000, same: [{ id: "b", how: "link" }, { id: "c", how: "tracks" }] },
+      { id: "b", tracks: 1, have: 0, missing: 1, snap_at: null, same: [{ id: "a", how: "link" }] },
+      { id: "c", tracks: 2, have: 0, missing: 2, snap_at: null, same: [{ id: "a", how: "tracks" }] },
+      { id: "d", tracks: null, have: null, missing: null, snap_at: null, same: [] },
+      { id: "e", tracks: 0, have: 0, missing: 0, snap_at: null, same: [] },
+    ]);
+  } finally { st.libraries = was.libraries; st.active = was.active; st.inbox_dir = was.inbox; }
+}]);
+
 // ---------- the downloads folder: a track's own Free DL (core.noteDownload, inboxView) ----------
 // Real files in temp folders (tones written here); the durations come from ffprobe.
 
@@ -809,6 +832,10 @@ testAsync("a run over more files than the history holds keeps every line its Und
 });
 
 (async () => {
+  for (const [name, fn] of stest) {
+    try { await fn(); passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
   for (const [name, fn] of atest) {
     if (!HAS_FFPROBE) { console.log("skip " + name + " (no ffprobe here)"); continue; }
     try { const skip = await fn(); if (skip) { console.log("skip " + name + " (" + skip + ")"); continue; } passed++; console.log("ok   " + name); }

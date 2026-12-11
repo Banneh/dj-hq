@@ -176,7 +176,10 @@ also carries `loose`, one `looseRow` per collection file matched to no track of 
 (playlists using it, built by calling buildView per library; the active one first, and the row's names are
 those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
-`dups`, `dups_pending`.
+`dups`, `dups_pending`. `librariesInfo()` (`GET /api/libraries`, the Playlists screen): per library
+`tracks`, `have`, `missing` (from its own buildView; null while never fetched), `snap_at`, and `same`:
+the other libraries of the same SoundCloud playlist (`how: "link"`) or with exactly the same tracks
+(`how: "tracks"`). Restarts like buildView.
 
 **actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the

@@ -1,0 +1,22 @@
+/* page-specific styles for pages/playlists.js (tokens and components come from app.css) */
+
+.plm-list { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 880px; }
+.plm-card { padding: var(--sp-4); }
+/* the name and the link at the left, Open and Remove at the right; in a narrow window the buttons go under */
+.plm-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
+.plm-main { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); flex: 1 1 280px; min-width: 0; }
+.plm-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); max-width: 100%; }
+.plm-name { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text); font-size: var(--fs-label); font-weight: 600; text-align: left; }
+.plm-name .ic { flex-shrink: 0; color: var(--text-3); }
+.plm-name span { min-width: 0; overflow-wrap: anywhere; }
+/* the whole link, on a line of its own: it wraps and is never cut */
+.plm-link { font: var(--fs-meta)/1.4 var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.plm-same { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--amber); overflow-wrap: anywhere; }
+.plm-same .ic { flex-shrink: 0; margin-top: 2px; }
+.plm-acts { display: flex; gap: var(--sp-2); margin-left: auto; }
+.plm-more { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); font-size: var(--fs-control); }
+.plm-more dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); }
+.plm-more dt { color: var(--text-3); }
+.plm-more dd { margin: 0; overflow-wrap: anywhere; }
+.plm-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }

@@ -1,0 +1,23 @@
+/* DJ HQ strings: playlists, English (the source). The Playlists screen. */
+I18N.add('en', 'playlists', {
+  title: 'Playlists',
+  sub: { one: '{n} playlist in DJ HQ', other: '{n} playlists in DJ HQ' },
+  manage: 'Manage playlists…',
+  manageTip: 'Manage playlists',
+  open: 'Open',
+  openTip: 'Switch DJ HQ to this playlist',
+  current: 'Open now',
+  likes: 'Likes',
+  private: 'Private link',
+  noLink: 'No SoundCloud link',
+  sameLink: 'Points to the same SoundCloud playlist as “{name}”.',
+  sameTracks: 'Has exactly the same tracks as “{name}”.',
+  details: 'Details of {name}',
+  tracks: 'Tracks',
+  tracksVal: '{n} in total, {have} in your collection, {missing} missing',
+  never: 'Not fetched yet',
+  changed: 'List last changed',
+  dest: 'New tracks go to',
+  lastTip: 'The last playlist can’t be removed',
+  loadFailed: 'Couldn’t read the playlists’ details.',
+});

@@ -41,6 +41,39 @@ const st = (id, kind, layers, covers, enter, assert, extra = {}) => ({
   assert, leave: reset, ...extra,
 });
 
+// ---- Playlists ----
+/** three playlists in the view and what GET /api/libraries says about them: the active one, a private share link
+ *  and a second library of that same playlist; under stress with long names and links. `one` leaves the active one */
+async function plmEnter(win, { one = false, open = false } = {}) {
+  const long = /^stress/.test(win.layer);
+  const { active, dest } = await win.js(`return { active: DATA.active, dest: (DATA.libraries.find((l) => l.id === DATA.active) || {}).dest || '' }`);
+  const tail = long ? " and a very long name that goes on past the width of the card, with every edit and dub" : "";
+  const share = "https://soundcloud.com/sample-user/sets/warm-up" + (long ? "-" + "x".repeat(90) : "") + "/s-SyNtH3t1c?si=0000";
+  const libs = [
+    { id: active, name: "Peak time" + tail, url: "https://soundcloud.com/sample-user/sets/peak-time", target: "", dest },
+    { id: "plm-private", name: "Warm up" + tail, url: share, target: "", dest },
+    { id: "plm-copy", name: "Warm up copy" + tail, url: share, target: "", dest },
+  ].slice(0, one ? 1 : 3);
+  const same = (id) => [{ id, how: "link" }];
+  const info = [
+    { id: active, tracks: 128, have: 96, missing: 32, snap_at: "2026-01-05T18:20:00.000Z", same: [] },
+    { id: "plm-private", tracks: 42, have: 30, missing: 12, snap_at: "2026-01-02T09:00:00.000Z", same: same("plm-copy") },
+    { id: "plm-copy", tracks: null, have: null, missing: null, snap_at: null, same: same("plm-private") },
+  ].slice(0, libs.length);
+  win.route("GET /api/libraries", () => ({ json: { libraries: info } }));
+  await win.js(`window.__plm = DATA.libraries; DATA.libraries = ${JSON.stringify(libs)};
+    PLM = null; PLM_SIG = ''; PLM_BUSY = ''; PLM_OPEN.clear(); go('playlists'); return true;`);
+  await win.idle();
+  if (open) await win.js(`plmToggle(${JSON.stringify(active)}); return true;`);
+}
+async function plmLeave(win) {
+  await closeAll(win);
+  await win.js(`go('missing'); DATA.libraries = window.__plm; PLM = null; PLM_SIG = ''; PLM_BUSY = ''; PLM_OPEN.clear(); render(); return true;`);
+  await win.idle();
+}
+const plm = (id, layers, opts, assert) => ({ id, kind: "page", profile: "typical", layers, covers: ["page:playlists"],
+  enter: (win) => plmEnter(win, opts), assert, leave: plmLeave });
+
 // ---- Missing and Have: filters ----
 const MFILTER_ENTER = {
   free: `go('missing'); MFILTER = 'free'; renderTop(); return true;`,
@@ -207,6 +240,11 @@ module.exports = {
   async setupRun(run) { CASES = (run.sandbox && run.sandbox.cases) || {}; },
   async setupDocument(win) { await win.js(PAGE_HELPERS); await settled(win); },
   states: [
+    // every playlist with its link: the active one, a private link (its secret is not shown) and a duplicate
+    plm("PLM-01a", DLG, {}, both(onPage("playlists"), shows("#page-body .plm-card .plm-same"),
+      async (win) => (await win.js(`const x = document.getElementById('page-body').textContent; return x.includes('/s-…') && !x.includes('SyNtH3t1c')`)) || "the share link's secret is shown")),
+    plm("PLM-01b", DLG_EMPTY, { open: true }, both(onPage("playlists"), shows("#page-body .plm-more dl dd"), shows("#page-body .plm-btns .btn"))),
+    plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .btn-danger:disabled"))),
     // ---- New ----
     page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),
     st("NEW-01b", "page", LIST_EMPTY, ["page:new"],

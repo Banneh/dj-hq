@@ -376,6 +376,10 @@ function rowMenu(anchor, id, withStatus) {
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
+  if (scCan() && r.url && r.gone === undefined) {   // (SoundCloud knows nothing of a gone one: Forget this track takes it off)
+    const meant = dcTarget();   // the playlist this menu was opened on
+    items.push('-', { label: t(dcLikes() ? 'discover.bar.removeHintLikes' : 'discover.bar.removeHintPlaylist'), icon: 'xCircle', danger: true, onclick: () => scRemoveUrl(r.url, meant) });
+  }
   showMenu(anchor, items, { align: 'right' });
 }
 
