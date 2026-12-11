@@ -815,6 +815,13 @@ test('Prepare with nothing listed says nothing about checked files after a check
   }
 });
 
+test('the reason behind a number kept in the artist is one sentence in both languages', () => {
+  for (const lang of ['en', 'pl']) {
+    const said = page(lang).run(`t('names.why.lead-number')`);
+    assert.strictEqual((said.match(/[.!?](\s|$)/g) || []).length, 1, said);
+  }
+});
+
 test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);

@@ -2223,6 +2223,9 @@ const looseEq = (a: string, b: string) => {
 /** exact, apart from runs of spaces: for names the user typed or swapped, which should
  *  end up in the file as they are, junk words included */
 const sameName = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+/** the whole artist credit, apart from case, runs of spaces and Unicode form: unlike looseEq it keeps every
+ *  letter of every alphabet, so a performer credited only in the file never passes as the same */
+const sameCredit = (a: string, b: string) => sameName(a.normalize("NFKC").toLowerCase(), b.normalize("NFKC").toLowerCase());
 /** which of artist / title the user typed or swapped (only those are compared and written exactly) */
 const handFields = (ed: AppState["edits"][string] | undefined): [boolean, boolean] => [!!ed?.artist, !!ed?.title];
 /** the file's own artist / title when it says something else than the row's (both
@@ -2270,7 +2273,7 @@ const JOINED_NUMBER = /^\s*[1-9]\d?-\p{L}/u;
 /** Artist/title for a local file that isn't in the playlist, from "Artist - Title.ext" (no uploader
  *  to check against, so a clean dash split is trusted; a number or key in front is left out when a
  *  dash split is still there; a number kept in the artist asks for a look until the file's own artist
- *  tag says the same). A file name with no artist takes the file's own tags, else the SoundCloud track
+ *  tags say the same whole credit). A file name with no artist takes the file's own tags, else the SoundCloud track
  *  found for the file. Also called with downloads and with a bare { base }. */
 function extraName(f: LocalFile): Named {
   let stem = f.base.replace(/\.[^.]+$/, "");
@@ -2283,8 +2286,10 @@ function extraName(f: LocalFile): Named {
   else if (dangling || !sp.l || !sp.r || bracketOnly(sp.r) || bracketOnly(sp.l))
     res = { artist: "", title: [sp.l, sp.r].filter(Boolean).join(" "), conf: "low", why: "fragment" };
   else res = { artist: sp.l, title: sp.r, conf: sp.sep === "dash" ? "high" : "medium", why: sp.sep === "dash" ? "file-name" : sp.sep };
-  if (res.why === "file-name" && JOINED_NUMBER.test(f.base) && !ownNames(f, 0).some((a) => looseEq(a, res.artist)))
-    res = { ...res, conf: "medium", why: "lead-number" };
+  if (res.why === "file-name" && JOINED_NUMBER.test(f.base)) {
+    const own = ownNames(f, 0);
+    if (!own.length || !own.every((a) => sameCredit(a, res.artist))) res = { ...res, conf: "medium", why: "lead-number" };
+  }
   if (res.artist) return res;
   const artist = ownNames(f, 0)[0], title = ownNames(f, 1)[0];
   if (artist && title) return { artist, title, conf: "medium", why: "file-tags" };
@@ -5788,10 +5793,11 @@ async function renameRun(data: any): Promise<any> {
 
 /** A change of letter case alone goes through a name in between, since a volume that folds case sees one
  *  file. That name is a new one each time, so a recording left under an earlier one by a rename that was
- *  cut off is never written over; when the second step fails the file gets its old name back. */
+ *  cut off is never written over, and a short one of its own, not built on the file's, which may be as
+ *  long as the volume takes. When the second step fails the file gets its old name back. */
 function renameCase(from: string, to: string): void {
   let tmp: string;
-  do tmp = `${from}.${require("crypto").randomBytes(4).toString("hex")}.djhq-rename`; while (fs.existsSync(tmp));
+  do tmp = path.join(path.dirname(from), `${require("crypto").randomBytes(2).toString("hex")}.djhq-rename`); while (fs.existsSync(tmp));
   fs.renameSync(from, tmp);
   try {
     if (fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });

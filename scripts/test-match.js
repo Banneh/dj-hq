@@ -368,6 +368,16 @@ test("one or two digits joined to a word stay in the artist and ask for a look; 
   ]) assert.deepStrictEqual(read(name), [want, "file-name"], name);
 });
 
+test("a performer credited only in the file's tags, in any alphabet, keeps the Check name of 10-FEET", () => {
+  const why = (tags, id3) => core.matchInternals.extraName({ base: "10-FEET - Song.wav", tags, ...(id3 ? { id3 } : {}) }).why;
+  const both = "10-FEET & 東京スカパラダイスオーケストラ";
+  assert.strictEqual(why([both, "Song", ""]), "lead-number");
+  // a WAV's second set of tags counts too
+  assert.strictEqual(why(["10-FEET", "Song", ""], [both, "Song"]), "lead-number");
+  // the same credit in other capitals, spacing or Unicode form (full-width digits) is the same
+  for (const same of ["10-feet", "  10-FEET ", "１０-FEET"]) assert.strictEqual(why([same, "Song", ""]), "file-name", same);
+});
+
 testAsync("Write tags keeps the number of 10-FEET; Keep and a hand edit settle its Check name", async () => {
   if (!HAS_FFMPEG) return "no ffmpeg here";
   const p = fold("10-FEET - Skyline.wav", 34, 531), kept = fold("88-Keys - Song.wav", 35, 532), typed = fold("12-Artist - Song.wav", 36, 533);
@@ -442,6 +452,23 @@ testAsync("a change of capitals leaves what a cut-off rename left behind, and ke
   assert.deepStrictEqual(names(), ["Pale - Ridge.wav", "pale - ridge.wav.djhq-rename"]);
   assert.ok(mine.equals(fs.readFileSync(to)));
   assert.strictEqual(fs.readFileSync(left, "utf8"), "a recording an earlier rename left here");
+});
+
+testAsync("a change of capitals works on a file whose path is as long as the volume takes", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("mellow harbour - undertow.wav", 38, 535), to = path.join(LOOSE, "Mellow Harbour - Undertow.wav");
+  await looseSetup();
+  await core.setEdit({ file: p, artist: "Mellow Harbour", title: "Undertow" });
+  // the volume's limit, made the same on every system: no path longer than the file's own
+  const rename = fs.renameSync;
+  let v;
+  fs.renameSync = (a, b) => {
+    if (String(b).length > p.length) throw Object.assign(new Error("ENAMETOOLONG: name too long"), { code: "ENAMETOOLONG" });
+    return rename(a, b);
+  };
+  try { v = await core.renameFiles({ pattern: "at", keys: [p] }); } finally { fs.renameSync = rename; }
+  assert.deepStrictEqual([v.rename_report.done, v.rename_report.errors], [1, []]);
+  assert.deepStrictEqual(fs.readdirSync(LOOSE).filter((n) => /^mellow harbour/i.test(n)), [path.basename(to)]);
 });
 
 testAsync("Undo of Write tags puts a file in no playlist back as it was", async () => {
