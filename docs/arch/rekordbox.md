@@ -20,12 +20,15 @@ Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in
 Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
 (`setRbBackHook`: a move undone; when the file it had replaced is back at the path, the row there is that
-file's and stays). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
+file's and stays, unless `queueAdd` answered at the move that rekordbox had nothing there: the history line
+keeps that as `rb_own`, and the row goes back with the moved file). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
 `scheduleSweep` → `sweep(manual, confirm)` (renames, adds, `dropKnown`: a path rekordbox has leaves
 `pending`, then `refreshRows` of changed and renamed paths;
 what failed stays queued; errors `rb_off`, `rb_running`, `rb_check_failed`, `rb_plan_changed`; one at a
-time, a manual one waits). A rename or an undone move of a path in `pending` is queued too when rekordbox
-has that path (`knows`).
+time, a manual one waits). A rename or an undone move of a path in `pending` is queued too unless rekordbox
+certainly lacks that path (`absent`: its database as it is now has no row; DJ HQ's sync copy of an earlier
+state, told by `masterStamp`, never says so). A sweep or `addOne` that changed a path saves it to `changed`
+before it goes on.
 
 A waiting rename is `Rename {from, to, via?, taken?}`: `via` = names the file had on the way, where the row
 may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = rekordbox listed another file
@@ -41,7 +44,7 @@ set only a manual flush writes (also after a restart). It goes after a sweep tha
 queue is empty. `settings.rekordbox.analysis` ("add" | "skip" | absent = ask, because rekordbox's auto
 analysis may change a new track's key, grid and cues): an automatic sweep adds tracks only with "add" and
 writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add, nor
-the rename of a download rekordbox readably doesn't know (`leftOut`), and choosing it drops the new tracks
+the rename of a download rekordbox certainly doesn't know (`leftOut`), and choosing it drops the new tracks
 that wait (`dropNew`).
 `core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
 /api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds

@@ -5713,8 +5713,8 @@ function undoMove(u: any): void {
     if (u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[String(u.src)]; o[back] = u.origin; }
   }
   delete STATE.dur_cache[at];
-  let restored = false;   // the file this move had replaced is at `at` again
-  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) { moveFile(u.kept[1], u.kept[0]); restored = u.kept[0] === at; }
+  let restored = false;   // the file this move had replaced is at `at` again, and rekordbox's row there is its
+  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) { moveFile(u.kept[1], u.kept[0]); restored = u.kept[0] === at && !u.rb_own; }
   putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === String(u.src))));
   COLL_DIRTY = true;
   if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? String(u.src) : null); } catch { /* never the undo's problem */ }
@@ -7102,11 +7102,13 @@ export function moveDest(lib: Library | null): string | null {
 
 /** Called with the final path of every file a move put into the collection, and with where in the
  *  downloads folder it came from (not for one out of a zip); src/rekordbox.ts queues it for the
- *  rekordbox collection. Never throws into the move. */
-let RB_HOOK: ((p: string, from?: string) => void) | null = null;
-export function setRbHook(fn: ((p: string, from?: string) => void) | null): void { RB_HOOK = fn; }
+ *  rekordbox collection, and answers true when rekordbox had nothing at that path before. Never
+ *  throws into the move. */
+let RB_HOOK: ((p: string, from?: string) => boolean) | null = null;
+export function setRbHook(fn: ((p: string, from?: string) => boolean) | null): void { RB_HOOK = fn; }
 /** Undo of such a move: the collection path, where the file went back to (null: out of a zip), and
- *  (null: not so) when the file it had replaced is at that path again, where the move took it from */
+ *  (null: not so) when the file it had replaced is at that path again and rekordbox's row there is
+ *  that file's, where the move took the undone one from */
 let RB_BACK_HOOK: ((at: string, to: string | null, restored: string | null) => void) | null = null;
 export function setRbBackHook(fn: ((at: string, to: string | null, restored: string | null) => void) | null): void { RB_BACK_HOOK = fn; }
 
@@ -7228,8 +7230,8 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) pairs.push(["assigned", a], ["by_hand", a]);
   const snap = snapOf(pairs);
   snap.push(["dl_origin", src, origin]);
-  const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) },
-    { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap, stamp: fileStamp(at) });
+  const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap, stamp: fileStamp(at) };
+  const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) }, undo);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
   delete STATE.found["x:" + at];
   if (tid) {
@@ -7244,8 +7246,9 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     STATE.found["x:" + at] = { id: Number(found.id), url: String(found.url), title: String(found.title || ""),
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
   }
+  // a row rekordbox gets at `at` from now on is this file's, not the one's it replaced: Undo takes it along
+  if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
   saveState();
-  if (RB_HOOK) try { RB_HOOK(at, zip ? undefined : src); } catch { /* never the move's problem */ }
   return { key, path: at, track_id: tid ? Number(tid) : null, ref, ...(aiff ? { aiff } : {}) };
 }
 

@@ -305,6 +305,9 @@ function rowState(p: string): "same" | "other" | "none" | null {
   try { return Object.entries(fileFields(new Set(Object.keys(row)), p)).every(([k, v]) => Number(row[k]) === v) ? "same" : "other"; }
   catch { return null; }
 }
+/** Rekordbox certainly has no row for `p`: its database as it is now says so, not DJ HQ's copy of an
+ *  earlier one. Only then may something that waits for that row be left out. */
+const absent = (p: string): boolean => rowState(p) === "none" && (readPath() === masterDbPath() || SYNC.stamp === masterStamp());
 /** What rekordbox has is no new track, asked about or not: such a path leaves the queue of adds, so
  *  that its later renames and conversions reach its row. Reads only. */
 function dropKnown(): void {
@@ -318,7 +321,7 @@ function dropKnown(): void {
 function dropNew(): void {
   const out = new Set(pendingList());
   rbSettings().pending = [];
-  rbSettings().renames = renameList().filter((x) => !out.has(x.to) || [x.from, ...(x.via || [])].some((p) => rowState(p) !== "none"));
+  rbSettings().renames = renameList().filter((x) => !out.has(x.to) || [x.from, ...(x.via || [])].some((p) => !absent(p)));
 }
 /** a file a write needs is not there: dropped from the queue, or kept while its folder is away too */
 const missing = (out: { skipped: string[]; away: string[] }, p: string) =>
@@ -444,22 +447,25 @@ export function refreshRows(paths: string[]): RefreshResult {
   return out;
 }
 
-/** new tracks stay out of rekordbox ("Don't add them"), and the file at `p` is one: rekordbox readably
- *  has no row for it, and nothing that waits ends there. Nothing needs to wait for such a file. */
-const leftOut = (p: string): boolean => rbSettings().analysis === "skip" && rowState(p) === "none"
+/** new tracks stay out of rekordbox ("Don't add them"), and the file at `p` is one: rekordbox has no
+ *  row for it, and nothing that waits ends there. Nothing needs to wait for such a file. */
+const leftOut = (p: string): boolean => rbSettings().analysis === "skip" && absent(p)
   && !pendingList().includes(p) && !changedList().includes(p) && !renameList().some((x) => x.to === p);
 
 /** A file DJ HQ just moved into the collection (`from`: where in the downloads folder it was, which
  *  rekordbox may know it by): queued, and written out as soon as rekordbox is closed (right away
- *  when it already is). Never throws into the move. */
-export function queueAdd(p: string, from?: string): void {
-  if (!isOn()) return;
+ *  when it already is). Never throws into the move. True when rekordbox had nothing at `p` before and
+ *  nothing that waited would bring it a row there: what it gets there now is this file's. */
+export function queueAdd(p: string, from?: string): boolean {
+  if (!isOn()) return false;
+  const own = absent(p) && !renameList().some((x) => x.to === p);
   if (from && !leftOut(from)) queueRename(from, p);
-  if (rbSettings().analysis === "skip") return;   // new tracks stay out of rekordbox
+  if (rbSettings().analysis === "skip") return own;   // new tracks stay out of rekordbox
   const pending = pendingList();
   if (!pending.includes(p)) pending.push(p);
   core.saveState();
   scheduleSweep();
+  return own;
 }
 const queued = (): boolean => !!(pendingList().length || renameList().length || changedList().length);
 /** save the queue; with nothing left in it nothing is held any more either */
@@ -504,7 +510,7 @@ export function queueRename(from: string, to: string): void {
     list.splice(list.indexOf(x), 1);
     backAt(to);
   }
-  if (!waiting.length && (!added || knows(from))) list.push(rename(from, to));
+  if (!waiting.length && (!added || !absent(from))) list.push(rename(from, to));
   saveQueue();
   scheduleSweep();
 }
@@ -530,9 +536,9 @@ export function queueChanged(p: string, was?: string): void {
 }
 /** A move into the collection was undone: `at` is not to be added, and what waited for it ends at
  *  `to` (back in the downloads folder), or goes (null: the file came out of a zip).
- *  `restored`: the file the move had replaced is at `at` again, and this is where the move took the
- *  undone file from. Then rekordbox's row for `at` is the restored file's and stays there, and so do
- *  the waiting renames that were for that file. */
+ *  `restored`: the file the move had replaced is at `at` again and had a row there before the move
+ *  (queueAdd), and this is where the move took the undone file from. Then rekordbox's row for `at` is
+ *  the restored file's and stays there, and so do the waiting renames that were for that file. */
 export function queueBack(at: string, to: string | null, restored: string | null = null): void {
   if (!isOn()) return;
   const pending = pendingList(), changed = changedList(), list = renameList();
@@ -548,10 +554,13 @@ export function queueBack(at: string, to: string | null, restored: string | null
     list.splice(list.indexOf(x), 1);
     if (to === null) continue;
     // a row it got in the collection meanwhile goes back with it; else its row in the downloads stays
-    if (!x.taken && knows(at)) list.push(rename(at, to)); else backAt(to);
+    if (!x.taken && !absent(at)) list.push(rename(at, to)); else backAt(to);
   }
-  if (restored !== null) backAt(at);
-  else if (!waiting.length && to !== null && !unknown && (added < 0 || knows(at))) list.push(rename(at, to));
+  if (restored !== null) {
+    backAt(at);
+    // the undone file's own row stayed in the downloads folder: the file may be back under another name
+    if (!waiting.length && to !== null && restored !== to && knows(restored)) list.push(rename(restored, to));
+  } else if (!waiting.length && to !== null && !unknown && (added < 0 || !absent(at))) list.push(rename(at, to));
   saveQueue();
   scheduleSweep();
 }
@@ -634,6 +643,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     rbSettings().renames = renames.filter((x) => notRenamed.has(x.to));
     // a renamed row may be a converted file's: it waits for its new type and size, also when the rest fails
     rbSettings().changed = [...new Set([...changedList(), ...rr.renamed])];
+    if (rr.renamed.length) core.saveState();
     const r: AddResult = adds.length ? addPaths(adds) : { added: [], skipped: [], errors: [] };
     const done = new Set([...r.added, ...r.skipped]);
     rbSettings().pending = pendingList().filter((p) => !done.has(p));
@@ -741,7 +751,7 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
     const rr = waits.length ? renamePaths(waits) : null;
     if (rr?.errors.length) throw failed(rr.errors[0].error);
     // a row that came along may be a converted file's: until it says what the file is now, that waits
-    if (rr?.renamed.length && !had) changed.push(p);
+    if (rr?.renamed.length && !had) { changed.push(p); core.saveState(); }
     r = addPaths([p]);
     if (r.errors.length) throw failed(r.errors[0].error);
     let fresh = false;
@@ -858,6 +868,11 @@ function syncSchedule(): void {
   SYNC.timer = setInterval(() => syncNow(false), m * 60_000);
   SYNC.timer.unref?.();
 }
+/** names the state of master.db and its WAL (SYNC.stamp: the one the copy was made from) */
+function masterStamp(): string {
+  const st = (p: string) => { try { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; } catch { return "-"; } };
+  return st(masterDbPath()) + "|" + st(masterDbPath() + "-wal");
+}
 /** copy master.db now when it changed since the last copy (`force`: even if it didn't) */
 export function syncNow(force: boolean): void {
   if (!syncMin()) return;
@@ -868,10 +883,8 @@ export function syncNow(force: boolean): void {
     // a running rekordbox keeps its newest changes (a track just added, its cues) in master.db-wal
     // until it closes: the copy takes the WAL along and folds it in, else it would miss them
     const wal = src + "-wal";
-    const st = (p: string) => { try { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; } catch { return "-"; } };
-    const stamp = () => st(src) + "|" + st(wal);
     const busy = () => core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again");
-    const before = stamp();
+    const before = masterStamp();
     if (!force && before === SYNC.stamp && fs.existsSync(dst)) return;
     // a rollback journal with data is a write half done: wait for the next round
     try { if (fs.statSync(src + "-journal").size > 0) throw busy(); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; }
@@ -880,7 +893,7 @@ export function syncNow(force: boolean): void {
     drop(tmp);
     fs.copyFileSync(src, tmp);
     try { if (fs.statSync(wal).size > 0) fs.copyFileSync(wal, tmp + "-wal"); } catch { /* no WAL */ }
-    if (stamp() !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } drop(tmp); throw busy(); }
+    if (masterStamp() !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } drop(tmp); throw busy(); }
     // our own copy: open it writable once to fold the WAL into the file, so it stands alone
     const db = openDb(false, tmp);
     try { db.pragma("wal_checkpoint(TRUNCATE)"); db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }

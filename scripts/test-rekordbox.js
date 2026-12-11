@@ -774,6 +774,33 @@ rbTest("undoing a move that replaced a file leaves rekordbox's row with the file
   assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[named], EMPTY]);
 });
 
+rbTest("undoing a move that replaced a file takes the moved file's own rekordbox row back with it", async () => {
+  for (const written of [true, false]) {
+    for (const both of [false, true]) {   // rekordbox knows the download alone, or the replaced file too
+      const why = JSON.stringify({ written, both });
+      const w = await rbWorld("rb-own-row");
+      core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+      const a = w.file("m.aif"), src = path.join(w.inbox, "m.flac"), back = path.join(w.inbox, "m.aif");
+      const orig = tone(a, ["-c:a", "pcm_s16be"]);
+      w.pin(1, a);
+      flac(src, 330);
+      masterDb(both ? [src, a] : [src]);
+      const one = await core.inboxMoveOne({ file: "m.flac", id: 1 });
+      if (written) {
+        await write();
+        assert.deepStrictEqual(rows().map((r) => r.FolderPath), both ? [src, a] : [a], why);
+        restart(w);   // whose row it is is remembered
+      }
+      const v = await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+      assert.deepStrictEqual(v.undo_report.errors, [], why);
+      same(a, orig);
+      await write();
+      assert.deepStrictEqual([rows().map((r) => r.FolderPath), shows(1000).slice(0, 4), queue()],
+        [both ? [back, a] : [back], fileShows(back, 12).slice(0, 4), EMPTY], why);
+    }
+  }
+});
+
 rbTest("an in-place conversion undone while it waits leaves nothing to save", async () => {
   const w = await rbWorld("rb-inplace-undo");
   const a = w.file("a.wav"), c = w.file("c.wav");
@@ -1099,6 +1126,44 @@ rbTest("a path is never written for a file that is not there; one whose folder i
   opened();
 });
 
+rbTest("DJ HQ's older copy of rekordbox's database never drops a rename of a track rekordbox got since", async () => {
+  const imported = (p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', ?, ?, 0)").run(p, path.basename(p)));
+  const copied = async (name, skip) => {
+    const w = await rbWorld(name);
+    tone(path.join(w.inbox, "d.wav"));
+    masterDb();
+    await rb.op({ op: "sync_set", min: 30 });
+    if (skip) await rb.op({ op: "analysis", value: "skip" });
+    return w;
+  };
+  // "Don't add them", chosen before or after the move
+  for (const first of [true, false]) {
+    const w = await copied("rb-stale", first);
+    imported(path.join(w.inbox, "d.wav"));
+    const one = await core.inboxMoveOne({ file: "d.wav", id: 1 });
+    if (!first) await rb.op({ op: "analysis", value: "skip" });
+    await write();
+    assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[one.path], EMPTY], "chosen before: " + first);
+    await rb.op({ op: "sync_set", min: 0 });
+  }
+  // a new track that waits, imported by hand in its place, then renamed, or its move undone
+  for (const undone of [true, false]) {
+    const w = await copied("rb-stale-own", false);
+    const one = await core.inboxMoveOne({ file: "d.wav", id: 1 });
+    imported(one.path);
+    if (undone) await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+    else await core.renameFiles({});
+    await write();
+    assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[undone ? path.join(w.inbox, "d.wav") : w.file("U - T1.wav")], EMPTY], "undone: " + undone);
+    await rb.op({ op: "sync_set", min: 0 });
+  }
+  // the copy of the database as it is now: that can be relied on
+  const w = await copied("rb-fresh", true);
+  await core.inboxMoveOne({ file: "d.wav", id: 1 });
+  assert.deepStrictEqual(queue(), EMPTY);
+  await rb.op({ op: "sync_set", min: 0 });
+});
+
 rbTest("a moved track the user adds or imports before a save keeps that row through later changes", async () => {
   const move = async (name) => {
     const w = await rbWorld(name);
@@ -1194,6 +1259,27 @@ rbTest("Add in Track analysis gives a converted file's row what the file is now,
   await rb.op({ op: "flush" });
   assert.deepStrictEqual([shows(1000), queue()], [fileShows(aif, 12, 16), EMPTY]);
   opened();
+});
+
+rbTest("a converted file's row still gets its type and size when the save failed and DJ HQ was started again", async () => {
+  for (const op of ["add", "flush"]) {
+    const w = await rbWorld("rb-restart-" + op);
+    const f = w.file("b.flac"), aif = w.file("b.aif");
+    flac(f);
+    w.pin(2, f);
+    masterDb([f]);
+    await w.convert();
+    if (op === "flush") rb.queueAdd(aif);
+    withDb((db) => db.prepare("DELETE FROM djmdDevice").run());   // the path is written, what comes next fails
+    closed();
+    await assert.rejects(rb.op({ op, path: aif }), code("rb_db_unreadable"));
+    assert.strictEqual(row(1000).FolderPath, aif);
+    restart(w);
+    withDb((db) => db.exec("INSERT INTO djmdDevice VALUES ('1', '2')"));
+    await rb.op({ op: "flush" });
+    assert.deepStrictEqual([shows(1000).slice(0, 4), queue()], [fileShows(aif, 12).slice(0, 4), EMPTY], op);
+    opened();
+  }
 });
 
 rbTest("a file back under its old name but not the same file still updates its row", async () => {
