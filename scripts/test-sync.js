@@ -1325,6 +1325,28 @@ test("a removed copy of a playlist: its originals go to the copy that stays", as
   } finally { core.shutdown(); }
 });
 
+test("a removed copy of a playlist: originals another playlist has now are not handed to the copy that stays", async () => {
+  const w = await withOriginals("copy-owned");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, "https://soundcloud.com/dj/sets/three", pl("three", [4])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    core.STATE.active = "lib1";
+    core.saveState();
+    const own = w.backup("lib2", "a.mp3");
+    // removed, added again (its id and originals back; the old entry stays), then given another link
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    const back = await w.add(TWO);
+    assert.strictEqual(back.id, "lib2");
+    Object.assign(back, { url: ONE, playlist: pl("one", [1]) });
+    // two copies of the old link, one of them removed
+    core.STATE.libraries.push(ownLib("lib3", L1, TWO, pl("two", [3])), ownLib("lib4", L2, TWO, pl("two", [3])));
+    core.STATE.active = "lib3";
+    core.saveState();
+    await core.libraryOp({ op: "remove", id: "lib4" });
+    assert.deepStrictEqual([core.STATE.libraries[2].former_ids, core.STATE.removed_libs], [undefined, undefined]);
+    assert.deepStrictEqual([(await core.cleanBackups()).clean_report.files, fs.existsSync(own)], [0, true]);
+  } finally { core.shutdown(); }
+});
+
 test("originals parked for a playlist that is here (removed by an earlier build): adding its link gives them to it, also when its first read had failed", async () => {
   for (const read of [true, false]) {
     const w = await withOriginals("copy-parked-" + (read ? "read" : "unread"));

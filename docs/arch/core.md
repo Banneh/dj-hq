@@ -19,7 +19,8 @@ keeps those ids when that library is removed too, `nextLibId(libs, retired)` nev
 (and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`). While
 another library of the same link key is here, nothing is parked: that library takes the ids into its
 `former_ids` and the `aiff_from` records (its own win; its Clean up deletes those originals too), and
-`libraryOp` add of a playlist that is here takes over an entry an earlier DJ HQ left for it. A rename
+`libraryOp` add of a playlist that is here takes over an entry an earlier DJ HQ left for it. An entry can
+outlive its playlist being added again, so an id another library has is never handed over from one. A rename
 reaches the originals and `aiff_from` kept in an entry (`renameOne`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);

@@ -193,16 +193,19 @@ function reclaimRemoved(st: AppState, lib: Library, key: string): void {
 /** a playlist is being removed: the ids its backups are under are remembered for its link
  *  (AppState.removed_libs), next to those remembered for it already (a second copy of the same
  *  playlist removed before), and no other removed playlist claims them any more. While another
- *  copy of the playlist is here, that one takes them over instead (takeBackups) */
+ *  copy of the playlist is here, that one takes them over instead (takeBackups). An id another
+ *  library has by now (an entry can stay after the playlist was added again) goes to neither:
+ *  those backups are that library's */
 export function rememberRemoved(st: AppState, lib: Library): void {
   const key = libraryKey(lib);
   if (!key) return;   // it can't be recognised when it is added again
   const ids = [lib.id, ...(lib.former_ids || [])];
   const out: NonNullable<AppState["removed_libs"]> = {};   // a new object: the one before may be the live state's (sync.stateCopy)
-  const kept = ids.filter(hasOriginals);
+  const theirs = new Set(st.libraries.filter((l) => l !== lib).flatMap((l) => [l.id, ...(l.former_ids || [])]));
+  const kept = ids.filter((id) => !theirs.has(id) && hasOriginals(id));
   let aiff = lib.aiff_from;
   for (const [k, e] of Object.entries(st.removed_libs || {})) {
-    const left = e.ids.filter((id) => !ids.includes(id) && (k !== key || hasOriginals(id)));
+    const left = e.ids.filter((id) => !ids.includes(id) && (k !== key || (!theirs.has(id) && hasOriginals(id))));
     if (!left.length) continue;
     if (k !== key) { out[k] = { ...e, ids: left }; continue; }
     kept.push(...left);
