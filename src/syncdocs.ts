@@ -1326,7 +1326,8 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
  *  it (this computer's libraries and the folder's playlist index) are joined into one. The uid that
  *  stays: the smallest the folder's index names, else the smallest here that another computer isn't
  *  deleting (one this computer synced and the folder no longer names: the merge is about to remove
- *  it). `base` / `remote`: the collection document's data. Changes `st` (this computer's libraries);
+ *  it). While a document of a group can't be read, only the uids another computer already took out
+ *  of the index are joined (the merge would delete them). `base` / `remote`: the collection document's data. Changes `st` (this computer's libraries);
  *  what reconcileDoc has to know of it is returned. */
 export function joinSame(st: AppState, i: { base: Record<string, unknown> | null; remote: Record<string, unknown> | null; env: ApplyEnv }): SamePlaylists {
   const out: SamePlaylists = { uids: new Map(), adopted: new Set(), joined: new Map() };
@@ -1335,12 +1336,19 @@ export function joinSame(st: AppState, i: { base: Record<string, unknown> | null
   const named = index(i.remote), before = index(i.base);
   const local = new Map((st.libraries || []).filter((l) => isUid(l.uid)).map((l) => [l.uid!, l]));
   const doc = (uid: string): any => i.env.playlistData?.(uid) ?? null;
+  /** in the index this computer synced, gone from the folder's: another computer took it out */
+  const takenOut = (u: string) => has(before, u) && !has(named, u);
   const members = [...new Set([...local.keys(), ...Object.keys(named).filter((u) => isUid(u) && doc(u))])].sort();
-  for (const group of sameGroups(members, (u) => local.get(u), doc)) {
+  for (let group of sameGroups(members, (u) => local.get(u), doc)) {
     // a document the index names that can't be read now (the cloud is still downloading it) may bring
     // another link: the next round looks again (sync.ts gives null too for one it put there itself
-    // meanwhile)
-    if (group.some((u) => has(named, u) && !doc(u))) continue;
+    // meanwhile). One another computer already took out can't wait: the merge would delete it here,
+    // with its link and originals, so those go into the smallest uid the index names now
+    if (group.some((u) => has(named, u) && !doc(u))) {
+      const dropped = group.filter(takenOut);
+      if (!dropped.length) continue;
+      group = [group.find((u) => has(named, u))!, ...dropped];
+    }
     // (a winner this computer hasn't got is a member for its document: never one that can't be read)
     const winner = group.find((u) => has(named, u)) ?? group.find((u) => local.has(u) && !(i.remote && has(before, u)));
     if (!winner) continue;   // another computer is deleting every one of them

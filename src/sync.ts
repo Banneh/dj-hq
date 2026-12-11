@@ -128,7 +128,8 @@ interface DocMem {
   /** the folder's copy is one this computer wrote because the document didn't come for GRACE_MS
    *  (from its base, or as new): it says nothing of what another computer may have changed, so no
    *  playlist is joined by it. Until another computer wrote the document, or says it synced the
-   *  folder's version (readRemote) */
+   *  folder's version, or the version from before comes back, or no other computer is in the sync
+   *  folder (readRemote) */
   stood_in?: true;
   /** when this computer's value of a record changed, as far as a round saw it: each record it
    *  published or asked about → [a hash of its value, the time (ms) a round first saw that
@@ -245,6 +246,8 @@ const RECENT: { at: string; what: string }[] = [];
 let PUSH_TIMER: NodeJS.Timeout | null = null;
 let POLL_TIMER: NodeJS.Timeout | null = null;
 let PULL_TIMER: NodeJS.Timeout | null = null;
+/** the round init asks for shortly after the start (stop() cancels it like the others) */
+let START_TIMER: NodeJS.Timeout | null = null;
 let WATCHER: fs.FSWatcher | null = null;
 let TEMPS_AT = 0;
 /** sync is being switched off: no round starts meanwhile (the folder may be going away) */
@@ -744,7 +747,7 @@ interface Copy { file: string; doc: string; env: D.Envelope; data: Record<string
  *  and it isn't there) or "unknown" (a computer that joined before the others' word came: it
  *  waits GRACE_MS, then writes it as new). */
 type Known = "present" | "absent" | "unknown";
-async function readRemote(dir: string, doc: string, now: number, known: (doc: string) => Known = () => "absent"): Promise<Remote> {
+async function readRemote(dir: string, doc: string, now: number, known: (doc: string) => Known, alone: boolean): Promise<Remote> {
   const mem = memOf(doc);
   const r = await D.readDoc(dir, doc, io());
   const skip = (why: string): Remote => ({ doc, kind: "skip", env: null, data: null, keysOk: true, why });
@@ -752,7 +755,10 @@ async function readRemote(dir: string, doc: string, now: number, known: (doc: st
     try { S.validateDoc(doc, r.env.data); }
     catch (e: any) { note(`${doc} is damaged (${e?.vars?.what || "invalid"}): not merged`); return skip("sync_invalid"); }
     mem.trouble_since = null;
-    if (mem.stood_in && (r.env.writer !== myId() || othersSynced(doc).includes(D.versionId(r.env)))) delete mem.stood_in;
+    // (waiting longer changes nothing: nobody else is there, or the folder has an older version
+    // again than the one this computer wrote last)
+    const vid = D.versionId(r.env);
+    if (mem.stood_in && (alone || r.env.writer !== myId() || othersSynced(doc).includes(vid) || mem.hist.findIndex((h) => h.vid === vid) > 0)) delete mem.stood_in;
     let data = r.env.data as Record<string, unknown>, keysOk = true, keysWait = false;
     if (D.docKind(doc) === "settings") { const n = S.normalizeKeys(data, writerPlatform(r.env.writer)); data = n.data; keysOk = n.keys_ok; keysWait = !!n.wait; }
     return { doc, kind: "ok", env: r.env, data, keysOk, ...(keysWait ? { keysWait } : {}) };
@@ -885,6 +891,11 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     try { S.validateDoc(d.doc, r.env.data); machines.set(d.doc.slice("machines/".length), { data: r.env.data as S.MachineData, env: r.env }); } catch { /* not shown */ }
   }
   MACHINES = machines;
+  // is any other computer in the sync folder? By the listing, not by MACHINES: one whose machine
+  // document can't be read now is there all the same
+  const mine = D.machineDoc(me.id);
+  const alone = ![...scan.docs.map((d) => d.doc), ...scan.unreadable.map((u) => D.docOfFile(u.file)), ...scan.stubs.map((s) => D.docOfFile(s.target)),
+                  ...scan.variants.map((v) => v.doc), ...scan.copies.map((c) => c.doc)].some((d) => !!d && d !== mine && D.docKind(d) === "machine");
 
   // the documents in scope; the collection first (its playlist index names the playlists to read)
   const remotes = new Map<string, Remote>();
@@ -905,18 +916,19 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     }
     return cfg.origin === "created" || someSay ? "absent" : "unknown";
   };
-  for (const doc of want) remotes.set(doc, await readRemote(dir, doc, now, known));
+  const read = (doc: string) => readRemote(dir, doc, now, known, alone);
+  for (const doc of want) remotes.set(doc, await read(doc));
   const cd = coll();
   if (cd?.kind === "ok") REMOTE_COLL = cd.data;
   if (cfg.scope.playlists) {
     const uids = new Set<string>((core.STATE.libraries || []).map((l) => l.uid!).filter(isUid));
     if (isObj(cd?.data?.playlists)) for (const u of Object.keys(cd!.data!.playlists)) if (isUid(u)) uids.add(u);
-    for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await readRemote(dir, D.playlistDoc(u), now, known));
+    for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await read(D.playlistDoc(u)));
     // sharing off: also the documents with a secret of this computer that no playlist here or in the
     // index names (phaseB takes it back; one that can't be read now is not waited for)
     if (cfg.private_links !== "accepted") for (const doc of secretDocs()) {
       if (remotes.has(doc)) continue;
-      const r = await readRemote(dir, doc, now, known);
+      const r = await read(doc);
       if (r.kind === "ok") remotes.set(doc, r);
     }
   }
@@ -1569,9 +1581,9 @@ function startTimers(): void {
   } catch { WATCHER = null; }
 }
 function stopTimers(): void {
-  for (const t of [PUSH_TIMER, PULL_TIMER]) if (t) clearTimeout(t);
+  for (const t of [PUSH_TIMER, PULL_TIMER, START_TIMER]) if (t) clearTimeout(t);
   if (POLL_TIMER) clearInterval(POLL_TIMER);
-  PUSH_TIMER = PULL_TIMER = POLL_TIMER = null;
+  PUSH_TIMER = PULL_TIMER = POLL_TIMER = START_TIMER = null;
   try { WATCHER?.close(); } catch { /* closed */ }
   WATCHER = null;
 }
@@ -1604,8 +1616,8 @@ export function init(o: InitOptions): void {
   if (CFG?.enabled) {
     startTimers();
     PRESENCE_DUE = true;
-    const t = setTimeout(() => { void cloudRoots().then(() => runRound("start")); }, 800);
-    t.unref?.();
+    START_TIMER = setTimeout(() => { START_TIMER = null; void cloudRoots().then(() => runRound("start")); }, 800);
+    START_TIMER.unref?.();
   }
 }
 /** something is left to send (a change not pushed yet, a round running) */

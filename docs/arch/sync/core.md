@@ -190,8 +190,10 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
   can bring a duplicate back. A group waits while the index names one of its uids whose document can't
   be read now (the cloud is still downloading it: it may bring another link), also after `GRACE`, when this
-  computer has written the document itself (`DocMem.stood_in`): until another computer wrote it or its
-  machine document (`synced`) names the folder's version. In the index the other uids then read as deleted here; their documents
+  computer has written the document itself (`DocMem.stood_in`, cleared by `readRemote`, below). Not
+  waiting: uids of the group that another computer already took out of the index (in the base index, not
+  in the folder's) are joined at once into the smallest uid the index names, or the merge would delete
+  them with their link and originals. In the index the other uids then read as deleted here; their documents
   stay in the folder. This computer's libraries become one under one of its library ids, the others
   kept in `Library.former_ids` (their backed-up originals); its link is one with a secret, else a short
   link, before an address without access. What was asked about their documents
@@ -237,7 +239,11 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   and doesn't find is `absent` (new) when this computer set the folder up or the other computers'
   machine documents (`synced`) don't name it; when one names it (or the collection names the
   playlist) it isn't downloaded yet and waits; with no word either way (machine documents of an
-  earlier build, or none downloaded yet) it waits `GRACE`, then it is written as new. The conflict copies: this computer's own
+  earlier build, or none downloaded yet) it waits `GRACE`, then it is written as new. A document this
+  computer wrote itself in place of a late one stays marked (`DocMem.stood_in`) until another computer
+  wrote it or its machine document (`synced`) names the folder's version, the version from before comes
+  back (an older one of this computer's history), or the folder's listing shows no other computer's
+  machine document. The conflict copies: this computer's own
   at once, another computer's after `COPY_GRACE` (its client may still be uploading the original),
   one holding a queued conflict until the user chose.
 - **B, merge and apply** (synchronous, inside the server's queue: no request sees half of it):
