@@ -1400,6 +1400,103 @@ testAsync("a likes read from before the Undo of a removal does not hide the trac
   }
 });
 
+// ---------------- Remove on Your Likes (web/pages/likes.js, scRemoveUrl) ----------------
+/** a likes row, in the active playlist (inActive) or not */
+const likesRow = (url, inActive, have = null) => ({ url, have, in_active: inActive, in_playlist: inActive ? ["Mine", "Other"] : ["Other"] });
+/** a list of Your Likes as loadLikes keeps it: of account 1, read while library `lib` was active */
+const likesRead = (o = {}) => ({ who: "1", lib: "a", likes_lib: false, total: 2, have: 1, missing: 1,
+  tracks: [likesRow("u", true), likesRow("v", true, { lib: "Mine" })], ...o });
+const LIKES_VIEW = { active: "a", libraries: [{ id: "a", url: "link", name: "Mine" }] };
+/** heldPage with Your Likes loaded, library `a` (named Mine) active and this list in it */
+const likesPage = (p, list = likesRead(), where = "likes") => {
+  const h = heldPage(p, where, "web/pages/likes.js");
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "web/lang/en/likes.js"), "utf8"), h.pg.ctx, { filename: "web/lang/en/likes.js" });
+  h.pg.run(`DATA = ${JSON.stringify(LIKES_VIEW)}; LIKES = ${JSON.stringify(list)}; 0`);
+  return h;
+};
+const likesState = (h) => h.pg.run("LIKES && { total: LIKES.total, have: LIKES.have, missing: LIKES.missing, rows: LIKES.tracks.map((r) => [r.url, r.in_active, r.in_playlist]) }");
+
+test("lkChanged on a playlist: the row says it is out, or in again, and a read on its way is dropped", () => {
+  const h = likesPage("linux");
+  h.pg.run("LK_BUSY = { who: '1', seq: 1 }; lkChanged('u', false); 0");
+  assert.strictEqual(h.pg.run("LK_BUSY"), null);
+  assert.deepStrictEqual(likesState(h), { total: 2, have: 1, missing: 1, rows: [["u", false, ["Other"]], ["v", true, ["Mine", "Other"]]] });
+  h.pg.run("lkChanged('u', true); 0");
+  assert.deepStrictEqual(likesState(h).rows[0], ["u", true, ["Other", "Mine"]]);
+  // no list of this account: there is nothing to keep
+  h.pg.run("LIKES.who = '2'; lkChanged('u', false); 0");
+  assert.strictEqual(h.pg.run("LIKES"), null);
+});
+
+test("lkChanged on a Likes library: the removed track's row goes, with its count", () => {
+  const h = likesPage("linux", likesRead({ likes_lib: true }));
+  h.pg.run("lkChanged('u', false); 0");
+  assert.deepStrictEqual(likesState(h), { total: 1, have: 1, missing: 0, rows: [["v", true, ["Mine", "Other"]]] });
+  h.pg.run("lkChanged('v', false); 0");
+  assert.deepStrictEqual(likesState(h), { total: 0, have: 0, missing: 0, rows: [] });
+  // an Undo brings it back with the next read, not in place
+  h.pg.run("lkChanged('v', true); 0");
+  assert.deepStrictEqual(likesState(h).rows, []);
+});
+
+testAsync("a removal on Your Likes keeps the other rows on screen while the new read is out, and so does its Undo", async () => {
+  for (const p of OSES) {
+    const h = likesPage(p);
+    h.pg.run("var DRAWN = []; render = () => DRAWN.push(lkRows().length); lkRemove('u', { detail: 1 }); 0");
+    await h.answer("/api/sc/remove", { ...LIKES_VIEW, sc_result: { title: "T" } });
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/likes"], p + ": the list is read again");
+    assert.deepStrictEqual(clone(h.pg.run("DRAWN")), [2], p + ": drawn once, with both rows");
+    assert.deepStrictEqual(likesState(h).rows, [["u", false, ["Other"]], ["v", true, ["Mine", "Other"]]], p);
+    assert.strictEqual(h.pg.run("DC.undo && DC.undo.url"), "u", p);
+    h.pg.run(`dcKey(${JSON.stringify(PRIM[p] + "+KeyZ")}, false); 0`);
+    await h.answer("/api/sc/add", { ...LIKES_VIEW, sc_result: { title: "T" } });
+    assert.deepStrictEqual(likesState(h).rows[0], ["u", true, ["Other", "Mine"]], p + ": back");
+  }
+});
+
+testAsync("scRemoveUrl while a write or a check is under way writes nothing and says to wait", async () => {
+  for (const p of OSES) {
+    for (const busy of ["DC.busy = true", "DC.removeCheck = true"]) {
+      const h = likesPage(p);
+      h.pg.run(`${busy}; scRemoveUrl('u'); 0`);
+      await h.settle();
+      assert.deepStrictEqual(h.asked, [], p + ": " + busy);
+      assert.deepStrictEqual([...h.said], ["Still saving the last change. Try again in a moment"], p + ": " + busy);
+    }
+    // otherwise it removes from the playlist it was meant for
+    const h = likesPage(p);
+    h.pg.run("api = (u, body) => (done.push([u, body]), Promise.resolve({ sc_result: {} })); scRemoveUrl('u'); 0");
+    await h.settle();
+    assert.deepStrictEqual(clone(h.pg.ctx.done[0]), ["/api/sc/remove", { url: "u", lib: "a", link: "link" }], p);
+    // an account that can't change the playlist gets the track's page instead
+    const g = likesPage(p);
+    g.pg.run("var OPENED = []; dcOpen = (url) => OPENED.push(url); SC.can = { ok: false }; scRemoveUrl('u'); 0");
+    assert.deepStrictEqual([g.asked.length, clone(g.pg.run("OPENED"))], [0, ["u"]], p);
+  }
+});
+
+testAsync("Your Likes offers Add or Remove only on a list read for the active playlist, and reads another one again", async () => {
+  const h = likesPage("linux");
+  h.pg.run("tag = artHtml = viaHtml = waitingBtn = linkBtn = titleLink = () => ''; 0");
+  const row = (o, list = "LIKES") => h.pg.run(`lkRow({ ...LIKES.tracks[0], ...${JSON.stringify(o)} }, ${list})`);
+  assert.ok(row({}).includes("lkRemove('u', event)") && !row({}).includes("lkAdd"), row({}));
+  assert.ok(row({ in_active: false }).includes("lkAdd('u')") && !row({ in_active: false }).includes("lkRemove"));
+  assert.ok(row({ in_active: false }, "{ ...LIKES, likes_lib: true }").includes("lkRemove"), "a Likes library: every like is in it");
+  for (const inActive of [true, false]) {
+    const html = row({ in_active: inActive }, "{ ...LIKES, lib: 'b' }");
+    assert.ok(!html.includes("lkRemove") && !html.includes("lkAdd"), html);
+  }
+  // the second click of a double click on Add lands on Remove
+  h.pg.run("lkRemove('u', { detail: 2 }); 0");
+  assert.deepStrictEqual(h.asked, []);
+  h.pg.run("PAGES.likes.onShow(); 0");
+  assert.deepStrictEqual(h.asked, [], "the list of the active playlist is kept");
+  h.pg.run("LIKES.lib = 'b'; PAGES.likes.onShow(); 0");
+  assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/likes"]);
+  await h.answer("/api/sc/likes", likesRead());
+  assert.strictEqual(h.pg.run("LIKES.lib"), "a");
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

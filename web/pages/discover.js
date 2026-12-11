@@ -17,7 +17,7 @@
    The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes it;
    scWho names the account, and Your Likes (likes.js) binds its reads to it. What the player has is taken from any
    status that says it (scPlayerOk), so the bars follow SoundCloud while the session can't be read.
-   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), dcUndoDrop(), scBarRender(), scCaptchaRender(). */
+   Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), scRemoveUrl(url, meant), dcTarget(), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), dcUndoDrop(), scBarRender(), scCaptchaRender(). */
 
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
 const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, html: '', msg: null, busy: false, pending: null,
@@ -562,13 +562,16 @@ async function dcSet(url, add, meant, o = {}) {
     DC.busy = false;
     if (typeof inboxChanged === 'function') inboxChanged();   // Downloads: a track in the playlist or not is matched or not (app.js)
     const redraw = !add || !!undo;   // the list changed under a page that shows it
-    // the Your Likes page reloads when shown; after a removal or its undo a likes read still out is old too and writes nothing
-    if (redraw && typeof lkForget === 'function') lkForget();
+    // the Your Likes page reloads when shown; after a removal or its undo a likes read still out is old too and writes
+    // nothing. On the page itself the row changes in place meanwhile, so the list keeps its rows and its place
+    if (redraw && PAGE === 'likes' && typeof lkChanged === 'function') lkChanged(url, add);
+    else if (redraw && typeof lkForget === 'function') lkForget();
     else if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     // counts changed: Discover keeps its page so the view keeps playing; after a removal or its undo other pages redraw from the returned view
     if (redraw && PAGE !== 'discover') {
       render();
-      if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes();   // it draws from its own snapshot, not from the view
+      // it draws from its own snapshot, not from the view
+      if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes({ quiet: typeof lkList === 'function' && !!lkList() });
     } else renderSidebar();
     // so does Collection: read it again when it is shown, or when a read from before the removal is still out
     if (redraw && typeof loadCollection === 'function' && (PAGE === 'collection' || COLL_BUSY)) loadCollection({ quiet: true });
@@ -600,6 +603,13 @@ async function dcSet(url, add, meant, o = {}) {
     dcPoll();   // a bot check behind it shows at once
   }
   dcRenderBar();
+}
+/** remove a track from the active playlist (or Likes) from a list: Your Likes' button and a row's ⋯ menu. meant
+ *  (dcTarget): the playlist the button or menu was shown for. An account that can't change it gets the track's page */
+function scRemoveUrl(url, meant = dcTarget()) {
+  if (!scCan()) return dcOpen(url);
+  if (DC.busy || DC.removeCheck) return void toast(t('discover.toast.busy'), true);
+  dcSet(url, false, meant);
 }
 /** offer to undo the removal u for DC_UNDO_MS from now, with text as its message. The button undoes this removal only,
  *  never a later one; on Discover the native view would cover the toast and its button: the bar's line says it, Undo

@@ -172,6 +172,18 @@ module.exports = {
       },
       assert: both(pageIs(`PAGE === 'missing'`, "not on a playlist page"), hasKey("#sc-captcha", "discover.captcha.note", { html: true })), leave },
 
+    // ---- a track row's ⋯ menu, signed in: Remove from the playlist is its last item (the menu scrolled to it)
+    { id: "DSC-20a", kind: "menu", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: D.status() }));
+        await win.js(`await dcPoll(); go('missing'); return true;`);
+        await win.idle();
+        await win.js(clickJs("#page-body .tr .more") + "; return true;");
+        await win.idle();
+        await win.js(`const m = document.querySelector('.menu'); if (m) m.scrollTop = m.scrollHeight; return true;`);
+      },
+      assert: both(pageIs(`PAGE === 'missing'`, "not on Missing"), hasKey(".menu", "discover.bar.removeHintPlaylist")), leave },
+
     // ---- the page's toast (it shows in the bar: a toast cannot be seen under the native view)
     { id: "DSC-08a", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
@@ -384,6 +396,11 @@ module.exports = {
     { id: "LIK-01i", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
       enter: likesList({ mode: "allHave" }),
       assert: both(pageIs(`PAGE === 'likes' && LKFILTER === 'missing' && LIKES.tracks.length && !LIKES.missing`, "a like is missing"), rowsShown("=== 0"), hasKey("#page-body", "likes.empty.allTitle", { html: true })), leave },
+    // every like: Remove on the tracks of the open playlist, Add on the others
+    { id: "LIK-01n", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], boot: "sc", covers: [],
+      enter: likesList({ chip: 4 }),
+      assert: both(rowsShown("> 6"), hasKey('#page-body .lk-add button[onclick^="lkRemove"]', "common.remove"),
+        hasKey('#page-body .lk-add button[onclick^="lkAdd"]', "likes.add")), leave },
   ],
   missing: [],
 };
