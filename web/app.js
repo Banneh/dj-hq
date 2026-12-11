@@ -594,12 +594,14 @@ function tagMenu(anchor, key) {
   ], { align: 'left' });
 }
 
-/** Rename files: the playlist's files (or `keys`, one row's file) under one name pattern. The list
- *  shows each old name over its new one; a name another file has already is shown and left alone.
- *  rekordbox keeps cues and playlists when its connection is on (its rows follow the new names). */
-async function openRename(keys) {
+/** Rename files: the playlist's files (or `keys`, one row's file) under one name pattern; `opts.loose`:
+ *  the files in no playlist too (Prepare). The list shows each old name over its new one; a name another
+ *  file has already is shown and left alone. rekordbox keeps cues and playlists when its connection is on
+ *  (its rows follow the new names). */
+async function openRename(keys, opts = {}) {
   let pattern = DATA.rename_pattern || 'at', plan = null;
-  const load = async () => { plan = await api('/api/rename', { preview: true, pattern, keys: keys || [] }); };
+  const what = () => ({ pattern, keys: keys || [], ...(opts.loose ? { loose: true } : {}) });
+  const load = async () => { plan = await api('/api/rename', { preview: true, ...what() }); };
   try { await load(); } catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
   const ok = () => plan.items.filter(x => !x.conflict).length;
   const listHtml = () => {
@@ -607,14 +609,14 @@ async function openRename(keys) {
       text: plan.skipped.length ? tnh('common.rename.skippedText', plan.skipped.length) : th('common.rename.noneText') });
     return plan.items.map(x => `<div class="opt" style="cursor:default${x.conflict ? ';opacity:.6' : ''}">${icon(x.conflict ? 'alert' : 'pencil', 'lead')}
       <span class="opt-main"><span class="fi" title="${esc(x.from)}" style="text-decoration:line-through">${esc(x.from_name)}</span>
-      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
+      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.loose ? `<span class="fi">${esc(t('prepare.list.noPl'))}</span>` : ''}${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
   };
   const rbHtml = () => `<p class="hint" style="margin:10px 0 0">${icon(plan.rb_on ? 'checkCircle' : 'alert')} ${esc(t(plan.rb_on ? 'common.rename.rbOn' : 'common.rename.rbOff'))}</p>`;
-  const opts = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');
+  const patterns = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');
   dialog({
     title: th('common.rename.title'),
     sub: keys && keys.length === 1 ? esc(t('common.rename.subOne')) : th('common.rename.sub'),
-    body: `<div class="select-wrap" style="width:100%"><select id="rn-pat" aria-label="${esc(t('common.rename.patternLabel'))}">${opts()}</select></div>
+    body: `<div class="select-wrap" style="width:100%"><select id="rn-pat" aria-label="${esc(t('common.rename.patternLabel'))}">${patterns()}</select></div>
            <div id="rn-rb">${rbHtml()}</div>
            <div class="optlist" id="rn-list" style="margin-top:10px">${listHtml()}</div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
@@ -636,7 +638,7 @@ async function openRename(keys) {
   }).then(async r => {
     if (!r || !r.go) return;
     try {
-      const v = await api('/api/rename', { pattern, keys: keys || [] });
+      const v = await api('/api/rename', what());
       const rep = v.rename_report || {}; delete v.rename_report;
       DATA = v;
       if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }

@@ -39,7 +39,7 @@ const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' '
 const coState = (f, st = CSTATE) => st === 'all' ? true
   : st === 'unmatched' ? f.unmatched
   : st === 'dups' ? !!f.dup
-  : f.tagged === false;
+  : f.tagged === false || !!f.no_name;   // no_name: it needs its artist before it can have tags
 /** a copy of a recording that a delete of the unmatched copies takes: no playlist uses it, another copy stays */
 const coSpare = f => !!f.dup && !f.dup.keep && !(f.in || []).length;
 /** a file's path inside its collection folder ("Deep/Artist - Title.wav"); disp has the folder's name in front when there are several */
@@ -81,18 +81,27 @@ function coInCheck() {
    cover (play on hover) · title + artist · file · key · length · to do · playlists · more.
    Narrow windows fold key and to do into the second line as compact labels. */
 const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
+/** Check names at this file: its track when a playlist has it (the active one's first), else the file */
+function coCheckName(i) {
+  const f = COLL && COLL.files[i]; if (!f) return;
+  const used = f.in || [], u = used.find(x => x.lib === DATA.active) || used[0];
+  openCheckNames('check', u ? u.id : f.name);
+}
 /** the "Needs tags" menu of a collection file */
 function tagMenuColl(anchor, i) {
   const f = COLL && COLL.files[i]; if (!f) return;
   const items = coTagItems(f);
   if (items.length) showMenu(anchor, items, { align: 'left' });
 }
-/** tags are written for the active playlist's files (its names are the ones to write): such a file
- *  gets Write tags and Prepare; a file of another playlist opens that one; others have none */
+/** a file of the active playlist, or of none: Write tags and Rename file work on it from here (a file of
+ *  another playlist takes its names there) */
+const coOwn = f => !(f.in || []).length || (f.in || []).some(u => u.lib === DATA.active);
+/** tags are written for the active playlist's files and the files in no playlist: such a file gets Write
+ *  tags and Prepare; a file of another playlist opens that one */
 function coTagItems(f) {
   if (f.tagged !== false) return [];
   const used = f.in || [];
-  if (used.some(u => u.lib === DATA.active)) return [
+  if (coOwn(f)) return [
     { label: t('common.tagOne.now'), icon: 'tag', onclick: () => tagOne(f.name) },
     { label: t('common.tagOne.prepare'), icon: 'sliders', hint: t('common.tagOne.prepareHint'), onclick: () => go('prepare') }];
   return used.slice(0, 3).map(u => ({ label: t('common.tagOne.openLib', { name: u.name }), icon: 'chevronRight', onclick: () => coOpenLib(u.lib) }));
@@ -157,7 +166,7 @@ function exRow(f, i) {
           f.edited ? `<span class="co-edited" title="${esc(t('tags.editedTip'))}">${esc(t('tags.edited'))}</span>` : ''}${
           f.dup ? tag(tn('coll.dup.tag', f.dup.n), f.dup.keep ? 'outline' : 'warn', 'copy',
             t(f.dup.keep ? 'coll.dup.tipKeep' : 'coll.dup.tip', { list: f.dup.others.join(' · ') })) : ''}${
-          f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `openCheckNames('check', COLL.files[${i}].name)` }) : ''}${
+          f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `coCheckName(${i})` }) : ''}${
           undoChip(f.last_undo)}</div>
         <div class="t-sub co-sub">${f.artist ? `<span class="co-artist">${esc(f.artist)}</span>`
           : `<span class="ex-noartist" onclick="exEdit(${i})" title="${esc(t('extras.noArtistTip'))}">${icon('pencil')}${esc(t('extras.noArtist'))}</span>`}<span class="co-sep">·</span>${
@@ -181,6 +190,7 @@ function exMenu(anchor, i) {
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
     { label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) },
     ...coTagItems(f),
+    ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
   ];
   if (f.found) items.push('-',
     ...scMenuItems(f.found.url, { title: f.found.title, artist: f.found.user }, false),
@@ -205,22 +215,24 @@ function exMenu(anchor, i) {
 }
 
 /* ---------- inline edit ---------- */
+/** what /api/edit takes for a file: a playlist reads its names by the track, not by the file */
+const exTarget = f => (f.in || []).length ? { id: f.in[0].id } : { file: f.name };
 async function saveExtra(i) {
-  const file = COLL.files[i].name;
+  const target = exTarget(COLL.files[i]);
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();
   EDIT_ID = null;
-  try { const v = await api('/api/edit', { file, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
+  try { const v = await api('/api/edit', { ...target, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function exSwap(i) {
   const f = COLL.files[i]; if (!f) return;
-  try { const v = await api('/api/edit', { file: f.name, artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
+  try { const v = await api('/api/edit', { ...exTarget(f), artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function resetExtra(i) {
-  const file = COLL.files[i].name;
+  const target = exTarget(COLL.files[i]);
   EDIT_ID = null;
-  try { const v = await api('/api/edit', { file, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
+  try { const v = await api('/api/edit', { ...target, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 

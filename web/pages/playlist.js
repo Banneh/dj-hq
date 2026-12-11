@@ -478,9 +478,10 @@ async function tagFromList(btn) {
    listed here ({seen}). Names the user chose are shown too, though they need no answer.
    `all`: every file of the library again, tagged or not (Prepare: the repair after another
    app damaged tags), after one confirmation that also stands in for the names-you-chose
-   question; `progress({done, total})` follows the run, which can take minutes. */
-async function writeTagsAsking(all, progress) {
-  const base = all ? { all: true } : {};
+   question; `progress({done, total})` follows the run, which can take minutes.
+   `loose`: the files in no playlist are written too (Prepare; never with `all`). */
+async function writeTagsAsking(all, progress, loose) {
+  const base = all ? { all: true } : loose ? { loose: true } : {};
   let stop = null;
   try {
     const pv = await api('/api/tag', { ...base, preview: true });

@@ -43,6 +43,7 @@ I18N.add('pl', 'names', {
   endText: 'Kliknij <b>Wstecz</b>, aby wrócić do nazwy, albo <b>Gotowe</b>, aby wrócić do listy.',
   noneText: 'Każdą nazwę coś potwierdza albo już ją ustalono. Opcja <b>Wszystkie nazwy</b> pozwala przejść po kolei przez każdy utwór.',
   uploadedBy: 'Wgrywający',
+  elsewhere: 'Ten plik jest na innej playliście. Otwórz ją, żeby sprawdzić jego nazwę.',
   noArtist: 'brak',
   byHand: 'Tę nazwę ustawiono ręcznie, więc ma pierwszeństwo przed tym, co odczytuje DJ HQ.',
   resetTip: 'Cofnij swój wybór dla tej nazwy',

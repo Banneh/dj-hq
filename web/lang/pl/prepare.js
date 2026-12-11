@@ -146,7 +146,7 @@ I18N.add('pl', 'prepare', {
     convertTip: 'Przygotuj pliki, których twój odtwarzacz nie odtworzy',
     details: 'Szczegóły zadania',
   },
-  list: { track: 'Utwór i plik', stale: 'Z poprzedniego sprawdzenia' },
+  list: { track: 'Utwór i plik', stale: 'Z poprzedniego sprawdzenia', noPl: 'Na żadnej playliście' },
   aux: {
     label: 'Pozostałe działania',
     rbSettings: 'Ustawienia rekordboxa',

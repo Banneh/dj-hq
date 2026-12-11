@@ -121,7 +121,7 @@ I18N.add('en', 'common', {
     conflict: { exists: 'Another file has this name already, so this one stays as it is', twice: 'Two files would get this name, so this one stays as it is' },
     noneTitle: 'Nothing to rename',
     noneText: 'Every file is named this way already.',
-    skippedText: { one: '{n} file has no title or key for this pattern.', other: '{n} files have no title or key for this pattern.' },
+    skippedText: { one: '{n} file has no artist, title or key for this pattern.', other: '{n} files have no artist, title or key for this pattern.' },
     rbOn: 'rekordbox follows the new names when it is closed, and keeps their cues, beat grids and playlists.',
     rbOff: 'The rekordbox connection is off: rekordbox will show renamed files as missing until you relocate them there. Switch it on in Settings to keep them.',
     rbQueued: 'rekordbox follows when it is closed',

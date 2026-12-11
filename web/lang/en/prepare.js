@@ -139,7 +139,7 @@ I18N.add('en', 'prepare', {
     convertTip: 'Make the files your player can’t play ready for it',
     details: 'Task details',
   },
-  list: { track: 'Track and file', stale: 'From the previous check' },
+  list: { track: 'Track and file', stale: 'From the previous check', noPl: 'In no playlist' },
   aux: {
     label: 'Other actions',
     rbSettings: 'rekordbox settings',

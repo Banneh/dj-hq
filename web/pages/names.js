@@ -2,12 +2,13 @@
    title (or a file name). Keep them, swap the two, type the right ones, or take the name the
    file already has (shown when it says something else); every choice is stored with
    /api/edit, so it survives a refresh and the tags use it.
-   Two lists: the names worth a look (the "Check name" tag) or every name in the library.
-   Entry point: openCheckNames(scope, start) — the Tags card on Prepare for player and the
-   "Check name" tag on a row (start: a track id, or a file name for a file not in the
-   playlist). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
+   Two lists: the names worth a look (the "Check name" tag) or every name in the library, each
+   with the files in no playlist (DATA.loose).
+   Entry point: openCheckNames(scope, start, opts) — Prepare and the "Check name" tag on a row
+   (start: a track id, or a file name for a file in no playlist; opts.files: only the playlist's
+   tracks that have a file). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
 
-let NC = null;   // { scope, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
+let NC = null;   // { scope, files, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
 
 /** why the artist / title came out the way they did (row.name_why), one sentence each: names.why.<code> */
 const ncWhy = r => r.name_why && I18N.has('names.why.' + r.name_why) ? t('names.why.' + r.name_why) : '';
@@ -16,23 +17,33 @@ const ncTip = r => ncWhy(r) ? t('names.tip', { why: ncWhy(r) }) : t('names.tipPl
 
 /* ---------- the list ---------- */
 const ncTracks = () => DATA.tracks || [];
-/** files outside the playlist come from the collection browser, once it has loaded */
-const ncExtras = () => (typeof COLL !== 'undefined' && COLL && !COLL.error && COLL.files) ? COLL.files.filter(f => !(f.in || []).length) : [];
+/** the playlist's tracks the lists go through (files: only those with a file) */
+const ncListed = files => ncTracks().filter(r => !files || r.file);
+/** the files in no playlist */
+const ncExtras = () => DATA.loose || [];
 /** items are { k: 't', id } for a playlist track and { k: 'x', name } for a file not in it */
-function ncList(scope) {
+function ncList(scope, files) {
   const pick = r => scope === 'all' || r.check_name;
-  return [...ncTracks().filter(pick).map(t => ({ k: 't', id: t.id })),
+  return [...ncListed(files).filter(pick).map(t => ({ k: 't', id: t.id })),
           ...ncExtras().filter(pick).map(f => ({ k: 'x', name: f.name }))];
 }
 const ncRow = it => it && (it.k === 't' ? ncTracks().find(t => t.id === it.id) : ncExtras().find(f => f.name === it.name));
 const ncTarget = it => it.k === 't' ? { id: it.id } : { file: it.name };
 
-function openCheckNames(scope, start) {
+function openCheckNames(scope, start, opts = {}) {
   if (NC) return;
   scope = scope || 'check';
+  const files = !!opts.files;
+  let keys = ncList(scope, files), i = 0;
+  if (start != null) {
+    const at = () => keys.findIndex(it => typeof start === 'string' ? it.k === 'x' && it.name === start : it.k === 't' && it.id === start);
+    i = at();
+    // not among the names to check: among all of them. Not there either: another playlist's file (never another name instead)
+    if (i < 0) { scope = 'all'; keys = ncList(scope, files); i = at(); }
+    if (i < 0) return void toast(t('names.elsewhere'));
+  }
   modal((dlg, done) => {
-    NC = { scope, keys: ncList(scope), i: 0, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
-    if (start != null) NC.i = Math.max(0, NC.keys.findIndex(it => typeof start === 'string' ? it.k === 'x' && it.name === start : it.k === 't' && it.id === start));
+    NC = { scope, files, keys, i, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
     NC.onKey = e => {
       // a confirmation or a menu over this dialog has the keys: Enter on its Cancel is its Cancel, never Keep
       if (!NC || !layerOwns(dlg)) return;
@@ -53,6 +64,7 @@ function openCheckNames(scope, start) {
     if (NC) document.removeEventListener('keydown', NC.onKey, true);
     NC = null;
     render();
+    if (PAGE === 'collection' && typeof loadCollection === 'function') loadCollection({ quiet: true });
   });
 }
 
@@ -69,7 +81,7 @@ function ncNext() { if (NC && !NC.busy) ncGoto(NC.i + 1); }
 function ncBack() { if (NC && !NC.busy && NC.i > 0) ncGoto(NC.i - 1); }
 function ncScope(scope) {
   if (!NC || NC.busy || NC.scope === scope) return;
-  NC.scope = scope; NC.keys = ncList(scope); NC.i = 0; NC.editing = false; NC.full = false;
+  NC.scope = scope; NC.keys = ncList(scope, NC.files); NC.i = 0; NC.editing = false; NC.full = false;
   ncRender();
 }
 
@@ -172,7 +184,7 @@ function ncRender() {
   if (NC.i > NC.keys.length) NC.i = NC.keys.length;
   const r = ncCurrent();
   const n = NC.keys.length;
-  const nCheck = ncList('check').length, nAll = ncTracks().length + ncExtras().length;
+  const nCheck = ncList('check', NC.files).length, nAll = ncListed(NC.files).length + ncExtras().length;
   const decided = NC.keys.filter(it => { const x = ncRow(it); return x.edited || x.name_ok; }).length;
   // the focus goes back where it was (the same control, drawn again), unless the step says where
   const act = document.activeElement, was = act && dlg.contains(act) ? (act.id || (act.dataset && act.dataset.scope ? 'scope-' + act.dataset.scope : '')) : '';

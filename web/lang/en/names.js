@@ -43,6 +43,7 @@ I18N.add('en', 'names', {
   endText: 'Use Back to revisit a name, or Done to go back to the list.',
   noneText: 'Every name has something that confirms it, or you decided it already. <b>All names</b> goes through every track one by one.',
   uploadedBy: 'Uploaded by',
+  elsewhere: 'This file is in another playlist. Open that playlist to check its name.',
   noArtist: 'none',
   byHand: 'You set this name by hand, so it wins over what DJ HQ reads.',
   resetTip: 'Forget your choice for this name',

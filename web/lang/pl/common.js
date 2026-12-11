@@ -118,7 +118,7 @@ I18N.add('pl', 'common', {
     conflict: { exists: 'Inny plik ma już tę nazwę, więc ten zostaje bez zmian', twice: 'Dwa pliki dostałyby tę nazwę, więc ten zostaje bez zmian' },
     noneTitle: 'Nie ma czego zmieniać',
     noneText: 'Wszystkie pliki są już tak nazwane.',
-    skippedText: { one: '{n} plik nie ma tytułu albo tonacji do tego wzoru.', few: '{n} pliki nie mają tytułu albo tonacji do tego wzoru.', many: '{n} plików nie ma tytułu albo tonacji do tego wzoru.' },
+    skippedText: { one: '{n} plik nie ma wykonawcy, tytułu albo tonacji do tego wzoru.', few: '{n} pliki nie mają wykonawcy, tytułu albo tonacji do tego wzoru.', many: '{n} plików nie ma wykonawcy, tytułu albo tonacji do tego wzoru.' },
     rbOn: 'rekordbox przejmie nowe nazwy, gdy będzie zamknięty, i zachowa ich cue, beatgridy i playlisty.',
     rbOff: 'Połączenie z rekordbox jest wyłączone: rekordbox pokaże zmienione pliki jako brakujące, dopóki ich tam nie wskażesz. Włącz je w Ustawieniach, żeby je zachować.',
     rbQueued: 'rekordbox przejmie je po zamknięciu',
