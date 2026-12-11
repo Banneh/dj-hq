@@ -149,6 +149,7 @@ I18N.add('pl', 'app', {
     guide: 'Przewodnik po tej stronie',
     guideHint: 'Przewodnik po tej stronie (?)',
     settings: 'Ustawienia',
+    backTo: 'Wróć: {page}',
     noData: 'Nie ma jeszcze danych playlisty',
     fetchFailed: 'Nie udało się wczytać playlisty: <b>{msg}</b>',
   },

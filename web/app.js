@@ -25,6 +25,7 @@ let PAGE = 'missing';     // current page id
 let Q = '';               // search text
 let EDIT_ID = null;       // track id (or 'x<i>' for a local file) with the inline edit form open
 let PREV = null;          // { page, top }: the page before this one and where it was scrolled to
+let SET_FROM = '';        // the page Settings was opened from (its button back); '' when Settings came first
 let INBOX = null;         // last /api/inbox result (pages/inbox.js)
 let INFLIGHT = 0;         // API calls in progress
 let RETRY = null;         // a background refresh put off while the user was mid-action
@@ -1518,6 +1519,7 @@ function go(page) {
   // were; opening any page another way starts at the top.
   const top = PREV && PREV.page === page ? PREV.top : 0;
   if (page !== PAGE) {
+    if (page === 'settings') SET_FROM = PAGE;
     PREV = { page: PAGE, top: body ? body.scrollTop : 0 };
     PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();
   }
@@ -1591,6 +1593,11 @@ function askFolderGone() {
 }
 
 /* ---------- render ---------- */
+/** Settings opened from another page: the button back to it, before the title */
+function backHtml() {
+  const from = PAGE === 'settings' && PAGES[SET_FROM];
+  return from ? `<button class="btn btn-ghost btn-sm" id="ph-back" onclick="go('${SET_FROM}')">${icon('arrowLeft')}${esc(t('app.head.backTo', { page: from.title() }))}</button>` : '';
+}
 function render() {
   if (!DATA) { if (BOOT_ERR) $('#welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return; }
   // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
@@ -1617,13 +1624,13 @@ function render() {
   if (guideBtn) guideBtn.hidden = !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE];
   if (!DATA.ready) {   // library exists, playlist never fetched (or fetch failed on first run)
     const ferr = freshOf(DATA.active).err;
-    $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
+    $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
     $('#page-body').innerHTML = safetyNotesHtml() + PAGES.welcome.noData();
     page.onHide && page.onHide();
     return;
   }
-  $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2>${page.sub ? `<div class="sub">${page.sub()}</div>` : ''}`;
+  $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2>${page.sub ? `<div class="sub">${page.sub()}</div>` : ''}`;
   $('#ph-actions').innerHTML = page.actions ? page.actions() : '';
   const tools = page.tools ? page.tools() : '';
   $('#ph-tools').innerHTML = tools; $('#ph-tools').hidden = !tools;

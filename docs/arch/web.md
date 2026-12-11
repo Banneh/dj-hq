@@ -35,7 +35,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 - **app.js**: `DATA` (last view; every mutating call returns a fresh one — assign `DATA = v; render()`),
   `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
   body(q), search, after, onShow, onHide, onCover, toast), `NAV` (sidebar entries; label keys
-  `app.nav.*`, `when`, `count`, `kind`), `go(page)`, `render()`, `api(path, body?)` (POST when body given;
+  `app.nav.*`, `when`, `count`, `kind`), `go(page)` (remembers the page Settings was opened from, `SET_FROM`; `backHtml` draws the button back), `render()`, `api(path, body?)` (POST when body given;
   throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs)` (toast
   Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
   `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel

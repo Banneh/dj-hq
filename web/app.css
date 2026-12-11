@@ -563,6 +563,8 @@ html.mac-inset .page-head { padding-top: 30px; }
 .ph-row { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
 .ph-title { display: contents; }
 .ph-title h2 { flex: 1 1 auto; min-width: 0; font-size: var(--fs-page); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; display: flex; align-items: center; gap: var(--sp-2); }
+/* the button back (Settings), before the title; a long page name wraps inside it */
+.ph-title #ph-back { flex: 0 1 auto; max-width: 45%; height: auto; min-height: 28px; white-space: normal; text-align: left; }
 /* after the buttons (order 1), the whole width; -12px leaves 4 px of the row's 16 px gap above it */
 .ph-title .sub { order: 1; flex: 0 0 100%; margin-top: -12px; font-size: var(--fs-control); color: var(--text-2); }
 /* a fact (factsHtml) goes to the next line whole; one longer than the line wraps inside */

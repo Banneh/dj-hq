@@ -145,6 +145,7 @@ I18N.add('en', 'app', {
     guide: 'Guide to this page',
     guideHint: 'Guide to this page (?)',
     settings: 'Settings',
+    backTo: 'Back to {page}',
     noData: 'No playlist data yet',
     fetchFailed: 'Couldn’t fetch the playlist: <b>{msg}</b>',
   },

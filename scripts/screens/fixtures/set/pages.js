@@ -1,5 +1,5 @@
-/* Settings as a page: its six sections (SET-01), the section index (SET-02) and the collection card
- * (SET-03). The ported SET-01a is the page from the top; the other sections are `part` states over the
+/* Settings as a page: its six sections (SET-01), the section index (SET-02), the collection card
+ * (SET-03). SET-02b is the page opened from another one, with the button back. The ported SET-01a is the page from the top; the other sections are `part` states over the
  * page body, scrolled by this file (the page's own jump scrolls smoothly, in real time). */
 "use strict";
 const { page, onPage } = require("../../scenario-lib");
@@ -50,6 +50,25 @@ const states = [
     r[0].subfolders = true;
     if (r.length > 3) r.push({ id: 'w1', path: 'C:\\Users\\you\\Music\\DJ Sets', subfolders: true }, { id: 'w2', path: '\\\\nas\\music\\dj\\sets', subfolders: false });
     render(); return true;`),
+  // opened from Prepare (its "rekordbox settings"): the button back names that page and returns to it
+  { id: "SET-02b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await win.js(`go('prepare'); ppRbSettings(); return true;`);
+      await win.tick(1300);
+      await win.idle();
+      await sectionEnter("integrations")(win);
+    },
+    async assert(win) {
+      // press it, see Prepare, then open Settings from Prepare again for the picture
+      const r = await win.js(`const b = document.getElementById('ph-back'); if (!b) return 'no button back';
+        if (!b.textContent.includes(t('prepare.title'))) return 'the button does not name Prepare: ' + b.textContent;
+        b.click();
+        return PAGE === 'prepare' || 'the button went to ' + PAGE;`);
+      await sectionEnter("integrations")(win);
+      return r;
+    },
+    // the other states of the group open Settings from the first page
+    async leave(win) { await L.finish(win); await win.js(`go('missing'); return true;`); await win.idle(); } },
 ];
 
 module.exports = { states, onPage };
