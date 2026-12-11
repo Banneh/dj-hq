@@ -59,7 +59,8 @@ const rename = (id, build, o = {}) => ({ id, kind: "dialog", profile: "typical",
       if (!(req.body && req.body.preview)) throw new Error("the state never renames");
       return { json: renamePlan(items) };
     });
-    await win.js(`await openRename(); return true;`);
+    await win.js(`openRename(); return true;`);   // (it settles only once the dialog is closed)
+    await win.waitFor(".overlay .dialog");
   }, ...o });
 
 // ---- SHL-18: the menu of "Needs tags" ----
