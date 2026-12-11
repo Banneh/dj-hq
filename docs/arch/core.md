@@ -24,7 +24,8 @@ outlive its playlist being added again, so an id another library has is never ha
 `AppState.backups_of` keeps, by library id, the pre-collection folders (`dir/dirs/subfolders`) of a library whose id
 changes hands (`keepFolders`: removed, joined into another): the old relative keys of the backups under that id are
 read with those wherever the id goes; only on this computer. A rename
-reaches the originals and `aiff_from` kept in an entry (`renameOne`). A
+reaches the originals and `aiff_from` kept in an entry, but only of a file that is surely still the one it was when
+the playlist was removed (size and time kept in `backups_of`, `renameOne`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
@@ -165,7 +166,11 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
 `setRbRenameHook` → rekordbox `queueRename`). `renameOne` takes along the originals' backups and
-`aiff_from` records of every library and of the removed playlists (`removed_libs`).
+`aiff_from` records of every library, and those of the removed playlists (`removed_libs`) in `renameParked`: there
+only when the file is the one the backup is of (`AppState.backups_of` `files`: its size and time at the removal,
+kept up by DJ HQ's own in-place rewrites, `keepFileMeta`). When that isn't sure (another recording has the name by
+now, or an older DJ HQ removed the playlist) the backup goes under `@@/` in its folder, where Restore originals
+leaves it for recovery by hand.
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

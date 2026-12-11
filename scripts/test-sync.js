@@ -1474,6 +1474,63 @@ test("originals from before the collection (relative keys): Restore originals re
   }
 });
 
+test("a rename of another recording that took the name of a removed playlist's file: the original kept for that playlist is not attached to it, and stays", async () => {
+  const ffmpeg = require("ffmpeg-static");
+  for (const how of ["the same file", "the same file, tagged by DJ HQ meanwhile", "another recording", "another recording, an original from before the collection",
+                     "another recording, under the AIFF its WAV became", "removed by an earlier build"]) {
+    core.shutdown();
+    const data = tmpDir("reused-data"), music = tmpDir("reused-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id, dir = path.join(data, "originals", "lib2");
+      const aiff = how.includes("AIFF"), old = how.includes("before the collection");
+      const make = (file, f, bits = "s16") => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_${bits}${file.endsWith(".aif") ? "be" : "le"}`, "-ar", "44100", file]);
+        return fs.readFileSync(file);
+      };
+      const wavFile = path.join(music, "Recording.wav"), recording = aiff ? path.join(music, "Recording.aif") : wavFile;
+      const kept = path.join(dir, old ? "" : root, "Recording.wav");
+      const original = make(kept, 440, "s24");
+      make(recording, 440);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]),
+        { ...(old ? { dir: music } : {}), ...(aiff ? { aiff_from: { [wavFile]: recording } } : {}) })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      if (how === "removed by an earlier build") { delete core.STATE.backups_of; core.saveState(); }
+      if (how.includes("tagged")) {
+        const was = fs.readFileSync(recording);
+        await core.tagAll({ replace: true });
+        assert.ok(!fs.readFileSync(recording).equals(was), "tagged");
+      }
+      const other = how.startsWith("another") ? make(recording, 880) : fs.readFileSync(recording);
+      const follows = how.startsWith("the same");
+      // a file set aside before, of the same name
+      const aside = path.join(dir, "@@", "Recording.wav");
+      fs.mkdirSync(path.dirname(aside), { recursive: true });
+      fs.writeFileSync(aside, "earlier");
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+      const renamed = core.STATE.assigned[1];
+      assert.notStrictEqual(renamed, recording);
+      const again = path.join(dir, "@@", "Recording (2).wav");
+      assert.strictEqual(fs.readFileSync(aside, "utf8"), "earlier", how);
+      assert.deepStrictEqual([fs.existsSync(kept), fs.existsSync(again)], [false, !follows], how);
+      if (!follows) assert.ok(fs.readFileSync(again).equals(original), how + ": the original is still there");
+      if (aiff) assert.deepStrictEqual(core.STATE.removed_libs["dj/sets/two"].aiff_from, {}, how);
+      const late = make(wavFile, 660);   // and one more under the old name
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url: TWO }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(follows ? original : other), how + ": the renamed file");
+      assert.ok(fs.readFileSync(wavFile).equals(late), how + ": the file under the old name");
+    } finally { core.shutdown(); }
+  }
+});
+
 test("a joined playlist removed and added again: the originals under an id it took in are its own again, under a new id", async () => {
   const w = await withOriginals("again-joined");
   try {
