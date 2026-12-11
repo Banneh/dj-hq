@@ -547,6 +547,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/track": return direct(async () => core.trackOf(data));
           case "/api/track/cues": return route(async () => core.setTrackCues(data));
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
+          case "/api/track/suggest": return direct(async () => core.suggestCues(data));
           case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
           case "/api/track/phrases": return idle(() => core.rbWritePhrases(data));
           case "/api/track/xml": return route(() => core.exportCuesXml(data));

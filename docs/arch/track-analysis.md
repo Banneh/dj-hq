@@ -51,3 +51,10 @@ analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via
 POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
 Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
+**Suggested cues**: POST /api/track/suggest {path} (`core.suggestCues`, never queued) answers `{suggestions: [{id, ms,
+out}]}` and keeps nothing. The search is src/cuesuggest.ts `suggest` (pure) over the `peaks()` bands, every beat of the
+grid in use (grid priority as above) and rekordbox's phrases (as ms along rekordbox's grid, also under a hand grid).
+`intro`: a 4-bar loop before the end of the intro, earlier when the bass has gone or a fill-in is there; `in`: the first
+phrase start where nearly everything plays; `out`: the latest phrase start a 32-bar loop fits after, its last 8 bars not
+quiet. Without phrases, phrase starts are every 8 bars from where the sound changes most. Refused with `suggest_no_grid`,
+or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).

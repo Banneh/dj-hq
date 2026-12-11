@@ -13,6 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
+import { suggest, Suggestion } from "./cuesuggest";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
@@ -6043,6 +6044,45 @@ export function setTrackGrid(data: any): any {
   }
   saveState();
   return { grid: gridMap()[p] || null };
+}
+/** Where Suggest cues would put them (src/cuesuggest.ts), from the grid the page uses (the hand grid,
+ *  rekordbox's, DJ HQ's guess), the waveform's bands and rekordbox's phrases. Reads only: nothing is
+ *  kept and nothing goes into the history. */
+export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[] }> {
+  const p = trackFile(data);
+  const tooLong = () => appError("suggest_too_long", "cues are only suggested for files up to 20 minutes");
+  const st = fs.statSync(p), known = STATE.dur_cache[p];
+  if (known && known[0] === st.size && Number(known[2]) > FINE_MAX_S) throw tooLong();
+  const wave = await peaks(p);
+  if (wave.dur > FINE_MAX_S) throw tooLong();
+  const durMs = wave.dur * 1000;
+  const info = RB_TRACK ? RB_TRACK.info(p) : null;
+  const rb = info && !info.error ? info : null;
+  const rbGrid: { ms: number; n: number; bpm: number }[] | null = rb && rb.grid && rb.grid.length >= 2 ? rb.grid : null;
+  const hand = gridMap()[p];
+  /** every beat of one tempo inside the track; `one`: `ms` is a bar's first beat, else just some beat */
+  const flat = (g: { bpm: number; ms: number }, one: boolean) => {
+    const len = 60000 / g.bpm, k0 = Math.ceil(-g.ms / len), k1 = Math.floor((durMs - g.ms) / len), beats: number[] = [];
+    for (let k = k0; k <= k1; k++) beats.push(Math.max(0, g.ms + k * len));
+    return { beats, first: one ? Math.ceil(k0 / 4) * 4 - k0 : 0, by: (one ? 4 : 1) as 1 | 4 };
+  };
+  /** the time of rekordbox's beat `i` (from 0); past its grid, at its last tempo */
+  const rbMs = (i: number) => {
+    const g = rbGrid!, last = g[g.length - 1];
+    return i < g.length ? g[Math.max(0, i)].ms : last.ms + (i - g.length + 1) * 60000 / last.bpm;
+  };
+  const along = () => {
+    const inside = rbGrid!.filter((b) => b.ms >= 0 && b.ms <= durMs), beats = inside.map((b) => b.ms);
+    const last = rbGrid![rbGrid!.length - 1], len = 60000 / last.bpm;
+    if (len > 0) for (let t = last.ms + len; t <= durMs; t += len) beats.push(t);
+    return { beats, first: Math.max(0, inside.findIndex((b) => b.n === 1)), by: 4 as const };
+  };
+  const grid = hand ? flat(hand, true) : rbGrid ? along() : wave.auto ? flat(wave.auto, false) : null;
+  if (!grid) throw appError("suggest_no_grid", "no beat grid was found in this file");
+  // rekordbox's phrases are beats of its own grid, also when the hand grid is used
+  const list: any[] = (rbGrid && rb.phrases && rb.phrases.list) || [];
+  const phrases = list.map((x) => ({ ms: rbMs(x.beat - 1), intro: x.kind === 1, fill: x.fill && x.beat_fill > 0 ? rbMs(x.beat_fill - 1) : null }));
+  return { suggestions: suggest({ n: wave.n, bands: Buffer.from(wave.bands, "base64"), durMs, ...grid, phrases }) };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
  *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. */

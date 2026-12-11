@@ -130,6 +130,7 @@ const TABLE = {
   "POST /api/track/grid-detect": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/track/phrases": F(RB),
   "POST /api/track/rb-write": F(RB),
+  "POST /api/track/suggest": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/track/xml": P("writes the XML into the sandbox"),
   "POST /api/undo": P(SANDBOX),
   "POST /api/update/check": F("the app's own updater (a routine fixture answers)"),
