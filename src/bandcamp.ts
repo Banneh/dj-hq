@@ -40,6 +40,8 @@ const MAX_REQUESTS = 30;
 /** a search result is a suggestion from this score on (scoreOf), the best MAX_NEAR of them */
 export const MIN_SCORE = 0.55;
 const MAX_NEAR = 3;
+/** misses looked at for the MAX_NEAR suggestions with something to buy or download */
+const MAX_LOOKS = 2 * MAX_NEAR;
 const MAX_QUERIES = 8;
 
 /** Bandcamp said no (or is down): stop asking */
@@ -327,19 +329,21 @@ const labelPage = async (url: string) => {
 /** a search result that did not make a certain hit, and the wanted names it was compared with */
 interface Miss { w: Wanted; bandId: number; id: number; name: string; by: string; score: number; }
 
-/** the closest misses as suggestions, one look at each */
+/** the closest misses that can be bought or downloaded, as suggestions: one look at each, at most MAX_LOOKS of them */
 async function suggestions(id: number, misses: Miss[]): Promise<Proposal[]> {
   const out: Proposal[] = [];
   const quiet = <T>(fallback: T) => (e: unknown): T => { if (e instanceof Refused) throw e; return fallback; };
-  for (const m of misses.sort((a, b) => b.score - a.score).slice(0, MAX_NEAR)) {
+  for (const m of misses.sort((a, b) => b.score - a.score).slice(0, MAX_LOOKS)) {
+    if (out.length >= MAX_NEAR) break;
     const d = await detail(m.bandId, "t", m.id).catch(quiet<any>(null));
     const url = String(d?.bandcamp_url || "");
     if (!/^https:\/\//i.test(url) || core.bandcampNo(id, url) || out.some((p) => p.url === url)) continue;
     const by = String(d.band?.name || m.by), title = String(d.title || m.name), dur = Number(d.tracks?.[0]?.duration) || 0;
     const artist = artistOk(m.w, m.by, dashArtist(m.name)), same = sameTitle(m.w, m.name, m.by);
     const page = ownPage(m.w, by) || (artist && same && await labelPage(url).catch(quiet(false)));
+    if (!await buyable(m.bandId, d)) continue;   // nothing to buy or download there: not a suggestion
     out.push({ src: "bandcamp", url, title, by, dur: Math.round(dur), embed: m.id,
-      ...(await buyable(m.bandId, d) ? { link: { url, kind: "buy" as const, title } } : {}),
+      link: { url, kind: "buy" as const, title },
       why: whyOf(m.w, m.name, [m.by], { title: same, page, artist, dur }), score: m.score });
   }
   return out;

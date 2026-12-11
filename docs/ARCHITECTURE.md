@@ -180,7 +180,7 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
 - **Where-to-get-it links:** `core.linkCandidates` collects a track's links (purchase button, description,
   release card, SoundCloud's download button, Bandcamp); `core.trackLinks` picks one Buy and one Free,
   skipping links marked dead. Missing tracks without a good link are searched on SoundCloud and Bandcamp
-  (`linksearch.start`): a sure hit becomes a link, a near miss a suggestion (`lookups.ts`). Test:
+  (`linksearch.start`): a sure hit becomes a link, a near miss with a link to use a suggestion (`lookups.ts`; `core.rowProposals` drops any without one). Test:
   `npm run test:lookups`. One without a Buy link also gets its Beatport page when MusicBrainz knows it
   (`beatport.start`; on the row only, `core.setBeatportLinks`). Test: `npm run test:beatport`. The release card is read off the Discover page or looked up over GraphQL
   (`core.scBuyLookup`). Test: `npm run test:links`.

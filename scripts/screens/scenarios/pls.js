@@ -131,7 +131,7 @@ const longestMenu = (five) => `go('missing');
 
 // ---- Suggestions ----
 /** three missing tracks (the ones with the longest names) with near misses of both sources: every word
- *  for why it is not sure, with and without a link to use, one without a length */
+ *  for why it is not sure, each with the link it adds (the view never has one without), one without a length */
 const SUGGESTIONS = `go('proposals');
   const P = (src, i, why, o) => ({ src, why, score: 1 - i / 10, url: 'https://' + (src === 'bandcamp' ? 'label.bandcamp.com/track/near-' : 'soundcloud.com/sample-artist/near-') + i, ...o });
   const link = (kind) => ({ kind, url: 'https://label.bandcamp.com/track/near', title: 'Buy the WAV' });
@@ -139,7 +139,7 @@ const SUGGESTIONS = `go('proposals');
   __pls.put(__pls.flag(DATA.tracks, (r) => !r.have && !r.na && !r.file, 3, (r, i) => ({ links: [], dead_links: [], proposals: [
     [P('soundcloud', 1, 'version', { title: r.title + ' (VIP Mix)', by: r.artist, dur: secs(r) + 41, link: link('buy') }),
      P('bandcamp', 2, 'uploader', { title: r.title, by: 'Another Page Entirely With A Long Name', dur: secs(r), embed: 1234567, link: link('buy') }),
-     P('soundcloud', 3, 'length', { title: r.artist + ' - ' + r.title + ' (Radio Edit)', by: 'Sample Uploader', dur: Math.max(1, secs(r) - 90) })],
+     P('soundcloud', 3, 'length', { title: r.artist + ' - ' + r.title + ' (Radio Edit)', by: 'Sample Uploader', dur: Math.max(1, secs(r) - 90), link: link('buy') })],
     [P('bandcamp', 4, 'name', { title: r.title + ' pt. 2', by: r.artist || 'Sample Artist', dur: 0, link: link('buy') })],
     [P('soundcloud', 5, 'uploader', { title: r.title, by: 'Sample Uploader', dur: secs(r), link: link('free') })]][i] })),
     { settings: { ...DATA.settings, bandcamp: true } });   // the profiles switch the search off; with it on the header has Search now

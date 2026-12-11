@@ -122,11 +122,28 @@ test("suggestions: three per source, https pages only, none for a track that has
   assert.throws(() => (lookups.setSeen(1, "soundcloud", [proposal({ link: undefined })]), lookups.say(1, SC_PAGE, "yes")), { code: "bad_request" });
   lookups.setSeen(1, "soundcloud", [proposal()]);
   core.STATE.libraries[0].playlist.tracks = [track(1, "Velour - Glass Lanterns", { purchase_url: "https://hypeddit.com/own/gate", purchase_title: "Free DL" })];
-  const p = (await row(1)).proposals;
-  assert.strictEqual(p.length, 1);
-  assert.strictEqual(p[0].link, undefined, "the track has a Free DL already");
+  assert.strictEqual((await row(1)).proposals, undefined, "the track has a Free DL already: the suggestion would add nothing, so none is shown");
   core.STATE.libraries[0].playlist.tracks = [track(1, "Velour - Glass Lanterns", { purchase_url: SHOP, purchase_title: "Buy" })];
   assert.strictEqual((await row(1)).proposals, undefined);
+});
+
+test("a suggestion stored without a link is neither shown nor counted", async () => {
+  const OTHER = "https://soundcloud.com/other/glass-lanterns";
+  reset([track(1, "Velour - Glass Lanterns"), track(2, "Velour - Tidewater")]);
+  lookups.setSeen(1, "soundcloud", [proposal({ url: OTHER, link: undefined, score: 0.95 }), proposal()]);
+  lookups.setSeen(1, "bandcamp", [proposal({ src: "bandcamp", url: SHOP, link: undefined, embed: 7, score: 0.9 })]);
+  lookups.setSeen(2, "soundcloud", [proposal({ url: OTHER, link: undefined })]);
+  assert.strictEqual(lookups.proposals(2).length, 1, "stored, as an older search left it");
+  const v = await core.buildView();
+  assert.deepStrictEqual(v.tracks.find((r) => r.id === 1).proposals.map((p) => p.url), [SC_PAGE], "only the one with a link");
+  assert.strictEqual(v.tracks.find((r) => r.id === 2).proposals, undefined, "a track with only such ones drops out");
+  assert.deepStrictEqual(v.tracks.filter((r) => r.proposals && r.proposals.length).map((r) => r.id), [1], "what the page and its counts read");
+  assert.deepStrictEqual(core.rowProposals(2, false, false, []), []);
+  // the run's own copy and a lookup from the menu count the same
+  assert.strictEqual(core.rowProposals(1, false, false, []).length, 1);
+  scWorld([]);
+  world([]);
+  assert.deepStrictEqual(await linksearch.findOne(2), { found: false, proposals: 0 });
 });
 
 test("a link-lookups.json that does not parse counts as empty", async () => {
@@ -304,16 +321,30 @@ test("Bandcamp: a stranger's page is a suggestion, never a sure hit, and a refus
   assert.deepStrictEqual((await search(w)).maybe, []);
 });
 
-test("Bandcamp: another length and another version say so; nothing to buy means no link", async () => {
+test("Bandcamp: another length and another version say so; nothing to buy means no suggestion", async () => {
   reset();
   const title = "Glass Lanterns In The Fog";
   world([{ id: 15, name: "Velour", host: "velour.bandcamp.com", tracks: [{ id: 150, title, dur: 900, buy: false }] }]);
   let r = await search(wanted("Velour", title));
-  assert.deepStrictEqual(r.maybe.map((p) => [p.why, p.link]), [["length", undefined]]);
+  assert.deepStrictEqual(r.maybe, [], "a page with nothing to buy or download is not offered");
+  world([{ id: 15, name: "Velour", host: "velour.bandcamp.com", tracks: [{ id: 150, title, dur: 900 }] }]);
+  r = await search(wanted("Velour", title));
+  assert.deepStrictEqual(r.maybe.map((p) => [p.why, p.link.kind]), [["length", "buy"]]);
   world([{ id: 15, name: "Velour", host: "velour.bandcamp.com", tracks: [{ id: 151, title: title + " (Marrow Remix)" }] }]);
   r = await search(wanted("Velour", title));
   assert.strictEqual(r.hit, null);
   assert.deepStrictEqual(r.maybe.map((p) => p.why), ["version"]);
+});
+
+test("Bandcamp: the three suggestions are the best three with something to buy, not the best three pages", async () => {
+  reset();
+  const title = "Glass Lanterns In The Fog";
+  const stranger = (n) => ({ id: 60 + n, name: "Rip Station " + n, host: `ripstation${n}.bandcamp.com`, tracks: [{ id: 600 + n, title }] });
+  world([{ id: 59, name: "Velour", host: "velour.bandcamp.com", tracks: [{ id: 590, title, dur: 900, buy: false }] }, ...[1, 2, 3, 4].map(stranger)]);
+  const r = await search(wanted("Velour", title));
+  assert.strictEqual(r.hit, null);
+  assert.strictEqual(r.maybe.length, 3);
+  assert.ok(r.maybe.every((p) => p.link && p.link.kind === "buy" && !p.url.includes("velour.")), r.maybe.map((p) => p.url).join(" "));
 });
 
 // ---------------- SoundCloud ----------------
@@ -339,6 +370,18 @@ test("SoundCloud: a Free DL is sure only on the artist's own page; a stranger's 
   assert.deepStrictEqual(stranger.proposals.map((p) => [p.src, p.why, p.link.kind]), [["soundcloud", "uploader", "free"]]);
   const button = await onSc(w, [upload(24, "Velour", TITLE, { downloadable: true, has_downloads_left: true })]);
   assert.deepStrictEqual(button.link, { url: "https://soundcloud.com/velour/u24", kind: "free", title: "Download on SoundCloud" });
+});
+
+test("SoundCloud: an upload with nothing to get is no suggestion, however close; the three are of those with a link", async () => {
+  reset();
+  const w = wanted("Velour", TITLE);
+  const bare = await onSc(w, [upload(50, "Rip Station", "Velour - " + TITLE), upload(51, "Velour", TITLE, { full_duration: 900000 })]);
+  assert.deepStrictEqual([bare.link, bare.proposals], [undefined, []]);
+  const many = await onSc(w, [upload(52, "Velour", TITLE), upload(53, "Velour", TITLE + " ", {}),
+    ...[1, 2, 3, 4].map((n) => upload(60 + n, "Rip Station " + n, "Velour - " + TITLE, GATE))]);
+  assert.strictEqual(many.link, undefined);
+  assert.strictEqual(many.proposals.length, 3);
+  assert.ok(many.proposals.every((p) => p.link && p.link.kind === "free" && /rip-station-\d\/u6/.test(p.url)), many.proposals.map((p) => p.url).join(" "));
 });
 
 test("SoundCloud: another length or another remixer is only a suggestion", async () => {
@@ -385,7 +428,7 @@ test("SoundCloud: a purchase button to a social or streaming site is no link, wh
       const button = { purchase_url: url, purchase_title: words };
       const stranger = await onSc(w, [upload(23, "Rip Station", "Velour - " + TITLE, button)]);
       assert.strictEqual(stranger.link, undefined, `${words} ${url}`);
-      assert.deepStrictEqual(stranger.proposals.map((p) => [p.why, p.link]), [["uploader", undefined]], `${words} ${url}`);
+      assert.deepStrictEqual(stranger.proposals, [], `${words} ${url}: nothing to get, nothing to suggest`);
       assert.strictEqual((await onSc(w, [upload(22, "Velour", TITLE, button)])).link, undefined, `own page: ${words} ${url}`);
     }
   // SoundCloud's own download button next to such a button still works

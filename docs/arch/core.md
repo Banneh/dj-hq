@@ -108,7 +108,7 @@ other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrl
 `setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
 What the link searches add (`src/lookups.ts`, hook `setFoundLinks`): `foundLink` builds such a link,
 `withFound` adds it to a row, `linksOf` and `knownLink` only where no link of that kind is there yet (never
-into `trackLinks`, `trackFreeUrls` or a "not available" signature), `rowProposals` gives a row its near misses.
+into `trackLinks`, `trackFreeUrls` or a "not available" signature), `rowProposals` gives a row its near misses: only those with a link to use (the one place that filters, so the Suggestions page, its nav count and the run's progress never see a linkless one, stored or new).
 The Beatport hook `setBeatportLinks` (`src/beatport.ts`): a missing row without a Buy link gets its Beatport page
 (`withBeatport`), on the row and in the link search's copy of it (`rowLinks`) only.
 The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
@@ -345,7 +345,7 @@ only), then Bandcamp when due (`bcDue`) and no good Buy link is there (`core.goo
 api-v2 without a token (`core.scSearchTracks`, `core.scTracksInfo`; at most one request per 1500 ms) and
 takes an upload's link with `core.uploadLink` (never a purchase button to a social or streaming site,
 `NOISE_HOSTS`); of the sure uploads a shop's release (`core.goodBuy`) goes before another Buy, then Free,
-then the nearest length. `bandcamp.find` gives a sure hit or near misses (with artist
+then the nearest length. The other uploads with a link are suggestions (a close upload with none is not). `bandcamp.find` gives a sure hit or near misses (only pages that can be bought or downloaded; with artist
 and title swapped, sure only for the swapped name's page or artist at a near length). A SoundCloud find counts,
 and stops `scDue`, only while the row shows it. `bcDue` asks again until Bandcamp itself has answered (the
 `bc` mark of the record). Sure finds:

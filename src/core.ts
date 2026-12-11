@@ -2768,14 +2768,12 @@ function withBeatport(id: number, links: BuyLink[]): BuyLink[] {
   return bp ? [{ url: bp.url, kind: "buy", label: "Buy", title: bp.title, host: "beatport.com", fmt: null, found: true, src: "beatport" }, ...links] : links;
 }
 /** The near misses a row shows: only a missing track that is not marked not available and has no Buy
- *  link. A near miss whose kind of link the track has already offers none to use (it would add nothing). */
+ *  link. Only a near miss with a link to use: one whose kind of link the track already has would add
+ *  nothing, and one stored without a link (an older search) gives nothing to act on. This is the one
+ *  place that decides: the page, its counts and the run's progress all read what it returns. */
 export function rowProposals(id: number, have: boolean, na: boolean, links: BuyLink[]): unknown[] {
   if (!foundHook || have || na || links.some((l) => l.kind === "buy")) return [];
-  return foundHook.proposals(id).map((p: any) => {
-    if (!p.link || !links.some((l) => l.kind === p.link.kind)) return p;
-    const { link, ...rest } = p;
-    return rest;
-  });
+  return foundHook.proposals(id).filter((p: any) => p.link && !links.some((l) => l.kind === p.link.kind));
 }
 
 /** An outside link as SoundCloud's storefront keeps it: often without a scheme ("gaterush.me/a2kHFL"),

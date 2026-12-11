@@ -66,7 +66,7 @@ const sure = (w: Wanted, list: Candidate[]): Candidate | undefined => list
   .filter((c) => c.strict && !!c.link && (c.link.kind === "buy" || c.own))
   .sort((a, b) => tier(a.link!) - tier(b.link!) || Math.abs(a.dur - w.dur) - Math.abs(b.dur - w.dur))[0];
 
-/** `link` and its `page` (with the upload's `title`) when DJ HQ is sure of one; `proposals`: the near misses */
+/** `link` and its `page` (with the upload's `title`) when DJ HQ is sure of one; `proposals`: the near misses that have a link to use */
 export interface ScResult { link?: FoundAt; page?: string; title?: string; proposals: Proposal[]; }
 
 export async function find(w: Wanted): Promise<ScResult> {
@@ -85,8 +85,8 @@ export async function find(w: Wanted): Promise<ScResult> {
   const proposals = [...seen.values()]
     .filter((c) => c !== best)
     .map((c) => ({ c, score: scoreOf(w, c.by, c.name, c.fits) }))
-    .filter(({ c, score }) => score >= MIN_SCORE && (!!c.link || near(w.dur, c.dur)))
-    .sort((a, b) => Number(!a.c.link) - Number(!b.c.link) || b.score - a.score)
+    .filter(({ c, score }) => score >= MIN_SCORE && !!c.link)   // a page with nothing to get gives the user nothing to act on
+    .sort((a, b) => b.score - a.score)
     .slice(0, MAX_NEAR)
     .map(({ c, score }): Proposal => ({ src: "soundcloud", url: c.url, title: c.name, by: c.by, dur: c.dur,
       ...(c.art ? { art: c.art } : {}), ...(c.link ? { link: c.link } : {}),

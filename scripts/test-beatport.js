@@ -282,7 +282,8 @@ test("a found link changes nothing for the Bandcamp search", async () => {
 test("the link search's own copy of a row has the Beatport page too, until it is rejected; a suggestion waits while the row has it", async () => {
   // a run of the link search that found a free link for the track and a near miss
   linksearch.RUN.links = { 1: [] };
-  lookups.setSeen(1, "bandcamp", [{ src: "bandcamp", url: "https://x.bandcamp.com/track/paper-tide", title: "Paper Tide", by: "X", dur: 240, why: "name", score: 0.7 }]);
+  lookups.setSeen(1, "bandcamp", [{ src: "bandcamp", url: "https://x.bandcamp.com/track/paper-tide", title: "Paper Tide", by: "X", dur: 240,
+    link: { url: "https://x.bandcamp.com/track/paper-tide", kind: "buy", title: "Paper Tide" }, why: "name", score: 0.7 }]);
   linksearch.RUN.proposals = { 1: [] };
   try {
     linksearch.refresh(1);

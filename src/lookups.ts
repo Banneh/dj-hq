@@ -20,7 +20,8 @@ export interface Proposal {
   art?: string;
   /** Bandcamp's track id, for its embedded player */
   embed?: number;
-  /** what "Use this link" adds to the track; none: the page offers nothing to get */
+  /** what "Use this link" adds to the track. A suggestion without one is not offered (a page with nothing
+   *  to get gives the user nothing to act on): the searches make none, the view drops a stored one */
   link?: FoundAt;
   why: "version" | "length" | "uploader" | "name";
   score: number;
