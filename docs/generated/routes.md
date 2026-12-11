@@ -32,11 +32,13 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (89)
+## POST (91)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
 | `/api/access/check` | direct | `addons.check` |
+| `/api/access/deactivate` | direct | `addons.deactivate` |
+| `/api/access/devices` | direct | `addons.devices` |
 | `/api/access/remove` | direct | `addons.remove` |
 | `/api/access/restart` | inline | `addons.relaunch` |
 | `/api/access/unlock` | direct | `addons.unlock` |

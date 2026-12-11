@@ -577,11 +577,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/find":     return route(() => core.findTrack(data));
           case "/api/found":    return route(() => core.setFound(data));
           case "/api/find-all": return route(() => core.findAll());
-          // the Access key card: paste a key, check now, remove from this computer
+          // the Access key card: paste a key, check now, remove from this computer, the key's computers
           case "/api/access/unlock": return direct(() => addons.unlock(String(data.key || "")));
           case "/api/access/check": return direct(() => addons.check());
           case "/api/access/remove": return direct(async () => addons.remove());
           case "/api/access/restart": return json(addons.relaunch());
+          case "/api/access/devices": return direct(() => addons.devices());
+          case "/api/access/deactivate": return direct(() => addons.deactivate(String(data.id || "")));
           // not queued: a download can take a minute and touches no library file
           // `id`: whose link this is; the file that comes is remembered as that track's (core.noteDownload)
           case "/api/fetch-link": return direct(async () => {

@@ -46,6 +46,8 @@ const TABLE = {
   "GET /api/update": F("the app's own updater (a routine fixture answers)"),
 
   "POST /api/access/check": F(KEYS),
+  "POST /api/access/deactivate": F(KEYS),
+  "POST /api/access/devices": F(KEYS),
   "POST /api/access/remove": F(KEYS),
   "POST /api/access/restart": F("restarts the app"),
   "POST /api/access/unlock": F(KEYS),

@@ -290,17 +290,23 @@ function schedule(first: number): void {
   timer.unref?.();
 }
 
+/** The key service turned the key off for this computer: the addon stops, the folder goes and
+ *  the card says why. */
+function turnedOff(why: "revoked" | "released"): void {
+  dispose();
+  opts?.store?.remove();
+  ended = why;
+  problem = "";
+  if (timer) { clearTimeout(timer); timer = null; }
+}
+
 /** One check against the hosting. Network trouble changes nothing. */
 export async function check(): Promise<Record<string, unknown>> {
   const st = opts?.store;
   if (!st || off() || !st.hasKey()) return { ok: false, problem: "unavailable" };
   const r = await st.check();
   if (r.result === "revoked" || r.result === "released") {
-    dispose();
-    st.remove();
-    ended = r.result;
-    problem = "";
-    if (timer) { clearTimeout(timer); timer = null; }
+    turnedOff(r.result);
     return { ok: false, problem: r.result };
   }
   if (r.result === "offline") return { ok: false, problem: "offline" };
@@ -308,6 +314,29 @@ export async function check(): Promise<Record<string, unknown>> {
   // a build that did not load for lack of a check (lapsed) or a newer one: the card offers a restart
   if (problem === "lapsed") problem = "";
   return { ok: r.result === "ok" || r.result === "updated", result: r.result };
+}
+
+/** The answer for a list or a deactivation that did not work. */
+function computersProblem(error: string): Record<string, unknown> {
+  if (error === "revoked" || error === "released") turnedOff(error);
+  return { ok: false, problem: error };
+}
+
+/** The key's computers, for the card. */
+export async function devices(): Promise<Record<string, unknown>> {
+  const st = opts?.store;
+  if (!st || off() || !st.hasKey()) return { ok: false, problem: "unavailable" };
+  const r = await st.computers();
+  if ("error" in r) return computersProblem(r.error);
+  return { ok: true, computers: r.computers, devices: r.devices };
+}
+
+/** Free the place of another computer of the key. */
+export async function deactivate(id: string): Promise<Record<string, unknown>> {
+  const st = opts?.store;
+  if (!st || off() || !st.hasKey()) return { ok: false, problem: "unavailable" };
+  const r = await st.deactivate(id);
+  return "error" in r ? computersProblem(r.error) : { ok: true };
 }
 
 /** A pasted key: the key service binds it to this computer, then the build is fetched, checked
