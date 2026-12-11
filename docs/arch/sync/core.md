@@ -321,7 +321,7 @@ with its whole sync folder, and all of it when DJ HQ gives this computer a new i
 the `secrets` an earlier build kept in `docs/` are carried over at start (a write that fails then stops
 nothing: the next round tries again before anything else, and until it is written those `docs/` files are
 neither changed nor deleted, and sync isn't set up anew nor switched off, `sync_failed`, but for
-`disable {remove: "all"}`);
+a `disable {remove: "all"}` that removed every file of DJ HQ's from the folder);
 `joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
 off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of

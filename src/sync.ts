@@ -2260,12 +2260,12 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
   if (!CFG) return status();
   const remove = data?.remove === "machine" || data?.remove === "all" ? data.remove : "none";
   // what an earlier build remembered as shared is still in the documents' memory only: the config says
-  // whose it is, so sync stays on until it is written (with the whole folder the links go too)
-  if (remove !== "all" && OWN_CARRIED) trySaveOwnLinks();
+  // whose it is, so sync stays on until it is written (or the links go, with DJ HQ's files in the folder)
+  if (OWN_CARRIED) trySaveOwnLinks();
   if (remove !== "all" && OWN_CARRIED) throw fail("sync_failed", 500);
   const cfg = CFG, me = myId();
   DISABLING = true;
-  let removed: { gone: boolean; removed: number; left: string[] } | null = null;
+  let removed: Awaited<ReturnType<typeof removeOwnFiles>> | null = null;
   try {
     stopTimers();
     if (RUNNING) { try { await RUNNING; } catch { /* done */ } }
@@ -2278,6 +2278,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
       const m = await D.readManifest(cfg.dir, io());
       if (m.state === "ok" && m.manifest.profile_id !== cfg.profile_id) { startTimers(); throw fail("sync_other_profile", 409); }
       if (m.state === "ok") removed = await removeOwnFiles(cfg.dir);
+      if (OWN_CARRIED && (!removed || removed.failed)) { startTimers(); throw fail("sync_failed", 500); }
     } else if (remove === "machine" && me) {
       try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
     }
@@ -2297,7 +2298,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
  *  README.txt as DJ HQ wrote it, the documents with their conflicted copies, stubs and temp
  *  files, the leases), then the folders left empty, the sync folder last. Anything else in it (a
  *  music folder, the user's files) stays, and the folder with it. */
-async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: number; left: string[] }> {
+async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: number; left: string[]; failed: boolean }> {
   const t = <T>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })), IO_TIMEOUT_MS).unref())]);
   const scan = await D.listFolder(dir, io());
   const ours = new Set<string>([D.MANIFEST_FILE]);
@@ -2320,7 +2321,7 @@ async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: nu
       try { if (L.parseClaim(await t(fs.promises.readFile(path.join(dir, L.LOCKS_DIR, e.name), "utf8")))) ours.add(rel); } catch { /* left */ }
     }
   } catch { /* no leases */ }
-  let removed = 0;
+  let removed = 0, failed = false;
   // (on Windows a file the cloud client or a virus scanner holds can't go for a moment: tried again)
   const unlink = async (p: string): Promise<void> => {
     for (let i = 0; ; i++) {
@@ -2331,7 +2332,7 @@ async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: nu
   };
   for (const rel of ours) {
     try { await unlink(path.join(dir, ...rel.split("/"))); removed++; }
-    catch (e: any) { if (e?.code !== "ENOENT") note(`${rel}: not removed (${e?.code || e})`); }
+    catch (e: any) { if (e?.code !== "ENOENT") { failed = true; note(`${rel}: not removed (${e?.code || e})`); } }
   }
   // the folders left empty (a desktop's own files in them don't count), the sync folder last
   const junk = /^(\.ds_store|desktop\.ini|thumbs\.db|icon\r)$/i;
@@ -2345,7 +2346,7 @@ async function removeOwnFiles(dir: string): Promise<{ gone: boolean; removed: nu
       try { await t(fs.promises.rmdir(p)); } catch (e: any) { note(`${sub || "the sync folder"}: not removed (${e?.code || e})`); }
     } else if (!sub) left = names.filter((n) => !junk.test(n));
   }
-  return { gone: !(await exists(dir)), removed, left };
+  return { gone: !(await exists(dir)), removed, left, failed };
 }
 
 /** GET /api/sync/conflicts */

@@ -3016,6 +3016,37 @@ test("private links (the engine): sync isn't switched off while what an earlier 
   } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
 });
 
+test("private links (the engine): deleting the sync folder doesn't switch sync off while the folder can't be emptied and what an earlier build remembered as shared can't be saved", async () => {
+  const E = await sharedLinks("own-links-remove-unsaved");
+  const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json"), away = E.dir + ".away";
+  let blocked = false;
+  try {
+    for (const [doc, secrets] of Object.entries(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0])) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    restart(E);
+    const config = () => fs.readFileSync(path.join(base, "config.json"), "utf8"), was = config();
+    const refused = async (how) => {
+      await assert.rejects(E.sync.disable({ remove: "all" }), { code: "sync_failed" }, how);
+      assert.deepStrictEqual([(await E.sync.status()).enabled, config()], [true, was], how + ": sync stays on");
+    };
+    fs.renameSync(E.dir, away);
+    try { await refused("the folder is not there"); } finally { fs.renameSync(away, E.dir); }
+    const real = fs.promises.unlink;
+    fs.promises.unlink = async (p) => {
+      if (String(p).endsWith(L2 + ".json")) throw Object.assign(new Error("io"), { code: "EIO" });
+      return real(p);
+    };
+    try { await refused("a document can't be removed"); } finally { fs.promises.unlink = real; }
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    await E.sync.disable({ remove: "none" });
+    assert.ok(Object.keys(JSON.parse(fs.readFileSync(own, "utf8")).profiles).length, "the links are known as this computer's");
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
 test("private links (the engine): a copy or an old version of a removed playlist's document that arrives after the folder was cleaned loses this computer's link too; another computer's link stays", async () => {
   const doc = D.playlistDoc(L2), other = TWO + "/s-Other1";
   const E = await sharedLinks("own-links-late");
