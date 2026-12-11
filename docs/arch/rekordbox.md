@@ -16,8 +16,8 @@ Windows forward slashes). `renamePaths` and `refreshRows` write nothing for a fi
 dropped, or kept in the queue (`away`) while its folder is missing too. `applyKey` (the four key pragmas) is exported for `openDb` and the tests;
 `DJHQ_TEST_RB_RUNNING` (yes|no|unknown, unpackaged only) stands in for the process check.
 
-Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in; `from` = where it was in
-Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
+Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
+Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
 (`setRbBackHook`: a move undone; when the file it had replaced is back at the path, the row there is that
 file's and stays, unless the row is the moved file's own: `queueAdd` answered at the move that rekordbox had nothing
@@ -33,11 +33,17 @@ before it goes on.
 
 A waiting rename is `Rename {from, to, via?, taken?, settled?, maybe?}`: `via` = names the file had on the way, where the row
 may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = a row at `to` may be another
-file's (`mayBeOthers`: there was one when this file came, or none couldn't be told for certain), so that name
-never joins `via`; `settled` = another file was moved in at `to`, so the row goes there and no further;
-`maybe` = it waits only in case rekordbox has a row for it (`doubt`), and `recheck` (each `status` and each new
+file's, so that name never joins `via`; `settled` = another file was moved in at `to`, so the row goes there and no further;
+`maybe` = it waits only in case rekordbox has a row for it (`doubt`, also when an older copy shows one), and
+`recheck` (each `status` and each new
 sync copy) drops it once the database says no. `settings.rekordbox.others` = the paths in `pending` where a row
-may be another file's. `addOne` first moves a row that waits to come to
+may be another file's. That is (`mayBeOthers`): the move replaced a file there (`settings.rekordbox.replaced`,
+unless rekordbox certainly has no row there), a row is really seen there, or another waiting rename ends there. A
+copy that may be old, or a database that can't be read, says nothing about a row it doesn't show.
+`settings.rekordbox.replaced` waits for nothing (no notice) and survives an empty queue. With "Don't add them"
+the new file never gets a row of its own, so `queueRename` and `queueBack` leave the row at such a path alone
+(`leftBehind`). A path leaves the list when its file is renamed or its move undone, when a write or `addOne` made
+the row there the new file's, and once rekordbox certainly has none. `addOne` first moves a row that waits to come to
 the path, then drops what waited for it and refreshes the row (a failed rename adds no second row and stays
 queued, a failed refresh leaves the path in `changed`). `queueChanged` queues nothing when the row already says what the file
 is (`rowState`), and a file back under its old name stays in `changed` when the row says something else
@@ -48,8 +54,9 @@ file's stamp from before: back at it (an Undo), the file leaves `changed`.
 set only a manual flush writes (also after a restart). It goes after a sweep that didn't throw, or when the
 queue is empty. `settings.rekordbox.analysis` ("add" | "skip" | absent = ask, because rekordbox's auto
 analysis may change a new track's key, grid and cues): an automatic sweep adds tracks only with "add" and
-writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add, nor
-the rename of a download rekordbox certainly doesn't know (`leftOut`), and choosing it drops the new tracks
+writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add, nothing is queued
+for a file rekordbox certainly doesn't know (`leftOut`: a download moved in, a rename, a change), what can't be
+told waits in doubt (`dropNeedless` takes it out again), and choosing it drops the new tracks
 that wait (`dropNew`).
 `core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
 /api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds

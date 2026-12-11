@@ -71,9 +71,9 @@ const pendingList = (): string[] => {
   return r.pending;
 };
 /** a waiting rename. `via`: names the file had on the way, where rekordbox may have got its row
- *  meanwhile (added or imported by hand); `taken`: a row at `to` may be another file's (there was one
- *  when this file came, or it couldn't be ruled out); `settled`: another file has come to `to`, so this
- *  one's row goes there and no further; `maybe`: waits only because rekordbox may have a row for it */
+ *  meanwhile (added or imported by hand); `taken`: a row at `to` may be another file's (mayBeOthers);
+ *  `settled`: another file has come to `to`, so this one's row goes there and no further; `maybe`:
+ *  waits only in case rekordbox has a row for it */
 export interface Rename { from: string; to: string; via?: string[]; taken?: boolean; settled?: boolean; maybe?: boolean; }
 /** renames waiting for rekordbox to be closed: old path -> new path */
 const renameList = (): Rename[] => {
@@ -99,6 +99,20 @@ function pruneOthers(): void {
   if (Array.isArray(r.others)) r.others = r.others.filter((p: string) => pendingList().includes(p));
   if (!r.others?.length) delete r.others;
 }
+/** paths where a moved-in file took another one's place and rekordbox may have a row: the replaced
+ *  file's. They don't wait for anything. One goes when the file there leaves the path (renamed, its
+ *  move undone), when a write or the user's Add made the row there its own, and once rekordbox
+ *  certainly has none */
+const replacedList = (): string[] => rbSettings().replaced || [];
+function dropReplaced(gone: (p: string) => boolean): void {
+  const left = replacedList().filter((p) => !gone(p));
+  if (left.length) rbSettings().replaced = left; else delete rbSettings().replaced;
+}
+/** new tracks stay out of rekordbox ("Don't add them") */
+const skipsNew = (): boolean => rbSettings().analysis === "skip";
+/** new tracks stay out, and rekordbox's row at `p` belongs to the file that the one there replaced:
+ *  nothing will give this one a row, so that row doesn't follow it */
+const leftBehind = (p: string): boolean => skipsNew() && replacedList().includes(p);
 /** for a file in `changed`: its stamp before the first change that waits (queueChanged) */
 const beforeMap = (): Record<string, string> => rbSettings().before || (rbSettings().before = {});
 function pruneBefore(): void {
@@ -337,23 +351,30 @@ function dropNew(): void {
   const out = new Set(pendingList());
   rbSettings().pending = [];
   for (const x of renameList()) if (out.has(x.to)) doubt(x);
-  rbSettings().renames = stillNeeded();
+  dropNeedless();
 }
 /** names that rekordbox may have the file of a waiting rename under */
 const rowNames = (x: Rename): string[] => [x.from, ...(x.via || [])];
-/** `x` waits only in case rekordbox has a row for it, unless it is seen to have one */
+/** `x` waits only in case rekordbox has a row for it */
 function doubt(x: Rename): Rename {
-  if (!rowNames(x).some(knows)) x.maybe = true;
+  x.maybe = true;
   return x;
 }
-/** the waiting renames without those that only might have had a row, and certainly have none */
-const stillNeeded = (): Rename[] => renameList().filter((x) => !x.maybe || rowNames(x).some((p) => !absent(p)));
+/** Out of the queue goes what waits only in case rekordbox has a row for it (a doubted rename, and
+ *  while new tracks stay out a changed file), once it certainly has none. True when something went. */
+function dropNeedless(): boolean {
+  const renames = renameList().filter((x) => !x.maybe || rowNames(x).some((p) => !absent(p)));
+  const changed = changedList().filter((p) => !skipsNew() || !absent(p) || renames.some((x) => x.to === p));
+  const went = renames.length !== renameList().length || changed.length !== changedList().length;
+  rbSettings().renames = renames;
+  rbSettings().changed = changed;
+  return went;
+}
 /** rekordbox's database, or DJ HQ's copy of it, may tell now what it couldn't when they were queued */
 function recheck(): void {
-  const left = stillNeeded();
-  if (left.length === renameList().length) return;
-  rbSettings().renames = left;
-  saveQueue();
+  const marks = replacedList().length;
+  dropReplaced(absent);
+  if (dropNeedless() || replacedList().length !== marks) saveQueue();
 }
 /** a file a write needs is not there: dropped from the queue, or kept while its folder is away too */
 const missing = (out: { skipped: string[]; away: string[] }, p: string) =>
@@ -481,17 +502,20 @@ export function refreshRows(paths: string[]): RefreshResult {
 
 /** new tracks stay out of rekordbox ("Don't add them"), and the file at `p` is one: rekordbox has no
  *  row for it, and nothing that waits ends there. Nothing needs to wait for such a file. */
-const leftOut = (p: string): boolean => rbSettings().analysis === "skip" && absent(p)
+const leftOut = (p: string): boolean => skipsNew() && absent(p)
   && !pendingList().includes(p) && !changedList().includes(p) && !renameList().some((x) => x.to === p);
 
 /** A file DJ HQ just moved into the collection (`from`: where in the downloads folder it was, which
- *  rekordbox may know it by): queued, and written out as soon as rekordbox is closed (right away
- *  when it already is). Never throws into the move. True when rekordbox had nothing at `p` before and
- *  nothing that waited would bring it a row there: what it gets there now is this file's. */
-export function queueAdd(p: string, from?: string): boolean {
+ *  rekordbox may know it by; `replaced`: the move took another file away from `p`): queued, and
+ *  written out as soon as rekordbox is closed (right away when it already is). Never throws into the
+ *  move. True when rekordbox had nothing at `p` before and nothing that waited would bring it a row
+ *  there: what it gets there now is this file's. */
+export function queueAdd(p: string, from?: string, replaced = false): boolean {
   if (!isOn()) return false;
-  const skip = rbSettings().analysis === "skip", earlier = renameList().filter((x) => x.to === p);
+  const skip = skipsNew(), earlier = renameList().filter((x) => x.to === p);
   const own = absent(p) && !earlier.length;
+  if (replaced && !absent(p)) rbSettings().replaced = [...new Set([...replacedList(), p])];
+  const others = mayBeOthers(p);
   for (const x of earlier) x.settled = true;
   if (from && !leftOut(from)) {
     queueRename(from, p);
@@ -500,7 +524,7 @@ export function queueAdd(p: string, from?: string): boolean {
   if (skip) { core.saveState(); return own; }   // new tracks stay out of rekordbox
   const pending = pendingList();
   if (!pending.includes(p)) pending.push(p);
-  if (!own && !othersList().includes(p)) othersList().push(p);
+  if (others && !othersList().includes(p)) othersList().push(p);
   core.saveState();
   scheduleSweep();
   return own;
@@ -527,8 +551,10 @@ function moveOn(x: Rename, to: string): void {
   if (mayBeOthers(to, x)) x.taken = true; else delete x.taken;
   x.to = to;
 }
-/** a row that is at `p`, or comes there, may be another file's than that of `x` */
-const mayBeOthers = (p: string, x?: Rename): boolean => !absent(p) || renameList().some((y) => y !== x && y.to === p);
+/** a row at `p` may be another file's than that of `x`: a move took another file away from there, a
+ *  row is seen there, or one is to come there. Only what is known: a copy of the database that may be
+ *  old, or one that can't be read, says nothing about a row it doesn't show */
+const mayBeOthers = (p: string, x?: Rename): boolean => replacedList().includes(p) || knows(p) || renameList().some((y) => y !== x && y.to === p);
 const rename = (from: string, to: string): Rename => ({ from, to, ...(mayBeOthers(to) ? { taken: true } : {}) });
 /** a file is back under the name rekordbox knows it by, perhaps as another file than the row says
  *  (converted there and back): then the row still takes what it is now */
@@ -542,7 +568,8 @@ function backAt(p: string): void {
  *  follows too, when rekordbox has it all the same); a rename of a rename keeps the first old path. */
 export function queueRename(from: string, to: string): void {
   if (!isOn() || from === to) return;
-  const known = mayBeOthers(to);
+  const known = mayBeOthers(to), nothing = leftOut(from), behind = leftBehind(from);
+  dropReplaced((p) => p === from);
   const added = followIn(pendingList(), from, to);
   const before = beforeMap();
   if (followIn(changedList(), from, to) && before[from]) before[to] = before[from];
@@ -553,10 +580,10 @@ export function queueRename(from: string, to: string): void {
     backAt(to);
   }
   // a row at `from` that is another file's stays there
-  const others = (added && othersList().includes(from)) || list.some((x) => x.to === from && x.settled);
+  const others = behind || (added && othersList().includes(from)) || list.some((x) => x.to === from && x.settled);
   if (!waiting.length && !others) {
-    if (!added) list.push(rename(from, to));
-    else if (!absent(from)) list.push(doubt(rename(from, to)));
+    if (!added && !skipsNew()) list.push(rename(from, to));
+    else if (added ? !absent(from) : !nothing) list.push(doubt(rename(from, to)));   // only what rekordbox may know
   }
   if (added && known) othersList().push(to);
   saveQueue();
@@ -569,11 +596,12 @@ function sameStamp(a: string, b: string): boolean {
 }
 /** A file DJ HQ rewrote under its own name: rekordbox's row takes its new type, size and format.
  *  `was` is the file's stamp before this change. There is nothing to write when the row says what the
- *  file is, or when the file is back at the stamp it had before the first change that waits (an Undo). */
+ *  file is, when the file is left out of rekordbox, or when it is back at the stamp it had before the
+ *  first change that waits (an Undo). */
 export function queueChanged(p: string, was?: string): void {
   if (!isOn()) return;
   const changed = changedList(), before = beforeMap(), i = changed.indexOf(p);
-  if (rowState(p) === "same" || (i >= 0 && before[p] && sameStamp(before[p], core.fileStamp(p)))) {
+  if (rowState(p) === "same" || leftOut(p) || (i >= 0 && before[p] && sameStamp(before[p], core.fileStamp(p)))) {
     if (i >= 0) changed.splice(i, 1);
   } else if (i < 0) {
     changed.push(p);
@@ -594,7 +622,8 @@ export function queueBack(at: string, to: string | null, restored: string | null
   if (added >= 0) pending.splice(added, 1);
   const c = changed.indexOf(at);
   if (c >= 0) changed.splice(c, 1);
-  const unknown = leftOut(at), others = (added >= 0 && othersList().includes(at)) || list.some((x) => x.to === at && x.settled);
+  const unknown = leftOut(at), others = leftBehind(at) || (added >= 0 && othersList().includes(at)) || list.some((x) => x.to === at && x.settled);
+  dropReplaced((p) => p === at);
   const waiting = list.filter((x) => x.to === at && !x.settled && (restored === null || x.from === restored || !!x.via?.includes(restored)));
   for (const x of waiting) {
     if (restored !== null) x.taken = true;   // a row at `at` is not this file's
@@ -696,7 +725,8 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     if (rr.renamed.length) core.saveState();
     const r: AddResult = adds.length ? addPaths(adds) : { added: [], skipped: [], errors: [] };
     for (const p of r.added) core.rbOwnRow(p);
-    const done = new Set([...r.added, ...r.skipped]);
+    const done = new Set([...r.added, ...r.skipped]), given = new Set([...done, ...rr.renamed]);
+    dropReplaced((p) => given.has(p));
     rbSettings().pending = pendingList().filter((p) => !done.has(p));
     dropKnown();   // also when the new tracks wait for the user's choice
     // then the rows whose file is another one now
@@ -818,7 +848,9 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   const pending = pendingList(), i = pending.indexOf(p);
   if (i >= 0) pending.splice(i, 1);
   rbSettings().renames = renameList().filter((x) => x.to !== p);
-  if (i >= 0 || waits.length || changed.includes(p) !== had) saveQueue();
+  const marked = replacedList().includes(p);
+  dropReplaced((q) => q === p);
+  if (marked || i >= 0 || waits.length || changed.includes(p) !== had) saveQueue();
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
@@ -889,7 +921,7 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
   core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
-  core.setRbHook((p, from) => queueAdd(p, from));
+  core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   core.setRbChangeHook((p, was) => queueChanged(p, was));
   core.setRbBackHook((at, to, restored) => queueBack(at, to, restored));

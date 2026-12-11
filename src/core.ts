@@ -7121,12 +7121,13 @@ export function moveDest(lib: Library | null): string | null {
   try { return resolveMoveDest(lib, undefined).dir; } catch { return null; }
 }
 
-/** Called with the final path of every file a move put into the collection, and with where in the
- *  downloads folder it came from (not for one out of a zip); src/rekordbox.ts queues it for the
- *  rekordbox collection, and answers true when rekordbox had nothing at that path before. Never
- *  throws into the move. */
-let RB_HOOK: ((p: string, from?: string) => boolean) | null = null;
-export function setRbHook(fn: ((p: string, from?: string) => boolean) | null): void { RB_HOOK = fn; }
+/** Called with the final path of every file a move put into the collection, with where in the
+ *  downloads folder it came from (not for one out of a zip), and with whether the move took another
+ *  file away from that path; src/rekordbox.ts queues it for the rekordbox collection, and answers true
+ *  when rekordbox had nothing at that path before. Never throws into the move. */
+type RbAddHook = (p: string, from: string | undefined, replaced: boolean) => boolean;
+let RB_HOOK: RbAddHook | null = null;
+export function setRbHook(fn: RbAddHook | null): void { RB_HOOK = fn; }
 /** rekordbox's row at `p` has just come there for the file that is there (src/rekordbox.ts wrote it:
  *  `from`, the names the row was brought from, or none: a new row). When a move had put that file in
  *  the place of another one, its Undo takes the row along. */
@@ -7280,7 +7281,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
   }
   // a row rekordbox gets at `at` from now on is this file's, not the one's it replaced: Undo takes it along
-  if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
+  if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src, kept?.[0] === at) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
   saveState();
   return { key, path: at, track_id: tid ? Number(tid) : null, ref, ...(aiff ? { aiff } : {}) };
 }
