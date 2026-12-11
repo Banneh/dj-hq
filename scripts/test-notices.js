@@ -18,6 +18,7 @@ const core = require("../dist/core");
 const notices = require("../dist/notices");
 const { checkPlaylist } = require("../dist/doccheck");
 const { newUid } = require("../dist/uid");
+const config = require("../dist/config");
 
 let failed = 0, passed = 0;
 const pending = [];
@@ -146,6 +147,13 @@ function standIn(realFetch) {
       const hyd = [{ hydratable: "playlist", data: { id: 55, title: "Warm up", tracks: SC.listed.map((id) => ({ id })) } }];
       return answer(200, `<script>window.__sc_hydration = ${JSON.stringify(hyd)};</script>`);
     }
+    // a signed-in write on a Likes page: who, which track, the like
+    if (url.pathname === "/me") return answer(200, { id: 7, username: "Velour Static", permalink: "velourstatic" });
+    if (url.pathname === "/resolve") {
+      const id = Number(/song-(\d+)$/.exec(url.searchParams.get("url"))[1]);
+      return answer(200, { kind: "track", ...(SC.handed.get(id) || apiTrack(id)) });
+    }
+    if (url.pathname.startsWith("/users/7/track_likes")) return answer(200, {});
     if (url.pathname === "/tracks") {
       const ids = url.searchParams.get("ids").split(",").map(Number);
       if (SC.failBatch !== null && ids.includes(SC.failBatch)) return answer(503, "");
@@ -546,7 +554,7 @@ gtest("U1: the re-upload uses a pin made by hand, and Forget or its Undo on the 
   assert.deepStrictEqual([rowOf(view, 9).manual_match, rowOf(view, 2).pinned], [true, false]);
   assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand], [{ 2: f }, { 2: true }], "pinned to one track");
   const forgot = await core.goneForget({ id: 2 });
-  assert.deepStrictEqual([ids(), rowOf(forgot, 9).file, core.STATE.assigned], [[1, 9], f, { 9: f }]);
+  assert.deepStrictEqual([ids(), rowOf(forgot, 9).file, rowOf(forgot, 9).manual_match, core.STATE.assigned], [[1, 9], f, true, { 2: f }]);
   const undone = await core.historyUndo({ refs: [forgot.undo_ref] });
   assert.deepStrictEqual([undone.undo_report.errors, ids(), rowOf(undone, 9).file, rowOf(undone, 2).file], [[], [1, 2, 9], f, null]);
   assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand, rowOf(undone, 9).manual_match], [{ 2: f }, { 2: true }, true]);
@@ -666,11 +674,14 @@ gtest("U1: on the re-upload, the old row's pin behaves as its own: same file is 
   const same = await core.setAssign({ id: 9, file: f });
   assert.deepStrictEqual([same.unchanged, same.undo_ref, core.STATE.assigned], [true, undefined, { 2: f }]);
   const auto = await core.setAssign({ id: 9, file: null });
-  assert.deepStrictEqual([pair(auto), core.STATE.assigned, !!auto.undo_ref], [[[false, null], [false, null]], {}, true]);
+  assert.deepStrictEqual([pair(auto), core.STATE.assigned, !!auto.undo_ref], [[[false, null], [false, null]], { 2: f }, true]);
+  const again = await core.setAssign({ id: 9, file: null });
+  assert.deepStrictEqual([again.unchanged, again.undo_ref], [true, undefined], "automatic already");
   let undone = await core.historyUndo({ refs: [auto.undo_ref] });
   assert.deepStrictEqual([pair(undone), core.STATE.assigned], [[[false, null], [true, f]], { 2: f }]);
   const no = await core.setAssign({ id: 9, reject: f });
   assert.deepStrictEqual([rowOf(no, 9).file, core.STATE.assigned], [null, { 2: f }]);
+  assert.strictEqual((await core.setAssign({ id: 9, file: null })).unchanged, true, "it said no to the old pin: nothing to leave");
   undone = await core.historyUndo({ refs: [no.undo_ref] });
   assert.strictEqual(rowOf(undone, 9).file, f);
 });
@@ -686,6 +697,103 @@ gtest("U1: a download that replaces the file the re-upload used leaves the pin t
     const undone = await core.historyUndo({ refs: moved.move_report.undo });
     assert.deepStrictEqual([undone.undo_report.done, undone.undo_report.errors, rowOf(undone, 9).file, core.STATE.assigned, core.STATE.by_hand], [1, [], f, { 2: f }, { 2: true }]);
   } finally { core.STATE.inbox_dir = was; }
+});
+
+gtest("U1: Forget on the old row keeps what the re-upload took over: the pin, Not this file and the Free DL", async () => {
+  // a second playlist still lists the old track: this one keeps the pinned file all the same
+  let other;
+  const pinned = await reupload("link-pin", { file: "final master 045.wav", before: async (file) => {
+    byHand(file);
+    other = { ...JSON.parse(JSON.stringify(lib())), id: "lib2", uid: newUid(), url: "https://soundcloud.com/velourstatic/sets/second" };
+    core.STATE.libraries.push(other);
+  } });
+  const forgot = await core.goneForget({ id: 2 });
+  assert.deepStrictEqual([rowOf(forgot, 9).have, rowOf(forgot, 9).file], [true, pinned.f], "pin");
+  assert.strictEqual(rowOf(await core.buildView(other), 2).file, pinned.f, "pin, the other playlist");
+  // "Not this file" said on the old row
+  await reupload("link-rejected", { before: (f) => { core.STATE.rejected = { 2: [f] }; } });
+  assert.strictEqual(rowOf(await core.goneForget({ id: 2 }), 9).file, null, "rejected");
+  assert.strictEqual(rowOf(await core.buildView(), 9).file, null, "rejected, the next view");
+  // a download of the old row's Free DL, under a name that says nothing
+  const was = core.STATE.inbox_dir;
+  try {
+    const gate = "https://hypeddit.com/velour/song2";
+    await reupload("link-dl", { file: "unrelated.wav", old: { purchase_url: gate, purchase_title: "Free Download" } });
+    const inbox = core.STATE.inbox_dir = folder("link-downloads");
+    core.noteDownload(2, gate, { file: wav(inbox, "master.wav") });
+    await core.goneForget({ id: 2 });
+    const r = await core.inboxView({ auto: false });
+    assert.deepStrictEqual(r.items.map((i) => [i.id, i.from_dl]), [[9, true]], "Free DL");
+  } finally { core.STATE.inbox_dir = was; core.STATE.dl_origin = {}; }
+});
+
+gtest("U1: a later change of the new upload's title does not take it apart from the old one", async () => {
+  for (const [name, forget, opts] of [
+    ["auto", false, {}],
+    ["auto-forgotten", true, {}],
+    ["pin", false, { file: "some other name.wav", before: byHand }],
+  ]) {
+    const { f } = await reupload("retitled-" + name, opts);
+    if (forget) await core.goneForget({ id: 2 });
+    soundcloud(forget ? [1, 9] : [1, 2, 9], { 9: { title: "Velour Static - Quite Another Thing" } });
+    if (!forget) vanish(2);
+    const view = await core.refresh();
+    assert.deepStrictEqual([row(9).title, rowOf(view, 9).file], ["Velour Static - Quite Another Thing", f], name);
+    // a second new upload under the new name takes it all over
+    soundcloud([1, 9, 12], { 12: { title: "Velour Static - Quite Another Thing" } });
+    vanish(9);
+    assert.strictEqual(rowOf(await core.refresh(), 12).file, f, name + ", uploaded a third time");
+  }
+});
+
+gtest("U1: the link to the old upload is kept in a configuration document, and a broken one is refused", async () => {
+  await reupload("link-document");
+  const was = row(9).was;
+  assert.deepStrictEqual(was.map((w) => w.id), [2]);
+  const at = lib().snap_at = 1000;
+  await core.refresh();
+  assert.deepStrictEqual([lib().snap_at, row(9).was], [at, was], "a read that changes nothing keeps the snapshot's time");
+  assert.deepStrictEqual(checkPlaylist(JSON.parse(JSON.stringify(lib().playlist)), "p").tracks.find((t) => t.id === 9).was, was);
+  const pl = (x) => ({ title: "Warm up", url: PL, tracks: [{ id: 9, title: "T", user: "U", dur: 30, url: "", art: "", was: x }] });
+  for (const bad of ["2", [null], [{ id: "2", at: 1, names: [] }], [{ id: 2, at: 1, names: [3] }], [{ id: 2, at: 1, names: [], free: "yes" }]])
+    assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", JSON.stringify(bad));
+});
+
+gtest("U1: a configuration file carries the pin of a forgotten old track with the new upload's row", async () => {
+  await reupload("link-export", { file: "some other name.wav", before: byHand });
+  await core.goneForget({ id: 2 });
+  const out = config.buildExport({}).libraries[0];
+  assert.deepStrictEqual([out.playlist.tracks.map((t) => t.id), out.tracks["2"]], [[1, 9], { file: "@0/some other name.wav", by_hand: true }]);
+});
+
+gtest("U1: back to automatic on the re-upload clears the choice in one step, and Undo brings it back", async () => {
+  let other;
+  const { f } = await reupload("one-step", { file: "some other name.wav", before: async (file) => {
+    byHand(file);
+    other = { ...JSON.parse(JSON.stringify(lib())), id: "lib2", uid: newUid(), url: "https://soundcloud.com/velourstatic/sets/second" };
+    core.STATE.libraries.push(other);
+  } });
+  const second = wav(path.dirname(f), "picked later.wav");
+  const pick = await core.setAssign({ id: 9, file: second });
+  assert.strictEqual(rowOf(pick, 9).file, second);
+  const auto = await core.setAssign({ id: 9, file: null });
+  assert.deepStrictEqual([rowOf(auto, 9).file, rowOf(auto, 9).manual_match], [null, false], "not the old pin again");
+  assert.strictEqual(rowOf(await core.buildView(other), 2).file, f, "the other playlist keeps the old track's pin");
+  // a refresh does not bring the old pin back
+  assert.strictEqual(rowOf(await core.refresh(), 9).file, null);
+  const undone = await core.historyUndo({ refs: [auto.undo_ref] });
+  assert.deepStrictEqual([undone.undo_report.errors, rowOf(undone, 9).file, rowOf(undone, 9).manual_match], [[], second, true]);
+});
+
+gtest("U1: removing the new upload and its Undo bring back what it had taken over from a forgotten track", async () => {
+  const { f } = await reupload("removed-again", { file: "some other name.wav", before: byHand });
+  await core.goneForget({ id: 2 });
+  lib().url = "https://soundcloud.com/velourstatic/likes";
+  const url = "https://soundcloud.com/velourstatic/song-9";
+  const out = await core.scSetInPlaylist("made-up-token", url, false);
+  assert.deepStrictEqual([ids(), core.STATE.assigned], [[1], {}]);
+  const back = await core.scSetInPlaylist("made-up-token", url, true, false, { undo: out.sc_result.undo });
+  assert.deepStrictEqual([rowOf(back, 9).file, core.STATE.assigned, core.STATE.by_hand], [f, { 2: f }, { 2: true }]);
 });
 
 async function goneChecks() {

@@ -90,6 +90,8 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
     if (t.priv !== undefined && typeof t.priv !== "boolean") throw invalid(w + ".priv");
     if (t.desc_links !== undefined && !(Array.isArray(t.desc_links) && t.desc_links.length <= 1000
         && t.desc_links.every((x: any) => Array.isArray(x) && x.length === 3 && x.every(isStr)))) throw invalid(w + ".desc_links");
+    if (t.was !== undefined && !(Array.isArray(t.was) && t.was.length <= 100 && t.was.every((x: any) => isObj(x) && isNum(x.id) && isNum(x.at)
+        && Array.isArray(x.names) && x.names.length <= 10 && x.names.every(isStr) && (x.free === undefined || typeof x.free === "boolean")))) throw invalid(w + ".was");
     const r: PlTrack = { id: t.id, title: t.title, user: t.user, pub_artist: t.pub_artist ?? null, dur: t.dur, url: t.url, art: t.art || "" };
     if (t.buy_url !== undefined) { r.buy_url = t.buy_url; r.buy_title = t.buy_title ?? null; }
     if (t.sc_dl !== undefined) r.sc_dl = t.sc_dl;
@@ -97,6 +99,7 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
     if (t.added !== undefined) r.added = t.added;
     if (t.gone !== undefined) r.gone = t.gone;
     if (t.priv !== undefined) r.priv = t.priv;
+    if (t.was !== undefined) r.was = t.was.map((x: any) => ({ id: x.id, at: x.at, names: [...x.names], ...(x.free ? { free: true } : {}) }));
     return r;
   });
   return { title: v.title, url: v.url, tracks };

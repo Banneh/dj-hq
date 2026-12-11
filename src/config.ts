@@ -126,7 +126,10 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     return "@" + best + (rel ? "/" + rel : "");
   };
   const holders = new Map<string, Library[]>();
-  for (const lib of libs) for (const t of lib.playlist?.tracks || []) holders.set(String(t.id), [...(holders.get(String(t.id)) || []), lib]);
+  // (an old upload a row stands in for, PlTrack.was, counts as listed: its file choices are the new row's)
+  for (const lib of libs)
+    for (const id of new Set((lib.playlist?.tracks || []).flatMap((t) => [t.id, ...(t.was || []).map((w) => w.id)])))
+      holders.set(String(id), [...(holders.get(String(id)) || []), lib]);
   const recs = new Map<Library, LibRec>();
   for (const lib of libs) {
     const playlist: Playlist | null = lib.playlist ? JSON.parse(JSON.stringify(lib.playlist)) : null;
