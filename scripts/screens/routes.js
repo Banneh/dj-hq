@@ -82,6 +82,7 @@ const TABLE = {
   "POST /api/find-all": F(NET),
   "POST /api/found": P(SANDBOX),
   "POST /api/free-download/stop": P("stops downloads in memory"),
+  "POST /api/gone/forget": P(SANDBOX),
   "POST /api/history": P(SANDBOX),
   "POST /api/inbox": P(SANDBOX),
   "POST /api/inbox-find": F(NET),

@@ -33,7 +33,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (90)
+## POST (91)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -73,6 +73,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/find-all` | route | `core.findAll` |
 | `/api/found` | route | `core.setFound` |
 | `/api/free-download/stop` | inline | `dlstop.stopAll` |
+| `/api/gone/forget` | route | `core.goneForget` |
 | `/api/history` | route | `core.historyOf` |
 | `/api/inbox` | route | `core.inboxView` |
 | `/api/inbox-find` | route | `core.inboxFind` |

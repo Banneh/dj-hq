@@ -578,6 +578,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return v;
           });
           case "/api/seen":     return route(() => core.markSeen());
+          // "Forget this track" on a row of a track that vanished from SoundCloud: {id, lib?}
+          case "/api/gone/forget": return route(() => core.goneForget(data));
           case "/api/find":     return route(() => core.findTrack(data));
           case "/api/found":    return route(() => core.setFound(data));
           case "/api/find-all": return route(() => core.findAll());

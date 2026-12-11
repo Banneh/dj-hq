@@ -1,10 +1,12 @@
-/* Offline checks of the notification list (src/notices.ts, GET / POST /api/notices).
+/* Offline checks of the notification list (src/notices.ts, GET / POST /api/notices) and of the tracks that
+ * vanished from SoundCloud (core.fetchPlaylist, core.goneForget), the list's first source.
  *
  *   npm run test:notices
  *
  * Fresh states in temp folders; every https request is answered by a stand-in fetch, none leaves the
  * computer; audio is synthetic. */
 const assert = require("assert");
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -13,6 +15,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-notices-"));
 process.env.DJHQ_RB_DB = path.join(tmp, "no-rekordbox", "master.db");
 const core = require("../dist/core");
 const notices = require("../dist/notices");
+const { checkPlaylist } = require("../dist/doccheck");
+const { newUid } = require("../dist/uid");
 
 let failed = 0, passed = 0;
 const pending = [];
@@ -21,6 +25,12 @@ function test(name, fn) {
     try { await fn(); passed++; console.log("ok   " + name); }
     catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
   });
+}
+/** a check of the vanished tracks: they run together on one data folder (goneChecks) */
+const gonePending = [];
+function gtest(name, fn) {
+  test(name, fn);
+  gonePending.push(pending.pop());
 }
 const folder = (name) => { const d = path.join(tmp, name); fs.mkdirSync(d, { recursive: true }); return d; };
 const open = (dir) => notices.init(dir, core.writeFileAtomic);
@@ -107,6 +117,262 @@ test("op: read, drop and clear; one that changes nothing keeps rev; anything els
     assert.throws(() => notices.op(bad), (e) => e.code === "bad_request", JSON.stringify(bad));
 });
 
+// ---------------- tracks that vanished from SoundCloud ----------------
+
+const PL = "https://soundcloud.com/velourstatic/sets/warm-up";
+/** a made-up api-v2 track; `name` is its title's right side */
+const apiTrack = (id, extra = {}) => ({ id, title: `Velour Static - Song ${id}`, permalink_url: `https://soundcloud.com/velourstatic/song-${id}`,
+  duration: 30000, user: { username: "Velour Static", permalink: "velourstatic" }, ...extra });
+
+/** the stand-in SoundCloud: what the playlist lists, what the batch read hands out, what one track alone answers */
+const SC = { listed: [], handed: new Map(), one: new Map(), failBatch: null, calls: [] };
+const answer = (status, body) => ({ ok: status < 300, status, url: "", text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
+function standIn(realFetch) {
+  return async (u, init) => {
+    const url = new URL(String(u));
+    if (url.hostname === "127.0.0.1") return realFetch(u, init);
+    SC.calls.push(url.pathname + url.search);
+    if (url.hostname === "soundcloud.com") {
+      const hyd = [{ hydratable: "playlist", data: { id: 55, title: "Warm up", tracks: SC.listed.map((id) => ({ id })) } }];
+      return answer(200, `<script>window.__sc_hydration = ${JSON.stringify(hyd)};</script>`);
+    }
+    if (url.pathname === "/tracks") {
+      const ids = url.searchParams.get("ids").split(",").map(Number);
+      if (SC.failBatch !== null && ids.includes(SC.failBatch)) return answer(503, "");
+      return answer(200, ids.filter((id) => SC.handed.has(id)).map((id) => SC.handed.get(id)));
+    }
+    const m = /^\/tracks\/(\d+)$/.exec(url.pathname);
+    if (m) {
+      const a = SC.one.get(Number(m[1])) ?? 404;
+      return typeof a === "number" ? answer(a, "") : answer(200, a);
+    }
+    throw new Error("unexpected request in a test: " + url.href);
+  };
+}
+/** SoundCloud as it is now: these ids listed and handed out */
+function soundcloud(ids, extra = {}) {
+  SC.listed = [...ids];
+  SC.handed = new Map(ids.map((id) => [id, apiTrack(id, extra[id])]));
+  SC.one = new Map();
+  SC.failBatch = null;
+}
+/** `id` is deleted on SoundCloud; `listed`: the playlist still names it */
+function vanish(id, listed = false) {
+  SC.handed.delete(id);
+  SC.one.set(id, 404);
+  if (!listed) SC.listed = SC.listed.filter((x) => x !== id);
+}
+
+const lib = () => core.STATE.libraries[0];
+const ids = () => lib().playlist.tracks.map((t) => t.id);
+const row = (id) => lib().playlist.tracks.find((t) => t.id === id);
+const ofKind = (kind) => notices.list().items.filter((n) => n.kind === kind);
+
+/** one library, read once from the stand-in, with nothing noted yet */
+async function fresh(list, extra = {}) {
+  const S = core.STATE;
+  soundcloud(list, extra);
+  S.libraries = [{ id: "lib1", uid: newUid(), dir: "", url: PL, playlist: null }];
+  S.active = "lib1";
+  S.client_id = "made-up-client";
+  for (const map of ["assigned", "by_hand", "rejected", "match_ok", "edits", "history"]) S[map] = {};
+  await core.refresh();
+  notices.op({ op: "clear" });
+  SC.calls = [];
+}
+/** a synthetic WAV in the collection's folder */
+function wav(dir, name) {
+  const file = path.join(dir, name);
+  execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=30", file]);
+  return file;
+}
+const tagsOf = (file) => JSON.parse(execFileSync(core.FFPROBE, ["-v", "error", "-show_entries", "format_tags", "-of", "json", file], { encoding: "utf8" })).format.tags || {};
+
+for (const listed of [true, false]) {
+  gtest(`a 404 track the playlist ${listed ? "still lists" : "no longer lists"} keeps its row, marked gone, with one notice`, async () => {
+    await fresh([1, 2, 3]);
+    const was = { ...row(2) };
+    vanish(2, listed);
+    const view = await core.refresh();
+    assert.deepStrictEqual(view.fetch_report, { unreadable: 0, gone: 1 });
+    assert.deepStrictEqual(ids(), [1, 2, 3]);
+    const { gone, ...rest } = row(2);
+    assert.ok(gone > 0);
+    assert.deepStrictEqual(rest, was);
+    assert.strictEqual(view.tracks[1].gone, gone);
+    assert.ok(!("gone" in view.tracks[0]));
+    assert.deepStrictEqual([notices.list().items.length, notices.summary().unread], [1, 1]);
+    const n = ofKind("sc_gone")[0];
+    assert.deepStrictEqual([n.tone, n.vars, n.items], ["warn", { n: 1, playlist: "Warm up" }, [{ text: "Velour Static - Song 2", find: "Song 2", lib: "lib1" }]]);
+    // the next refresh: nothing asked about it, nothing new noted, the snapshot's time kept
+    const at = lib().snap_at = 1234;
+    SC.calls = [];
+    const again = await core.refresh();
+    assert.deepStrictEqual(again.fetch_report, { unreadable: 0, gone: 0 });
+    assert.deepStrictEqual([ids(), row(2).gone, lib().snap_at, notices.list().items.length], [[1, 2, 3], gone, at, 1]);
+    assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
+    assert.strictEqual(SC.calls.filter((c) => c.startsWith("/tracks?")).length, 1, SC.calls.join("\n"));
+  });
+}
+
+gtest("a track pinned to a file keeps the pin when it vanishes, and its tags can still be written", async () => {
+  await fresh([1, 2]);
+  const music = folder("gone-music");
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  const file = wav(music, "some other name.wav");
+  core.STATE.assigned = { 2: file };
+  core.STATE.by_hand = { 2: true };
+  vanish(2);
+  const view = await core.refresh();
+  assert.strictEqual(core.STATE.assigned["2"], file);
+  assert.strictEqual(view.tracks.find((r) => r.id === 2).file, file);
+  const v = await core.tagAll();
+  assert.deepStrictEqual(v.tag_report.errors, []);
+  const tags = tagsOf(file);
+  assert.deepStrictEqual([tags.artist, tags.title], ["Velour Static", "Song 2"], JSON.stringify(tags));
+});
+
+gtest("alive but no longer listed: the row goes as before, one pl_changed already read, no sc_gone", async () => {
+  await fresh([1, 2, 3]);
+  SC.listed = [1, 3, 4];
+  SC.handed.set(4, apiTrack(4));
+  const view = await core.refresh();
+  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 3, 4], 0]);
+  assert.deepStrictEqual([ofKind("sc_gone").length, notices.list().items.length, notices.summary().unread], [0, 1, 0]);
+  const n = ofKind("pl_changed")[0];
+  assert.deepStrictEqual([n.read, n.vars], [true, { playlist: "Warm up", added: 1, removed: 1 }]);
+  assert.deepStrictEqual(n.items, [{ text: "Velour Static - Song 4", find: "Song 4", lib: "lib1", mark: "add" },
+    { text: "Velour Static - Song 2", find: "Song 2", mark: "remove" }]);
+});
+
+gtest("asked and still alive while the playlist lists it: the row stays unmarked", async () => {
+  await fresh([1, 2, 3]);
+  SC.handed.delete(2);
+  SC.one.set(2, apiTrack(2));
+  const view = await core.refresh();
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report], [[1, 2, 3], undefined, { unreadable: 1, gone: 0 }]);
+  assert.strictEqual(notices.list().items.length, 0);
+});
+
+gtest("a 503 for the track, or a failed batch: the row stays unmarked and the next refresh asks again", async () => {
+  await fresh([1, 2, 3]);
+  vanish(2);
+  SC.one.set(2, 503);
+  let view = await core.refresh();
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone, notices.list().items.length], [[1, 2, 3], undefined, 0, 0]);
+  SC.failBatch = 2;
+  SC.calls = [];
+  view = await core.refresh();
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone], [[1, 2, 3], undefined, 0]);
+  assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
+  SC.failBatch = null;
+  SC.one.set(2, 410);
+  view = await core.refresh();
+  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2, 3], true, 1]);
+});
+
+gtest("a private-link track that is no longer listed is removed without asking; a listed one is asked with its secret", async () => {
+  const secret = { permalink_url: "https://soundcloud.com/velourstatic/song-2/s-AbC123" };
+  await fresh([1, 2], { 2: secret });
+  vanish(2);
+  let view = await core.refresh();
+  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1], 0]);
+  assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
+  await fresh([1, 2], { 2: secret });
+  vanish(2, true);
+  view = await core.refresh();
+  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 2], 1]);
+  assert.ok(SC.calls.some((c) => /^\/tracks\/2\?client_id=made-up-client&secret_token=s-AbC123$/.test(c)), SC.calls.join("\n"));
+});
+
+gtest("a track that comes back gets a fresh row without the mark", async () => {
+  await fresh([1, 2, 3]);
+  const added = row(2).added;
+  vanish(2);
+  await core.refresh();
+  assert.ok(row(2).gone);
+  soundcloud([1, 2, 3], { 2: { title: "Velour Static - Song 2 (back)" } });
+  await core.refresh();
+  assert.deepStrictEqual([ids(), "gone" in row(2), row(2).title, row(2).added], [[1, 2, 3], false, "Velour Static - Song 2 (back)", added]);
+});
+
+gtest("21 lost tracks: 20 are asked about, the 21st is kept unmarked", async () => {
+  const all = Array.from({ length: 22 }, (_, i) => i + 1);
+  await fresh(all);
+  for (const id of all.slice(1)) vanish(id);
+  const view = await core.refresh();
+  assert.strictEqual(SC.calls.filter((c) => /^\/tracks\/\d+\?/.test(c)).length, 20);
+  assert.deepStrictEqual([ids(), view.fetch_report.gone, row(21).gone > 0, row(22).gone], [all, 20, true, undefined]);
+  assert.strictEqual(ofKind("sc_gone")[0].items.length, 20);
+});
+
+gtest("Forget then Undo: the row back at its place with its pin; Forget twice is unchanged; a live row is refused", async () => {
+  await fresh([1, 2, 3]);
+  const music = folder("forget-music");
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  const file = wav(music, "pinned by hand.wav");
+  core.STATE.assigned = { 2: file };
+  core.STATE.by_hand = { 2: true };
+  vanish(2);
+  await core.refresh();
+  const kept = { ...row(2) };
+  await assert.rejects(core.goneForget({ id: 1 }), (e) => e.code === "bad_request");
+  const view = await core.goneForget({ id: 2, lib: "lib1" });
+  assert.deepStrictEqual([ids(), core.STATE.assigned["2"], !!view.undo_ref, view.unchanged], [[1, 3], undefined, true, undefined]);
+  assert.ok(fs.existsSync(file), "the file stays");
+  const lines = core.STATE.history["t:2"].length;
+  const again = await core.goneForget({ id: 2 });
+  assert.deepStrictEqual([again.unchanged, again.undo_ref, core.STATE.history["t:2"].length], [true, undefined, lines]);
+  const undone = await core.historyUndo({ refs: [view.undo_ref] });
+  assert.deepStrictEqual(undone.undo_report.errors, []);
+  assert.deepStrictEqual([ids(), row(2), core.STATE.assigned["2"], core.STATE.by_hand["2"]], [[1, 2, 3], kept, file, true]);
+});
+
+gtest("a new link of the same playlist keeps the gone rows and counts without them; another playlist drops them", async () => {
+  await fresh([1, 2, 3]);
+  vanish(2);
+  await core.refresh();
+  let view = await core.libraryOp({ op: "set_url", url: PL });
+  assert.deepStrictEqual(view.fetch_report, { unreadable: 0, same: 2, of: 2, had: 2 });
+  assert.deepStrictEqual([ids(), row(2).gone > 0], [[1, 2, 3], true]);
+  soundcloud([7, 8]);
+  view = await core.libraryOp({ op: "set_url", url: PL, confirm: true });
+  assert.deepStrictEqual([ids(), view.fetch_report.had], [[7, 8], 2]);
+});
+
+gtest("a download moved in on its own is noted", async () => {
+  await fresh([1]);
+  const music = folder("auto-music"), inbox = folder("auto-downloads");
+  core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
+  const was = core.STATE.inbox_dir;
+  core.STATE.inbox_dir = inbox;
+  core.STATE.settings = { auto_move: true };
+  try {
+    wav(inbox, "Velour Static - Song 1.wav");
+    const r = await core.inboxView();
+    assert.deepStrictEqual(r.moved, ["Velour Static - Song 1.wav"], JSON.stringify(r));
+    const n = ofKind("moved_in")[0];
+    assert.deepStrictEqual([n.tone, n.vars, n.items, n.read], ["ok", { n: 1 }, [{ text: "Velour Static - Song 1.wav" }], undefined]);
+  } finally { core.STATE.inbox_dir = was; core.STATE.settings = {}; }
+});
+
+gtest("a configuration document keeps a gone mark and refuses one that is no time", async () => {
+  const pl = (gone) => ({ title: "Warm up", url: PL, tracks: [{ id: 1, title: "T", user: "U", dur: 30, url: "", art: "", gone }] });
+  assert.strictEqual(checkPlaylist(pl(1700000000000), "p").tracks[0].gone, 1700000000000);
+  assert.ok(!("gone" in checkPlaylist(pl(undefined), "p").tracks[0]));
+  for (const bad of ["x", null, true]) assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", String(bad));
+});
+
+async function goneChecks() {
+  const realFetch = global.fetch;
+  global.fetch = standIn(realFetch);
+  core.init(folder("gone-data"), false);
+  /** every view lists the downloads folder: an empty one of the test's own, never this computer's */
+  core.STATE.inbox_dir = folder("gone-downloads");
+  try { for (const run of gonePending) await run(); }
+  finally { core.shutdown(); global.fetch = realFetch; }
+}
+
 // ---------------- the server ----------------
 
 async function serverChecks() {
@@ -149,6 +415,7 @@ async function serverChecks() {
 
 (async () => {
   for (const run of pending) await run();
+  await goneChecks();
   await serverChecks();
   try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
   catch { console.log("(temp folder left: " + tmp + ")"); }

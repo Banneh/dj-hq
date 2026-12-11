@@ -156,6 +156,8 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `STATE_GEN` change.
 - **Playlist refresh:** `refreshPlaylist` (`web/app.js`, every `refresh_min`) → `POST /api/refresh` →
   `core.refresh` → `core.fetchPlaylist` (api-v2 with a scraped `client_id`) → snapshot → `buildView`.
+  A row the read no longer returns goes, unless SoundCloud answers 404 for its track: then it stays, marked `gone`,
+  so matching and tags go on working on it; the refresh notes that and the playlist's changes (`src/notices.ts`).
   The page keeps each library's freshness apart (`FRESH`, `freshOf`, `freshDone`): one request per library,
   an answer after a switch to another playlist is dropped, and `plStatus` → `paintStatus` draws the status
   line, the rail's button and the narrow window's strip from it.
@@ -238,6 +240,7 @@ The app can load one signed extension module; the app's side names nothing about
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
 | Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; `scripts/test-notices.js` |
+| A track gone from SoundCloud | `src/core.ts` `lostRows`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `scripts/test-notices.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |

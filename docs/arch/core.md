@@ -43,7 +43,10 @@ rescan), `addRoot`, `moveTargets`, `moveDest`.
 **soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
 `fetchPlaylist`, `readPlaylist`, `trackFromApi`, `scrapeClientId`,
-`withClientId`; Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
+`withClientId`; tracks that vanished (`PlTrack.gone`: `lostRows` sorts the rows a read did not return, 404 / 410
+for the track alone = gone and kept, alive and not listed = removed, anything else kept unmarked, at most 20 asked
+one by one; `keepRows` puts kept rows back in place; `noteRead` writes the `sc_gone` and `pl_changed`
+notifications; `goneForget` takes a gone row off, with Undo); Discover (`scMe`, `scSession` (from the token provider's answer, `src/sctoken.ts`: signed in, out
 only for no session at all or a 401, or `unavailable` when the session or its user could not be read: no sign-out
 is read into that), `scTokenUse` (the token for a signed-in call, or the error that says why there is none), `scNow`, `scRepairBarUrl` (the player bar's link with
 "undefined" for the artist: repaired only from exactly one matching page, a cached repair only for the same badge,
@@ -147,7 +150,8 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
 `snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
-(`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
+(`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `gone` (`undoForget`: the forgotten row back, with the
+records pruned since), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 

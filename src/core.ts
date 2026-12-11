@@ -96,6 +96,9 @@ export interface PlTrack {
   desc_links?: [string, string, string][];
   /** ms when this app first saw the track in the playlist; 0 = predates tracking */
   added?: number;
+  /** ms when DJ HQ noticed the track is gone from SoundCloud (it answers 404 for it): the row stays, with
+   *  everything SoundCloud said about it, until SoundCloud hands it out again or the user forgets it */
+  gone?: number;
 }
 export interface Playlist { title: string; url: string; tracks: PlTrack[]; }
 
@@ -1037,18 +1040,100 @@ async function fetchLikeIds(userId: number): Promise<{ ids: number[]; complete: 
   return { ids: ids.slice(0, 1000), complete: !next && ids.length > 0 && ids.length <= 1000 };
 }
 
-/** Fetch the library's playlist (or likes) into its snapshot. Returns how many of its tracks
- *  SoundCloud would not hand out (deleted, blocked, or private and not shared with the link). */
-export async function fetchPlaylist(lib: Library): Promise<number> {
+/** Fetch the library's playlist (or likes) into its snapshot. A track that vanished from SoundCloud keeps
+ *  its row, marked `gone` (lostRows). `unreadable`: how many other tracks SoundCloud would not hand out
+ *  (blocked, or private and not shared with the link); `gone`: how many vanished since the last read. */
+export async function fetchPlaylist(lib: Library): Promise<{ unreadable: number; gone: number }> {
   if (!lib.url) throw linkMissing();
   await healLibUrl(lib).catch(() => {});   // the read below follows a short link on its own
   const r = await readPlaylist(lib.url, lib.playlist);
+  const prev = lib.playlist;
+  const { keep, vanished } = prev ? await lostRows(prev.tracks, r) : { keep: [], vanished: [] };
+  if (prev) keepRows(r.playlist.tracks, keep, prev.tracks);
   // the time of the read that changed something: an unchanged snapshot keeps its time, so two
   // computers reading the same playlist don't keep replacing each other's copy (sync)
   if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
   lib.playlist = r.playlist;
   saveState();
-  return r.unreadable;
+  if (prev) noteRead(lib, prev.tracks, vanished);
+  return { unreadable: r.unreadable - listedGone(r.ids, keep), gone: vanished.length };
+}
+
+/** how many tracks one refresh asks SoundCloud about one by one */
+const GONE_ASKS = 20;
+/** The rows of the last snapshot that a read did not return. `keep`: they stay in the list (gone already,
+ *  newly found gone, or nothing certain is known and the next read asks again); the others were taken out
+ *  of the playlist. `vanished`: the newly gone ones, marked: SoundCloud answers 404 or 410 for the track. */
+async function lostRows(prev: PlTrack[], read: PlaylistRead): Promise<{ keep: PlTrack[]; vanished: PlTrack[] }> {
+  const got = new Set(read.playlist.tracks.map((t) => t.id)), listed = new Set(read.ids);
+  const keep: PlTrack[] = [], vanished: PlTrack[] = [], ask: PlTrack[] = [];
+  for (const row of prev) {
+    if (got.has(row.id)) continue;
+    if (row.gone !== undefined) keep.push(row);
+    // a private track taken out of the playlist can't be told from a deleted one: it was removed
+    else if (listed.has(row.id) || !scSecret(row.url)) ask.push(row);
+  }
+  const alive = (row: PlTrack) => { if (listed.has(row.id)) keep.push(row); };
+  let asked = 0;
+  for (let i = 0; i < ask.length; i += 40) {
+    const batch = ask.slice(i, i + 40);
+    let back: Set<number>;
+    try {
+      back = await withClientId(() => httpGet(SC_DISCOVER), async () => new Set<number>(JSON.parse(await httpGet(
+        `https://api-v2.soundcloud.com/tracks?ids=${batch.map((t) => t.id).join(",")}&client_id=${STATE.client_id}${read.via}`)).map((t: any) => Number(t.id))));
+    } catch { keep.push(...batch); continue; }
+    for (const row of batch) {
+      if (back.has(row.id)) { alive(row); continue; }
+      if (asked >= GONE_ASKS) { keep.push(row); continue; }
+      asked++;
+      const secret = scSecret(row.url);
+      try {
+        await httpGet(`https://api-v2.soundcloud.com/tracks/${row.id}?client_id=${STATE.client_id}${secret ? "&secret_token=" + secret : ""}`);
+        alive(row);
+      } catch (e: any) {
+        if (e.status !== 404 && e.status !== 410) { keep.push(row); continue; }
+        const marked = { ...row, gone: Date.now() };
+        keep.push(marked); vanished.push(marked);
+      }
+    }
+  }
+  return { keep, vanished };
+}
+/** `rows` (of the earlier snapshot `prev`) back among the read ones, where the earlier order puts them */
+function keepRows(tracks: PlTrack[], rows: PlTrack[], prev: PlTrack[]): void {
+  const order = prev.map((t) => t.id), back = new Map(rows.map((t) => [t.id, t]));
+  for (const id of order) {
+    const row = back.get(id);
+    if (!row) continue;
+    back.delete(id);
+    tracks.splice(placeIn(tracks.map((t) => t.id), order, id), 0, row);
+  }
+}
+/** how many of the listed ids have a kept row that is gone: those are not "could not be read" */
+function listedGone(ids: number[], kept: PlTrack[]): number {
+  const gone = new Set(kept.filter((t) => t.gone !== undefined).map((t) => t.id));
+  return ids.filter((id) => gone.has(id)).length;
+}
+/** what a read of the playlist is worth telling (notices.ts), against the snapshot it replaced: tracks
+ *  that vanished from SoundCloud, and (already read: the New page counts them) rows added and removed */
+function noteRead(lib: Library, prev: PlTrack[], vanished: PlTrack[]): void {
+  try {
+    const rows = lib.playlist!.tracks, had = new Set(prev.map((t) => t.id)), has = new Set(rows.map((t) => t.id));
+    const added = rows.filter((t) => !had.has(t.id)), removed = prev.filter((t) => !has.has(t.id));
+    if (!vanished.length && !added.length && !removed.length) return;
+    const nowNames = libraryNames(rows), wasNames = libraryNames(prev), playlist = libName(lib);
+    // "Artist - Title" as the row shows it; `find`: what the click searches the playlist for
+    const item = (names: Map<number, Named>, t: PlTrack) => {
+      const { artist, title } = shownName(names.get(t.id)!, STATE.edits[String(t.id)]);
+      return { text: `${artist} - ${title}`, find: title };
+    };
+    if (vanished.length)
+      notices.add({ kind: "sc_gone", tone: "warn", vars: { n: vanished.length, playlist }, items: vanished.map((t) => ({ ...item(nowNames, t), lib: lib.id })) });
+    if (added.length || removed.length)
+      notices.add({ kind: "pl_changed", tone: "info", read: true, vars: { playlist, added: added.length, removed: removed.length },
+        items: [...added.map((t) => ({ ...item(nowNames, t), lib: lib.id, mark: "add" as const })),
+                ...removed.map((t) => ({ ...item(wasNames, t), mark: "remove" as const }))] });
+  } catch (e: any) { console.error("DJ HQ could not note the playlist's changes: " + String(e?.message || e)); }
 }
 
 /** A library may still carry the phone app's short link (on.soundcloud.com/…) from an older
@@ -1069,7 +1154,14 @@ const linkMissing = () => appError("link_missing", "this playlist has no SoundCl
 
 /** Read a playlist or likes link from SoundCloud without touching the state. `prev` is the
  *  snapshot it replaces: its first-seen times are kept (none at all = a first fetch). */
-async function readPlaylist(rawUrl: string, prev: Playlist | null): Promise<{ playlist: Playlist; unreadable: number }> {
+interface PlaylistRead {
+  playlist: Playlist; unreadable: number;
+  /** the track ids the link lists, handed out or not */
+  ids: number[];
+  /** the query that makes a private playlist's tracks come with a batch ("" for any other) */
+  via: string;
+}
+async function readPlaylist(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead> {
   const url = normScUrl(rawUrl);
   const likes = likesUser(url);
   let html = "", pageErr: any = null;
@@ -1129,7 +1221,7 @@ async function readPlaylist(rawUrl: string, prev: Playlist | null): Promise<{ pl
     if (!t) continue;   // counted below: the UI says how many could not be read
     out.push(trackFromApi(t, !prev ? 0 : prevAdded.has(tid) ? prevAdded.get(tid)! : now));
   }
-  return { playlist: { title, url, tracks: out }, unreadable: ids.length - out.length };
+  return { playlist: { title, url, tracks: out }, unreadable: ids.length - out.length, ids, via };
 }
 
 /** One snapshot row from an api-v2 track object. */
@@ -2681,7 +2773,7 @@ export async function scBuyLookup(data: any): Promise<{ looked: number; changed:
   const cache = buyCache(), now = Date.now();
   const sig = (id: number) => deadOf(id).join("\n");
   const todo = lib.playlist.tracks.filter((t) => {
-    if (!want.has(String(t.id)) || !scPermalink(t.url)) return false;
+    if (t.gone !== undefined || !want.has(String(t.id)) || !scPermalink(t.url)) return false;
     if (!buyLookupWanted(t)) return false;
     const c = cache[String(t.id)];
     return !c || now - c.at > BUY_TTL || c.sig !== sig(t.id);
@@ -3878,7 +3970,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     const look = nameLook(nm, ed, hand, confirmed, differs);
     return { n: i + 1, id: t.id, artist: a, title: ti, user: t.user, sc_title: t.title,
              name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: look.check, ...differs,
-             dur: fmtDur(t.dur), url: t.url, art: t.art,
+             dur: fmtDur(t.dur), url: t.url, art: t.art, ...(t.gone !== undefined ? { gone: t.gone } : {}),
              have, na, in_inbox: !have && !na ? inboxMatch.get(t.id) || null : null,
              auto: !!m, file: m ? m[0] : null, file_disp: m ? collDisplay(m[0]) : null, path: m ? fmap.get(m[0])!.path : null,
              score: m && m[1] >= 0 ? Math.min(1, m[1]) : null,
@@ -4978,7 +5070,8 @@ function userDir(raw: any): string {
  *  answers view.library_known = true (one whose first read failed is read again instead), and
  *  set_url refuses another library's playlist (playlist_known).
  *  add and set_url answer with view.fetch_report = {unreadable}, set_url also with {same,
- *  of, had}: how many of the tracks were already in the old playlist. When the new link
+ *  of, had}: how many of the tracks were already in the old playlist (rows of tracks gone from
+ *  SoundCloud are left out of that; they stay when the new link shows any of the other ones). When the new link
  *  misses tracks the library had, set_url changes nothing and answers {confirm: report}
  *  (not a view) unless `confirm: true` was sent. */
 export async function libraryOp(data: any): Promise<any> {
@@ -5009,7 +5102,7 @@ export async function libraryOp(data: any): Promise<any> {
     } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
     STATE.active = lib.id;
     // throws on a bad URL / no internet; the library stays for a retry and the answer names it
-    const unreadable = await fetchPlaylist(lib).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
+    const { unreadable } = await fetchPlaylist(lib).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;
@@ -5038,13 +5131,18 @@ export async function libraryOp(data: any): Promise<any> {
     if (key && key !== libraryKey(lib) && libs.some((l) => l !== lib && libraryKey(l) === key))
       throw appError("playlist_known", "this playlist is already in DJ HQ");
     const r = await readPlaylist(url, lib.playlist);
-    const before = new Set((lib.playlist?.tracks || []).map((t) => t.id));
+    const was = lib.playlist?.tracks || [];
+    const before = new Set(was.filter((t) => t.gone === undefined).map((t) => t.id));
     const same = r.playlist.tracks.filter((t) => before.has(t.id)).length;
-    const report = { unreadable: r.unreadable, same, of: r.playlist.tracks.length, had: before.size };
+    // the rows of tracks gone from SoundCloud stay when this is still the same playlist
+    const read = new Set(r.playlist.tracks.map((t) => t.id));
+    const kept = same > 0 ? was.filter((t) => t.gone !== undefined && !read.has(t.id)) : [];
+    const report = { unreadable: r.unreadable - listedGone(r.ids, kept), same, of: r.playlist.tracks.length, had: before.size };
     // tracks the library had that the new link doesn't show lose their matches with the next view:
     // nothing is changed until the user has seen how many (a wrong playlist, tracks it can't read)
     if (same < before.size && !data.confirm) return { confirm: report };
     lib.url = url;
+    keepRows(r.playlist.tracks, kept, was);
     if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
     lib.playlist = r.playlist;
     saveState();
@@ -5179,10 +5277,28 @@ export function moveTargets(under?: string): { path: string; name: string; dirs:
 }
 
 export async function refresh(): Promise<any> {
-  const unreadable = await fetchPlaylist(requireLib());
+  const report = await fetchPlaylist(requireLib());
   const view = await buildView();
-  view.fetch_report = { unreadable };
+  view.fetch_report = report;
   return view;
+}
+
+/** POST /api/gone/forget {id, lib?}: take the row of a track that vanished from SoundCloud off a playlist,
+ *  with Undo. Only the row goes (and, with the next view, the file choices of a track in no playlist);
+ *  files are never touched. */
+export async function goneForget(data: any): Promise<any> {
+  const lib = data?.lib ? STATE.libraries.find((l) => l.id === data.lib) : requireLib();
+  if (!lib) throw appError("library_not_found", "this playlist is no longer in DJ HQ");
+  const at = lib.playlist ? lib.playlist.tracks.findIndex((t) => String(t.id) === String(data?.id)) : -1;
+  if (at < 0) return answerWith(null);   // not there: nothing changes, no history line
+  const track = lib.playlist!.tracks[at];
+  if (track.gone === undefined) throw appError("bad_request", "only a track that is gone from SoundCloud can be forgotten");
+  const ref = logAction("t:" + track.id, "sc_forget", {},
+    { type: "gone", lib: lib.uid, at, track, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(track.id)])) });
+  lib.playlist!.tracks.splice(at, 1);
+  lib.snap_at = Date.now();
+  saveState();
+  return answerWith(ref);
 }
 
 export async function setDevice(device: string): Promise<any> {
@@ -5389,9 +5505,20 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
+  else if (u.type === "gone") undoForget(u);
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
+}
+
+/** Undo of Forget this track (goneForget): the row back at its place, with the records pruned since */
+function undoForget(u: any): void {
+  const lib = STATE.libraries.find((l) => l.uid === u.lib);
+  if (!lib?.playlist) throw appError("undo_gone", "this change can no longer be undone");
+  if (lib.playlist.tracks.some((t) => t.id === u.track.id)) return;   // listed again: nothing to put back
+  lib.playlist.tracks.splice(Math.min(u.at, lib.playlist.tracks.length), 0, { ...u.track });
+  lib.snap_at = Date.now();
+  putRemoved({ tid: u.track.id, snap: u.snap });
 }
 
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
@@ -6706,6 +6833,8 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
       catch (e: any) { base.move_errors.push(withName(it.name, e.message)); base.move_error_items.push(errItem(it.name, e)); keep.push(it); }
     }
     base.items = keep;
+    if (base.moved.length)
+      notices.add({ kind: "moved_in", tone: "ok", vars: { n: base.moved.length }, items: base.moved.map((text) => ({ text })) });
   }
   return base;
 }
