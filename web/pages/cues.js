@@ -981,7 +981,6 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     else { const t = (size < 14 ? 4 : 6) * dpr; ctx.beginPath(); ctx.moveTo(px - t, 0); ctx.lineTo(px + t + lw, 0); ctx.lineTo(px + lw / 2, t * 1.3); ctx.fill(); }
   };
   if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue' && !kpKeyCues()) return;
-  if (typeof ksugDraw === 'function') ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
   for (const c of KC.cues) {
     const col = kcColor(c), lab = c.kind === 'hot' ? KC_HOT[c.slot] : '';
     if (c.out) {
@@ -999,6 +998,8 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     mark(oc, px, H, col, lab, 11, lx);
     if (lab) end = lx + Math.round(11 * dpr);
   }
+  // suggested cues lie on top of the set ones
+  if (typeof ksugDraw === 'function') ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
   if (typeof kphFixDraw === 'function' && (typeof kpTabNow !== 'function' || kpTabNow() === 'cue')) kphFixDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
 }
 

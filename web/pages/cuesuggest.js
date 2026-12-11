@@ -3,7 +3,8 @@
    to, moved by the beat jump's length, added or skipped. Nothing is set until it is added, and an added one is an
    ordinary cue of the draft; the cues the file has are never changed. */
 
-/** cur: the last search, { path, busy, err, list: the suggestions not skipped }; null while the card is closed */
+/** cur: the last search, { path, busy, err, list: the suggestions not skipped, sel: the id last moved or listened to };
+ *  null while the card is closed */
 const SUG = { cur: null };
 /** the beats of each suggested loop */
 const KSUG_BEATS = { intro: 16, out: 128 };
@@ -86,7 +87,7 @@ function ksugMove(id, beats) {
   const cur = ksugShown(), s = cur && cur.list.find(x => x.id === id);
   const to = s && ksugMoved(s, beats);
   if (!to) return;
-  Object.assign(s, to);
+  Object.assign(s, to); cur.sel = id;
   kcRender(); kpDraw();
 }
 /** the suggestions of `ids` become cues of the draft, on the pads their rows name; one edit for all of them */
@@ -109,6 +110,7 @@ function ksugAdd(ids) {
 function ksugListen(id) {
   const cur = ksugShown(), find = () => cur && cur.list.find(x => x.id === id);
   if (!find()) return;
+  cur.sel = id; kpDraw();
   const go = a => { const s = find(); kcGo({ ms: s.ms, out: s.out }); if (a.paused) togglePlay(); };
   if (!kpAudio()) kpToggle();
   const a = kpAudio(); if (!a) return;
@@ -182,23 +184,70 @@ function ksugBind(box) {
     else ksugMove(id, act === 'earlier' ? -KC.jump : KC.jump);
   }; });
 }
-/** the suggestions on both waveforms, half as strong as the cues: loops as loops, a point as a dashed line */
+/** the suggestions on both waveforms, over the cues (the end of kcDraw): white with dark edges, which no cue has. A
+ *  point is a line, a loop two lines and hatching; each has a named strip on the close-up and a bar or a flag above the
+ *  track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker lines, a light fill and a white
+ *  strip */
 function ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
-  if (!ksugShown() || (typeof kpTabNow === 'function' && kpTabNow() !== 'cue') || kcPart() !== 'cue') return;
-  const dpr = window.devicePixelRatio || 1, x = ms => DW / 2 + (ms - atMs) / span * DW;
-  oc.save(); dc.save();
-  oc.globalAlpha = dc.globalAlpha = .5;
-  for (const r of ksugPlan()) {
-    const s = r.s, col = ksugColor(r);
-    if (s.out != null) {
-      kpLoopBox(dc, x(s.ms), (s.out - s.ms) / span * DW, DH, col, dpr);
-      kpLoopBox(oc, W * s.ms / durMs, Math.max(2, W * (s.out - s.ms) / durMs), H, col, dpr, true);
-      continue;
-    }
-    for (const [ctx, px, h, lw] of [[dc, x(s.ms), DH, 2], [oc, W * s.ms / durMs, H, 1]]) {
-      ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, Math.round(lw * dpr)); ctx.setLineDash([4 * dpr, 3 * dpr]);
-      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+  const cur = ksugShown();
+  if (!cur || (typeof kpTabNow === 'function' && kpTabNow() !== 'cue') || kcPart() !== 'cue') return;
+  const dpr = window.devicePixelRatio || 1, px = n => Math.round(n * dpr), DARK = 'rgba(0,0,0,.85)';
+  const x = ms => DW / 2 + (ms - atMs) / span * DW;
+  // the selected one last, so it lies on top
+  const list = ksugPlan().map(r => ({ s: r.s, sel: r.s.id === cur.sel })).sort((a, b) => a.sel - b.sel);
+  const views = [[dc, x, DW, DH], [oc, ms => W * ms / durMs, W, H]];
+  const hatch = (ctx, x0, x1, w, h, sel) => {
+    const a = Math.max(0, x0), b = Math.min(w, x1), step = px(6);
+    if (b <= a) return;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(a, 0, b - a, h); ctx.clip();
+    if (sel) { ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(a, 0, b - a, h); }
+    ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = px(1);
+    ctx.beginPath();
+    // counted from the loop's start, so the lines move with the waveform
+    for (let d = x0 + Math.floor((a - h - x0) / step) * step; d < b; d += step) { ctx.moveTo(d, h); ctx.lineTo(d + h, 0); }
+    ctx.stroke();
+    ctx.restore();
+  };
+  const line = (ctx, at, h, wide) => {
+    const w = px(wide), a = Math.round(at - w / 2);
+    ctx.fillStyle = DARK; ctx.fillRect(a - px(1), 0, w + 2 * px(1), h);
+    ctx.fillStyle = '#fff'; ctx.fillRect(a, 0, w, h);
+  };
+  for (const { s, sel } of list) {
+    for (const [ctx, at, w, h] of views) {
+      if (s.out != null) hatch(ctx, at(s.ms), at(s.out), w, h, sel);
+      for (const ms of s.out != null ? [s.ms, s.out] : [s.ms]) line(ctx, at(ms), h, sel ? 3 : 2);
     }
   }
-  oc.restore(); dc.restore();
+  // the close-up's strip, just above the beat tags (their height as kpDraw leaves room for them)
+  const tagH = Math.max(11, Math.min(15, DH * .1)) * 1.35 + 2, sh = px(16), sy = Math.round(DH - tagH - sh);
+  dc.save();
+  dc.font = `700 ${px(11)}px system-ui, sans-serif`; dc.textBaseline = 'middle';
+  for (const { s, sel } of list) {
+    const text = t('keys.sug.note.' + s.id), x0 = Math.round(x(s.ms));
+    // a loop: a bar from its start to its end; a point: a flag right of its line
+    const w = s.out != null ? Math.round(x(s.out)) - x0 : Math.ceil(dc.measureText(text).width) + 2 * px(5);
+    if (x0 + w < 0 || x0 > DW) continue;
+    dc.fillStyle = DARK; dc.fillRect(x0 - px(1), sy - px(1), w + 2 * px(1), sh + 2 * px(1));
+    dc.fillStyle = '#fff'; dc.fillRect(x0, sy, w, sh);
+    if (!sel) { dc.fillStyle = '#111'; dc.fillRect(x0 + px(1), sy + px(1), w - 2 * px(1), sh - 2 * px(1)); }
+    dc.save();
+    dc.beginPath(); dc.rect(x0, sy, w, sh); dc.clip();
+    dc.fillStyle = sel ? '#000' : '#fff';
+    dc.fillText(text, Math.max(0, x0) + px(5), sy + sh / 2 + px(.5));   // a loop's name stays at its visible left edge
+    dc.restore();
+  }
+  dc.restore();
+  // the overview: in the room above the track (KP_OVER_PAD.top), no name
+  const oy = -px(8), oh = px(7);
+  oc.save();
+  oc.fillStyle = '#fff';
+  for (const { s } of list) {
+    const x0 = W * s.ms / durMs;
+    if (s.out != null) { oc.fillRect(x0, oy, Math.max(px(2), W * (s.out - s.ms) / durMs), oh); continue; }
+    oc.fillRect(x0 - px(1), oy, px(2), oh);
+    oc.beginPath(); oc.moveTo(x0, oy); oc.lineTo(x0 + px(8), oy + oh / 2); oc.lineTo(x0, oy + oh); oc.fill();
+  }
+  oc.restore();
 }
