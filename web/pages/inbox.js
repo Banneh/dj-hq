@@ -429,15 +429,14 @@ PAGES.inbox = {
   },
   actions: () => {
     const n = INBOX && !INBOX.error ? INBOX.items.length : 0;
-    const da = typeof daButtonsHtml === 'function' ? daButtonsHtml('header') : '';   // Do everything (pages/doall.js)
     // while it scans, the spinner stands in for the icon and the label stays ("Scanning…" is only read out): a button that grew pushed the actions under the title for as long as the scan ran
-    return da + `<button class="btn" onclick="loadInbox()" ${IB_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('inbox.rescanTip'))}">${IB_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>${
+    return `<button class="btn" onclick="loadInbox()" ${IB_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('inbox.rescanTip'))}">${IB_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>${
       n > 1 ? `<button class="btn btn-primary" id="ib-moveall" onclick="inboxMoveAll()" title="${esc(t('inbox.moveAll.tip'))}">${icon('folderIn')}${esc(t('inbox.moveAll.button', { n: I18N.num(n) }))}</button>` : ''}`;
   },
-  body: q => (typeof daNoteHtml === 'function' ? daNoteHtml() : '') + ibBody(q),
+  body: q => ibBody(q),
   after: ibFit,
 };
-/** the Downloads list (the page body under the Do everything note) */
+/** the Downloads list (the page body) */
 function ibBody(q) {
   const head = `<div class="thead ib-row"><span></span><span>${esc(t('inbox.head'))}</span><span class="r">${esc(t('common.length'))}</span><span></span></div>`;
   const frame = inner => `<div class="table">${head}${inner}</div>`;

@@ -201,7 +201,6 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   if (s.sc_open) settings.sc_open = s.sc_open;
   const machine: any = {};
   if (S.inbox_dir) machine.inbox_dir = S.inbox_dir;
-  if (s.do_all) machine.do_all = s.do_all;
   const moveTarget = S.collection?.move_target ? relOf(S.collection.move_target) : null;
   const anyPrivate = libs.some((l) => isPrivateLink(l.url) || isPrivateLink(l.playlist?.url || "") || (l.playlist?.tracks || []).some((t) => !!core.scSecret(t.url)));
   return {
@@ -413,7 +412,7 @@ export function plan(text: string): any {
       dropped: isObj(doc.dropped) ? { pins: Number(doc.dropped.pins) || 0, edits: Number(doc.dropped.edits) || 0, found: Number(doc.dropped.found) || 0 } : { pins: 0, edits: 0, found: 0 },
       settings: doc.settings || {}, device: core.DEVICES[doc.device] ? doc.device : null,
       theme: isStr(doc.prefs?.theme) ? doc.prefs.theme : null,
-      machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, do_all: isObj(doc.machine?.do_all), same_platform: same },
+      machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
       notes,
       replaces: S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
         pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })),
@@ -448,7 +447,7 @@ export function plan(text: string): any {
     dropped: isObj(doc.dropped) ? { pins: Number(doc.dropped.pins) || 0, edits: Number(doc.dropped.edits) || 0, found: Number(doc.dropped.found) || 0 } : { pins: 0, edits: 0, found: 0 },
     settings: doc.settings || {}, device: core.DEVICES[doc.device] ? doc.device : null,
     theme: isStr(doc.prefs?.theme) ? doc.prefs.theme : null,
-    machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, do_all: isObj(doc.machine?.do_all), same_platform: same },
+    machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
     notes,
     replaces: S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
       pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })),
@@ -564,12 +563,11 @@ const sameOrInside = (a: string, b: string) => { const r = path.relative(b, a); 
 
 /** POST /api/config/import/apply {plan, folders: [[main, extra…] per library; null skips an
  *  extra folder], confirm_replace, no_files: [library indexes that may be imported without
- *  any file found], machine?: also take the other computer's downloads folder and Do
- *  everything setup (when they exist here)}. Returns the new view with import_report. */
-export async function apply(data: any, opts: { jobActive: boolean }): Promise<any> {
+ *  any file found], machine?: also take the other computer's downloads folder (when it
+ *  exists here)}. Returns the new view with import_report. */
+export async function apply(data: any): Promise<any> {
   const p = getPlan(data.plan);
-  if (p.roots.length) return applyV2(p, data, opts);
-  if (opts.jobActive) throw fail("job_active", "a Do everything run is going; wait for it to finish (or cancel it) before importing");
+  if (p.roots.length) return applyV2(p, data);
   const S = core.STATE;
   if (S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
@@ -691,19 +689,11 @@ export async function apply(data: any, opts: { jobActive: boolean }): Promise<an
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;
   if (fs_.sc_open === "discover" || fs_.sc_open === "browser") st.sc_open = fs_.sc_open;
-  if (S.settings?.do_all) st.do_all = S.settings.do_all;
   if (S.inbox_dir) next.inbox_dir = S.inbox_dir;
   if (data.machine === true && isObj(p.doc.machine)) {
     const m = p.doc.machine;
     const isDir = (d: any) => { try { return isStr(d) && path.isAbsolute(d) && fs.statSync(d).isDirectory(); } catch { return false; } };
     if (isDir(m.inbox_dir)) { next.inbox_dir = path.resolve(m.inbox_dir); report.machine_used = true; }
-    if (isObj(m.do_all)) {
-      // only what exists here; the output mode is read again on this computer
-      const d: any = {};
-      for (const k of ["on", "close_apps", "press_start", "include_pending"]) if (typeof m.do_all[k] === "boolean") d[k] = m.do_all[k];
-      for (const k of ["pn_app", "mik_app", "mik_db", "rb_xml"]) if (isStr(m.do_all[k]) && path.isAbsolute(m.do_all[k]) && fs.existsSync(m.do_all[k])) d[k] = m.do_all[k];
-      st.do_all = d; report.machine_used = true;
-    }
   }
   next.settings = st;
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
@@ -746,8 +736,7 @@ export async function apply(data: any, opts: { jobActive: boolean }): Promise<an
 /** apply for a v2 file: the user mapped the collection's roots to folders on this computer
  *  (data.roots, one path or null per exported root; a skipped root drops what lived under
  *  it). The new state is built in the collection shape directly, so no migration runs. */
-async function applyV2(p: Plan, data: any, opts: { jobActive: boolean }): Promise<any> {
-  if (opts.jobActive) throw fail("job_active", "a Do everything run is going; wait for it to finish (or cancel it) before importing");
+async function applyV2(p: Plan, data: any): Promise<any> {
   const S = core.STATE;
   if (S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
@@ -862,18 +851,11 @@ async function applyV2(p: Plan, data: any, opts: { jobActive: boolean }): Promis
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;
   if (fs_.sc_open === "discover" || fs_.sc_open === "browser") st.sc_open = fs_.sc_open;
-  if (S.settings?.do_all) st.do_all = S.settings.do_all;
   if (S.inbox_dir) next.inbox_dir = S.inbox_dir;
   if (data.machine === true && isObj(p.doc.machine)) {
     const m = p.doc.machine;
     const isDir = (d: any) => { try { return isStr(d) && path.isAbsolute(d) && fs.statSync(d).isDirectory(); } catch { return false; } };
     if (isDir(m.inbox_dir)) { next.inbox_dir = path.resolve(m.inbox_dir); report.machine_used = true; }
-    if (isObj(m.do_all)) {
-      const d: any = {};
-      for (const k of ["on", "close_apps", "press_start", "include_pending"]) if (typeof m.do_all[k] === "boolean") d[k] = m.do_all[k];
-      for (const k of ["pn_app", "mik_app", "mik_db", "rb_xml"]) if (isStr(m.do_all[k]) && path.isAbsolute(m.do_all[k]) && fs.existsSync(m.do_all[k])) d[k] = m.do_all[k];
-      st.do_all = d; report.machine_used = true;
-    }
   }
   next.settings = st;
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;

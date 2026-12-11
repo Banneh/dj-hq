@@ -6,15 +6,9 @@
 export type Lang = "en" | "pl";
 
 const EN = {
-  "pick.pn_app": "Choose Platinum Notes",
-  "pick.mik_app": "Choose Mixed In Key",
-  "pick.mik_db": "Choose Mixed In Key’s database",
-  "pick.rb_xml": "Choose the rekordbox XML file rekordbox imports from",
   "pick.config": "Choose the DJ HQ configuration file to import",
   "pick.rb_export": "Choose the collection file exported from rekordbox",
   "pick.musicFolder": "Choose your music folder",
-  "filter.apps": "Apps",
-  "filter.mikDb": "Mixed In Key database",
   "filter.allFiles": "All files",
   "filter.config": "DJ HQ configuration",
   "filter.rbXml": "rekordbox XML",
@@ -53,15 +47,9 @@ const EN = {
 export type MainKey = keyof typeof EN;
 
 const PL: Record<MainKey, string> = {
-  "pick.pn_app": "Wybierz Platinum Notes",
-  "pick.mik_app": "Wybierz Mixed In Key",
-  "pick.mik_db": "Wybierz bazę danych Mixed In Key",
-  "pick.rb_xml": "Wybierz plik XML rekordbox, z którego rekordbox importuje utwory",
   "pick.config": "Wybierz plik konfiguracji DJ HQ do zaimportowania",
   "pick.rb_export": "Wybierz plik kolekcji wyeksportowany z rekordbox",
   "pick.musicFolder": "Wybierz folder z muzyką",
-  "filter.apps": "Programy",
-  "filter.mikDb": "Baza danych Mixed In Key",
   "filter.allFiles": "Wszystkie pliki",
   "filter.config": "Konfiguracja DJ HQ",
   "filter.rbXml": "Plik XML rekordbox",

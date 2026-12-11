@@ -1,4 +1,4 @@
-/* The static part of npm run test:screens (plain Node, no window): the string classes of S2 and the
+/* The static part of npm run test:screens (plain Node, no window): the string keys of S2 and the
  * completeness scan of S10. Loaded by scripts/test-screens.js. */
 "use strict";
 const reachMod = require("./reach");
@@ -6,17 +6,10 @@ const plan = require("./plan");
 const scanMod = require("./scan");
 
 async function run({ ok, section, ...opts }) {
-  section("strings: three classes partition every key of each language");
+  section("strings: the same number of keys in each language");
   const r = reachMod.classify();
-  for (const lang of reachMod.LANGS) {
-    const c = r.counts[lang];
-    ok(c["feature-only"] + c.shared + c.app === c.total, `${lang}: the classes sum to ${c["feature-only"] + c.shared + c.app}, the dictionary holds ${c.total}`);
-    console.log(`  ${lang}: ${c.total} keys = feature-only ${c["feature-only"]} + shared ${c.shared} + app ${c.app}`);
-  }
-  ok(JSON.stringify(r.shared) === JSON.stringify(reachMod.sharedRule()), "the shared class equals the shared rule recomputed (a new shared code must be classified)");
-  for (const k of r.all) ok(r.classOf(k), `${k} has a class`);
+  for (const lang of reachMod.LANGS) console.log(`  ${lang}: ${r.counts[lang].total} keys`);
   ok(r.counts.en.total === r.counts.pl.total, "en and pl hold the same number of keys");
-  console.log(`  in scope (app + shared): ${r.inScope.length} keys; shared ${r.shared.length}, of them ${r.shadowed.length} shadowed by an err.* key of the same code`);
 
   section("scenario helpers: attribution marks");
   const lib = require("./scenario-lib");

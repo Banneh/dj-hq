@@ -13,7 +13,7 @@ I18N.add('pl', 'sync', {
   op: {
     tags: 'zapisywanie tagów', art: 'dodawanie okładek', convert: 'konwersja plików', aiff: 'konwersja WAV do AIFF',
     rename: 'zmiana nazw plików', move: 'przenoszenie pobranych plików', delete: 'usuwanie plików', restore: 'przywracanie oryginałów',
-    undo: 'cofanie zmian', key: 'zapisywanie kluczy', do_all: 'przebieg Zrób wszystko', conflicts: 'porządkowanie kopii konfliktowych',
+    undo: 'cofanie zmian', key: 'zapisywanie kluczy', conflicts: 'porządkowanie kopii konfliktowych',
     other: 'zmiany w plikach',
   },
 
@@ -57,7 +57,7 @@ I18N.add('pl', 'sync', {
   stateText: {
     synced: 'Twoje ustawienia, playlisty i informacje o plikach są takie same na każdym komputerze, który synchronizuje przez ten folder.',
     syncing: 'Synchronizowanie…',
-    deferred: 'Zmiany z innego komputera czekają, aż skończy się to, co właśnie tu działa (zapis tagów, „Zrób wszystko”).',
+    deferred: 'Zmiany z innego komputera czekają, aż skończy się to, co właśnie tu działa (na przykład zapis tagów).',
     waiting_drive: 'Folderu synchronizacji teraz nie ma. Czy aplikacja dysku w chmurze działa i jest zalogowana? DJ HQ działa tu dalej i zsynchronizuje, gdy folder wróci.',
     not_downloaded: 'Dysk w chmurze nie pobrał jeszcze plików folderu synchronizacji na ten komputer. Ustaw folder tak, żeby zawsze trzymał pliki na tym komputerze; DJ HQ zsynchronizuje, gdy tylko pliki tu będą.',
     paused_update: 'Inny komputer ma nowszą wersję DJ HQ. Zaktualizuj DJ HQ na tym komputerze, żeby znowu synchronizować; do tego czasu wszystko działa tu jak zwykle.',
@@ -106,7 +106,6 @@ I18N.add('pl', 'sync', {
     shared: 'Takie samo na każdym komputerze',
     localTitle: 'Tylko na tym komputerze',
     local: 'Położenie folderów z muzyką i folderu Pobrane, połączenie z rekordboxem, automatyczny zapis cue, historia z Cofnij oraz oryginały zachowane przez DJ HQ.',
-    localDa: 'Położenie folderów z muzyką i folderu Pobrane, połączenie z rekordboxem, Zrób wszystko, automatyczny zapis cue, historia z Cofnij oraz oryginały zachowane przez DJ HQ.',
     music: 'DJ HQ nie kopiuje plików muzycznych. Jeśli folder z muzyką też jest na dysku w chmurze, dysk przenosi pliki na każdy komputer, a DJ HQ je tam znajduje.',
     offTag: 'wyłączone',
     needOne: 'Wybierz co najmniej jedną grupę.',
@@ -117,7 +116,6 @@ I18N.add('pl', 'sync', {
     localLine: 'Tylko na tym komputerze: połączenie z rekordboxem i automatyczny zapis cue. DJ HQ nie kopiuje muzyki między komputerami.',
     localMore: 'Inne dane lokalne',
     localMoreText: 'Ścieżki folderów, historia Cofnij i zachowane oryginały.',
-    localMoreDa: 'Ścieżki folderów, Zrób wszystko, historia Cofnij i zachowane oryginały.',
     next: 'Przejdź do dostępności offline',
   },
 
@@ -296,7 +294,6 @@ I18N.add('pl', 'sync', {
     mHint: 'Zwykle na każdym komputerze są inne, więc zostają wyłączone, dopóki ich nie zaznaczysz.',
     mInbox: 'Ten sam folder Pobrane: {path}',
     mRekordbox: 'Połączenie z rekordboxem',
-    mDoAll: 'Ustawienia funkcji Zrób wszystko',
     go: 'Użyj tej konfiguracji',
   },
   offline: {

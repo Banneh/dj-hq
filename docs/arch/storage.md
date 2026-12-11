@@ -1,6 +1,6 @@
 # Data folder and storage
 
-Verified at 84cb6c2, 2026-12-10.
+Verified at 6e9735b, 2026-12-11.
 
 **Data folder** = `DJHQ_DATA_DIR`, else Electron `userData` (packaged; macOS
 `~/Library/Application Support/DJ HQ/`), else the repo root (unpackaged and headless). Keep it on a local disk.
@@ -37,8 +37,11 @@ after a backup. Tests must use a copy.
 `src/syncdocs.ts`), `shared/collection` (roots by uid, labels only), `shared/tracks` (pins, rejected,
 overrides, names, N/A, dead links, Bandcamp, release card), `shared/files` (by path key `@<root uid>/<rel>`:
 found, no_sc, names, cues, hand grid), `shared/playlists/<uid>`, `shared/moves`, `shared/addon-<id>`,
-`machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox and Do everything setup,
+`machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox setup,
 history/Undo, caches, active playlist, `acquired`, inbox hidden files, djhq.db itself.
+
+**Old fields:** data of an older DJ HQ may carry `do_all` (stored settings, a configuration file, a sync
+machine document or lease claim); it loads and is ignored.
 
 **Caches:** `dur_cache` (probe results per absolute path, in db), `zip_cache`, `COLL_CACHE` +
 `COLL_VERSION` (collection index while `watch.ts` covers every root), `MATCH_CACHE` (`matchLib`),

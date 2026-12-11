@@ -10,8 +10,6 @@ import * as config from "./config";
 import * as bandcamp from "./bandcamp";
 import * as directdl from "./directdl";
 import * as dlstop from "./dlstop";
-import * as pipeline from "./pipeline";
-import { platformApps } from "./extapps";
 import { cueFixRoute } from "./cuefix";
 import { remapExport } from "./aiff";
 import { aifAsWav } from "./aifplay";
@@ -27,8 +25,7 @@ export interface ServerOpts {
   dataDir: string;
   port: number;
   pickFolder?: () => Promise<string | null>;
-  /** choose one file: an app (pn_app / mik_app: the .app bundle on macOS, the .exe on
-   *  Windows), Mixed In Key's database (mik_db) or a rekordbox XML (rb_xml) (Electron only) */
+  /** choose one file of a kind (Electron only) */
   pickFile?: (kind: PickKind) => Promise<string | null>;
   /** ask where to save a file (a save dialog) and write `text` there; null when cancelled (Electron only).
    *  kind: a configuration (default) or the raw data (state.json) */
@@ -37,9 +34,6 @@ export interface ServerOpts {
   reveal?: (p: string) => void;
   /** move a file to the system's trash (Electron's shell.trashItem); none headless */
   trash?: (p: string) => Promise<void>;
-  /** macOS desktop app: is it trusted for Accessibility (Do everything's "Press Start for me").
-   *  prompt: ask macOS to ask the user, or open the list in System Settings (Electron only) */
-  axTrusted?: (prompt: boolean) => boolean;
   /** true inside the packaged desktop app (enables the download link in update notices) */
   packaged?: boolean;
   /** the embedded SoundCloud view behind the Discover page (Electron only) */
@@ -50,10 +44,8 @@ export interface ServerOpts {
   prefsChanged?: () => void;
 }
 
-/** config: a configuration file to import, rb_export: a collection exported from rekordbox (both asked
- *  for by their routes themselves, not /api/pick-file) */
-export type PickKind = "pn_app" | "mik_app" | "mik_db" | "rb_xml" | "config" | "rb_export";
-const PICK_KINDS: PickKind[] = ["pn_app", "mik_app", "mik_db", "rb_xml"];
+/** config: a configuration file to import, rb_export: a collection exported from rekordbox */
+export type PickKind = "config" | "rb_export";
 
 /** An error as JSON: the message, plus its stable code (and vars) when it has one; an error that
  *  carries `body` (an object) adds its fields at the top. A file operation another computer's
@@ -148,15 +140,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
     return r;
   }
 
-  // "Do everything": a job that runs outside the queue and only queues its file
-  // operations. DJHQ_FAKE_APPS (tests) swaps the outside apps for stand-ins; the
-  // packaged app never does.
-  pipeline.init({ apps: platformApps(!opts.packaged), enqueue, dataDir: opts.dataDir, axTrusted: opts.axTrusted,
-                  pollMs: opts.packaged ? 3000 : Math.max(200, Number(process.env.DJHQ_PIPE_POLL_MS) || 3000) });
-
-  // the cloud-folder sync: its apply step runs in the queue, and waits while "Do everything" works
+  // the cloud-folder sync: its apply step runs in the queue
   sync.init({ dataDir: opts.dataDir, packaged: !!opts.packaged, enqueue,
-              busy: () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); },
               rekordbox: { here: () => fs.existsSync(rekordbox.masterDbPath()), set: (on) => rekordbox.op({ op: "set", on }) } });
   // music folders in a cloud drive: leases, remote moves, files only in the cloud (syncmusic.ts)
   sync.setMusicHooks(syncmusic, syncfiles);
@@ -315,7 +300,6 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       }
       if (req.url === "/api/sync/status") return void sync.status().then(json, (e) => json(syncErrBody(e), errStatus(e)));
       if (req.url === "/api/sync/conflicts") return json(sync.conflicts());
-      if (req.url === "/api/do-all/status") return json(pipeline.status());   // never builds the view
       // music folders in a cloud drive (syncmusic.ts): files only in the cloud, conflict copies
       if (req.url === "/api/collection/availability") return json(syncmusic.availability());
       if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
@@ -383,7 +367,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/app") {
         let version = "";
         try { version = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version || ""; } catch {}
-        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, updater: !!opts.updater, do_all: core.DO_ALL_FEATURE, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
+        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, updater: !!opts.updater, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
       }
       // the addon's routes take a JSON POST only
       if (/^\/api\/addon\//.test(req.url || "")) return send(405, "text/plain", "method not allowed");
@@ -420,10 +404,6 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           return fn ? direct(() => fn(data)) : json({ unsupported: true });
         }
         const idle = (fn: () => Promise<any>) => { try { core.tagIdle(); } catch (e) { return json(errBody(e), errStatus(e)); } return route(fn); };
-        // not while the pipeline waits on other apps or works on the files
-        const pipelineBusy = () => { const j = pipeline.status(); return !!j.active || ["running", "waiting"].includes(j.job?.status); };
-        const doAll = (fn: () => Promise<any>) => core.DO_ALL_FEATURE ? direct(fn)
-          : json(errBody(core.appError("do_all_feature_off", "Do everything is not enabled on this computer.")), 500);
         if (req.url === "/api/prefs") {   // not queued: must not wait behind a long tag/convert run
           let saved: any;
           try { saved = core.setPrefs(data && typeof data === "object" && !Array.isArray(data) ? data : {}); }
@@ -454,13 +434,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/tag": {   // refused, not queued, while Write tags in every file runs (its progress: GET /api/tag/progress)
             try {
               core.tagIdle();
-              if (data.all && !data.preview) {
-                // not while the pipeline waits on other apps: it reads their work from the files' mtimes
-                const j = pipeline.status();
-                if (j.active || ["running", "waiting"].includes(j.job?.status))
-                  throw core.appError("tag_other_run", "another run is working on the files; wait until it is done");
-                core.claimTagRun();
-              }
+              if (data.all && !data.preview) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
                                              seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose }));
@@ -468,18 +442,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
               core.tagIdle();
-              if (!data.preview) {
-                const j = pipeline.status();
-                if (j.active || ["running", "waiting"].includes(j.job?.status))
-                  throw core.appError("tag_other_run", "another run is working on the files; wait until it is done");
-                core.claimTagRun("art");
-              }
+              if (!data.preview) core.claimTagRun("art");
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.addArt({ preview: !!data.preview }));
           }
           // the file actions are refused while Write tags in every file runs, not queued for minutes
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
-            try { core.tagIdle(); if (pipelineBusy()) throw core.appError("tag_other_run", "another run is working on the files; wait until it is done"); core.claimTagRun("convert", data && data.run); }
+            try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
             return route(() => core.convertAll());
           }
@@ -488,20 +457,15 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/clean-backups": return idle(() => core.cleanBackups());
           case "/api/library": {   // set_dir: refused while a run works on the files (it would follow the old folder)
             if (data && data.op === "set_dir") {
-              try {
-                core.tagIdle();
-                if (pipelineBusy()) throw core.appError("tag_other_run", "another run is working on the files; wait until it is done");
-              } catch (e) { return json(errBody(e), 500); }
+              try { core.tagIdle(); }
+              catch (e) { return json(errBody(e), 500); }
             }
             return route(async () => { const v = await core.libraryOp(data); if (data?.op === "add") watch.sync(); return v; });
           }
           case "/api/aiff": {   // Convert WAV files to AIFF: {preview} or the run (an every-file run: GET /api/tag/progress)
             try {
               core.tagIdle();
-              if (!data.preview) {
-                if (pipelineBusy()) throw core.appError("tag_other_run", "another run is working on the files; wait until it is done");
-                core.claimTagRun("aiff");
-              }
+              if (!data.preview) core.claimTagRun("aiff");
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.aiffAll({ preview: !!data.preview }));
           }
@@ -516,21 +480,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return go(p);
           }
           case "/api/device":   return route(() => core.setDevice(data.device));
-          case "/api/settings": return route(async () => {
-            if (data && data.do_all) await pipeline.checkSettingsPatch(data.do_all);   // the app bundles / exes
-            return core.setSettings(data);
-          });
-          // not queued: the job queues its own file operations (see pipeline.ts)
-          // (control stays open with the feature off: a run cut off earlier can still be cancelled)
-          case "/api/do-all/detect":  return doAll(() => pipeline.detect());
-          case "/api/do-all/start":   return doAll(async () => { core.tagIdle(); return pipeline.start(data); });
-          case "/api/do-all/control": return direct(() => pipeline.controlJob(data));
+          case "/api/settings": return route(async () => core.setSettings(data));
           case "/api/update/check": {
             const up = opts.updater;
             return up ? direct(() => up.check()) : json({ supported: false, state: "idle" });
           }
           case "/api/update/install": return json({ ok: !!opts.updater?.install() });
-          case "/api/do-all/access":  return doAll(() => pipeline.accessibility(data));
           case "/api/collection":      return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
           case "/api/collection/view": return route(() => core.collectionView());
           case "/api/move-targets":    return direct(async () => ({ targets: core.moveTargets(data.under ? String(data.under) : undefined) }));
@@ -615,7 +570,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/inbox/hide":     return route(() => core.setInboxHidden(data));
           case "/api/inbox-move-all": return route(() => core.inboxMoveAll());
           case "/api/export-xml":     return route(() => core.exportRekordboxXml());
-          case "/api/cue-fix":        return route(() => cueFixRoute(core.doAllStatus().do_all.rb_xml, !!data.apply));
+          case "/api/cue-fix":        return route(() => cueFixRoute(!!data.apply));
           // configuration export / import (see config.ts)
           case "/api/config/export-info": return route(async () => ({ ...config.exportInfo(), can_save: !!opts.saveFile }));
           case "/api/config/export": {   // {leave_links_out}: a save dialog; headless answers {unsupported} and the page downloads GET /api/config/export
@@ -646,8 +601,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           }
           case "/api/config/import/probe": return direct(async () => config.probe(data));
           case "/api/config/import/apply": return route(async () => {
-            const j = pipeline.status();   // a run that is going works on the current library's files
-            const v = await config.apply(data, { jobActive: !!j.active || ["running", "waiting"].includes(j.job?.status) });
+            const v = await config.apply(data);
             watch.sync();
             return v;
           });
@@ -661,12 +615,6 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (!exported && !inCollection) return json({ error: "can only reveal the exported file or a file of the collection", code: "reveal_not_exported" }, 400);
             opts.reveal(p);
             return json({ ok: true });
-          }
-          case "/api/pick-file": {
-            const kind = String(data.kind || "") as PickKind;
-            if (!PICK_KINDS.includes(kind)) return json({ error: "unknown file kind", code: "bad_request" }, 400);
-            if (!opts.pickFile) return json({ path: null, unsupported: true });
-            return void opts.pickFile(kind).then((p) => json({ path: p }), (e) => json(errBody(e), 500));
           }
           case "/api/pick-folder":
             if (!opts.pickFolder) return json({ path: null, unsupported: true });

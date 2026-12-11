@@ -68,11 +68,6 @@
 .pp-state { margin-top: 16px; }
 .pp-state .empty { padding: 20px 16px; }
 
-/* Do everything's card at rest, under the list (or under the note of a failed check, with no list) */
-.pp-table + .da-slot, .pp-table + .da-slot > *, .pp-state + .da-slot, .pp-state + .da-slot > *, .pp-steps ~ .note + .da-slot > * { margin-top: 16px; }
-/* Do everything's card while it runs, over the steps */
-.da-slot + .pp-steps { margin-top: 16px; }
-
 /* the conversion's confirmation: the goal and the count in the head, three short sections */
 .dialog.pp-conv .dlg-head h3 { overflow-wrap: anywhere; }
 .pp-conv-n { font-weight: 600; color: var(--text-2); white-space: nowrap; }

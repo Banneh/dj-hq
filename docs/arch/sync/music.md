@@ -1,6 +1,6 @@
 # Sync between computers: music folders in a cloud drive
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 The core it builds on: [core.md](core.md). Ground rules: files must stay usable offline and DJ HQ never
 downloads a whole folder; file changes are coordinated by a **lease per music folder** in the sync
@@ -17,7 +17,6 @@ taken and no move is published, and every operation works as before. The pieces 
 | `src/synclock.ts` | the lease protocol (`LeaseManager`) on an injectable `SyncFs`, clock, sleep and timing |
 | `src/syncmusic.ts` | the glue: core's hooks, cloud folder detection, availability counts, leases for core's operations, moves out and in, conflict copies, `<data>/sync-music.json` |
 | `src/core.ts` | `setSyncHooks` / `fileLease`; the scan of files only in the cloud; a lease in every file operation; whole-file copies; downloads converted on the way in; Undo stamps and the confirmation |
-| `src/pipeline.ts` | Do everything holds the lease for its whole run, waiting for another computer |
 | `src/server.ts` | HTTP 423 for `sync_locked`, the three routes below |
 | `scripts/test-sync-music.js` | `npm run test:sync-music` |
 
@@ -101,7 +100,7 @@ such folders for a warning.
 
 | `op` | Operations (core.ts) |
 | --- | --- |
-| `tags` | Write tags (every file, one row's, the pipeline's `tagFile`) |
+| `tags` | Write tags (every file, one row's) |
 | `art` | Add cover art |
 | `convert` | Convert for the player |
 | `aiff` | WAV → AIFF |
@@ -111,16 +110,15 @@ such folders for a warning.
 | `restore` | Restore originals |
 | `undo` | Undo (the folders of the files the lines put back) |
 | `key` | Track analysis: write a key into the file |
-| `do_all` | a whole Do everything run (waits up to 30 min) |
 | `conflicts` | resolving conflict copies |
 
 Nothing that only reads takes one (scans, views, playing, the rekordbox database, cues and grids).
 
 **Blocked:** HTTP **423** `{error: "sync_locked", code: "sync_locked", machine_name, op, since, vars:
-{machine_name, machine, op, since, root_uid, label?}}`. Do everything shows `sync_waiting` on its
-first open step while it waits; after 30 min (or a cancel) the step fails with `sync_locked` and
-Retry failed starts it again. A run over many files that loses its lease stops before the next file
-(`*_report.stopped = {code: "sync_locked", text, vars}`); the files done stay done.
+{machine_name, machine, op, since, root_uid, label?}}`. A lease asked for with `wait` (`LeaseOptions`:
+`maxWaitMs`, `onWait`, `abort`) reads again until the folder is free instead. A run over many files that
+loses its lease stops before the next file (`*_report.stopped = {code: "sync_locked", text, vars}`); the
+files done stay done.
 
 ## Files only in the cloud
 
@@ -134,7 +132,7 @@ The scan lists such a file under its real name (pins, names and history stay): f
 when size and mtime match (length, tags and key known; `avail: "online_only"`), else `unprobed`
 (length 0, no format, no tags). It is never probed, and skipped by: key/tag reads, fingerprints (the
 duplicates check), covers, Write tags / cover art / Convert / WAV → AIFF (counted as `cloud_only` in
-their previews and reports), the Prepare counts, and the PN / MIK list. Allowed: **playing one file
+their previews and reports), and the Prepare counts. Allowed: **playing one file
 the user picks** (`/api/file`: the cloud client fetches that one file), and renames in place (no
 read). A delete (to the local backups) or a move out of the cloud folder makes the client download
 that file first, as any app moving it would.
@@ -155,7 +153,7 @@ folder on this disk is not published (on the other computers the file is gone).
 is applied once its file is at the new path here **with the given size** (the cloud client has
 brought it); until then it waits in `<data>/sync-music.json` and is tried again on every call and,
 while sync is on, every minute through the engine (`SyncProvider.applyInQueue`: in the server's
-request queue, never while a tag run or Do everything works; the timer goes when sync is switched
+request queue, never while a tag run works; the timer goes when sync is switched
 off), for 7 days at most. A chain (x → y → z) is applied as one step, and its moves wait
 together. Records that follow: pins, "This is it" and "Not this file" (values); found, names,
 "Not on SoundCloud", Free DL records, cues, beat grids, the probe cache (dropped for a conversion);
@@ -262,12 +260,10 @@ Every string below lives in `web/lang/en/` and `web/lang/pl/` ([ui.md](ui.md)).
   files in this music folder ({op}). Try again when it is done."), `undo_file_changed` {name} ("{name}
   was changed since, maybe on another computer. Undo it anyway?"), `conflict_gone` {name} ("{name} is
   no longer a conflict copy in the collection.").
-- **Do everything** (`doall.code.*`): `sync_waiting` {machine_name, op, since}, `sync_locked`
-  {machine_name, op, since}; English texts in `pipeline.ts` `TEXT`.
-- **`{op}` names**: tags, art, convert, aiff, rename, move, delete, restore, undo, key, do_all,
+- **`{op}` names**: tags, art, convert, aiff, rename, move, delete, restore, undo, key,
   conflicts (in English: "writing tags", "adding cover art", "converting", "WAV to AIFF", "renaming
   files", "moving downloads in", "deleting files", "restoring originals", "undoing", "writing a key",
-  "Do everything", "sorting out conflict copies").
+  "sorting out conflict copies"); a claim of an older version may name another one, said as "other work".
 - **History kinds** (`common.history.kind.*`, `common.undoShort.*`): `conflict_keep_original` {file},
   `conflict_keep_copy` {file}.
 - **Fields**: track rows (`buildView`) and collection rows: `cloud_only`, `unprobed` (collection rows
@@ -291,8 +287,7 @@ leases, EBUSY on the claim, a lease let go while held (sync off) and claimed aga
 copies in `locks/`, cleanup); then the server in-process on temp
 folders: files only in the cloud never opened (scan, views, keys, covers, duplicates, a run; one file
 played), availability over HTTP, 423 for delete / move in / rename / key / conflicts with sync on
-and normal work with sync off or outside the cloud, releasing and cleaning claims, Do everything's
-wait, a run stopping at a lost lease, a rename published and applied on a Windows computer, remote
+and normal work with sync off or outside the cloud, releasing and cleaning claims, a run stopping at a lost lease, a rename published and applied on a Windows computer, remote
 moves (waiting for the file, once only, rekordbox queued), conflict copies resolved and undone (and
 EBUSY), the whole-file move in (also across drives), a WAV entering as the finished AIFF (needs
 ffmpeg, skipped without), and Undo asking about a changed file.
@@ -312,11 +307,8 @@ ffmpeg, skipped without), and Undo asking about a changed file.
   (`conflict_cloud_only`); on Windows (no block counts) such a file reads as unknown and is moved
   (the client downloads it; the copy runs off the app's thread).
 - Temp files in a cloud folder may start to upload before their rename (clients handle renames).
-- Do everything's tag, Platinum Notes and Mixed In Key steps write the files where they are (covered
-  by the lease, not staged); PN and MIK write files themselves.
 - Not following remote moves: `fingerprints.json`, backups (`originals/`), this computer's Undo lines
   naming the old path (their Undo reports the file gone).
 - Conflict names of Dropbox (and others) in languages other than English aren't detected yet.
 - OneDrive copies named after a computer are told by the name alone: `X-EDIT2.wav` beside `X.wav`
   in OneDrive is listed too (the user keeps both once; nothing happens without asking).
-- Pipeline: the run's items are fixed before it waits for the lease.

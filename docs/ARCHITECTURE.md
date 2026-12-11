@@ -1,6 +1,6 @@
 # DJ HQ architecture map
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 Where the code is and how it fits together (rules: `AGENTS.md`). Code is named by path and symbol, never
 by line number: search by name. Details per area are one level down in `docs/arch/`; plain lists (routes,
@@ -22,7 +22,7 @@ flowchart LR
     M[src/main.ts<br/>window, menu, dialogs,<br/>Discover WebContentsView,<br/>extension host, updater]
     S[src/server.ts<br/>HTTP 127.0.0.1:port<br/>request queue]
     C[src/core.ts<br/>STATE + all actions]
-    X[rekordbox.ts · pipeline.ts · config.ts<br/>bandcamp.ts · directdl.ts · sync*.ts]
+    X[rekordbox.ts · config.ts<br/>bandcamp.ts · directdl.ts · sync*.ts]
     DB[(djhq.db<br/>store.ts)]
   end
   W[BrowserWindow<br/>web/index.html + app.js + pages]
@@ -42,13 +42,13 @@ flowchart LR
 | --- | --- | --- |
 | Electron entry | `src/main.ts` | data folder (`DJHQ_DATA_DIR`, else packaged `userData`, else the repo root); single-instance lock (packaged); the extension host (`addons.init`) before the server; `startServer` with the Electron-only capabilities (pickers, save dialog, reveal, trash, the Discover view, the updater); then the window on `http://127.0.0.1:<port>/`. Quit: `sync.flush` in `before-quit`, `core.shutdown` in `will-quit`. |
 | Discover view | `src/main.ts` `scEnsure` | a sandboxed `WebContentsView` on soundcloud.com (`SC_PARTITION` in `src/partitions.ts`), driven by injected JS (`scEval`): player bar, now playing, api-v2 calls inside the signed-in page (`core.ScTransport`), key forwarding (`SC_KEYS_JS`), the release-card reader (`SC_CARD_JS`, `scCardWatch`); the session token `scSessionToken` (`scTokens` in `src/sctoken.ts`, the cookie store and the page renewal wired in). |
-| HTTP server | `src/server.ts` `startServer` | inits `core`, `syncmusic`, `watch`, `rekordbox`, `pipeline`, `sync`; serves `web/` and the JSON API. Only its own `Host`; a POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
+| HTTP server | `src/server.ts` `startServer` | inits `core`, `syncmusic`, `watch`, `rekordbox`, `sync`; serves `web/` and the JSON API. Only its own `Host`; a POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
 | Headless | `node dist/server.js` (`npm run headless`) | the same server without Electron, port `DJHQ_PORT` or 8765: pickers, reveal, save, Discover and updater answer `{unsupported: true}`; no extension is loaded. Every integration test uses it. |
-| Renderer | `web/index.html` → `web/app.js` `boot` | plain JS globals, inline `onclick`. `boot`: prefs → i18n → `/api/app` → shortcuts → extension UI → `/api/state` → `render()` → pollers (sync, inbox, Discover, Do everything, updates, playlist refresh). |
+| Renderer | `web/index.html` → `web/app.js` `boot` | plain JS globals, inline `onclick`. `boot`: prefs → i18n → `/api/app` → shortcuts → extension UI → `/api/state` → `render()` → pollers (sync, inbox, Discover, updates, playlist refresh). |
 | Updater | `src/updater.ts` `createUpdater`, `src/updatefeed.ts` | electron-updater, packaged only (Linux only in an AppImage); feed order in `checkFeeds`. `GET /api/update`, `POST /api/update/check`, `POST /api/update/install`. |
 
 **Request wrappers** (POST handler in `startServer`): `route` = queued; `idle` = refused during an every-file
-run (`core.tagIdle`), then queued; `direct` = not queued; `doAll` = direct, only with `core.DO_ALL_FEATURE`;
+run (`core.tagIdle`), then queued; `direct` = not queued;
 `syncRoute` = direct, sync error body. Errors: `{error, code?, vars?}` (`errBody`), 500 or the error's own
 status, 423 for `sync_locked` (`errStatus`). Routes: [generated/routes.md](generated/routes.md),
 [arch/server-routes.md](arch/server-routes.md).
@@ -71,12 +71,10 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `keys.ts` | musical key parse/format (Camelot, Open Key, musical) | `parseKey`, `formatKey`, `sameKey` |
 | `rekordbox.ts` | master.db bridge: add/rename/refresh rows, the queue of what waits and its confirmation, cues, phrases, analysis read, backups, periodic copy | [arch/rekordbox.md](arch/rekordbox.md) |
 | `phrases.ts` | rekordbox's phrase section (PSSI) of ANLZ `.EXT` files | `readPhrases`, `editPhrases` |
-| `rbxml.ts` | text-level merge into the user's rekordbox XML | `mergeIntoFile`, `checkXmlFile` |
+| `rbxml.ts` | the user's own rekordbox XML: reading, and rewriting it in place | `readXml`, `rewriteXmlFile` |
 | `aiff.ts` | remap a rekordbox collection export after WAV → AIFF or folder moves | `remapExport` |
 | `aifplay.ts` | an AIFF streamed as WAV for the preview player | `aifAsWav` |
 | `cuefix.ts` | cue points one beat late, fixed from ANLZ beat grids | `cueFixRoute`, `planCueFix`, `readAnlz` |
-| `pipeline.ts` | "Do everything": move → tag → Platinum Notes → Mixed In Key → XML; queues its own file ops | `start`, `status`, `controlJob` |
-| `extapps.ts` | Platinum Notes / Mixed In Key detection, launch, quit; macOS and Windows implementations | `platformApps`, `ExtApps` |
 | `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link | `start`, `findOne` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
@@ -127,7 +125,7 @@ disk. Its files: [arch/storage.md](arch/storage.md).
 - **rekordbox master.db:** SQLCipher, written only while rekordbox is closed, after a backup ([arch/rekordbox.md](arch/rekordbox.md)).
 - **Synced vs local** (sync on): settings, collection labels, track and file records, playlists and the
   moves journal are shared documents; absolute paths, history, caches, the downloads folder and the
-  rekordbox / Do everything setup never leave the computer ([arch/sync/core.md](arch/sync/core.md)).
+  rekordbox setup never leave the computer ([arch/sync/core.md](arch/sync/core.md)).
 
 ## 4 Main flows
 
@@ -176,9 +174,6 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   originals kept; runs claim `TAG_RUN` so `idle` routes are refused meanwhile.
 - **History / Undo:** `logSnap` → change → `answerWith(ref)`; the page's Undo → `POST /api/undo` →
   `core.historyUndo`.
-- **Do everything:** `web/pages/doall.js` → `POST /api/do-all/start` → `pipeline.start`: inbox moves and
-  tags through the server queue → Platinum Notes / Mixed In Key via `src/extapps.ts` →
-  `rbxml.mergeIntoFile`. Status: `GET /api/do-all/status`.
 - **Cloud sync:** triggers → `sync.runRound`: A read (outside the queue) → B merge + apply in one block
   inside the queue (`core.replaceState`) → C write (atomic, read back). Music folders in a cloud drive take
   leases. [arch/sync/core.md](arch/sync/core.md).
@@ -242,7 +237,6 @@ The app can load one signed extension module; the app's side names nothing about
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |
 | Keyboard shortcuts | `web/shortcuts.js` `KB_DEF`; `src/shortcuts.ts` |
 | Player | `web/player.js`; `GET /api/file` in `src/server.ts`, `src/aifplay.ts` |
-| Do everything | `src/pipeline.ts`, `src/extapps.ts`, `web/pages/doall.js` |
 | Config import/export | `src/config.ts`, `src/doccheck.ts`, `web/pages/config.js` |
 | Cloud sync | [arch/sync/core.md](arch/sync/core.md), `src/sync.ts`, `web/sync.js` |
 | Database / schema | `src/store.ts` (a new migration = a `vN` function + `SCHEMA_VERSION`) |

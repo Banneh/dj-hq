@@ -58,7 +58,7 @@ async function cfExport() {
   const leave = priv.length || privTracks ? `<label class="da-check cf-check"><input type="checkbox" id="cf-leave"><span><b>${cfT('exLeaveOut')}</b><span class="faint cf-hint">${cfT('exLeaveOutHint')}</span></span></label>` : '';
   return dialog({
     title: cfT('exTitle'), sub: cfT('exSub'), wide: false,
-    body: `<p class="cf-p">${cfT('exIn')}</p><p class="cf-p faint">${cfT(APP.do_all ? 'exOut' : 'exOutNoDa')}</p>${notes ? `<div class="cf-notes">${notes}</div>` : ''}${leave}
+    body: `<p class="cf-p">${cfT('exIn')}</p><p class="cf-p faint">${cfT('exOut')}</p>${notes ? `<div class="cf-notes">${notes}</div>` : ''}${leave}
            <div id="cf-ex-res"></div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${th('common.cancel')}</button>
            <button class="btn btn-primary" data-a="ok">${icon(info.can_save ? 'upload' : 'download')}${cfT(info.can_save ? 'exSave' : 'exDownload')}</button>`,
@@ -246,7 +246,7 @@ function cfSummaryHtml(R) {
   const notes = [
     dropped.length ? noteHtml(cfHtml('imDropped', { what: I18N.list(dropped) }), '', 'plain') : '',
     (s.notes || []).length ? noteHtml(cfT('imNoteIgnored'), '', 'plain') : '',
-    s.machine.inbox_dir || (APP.do_all && s.machine.do_all) ? noteHtml(cfT(APP.do_all ? 'imMachine' : 'imMachineNoDa'), '', 'plain') : '',
+    s.machine.inbox_dir ? noteHtml(cfT('imMachine'), '', 'plain') : '',
     s.replaces.length ? noteHtml(cfT('imReplaces', { n: s.replaces.length, names: cfNames(s.replaces.map(r => r.name)) }) + ' ' + cfT('imReplacesMore'), '', 'amber') : '',
   ].join('');
   return `<p class="cf-p">${R.fileName ? `<b>${esc(R.fileName)}</b> · ` : ''}${cfT('imFrom', { version: f.app_version, platform: cfPlatform(f.platform), date })}</p>
@@ -389,8 +389,8 @@ function cfConfirmHtml(R) {
     const libs = s.libraries.map(l => `<li>${esc(l.name)}${l.fetched ? ' · ' + cfT('imTracks', { n: l.tracks }) : ''}${l.link === 'missing' ? ' · ' + cfT('imLinkMissing') : ''}</li>`).join('');
     const replace2 = s.replaces.length ? `<label class="da-check cf-check"><input type="checkbox" data-k="replace" ${R.replaceOk ? 'checked' : ''} onchange="cfSetReplace(this.checked)"><span><b>${cfT('imReplaceOk')}</b>
         <span class="faint cf-hint">${cfT('imReplaces', { n: s.replaces.length, names: cfNames(s.replaces.map(r => r.name)) })} ${cfT('imReplaceHint')}</span></span></label>` : '';
-    const machine2 = s.machine.same_platform && (s.machine.inbox_dir || (APP.do_all && s.machine.do_all))
-      ? `<label class="da-check cf-check"><input type="checkbox" ${R.machine ? 'checked' : ''} onchange="cfSetMachine(this.checked)"><span>${cfT(APP.do_all ? 'imMachineOpt' : 'imMachineOptNoDa')}<span class="faint cf-hint">${cfT('imMachineHint')}</span></span></label>` : '';
+    const machine2 = s.machine.same_platform && s.machine.inbox_dir
+      ? `<label class="da-check cf-check"><input type="checkbox" ${R.machine ? 'checked' : ''} onchange="cfSetMachine(this.checked)"><span>${cfT('imMachineOpt')}<span class="faint cf-hint">${cfT('imMachineHint')}</span></span></label>` : '';
     return `<p class="cf-p">${cfT('imConfirmSub')}</p>
       <div class="cf-lib"><h4>${icon('folder')}${cfHtml('imWillColl', { dirs: esc(dirs.join(' · ')) })}</h4>${lines.length ? `<ul class="da-ul">${lines.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${nf}</div>
       <div class="cf-lib"><h4>${icon('listMusic')}${cfT('imPlaylists', { n: s.libraries.length })}</h4><ul class="da-ul">${libs}</ul></div>
@@ -409,8 +409,8 @@ function cfConfirmHtml(R) {
   }).join('');
   const replace = s.replaces.length ? `<label class="da-check cf-check"><input type="checkbox" data-k="replace" ${R.replaceOk ? 'checked' : ''} onchange="cfSetReplace(this.checked)"><span><b>${cfT('imReplaceOk')}</b>
       <span class="faint cf-hint">${cfT('imReplaces', { n: s.replaces.length, names: cfNames(s.replaces.map(r => r.name)) })} ${cfT('imReplaceHint')}</span></span></label>` : '';
-  const machine = s.machine.same_platform && (s.machine.inbox_dir || (APP.do_all && s.machine.do_all))
-    ? `<label class="da-check cf-check"><input type="checkbox" ${R.machine ? 'checked' : ''} onchange="cfSetMachine(this.checked)"><span>${cfT(APP.do_all ? 'imMachineOpt' : 'imMachineOptNoDa')}<span class="faint cf-hint">${cfT('imMachineHint')}</span></span></label>` : '';
+  const machine = s.machine.same_platform && s.machine.inbox_dir
+    ? `<label class="da-check cf-check"><input type="checkbox" ${R.machine ? 'checked' : ''} onchange="cfSetMachine(this.checked)"><span>${cfT('imMachineOpt')}<span class="faint cf-hint">${cfT('imMachineHint')}</span></span></label>` : '';
   return `<p class="cf-p">${cfT('imConfirmSub')}</p><div class="cf-libs">${libs}</div>${replace}${machine}<p class="da-small">${cfT('imFirstScan')}</p>`;
 }
 function cfCanApply(R) {
@@ -469,11 +469,9 @@ function cfDoneHtml(R) {
     : cfHtml('imDoneLib', { name: esc(l.name), dir: esc(shortPath(l.dir)), pins: cfT('imDonePins', { n: l.pins }) })}</li>`).join('');
   const backup = (r.backups || []).find(p => /state\.json$/.test(p));
   const linkGone = DATA && (DATA.libraries || []).some(l => !l.url);
-  const doAll = APP.do_all && DATA && DATA.settings && !DATA.settings.do_all_ready;
   return noteHtml(`<b>${cfT('imDone')}</b><ul class="da-ul">${libs}</ul>`, '', 'green')
     + (backup ? `<p class="cf-p faint">${cfT('imDoneBackup', { file: shortPath(backup) })}</p>` : '')
-    + (linkGone ? noteHtml(cfT('imDoneLink'), '', 'amber', 'link') : '')
-    + (doAll ? noteHtml(cfT('imDoneDoAll'), '', 'plain', 'tasks') : '');
+    + (linkGone ? noteHtml(cfT('imDoneLink'), '', 'amber', 'link') : '');
 }
 
 /** the import is in place: the app shows the new state (the theme may have come with it) */

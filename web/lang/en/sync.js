@@ -15,7 +15,7 @@ I18N.add('en', 'sync', {
   op: {
     tags: 'writing tags', art: 'adding cover art', convert: 'converting files', aiff: 'converting WAV to AIFF',
     rename: 'renaming files', move: 'moving downloads in', delete: 'deleting files', restore: 'putting originals back',
-    undo: 'undoing changes', key: 'writing keys', do_all: 'running Do everything', conflicts: 'sorting out conflict copies',
+    undo: 'undoing changes', key: 'writing keys', conflicts: 'sorting out conflict copies',
     other: 'changing files',
   },
 
@@ -59,7 +59,7 @@ I18N.add('en', 'sync', {
   stateText: {
     synced: 'Your settings, playlists and file records are the same on every computer that syncs through this folder.',
     syncing: 'Syncing…',
-    deferred: 'Changes from another computer wait until what runs here now is done (writing tags, Do everything).',
+    deferred: 'Changes from another computer wait until what runs here now is done (for example writing tags).',
     waiting_drive: 'The sync folder isn’t there right now. Is the cloud drive app running and signed in? DJ HQ keeps working here and syncs when the folder is back.',
     not_downloaded: 'The cloud drive hasn’t brought the sync folder’s files to this computer yet. Set the folder to always keep its files on this computer; DJ HQ syncs as soon as they are here.',
     paused_update: 'Another computer uses a newer DJ HQ. Update DJ HQ on this computer to sync again; until then everything works here as usual.',
@@ -106,7 +106,6 @@ I18N.add('en', 'sync', {
     shared: 'The same on every computer',
     localTitle: 'Only on this computer',
     local: 'Where your music folders and your downloads folder are, the rekordbox connection, cue autosave, the history with Undo, and the originals DJ HQ kept.',
-    localDa: 'Where your music folders and your downloads folder are, the rekordbox connection, Do everything, cue autosave, the history with Undo, and the originals DJ HQ kept.',
     music: 'DJ HQ doesn’t copy music files. If your music folder is on the cloud drive too, the drive brings the files to each computer and DJ HQ finds them there.',
     offTag: 'off',
     needOne: 'Select at least one group.',
@@ -117,7 +116,6 @@ I18N.add('en', 'sync', {
     localLine: 'Only on this computer: the rekordbox connection and cue autosave. DJ HQ doesn’t copy music between computers.',
     localMore: 'Other local data',
     localMoreText: 'Folder paths, Undo history and retained originals.',
-    localMoreDa: 'Folder paths, Do everything, Undo history and retained originals.',
     next: 'Continue to offline availability',
   },
 
@@ -284,7 +282,6 @@ I18N.add('en', 'sync', {
     mHint: 'These are usually different on each computer, so they stay off unless you tick them.',
     mInbox: 'The same downloads folder: {path}',
     mRekordbox: 'The rekordbox connection',
-    mDoAll: 'The Do everything set-up',
     go: 'Use this setup',
   },
   offline: {

@@ -126,7 +126,7 @@ function scan() {
       }
       const n = (used.get(label) || 0) + 1;
       used.set(label, n);
-      return { name: `${f.name}#${n > 1 ? label + n : label}`, prim: s.prim, key, sheet, doAll: /APP\.do_all/.test(f.code.slice(Math.max(f.bodyStart, s.at - 160), s.at)) };
+      return { name: `${f.name}#${n > 1 ? label + n : label}`, prim: s.prim, key, sheet };
     });
     const callers = all.filter((g) => g !== f && new RegExp(`(?<![\\w$.])${f.name}\\s*\\(`).test(g.code.slice(g.bodyStart, g.end))).map((g) => g.name);
     openers.push({ name: f.name, file: f.file, line: f.line, params: f.params, branches, callers: [...new Set(callers)] });
@@ -140,8 +140,8 @@ function scan() {
   for (const o of openers) {
     if (o.wrapper) { for (const c of o.callers) items.push({ item: c, kind: "entry", via: o.name, file: o.file }); continue; }
     const prims = o.branches.filter((b) => b.prim !== "toast");
-    if (o.branches.length === 1) items.push({ item: o.name, kind: "opener", file: o.file, prim: prims[0].prim, doAll: prims[0].doAll });
-    else for (const b of o.branches) items.push({ item: b.name, kind: b.prim === "toast" ? "toast" : "branch", file: o.file, key: b.key, sheetable: b.sheet, doAll: b.doAll, opener: o.name });
+    if (o.branches.length === 1) items.push({ item: o.name, kind: "opener", file: o.file, prim: prims[0].prim });
+    else for (const b of o.branches) items.push({ item: b.name, kind: b.prim === "toast" ? "toast" : "branch", file: o.file, key: b.key, sheetable: b.sheet, opener: o.name });
   }
   for (const [name, why] of EXTRA_BRANCHES) items.push({ item: name, kind: "branch", file: (openers.find((o) => name.startsWith(o.name + "#")) || {}).file, condition: why, opener: name.split("#")[0] });
   return { pages, openers, items, wrapperCandidates };

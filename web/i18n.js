@@ -1,7 +1,7 @@
 /* DJ HQ — translations: English (the source) and Polish. Loaded before everything else.
 
-   Strings live in lang/<en|pl>/<area>.js, one call each: I18N.add('pl', 'doall', { … }).
-   Nested objects become dotted keys ('doall.code.rb_xml_not_found'); an object with only the
+   Strings live in lang/<en|pl>/<area>.js, one call each: I18N.add('pl', 'config', { … }).
+   Nested objects become dotted keys ('config.code.config_not_json'); an object with only the
    keys one / few / many / other is a plural leaf.
 
      t(key, vars)        plain text (escape it yourself where it goes into html, as today)
@@ -190,7 +190,7 @@ const I18N_ERR_VARS = {};
 /** the key for an error code, or '' when no dictionary knows it */
 function errKey(code, area) {
   if (!code || !/^[a-z][a-z0-9_]*$/.test(code)) return '';
-  const keys = [area ? area + '.code.' + code : '', 'err.' + code, 'doall.code.' + code, 'config.code.' + code].filter(Boolean);
+  const keys = [area ? area + '.code.' + code : '', 'err.' + code, 'config.code.' + code].filter(Boolean);
   return keys.find(k => I18N.has(k)) || '';
 }
 function errParts(e, area) {

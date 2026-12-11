@@ -1,6 +1,6 @@
 # src/core.ts by section
 
-Verified at 84cb6c2, 2026-12-10.
+Verified at 6e9735b, 2026-12-11.
 
 The state and every action of the app. Overview and flows: [../ARCHITECTURE.md](../ARCHITECTURE.md) §4.
 
@@ -32,8 +32,8 @@ and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
 was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
-`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
-`DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
+`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
+Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
 model (`libPath` still resolves old relative keys via `legacyLibPath`).
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
@@ -43,9 +43,8 @@ model (`libPath` still resolves old relative keys via `legacyLibPath`).
 - `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
   error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
   area's `code.*`); the UI resolves it with `errText` (see i18n).
-- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; do_all via `patchDoAll`),
-  `doAllStatus`, `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
-- `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DO_ALL_FEATURE`, `DEV_MODE` env flags.
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DEV_MODE` env flag.
 
 **the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
 `"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
@@ -77,7 +76,7 @@ and `likesSay` give status its `liked`, null when the list can't tell).
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
 
-**local scan** — `LocalFile {name, base, path, dur, fmt:[codec,sr,bits], tags:[artist,title,genre], key, pn,
+**local scan** — `LocalFile {name, base, path, dur, fmt:[codec,sr,bits], tags:[artist,title,genre], key,
 pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfolders per root), caches in
 `COLL_CACHE` while `watch.ts` reports all roots watched (`setWatching`, `collDirty`), bumps `COLL_VERSION`.
 `scanLocal()` = scanCollection (library arg historic). `scanFolder` probes new/changed files
@@ -165,7 +164,7 @@ playlist only with `loose` or `only`, never with `all`, and writes no genre into
 or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
 removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
 the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
-`addArt`/`artRun`, `tagFile`, `batchInfo`.
+`addArt`/`artRun`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
@@ -269,7 +268,7 @@ columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-ana
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
-`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
+`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxFind`,
 `setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).

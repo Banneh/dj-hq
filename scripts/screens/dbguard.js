@@ -1,5 +1,5 @@
 /* The database guard (S7.4 of the screens runbook). Installed before any dist/ module loads, it wraps
- * the two database drivers the app uses, node:sqlite (src/store.ts, src/extapps.ts) and the rekordbox
+ * the two database drivers the app uses, node:sqlite (src/store.ts) and the rekordbox
  * driver (src/rekordbox.ts loadDriver), so that a database opens only when its canonical path is the
  * run's own store, <data folder>/djhq.db. Every other open, inside the sandbox or not, is refused
  * before the driver's native code runs and recorded as `db-open` with the path and the route.

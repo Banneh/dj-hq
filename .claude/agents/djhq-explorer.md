@@ -22,7 +22,7 @@ How to work:
    ~6.5k lines, never read it whole.
 3. Follow the flow end to end when the question asks "how": UI handler in web/pages/*.js or
    web/app.js → `api('/api/...')` → `case` in src/server.ts → function in src/core.ts (or
-   rekordbox.ts, pipeline.ts, config.ts …) → STATE / store.ts / files on disk → the view it
+   rekordbox.ts, config.ts …) → STATE / store.ts / files on disk → the view it
    answers with → how the page renders it, and the strings in web/lang/en and web/lang/pl.
 4. Do not modify any file, run builds, `npm install`, git commits, or start the app. Bash is for
    read-only searching and listing only. Never open or touch the user's real music files or

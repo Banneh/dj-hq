@@ -274,7 +274,7 @@ testAsync("a file name without an artist takes the file's tags; a number in fron
   if (!HAS_FFMPEG) return "no ffmpeg here";
   const p = fold("track_07.wav", 22, 420), n = fold("03 - Vela Ro - Slow Tide.wav", 23, 430);
   await looseSetup();
-  await core.tagFile(p, "Ana Fell", "Low Sun", "");
+  await core.matchInternals.writeTags(p, "Ana Fell", "Low Sun", "");
   const v = await core.buildView();
   const row = looseOf(v, p);
   assert.deepStrictEqual([row.artist, row.title, row.name_why, row.tagged, row.check_name], ["Ana Fell", "Low Sun", "file-tags", true, false]);
@@ -329,7 +329,7 @@ testAsync("a file of another playlist is not in no playlist; Keep stops the Chec
   assert.ok(looseOf(await core.buildView(), other));
   core.STATE.libraries.push({ id: "lib2", uid: "b1b2c3d4e5f60718", dir: "", url: "https://soundcloud.com/test/sets/two", acq_init: true,
     playlist: { title: "Second", url: "https://soundcloud.com/test/sets/two", tracks: [track(31, "Zed Nine - Far Shore", "Zed Nine", 26)] } });
-  await core.tagFile(p, "Somebody Else", "Another Song", "");
+  await core.matchInternals.writeTags(p, "Somebody Else", "Another Song", "");
   core.collDirty();
   let v = await core.buildView();
   assert.ok(!looseOf(v, other) && !v.tracks.some((r) => r.file === other));
@@ -519,8 +519,8 @@ testAsync("names kept from the files in Write tags can be undone, with the tag w
   st.libraries.find((l) => l.id === "lib1").playlist.tracks.push(track(91, "Old Pier", "Lark Veil", 44));
   st.assigned["91"] = t;
   // the files carry other names: in full (nothing left to write), and only the artist (the tags are still written)
-  await core.tagFile(p, "Tag Artist", "Tag Song", "");
-  await core.tagFile(t, "Tag Lark", "Tag Pier", "Trance");
+  await core.matchInternals.writeTags(p, "Tag Artist", "Tag Song", "");
+  await core.matchInternals.writeTags(t, "Tag Lark", "Tag Pier", "Trance");
   core.collDirty();
   const kept = async (file, id) => {
     const key = id ? String(id) : "x:" + file, was = JSON.stringify(st.edits[key] || null);
@@ -715,7 +715,7 @@ test("the Guide's tips on files in no playlist name Write tags and Rename files,
     const s = {};
     for (const area of ["guide", "tags", "prepare"])
       new Function("I18N", fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, area + ".js"), "utf8"))({ add: (_l, a, v) => { s[a] = v; } });
-    for (const tip of [s.guide.extras.s2.t1, s.guide.prepare.s3.t2])
+    for (const tip of [s.guide.extras.s2.t1, s.guide.prepare.s2.t2])
       for (const step of [s.tags.writeTags, s.prepare.rename.button]) assert.ok(tip.includes(`<b>${step}</b>`), `${lang}: "${step}" is not in: ${tip}`);
   }
 });
@@ -761,7 +761,7 @@ testAsync("a run over more files than the history holds keeps every line its Und
   const other = fold("Uma Reed - Apart.wav", 49, 610);
   await looseSetup();
   const st = core.STATE, limit = core.matchInternals.HISTORY, full = limit.keys;
-  for (const p of ps) await core.tagFile(p, "Tag Reed", "Tag " + path.basename(p, ".wav"), "");
+  for (const p of ps) await core.matchInternals.writeTags(p, "Tag Reed", "Tag " + path.basename(p, ".wav"), "");
   core.collDirty();
   const mine = () => Object.keys(st.history).filter((k) => ps.some((p) => k === "f:" + p));
   try {

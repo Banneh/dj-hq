@@ -60,7 +60,7 @@ const VIEW = () => ({
 
 /** A page: i18n, every dictionary, app.js and sync.js in one context, in `lang`. Its fetch answers the
  *  sync routes from page.mock (null: the server has no sync, 404) and a few others from `server`. */
-function page(lang, { platform = 'darwin', doAll = false } = {}) {
+function page(lang, { platform = 'darwin' } = {}) {
   const store = new Map();
   const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
   const document = {
@@ -109,7 +109,7 @@ function page(lang, { platform = 'darwin', doAll = false } = {}) {
     I18N.init(${JSON.stringify(lang)});
     toast = (msg, isErr) => { __P.toasts.push([String(msg), !!isErr]); };
     render = () => { __P.renders++; };
-    APP = Object.assign(APP, { version: '3.6.0', platform: ${JSON.stringify(platform)}, do_all: ${!!doAll} });
+    APP = Object.assign(APP, { version: '3.6.0', platform: ${JSON.stringify(platform)} });
     DATA = __P.view;`, ctx);
   P.run = code => vm.runInContext(code, ctx);
   P.ctx = ctx;
@@ -132,7 +132,7 @@ function page(lang, { platform = 'darwin', doAll = false } = {}) {
 
 const TAG_RE = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>"'/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*(\/?)>/g;
 const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse']);
-const KEY_RE = /\b(?:sync|common|err|app|settings|config|welcome|coll|doall)\.[a-zA-Z_]\w*(?:\.\w+)*/;
+const KEY_RE = /\b(?:sync|common|err|app|settings|config|welcome|coll)\.[a-zA-Z_]\w*(?:\.\w+)*/;
 const PL_RE = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 /** the words a user sees: the text and the title, placeholder and aria-label attributes */
 function seen(html) {
@@ -268,10 +268,9 @@ test('the sync strings: plural forms, allowed tags, typography', () => {
     'sync_root_taken', 'sync_update_needed', 'sync_write_failed', 'sync_waiting', 'store_blocked', 'undo_file_changed', 'conflict_gone',
     'conflict_cloud_only', 'conflict_changed', 'conflict_original_back', 'root_in_sync_folder'];
   for (const c of codes) for (const lang of ['en', 'pl']) assert.ok(D[lang].err[c], `${lang} err.${c}`);
-  // Do everything's step waiting for another computer, or stopped by it; what a lease says another computer does
+  // what a lease says another computer does
   for (const lang of ['en', 'pl']) {
-    for (const c of ['sync_waiting', 'sync_locked']) assert.ok(D[lang].doall['code.' + c], `${lang} doall.code.${c}`);
-    for (const op of ['tags', 'art', 'convert', 'aiff', 'rename', 'move', 'delete', 'restore', 'undo', 'key', 'do_all', 'conflicts', 'other'])
+    for (const op of ['tags', 'art', 'convert', 'aiff', 'rename', 'move', 'delete', 'restore', 'undo', 'key', 'conflicts', 'other'])
       assert.ok(D[lang].sync['op.' + op], `${lang} sync.op.${op}`);
     for (const k of ['conflict_keep_original', 'conflict_keep_copy']) {
       assert.ok(/\{file\}/.test(D[lang].common['history.kind.' + k]), `${lang} common.history.kind.${k}`);
@@ -907,7 +906,7 @@ const PLAN = () => JSON.stringify(MOCK.S.w.plan);
 
 test('the set-up dialog renders every step in both languages', () => {
   for (const lang of ['en', 'pl']) for (const platform of ['darwin', 'win32']) {
-    const P = page(lang, { platform, doAll: platform === 'win32' });
+    const P = page(lang, { platform });
     P.fixture('off');
     const steps = {
       detecting: '',
@@ -947,14 +946,14 @@ test('the set-up dialog renders every step in both languages', () => {
       const off = seen(wiz(P, 'enable', steps.offline)).text;
       assert.ok(platform === 'darwin' ? /In Finder, right-click the folder and choose Make available offline/.test(off) : /In File Explorer/.test(off), off);
       assert.ok(/Google Drive/.test(seen(wiz(P, 'enable', steps.offlineOther)).text) && /OneDrive/.test(seen(wiz(P, 'enable', steps.offlineOther)).text), 'an unknown drive: the usual ones');
-      assert.ok(platform === 'win32' ? /Do everything/.test(seen(wiz(P, 'enable', steps.what)).text) : !/Do everything/.test(seen(wiz(P, 'enable', steps.what)).text));
+      assert.ok(!/Do everything/.test(seen(wiz(P, 'enable', steps.what)).text), 'never shown');
     }
   }
 });
 
 test('the join dialog renders every step in both languages', () => {
   for (const lang of ['en', 'pl']) {
-    const P = page(lang, { doAll: true });
+    const P = page(lang);
     P.fixture('join');
     const base = `W.det = ${DET()}; W.pick = 0; W.folder = W.det.candidates[0].path; W.check = { ok: true, folder: W.folder, profile: { machines: [{ name: 'Studio PC' }], readable: true, writable: true } };`;
     const planned = `${base} W.plan = ${PLAN()}; for (const r of W.plan.roots) { W.dirs[r.uid] = r.proposed_path || ''; W.probes[r.uid] = r.proposed_path ? { n: r.match_count, asked: r.proposed_path, dir: r.proposed_path } : null; }`;
@@ -987,9 +986,10 @@ test('the join dialog renders every step in both languages', () => {
       assert.ok(/9 files of your setup are here/.test(roots) && /41 files of your setup are here/.test(roots) && /DJ HQ found this folder on your cloud drive/.test(roots), roots);
       assert.ok(/1 file to confirm/.test(roots) && /None of these/.test(roots));
       assert.ok(/12 records differ between this computer and the setup/.test(what) && /Use Studio PC’s/.test(what) && /Ask me about each/.test(what), seen(what).text);
-      assert.ok(/Also like on Studio PC/.test(what) && /The Do everything set-up/.test(what));
+      assert.ok(/Also like on Studio PC/.test(what));
+      assert.ok(!/Do everything/.test(what), 'never shown');
       assert.ok(!/The same downloads folder/.test(what), 'a Windows downloads folder is no choice on a Mac');
-      const W = page('en', { platform: 'win32', doAll: true });
+      const W = page('en', { platform: 'win32' });
       W.fixture('join');
       assert.ok(/The same downloads folder: D:\\Downloads/.test(wiz(W, 'join', steps.what)), 'on Windows it is');
       assert.ok(/value="ask"|name="sync-bulk" data-k="bulk-ask" checked/.test(what), 'Ask me about each is the default');
@@ -1026,7 +1026,7 @@ test('api(): the sync’s error answers, 423 names the computer at work', async 
     assert.strictEqual(P.run('errText(__e)'), said[lang], `${lang} ${shape}`);
     assert.ok(P.run('!!SYNC.timer'), 'the status is asked again (the note names the folder)');
     P.run('clearTimeout(SYNC.timer);');
-    // a Do everything step's words, with the server's vars as they are: no name → "another computer"
+    // the words of a wait on another computer's lease, with the server's vars as they are: no name → "another computer"
     assert.strictEqual(P.run(`errText({ code: 'sync_waiting', vars: { machine_name: '', machine: 'x-y', op: 'convert' } })`), lang === 'en'
       ? 'another computer is changing files in this music folder right now (converting files); this goes on when it is done'
       : 'inny komputer zmienia teraz pliki w tym folderze z muzyką (konwersja plików); to ruszy dalej, gdy skończy');
@@ -1214,7 +1214,7 @@ test('the engine’s additions: the sync folder and warnings of a check, a drive
       local: { value: null, at: null, machine_name: 'MacBook Air', absent: true }, remote: { value: 'https://soundcloud.com/x/sets/warm-up', at: 5, machine_name: 'Studio PC', absent: false } }));
     h = checkHtml(Q.run(`syncCfItemHtml({ picks: {} }, __it, 0)`), 'difference deleted', lang);
     assert.ok((lang === 'en' ? /deleted/ : /usunięte/).test(seen(h).text) && /soundcloud\.com/.test(seen(h).text) && (lang === 'en' ? /Playlist link/ : /Link do playlisty/).test(seen(h).text), seen(h).text);
-    // syncing that waits for a tag run or Do everything here
+    // syncing that waits for a tag run here
     P.fixture('syncing');
     P.mock.S.st.detail = 'sync_deferred';
     await P.run('syncPoll()');
@@ -1224,7 +1224,7 @@ test('the engine’s additions: the sync folder and warnings of a check, a drive
 });
 
 test('join: folders here, counts, not here, a doubtful file, the first sync’s differences, this computer’s things', async () => {
-  const P = page('en', { doAll: true });
+  const P = page('en');
   P.fixture('join');
   P.run(`SYNC.wiz = syncWizState('join');`);
   await P.run('syncWizDetect()');
@@ -1246,7 +1246,7 @@ test('join: folders here, counts, not here, a doubtful file, the first sync’s 
   assert.deepStrictEqual(body.roots, { [R1]: `${HOME}/Music/Trance`, c3c3c3c3c3c3c3c3: `${HOME}/Music/Techno`, d4d4d4d4d4d4d4d4: null });
   assert.deepStrictEqual(body.files, { [`@${R1}/Nova Pulse - Daybreak.wav`]: `${HOME}/Music/Trance/old/Nova Pulse - Daybreak.wav` });
   assert.ok(body.bulk === 'keep_remote' && body.private_links === 'declined');
-  assert.deepStrictEqual(body.machine, { inbox_dir: false, rekordbox: true, do_all: false });
+  assert.deepStrictEqual(body.machine, { inbox_dir: false, rekordbox: true });
   assert.ok(P.run(`SYNC.wiz.step === 'done' && SYNC.st.dormant.roots.length === 1`));
   assert.ok(P.calls.some(([m, p]) => m === 'GET' && p === '/api/state'), 'the view after the join');
 });

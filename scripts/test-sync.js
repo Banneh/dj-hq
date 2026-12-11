@@ -2079,6 +2079,8 @@ test("machine document: paths per computer, a cloud folder's place, unmapped roo
     [R3]: { path: "/Users/a/Sets", cloud: { provider: "gdrive", rel: "Sets" } },
   });
   S.validateDoc(D.machineDoc(U.newMachineUuid()), md);
+  // a capability only an older DJ HQ wrote still validates
+  S.validateDoc(D.machineDoc(U.newMachineUuid()), { ...md, capabilities: { rekordbox: true, do_all: true } });
   // its own downloads folder (when chosen), with its place in a cloud drive: what a joining computer may offer to take
   const mi = S.encodeMachine(A.st, { name: "Jan's Mac", platform: "darwin", app_version: "3.8.0", now: new Date(0), cloud, inbox_dir: "/Users/a/Downloads/DJ" });
   assert.deepStrictEqual([mi.inbox_dir, mi.inbox_cloud], ["/Users/a/Downloads/DJ", { provider: "gdrive", rel: "Downloads/DJ" }]);
@@ -2475,7 +2477,7 @@ test("the music side wired in (a fake): told of sync on and off, moves out throu
     const k = (rel) => `@${R}/${rel}`, at = (rel) => path.join(root, ...rel.split("/"));
     core.STATE.no_sc = { ["x:" + at("x.mp3")]: { at: 1 } };   // "not on SoundCloud", per file
     core.saveState();
-    sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+    sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn() });
 
     const calls = [];
     const OTHER = U.newMachineUuid();
@@ -2589,7 +2591,7 @@ async function lineageEngine(name, overrides, knobs = {}) {
   core.init(data, false);
   core.STATE.overrides = { ...overrides };
   core.saveState();
-  sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+  sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn() });
   const restore = () => { try { sync.stop(); } catch {} for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
   return { sync, data, cloud, dir: path.join(cloud, "DJ HQ Sync"), restore };
 }
@@ -2773,7 +2775,7 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
       await E.sync.now();
       await E.sync.now();
       // (after a restart too)
-      E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+      E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn() });
       await E.sync.now();
       assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], how + ": both wait");
       if (how === "confirmed") {
@@ -3472,7 +3474,7 @@ test("lineage (a): five offline rounds, then the other computer's version on the
     });
     assert.deepStrictEqual(whole[whole.length - 1].base.t, v0.data.t, "the oldest kept is the common version");
     fs.writeFileSync(memFile, JSON.stringify({ ...mem, hist: whole }));
-    E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+    E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn() });
     await loseTo(E.dir, vO, "tracks (Laptop's conflicted copy 2026-12-05).json");
     await E.sync.now();
     assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 1101: "missing", 1102: "missing", 1103: "missing", 1104: "missing", 1105: "missing", 3001: "have" });
@@ -3895,6 +3897,104 @@ test("a save that changes nothing leaves sync quiet (every scan ends with one; o
     const st = await E.sync.status();
     assert.deepStrictEqual([st.state, st.pending], ["syncing", true], "a save that wrote something is pending");
   } finally { E.restore(); }
+});
+
+// ---------------- data an older DJ HQ left behind ----------------
+
+test("data of a DJ HQ that had Do everything loads, unused", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  const data = tmpDir("older-data"), music = tmpDir("older-music"), inbox = tmpDir("older-inbox");
+  const old = { on: true, pn_app: "/Applications/PN.app", mik_app: "/Applications/MIK.app", mik_db: "/tmp/Collection.mikdb", rb_xml: "/tmp/rekordbox.xml",
+                steps: { pn: true, mik: false, xml: true }, close_apps: false, press_start: true, include_pending: true,
+                pn_mode: "replace", pn_mode_at: 1, pn_replace_confirmed: true };
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  core.STATE.libraries = [{ id: "lib1", dir: "", url: "https://soundcloud.com/dj-x/sets/old",
+    playlist: { title: "Old", url: "https://soundcloud.com/dj-x/sets/old",
+                tracks: [{ id: 42, title: "T", user: "u", pub_artist: null, dur: 100, url: "https://soundcloud.com/dj-x/t", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.ensureUids(core.STATE);
+  core.STATE.settings = { auto_move: true, do_all: clone(old) };
+  core.saveState();
+  core.shutdown();
+  // a job the older version took for a running one: its start rewrote the file as interrupted
+  const job = path.join(data, "pipeline.json"), fileSteps = ["move", "tag", "pn", "mik", "xml"];
+  const at = (id) => ({ state: id === "tag" ? "running" : "pending" });
+  const jobText = JSON.stringify({ id: "j1", version: 1, created: 1, updated: 2, lib: "lib1", status: "running", step: "tag",
+    steps: [...fileSteps, "finish"].map((id) => ({ id, ...at(id) })),
+    items: [{ n: 1, label: "u - T", source: null, key: null, path: null, track_id: 42,
+              steps: Object.fromEntries(fileSteps.map((id) => [id, at(id)])) }],
+    messages: [], options: { include_pending: false } }, null, 1);
+  fs.writeFileSync(job, jobText);
+
+  // the server starts on it: the job file is left as it is, and nothing of the old settings shows
+  const { startServer } = require("../dist/server"), sync = require("../dist/sync"), watch = require("../dist/watch");
+  const rbDb = process.env.DJHQ_RB_DB;
+  process.env.DJHQ_RB_DB = path.join(tmpDir("older-rekordbox"), "master.db");   // none there
+  const server = await startServer({ dataDir: data, port: 0, packaged: false });
+  try {
+    assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
+    const got = core.getSettings();
+    assert.strictEqual(got.auto_move, true);
+    assert.deepStrictEqual(Object.keys(got).filter((k) => k.startsWith("do_all")), []);
+  } finally {
+    server.close(); sync.stop(); watch.stop();
+    if (rbDb === undefined) delete process.env.DJHQ_RB_DB; else process.env.DJHQ_RB_DB = rbDb;
+  }
+
+  // an old page's patch: its other fields apply, do_all stays as it was stored
+  await core.setSettings({ do_all: { on: false }, refresh_min: 30 });
+  assert.strictEqual(core.getSettings().refresh_min, 30);
+  core.shutdown();
+  core.init(data, false);
+  assert.deepStrictEqual(core.STATE.settings.do_all, old);
+
+  // never written out again
+  const doc = config.buildExport({});
+  assert.ok(!("do_all" in doc.machine), JSON.stringify(doc.machine));
+
+  // a configuration file of an older DJ HQ: the folder is taken, the rest ignored
+  const plan = config.plan(JSON.stringify({ ...doc, machine: { inbox_dir: inbox, do_all: old } }));
+  assert.deepStrictEqual(plan.machine, { inbox_dir: inbox, same_platform: true });
+  await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true, machine: true });
+  assert.strictEqual(core.STATE.inbox_dir, path.resolve(inbox));
+  assert.ok(!("do_all" in core.STATE.settings), JSON.stringify(core.STATE.settings));
+  assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
+});
+
+test("Fix cues takes the XML Mixed In Key names, also when rekordbox's settings name it too", async () => {
+  const cp = require("child_process"), { cueFixRoute } = require("../dist/cuefix");
+  const home = tmpDir("mik-home"), music = tmpDir("mik-xml");
+  const other = path.join(music, "other.xml"), mine = path.join(music, "mine.xml");
+  for (const f of [other, mine]) fs.writeFileSync(f, "<DJ_PLAYLISTS/>");
+  // two rekordbox settings folders: the one looked at first names another file
+  for (const [dir, file] of [["rekordbox6", other], ["rekordbox", mine]]) {
+    const d = path.join(home, "Library", "Application Support", "Pioneer", dir);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "rekordbox3.settings"), `<PROPERTIES><VALUE name="bridgeImportedLibraryFile" val="${file}"/></PROPERTIES>`);
+  }
+  // the macOS lookup on every system, in a home of its own, with a stand-in for the preferences
+  const platform = Object.getOwnPropertyDescriptor(process, "platform"), execFile = cp.execFile;
+  const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  let pref = mine;
+  // (this home has no analysis files, so the error names the file that was chosen)
+  const chosen = (file) => assert.rejects(cueFixRoute(false), (e) => {
+    assert.deepStrictEqual([e.code, e.vars && e.vars.path], ["cue_no_rekordbox", file]);
+    return true;
+  });
+  try {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    process.env.HOME = process.env.USERPROFILE = home;
+    cp.execFile = (cmd, args, opts, done) => done(pref ? null : new Error("no such preference"), pref + "\n");
+    await chosen(mine);
+    pref = "";
+    await chosen(other);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    cp.execFile = execFile;
+    for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });
 
 (async () => {

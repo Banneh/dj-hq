@@ -213,9 +213,6 @@ PAGES.prepare = {
     const co = Number(DATA.cloud_only) || 0;
     const cloud = co ? `<div class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
       typeof syncKeepHelp === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="syncKeepHelp(syncMainProvider())">${esc(t('prepare.st.cloudHow'))}</button>` : ''}</div>` : '';
-    // Do everything (pages/doall.js; nothing while it is switched off): over the steps while it runs, under the list at rest
-    const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
-    const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
     // the list, or one sentence for what it would hold (none after a look that failed, ppStateHtml)
     const stale = ppUnchecked() && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
@@ -228,7 +225,7 @@ PAGES.prepare = {
         <div class="thead pp-tr" role="row"><span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
         ${rows.map(ppRow).join('')}
       </div>` : ppStateHtml(f);
-    return (daNow ? doAll : '') + steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list + (daNow ? '' : doAll);
+    return steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list;
   },
 };
 /** the list is empty: what was checked, and no more. The green check only when every file was read and nothing
@@ -492,7 +489,7 @@ async function exportXml() {
 }
 
 /* ---------- cue points one beat late (Mixed In Key's cues against rekordbox's beatgrid) ---------- */
-const ppCueErr = e => errText(e, 'doall');
+const ppCueErr = e => errText(e);
 async function ppCueFix() {
   const b = $('#pp-cues'), old = b ? b.innerHTML : '';
   const busy = on => { if (!b) return; if (on) ppBusy('#pp-cues', t('prepare.cues.checking')); else { b.disabled = false; b.innerHTML = old; } };

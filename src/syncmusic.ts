@@ -4,7 +4,7 @@
  *
  *  - Leases (synclock.ts): an operation that changes files in a collection folder inside a cloud
  *    drive takes that folder's lease while sync is on; another computer holding it makes the
- *    operation fail with sync_locked (HTTP 423), or wait (Do everything). Playing and browsing
+ *    operation fail with sync_locked (HTTP 423), or wait (LeaseOptions.wait). Playing and browsing
  *    never need one. A folder in a cloud drive while sync is off works as before (flagged).
  *  - Availability: the scan never reads files that are only in the cloud (core.scanFolder);
  *    availability() and cloudOnlyCounts() count them per folder.
@@ -42,7 +42,7 @@ export interface SyncProvider {
    *  file operation on one takes the lease even where no cloud drive was detected here */
   sharedRoots?(): string[];
   /** run `fn` the way the engine applies other computers' moves (in the server's request queue,
-   *  not while "Do everything" or a tag run works, only while sync is on), with its resolver;
+   *  not while a tag run works, only while sync is on), with its resolver;
    *  false: not now. The waiting moves are tried again through it, never on their own. */
   applyInQueue?(fn: (o: { resolve?: (key: string) => string | null }) => void): Promise<boolean>;
 }

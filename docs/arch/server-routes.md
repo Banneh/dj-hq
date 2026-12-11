@@ -1,6 +1,6 @@
 # src/server.ts routes
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 Every route with its wrapper and the function it calls is generated: [../generated/routes.md](../generated/routes.md).
 This file holds what that list can't say: the wrappers, the special cases, and how to add a route.
@@ -19,8 +19,7 @@ kill flushes the sync (at most 3 s), then closes the database.
 | --- | --- | --- |
 | `route(fn)` | queued | anything that changes state or files |
 | `idle(fn)` | refused while an every-file run goes (`core.tagIdle`), then queued | file operations that must not race a run (restore, delete, key writes, rekordbox writes) |
-| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (pipeline, Bandcamp, downloads) |
-| `doAll(fn)` | direct, only with `core.DO_ALL_FEATURE` | the Do everything routes |
+| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (Bandcamp, downloads) |
 | `syncRoute(fn)` | direct, sync error body (`syncErrBody`) | `/api/sync/*`: a round queues its own apply step |
 
 Errors: `errBody` gives `{error, code?, vars?}` (plus an error's own `body` fields); `errStatus` gives the
@@ -28,8 +27,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 
 ## Special cases
 
-- **Every-file runs** (`/api/tag`, `/api/art`, `/api/convert`, `/api/aiff`): refused while another run or
-  the pipeline works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
+- **Every-file runs** (`/api/tag`, `/api/art`, `/api/convert`, `/api/aiff`): refused while another run
+  works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
   (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
@@ -55,7 +54,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory
   (`no-store`).
-- **`GET /api/app`**: version, platform, arch, packaged, the capabilities (`sc`, `updater`, `do_all`,
+- **`GET /api/app`**: version, platform, arch, packaged, the capabilities (`sc`, `updater`,
   `dev_mode`) and the extension and access-key-card state.
 
 ## Adding a route

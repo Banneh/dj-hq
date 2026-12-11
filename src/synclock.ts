@@ -1,5 +1,5 @@
 /** Leases on music folders that live in a cloud drive (plan §11.2): before DJ HQ changes files in
- *  such a folder (tags, renames, moves, conversions, Do everything, a move in from the downloads
+ *  such a folder (tags, renames, moves, conversions, a move in from the downloads
  *  folder), it takes the folder's lease in the sync folder, so two computers never rewrite the
  *  same files at once. A cloud client has no file locks, so this is a convention every DJ HQ
  *  keeps, made safe for a folder that replicates late and in any order:
@@ -43,7 +43,7 @@ export interface LeaseClaim {
   root_uid: string;
   /** the computer (its machine id) and its name, for people */
   machine: string; name: string;
-  /** what it is doing: tags, art, convert, aiff, rename, move, delete, restore, undo, key, do_all, conflicts */
+  /** what it is doing: tags, art, convert, aiff, rename, move, delete, restore, undo, key, conflicts (do_all: written by older versions) */
   op: string;
   /** when the claim was made (renewals keep it): of two live claims the earlier wins */
   since: number;

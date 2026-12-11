@@ -353,7 +353,7 @@ test("lease: waiting for the other computer (told who), going on when it is done
   const { clock, A, B } = two(0);
   const la = ok((await clock.run(A.acquire(ROOT1, "tags")))[0]);
   const seen = [];
-  const pb = B.acquire(ROOT1, "do_all", { wait: true, maxWaitMs: 60_000, onWait: (h) => seen.push(h) });
+  const pb = B.acquire(ROOT1, "convert", { wait: true, maxWaitMs: 60_000, onWait: (h) => seen.push(h) });
   await clock.advance(12_000);
   assert.ok(seen.length >= 2 && seen.every((h) => h.machine_name === "Studio Mac" && h.op === "tags"), JSON.stringify(seen));
   la.release();
@@ -361,10 +361,10 @@ test("lease: waiting for the other computer (told who), going on when it is done
   await clock.advance(0);
   const la2 = ok((await clock.run(A.acquire(ROOT1, "rename")))[0]);
   const t = clock.now();
-  refused((await clock.run(B.acquire(ROOT1, "do_all", { wait: true, maxWaitMs: 20_000 })))[0], "Studio Mac");
+  refused((await clock.run(B.acquire(ROOT1, "convert", { wait: true, maxWaitMs: 20_000 })))[0], "Studio Mac");
   assert.ok(clock.now() - t >= 20_000);
-  let stop = false;   // Cancel in Do everything
-  refused((await clock.run(B.acquire(ROOT1, "do_all", { wait: true, onWait: () => { stop = true; }, abort: () => stop })))[0], "Studio Mac");
+  let stop = false;   // the caller gives up
+  refused((await clock.run(B.acquire(ROOT1, "convert", { wait: true, onWait: () => { stop = true; }, abort: () => stop })))[0], "Studio Mac");
   la2.release();
   await clock.advance(0);
 });
@@ -412,7 +412,7 @@ test("lease: one computer's operations share its claim; a sync folder that can't
 });
 test("lease let go while an operation still holds it (sync switched off): its late release never removes a newer claim, and a renewal writing just then doesn't put the claim back", async () => {
   const { clock, fa, A } = two(0);
-  const l1 = ok((await clock.run(A.acquire(ROOT1, "do_all")))[0]);
+  const l1 = ok((await clock.run(A.acquire(ROOT1, "convert")))[0]);
   await A.releaseAll();
   assert.strictEqual(fa.files.size, 0);
   const l2 = ok((await clock.run(A.acquire(ROOT1, "tags")))[0]);
@@ -728,19 +728,19 @@ test("leases: this computer's claims go when sync is switched off; a crash's lef
   for (let i = 0; i < 50 && fs.existsSync(ourClaim()); i++) await sleep(10);
   assert.ok(!fs.existsSync(ourClaim()), "the leftover claim was removed");
 });
-test("leases: Do everything waits for the other computer (told who) and goes on when it is done, or gives up", async () => {
+test("leases: an operation that waits for the other computer (told who) goes on when it is done, or gives up", async () => {
   await app();
   const other = laptop();
   const lb = await other.acquire([{ uid: RU1 }], "convert");
   const seen = [];
-  const lease = await core.fileLease([path.join(R1, "Local A.wav")], "do_all",
+  const lease = await core.fileLease([path.join(R1, "Local A.wav")], "convert",
     { wait: true, maxWaitMs: 10_000, onWait: (h) => { seen.push(h); if (seen.length === 2) lb.release(); } });
   assert.ok(seen.length >= 2 && seen[0].machine_name === "LAPTOP-7" && seen[0].op === "convert", JSON.stringify(seen));
   assert.ok(fs.existsSync(ourClaim()));
   lease.release();
   await sleep(50);
   const lb2 = await other.acquire([{ uid: RU1 }], "convert");
-  await assert.rejects(core.fileLease([path.join(R1, "Local A.wav")], "do_all", { wait: true, maxWaitMs: 100 }), (e) => e.code === "sync_locked");
+  await assert.rejects(core.fileLease([path.join(R1, "Local A.wav")], "convert", { wait: true, maxWaitMs: 100 }), (e) => e.code === "sync_locked");
   lb2.release();
   await sleep(50);
 });
@@ -919,7 +919,7 @@ test("moves: the ones waiting are tried again only through the engine's queue (n
   QUEUE_BUSY = true;
   syncmusic.configure({ retryMs: 25 });
   try {
-    wav(newW, 1, 430);   // the cloud client brings it, while "Do everything" works here
+    wav(newW, 1, 430);   // the cloud client brings it, while the queue is busy here
     for (let i = 0; i < 40 && QUEUED.length < 2; i++) await sleep(10);
     assert.ok(QUEUED.length >= 2 && QUEUED.every((x) => x === "busy"), JSON.stringify(QUEUED));
     assert.ok(st.found["x:" + oldW] && !st.found["x:" + newW], "busy: nothing changed outside the queue");

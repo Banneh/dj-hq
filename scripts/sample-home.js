@@ -29,9 +29,7 @@ if (process.platform === "darwin") {
 }
 if (HOME !== SHARED) fs.rmSync(HOME, { recursive: true, force: true });
 process.env.HOME = HOME;   // os.homedir() → the sandbox
-delete process.env.DJ_HQ_DO_ALL_FEATURE_ENABLED;   // the screens show the app as it ships: without Do everything (a feature switch)
-delete process.env.dj_hq_do_all_feature_enabled;
-// nor developer mode or an addon built from source (feature switches too)
+// the screens show the app as it ships: no developer mode and no addon built from source (feature switches)
 for (const k of ["DJ_HQ_DEVELOPER_MODE", "dj_hq_developer_mode", "DJHQ_ADDON_DIR", "DJHQ_ADDON_URL", "DJHQ_ADDON_CHANNEL", "DJHQ_ADDONS"]) delete process.env[k];
 process.env.USERPROFILE = HOME;
 

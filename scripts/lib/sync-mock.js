@@ -44,7 +44,7 @@
         files_ambiguous: [{ key: '@' + R1 + '/Nova Pulse - Daybreak.wav',
                             candidates: [home + '/Music/Trance/Nova Pulse - Daybreak.wav', home + '/Music/Trance/old/Nova Pulse - Daybreak.wav'] }],
         conflicts_preview: 12,
-        machine: { machine_name: 'Studio PC', inbox_dir: 'D:\\Downloads', rekordbox: true, do_all: true },
+        machine: { machine_name: 'Studio PC', inbox_dir: 'D:\\Downloads', rekordbox: true },
       },
       // the engine's kinds for records are track_<field> / file_<field> (the contract's bare pin, cues … too)
       conflicts: [

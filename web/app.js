@@ -1796,7 +1796,7 @@ function libraryMenu(anchor) {
    The packaged app (APP.updater) updates itself: the main process downloads a newer release in the
    background (/api/update/check, progress on GET /api/update) and installs it on "Restart and update"
    or when the app quits. Without it, or when that fails, the notice links to the release instead. */
-let APP = { version: '', platform: '', arch: '', packaged: false, updater: false, do_all: false, dev_mode: false, addons: [] };
+let APP = { version: '', platform: '', arch: '', packaged: false, updater: false, dev_mode: false, addons: [] };
 let UPDATE = null;   // { version, url, page, asset } once a newer release is known; { version, auto: state } for the app's own update
 let UPD_POLL = null;
 let UPD_LAST = 0;   // when the last check started (ms)
@@ -2086,7 +2086,6 @@ async function bootStart() {
   if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
   if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
   if (APP.sc && typeof dcPoll === 'function') dcPoll();
-  if (typeof daBoot === 'function') daBoot();   // a Do everything run that is going (or was cut off) shows on its button
   if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
   if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
   setTimeout(() => checkForUpdates(), 4000);   // always once at start-up

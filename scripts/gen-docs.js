@@ -70,7 +70,7 @@ function routes() {
     const m = /^import \{([^}]+)\} from "\.\/\w+";/.exec(l);
     if (m) for (const n of m[1].split(",")) aliases.add("fn:" + n.trim());
   }
-  const IGNORE = new Set(["tagIdle", "appError", "DO_ALL_FEATURE", "doAllStatus", "allowedDirs", "typedPath"]);
+  const IGNORE = new Set(["tagIdle", "appError", "allowedDirs", "typedPath"]);
   const callsIn = (text) => {
     const out = [];
     const re = /\b([a-z]\w*)\.([A-Za-z_$][\w$]*)\s*\(/g;
@@ -82,7 +82,7 @@ function routes() {
   };
   const wrappersIn = (text) => {
     const out = [];
-    const re = /\b(route|idle|direct|doAll|syncRoute)\(/g;
+    const re = /\b(route|idle|direct|syncRoute)\(/g;
     let m;
     while ((m = re.exec(text))) out.push(m[1]);
     return uniq(out).join(" / ") || "inline";
@@ -168,8 +168,8 @@ function routes() {
   const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
   let md = header("HTTP routes", "`src/server.ts`");
   md += "Wrappers (`startServer` in `src/server.ts`): `route` = through the one request queue; `idle` = refused while an\n" +
-    "every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `doAll` = direct, only with the Do everything\n" +
-    "feature; `syncRoute` = direct, sync error body; `inline` = answered in the handler itself. Every POST needs\n" +
+    "every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncRoute` = direct, sync error body;\n" +
+    "`inline` = answered in the handler itself. Every POST needs\n" +
     "`Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.\n\n";
   md += `## GET (${get.length})\n\n| Path | Calls |\n| --- | --- |\n`;
   for (const r of get.slice().sort(byPath)) md += `| \`${cell(r.path)}\` | ${r.calls.map((c) => "`" + c + "`").join(", ")} |\n`;

@@ -1,6 +1,6 @@
 # web/: the shell and the pages
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 
@@ -11,7 +11,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `index.html` | layout shell (the loading line `#boot`, sidebar with the status line `#sb-status` and the rail's `#btn-plstatus`, page head with `#ph-actions`/`#ph-tools` and the narrow window's strip `#ph-strip`, `#page-body`, `#player`, `#toast`) and the script order; ends with `boot()` |
 | `app.js` | shell: `DATA`, `PAGE`, `PAGES`, `NAV`, `go`, `render`, `api`, `toast`, menus/`modal`/`dialog`/`uiConfirm`, Tasks queue (`qTask`, `qRender` → `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll`), free downloads (`freeDownload`, `ownFetch`, `dlStopAll`), release-card lookup (`buyLookupRun`), Bandcamp card (`bandcampRun`), history/Undo (`undoAction`, `openHistory`, `undoChip`), playlist refresh (`refreshPlaylist` → `refreshRun`) and its per-library status (`FRESH`, `plStatus`, `paintStatus`, the "Playlist status" popover `plStatusPop`), theme/lang, updates (`checkForUpdates`, `checkGithub` → `latestRelease` over `RELEASES_APIS`, `renderUpdate`, the narrow window's `updPop`, `updInstall`), the start (`boot` → `bootLoad` → `bootStart`; `bootRetry` on the load-error screen) |
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
-| `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, doall, settings, config, discover, guide, tour, news, demo, shortcuts, sync |
+| `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, settings, config, discover, guide, tour, news, demo, shortcuts, sync |
 | `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbUndo` (the system's undo key, by the layout's Z), `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
 | `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`) |
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
@@ -28,7 +28,6 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/keys.js` + `cues.js` + `phrases.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)) |
 | `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`; each setting's own save line (`stTracked`, `ST_SAVES` by setting, typed drafts in `ST_DRAFT` kept through redraws, a save settles only the draft it was for, `stDraftSaved`, and its Saved line names the saved value while a newer one waits, `stSavePaint`); hosts extension cards via `addonCards(group)` |
 | `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
-| `pages/doall.js` | Do everything button, run dialog, setup wizard (`da*`) |
 | `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |
 | `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`, over the playlist's tracks and `DATA.loose`; `opts.files` = only tracks with a file; a start that is not listed says so in a toast), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
 
@@ -67,7 +66,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 - **i18n.js**: `I18N.add(lang, area, obj)` (nested → dotted keys; `{one,few,many,other}` = plural),
   `t(key, vars)` (plain), `th` (safe html, only `<b><i><kbd><br>`), `tn/tnh(key, n, vars)` (plural),
   `I18N.num/time/date/list/bytes`, `I18N.has`, `I18N.lang`; errors: `errText(e, area)`, `errHtml`,
-  `errLine(item)` look up `<area>.code.<code>`, `err.<code>`, `doall.code.*`, `config.code.*`, falling back
+  `errLine(item)` look up `<area>.code.<code>`, `err.<code>`, `config.code.*`, falling back
   to the English text. Never call `t()` at a script's top level.
 - **shortcuts.js**: `KB_DEF` (id, default combo `'Alt+Shift+KeyL'` = mods + `e.code`, ctx), user keys in
   `PREFS.keys`, `kbIs/kbFind/kbNote` for handlers, `kbText/kbKbd` for hints (`{k_cue_loop}` in any dictionary

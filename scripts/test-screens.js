@@ -85,7 +85,7 @@ function testSandboxCheck(sb) {
   try { fs.symlinkSync(path.dirname(sb.dir), link, "junction"); } catch { /* no links here */ }
   if (fs.existsSync(link)) ok(sandbox.check(sb, { ...paths, dataDir: path.join(link, "data") }, { env }).length > 0, "a data folder through a link outside is refused");
   // a stray variable is refused
-  ok(sandbox.check(sb, paths, { env: { ...env, DJ_HQ_DO_ALL_FEATURE_ENABLED: "1" } }).length > 0, "a feature switch left set is refused");
+  ok(sandbox.check(sb, paths, { env: { ...env, DJ_HQ_DEVELOPER_MODE: "1" } }).length > 0, "a feature switch left set is refused");
   console.log("  checks: own paths pass, APPDATA outside (win32) refused, missing APPDATA refused, link refused, stray variable refused");
 }
 

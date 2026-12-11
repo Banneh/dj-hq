@@ -1,7 +1,7 @@
 /* Sync between computers (sync.js): the notes on top of the pages, the Settings card, the set-up and
    join dialogs, the differences dialog, the Collection parts. Tokens and components come from
    app.css; the dialogs reuse the configuration import's pieces (pages/config.css: cf-*), the
-   work-through header (wt-*), Do everything's lists and check rows (da-*) and the Settings switch
+   work-through header (wt-*), its lists and check rows (pages/config.css: da-*) and the Settings switch
    (pages/settings.css: st-switch). */
 
 /* ---------- the notes on top of every page (under the data safety notes) ---------- */
