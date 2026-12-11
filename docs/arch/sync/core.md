@@ -162,12 +162,26 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   record with that very secret already (`encodeAll`, `there`; any other difference is merged two-way)
   (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
-  secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
-  sharing they leave the folder at the next write (cut out, a short link `""`); the other
+  secret while sharing are remembered per profile (`<data>/sync-base/own-links.json`, `ctx.ownSecret`;
+  switching sync off keeps it, a new machine id drops it, as those were another computer's). A record is saved
+  before the document that puts its secret into the folder is written (`noteAhead`; when `own-links.json` can't be
+  written, that document waits and the round answers `sync_write_failed`), and forgotten only after a write: while the
+  user doesn't share them (stopped sharing, or switched sync
+  off and joined again without sharing) they leave the folder at the next sync without a question.
+  `phaseB` merges the folder's version, its base and the conflict copies as if those records were cut
+  out already (`withoutOwnSecrets`: cut out, a short link `""`, in the tracks document only the secret)
+  and writes the document when something was cut; the join's conflict count does the same. The other
   computers keep what they got, and one that shares private links itself writes its own back.
   That also covers a playlist document with no library here any more (joined into another,
-  removed): it is read and only those records are rewritten (`withoutOwnSecrets`), only when something was
-  cut. Spelling
+  removed): it is read and only those records are rewritten, only when something was
+  cut. A conflict copy of such a playlist's document that holds a link this computer shared is taken out of
+  the folder whole (`takeOutCopies`, into `<data>/sync-conflicts/`; another computer's copy after `COPY_GRACE`),
+  in a round that read the collection document and doesn't find the playlist in it; the record of the link
+  stays until no copy in the folder holds it. The hash of a record this computer forgets because a playlist's document
+  no longer holds it as written is kept as withdrawn: a copy, or an old version of the document, that arrives later
+  is treated the same way, but only for a playlist that is nowhere (no library here, not in the collection document
+  that round read) and only with sharing off, so a playlist that exists keeps the link another computer shares.
+  A document outside this computer's sync scope is neither read nor written. Spelling
   doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
   stays as written there (one another computer shared keeps its secret), and a secret here stays
   when the folder has the same address without it. This computer's short link stays when the
@@ -185,13 +199,27 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   wins: the merge is about to remove it, and the playlist would be lost everywhere). It runs in every
   round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
   can bring a duplicate back. A group waits while the index names one of its uids whose document can't
-  be read now (the cloud is still downloading it: it may bring another link), also after `GRACE`, when this
-  computer has written the document itself (`DocMem.stood_in`): until another computer wrote it or its
-  machine document (`synced`) names the folder's version. In the index the other uids then read as deleted here; their documents
+  be read now (the cloud is still downloading it: it may bring another link), and a playlist stays out while a
+  conflict copy of its document names another playlist (until the user answers), also after `GRACE`, when this
+  computer has written the document itself (`DocMem.stood_in`, cleared by `readRemote`, below). Not
+  waiting: uids of the group that another computer already took out of the index (in the base index, not
+  in the folder's) are joined at once into the smallest uid the index names, or the merge would delete
+  them with their link and originals. In the index the other uids then read as deleted here; their documents
   stay in the folder. This computer's libraries become one under one of its library ids, the others
   kept in `Library.former_ids` (their backed-up originals); its link is one with a secret, else a short
   link, before an address without access. What was asked about their documents
   leaves the conflict list. No message and no Undo: the before-sync backup is the way back.
+  A join can come before another computer's change of the kept playlist's link: this computer
+  remembers each join it made (`SamePlaylists.took`, `<data>/sync-base/joined.json`), and when a version
+  of the kept playlist's document (or a conflicted copy) names another playlist, the one that gave way
+  comes back first (`unjoinLate`: its uid, the kept one's link and snapshot, and the library ids it had
+  before the join with their originals; where the join kept a library of its, that library goes back to
+  it, with its pre-collection folders, and the kept playlist takes up its own id), is not joined again in that round, and the kept one then
+  takes the new link. That happens in the round that merges the version, with or without the collection
+  document; while the playlist's own document isn't here, both wait. A link changed on
+  this computer is deliberate and brings nothing back. The limit: a join is remembered for 30 days, and
+  within them a deliberate link change on another computer brings the old playlist back too, listed next
+  to the new one.
 
 ### Files on a different layout
 
@@ -233,7 +261,11 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   and doesn't find is `absent` (new) when this computer set the folder up or the other computers'
   machine documents (`synced`) don't name it; when one names it (or the collection names the
   playlist) it isn't downloaded yet and waits; with no word either way (machine documents of an
-  earlier build, or none downloaded yet) it waits `GRACE`, then it is written as new. The conflict copies: this computer's own
+  earlier build, or none downloaded yet) it waits `GRACE`, then it is written as new. A document this
+  computer wrote itself in place of a late one stays marked (`DocMem.stood_in`) until another computer
+  wrote it or its machine document (`synced`) names the folder's version, the version from before comes
+  back (an older one of this computer's history), or the folder's listing shows no other computer's
+  machine document. The conflict copies: this computer's own
   at once, another computer's after `COPY_GRACE` (its client may still be uploading the original),
   one holding a queued conflict until the user chose.
 - **B, merge and apply** (synchronous, inside the server's queue: no request sees half of it):
@@ -247,7 +279,8 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   the round waits); every document with something new, `rev + 1`, its parents, atomically and read
   back (`writeDoc` never makes a folder: a vanished sync folder is never set up again by a write);
   the base and carry of a document are kept only after its write checked out; the conflict queue;
-  the copies that merged clean go to `<data>/sync-conflicts/`; this computer's machine document
+  the copies that merged clean go to `<data>/sync-conflicts/` (and with sharing off those that nothing
+  merges but hold a link of this computer, [Merge rules](#merge-rules)); this computer's machine document
   (presence: at the start and the quit, when it changed, and with every round that wrote).
 
 **Lineage:** this computer keeps the bases of its last 32 versions of each document (by version id;
@@ -280,7 +313,17 @@ computer?" waits (`error: sync_new_computer`; the machine id may be another comp
 exists only while sync is on; switching sync on with another computer's data takes a new id quietly.
 
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
-carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
+carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal;
+`own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash> | [<hash>, …]}}}, withdrawn?: (the
+same shape)}`, the share-link secrets this computer published, and those it took back out of a playlist's
+document: it stays when sync is switched off, a profile's entry goes only
+with its whole sync folder (`disable {remove: "all"}`, when the folder is surely not there any more: it is gone
+from a folder that answers), and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`);
+the `secrets` an earlier build kept in `docs/` are carried over at start (a write that fails then stops
+nothing: the next round tries again before anything else, and until it is written those `docs/` files are
+neither changed nor deleted, and sync isn't set up anew nor switched off, whatever is to be removed: `sync_failed`);
+`joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
+off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
 the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, and one before
 playlists of this computer are joined; the newest 5 kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder
@@ -408,7 +451,8 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
 | `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |
-| `interface SamePlaylists {uids, adopted, joined}`, `joinSame(state, {base, remote, env})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone; `ReconcileIn.same` |
+| `interface SamePlaylists {uids, adopted, joined, took}`, `joinSame(state, {base, remote, env, apart?})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone, which joins this computer made itself; `apart`: uids left out this time (just brought back, or with a conflict copy that names another playlist: `namesAnother`); `ReconcileIn.same` |
+| `interface JoinRecord {gone, kept, key, ids, at}`, `unjoinLate(state, records, docs)` | brings back a joined playlist when the kept one's document turns out to name another (Merge rules); changes the libraries, answers the records that still stand |
 | `interface ReconcileIn / ReconcileOut`, `reconcileDoc(i)` | one document, start to end |
 | `docIds(state)`, `keysIn(docs)`, `hintsOf(files)`, `infoFromCache(state)`, `dormantCounts(resolved)`, `isMachineId`, `keyOf`, `ABSENT` | helpers |
 

@@ -464,15 +464,18 @@ export function keepSecrets<T>(remote: T, local: unknown): T {
 }
 
 /** A document with the records this computer published with a secret (`own`) taken back, as
- *  encodeAll writes them with sharing off; null when there is nothing to cut. For a playlist document this
- *  computer has no playlist for any more (joined into another, removed): nothing else rewrites it. */
+ *  encodeAll writes them with sharing off (the tracks document: scrubSecrets, a short link stays);
+ *  null when there is nothing to cut. The engine merges against it with sharing off, and rewrites
+ *  with it a playlist document this computer has no playlist for any more (joined into another,
+ *  removed): nothing else would. */
 export function withoutOwnSecrets(doc: string, data: Record<string, unknown>,
                                   own: (doc: string, key: FlatKey, value: unknown) => boolean): Record<string, unknown> | null {
   const f = flatDoc(doc, data);
+  const bare = doc === DOC.tracks ? scrubSecrets : cutSecrets;
   let changed = false;
   for (const [k, v] of f) {
     if (!own(doc, k, v)) continue;
-    const cut = cutSecrets(v);
+    const cut = bare(v);
     if (canonical(cut) === canonical(v)) continue;   // nothing to take out: not written again
     f.set(k, cut);
     changed = true;
@@ -1216,6 +1219,11 @@ export interface SamePlaylists {
   adopted: Set<string>;
   /** this computer's libraries joined into another: gone id -> kept id */
   joined: Map<string, string>;
+  /** the joins this computer made itself (a uid another computer took out isn't one): the uid that
+   *  gave way -> the kept one, and the library ids (with their former_ids) it had here before the
+   *  join, so its originals' (whichever library the join kept). What unjoinLate needs, should the
+   *  kept one's link turn out to be another */
+  took: Map<string, { kept: string; ids: string[] }>;
 }
 /** title and track ids of a snapshot with tracks, else null: what tells playlists without a link key apart */
 function signature(p: any): string | null {
@@ -1301,6 +1309,7 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
   into.uid = winner;
   if (!gone.length) return;
 
+  for (const l of gone) core.keepFolders(st, l);
   into.former_ids = [...new Set([...(into.former_ids || []), ...gone.flatMap((l) => [l.id, ...(l.former_ids || [])])])];
   st.retired_ids = [...new Set([...(st.retired_ids || []), ...into.former_ids])];
   const goneIds = new Set(gone.map((l) => l.id));
@@ -1323,21 +1332,31 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
  *  it (this computer's libraries and the folder's playlist index) are joined into one. The uid that
  *  stays: the smallest the folder's index names, else the smallest here that another computer isn't
  *  deleting (one this computer synced and the folder no longer names: the merge is about to remove
- *  it). `base` / `remote`: the collection document's data. Changes `st` (this computer's libraries);
- *  what reconcileDoc has to know of it is returned. */
-export function joinSame(st: AppState, i: { base: Record<string, unknown> | null; remote: Record<string, unknown> | null; env: ApplyEnv }): SamePlaylists {
-  const out: SamePlaylists = { uids: new Map(), adopted: new Set(), joined: new Map() };
+ *  it). While a document of a group can't be read, only the uids another computer already took out
+ *  of the index are joined (the merge would delete them). `base` / `remote`: the collection document's
+ *  data. `apart`: uids left out this time (those unjoinLate just brought back, and those a conflicted
+ *  copy of whose document names another playlist). Changes `st`
+ *  (this computer's libraries); what reconcileDoc and sync.ts have to know of it is returned. */
+export function joinSame(st: AppState, i: { base: Record<string, unknown> | null; remote: Record<string, unknown> | null; env: ApplyEnv; apart?: Set<string> }): SamePlaylists {
+  const out: SamePlaylists = { uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() };
   const index = (d: any): Record<string, unknown> => isObj(d?.playlists) ? d.playlists : {};
   const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
   const named = index(i.remote), before = index(i.base);
   const local = new Map((st.libraries || []).filter((l) => isUid(l.uid)).map((l) => [l.uid!, l]));
   const doc = (uid: string): any => i.env.playlistData?.(uid) ?? null;
-  const members = [...new Set([...local.keys(), ...Object.keys(named).filter((u) => isUid(u) && doc(u))])].sort();
-  for (const group of sameGroups(members, (u) => local.get(u), doc)) {
+  /** in the index this computer synced, gone from the folder's: another computer took it out */
+  const takenOut = (u: string) => has(before, u) && !has(named, u);
+  const members = [...new Set([...local.keys(), ...Object.keys(named).filter((u) => isUid(u) && doc(u))])].filter((u) => !i.apart?.has(u)).sort();
+  for (let group of sameGroups(members, (u) => local.get(u), doc)) {
     // a document the index names that can't be read now (the cloud is still downloading it) may bring
     // another link: the next round looks again (sync.ts gives null too for one it put there itself
-    // meanwhile)
-    if (group.some((u) => has(named, u) && !doc(u))) continue;
+    // meanwhile). One another computer already took out can't wait: the merge would delete it here,
+    // with its link and originals, so those go into the smallest uid the index names now
+    if (group.some((u) => has(named, u) && !doc(u))) {
+      const dropped = group.filter(takenOut);
+      if (!dropped.length) continue;
+      group = [group.find((u) => has(named, u))!, ...dropped];
+    }
     // (a winner this computer hasn't got is a member for its document: never one that can't be read)
     const winner = group.find((u) => has(named, u)) ?? group.find((u) => local.has(u) && !(i.remote && has(before, u)));
     if (!winner) continue;   // another computer is deleting every one of them
@@ -1345,10 +1364,71 @@ export function joinSame(st: AppState, i: { base: Record<string, unknown> | null
     const mine = (st.libraries || []).filter((l) => !!l.uid && group.includes(l.uid));
     if (!mine.length) continue;
     const adopt = !local.has(winner) && has(named, winner);
+    // before the join, which renames and merges the libraries
+    const held = group.filter((u) => u !== winner && !takenOut(u))
+      .map((u) => [u, mine.filter((l) => l.uid === u).flatMap((l) => [l.id, ...(l.former_ids || [])])] as const);
     joinLibraries(st, mine, winner, adopt ? libraryFrom("", winner, doc(winner), i.env) : null, out.joined);
     if (adopt) out.adopted.add(winner);
+    for (const [u, ids] of held) out.took.set(u, { kept: winner, ids });
   }
   return out;
+}
+
+/** a join this computer made (SamePlaylists.took), as src/sync.ts keeps it for a while */
+export interface JoinRecord {
+  gone: string; kept: string;
+  /** core.libraryKey of the kept library right after the join */
+  key: string;
+  ids: string[];
+  /** when (ms) */
+  at: number;
+}
+/** is a playlist document's link another playlist's than `key` (core.libraryKey)? */
+export function namesAnother(d: any, key: string): boolean {
+  const k = isStr(d?.url) ? core.playlistKey(d.url) : null;
+  return !!k && k !== key;
+}
+/** A join made before another computer's change of the kept playlist's link arrived: the playlist
+ *  that gave way comes back, before the kept one takes that link (or the old one would be in DJ HQ
+ *  no more). `docs(uid)`: the versions of that playlist's document the folder has now (its own and
+ *  its conflicted copies). Changes `st`; answers the records that still stand. */
+export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: string) => any[]): JoinRecord[] {
+  return records.filter((r) => {
+    const kept = libByUid(st, r.kept);
+    // gone, its link changed here (deliberate), or the playlist that gave way is here again
+    if (!kept || core.libraryKey(kept) !== r.key || libByUid(st, r.gone) || st.libraries.some((l) => l !== kept && core.libraryKey(l) === r.key)) return false;
+    if (!docs(r.kept).some((d) => namesAnother(d, r.key))) return true;
+    // the ids of the copies that gave way here: their originals are the returned playlist's again
+    const theirs = new Set(records.filter((x) => x.kept === r.kept && x.key === r.key).flatMap((x) => x.ids));
+    const former = (kept.former_ids || []).filter((id) => !theirs.has(id));
+    const moved = (kept.former_ids || []).filter((id) => theirs.has(id));
+    let ids: Pick<Library, "id" | "former_ids" | "aiff_from"> & Partial<Pick<Library, "dir" | "dirs" | "subfolders">>;
+    if (theirs.has(kept.id)) {
+      // the join kept a library of theirs: it goes back with them and its old folders, which its
+      // backups' old keys mean, and the kept playlist takes up its own id again (a new one where it
+      // had none here; its own folders are in AppState.backups_of)
+      const was = kept.id;
+      ids = { id: was, dir: kept.dir, ...(kept.dirs ? { dirs: kept.dirs } : {}), ...(kept.subfolders ? { subfolders: true } : {}) };
+      kept.dir = "";
+      delete kept.dirs;
+      delete kept.subfolders;
+      kept.id = former.shift() ?? core.newLibIds(st, null).id;
+      if (st.active === was) st.active = kept.id;
+      const acquired = { ...st.acquired };   // a new object: the one before may be the live state's (sync.stateCopy)
+      for (const [k, v] of Object.entries(st.acquired || {})) if (k.startsWith(was + ":")) acquired[kept.id + k.slice(was.length)] ??= v;
+      st.acquired = acquired;
+    } else ids = core.newLibIds(st, r.key);
+    const back: Library = { dir: "", ...ids, uid: r.gone, url: kept.url, playlist: clone(kept.playlist) };
+    if (kept.snap_at !== undefined) back.snap_at = kept.snap_at;
+    if (kept.seen_mark !== undefined) back.seen_mark = kept.seen_mark;
+    if (kept.target !== undefined) back.target = kept.target;
+    if (kept.aiff_from) back.aiff_from = { ...back.aiff_from, ...kept.aiff_from };
+    if (moved.length) back.former_ids = [...new Set([...(back.former_ids || []), ...moved])];
+    if (former.length) kept.former_ids = former; else delete kept.former_ids;
+    const at = st.libraries.indexOf(kept) + 1;
+    st.libraries = [...st.libraries.slice(0, at), back, ...st.libraries.slice(at)];
+    return false;
+  });
 }
 
 // ---------------- validation of documents from the cloud folder ----------------

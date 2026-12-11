@@ -12,13 +12,25 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
-are legacy pre-collection fields; `former_ids`: libraries joined into this one; `AppState.retired_ids`
+are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
+playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`
 keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again;
 `AppState.removed_libs`: link key of a removed playlist to its ids that have backups under `originals/`
-(and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`); a
+(and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`). While
+another library of the same link key is here, nothing is parked: that library takes the ids into its
+`former_ids` and the `aiff_from` records (its own win; its Clean up deletes those originals too), and
+`libraryOp` add of a playlist that is here takes over an entry an earlier DJ HQ left for it. An entry can
+outlive its playlist being added again, so an id another library has is never handed over from one.
+`AppState.backups_of` keeps, by library id, the pre-collection folders (`dir/dirs/subfolders`) of a library whose id
+changes hands (`keepFolders`: removed, joined into another): the old relative keys of the backups under that id are
+read with those wherever the id goes. Its `files` say which file the backups under an id are of (see file names);
+all of it is only on this computer. A rename
+reaches the originals and `aiff_from` kept in an entry, but only of a file that is surely still the one DJ HQ made
+the backup of (`renameParked`); see file names for the originals it sets aside. A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
-a whole new state without it keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
+was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
@@ -100,8 +112,13 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
-them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
-`aiffOfBackup`, `restorable(lib)`, `restorableCount`.
+them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPath(id, key)` (where a backup goes
+back: an old relative key only through the folders of the id it is under, `foldersOf`; null when those aren't known
+or it wouldn't be an absolute path, and Restore skips it), `backupEntries` (one per destination over several
+folders), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+`aiffOfBackup`, `restorable(lib)`, `restorableCount`. `unplaced(lib)`: what Restore has no place for and only the
+user can put back (`@@/` keys, old relative keys whose folders aren't known), under any of its ids; `backupBytes`
+doesn't count it and `cleanBackups` leaves it.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -111,10 +128,13 @@ keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchName
 
 **duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
-`fpSaveSoon`, `fpOf` checks size+mtime); `fingerprintFile` (ffmpeg raw s16le), `fpSimilarity`
+`fpSaveSoon`, `fpOf` checks size+mtime); `soundPrint` (ffmpeg raw s16le), `fingerprintFile` (cached), `fpSimilarity`
 (worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
 (3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
-union-find) → `{groups, pending}`.
+union-find) → `{groups, pending}`. A fingerprint is not enough to call two files one recording for a rename:
+`soundsLike` (is a backup surely of the recording a file is) compares all of both (`soundParts`: decoded at the file's
+sample rate, the whole band, every quarter of a second; they may differ by a rounding step or two), and answers false
+when a file can't be decoded whole.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
@@ -133,7 +153,8 @@ preview), `coverFile`, `setTrash`.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
-`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
+folders, but for `unplaced`), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
@@ -152,7 +173,25 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
-`setRbRenameHook` → rekordbox `queueRename`).
+`setRbRenameHook` → rekordbox `queueRename`). `renameOne` takes along the originals' backups and
+`aiff_from` records of every library, and those of the removed playlists (`removed_libs`). Backups are found by the
+place they go back to, under every id (`backupsAt`: the `@rN/` key and, with the id's own folders, old relative keys)
+and moved to the new name's key in the same folder (`moveBackups`). One that can't be (that key is taken, or two keys
+meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. Before that,
+`otherBackups` picks the ones that may be of another recording, and they go under `@@/` too (`setAside`): old relative
+keys that go back to the old name, what a removed playlist's id (taken over or parked) has for the new name, and a WAV
+of any playlist, here or removed, whose AIFF the file would pass for under the new name (`aiffRecordsAt`: its
+`aiff_from` record names a file that is gone, and `aiffOfBackup` would find this one). Such a record is dropped as
+well, unless a backup of it that is of this file's recording stays, or Restore would move the file out and Clean up
+delete it. The backups are moved before the file: when one can't be, or the file can't, everything moved goes back and
+the rename fails with nothing changed. A backup
+stays when the id's record or the whole sound (`soundsLike`) says it is this file's; in doubt it goes. For a removed
+playlist (`renameParked`) the original follows only when the file is the one the backup is of: `AppState.backups_of`
+`files`, the file's size and time recorded when DJ HQ made the backup (`convertRun`, `toCopy`, `wavToAiff`) or
+Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`restamp`, once the file was replaced), conversions
+(`convertedStamp`) and renames (`followStamp`), and dropped by `cleanBackups`. When that isn't sure (another
+recording has the name by now, or the backup is from an older DJ HQ) the backup goes under `@@/` in its folder,
+where Restore originals leaves it for recovery by hand.
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

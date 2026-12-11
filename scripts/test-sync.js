@@ -1178,12 +1178,12 @@ test("playlist link keys; the originals of a joined library are counted, restore
   fs.writeFileSync(path.join(former, "@r1", "a.mp3"), Buffer.alloc(3000, 1));
   fs.writeFileSync(path.join(former, "relative.mp3"), Buffer.alloc(10, 1));   // an older key: meant that library's own folders
   fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(2000, 2));
-  assert.strictEqual(core.backupBytes(core.STATE.libraries[0]), 3010);
+  assert.strictEqual(core.backupBytes(core.STATE.libraries[0]), 3000);
   const restored = await core.restoreAll();
   assert.deepStrictEqual([restored.restore_report.done, restored.restore_report.errors, fs.statSync(path.join(music, "a.mp3")).size], [1, [], 3000]);
   assert.ok(!fs.existsSync(path.join(music, "relative.mp3")));
   const cleaned = await core.cleanBackups();
-  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3010, files: 2 }, false]);
+  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3000, files: 1 }, true]);
   const real = global.fetch;
   global.fetch = async () => { throw new Error("offline"); };
   try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }
@@ -1245,8 +1245,10 @@ async function withOriginals(name) {
   await core.collectionOp({ op: "add_root", dir: music });
   const root = "@" + core.STATE.collection.roots[0].id;
   return {
-    backup: (id, file) => {
-      const f = path.join(data, "originals", id, root, file);
+    data, music,
+    /** `key`: the folder under originals/<id>/ ("": a backup from before the collection) */
+    backup: (id, file, key = root) => {
+      const f = path.join(data, "originals", id, key, file);
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, Buffer.alloc(3000, 1));
       fs.writeFileSync(path.join(music, file), Buffer.alloc(10, 2));
@@ -1304,6 +1306,659 @@ test("a new playlist never gets an id with originals on disk: cleaning its backu
     const old = w.backup("lib" + n, "c.mp3");
     assert.notStrictEqual((await w.add("https://soundcloud.com/dj/sets/newer")).id, "lib" + n);
     assert.deepStrictEqual([(await core.cleanBackups()).clean_report.files, fs.existsSync(old)], [0, true]);
+  } finally { core.shutdown(); }
+});
+
+test("a removed copy of a playlist: its originals go to the copy that stays", async () => {
+  const w = await withOriginals("copy-stays");
+  try {
+    const two = (id, uid, o) => ownLib(id, uid, TWO, pl("two", [3]), o);
+    core.STATE.libraries = [two("lib1", LOW, { aiff_from: { "@r1/x.wav": "@r1/x.aiff" } }),
+                            two("lib2", HIGH, { aiff_from: { "@r1/x.wav": "@r1/other.aiff", "@r1/y.wav": "@r1/y.aiff" } })];
+    core.STATE.active = "lib1";
+    core.saveState();
+    w.backup("lib2", "a.mp3");
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    const view = await core.libraryOp({ op: "add", url: TWO });
+    const l = core.STATE.libraries[0];
+    assert.deepStrictEqual([view.library_known, core.STATE.libraries.length, core.STATE.removed_libs], [true, 1, undefined]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+    assert.deepStrictEqual([l.former_ids, core.STATE.retired_ids, l.aiff_from], [["lib2"], ["lib2"], { "@r1/x.wav": "@r1/x.aiff", "@r1/y.wav": "@r1/y.aiff" }]);
+  } finally { core.shutdown(); }
+});
+
+test("a removed copy of a playlist: originals another playlist has now are not handed to the copy that stays", async () => {
+  const w = await withOriginals("copy-owned");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, "https://soundcloud.com/dj/sets/three", pl("three", [4])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    core.STATE.active = "lib1";
+    core.saveState();
+    const own = w.backup("lib2", "a.mp3");
+    // removed, added again (its id and originals back; the old entry stays), then given another link
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    const back = await w.add(TWO);
+    assert.strictEqual(back.id, "lib2");
+    Object.assign(back, { url: ONE, playlist: pl("one", [1]) });
+    // two copies of the old link, one of them removed
+    core.STATE.libraries.push(ownLib("lib3", L1, TWO, pl("two", [3])), ownLib("lib4", L2, TWO, pl("two", [3])));
+    core.STATE.active = "lib3";
+    core.saveState();
+    await core.libraryOp({ op: "remove", id: "lib4" });
+    assert.deepStrictEqual([core.STATE.libraries[2].former_ids, core.STATE.removed_libs], [undefined, undefined]);
+    assert.deepStrictEqual([(await core.cleanBackups()).clean_report.files, fs.existsSync(own)], [0, true]);
+  } finally { core.shutdown(); }
+});
+
+test("originals parked for a playlist that is here (removed by an earlier build): adding its link gives them to it, also when its first read had failed", async () => {
+  for (const read of [true, false]) {
+    const w = await withOriginals("copy-parked-" + (read ? "read" : "unread"));
+    try {
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, read ? pl("two", [3]) : null)];
+      core.STATE.active = "lib1";
+      core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib2"] }, "dj/sets/one": { ids: ["lib7"] } };
+      core.saveState();
+      w.backup("lib2", "a.mp3");
+      if (read) assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true);
+      else await w.add(TWO);
+      assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.id, l.former_ids]), core.STATE.removed_libs],
+        [[["lib1", ["lib2"]]], { "dj/sets/one": { ids: ["lib7"] } }]);
+      assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+    } finally { core.shutdown(); }
+  }
+});
+
+test("a copy of a playlist another computer removed: its originals go to the copy that stays", async () => {
+  const w = await withOriginals("copy-synced");
+  try {
+    const st = core.STATE;
+    st.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    st.active = "lib1";
+    w.backup("lib2", "a.mp3");
+    const env = { roots: [], aliases: new S.Aliases(), resolved: new Map(), playlistData: () => null };
+    const r = S.applyDoc(DOC.collection, st, {}, [{ key: JSON.stringify(["playlists", HIGH]), path: ["playlists", HIGH], has: false }], env);
+    assert.deepStrictEqual([r.libraries.removed, st.libraries[0].former_ids, st.removed_libs], [["lib2"], ["lib2"], undefined]);
+    assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [1, 3000]);
+  } finally { core.shutdown(); }
+});
+
+/** size and modification time of a file, as AppState.backups_of records them */
+const stampOf = (p) => { const st = fs.statSync(p); return st.size + ":" + st.mtimeMs; };
+test("a rename reaches the originals kept for a removed playlist: Restore originals writes the renamed file, never another recording under the old name", async () => {
+  const ffmpeg = require("ffmpeg-static");
+  for (const rename of ["before the removal", "after the removal"]) {
+    core.shutdown();
+    const data = tmpDir("parked-rename-data"), music = tmpDir("parked-rename-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id;
+      const wav = (file, bits, f = 440) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_s${bits}le`, "-ar", "44100", file]);
+        return fs.readFileSync(file);
+      };
+      const recording = path.join(music, "Recording.wav"), gone = path.join(music, "Gone.wav");
+      const original = wav(path.join(data, "originals", "lib2", root, "Recording.wav"), 24);
+      wav(recording, 16);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: { [gone]: recording } })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.STATE.backups_of = { lib2: { files: { [recording]: stampOf(recording) } } };   // (as the Convert that made the backup records it)
+      core.saveState();
+      const remove = () => core.libraryOp({ op: "remove", id: "lib2" });
+      if (rename === "after the removal") await remove();
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1);
+      const renamed = core.STATE.assigned[1];
+      assert.notStrictEqual(renamed, recording);
+      if (rename === "before the removal") await remove();
+      assert.deepStrictEqual(core.STATE.removed_libs["dj/sets/two"].aiff_from, { [gone]: renamed }, rename);
+      const other = wav(recording, 16, 880);
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url: TWO }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      await core.restoreAll();
+      assert.ok(fs.readFileSync(recording).equals(other), rename + ": the other recording is as it was");
+      assert.ok(fs.readFileSync(renamed).equals(original), rename + ": the renamed file has the original's bytes");
+    } finally { core.shutdown(); }
+  }
+});
+
+/** the folder the app runs in is one with another "a.mp3" while `fn` runs; that file must stay as it is */
+async function inOtherFolder(fn) {
+  const was = process.cwd(), dir = tmpDir("cwd");
+  fs.writeFileSync(path.join(dir, "a.mp3"), Buffer.alloc(20, 3));
+  process.chdir(dir);
+  try { await fn(); } finally { process.chdir(was); }
+  assert.ok(fs.readFileSync(path.join(dir, "a.mp3")).equals(Buffer.alloc(20, 3)), "the file of the app's folder is as it was");
+}
+
+test("originals from before the collection (relative keys): Restore originals reads them with the folders of the library they were made for, whoever has them now, and never with the folder the app runs in", async () => {
+  const late = (st) => {   // joined, then another computer's link change comes late
+    const same = S.joinSame(st, { base: null, remote: null, env: {} });
+    const records = [...same.took].map(([gone, t]) => ({ gone, ...t, key: core.libraryKey(st.libraries[0]), at: 0 }));
+    S.unjoinLate(st, records, () => [{ url: TWO }]);
+    st.active = st.libraries.find((l) => l.uid === HIGH).id;
+  };
+  for (const how of ["comes back with its library", "comes back with a new library", "removed and added again", "removed, a copy stays", "never had folders"]) {
+    const w = await withOriginals("legacy-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      await inOtherFolder(async () => {
+        const st = core.STATE, other = tmpDir("legacy-other");
+        fs.writeFileSync(path.join(other, "a.mp3"), Buffer.alloc(10, 2));
+        const old = w.backup("lib2", "a.mp3", "");
+        const two = how.startsWith("comes back") ? ONE : TWO;
+        st.libraries = [ownLib("lib1", LOW, how.startsWith("removed and") ? "https://soundcloud.com/dj/sets/three" : two, pl("one", [1])),
+                        ownLib("lib2", HIGH, two, pl("one", [1]), how === "never had folders" ? {} : { dir: w.music })];
+        if (how === "comes back with a new library") st.libraries[0].dir = other;
+        st.active = "lib2";
+        core.saveState();
+        if (how.startsWith("comes back")) {
+          late(st);
+          const l = st.libraries;
+          assert.deepStrictEqual(l.map((x) => x.uid), [LOW, HIGH], how);
+          assert.strictEqual(l[1].id === "lib2", how === "comes back with its library", how);
+          st.active = l[0].id;
+          assert.strictEqual(await w.restored(), 0, how + ": not the other playlist's");
+          st.active = l[1].id;
+        } else if (how !== "never had folders") {
+          await core.libraryOp({ op: "remove", id: "lib2" });
+          if (how === "removed and added again") assert.strictEqual((await w.add(TWO)).id, "lib2");
+          else assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true);
+        }
+        const none = how === "never had folders";
+        assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], none ? [0, 10] : [1, 3000], how);
+        assert.strictEqual(fs.statSync(path.join(other, "a.mp3")).size, 10, how);
+        if (how === "removed, a copy stays") {
+          assert.strictEqual((await core.buildView()).backup_bytes, 3000);
+          assert.deepStrictEqual([(await core.cleanBackups()).clean_report, fs.existsSync(old)], [{ freed_bytes: 3000, files: 1 }, false]);
+        }
+      });
+    } finally { core.shutdown(); }
+  }
+});
+
+test("originals of a former id from before the collection, its folders not known: not restored, not counted, and Clean up leaves them", async () => {
+  const w = await withOriginals("legacy-unknown");
+  try {
+    await inOtherFolder(async () => {
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3]), { dir: w.music, former_ids: ["lib2"] })];
+      core.STATE.active = "lib1";
+      core.saveState();
+      const old = w.backup("lib2", "a.mp3", ""), sub = w.backup("lib2", "b.mp3"), gone = w.backup("lib2", "c.mp3", "replaced");
+      assert.strictEqual((await core.buildView()).backups, 1, "b.mp3 alone");
+      assert.deepStrictEqual([await w.restored(), w.size("a.mp3"), w.size("b.mp3")], [1, 10, 3000]);
+      assert.strictEqual((await core.buildView()).backup_bytes, 6000);
+      const view = await core.cleanBackups();
+      assert.deepStrictEqual([view.clean_report, view.backup_bytes], [{ freed_bytes: 6000, files: 2 }, 0]);
+      assert.deepStrictEqual([old, sub, gone].map((f) => fs.existsSync(f)), [true, false, false]);
+      assert.deepStrictEqual((await core.cleanBackups()).clean_report, { freed_bytes: 0, files: 0 });
+    });
+  } finally { core.shutdown(); }
+});
+
+test("Clean up leaves what Restore originals has no place for, under every id of the playlist: an id parked by an older build, and what was set aside", async () => {
+  for (const how of ["taken over by the playlist that is here", "its own id again"]) {
+    const w = await withOriginals("unplaced-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      await inOtherFolder(async () => {
+        const here = how.startsWith("taken");
+        core.STATE.libraries = [ownLib("lib1", LOW, here ? TWO : ONE, pl("two", [3]))];
+        core.STATE.active = "lib1";
+        core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib2"] } };   // (no backups_of: its folders were never kept)
+        core.saveState();
+        const old = w.backup("lib2", "a.mp3", ""), aside = w.backup("lib2", "b.mp3", "@@"), root = w.backup("lib2", "c.mp3", "@r9");
+        if (here) assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true, how);
+        else assert.strictEqual((await w.add(TWO)).id, "lib2", how);
+        assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [0, 10], how);
+        assert.strictEqual((await core.buildView()).backup_bytes, 3000, how + ": the removed folder's alone");
+        assert.deepStrictEqual((await core.cleanBackups()).clean_report, { freed_bytes: 3000, files: 1 }, how);
+        assert.deepStrictEqual([old, aside, root].map((f) => fs.existsSync(f)), [true, true, false], how);
+      });
+    } finally { core.shutdown(); }
+  }
+});
+
+test("a rename reaches the originals a playlist took over under their old keys: Restore originals writes the renamed file, never another recording under the old name", async () => {
+  for (const how of ["an old relative key", "both keys", "the new name's key is taken", "only the letter case changes"]) {
+    core.shutdown();
+    const data = tmpDir("old-key-data"), music = tmpDir("old-key-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id, dir = path.join(data, "originals", "lib2");
+      const name = how.includes("letter case") ? "u - t1.wav" : "Recording.wav", recording = path.join(music, name);
+      // (the letter case: a backup under the new kind of key, which the new name's key is on macOS and Windows)
+      const original = tune(path.join(dir, how.includes("letter case") ? root : "", name), 0.05, 24);
+      tune(recording, 0.05);
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]), { dir: music })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      assert.deepStrictEqual(core.STATE.libraries[0].former_ids, ["lib2"], how);
+      const second = how === "both keys" ? tune(path.join(dir, root, name), 0.09, 24) : null;
+      const taken = how.includes("taken") ? tune(path.join(dir, root, "U - T1.wav"), 0.13, 24) : null;
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+      const renamed = core.STATE.assigned[1];
+      assert.strictEqual(path.basename(renamed), "U - T1.wav", how);
+      const aside = path.join(dir, "@@"), set = fs.existsSync(aside) ? fs.readdirSync(aside).map((f) => fs.readFileSync(path.join(aside, f))) : [];
+      // after the rename no backup goes back to the old name, and none is lost
+      assert.ok(!fs.readdirSync(dir).includes(name), how);
+      assert.deepStrictEqual(fs.readdirSync(path.join(dir, root)), ["U - T1.wav"], how);
+      assert.strictEqual(set.length, second || taken ? 1 : 0, how);
+      if (second) assert.ok(set[0].equals(original), how + ": the extra one is kept");
+      if (taken) assert.ok(set[0].equals(taken) && fs.readFileSync(path.join(dir, root, "U - T1.wav")).equals(original), how + ": the other recording's is the one set aside");
+      const other = how.includes("letter case") ? null : tune(recording, 0.17);
+      assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how);
+      assert.ok(fs.readFileSync(renamed).equals(second || original), how + ": the renamed file");
+      if (other) assert.ok(fs.readFileSync(recording).equals(other), how + ": the other recording is as it was");
+    } finally { core.shutdown(); }
+  }
+});
+
+test("a removed playlist's original follows a renamed file only while it is the one DJ HQ made the backup of, whatever has the name when the playlist is removed", async () => {
+  const ffmpeg = require("ffmpeg-static");
+  for (const how of ["converted", "converted, tagged and restarted", "made an AIFF", "made an AIFF from FLAC", "restored, then converted again",
+                     "replaced before the removal", "made an AIFF, replaced before the removal", "converted over an older backup of unknown origin"]) {
+    core.shutdown();
+    const data = tmpDir("made-from-data"), music = tmpDir("made-from-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id, dir = path.join(data, "originals", "lib2");
+      const flac = how.includes("FLAC"), aiff = how.includes("AIFF");
+      const make = (file, f, bits = 16) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${f}:d=1`,
+          "-c:a", file.endsWith(".flac") ? "flac" : `pcm_s${bits}${file.endsWith(".aif") ? "be" : "le"}`, "-ar", "44100", file]);
+        return fs.readFileSync(file);
+      };
+      const source = path.join(music, flac ? "Recording.flac" : "Recording.wav");
+      const original = make(source, 440, 24);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]))];
+      core.STATE.active = "lib2";
+      core.STATE.assigned = { 1: source };
+      core.STATE.device = "xdj-700";
+      core.saveState();
+      const backup = path.join(dir, root, path.basename(source));
+      if (how.includes("older backup")) { fs.mkdirSync(path.dirname(backup), { recursive: true }); fs.copyFileSync(source, backup); }
+      const convert = async () => assert.deepStrictEqual([(await core.convertAll()).convert_report.done], [1], how);
+      if (flac || !aiff) await convert();
+      else await core.wavToAiff(core.STATE.libraries[1], source);
+      if (how.startsWith("restored")) { assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how); await convert(); }
+      let recording = core.STATE.assigned[1];
+      assert.strictEqual(path.extname(recording), aiff ? ".aif" : ".wav", how);
+      if (how.includes("tagged")) {
+        const was = fs.readFileSync(recording);
+        await core.tagAll({ replace: true });
+        assert.ok(!fs.readFileSync(recording).equals(was), "tagged");
+        core.shutdown();
+        core.init(data, false);
+      }
+      if (how.includes("replaced")) make(recording, 880);
+      const content = fs.readFileSync(recording);
+      core.STATE.active = "lib1";
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+      const renamed = core.STATE.assigned[1];
+      assert.notStrictEqual(renamed, recording, how);
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url: TWO }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      const follows = !how.includes("replaced") && !how.includes("older backup");
+      assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
+      if (!follows) {
+        assert.ok(fs.readFileSync(renamed).equals(content), how + ": the renamed recording is as it was");
+        assert.ok(fs.readFileSync(path.join(dir, "@@", path.basename(source))).equals(original), how + ": the original is still there");
+      } else if (aiff) {
+        assert.deepStrictEqual([fs.readFileSync(source).equals(original), fs.existsSync(renamed)], [true, false], how);
+      } else assert.ok(fs.readFileSync(renamed).equals(original), how + ": the renamed file has the original's bytes");
+    } finally { core.shutdown(); }
+  }
+});
+
+test("a rename of another recording that took the name of a removed playlist's file: the original kept for that playlist is not attached to it, and stays", async () => {
+  const ffmpeg = require("ffmpeg-static");
+  for (const how of ["the same file", "the same file, tagged by DJ HQ meanwhile", "another recording", "another recording, an original from before the collection",
+                     "another recording, under the AIFF its WAV became", "removed by an earlier build"]) {
+    core.shutdown();
+    const data = tmpDir("reused-data"), music = tmpDir("reused-music");
+    core.init(data, false);
+    try {
+      await core.collectionOp({ op: "add_root", dir: music });
+      const root = "@" + core.STATE.collection.roots[0].id, dir = path.join(data, "originals", "lib2");
+      const aiff = how.includes("AIFF"), old = how.includes("before the collection");
+      const make = (file, f, bits = "s16") => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_${bits}${file.endsWith(".aif") ? "be" : "le"}`, "-ar", "44100", file]);
+        return fs.readFileSync(file);
+      };
+      const wavFile = path.join(music, "Recording.wav"), recording = aiff ? path.join(music, "Recording.aif") : wavFile;
+      const kept = path.join(dir, old ? "" : root, "Recording.wav");
+      const original = make(kept, 440, "s24");
+      make(recording, 440);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]),
+        { ...(old ? { dir: music } : {}), ...(aiff ? { aiff_from: { [wavFile]: recording } } : {}) })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.STATE.backups_of = { lib2: { files: { [recording]: stampOf(recording) } } };   // (as the Convert that made the backup records it)
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      if (how === "removed by an earlier build") { delete core.STATE.backups_of; core.saveState(); }   // (no stamp was recorded then)
+      if (how.includes("tagged")) {
+        const was = fs.readFileSync(recording);
+        await core.tagAll({ replace: true });
+        assert.ok(!fs.readFileSync(recording).equals(was), "tagged");
+      }
+      const other = how.startsWith("another") ? make(recording, 880) : fs.readFileSync(recording);
+      const follows = how.startsWith("the same");
+      // a file set aside before, of the same name
+      const aside = path.join(dir, "@@", "Recording.wav");
+      fs.mkdirSync(path.dirname(aside), { recursive: true });
+      fs.writeFileSync(aside, "earlier");
+      assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+      const renamed = core.STATE.assigned[1];
+      assert.notStrictEqual(renamed, recording);
+      const again = path.join(dir, "@@", "Recording (2).wav");
+      assert.strictEqual(fs.readFileSync(aside, "utf8"), "earlier", how);
+      assert.deepStrictEqual([fs.existsSync(kept), fs.existsSync(again)], [false, !follows], how);
+      if (!follows) assert.ok(fs.readFileSync(again).equals(original), how + ": the original is still there");
+      if (aiff) assert.deepStrictEqual(core.STATE.removed_libs["dj/sets/two"].aiff_from, {}, how);
+      const late = make(wavFile, 660);   // and one more under the old name
+      const real = global.fetch;
+      global.fetch = async () => { throw new Error("offline"); };
+      try { await assert.rejects(core.libraryOp({ op: "add", url: TWO }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(follows ? original : other), how + ": the renamed file");
+      assert.ok(fs.readFileSync(wavFile).equals(late), how + ": the file under the old name");
+    } finally { core.shutdown(); }
+  }
+});
+
+/** a WAV (AIFF, FLAC) whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as
+ *  the sound tells (a plain sine says nothing about which one it is); `o`: its length, its sample rate,
+ *  and an edit of it (how it sounds from one second to another, for ffmpeg's aevalsrc; SOUND: as it was) */
+function tune(file, rate, bits = 16, o = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sound = `0.7*sin(2*PI*440*t)*(0.5+0.45*sin(2*PI*${rate}*t*t))`;
+  execFileSync(require("ffmpeg-static"), ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+    `aevalsrc=${o.edit ? `if(between(t\\,${o.edit[0]}\\,${o.edit[1]})\\,${o.edit[2].replace("SOUND", sound)}\\,${sound})` : sound}:d=${o.d || 12}:s=${o.sr || 44100}`,
+    ...(file.endsWith(".flac") ? [] : ["-c:a", `pcm_s${bits}${/\.aiff?$/.test(file) ? "be" : "le"}`]), file]);
+  return fs.readFileSync(file);
+}
+/** core on a fresh data folder with one music folder, offline while a playlist is added again */
+async function renaming(name, run) {
+  core.shutdown();
+  const data = tmpDir(name + "-data"), music = tmpDir(name + "-music");
+  core.init(data, false);
+  try {
+    await core.collectionOp({ op: "add_root", dir: music });
+    await run({
+      data, music, root: "@" + core.STATE.collection.roots[0].id,
+      again: async (url) => {
+        const real = global.fetch;
+        global.fetch = async () => { throw new Error("offline"); };
+        try { await assert.rejects(core.libraryOp({ op: "add", url }), { code: "sc_offline" }); } finally { global.fetch = real; }
+      },
+      aside: (id) => {
+        const dir = path.join(data, "originals", id, "@@");
+        return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f))) : [];
+      },
+      rename: async (how, ext = ".wav") => {
+        assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
+        assert.strictEqual(path.basename(core.STATE.assigned[1]), "U - T1" + ext, how);
+        return core.STATE.assigned[1];
+      },
+    });
+  } finally { core.shutdown(); }
+}
+
+test("a rename in a playlist that is here takes an original under an old relative key along only while it is of that recording", async () => {
+  for (const how of ["the recording it was made of", "another recording that took its name"]) {
+    await renaming("old-key-whose", async (w) => {
+      const recording = path.join(w.music, "Recording.wav");
+      const original = tune(path.join(w.data, "originals", "lib1", "Recording.wav"), 0.05, 24);
+      const content = tune(recording, how.startsWith("another") ? 0.13 : 0.05);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1]), { dir: w.music })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      const renamed = await w.rename(how), follows = how.startsWith("the recording");
+      assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(follows ? original : content), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib1").map((b) => b.equals(original)), follows ? [] : [true], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename takes an original of unknown origin along only when all of its sound is the file's: a version that differs anywhere stays as it is", async () => {
+  const other = "0.5*sin(2*PI*660*t)";
+  for (const [how, edit, o] of [
+    ["another intro", [0, 8, other]], ["another end", [79.5, 80, other]], ["another part in the middle", [28, 32, other]],
+    ["a short break", [30, 30.05, "0"]], ["a brighter intro", [0, 8, "SOUND+0.2*sin(2*PI*11000*t)"]],
+    ["a quiet high part", [28, 32, "SOUND+0.005*sin(2*PI*15000*t)"]], ["a file that can't be read to its end", null, { cut: true }],
+    ["the same, from 48 kHz", null, { sr: 48000, same: true }], ["the same, with silence in both", null, { silence: [70, 80, "0"], same: true }],
+  ]) {
+    await renaming("whole-sound", async (w) => {
+      const { cut, sr, same, silence } = o || {}, name = cut ? "Recording.flac" : "Recording.wav", recording = path.join(w.music, name);
+      const kept = path.join(w.data, "originals", "lib1", name);   // (an old relative key, no record of what it is of)
+      let original = tune(kept, 0.05, 24, { d: 80, sr, edit: silence }), content = tune(recording, 0.05, 16, { d: 80, edit: edit || silence });
+      if (sr) {   // (the recording: that one converted)
+        execFileSync(require("ffmpeg-static"), ["-nostdin", "-v", "error", "-y", "-i", kept, "-c:a", "pcm_s16le", "-ar", "44100", recording]);
+        content = fs.readFileSync(recording);
+      }
+      if (cut) {
+        original = content = original.subarray(0, Math.floor(original.length * 0.93));
+        for (const f of [kept, recording]) fs.writeFileSync(f, content);
+      }
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1]), { dir: w.music })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      const renamed = await w.rename(how, path.extname(name));
+      assert.strictEqual((await core.restoreAll()).restore_report.done, same ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(same ? original : content), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib1").map((b) => b.equals(original)), same ? [] : [true], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename onto a name a removed copy's original has: that original is set aside, unless it is of this recording", async () => {
+  for (const how of ["taken over by the playlist that is here", "parked for a removed playlist", "of this recording", "of a WAV that became an AIFF"]) {
+    await renaming("name-has-original", async (w) => {
+      const recording = path.join(w.music, "Recording.wav"), name = path.join(w.music, "U - T1.wav");
+      const parked = how.startsWith("parked"), same = how === "of this recording", aiff = how.includes("AIFF");
+      const kept = path.join(w.data, "originals", "lib2", w.root, "U - T1.wav");
+      const theirs = tune(kept, same ? 0.05 : 0.13, 24), content = tune(recording, 0.05);
+      const other = path.join(w.music, "Other.aif");
+      if (aiff) fs.writeFileSync(other, "the AIFF of the other WAV");
+      const mine = aiff ? tune(path.join(w.data, "originals", "lib1", w.root, "Recording.wav"), 0.05, 24) : null;
+      core.STATE.libraries = [ownLib("lib1", LOW, parked ? ONE : TWO, pl("two", [1])),
+                              ownLib("lib2", HIGH, TWO, pl("two", [1]), aiff ? { aiff_from: { [name]: other } } : {})];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      await w.rename(how);
+      if (parked) await w.again(TWO);
+      assert.strictEqual((await core.restoreAll()).restore_report.done, same || mine ? 1 : 0, how);
+      assert.ok(fs.readFileSync(name).equals(mine || (same ? theirs : content)), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib2").map((b) => b.equals(theirs)), same ? [] : [true], how + ": kept for recovery by hand");
+      if (aiff) assert.ok(fs.existsSync(other), how + ": the other playlist's AIFF stays");
+    });
+  }
+});
+
+test("a rename onto the name of an AIFF that is gone: the WAV it was made of is set aside, so Restore originals and Clean up leave the renamed file alone", async () => {
+  for (const how of ["of a removed copy of the playlist", "of a removed playlist, added again", "of the playlist itself", "the name by its WAV only",
+                     "the name by its WAV only, of a removed playlist, added again", "no original left", "the same recording", "an Undo of a rename"]) {
+    await renaming("aiff-name", async (w) => {
+      const parked = how.includes("added again"), itself = how.includes("itself") || how.includes("Undo"), same = how.startsWith("the same"), undo = how.includes("Undo");
+      const start = path.join(w.music, "Recording.aif"), target = path.join(w.music, "U - T1.aif"), taken = undo ? start : target;
+      const wavFile = taken.replace(/\.aif$/, ".wav"), id = itself ? "lib1" : "lib2";
+      const content = tune(start, 0.05);
+      const record = { [wavFile]: how.includes("WAV only") ? path.join(w.music, "Moved.aif") : taken };
+      const ready = () => {   // (the AIFF made of that WAV is gone)
+        if (how === "no original left") { fs.mkdirSync(path.join(w.data, "originals", id), { recursive: true }); return null; }
+        return tune(path.join(w.data, "originals", id, w.root, path.basename(wavFile)), same ? 0.05 : 0.13, 24);
+      };
+      let original = undo ? null : ready();
+      core.STATE.libraries = [ownLib("lib1", LOW, parked ? ONE : TWO, pl("two", [1]), itself && !undo ? { aiff_from: record } : {}),
+                              ...(itself ? [] : [ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: record })])];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: start };
+      core.saveState();
+      if (!itself) await core.libraryOp({ op: "remove", id: "lib2" });
+      if (undo) {
+        const refs = (await core.renameFiles({ pattern: "at" })).rename_report.undo;
+        original = ready();
+        core.STATE.libraries[0].aiff_from = record;
+        assert.strictEqual((await core.historyUndo({ refs })).undo_report.done, 1, how);
+      } else await w.rename(how, ".aif");
+      assert.ok(fs.readFileSync(taken).equals(content), how + ": renamed");
+      const records = [...core.STATE.libraries, ...Object.values(core.STATE.removed_libs || {})].map((x) => x.aiff_from || {}).filter((x) => Object.keys(x).length);
+      assert.deepStrictEqual(records, same ? [record] : [], how + ": the record");
+      if (parked) await w.again(TWO);
+      const { done, aiff_undone } = (await core.restoreAll()).restore_report;
+      assert.deepStrictEqual([done, aiff_undone], same ? [1, 1] : [0, 0], how);
+      if (same) {
+        assert.deepStrictEqual([fs.existsSync(taken), fs.readFileSync(wavFile).equals(original)], [false, true], how + ": it is that conversion's AIFF");
+        return;
+      }
+      await core.cleanBackups();
+      assert.ok(fs.readFileSync(taken).equals(content), how + ": the renamed file is as it was");
+      assert.deepStrictEqual(w.aside(id).map((b) => b.equals(original)), original ? [true] : [], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename onto the name of an AIFF that is gone: of two playlists' WAVs of that name only the other recording's is set aside, the right one still goes back", async () => {
+  for (const how of ["the playlist's own is the right one", "the removed copy's is the right one"]) {
+    await renaming("aiff-two", async (w) => {
+      const own = how.includes("own is"), recording = path.join(w.music, "Recording.aif"), taken = path.join(w.music, "U - T1.aif"), wavFile = path.join(w.music, "U - T1.wav");
+      tune(recording, 0.05);
+      const wav = (id, right) => tune(path.join(w.data, "originals", id, w.root, "U - T1.wav"), right ? 0.05 : 0.13, 24);
+      const first = wav("lib1", own), second = wav("lib2", !own), record = { [wavFile]: taken };
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [1]), { aiff_from: record }), ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: record })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      await w.rename(how, ".aif");
+      assert.deepStrictEqual(["lib1", "lib2"].map((id) => w.aside(id).length), own ? [0, 1] : [1, 0], how);
+      assert.strictEqual((await core.restoreAll()).restore_report.aiff_undone, 1, how);
+      await core.cleanBackups();
+      assert.deepStrictEqual([fs.existsSync(taken), fs.readFileSync(wavFile).equals(own ? first : second)], [false, true], how);
+      assert.ok(w.aside(own ? "lib2" : "lib1")[0].equals(own ? second : first), how + ": the other one is kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename that fails leaves the file, its originals and the records as they were, so Restore originals and Clean up leave it alone", async () => {
+  for (const how of ["the other recording's original can't be set aside", "the file's own original can't be moved", "a removed playlist's original can't be moved", "the file can't be renamed"]) {
+    await renaming("rename-fails", async (w) => {
+      const recording = path.join(w.music, "Recording.aif"), content = tune(recording, 0.05), target = path.join(w.music, "U - T1.aif");
+      const at = (id, name) => path.join(w.data, "originals", id, w.root, name);
+      const foreign = at("lib2", "U - T1.wav"), mine = at("lib1", "Recording.aif"), parked = at("lib3", "Recording.aif");
+      tune(foreign, 0.13, 24);
+      for (const f of [mine, parked]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.copyFileSync(recording, f); }
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]), { aiff_from: { [path.join(w.music, "U - T1.wav")]: target } }),
+                              ownLib("lib3", L2, ONE, pl("one", [3]))];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.STATE.backups_of = { lib1: { files: { [recording]: stampOf(recording) } }, lib3: { files: { [recording]: stampOf(recording) } } };
+      core.saveState();
+      for (const id of ["lib2", "lib3"]) await core.libraryOp({ op: "remove", id });
+      const was = () => JSON.stringify([fs.readdirSync(w.music), ["lib1", "lib2", "lib3"].map((id) => fs.readdirSync(path.join(w.data, "originals", id), { recursive: true }).map(String).filter((f) => /\.\w+$/.test(f)).sort()),
+        core.STATE.assigned, core.STATE.backups_of, core.STATE.removed_libs, core.STATE.libraries.map((l) => l.aiff_from)]), before = was();
+      const locked = how.startsWith("the other") ? foreign : how.startsWith("the file's") ? mine : how.startsWith("a removed") ? parked : recording;
+      const real = fs.renameSync;
+      let refused = 0;
+      fs.renameSync = (a, b) => {
+        if (a === locked) { refused++; throw Object.assign(new Error("locked"), { code: "EBUSY" }); }
+        return real(a, b);
+      };
+      let report;
+      try { report = (await core.renameFiles({ pattern: "at" })).rename_report; } finally { fs.renameSync = real; }
+      assert.deepStrictEqual([refused, report.done, report.errors.length, report.undo], [1, 0, 1, []], how);
+      assert.strictEqual(was(), before, how + ": nothing changed");
+      assert.strictEqual((await core.restoreAll()).restore_report.aiff_undone, 0, how);
+      await core.cleanBackups();
+      assert.ok(fs.readFileSync(recording).equals(content), how + ": the file is as it was");
+    });
+  }
+});
+
+test("a WAV made an AIFF and renamed still goes back to its WAV, also when another playlist's record names a gone file that had the new name", async () => {
+  for (const how of ["alone", "with the other record"]) {
+    await renaming("aiff-back", async (w) => {
+      const source = path.join(w.music, "Recording.wav"), original = tune(source, 0.05, 24);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: source };
+      core.saveState();
+      await core.wavToAiff(core.STATE.libraries[0], source);
+      const other = path.join(w.music, "U - T1.wav");
+      if (how.startsWith("with")) {
+        tune(path.join(w.data, "originals", "lib2", w.root, "U - T1.wav"), 0.13, 24);
+        core.STATE.libraries[1].aiff_from = { [other]: path.join(w.music, "U - T1.aif") };
+      }
+      const renamed = await w.rename(how, ".aif");
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.aiff_from || {}), [{ [source]: renamed }, {}], how);
+      assert.strictEqual((await core.restoreAll()).restore_report.aiff_undone, 1, how);
+      assert.deepStrictEqual([fs.readFileSync(source).equals(original), fs.existsSync(renamed), core.STATE.assigned[1]], [true, false, source], how);
+      assert.strictEqual(w.aside("lib2").length, how === "alone" ? 0 : 1, how);
+    });
+  }
+});
+
+test("a rewrite that does not replace the file leaves the record of which file the original is of", async () => {
+  for (const how of ["Write tags", "Convert"]) {
+    await renaming("rewrite-fails", async (w) => {
+      const recording = path.join(w.music, "Recording.wav");
+      const original = tune(path.join(w.data, "originals", "lib2", w.root, "Recording.wav"), 0.05, 24);
+      const content = tune(recording, 0.05, how === "Convert" ? 24 : 16);
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1])), ownLib("lib2", HIGH, TWO, pl("two", [1]))];
+      core.STATE.active = "lib2";
+      core.STATE.assigned = { 1: recording };
+      core.STATE.device = "xdj-700";
+      const stamp = stampOf(recording);
+      core.STATE.backups_of = { lib2: { files: { [recording]: stamp } } };
+      core.saveState();
+      const real = fs.renameSync;
+      let refused = 0;
+      fs.renameSync = (a, b) => {
+        if (b === recording) { refused++; throw Object.assign(new Error("locked"), { code: "EBUSY" }); }
+        return real(a, b);
+      };
+      try { await (how === "Convert" ? core.convertAll() : core.tagAll({ replace: true })); } finally { fs.renameSync = real; }
+      assert.deepStrictEqual([refused, fs.readFileSync(recording).equals(content)], [1, true], how);
+      assert.deepStrictEqual(core.STATE.backups_of.lib2.files, { [recording]: stamp }, how);
+      core.STATE.active = "lib1";
+      core.saveState();
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      const renamed = await w.rename(how);
+      await w.again(TWO);
+      assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how);
+      assert.ok(fs.readFileSync(renamed).equals(original), how + ": the renamed file has the original's bytes");
+    });
+  }
+});
+
+test("a synced removal that takes up the last originals parked for a playlist: the parked entry doesn't come back with the new state", async () => {
+  const w = await withOriginals("parked-emptied");
+  try {
+    core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3])), ownLib("lib2", HIGH, TWO, pl("two", [3]))];
+    core.STATE.active = "lib1";
+    core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib3"] } };
+    core.saveState();
+    w.backup("lib3", "a.mp3");
+    const st = { ...core.STATE, libraries: clone(core.STATE.libraries) };   // (as the sync copies it)
+    const env = { roots: [], aliases: new S.Aliases(), resolved: new Map(), playlistData: () => null };
+    S.applyDoc(DOC.collection, st, {}, [{ key: JSON.stringify(["playlists", HIGH]), path: ["playlists", HIGH], has: false }], env);
+    core.replaceState(st);
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.id, l.former_ids]), core.STATE.removed_libs], [[["lib1", ["lib3"]]], undefined]);
   } finally { core.shutdown(); }
 });
 
@@ -2058,7 +2713,7 @@ async function notHereYet(name, knobs) {
   core.STATE.active = "lib1";
   core.saveState();
   const real = S.joinSame;
-  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
   try {
     await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
     await E.sync.now();
@@ -2099,11 +2754,12 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
   for (const how of ["changed", "confirmed", "from scratch"]) {
     const E = await notHereYet("grace-" + how.replace(" ", "-"), { DJHQ_SYNC_GRACE_MS: "0" });   // (the document is written again at once)
     try {
+      await otherMachine(E.dir, U.newMachineUuid(), {});   // (a folder with another computer in it)
       const here = async () => (await D.readDoc(E.dir, doc)).env;
       if (how === "from scratch") {
         // sync switched off and on again: nothing is remembered, and the document still isn't here
         const real = S.joinSame;
-        S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+        S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
         try {
           await E.sync.disable({ remove: "none" });
           fs.unlinkSync(path.join(E.dir, "shared", "playlists", LOW + ".json"));
@@ -2134,6 +2790,210 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
       assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, url], [HIGH, ONE]]);
     } finally { E.restore(); }
   }
+});
+
+/** an engine that holds one playlist under LOW (lib1) and HIGH (lib2, with the link `high`), both
+ *  synced and not joined (as an older build left it); `original()` keeps an original under HIGH's
+ *  library id of a file of the collection and answers the file's path; `ids`: the two library ids */
+async function syncedTwice(name, high = ONE, knobs = {}, ids = ["lib1", "lib2"]) {
+  const E = await lineageEngine(name, {}, knobs);
+  const music = tmpDir(name + "-music");
+  await core.collectionOp({ op: "add_root", dir: music });
+  core.STATE.libraries = [ownLib(ids[0], LOW, ONE, pl("one", [1, 2])), ownLib(ids[1], HIGH, high, pl("one", [1, 2]))];
+  core.STATE.active = ids[0];
+  core.saveState();
+  const real = S.joinSame;
+  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
+  try {
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+  } finally { S.joinSame = real; }
+  const original = () => {
+    const f = path.join(E.data, "originals", ids[1], "@" + core.STATE.collection.roots[0].id, "a.mp3");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.alloc(3000, 1));
+    fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(10, 2));
+    return path.join(music, "a.mp3");
+  };
+  return { ...E, original, index: async () => Object.keys((await D.readDoc(E.dir, DOC.collection)).env.data.playlists).sort() };
+}
+
+test("same playlist (the engine): a duplicate another computer already took out is joined here, not deleted, though the kept one's document isn't here", async () => {
+  const secret = ONE + "/s-Secret1";
+  const E = await syncedTwice("taken-out", secret);
+  try {
+    const file = E.original();
+    const prior = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+    fs.unlinkSync(path.join(E.dir, "shared", "playlists", LOW + ".json"));
+    const was = (await D.readDoc(E.dir, DOC.collection)).env;
+    const { [HIGH]: out, ...playlists } = was.data.playlists;
+    assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(DOC.collection, { ...was.data, playlists },
+      { rev: was.rev + 1, writer: U.newMachineUuid(), parents: D.parentsOf(was) }))).state, "ok");
+    await E.sync.now();
+    const libs = () => core.STATE.libraries.map((l) => [l.uid, l.url, l.former_ids]);
+    assert.deepStrictEqual(libs(), [[LOW, secret, ["lib2"]]]);
+    assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(file).size], [1, 3000]);
+    assert.strictEqual((await D.writeDoc(E.dir, prior)).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([libs(), await E.index()], [[[LOW, secret, ["lib2"]]], [LOW]]);
+  } finally { E.restore(); }
+});
+
+test("same playlist: while a document of the group isn't here, only a uid another computer took out is joined", () => {
+  const lib = (id, uid) => ownLib(id, uid, ONE, pl("one", [1]));
+  const st = core.withDefaults({ libraries: [lib("lib1", LOW), lib("lib2", L1), lib("lib3", HIGH)], active: "lib1" });
+  const index = (...uids) => ({ playlists: Object.fromEntries(uids.map((u, i) => [u, { pos: i }])) });
+  const data = { url: ONE, snapshot: { at: 900, playlist: pl("one", [1]) } };
+  const same = S.joinSame(st, { base: index(LOW, L1, HIGH), remote: index(LOW, L1), env: { roots: [], playlistData: (u) => u === LOW ? null : data } });
+  assert.deepStrictEqual([[...same.uids], [...same.joined], st.libraries.map((l) => [l.id, l.uid])],
+    [[[HIGH, LOW]], [["lib3", "lib1"]], [["lib1", LOW], ["lib2", L1]]]);
+});
+
+test("same playlist (the engine): with no other computer in the sync folder, a document this computer wrote itself doesn't keep the duplicate for ever", async () => {
+  const E = await notHereYet("alone", { DJHQ_SYNC_GRACE_MS: "0" });
+  try {
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
+  } finally { E.restore(); }
+});
+
+test("same playlist (the engine): the document from before comes back over the one this computer wrote: joined", async () => {
+  const E = await notHereYet("came-back", { DJHQ_SYNC_GRACE_MS: "0" });
+  try {
+    await otherMachine(E.dir, U.newMachineUuid(), {});
+    await E.sync.now();
+    assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], "this computer's own: waits");
+    assert.strictEqual((await D.writeDoc(E.dir, E.prior)).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
+  } finally { E.restore(); }
+});
+
+/** LOW and HIGH of one playlist, synced, then joined by a round; `late()` is another computer's
+ *  version of LOW with another link, written from the version before the join */
+async function joinedTwice(name, ids) {
+  const E = await syncedTwice(name, ONE, {}, ids);
+  const file = E.original();
+  const before = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+  await E.sync.now();
+  assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]], "joined");
+  const url = "https://soundcloud.com/dj/sets/replacement";
+  const late = () => D.makeEnvelope(D.playlistDoc(LOW), { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } },
+    { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] });
+  return { ...E, file, url, late };
+}
+
+test("same playlist (the engine): another computer's link change that comes after the join brings the joined playlist back, with its originals", async () => {
+  for (const how of ["the folder's version", "a conflict copy", "after a restart"]) {
+    const E = await joinedTwice("late-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      if (how === "after a restart") restart(E);
+      if (how === "a conflict copy") fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(E.late()));
+      else assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+      await E.sync.now();
+      await E.sync.now();
+      const check = async (what) => {
+        assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, E.url], [HIGH, ONE]], what);
+        assert.deepStrictEqual([await E.index(), (await E.sync.status()).conflicts], [[LOW, HIGH], 0], what);
+      };
+      await check(how);
+      restart(E);
+      await E.sync.now();
+      await E.sync.now();
+      await check(how + ", stable");
+      core.STATE.active = core.STATE.libraries[1].id;
+      assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(E.file).size], [1, 3000], how);
+    } finally { E.restore(); }
+  }
+});
+
+test("same playlist (the engine): a link change that comes while a document of the folder isn't here still brings the joined playlist back", async () => {
+  for (const how of ["the playlist index isn't here", "the changed playlist's own document isn't here, a conflicted copy is"]) {
+    const index = how === "the playlist index isn't here";
+    const E = await joinedTwice(index ? "late-no-index" : "late-copy-only");
+    try {
+      const file = path.join(E.dir, "shared", ...(index ? ["collection.json"] : ["playlists", LOW + ".json"]));
+      const held = fs.readFileSync(file);
+      fs.unlinkSync(file);
+      if (index) assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+      else fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(E.late()));
+      await E.sync.now();
+      await E.sync.now();
+      fs.writeFileSync(file, held);
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, E.url], [HIGH, ONE]], how);
+      assert.deepStrictEqual([await E.index(), (await E.sync.status()).conflicts], [[LOW, HIGH], 0], how);
+    } finally { E.restore(); }
+  }
+});
+
+test("same playlist (the engine): the playlist that comes back gets its own originals, also when the join kept its library", async () => {
+  // HIGH's library has the smaller id, so the join keeps it (under LOW's uid)
+  const E = await joinedTwice("late-own-library", ["lib2", "lib1"]);
+  try {
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib1", LOW, ["lib2"]]]);
+    assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib2", LOW, undefined], ["lib1", HIGH, undefined]]);
+    assert.strictEqual(core.STATE.active, "lib2", "the playlist that was open stays open");
+    assert.strictEqual((await core.restoreAll()).restore_report.done, 0, "not the other one's");
+    core.STATE.active = "lib1";
+    assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(E.file).size], [1, 3000]);
+  } finally { E.restore(); }
+});
+
+test("same playlist: a join that takes over a uid of the folder gives the library back to the playlist that comes back", () => {
+  const st = core.withDefaults({ libraries: [ownLib("lib1", HIGH, ONE, pl("one", [1]))], active: "lib1" });
+  const data = { url: ONE, snapshot: { at: 900, playlist: pl("one", [1]) } };
+  const same = S.joinSame(st, { base: null, remote: { playlists: { [LOW]: { pos: 0 } } }, env: { roots: [], playlistData: () => data } });
+  assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid]), [["lib1", LOW]]);
+  const records = [...same.took].map(([gone, t]) => ({ gone, ...t, key: core.libraryKey(st.libraries[0]), at: 0 }));
+  S.unjoinLate(st, records, () => [{ url: TWO }]);
+  assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid, l.former_ids]), [["lib2", LOW, undefined], ["lib1", HIGH, undefined]]);
+  assert.strictEqual(st.active, "lib2");
+});
+
+test("same playlist (the engine): while a conflict copy with another playlist's link waits for an answer, the playlists stay two in every round", async () => {
+  const secret = ONE + "/s-Secret1";
+  const E = await syncedTwice("late-asked", secret);
+  try {
+    const before = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+    await E.sync.privateLinks({ accept: true });
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.uid, l.url]), (await D.readDoc(E.dir, D.playlistDoc(LOW))).env.data.url], [[[LOW, secret]], secret], "joined, shared");
+    const url = "https://soundcloud.com/dj/sets/replacement";
+    fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(D.makeEnvelope(D.playlistDoc(LOW),
+      { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } }, { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] })));
+    const backups = () => fs.readdirSync(path.join(E.data, "backups")).filter((f) => f.endsWith("-before-sync.djhq.db")).length;
+    let first = 0;
+    for (let i = 1; i <= 6; i++) {
+      await E.sync.now();
+      first = first || backups();
+      assert.deepStrictEqual([core.STATE.libraries.map((l) => l.uid), (await E.sync.status()).conflicts > 0, backups()], [[LOW, HIGH], true, first], "round " + i);
+    }
+    // the user keeps this computer's link: one playlist again
+    E.sync.resolve({ items: E.sync.conflicts().items.map((i) => ({ id: i.id, pick: "local" })) });
+    for (let i = 0; i < 3; i++) await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.uid, l.url]), (await E.sync.status()).conflicts], [[[LOW, secret]], 0]);
+  } finally { E.restore(); }
+});
+
+test("same playlist (the engine): a link changed on this computer after the join is deliberate: nothing comes back", async () => {
+  const E = await joinedTwice("late-own-change");
+  try {
+    Object.assign(core.STATE.libraries[0], { url: "https://soundcloud.com/dj/sets/mine", playlist: pl("mine", [5]), snap_at: 1000 });
+    core.saveState();
+    assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => l.uid), await E.index()], [[LOW], [LOW]]);
+  } finally { E.restore(); }
 });
 
 test("private links another computer shares (the engine): a computer that joins without sharing leaves them in the folder", async () => {
@@ -2183,6 +3043,410 @@ test("private links another computer shares (the engine): a computer that joins 
     core.saveState();
     assert.strictEqual(await join("ask"), 1);
   } finally { E.restore(); }
+});
+
+/** every document of the sync folder as one text */
+const folderText = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith(".json"))
+  .map((f) => fs.readFileSync(path.join(dir, String(f)), "utf8")).join("\n");
+const SHORT = "https://on.soundcloud.com/TestShort", FULL = TWO + "/s-Secret1";
+const restart = (E) => E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+const linksJoin = (E, private_links, bulk) =>
+  E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links, bulk });
+/** this computer shared its short link and its full secret link (both also as their snapshot's) */
+async function sharedLinks(name) {
+  const E = await lineageEngine(name, {});
+  core.STATE.libraries = [ownLib("lib1", L1, SHORT, { ...pl("one", [1, 2]), url: SHORT }), ownLib("lib2", L2, FULL, { ...pl("two", [3]), url: FULL })];
+  core.STATE.active = "lib1";
+  core.saveState();
+  await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "accepted" });
+  await E.sync.now();
+  assert.ok(folderText(E.dir).includes("s-Secret1") && folderText(E.dir).includes("TestShort"), "shared");
+  return E;
+}
+/** the revisions of what a sync of the two playlists of sharedLinks writes */
+const linksRevs = (E) => Promise.all([DOC.collection, DOC.tracks, D.playlistDoc(L1), D.playlistDoc(L2)]
+  .map(async (d) => { const r = await D.readDoc(E.dir, d); return r.state === "ok" ? r.env.rev : r.state; }));
+const linksOut = (E, what) => {
+  assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort")], [false, false], what);
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [SHORT, FULL], what + ": this computer keeps its links");
+};
+
+/** a folder that can't be listed (a cloud client's error), until what this answers is called */
+function listingFails(dir) {
+  const real = fs.promises.readdir;
+  fs.promises.readdir = async (p, ...o) => {
+    if (path.relative(dir, String(p)) === "") throw Object.assign(new Error("io"), { code: "EIO" });
+    return real(p, ...o);
+  };
+  return () => { fs.promises.readdir = real; };
+}
+
+test("private links (the engine): after sharing, sync off and joining again without sharing, this computer's links leave the folder without a question", async () => {
+  for (const bulk of ["keep_local", "ask", "keep_remote"]) {
+    const E = await sharedLinks("own-links-" + bulk.replace("_", "-"));
+    try {
+      await E.sync.disable({ remove: "none" });
+      restart(E);
+      assert.strictEqual((await E.sync.joinPlan({ folder: E.cloud })).conflicts_preview, 0, bulk);
+      await linksJoin(E, "declined", bulk);
+      linksOut(E, bulk);
+      assert.strictEqual((await E.sync.status()).conflicts, 0, bulk);
+      const was = await linksRevs(E);
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual(await linksRevs(E), was, bulk + ": nothing more to write");
+    } finally { E.restore(); }
+  }
+});
+
+test("private links (the engine): joined again with sharing (nothing rewritten), then sharing stopped: this computer's links leave", async () => {
+  const E = await sharedLinks("own-links-again");
+  try {
+    const was = await linksRevs(E);
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    await linksJoin(E, "accepted", "keep_local");
+    assert.deepStrictEqual(await linksRevs(E), was, "nothing rewritten");
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    linksOut(E, "stopped after the rejoin");
+  } finally { E.restore(); }
+});
+
+test("private links (the engine): on another computer the data was copied to, the links the first one shared stay in the folder", async () => {
+  const store = require("../dist/store");
+  if (!store.hardwareKey()) return;   // (a system that names no hardware id)
+  const copied = () => store.keepMachineId({ hostname: "Old-Mac.local", platform: process.platform, hw: "e".repeat(32) });
+  for (const how of ["joins without sharing", "says it is a new one, then stops sharing", "says it is the same one, then stops sharing"]) {
+    const E = await sharedLinks("own-links-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      if (how === "joins without sharing") await E.sync.disable({ remove: "none" });
+      copied();
+      restart(E);
+      if (how === "joins without sharing") await linksJoin(E, "declined", "keep_local");
+      else {
+        await E.sync.newComputer({ is_new: how.includes("a new one") });
+        await E.sync.privateLinks({ accept: false });
+      }
+      await E.sync.now();
+      await E.sync.now();
+      if (how.includes("the same one")) { linksOut(E, how); continue; }
+      restart(E);
+      await E.sync.now();
+      assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort")], [true, true], how);
+      assert.strictEqual((await E.sync.status()).conflicts, 0, how);
+    } finally { E.restore(); }
+  }
+});
+
+test("private links (the engine): what an earlier build remembered as shared (in each document's memory) is carried over", async () => {
+  const E = await sharedLinks("own-links-memory");
+  try {
+    const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+    const docs = Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0];
+    assert.ok(Object.keys(docs).length);
+    for (const [doc, secrets] of Object.entries(docs)) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    restart(E);
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    linksOut(E, "carried over");
+  } finally { E.restore(); }
+});
+
+test("private links (the engine): a conflict copy of a playlist that is nowhere any more leaves the folder with this computer's link; another computer's link stays", async () => {
+  const doc = D.playlistDoc(L2), other = TWO + "/s-Other1";
+  for (const how of ["at once", "its document isn't in the folder", "another computer's copy, after the wait"]) {
+    const E = await sharedLinks("own-links-copy-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      const file = (n) => path.join(E.dir, "shared", "playlists", L2 + n + ".json");
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      await E.sync.now();
+      const waits = how.includes("after the wait"), was = (await D.readDoc(E.dir, doc)).env;
+      const put = (n, data, writer) => fs.writeFileSync(file(n), D.envelopeText(D.makeEnvelope(doc, data, { rev: 9, writer, parents: [D.versionId(was)] })));
+      put(" (1)", was.data, waits ? U.newMachineUuid() : E.sync.machineInfo().id);
+      put(" (2)", { ...was.data, url: other, snapshot: { at: 900, playlist: { ...pl("two", [3]), url: other } } }, U.newMachineUuid());
+      if (how === "its document isn't in the folder") fs.unlinkSync(file(""));
+      await E.sync.disable({ remove: "none" });
+      process.env.DJHQ_SYNC_COPY_GRACE_MS = waits ? "3600000" : "0";
+      restart(E);
+      await linksJoin(E, "declined", "keep_local");
+      await E.sync.now();
+      // (the records still held as published: what was taken back is listed apart, under "withdrawn")
+      const own = () => JSON.stringify(JSON.parse(fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")).profiles).includes(doc);
+      if (waits) {
+        assert.deepStrictEqual([fs.existsSync(file(" (1)")), (await D.readDoc(E.dir, doc)).env.data.url, own()], [true, TWO, true], "the document is clean, the copy waits");
+        await E.sync.now();
+        assert.ok(own(), "still remembered");
+        process.env.DJHQ_SYNC_COPY_GRACE_MS = "0";
+        restart(E);
+        await E.sync.now();
+      }
+      assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort"), fs.existsSync(file(" (1)")), fs.existsSync(file(" (2)"))],
+        [false, false, false, true], how);
+      if (how !== "its document isn't in the folder") assert.ok(!own(), how + ": nothing more to take out");
+      assert.ok(fs.readdirSync(path.join(E.data, "sync-conflicts")).some((f) => f.endsWith(L2 + " (1).json")), how + ": kept on this computer");
+      const revs = await linksRevs(E);
+      await E.sync.now();
+      assert.deepStrictEqual(await linksRevs(E), revs, how + ": nothing more to write");
+    } finally { E.restore(); }
+  }
+});
+
+test("private links (the engine): a conflict copy of a playlist that is nowhere any more waits for a round that reads the folder's index", async () => {
+  const E = await sharedLinks("own-links-copy-named");
+  try {
+    await E.sync.privateLinks({ accept: false });
+    const put = (uid) => fs.writeFileSync(path.join(E.dir, "shared", "playlists", uid + " (1).json"), fs.readFileSync(path.join(E.dir, "shared", "playlists", uid + ".json")));
+    put(L2);
+    // the index can't be read in this round: not known whether another computer has the playlist
+    const index = path.join(E.dir, "shared", "collection.json"), held = fs.readFileSync(index);
+    core.STATE.libraries = core.STATE.libraries.filter((l) => l.uid !== L2);
+    core.saveState();
+    fs.writeFileSync(index, held.subarray(0, 20));
+    await E.sync.now();
+    assert.ok(fs.existsSync(path.join(E.dir, "shared", "playlists", L2 + " (1).json")));
+    fs.writeFileSync(index, held);
+    await E.sync.now();
+    await E.sync.now();
+    assert.ok(!folderText(E.dir).includes("s-Secret1"), "gone once it can");
+  } finally { E.restore(); }
+});
+
+test("private links (the engine): own-links.json can't be written at the start: DJ HQ starts, forgets nothing, and writes it once it can", async () => {
+  for (const how of ["the file", "the folder"]) {
+    if (how === "the folder" && (process.platform === "win32" || process.getuid() === 0)) continue;   // (no read-only folders there)
+    const E = await sharedLinks("own-links-unwritable-" + how.slice(4));
+    const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+    const block = () => how === "the file" ? fs.mkdirSync(own + ".tmp") : fs.chmodSync(base, 0o555);
+    const free = () => how === "the file" ? fs.rmdirSync(own + ".tmp") : fs.chmodSync(base, 0o755);
+    let blocked = false;
+    try {
+      const docs = Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0], mem = {};
+      for (const [doc, secrets] of Object.entries(docs)) {
+        const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+        fs.writeFileSync(f, mem[f] = JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+      }
+      const kept = () => { for (const [f, t] of Object.entries(mem)) assert.strictEqual(fs.readFileSync(f, "utf8"), t, how + ": the earlier build's memory is as it was"); };
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      restart(E);
+      core.STATE.libraries[0].seen_mark = 5;
+      core.saveState();
+      await E.sync.now();
+      kept();
+      free(); blocked = false;
+      await E.sync.now();
+      assert.deepStrictEqual(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0], docs, how);
+      await E.sync.privateLinks({ accept: false });
+      await E.sync.now();
+      linksOut(E, how);
+
+      // switched off meanwhile: not forgotten either, also over the next join
+      for (const [f, t] of Object.entries(mem)) fs.writeFileSync(f, t);
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      restart(E);
+      await assert.rejects(E.sync.disable({ remove: "none" }), { code: "sync_failed" });
+      kept();
+      free(); blocked = false;
+      await E.sync.disable({ remove: "none" });
+      await linksJoin(E, "accepted", "keep_local");
+      assert.ok(fs.existsSync(own));
+      if (how === "the folder") continue;   // (nothing at all can be saved there: the answer below is refused)
+      // and a new machine id
+      fs.unlinkSync(own);
+      block(); blocked = true;
+      await E.sync.newComputer({ is_new: true });
+    } finally { if (blocked) free(); E.restore(); }
+  }
+});
+
+test("private links (the engine): sync isn't switched off while what an earlier build remembered as shared can't be saved; once it can, the links leave after a rejoin without sharing", async () => {
+  const E = await sharedLinks("own-links-off-unsaved");
+  const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+  let blocked = false;
+  try {
+    for (const [doc, secrets] of Object.entries(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0])) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    restart(E);
+    const files = () => [folderText(E.dir), fs.readFileSync(path.join(base, "config.json"), "utf8")];
+    const was = files();
+    for (const remove of ["none", "machine"]) await assert.rejects(E.sync.disable({ remove }), { code: "sync_failed" }, remove);
+    assert.deepStrictEqual([(await E.sync.status()).enabled, files()], [true, was], "sync stays on, nothing removed");
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    await linksJoin(E, "declined", "keep_local");
+    linksOut(E, "rejoined without sharing");
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
+test("private links (the engine): deleting the sync folder is refused, with nothing deleted, while what an earlier build remembered as shared can't be saved, whatever the folder holds; once it can, it goes", async () => {
+  const E = await sharedLinks("own-links-remove-unsaved");
+  const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json"), away = E.dir + ".away";
+  let blocked = false;
+  try {
+    for (const [doc, secrets] of Object.entries(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0])) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    restart(E);
+    const config = () => fs.readFileSync(path.join(base, "config.json"), "utf8"), was = config();
+    const files = () => fs.readdirSync(E.dir, { recursive: true }).map(String).sort(), had = files();
+    const refused = async (how) => {
+      await assert.rejects(E.sync.disable({ remove: "all" }), { code: "sync_failed" }, how);
+      assert.deepStrictEqual([(await E.sync.status()).enabled, config()], [true, was], how + ": sync stays on");
+    };
+    const kept = (how) => assert.deepStrictEqual(files(), had, how + ": nothing deleted");
+    await refused("as it is");
+    kept("as it is");
+    fs.renameSync(E.dir, away);
+    try { await refused("the folder is not there"); } finally { fs.renameSync(away, E.dir); }
+    const unlisted = listingFails(path.join(E.dir, "shared", "playlists"));
+    try { await refused("the playlists can't be listed"); } finally { unlisted(); }
+    kept("the playlists can't be listed");
+    const real = fs.promises.unlink;
+    fs.promises.unlink = async (p) => {
+      if (String(p).endsWith(L2 + ".json")) throw Object.assign(new Error("io"), { code: "EIO" });
+      return real(p);
+    };
+    try { await refused("a document can't be removed"); } finally { fs.promises.unlink = real; }
+    kept("a document can't be removed");
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    const r = await E.sync.disable({ remove: "all" });
+    assert.deepStrictEqual([r.enabled, r.removed, fs.existsSync(E.dir)], [false, { folder: E.dir, gone: true }, false]);
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
+test("private links (the engine): deleting the sync folder forgets the links this computer shared only when the folder is surely gone", async () => {
+  for (const how of ["it stops answering", "its drive goes away", "the playlists can't be listed", "it goes"]) {
+    const E = await sharedLinks("own-links-gone-" + how.replace(/[^a-z]+/g, "-"));
+    const own = path.join(E.data, "sync-base", "own-links.json"), away = E.cloud + ".away";
+    const shared = () => Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles).flatMap((docs) => Object.keys(docs));
+    const real = { stat: fs.promises.stat, unlink: fs.promises.unlink };
+    let off = false, undo = () => {};
+    const inside = (p) => String(p) === E.dir || String(p).startsWith(E.dir + path.sep);
+    if (how === "it stops answering") fs.promises.stat = async (p) => { if (off && inside(p)) throw Object.assign(new Error("io"), { code: "EIO" }); return real.stat(p); };
+    if (how.startsWith("it stops") || how.startsWith("its drive")) fs.promises.unlink = async (p) => {
+      if (inside(p) && !off) { off = true; if (how.startsWith("its drive")) fs.renameSync(E.cloud, away); }
+      if (off && inside(p)) throw Object.assign(new Error("io"), { code: "EIO" });
+      return real.unlink(p);
+    };
+    if (how.startsWith("the playlists")) undo = listingFails(path.join(E.dir, "shared", "playlists"));
+    try {
+      const had = shared();
+      assert.ok(had.length, how);
+      const r = await E.sync.disable({ remove: "all" });
+      assert.deepStrictEqual([r.enabled, r.removed.gone, shared()], how === "it goes" ? [false, true, []] : [false, false, had], how);
+    } finally {
+      Object.assign(fs.promises, real);
+      undo();
+      if (fs.existsSync(away)) fs.renameSync(away, E.cloud);
+      E.restore();
+    }
+  }
+});
+
+test("private links (the engine): a copy or an old version of a removed playlist's document that arrives after the folder was cleaned loses this computer's link too; another computer's link stays", async () => {
+  const doc = D.playlistDoc(L2), other = TWO + "/s-Other1";
+  const E = await sharedLinks("own-links-late");
+  try {
+    const file = (n) => path.join(E.dir, "shared", "playlists", L2 + n + ".json");
+    const old = (await D.readDoc(E.dir, doc)).env, oldText = fs.readFileSync(file(""), "utf8");
+    const put = (n, data, writer) => fs.writeFileSync(file(n), D.envelopeText(D.makeEnvelope(doc, data, { rev: 9, writer, parents: [D.versionId(old)] })));
+    const clean = (what) => assert.ok(!folderText(E.dir).includes("s-Secret1"), what);
+    const kept = (n) => fs.readdirSync(path.join(E.data, "sync-conflicts")).some((f) => f.endsWith(L2 + n + ".json"));
+    const quiet = async (what) => {
+      const was = [await linksRevs(E), fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")];
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual([await linksRevs(E), fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")], was, what + ": two more rounds change nothing");
+    };
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    await E.sync.now();
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    clean("the folder is clean first");
+
+    // copies that arrive only now: this computer's own, one another computer wrote, one with only that one's link
+    process.env.DJHQ_SYNC_COPY_GRACE_MS = "3600000";
+    restart(E);
+    put(" (1)", old.data, E.sync.machineInfo().id);
+    put(" (2)", old.data, U.newMachineUuid());
+    put(" (3)", { ...old.data, url: other, snapshot: { at: 900, playlist: { ...pl("two", [3]), url: other } } }, U.newMachineUuid());
+    await E.sync.now();
+    assert.deepStrictEqual([" (1)", " (2)", " (3)"].map((n) => fs.existsSync(file(n))), [false, true, true], "another computer's waits");
+    process.env.DJHQ_SYNC_COPY_GRACE_MS = "0";
+    restart(E);
+    await E.sync.now();
+    assert.deepStrictEqual([" (1)", " (2)", " (3)"].map((n) => fs.existsSync(file(n))), [false, false, true]);
+    assert.deepStrictEqual([kept(" (1)"), kept(" (2)")], [true, true], "kept on this computer");
+    clean("the copies");
+    await quiet("the copies");
+
+    // and the document's old version, over a restart and sync switched off and joined again
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    fs.writeFileSync(file(""), oldText);
+    await linksJoin(E, "declined", "keep_local");
+    await E.sync.now();
+    clean("the document");
+    assert.strictEqual((await D.readDoc(E.dir, doc)).env.data.url, TWO);
+    await quiet("the document");
+
+    await E.sync.disable({ remove: "all" });
+    assert.ok(!fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8").includes(doc), "they went with the folder");
+  } finally { E.restore(); }
+});
+
+test("private links (the engine): while own-links.json can't be written, no link of this computer goes into the folder; once it can they do, and are known as its own after a restart", async () => {
+  const E = await lineageEngine("own-links-ahead", {});
+  const own = path.join(E.data, "sync-base", "own-links.json");
+  let blocked = false;
+  try {
+    core.STATE.libraries = [ownLib("lib1", L1, SHORT, { ...pl("one", [1, 2]), url: SHORT })];
+    core.STATE.active = "lib1";
+    core.saveState();
+    await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
+    await E.sync.now();
+    const holds = () => [folderText(E.dir).includes("TestShort"), folderText(E.dir).includes("s-Secret1")];
+    assert.deepStrictEqual(holds(), [false, false]);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    await E.sync.privateLinks({ accept: true });
+    // a playlist with a secret and one without, both new
+    core.STATE.libraries = [...core.STATE.libraries, ownLib("lib2", L2, FULL, { ...pl("two", [3]), url: FULL }), ownLib("lib3", HIGH, ONE, pl("one", [1]))];
+    core.saveState();
+    for (let i = 0; i < 2; i++) {
+      await E.sync.now();
+      assert.deepStrictEqual(holds(), [false, false], "nothing goes out before it is on record");
+      assert.strictEqual((await E.sync.status()).error, "sync_write_failed");
+      assert.strictEqual((await D.readDoc(E.dir, D.playlistDoc(HIGH))).state, "ok", "the others go out");
+    }
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    await E.sync.now();
+    assert.deepStrictEqual(holds(), [true, true], "shared");
+    restart(E);
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    assert.deepStrictEqual(holds(), [false, false], "and taken back");
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
+test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {
+  const data = { t: { 1: { dl_dead: { urls: [SHORT, "https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } };
+  const out = S.withoutOwnSecrets(DOC.tracks, data, () => true);
+  S.validateDoc(DOC.tracks, out);
+  assert.ok(!JSON.stringify(out).includes("s-Secret2"), JSON.stringify(out));
 });
 
 test("lineage (a): five offline rounds, then the other computer's version on the common one: a clean three-way merge; an earlier build's memory (whole bases) reads too", async () => {
