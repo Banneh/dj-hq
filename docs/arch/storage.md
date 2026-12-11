@@ -12,6 +12,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `backups/` | store.ts, sync.ts | pre-upgrade snapshots, `<time>-before-sync.djhq.db` |
 | `originals/<lib>/` (+ `replaced/`) | core.ts | untouched originals of converted files; replaced MP3s, deleted files, undone AIFFs. A library also reads the folders of its `former_ids` (libraries joined into it). Removing a playlist leaves the folder; the same playlist added again has its id back (`AppState.removed_libs`) |
 | `fingerprints.json` | core.ts | duplicate-detection fingerprints (`fpLoad`/`fpSaveSoon`) |
+| `sc-buy-lookups.json`, `beatport-lookups.json` | core.ts, beatport.ts | caches of look-ups: which tracks were asked about and, for Beatport, the page found and the ones rejected. A file that does not parse counts as empty. Not synced |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
 | `rekordbox-sync/master.db` | rekordbox.ts | periodic read copy of master.db (+WAL folded in); every read goes through `readPath()` |

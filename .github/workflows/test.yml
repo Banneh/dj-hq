@@ -63,6 +63,7 @@ jobs:
 
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
+      - run: npm run test:beatport
 
       # shortcuts with Mod (src/shortcuts.ts, web/shortcuts.js) on every system's keyboard
       - run: npm run test:shortcuts

@@ -155,12 +155,12 @@ export interface Hit { url: string; title: string; free: boolean; dur: number; o
 /** the page of one of the track's names: "TRIBE Records" is uploader TRIBE's */
 const ownPage = (w: Wanted, name: string) =>
   artistOk(w, name, name.replace(/\s+(records?|recordings|recs|music|label|official)\.?$/i, ""));
-const artistOk = (w: Wanted, ...cands: string[]) => {
+export const artistOk = (w: Wanted, ...cands: string[]) => {
   const mine = new Set(w.names.map(core.compact).filter(Boolean));
   return cands.some((c) => !!c && [c, ...core.nameParts(c)].some((p) => mine.has(core.compact(p))));
 };
 /** same title; `extra` are names only the Bandcamp side uses (its page, the release's artist) */
-function sameTitle(w: Wanted, title: string, ...extra: string[]): boolean {
+export function sameTitle(w: Wanted, title: string, ...extra: string[]): boolean {
   const lists = [...new Set([...w.names, ...extra.flatMap((e) => [e, ...core.nameParts(e)])])]
     .map(words).filter((l) => l.length).sort((a, b) => b.length - a.length);
   const a = titleOf(w.title, lists), b = titleOf(title, lists);

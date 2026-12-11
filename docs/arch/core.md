@@ -85,7 +85,8 @@ brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraNam
 (one buy + one free; free tiers: direct file / SoundCloud download button > release card (`sc_card`) >
 other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
 `bareHttps` (scheme-less storefront links), `directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, extension hooks
-`setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+`setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`), the
+Beatport hook `setBeatportLinks`.
 The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
 no working free link or only the purchase-button gate) → `scGraph` (`TrackBuyModuleByPermalink`; client_id,
 then the Discover transport on 401/403) → `buyModuleCard` → `keepCard`; ≤20 per call, 1.5 s apart, once a
@@ -203,6 +204,16 @@ parses, `keepCard` stores in `sc_card`. Test: `npm run test:links`.
 Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, if the loaded extension claims it,
 `via/badge/tone` (`freeProvider` → `claimFn`). Bandcamp background search: `bandcampRun` (app.js) →
 `POST /api/bandcamp/start` → `bandcamp.start`, progress `GET /api/bandcamp/progress`.
+
+**Beatport links** (`src/beatport.ts`). Only from MusicBrainz's web service: `find` searches the recording
+by title and artist, keeps the ones that fit (`sameTitle`, `artistOk` of `bandcamp.ts`, length), then reads
+the web addresses of at most 2 recordings and 3 releases of each; a "purchase for download" address that
+`beatportUrl` accepts is the hit. `start` goes over `bandcampWanted` tracks without a file, at most 100 a
+run, one request per 1.1 s; any refusal, timeout or non-data answer pauses it for an hour. Switch and
+interval are Bandcamp's (`bandcamp`, `bandcamp_days`). Results and rejected pages are in
+`<DATA_DIR>/beatport-lookups.json`. `buildView` puts the link first on the row of a missing track without a
+Buy link (`setBeatportLinks`, `src: "beatport"`); it is not one of `trackLinks`, so no part of a "not
+available" signature, and `bandcampWanted` ignores it. Test: `npm run test:beatport`.
 
 **Downloads + the Tasks queue.** Free DL button with `data-freedl` (link where `ownFetch(l)` = direct or
 `via`) → `freeDownload(url, btn, opts)` (`web/app.js`) → `qTask(label, fn, {parent, task})` (

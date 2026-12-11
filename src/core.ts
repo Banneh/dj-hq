@@ -2374,6 +2374,8 @@ export interface BuyLink {
   direct?: DirectKind;
   /** found by the Bandcamp search, not given by the uploader */
   found?: boolean;
+  /** which search found it, when not Bandcamp's */
+  src?: string;
   /** an addon handles this link: what it calls the link (passed back to its download), the label
    *  it wants next to the button and how that label should look */
   via?: string;
@@ -2390,6 +2392,11 @@ export function setAddonViews(fn: typeof viewsFn): void { viewsFn = fn; }
 /** what the cloud-folder sync adds to the view (src/sync.ts: its state and data_gen) */
 let syncViewFn: (() => Record<string, unknown> | null) | null = null;
 export function setSyncView(fn: typeof syncViewFn): void { syncViewFn = fn; }
+/** a track's Beatport page found on MusicBrainz (src/beatport.ts). It is only on the row a page gets:
+ *  not one of the track's links, so no part of a "not available" mark's signature (those marks sync,
+ *  and another computer doesn't know the link). */
+let beatportFn: ((id: number) => { url: string; title: string } | null) | null = null;
+export function setBeatportLinks(fn: typeof beatportFn): void { beatportFn = fn; }
 
 /** Which addon handles a free link, if any (the button, and the label the addon wants). */
 function freeProvider(url: string, direct?: DirectKind): { via: string; badge?: string; tone?: "own" | "warn" } | null {
@@ -2754,12 +2761,14 @@ export async function bandcampWanted(id?: string): Promise<{ id: number; artist:
   for (const t of lib.playlist?.tracks || []) {
     const r = rows.get(t.id);
     if (!r || (id !== undefined && String(t.id) !== id)) continue;
-    const good = (r.links as BuyLink[]).some((l) => (l.kind === "buy" && linkRank(l) >= 2) || (l.found && l.kind === "free"));
+    // a link another search put on the row (src) changes nothing for this one
+    const links = (r.links as BuyLink[]).filter((l) => !l.src);
+    const good = links.some((l) => (l.kind === "buy" && linkRank(l) >= 2) || (l.found && l.kind === "free"));
     if (id === undefined && (good || (r.have && !r.lossy))) continue;
     const slug = /soundcloud\.com\/([^/?#]+)/i.exec(t.url || "")?.[1] || "";
     const names = [...new Set([...nameParts(r.artist), r.artist, ...uploaderNames(t)].map((n: string) => n.trim()).filter((n) => compact(n)))];
     const hosts = [...new Set([t.buy_url || "", STATE.sc_card?.[String(t.id)]?.url || "", ...(t.desc_links || []).map((d) => d[0])].map(hostOf).filter((h) => /\.bandcamp\.com$/i.test(h)))];
-    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts } });
+    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts } });
   }
   return out.sort((a, b) => Number(a.row.have) - Number(b.row.have) || (b.row.added || 0) - (a.row.added || 0)).map((x) => x.w);
 }
@@ -3865,6 +3874,8 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       key = f.key ?? null; pn = f.pn ?? null;
     }
     const upgrade = have && lossy && links.some((l) => l.kind === "buy" && !!l.fmt && l.fmt !== "MP3");
+    const bp = !have && !links.some((l) => l.kind === "buy") ? beatportFn?.(t.id) : null;
+    const shown: BuyLink[] = bp ? [{ url: bp.url, kind: "buy", label: "Buy", title: bp.title, host: "beatport.com", fmt: null, found: true, src: "beatport" }, ...links] : links;
     // when did a file for this track first turn up? (NEW FILE until marked seen)
     const ak = `${lib.id}:${t.id}`;
     if (m) {
@@ -3884,7 +3895,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              ...(m && m[1] >= 0 && doubt.has(t.id) ? { match_why: doubt.get(t.id) } : {}),
              match_ok: !!m && m[1] >= 0 && STATE.match_ok[String(t.id)] === m[0],
              last_undo: lastUndo(["t:" + t.id, ...(m ? ["f:" + m[0]] : [])]),
-             rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
+             rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links: shown, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
              tagged, incompat, key, pn, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),

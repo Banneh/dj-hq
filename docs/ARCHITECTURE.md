@@ -78,6 +78,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `pipeline.ts` | "Do everything": move → tag → Platinum Notes → Mixed In Key → XML; queues its own file ops | `start`, `status`, `controlJob` |
 | `extapps.ts` | Platinum Notes / Mixed In Key detection, launch, quit; macOS and Windows implementations | `platformApps`, `ExtApps` |
 | `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link | `start`, `findOne` |
+| `beatport.ts` | Beatport pages of missing tracks from MusicBrainz (never from Beatport itself) | `start`, `find`, `reject` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
 | `config.ts` | `.djhq.json` configuration export / import (plan → probe → apply) | `buildExport`, `plan`, `probe`, `apply` |
@@ -96,7 +97,8 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 **Cross-module hooks** (core can't import its callers, so they register): `core.setRbTrack`,
 `core.setRbHook` and `core.setRbRenameHook` (from `rekordbox.init`); `core.setSyncHooks` (from
 `syncmusic.init`); `core.setSaveHook`, `core.setRootGuard`, `core.setSyncView` (from `sync.init`);
-`core.setLinkClaim`, `core.setAddonViews` (from the extension host); `core.setScTransport`,
+`core.setLinkClaim`, `core.setAddonViews` (from the extension host); `core.setBeatportLinks` (from
+`beatport.ts`, on import); `core.setScTransport`,
 `core.setTrash` (from `startServer`).
 
 **web/** (plain JS, all globals; map: [arch/web.md](arch/web.md)): `web/index.html` (layout and script
@@ -165,7 +167,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
 - **Where-to-get-it links:** `core.linkCandidates` collects a track's links (purchase button, description,
   release card, SoundCloud's download button, Bandcamp); `core.trackLinks` picks one Buy and one Free,
   skipping links marked dead. The release card is read off the Discover page or looked up over GraphQL
-  (`core.scBuyLookup`). Test: `npm run test:links`.
+  (`core.scBuyLookup`). A missing track without a Buy link also gets its Beatport page when MusicBrainz
+  knows it (`beatport.start`; on the row only, `core.setBeatportLinks`). Tests: `npm run test:links`,
+  `npm run test:beatport`.
 - **Downloads and the Tasks queue:** `freeDownload` (`web/app.js`) → `qTask` row → `POST /api/fetch-link` →
   `core.knownLink` → `directdl.download` or the extension's `download` hook → `core.noteDownload` → inbox
   reload. Stop: `/api/free-download/stop` → `dlstop.stopAll`.
