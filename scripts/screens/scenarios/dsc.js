@@ -180,9 +180,12 @@ module.exports = {
         await win.idle();
         await win.js(clickJs("#page-body .tr .more") + "; return true;");
         await win.idle();
-        await win.js(`const m = document.querySelector('.menu'); if (m) m.scrollTop = m.scrollHeight; return true;`);
+        await win.js(`const l = document.querySelector('.menu .menu-list'); if (l) l.scrollTop = l.scrollHeight; return true;`);
       },
-      assert: both(pageIs(`PAGE === 'missing'`, "not on Missing"), hasKey(".menu", "discover.bar.removeHintPlaylist")), leave },
+      assert: both(pageIs(`PAGE === 'missing'`, "not on Missing"), hasKey(".menu", "discover.bar.removeHintPlaylist"),
+        pageIs(`(() => { const l = document.querySelector('.menu .menu-list'), its = l ? l.querySelectorAll('.menu-item') : [];
+          if (!its.length) return false; const r = its[its.length - 1].getBoundingClientRect(), v = l.getBoundingClientRect();
+          return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5; })()`, "Remove, the menu's last item, is not shown")), leave },
 
     // ---- the page's toast (it shows in the bar: a toast cannot be seen under the native view)
     { id: "DSC-08a", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
