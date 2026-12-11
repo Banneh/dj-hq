@@ -1276,8 +1276,7 @@ function sameGroups(members: string[], lib: (uid: string) => Library | undefined
   return [...keyed.values(), ...loose].map((g) => g.uids.sort()).filter((g) => g.length > 1);
 }
 /** this computer's libraries of one playlist made one, in `st`: `from` is the winner's document when
- *  this computer didn't have the winner uid (one more source for what the library holds). Answers the
- *  library ids (with their former_ids) moved into the one that stays */
+ *  this computer didn't have the winner uid (one more source for what the library holds) */
 function joinLibraries(st: AppState, mine: Library[], winner: string, from: Library | null, joined: Map<string, string>): void {
   const num = (l: Library) => { const m = /^lib(\d+)$/.exec(l.id); return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER; };
   const into = mine.find((l) => l.dir) ?? [...mine].sort((a, b) => num(a) - num(b))[0];
