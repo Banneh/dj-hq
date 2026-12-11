@@ -113,6 +113,14 @@ async function accessDevicesLoad() {
   try { r = await api('/api/access/devices', {}); } catch { r = { ok: false, problem: 'offline' }; }
   if (seq !== ACCESS_DEVICES_SEQ) return;
   if (r.problem === 'revoked' || r.problem === 'released') return accessTurnedOff();
+  if (r.problem === 'unavailable') {
+    // no key to ask with: the check after the start may have deleted a key turned off elsewhere
+    // since the page read /api/app. A key the user removed leaves no such note.
+    let a = null;
+    try { a = (await (await fetch('/api/app')).json()).access; } catch {}
+    if (seq !== ACCESS_DEVICES_SEQ) return;
+    if (a && !a.on && (a.note === 'revoked' || a.note === 'released')) return accessTurnedOff();
+  }
   ACCESS_DEVICES = r;
   if (r.devices && APP.access) APP.access.devices = r.devices;
   accessDevicesPaint();
@@ -176,9 +184,13 @@ function accessSettingsCard() {
 const ACCESS_OFF_FLAG = 'djhq.accessOff';
 /** The key service turned the key off here, and what the key loaded is stopped by now. On Settings a
  *  reload drops its page side too and the start after it says why (accessOffShow). On any other page
- *  nothing jumps and a playing track goes on: only /api/app is read again. */
+ *  nothing jumps and a playing track goes on: what the key registered is forgotten, so nothing draws
+ *  it again, and /api/app is read again. */
 async function accessTurnedOff() {
-  if (PAGE !== 'settings') return accessRefresh();
+  if (PAGE !== 'settings') {
+    CARDS.length = TOOLS.length = BADGES.length = 0;
+    return accessRefresh();
+  }
   try { sessionStorage.setItem(ACCESS_OFF_FLAG, '1'); } catch { /* no toast then; the card still says why */ }
   location.reload();
 }
