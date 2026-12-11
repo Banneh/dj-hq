@@ -28,8 +28,9 @@
  *  written to the shared documents.
  *
  *  Kept per computer: <data dir>/sync-base/ (config.json, one file per document with its base,
- *  lineage and carry, aliases.json, moves.json) and <data dir>/sync-conflicts/ (queue.json, the
- *  conflict copies taken out of the folder). */
+ *  lineage and carry, aliases.json, moves.json, own-links.json: the share-link secrets this
+ *  computer published, per profile, kept when sync is switched off) and <data dir>/sync-conflicts/
+ *  (queue.json, the conflict copies taken out of the folder). */
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -134,9 +135,6 @@ interface DocMem {
    *  value; null when it was there before this computer's first merge of the document]. For
    *  `local.at` in the conflicts list; the newest SEEN_MAX are kept. */
   seen?: Record<FlatKey, [string, number | null]>;
-  /** the records this computer published with a share-link secret (while the user shared private
-   *  links) → a hash of the value: when the user stops sharing, these leave the folder */
-  secrets?: Record<FlatKey, string>;
 }
 interface QItem {
   id: string; doc: string; key: FlatKey; path: string[];
@@ -203,6 +201,12 @@ const MEM = new Map<string, DocMem>();
 let QUEUE: Queue = { v: 1, items: [], resolutions: [] };
 let ALIASES = new S.Aliases(PLATFORM);
 let MOVES: MovesData = { m: {} };
+/** The records this computer published with a share-link secret (while the user shared private
+ *  links), by profile id and document: the record -> a hash of its value. When the user stops
+ *  sharing, or joins again without sharing, these leave the folder. Kept in own-links.json, which
+ *  clearMemory leaves alone: switching sync off doesn't take the links out of the folder. */
+let OWN = new Map<string, Map<string, Record<FlatKey, string>>>();
+let OWN_CHANGED = false;
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
 let EXT_BUSY: () => boolean = () => false;
 let RB: { here: () => boolean; set: (on: boolean) => Promise<unknown> } | null = null;
@@ -278,6 +282,7 @@ const docsDir = () => path.join(baseDir(), "docs");
 const docMemFile = (doc: string) => path.join(docsDir(), doc.replace(/\//g, "~") + ".json");
 const aliasesFile = () => path.join(baseDir(), "aliases.json");
 const movesFile = () => path.join(baseDir(), "moves.json");
+const ownLinksFile = () => path.join(baseDir(), "own-links.json");
 const conflictsDir = () => path.join(DATA, "sync-conflicts");
 const queueFile = () => path.join(conflictsDir(), "queue.json");
 
@@ -304,8 +309,7 @@ function memOf(doc: string): DocMem {
           carry: Array.isArray(j.carry) ? j.carry.filter((c: any) => Array.isArray(c) && c.length === 2) : [], trouble_since: Number(j.trouble_since) || null,
           ...(j.stood_in === true ? { stood_in: true as const } : {}),
           ...(isObj(j.seen) ? { seen: Object.fromEntries(Object.entries(j.seen).filter(([, v]: [string, any]) =>
-            Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}),
-          ...(isObj(j.secrets) ? { secrets: Object.fromEntries(Object.entries(j.secrets).filter(([, v]) => typeof v === "string")) as Record<string, string> } : {}) }
+            Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && (v[1] === null || Number.isFinite(v[1])))) as any } : {}) }
       : { hist: [], carry: [], trouble_since: null };
     MEM.set(doc, m);
   }
@@ -386,6 +390,37 @@ function localAt(doc: string, key: FlatKey, sig: string): string | null {
 function saveQueue(): void { writeJson(queueFile(), QUEUE); }
 function saveAliases(): void { writeJson(aliasesFile(), ALIASES.toJSON()); }
 function saveMoves(): void { writeJson(movesFile(), MOVES); }
+/** a document's records of own-links.json as read from a file (only record -> hash) */
+const hashes = (v: unknown): Record<FlatKey, string> =>
+  Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, h]) => typeof h === "string")) as Record<FlatKey, string>;
+function saveOwnLinks(): void {
+  writeJson(ownLinksFile(), { v: 1, profiles: Object.fromEntries([...OWN].map(([p, docs]) => [p, Object.fromEntries(docs)])) });
+  OWN_CHANGED = false;
+}
+/** own-links.json (a damaged one: nothing is own). Without the file, what an earlier build kept in
+ *  each document's memory (`secrets`) goes to the profile in use. */
+function loadOwnLinks(): void {
+  OWN = new Map();
+  OWN_CHANGED = false;
+  const take = (profile: string, doc: string, v: unknown) => {
+    const h = hashes(v);
+    if (!D.docKind(doc) || !Object.keys(h).length) return;
+    const docs = OWN.get(profile) || new Map<string, Record<FlatKey, string>>();
+    docs.set(doc, h);
+    OWN.set(profile, docs);
+  };
+  if (fs.existsSync(ownLinksFile())) {
+    const j = readJson(ownLinksFile());
+    if (isObj(j) && j.v === 1 && isObj(j.profiles))
+      for (const [profile, docs] of Object.entries(j.profiles)) if (isObj(docs)) for (const [doc, v] of Object.entries(docs)) take(profile, doc, v);
+    return;
+  }
+  if (!CFG) return;
+  let names: string[] = [];
+  try { names = fs.readdirSync(docsDir()); } catch { /* nothing synced yet */ }
+  for (const n of names) if (n.endsWith(".json")) take(CFG.profile_id, n.slice(0, -5).replace(/~/g, "/"), readJson(path.join(docsDir(), n))?.secrets);
+  saveOwnLinks();
+}
 /** forget everything synced (another profile, sync switched off): the next merge starts anew */
 function clearMemory(): void {
   MEM.clear();
@@ -521,27 +556,33 @@ function localSig(): string {
 const codecCtx = (st: AppState): S.CodecCtx => ({ platform: PLATFORM, roots: S.localRoots(st), aliases: ALIASES,
   includePrivateLinks: CFG?.private_links === "accepted", ownSecret, info: S.infoFromCache(st) });
 const secretHash = (v: unknown) => valueHash(canonical(v));
-/** the folder's value of a record is the one this computer published with its secret */
-function ownSecret(doc: string, key: FlatKey, value: unknown): boolean {
-  const h = memOf(doc).secrets?.[key];
+/** is the folder's value of a record the one this computer published with its secret into the
+ *  folder of `profile`? */
+const ownIn = (profile: string | undefined) => (doc: string, key: FlatKey, value: unknown): boolean => {
+  const h = profile ? OWN.get(profile)?.get(doc)?.[key] : undefined;
   return !!h && h === secretHash(value);
-}
+};
+/** the same for the folder in use */
+function ownSecret(doc: string, key: FlatKey, value: unknown): boolean { return ownIn(CFG?.profile_id)(doc, key, value); }
 /** after a write: the records with a secret that this computer's write put there (sharing on);
  *  the ones the document no longer holds as written here are forgotten */
-function noteSecrets(doc: string, mem: DocMem, published: Record<string, unknown>, before: Record<string, unknown> | null): void {
+function noteSecrets(doc: string, published: Record<string, unknown>, before: Record<string, unknown> | null): void {
+  if (!CFG) return;
+  const docs = OWN.get(CFG.profile_id) || new Map<string, Record<FlatKey, string>>();
+  const was = docs.get(doc) || {};
   const pf = S.flatDoc(doc, published), bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
   const out: Record<FlatKey, string> = {};
-  for (const [k, h] of Object.entries(mem.secrets || {})) if (pf.has(k) && secretHash(pf.get(k)) === h) out[k] = h;
-  if (CFG?.private_links === "accepted")
+  for (const [k, h] of Object.entries(was)) if (pf.has(k) && secretHash(pf.get(k)) === h) out[k] = h;
+  if (CFG.private_links === "accepted")
     for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) out[k] = secretHash(v);
-  if (Object.keys(out).length) mem.secrets = out; else delete mem.secrets;
+  if (canonical(out) === canonical(was)) return;
+  if (Object.keys(out).length) docs.set(doc, out); else docs.delete(doc);
+  OWN.set(CFG.profile_id, docs);
+  OWN_CHANGED = true;
 }
 /** the playlist documents this computer put a share-link secret into (noteSecrets) */
 function secretDocs(): string[] {
-  let names: string[] = [];
-  try { names = fs.readdirSync(docsDir()); } catch { return []; }
-  return names.map((n) => /^shared~playlists~([0-9a-f]+)\.json$/.exec(n)?.[1]).filter(isUid)
-    .map((uid) => D.playlistDoc(uid)).filter((doc) => !!memOf(doc).secrets);
+  return [...(OWN.get(CFG?.profile_id || "")?.keys() || [])].filter((doc) => D.docKind(doc) === "playlist");
 }
 function basesMap(): Map<string, unknown> {
   const m = new Map<string, unknown>();
@@ -949,7 +990,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
       pushHist(p.doc, mem, { vid: p.written, base: p.base, w: me.id });
       mem.trouble_since = null;
       if (p.remote.kind === "base" || p.remote.late) mem.stood_in = true;
-      if (p.publish) noteSecrets(p.doc, mem, p.publish, p.remote.data);
+      if (p.publish) noteSecrets(p.doc, p.publish, p.remote.data);
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
       pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base, w: p.remote.env.writer });
@@ -957,6 +998,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     mem.carry = p.carry;
     saveMem(p.doc);
   }
+  if (OWN_CHANGED) saveOwnLinks();
   // the queue: this round's conflicts replace the documents' earlier ones
   const done = new Set(b.plans.map((p) => p.doc));
   const keep = QUEUE.items.filter((i) => !done.has(i.doc));
@@ -1174,14 +1216,18 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     if (rm.kind === "ok" && rm.keysWait && D.docKind(doc) === "settings") { waiting.push(doc + ":writer"); return; }
     const mem = memOf(doc);
     const plan: Plan = { doc, remote: rm, publish: null, base: {}, baseR: null, carry: [], conflicts: [], settled: [], parents: [], copies: [] };
+    // sharing off: merged as if this computer's own links were out of the folder already (also after
+    // a join without bases, where they would read as differences to ask about, or stay)
+    const without = <T extends Record<string, unknown> | null>(d: T): T =>
+      cfg.private_links !== "accepted" && d ? (S.withoutOwnSecrets(doc, d, ownSecret) ?? d) as T : d;
     // conflict copies first: what they say comes in as this computer's own change, then goes out
     const cleanVids: string[] = [], cleanParents: string[] = [];
     const named = lineageSet(rm);
     for (const cp of copies.get(doc) || []) {
-      const cbase = lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null);
+      const cbase = without(lineageBase(doc, mem, cp.env) ?? (cp.own ? cp.data : null));
       const local = encoded().docs.get(doc) ?? null;
       if (!local) continue;
-      const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: cp.data, resolutions: resolutionsFor(doc, cp.file), env: env(rm), same });
+      const r = S.reconcileDoc({ doc, st, prefs, base: cbase, local: clone(local), remote: without(cp.data), resolutions: resolutionsFor(doc, cp.file), env: env(rm), same });
       noteLocal(mem, r, !!cbase, roundNow);
       patchPrefs(r.apply.prefs);
       if (r.apply.applied.length) enc = null;
@@ -1192,8 +1238,9 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     }
     const local = encoded().docs.get(doc) ?? null;
     if (!local && D.docKind(doc) === "playlist") return;   // the library went away meanwhile
-    const remote = rm.kind === "absent" ? null : rm.data;
-    let base = baseFor(doc, mem, rm);
+    const there = rm.kind === "absent" ? null : rm.data;
+    const remote = without(there);
+    let base = without(baseFor(doc, mem, rm));
     // a playlist made from its document this round: that document is what it started from
     if (!base && remote && D.docKind(doc) === "playlist" && added.has(doc.slice(doc.lastIndexOf("/") + 1))) base = clone(remote);
     let resolutions = resolutionsFor(doc, "");
@@ -1211,9 +1258,11 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     for (const id of r.apply.libraries.added) { const l = st.libraries.find((x) => x.id === id); if (l?.uid) added.add(l.uid); }
     if (r.apply.applied.length || r.apply.libraries.added.length || r.apply.libraries.removed.length) enc = null;
     // (a clean copy the folder's version doesn't name goes out only once a write names it)
-    plan.publish = rm.kind === "base" || (!r.publish && plan.copies.some((c) => c.clean && !c.named)) ? S.unflatten(r.merge.merged) : r.publish;
+    // (a link of this computer cut out above: written even when nothing else changed)
+    plan.publish = rm.kind === "base" || remote !== there || (!r.publish && plan.copies.some((c) => c.clean && !c.named)) ? S.unflatten(r.merge.merged) : r.publish;
     plan.base = r.base;
-    plan.baseR = remote ? conflictBase(doc, remote, r.conflicts) : null;
+    // (the folder's version as it really was: a later version written from it merges against that)
+    plan.baseR = there ? conflictBase(doc, there, r.conflicts) : null;
     plan.carry = [...r.carry.entries()];
     for (const c of r.conflicts) plan.conflicts.push({ src: "", c, at: rm.env?.written_at || "", writer: rm.env?.writer || "" });
     for (const k of r.merge.settled) plan.settled.push({ src: "", key: k });
@@ -1545,6 +1594,7 @@ export function init(o: InitOptions): void {
   ALIASES = S.Aliases.from(readJson(aliasesFile()), PLATFORM);
   MOVES = S.movesDoc(S.movesList(readJson(movesFile())));
   MOVES_HANDED = false;
+  loadOwnLinks();
   core.setSaveHook(markDirty);
   core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);
@@ -1832,7 +1882,7 @@ export async function joinPlan(data: any): Promise<Record<string, unknown>> {
   const ambiguous = [...resolved.entries()].filter(([, r]) => "dormant" in r && r.dormant === "ambiguous")
     .map(([key, r]) => ({ key, candidates: ("candidates" in r && r.candidates) || [] })).slice(0, 500);
   const machine = await machineOffer(j.machines, cloud);
-  return { roots, files_ambiguous: ambiguous, conflicts_preview: await previewConflicts(j.dir, proposed), ...(machine ? { machine } : {}) };
+  return { roots, files_ambiguous: ambiguous, conflicts_preview: await previewConflicts(j.dir, j.profile.profile_id, proposed), ...(machine ? { machine } : {}) };
 }
 
 /** a path of this computer's kind (a Windows path means nothing on a Mac, and back) */
@@ -1880,8 +1930,9 @@ async function applyMachine(want: any, machines: { id: string; data: S.MachineDa
   if (want.rekordbox === true && offer.rekordbox && RB) await ENQUEUE(() => Promise.resolve(RB!.set(true)));
 }
 
-/** how many differences the first merge would ask about (every difference without a base) */
-async function previewConflicts(dir: string, proposed: Map<string, string>): Promise<number> {
+/** how many differences the first merge would ask about (every difference without a base; the
+ *  links this computer shared into the folder before are none: it takes them back unasked) */
+async function previewConflicts(dir: string, profile: string, proposed: Map<string, string>): Promise<number> {
   const st = stateCopy();
   // the folders as they would be mapped
   for (const [uid, p] of proposed) {
@@ -1901,7 +1952,10 @@ async function previewConflicts(dir: string, proposed: Map<string, string>): Pro
   };
   const docs = [D.DOC.settings, D.DOC.collection, D.DOC.tracks, D.DOC.files, ...[...enc.docs.keys()].filter((d) => D.docKind(d) === "playlist")];
   const remote = new Map<string, Record<string, unknown> | null>();
-  for (const d of docs) remote.set(d, await read(d));
+  for (const d of docs) {
+    const data = await read(d);
+    remote.set(d, data && (S.withoutOwnSecrets(d, data, ownIn(profile)) ?? data));
+  }
   await prelist(ctx.roots);
   const resolved = S.resolveKeys(S.keysIn([[D.DOC.tracks, remote.get(D.DOC.tracks) || {}], [D.DOC.files, remote.get(D.DOC.files) || {}]]),
     { platform: PLATFORM, roots: ctx.roots, list: listing, hints: S.hintsOf(remote.get(D.DOC.files)), info: ctx.info, aliases: ALIASES });
@@ -2025,6 +2079,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
       try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
     }
     note(`disabled (${remove})` + (removed ? `: ${removed.removed} files of DJ HQ's removed, ` + (removed.gone ? "the folder too" : `the folder stays (${removed.left.slice(0, 5).join(", ")})`) : ""));
+    if (removed?.gone && OWN.delete(cfg.profile_id)) saveOwnLinks();
     CFG = null;
     try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
     clearMemory();

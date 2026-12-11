@@ -162,12 +162,16 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   record with that very secret already (`encodeAll`, `there`; any other difference is merged two-way)
   (`keepSecrets` on apply puts this computer's own
   secrets back; a short link that became `""` too). The records this computer published with a
-  secret while sharing are remembered (`DocMem.secrets`, `ctx.ownSecret`): when the user stops
-  sharing they leave the folder at the next write (cut out, a short link `""`); the other
+  secret while sharing are remembered per profile (`<data>/sync-base/own-links.json`, `ctx.ownSecret`;
+  switching sync off keeps it): while the user doesn't share them (stopped sharing, or switched sync
+  off and joined again without sharing) they leave the folder at the next sync without a question.
+  `phaseB` merges the folder's version, its base and the conflict copies as if those records were cut
+  out already (`withoutOwnSecrets`: cut out, a short link `""`, in the tracks document only the secret)
+  and writes the document when something was cut; the join's conflict count does the same. The other
   computers keep what they got, and one that shares private links itself writes its own back.
   That also covers a playlist document with no library here any more (joined into another,
-  removed): it is read and only those records are rewritten (`withoutOwnSecrets`), only when something was
-  cut. Spelling
+  removed): it is read and only those records are rewritten, only when something was
+  cut. A document outside this computer's sync scope is neither read nor written. Spelling
   doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
   stays as written there (one another computer shared keeps its secret), and a secret here stays
   when the folder has the same address without it. This computer's short link stays when the
@@ -280,7 +284,10 @@ computer?" waits (`error: sync_new_computer`; the machine id may be another comp
 exists only while sync is on; switching sync on with another computer's data takes a new id quietly.
 
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
-carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal),
+carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal;
+`own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash>}}}}`, the share-link
+secrets this computer published: it stays when sync is switched off, and a profile's entry goes only
+with its whole sync folder; the `secrets` an earlier build kept in `docs/` are carried over at start),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
 the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, and one before
 playlists of this computer are joined; the newest 5 kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder

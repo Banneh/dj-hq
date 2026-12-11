@@ -2185,6 +2185,85 @@ test("private links another computer shares (the engine): a computer that joins 
   } finally { E.restore(); }
 });
 
+/** every document of the sync folder as one text */
+const folderText = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith(".json"))
+  .map((f) => fs.readFileSync(path.join(dir, String(f)), "utf8")).join("\n");
+const SHORT = "https://on.soundcloud.com/TestShort", FULL = TWO + "/s-Secret1";
+const restart = (E) => E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+const linksJoin = (E, private_links, bulk) =>
+  E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links, bulk });
+/** this computer shared its short link and its full secret link (both also as their snapshot's) */
+async function sharedLinks(name) {
+  const E = await lineageEngine(name, {});
+  core.STATE.libraries = [ownLib("lib1", L1, SHORT, { ...pl("one", [1, 2]), url: SHORT }), ownLib("lib2", L2, FULL, { ...pl("two", [3]), url: FULL })];
+  core.STATE.active = "lib1";
+  core.saveState();
+  await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "accepted" });
+  await E.sync.now();
+  assert.ok(folderText(E.dir).includes("s-Secret1") && folderText(E.dir).includes("TestShort"), "shared");
+  return E;
+}
+const linksOut = (E, what) => {
+  assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort")], [false, false], what);
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [SHORT, FULL], what + ": this computer keeps its links");
+};
+
+test("private links (the engine): after sharing, sync off and joining again without sharing, this computer's links leave the folder without a question", async () => {
+  for (const bulk of ["keep_local", "ask", "keep_remote"]) {
+    const E = await sharedLinks("own-links-" + bulk.replace("_", "-"));
+    try {
+      await E.sync.disable({ remove: "none" });
+      restart(E);
+      assert.strictEqual((await E.sync.joinPlan({ folder: E.cloud })).conflicts_preview, 0, bulk);
+      await linksJoin(E, "declined", bulk);
+      linksOut(E, bulk);
+      assert.strictEqual((await E.sync.status()).conflicts, 0, bulk);
+      const revs = async () => Promise.all([DOC.collection, D.playlistDoc(L1), D.playlistDoc(L2)].map(async (d) => (await D.readDoc(E.dir, d)).env.rev));
+      const was = await revs();
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual(await revs(), was, bulk + ": nothing more to write");
+    } finally { E.restore(); }
+  }
+});
+
+test("private links (the engine): joined again with sharing (nothing rewritten), then sharing stopped: this computer's links leave", async () => {
+  const E = await sharedLinks("own-links-again");
+  try {
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    await linksJoin(E, "accepted", "keep_local");
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    linksOut(E, "stopped after the rejoin");
+  } finally { E.restore(); }
+});
+
+test("private links (the engine): what an earlier build remembered as shared (in each document's memory) is carried over", async () => {
+  const E = await sharedLinks("own-links-memory");
+  try {
+    const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+    const docs = Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0];
+    assert.ok(Object.keys(docs).length);
+    for (const [doc, secrets] of Object.entries(docs)) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    restart(E);
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    linksOut(E, "carried over");
+  } finally { E.restore(); }
+});
+
+test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {
+  const data = { t: { 1: { dl_dead: { urls: [SHORT, "https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } };
+  const out = S.withoutOwnSecrets(DOC.tracks, data, () => true);
+  S.validateDoc(DOC.tracks, out);
+  assert.ok(!JSON.stringify(out).includes("s-Secret2"), JSON.stringify(out));
+});
+
 test("lineage (a): five offline rounds, then the other computer's version on the common one: a clean three-way merge; an earlier build's memory (whole bases) reads too", async () => {
   const E = await lineageEngine("offline5", { 1001: "have" });
   try {

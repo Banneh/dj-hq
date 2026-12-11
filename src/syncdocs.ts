@@ -464,15 +464,18 @@ export function keepSecrets<T>(remote: T, local: unknown): T {
 }
 
 /** A document with the records this computer published with a secret (`own`) taken back, as
- *  encodeAll writes them with sharing off; null when there is nothing to cut. For a playlist document this
- *  computer has no playlist for any more (joined into another, removed): nothing else rewrites it. */
+ *  encodeAll writes them with sharing off (the tracks document: scrubSecrets, a short link stays);
+ *  null when there is nothing to cut. The engine merges against it with sharing off, and rewrites
+ *  with it a playlist document this computer has no playlist for any more (joined into another,
+ *  removed): nothing else would. */
 export function withoutOwnSecrets(doc: string, data: Record<string, unknown>,
                                   own: (doc: string, key: FlatKey, value: unknown) => boolean): Record<string, unknown> | null {
   const f = flatDoc(doc, data);
+  const bare = doc === DOC.tracks ? scrubSecrets : cutSecrets;
   let changed = false;
   for (const [k, v] of f) {
     if (!own(doc, k, v)) continue;
-    const cut = cutSecrets(v);
+    const cut = bare(v);
     if (canonical(cut) === canonical(v)) continue;   // nothing to take out: not written again
     f.set(k, cut);
     changed = true;
