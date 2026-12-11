@@ -1000,26 +1000,140 @@ async function removalChecks({ port, view }) {
   } finally { global.fetch = realFetch; view.playing(async () => null); }
 }
 
+/** The player's part of POST /api/sc/status goes its own way: it reaches the page while the session can't be read,
+ *  is slow or never answers, and a track lookup that fails or is slow is not kept as "no track". SoundCloud's
+ *  `resolve` is answered here, no request leaves the computer. */
+async function playerChecks({ port, status, signedInPage, view }) {
+  const NAMES = ["one", "two", "three", "four", "five"];
+  const link = (name) => "https://soundcloud.com/velourstatic/bar-" + name;
+  const playing = (name) => async () => ({ url: link(name), title: name, artist: "velourstatic", playing: true, at: 3, of: 100 });
+  const asked = {}, failOnce = new Set(), slow = new Map(), realFetch = global.fetch;
+  global.fetch = async (u, init) => {
+    const url = new URL(String(u));
+    if (url.hostname === "127.0.0.1") return realFetch(u, init);
+    if (url.pathname !== "/resolve") throw new Error("unexpected request in a test: " + url.pathname);
+    const name = url.searchParams.get("url").split("/bar-")[1];
+    asked[name] = (asked[name] || 0) + 1;
+    if (failOnce.delete(name)) throw new Error("socket hang up");
+    if (slow.has(name)) await sleep(slow.get(name));
+    return { ok: true, status: 200, text: async () => JSON.stringify({ id: 600 + NAMES.indexOf(name), kind: "track", title: name,
+      permalink_url: link(name), duration: 100000, user: { username: "velourstatic" } }) };
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const within = (p, ms) => { let timer; return Promise.race([p, new Promise((r) => { timer = setTimeout(() => r("late"), ms); })]).finally(() => clearTimeout(timer)); };
+  /** a `me` that answers only when let go */
+  const hung = () => { let go; const p = new Promise((r) => { go = r; }); return { answer: () => p, release: () => go({ status: 200, body: JSON.stringify(ME) }) }; };
+  const page = (init) => {
+    const P = signedInPage();
+    P.run(`dcTicker = () => {}; ${init || ""}`);   // the ticker's interval would never end here
+    P.now = () => JSON.parse(P.run(`JSON.stringify({ url: SC.now && SC.now.url, playing: SC.now && SC.now.playing, at: SC.now && SC.now.at,
+      who: scWho(), signedIn: SC.signed_in, captcha: SC.captcha })`));
+    return P;
+  };
+  try {
+    await now("the Discover bar follows the player while the session's user can't be read; the account stays, the bot check shows", async () => {
+      view.setToken("made-up-session-token-bar-a");
+      view.answer(async () => ({ status: 0, body: "net::ERR_NETWORK_CHANGED" }));
+      view.playing(playing("one"));
+      const P = page();
+      await P.run(`dcPoll()`);
+      assert.deepStrictEqual(P.now(), { url: link("one"), playing: true, at: 3, who: "7", signedIn: true, captcha: false });
+      view.playing(playing("two"));
+      view.botCheck(true);
+      try { await P.run(`dcPoll()`); } finally { view.botCheck(false); }
+      assert.deepStrictEqual(P.now(), { url: link("two"), playing: true, at: 3, who: "7", signedIn: true, captcha: true });
+    });
+    await now("POST /api/sc/status: a session that never answers is sc_slow within 5 s, with the player; {wait: true} waits for it", async () => {
+      view.setToken("made-up-session-token-bar-b");
+      const me = hung();
+      view.answer(me.answer);
+      view.playing(playing("three"));
+      // the page's start (no status taken yet, Discover closed) waits for the account instead
+      const start = page(`SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };`);
+      let poll, asking, waiting;
+      try {
+        poll = start.run(`dcPoll()`);
+        waiting = status({ wait: true });
+        asking = status();
+        const s = await within(asking, 5000);
+        assert.notStrictEqual(s, "late", "no answer within 5 s");
+        assert.deepStrictEqual([s.available, s.session, s.session_error, s.signed_in, s.me, s.can, s.now && s.now.url],
+          [true, "unavailable", "sc_slow", null, null, null, link("three")], JSON.stringify(s));
+        assert.strictEqual(await within(waiting, 100), "late", "{wait: true} did not wait for the session");
+      } finally { me.release(); await Promise.allSettled([poll, waiting, asking]); }
+      const w = await waiting;
+      assert.deepStrictEqual([w.session, w.me && w.me.id], ["in", 7], JSON.stringify(w));
+      assert.strictEqual(start.run(`scWho()`), "7", "the page's start did not learn the account");
+      const s2 = await status();
+      assert.deepStrictEqual([s2.session, s2.me && s2.me.id], ["in", 7], JSON.stringify(s2));
+    });
+    await now("POST /api/sc/status: a track lookup that fails or is slow gives no track for that poll only", async () => {
+      view.setToken("made-up-session-token-bar-c");
+      view.answer(meAnswer(200, ME));
+      failOnce.add("four");
+      view.playing(playing("four"));
+      assert.strictEqual((await status()).now.track, null);
+      assert.strictEqual((await status()).now.track, null);
+      assert.strictEqual(asked.four, 1, "a failed lookup was tried again at once");
+      await sleep(3100);
+      const s = await status();
+      assert.strictEqual(s.now.track && s.now.track.id, 603, JSON.stringify(s.now));
+      // a slow one: the answer does not wait for it, and the next poll has the track without asking again
+      slow.set("five", 1600);
+      view.playing(playing("five"));
+      const s1 = await status();
+      assert.deepStrictEqual([s1.now.url, s1.now.track], [link("five"), null], JSON.stringify(s1.now));
+      const s2 = await status();
+      assert.strictEqual(s2.now.track && s2.now.track.id, 604, JSON.stringify(s2.now));
+      assert.strictEqual(asked.five, 1);
+    });
+    await now("POST /api/sc/status: a session read begun before Sign out gives no later poll an account", async () => {
+      view.setToken("made-up-session-token-bar-d");
+      view.playing(async () => null);
+      const me = hung();
+      view.answer(me.answer);
+      let signedOut;
+      view.holdSignOut(new Promise((r) => { signedOut = r; }));
+      let before, during, out, later;
+      try {
+        before = status({ wait: true });
+        await sleep(100);
+        out = fetch(`http://127.0.0.1:${port}/api/sc/signout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        await sleep(100);
+        during = status({ wait: true });   // the session is still there while the sign-out runs
+        await sleep(100);
+        signedOut();
+        assert.strictEqual((await out).status, 200);
+        later = status({ wait: true });
+        const s = await within(later, 5000);
+        assert.notStrictEqual(s, "late", "the poll after Sign out waits for a read begun before it");
+        assert.deepStrictEqual([s.session, s.signed_in, s.me], ["out", false, null], JSON.stringify(s));
+      } finally { signedOut(); view.holdSignOut(null); me.release(); await Promise.allSettled([before, during, out, later]); }
+    });
+  } finally { global.fetch = realFetch; view.playing(async () => null); view.answer(meAnswer(200, ME)); }
+}
+
 async function accountAcrossServer() {
   const { startServer } = require("../dist/server");
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-links-sc-"));
   // the view's token is the real provider (src/sctoken.ts) over a stand-in cookie store and a fake clock;
   // its Sign out clears that stand-in store, as the real one clears the session partition
   let me = meAnswer(200, ME), signedOut = 0, playing = async () => null;
+  let botCheck = false, signOutGate = null;   // the bot check is up in the view; set: the sign-out ends only once it resolves
   const J = jar({ oauth_token: ["made-up-session-token"] }), undoKey = [];
   let provider = scTokens(J.deps);
   const setToken = (t) => { J.cookies = { ...J.cookies, oauth_token: [t] }; };
   const view = {
     show: async () => {}, hide() {}, setBounds() {}, setKeys() {}, setUndoKey: (until) => undoKey.push(until), navigate() {}, back() {}, player: async () => ({ ok: false }),
-    nowPlaying: () => playing(), starting: () => null, captcha: async () => false, url: () => "https://soundcloud.com/discover",
-    token: () => provider.token(), signOut: async () => { signedOut++; J.cookies = {}; },
+    nowPlaying: () => playing(), starting: () => null, captcha: async () => botCheck, url: () => "https://soundcloud.com/discover",
+    token: () => provider.token(), signOut: async () => { signedOut++; await signOutGate; J.cookies = {}; },
     api: (...a) => me(...a),
   };
   const server = await startServer({ dataDir: data, port: 0, sc: view });
   ownDownloads(data);
   core.STATE.client_id = "made-up-client";   // nothing is scraped: the transport answers every request
   const port = server.address().port;
-  const status = async () => (await fetch(`http://127.0.0.1:${port}/api/sc/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+  const status = async (body = {}) => (await fetch(`http://127.0.0.1:${port}/api/sc/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
   try {
     await now("POST /api/sc/status: a session whose user could not be read is unavailable (signed_in null), not signed out", async () => {
       const ok = await status();
@@ -1123,6 +1237,9 @@ async function accountAcrossServer() {
         assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/sc/undokey`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status, 200);
       assert.deepStrictEqual(undoKey, [1700000000000, 0, 0, 0]);
     });
+    await playerChecks({ port, status, signedInPage, view: {
+      setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; }, playing: (f) => { playing = f; },
+      botCheck: (on) => { botCheck = on; }, holdSignOut: (p) => { signOutGate = p; } } });
     await removalChecks({ port, view: { setToken: (t) => { J.cookies = { oauth_token: [t] }; provider = scTokens(J.deps); }, answer: (a) => { me = a; }, playing: (f) => { playing = f; } } });
   } finally {
     server.close();

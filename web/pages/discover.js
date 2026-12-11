@@ -14,8 +14,9 @@
    page shows a note that leads to Discover (scCaptchaRender), and a track is not started meanwhile.
    A track that is in the playlist already says so where Add stood, in both bars; Remove sits in the ⋯ menu
    next to that (dcMore), and ? at the end of the Discover bar lists the player keys (dcKeysPop).
-   The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes SC;
-   scWho names the account, and Your Likes (likes.js) binds its reads to it.
+   The account: only a status that says plainly whether and as whom it is signed in (scStatusOk) changes it;
+   scWho names the account, and Your Likes (likes.js) binds its reads to it. What the player has is taken from any
+   status that says it (scPlayerOk), so the bars follow SoundCloud while the session can't be read.
    Globals used elsewhere: SC (last status), scWho(), scAddUrl(url), dcOpen(url), dcToast(), dcLike(), dcKey(combo, repeat), dcUndoDrop(), scBarRender(), scCaptchaRender(). */
 
 let SC = { available: false, signed_in: false, me: null, can: null, now: null, url: '', captcha: false };
@@ -39,6 +40,8 @@ const scWho = (s = SC) => s && s.signed_in === true && s.me ? String(s.me.id != 
  *  about the session */
 const scStatusOk = s => !!s && typeof s === 'object' && s.available === true && s.session !== 'unavailable'
   && typeof s.signed_in === 'boolean' && (!s.signed_in || !!scWho(s));
+/** a status that says what SoundCloud's player has (now: null when it has no track), whatever it says of the session */
+const scPlayerOk = s => !!s && typeof s === 'object' && s.available === true && !s.error && 'now' in s;
 const scRelated = url => String(url || '').replace(/[?#].*$/, '').replace(/\/+$/, '') + '/recommended';
 /** why the signed-in account can't add here (SC.can), in the user's language */
 const scCanWhy = () => SC.can ? errText({ code: SC.can.why_code, vars: SC.can.why_vars, text: SC.can.why || '' }) : '';
@@ -497,13 +500,25 @@ async function dcPoll() {
   dcTicker();
   const epoch = DC.epoch || 0, out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
   try {
-    const s = await scPost('status');
+    // the app's start (no status taken, nothing waiting for one on screen) waits for the account: a session renewal
+    // can take longer than a poll does
+    const s = await scPost('status', !SC.available && !DC.active && !DC.loading ? { wait: true } : undefined);
     // answers can overtake each other: only the newest one asked for counts, none from before the last play,
     // and none asked for before a confirmed sign-out (it would bring the account back); a status that says
-    // nothing clear about the session changes nothing
-    if (scStatusOk(s) && epoch === (DC.epoch || 0) && out === (DC.outGen || 0)) scTake(s, seq);
+    // nothing clear about the session changes only what the player has
+    if (epoch === (DC.epoch || 0) && out === (DC.outGen || 0)) {
+      if (scStatusOk(s)) scTake(s, seq);
+      else if (scPlayerOk(s)) scTakePlayer(s, seq);
+    }
   } catch {}
   dcRenderBar();
+}
+/** the player's part of status number seq goes into SC, unless a newer one was taken already; the account
+ *  (available, signed_in, me, can) stays as it was */
+function scTakePlayer(s, seq) {
+  if (seq < (DC.pollDone || 0)) return;
+  DC.pollDone = seq; DC.posAt = Date.now();
+  SC = { ...SC, now: s.now, url: s.url, start: s.start, captcha: s.captcha };
 }
 /** a status read as number seq becomes SC, unless a newer one was taken already; true when it was taken.
  *  Signed in or out, or as someone else: the likes of the other account go, and the pages that show the
@@ -841,7 +856,7 @@ async function scCheckSession() {
   SC_OUT = 'busy'; scOutShow();
   const out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
   let s = null;
-  try { s = await scCall('status'); } catch {}
+  try { s = await scCall('status', { wait: true }); } catch {}
   if (out !== (DC.outGen || 0)) return;   // the sign-out was confirmed meanwhile: that settled it
   if (!scStatusOk(s)) { SC_OUT = 'unconfirmed'; return scOutShow(true); }
   scTake(s, seq);   // a newer poll that was taken already is as good: SC says what the session is now
