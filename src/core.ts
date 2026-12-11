@@ -4171,9 +4171,10 @@ const fileStamp = (p: string, cached = false) => {
  *  `loose`: the files in no playlist are written too; `only` may name one of them. `preview`
  *  writes nothing: {writes, replaces} for the page to ask with. */
 export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean } = {}): Promise<any> {
-  if (!opts.all || opts.preview) return tagRun(opts);
+  if (opts.preview) return tagRun(opts);
+  if (!opts.all) return historyRun(() => tagRun(opts));
   try {
-    const view = await tagRun(opts);
+    const view = await historyRun(() => tagRun(opts));
     TAG_RUN.report = view.tag_report;
     return view;
   } finally { TAG_RUN.running = false; }   // claimed by the route (claimTagRun)
@@ -5353,7 +5354,28 @@ function putSnap(s: Snap): void {
  *  the page's language; `undo` is what Undo does (none: the line is only a record); `undone`: when */
 export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; }
 export interface HistRef { key: string; at: number; }
-const HISTORY_MAX = 10, HISTORY_KEYS = 5000;
+/** lines an item keeps, and items with lines (those of the last run over many files are not counted) */
+const HISTORY = { max: 10, keys: 5000 };
+/** the items the run over many files that goes now has logged, and those of the last one that logged any: its Undo
+ *  needs them all, so the limit of items is for the others */
+let histRun: Set<string> | null = null, histLast = new Set<string>();
+/** A run over many files (Write tags, Rename files, Delete): the lines it logs stay until the next such run */
+async function historyRun<T>(run: () => Promise<T>): Promise<T> {
+  const mine = histRun = new Set<string>();
+  try { return await run(); }
+  finally {
+    histRun = null;
+    if (mine.size) { histLast = mine; if (trimHistory()) saveState(); }
+  }
+}
+/** The items over the limit go, the ones touched longest ago first. Answers whether any went. */
+function trimHistory(): boolean {
+  const h = STATE.history || {};
+  if (Object.keys(h).length <= HISTORY.keys) return false;
+  const others = Object.keys(h).filter((k) => !histLast.has(k)), gone = others.slice(0, Math.max(0, others.length - HISTORY.keys));
+  for (const k of gone) delete h[k];
+  return gone.length > 0;
+}
 /** Write one line to an item's history (the caller saves the state). */
 function logAction(key: string, kind: string, vars: Record<string, string | number> = {}, undo?: any): HistRef {
   const h = STATE.history || (STATE.history = {});
@@ -5362,10 +5384,9 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
   const last = list[list.length - 1];
   if (last && last.at >= at) at = last.at + 1;   // unique within the item: Undo names a line by it
   list.push({ at, kind, vars, ...(undo ? { undo } : {}) });
-  if (list.length > HISTORY_MAX) list.splice(0, list.length - HISTORY_MAX);
+  if (list.length > HISTORY.max) list.splice(0, list.length - HISTORY.max);
   delete h[key]; h[key] = list;   // the items touched last stay, the oldest go first
-  const keys = Object.keys(h);
-  if (keys.length > HISTORY_KEYS) for (const k of keys.slice(0, keys.length - HISTORY_KEYS)) delete h[k];
+  if (histRun) histRun.add(key); else trimHistory();
   // a run over many files logs each one: one save a moment later, not one per file
   if (!histSave) { histSave = setTimeout(() => { histSave = null; saveState(); }, 1500); histSave.unref?.(); }
   return { key, at };
@@ -5726,7 +5747,8 @@ function dropKeptName(p: string, pin: { artist: string; title: string; was: AppS
 /** POST /api/rename { pattern, keys?, loose?, preview? }: the plan, or the renames done, for the
  *  playlist's files, and the files in no playlist with `loose` or when `keys` names the files. The
  *  pattern is remembered for the next time. */
-export async function renameFiles(data: any): Promise<any> {
+export const renameFiles = (data: any): Promise<any> => historyRun(() => renameRun(data));
+async function renameRun(data: any): Promise<any> {
   const pattern = renamePattern(data.pattern);
   const only = Array.isArray(data.keys) && data.keys.length ? new Set<string>(data.keys.map(String)) : undefined;
   const view = await buildView();
@@ -5783,7 +5805,7 @@ function renameOne(from: string, to: string): void {
   const h = STATE.history;
   if (h && h["f:" + from]) {
     for (const e of h["f:" + from]) if (e.undo && e.undo.file === from) e.undo.file = to;   // Restore original finds it
-    h["f:" + to] = [...(h["f:" + to] || []), ...h["f:" + from]].sort((a, b) => a.at - b.at).slice(-HISTORY_MAX);
+    h["f:" + to] = [...(h["f:" + to] || []), ...h["f:" + from]].sort((a, b) => a.at - b.at).slice(-HISTORY.max);
     delete h["f:" + from];
   }
   COLL_DIRTY = true;
@@ -5798,7 +5820,7 @@ export function recordsFollow(from: string, to: string): void {
   moveRecords(ids, from, to, from, to);
   const h = STATE.history;
   if (h && h["f:" + from]) {
-    h["f:" + to] = [...(h["f:" + to] || []), ...h["f:" + from]].sort((a, b) => a.at - b.at).slice(-HISTORY_MAX);
+    h["f:" + to] = [...(h["f:" + to] || []), ...h["f:" + from]].sort((a, b) => a.at - b.at).slice(-HISTORY.max);
     delete h["f:" + from];
   }
   COLL_DIRTY = true;
@@ -5999,7 +6021,8 @@ export async function setNoSc(data: any): Promise<any> {
 /** Delete files of the collection no playlist uses ({files: names}): each goes to the backups
  *  (originals/<lib>/replaced/, which Clean backups empties) with its history line, and Undo puts it
  *  back where it was. A file a playlist uses is refused; what DJ HQ remembers of a deleted file goes. */
-export async function deleteFiles(data: any): Promise<any> {
+export const deleteFiles = (data: any): Promise<any> => historyRun(() => deleteRun(data));
+async function deleteRun(data: any): Promise<any> {
   const lib = requireLib();
   const names: string[] = (Array.isArray(data.files) ? data.files : [data.file]).filter(Boolean).map(String);
   if (!names.length) throw appError("bad_request", "no file given");
@@ -7168,4 +7191,4 @@ export async function setEdit(data: any): Promise<any> {
 
 /** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, extraName };
+export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, extraName, HISTORY };

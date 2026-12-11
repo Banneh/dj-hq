@@ -210,8 +210,8 @@ I18N.add('en', 'settings', {
   },
   cleanBackups: {
     title: 'Delete the backups?',
-    body1: 'This frees <b>{size}</b> by deleting the backed-up originals of converted files, the MP3s that lossless downloads replaced and the copies kept from before tags were written into files in no playlist.',
-    body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back, and writing tags into files in no playlist can’t be undone. The files in your music folder are not touched.',
+    body1: 'This frees <b>{size}</b> by deleting the backed-up originals of converted files, the MP3s that lossless downloads replaced and the copies kept from before tags were written into files in no playlist, or into playlist files after <b>Keep names from files</b>.',
+    body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back, and you won’t be able to undo the tags written into files in no playlist, or into playlist files after <b>Keep names from files</b>. The files in your music folder are not touched.',
     ok: 'Delete backups',
   },
 

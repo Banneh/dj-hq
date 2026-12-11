@@ -154,7 +154,8 @@ library in the error's `library`), `set_url` to another library's
 playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
-(max 10 per item, 5000 items, debounced save), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
+(max 10 per item, 5000 items, debounced save; `historyRun` around Write tags, Rename files and Delete keeps every item of the
+last such run, and `trimHistory` applies the 5000 to the others), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
 captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overrides, na, rejected, match_ok,
 edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef` / `answerWith`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry

@@ -212,8 +212,8 @@ I18N.add('pl', 'settings', {
   },
   cleanBackups: {
     title: 'Usunąć kopie zapasowe?',
-    body1: 'Zwolni to <b>{size}</b>: usunięte zostaną zachowane oryginały przekonwertowanych plików, pliki MP3 zastąpione przez bezstratne pobrane pliki i kopie sprzed zapisu tagów w plikach bez playlisty.',
-    body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików, a zapisu tagów w plikach bez playlisty nie da się cofnąć. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
+    body1: 'Zwolni to <b>{size}</b>: usunięte zostaną zachowane oryginały przekonwertowanych plików, pliki MP3 zastąpione przez bezstratne pobrane pliki i kopie sprzed zapisu tagów w plikach bez playlisty oraz w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>.',
+    body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Nie da się też cofnąć zapisu tagów w plikach bez playlisty ani w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
     ok: 'Usuń kopie zapasowe',
   },
 

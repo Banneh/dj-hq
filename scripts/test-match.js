@@ -603,11 +603,13 @@ test("the Guide says that Prepare's list holds names, tags, file names, conversi
   }
 });
 
-test("Delete backups says that tag writes into files in no playlist lose their Undo, in both languages", () => {
-  for (const [lang, words] of [["en", "files in no playlist"], ["pl", "plikach bez playlisty"]]) {
-    let s;
-    new Function("I18N", fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, "settings.js"), "utf8"))({ add: (_l, _a, v) => { s = v; } });
-    for (const body of [s.cleanBackups.body1, s.cleanBackups.body2]) assert.ok(body.includes(words), `${lang}: ${body}`);
+test("Delete backups says which tag writes lose their Undo: files in no playlist, and playlist files that kept their names", () => {
+  for (const [lang, ...words] of [["en", "files in no playlist", "playlist files"], ["pl", "plikach bez playlisty", "plikach z playlisty"]]) {
+    const s = {};
+    for (const area of ["settings", "tags"])
+      new Function("I18N", fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, area + ".js"), "utf8"))({ add: (_l, a, v) => { s[a] = v; } });
+    for (const body of [s.settings.cleanBackups.body1, s.settings.cleanBackups.body2])
+      for (const w of [...words, `<b>${s.tags.replaceAsk.keep}</b>`]) assert.ok(body.includes(w), `${lang}: "${w}" is not in: ${body}`);
   }
 });
 
@@ -642,6 +644,44 @@ test("a run keeps the page's id; a refused claim leaves the last run's id and re
   const a = core.claimTagRun("tags"); R.running = false;
   const b = core.claimTagRun("tags"); R.running = false;
   assert.notStrictEqual(a, b);
+});
+
+testAsync("a run over more files than the history holds keeps every line its Undo needs; older lines go", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const names = ["Uma Reed - One.wav", "Uma Reed - Two.wav", "Uma Reed - Three.wav"], ps = names.map((n, i) => fold(n, 45 + i, 600 + i));
+  const other = fold("Uma Reed - Apart.wav", 49, 610);
+  await looseSetup();
+  const st = core.STATE, limit = core.matchInternals.HISTORY, full = limit.keys;
+  for (const p of ps) await core.tagFile(p, "Tag Reed", "Tag " + path.basename(p, ".wav"), "");
+  core.collDirty();
+  const mine = () => Object.keys(st.history).filter((k) => ps.some((p) => k === "f:" + p));
+  try {
+    limit.keys = 1;
+    const seen = (await core.tagAll({ preview: true, loose: true })).replaces.filter((x) => ps.includes(x.key)).map((x) => x.sig);
+    assert.strictEqual(seen.length, 3);
+    let v = await core.tagAll({ loose: true, keep_file: true, seen });
+    assert.deepStrictEqual([v.tag_report.kept_own, mine().length], [3, 3], JSON.stringify(v.tag_report));
+    // a change made after the run has its Undo too, and takes none of the run's lines
+    const later = (await core.setEdit({ file: other, artist: "Else", title: "Where" })).undo_ref;
+    assert.strictEqual(mine().length, 3);
+    const back = await core.historyUndo({ refs: [later] });
+    assert.deepStrictEqual([back.undo_report.done, back.undo_report.errors], [1, []]);
+    v = await core.historyUndo({ refs: v.tag_report.undo.filter((r) => ps.some((p) => r.key === "f:" + p)) });
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [3, []]);
+    for (const p of ps) assert.strictEqual(st.edits["x:" + p], undefined);
+    // Rename files and Delete, the other runs: each keeps its own, and the lines of the run before go
+    for (const p of ps) { st.edits["x:" + p] = { artist: "Uma Reed", title: path.basename(p, ".wav").slice(11) + " More" }; }
+    v = await core.renameFiles({ pattern: "at", keys: ps });
+    assert.deepStrictEqual([v.rename_report.done, Object.keys(st.history).length <= 3 + limit.keys], [3, true], JSON.stringify(v.rename_report));
+    v = await core.historyUndo({ refs: v.rename_report.undo });
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [3, []]);
+    core.collDirty();
+    v = await core.deleteFiles({ files: ps });
+    assert.deepStrictEqual([v.delete_report.done, mine().length], [3, 3], JSON.stringify(v.delete_report));
+    v = await core.historyUndo({ refs: v.delete_report.undo });
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [3, []]);
+    assert.ok(ps.every((p) => fs.existsSync(p)));
+  } finally { limit.keys = full; }
 });
 
 (async () => {
