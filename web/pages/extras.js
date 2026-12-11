@@ -6,7 +6,7 @@
    (Find dialog / Find all); once the user adds the track to the playlist there, the next
    refresh matches the file.
    Globals used by other code: COLL, loadCollection(), PAGES.collection, openFind(i),
-   saveExtra(i), resetExtra(i), findBoxHtml, exCandidate (the Downloads page's find). */
+   saveExtra(), resetExtra() (the file of the open edit form), findBoxHtml, exCandidate (the Downloads page's find). */
 
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
@@ -39,7 +39,7 @@ const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' '
 const coState = (f, st = CSTATE) => st === 'all' ? true
   : st === 'unmatched' ? f.unmatched
   : st === 'dups' ? !!f.dup
-  : f.tagged === false;
+  : f.tagged === false || !!f.no_name;   // no_name: it needs its artist before it can have tags
 /** a copy of a recording that a delete of the unmatched copies takes: no playlist uses it, another copy stays */
 const coSpare = f => !!f.dup && !f.dup.keep && !(f.in || []).length;
 /** a file's path inside its collection folder ("Deep/Artist - Title.wav"); disp has the folder's name in front when there are several */
@@ -81,18 +81,34 @@ function coInCheck() {
    cover (play on hover) · title + artist · file · key · length · to do · playlists · more.
    Narrow windows fold key and to do into the second line as compact labels. */
 const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
+/** Check names at this file: its track when a playlist has it (the active one's first), else the file */
+async function coCheckName(i) {
+  const f = COLL && COLL.files[i]; if (!f) return;
+  const used = f.in || [], u = used.find(x => x.lib === DATA.active) || used[0];
+  // Check names goes by the page's view, and Collection reads the folders on its own: a file that came or
+  // changed since that view was made is not in it as the row shows it, so the view is read again first
+  const known = (u ? DATA.tracks || [] : DATA.loose || []).some(r => r.check_name && (u ? r.id === u.id : r.name === f.name));
+  if (!known && (!u || u.lib === DATA.active)) {
+    try { DATA = await api('/api/rescan', {}); render(); }
+    catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
+  }
+  openCheckNames('check', u ? u.id : f.name);
+}
 /** the "Needs tags" menu of a collection file */
 function tagMenuColl(anchor, i) {
   const f = COLL && COLL.files[i]; if (!f) return;
   const items = coTagItems(f);
   if (items.length) showMenu(anchor, items, { align: 'left' });
 }
-/** tags are written for the active playlist's files (its names are the ones to write): such a file
- *  gets Write tags and Prepare; a file of another playlist opens that one; others have none */
+/** a file of the active playlist, or of none: Write tags and Rename file work on it from here (a file of
+ *  another playlist takes its names there) */
+const coOwn = f => !(f.in || []).length || (f.in || []).some(u => u.lib === DATA.active);
+/** tags are written for the active playlist's files and the files in no playlist: such a file gets Write
+ *  tags and Prepare; a file of another playlist opens that one */
 function coTagItems(f) {
   if (f.tagged !== false) return [];
   const used = f.in || [];
-  if (used.some(u => u.lib === DATA.active)) return [
+  if (coOwn(f)) return [
     { label: t('common.tagOne.now'), icon: 'tag', onclick: () => tagOne(f.name) },
     { label: t('common.tagOne.prepare'), icon: 'sliders', hint: t('common.tagOne.prepareHint'), onclick: () => go('prepare') }];
   return used.slice(0, 3).map(u => ({ label: t('common.tagOne.openLib', { name: u.name }), icon: 'chevronRight', onclick: () => coOpenLib(u.lib) }));
@@ -141,23 +157,24 @@ function coArt(f) {
     src ? `<img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}<span class="ov">${on ? plIcon('pause') : icon('play')}</span></button>`;
 }
 function exRow(f, i) {
-  if ('x' + i === EDIT_ID) return `
-    <div class="tr tr-edit ex-row" style="grid-template-columns:40px minmax(0,1fr);height:auto">
+  const going = CO_DELETING.has(f.name);   // a busy row that takes no click or key, never an edit form
+  if (!going && 'x' + f.name === EDIT_ID) return `
+    <div class="tr tr-edit ex-row" data-name="${esc(f.name)}" style="grid-template-columns:40px minmax(0,1fr);height:auto">
       <span></span><!-- no art cell: the edit form takes the width -->
-      ${editFormHtml(f, `saveExtra(${i})`, `resetExtra(${i})`, t('extras.resetTip'))}
+      ${editFormHtml({ ...f, ...(EX_DRAFT && EX_DRAFT.id === EDIT_ID ? EX_DRAFT.typed : {}) }, 'saveExtra()', 'resetExtra()', t('extras.resetTip'))}
     </div>`;
   // the file with its subfolders; the collection folder's name in front too while "In" isn't one folder and there are several
   const shown = CIN.startsWith('root:') || CIN.startsWith('dir:') ? coRel(f) : (f.disp || f.base);
   const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t('tags.keyTip'), label: f.key }] : [])], 'compact');
   return `
-    <div class="tr ex-row">
+    <div class="tr ex-row"${going ? ' aria-busy="true" inert' : ''}>
       ${coArt(f)}
       <div class="t-meta">
         <div class="t-title"><span title="${esc(f.title)}">${esc(f.title)}</span>${
           f.edited ? `<span class="co-edited" title="${esc(t('tags.editedTip'))}">${esc(t('tags.edited'))}</span>` : ''}${
           f.dup ? tag(tn('coll.dup.tag', f.dup.n), f.dup.keep ? 'outline' : 'warn', 'copy',
             t(f.dup.keep ? 'coll.dup.tipKeep' : 'coll.dup.tip', { list: f.dup.others.join(' · ') })) : ''}${
-          f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `openCheckNames('check', COLL.files[${i}].name)` }) : ''}${
+          f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `coCheckName(${i})` }) : ''}${
           undoChip(f.last_undo)}</div>
         <div class="t-sub co-sub">${f.artist ? `<span class="co-artist">${esc(f.artist)}</span>`
           : `<span class="ex-noartist" onclick="exEdit(${i})" title="${esc(t('extras.noArtistTip'))}">${icon('pencil')}${esc(t('extras.noArtist'))}</span>`}<span class="co-sep">·</span>${
@@ -170,8 +187,20 @@ function exRow(f, i) {
       <button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
+/** the edit form belongs to a file (EDIT_ID 'x<name>'), not to a row: the rows move as files come and go */
+const exEditing = id => typeof id === 'string' && id[0] === 'x';
+const exEditFile = () => exEditing(EDIT_ID) && COLL && COLL.files.find(f => 'x' + f.name === EDIT_ID) || null;
+/** before a redraw: what is typed in the open form and not saved yet, for the same file's form in the new one;
+ *  the form of a file that is gone closes */
+let EX_DRAFT = null;   // { id: the form's EDIT_ID, typed: { artist, title } }
+function exKeepDraft() {
+  if (exEditing(EDIT_ID) && COLL && !COLL.error && !exEditFile()) EDIT_ID = null;
+  if (EX_DRAFT && EX_DRAFT.id !== EDIT_ID) EX_DRAFT = null;
+  const row = exEditing(EDIT_ID) && document.querySelector('#page-body .tr-edit');
+  if (row && 'x' + row.dataset.name === EDIT_ID) EX_DRAFT = { id: EDIT_ID, typed: { artist: $('#e-artist').value, title: $('#e-title').value } };
+}
 function exEdit(i) {
-  EDIT_ID = 'x' + i; render();
+  EDIT_ID = 'x' + COLL.files[i].name; render();
   const a = $('#e-artist'); if (a) a.focus();
 }
 function exMenu(anchor, i) {
@@ -181,6 +210,7 @@ function exMenu(anchor, i) {
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
     { label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) },
     ...coTagItems(f),
+    ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
   ];
   if (f.found) items.push('-',
     ...scMenuItems(f.found.url, { title: f.found.title, artist: f.found.user }, false),
@@ -205,22 +235,29 @@ function exMenu(anchor, i) {
 }
 
 /* ---------- inline edit ---------- */
-async function saveExtra(i) {
-  const file = COLL.files[i].name;
+/** what /api/edit takes for a file: a playlist reads its names by the track, not by the file; `lib` says
+ *  which playlist's row is on screen, so a save of the name as it is changes nothing */
+const exTarget = f => (f.in || []).length ? { id: f.in[0].id, lib: f.in[0].lib } : { file: f.name };
+async function saveExtra() {
+  const f = exEditFile();
+  if (!f) { EDIT_ID = null; return render(); }   // the file is gone: nothing to save
+  const target = exTarget(f);
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();
   EDIT_ID = null;
-  try { const v = await api('/api/edit', { file, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
+  try { const v = await api('/api/edit', { ...target, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function exSwap(i) {
   const f = COLL.files[i]; if (!f) return;
-  try { const v = await api('/api/edit', { file: f.name, artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
+  try { const v = await api('/api/edit', { ...exTarget(f), artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
-async function resetExtra(i) {
-  const file = COLL.files[i].name;
+async function resetExtra() {
+  const f = exEditFile();
+  if (!f) { EDIT_ID = null; return render(); }
+  const target = exTarget(f);
   EDIT_ID = null;
-  try { const v = await api('/api/edit', { file, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
+  try { const v = await api('/api/edit', { ...target, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
 }
 
@@ -275,7 +312,7 @@ function openFind(i) {
     },
   }).then(async c => {
     if (!c) return;
-    if (c.noSc) return markNoSc(i, true);
+    if (c.noSc) return markNoSc(COLL.files.findIndex(x => x.name === f.name), true);   // the list may have been read anew meanwhile
     try {
       const v = await api('/api/found', { file: f.name, track: c }), same = v.unchanged; delete v.unchanged; delete v.undo_ref;
       DATA = v;
@@ -295,14 +332,15 @@ async function markNoSc(i, on) {
     if (!same) toast(on ? t('extras.noSc.done', { name: f.title || f.base }) : t('extras.noSc.undone'), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
+/** the files being deleted (their names): their rows are dimmed and inert, an edit form open on one closes,
+ *  and they are not offered again, until the answer is in and the list is read anew */
+const CO_DELETING = new Set();
 /** Delete files no playlist uses (they go to DJ HQ's backups; Undo brings back what the report lists).
- *  Cancel has the focus; the dialog stays open, its button busy, until the answer is in. A plain close
- *  while it runs doesn't cancel the delete: its toast still comes. */
+ *  Cancel has the focus; Delete closes the dialog at once, a toast says the files are being deleted. */
 async function coDelete(fs) {
-  fs = fs.filter(f => f && !(f.in || []).length);
+  fs = fs.filter(f => f && !(f.in || []).length && !CO_DELETING.has(f.name));
   if (!fs.length) return;
-  let rep = null, failed = null, job = null;
-  await dialog({
+  const sure = await dialog({
     title: esc(tn('coll.del.title', fs.length)),
     sub: th('coll.del.sub'),
     body: `<div class="optlist co-del-list">${fs.map(f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(f.path)}">${esc(f.disp)}</span>${
@@ -310,25 +348,26 @@ async function coDelete(fs) {
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
            <button class="btn btn-danger" data-a="go">${icon('trash')}${esc(tn('coll.del.go', fs.length))}</button>`,
     open(dlg, done) {
-      const go = dlg.querySelector('[data-a=go]');
       dlg.querySelector('[data-close]').focus();
-      go.onclick = async () => {
-        go.disabled = true; dlg.querySelector('[data-close]').disabled = true;
-        go.innerHTML = spin(t('coll.del.deleting'));
-        job = api('/api/collection/delete', { files: fs.map(f => f.name) }).then(v => {
-          rep = v.delete_report || {}; delete v.delete_report;
-          DATA = v;
-        }, e => { failed = e; });
-        await job;
-        done(true);
-      };
+      dlg.querySelector('[data-a=go]').onclick = () => done(true);
     },
   });
-  if (!job) return;   // cancelled before the delete started
-  await job;
-  if (failed) return void toast(t('coll.del.failed') + ' ' + errText(failed), true);
+  if (!sure) return;   // Cancel, Esc or a click outside
+  const names = fs.map(f => f.name);
+  for (const n of names) CO_DELETING.add(n);
+  if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
+  render();
+  toast(t('coll.del.deleting'), false, 20000);
+  let rep = null, failed = null;
+  try {
+    const v = await api('/api/collection/delete', { files: names });
+    rep = v.delete_report || {}; delete v.delete_report;
+    DATA = v;
+  } catch (e) { failed = e; }
   try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+  for (const n of names) CO_DELETING.delete(n);
   render(); inboxChanged();
+  if (failed) return void toast(t('coll.del.failed') + ' ' + errText(failed), true);
   const errs = rep.error_items || [], n = rep.done || 0;
   if (!errs.length) return void toast(t('coll.del.done', { done: I18N.num(n) }), false, 0, undoAction(rep.undo));
   // every failure, one line each after the counts (the toast holds no list of its own)
@@ -336,8 +375,8 @@ async function coDelete(fs) {
   toast((n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed')) + ' ' + lines,
     true, 0, undoAction(rep.undo));
 }
-/** the unmatched copies of the duplicates the list shows now (the search and "In" apply) */
-const coSpares = () => COLL.files.filter(f => coSpare(f) && coMatches(f, Q.trim().toLowerCase()) && coIn(f));
+/** the unmatched copies of the duplicates the list shows now (the search and "In" apply), without those being deleted */
+const coSpares = () => COLL.files.filter(f => coSpare(f) && !CO_DELETING.has(f.name) && coMatches(f, Q.trim().toLowerCase()) && coIn(f));
 async function clearFound(i) {
   try {
     const v = await api('/api/found', { file: COLL.files[i].name, track: null });
@@ -482,6 +521,7 @@ PAGES.collection = {
   },
   get search() { return t('coll.search'); },
   body: q => {
+    exKeepDraft();
     if (!COLL) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
     if (COLL.error) return `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
       acts: `<button class="btn" onclick="loadCollection()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;

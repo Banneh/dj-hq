@@ -708,6 +708,172 @@ test('Track analysis: a file with no key in its tag shows rekordbox’s; "No key
   }
 });
 
+test('back on Track analysis the list and the editor stand where they were; opened any other way it starts anew', () => {
+  const P = withPages(page('en'));
+  P.run(`
+    var EL = {}, SHOWN = [];
+    document.querySelector = s => EL[s] || null;
+    EL['#page-body'] = { scrollTop: 0 };
+    PAGES.settings = { title: () => 'Settings' }; PAGES.missing = { title: () => 'Missing' };
+    loadKeys = quiet => { SHOWN.push(!!quiet); }; kpLoop = kRbWatch = kpDroneOff = kpChordUp = () => {};
+    kpRowInView = () => { if (EL['#kp-list']) EL['#kp-list'].scrollTop = 900; };
+    cancelAnimationFrame = () => {};
+    // a redraw as render() makes it: Track analysis gets a new list and editor, any other page has none
+    render = () => {
+      const keys = PAGE === 'keys';
+      if (keys) kKeepNow();
+      EL['#kp-list'] = keys && KEYS ? { scrollTop: 0 } : null;
+      EL['#kp-mount'] = keys && KEYS ? { scrollTop: 0 } : null;
+      if (keys && KEYS) kKeepApply();
+    };
+    var place = () => [EL['#kp-list'].scrollTop, EL['#kp-mount'].scrollTop, EL['#page-body'].scrollTop].join();
+    KEYS = { files: [] };`);
+  for (const sel of ['', '/m/a.wav']) {
+    P.run(`KSEL = ${JSON.stringify(sel)}; PREV = null; PAGE = 'missing'; go('keys');
+      EL['#kp-list'].scrollTop = 500; EL['#kp-mount'].scrollTop = 120; EL['#page-body'].scrollTop = 60; go('settings');`);
+    P.run(`EL['#page-body'].scrollTop = 333; go('keys')`);
+    assert.strictEqual(P.run('place()'), '500,120,60', 'back from Settings, selected: ' + sel);
+    P.run('render()');   // the quiet reload
+    assert.strictEqual(P.run('place()'), '500,120,60', 'the quiet reload keeps the place, selected: ' + sel);
+    // the list is still to be read: the place waits for its rows
+    P.run(`go('settings'); var kept = KEYS; KEYS = null; go('keys'); EL['#page-body'].scrollTop = 0; KEYS = kept; render();`);
+    assert.strictEqual(P.run('place()'), '500,120,60', 'the rows came later, selected: ' + sel);
+    // by way of another page: as on any first look, the chosen row in view
+    P.run(`go('settings'); go('missing'); go('keys');`);
+    assert.strictEqual(P.run('place()'), sel ? '900,0,0' : '0,0,0', 'opened another way, selected: ' + sel);
+  }
+});
+
+test('the edit form of a Collection file stays on its file, with what is typed, as other files come and go', async () => {
+  const P = withPages(page('en'));
+  const file = n => ({ name: '/m/' + n + '.wav', path: '/m/' + n + '.wav', base: n + '.wav', disp: n + '.wav', artist: n, title: 'Song', dur: '3:00', in: [], unmatched: true });
+  P.server['POST /api/collection/view'] = () => ({ status: 200, json: P.coll });
+  P.server['POST /api/collection/delete'] = () => ({ status: 200, json: { ...P.view, delete_report: { done: 1, error_items: [], undo: [] } } });
+  P.server['POST /api/edit'] = () => ({ status: 200, json: P.view });
+  P.ctx.__coll = P.run('JSON').parse(JSON.stringify({ files: ['First', 'Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] }));
+  P.coll = { files: ['Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] };
+  // the page body in this vm: the edit form as it was drawn last, read back by exKeepDraft
+  P.run(`
+    var HTML = '', TYPED = null;
+    const formName = () => { const m = /tr-edit ex-row" data-name="([^"]*)"/.exec(HTML); return m && m[1]; };
+    document.querySelector = s => !formName() ? null : s === '#page-body .tr-edit' ? { dataset: { name: formName() } }
+      : s === '#e-artist' || s === '#e-title' ? { focus() {}, value: TYPED && TYPED[s] != null ? TYPED[s] : new RegExp('id="' + s.slice(1) + '" value="([^"]*)"').exec(HTML)[1] } : null;
+    render = () => { const h = PAGES.collection.body(''); HTML = h; TYPED = null; };
+    dialog = async () => true; inboxChanged = () => {};
+    COLL = __coll; PAGE = 'collection'; CSTATE = 'all'; CIN = '';
+    exEdit(1); TYPED = { '#e-artist': 'Typed, not saved' };`);
+  assert.strictEqual(P.run('formName()'), '/m/Second.wav');
+  await P.run('coDelete([COLL.files[0]])');
+  assert.deepStrictEqual(plain(P.run('COLL.files.map(f => f.artist)')), ['Second', 'Third']);
+  assert.strictEqual(P.run('formName()'), '/m/Second.wav', 'the form is on another file');
+  assert.strictEqual(P.run(`$('#e-artist').value`), 'Typed, not saved');
+  const edits = () => P.calls.filter(c => c[1] === '/api/edit').map(c => plain(c[2]));
+  await P.run('saveExtra()');
+  assert.deepStrictEqual(edits(), [{ file: '/m/Second.wav', artist: 'Typed, not saved', title: 'Song' }]);
+  assert.strictEqual(P.run('formName()'), null);
+  // a form opened again starts from the file's own names
+  P.run('exEdit(0)');
+  assert.strictEqual(P.run(`$('#e-artist').value`), 'Second');
+  // its file being deleted: the form closes
+  await P.run('coDelete([COLL.files[0]])');
+  assert.strictEqual(P.run('EDIT_ID'), null);
+  // its file gone from the disk: the form closes with the list read anew, and a Save that comes first saves nothing
+  for (const act of ['saveExtra()', 'resetExtra()', 'loadCollection({ quiet: true })']) {
+    P.run('exEdit(0)');
+    assert.strictEqual(P.run('formName()'), '/m/Second.wav');
+    P.coll = { files: [file('Third')], roots: [{ id: 'r1', path: '/m' }] };
+    if (act.startsWith('load')) await P.run(act);
+    else { P.run('COLL = Object.assign({}, COLL, { files: COLL.files.slice(1) })'); await P.run(act); }
+    assert.strictEqual(P.run('EDIT_ID'), null, act);
+    assert.strictEqual(edits().length, 1, act + ' saved something');
+    P.coll = { files: ['Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] };
+    await P.run('loadCollection({ quiet: true })');
+  }
+});
+
+test('the toast after Write tags offers Undo for names kept from the files, also when no file was written', () => {
+  const P = withPages(page('en'));
+  P.run(`toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr, action ? 'undo' : '']); };`);
+  const said = r => { P.run(`tagToast(${JSON.stringify(r)})`); return plain(P.toasts.pop()); };
+  assert.deepStrictEqual(said({ done: 0, kept_own: 2, kept: [], undo: [{ key: 'f:/m/a.wav', at: 1 }] }).slice(1), [false, 'undo']);
+  assert.deepStrictEqual(said({ done: 1, kept_own: 1, kept: [], undo: [{ key: 't:1', at: 1 }, { key: 'f:/m/a.wav', at: 2, original: true }] }).slice(1), [false, 'undo']);
+  // the tags of a playlist's file alone, or the every-file run: no Undo here
+  assert.deepStrictEqual(said({ done: 1, kept: [], undo: [{ key: 'f:/m/a.wav', at: 2, original: true }] }).slice(1), [false, '']);
+  assert.deepStrictEqual(said({ done: 1, kept_own: 1, kept: [], all: true }).slice(1), [false, '']);
+});
+
+test('the toast\'s Undo after Write tags says when tags in the playlist\'s files stayed', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(`toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr]); __P.action = action || __P.action; };`);
+    P.server['POST /api/undo'] = () => ({ status: 200, json: { ...P.view, undo_report: { done: 1, error_items: [], changed: [] } } });
+    const undone = async undo => {
+      P.action = null; P.calls.length = 0;
+      P.run(`tagToast(${JSON.stringify({ done: undo.length, kept: [], undo })})`);
+      await P.action.onclick();
+      assert.deepStrictEqual(P.calls.filter(c => c[1] === '/api/undo').map(c => plain(c[2].refs.map(r => r.key))), [['f:/m/loose.wav']]);
+      assert.ok(!P.calls.some(c => c[1] === '/api/restore'));
+      return P.toasts.pop()[0];
+    };
+    const loose = { key: 'f:/m/loose.wav', at: 1 }, mine = { key: 'f:/m/mine.wav', at: 2, original: true };
+    assert.strictEqual(await undone([loose, mine]), lang === 'en'
+      ? 'Undone, but tags in some of the playlist’s files stayed as written.'
+      : 'Cofnięto, ale w części plików z playlisty tagi zostały tak, jak je zapisano.');
+    assert.strictEqual(await undone([loose]), lang === 'en' ? 'Undone' : 'Cofnięto');
+  }
+});
+
+test('Prepare with nothing listed says nothing about checked files after a check that failed, until one works', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(`PAGE = 'prepare'; DATA = Object.assign({}, __P.view, { untagged: 0, incompatible: 0, local_count: 1, backups: 0, art: { add: 0 }, renames: 0,
+      devices: [{ id: 'xdj-700', label: 'XDJ-700' }], loose: [], tracks: [{ id: 1, file: '/m/a.wav', tagged: true, check_name: false, incompat: false }] });`);
+    const body = () => P.run('PAGES.prepare.body()');
+    const ready = () => body().includes(P.run(`t('prepare.st.ready')`));
+    const noPanel = why => { assert.ok(!ready() && !body().includes('pp-state'), why + ': ' + body()); };
+    assert.ok(ready());
+    // the page as it was while a retry ran: asserted afterwards, a throw inside the request would read as its failure
+    let fail = true, during = '';
+    const answer = () => fail ? { status: 500, json: { error: 'no', code: 'rb_write_full' } } : { status: 200, json: P.run('DATA') };
+    P.server['POST /api/device'] = answer;
+    P.server['POST /api/rescan'] = () => { during = body(); return answer(); };
+    const unknown = (html, why) => {
+      assert.strictEqual(html.split(P.run(`t('prepare.step.unknown')`)).length - 1, 4, why + ': ' + html);
+      assert.ok(!html.includes('pp-step-n ok') && !html.includes('pp-state') && !html.includes(P.run(`t('prepare.st.ready')`)), why + ': ' + html);
+    };
+    await P.run(`ppSetDevice('xdj-700')`);
+    noPanel('after a failed change of player');
+    unknown(body(), 'after a failed change of player');
+    const failed = checkHtml(body(), 'prepare failed', lang);
+    assert.ok(failed.includes(P.run(`t('prepare.st.rescan')`)), failed);
+    // a collection with no files keeps its own screen
+    P.run('DATA.local_count = 0;');
+    assert.ok(body().includes(P.run(`t('prepare.st.empty')`)));
+    P.run('DATA.local_count = 1;');
+    await P.run('ppRescan()');
+    unknown(during, 'while the retry runs');
+    unknown(body(), 'after a retry that failed too');
+    // files listed: they stay marked as the previous check's until one works
+    const stale = () => P.run(`t('prepare.list.stale')`);
+    P.run(`ppRow = () => ''; DATA.tracks[0].tagged = false; DATA.untagged = 1;`);   // a row's own markup needs the shell
+    during = '';
+    await P.run('ppRescan()');
+    assert.ok(body().includes(stale()), 'a list after a check that failed: ' + body());
+    assert.ok(during.includes(stale()), 'a list while the retry runs: ' + during);
+    P.run('DATA.tracks[0].tagged = true; DATA.untagged = 0;');
+    fail = false;
+    await P.run('ppRescan()');
+    assert.ok(ready() && body().includes('pp-step-n ok') && !body().includes(stale()), 'back after a check that works');
+  }
+});
+
+test('the reason behind a number kept in the artist is one sentence in both languages', () => {
+  for (const lang of ['en', 'pl']) {
+    const said = page(lang).run(`t('names.why.lead-number')`);
+    assert.strictEqual((said.match(/[.!?](\s|$)/g) || []).length, 1, said);
+  }
+});
+
 test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);

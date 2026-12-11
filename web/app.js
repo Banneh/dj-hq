@@ -11,6 +11,9 @@
        after:   () => {},                  // optional, runs after body is in the DOM
        onShow:  () => {},                  // optional, runs when the page is navigated to
        onHide:  () => {},                  // optional, runs when another page takes over
+       place:   () => any,                 // optional, the scrolls inside the page, read when it is left
+       placeBack: (place, top) => {},      // optional, every time it is opened: that place (and the page body's
+                                           // scroll) on the direct return to it, else null
        onCover: (on) => {},                // optional, a menu or dialog is open (true) / closed again
        toast:   (msg, isErr, ms) => bool,      // optional, show feedback itself (return true to swallow the toast)
      };
@@ -23,8 +26,9 @@
 let DATA = null;          // last /api/state (or any mutating call: every call returns the fresh view)
 let PAGE = 'missing';     // current page id
 let Q = '';               // search text
-let EDIT_ID = null;       // track id (or 'x<i>' for a local file) with the inline edit form open
-let PREV = null;          // { page, top }: the page before this one and where it was scrolled to
+let EDIT_ID = null;       // track id (or 'x<name>' for a Collection file) with the inline edit form open
+let PREV = null;          // { page, top, place }: the page before this one, where it was scrolled to and its own place()
+let SET_FROM = '';        // the page Settings was opened from (its button back); '' when Settings came first
 let INBOX = null;         // last /api/inbox result (pages/inbox.js)
 let INFLIGHT = 0;         // API calls in progress
 let RETRY = null;         // a background refresh put off while the user was mid-action
@@ -502,11 +506,12 @@ function inboxSoon() {
    The server writes a history line for every change of a track or a file (core.ts logAction) and
    answers with its reference: undo_ref (one change), move_report.undo / inbox_report.undo /
    moved_undo (moves). undoAction(refs) is the toast's Undo button for those. */
-function undoAction(refs) {
+function undoAction(refs, done) {
   refs = (Array.isArray(refs) ? refs : [refs]).filter(Boolean);
-  return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs) } : null;
+  return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs, false, done) } : null;
 }
-async function undoRefs(refs, confirmChanged) {
+/** `done`: what to say when it worked, instead of "Undone" (the refs are only a part of what was done) */
+async function undoRefs(refs, confirmChanged, done) {
   try {
     const v = await api('/api/undo', confirmChanged ? { refs, confirm_changed: true } : { refs });
     const rep = v.undo_report || {}; delete v.undo_report;
@@ -524,10 +529,10 @@ async function undoRefs(refs, confirmChanged) {
         body: `<p>${tnh('common.undoChanged.text', changed.length, { name: names[0] || '', names: I18N.list(names.slice(0, 5)) + (names.length > 5 ? ' …' : '') })}</p>`,
         ok: t('common.undoChanged.ok'), icon: 'undo', safe: true,
       });
-      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true);
+      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true, done);
       if (!Number(rep.done)) return;   // nothing else was undone
     }
-    toast(t('common.undone'));
+    toast(done || t('common.undone'));
   } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
 }
 /** a track's history (with its file's), or a file's: the last changes, Undo on the newest one */
@@ -594,12 +599,14 @@ function tagMenu(anchor, key) {
   ], { align: 'left' });
 }
 
-/** Rename files: the playlist's files (or `keys`, one row's file) under one name pattern. The list
- *  shows each old name over its new one; a name another file has already is shown and left alone.
- *  rekordbox keeps cues and playlists when its connection is on (its rows follow the new names). */
-async function openRename(keys) {
+/** Rename files: the playlist's files (or `keys`, one row's file) under one name pattern; `opts.loose`:
+ *  the files in no playlist too (Prepare). The list shows each old name over its new one; a name another
+ *  file has already is shown and left alone. rekordbox keeps cues and playlists when its connection is on
+ *  (its rows follow the new names). */
+async function openRename(keys, opts = {}) {
   let pattern = DATA.rename_pattern || 'at', plan = null;
-  const load = async () => { plan = await api('/api/rename', { preview: true, pattern, keys: keys || [] }); };
+  const what = () => ({ pattern, keys: keys || [], ...(opts.loose ? { loose: true } : {}) });
+  const load = async () => { plan = await api('/api/rename', { preview: true, ...what() }); };
   try { await load(); } catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
   const ok = () => plan.items.filter(x => !x.conflict).length;
   const listHtml = () => {
@@ -607,14 +614,14 @@ async function openRename(keys) {
       text: plan.skipped.length ? tnh('common.rename.skippedText', plan.skipped.length) : th('common.rename.noneText') });
     return plan.items.map(x => `<div class="opt" style="cursor:default${x.conflict ? ';opacity:.6' : ''}">${icon(x.conflict ? 'alert' : 'pencil', 'lead')}
       <span class="opt-main"><span class="fi" title="${esc(x.from)}" style="text-decoration:line-through">${esc(x.from_name)}</span>
-      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
+      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.loose ? `<span class="fi">${esc(t('prepare.list.noPl'))}</span>` : ''}${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
   };
   const rbHtml = () => `<p class="hint" style="margin:10px 0 0">${icon(plan.rb_on ? 'checkCircle' : 'alert')} ${esc(t(plan.rb_on ? 'common.rename.rbOn' : 'common.rename.rbOff'))}</p>`;
-  const opts = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');
-  dialog({
+  const patterns = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');
+  return dialog({
     title: th('common.rename.title'),
     sub: keys && keys.length === 1 ? esc(t('common.rename.subOne')) : th('common.rename.sub'),
-    body: `<div class="select-wrap" style="width:100%"><select id="rn-pat" aria-label="${esc(t('common.rename.patternLabel'))}">${opts()}</select></div>
+    body: `<div class="select-wrap" style="width:100%"><select id="rn-pat" aria-label="${esc(t('common.rename.patternLabel'))}">${patterns()}</select></div>
            <div id="rn-rb">${rbHtml()}</div>
            <div class="optlist" id="rn-list" style="margin-top:10px">${listHtml()}</div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
@@ -636,7 +643,7 @@ async function openRename(keys) {
   }).then(async r => {
     if (!r || !r.go) return;
     try {
-      const v = await api('/api/rename', { pattern, keys: keys || [] });
+      const v = await api('/api/rename', what());
       const rep = v.rename_report || {}; delete v.rename_report;
       DATA = v;
       if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
@@ -1491,6 +1498,8 @@ function applyLang(redraw) {
 /* ---------- navigation: in the order a track travels (Dig, Get, Crate, Ready) ---------- */
 /* A filled (accent) count waits for you: New, Missing, Downloads, Prepare. A plain count is a
    total: All tracks, Have, Collection. In the narrow rail only the waiting ones keep a dot. */
+/** the files Prepare lists (pages/prepare.js), for its count in the sidebar */
+const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
   { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '' },
   { sec: 'app.nav.secDig', n: 1, when: () => !!APP.sc },
@@ -1505,23 +1514,26 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { id: 'collection', label: 'app.nav.collection', icon: 'folder', count: () => DATA.local_count || 0 },
   { id: 'keys', label: 'app.nav.keys', icon: 'key', count: () => '' },
   { sec: 'app.nav.secReady', n: 4 },
-  { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => (DATA.untagged || 0) + (DATA.incompatible || 0), kind: () => (DATA.untagged || 0) + (DATA.incompatible || 0) ? 'accent' : '', hideZero: true },
+  { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => prepareCount(), kind: () => prepareCount() ? 'accent' : '', hideZero: true },
 ];
 function go(page) {
   if (!PAGES[page]) return;
   const body = $('#page-body');
   // Coming straight back to the page you left (Missing → Discover → Missing) lands where you
   // were; opening any page another way starts at the top.
-  const top = PREV && PREV.page === page ? PREV.top : 0;
+  const back = PREV && PREV.page === page ? PREV : null, top = back ? back.top : 0;
   if (page !== PAGE) {
-    PREV = { page: PAGE, top: body ? body.scrollTop : 0 };
-    PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();
+    if (page === 'settings') SET_FROM = PAGE;
+    const left = PAGES[PAGE];
+    PREV = { page: PAGE, top: body ? body.scrollTop : 0, place: left && left.place ? left.place() : null };
+    left && left.onHide && left.onHide();
   }
   PAGE = page; EDIT_ID = null; closeMenu();
   render();
   const p = PAGES[page];
   p.onShow && p.onShow();
   if (body) body.scrollTop = top;
+  p.placeBack && p.placeBack(back && back.place, top);
 }
 
 /* ---------- data safety notices ----------
@@ -1587,6 +1599,11 @@ function askFolderGone() {
 }
 
 /* ---------- render ---------- */
+/** Settings opened from another page: the button back to it, before the title */
+function backHtml() {
+  const from = PAGE === 'settings' && PAGES[SET_FROM];
+  return from ? `<button class="btn btn-ghost btn-sm" id="ph-back" onclick="go('${SET_FROM}')">${icon('arrowLeft')}${esc(t('app.head.backTo', { page: from.title() }))}</button>` : '';
+}
 function render() {
   if (!DATA) { if (BOOT_ERR) $('#welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return; }
   // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
@@ -1613,13 +1630,13 @@ function render() {
   if (guideBtn) guideBtn.hidden = !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE];
   if (!DATA.ready) {   // library exists, playlist never fetched (or fetch failed on first run)
     const ferr = freshOf(DATA.active).err;
-    $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
+    $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
     $('#page-body').innerHTML = safetyNotesHtml() + PAGES.welcome.noData();
     page.onHide && page.onHide();
     return;
   }
-  $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2>${page.sub ? `<div class="sub">${page.sub()}</div>` : ''}`;
+  $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2>${page.sub ? `<div class="sub">${page.sub()}</div>` : ''}`;
   $('#ph-actions').innerHTML = page.actions ? page.actions() : '';
   const tools = page.tools ? page.tools() : '';
   $('#ph-tools').innerHTML = tools; $('#ph-tools').hidden = !tools;

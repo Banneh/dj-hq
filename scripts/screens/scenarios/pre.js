@@ -1,4 +1,4 @@
-/* Prepare (group pre): the bar of actions over the list of files, the player choice, More actions,
+/* Prepare (group pre): the five steps over the list of files, the player choice, More actions,
  * the confirmations and their toasts and reports, the rekordbox XML export and the cue fix. The routes that would convert, restore or write a
  * file (/api/convert, /api/restore, /api/export-xml, /api/cue-fix) are answered by the states with
  * handlers; the page keeps the view it was given and leaves restore it. */
@@ -16,9 +16,17 @@ let BACKUP_DIR = "";
 const SAVE = `if (!window.__pre) window.__pre = { data: JSON.parse(JSON.stringify(DATA)), queue: QUEUE.slice() };`;
 const RESTORE = `if (window.__pre) { DATA = window.__pre.data; QUEUE = window.__pre.queue; window.__pre = null; }
   PP_ALL = null; PP_CONV = null; PP_CONV_OUT = null; PP_CHECK = { state: '', err: null }; render(); return true;`;
-/** every file tagged and playable: the page has nothing left to do */
-const ALL_READY = `${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.backups = 0;
-  for (const x of DATA.tracks) { x.tagged = true; x.incompat = false; } render(); return true;`;
+/** every file tagged, named and playable, none outside the playlist: the page has nothing left to do */
+const NOTHING_OPEN = `${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.backups = 0; DATA.renames = 0;
+  DATA.loose = []; DATA.loose_untagged = 0; DATA.loose_renames = 0; DATA.loose_names = 0;
+  for (const x of DATA.tracks) { x.tagged = true; x.incompat = false; x.check_name = false; x.rename = ''; }`;
+const ALL_READY = `${NOTHING_OPEN} render(); return true;`;
+/** the playlist has nothing open; two files in no playlist do: one without tags and with another name, one whose artist nobody knows */
+const TWO_LOOSE = `${NOTHING_OPEN}
+  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '5:12', incompat: null, lossy: false, in: [], ...more });
+  DATA.loose = [row('test artist - test title (rip).wav', { artist: 'Test Artist', title: 'Test Title', tagged: false, check_name: false, rename: 'Test Artist - Test Title.wav' }),
+    row('track 07.mp3', { artist: '', title: 'track 07', tagged: null, check_name: true, no_name: true, rename: '' })];
+  DATA.loose_untagged = 1; DATA.loose_renames = 1; DATA.loose_names = 1; render(); return true;`;
 /** a conversion done once: Restore comes first on the Player compatibility card */
 const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
@@ -141,13 +149,14 @@ module.exports = {
   setupDocument: settled,
   async setupRun(run) { XML_FILE = path.join(run.sandbox.data, "rekordbox.xml"); BACKUP_DIR = path.join(run.sandbox.data, "originals"); },
   states: [
-    // ---- PRE-01 the bar of actions and the list under it
+    // ---- PRE-01 the steps and the list under them
     { ...page("PRE-01a", "prepare", { layers: ["core", "min", "large", "stress", "stress-min", "palettes", "focus", "plain-titlebar"] }),
       // the first file of the list, with its name and its reason, is on the first screen
-      assert: both(onPage("prepare"), shows(".pp-ops #pp-more"), FIRST_ROW_SHOWN) },
+      assert: both(onPage("prepare"), shows("#ph-actions #pp-more"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const li = [...document.querySelectorAll('.pp-steps > li')];
+        return li.length === 5 && document.querySelectorAll('.pp-steps .btn-primary').length === 1 || 'five steps with one lit button expected, got ' + li.length + ' steps'`))) },
     { id: "PRE-01b", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${ALL_READY}`); },
-      assert: both(onPage("prepare"), shows(".pp-state .empty"), async (win) => (await win.js(`return document.querySelector('.pp-state').textContent.includes(t('prepare.st.ready')) && !document.getElementById('pp-tag') && !document.getElementById('pp-convert')`)) || "the list does not say the files are ready, or an action with no files shows"),
+      assert: both(onPage("prepare"), shows(".pp-state .empty"), async (win) => (await win.js(`return document.querySelector('.pp-state').textContent.includes(t('prepare.st.ready')) && !document.getElementById('pp-tag') && !document.getElementById('pp-convert') && !document.querySelector('#page-body .btn-primary, #ph-actions .btn-primary')`)) || "the list does not say the files are ready, or an action with no files shows"),
       leave: leaveView },
     { id: "PRE-01c", kind: "page", profile: "typical", layers: ["core", "min", "large", "stress", "stress-min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_ALL = { kind: 'tags', done: 4, total: 14, running: true }; render(); return true;`); },
@@ -155,9 +164,9 @@ module.exports = {
       leave: leaveView },
     // a collection without files: one sentence and the way to the collection, no sign of readiness
     { id: "PRE-01d", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.local_count = 0;
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.untagged = 0; DATA.incompatible = 0; DATA.local_count = 0; DATA.loose = [];
         for (const x of DATA.tracks) { x.file = null; x.tagged = null; x.incompat = null; } render(); return true;`); },
-      assert: both(onPage("prepare"), async (win) => (await win.js(`const e = document.querySelector('.pp-state'); return !!e && e.textContent.includes(t('prepare.st.empty')) && !!e.querySelector('button') && !e.querySelector('.green')`)) || "the empty list does not say there is nothing to prepare"),
+      assert: both(onPage("prepare"), async (win) => (await win.js(`const e = document.querySelector('.pp-state'); return !!e && e.textContent.includes(t('prepare.st.empty')) && !!e.querySelector('button') && !e.querySelector('.green, .em-ok') && !document.querySelector('.pp-steps')`)) || "the empty list does not say there is nothing to prepare"),
       leave: leaveView },
     // a conversion runs: the bar over the list counts the files, Convert files and the others wait
     { id: "PRE-01e", kind: "page", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
@@ -191,6 +200,34 @@ module.exports = {
     { id: "PRE-01f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
       assert: both(onPage("prepare"), shows(".pp-stale"), async (win) => (await win.js(`return [...document.querySelectorAll('#page-body .note button')].some(b => b.textContent.includes(t('prepare.st.rescan')))`)) || "no Rescan"),
+      leave: leaveView },
+
+    // the check failed with nothing listed: the note and the steps say so, no panel claims the files are ready
+    { id: "PRE-01j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${NOTHING_OPEN} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
+      assert: both(onPage("prepare"), shows(".pp-steps"), async (win) => (await win.js(`return !document.querySelector('.pp-state') && !document.getElementById('page-body').textContent.includes(t('prepare.st.ready'))
+        && document.getElementById('pp-step-tags').textContent === t('prepare.step.unknown')
+        && [...document.querySelectorAll('#page-body .note button')].some(b => b.textContent.includes(t('prepare.st.rescan')))`)) || "after a failed check the page still says the files are ready, or offers no Rescan"),
+      leave: leaveView },
+
+    // files in no playlist are listed and counted when the playlist itself has nothing open: no word of readiness
+    { id: "PRE-01h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${TWO_LOOSE}`); },
+      assert: both(onPage("prepare"), shows("#pp-tag"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const rows = [...document.querySelectorAll('.pp-table .tr.pp-tr')];
+        if (rows.length !== 2 || !rows.every(r => r.textContent.includes(t('prepare.list.noPl')))) return 'the two files in no playlist are not both listed: ' + rows.length;
+        if (document.getElementById('page-body').textContent.includes(t('prepare.st.ready'))) return 'the page says nothing is left to do';
+        const n = document.querySelector('.nav-item[data-page="prepare"]');
+        if (!n || !n.textContent.includes(I18N.num(2))) return 'the sidebar does not count the two files';
+        return !!document.querySelector('.pp-table button.itag[aria-label*="track 07"]') && !!document.getElementById('pp-rename') || 'no Check name button for the file, or no Rename files'`))),
+      leave: leaveView },
+
+    // every file of the collection is another playlist's: the steps stay, and the list says to switch to it
+    { id: "PRE-01i", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${NOTHING_OPEN} for (const x of DATA.tracks) { x.file = null; x.tagged = null; x.incompat = null; }
+        DATA.local_count = 1; if (DATA.libraries.length < 2) DATA.libraries = [...DATA.libraries, { ...DATA.libraries[0], id: 'other' }]; render(); return true;`); },
+      assert: both(onPage("prepare"), shows(".pp-steps"), async (win) => (await win.js(`const s = document.querySelector('.pp-state');
+        return !!s && s.textContent.includes(t('prepare.st.others')) && !s.textContent.includes(t('prepare.st.empty'))
+          && document.getElementById('pp-step-format').textContent === t('prepare.step.noFiles')`)) || "the page reads as an empty collection"),
       leave: leaveView },
 
     // ---- PRE-02 the player choice
@@ -238,8 +275,11 @@ module.exports = {
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
+        await win.tick(500);   // the step's focus waits for the dialog to give it back
       },
-      assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion"),
+      // the last file converted: the report is there, and the focus is on the next step
+      assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion",
+        async (win) => (await win.js(`return !!document.activeElement && document.activeElement.id === 'pp-export'`)) || "the focus is not on Export XML"),
       leave: leaveView },
     { id: "PRE-04d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#toast"],
       async enter(win) {

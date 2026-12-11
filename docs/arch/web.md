@@ -18,9 +18,9 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
 | `guide.js` / `tour.js` / `demo.js` / `news.js` | `?` Guide panel (`GUIDES`), guided tour on sample data (`demo.js`), What's new (`NEWS`, `maybeShowNews`) |
 | `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), status/row menus, tag runs (`/api/tag`, `/api/art`) |
-| `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection` (only the newest read writes `COLL`), `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll` |
+| `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection` (only the newest read writes `COLL`), `exRow`, the edit form (`EDIT_ID` = 'x' + the file's name, `exEditFile`; `exKeepDraft` keeps what is typed through redraws), `openFind`, `markNoSc`, `coDelete`, `findAll` |
 | `pages/inbox.js` | `PAGES.inbox` (Downloads): `loadInbox`, `inboxMove`, `inboxMoveAll`, `ibFind`, `ibSetHidden` |
-| `pages/prepare.js` | `PAGES.prepare`: device (`ppSetDevice`), a bar of actions with More actions (`ppMore`), the files needing attention, other actions; tags, convert (`ppConvert`, `ppConvertAsk` by the originals rule, report `ppConvOutHtml`: after a failed request only the run with this attempt's id counts, `ppConvAfter`; an earlier run's report only behind Show the last report; the running count changes in place, `ppJobPaint`), restore, `exportXml`, `ppCueFix` |
+| `pages/prepare.js` | `PAGES.prepare`: device (`ppSetDevice`), five steps in order (`ppStepsHtml`, focus `ppFocusStep`), after a check that failed, until one works (`ppUnchecked`): steps 1 to 4 say Not checked, a filled list is marked as the previous check's and the empty list's panel (`ppStateHtml`) is not drawn; the files needing attention (`ppAttention`, one row per file, this playlist's and `DATA.loose`; its length is the sidebar count), More actions in the page head (`ppMore`); names (`ppNames`), tags (`ppTag`) and rename (`ppRename`) cover files in no playlist, convert only the playlist's; convert (`ppConvert`, `ppConvertAsk` by the originals rule, report `ppConvOutHtml`: after a failed request only the run with this attempt's id counts, `ppConvAfter`; an earlier run's report only behind Show the last report; the running count changes in place, `ppJobPaint`; once nothing is left to convert the focus goes to the next step), restore, `exportXml`, `ppCueFix` |
 | `pages/discover.js` | `PAGES.discover`: `dcShow/dcHide` (→ `/api/sc/show|hide|bounds`), `dcPoll` (`/api/sc/status`; only a status `scStatusOk` accepts is taken, `scTake`; `scWho` names the account), sign-out `scSignOut` / `scCheckSession` (a confirmed sign-out moves `DC.outGen`, so an older poll is dropped), bar `scBarModel`, `dcKey`, `scAddUrl`, `dcLike` (on a Likes library a track the account certainly no longer likes gets Add again, `dcIn`); the remove key `dcRemoveLive` → `dcSet` (sends `playing`; on a Likes library it leaves to the server whether the track is liked), whose toast offers Undo (on Discover in the bar's message line, `dcToast` with an action, `dcMsgAct`, since the native view covers toasts): `dcUndoRemove` (puts the track back at `at`, without a like; only for the account that removed it, and only for `DC_UNDO_MS` after the removal, button and key alike; a failed Undo is offered again for `DC_UNDO_MS`, `dcUndoOffer`), also on the system's undo key Mod+Z (`dcUndoKey`, reserved, no shortcut of its own; never while typing in a field; the SoundCloud page lets go of it when the offer ends, `dcUndoTell` → `/api/sc/undokey`); each button undoes only the removal it shows (`DC.undo.id`); any other SoundCloud write that changed something, or another account, drops the offer and hides its toast (`dcUndoDrop`) |
 | `pages/likes.js` | `PAGES.likes`: `loadLikes` (`/api/sc/likes`; each read is bound to the account `scWho` names, `lkList` shows only that account's list, `lkForget` on a change of account or a removal), `lkAdd` |
 | `pages/keys.js` + `cues.js` + `phrases.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)) |
@@ -28,16 +28,16 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
 | `pages/doall.js` | Do everything button, run dialog, setup wizard (`da*`) |
 | `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |
-| `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
+| `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`, over the playlist's tracks and `DATA.loose`; `opts.files` = only tracks with a file; a start that is not listed says so in a toast), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
 
 ## The shell in detail
 
 - **app.js**: `DATA` (last view; every mutating call returns a fresh one — assign `DATA = v; render()`),
   `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
-  body(q), search, after, onShow, onHide, onCover, toast), `NAV` (sidebar entries; label keys
-  `app.nav.*`, `when`, `count`, `kind`), `go(page)`, `render()`, `api(path, body?)` (POST when body given;
-  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs)` (toast
-  Undo button), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
+  body(q), search, after, onShow, onHide, place, placeBack, onCover, toast), `NAV` (sidebar entries; label keys
+  `app.nav.*`, `when`, `count`, `kind`), `go(page)` (remembers the page Settings was opened from, `SET_FROM`; `backHtml` draws the button back; the direct return to a page restores its scroll, and what its `place()` read, through `placeBack`), `render()`, `api(path, body?)` (POST when body given;
+  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs, done)` (toast
+  Undo button; `done` is said instead of "Undone" when the refs are only a part, as after a mixed `tagToast`), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
   `DATA.can_reveal`), `tagOne`, `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel
   `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
@@ -55,7 +55,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   own keys on the document (Check names, Check file, Work through) asks `layerOwns(dlg)` first, so a
   confirmation or a menu over it gets Enter and Esc alone.
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
-  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll`); strings
+  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete` (the dialog closes on Delete; the names stay in `CO_DELETING`, rows busy, inert, with no edit form, and left out of `coSpares`, until the answer and the new read), `findAll`; a file in no playlist is tagged (`coTagItems`) and renamed (`openRename`) from its row, and its Check name opens at it (`coCheckName`, which reads the page's view again when it lags behind COLL)); strings
   `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads
   COLL if present.
 - **player.js**: `PLAYER` state, `playFile(path, label, sub)`, `playBtn`, `togglePlay`, `stopPlayer`,

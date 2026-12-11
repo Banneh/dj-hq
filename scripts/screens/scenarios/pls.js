@@ -413,6 +413,13 @@ module.exports = {
         holds(`document.getElementById('nc-artist').value === 'Typed Artist' && document.getElementById('nc-title').value === 'Typed Title (Own Edit)'`, "the typed names are gone")),
       leave: reset },
 
+    // asked to start at a file this playlist doesn't have (a Collection row of another playlist): no dialog
+    // on some other name, a toast says where to check it
+    { id: "DLG-03h", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["openCheckNames#elsewhere"],
+      async enter(win) { await win.js(`go('have'); openCheckNames('check', 'elsewhere.wav'); return true;`); },
+      assert: both(key("#toast.show", "names.elsewhere"), holds(`!NC && !document.querySelector('.dialog')`, "a dialog opened")),
+      leave: reset },
+
     // ---- Check file ----
     { id: "DLG-04a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
       async enter(win) { await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); openCheckMatch(); return true;`); },

@@ -63,16 +63,21 @@ function demoView() {
       user: 'Lantern Records', name_conf: 'low', name_why: 'no-signal', check_name: true }),
     base(8, 900008, 'Solenne', 'Afterglow (Dub)', '7:31', 'SO', 95, { na: true, auto: false }),
   ];
-  const extras = [
-    { name: 'Rook & Finch - Velvet Hours.wav', incompat: null, dur: '6:03', lossy: false, artist: 'Rook & Finch', title: 'Velvet Hours',
-      edited: false, tagged: true, name_conf: 'high', name_why: 'file-name', name_ok: false, check_name: false,
-      found: { id: 900101, url: 'https://soundcloud.com/sample/velvet-hours', title: 'Velvet Hours', user: 'Rook & Finch', dur: '6:03' } },
-    { name: 'Unknown - Live Jam 03.aiff', incompat: null, dur: '8:12', lossy: false, artist: 'Unknown', title: 'Live Jam 03',
-      edited: false, tagged: false, name_conf: 'high', name_why: 'file-name', name_ok: false, check_name: false, found: null },
+  // files in no playlist, as the view's `loose` rows (found: the Collection page's SoundCloud match)
+  const looseRow = (name, dur, artist, title, extra) => ({
+    id: null, name, file: name, path: DEMO_LIB.dir + '/' + name, base: name, disp: name, file_disp: name, dur, artist, title,
+    edited: false, name_conf: 'high', name_why: 'file-name', name_ok: false, check_name: false,
+    tagged: true, incompat: null, lossy: false, key: null, in: [], found: null, ...extra,
+  });
+  const loose = [
+    looseRow('Rook & Finch - Velvet Hours.wav', '6:03', 'Rook & Finch', 'Velvet Hours', {
+      found: { id: 900101, url: 'https://soundcloud.com/sample/velvet-hours', title: 'Velvet Hours', user: 'Rook & Finch', dur: '6:03' } }),
+    looseRow('Unknown - Live Jam 03.aiff', '8:12', 'Unknown', 'Live Jam 03', {
+      tagged: false, tag_plan: { artist: 'Unknown', title: 'Live Jam 03', replaces: false, hand: false } }),
   ];
   const local_files = [
     ...tracks.filter(x => x.file).map(x => ({ name: x.file, dur: x.dur })),
-    ...extras.map(f => ({ name: f.name, dur: f.dur })),
+    ...loose.map(f => ({ name: f.name, dur: f.dur })),
   ];
   const have = tracks.filter(x => x.have).length;
   const playlist = t('demo.playlist');
@@ -83,7 +88,7 @@ function demoView() {
     backups: 0, backup_dir: DEMO_DATA_DIR + '/originals/demo', can_pick: false, can_reveal: false,
     ready: true, playlist, playlist_url: 'https://soundcloud.com/sample/sets/sample-playlist',
     genre: playlist,
-    tracks, extras, local_files,
+    tracks, loose, local_files,
     have,
     missing: tracks.filter(x => !x.have && !x.na).length,
     na_count: tracks.filter(x => x.na).length,
@@ -93,9 +98,12 @@ function demoView() {
     new_tracks: tracks.filter(x => x.is_new).length,
     new_files: tracks.filter(x => x.is_new_file).length,
     seen_mark: now - 3 * day,
-    name_checks: tracks.filter(x => x.check_name).length + extras.filter(f => f.check_name).length,
-    untagged: tracks.filter(x => x.tagged === false).length + extras.filter(f => f.tagged === false).length,
-    incompatible: tracks.filter(x => x.file && x.incompat).length + extras.filter(f => f.incompat).length,
+    name_checks: tracks.filter(x => x.check_name).length,
+    untagged: tracks.filter(x => x.tagged === false).length,
+    incompatible: tracks.filter(x => x.file && x.incompat).length,
+    loose_names: loose.filter(f => f.check_name).length,
+    loose_untagged: loose.filter(f => f.tagged === false).length,
+    loose_renames: loose.filter(f => f.rename).length,
     local_count: local_files.length,
     settings: { inbox_dir: DEMO_HOME + '/Downloads', inbox_default: DEMO_HOME + '/Downloads', inbox_custom: false,
                 auto_move: false, refresh_min: 15, data_dir: DEMO_DATA_DIR,
@@ -140,8 +148,8 @@ function demoCollection() {
       edited: false, check_name: false, tagged: x.tagged !== false, key: null, pn: null,
       in: [{ lib: 'demo', name: t('demo.library'), track: (x.artist ? x.artist + ' - ' : '') + x.title }], unmatched: false, found: null });
   }
-  for (const f of v.extras || [])
-    files.push({ ...f, disp: f.name, base: f.name, path: root + '/' + f.name, root: 'r1', key: null, pn: null, in: [], unmatched: true });
+  for (const f of v.loose || [])
+    files.push({ ...f, root: 'r1', pn: null, unmatched: true });
   files.forEach((f, i) => { f.n = i + 1; });
   return { roots: [{ id: 'r1', path: root, subfolders: false }], folders_away: [], files,
     total: files.length, unmatched: files.filter(f => f.unmatched).length,

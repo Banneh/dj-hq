@@ -91,7 +91,11 @@ pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfo
 **matching** — `norm` (lowercase, NFKD, strips ext and words like mix/edit/feat/free/dl), `ratio`
 (difflib port), `sim` (0.6 Jaccard + 0.4 ratio of norm'd strings), `cleanTitle` (free-DL junk in
 brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
-(names for files in no playlist), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
+(names for files in no playlist: the file name, a number or key in front left out (`LEAD_MARK`; a number
+joined to a word, as in "10-FEET", stays and asks for Check name until the file's artist tags say the same
+whole credit, `JOINED_NUMBER`, `sameCredit`); a name with no artist
+takes the file's own tags, else the SoundCloud track found for it; also used on downloads and a bare
+`{base}`), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
 
 **purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)`
 (one buy + one free; free tiers: direct file / SoundCloud download button > release card (`sc_card`) >
@@ -110,7 +114,7 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 `keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
-replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
+replaced MP3s, deleted files, AIFFs undone, and the copies Write tags makes of files in no playlist. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
 them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPath(id, key)` (where a backup goes
 back: an old relative key only through the folders of the id it is under, `foldersOf`; null when those aren't known
@@ -138,15 +142,26 @@ when a file can't be decoded whole.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
-`sync` …). Restarts if `STATE_GEN` changed (state import). `collectionView()`: every file with `in`
-(playlists using it, built by calling buildView per library), names, `tagged`, `incompat`, `found`, `no_sc`,
+`sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
+also carries `loose`, one `looseRow` per collection file matched to no track of any library
+(`matchedKeys`: `matchInput` per library, settled as that library's next view would: waiting pins
+(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
+`name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
+`collectionView()`: every file with `in`
+(playlists using it, built by calling buildView per library; the active one first, and the row's names are
+those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`.
 
 **actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
-`tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
+`tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
+playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one,
+or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
+removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
+the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
+`addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`.
@@ -154,26 +169,34 @@ preview), `coverFile`, `setTrash`.
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
-folders, but for `unplaced`), `libraryOp`
+folders, but for `unplaced`; a `tags` history line whose copy went loses its Undo), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
 playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
-(max 10 per item, 5000 items, debounced save), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
+(max 10 per item, 5000 items, debounced save; `historyRun` around Write tags, Rename files and Delete keeps every item of the
+last such run, and `trimHistory` applies the 5000 to the others), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
 captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overrides, na, rejected, match_ok,
 edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef` / `answerWith`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
-`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `tags` (`undoTags`: Write tags in a file in
+no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
+way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
-**file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
-`setRbRenameHook` → rekordbox `queueRename`). `renameOne` takes along the originals' backups and
+**file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
+and the files in no playlist with `loose` or when `keys` names the files; `setRbRenameHook` → rekordbox
+`queueRename`). `nameTaken` guards the preview and the rename: a change of letter case alone goes
+through only when no other file in the folder has the new name, by way of a short temporary name that is
+new each time and not built on the file's (`renameCase`). A file in no playlist reads its names from its file name: when the new name would read
+otherwise, `keepLooseName` stores them as an edit, which Undo takes back (`dropKeptName`).
+`renameOne` takes along the originals' backups and
 `aiff_from` records of every library, and those of the removed playlists (`removed_libs`). Backups are found by the
 place they go back to, under every id (`backupsAt`: the `@rN/` key and, with the id's own folders, old relative keys)
 and moved to the new name's key in the same folder (`moveBackups`). One that can't be (that key is taken, or two keys
@@ -217,7 +240,8 @@ columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-ana
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
 `setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
-`setEdit` (/api/edit).
+`setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
+playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
 track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
 because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as

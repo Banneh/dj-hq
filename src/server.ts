@@ -463,7 +463,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               }
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
-                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined }));
+                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
@@ -565,7 +565,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/undo":     return route(() => core.historyUndo(data));
           // a conflict copy of a music file (cloud sync): keep both, the original or the copy
           case "/api/sync/audio-conflicts/resolve": return idle(() => syncmusic.resolveAudioConflicts(data));
-          // Rename files: {preview, pattern, keys?} the plan; {pattern, keys?} the renames (not during a run over the files)
+          // Rename files: {preview, pattern, keys?, loose?} the plan; {pattern, keys?, loose?} the renames (not during a run over the files)
           case "/api/rename":   return data.preview ? route(() => core.renameFiles(data)) : idle(() => core.renameFiles(data));
           // "Free DL doesn't work now" (dead: false takes it off); the Bandcamp search looks for it to buy
           case "/api/dl-dead":  return route(async () => {

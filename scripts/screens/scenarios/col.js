@@ -432,6 +432,51 @@ module.exports = {
       },
       assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('#toast.show .toast-act')", "an Undo for nothing deleted")),
       leave: reset },
+    // Delete pressed, the answer not in yet: no dialog; the files' rows are busy and inert, also the one whose
+    // edit form was open, and they are not offered again
+    { id: "COL-09g", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#deleting"],
+      routes: { "POST /api/collection/view": collectionView({ dups: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; exEdit(COLL.files.indexOf(coSpares()[0])); return true;`);
+        const hold = win.hold("POST /api/collection/delete");
+        await win.click("#ph-actions .btn-danger");
+        await win.waitFor(".dialog [data-a=go]");
+        await win.click(".dialog [data-a=go]");
+        await hold.waitFor(1);
+        await win.tick(500);   // the dialog's own closing timer
+      },
+      assert: both(showsText("#toast.show", "t('coll.del.deleting').replace('…', '')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open"),
+        pageIs("window.coDeleting > 0 && document.querySelectorAll('#page-body .tr.ex-row[aria-busy=\"true\"][inert]').length === window.coDeleting", "the rows of the files being deleted are not busy and inert"),
+        pageIs("!document.querySelector('#page-body .tr-edit')", "an edit form is open on a file being deleted"),
+        pageIs("coSpares().length === 0 && !document.querySelector('#ph-actions .btn-danger')", "Delete unmatched copies still counts them")),
+      async leave(win) {
+        win.held("POST /api/collection/delete").releaseAll({ status: 500, json: { error: "delete_gone", vars: { name: "x" } } });
+        await win.idle();
+        await reset(win);
+      } },
+    // a file Collection has read that the page's view does not (it came since): Check name reads the view again
+    // and opens at it, with no word of another playlist
+    { id: "COL-10a", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await collection(win);
+        const name = await win.js(`const i = COLL.files.findIndex(f => !(f.in || []).length && f.artist);
+          COLL.files[i].check_name = true; render(); window.__colData = JSON.parse(JSON.stringify(DATA)); DATA.loose = [];
+          window.coNew = COLL.files[i].name; return window.coNew;`);
+        win.route("POST /api/rescan", async () => {
+          const v = await RUN.api("/api/rescan");
+          for (const r of v.loose || []) if (r.name === name) r.check_name = true;
+          return { json: v };
+        });
+        await win.click('#page-body [onclick*="coCheckName("]');
+        await until(win, "!!document.querySelector('.dialog .nc-name') || !!document.querySelector('#toast.show')");
+      },
+      assert: both(shows(".dialog .nc-name"), pageIs("!document.querySelector('#toast.show') && DATA.loose.some(r => r.name === window.coNew)", "the file is said to be another playlist's")),
+      async leave(win) {
+        await closeAll(win);
+        await win.js(`if (window.__colData) { DATA = window.__colData; window.__colData = null; } return true;`);
+        await reset(win);
+      } },
   ],
   missing: [],
 };

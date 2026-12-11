@@ -30,7 +30,7 @@ markup uses inline `onclick` handlers. The repo rules in `../AGENTS.md` apply; t
 ## Adding a page
 
 1. `web/pages/<id>.js` registering `PAGES.<id>` (the contract is documented at the top of `web/app.js`:
-   `title`, `sub`, `actions`, `tools`, `body(q)`, `search`, `after`, `onShow`, `onHide`, `onCover`,
+   `title`, `sub`, `actions`, `tools`, `body(q)`, `search`, `after`, `onShow`, `onHide`, `place`, `placeBack`, `onCover`,
    `toast`), plus `web/pages/<id>.css` if it needs styles.
 2. `<script>` and `<link>` in `web/index.html` (pages load after `app.js`).
 3. Strings in BOTH `web/lang/en/<area>.js` and `web/lang/pl/<area>.js`, each with its `<script>` tag (the
