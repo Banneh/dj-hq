@@ -166,7 +166,8 @@ skips found/no_sc).
 **keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
 `key_names` pl|us|hybrid|both, `wave_style` 3band|rgb|blue), `keysList(rbMap, rbError)` (every collection
 file: tag key, rekordbox key/BPM, `differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)`
-writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `undoKey`), `rbPathKey`.
+writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `undoKey`), `rbPathKey` (on macOS
+paths are compared in NFC).
 
 **track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `rbWriteCues`, `rbWritePhrases`,
 `exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p)` (3-band waveform, ≤2400

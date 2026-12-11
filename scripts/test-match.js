@@ -112,6 +112,12 @@ test("a name with a letter a download link spells as _ and a curly apostrophe st
   assert.ok(!r.doubt.has(9), JSON.stringify(r.doubt.get(9)));
 });
 
+test("a path is compared with rekordbox's in NFC on a Mac, as it is elsewhere", () => {
+  const p = path.join(tmp, "Żółć.wav");
+  assert.notStrictEqual(p.normalize("NFD"), p.normalize("NFC"));
+  assert.strictEqual(core.rbPathKey(p.normalize("NFD")) === core.rbPathKey(p.normalize("NFC")), process.platform === "darwin");
+});
+
 // ---------- the downloads folder: a track's own Free DL (core.noteDownload, inboxView) ----------
 // Real files in temp folders (tones written here); the durations come from ffprobe.
 
@@ -237,6 +243,18 @@ test("a run keeps the page's id; a refused claim leaves the last run's id and re
   const a = core.claimTagRun("tags"); R.running = false;
   const b = core.claimTagRun("tags"); R.running = false;
   assert.notStrictEqual(a, b);
+});
+
+testAsync("Track analysis finds rekordbox's row of a file whose name is decomposed on disk, on a Mac", async () => {
+  const dir = path.join(tmp, "nfd"), name = "Żółć.wav";
+  wav(path.join(dir, name.normalize("NFD")), 1);
+  await core.collectionOp({ op: "add_root", dir, subfolders: true });
+  core.collDirty();
+  const p = (await core.collectionFiles()).find((f) => f.base.normalize("NFC") === name.normalize("NFC")).path;
+  const list = await core.keysList(new Map([[core.rbPathKey(p.normalize("NFC")), { key: "Am", bpm: 128 }]]), null);
+  const f = list.files.find((x) => x.path === p);
+  assert.strictEqual(f.key, null);
+  assert.deepStrictEqual(f.rb, process.platform === "darwin" ? { key: "Am", cam: "8A", bpm: 128 } : null);
 });
 
 (async () => {
