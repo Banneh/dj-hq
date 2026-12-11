@@ -35,6 +35,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
 - **`/api/rename`**: the preview is `route`, the run `idle`.
 - **`/api/dl-dead`** marks a link dead, then starts the Bandcamp search (`bandcamp.start`).
+- **`/api/beatport/start`** (`direct`, answers `beatport.RUN` at once), `GET /api/beatport/progress`,
+  `/api/beatport/reject` (`route`, answers the view). The server asks MusicBrainz only.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.

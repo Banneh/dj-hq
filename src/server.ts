@@ -8,6 +8,7 @@ import * as path from "path";
 import * as core from "./core";
 import * as config from "./config";
 import * as bandcamp from "./bandcamp";
+import * as beatport from "./beatport";
 import * as directdl from "./directdl";
 import * as dlstop from "./dlstop";
 import * as pipeline from "./pipeline";
@@ -321,6 +322,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
       if (req.url === "/api/bandcamp/progress") return json(bandcamp.RUN);
+      if (req.url === "/api/beatport/progress") return json(beatport.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
         if (!localHost(req)) return send(403, "text/plain", "forbidden");   // it carries private links and paths
         return void enqueue(async () => JSON.stringify(core.STATE)).then((text) => {
@@ -605,6 +607,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/bandcamp/start":  return direct(() => bandcamp.start({ force: !!data.force }));
           case "/api/bandcamp/find":   return direct(() => bandcamp.findOne(data.id));
           case "/api/bandcamp/reject": return route(() => core.bandcampReject(data));
+          // Beatport pages through MusicBrainz (beatport.ts keeps them in its own file)
+          case "/api/beatport/start":  return direct(() => beatport.start());
+          case "/api/beatport/reject": return route(() => beatport.reject(data.id));
           // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
           case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
           case "/api/inbox":          return route(() => core.inboxView());

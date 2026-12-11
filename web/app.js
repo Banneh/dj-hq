@@ -1013,6 +1013,7 @@ async function refreshRun(id, f) {
   const checked = freshDone(id, fresh);
   if (manual || !busy()) keepFocus(render); else paintStatus();
   bandcampRun();
+  if (typeof beatportRun === 'function') beatportRun();
   buyLookupRun();
   if (typeof loadInbox === 'function') loadInbox();     // new downloads may have landed meanwhile
   const unread = unreadableNote(fresh.fetch_report);

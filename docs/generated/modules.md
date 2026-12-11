@@ -49,12 +49,13 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (27 files)
+## web/ scripts (28 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
 | `web/addons.js` | yes |  |
 | `web/app.js` | yes |  |
+| `web/beatport.js` | yes |  |
 | `web/demo.js` | yes |  |
 | `web/guide.js` | yes |  |
 | `web/i18n.js` | yes |  |
@@ -81,11 +82,12 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (26)
+## web/lang/ string areas (27)
 
 | Area | en | pl |
 | --- | --- | --- |
 | `app` | yes | yes |
+| `beatport` | yes | yes |
 | `collection` | yes | yes |
 | `common` | yes | yes |
 | `config` | yes | yes |

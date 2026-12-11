@@ -319,7 +319,10 @@ function rowMenu(anchor, id, withStatus) {
   for (const l of r.dead_links || [])
     items.push({ label: t('common.dlDead.menuAlive', { host: l.host }), icon: 'download', onclick: () => markDlDead(id, l.url, false) });
   items.push('-', { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) });
-  if ((r.links || []).some(l => l.found)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  items.push({ label: t('beatport.menu'), icon: 'search', hint: t('beatport.menuHint'),
+    onclick: () => window.open('https://www.beatport.com/search?q=' + encodeURIComponent([r.artist, r.title].filter(Boolean).join(' ')), '_blank', 'noopener') });
+  if ((r.links || []).some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  if ((r.links || []).some(l => l.src === 'beatport')) items.push({ label: t('beatport.menuNo'), icon: 'x', hint: t('beatport.menuNoHint'), onclick: () => beatportReject(id) });
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });

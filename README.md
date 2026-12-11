@@ -232,6 +232,7 @@ that isn't in your folder, with the links to get it.
   that were not found are tried again (every day to every month, or never), and
   has **Search now**. **⋯ > Wrong Bandcamp track** removes a link that is not the
   right one, **⋯ > Search Bandcamp** looks one track up again.
+- **Beatport.** DJ HQ also asks MusicBrainz, an open music database, whether it knows the track's Beatport page. **⋯ > Search on Beatport** opens Beatport's own search in your browser.
 
 **To work through the list**
 
@@ -1226,6 +1227,8 @@ npm run dist        # build installers locally into release/
 | `web/pages/setup.js` | the "Before we start" screen shown once after the first playlist |
 | `web/player.js` | the preview player |
 | `src/bandcamp.ts` | the Bandcamp search: artist pages first, then the title, over plain HTTP |
+| `src/beatport.ts` | Beatport pages of missing tracks, asked of MusicBrainz |
+| `web/beatport.js` | the page side of the Beatport links |
 | `src/directdl.ts` | free downloads that need no page (Drive, Dropbox, audio files, SoundCloud's button) |
 | `src/zip.ts` | minimal zip reader for Bandcamp downloads |
 | `src/config.ts` | configuration export and import: the file format, its checks, re-pointing the collection folders, the backup before an import |
@@ -1331,6 +1334,8 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/bandcamp/start` · `GET /api/bandcamp/progress` | `{force?}` | look for the active playlist's tracks without a good link, in the background (new ones join a run; `force`: also those not found before): `{running, done, total, found, error, now, now_id, paused_until, pending, links}` (not a view, not queued) |
 | `POST /api/bandcamp/find` | `{id}` | look one track up now; answers `{found, title?}` (not a view, not queued) |
 | `POST /api/bandcamp/reject` | `{id}` | the found link is not this track: removed, and that page is not offered again |
+| `POST /api/beatport/start` · `GET /api/beatport/progress` | | ask MusicBrainz for the Beatport pages of the active playlist's missing tracks, in the background: `{running, done, total, found, error, paused_until}` (not a view, not queued) |
+| `POST /api/beatport/reject` | `{id}` | the Beatport link is not this track: removed, and that page is not offered again |
 | `POST /api/seen` | | mark all as seen |
 | `POST /api/tag` | `{preview?, replace?, keep_file?, seen?, all?}` | write tags (adds `tag_report`; files whose own different name would be replaced are left and listed in `kept` unless `replace`, or `keep_file` makes their names hand edits first; both apply only to the previewed replaces whose `sig` is in `seen`); `preview` writes nothing and answers `{writes, replaces}`; `all` takes every file of the active playlist, tagged or not (preview and `tag_report` add `left`: tagged files whose rewrite would lose something; `tag_report` also `all`, `total` and `changed`: files that changed on disk during the run), one run at a time: meanwhile every `/api/tag`, convert, restore and clean-backups is refused with code `tag_running` |
 | `GET /api/tag/progress` | | `{running, kind, done, total, report, run, started}` of the `all` run, of `/api/art`, `/api/aiff` or `/api/convert` (`kind` `tags`, `art`, `aiff` or `convert`; not queued; `report`: the last run's report; `run`: the id of the attempt that started it, `started`: when; a refused request changes neither) |
