@@ -67,6 +67,12 @@ test("2. a quiet end: the end loop does not run into it", () => {
     { intro: [28, 32], in: [32], out: [96, 128] });
 });
 
+test("2. more than 8 quiet bars inside the last 32, none at their end: the end loop is an earlier one", () => {
+  const sections = [["KICK", 32], ["FULL", 64], ["KICK", 12], ["QUIET", 9], ["KICK", 27]];
+  const phrases = [0, 32, 72, 104].map((b, i) => ({ ms: at(b), intro: i === 0, fill: null }));
+  same(suggest({ ...track(sections), phrases }), { intro: [28, 32], in: [32], out: [72, 104] });
+});
+
 test("3. the bass leaves before the entry: the intro loop comes before that", () => {
   const got = suggest(track([["KICK", 28], ["HATS", 4], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]));
   same(got.filter((s) => s.id !== "out"), { intro: [24, 28], in: [32] });
@@ -81,6 +87,11 @@ test("4. the given phrases lead: the intro ends where its phrase ends", () => {
 
 test("4. a fill-in in the intro: the intro loop comes before it", () => {
   same(suggest({ ...track(CASE4), phrases: phrases4(at(19)) }), { intro: [12, 16], in: [20], out: [96, 128] });
+});
+
+test("4. an intro phrase that ends before everything plays: the intro loop ends with the phrase", () => {
+  const phrases = [0, 16, 32, 64, 80, 112].map((b, i) => ({ ms: at(b), intro: i === 0, fill: null }));
+  same(suggest({ ...track(CASE1), phrases }), { intro: [12, 16], in: [32], out: [112, 144] });
 });
 
 test("5. a grid that does not know the \"one\": the phrases are found to the beat", () => {
