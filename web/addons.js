@@ -62,6 +62,84 @@ function accessNote(code, a) {
   return t('settings.access.' + k, { since: a && a.checked ? I18N.date(a.checked) : '' });
 }
 
+/* the key's computers on the card: asked for when Settings shows, filled into one element of the
+   card (a render() would clear what is being typed into other Settings fields) */
+let ACCESS_DEVICES = null;       // the last answer of /api/access/devices; null before the first
+let ACCESS_DEVICES_SEQ = 0;      // the newest request: an older answer is dropped
+let ACCESS_DEACTIVATING = '';    // the id of the computer being deactivated
+/** what a computer is called by: the first characters of its id */
+const accessCode = id => String(id).slice(0, 6);
+
+/** the count, both numbers as the key service gave them, then the list or why there is none */
+function accessDevicesHtml(a) {
+  const d = a.devices && Number.isInteger(a.devices.used) && Number.isInteger(a.devices.max) ? a.devices : null;
+  const count = d ? `<div class="faint">${esc(tn('settings.access.devices', d.max, { used: I18N.num(d.used), max: I18N.num(d.max) }))}</div>` : '';
+  const r = ACCESS_DEVICES;
+  if (!r) return count + `<div class="faint">${esc(t('settings.access.devLoading'))}</div>`;
+  if (r.ok) return count + accessDevicesList(r.computers);
+  if (r.problem === 'unsupported' || r.problem === 'unavailable') return count;
+  return count + `<div class="faint">${esc(t('settings.access.devFailed'))}</div>`;
+}
+function accessDevicesList(list) {
+  const rows = list.map(c => {
+    const code = accessCode(c.id);
+    const facts = [
+      t('settings.access.devAdded', { date: I18N.dateTime(c.boundAt * 1000) }),
+      // never in the future, whatever the two clocks say
+      c.lastSeen != null ? t('settings.access.devSeen', { ago: accessAgo(Math.min(c.lastSeen * 1000, Date.now())) }) : '',
+      c.app ? t('settings.access.devApp', { version: c.app }) : '',
+      c.stale ? t('settings.access.devStale') : '',
+    ].filter(Boolean).join(' ');
+    return `<li class="st-dev">
+      <div><b>${esc(t(c.current ? 'settings.access.devThis' : 'settings.access.devOther'))}</b> <span class="tag-mono">${esc(code)}</span>
+        <div class="faint">${esc(facts)}</div></div>
+      ${c.current ? '' : `<button class="btn btn-sm" aria-label="${esc(t('settings.access.deactivateLabel', { code }))}" onclick="accessDeactivate('${esc(c.id)}')"${ACCESS_DEACTIVATING ? ' disabled' : ''}>${esc(t('settings.access.deactivate'))}</button>`}
+    </li>`;
+  }).join('');
+  return `<ul class="st-devs" aria-label="${esc(t('settings.access.devList'))}">${rows}</ul>`
+    + (list.length > 1 ? `<div class="faint">${esc(t('settings.access.devHint'))}</div>` : '');
+}
+function accessDevicesPaint() {
+  const el = document.getElementById('st-access-devices');
+  if (!el || !(APP.access && APP.access.on)) return;
+  const act = document.activeElement, loc = el.contains(act) ? layerLoc(act) : null;
+  el.innerHTML = accessDevicesHtml(APP.access);
+  if (loc) { const b = relocate(act, loc); if (b) b.focus({ preventScroll: true }); }
+}
+async function accessDevicesLoad() {
+  if (!(APP.access && APP.access.on)) return;   // no key here: nothing goes to the key service
+  const seq = ++ACCESS_DEVICES_SEQ;
+  let r;
+  try { r = await api('/api/access/devices', {}); } catch { r = { ok: false, problem: 'offline' }; }
+  if (seq !== ACCESS_DEVICES_SEQ) return;
+  if (r.problem === 'revoked' || r.problem === 'released') {   // the card says why
+    ACCESS_DEVICES = null;
+    await accessRefresh();
+    return;
+  }
+  ACCESS_DEVICES = r;
+  if (r.devices && APP.access) APP.access.devices = r.devices;
+  accessDevicesPaint();
+}
+/** Free the place of another computer of the key; asked first, nothing can undo it. */
+async function accessDeactivate(id) {
+  if (ACCESS_DEACTIVATING) return;
+  const code = accessCode(id);
+  if (!await uiConfirm({ title: t('settings.access.deactivateAsk', { code }), body: '<p>' + th('settings.access.deactivateText') + '</p>',
+    ok: t('settings.access.deactivate'), danger: 'solid', safe: true })) return;
+  ACCESS_DEACTIVATING = id;
+  accessDevicesPaint();
+  let r;
+  try { r = await api('/api/access/deactivate', { id }); }
+  catch { r = { ok: false, problem: 'offline' }; }
+  finally { ACCESS_DEACTIVATING = ''; }
+  if (r.ok) toast(t('settings.access.deactivated', { code }));
+  else if (r.problem === 'offline') toast(t('settings.access.offline'), true);
+  else if (r.problem === 'revoked' || r.problem === 'released') { await accessRefresh(); return; }
+  else toast(t('settings.access.refused'), true);
+  await accessDevicesLoad();
+}
+
 function accessSettingsCard() {
   const a = APP.access;
   if (!a) return '';   // the headless server: no card
@@ -70,10 +148,8 @@ function accessSettingsCard() {
   if (a.on) {
     const line = t('settings.access.unlocked', { n: a.keyNo || '?' }) + ' '
       + (a.checked ? t('settings.access.checked', { ago: accessAgo(a.checked) }) : '');
-    // the key's computers, both numbers as the key service gave them
-    const d = a.devices && Number.isInteger(a.devices.used) && Number.isInteger(a.devices.max) ? a.devices : null;
     body = `<div>${esc(line.trim())}</div>
-       ${d ? `<div class="faint">${esc(tn('settings.access.devices', d.max, { used: I18N.num(d.used), max: I18N.num(d.max) }))}</div>` : ''}
+       <div id="st-access-devices">${accessDevicesHtml(a)}</div>
        ${a.build ? `<div class="faint">${esc(t('settings.access.build', { n: a.build }))}</div>` : ''}
        ${note ? `<div class="faint">${esc(note)}</div>` : ''}
        ${a.restart ? `<div class="faint">${esc(t('settings.access.restartHint'))}</div>` : ''}
@@ -95,10 +171,10 @@ function accessSettingsCard() {
   </div>`;
 }
 
-/** the card again, from a fresh /api/app */
+/** the card again, from a fresh /api/app; on Settings the key's computers are asked for again */
 async function accessRefresh() {
   try { APP = await (await fetch('/api/app')).json(); } catch {}
-  if (PAGE === 'settings') render();
+  if (PAGE === 'settings') { render(); accessDevicesLoad(); }
 }
 /** Paste a key: the main process checks it and loads the build; then the page reloads for its UI. */
 async function accessUnlock() {

@@ -23,8 +23,46 @@ const at = () => clock() - 2 * 60 * 1000;
 
 // ---- SET-08: the access key card, one answer of `GET /api/app` per state ----
 const ACCESS = { title: "settings.access.title" };
-const accessCard = (id, access, o) => card(id, ACCESS, { boot: "access", routes: { "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), access: typeof access === "function" ? access() : access } }) } }, prep: "await accessRefresh(); return true;", ...o });
+/** the routes of one access state: `GET /api/app` with `access` and, for an unlocked one, `computers` as
+ *  the answer of `POST /api/access/devices` */
+const accessRoutes = (access, computers) => ({
+  "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), access: typeof access === "function" ? access() : access } }) },
+  ...(computers ? { "POST /api/access/devices": () => ({ json: typeof computers === "function" ? computers() : computers }) } : {}),
+});
+const accessCard = (id, access, { computers, ...o } = {}) => card(id, ACCESS, { boot: "access", routes: accessRoutes(access, computers), prep: "await accessRefresh(); return true;", ...o });
 const checked = () => clock() - 3 * 3600 * 1000;
+/** an unlocked card's `access`, and the key's computers as the app answers them (times in unix seconds) */
+const UNLOCKED = () => ({ on: true, keyNo: 7, checked: checked(), devices: { used: 2, max: 3 }, build: 12 });
+const SECOND = "Qm4tZ9wLc2VrT7nHb1xKpA";
+const computer = (id, current, daysAdded, seenAgo, extra) => {
+  const now = Math.floor(checked() / 1000);
+  return { id, current, boundAt: now - daysAdded * 86400, lastSeen: now - seenAgo, app: "3.10.2", stale: false, ...extra };
+};
+const two = () => ({ ok: true, devices: { used: 2, max: 3 }, computers: [computer("hT3kWq8sNd5yBv0cXe6mRg", true, 40, 0), computer(SECOND, false, 12, 2 * 86400)] });
+const three = () => ({ ...two(), computers: [...two().computers, computer("Z7pLr2fVjK9aMx4uSd1oEw", false, 300, 120 * 86400, { app: "3.8.0", stale: true })] });
+
+/** Deactivate on the second computer, confirmed: the toast for one answer of `POST /api/access/deactivate`. The list
+ *  asked for again after an `ok` has this computer only and a count of one; `check` is page code for the assert */
+const deactivateToast = (id, cover, answer, text, check = "return true;") => ({
+  id, kind: "toast", profile: "typical", layers: ["core", "min"], covers: [cover], boot: "access",
+  async enter(win) {
+    let gone = false;   // one window's own: two windows may run it at once
+    const routes = accessRoutes(UNLOCKED, () => (gone ? { ok: true, devices: { used: 1, max: 3 }, computers: two().computers.slice(0, 1) } : two()));
+    routes["POST /api/access/deactivate"] = () => { gone = !!answer.ok; return { json: answer }; };
+    await L.cardEnter(ACCESS, { routes, prep: "await accessRefresh(); return true;" })(win);
+    await win.js(`accessDeactivate(${JSON.stringify(SECOND)}); return true;`);
+    await win.waitFor(".overlay .dialog [data-a=ok]");
+    await win.click(".overlay .dialog [data-a=ok]");
+    await win.waitFor("#toast.show");
+    await win.idle();
+    await win.tick(300);
+  },
+  assert: async (win) => {
+    const said = await L.toastSays(text)(win);
+    return said === true ? win.js(check) : said;
+  },
+  leave: async (win) => L.finish(win, { toast: true }),
+});
 
 // ---- SET-09m: the folder typed into the Downloads card (in the profile's sandbox; it does not exist)
 const TYPED = () => L.home("Downloads", "DJ promos");
@@ -74,10 +112,30 @@ const states = [
 
   // ---- SET-08: the access key card ----
   accessCard("SET-08a", { on: false }, { has: "#st-access", text: "t('settings.access.unlock')" }),
-  accessCard("SET-08b", () => ({ on: true, keyNo: 7, checked: checked(), devices: { used: 2, max: 3 }, build: 12 }), { has: "[onclick^='accessCheckNow']", text: "t('settings.access.removeHint')" }),
+  accessCard("SET-08b", UNLOCKED, { computers: two, has: "[onclick^='accessCheckNow']", text: "t('settings.access.removeHint')" }),
   accessCard("SET-08c", { on: false, note: "not_accepted" }, { has: "#st-access-msg", text: "accessNote('not_accepted')" }),
-  accessCard("SET-08d", () => ({ on: true, keyNo: 7, checked: checked(), devices: { used: 2, max: 3 }, build: 12, restart: true, note: "update_app" }),
-    { has: "[onclick='accessRestart()']", text: "t('settings.access.restartHint')" }),
+  accessCard("SET-08d", () => ({ ...UNLOCKED(), restart: true, note: "update_app" }),
+    { computers: two, has: "[onclick='accessRestart()']", text: "t('settings.access.restartHint')" }),
+  accessCard("SET-08e", UNLOCKED, { computers: three, has: "[onclick^='accessDeactivate']", text: "t('settings.access.devStale')" }),
+  accessCard("SET-08f", UNLOCKED, { computers: { ok: false, problem: "offline" }, has: "#st-access-devices", text: "t('settings.access.devFailed')" }),
+  // SET-08g: Deactivate on the second computer asks first
+  {
+    id: "SET-08g", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["accessDeactivate#uiConfirm"], boot: "access",
+    async enter(win) {
+      await L.cardEnter(ACCESS, { routes: accessRoutes(UNLOCKED, two), prep: "await accessRefresh(); return true;" })(win);
+      await win.js(`accessDeactivate(${JSON.stringify(SECOND)}); return true;`);
+      await win.idle();
+    },
+    assert: L.dialogSays(`t('settings.access.deactivateAsk', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`),
+    leave: L.cardEnd,
+  },
+  // SET-08h to j: after yes, each answer's toast; after an ok the row is gone and the count is lower
+  deactivateToast("SET-08h", "accessDeactivate#deactivated", { ok: true }, `t('settings.access.deactivated', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`,
+    `if (document.querySelector("[onclick^='accessDeactivate']")) return 'the deactivated computer still has its row';
+     const want = tn('settings.access.devices', 3, { used: I18N.num(1), max: I18N.num(3) });
+     return document.getElementById('st-access-devices').textContent.includes(want) || 'the count is not lower';`),
+  deactivateToast("SET-08i", "accessDeactivate#offline", { ok: false, problem: "offline" }, "t('settings.access.offline')"),
+  deactivateToast("SET-08j", "accessDeactivate#refused", { ok: false, problem: "refused" }, "t('settings.access.refused')"),
 
   // ---- SET-09: the other cards ----
   card("SET-09a", { has: "#st-inbox" }, { has: "#st-inbox", text: "t('settings.inbox.title')", layers: ["core", "min", "stress", "stress-min"] }),

@@ -11,6 +11,11 @@
 .st-body p { margin-top: var(--sp-1); max-width: 640px; }
 .st-name { font-weight: 700; margin-left: 2px; }
 .st-controls { margin-top: var(--sp-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* the computers on the access key card: one row each, Deactivate at the end of another computer's */
+.st-devs { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: flex; flex-direction: column; }
+.st-dev { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line-2); }
+.st-dev > div { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.st-dev > .btn { flex-shrink: 0; }
 
 /* a setting's save line (stSavePaint): Saving…, Saved, or the error and Try again */
 .st-save { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
