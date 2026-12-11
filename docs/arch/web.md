@@ -55,7 +55,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   own keys on the document (Check names, Check file, Work through) asks `layerOwns(dlg)` first, so a
   confirmation or a menu over it gets Enter and Esc alone.
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
-  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete` (the dialog closes on Delete; the names stay in `CO_DELETING`, rows busy and left out of `coSpares`, until the answer and the new read), `findAll`); strings
+  `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete` (the dialog closes on Delete; the names stay in `CO_DELETING`, rows busy and left out of `coSpares`, until the answer and the new read), `findAll`; a file in no playlist is tagged (`coTagItems`) and renamed (`openRename`) from its row, and its Check name opens at it (`coCheckName`)); strings
   `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads
   COLL if present.
 - **player.js**: `PLAYER` state, `playFile(path, label, sub)`, `playBtn`, `togglePlay`, `stopPlayer`,

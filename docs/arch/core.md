@@ -79,7 +79,9 @@ pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfo
 **matching** — `norm` (lowercase, NFKD, strips ext and words like mix/edit/feat/free/dl), `ratio`
 (difflib port), `sim` (0.6 Jaccard + 0.4 ratio of norm'd strings), `cleanTitle` (free-DL junk in
 brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
-(names for files in no playlist), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
+(names for files in no playlist: the file name, a number or key in front left out; a name with no artist
+takes the file's own tags, else the SoundCloud track found for it; also used on downloads and a bare
+`{base}`), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
 
 **purchase / free-download links** — `extractLinks`, `classify`, `linkCandidates` → `trackLinks(t, skip)`
 (one buy + one free; free tiers: direct file / SoundCloud download button > release card (`sc_card`) >
@@ -118,7 +120,12 @@ union-find) → `{groups, pending}`.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
-`sync` …). Restarts if `STATE_GEN` changed (state import). `collectionView()`: every file with `in`
+`sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
+also carries `loose`, one `looseRow` per collection file matched to no track of any library
+(`matchedKeys`, with `matchInput` per library; `no_name`: nobody knows the artist, so it is neither
+tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
+`name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
+`collectionView()`: every file with `in`
 (playlists using it, built by calling buildView per library), names, `tagged`, `incompat`, `found`, `no_sc`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`.
@@ -126,7 +133,9 @@ counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `
 **actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
-`tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
+`tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
+playlist only with `loose` or `only`, never with `all`, and writes no genre into them),
+`addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`.
@@ -151,8 +160,10 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
-**file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
-`setRbRenameHook` → rekordbox `queueRename`).
+**file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
+and the files in no playlist with `loose` or when `keys` names the files; `setRbRenameHook` → rekordbox
+`queueRename`). A file in no playlist reads its names from its file name: when the new name would read
+otherwise, `keepLooseName` stores them as an edit, which Undo takes back (`dropKeptName`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),
@@ -177,7 +188,7 @@ columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-ana
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxMovePlan` (pipeline), `inboxFind`,
 `setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
-`setEdit` (/api/edit).
+`setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
 track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
 because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as
