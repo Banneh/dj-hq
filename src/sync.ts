@@ -2178,6 +2178,10 @@ export async function now(): Promise<Record<string, unknown>> {
 export async function disable(data: any): Promise<Record<string, unknown>> {
   if (!CFG) return status();
   const remove = data?.remove === "machine" || data?.remove === "all" ? data.remove : "none";
+  // what an earlier build remembered as shared is still in the documents' memory only: the config says
+  // whose it is, so sync stays on until it is written (with the whole folder the links go too)
+  if (remove !== "all" && OWN_CARRIED) trySaveOwnLinks();
+  if (remove !== "all" && OWN_CARRIED) throw fail("sync_failed", 500);
   const cfg = CFG, me = myId();
   DISABLING = true;
   let removed: { gone: boolean; removed: number; left: string[] } | null = null;

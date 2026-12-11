@@ -2975,11 +2975,10 @@ test("private links (the engine): own-links.json can't be written at the start: 
       fs.unlinkSync(own);
       block(); blocked = true;
       restart(E);
-      await E.sync.disable({ remove: "none" });
-      kept();
-      await assert.rejects(linksJoin(E, "accepted", "keep_local"));
+      await assert.rejects(E.sync.disable({ remove: "none" }), { code: "sync_failed" });
       kept();
       free(); blocked = false;
+      await E.sync.disable({ remove: "none" });
       await linksJoin(E, "accepted", "keep_local");
       assert.ok(fs.existsSync(own));
       if (how === "the folder") continue;   // (nothing at all can be saved there: the answer below is refused)
@@ -2989,6 +2988,30 @@ test("private links (the engine): own-links.json can't be written at the start: 
       await E.sync.newComputer({ is_new: true });
     } finally { if (blocked) free(); E.restore(); }
   }
+});
+
+test("private links (the engine): sync isn't switched off while what an earlier build remembered as shared can't be saved; once it can, the links leave after a rejoin without sharing", async () => {
+  const E = await sharedLinks("own-links-off-unsaved");
+  const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json");
+  let blocked = false;
+  try {
+    for (const [doc, secrets] of Object.entries(Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles)[0])) {
+      const f = path.join(base, "docs", doc.replace(/\//g, "~") + ".json");
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), secrets }));
+    }
+    fs.unlinkSync(own);
+    fs.mkdirSync(own + ".tmp"); blocked = true;
+    restart(E);
+    const files = () => [folderText(E.dir), fs.readFileSync(path.join(base, "config.json"), "utf8")];
+    const was = files();
+    for (const remove of ["none", "machine"]) await assert.rejects(E.sync.disable({ remove }), { code: "sync_failed" }, remove);
+    assert.deepStrictEqual([(await E.sync.status()).enabled, files()], [true, was], "sync stays on, nothing removed");
+    fs.rmdirSync(own + ".tmp"); blocked = false;
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    await linksJoin(E, "declined", "keep_local");
+    linksOut(E, "rejoined without sharing");
+  } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
 });
 
 test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {

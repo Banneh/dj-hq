@@ -61,6 +61,7 @@ fills the text, `message` is English for logs.
 | `folder_not_found` | 400 | `join/apply`, `roots/map`: not an existing absolute folder `{dir}` |
 | `bad_request` | 400 | `roots/map` without a valid uid |
 | `store_blocked` | 500 | nothing may be saved now |
+| `sync_failed` | 500 | `enable`, `join/apply`, `disable` (not `remove: "all"`): what an earlier build remembered as shared can't be written to `own-links.json` yet; nothing is changed |
 | `sync_locked` | 423 | a file operation another computer's lease blocks; also `machine_name, op, since` at the top |
 
 `status.error` (state `error`): `sync_manifest_missing` (the folder lost its manifest: never set up
