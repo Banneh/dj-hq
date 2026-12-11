@@ -23,9 +23,10 @@ another library of the same link key is here, nothing is parked: that library ta
 outlive its playlist being added again, so an id another library has is never handed over from one.
 `AppState.backups_of` keeps, by library id, the pre-collection folders (`dir/dirs/subfolders`) of a library whose id
 changes hands (`keepFolders`: removed, joined into another): the old relative keys of the backups under that id are
-read with those wherever the id goes; only on this computer. A rename
-reaches the originals and `aiff_from` kept in an entry, but only of a file that is surely still the one it was when
-the playlist was removed (size and time kept in `backups_of`, `renameOne`). A
+read with those wherever the id goes. Its `files` say which file the backups under an id are of (see file names);
+all of it is only on this computer. A rename
+reaches the originals and `aiff_from` kept in an entry, but only of a file that is surely still the one DJ HQ made
+the backup of (`renameParked`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
@@ -170,11 +171,16 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern for the playlist's files;
 `setRbRenameHook` → rekordbox `queueRename`). `renameOne` takes along the originals' backups and
-`aiff_from` records of every library, and those of the removed playlists (`removed_libs`) in `renameParked`: there
-only when the file is the one the backup is of (`AppState.backups_of` `files`: its size and time at the removal,
-kept up by DJ HQ's own in-place rewrites, `keepFileMeta`). When that isn't sure (another recording has the name by
-now, or an older DJ HQ removed the playlist) the backup goes under `@@/` in its folder, where Restore originals
-leaves it for recovery by hand.
+`aiff_from` records of every library, and those of the removed playlists (`removed_libs`). Backups are found by the
+place they go back to, under every id (`backupsAt`: the `@rN/` key and, with the id's own folders, old relative keys)
+and moved to the new name's key in the same folder (`moveBackups`). One that can't be (that key is taken, or two keys
+meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. For a removed
+playlist (`renameParked`) the original follows only when the file is the one the backup is of: `AppState.backups_of`
+`files`, the file's size and time recorded when DJ HQ made the backup (`convertRun`, `toCopy`, `wavToAiff`) or
+Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`keepFileMeta`), conversions
+(`convertedStamp`) and renames (`followStamp`), and dropped by `cleanBackups`. When that isn't sure (another
+recording has the name by now, or the backup is from an older DJ HQ) the backup goes under `@@/` in its folder,
+where Restore originals leaves it for recovery by hand.
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),

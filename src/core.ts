@@ -177,15 +177,33 @@ export function keepFolders(st: AppState, lib: Library): void {
   if (!lib.dir || !hasOriginals(lib.id)) return;
   st.backups_of = { ...st.backups_of, [lib.id]: { ...st.backups_of?.[lib.id], dir: lib.dir, dirs: lib.dirs, subfolders: lib.subfolders } };
 }
-/** the files the backups under a removed playlist's id belong to, as they are now (renameOne): those
- *  in their place in the collection, and those of `aiff` (Library.aiff_from) */
-function keepStamps(st: AppState, id: string, aiff: Record<string, string> = {}): void {
-  const files: Record<string, string> = {};
-  for (const p of [...backupsUnder(id).map(([key]) => backupKeyPath(id, key, st)), ...Object.entries(aiff).flat()]) {
-    const stamp = p && path.isAbsolute(p) ? exactStamp(p) : "";
-    if (stamp) files[p!] = stamp;
-  }
-  st.backups_of = { ...st.backups_of, [id]: { ...st.backups_of?.[id], files } };
+/** AppState.backups_of `files` of a library id: `p` is the file its backups are of, as it was at
+ *  `stamp` (exactStamp); "": no record of `p` */
+function setStamp(id: string, p: string, stamp: string): void {
+  const had = STATE.backups_of?.[id], { [p]: was, ...files } = had?.files || {};
+  if ((was || "") === stamp) return;
+  if (stamp) files[p] = stamp;
+  STATE.backups_of = { ...STATE.backups_of, [id]: { ...had, files } };
+}
+/** the ids whose record says that `p`, as it is now, is the file their backups are of: asked before
+ *  DJ HQ rewrites or converts it (keepFileMeta, convertedStamp) */
+function stampedIds(p: string): string[] {
+  const stamp = exactStamp(p);
+  return stamp ? Object.entries(STATE.backups_of || {}).filter(([, b]) => b.files?.[p] === stamp).map(([id]) => id) : [];
+}
+/** a conversion made the file `dst` of `src`: the records of `was` (stampedIds(src), asked before)
+ *  say so of `dst` now, and so does the library's own when this conversion backed `src` up (`made`) */
+function convertedStamp(lib: Library, src: string, dst: string, was: string[], made: boolean): void {
+  for (const id of was) setStamp(id, src, "");
+  for (const id of made ? [...was, lib.id] : was) setStamp(id, dst, exactStamp(dst));
+}
+/** `from` was renamed to `to`: the record of an id goes with the file when that is still the one the
+ *  record is of (answered true), else it goes */
+function followStamp(id: string, from: string, to: string): boolean {
+  const had = STATE.backups_of?.[id]?.files?.[from], same = !!had && had === exactStamp(to);   // (a rename keeps size and time)
+  if (had) setStamp(id, from, "");
+  if (same) setStamp(id, to, had!);
+  return same;
 }
 /** `lib` takes over the backups kept under `ids` (a removed copy of its playlist): they count as
  *  those of a library joined into it (former_ids), and `aiff_from` adds to its own, which wins */
@@ -233,11 +251,7 @@ export function rememberRemoved(st: AppState, lib: Library): void {
   }
   const stays = st.libraries.find((l) => l !== lib && libraryKey(l) === key);
   if (stays) takeBackups(st, stays, kept, aiff);
-  else if (kept.length) {
-    out[key] = { ids: kept, ...(aiff ? { aiff_from: aiff } : {}) };
-    // (those parked earlier keep the stamps of then)
-    for (const id of kept) if (ids.includes(id)) keepStamps(st, id, lib.aiff_from);
-  }
+  else if (kept.length) out[key] = { ids: kept, ...(aiff ? { aiff_from: aiff } : {}) };
   st.removed_libs = Object.keys(out).length ? out : undefined;   // (there, and empty: replaceState)
 }
 /** the ids of a playlist that is being added (`key`: its libraryKey): the ones it had when it was
@@ -277,11 +291,12 @@ export interface AppState {
    *  one gets them (rememberRemoved, newLibIds); none while a copy of the playlist is here, which has
    *  them as its own. A rename reaches them (renameOne). Assigned whole, never changed in place */
   removed_libs?: Record<string, { ids: string[]; aiff_from?: Record<string, string> }>;
-  /** what is known of the backups under a library id that changed hands (a playlist removed, joined
-   *  into another): `dir`, `dirs`, `subfolders` as in the Library that had the id, which its old
-   *  relative backup keys are read with (foldersOf); `files`, for a removed playlist: the files its
-   *  backups belong to -> their exactStamp when it was removed, which a rename asks (renameOne).
-   *  This computer's only. Assigned whole, never changed in place */
+  /** what is known of the backups under a library id. `dir`, `dirs`, `subfolders`, once the id
+   *  changed hands (a playlist removed, joined into another): as in the Library that had it, which
+   *  its old relative backup keys are read with (foldersOf). `files`: the files its backups are of
+   *  -> their exactStamp, taken when DJ HQ made the backup (or Restore put it back) and kept through
+   *  DJ HQ's own rewrites, conversions and renames; a rename of a removed playlist's file asks it
+   *  (renameParked). This computer's only. Assigned whole, never changed in place */
   backups_of?: Record<string, Partial<OldFolders> & { files?: Record<string, string> }>;
   /** the music collection (see Collection); absent only in a pre-collection state, filled by migration */
   collection?: Collection;
@@ -3005,9 +3020,8 @@ async function keepFileMeta(p: string, tmp: string): Promise<void> {
     const now = new Date();
     if (st.birthtimeMs > 0) { fs.utimesSync(tmp, st.atime, st.birthtime); fs.utimesSync(tmp, st.atime, now); }
   } catch { /* ignore */ }
-  // DJ HQ's own rewrite in place: to a removed playlist's backup it is still the same file (renameOne)
-  if (tmp.startsWith(p + ".")) for (const [id, b] of Object.entries(STATE.backups_of || {}))
-    if (b.files?.[p] && b.files[p] === exactStamp(p)) STATE.backups_of = { ...STATE.backups_of, [id]: { ...b, files: { ...b.files, [p]: exactStamp(tmp) } } };
+  // DJ HQ's own rewrite in place: to the file's backup it is still the same file (renameParked)
+  if (tmp.startsWith(p + ".")) for (const id of stampedIds(p)) setStamp(id, p, exactStamp(tmp));
   if (process.platform !== "darwin") return;
   const names = (await run("/usr/bin/xattr", [p], 10000).catch(() => null))?.stdout.split("\n").filter(Boolean) || [];
   for (const n of names) {
@@ -4543,12 +4557,14 @@ async function convertRun(): Promise<any> {
     }
     const tmp = liveTmp(f.path + ".tmp" + ext);
     const keepOrig = originalsPolicy() === "keep";
+    let backedUp = false;
     try {
       if (keepOrig) {
         if (!backupThere(lib, f.path)) {
           const bpath = path.join(backupDir(lib), ...backupKeyFor(f.path).split("/"));
           fs.mkdirSync(path.dirname(bpath), { recursive: true });
           copyPreservingTimes(f.path, bpath);
+          backedUp = true;
         }
       }
       if (why === "WAV header") {
@@ -4588,6 +4604,7 @@ async function convertRun(): Promise<any> {
       await keepFileMeta(f.path, tmp);
       if (originalsPolicy() === "trash") await dropOriginal(f.path);   // "delete": the rename replaces it
       fs.renameSync(tmp, f.path);
+      if (backedUp) setStamp(lib.id, f.path, exactStamp(f.path));   // (an older backup's: keepFileMeta above)
       await refreshCache(f.path);
       logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, keepOrig ? { type: "original", file: f.name, stamp: fileStamp(f.path) } : undefined);
       done++;
@@ -4726,18 +4743,22 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     doneTmp(tmp);
     throw e;
   } finally { LIVE_TMP.delete(tmp); }
+  const was = stampedIds(src);
+  let backedUp = false;
   try {
     if (originalsPolicy() !== "keep") await dropOriginal(src);
     else {
-      const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/"));
+      const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/")), had = backupThere(lib, at);
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
-      backupMove(src, backupThere(lib, at) ? replacedName(lib, path.basename(at)) : bpath);
+      backupMove(src, had ? replacedName(lib, path.basename(at)) : bpath);
+      backedUp = !had;
     }
   } catch (e: any) {
     if (e?.code === "original_drop_failed") { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
     throw appError("aiff_backup_failed", `the original could not be moved to the backups, so it was kept and the ${label} copy was removed: ` + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
+  convertedStamp(lib, src, dst, was, backedUp);
   renameRecords(lib, key, newKey);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
@@ -4892,24 +4913,29 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string } 
   //   later file (a new download of the same name): it becomes the backup, the older one goes to replaced/;
   // - otherwise the backup is the original a Convert on the Prepare page kept: it stays the backup
   //   (Restore originals puts that original back) and this WAV goes to replaced/.
+  const was = stampedIds(src);
+  let backedUp = false;
   try {
     const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/")), had = backupThere(lib, at);
     if (originalsPolicy() !== "keep") await dropOriginal(src);
     else if (!had) {
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
       backupMove(src, bpath);
+      backedUp = true;
     } else if (srcMd5 && (await pcmMd5(had, md5As)) === srcMd5) fs.unlinkSync(src);
     else if (lib.aiff_from?.[key]) {
       const keep = replacedName(lib, path.basename(had));
       backupMove(had, keep);
       try { fs.mkdirSync(path.dirname(bpath), { recursive: true }); backupMove(src, bpath); }
       catch (e) { try { backupMove(keep, had); } catch { /* ignore */ } throw e; }
+      backedUp = true;
     } else backupMove(src, replacedName(lib, path.basename(at)));
   } catch (e: any) {
     try { fs.unlinkSync(dst); } catch { /* ignore */ }
     if (e?.code === "original_drop_failed") throw e;
     throw appError("aiff_backup_failed", "the WAV could not be moved to the backups, so it was kept and the AIFF copy was removed: " + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
+  convertedStamp(lib, src, dst, was, backedUp);
   renameRecords(lib, key, newKey);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
@@ -5002,6 +5028,8 @@ async function aiffRun(preview: boolean): Promise<any> {
 function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string, [string, string] | null]): boolean {
   const had = fs.existsSync(dst);
   copyPreservingTimes(src, dst);
+  // what is there now is surely the file this backup is of
+  setStamp(path.relative(originalsDir(""), src).split(path.sep)[0], dst, exactStamp(dst));
   if (!aiff) { delete STATE.dur_cache[dst]; return false; }
   try { backupMove(aiff[1], replacedName(lib, path.basename(aiff[1]))); }
   catch (e) { if (!had) try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
@@ -5027,6 +5055,7 @@ export async function restoreAll(): Promise<any> {
       error_items.push(errItem(key, e));
     }
   } } finally { lease.release(); }
+  saveState();
   const view = await buildView();
   view.restore_report = { done, aiff_undone, errors, error_items };
   return view;
@@ -5051,7 +5080,13 @@ export async function cleanBackups(): Promise<any> {
     return empty;
   };
   for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) clean(bdir);
-  if (lib.aiff_from) { delete lib.aiff_from; saveState(); }   // nothing left to undo
+  // no backup left that a record says what file it is of
+  for (const id of backupIds(lib)) {
+    const { files: gone, ...rest } = STATE.backups_of?.[id] || {};
+    if (gone) STATE.backups_of = { ...STATE.backups_of, [id]: rest };
+  }
+  delete lib.aiff_from;   // nothing left to undo
+  saveState();
   const view = await buildView();
   view.clean_report = { freed_bytes: freed, files };
   return view;
@@ -5693,8 +5728,9 @@ export async function renameFiles(data: any): Promise<any> {
 }
 
 /** Rename one collection file in its folder; everything DJ HQ keeps about it follows (pins, names,
- *  "Not this file", its history, a Convert's WAV link, the original's backup; those two of a
- *  removed playlist as well, renameParked) and so does rekordbox's row for it (queued until rekordbox is closed). */
+ *  "Not this file", its history, a Convert's WAV link, the original's backup (moveBackups); those two
+ *  of a removed playlist as well, renameParked) and so does rekordbox's row for it (queued until
+ *  rekordbox is closed). */
 function renameOne(from: string, to: string): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   const caseOnly = from.toLowerCase() === to.toLowerCase();
@@ -5708,20 +5744,15 @@ function renameOne(from: string, to: string): void {
     if (from in af) { af[to] = af[from]; delete af[from]; }
     return af;
   };
+  for (const l of STATE.libraries) if (l.aiff_from) renameAiff(l.aiff_from);
   // the original's backup follows, so Restore original puts it back under the new name
-  const renameBackups = (dirs: string[]): void => {
-    for (const bdir of dirs) {
-      const ob = path.join(bdir, ...backupKeyFor(from).split("/")), nb = path.join(bdir, ...backupKeyFor(to).split("/"));
-      if (ob !== nb && fs.existsSync(ob) && !fs.existsSync(nb)) { fs.mkdirSync(path.dirname(nb), { recursive: true }); fs.renameSync(ob, nb); }
-    }
-  };
-  for (const l of STATE.libraries) {
-    if (l.aiff_from) renameAiff(l.aiff_from);
-    renameBackups(backupDirs(l));
+  const live = new Set(STATE.libraries.flatMap(backupIds));
+  for (const id of live) {
+    moveBackups(id, [from], to, true);
+    followStamp(id, from, to);
   }
   // a removed playlist's too: added again, Restore originals must not write over what has the old name
   // then. (An id a playlist has by now is that one's, whatever the entry says: done above)
-  const live = new Set(STATE.libraries.flatMap(backupIds));
   if (STATE.removed_libs) STATE.removed_libs = Object.fromEntries(Object.entries(STATE.removed_libs).map(([k, e]) => {
     const parked = e.ids.filter((id) => !live.has(id));
     if (!parked.length) return [k, e];
@@ -5740,31 +5771,46 @@ function renameOne(from: string, to: string): void {
   if (RB_RENAME_HOOK) try { RB_RENAME_HOOK(from, to); } catch { /* never the rename's problem */ }
   movedFiles([{ from, to, kind: "rename" }]);
 }
-/** renameOne for the backups under a removed playlist's id: the original of the file follows it, but
- *  only while that is surely the file the backup is of (its stamp, AppState.backups_of; answered
- *  true). Another recording can have the name by now: then the backups that would go back there are
- *  set aside under "@@/", where Restore originals leaves them for recovery by hand. */
-function renameParked(id: string, aiff: Record<string, string>, from: string, to: string): boolean {
-  const bdir = originalsDir(id), known = STATE.backups_of?.[id], stamp = exactStamp(to);   // (a rename keeps size and time)
-  const same = !!stamp && known?.files?.[from] === stamp;
-  const places = (p: string): string[] => {
-    const key = rootRelKey(p), f = foldersOf(id, STATE), out = key ? [key] : [];
-    if (f) for (const [d, prefix] of legacyPrefixes(f)) if (insideDir(p, d)) out.push(prefix + path.relative(d, p).split(path.sep).join("/"));
-    return out.filter((k) => !k.startsWith("replaced/")).map((k) => path.join(bdir, ...k.split("/")));
-  };
-  const wavs = same ? [] : Object.keys(aiff).filter((w) => aiff[w] === from);   // (an AIFF's original is under the WAV's name)
-  for (const ob of [from, ...wavs].flatMap(places)) {
-    if (!fs.existsSync(ob)) continue;
-    const nb = same ? path.join(bdir, ...backupKeyFor(to).split("/")) : freeName(path.join(bdir, "@@"), path.basename(ob));
-    if (ob === nb || fs.existsSync(nb)) continue;
+/** the backups under a library id that Restore originals would put at `p`: its "@<root id>/" key,
+ *  and the old relative ones that mean `p` with that id's own folders */
+function backupsAt(id: string, p: string): string[] {
+  const keys: string[] = [], rel = (d: string) => path.relative(d, p).split(path.sep).join("/");
+  for (const r of [...collRoots()].sort((a, b) => b.path.length - a.path.length)) if (insideDir(p, r.path)) keys.push("@" + r.id + "/" + rel(r.path));
+  const f = foldersOf(id, STATE);
+  if (f) for (const [d, prefix] of legacyPrefixes(f)) if (insideDir(p, d)) keys.push(prefix + rel(d));
+  return [...new Set(keys)].filter((k) => {
+    const at = !k.startsWith("replaced/") && backupKeyPath(id, k);
+    return !!at && path.relative(at, p) === "";
+  }).map((k) => path.join(originalsDir(id), ...k.split("/"))).filter((b) => fs.existsSync(b));
+}
+/** renameOne for the backups under one library id: those that go back to one of `places` follow to
+ *  the key of `to` (`follow`). What can't (another backup has that key, a second one meant the same
+ *  place, or `follow` is false) is set aside under "@@/" with a free name, where Restore originals
+ *  leaves it for recovery by hand: after a rename no backup goes back to the old name, and none is
+ *  written over. */
+function moveBackups(id: string, places: string[], to: string, follow: boolean): void {
+  const bdir = originalsDir(id);
+  for (const ob of places.flatMap((p) => backupsAt(id, p))) {
+    let nb = path.join(bdir, ...backupKeyFor(to).split("/"));
+    if (!follow || (fs.existsSync(nb) && !sameButCase(ob, nb))) nb = freeName(path.join(bdir, "@@"), path.basename(ob));
     fs.mkdirSync(path.dirname(nb), { recursive: true });
     fs.renameSync(ob, nb);
   }
-  if (known?.files?.[from]) {
-    const { [from]: _was, ...files } = known.files;
-    if (same) files[to] = stamp;
-    STATE.backups_of = { ...STATE.backups_of, [id]: { ...known, files } };
-  }
+}
+/** are two paths that differ in letter case only one file (a file system that doesn't tell case apart)? */
+function sameButCase(a: string, b: string): boolean {
+  if (a.toLowerCase() !== b.toLowerCase()) return false;
+  const x = fs.statSync(a), y = fs.statSync(b);
+  return x.ino === y.ino && x.dev === y.dev;
+}
+/** renameOne for the backups under a removed playlist's id: the original of the file follows it, but
+ *  only while that is surely the file the backup is of (its stamp, AppState.backups_of; answered
+ *  true). Another recording can have the name by now, and backups made by an older DJ HQ have no
+ *  stamp: then those that would go back there are set aside (moveBackups). */
+function renameParked(id: string, aiff: Record<string, string>, from: string, to: string): boolean {
+  const same = followStamp(id, from, to);
+  const wavs = same ? [] : Object.keys(aiff).filter((w) => aiff[w] === from);   // (an AIFF's original is under the WAV's name)
+  moveBackups(id, [from, ...wavs], to, same);
   return same;
 }
 /** for syncmusic.ts (a conflict copy that goes, or takes the original's name): what DJ HQ keeps
