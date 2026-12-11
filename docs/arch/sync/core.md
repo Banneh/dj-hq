@@ -172,7 +172,10 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   computers keep what they got, and one that shares private links itself writes its own back.
   That also covers a playlist document with no library here any more (joined into another,
   removed): it is read and only those records are rewritten, only when something was
-  cut. A document outside this computer's sync scope is neither read nor written. Spelling
+  cut. A conflict copy of such a playlist's document that holds a link this computer shared is taken out of
+  the folder whole (`takeOutCopies`, into `<data>/sync-conflicts/`; another computer's copy after `COPY_GRACE`),
+  in a round that read the collection document and doesn't find the playlist in it; the record of the link
+  stays until no copy in the folder holds it. A document outside this computer's sync scope is neither read nor written. Spelling
   doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
   stays as written there (one another computer shared keeps its secret), and a secret here stays
   when the folder has the same address without it. This computer's short link stays when the
@@ -269,7 +272,8 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   the round waits); every document with something new, `rev + 1`, its parents, atomically and read
   back (`writeDoc` never makes a folder: a vanished sync folder is never set up again by a write);
   the base and carry of a document are kept only after its write checked out; the conflict queue;
-  the copies that merged clean go to `<data>/sync-conflicts/`; this computer's machine document
+  the copies that merged clean go to `<data>/sync-conflicts/` (and with sharing off those that nothing
+  merges but hold a link of this computer, [Merge rules](#merge-rules)); this computer's machine document
   (presence: at the start and the quit, when it changed, and with every round that wrote).
 
 **Lineage:** this computer keeps the bases of its last 32 versions of each document (by version id;

@@ -2706,6 +2706,64 @@ test("private links (the engine): what an earlier build remembered as shared (in
   } finally { E.restore(); }
 });
 
+test("private links (the engine): a conflict copy of a playlist that is nowhere any more leaves the folder with this computer's link; another computer's link stays", async () => {
+  const doc = D.playlistDoc(L2), other = TWO + "/s-Other1";
+  for (const how of ["at once", "its document isn't in the folder", "another computer's copy, after the wait"]) {
+    const E = await sharedLinks("own-links-copy-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      const file = (n) => path.join(E.dir, "shared", "playlists", L2 + n + ".json");
+      await core.libraryOp({ op: "remove", id: "lib2" });
+      await E.sync.now();
+      const waits = how.includes("after the wait"), was = (await D.readDoc(E.dir, doc)).env;
+      const put = (n, data, writer) => fs.writeFileSync(file(n), D.envelopeText(D.makeEnvelope(doc, data, { rev: 9, writer, parents: [D.versionId(was)] })));
+      put(" (1)", was.data, waits ? U.newMachineUuid() : E.sync.machineInfo().id);
+      put(" (2)", { ...was.data, url: other, snapshot: { at: 900, playlist: { ...pl("two", [3]), url: other } } }, U.newMachineUuid());
+      if (how === "its document isn't in the folder") fs.unlinkSync(file(""));
+      await E.sync.disable({ remove: "none" });
+      process.env.DJHQ_SYNC_COPY_GRACE_MS = waits ? "3600000" : "0";
+      restart(E);
+      await linksJoin(E, "declined", "keep_local");
+      await E.sync.now();
+      const own = () => fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8").includes(doc);
+      if (waits) {
+        assert.deepStrictEqual([fs.existsSync(file(" (1)")), (await D.readDoc(E.dir, doc)).env.data.url, own()], [true, TWO, true], "the document is clean, the copy waits");
+        await E.sync.now();
+        assert.ok(own(), "still remembered");
+        process.env.DJHQ_SYNC_COPY_GRACE_MS = "0";
+        restart(E);
+        await E.sync.now();
+      }
+      assert.deepStrictEqual([folderText(E.dir).includes("s-Secret1"), folderText(E.dir).includes("TestShort"), fs.existsSync(file(" (1)")), fs.existsSync(file(" (2)"))],
+        [false, false, false, true], how);
+      if (how !== "its document isn't in the folder") assert.ok(!own(), how + ": nothing more to take out");
+      assert.ok(fs.readdirSync(path.join(E.data, "sync-conflicts")).some((f) => f.endsWith(L2 + " (1).json")), how + ": kept on this computer");
+      const revs = await linksRevs(E);
+      await E.sync.now();
+      assert.deepStrictEqual(await linksRevs(E), revs, how + ": nothing more to write");
+    } finally { E.restore(); }
+  }
+});
+
+test("private links (the engine): a conflict copy of a playlist that is nowhere any more waits for a round that reads the folder's index", async () => {
+  const E = await sharedLinks("own-links-copy-named");
+  try {
+    await E.sync.privateLinks({ accept: false });
+    const put = (uid) => fs.writeFileSync(path.join(E.dir, "shared", "playlists", uid + " (1).json"), fs.readFileSync(path.join(E.dir, "shared", "playlists", uid + ".json")));
+    put(L2);
+    // the index can't be read in this round: not known whether another computer has the playlist
+    const index = path.join(E.dir, "shared", "collection.json"), held = fs.readFileSync(index);
+    core.STATE.libraries = core.STATE.libraries.filter((l) => l.uid !== L2);
+    core.saveState();
+    fs.writeFileSync(index, held.subarray(0, 20));
+    await E.sync.now();
+    assert.ok(fs.existsSync(path.join(E.dir, "shared", "playlists", L2 + " (1).json")));
+    fs.writeFileSync(index, held);
+    await E.sync.now();
+    await E.sync.now();
+    assert.ok(!folderText(E.dir).includes("s-Secret1"), "gone once it can");
+  } finally { E.restore(); }
+});
+
 test("private links (the engine): own-links.json can't be written at the start: DJ HQ starts, forgets nothing, and writes it once it can", async () => {
   for (const how of ["the file", "the folder"]) {
     if (how === "the folder" && (process.platform === "win32" || process.getuid() === 0)) continue;   // (no read-only folders there)

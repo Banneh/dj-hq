@@ -17,8 +17,9 @@
  *       blocked store is on;
  *    C. write (async): every document that has something new, atomically and read back; the
  *       base, carry and history of a document are kept only after its write checked out; the
- *       conflict copies that merged clean go to <data dir>/sync-conflicts/; this computer's
- *       machine document (presence).
+ *       conflict copies that merged clean go to <data dir>/sync-conflicts/ (and, sharing off, those
+ *       of a playlist that is nowhere any more with a link this computer shared, takeOutCopies);
+ *       this computer's machine document (presence).
  *  Triggers: start, a save (debounced 5 s, at most 60 s), "Sync now", the window's focus, a
  *  stat poll of the folder (45 s) and fs.watch as a hint; a bounded flush when the app quits.
  *
@@ -604,14 +605,16 @@ const ownIn = (profile: string | undefined) => (doc: string, key: FlatKey, value
 /** the same for the folder in use */
 function ownSecret(doc: string, key: FlatKey, value: unknown): boolean { return ownIn(CFG?.profile_id)(doc, key, value); }
 /** after a write: the records with a secret that this computer's write put there (sharing on);
- *  the ones the document no longer holds as written here are forgotten */
-function noteSecrets(doc: string, published: Record<string, unknown>, before: Record<string, unknown> | null): void {
+ *  the ones the document no longer holds as written here are forgotten (but for those `elsewhere`
+ *  in the folder: in a conflict copy that has to go yet) */
+function noteSecrets(doc: string, published: Record<string, unknown>, before: Record<string, unknown> | null,
+                     elsewhere: (key: FlatKey, hash: string) => boolean = () => false): void {
   if (!CFG) return;
   const docs = OWN.get(CFG.profile_id) || new Map<string, Record<FlatKey, string>>();
   const was = docs.get(doc) || {};
   const pf = S.flatDoc(doc, published), bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
   const out: Record<FlatKey, string> = {};
-  for (const [k, h] of Object.entries(was)) if (pf.has(k) && secretHash(pf.get(k)) === h) out[k] = h;
+  for (const [k, h] of Object.entries(was)) if ((pf.has(k) && secretHash(pf.get(k)) === h) || elsewhere(k, h)) out[k] = h;
   if (CFG.private_links === "accepted")
     for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) out[k] = secretHash(v);
   if (canonical(out) === canonical(was)) return;
@@ -1020,6 +1023,8 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
       R.folder = m.state === "missing" ? "no_folder" : "not_downloaded";
     }
   }
+  const index = coll();
+  const left = cfg.private_links !== "accepted" && index ? await takeOutCopies(dir, me.id, scan, index.kind === "ok" ? index.data : null, writable, now) : null;
   if (writable && b.plans.some((p) => p.publish)) {
     {
       for (const p of b.plans) {
@@ -1039,13 +1044,18 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
       pushHist(p.doc, mem, { vid: p.written, base: p.base, w: me.id });
       mem.trouble_since = null;
       if (p.remote.kind === "base" || p.remote.late) mem.stood_in = true;
-      if (p.publish) noteSecrets(p.doc, p.publish, p.remote.data);
+      if (p.publish) noteSecrets(p.doc, p.publish, p.remote.data, left?.(p.doc));
     } else if (p.remote.kind === "ok" && p.remote.env) {
       // nothing to write (or not written now): the folder's version is what was merged
       pushHist(p.doc, mem, { vid: D.versionId(p.remote.env), base: p.publish ? p.baseR || p.base : p.base, w: p.remote.env.writer });
     }
     mem.carry = p.carry;
     saveMem(p.doc);
+  }
+  // a document of such a playlist that was clean already: its record goes once no copy has the link
+  if (left) for (const doc of secretDocs()) {
+    const rm = remotes.get(doc), elsewhere = left(doc);
+    if (elsewhere && rm?.kind === "ok" && !b.plans.some((p) => p.doc === doc)) noteSecrets(doc, rm.data!, rm.data!, elsewhere);
   }
   if (OWN_CHANGED) saveOwnLinks();
   // the queue: this round's conflicts replace the documents' earlier ones
@@ -1118,6 +1128,32 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const mv = b.moved && (b.moved.applied || b.moved.deferred) ? `, moves: ${b.moved.applied} applied, ${b.moved.deferred} waiting` : "";
   note(`${reason}: ${b.plans.length} documents, ${published} written${published ? " (" + wroteDocs.join(" ") + ")" : ""}, ${QUEUE.items.length} conflicts, ${Date.now() - t0} ms` +
        (b.applied ? ", changes applied" : "") + mv + (R.waiting.length ? `, waiting: ${R.waiting.join(" ")}` : ""));
+}
+
+/** Sharing off: the conflict copies of playlists that are nowhere any more (no library here, not in
+ *  `index`, the collection document this round read: no merge takes such a copy in) that hold a link
+ *  this computer shared leave the folder (kept here), another computer's copy after COPY_GRACE_MS;
+ *  none in a round without the index (null). The answer says, for the document of such a playlist
+ *  (undefined for another), which of its records of own-links.json a copy that stays this time still
+ *  holds, or may hold (one that can't be read now): a later round has to know them as this computer's. */
+async function takeOutCopies(dir: string, me: string, scan: D.FolderScan, index: Record<string, unknown> | null, writable: boolean, now: number):
+  Promise<(doc: string) => ((key: FlatKey, hash: string) => boolean) | undefined> {
+  const uidOf = (doc: string) => doc.slice(doc.lastIndexOf("/") + 1);
+  const named: object = index && isObj(index.playlists) ? index.playlists : {};
+  const nowhere = (doc: string) => D.docKind(doc) === "playlist" && !core.STATE.libraries.some((l) => l.uid === uidOf(doc))
+    && !Object.prototype.hasOwnProperty.call(named, uidOf(doc));
+  const stay = new Map<string, Flat[]>();
+  for (const c of scan.copies) {
+    if (!nowhere(c.doc) || !isObj(c.env.data) || !S.withoutOwnSecrets(c.doc, c.env.data, ownSecret)) continue;
+    if (index && writable && (c.env.writer === me || now - (COPY_SEEN.get(c.file) ?? now) >= COPY_GRACE_MS)) {
+      try { await D.moveOut(dir, c.file, conflictsDir(), io()); COPY_SEEN.delete(c.file); note(`conflict copy ${c.file}: taken out with this computer's links`); continue; }
+      catch (e: any) { note(`conflict copy ${c.file}: ${e?.code || e}`); }
+    }
+    stay.set(c.doc, [...(stay.get(c.doc) || []), S.flatDoc(c.doc, c.env.data)]);
+  }
+  const unread = [...scan.unreadable.map((u) => u.file), ...scan.stubs.map((s) => s.target)].filter((f) => !D.docOfFile(f));
+  return (doc) => !nowhere(doc) ? undefined : (key, hash) => unread.some((f) => f.includes(uidOf(doc)))
+    || (stay.get(doc) || []).some((f) => f.has(key) && secretHash(f.get(key)) === hash);
 }
 
 /** busy: the apply waits (the merge and the reading still run, local changes still go out
