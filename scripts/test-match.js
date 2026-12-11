@@ -453,6 +453,18 @@ testAsync("names kept from the files in Write tags can be undone, with the tag w
   assert.deepStrictEqual(st.edits["91"], { artist: "Tag Lark", title: "Tag Pier" });
   row = (await undone(k)).tracks.find((r) => r.id === 91);
   assert.deepStrictEqual([row.artist, row.title], ["Lark Veil", "Old Pier"]);
+  // a playlist's file that carries only another artist: its tags are written too, and one Undo takes back both
+  const bare = t + ".bare.wav";
+  assert.strictEqual(cp.spawnSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-i", t, "-map_metadata", "-1", "-c", "copy", "-metadata", "artist=Tag Lark", bare]).status, 0);
+  fs.renameSync(bare, t);
+  core.collDirty();
+  const whole = fs.readFileSync(t);
+  k = await kept(t, 91);
+  assert.deepStrictEqual([k.report.done, k.report.undo.map((r) => [r.key, !!r.original])], [1, [["t:91", false], ["f:" + t, false]]], JSON.stringify(k.report));
+  assert.deepStrictEqual(st.edits["91"], { artist: "Tag Lark", title: "" });
+  assert.ok(!whole.equals(fs.readFileSync(t)));
+  await undone(k);
+  assert.ok(whole.equals(fs.readFileSync(t)), "the playlist's file is not as it was");
   // an edit typed in one field stays the user's and comes back as it was; the tags are written as well, and one
   // Undo takes back both
   await core.setEdit({ file: p, artist: "Typed Artist", title: "" });

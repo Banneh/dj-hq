@@ -135,8 +135,8 @@ those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
-playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one
-it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
+playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one,
+or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
 removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
 the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
 `addArt`/`artRun`, `tagFile`, `batchInfo`.

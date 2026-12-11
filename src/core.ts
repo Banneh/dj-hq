@@ -4213,6 +4213,7 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
   }
   let keptOwn = 0;
   const undoRefs: (HistRef & { original?: boolean })[] = [];
+  const ownNamed = new Set<string>();   // files whose names `keep_file` takes over in this run: one Undo takes back both
   if (opts.keep_file && !opts.replace && todo.some(shown)) {
     for (const x of todo.filter(shown)) {
       // a field the user typed stays theirs; the rest becomes what the file says
@@ -4221,6 +4222,7 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
       if (!a && !t || sameValue(ed, { artist: a, title: t })) continue;
       undoRefs.push(logSnap((x.loose ? "f:" + x.key : "t:" + x.edit), "name", { artist: a, title: t }, snapOf([["edits", x.edit]])));
       STATE.edits[x.edit] = { artist: a, title: t };
+      if (!all) ownNamed.add(x.key);
       keptOwn++;
     }
     saveState();
@@ -4240,14 +4242,15 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     if (asked(x) && !(opts.replace && shown(x))) kept.push(x.key);
     else if (all && fileStamp(p) !== stamps.get(x.key)) changed.push(x.key);
     else try {
-      // a file in no playlist has no conversion backup behind it: a copy made now is what its Undo puts back
-      const before = x.loose ? tagCopyPath(lib, p) : "";
+      // a file in no playlist has no conversion backup behind it, and the Undo of a name taken over from a playlist's
+      // file must not undo a conversion: a copy made now is what the Undo of such a write puts back
+      const before = x.loose || ownNamed.has(x.key) ? tagCopyPath(lib, p) : "";
       try {
         if (before) copyPreservingTimes(p, before);
         await writeTags(p, x.plan.artist, x.plan.title, x.genre, same);
       } catch (e) { if (before) dropTagCopy(before); throw e; }
       // `after`: the written file's checksum, so Undo knows a later change by another app
-      const undo = before ? { type: "tags", file: x.key, before, after: await fileSha(p).catch(() => "") }
+      const undo = before ? { type: "tags", file: p, before, after: await fileSha(p).catch(() => "") }
         : { type: "original", file: x.key, stamp: fileStamp(p) };
       // `original`: its Undo is Restore original (the backup of a conversion), which no bulk Undo offers unasked
       undoRefs.push({ ...logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, undo), ...(before ? {} : { original: true }) });
@@ -4265,8 +4268,8 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
   return view;
 }
 
-/** Where Write tags copies a file in no playlist first: a folder of its own in replaced/, never named
- *  twice, so an Undo line can't be handed a copy that something else put there later. */
+/** Where Write tags copies a file first (one in no playlist, or one whose names `keep_file` takes over):
+ *  a folder of its own in replaced/, never named twice, so an Undo line can't be handed a copy that something else put there later. */
 function tagCopyPath(lib: Library, p: string): string {
   const dir = path.join(backupDir(lib), "replaced", "tags-" + require("crypto").randomBytes(8).toString("hex"));
   fs.mkdirSync(dir, { recursive: true });
@@ -5539,7 +5542,7 @@ function restoreOriginal(file: string): void {
   restoreEntry(lib, e);
 }
 
-/** Undo of Write tags in a file in no playlist: the copy made just before the write takes the file's
+/** Undo of a Write tags that copied the file first (tagCopyPath): the copy takes the file's
  *  place. A file whose audio changed since is left alone; one changed otherwise since (a comment or a
  *  key from another app, which the old copy doesn't have) only with `confirmChanged`. */
 async function undoTags(u: any, confirmChanged: boolean): Promise<void> {
