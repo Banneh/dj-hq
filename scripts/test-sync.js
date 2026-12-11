@@ -2682,6 +2682,40 @@ test("data of a DJ HQ that had Do everything loads, unused", async () => {
   assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
 });
 
+test("Fix cues takes the XML Mixed In Key names, also when rekordbox's settings name it too", async () => {
+  const cp = require("child_process"), { cueFixRoute } = require("../dist/cuefix");
+  const home = tmpDir("mik-home"), music = tmpDir("mik-xml");
+  const other = path.join(music, "other.xml"), mine = path.join(music, "mine.xml");
+  for (const f of [other, mine]) fs.writeFileSync(f, "<DJ_PLAYLISTS/>");
+  // two rekordbox settings folders: the one looked at first names another file
+  for (const [dir, file] of [["rekordbox6", other], ["rekordbox", mine]]) {
+    const d = path.join(home, "Library", "Application Support", "Pioneer", dir);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "rekordbox3.settings"), `<PROPERTIES><VALUE name="bridgeImportedLibraryFile" val="${file}"/></PROPERTIES>`);
+  }
+  // the macOS lookup on every system, in a home of its own, with a stand-in for the preferences
+  const platform = Object.getOwnPropertyDescriptor(process, "platform"), execFile = cp.execFile;
+  const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  let pref = mine;
+  // (this home has no analysis files, so the error names the file that was chosen)
+  const chosen = (file) => assert.rejects(cueFixRoute(false), (e) => {
+    assert.deepStrictEqual([e.code, e.vars && e.vars.path], ["cue_no_rekordbox", file]);
+    return true;
+  });
+  try {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    process.env.HOME = process.env.USERPROFILE = home;
+    cp.execFile = (cmd, args, opts, done) => done(pref ? null : new Error("no such preference"), pref + "\n");
+    await chosen(mine);
+    pref = "";
+    await chosen(other);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    cp.execFile = execFile;
+    for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

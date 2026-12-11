@@ -212,9 +212,13 @@ function bridgeXml(settingsFile: string): string | null {
   } catch { return null; }
 }
 
+/** one suggestion per file; a file Mixed In Key names is its choice, whoever else names it */
 function addXml(out: XmlSuggestion[], raw: string, source: XmlSuggestion["source"]): void {
   const q = plainPath(raw);
-  if (q && !out.some((s) => s.path === q)) out.push({ path: q, source, exists: isFile(q) });
+  if (!q) return;
+  const seen = out.find((s) => s.path === q);
+  if (!seen) out.push({ path: q, source, exists: isFile(q) });
+  else if (source === "mik") seen.source = source;
 }
 
 /** the files rekordbox's settings name, in its folder of `pioneer` (6 and 7 both keep theirs under rekordbox6) */
