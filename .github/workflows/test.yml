@@ -64,6 +64,9 @@ jobs:
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
 
+      # the notification list, and tracks that vanished from SoundCloud (stand-in fetch, offline)
+      - run: npm run test:notices
+
       # shortcuts with Mod (src/shortcuts.ts, web/shortcuts.js) on every system's keyboard
       - run: npm run test:shortcuts
 

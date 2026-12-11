@@ -52,6 +52,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `core.scTokenUse` (`sc_sign_in_first` with no session, the provider's code otherwise); likes answers
   `{signed_in: false}` only for `none`.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
+- **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory
   (`no-store`).

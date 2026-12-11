@@ -15,6 +15,7 @@ import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
+import * as notices from "./notices";
 import { newUid, isUid } from "./uid";
 import type { ScToken } from "./sctoken";
 import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
@@ -356,6 +357,7 @@ export function init(dataDir: string, canPick: boolean, canReveal = false): void
   CAN_PICK = canPick;
   CAN_REVEAL = canReveal;
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  notices.init(DATA_DIR, writeFileAtomic);
   // throws {code: "db_in_use"} when another DJ HQ has this data folder open
   const r = store.open(DATA_DIR, withDefaults);
   STATE = r.state;
@@ -3696,6 +3698,8 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     sync: syncViewFn ? syncViewFn() : null,
     backup_bytes: backupBytes(lib),
     state_problem: STATE_PROBLEM,
+    // the notification list's state: the page asks for the list itself when it opens (GET /api/notices)
+    notices: notices.summary(),
     // imported without its SoundCloud link: nothing is fetched until Change link… sets one
     link_missing: !!lib && !lib.url,
   };

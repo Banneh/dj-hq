@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `doAll
 feature; `syncRoute` = direct, sync error body; `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (20)
+## GET (21)
 
 | Path | Calls |
 | --- | --- |
@@ -22,6 +22,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/cover?…` |  |
 | `/api/do-all/status` | `pipeline.status` |
 | `/api/file?…` |  |
+| `/api/notices` | `notices.list` |
 | `/api/prefs` |  |
 | `/api/state` | `core.buildView` |
 | `/api/state/raw` |  |
@@ -32,7 +33,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (89)
+## POST (90)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -83,6 +84,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/library` | route | `core.libraryOp`, `watch.sync` |
 | `/api/move-targets` | direct | `core.moveTargets` |
 | `/api/no-sc` | route | `core.setNoSc` |
+| `/api/notices` | direct | `notices.op` |
 | `/api/override` | route | `core.setOverride` |
 | `/api/peaks` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
 | `/api/peaks/fine` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |

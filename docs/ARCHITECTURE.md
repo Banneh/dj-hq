@@ -80,6 +80,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link | `start`, `findOne` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
+| `notices.ts` | the notification list, this computer's own (`notices.json`): at most 200 entries, unread count and `rev` in every view; imports nothing from `core` | `init`, `add`, `list`, `summary`, `op` |
 | `config.ts` | `.djhq.json` configuration export / import (plan → probe → apply) | `buildExport`, `plan`, `probe`, `apply` |
 | `doccheck.ts` | validators for untrusted documents (config import, sync) | `relKeyOk`, `scrubSecrets` |
 | `watch.ts` | `fs.watch` on the collection roots → `core.collDirty` | `start`, `sync`, `stop` |
@@ -236,6 +237,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
+| Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; `scripts/test-notices.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |
