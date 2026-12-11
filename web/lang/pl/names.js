@@ -16,6 +16,8 @@ I18N.add('pl', 'names', {
     'uploader': 'W tytule nie ma myślnika: wykonawcą jest wgrywający.',
     'file-name': 'Wzięte z nazwy pliku: wykonawca przed myślnikiem, tytuł po nim.',
     'no-dash': 'W nazwie pliku nie ma myślnika, więc nie ma jeszcze wykonawcy.',
+    'file-tags': 'Wzięte z wykonawcy i tytułu zapisanych w tagach pliku.',
+    'found-sc': 'Wzięte z utworu znalezionego dla tego pliku na SoundCloud. Sprawdź, czy się zgadza.',
     'file-differs': 'Plik ma już inną nazwę. Zostaw tę z DJ HQ albo weź nazwę z pliku przyciskiem Weź z pliku.',
   },
   tip: '{why} Kliknij, aby sprawdzić tę nazwę.',

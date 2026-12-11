@@ -2233,7 +2233,7 @@ function fileDiffers(f: LocalFile, artist: string, title: string): { file_artist
 }
 /** the file's own artist (0) or title (1), non-empty ones only: ffprobe's (a WAV's INFO
  *  when it has one) first, then a WAV's ID3 chunk, which ffprobe hides next to INFO */
-const ownNames = (f: LocalFile, i: 0 | 1) => [f.tags[i].trim(), (f.id3?.[i] || "").trim()].filter(Boolean);
+const ownNames = (f: LocalFile, i: 0 | 1) => [(f.tags?.[i] || "").trim(), (f.id3?.[i] || "").trim()].filter(Boolean);
 /** one of those that says something else than `want` (an empty `want` writes nothing over) */
 const differingName = (f: LocalFile, i: 0 | 1, want: string) => want ? ownNames(f, i).find((v) => !looseEq(v, want)) : undefined;
 
@@ -2259,14 +2259,31 @@ function tagPlan(f: LocalFile, artist: string, title: string, hand: [boolean, bo
 const keptOver = (ed: AppState["edits"][string] | undefined, confirmed: boolean, differs: ReturnType<typeof fileDiffers>) =>
   confirmed && !!differs && ed?.file === nameSig(differs.file_artist, differs.file_title);
 
-/** Artist/title for a local file that isn't in the playlist, from "Artist - Title.ext"
- *  (no uploader to check against, so a clean dash split is trusted). */
+/** a track number ("07 - ", "7. ", "07_") or a Camelot key ("8A - ") in front of a file name */
+const LEAD_MARK = /^(?:\s*\d{1,2}\s*[.)_-]\s*|\d{1,2}[AB]\s+-\s+)/;
+
+/** Artist/title for a local file that isn't in the playlist, from "Artist - Title.ext" (no uploader
+ *  to check against, so a clean dash split is trusted; a number or key in front is left out when a
+ *  dash split is still there). A file name with no artist takes the file's own tags, else the
+ *  SoundCloud track found for the file. Also called with downloads and with a bare { base }. */
 function extraName(f: LocalFile): Named {
-  const { s, dangling, sp } = prepName(f.base.replace(/\.[^.]+$/, ""));
-  if (!sp) return { artist: "", title: s, conf: "medium", why: "no-dash" };
-  if (dangling || !sp.l || !sp.r || bracketOnly(sp.r) || bracketOnly(sp.l))
-    return { artist: "", title: [sp.l, sp.r].filter(Boolean).join(" "), conf: "low", why: "fragment" };
-  return { artist: sp.l, title: sp.r, conf: sp.sep === "dash" ? "high" : "medium", why: sp.sep === "dash" ? "file-name" : sp.sep };
+  let stem = f.base.replace(/\.[^.]+$/, "");
+  const cut = stem.replace(LEAD_MARK, "");
+  const left = cut !== stem ? prepName(cut).sp : null;
+  if (left && left.sep !== "pipe") stem = cut;
+  const { s, dangling, sp } = prepName(stem);
+  let res: Named;
+  if (!sp) res = { artist: "", title: s, conf: "medium", why: "no-dash" };
+  else if (dangling || !sp.l || !sp.r || bracketOnly(sp.r) || bracketOnly(sp.l))
+    res = { artist: "", title: [sp.l, sp.r].filter(Boolean).join(" "), conf: "low", why: "fragment" };
+  else res = { artist: sp.l, title: sp.r, conf: sp.sep === "dash" ? "high" : "medium", why: sp.sep === "dash" ? "file-name" : sp.sep };
+  if (res.artist) return res;
+  const artist = ownNames(f, 0)[0], title = ownNames(f, 1)[0];
+  if (artist && title) return { artist, title, conf: "medium", why: "file-tags" };
+  const found = f.path ? STATE.found["x:" + f.path] : undefined;
+  const sc = found ? artistTitle({ ...found, pub_artist: null, art: "" } as PlTrack) : null;
+  if (sc?.artist) return { ...sc, conf: "low", why: "found-sc" };
+  return { ...res, conf: "low" };
 }
 
 /** extraName overridden by an inline edit */
@@ -3672,6 +3689,51 @@ function matchLib(lib: Library, files: LocalFile[], tracks: PlTrack[], manual: M
   return r;
 }
 
+/** a playlist's pins (track id -> file key, "" = no file) and "Not this file" sets, as matchLib
+ *  takes them. The pins are one map for all libraries: another library's mean nothing here. */
+function matchInput(trackIds: Set<number>): { manual: Map<number, string>; rejected: Map<number, Set<string>> } {
+  const manual = new Map<number, string>();
+  for (const [k, fname] of Object.entries(STATE.assigned)) if (trackIds.has(Number(k))) manual.set(Number(k), fname);
+  const rejected = new Map<number, Set<string>>();
+  for (const [k, fs_] of Object.entries(STATE.rejected))
+    if (trackIds.has(Number(k)) && fs_.length) rejected.set(Number(k), new Set(fs_));
+  return { manual, rejected };
+}
+
+/** the keys of the files matched to a track of any library (the rest are in no playlist) */
+function matchedKeys(files: LocalFile[]): Set<string> {
+  const out = new Set<string>();
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    const { manual, rejected } = matchInput(libTrackIds(l));
+    for (const [f] of matchLib(l, files, l.playlist.tracks, manual, rejected).matched.values()) out.add(f);
+  }
+  return out;
+}
+
+/** A collection file in no playlist, as Prepare and Collection show it: its names (extraName, a hand
+ *  edit over it) and flags, what Write tags would write (never a genre) and what the player makes of
+ *  it. `no_name`: nobody knows the artist, so it is neither tagged nor renamed until the user names it. */
+function looseRow(f: LocalFile, dev: string): any {
+  const nm = extraName(f);
+  const ed = STATE.edits["x:" + f.path];
+  const hand = handEdit(ed);
+  const { artist, title } = shownName(nm, ed);
+  const confirmed = !hand && !!ed?.ok && ed.ok === nameSig(artist, title);
+  const differs = f.unprobed ? null : fileDiffers(f, artist, title);
+  const look = nameLook(nm, ed, hand, confirmed, differs);
+  const noName = !artist && !hand && !confirmed;
+  const tagged = f.unprobed || noName ? null : isTagged(f, artist, title, "", handFields(ed));
+  const disp = collDisplay(f.path);
+  return { id: null, name: f.name, file: f.name, path: f.path, base: f.base, disp, file_disp: disp, dur: fmtDur(Math.round(f.dur)),
+           artist, title, edited: hand, name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: noName || look.check,
+           ...differs, ...(noName ? { no_name: true } : {}), tagged,
+           ...(tagged === false ? { tag_plan: tagPlan(f, artist, title, handFields(ed), keptOver(ed, confirmed, differs)) } : {}),
+           incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), lossy: LOSSY.test(f.fmt[0]), key: f.key ?? null,
+           ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
+           in: [] };
+}
+
 /** `plans`: a tag_plan on tagged rows too (Write tags in every file); the page never needs them */
 export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}): Promise<any> {
   const gen = STATE_GEN;
@@ -3787,14 +3849,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
   }
   if (assignedDirty) saveState();
-  const manual = new Map<number, string>(); // track id -> file name ("" = no file)
-  for (const [k, fname] of Object.entries(STATE.assigned)) {
-    if (!trackIds.has(Number(k))) continue;   // another library's pin: its file name means nothing here
-    manual.set(Number(k), fname);
-  }
-  const rejected = new Map<number, Set<string>>();
-  for (const [k, fs_] of Object.entries(STATE.rejected))
-    if (trackIds.has(Number(k)) && fs_.length) rejected.set(Number(k), new Set(fs_));
+  const { manual, rejected } = matchInput(trackIds);
   const { matched, fileHit, doubt } = matchLib(lib, files, pl.tracks, manual, rejected);
   // the inbox is part of the index: a fresh download already matches its track and the row
   // says "in inbox" instead of "missing", before anything is moved into the collection
@@ -3897,10 +3952,22 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   if (naDirty) saveState();
   // the files this playlist's bulk actions (tag, convert, AIFF) work on: its matched files
   const matchedFiles = rows.filter((r: any) => r.file && fmap.has(r.file)).map((r: any) => fmap.get(r.file)!);
+  // the files in no playlist go with the page's own view only (the active library, no argument)
+  let loose: any[] | null = null;
+  if (!libArg) {
+    const used = matchedKeys(files);
+    loose = files.filter((f) => !used.has(f.name)).map((f) => looseRow(f, dev));
+  }
+  const renames = renamePlanOf(loose ? [...rows, ...loose] : rows, renamePattern(), undefined, false).items;
+  if (loose) {
+    const to = new Map<string, string>(renames.map((it) => [it.key, it.to_name]));
+    for (const r of [...rows, ...loose] as any[]) if (r.file && to.has(r.file)) r.rename = to.get(r.file);
+  }
   return {
     ...base, ready: true, playlist: pl.title, playlist_url: pl.url,
     genre, tracks: rows,
-    extras: [],   // per-playlist extras are gone: the collection browser shows every file instead
+    ...(loose ? { loose, loose_untagged: loose.filter((r) => r.tagged === false).length,
+                  loose_renames: renames.filter((it) => it.loose).length, loose_names: loose.filter((r) => r.check_name).length } : {}),
     folders_away: notAvailable,   // [{dir, why: "missing" | "unreadable" | "empty"}]: nothing is pruned meanwhile
     local_files: files.map((f) => ({ name: f.name, disp: collDisplay(f.path), path: f.path, dur: fmtDur(Math.round(f.dur)) })),
     have: rows.filter((r) => r.have).length,
@@ -3915,7 +3982,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     seen_mark: lib.seen_mark || 0,
     name_checks: rows.filter((r) => r.check_name).length,
     untagged: rows.filter((r) => r.tagged === false).length,
-    renames: renameCount(rows), rename_pattern: renamePattern(),
+    renames: renames.filter((it) => !it.loose).length, rename_pattern: renamePattern(),
     incompatible: matchedFiles.filter((f) => !isOnline(f) && convertWould(f, dev)).length,
     local_count: files.length,
     // this playlist's files that are only in the cloud (left out of every run until they are here)
@@ -3962,18 +4029,10 @@ export async function collectionView(): Promise<any> {
                 ...(first.file_artist !== undefined ? { file_artist: first.file_artist, file_title: first.file_title } : {}),
                 tagged: f.unprobed ? null : first.tagged !== false };
     } else {
-      const nm = extraName(f);
-      let xa = nm.artist, xt = nm.title;
-      const ed = STATE.edits["x:" + f.path];
-      const hand = handEdit(ed);
-      if (hand) { xa = ed!.artist || xa; xt = ed!.title || xt; }
-      const confirmed = !hand && !!ed?.ok && ed.ok === nameSig(xa, xt);
-      const differs = fileDiffers(f, xa, xt);
-      const look = nameLook(nm, ed, hand, confirmed, differs);
-      named = { artist: xa, title: xt, edited: hand, ...differs,
-                name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: look.check,
-                tagged: f.unprobed ? null : isTagged(f, xa, xt, "", handFields(ed)) };
-      if (f.unprobed) for (const k of ["file_artist", "file_title", "differs"]) delete named[k];
+      const { artist, title, edited, name_conf, name_why, name_ok, check_name, file_artist, file_title, no_name, tagged, tag_plan } = looseRow(f, dev);
+      named = { artist, title, edited, name_conf, name_why, name_ok, check_name, tagged,
+                ...(file_artist !== undefined ? { file_artist, file_title } : {}),
+                ...(no_name ? { no_name } : {}), ...(tag_plan ? { tag_plan } : {}) };
     }
     return { n: i + 1, name: f.name, last_undo: lastUndo(["f:" + f.name, ...used.map((u) => "t:" + u.row.id), ...(rejectedBy.get(f.name) || []).map((tid) => "t:" + tid)]), disp: collDisplay(f.path), base: f.base, path: f.path, root: rootOf(f.path)?.id || null,
              art: first?.art || null, pic: !!f.pic,
@@ -4025,15 +4084,16 @@ export async function collectionView(): Promise<any> {
  *  (tagPlan), the file's current artist / title, and whether it counts as tagged. `all`:
  *  tagged files too (a view built with plans), except one with no name at all: nothing to
  *  write, and nothing to keep. */
-interface TagTodo { key: string; edit: string; plan: TagPlan; file_artist: string; file_title: string; tagged: boolean; hand: [boolean, boolean]; }
-function tagTodo(view: any, all = false): TagTodo[] {
+interface TagTodo { key: string; edit: string; plan: TagPlan; file_artist: string; file_title: string; tagged: boolean; hand: [boolean, boolean]; genre: string; }
+/** `loose`: the files in no playlist too (never with `all`); no genre is written into those. */
+function tagTodo(view: any, all = false, loose = false): TagTodo[] {
   const out: TagTodo[] = [];
-  const add = (key: string, edit: string, r: any) => out.push({ key, edit, plan: r.tag_plan, tagged: r.tagged === true,
+  const add = (key: string, edit: string, r: any, genre: string) => out.push({ key, edit, plan: r.tag_plan, tagged: r.tagged === true,
     file_artist: r.file_artist ?? r.tag_plan.artist, file_title: r.file_title ?? r.tag_plan.title,
-    hand: handFields(STATE.edits[edit]) });
+    hand: handFields(STATE.edits[edit]), genre });
   const want = (r: any) => r.tag_plan && (all ? !!(r.tag_plan.artist || r.tag_plan.title) : r.tagged === false);
-  for (const r of view.tracks || []) if (r.file && want(r)) add(r.file, String(r.id), r);
-  for (const e of view.extras || []) if (want(e)) add(e.name, "x:" + e.path, e);
+  for (const r of view.tracks || []) if (r.file && want(r)) add(r.file, String(r.id), r, view.genre || "Trance");
+  if (loose && !all) for (const r of view.loose || []) if (want(r)) add(r.file, "x:" + r.path, r, "");
   return out;
 }
 
@@ -4085,9 +4145,10 @@ const fileStamp = (p: string, cached = false) => {
  *  (so the file keeps them and only gets what it lacks); with neither it is left alone and
  *  listed in `kept`. `replace` / `keep_file` cover only the previewed replaces (`seen`:
  *  the preview's sigs), so one that turned up meanwhile is never written over unasked. A
- *  name the user chose is written without asking. `preview` writes nothing: {writes,
+ *  name the user chose is written without asking. `loose`: the files in no playlist are
+ *  written too; `only` may name one of them. `preview` writes nothing: {writes,
  *  replaces} for the page to ask with. */
-export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string } = {}): Promise<any> {
+export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean } = {}): Promise<any> {
   if (!opts.all || opts.preview) return tagRun(opts);
   try {
     const view = await tagRun(opts);
@@ -4101,15 +4162,15 @@ export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_
  *  There a field the file already says stays as it is in each of its tags, a tagged file
  *  the rewrite would lose something in is left (`left`), and so is one that changed on disk
  *  since its plan was made (`changed`: the run takes minutes; another app may rename meanwhile). */
-async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string }): Promise<any> {
+async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean }): Promise<any> {
   const lib = requireLib(), all = !!opts.all, vo = { plans: all };
   let left: string[] = [], cloud = 0;
   const list = async () => {
     const view = await buildView(undefined, vo);
-    let todo = tagTodo(view, all);
+    let todo = tagTodo(view, all, !!opts.loose || !!opts.only);
     if (opts.only) todo = todo.filter((x) => x.key === opts.only);   // one file, from its row
     // a file only in the cloud is left until it is on this computer (writing it would download it)
-    const remote = new Set((view.tracks || []).filter((r: any) => r.cloud_only).map((r: any) => r.file));
+    const remote = new Set([...(view.tracks || []), ...(view.loose || [])].filter((r: any) => r.cloud_only).map((r: any) => r.file));
     cloud = todo.filter((x) => remote.has(x.key)).length;
     todo = todo.filter((x) => !remote.has(x.key));
     if (all) {
@@ -4139,7 +4200,6 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     saveState();
     ({ view, todo, stamps } = await list());
   }
-  const genre = view.genre || "Trance";
   const undoRefs: HistRef[] = [];
   let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], kept: string[] = [], changed: string[] = [];
@@ -4155,7 +4215,7 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
     if (asked(x) && !(opts.replace && shown(x))) kept.push(x.key);
     else if (all && fileStamp(p) !== stamps.get(x.key)) changed.push(x.key);
     else try {
-      await writeTags(p, x.plan.artist, x.plan.title, genre, same);
+      await writeTags(p, x.plan.artist, x.plan.title, x.genre, same);
       undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, { type: "original", file: x.key, stamp: fileStamp(p) }));
       done++;
     } catch (e: any) {
@@ -5380,7 +5440,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   if (u.type === "snap") putSnap(u.snap);
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file));
-  else if (u.type === "rename") renameOne(String(u.to), String(u.from));
+  else if (u.type === "rename") { renameOne(String(u.to), String(u.from)); if (u.pin) dropKeptName(String(u.from), u.pin); }
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
@@ -5517,7 +5577,8 @@ function cleanPart(s: string): string {
 }
 const STEM_MAX = 150;
 /** the new name of a row's file under a pattern, or why there is none */
-function renameTo(pattern: string, r: any, from: string): { to: string } | { why: "no_title" | "no_key" } {
+function renameTo(pattern: string, r: any, from: string): { to: string } | { why: "no_artist" | "no_title" | "no_key" } {
+  if (r.no_name) return { why: "no_artist" };
   const parts = RENAME_PATTERNS[pattern];
   const v = { artist: cleanPart(r.artist), title: cleanPart(r.title), key: cleanPart(r.key || "") };
   if (!v.title) return { why: "no_title" };
@@ -5526,7 +5587,7 @@ function renameTo(pattern: string, r: any, from: string): { to: string } | { why
   if (stem.length > STEM_MAX) stem = stem.slice(0, STEM_MAX).trim();
   return { to: path.join(path.dirname(from), stem + path.extname(from)) };
 }
-/** What Rename files would do for the active playlist's files (`only`: these keys): each file
+/** What Rename files would do for these rows (`only`: these keys): each file
  *  whose name differs from the pattern, with a conflict when another file has the name already
  *  or two files would get the same one (a change of letter case alone is fine). */
 function renamePlanOf(rows: any[], pattern: string, only?: Set<string>, disk = true) {
@@ -5547,33 +5608,53 @@ function renamePlanOf(rows: any[], pattern: string, only?: Set<string>, disk = t
     else if (disk && low !== nfc(from).toLowerCase() && fs.existsSync(n.to)) conflict = "exists";
     taken.set(low, from);
     items.push({ id: r.id, key: r.file, from, to: n.to, from_name: path.basename(from), to_name: path.basename(n.to),
-                 artist: r.artist, title: r.title, ...(conflict ? { conflict } : {}) });
+                 artist: r.artist, title: r.title, ...(r.id === null ? { loose: true } : {}), ...(conflict ? { conflict } : {}) });
   }
   return { items, skipped };
 }
-/** how many of the playlist's files Rename files would rename (the Prepare card) */
-export const renameCount = (rows: any[]) => renamePlanOf(rows, renamePattern(), undefined, false).items.length;
+/** A file in no playlist reads its names from its file name: when the new name reads otherwise (the
+ *  pattern Title - Artist), the names it had are kept as an edit. Answers what Undo needs to take
+ *  that edit back, else null. */
+function keepLooseName(f: LocalFile, to: string, artist: string, title: string): { artist: string; title: string; was: AppState["edits"][string] | null } | null {
+  const key = "x:" + to, ed = STATE.edits[key];
+  const now = shownName(extraName({ ...f, name: to, path: to, base: path.basename(to) }), ed);
+  if (now.artist === artist && now.title === title) return null;
+  const was = ed ? { ...ed } : null;
+  STATE.edits[key] = { artist, title };
+  return { artist, title, was };
+}
+/** Undo of a rename that kept the names (keepLooseName): the edit as it was, unless changed since */
+function dropKeptName(p: string, pin: { artist: string; title: string; was: AppState["edits"][string] | null }): void {
+  const key = "x:" + p;
+  if (!sameValue(STATE.edits[key], { artist: pin.artist, title: pin.title })) return;
+  if (pin.was) STATE.edits[key] = pin.was; else delete STATE.edits[key];
+}
 
-/** POST /api/rename { pattern, keys?, preview? }: the plan, or the renames done. The pattern is
- *  remembered for the next time. */
+/** POST /api/rename { pattern, keys?, loose?, preview? }: the plan, or the renames done, for the
+ *  playlist's files, and the files in no playlist with `loose` or when `keys` names the files. The
+ *  pattern is remembered for the next time. */
 export async function renameFiles(data: any): Promise<any> {
   const pattern = renamePattern(data.pattern);
   const only = Array.isArray(data.keys) && data.keys.length ? new Set<string>(data.keys.map(String)) : undefined;
   const view = await buildView();
-  const plan = renamePlanOf(view.tracks || [], pattern, only);
+  const plan = renamePlanOf([...(view.tracks || []), ...(data.loose || only ? view.loose || [] : [])], pattern, only);
   const rb_on = !!RB_RENAME_ON?.();
   if (data.preview) return { pattern, patterns: Object.keys(RENAME_PATTERNS), ...plan, rb_on };
   const s = STATE.settings || (STATE.settings = {});
   if (pattern === "at") delete (s as any).rename_pattern; else (s as any).rename_pattern = pattern;
   let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], undo: HistRef[] = [];
+  const files = new Map((await scanCollection()).map((f) => [f.name, f]));
   const lease = await fileLease(plan.items.filter((it) => !it.conflict).map((it) => it.from), "rename");
   try { for (const it of plan.items) {
     if (it.conflict) continue;
     if ((stopped = leaseLost(lease))) break;
     try {
       renameOne(it.from, it.to);
-      undo.push(logAction("f:" + it.to, "rename", { from: it.from_name, to: it.to_name }, { type: "rename", from: it.from, to: it.to, stamp: fileStamp(it.to) }));
+      const f = it.loose ? files.get(it.key) : undefined;
+      const pin = f ? keepLooseName(f, it.to, it.artist, it.title) : null;
+      undo.push(logAction("f:" + it.to, "rename", { from: it.from_name, to: it.to_name },
+        { type: "rename", from: it.from, to: it.to, stamp: fileStamp(it.to), ...(pin ? { pin } : {}) }));
       done++;
     } catch (e: any) { errors.push(`${it.from_name}: ${e.message}`); error_items.push(errItem(it.from_name, e)); }
   } } finally { lease.release(); }
@@ -6962,10 +7043,12 @@ export async function setEdit(data: any): Promise<any> {
   const lib = requireLib();
   const key = data.file ? "x:" + libPath(lib, String(data.file)) : String(data.id);
   const a = (data.artist || "").trim(), ti = (data.title || "").trim();
+  // a file's row is one of the files in no playlist, which only the view without an argument has
+  const rowOf = (v: any) => data.file ? (v.loose || []).find((x: any) => x.name === String(data.file)) : (v.tracks || []).find((x: any) => String(x.id) === key);
   if (!data.confirm && (a || ti)) {
     // the name on screen saved as it is: nothing changes, and no hand edit that only repeats it
-    const v = await buildView(lib);
-    const r = data.file ? (v.extras || []).find((x: any) => x.name === String(data.file)) : (v.tracks || []).find((x: any) => String(x.id) === key);
+    const v = await buildView();
+    const r = rowOf(v);
     if (r && (r.artist || "") === a && (r.title || "") === ti) return { ...v, unchanged: true };
   }
   const ref = logSnap(data.file ? "f:" + String(data.file) : "t:" + key,
@@ -6973,12 +7056,12 @@ export async function setEdit(data: any): Promise<any> {
   if (data.confirm) {
     // confirms the name DJ HQ reads now, not the posted one; a hand edit stays as it is
     const tracks = lib.playlist ? lib.playlist.tracks : [];
-    const n = data.file ? extraName({ base: path.basename(key.slice(2)) } as LocalFile)
+    const f = data.file ? (await scanCollection()).find((x) => x.name === String(data.file)) : undefined;
+    const n = data.file ? extraName(f || ({ base: path.basename(key.slice(2)) } as LocalFile))
       : tracks.some((t) => String(t.id) === key) ? libraryNames(tracks).get(Number(key)) : undefined;
     if (n && !handEdit(STATE.edits[key])) {
       // the different name the file has right now was on screen: kept over it, it stops asking
-      const v = await buildView(lib);
-      const r = data.file ? (v.extras || []).find((x: any) => x.name === String(data.file)) : (v.tracks || []).find((x: any) => String(x.id) === key);
+      const r = rowOf(await buildView());
       STATE.edits[key] = { artist: "", title: "", ok: nameSig(n.artist, n.title),
                            ...(r?.file_artist !== undefined ? { file: nameSig(r.file_artist, r.file_title) } : {}) };
     }
