@@ -313,6 +313,13 @@ function dropKnown(): void {
   try { rbSettings().pending = pendingList().filter((p) => rowPath(db, p) === null); }
   finally { try { db.close(); } catch { /* ignore */ } }
 }
+/** New tracks stay out from now on: none waits any more, nor a rename of one that rekordbox has under
+ *  none of its names. What it may know stays in the queue. */
+function dropNew(): void {
+  const out = new Set(pendingList());
+  rbSettings().pending = [];
+  rbSettings().renames = renameList().filter((x) => !out.has(x.to) || [x.from, ...(x.via || [])].some((p) => rowState(p) !== "none"));
+}
 /** a file a write needs is not there: dropped from the queue, or kept while its folder is away too */
 const missing = (out: { skipped: string[]; away: string[] }, p: string) =>
   (fs.existsSync(path.dirname(p)) ? out.skipped : out.away).push(p);
@@ -437,12 +444,17 @@ export function refreshRows(paths: string[]): RefreshResult {
   return out;
 }
 
+/** new tracks stay out of rekordbox ("Don't add them"), and the file at `p` is one: rekordbox readably
+ *  has no row for it, and nothing that waits ends there. Nothing needs to wait for such a file. */
+const leftOut = (p: string): boolean => rbSettings().analysis === "skip" && rowState(p) === "none"
+  && !pendingList().includes(p) && !changedList().includes(p) && !renameList().some((x) => x.to === p);
+
 /** A file DJ HQ just moved into the collection (`from`: where in the downloads folder it was, which
  *  rekordbox may know it by): queued, and written out as soon as rekordbox is closed (right away
  *  when it already is). Never throws into the move. */
 export function queueAdd(p: string, from?: string): void {
   if (!isOn()) return;
-  if (from) queueRename(from, p);
+  if (from && !leftOut(from)) queueRename(from, p);
   if (rbSettings().analysis === "skip") return;   // new tracks stay out of rekordbox
   const pending = pendingList();
   if (!pending.includes(p)) pending.push(p);
@@ -517,23 +529,29 @@ export function queueChanged(p: string, was?: string): void {
   scheduleSweep();
 }
 /** A move into the collection was undone: `at` is not to be added, and what waited for it ends at
- *  `to` (back in the downloads folder), or goes (null: the file came out of a zip). */
-export function queueBack(at: string, to: string | null): void {
+ *  `to` (back in the downloads folder), or goes (null: the file came out of a zip).
+ *  `restored`: the file the move had replaced is at `at` again, and this is where the move took the
+ *  undone file from. Then rekordbox's row for `at` is the restored file's and stays there, and so do
+ *  the waiting renames that were for that file. */
+export function queueBack(at: string, to: string | null, restored: string | null = null): void {
   if (!isOn()) return;
   const pending = pendingList(), changed = changedList(), list = renameList();
   const added = pending.indexOf(at);
   if (added >= 0) pending.splice(added, 1);
   const c = changed.indexOf(at);
   if (c >= 0) changed.splice(c, 1);
-  const waiting = list.filter((x) => x.to === at);
+  const unknown = leftOut(at);
+  const waiting = list.filter((x) => x.to === at && (restored === null || x.from === restored || !!x.via?.includes(restored)));
   for (const x of waiting) {
+    if (restored !== null) x.taken = true;   // a row at `at` is not this file's
     if (to !== null && x.from !== to) { moveOn(x, to); continue; }
     list.splice(list.indexOf(x), 1);
     if (to === null) continue;
     // a row it got in the collection meanwhile goes back with it; else its row in the downloads stays
     if (!x.taken && knows(at)) list.push(rename(at, to)); else backAt(to);
   }
-  if (!waiting.length && to !== null && (added < 0 || knows(at))) list.push(rename(at, to));
+  if (restored !== null) backAt(at);
+  else if (!waiting.length && to !== null && !unknown && (added < 0 || knows(at))) list.push(rename(at, to));
   saveQueue();
   scheduleSweep();
 }
@@ -614,12 +632,14 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     const rr: RenameResult = renames.length ? renamePaths(renames) : { renamed: [], skipped: [], away: [], errors: [] };
     const notRenamed = new Set([...rr.errors.map((e) => e.path), ...rr.away]);
     rbSettings().renames = renames.filter((x) => notRenamed.has(x.to));
+    // a renamed row may be a converted file's: it waits for its new type and size, also when the rest fails
+    rbSettings().changed = [...new Set([...changedList(), ...rr.renamed])];
     const r: AddResult = adds.length ? addPaths(adds) : { added: [], skipped: [], errors: [] };
     const done = new Set([...r.added, ...r.skipped]);
     rbSettings().pending = pendingList().filter((p) => !done.has(p));
     dropKnown();   // also when the new tracks wait for the user's choice
-    // then the rows whose file is another one now (a renamed row may be a converted file)
-    const fresh = [...new Set([...changedList(), ...rr.renamed])];
+    // then the rows whose file is another one now
+    const fresh = [...changedList()];
     const rf: RefreshResult = fresh.length ? refreshRows(fresh) : { refreshed: [], skipped: [], away: [], errors: [] };
     rbSettings().changed = [...rf.errors.map((e) => e.path), ...rf.away];
     delete rbSettings().held;
@@ -712,17 +732,29 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   if (!FILE_TYPE[path.extname(p).toLowerCase()]) throw core.appError("rb_add_format", "rekordbox can't take {name}: it doesn't play this format", { name: path.basename(p) });
   await assertClosed("close rekordbox first, then try again");
   if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+  const failed = (error: string) => core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error });
   // rekordbox may have it under an earlier path that waits to be updated: that row comes, not a second one
   const waits = renameList().filter((x) => x.to === p);
-  if (waits.length) renamePaths(waits);
-  const r = addPaths([p]);
-  afterWrite();
-  if (r.errors.length) throw core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error: r.errors[0].error });
+  const changed = changedList(), had = changed.includes(p);
+  let r: AddResult;
+  try {
+    const rr = waits.length ? renamePaths(waits) : null;
+    if (rr?.errors.length) throw failed(rr.errors[0].error);
+    // a row that came along may be a converted file's: until it says what the file is now, that waits
+    if (rr?.renamed.length && !had) changed.push(p);
+    r = addPaths([p]);
+    if (r.errors.length) throw failed(r.errors[0].error);
+    let fresh = false;
+    try { fresh = !refreshRows([p]).errors.length; } catch { /* the next write tries again */ }
+    const c = changed.indexOf(p);
+    if (fresh && c >= 0) changed.splice(c, 1);
+    else if (!fresh && c < 0) changed.push(p);
+  } finally { afterWrite(); }
   // the file has its row now: what waited to give it one is done, and later changes start from here
   const pending = pendingList(), i = pending.indexOf(p);
   if (i >= 0) pending.splice(i, 1);
   rbSettings().renames = renameList().filter((x) => x.to !== p);
-  if (i >= 0 || waits.length) saveQueue();
+  if (i >= 0 || waits.length || changed.includes(p) !== had) saveQueue();
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
@@ -760,7 +792,8 @@ export async function op(data: any): Promise<any> {
   if (what === "analysis") {
     if (!["ask", "add", "skip"].includes(data.value)) throw core.appError("bad_request", "analysis must be ask, add or skip");
     if (data.value === "ask") delete rbSettings().analysis; else rbSettings().analysis = data.value;
-    core.saveState();
+    if (data.value === "skip") dropNew();
+    saveQueue();
     if (data.value === "add") scheduleSweep();
     return status();
   }
@@ -795,7 +828,7 @@ export function init(): void {
   core.setRbHook((p, from) => queueAdd(p, from));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   core.setRbChangeHook((p, was) => queueChanged(p, was));
-  core.setRbBackHook((at, to) => queueBack(at, to));
+  core.setRbBackHook((at, to, restored) => queueBack(at, to, restored));
   core.setRbView(viewState);
   if (isOn() && queued()) scheduleSweep();
   syncSchedule();

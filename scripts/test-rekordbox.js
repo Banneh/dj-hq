@@ -687,6 +687,42 @@ rbTest("a download converted on its way in never takes the row of an earlier fil
   }
 });
 
+rbTest("undoing a move that replaced a file leaves rekordbox's row with the file that is back", async () => {
+  for (const written of [true, false]) {
+    const w = await rbWorld("rb-replaced-" + written);
+    core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+    const a = w.file("m.aif"), orig = tone(a, ["-c:a", "pcm_s16be"]);
+    w.pin(1, a);
+    masterDb([a]);
+    flac(path.join(w.inbox, "m.flac"), 330);
+    const one = await core.inboxMoveOne({ file: "m.flac", id: 1 });
+    assert.strictEqual(one.path, a);
+    if (written) await write();
+    else withDb((db) => db.prepare("UPDATE djmdContent SET FileSize = 1").run());   // the row takes the restored file's size too
+    const v = await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+    assert.deepStrictEqual(v.undo_report.errors, []);
+    same(a, orig);
+    if (written) assert.deepStrictEqual(queue(), EMPTY);
+    await write();
+    assert.deepStrictEqual([rows().length, shows(1000).slice(0, 4), queue()], [1, fileShows(a, 12).slice(0, 4), EMPTY], "written: " + written);
+  }
+
+  // rekordbox has the replaced file under a name it had before, and that rename still waits
+  const w = await rbWorld("rb-replaced-renamed");
+  core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+  const a = w.file("old.aif"), named = w.file("U - T1.aif");
+  tone(a, ["-c:a", "pcm_s16be"]);
+  w.pin(1, a);
+  masterDb([a]);
+  await core.renameFiles({});
+  flac(path.join(w.inbox, "U - T1.flac"), 330);
+  const one = await core.inboxMoveOne({ file: "U - T1.flac", id: 1 });
+  assert.strictEqual(one.path, named);
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  await write();
+  assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[named], EMPTY]);
+});
+
 rbTest("an in-place conversion undone while it waits leaves nothing to save", async () => {
   const w = await rbWorld("rb-inplace-undo");
   const a = w.file("a.wav"), c = w.file("c.wav");
@@ -833,6 +869,59 @@ rbTest("new tracks go in by themselves only once the user chose to add them", as
   assert.deepStrictEqual([s.analysis, s.waiting, rows().length], ["ask", 0, 2]);
   await assert.rejects(rb.op({ op: "analysis", value: "maybe" }), code("bad_request"));
   opened();
+});
+
+rbTest("with Don't add them, moving in a file rekordbox doesn't know leaves nothing to save", async () => {
+  const w = await rbWorld("rb-skip");
+  const put = (name, freq) => { const p = path.join(w.inbox, name); tone(p, undefined, freq); return p; };
+  const known = put("k.wav", 330), chained = put("c.wav", 550), before = w.file("before.wav");
+  masterDb([known, before]);
+  await rb.op({ op: "analysis", value: "skip" });
+  put("u.wav", 440);
+  const one = await core.inboxMoveOne({ file: "u.wav", id: 1 });
+  await rb.sweep();   // rekordbox is open
+  assert.deepStrictEqual([queue(), await view()], [EMPTY, { on: true, waiting: 0, held: false, ask: false, error: null }]);
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  assert.deepStrictEqual(queue(), EMPTY, "nor does its Undo");
+
+  // what rekordbox may know still follows: a row of its own, one a waiting rename brings, one that can't be told
+  const two = await core.inboxMoveOne({ file: "k.wav", id: 2 });
+  assert.deepStrictEqual(queue().renames, [{ from: known, to: two.path }]);
+  rb.queueRename(before, chained);
+  const three = await core.inboxMoveOne({ file: "c.wav", id: 3 });
+  assert.deepStrictEqual(queue().renames.map((x) => [x.from, x.to]), [[known, two.path], [before, three.path]]);
+  await write();
+  assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[two.path, three.path], EMPTY]);
+  fs.writeFileSync(dbFile, "not a database");
+  const src = put("n.wav", 660), four = await core.inboxMoveOne({ file: "n.wav", id: 4 });
+  assert.deepStrictEqual(queue().renames, [{ from: src, to: four.path }]);
+});
+
+rbTest("choosing Don't add them takes the waiting new tracks out of the queue, and only them", async () => {
+  const w = await rbWorld("rb-skip-waiting");
+  const put = (name, freq) => { const p = path.join(w.inbox, name); tone(p, undefined, freq); return p; };
+  const known = put("k.wav", 330), a = w.file("a.wav");
+  wav24(a);
+  masterDb([known, a]);
+  put("u.wav", 440);
+  await core.inboxMoveOne({ file: "u.wav", id: 1 });
+  await rb.sweep();   // held
+  assert.deepStrictEqual([(await view()).waiting, (await view()).held], [1, true]);
+  let s = await rb.op({ op: "analysis", value: "skip" });
+  await rb.sweep();
+  assert.deepStrictEqual([s.waiting, s.held, queue()], [0, false, EMPTY]);
+  assert.deepStrictEqual(await view(), { on: true, waiting: 0, held: false, ask: false, error: null });
+
+  await rb.op({ op: "analysis", value: "ask" });
+  put("v.wav", 550);
+  await core.inboxMoveOne({ file: "v.wav", id: 2 });
+  const two = await core.inboxMoveOne({ file: "k.wav", id: 3 });
+  rb.queueChanged(a);
+  tone(a);
+  rb.queueChanged(a);
+  await rb.sweep();
+  s = await rb.op({ op: "analysis", value: "skip" });
+  assert.deepStrictEqual([s.waiting, s.held, queue()], [2, true, { pending: [], renames: [{ from: known, to: two.path }], changed: [a] }]);
 });
 
 rbTest("with only new tracks waiting for a choice nothing is written, not even a backup", async () => {
@@ -1002,6 +1091,57 @@ rbTest("a moved track the user adds or imports before a save keeps that row thro
   closed();
   assert.deepStrictEqual(await rb.op({ op: "add", path: one.path }), { added: false, skipped: "already" });
   assert.deepStrictEqual([rows().length, row(1000).FolderPath, queue()], [1, one.path, EMPTY]);
+  opened();
+});
+
+rbTest("Add in Track analysis gives a converted file's row what the file is now, and what fails waits", async () => {
+  const trigger = (column) => withDb((db) => db.exec(`CREATE TRIGGER no BEFORE UPDATE OF ${column} ON djmdContent BEGIN SELECT RAISE(FAIL, 'not now'); END`));
+  const released = () => withDb((db) => db.exec("DROP TRIGGER no"));
+  const converted = async (name) => {
+    const w = await rbWorld(name);
+    flac(w.file("b.flac"));
+    w.pin(2, w.file("b.flac"));
+    masterDb([w.file("b.flac")]);
+    await w.convert();
+    closed();
+    return w.file("b.aif");
+  };
+  let aif = await converted("rb-add-converted");
+  assert.deepStrictEqual(await rb.op({ op: "add", path: aif }), { added: false, skipped: "already" });
+  assert.deepStrictEqual([rows().length, shows(1000), queue()], [1, fileShows(aif, 12, 16), EMPTY]);
+  // nothing waits, and the row is behind the file
+  withDb((db) => db.prepare("UPDATE djmdContent SET FileSize = 1, FileType = 5").run());
+  await rb.op({ op: "add", path: aif });
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(aif, 12, 16), EMPTY]);
+
+  // the path can't be written: no second row, and it waits on
+  aif = await converted("rb-add-norename");
+  const waits = queue();
+  trigger("FolderPath");
+  await assert.rejects(rb.op({ op: "add", path: aif }), code("rb_add_failed"));
+  assert.deepStrictEqual([rows().length, queue()], [1, waits]);
+  released();
+  await rb.op({ op: "flush" });
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(aif, 12, 16), EMPTY]);
+
+  // the path is written, its type and size are not
+  aif = await converted("rb-add-norefresh");
+  trigger("FileSize");
+  await rb.op({ op: "add", path: aif });
+  assert.deepStrictEqual([row(1000).FolderPath, queue()], [aif, { pending: [], renames: [], changed: [aif] }]);
+  released();
+  await rb.op({ op: "flush" });
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(aif, 12, 16), EMPTY]);
+
+  // the same when a save stops half way
+  aif = await converted("rb-add-halfway");
+  rb.queueAdd(aif);
+  withDb((db) => db.prepare("DELETE FROM djmdDevice").run());
+  await assert.rejects(rb.op({ op: "flush" }), code("rb_db_unreadable"));
+  assert.deepStrictEqual([row(1000).FolderPath, queue().changed], [aif, [aif]]);
+  withDb((db) => db.exec("INSERT INTO djmdDevice VALUES ('1', '2')"));
+  await rb.op({ op: "flush" });
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(aif, 12, 16), EMPTY]);
   opened();
 });
 

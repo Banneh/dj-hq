@@ -5709,10 +5709,11 @@ function undoMove(u: any): void {
     if (u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[String(u.src)]; o[back] = u.origin; }
   }
   delete STATE.dur_cache[at];
-  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) moveFile(u.kept[1], u.kept[0]);
+  let restored = false;   // the file this move had replaced is at `at` again
+  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) { moveFile(u.kept[1], u.kept[0]); restored = u.kept[0] === at; }
   putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === String(u.src))));
   COLL_DIRTY = true;
-  if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to); } catch { /* never the undo's problem */ }
+  if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? String(u.src) : null); } catch { /* never the undo's problem */ }
 }
 
 /** Put back the original a file's backup holds (a file's history). A conversion's line names its own
@@ -7100,9 +7101,10 @@ export function moveDest(lib: Library | null): string | null {
  *  rekordbox collection. Never throws into the move. */
 let RB_HOOK: ((p: string, from?: string) => void) | null = null;
 export function setRbHook(fn: ((p: string, from?: string) => void) | null): void { RB_HOOK = fn; }
-/** Undo of such a move: the collection path, and where the file went back to (null: out of a zip) */
-let RB_BACK_HOOK: ((at: string, to: string | null) => void) | null = null;
-export function setRbBackHook(fn: ((at: string, to: string | null) => void) | null): void { RB_BACK_HOOK = fn; }
+/** Undo of such a move: the collection path, where the file went back to (null: out of a zip), and
+ *  (null: not so) when the file it had replaced is at that path again, where the move took it from */
+let RB_BACK_HOOK: ((at: string, to: string | null, restored: string | null) => void) | null = null;
+export function setRbBackHook(fn: ((at: string, to: string | null, restored: string | null) => void) | null): void { RB_BACK_HOOK = fn; }
 
 type MoveResult = { key: string; path: string; track_id: number | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } };
 /** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves) */

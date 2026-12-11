@@ -19,7 +19,8 @@ dropped, or kept in the queue (`away`) while its folder is missing too. `applyKe
 Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
-(`setRbBackHook`: a move undone). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
+(`setRbBackHook`: a move undone; when the file it had replaced is back at the path, the row there is that
+file's and stays). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
 `scheduleSweep` → `sweep(manual, confirm)` (renames, adds, `dropKnown`: a path rekordbox has leaves
 `pending`, then `refreshRows` of changed and renamed paths;
 what failed stays queued; errors `rb_off`, `rb_running`, `rb_check_failed`, `rb_plan_changed`; one at a
@@ -29,7 +30,8 @@ has that path (`knows`).
 A waiting rename is `Rename {from, to, via?, taken?}`: `via` = names the file had on the way, where the row
 may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = rekordbox listed another file
 at `to` when this one came, so that name never joins `via`. `addOne` first moves a row that waits to come to
-the path, then drops what waited for it. `queueChanged` queues nothing when the row already says what the file
+the path, then drops what waited for it and refreshes the row (a failed rename adds no second row and stays
+queued, a failed refresh leaves the path in `changed`). `queueChanged` queues nothing when the row already says what the file
 is (`rowState`), and a file back under its old name stays in `changed` when the row says something else
 (`backAt`). Both read the rows once per database state (`rowsNow`). `settings.rekordbox.before` keeps a changed
 file's stamp from before: back at it (an Undo), the file leaves `changed`.
@@ -38,7 +40,9 @@ file's stamp from before: back at it (an Undo), the file leaves `changed`.
 set only a manual flush writes (also after a restart). It goes after a sweep that didn't throw, or when the
 queue is empty. `settings.rekordbox.analysis` ("add" | "skip" | absent = ask, because rekordbox's auto
 analysis may change a new track's key, grid and cues): an automatic sweep adds tracks only with "add" and
-writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add.
+writes nothing, not even a backup, when nothing else waits; with "skip" `queueAdd` queues no add, nor
+the rename of a download rekordbox readably doesn't know (`leftOut`), and choosing it drops the new tracks
+that wait (`dropNew`).
 `core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
 /api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds
 `{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
