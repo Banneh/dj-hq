@@ -38,8 +38,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo
   posts `proposal_was` back.
 - A change of one track's links or suggestions while a search runs (`/api/proposals`,
-  `/api/bandcamp/reject`, `/api/dl-dead`, `/api/bandcamp/find`) also updates the run's copy
+  `/api/bandcamp/reject`, `/api/dl-dead`, `/api/bandcamp/find`, a Beatport page found or rejected) also updates the run's copy
   (`linksearch.refresh`), so progress does not put the old one back into the row.
+- **`/api/beatport/start`** (`direct`, answers `beatport.RUN` at once), `GET /api/beatport/progress`,
+  `/api/beatport/reject` (`route`, answers the view). The server asks MusicBrainz only.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.

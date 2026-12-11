@@ -29,6 +29,7 @@ const TABLE = {
   "GET /addons/<p1>/ui.js|ui.css": P("the host API's page side, from memory (none unless a boot fakes /api/app)"),
   "GET /api/app": P("what the app can do here (no updater, no view, no access key in a capture)"),
   "GET /api/bandcamp/progress": P("the state of a look-up run, in memory"),
+  "GET /api/beatport/progress": P("the state of a look-up run, in memory"),
   "GET /api/collection/availability": P(SANDBOX),
   "GET /api/config/export": F("a download of the configuration (the save form)"),
   "GET /api/config/export?…": F("a download of the configuration (the save form)"),
@@ -56,6 +57,8 @@ const TABLE = {
   "POST /api/bandcamp/find": F(NET),
   "POST /api/bandcamp/reject": P(SANDBOX),
   "POST /api/bandcamp/start": F(NET),
+  "POST /api/beatport/reject": P(SANDBOX),
+  "POST /api/beatport/start": F(NET),
   "POST /api/buy-lookup": F(NET),
   "POST /api/clean-backups": P(SANDBOX),
   "POST /api/collection": P(SANDBOX),
@@ -138,7 +141,7 @@ for (const a of ["add", "bounds", "hide", "keys", "like", "likes", "nav", "playe
 
 /** the routes the runbook says are fake at the least */
 const MUST_FAKE = ["POST /api/refresh", "POST /api/find", "POST /api/find-all", "POST /api/inbox-find", "POST /api/buy-lookup", "POST /api/bandcamp/start",
-  "POST /api/bandcamp/find", "POST /api/fetch-link", "POST /api/update/check", "POST /api/update/install", "POST /api/sc/<action>",
+  "POST /api/bandcamp/find", "POST /api/beatport/start", "POST /api/fetch-link", "POST /api/update/check", "POST /api/update/install", "POST /api/sc/<action>",
   "POST /api/pick-folder", "POST /api/reveal", "POST /api/config/export", "GET /api/state/raw", "POST /api/rekordbox", "POST /api/track/rb-write",
   "POST /api/track/phrases", "POST /api/access/check"];
 
@@ -162,6 +165,7 @@ const ROUTINE = [
   { key: "POST /api/refresh", why: "refreshPlaylist at start, on its timer and when the window shows again; answered as /api/rescan (folders read, nothing fetched)",
     handler: { forward: { method: "POST", path: "/api/rescan", body: "{}" } } },
   { key: "POST /api/bandcamp/start", why: "bandcampRun after a refresh, when the playlist has that look-up on", handler: () => ({ json: { running: false } }) },
+  { key: "POST /api/beatport/start", why: "beatportRun after a refresh, when the Bandcamp search is on", handler: () => ({ json: { running: false } }) },
   { key: "POST /api/buy-lookup", why: "buyLookupRun after every refresh: nothing found, nothing changed", handler: () => ({ json: { changed: false } }) },
   { key: "POST /api/rekordbox", why: "the Settings card and Track analysis ask for rekordbox's status on showing: a computer without rekordbox (other operations are a state's to answer)",
     handler: (req) => {

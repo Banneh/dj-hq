@@ -99,7 +99,10 @@ function keepBc(w: Wanted, h: bandcamp.Hit | null, maybe: lookups.Proposal[]): v
   const rec = lookups.looked(w.id) || { at: 0, sig: "" };
   if (!rec.bc) lookups.setLooked(w.id, { ...rec, bc: true });
 }
-const proposalsOf = (w: Wanted) => core.rowProposals(w.id, w.prio === 2, !!core.STATE.na[String(w.id)], core.linksOf(w.id));
+const proposalsOf = (w: Wanted) => core.rowProposals(w.id, w.prio === 2, !!core.STATE.na[String(w.id)], core.rowLinks(w.id));
+/** the tracks of RUN.links that you have (as a lossy file): their rows show no Beatport page */
+const had = new Set<number>();
+const shown = (id: number) => had.has(id) ? core.linksOf(id) : core.rowLinks(id);
 
 /** Bandcamp's lookup, sitting out the pauses it asks for (twice at most) */
 async function onBandcamp(w: Wanted): Promise<{ hit: bandcamp.Hit | null; maybe: lookups.Proposal[] }> {
@@ -114,11 +117,11 @@ async function onBandcamp(w: Wanted): Promise<{ hit: bandcamp.Hit | null; maybe:
 }
 
 /** What a track has changed outside the run (a suggestion answered, a found link refused or marked
- *  dead, a lookup from the menu): the run's own copy follows, or the page would put the old one back */
+ *  dead, a lookup from the menu, a Beatport page: beatport.ts): the run's own copy follows, or the page would put the old one back */
 export function refresh(id: unknown): void {
   const n = Number(id), k = String(n);
-  if (RUN.links[k]) RUN.links[k] = core.linksOf(n);
-  if (RUN.proposals[k]) RUN.proposals[k] = core.rowProposals(n, false, !!core.STATE.na[k], core.linksOf(n));
+  if (RUN.links[k]) RUN.links[k] = shown(n);
+  if (RUN.proposals[k]) RUN.proposals[k] = core.rowProposals(n, false, !!core.STATE.na[k], core.rowLinks(n));
 }
 
 // ---------------- the run ----------------
@@ -191,7 +194,8 @@ async function run(): Promise<void> {
       RUN.checked[k] = { sc_at: lookups.looked(w.id)?.at || 0, bc_at: rec?.v === core.BANDCAMP_RULES ? rec.at : 0 };
       if (w.prio < 2) RUN.proposals[k] = proposalsOf(w);
     }
-    if (found) { RUN.found++; RUN.links[String(w.id)] = core.linksOf(w.id); core.saveState(); }
+    if (w.prio === 2) had.add(w.id); else had.delete(w.id);
+    if (found) { RUN.found++; RUN.links[String(w.id)] = shown(w.id); core.saveState(); }
     if (answered || errors.length) logged(w, found, answered ? "" : errors.join("; "));
     current = null;
     RUN.done++;

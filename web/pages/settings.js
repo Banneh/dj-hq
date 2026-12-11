@@ -152,7 +152,8 @@ PAGES.settings = {
        <div class="st-path-row st-wide"><span>${esc(t('settings.bandcamp.again'))}</span>
          <div class="select-wrap st-select"><select id="st-bcdays" aria-label="${esc(t('settings.bandcamp.again'))}" ${S.bandcamp ? '' : 'disabled'} onchange="stBandcampDays(this.value)">${
            ST_BC_DAYS.map(v => `<option value="${v}"${S.bandcamp_days === v ? ' selected' : ''}>${esc(t('settings.bandcamp.days.' + v))}</option>`).join('')}</select></div>
-         <button class="btn btn-sm" ${S.bandcamp ? '' : 'disabled'} onclick="stBandcampNow()" title="${esc(t('settings.bandcamp.nowHint'))}">${icon('search')}${esc(t('settings.bandcamp.now'))}</button></div>`);
+         <button class="btn btn-sm" ${S.bandcamp ? '' : 'disabled'} onclick="stBandcampNow()" title="${esc(t('settings.bandcamp.nowHint'))}">${icon('search')}${esc(t('settings.bandcamp.now'))}</button></div>
+       <p class="faint">${th('beatport.setting')}</p>`);
 
     const links = !APP.sc ? '' : stCard('play', '', esc(t('settings.links.title')),
       th('settings.links.text'),

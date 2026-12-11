@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (20)
+## GET (21)
 
 | Path | Calls |
 | --- | --- |
@@ -16,6 +16,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/addons/<p1>/ui.js\|ui.css` | `addons.uiFile` |
 | `/api/app` | `addons.list`, `addons.accessState` |
 | `/api/bandcamp/progress` |  |
+| `/api/beatport/progress` |  |
 | `/api/collection/availability` | `syncmusic.availability` |
 | `/api/config/export` |  |
 | `/api/config/export?…` |  |
@@ -32,7 +33,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (89)
+## POST (91)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -48,6 +49,8 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/bandcamp/find` | direct | `linksearch.findOne` |
 | `/api/bandcamp/reject` | route | `core.bandcampReject`, `linksearch.refresh` |
 | `/api/bandcamp/start` | direct | `linksearch.start` |
+| `/api/beatport/reject` | route | `beatport.reject` |
+| `/api/beatport/start` | direct | `beatport.start` |
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | route | `core.collectionOp`, `watch.sync` |

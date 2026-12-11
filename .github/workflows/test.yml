@@ -66,6 +66,10 @@ jobs:
 
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
+
+      # Beatport pages of missing tracks, asked of a stand-in MusicBrainz (offline)
+      - run: npm run test:beatport
+
       # Kept originals, undoing a conversion, and what gets written into a made-up rekordbox database
       - run: npm run test:rekordbox
 

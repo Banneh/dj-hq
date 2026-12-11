@@ -2569,6 +2569,11 @@ export function setAddonViews(fn: typeof viewsFn): void { viewsFn = fn; }
 /** what the cloud-folder sync adds to the view (src/sync.ts: its state and data_gen) */
 let syncViewFn: (() => Record<string, unknown> | null) | null = null;
 export function setSyncView(fn: typeof syncViewFn): void { syncViewFn = fn; }
+/** a track's Beatport page found on MusicBrainz (src/beatport.ts). It is only on the row a page gets:
+ *  not one of the track's links, so no part of a "not available" mark's signature (those marks sync,
+ *  and another computer doesn't know the link). */
+let beatportFn: ((id: number) => { url: string; title: string } | null) | null = null;
+export function setBeatportLinks(fn: typeof beatportFn): void { beatportFn = fn; }
 
 /** Which addon handles a free link, if any (the button, and the label the addon wants). */
 function freeProvider(url: string, direct?: DirectKind): { via: string; badge?: string; tone?: "own" | "warn" } | null {
@@ -2737,6 +2742,11 @@ function withFound(id: number, links: BuyLink[]): BuyLink[] {
   for (const l of foundHook.links(id))
     if (!out.some((x) => x.kind === l.kind) && !dead.includes(l.url)) out.push(l);
   return out.sort((a, b) => Number(a.kind !== "buy") - Number(b.kind !== "buy"));
+}
+/** A missing track's links with its Beatport page first, when none of them is a Buy link */
+function withBeatport(id: number, links: BuyLink[]): BuyLink[] {
+  const bp = links.some((l) => l.kind === "buy") ? null : beatportFn?.(id);
+  return bp ? [{ url: bp.url, kind: "buy", label: "Buy", title: bp.title, host: "beatport.com", fmt: null, found: true, src: "beatport" }, ...links] : links;
 }
 /** The near misses a row shows: only a missing track that is not marked not available and has no Buy
  *  link. A near miss whose kind of link the track has already offers none to use (it would add nothing). */
@@ -3007,13 +3017,15 @@ export async function bandcampWanted(id?: string): Promise<{ id: number; artist:
   for (const t of lib.playlist?.tracks || []) {
     const r = rows.get(t.id);
     if (!r || (id !== undefined && String(t.id) !== id)) continue;
+    // a Beatport page on the row (withBeatport) changes nothing for this search
+    const links = (r.links as BuyLink[]).filter((l) => l.src !== "beatport");
     // (a Free DL the SoundCloud search found does not count: Bandcamp may still sell the track)
-    const good = (r.links as BuyLink[]).some((l) => goodBuy(l) || (l.found && !l.src && l.kind === "free"));
+    const good = links.some((l) => goodBuy(l) || (l.found && !l.src && l.kind === "free"));
     if (id === undefined && (good || (r.have && !r.lossy))) continue;
     const slug = /soundcloud\.com\/([^/?#]+)/i.exec(t.url || "")?.[1] || "";
     const names = [...new Set([...nameParts(r.artist), r.artist, ...uploaderNames(t)].map((n: string) => n.trim()).filter((n) => compact(n)))];
     const hosts = [...new Set([t.buy_url || "", STATE.sc_card?.[String(t.id)]?.url || "", ...(t.desc_links || []).map((d) => d[0])].map(hostOf).filter((h) => /\.bandcamp\.com$/i.test(h)))];
-    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts,
+    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts,
       raw: t.title, sure: r.name_conf === "high" || !!r.name_ok || !!r.edited, labels: bracketLabel(t.title) } });
   }
   return out.sort((a, b) => Number(a.row.have) - Number(b.row.have) || (b.row.added || 0) - (a.row.added || 0)).map((x) => x.w);
@@ -3033,6 +3045,8 @@ export function linksOf(id: number): BuyLink[] {
   }
   return [];
 }
+/** the same of a missing track, as its row shows them */
+export const rowLinks = (id: number): BuyLink[] => withBeatport(id, linksOf(id));
 /** a page the user said is not this track: on a Bandcamp link, or on a suggestion or a found link */
 export const bandcampNo = (id: number, url: string) => !!STATE.bandcamp?.[String(id)]?.no?.includes(url) || !!foundHook?.no(id, url);
 /** "Not this track" on a link the Bandcamp search found: that page is never offered for it again */
@@ -4545,6 +4559,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       key = f.key ?? null;
     }
     const upgrade = have && lossy && links.some((l) => l.kind === "buy" && !!l.fmt && l.fmt !== "MP3");
+    const shown = have ? links : withBeatport(t.id, links);
     // when did a file for this track first turn up? (NEW FILE until marked seen)
     const ak = `${lib.id}:${t.id}`;
     if (m) {
@@ -4552,7 +4567,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     } else if (ak in STATE.acquired && !keep) { delete STATE.acquired[ak]; naDirty = true; }
     const acquired = m ? STATE.acquired[ak] : 0;
     const look = nameLook(nm, ed, hand, confirmed, differs);
-    const proposals = rowProposals(t.id, have, na, links);
+    const proposals = rowProposals(t.id, have, na, shown);
     return { n: i + 1, id: t.id, artist: a, title: ti, user: t.user, sc_title: t.title,
              name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: look.check, ...differs,
              dur: fmtDur(t.dur), url: t.url, art: t.art, ...(t.gone !== undefined ? { gone: t.gone } : {}),
@@ -4565,7 +4580,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              ...(m && m[1] >= 0 && doubt.has(t.id) ? { match_why: doubt.get(t.id) } : {}),
              match_ok: !!m && m[1] >= 0 && STATE.match_ok[String(t.id)] === m[0],
              last_undo: lastUndo(["t:" + t.id, ...(m ? ["f:" + m[0]] : [])]),
-             rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
+             rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links: shown, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
              sc_at: foundHook?.at(t.id) || 0, ...(proposals.length ? { proposals } : {}),
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
