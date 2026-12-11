@@ -323,19 +323,24 @@ gtest("more lost tracks than one refresh asks about: the ones left waiting are a
   assert.ok(!("gone_asked" in lib()), "nothing is waiting any more");
 });
 
-gtest("a private-link track that is no longer listed is removed without asking; a listed one is asked with its secret", async () => {
-  const secret = { permalink_url: "https://soundcloud.com/velourstatic/song-2/s-AbC123" };
-  await fresh([1, 2], { 2: secret });
-  vanish(2);
-  let view = await core.refresh();
-  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1], 0]);
-  assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
-  await fresh([1, 2], { 2: secret });
-  vanish(2, true);
-  view = await core.refresh();
-  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 2], 1]);
-  assert.ok(SC.calls.some((c) => /^\/tracks\/2\?client_id=made-up-client&secret_token=s-AbC123$/.test(c)), SC.calls.join("\n"));
-});
+// a share link carries its secret as the last path segment or as ?secret_token= (next to Share's tracking)
+const SONG2 = "https://soundcloud.com/velourstatic/song-2";
+for (const [form, url] of [["in its path", SONG2 + "/s-AbC123"], ["as ?secret_token=", SONG2 + "?secret_token=s-AbC123"],
+  ["as ?secret_token= after tracking", SONG2 + "?utm_source=share&secret_token=s-AbC123"]]) {
+  gtest(`a private-link track (secret ${form}): not listed it is removed without asking, listed it is asked with the secret`, async () => {
+    const secret = { permalink_url: url };
+    await fresh([1, 2], { 2: secret });
+    vanish(2);
+    let view = await core.refresh();
+    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [[1], 0, 0]);
+    assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
+    await fresh([1, 2], { 2: secret });
+    vanish(2, true);
+    view = await core.refresh();
+    assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 2], 1]);
+    assert.ok(SC.calls.some((c) => /^\/tracks\/2\?client_id=made-up-client&secret_token=s-AbC123$/.test(c)), SC.calls.join("\n"));
+  });
+}
 
 gtest("a track that comes back gets a fresh row without the mark", async () => {
   await fresh([1, 2, 3]);

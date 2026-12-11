@@ -1073,11 +1073,13 @@ const GONE_ASKS = 20;
 async function lostRows(prev: PlTrack[], read: PlaylistRead, before: number[]): Promise<{ keep: PlTrack[]; vanished: PlTrack[]; asked: number[] }> {
   const got = new Set(read.playlist.tracks.map((t) => t.id)), listed = new Set(read.ids);
   const keep: PlTrack[] = [], vanished: PlTrack[] = [], ask: PlTrack[] = [];
+  // a snapshot may hold a share link with its secret in the path or as ?secret_token=: normScUrl reads both
+  const secretOf = (row: PlTrack) => scSecret(normScUrl(row.url));
   for (const row of prev) {
     if (got.has(row.id)) continue;
     if (row.gone !== undefined) keep.push(row);
     // a private track taken out of the playlist can't be told from a deleted one: it was removed
-    else if (listed.has(row.id) || !scSecret(row.url)) ask.push(row);
+    else if (listed.has(row.id) || !secretOf(row)) ask.push(row);
   }
   // never asked first (in the playlist's order), then the one asked longest ago
   const turn = new Map(before.map((id, i) => [id, i]));
@@ -1095,7 +1097,7 @@ async function lostRows(prev: PlTrack[], read: PlaylistRead, before: number[]): 
       if (back.has(row.id)) { alive(row); continue; }
       if (now.length >= GONE_ASKS) { keep.push(row); continue; }
       now.push(row.id);
-      const secret = scSecret(row.url);
+      const secret = secretOf(row);
       try {
         const t = JSON.parse(await httpGet(`https://api-v2.soundcloud.com/tracks/${row.id}?client_id=${STATE.client_id}${secret ? "&secret_token=" + secret : ""}`));
         // only the track itself says it is alive: an error page or another answer says nothing about it
