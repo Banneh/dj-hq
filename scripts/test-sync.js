@@ -2913,6 +2913,16 @@ const linksOut = (E, what) => {
   assert.deepStrictEqual(core.STATE.libraries.map((l) => l.url), [SHORT, FULL], what + ": this computer keeps its links");
 };
 
+/** a folder that can't be listed (a cloud client's error), until what this answers is called */
+function listingFails(dir) {
+  const real = fs.promises.readdir;
+  fs.promises.readdir = async (p, ...o) => {
+    if (path.relative(dir, String(p)) === "") throw Object.assign(new Error("io"), { code: "EIO" });
+    return real(p, ...o);
+  };
+  return () => { fs.promises.readdir = real; };
+}
+
 test("private links (the engine): after sharing, sync off and joining again without sharing, this computer's links leave the folder without a question", async () => {
   for (const bulk of ["keep_local", "ask", "keep_remote"]) {
     const E = await sharedLinks("own-links-" + bulk.replace("_", "-"));
@@ -3121,7 +3131,7 @@ test("private links (the engine): sync isn't switched off while what an earlier 
   } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
 });
 
-test("private links (the engine): deleting the sync folder doesn't switch sync off while the folder can't be emptied and what an earlier build remembered as shared can't be saved", async () => {
+test("private links (the engine): deleting the sync folder is refused, with nothing deleted, while what an earlier build remembered as shared can't be saved, whatever the folder holds; once it can, it goes", async () => {
   const E = await sharedLinks("own-links-remove-unsaved");
   const base = path.join(E.data, "sync-base"), own = path.join(base, "own-links.json"), away = E.dir + ".away";
   let blocked = false;
@@ -3134,22 +3144,59 @@ test("private links (the engine): deleting the sync folder doesn't switch sync o
     fs.mkdirSync(own + ".tmp"); blocked = true;
     restart(E);
     const config = () => fs.readFileSync(path.join(base, "config.json"), "utf8"), was = config();
+    const files = () => fs.readdirSync(E.dir, { recursive: true }).map(String).sort(), had = files();
     const refused = async (how) => {
       await assert.rejects(E.sync.disable({ remove: "all" }), { code: "sync_failed" }, how);
       assert.deepStrictEqual([(await E.sync.status()).enabled, config()], [true, was], how + ": sync stays on");
     };
+    const kept = (how) => assert.deepStrictEqual(files(), had, how + ": nothing deleted");
+    await refused("as it is");
+    kept("as it is");
     fs.renameSync(E.dir, away);
     try { await refused("the folder is not there"); } finally { fs.renameSync(away, E.dir); }
+    const unlisted = listingFails(path.join(E.dir, "shared", "playlists"));
+    try { await refused("the playlists can't be listed"); } finally { unlisted(); }
+    kept("the playlists can't be listed");
     const real = fs.promises.unlink;
     fs.promises.unlink = async (p) => {
       if (String(p).endsWith(L2 + ".json")) throw Object.assign(new Error("io"), { code: "EIO" });
       return real(p);
     };
     try { await refused("a document can't be removed"); } finally { fs.promises.unlink = real; }
+    kept("a document can't be removed");
     fs.rmdirSync(own + ".tmp"); blocked = false;
-    await E.sync.disable({ remove: "none" });
-    assert.ok(Object.keys(JSON.parse(fs.readFileSync(own, "utf8")).profiles).length, "the links are known as this computer's");
+    const r = await E.sync.disable({ remove: "all" });
+    assert.deepStrictEqual([r.enabled, r.removed, fs.existsSync(E.dir)], [false, { folder: E.dir, gone: true }, false]);
   } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
+test("private links (the engine): deleting the sync folder forgets the links this computer shared only when the folder is surely gone", async () => {
+  for (const how of ["it stops answering", "its drive goes away", "the playlists can't be listed", "it goes"]) {
+    const E = await sharedLinks("own-links-gone-" + how.replace(/[^a-z]+/g, "-"));
+    const own = path.join(E.data, "sync-base", "own-links.json"), away = E.cloud + ".away";
+    const shared = () => Object.values(JSON.parse(fs.readFileSync(own, "utf8")).profiles).flatMap((docs) => Object.keys(docs));
+    const real = { stat: fs.promises.stat, unlink: fs.promises.unlink };
+    let off = false, undo = () => {};
+    const inside = (p) => String(p) === E.dir || String(p).startsWith(E.dir + path.sep);
+    if (how === "it stops answering") fs.promises.stat = async (p) => { if (off && inside(p)) throw Object.assign(new Error("io"), { code: "EIO" }); return real.stat(p); };
+    if (how.startsWith("it stops") || how.startsWith("its drive")) fs.promises.unlink = async (p) => {
+      if (inside(p) && !off) { off = true; if (how.startsWith("its drive")) fs.renameSync(E.cloud, away); }
+      if (off && inside(p)) throw Object.assign(new Error("io"), { code: "EIO" });
+      return real.unlink(p);
+    };
+    if (how.startsWith("the playlists")) undo = listingFails(path.join(E.dir, "shared", "playlists"));
+    try {
+      const had = shared();
+      assert.ok(had.length, how);
+      const r = await E.sync.disable({ remove: "all" });
+      assert.deepStrictEqual([r.enabled, r.removed.gone, shared()], how === "it goes" ? [false, true, []] : [false, false, had], how);
+    } finally {
+      Object.assign(fs.promises, real);
+      undo();
+      if (fs.existsSync(away)) fs.renameSync(away, E.cloud);
+      E.restore();
+    }
+  }
 });
 
 test("private links (the engine): a copy or an old version of a removed playlist's document that arrives after the folder was cleaned loses this computer's link too; another computer's link stays", async () => {

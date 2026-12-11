@@ -317,11 +317,11 @@ carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of th
 `own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash> | [<hash>, …]}}}, withdrawn?: (the
 same shape)}`, the share-link secrets this computer published, and those it took back out of a playlist's
 document: it stays when sync is switched off, a profile's entry goes only
-with its whole sync folder, and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`);
+with its whole sync folder (`disable {remove: "all"}`, when the folder is surely not there any more: it is gone
+from a folder that answers), and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`);
 the `secrets` an earlier build kept in `docs/` are carried over at start (a write that fails then stops
 nothing: the next round tries again before anything else, and until it is written those `docs/` files are
-neither changed nor deleted, and sync isn't set up anew nor switched off, `sync_failed`, but for
-a `disable {remove: "all"}` that removed every file of DJ HQ's from the folder);
+neither changed nor deleted, and sync isn't set up anew nor switched off, whatever is to be removed: `sync_failed`);
 `joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
 off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
