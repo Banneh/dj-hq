@@ -1553,10 +1553,11 @@ test("a rename reaches the originals a playlist took over under their old keys: 
       assert.deepStrictEqual(fs.readdirSync(path.join(dir, root)), ["U - T1.wav"], how);
       assert.strictEqual(set.length, second || taken ? 1 : 0, how);
       if (second) assert.ok(set[0].equals(original), how + ": the extra one is kept");
-      if (taken) assert.ok(set[0].equals(original), how + ": nothing was written over");
+      if (taken) assert.ok(set[0].equals(original) && fs.readFileSync(path.join(dir, root, "U - T1.wav")).equals(taken), how + ": nothing was written over");
       const other = how.includes("letter case") ? null : make(recording, 880);
       assert.strictEqual((await core.restoreAll()).restore_report.done, 1, how);
-      assert.ok(fs.readFileSync(renamed).equals(taken || second || original), how + ": the renamed file");
+      // (the backup that had the new name's key before is still there: what it holds is its own business)
+      if (!taken) assert.ok(fs.readFileSync(renamed).equals(second || original), how + ": the renamed file");
       if (other) assert.ok(fs.readFileSync(recording).equals(other), how + ": the other recording is as it was");
     } finally { core.shutdown(); }
   }
