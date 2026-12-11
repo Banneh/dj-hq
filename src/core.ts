@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { checkXmlFile } from "./rbxml";
-import { suggest, Suggestion } from "./cuesuggest";
+import { beatLevels, nearestBeat, phraseFixes, suggest, Suggestion } from "./cuesuggest";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
@@ -6046,9 +6046,10 @@ export function setTrackGrid(data: any): any {
   return { grid: gridMap()[p] || null };
 }
 /** Where Suggest cues would put them (src/cuesuggest.ts), from the grid the page uses (the hand grid,
- *  rekordbox's, DJ HQ's guess), the waveform's bands and rekordbox's phrases. Reads only: nothing is
- *  kept and nothing goes into the history. */
-export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[] }> {
+ *  rekordbox's, DJ HQ's guess), the waveform's bands, the audio's drums and bass and rekordbox's phrases;
+ *  `fixes`: the phrases whose start the sound contradicts, each with the beat of rekordbox's grid it should
+ *  start on. Reads only: nothing is kept and nothing goes into the history. */
+export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[]; fixes: { from: number; beat: number }[] }> {
   const p = trackFile(data);
   const tooLong = () => appError("suggest_too_long", "cues are only suggested for files up to 20 minutes");
   const st = fs.statSync(p), known = STATE.dur_cache[p];
@@ -6077,12 +6078,31 @@ export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[
     if (len > 0) for (let t = last.ms + len; t <= durMs; t += len) beats.push(t);
     return { beats, first: Math.max(0, inside.findIndex((b) => b.n === 1)), by: 4 as const };
   };
-  const grid = hand ? flat(hand, true) : rbGrid ? along() : wave.auto ? flat(wave.auto, false) : null;
+  const own = rbGrid ? along() : null;
+  const grid = hand ? flat(hand, true) : own ? own : wave.auto ? flat(wave.auto, false) : null;
   if (!grid) throw appError("suggest_no_grid", "no beat grid was found in this file");
+  const raw = await rawOf(p), bands = Buffer.from(wave.bands, "base64");
+  /** a grid with the drums and bass of each of its beats */
+  const heard = <G extends { beats: number[] }>(g: G) => ({ ...g, ...beatLevels(raw, 8000, g.beats, durMs) });
+  const used = heard(grid);
   // rekordbox's phrases are beats of its own grid, also when the hand grid is used
   const list: any[] = (rbGrid && rb.phrases && rb.phrases.list) || [];
-  const phrases = list.map((x) => ({ ms: rbMs(x.beat - 1), intro: x.kind === 1, fill: x.fill && x.beat_fill > 0 ? rbMs(x.beat_fill - 1) : null }));
-  return { suggestions: suggest({ n: wave.n, bands: Buffer.from(wave.bands, "base64"), durMs, ...grid, phrases }) };
+  const endBeat: number = list.length && rb.phrases.end_beat > 0 ? rb.phrases.end_beat : 0;
+  // the starts the sound contradicts are judged on rekordbox's own beats: they move by whole bars of its grid
+  const moved: number[] = list.map(() => 0), fixes: { from: number; beat: number }[] = [];
+  if (own && list.length >= 2) {
+    const track = own === grid ? used : heard(own);
+    const on = (beat: number) => nearestBeat(own.beats, rbMs(beat - 1));
+    const found = phraseFixes({ n: wave.n, bands, durMs, beats: own.beats, first: own.first, drums: track.drums, bass: track.bass },
+      list.map((x) => on(x.beat)), endBeat ? on(endBeat) : own.beats.length);
+    for (const f of found) {
+      moved[f.i] = f.bars * 4;
+      fixes.push({ from: f.i + 1, beat: list[f.i].beat + moved[f.i] });
+    }
+  }
+  const phrases = list.map((x, i) => ({ ms: rbMs(x.beat - 1 + moved[i]), intro: x.kind === 1 }));
+  const endMs = endBeat ? rbMs(endBeat - 1) : null;
+  return { suggestions: suggest({ n: wave.n, bands, durMs, ...used, phrases, endMs }), fixes };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
  *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. */

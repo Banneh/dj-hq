@@ -2,16 +2,16 @@
  *
  *   npm run test:cues
  *
- * The tracks are made up: waveform bands per column built from sections of bars (kick and bass, everything,
- * a break, a quiet end), at 128 BPM. One synthetic WAV of the first of them goes through core.suggestCues
- * in a temp folder, with a stand-in for the rekordbox side (skipped when ffmpeg does not run). */
+ * The tracks are made up: waveform bands per column and drums and bass per beat, built from sections of bars
+ * (kick, bass, everything, a break, a quiet or fading end), at 128 BPM. One synthetic WAV of the first of them
+ * goes through core.suggestCues in a temp folder, with a stand-in for the rekordbox side (skipped when ffmpeg does not run). */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const core = require("../dist/core");
-const { suggest } = require("../dist/cuesuggest");
+const { suggest, phraseFixes } = require("../dist/cuesuggest");
 
 let failed = 0, passed = 0;
 const pending = [];
@@ -24,25 +24,46 @@ function test(name, fn) {
 
 const BEAT = 60000 / 128, BAR = 4 * BEAT, FIRST = 130, COLS = 2400;
 /** the three bytes (low, mid, high) of a column in each kind of section */
-const SOUND = { FULL: [230, 180, 120], KICK: [220, 40, 110], HATS: [0, 0, 110], BREAK: [20, 170, 60], QUIET: [6, 10, 4] };
+const SOUND = { FULL: [230, 180, 120], KICK: [220, 40, 110], HATS: [0, 0, 110], BREAK: [20, 170, 60], QUIET: [6, 10, 4],
+  BASS: [200, 120, 20], PAD: [230, 180, 120] };
+/** the drums and bass of a beat in each kind of section, 1 = the track's loud level */
+const LEVELS = { FULL: [1, 1], KICK: [1, 0.1], HATS: [0, 0], BREAK: [0, 0.05], QUIET: [0, 0], BASS: [0, 1],
+  PAD: [0, 1] };
 const CASE1 = [["KICK", 32], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]];
+/** a section is [kind, bars, [gain at its start, at its end]?] */
 const barKinds = (sections) => sections.flatMap(([kind, n]) => Array(n).fill(kind));
 /** the time of a bar's first beat */
 const at = (bar, first = FIRST) => first + bar * BAR;
+/** what plays `bar` bars (with a fraction) after the first section's start: its kind and gain, or null */
+function soundAt(sections, bar) {
+  let a = 0;
+  for (const [kind, n, [g0, g1] = [1, 1]] of sections) {
+    if (bar >= a && bar < a + n) return { kind, gain: g0 + (g1 - g0) * (bar - a) / n };
+    a += n;
+  }
+  return null;
+}
 
 /** a made-up track: its first section starts at `first`, one second of nothing follows the last one;
  *  the beats start at `from` */
 function track(sections, { first = FIRST, from = first, sound = SOUND } = {}) {
-  const bars = barKinds(sections), durMs = at(bars.length, first) + 1000;
+  const durMs = at(barKinds(sections).length, first) + 1000;
   const bands = new Uint8Array(COLS * 3);
   for (let c = 0; c < COLS; c++) {
-    const i = Math.floor(((c + 0.5) / COLS * durMs - first) / BAR);
-    if (i >= 0 && i < bars.length) bands.set(sound[bars[i]], c * 3);
+    const x = soundAt(sections, ((c + 0.5) / COLS * durMs - first) / BAR);
+    if (x) bands.set(sound[x.kind].map((v) => Math.round(v * Math.sqrt(x.gain))), c * 3);
   }
-  const beats = [];
-  for (let t = from; t <= durMs; t += BEAT) beats.push(t);
-  return { n: COLS, bands, durMs, beats, first: 0, by: 4 };
+  const beats = [], drums = [], bass = [];
+  for (let t = from; t <= durMs; t += BEAT) {
+    const x = soundAt(sections, (t - first) / BAR + 1e-6);
+    beats.push(t);
+    drums.push(x ? LEVELS[x.kind][0] * x.gain : 0);
+    bass.push(x ? LEVELS[x.kind][1] * x.gain : 0);
+  }
+  return { n: COLS, bands, durMs, beats, drums, bass, first: 0, by: 4 };
 }
+/** phrases starting at these bars, the first one an Intro */
+const phrasesAt = (bars) => bars.map((b, i) => ({ ms: at(b), intro: i === 0 }));
 
 /** `got` holds exactly the wanted suggestions, given in bars from the first beat: {id: [from, to?]} */
 function same(got, want, { first = FIRST, within = 2 } = {}) {
@@ -64,13 +85,12 @@ test("1. intro, everything, break, everything, outro: loop before the entry, the
 
 test("2. a quiet end: the end loop does not run into it", () => {
   same(suggest(track([["KICK", 32], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 16], ["QUIET", 16]])),
-    { intro: [28, 32], in: [32], out: [96, 128] });
+    { intro: [28, 32], in: [32], out: [80, 112] });
 });
 
 test("2. more than 8 quiet bars inside the last 32, none at their end: the end loop is an earlier one", () => {
   const sections = [["KICK", 32], ["FULL", 64], ["KICK", 12], ["QUIET", 9], ["KICK", 27]];
-  const phrases = [0, 32, 72, 104].map((b, i) => ({ ms: at(b), intro: i === 0, fill: null }));
-  same(suggest({ ...track(sections), phrases }), { intro: [28, 32], in: [32], out: [72, 104] });
+  same(suggest({ ...track(sections), phrases: phrasesAt([0, 32, 72, 104]) }), { intro: [28, 32], in: [32], out: [64, 96] });
 });
 
 test("3. the bass leaves before the entry: the intro loop comes before that", () => {
@@ -85,8 +105,8 @@ test("4. the given phrases lead: the intro ends where its phrase ends", () => {
   same(suggest({ ...track(CASE4), phrases: phrases4() }), { intro: [16, 20], in: [20], out: [96, 128] });
 });
 
-test("4. a fill-in in the intro: the intro loop comes before it", () => {
-  same(suggest({ ...track(CASE4), phrases: phrases4(at(19)) }), { intro: [12, 16], in: [20], out: [96, 128] });
+test("4. a fill does not move the loop", () => {
+  same(suggest({ ...track(CASE4), phrases: phrases4(at(19)) }), { intro: [16, 20], in: [20], out: [96, 128] });
 });
 
 test("4. an intro phrase that ends before everything plays: the intro loop ends with the phrase", () => {
@@ -107,11 +127,53 @@ test("7. a short loud track: only where everything plays", () => {
   same(suggest(track([["FULL", 20]])), { in: [0] });
 });
 
+/** the suggestions of `sections`, without phrases and with them starting at `bars` */
+const bothWays = (sections, bars) => [suggest(track(sections)), suggest({ ...track(sections), phrases: phrasesAt(bars) })];
+
+test("8. a full 8-bar intro with a fill: the loop is its last 4 bars, not its first", () => {
+  const sections = [["KICK", 7], ["HATS", 1], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["KICK", 32]];
+  for (const got of bothWays(sections, [0, 8, 40, 56, 96])) same(got, { intro: [4, 8], in: [8], out: [96, 128] });
+});
+
+test("9. the second cue is where bass and drums first play together, not one of them alone", () => {
+  const rest = [["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]];
+  const entry = (sections) => (suggest(track(sections)).find((s) => s.id === "in").ms - FIRST) / BAR;
+  assert.ok(Math.abs(entry([["BASS", 16], ...rest]) - 16) < 0.01, "the drums come to the bass");
+  assert.ok(Math.abs(entry([["KICK", 16], ["BASS", 16], ...rest]) - 32) < 0.01, "kick, then bass, then both");
+  // PAD fills all three bands like everything does, but nothing beats in it: how full it is says nothing
+  assert.ok(Math.abs(entry([["PAD", 16], ...rest]) - 16) < 0.01, "as full as everything, without drums");
+});
+
+test("10. the last 8 bars fade out: the end loop ends before them", () => {
+  const sections = [["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 48], ["FULL", 8, [1, 0]]];
+  for (const got of bothWays(sections, [0, 16, 48, 64, 112])) same(got.filter((s) => s.id === "out"), { out: [80, 112] });
+});
+
+test("11. a slow fade over 16 bars, never quiet: the end loop ends before it", () => {
+  const sections = [["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["FULL", 16, [1, 0.3]]];
+  for (const got of bothWays(sections, [0, 16, 48, 64, 104])) same(got.filter((s) => s.id === "out"), { out: [72, 104] });
+});
+
+test("12. the bass or the drums leave for the last 8 bars: the end loop ends before that", () => {
+  for (const tail of ["KICK", "BASS"]) {
+    const got = suggest(track([["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 40], [tail, 8]]));
+    same(got.filter((s) => s.id === "out"), { out: [72, 104] });
+  }
+});
+
+test("13. phrase corrections: only the start the sound contradicts, by whole bars", () => {
+  const t = track([["KICK", 8], ["FULL", 40], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]);
+  const fixes = (bars) => phraseFixes(t, bars.map((b) => b * 4), 128 * 4);
+  assert.deepStrictEqual(fixes([0, 16, 48, 64, 96]), [{ i: 1, bars: -8 }]);
+  assert.deepStrictEqual(fixes([0, 8, 48, 64, 96]), []);
+});
+
 // ---------------- through core.suggestCues, on a synthetic WAV ----------------
 
 const SR = 8000;
-/** a mono 16-bit WAV of the sections: the kick a 55 Hz sine decaying on each beat, the middle a steady
- *  620 Hz tone, the hats noise between the beats (seeded, so every run makes the same file) */
+/** a mono 16-bit WAV of the sections: the kick a 55 Hz sine decaying on each beat, the bass a steady 80 Hz
+ *  sine, the middle a steady 620 Hz tone, the hats noise between the beats (seeded, so every run makes the same
+ *  file) */
 function wav(file, seconds, sections) {
   const bars = barKinds(sections), n = Math.round(seconds * SR);
   const data = Buffer.alloc(44 + n * 2);
@@ -126,8 +188,9 @@ function wav(file, seconds, sections) {
     const inBeat = ms % BEAT;
     let v = 0;
     if (kind === "KICK" || kind === "FULL") v += 0.5 * Math.sin(2 * Math.PI * 55 * inBeat / 1000) * Math.exp(-inBeat / 100);
+    if (kind === "FULL" || kind === "BASS") v += 0.2 * Math.sin(2 * Math.PI * 80 * i / SR);
     if (kind === "FULL" || kind === "BREAK") v += 0.25 * Math.sin(2 * Math.PI * 620 * i / SR);
-    if (inBeat > BEAT / 2) v += 0.1 * x;
+    if (kind !== "BASS" && inBeat > BEAT / 2) v += 0.1 * x;
     data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + i * 2);
   }
   fs.writeFileSync(file, data);
@@ -149,25 +212,33 @@ if (runs()) {
     info: (p) => p !== long ? { in_rb: false, cues: [], grid: null } : {
       in_rb: true, cues: [],
       grid: Array.from({ length: 400 }, (_, k) => ({ ms: FIRST + k * BEAT, n: k % 4 + 1, bpm: 128 })),
-      phrases: { mood: 1, list: [[0, 1], [24, 1], [32, 2], [64, 3], [80, 2], [104, 6]].map(([bar, kind]) =>
+      phrases: { mood: 1, end_beat: 144 * 4 + 1, list: [[0, 1], [24, 1], [32, 2], [64, 3], [80, 2], [104, 6]].map(([bar, kind]) =>
         ({ beat: bar * 4 + 1, kind, fill: bar === 24, beat_fill: bar === 24 ? 31 * 4 + 1 : 0 })) },
     },
     write: async () => { throw new Error("suggestions write nothing"); },
     undo: async () => { throw new Error("suggestions write nothing"); },
   };
-  const RB_WANT = { intro: [24, 28], in: [32], out: [104, 136] };
+  const RB_WANT = { intro: [28, 32], in: [32], out: [112, 144] };
+  /** its last phrase starts 8 bars before the outro does */
+  const RB_FIXES = [{ from: 6, beat: 112 * 4 + 1 }];
 
   test("core.suggestCues: a hand grid and the file's own loudness", async () => {
     core.setTrackGrid({ path: long, grid: { bpm: 128, ms: FIRST } });
-    same((await core.suggestCues({ path: long })).suggestions, WANT1, { within: 5 });
+    const got = await core.suggestCues({ path: long });
+    same(got.suggestions, WANT1, { within: 5 });
+    assert.deepStrictEqual(got.fixes, [], "no phrases, nothing to correct");
   });
 
   test("core.suggestCues: rekordbox's grid and phrases, also its phrases under a hand grid", async () => {
     core.setRbTrack(rbTrack);
     try {
-      same((await core.suggestCues({ path: long })).suggestions, RB_WANT, { within: 5 });
+      const hand = await core.suggestCues({ path: long });
+      same(hand.suggestions, RB_WANT, { within: 5 });
+      assert.deepStrictEqual(hand.fixes, RB_FIXES);
       core.setTrackGrid({ path: long, grid: null });
-      same((await core.suggestCues({ path: long })).suggestions, RB_WANT, { within: 5 });
+      const own = await core.suggestCues({ path: long });
+      same(own.suggestions, RB_WANT, { within: 5 });
+      assert.deepStrictEqual(own.fixes, RB_FIXES);
       assert.strictEqual(core.trackOf({ path: long }).cues, null, "nothing is kept as the file's cues");
     } finally { core.setRbTrack(null); }
   });

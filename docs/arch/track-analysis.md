@@ -52,12 +52,21 @@ on the close-up; edits where phrases start and which merge, saved straight into 
 POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
 Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
 **Suggested cues**: POST /api/track/suggest {path} (`core.suggestCues`, never queued) answers `{suggestions: [{id, ms,
-out}]}` and keeps nothing. The search is src/cuesuggest.ts `suggest` (pure) over the `peaks()` bands, every beat of the
-grid in use (grid priority as above) and rekordbox's phrases (as ms along rekordbox's grid, also under a hand grid).
-`intro`: a 4-bar loop before the end of the intro, earlier when the bass has gone or a fill-in is there; `in`: the first
-phrase start where nearly everything plays; `out`: the latest phrase start a 32-bar loop fits after, its last 8 bars not
-quiet. Without phrases, phrase starts are every 8 bars from where the sound changes most. Refused with `suggest_no_grid`,
-or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
+out}], fixes: [{from, beat}]}` and keeps nothing. The search is src/cuesuggest.ts (pure) over the `peaks()` bands, every
+beat of the grid in use (grid priority as above), the drums and bass of each beat and rekordbox's phrases (as ms along
+rekordbox's grid, also under a hand grid, with their end `end_beat`).
+`beatLevels` reads drums and bass from the cached 8 kHz audio (`rawOf`): the bass is the low band between the kicks, the
+drums the low band's punch at the beat or its click high up; 1 = the track's loud level, a bar has it from 0.35.
+`suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run, else the entry),
+earlier only when the low band is gone in at least 3 of them, never onto the first 4 bars; fill-ins don't move it. `in`
+is the first phrase start from which bass and drums play together. `out` is the latest 32-bar loop from and to a phrase
+start (or a multiple of 8 bars into a phrase) that stays loud and keeps its drums and bass to its end, so it stops
+before a fade-out or a stripped tail; none passing, no `out`. Without phrases, phrase starts are every 8 bars from where
+the sound changes most.
+`phraseFixes`: a phrase start of rekordbox's the sound clearly contradicts, because it changes a whole number of bars (up
+to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lists them (`from` the phrase, 1-based,
+`beat` its new start); the suggestions already use the corrected starts. The first phrase never moves.
+Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
 The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
 `ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (both
 waveforms, in `kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card). `ksugPlan` says what each row
