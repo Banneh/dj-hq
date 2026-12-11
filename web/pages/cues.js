@@ -350,14 +350,15 @@ function kcJumpSize(d) {
 }
 function kcSetJump(n) { KC.jump = n; try { localStorage.setItem('djhq.keys.jump', String(n)); } catch {} }
 /** "loop = jump" on or off: on, the next loop's length (KC.loopBeats) becomes the jump's, a loop in play is not resized;
- *  off, each goes back to its own steps */
+ *  off, each goes back to its own steps (a loop in play still keeps its length) */
 function kcLinkSet(on) {
   KC.link = on;
   try { localStorage.setItem('djhq.keys.loopjump', on ? '1' : '0'); } catch {}
   if (on) { KC.loopBeats = KC.jump; return kcRender(); }
   const near = (L, v) => L.reduce((a, b) => Math.abs(Math.log2(b / v)) < Math.abs(Math.log2(a / v)) ? b : a);
   kcSetJump(near(KC_JUMPS, KC.jump));
-  if (!KC_LOOPS.includes(KC.loopBeats)) kcSetLoop(near(KC_LOOPS, KC.loopBeats)); else kcRender();
+  if (!KC_LOOPS.includes(KC.loopBeats)) KC.loopBeats = near(KC_LOOPS, KC.loopBeats);   // the next loop's length; a loop in play keeps its own
+  kcRender();
 }
 /** a jump size in words: beats, from 4 beats on bars */
 const kcJumpText = n => n < 1 ? t('keys.cue.jfrac', { n: kcLen(n) }) : n < 4 ? tn('keys.cue.jbeats', n) : tn('keys.cue.jbars', n / 4);
