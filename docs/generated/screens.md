@@ -259,11 +259,11 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | pre | PRE-03b | menu | typical | core, min |  |
 | pre | PRE-03c | menu | typical | core, min |  |
 | pre | PRE-04a | dialog | typical | core, min, stress, stress-min | `ppConvertAsk` |
+| pre | PRE-04b | dialog | typical | core, min, stress-min | `openBackups` |
 | pre | PRE-04g | dialog | typical | core, min |  |
-| pre | PRE-04h | dialog | typical | core, min, stress-min |  |
-| pre | PRE-04b | dialog | typical | core, min | `ppRestore#uiConfirm` |
+| pre | PRE-04h | dialog | typical | core, min | `bkUndoAll` |
 | pre | PRE-04c | toast | typical | core, min | `ppConvert#toast` |
-| pre | PRE-04d | toast | typical | core, min | `ppRestore#toast` |
+| pre | PRE-04d | toast | typical | core, min |  |
 | pre | PRE-04e | toast | typical | core, min |  |
 | pre | PRE-04i | page | typical | core, min, stress-min |  |
 | pre | PRE-04f | toast | typical | core, min |  |
@@ -528,7 +528,7 @@ None.
 
 ## Scan of web/
 
-13 pages, 76 openers, 140 branches, 3 wrappers with 8 entry points: 158 items; 135 named by a state, 2 excluded, 0 missing, 21 answered by a sheet, 0 not named yet.
+13 pages, 77 openers, 139 branches, 3 wrappers with 8 entry points: 157 items; 135 named by a state, 2 excluded, 0 missing, 20 answered by a sheet, 0 not named yet.
 
 | Item | Kind | File | Named by |
 | --- | --- | --- | --- |
@@ -572,6 +572,8 @@ None.
 | `updPop` | opener | `web/app.js` | state |
 | `openNews` | entry of `newsDialog` | `web/news.js` | state |
 | `maybeShowNews` | entry of `newsDialog` | `web/news.js` | state |
+| `openBackups` | opener | `web/pages/backups.js` | state |
+| `bkUndoAll` | opener | `web/pages/backups.js` | state |
 | `openCheckMatch#noneLeft` | toast | `web/pages/checkfile.js` | state |
 | `openCheckMatch#modal` | branch | `web/pages/checkfile.js` | state |
 | `cfExport#exFailed` | toast | `web/pages/config.js` | state |
@@ -629,9 +631,6 @@ None.
 | `ppDevicePop` | opener | `web/pages/prepare.js` | state |
 | `ppMore` | opener | `web/pages/prepare.js` | state |
 | `ppConvertAsk` | opener | `web/pages/prepare.js` | state |
-| `ppRestore#uiConfirm` | branch | `web/pages/prepare.js` | state |
-| `ppRestore#toast` | toast | `web/pages/prepare.js` | state |
-| `ppRestore#error` | toast | `web/pages/prepare.js` | sheet |
 | `exportXml#failed` | toast | `web/pages/prepare.js` | state |
 | `exportXml#dialog` | branch | `web/pages/prepare.js` | state |
 | `exportXml#error` | toast | `web/pages/prepare.js` | sheet |

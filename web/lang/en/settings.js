@@ -296,13 +296,14 @@ I18N.add('en', 'settings', {
     fmt: { wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', alac: 'ALAC (Apple Lossless)', other: 'MP3, AAC, OGG' },
     opt: { keep: 'Leave as it is', alwaysAiff: 'Always to AIFF', alwaysWav: 'Always to WAV', autoAiff: 'To AIFF when the player can’t read it', autoWav: 'To WAV when the player can’t read it' },
     saved: 'Rule saved',
-    originals: 'Originals after conversion',
+    originals: 'Originals after conversion by these rules',
+    origHint: 'Converting for a player always keeps the originals.',
     orig: { keep: 'Keep in the backups (Undo works)', trash: 'Move to the trash', delete: 'Delete' },
     origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted after conversion.' },
     delAsk: {
       // the confirmation sets a rule for later conversions: nothing is deleted when it is chosen
       title: 'Permanently delete originals after conversion?',
-      when: 'For future conversions, DJ HQ will delete the original after checking the new file.',
+      when: 'When these rules convert a file, DJ HQ will delete the original after checking the new file.',
       noUndo: 'You won’t be able to restore it in DJ HQ or undo the deletion.',
       ok: 'Enable permanent deletion',
     },

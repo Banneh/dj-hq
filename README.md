@@ -690,14 +690,17 @@ after a new copy. **Sync now** takes one at once.
    player can't take stays in its format. A format the player can't read at
    all (FLAC, ALAC or OGG on some players, an MP3 at an odd rate) becomes an
    AIFF or WAV file (as your conversion rules say) with the same names, key
-   and cover; since its name changes, update your rekordbox export afterwards
-   with **Update a rekordbox export…** in Settings > File conversion rules.
-   The confirmation says what happens to the originals, as Settings >
-   Originals after conversion has it: kept as a backup (**Restore originals**,
-   in **More actions**, puts them back whenever you like), moved to the trash,
-   or deleted for good. The report stays on the page until you close it: what
-   was converted, left alone by the rules or failed, and which files got a new
-   extension.
+   and cover. With **Keep rekordbox in step with my files** on (Settings >
+   rekordbox collection), your rekordbox collection follows the new files;
+   without it, update your rekordbox export afterwards with **Update a
+   rekordbox export…** in Settings > File conversion rules.
+   Converting for a player always keeps the originals. **Restore originals**
+   (in **More actions**, and in Settings > Backups) lists them by playlist and
+   by conversion, and undoes one file or a whole conversion. The converted file
+   it replaces goes to the backups. The report stays on the page until you
+   close it: what was converted, left alone by the rules or failed, and which
+   files got a new extension. Its **Undo conversion…** opens that conversion in
+   the list.
 4. **Export XML** writes a rekordbox playlist with every matched file and
    shows you how to import it. In rekordbox: *Preferences > Advanced >
    Database > rekordbox xml*, browse to the file once; a *rekordbox xml* item
@@ -840,10 +843,11 @@ files there that match nothing in your playlists.
 Settings > **File conversion rules** sets one rule per format: WAV → AIFF, AIFF → WAV, FLAC and ALAC
 always to AIFF or WAV or only when the player can't read them (Prepare › Convert), and MP3 / AAC / OGG
 only when the player can't read them. An "always" rule works when a file is moved into the collection
-and with **Apply now…**. **Originals after conversion** keeps the originals in the backups (Undo and
-Restore originals work), moves them to the trash, or deletes them. Choosing **Delete** asks first
-(**Enable permanent deletion**): nothing is deleted then, but from the next conversion on each
-original is deleted for good once its new file is checked, with no Undo. Now and then DJ HQ offers
+and with **Apply now…**. **Originals after conversion by these rules** keeps the originals in the
+backups (Undo and Restore originals work), moves them to the trash, or deletes them. Converting for a
+player always keeps them. Choosing **Delete** asks first (**Enable permanent deletion**): nothing is
+deleted then, but from the next conversion by the rules on each original is deleted for good once its
+new file is checked, with no Undo. Now and then DJ HQ offers
 to clean up backups that have grown past 1 GB.
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
@@ -852,7 +856,8 @@ bit depth: switch on **Convert new WAV files to AIFF** in Settings > AIFF
 instead of WAV for new downloads, or use **Convert WAV files to AIFF…** there
 for the files you have. Each copy is compared with its WAV before the WAV goes
 to the backups. **Restore originals** on the Prepare page undoes it: the WAV
-comes back and the AIFF goes to the backups. rekordbox then sees
+comes back and the AIFF goes to the backups. With **Keep rekordbox in step with
+my files** on, the rekordbox collection follows. Without it, rekordbox sees
 new files without cue points: export your collection in rekordbox with File >
 Export Collection in xml format, choose that file with **Update a rekordbox
 export…**, and import from the new file DJ HQ writes next to it the playlists
@@ -1383,11 +1388,12 @@ them, and in local beta builds, they are ad-hoc signed.
 ### Out of scope
 
 Spotify and Apple Music playlists, and private playlists read through a SoundCloud
-sign-in instead of their share link. A download gate opens in your browser. The
-rekordbox database is only ever added
-to: with **Add moved files to rekordbox** on (Settings > Integrations), tracks DJ HQ
-moves into the collection are added while rekordbox is closed, after a backup of the
-database. Nothing already in rekordbox is changed or removed. Issues and PRs welcome.
+sign-in instead of their share link. A download gate opens in your browser. With
+**Keep rekordbox in step with my files** on (Settings > Integrations), DJ HQ adds the
+tracks it moves into the collection and updates the tracks whose files it renames,
+converts or restores (the file's path, type, size and format). It writes only while
+rekordbox is closed, after a backup of the database. It never removes a track, and
+playlists, cue points and grids stay. Issues and PRs welcome.
 
 ## License
 

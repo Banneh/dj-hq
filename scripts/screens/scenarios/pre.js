@@ -1,7 +1,7 @@
 /* Prepare (group pre): the bar of actions over the list of files, the player choice, More actions,
  * the confirmations and their toasts and reports, the rekordbox XML export and the cue fix. The routes that would convert, restore or write a
  * file (/api/convert, /api/restore, /api/export-xml, /api/cue-fix) are answered by the states with
- * handlers; the page keeps the view it was given and leaves restore it. */
+ * handlers, and so is the list of Restore originals (/api/backups); the page keeps the view it was given and leaves restore it. */
 "use strict";
 const path = require("path");
 const { closeAll, clickJs, onPage, shows, both, until, settled, page } = require("../scenario-lib");
@@ -24,6 +24,22 @@ const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
 /** what Settings › Originals after conversion holds (the view's settings), for the conversion's confirmation */
 const ORIGINALS = (pol) => `${SAVE} DATA.settings = { ...DATA.settings, originals: '${pol}' }; render(); return true;`;
+
+/** Restore originals open over Prepare, with a made-up list of the page's own files (`empty`: nothing kept) */
+async function panel(win, { empty = false } = {}) {
+  await win.js(`go('prepare'); ${HAS_BACKUPS}`);
+  const names = await fileNames(win, "true");
+  const lib = await win.js(`const l = DATA.libraries.find(x => x.id === DATA.active); return { id: l.id, name: l.name }`);
+  // the server names a file as the collection does: here its name alone, with the original's extension
+  const file = (i, from_ext, to_ext, state) => ({ id: `${lib.id}/${state}-${i}`, name: path.basename(names[i % names.length]).replace(/\.[^.]+$/, "." + from_ext), from_ext, to_ext, bytes: 31e6 + i * 7e6, state });
+  const groups = [
+    { run: "run-1", at: CLOCK.typical - 3600000, kind: "player", device: "XDJ-700 / XDJ-1000 / CDJ-2000NXS", files: [file(0, "flac", "aif", "can"), file(1, "wav", "wav", "can"), file(2, "wav", "wav", "back")] },
+    { run: "earlier", at: 0, kind: "earlier", device: null, files: [file(3, "wav", "aif", "twin"), file(4, "flac", "flac", "folder")] },
+  ];
+  win.route("POST /api/backups", () => ({ json: empty ? { libs: [], bytes: 0 } : { libs: [{ ...lib, active: true, groups, other: { files: 3, bytes: 52e6 } }], bytes: 240e6 } }));
+  await win.js(`openBackups('run-1'); return true;`);
+  await win.waitFor(empty ? ".dialog.bk #bk-body > p:not(.bk-load)" : ".dialog.bk .bk-file");
+}
 
 /** leave of a state that patched the view or the page: close what is open, let the toast go, put the view back */
 async function leaveView(win) {
@@ -214,43 +230,48 @@ module.exports = {
       leave: leaveView },
 
     // ---- PRE-04 the confirmations, and the toast each leads to
-    // the conversion's confirmation for each rule of Settings › Originals after conversion: keep (the backup folder), trash, delete
+    // the conversion's confirmation: a player's conversion keeps the originals, whatever the rules' setting says
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
-      async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("keep")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok]"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
-    { id: "PRE-04g", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("trash")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok].btn-primary"), CANCEL_FOCUSED, convHas("prepare.conv.trash"), async (win) => (await win.js(`return !${TOP}.querySelector('.path')`)) || "a backup folder is named though nothing is backed up"),
-      leave: leaveView },
-    { id: "PRE-04h", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok].btn-danger"), CANCEL_FOCUSED, convHas("prepare.conv.delete"), async (win) => (await win.js(`return ${TOP}.querySelector('[data-a=ok]').textContent.includes(t('prepare.conv.okDelete'))`)) || "the button does not say the originals are deleted"),
+      assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+    // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
+    { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min"], covers: ["openBackups"],
+      async enter(win) { await panel(win); },
+      assert: both(shows(".dialog.bk details[open] .bk-undo"), async (win) => (await win.js(`const x = ${TOP}.textContent;
+        return [t('backups.gEarlier'), t('backups.lead')].every(w => x.includes(w)) && !!${TOP}.querySelector('.bk-other') || 'the panel misses a part: ' + x`))),
       leave: leaveView },
-    { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#uiConfirm"],
-      async enter(win) { await win.js(`go('prepare'); ${HAS_BACKUPS}`); await win.js(`ppRestore(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok]"), async (win) => (await win.js(`return ${TOP}.querySelector('h3').textContent.includes(tn('prepare.restoreAsk.title', DATA.backups))`)) || "the dialog does not ask about the backups"),
+    { id: "PRE-04g", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await panel(win, { empty: true }); },
+      assert: async (win) => (await win.js(`return ${TOP}.textContent.includes(t('backups.empty')) && !${TOP}.querySelector('.bk-group')`)) || "the panel does not say nothing is kept",
+      leave: leaveView },
+    { id: "PRE-04h", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["bkUndoAll"],
+      async enter(win) {
+        await panel(win);
+        await win.js(`bkUndoAll(0); return true;`);
+        await win.waitFor(".dialog [data-a=ok]");
+      },
+      assert: async (win) => (await win.js(`return ${TOP}.querySelector('h3').textContent.includes(tn('prepare.restoreAsk.title', 2))`)) || "the dialog does not ask about the two files",
       leave: leaveView },
     { id: "PRE-04c", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppConvert#toast"],
       async enter(win) {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
-        win.route("POST /api/convert", answer(view, { incompatible: 0, backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0 } }));
+        win.route("POST /api/convert", answer(view, { incompatible: 0, backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0, run: "run-1" } }));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
       },
       assert: both(toastIs(`t('prepare.rep.done', { done: I18N.num(1) })`, false), async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); return !!e && e.textContent.includes(t('prepare.rep.aiff', { n: I18N.num(1) }))`)) || "the page has no report of the conversion"),
       leave: leaveView },
-    { id: "PRE-04d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["ppRestore#toast"],
+    { id: "PRE-04d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) {
-        await win.js(`go('prepare'); ${HAS_BACKUPS}`);
+        await panel(win);
         const view = await viewOf(win);
-        win.route("POST /api/restore", answer(view, { backups: 0, restore_report: { done: 2, errors: [] } }));
-        await win.js(`ppRestore(); return true;`);
-        await confirmDialog(win);
+        win.route("POST /api/restore", answer(view, { restore_report: { done: 1, errors: [] } }));
+        await win.js(`bkUndo(0); return true;`);
         await win.waitFor("#toast.show");
       },
-      assert: toastIs(`tn('prepare.restoreDone', 2)`, false), leave: leaveView },
+      assert: toastIs(`tn('prepare.restoreDone', 1)`, false), leave: leaveView },
     { id: "PRE-04e", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) {
         await win.js(`go('prepare'); ${SAVE} return true;`);
@@ -269,7 +290,7 @@ module.exports = {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "x.incompat");
-        win.route("POST /api/convert", answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir } }));
+        win.route("POST /api/convert", answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir, run: "run-1" } }));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#pp-conv-out");
@@ -277,16 +298,15 @@ module.exports = {
         await win.tick(8000);
       },
       assert: async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); if (!e) return 'no report';
-        const x = e.textContent; return [t('prepare.rep.skipped', { skipped: I18N.num(1) }), t('prepare.rep.aiff', { n: I18N.num(1) }), t('prepare.rep.exportSettings')].every(w => x.includes(w)) && !!e.querySelector('.pp-rep-list li') || 'the report misses a part: ' + x`)),
+        const x = e.textContent; return [t('prepare.rep.skipped', { skipped: I18N.num(1) }), t('prepare.rep.aiff', { n: I18N.num(1) }), t('prepare.rep.exportSettings'), t('backups.undoRun')].every(w => x.includes(w)) && !!e.querySelector('.pp-rep-list li') || 'the report misses a part: ' + x`)),
       leave: leaveView },
     { id: "PRE-04f", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) {
-        await win.js(`go('prepare'); ${HAS_BACKUPS}`);
+        await panel(win);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "true");
         win.route("POST /api/restore", answer(view, { restore_report: { done: 1, errors: [{ name: file, code: "aiff_backup_failed" }] } }));
-        await win.js(`ppRestore(); return true;`);
-        await confirmDialog(win);
+        await win.js(`bkUndo(0); return true;`);
         await win.waitFor("#toast.show");
       },
       assert: toastIs(`tn('prepare.restoreFailed', 1, { done: I18N.num(1), err: errLine({ name: DATA.tracks.find(x => x.file).file, code: 'aiff_backup_failed' }) })`, true),

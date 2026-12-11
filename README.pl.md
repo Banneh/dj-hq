@@ -712,15 +712,19 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    częstotliwości, której odtwarzacz nie przyjmie, zostaje w swoim formacie.
    Format, którego odtwarzacz w ogóle nie czyta (na niektórych FLAC, ALAC
    albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF albo WAV
-   (zgodnie z regułami konwersji) z tymi samymi nazwami, tonacją i okładką;
-   ponieważ zmienia się nazwa pliku, potem zaktualizuj eksport rekordbox
-   przyciskiem **Zaktualizuj eksport z rekordbox…** w Ustawienia > Reguły
-   konwersji plików. Potwierdzenie mówi, co stanie się z oryginałami według
-   ustawienia Oryginały po konwersji: zostaną w kopii zapasowej (**Przywróć
-   oryginały** w menu **Więcej działań** przywraca je, kiedy chcesz), trafią do
-   kosza albo zostaną trwale usunięte. Raport zostaje na stronie, dopóki go
-   nie zamkniesz: co przekonwertowano, co pominięto według reguł, co się nie
-   udało i które pliki dostały nowe rozszerzenie.
+   (zgodnie z regułami konwersji) z tymi samymi nazwami, tonacją i okładką.
+   Gdy włączone jest **Aktualizuj rekordboxa razem z plikami** (Ustawienia >
+   Kolekcja rekordbox), kolekcja rekordboxa przechodzi na nowe pliki; bez tego
+   zaktualizuj potem eksport rekordbox przyciskiem **Zaktualizuj eksport z
+   rekordbox…** w Ustawienia > Reguły konwersji plików.
+   Przy konwersji dla odtwarzacza DJ HQ zawsze zachowuje oryginały. **Przywróć
+   oryginały** (w menu **Więcej działań** i w Ustawienia > Kopie zapasowe)
+   pokazuje je według playlist i konwersji i cofa jeden plik albo całą
+   konwersję. Przekonwertowany plik, który znika z kolekcji, trafia do kopii
+   zapasowych. Raport zostaje na stronie, dopóki go nie zamkniesz: co
+   przekonwertowano, co pominięto według reguł, co się nie udało i które pliki
+   dostały nowe rozszerzenie. Przycisk **Cofnij konwersję…** w raporcie otwiera
+   tę konwersję na liście.
 4. **Eksportuj XML** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
    plikami i pokazuje, jak ją zaimportować. W rekordbox: *Preferences >
    Advanced > Database > rekordbox xml*, raz wskaż ten plik; w drzewie pojawi
@@ -867,10 +871,11 @@ zobaczyć leżące tam pliki, które nie pasują do niczego w Twoich playlistach
 Ustawienia > **Reguły konwersji plików** to jedna reguła na format: WAV → AIFF, AIFF → WAV, FLAC i ALAC
 zawsze na AIFF lub WAV albo tylko wtedy, gdy odtwarzacz ich nie czyta (Przygotuj › Konwertuj), oraz
 MP3 / AAC / OGG tylko wtedy, gdy odtwarzacz ich nie czyta. Reguła „zawsze” działa przy przenoszeniu
-pliku do kolekcji i po kliknięciu **Zastosuj teraz…**. **Oryginały po konwersji** zostają w kopiach
-zapasowych (działa Cofnij i Przywróć oryginały), trafiają do Kosza albo są usuwane. Wybór **Usuń** najpierw
-pyta (**Włącz trwałe usuwanie**): nic nie jest wtedy usuwane, ale od następnej konwersji każdy oryginał
-jest usuwany na zawsze, gdy nowy plik zostanie sprawdzony, bez Cofnij. Co jakiś czas DJ HQ proponuje
+pliku do kolekcji i po kliknięciu **Zastosuj teraz…**. **Oryginały po konwersji według tych reguł**
+zostają w kopiach zapasowych (działa Cofnij i Przywróć oryginały), trafiają do Kosza albo są usuwane.
+Konwersja dla odtwarzacza zawsze je zachowuje. Wybór **Usuń** najpierw pyta (**Włącz trwałe
+usuwanie**): nic nie jest wtedy usuwane, ale od następnej konwersji według reguł każdy oryginał jest
+usuwany na zawsze, gdy nowy plik zostanie sprawdzony, bez Cofnij. Co jakiś czas DJ HQ proponuje
 wyczyszczenie kopii zapasowych, gdy przekroczą 1 GB.
 
 rekordbox pokazuje okładki plików AIFF, a plików WAV nie, dlatego DJ HQ może
@@ -880,8 +885,9 @@ do AIFF** w Ustawienia > Reguły konwersji plików dla nowych pobranych plików 
 tam przycisku **Konwertuj pliki WAV do AIFF…** dla plików, które już masz.
 Każda kopia jest porównywana z plikiem WAV, zanim plik WAV trafi do kopii
 zapasowych. **Przywróć oryginały** na stronie Przygotuj to cofa: plik WAV
-wraca, a plik AIFF trafia do kopii zapasowych. rekordbox widzi
-potem nowe pliki bez punktów cue: wyeksportuj kolekcję w rekordbox przez Plik >
+wraca, a plik AIFF trafia do kopii zapasowych. Gdy włączone jest
+**Aktualizuj rekordboxa razem z plikami**, kolekcja rekordboxa idzie za tym.
+Bez tego rekordbox widzi potem nowe pliki bez punktów cue: wyeksportuj kolekcję w rekordbox przez Plik >
 Eksportuj kolekcję w formacie xml, wybierz ten plik przyciskiem **Zaktualizuj
 eksport z rekordbox…** i zaimportuj z nowego pliku, który DJ HQ zapisuje obok,
 playlisty, które wymienia (utwory spoza playlist trafiają do kolekcji rekordbox przez
@@ -1243,11 +1249,12 @@ Znajdź wszystkie.
 
 Playlisty ze Spotify i Apple Music oraz prywatne playlisty czytane przez
 logowanie do SoundCloud zamiast przez link udostępniania. Bramka pobierania
-otwiera się w przeglądarce. Do bazy rekordbox DJ HQ tylko dopisuje: z włączonym **Dopisuj
-przeniesione pliki do rekordboxa** (Ustawienia > Integracje) utwory przeniesione
-do kolekcji trafiają do niej, gdy rekordbox jest zamknięty, po zrobieniu kopii
-bazy. Niczego, co już jest w rekordbox, nie zmienia ani nie usuwa. Zgłoszenia
-i PR-y mile widziane.
+otwiera się w przeglądarce. Z włączonym **Aktualizuj rekordboxa razem z plikami**
+(Ustawienia > Integracje) DJ HQ dopisuje utwory przeniesione do kolekcji
+i aktualizuje utwory, których pliki zmienia, konwertuje lub przywraca (ścieżkę,
+typ, rozmiar i format pliku). Zapisuje tylko przy zamkniętym rekordboxie, po
+zrobieniu kopii bazy. Nigdy nie usuwa utworu, a playlisty, punkty cue i siatki
+zostają. Zgłoszenia i PR-y mile widziane.
 
 ## Szczegóły techniczne
 

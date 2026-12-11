@@ -48,7 +48,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (27 files)
+## web/ scripts (28 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -62,6 +62,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/shortcuts.js` | yes |  |
 | `web/sync.js` | yes |  |
 | `web/tour.js` | yes |  |
+| `web/pages/backups.js` | yes |  |
 | `web/pages/checkfile.js` | yes |  |
 | `web/pages/config.js` | yes |  |
 | `web/pages/cues.js` | yes |  |
@@ -80,11 +81,12 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (26)
+## web/lang/ string areas (27)
 
 | Area | en | pl |
 | --- | --- | --- |
 | `app` | yes | yes |
+| `backups` | yes | yes |
 | `collection` | yes | yes |
 | `common` | yes | yes |
 | `config` | yes | yes |

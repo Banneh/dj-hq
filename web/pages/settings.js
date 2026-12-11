@@ -69,6 +69,7 @@ PAGES.settings = {
          <div class="select-wrap st-select"><select id="st-originals" aria-label="${esc(t('settings.conv.originals'))}" onchange="stOriginals(this)" ${ST_AIFF ? 'disabled' : ''}>${
            ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div>
          <span class="faint" id="st-orig-status" role="status"></span></div>
+       <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.conv.origHint'))}</span></div>
        <div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
        <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
@@ -164,6 +165,7 @@ PAGES.settings = {
     const backups = stCard('history', 'green', esc(t('settings.backups.title')),
       th('settings.backups.text'),
       `<div class="st-size">${stBytes(bytes)}</div>
+       <button class="btn btn-sm" onclick="openBackups()">${icon('history')}${esc(t('backups.open'))}</button>
        <button class="btn btn-sm" onclick="stCleanBackups()" ${bytes ? '' : 'disabled'} title="${esc(t(bytes ? 'settings.backups.cleanHint' : 'settings.backups.nothingHint'))}">${icon('trash')}${esc(t('settings.backups.clean'))}</button>`);
 
     const about = stCard('info', '', esc(t('settings.about.title')),
@@ -974,7 +976,7 @@ async function stAiffAsk() {
            <div class="path">${icon('folder')}<span title="${esc(pv.backup_dir || '')}">${esc(shortPath(pv.backup_dir || ''))}</span></div>`}
            ${skip ? `<p>${tnh('settings.conv.ask.skip', skip)}</p>${keptList}` : ''}
            ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
-           <p>${th('settings.conv.ask.p3')}</p>`,
+           <p>${th(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'settings.conv.ask.p3')}</p>`,
     ok: t('settings.conv.ask.ok'), icon: 'swap', safe: pv.originals !== 'delete',
   }));
 }
