@@ -1676,12 +1676,15 @@ test("a rename of another recording that took the name of a removed playlist's f
   }
 });
 
-/** a WAV whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as the
- *  sound tells (a plain sine says nothing about which one it is) */
-function tune(file, rate, bits = 16) {
+/** a WAV (or FLAC) whose loudness rises and falls at its own pace: one "recording" per `rate`, as far as
+ *  the sound tells (a plain sine says nothing about which one it is); `o`: its length, its sample rate,
+ *  and an edit of it (how it sounds from one second to another, for ffmpeg's aevalsrc) */
+function tune(file, rate, bits = 16, o = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sound = `0.7*sin(2*PI*440*t)*(0.5+0.45*sin(2*PI*${rate}*t*t))`;
   execFileSync(require("ffmpeg-static"), ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
-    `aevalsrc=sin(2*PI*440*t)*(0.5+0.45*sin(2*PI*${rate}*t*t)):d=12:s=44100`, "-c:a", `pcm_s${bits}le`, file]);
+    `aevalsrc=${o.edit ? `if(between(t\\,${o.edit[0]}\\,${o.edit[1]})\\,${o.edit[2]}\\,${sound})` : sound}:d=${o.d || 12}:s=${o.sr || 44100}`,
+    ...(file.endsWith(".flac") ? [] : ["-c:a", `pcm_s${bits}le`]), file]);
   return fs.readFileSync(file);
 }
 /** core on a fresh data folder with one music folder, offline while a playlist is added again */
@@ -1702,9 +1705,9 @@ async function renaming(name, run) {
         const dir = path.join(data, "originals", id, "@@");
         return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f))) : [];
       },
-      rename: async (how) => {
+      rename: async (how, ext = ".wav") => {
         assert.strictEqual((await core.renameFiles({ pattern: "at" })).rename_report.done, 1, how);
-        assert.strictEqual(path.basename(core.STATE.assigned[1]), "U - T1.wav", how);
+        assert.strictEqual(path.basename(core.STATE.assigned[1]), "U - T1" + ext, how);
         return core.STATE.assigned[1];
       },
     });
@@ -1725,6 +1728,33 @@ test("a rename in a playlist that is here takes an original under an old relativ
       assert.strictEqual((await core.restoreAll()).restore_report.done, follows ? 1 : 0, how);
       assert.ok(fs.readFileSync(renamed).equals(follows ? original : content), how + ": the renamed file");
       assert.deepStrictEqual(w.aside("lib1").map((b) => b.equals(original)), follows ? [] : [true], how + ": kept for recovery by hand");
+    });
+  }
+});
+
+test("a rename takes an original of unknown origin along only when all of its sound is the file's: a version that differs anywhere stays as it is", async () => {
+  const other = "0.5*sin(2*PI*660*t)";
+  for (const [how, edit, o] of [
+    ["another intro", [0, 8, other]], ["another end", [79.5, 80, other]], ["another part in the middle", [28, 32, other]],
+    ["a short break", [30, 30.05, "0"]], ["a file that can't be read to its end", null, { cut: true }],
+    ["the same, from 48 kHz", null, { sr: 48000, same: true }], ["the same, with silence in both", null, { silence: [70, 80, "0"], same: true }],
+  ]) {
+    await renaming("whole-sound", async (w) => {
+      const { cut, sr, same, silence } = o || {}, name = cut ? "Recording.flac" : "Recording.wav", recording = path.join(w.music, name);
+      const kept = path.join(w.data, "originals", "lib1", name);   // (an old relative key, no record of what it is of)
+      let original = tune(kept, 0.05, 24, { d: 80, sr, edit: silence }), content = tune(recording, 0.05, 16, { d: 80, edit: edit || silence });
+      if (cut) {
+        original = content = original.subarray(0, Math.floor(original.length * 0.93));
+        for (const f of [kept, recording]) fs.writeFileSync(f, content);
+      }
+      core.STATE.libraries = [ownLib("lib1", LOW, ONE, pl("one", [1]), { dir: w.music })];
+      core.STATE.active = "lib1";
+      core.STATE.assigned = { 1: recording };
+      core.saveState();
+      const renamed = await w.rename(how, path.extname(name));
+      assert.strictEqual((await core.restoreAll()).restore_report.done, same ? 1 : 0, how);
+      assert.ok(fs.readFileSync(renamed).equals(same ? original : content), how + ": the renamed file");
+      assert.deepStrictEqual(w.aside("lib1").map((b) => b.equals(original)), same ? [] : [true], how + ": kept for recovery by hand");
     });
   }
 });

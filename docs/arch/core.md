@@ -128,11 +128,12 @@ keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchName
 
 **duplicates** — fingerprint of 3×15 s windows (25/50/75 %), 3 bands, 50 ms frames: `FP_SR, FP_FRAME,
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
-`fpSaveSoon`, `fpOf` checks size+mtime); `soundPrint` (ffmpeg raw s16le), `fingerprintFile` (cached),
-`soundsLike` (is a backup the same recording as a file, for a rename), `fpSimilarity`
+`fpSaveSoon`, `fpOf` checks size+mtime); `soundPrint` (ffmpeg raw s16le), `fingerprintFile` (cached), `fpSimilarity`
 (worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
 (3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
-union-find) → `{groups, pending}`.
+union-find) → `{groups, pending}`. A fingerprint is not enough to call two files one recording for a rename:
+`soundsLike` (is a backup surely of the recording a file is) compares all of both (`wholeSound`: 16 kHz stereo, every
+quarter of a second by the energy of the difference), and answers false when a file can't be decoded whole.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
@@ -178,7 +179,7 @@ and moved to the new name's key in the same folder (`moveBackups`). One that can
 meant the old place) goes under `@@/`, so none still goes back to the old name and none is written over. Before that,
 `otherBackups` picks the ones that may be of another recording, and they go under `@@/` too (`setAside`): old relative
 keys that go back to the old name, and what a removed playlist's id (taken over or parked) has for the new name. One
-stays when the id's record or the sound (`soundsLike`) says it is this file's. For a removed
+stays when the id's record or the whole sound (`soundsLike`) says it is this file's; in doubt it goes. For a removed
 playlist (`renameParked`) the original follows only when the file is the one the backup is of: `AppState.backups_of`
 `files`, the file's size and time recorded when DJ HQ made the backup (`convertRun`, `toCopy`, `wavToAiff`) or
 Restore put it back (`restoreEntry`), kept through DJ HQ's own rewrites (`restamp`, once the file was replaced), conversions

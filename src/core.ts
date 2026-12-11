@@ -3630,12 +3630,13 @@ function fpOf(p: string): Fingerprint | null {
   try { const st = fs.statSync(p); if (st.size === c.size && Math.floor(st.mtimeMs) === c.mtime) return c.fp; } catch { /* gone */ }
   return null;
 }
-/** ffmpeg's raw output (the decoded PCM) */
-function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
+/** ffmpeg's raw output (the decoded PCM); what came of it when ffmpeg failed or reached a limit,
+ *  nothing then with `whole` */
+function runRaw(args: string[], timeoutMs: number, whole = false): Promise<Buffer> {
   return new Promise((resolve) => {
-    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
+    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (e, out) => {
       CHILDREN.delete(child);
-      resolve(Buffer.isBuffer(out) ? out : Buffer.alloc(0));
+      resolve(Buffer.isBuffer(out) && !(whole && e) ? out : Buffer.alloc(0));
     });
     CHILDREN.add(child);
   });
@@ -3686,13 +3687,37 @@ function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
   const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
   return va <= 1e-9 || vb <= 1e-9 ? 0 : (sab - sa * sb / n) / Math.sqrt(va * vb);
 }
-/** is `b` (a backup) the recording `p` is, by their sound as duplicates are compared: one length and
- *  matching fingerprints? false as well when that can't be told (unreadable, too short, no change in
- *  its loudness) */
+// Is a backup surely of the recording a file is (a rename takes it along then)? Unlike a duplicate's
+// fingerprint, which looks at parts of a file, this compares all of it: both decoded to 16 kHz stereo,
+// and in every quarter of a second the difference of the two at most 0.1 % of the sound's energy (a 24 to
+// 16 bit, sample rate or 320 kbps MP3 conversion stays under 0.04 %; another mix, an intro or a gap of a
+// few ms doesn't), or no louder than SOUND_QUIET (both silent). A limit of runRaw (about 40 minutes) is
+// "can't tell" as well.
+const SOUND_SR = 16000, SOUND_PART = SOUND_SR / 4 * 2, SOUND_DIFF = 0.001, SOUND_QUIET = 3;
+/** all of a file's sound (16 bit, SOUND_SR, two channels), null when it isn't surely whole */
+async function wholeSound(p: string): Promise<Buffer | null> {
+  const dur = await probeDuration(p);
+  if (!dur) return null;
+  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "2", "-ar", String(SOUND_SR), "-f", "s16le", "-"], 180000, true);
+  return raw.length && raw.length / (SOUND_SR * 4) >= dur - 0.1 ? raw : null;
+}
+/** is `b` (a backup) surely the recording `p` is, by the whole sound of both? false as well when that
+ *  can't be told (unreadable, cut off) */
 async function soundsLike(b: string, p: string): Promise<boolean> {
   try {
-    const x = await probeDuration(b), y = await probeDuration(p);
-    return !!x && !!y && Math.abs(x - y) <= 1 && fpSimilarity(await soundPrint(b, x), await soundPrint(p, y)) >= FP_SAME;
+    const x = await wholeSound(b), y = x && await wholeSound(p);
+    if (!x || !y || Math.abs(x.length - y.length) > SOUND_SR * 4 / 50) return false;   // (20 ms)
+    const n = Math.max(x.length, y.length) >> 1, at = (s: Buffer, i: number) => 2 * i + 1 < s.length ? s.readInt16LE(2 * i) : 0;
+    for (let i = 0, end = 0; i < n; i = end) {
+      end = n - i < 2 * SOUND_PART ? n : i + SOUND_PART;   // (the last part takes the rest)
+      let diff = 0, ex = 0, ey = 0;
+      for (let k = i; k < end; k++) {
+        const a = at(x, k), c = at(y, k);
+        diff += (a - c) * (a - c); ex += a * a; ey += c * c;
+      }
+      if (diff > Math.max(SOUND_DIFF * Math.min(ex, ey), SOUND_QUIET * SOUND_QUIET * (end - i))) return false;
+    }
+    return true;
   } catch { return false; }
 }
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
@@ -5809,7 +5834,7 @@ function backupsAt(id: string, p: string): string[] {
   }).map((k) => path.join(originalsDir(id), ...k.split("/"))).filter((b) => fs.existsSync(b));
 }
 /** The backups a rename of `from` to `to` must neither take along nor bring the file under, each
- *  unless it is of this recording (the record of its id, AppState.backups_of, else the sound):
+ *  unless it is surely of this recording (the record of its id, AppState.backups_of, else all of the sound):
  *  those under an old relative key that go back to `from`, of the playlists that are here, and those
  *  kept for `to` by a removed playlist (taken over or parked). Another recording can have had either
  *  name. */
