@@ -33,6 +33,7 @@ const NOTES = {
   "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (the token provider `src/sctoken.ts` over a stand-in cookie store and clock, `core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:rekordbox": "originals kept by every conversion and their restore, and rekordbox following the files, on made-up audio and a made-up `master.db`",
   "test:notices": "the notification list (`src/notices.ts`) and its routes; tracks that vanished from SoundCloud with a stand-in fetch (kept, reported, forgotten, undone); the panel's row, links and badge and a gone track's cover in a node vm",
+  "test:lookups": "the link searches without the network (a stand-in `fetch`): what `src/lookups.ts` keeps, how Bandcamp and SoundCloud results become a link or a suggestion, the run, and the Missing page's count of tracks without a link (`web/pages/playlist.js` in a node vm)",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",
   "test:sync-e2e": "two headless servers with a music folder in a pretend cloud drive (`scripts/lib/sync-world.js`); nothing lost",

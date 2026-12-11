@@ -767,6 +767,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .link-badge.warn { background: var(--amber-soft); color: var(--amber); }
 /* a Missing row with no link at all: a quiet word in the Get it column */
 .get .nolink { color: var(--text-3); font-size: var(--fs-meta); }
+.note-line.nolink-line { margin-bottom: var(--sp-2); }   /* No link: what its rows are, above the list */
 
 /* inline edit form inside a row */
 .editform { display: flex; gap: var(--sp-2); align-items: center; min-width: 0; }

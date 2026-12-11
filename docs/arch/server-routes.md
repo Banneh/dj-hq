@@ -19,7 +19,7 @@ kill flushes the sync (at most 3 s), then closes the database.
 | --- | --- | --- |
 | `route(fn)` | queued | anything that changes state or files |
 | `idle(fn)` | refused while an every-file run goes (`core.tagIdle`), then queued | file operations that must not race a run (restore, delete, key writes, rekordbox writes) |
-| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (Bandcamp, downloads) |
+| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (the link search, downloads) |
 | `syncRoute(fn)` | direct, sync error body (`syncErrBody`) | `/api/sync/*`: a round queues its own apply step |
 
 Errors: `errBody` gives `{error, code?, vars?}` (plus an error's own `body` fields); `errStatus` gives the
@@ -33,7 +33,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
 - **`/api/rename`**: the preview is `route`, the run `idle`.
-- **`/api/dl-dead`** marks a link dead, then starts the Bandcamp search (`bandcamp.start`).
+- **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
+- **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
+  when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo
+  posts `proposal_was` back.
+- A change of one track's links or suggestions while a search runs (`/api/proposals`,
+  `/api/bandcamp/reject`, `/api/dl-dead`, `/api/bandcamp/find`) also updates the run's copy
+  (`linksearch.refresh`), so progress does not put the old one back into the row.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.

@@ -701,10 +701,14 @@ async function freeDownload(url, btn, opts = {}) {
     if (opts.bulk) return out;
     if (r.file) toast(t('app.freedl.saved', { name: r.file.split(/[\\/]/).pop() }), false, 8000);
     else {
-      // no file came: the link may be dead; one click marks it so (the browser shows the page meanwhile)
+      // no file came: the link may be dead; one click marks it so (the browser shows the page meanwhile).
+      // A link a search found (l.pick) can't be marked: it is taken away instead, as the row menu's "Wrong link" does
       const tid = opts.track || id || trackOfLink(url);
+      const row = ((DATA && DATA.tracks) || []).find(x => String(x.id) === String(tid));
+      const l = row && (row.links || []).find(x => x.url === url);
       toast(t(id ? 'app.freedl.noFileDirect' : 'app.freedl.noFile'), false, 9000,
-        tid ? { label: t('common.dlDead.mark'), icon: 'xCircle', onclick: () => markDlDead(tid, url) } : null);
+        !tid ? null : l && l.pick ? { label: t('playlist.menu.linkNo'), icon: 'x', onclick: () => prpSay(row.id, l.pick, 'no') }
+          : { label: t('common.dlDead.mark'), icon: 'xCircle', onclick: () => markDlDead(tid, url) });
       window.open(url, '_blank', 'noopener');
     }
   } catch (e) {
@@ -748,10 +752,11 @@ async function buyLookupRun() {
   finally { BUY_ON = false; }
 }
 
-/* ---------- the Bandcamp search: tracks without a good link are looked up in the background ----------
-   The server does the work (src/bandcamp.ts), tracks without any link first. Here: a card in the corner
-   while it runs (hidden with its x until the next run), a "Searching" mark on the rows, and every link in
-   its row as soon as it is found. Plain fetch, not api(): a background run must not count as busy. */
+/* ---------- the link search: tracks without a good link are looked up in the background ----------
+   The server does the work (src/linksearch.ts: SoundCloud and Bandcamp), tracks without any link first.
+   Here: a card in the corner while it runs (hidden with its x until the next run), a "Searching" mark on
+   the rows, and every link and suggestion in its row as soon as it is found. Plain fetch, not api(): a
+   background run must not count as busy. */
 let BC = null, BC_ON = false, BC_HIDE = false;   // the last progress; followed right now; card closed for this run
 const bcPending = id => !!(BC && BC.running && BC.pending.includes(id));
 async function bandcampRun({ force = false } = {}) {
@@ -764,11 +769,11 @@ async function bandcampRun({ force = false } = {}) {
     return run;
   } catch { return null; }   // the server is closing, or offline: the next refresh tries again
 }
-/** the Tasks list's lines for a Bandcamp run: each track looked up, then the one being looked up */
+/** the Tasks list's lines for a link search: each track looked up, then the one being looked up */
 function bcItems(p) {
   const items = (p.log || []).map(x => x.err
     ? { label: x.name, status: 'failed', msg: x.err }
-    : x.found ? { label: x.name, status: 'done', msg: x.found } : { label: x.name, status: 'miss', msg: t('tags.link.notFound') });
+    : x.found ? { label: x.name, status: 'done', msg: x.found } : { label: x.name, status: 'miss', msg: t('app.queue.linkMiss') });
   if (p.running && p.now) items.push({ label: p.now, status: 'running', msg: '' });
   return items;
 }
@@ -786,27 +791,30 @@ async function bcFollow(task) {
       await new Promise(r => setTimeout(r, 1500));
     }
     task.msg = tn('app.queue.bandcampFound', BC.found);
-    if (BC.error) { task.status = 'failed'; task.msg = t('app.queue.bandcampStopped') + ' ' + task.msg; }
-    if (!BC_HIDE) toast(BC.error ? t('app.queue.bandcampStopped') : t('app.bc.end', { found: task.msg }), false, 6000);
+    const stopped = BC.error ? t('app.queue.bandcampStopped', { name: I18N.list(BC.stopped) }) : '';
+    if (stopped) { task.status = 'failed'; task.msg = stopped + ' ' + task.msg; }
+    if (!BC_HIDE) toast(stopped || t('app.bc.end', { found: task.msg }), false, 6000);
   } finally {
     if (BC) BC.running = false;
     bcCard();
     bcRows(null);
   }
 }
-/** put the found links into the rows; redraw when something on them changed and the user is not mid-action */
+/** put what the run found into the rows (links, when each source was asked, suggestions); redraw when
+ *  something on them changed and the user is not mid-action */
 let BC_DIRTY = false;
 function bcRows(was) {
-  if (!DATA || !DATA.tracks) return;
+  if (!DATA || !DATA.tracks || !BC) return;
   const rows = new Map(DATA.tracks.map(r => [r.id, r]));
-  for (const [id, links] of Object.entries(BC.links || {})) {
+  const put = (id, key, value) => {
     const r = rows.get(+id);
-    if (r && JSON.stringify(r.links) !== JSON.stringify(links)) { r.links = links; BC_DIRTY = true; }
-  }
-  if (!was || was.running !== BC.running || was.pending.join() !== BC.pending.join() || was.now_id !== BC.now_id && (bcPending(BC.now_id) || was.pending.includes(was.now_id))) {
-    for (const id of was ? was.pending : []) { const r = rows.get(id); if (r && !BC.pending.includes(id) && BC.running) r.bc_at = Date.now(); }
-    BC_DIRTY = true;
-  }
+    if (r && JSON.stringify(r[key]) !== JSON.stringify(value)) { r[key] = value; BC_DIRTY = true; }
+  };
+  for (const [id, links] of Object.entries(BC.links || {})) put(id, 'links', links);
+  // only an answered track gets a date: one whose lookup failed keeps what it had
+  for (const [id, at] of Object.entries(BC.checked || {})) { put(id, 'sc_at', at.sc_at); put(id, 'bc_at', at.bc_at); }
+  for (const [id, list] of Object.entries(BC.proposals || {})) put(id, 'proposals', list);
+  if (!was || was.running !== BC.running || was.pending.join() !== BC.pending.join() || was.now_id !== BC.now_id && (bcPending(BC.now_id) || was.pending.includes(was.now_id))) BC_DIRTY = true;
   bcFlush();
 }
 function bcFlush() {
@@ -1512,6 +1520,7 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: () => !!APP.sc },
   { sec: 'app.nav.secGet', n: 2 },
   { id: 'missing', label: 'app.nav.missing', icon: 'download', count: () => DATA.missing, kind: () => DATA.missing ? 'accent' : '' },
+  { id: 'proposals', label: 'app.nav.proposals', icon: 'search', count: () => proposalRows().length, hideZero: true },
   { id: 'inbox', label: 'app.nav.inbox', icon: 'inbox', count: () => INBOX ? INBOX.items.length : '', kind: () => INBOX && INBOX.items.length ? 'accent' : '', hideZero: true },
   { sec: 'app.nav.secCrate', n: 3 },
   { id: 'all', label: 'app.nav.all', icon: 'listMusic', count: () => DATA.tracks.length },

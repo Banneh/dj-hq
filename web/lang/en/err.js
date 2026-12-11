@@ -54,7 +54,7 @@ I18N.add('en', 'err', {
   dl_cut_off: 'the download was cut off',
   dl_stopped: 'stopped',
   dl_timeout: 'took too long and was given up',
-  bandcamp_failed: 'Bandcamp could not be searched: {error}',
+  bandcamp_failed: 'The link search failed: {error}',
   sc_sign_in_first: 'sign in to SoundCloud on the Discover page first',
   sc_cookies_unreadable: 'couldn’t read the SoundCloud session on this computer ({error})',
   sc_renew_timeout: 'SoundCloud didn’t renew the session in time. Try again in a moment',

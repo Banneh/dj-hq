@@ -65,7 +65,7 @@ const haveEmpty = (f) => `go('have');
 const LINK = `const L = (kind, host, o) => ({ kind, url: 'https://' + host + '/sample/' + kind, host, title: kind === 'free' ? 'FREE DOWNLOAD' : 'Buy the WAV', ...o });
   const pool = DATA.tracks.filter((r) => !r.have && !r.na && !r.file);
   if (pool.length < 5) throw new Error('fewer than five missing tracks without a file');
-  const plain = { dead_links: [], bc_at: 0 };`;
+  const plain = { dead_links: [], bc_at: 0, sc_at: 0 };`;
 const BUTTONS_A = `go('missing'); ${LINK}
   const rows = [
     { ...pool[0], ...plain, links: [L('buy', 'label.bandcamp.com', { fmt: 'FLAC' }), L('free', 'hypeddit.com')] },
@@ -95,6 +95,22 @@ const longestMenu = (five) => `go('missing');
     dead_links: [{ url: 'https://www.dropbox.com/s/sample/dead.wav?dl=0', host: 'dropbox.com' }], bc_at: 0 };
   __pls.put([row, ...DATA.tracks.filter((r) => r.id !== base.id)]);
   ${clickJs("#page-body .tr .more")} return true;`;
+
+// ---- Suggestions ----
+/** three missing tracks (the ones with the longest names) with near misses of both sources: every word
+ *  for why it is not sure, with and without a link to use, one without a length */
+const SUGGESTIONS = `go('proposals');
+  const P = (src, i, why, o) => ({ src, why, score: 1 - i / 10, url: 'https://' + (src === 'bandcamp' ? 'label.bandcamp.com/track/near-' : 'soundcloud.com/sample-artist/near-') + i, ...o });
+  const link = (kind) => ({ kind, url: 'https://label.bandcamp.com/track/near', title: 'Buy the WAV' });
+  const secs = (r) => String(r.dur).split(':').reduce((n, x) => n * 60 + Number(x), 0);
+  __pls.put(__pls.flag(DATA.tracks, (r) => !r.have && !r.na && !r.file, 3, (r, i) => ({ links: [], dead_links: [], proposals: [
+    [P('soundcloud', 1, 'version', { title: r.title + ' (VIP Mix)', by: r.artist, dur: secs(r) + 41, link: link('buy') }),
+     P('bandcamp', 2, 'uploader', { title: r.title, by: 'Another Page Entirely With A Long Name', dur: secs(r), embed: 1234567, link: link('buy') }),
+     P('soundcloud', 3, 'length', { title: r.artist + ' - ' + r.title + ' (Radio Edit)', by: 'Sample Uploader', dur: Math.max(1, secs(r) - 90) })],
+    [P('bandcamp', 4, 'name', { title: r.title + ' pt. 2', by: r.artist || 'Sample Artist', dur: 0, link: link('buy') })],
+    [P('soundcloud', 5, 'uploader', { title: r.title, by: 'Sample Uploader', dur: secs(r), link: link('free') })]][i] })),
+    { settings: { ...DATA.settings, bandcamp: true } });   // the profiles switch the search off; with it on the header has Search now
+  return true;`;
 
 // ---- dialogs ----
 /** Work through: the first track with a link; the downloads folder answers with its file, or with nothing */
@@ -276,6 +292,12 @@ module.exports = {
       both(onPage("missing"), shows("#page-body .bc-row .spin"), shows("#page-body .nolink"))),
 
     // ---- Have ----
+    page("PRP-01a", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS); },
+      assert: both(onPage("proposals"), key("#page-body .table", "proposals.why.version")), leave: reset }),
+    st("PRP-01b", "page", DLG_EMPTY, ["page:proposals"],
+      `go('proposals'); __pls.put(DATA.tracks.map((r) => ({ ...r, proposals: undefined }))); return true;`,
+      key("#page-body .empty h4 span", "proposals.emptyTitle")),
+
     page("HAV-01a", "have", { layers: [...LIST, "palettes", "plain-titlebar"], leave: reset }),
     ...Object.entries(HFILTER_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
       both(onPage("have"), chip({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),

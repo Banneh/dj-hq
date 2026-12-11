@@ -225,21 +225,34 @@ ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
   ma oba linki, „Kup” jest pierwszy, bo sklepy sprzedają pliki bezstratne,
   a darmowe pobieranie to często MP3. Najedź na przycisk, żeby zobaczyć, dokąd
   prowadzi.
-- **Szukanie na Bandcamp.** Gdy wgrywający nie podał linku do sklepu, DJ HQ
-  szuka utworu na Bandcamp w tle: najpierw strona wykonawcy, potem tytuł.
-  Liczą się tylko strony wykonawcy, wgrywającego i wytwórni, nigdy cudze.
-  Utwory bez żadnego linku idą pierwsze, postęp widać w okienku w rogu,
-  a przycisk pojawia się w wierszu od razu po znalezieniu linku. Do Bandcamp
-  wysyłany jest wykonawca i tytuł. W Ustawienia > Bandcamp wyłączysz szukanie,
-  ustawisz, jak często ponawiać je dla nieznalezionych utworów (od codziennie
-  do co miesiąc albo nigdy), i znajdziesz **Szukaj teraz**. **⋯ > Zły utwór
-  z Bandcamp** usuwa nietrafiony link, **⋯ > Szukaj na Bandcamp** szuka jednego
+- **Szukanie linków.** Gdy wgrywający nie podał linku do sklepu, DJ HQ szuka
+  utworu na SoundCloud i Bandcamp w tle. Link pojawia się w wierszu tylko
+  wtedy, gdy DJ HQ ma pewność. Na Bandcamp liczą się tylko strony wykonawcy,
+  wgrywającego i wytwórni, nigdy cudze. Na SoundCloud bierze inną publikację
+  tego samego nagrania z linkiem do sklepu albo z darmowym pobieraniem na
+  stronie samego wykonawcy. Utwory, które masz tylko w pliku stratnym, są
+  szukane na Bandcamp. Utwory bez żadnego linku idą pierwsze, postęp widać
+  w okienku w rogu, a przycisk pojawia się w wierszu od razu po znalezieniu
+  linku. Do SoundCloud i Bandcamp wysyłany jest wykonawca i tytuł, bez
+  logowania. W Ustawienia > Szukanie linków wyłączysz szukanie, ustawisz, jak
+  często ponawiać je dla nieznalezionych utworów (od codziennie do co miesiąc
+  albo nigdy), i znajdziesz **Szukaj teraz**. **⋯ > Zły utwór z Bandcamp** albo
+  **⋯ > Zły link** usuwa nietrafiony link, **⋯ > Szukaj linku** szuka jednego
   utworu ponownie.
+- **Propozycje.** Strony podobne do brakującego utworu, których DJ HQ nie jest
+  pewien, trafiają na stronę **Propozycje** na pasku bocznym. Przy każdej widać,
+  skąd ta niepewność: inna wersja, inna długość, ta sama nazwa na innej stronie
+  albo podobna nazwa. Posłuchaj jej albo ją otwórz, a potem wybierz **Użyj tego
+  linku** albo **To nie ten utwór**. W komunikacie, który się pojawi, jest
+  **Cofnij**. Propozycja z Bandcamp gra w odtwarzaczu Bandcamp w rogu,
+  a z SoundCloud tak jak po kliknięciu okładki utworu.
 
 **Jak przejść przez listę**
 
 1. Zawęź listę filtrami nad nią: utwory z darmowym pobieraniem, z linkiem do
-   sklepu albo bez żadnego linku.
+   sklepu albo bez żadnego linku. Nad utworami bez linku wiersz mówi, ilu nie
+   znaleziono, ile czeka w kolejce, ilu link przestał działać, a ilu jeszcze nie
+   sprawdzono. Utwór, którego plik czeka już w Pobranych, się tam nie liczy.
 2. Kliknij **Za darmo** albo **Kup**. Link otworzy się w przeglądarce
    (niebieski przycisk pobiera sam); plik jak zwykle trafi do folderu Pobrane.
 3. Gdy pobierze się kilka plików, przejdź na pasku bocznym do **Pobrane**
@@ -1135,7 +1148,7 @@ a DJ HQ je tam znajduje. W takim folderze:
   właściwy plik albo *Bez pliku*. Status pozwala ręcznie ustawić Mam albo
   Brak.
 - **Utwór nie ma przycisku Za darmo ani Kup.** Wgrywający nie ustawił linku do
-  zakupu i nie podał go w opisie, a na Bandcamp utworu nie znaleziono. Jeśli SoundCloud
+  zakupu i nie podał go w opisie, a szukanie linków nie znalazło utworu na SoundCloud ani na Bandcamp. Jeśli SoundCloud
   pokazuje na stronie utworu przycisk Free DL, otwórz utwór raz na stronie Discover, a przycisk
   pojawi się też w DJ HQ. Menu **⋯** nadal otwiera utwór na
   SoundCloud.
@@ -1196,6 +1209,7 @@ folderu projektu. W środku:
 | `originals/<playlist>/` | oryginały zapisane przed konwersją (`<playlist>` to wewnętrzny identyfikator playlisty) |
 | `originals/<playlist>/replaced/` | pliki MP3 zastąpione przez pobrane pliki bezstratne |
 | `rekordbox.xml` | ostatni eksport rekordbox |
+| `link-lookups.json` | co szukanie linków znalazło na SoundCloud, podobne strony oraz te, które przyjąłeś albo odrzuciłeś |
 | `backups/` | kopie `djhq.db` sprzed każdego importu konfiguracji (ostatnie pięć i wszystkie z ostatniego tygodnia) oraz sprzed zmian wprowadzonych przez synchronizację (`<time>-before-sync.djhq.db`, ostatnie pięć) |
 | `sync-base/` | synchronizacja między komputerami: jej ustawienia na tym komputerze, ostatnia zsynchronizowana wersja każdego pliku folderu synchronizacji (z nią porównywana jest zmiana) i to, który plik na tym komputerze odpowiada każdej informacji o pliku |
 | `sync-conflicts/` | różnice czekające na twój wybór, kopie konfliktowe z folderu synchronizacji po scaleniu, a w `audio/` pliki muzyczne odłożone przy kopiach konfliktowych |
@@ -1256,9 +1270,10 @@ logujesz się na własne konto, i tylko wtedy, gdy dodajesz albo usuwasz utwór 
 klikasz serce (nie zmieni playlisty, której nie widzi w całości, bo zapis usunąłby
 utwory, których nie widzi); DJ HQ nigdy nie widzi twojego hasła, bo logowanie
 odbywa się na soundcloud.com w aplikacji. Playlista jest wczytywana przy
-starcie, co 15 minut, gdy okno jest otwarte, i gdy klikniesz Odśwież;
-wyszukiwanie utworów działa tylko wtedy, gdy używasz Znajdź na SoundCloud albo
-Znajdź wszystkie.
+starcie, co 15 minut, gdy okno jest otwarte, i gdy klikniesz Odśwież.
+Wyszukiwanie utworów działa, gdy używasz Znajdź na SoundCloud albo Znajdź
+wszystkie, oraz w tle przy szukaniu linków do brakujących utworów, bez
+logowania (wyłączysz je w Ustawienia > Szukanie linków).
 
 ## Poza zakresem
 

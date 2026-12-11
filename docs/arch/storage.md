@@ -12,6 +12,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `backups/` | store.ts, sync.ts | pre-upgrade snapshots, `<time>-before-sync.djhq.db` |
 | `originals/<lib>/` (+ `replaced/`) | core.ts | untouched originals of converted files; replaced MP3s, deleted files, undone AIFFs, copies from before Write tags in a file in no playlist or one whose own names were kept. A library also reads the folders of its `former_ids` (libraries joined into it, removed copies of its playlist). Removing a playlist leaves the folder: a copy of it that stays takes it over, else the same playlist added again has its id back (`AppState.removed_libs`); `AppState.backups_of` keeps the old folders that relative backup names of a handed-over id mean, and which files the backups are of (size and time, recorded when DJ HQ makes the backup). Renames reach these folders too; an original that may be another recording's by then (also a WAV whose converted AIFF's name the renamed file takes) goes to `@@/` there (`core.ts` `otherBackups`, `renameParked`). Clean up leaves what is under `@@/` and old relative names whose folders aren't known (`core.ts` `unplaced`) |
 | `notices.json` | notices.ts | the notification list `{rev, seq, items}`. Not in `STATE` (a save of `STATE` starts a sync): not synced, exported or imported, each computer lists its own. Missing or damaged: empty |
+| `link-lookups.json` | lookups.ts | the SoundCloud search's record per track (with the mark that Bandcamp has answered), the near misses of both searches and the pages the user took or refused; a file that does not parse counts as empty |
 | `fingerprints.json` | core.ts | duplicate-detection fingerprints (`fpLoad`/`fpSaveSoon`) |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
@@ -39,7 +40,7 @@ after a backup. Tests must use a copy.
 overrides, names, N/A, dead links, Bandcamp, release card), `shared/files` (by path key `@<root uid>/<rel>`:
 found, no_sc, names, cues, hand grid), `shared/playlists/<uid>`, `shared/moves`, `shared/addon-<id>`,
 `machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox setup,
-history/Undo, caches, active playlist, `acquired`, inbox hidden files, djhq.db itself.
+history/Undo, caches, active playlist, `acquired`, inbox hidden files, `link-lookups.json`, djhq.db itself.
 
 **Old fields:** data of an older DJ HQ may carry `do_all` (stored settings, a configuration file, a sync
 machine document or lease claim); it loads and is ignored.

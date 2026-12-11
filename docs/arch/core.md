@@ -106,6 +106,9 @@ takes the file's own tags, else the SoundCloud track found for it; also used on 
 other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
 `bareHttps` (scheme-less storefront links), `directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, extension hooks
 `setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+What the link searches add (`src/lookups.ts`, hook `setFoundLinks`): `foundLink` builds such a link,
+`withFound` adds it to a row, `linksOf` and `knownLink` only where no link of that kind is there yet (never
+into `trackLinks`, `trackFreeUrls` or a "not available" signature), `rowProposals` gives a row its near misses.
 The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
 no working free link or only the purchase-button gate) → `scGraph` (`TrackBuyModuleByPermalink`; client_id,
 then the Discover transport on 401/403) → `buyModuleCard` → `keepCard`; ≤20 per call, 1.5 s apart, once a
@@ -314,8 +317,22 @@ purchase-button gate (`buyLookupWanted`); at most 20 per call, 1.5 s apart, once
 (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any failure, errors stay quiet; `buyModuleCard`
 parses, `keepCard` stores in `sc_card`. Test: `npm run test:links`.
 Each free link gets `direct` (`directKind`: drive/dropbox/file/soundcloud) and, if the loaded extension claims it,
-`via/badge/tone` (`freeProvider` → `claimFn`). Bandcamp background search: `bandcampRun` (app.js) →
-`POST /api/bandcamp/start` → `bandcamp.start`, progress `GET /api/bandcamp/progress`.
+`via/badge/tone` (`freeProvider` → `claimFn`).
+
+**Link search.** `bandcampRun` (app.js) → `POST /api/bandcamp/start` → `linksearch.start` over
+`core.bandcampWanted` (missing tracks without a good link, and lossy files), progress
+`GET /api/bandcamp/progress` (`linksearch.RUN`). One track: SoundCloud when due (`scDue`; missing tracks
+only), then Bandcamp when due (`bcDue`) and no good Buy link is there (`core.goodBuy`). `scfind.find` asks
+api-v2 without a token (`core.scSearchTracks`, `core.scTracksInfo`; at most one request per 1500 ms) and
+takes an upload's link with `core.uploadLink` (never a purchase button to a social or streaming site,
+`NOISE_HOSTS`); of the sure uploads a shop's release (`core.goodBuy`) goes before another Buy, then Free,
+then the nearest length. `bandcamp.find` gives a sure hit or near misses (with artist
+and title swapped, sure only for the swapped name's page or artist at a near length). A SoundCloud find counts,
+and stops `scDue`, only while the row shows it. `bcDue` asks again until Bandcamp itself has answered (the
+`bc` mark of the record). Sure finds:
+Bandcamp's in `STATE.bandcamp`, SoundCloud's in `link-lookups.json` (`lookups.setLooked`), near misses
+there too (`setSeen`). A source that refuses is paused for an hour while the other goes on. The row's menu:
+`linksearch.findOne`. Settings `bandcamp` / `bandcamp_days` govern both. Test: `npm run test:lookups`.
 
 **Downloads + the Tasks queue.** Free DL button with `data-freedl` (link where `ownFetch(l)` = direct or
 `via`) → `freeDownload(url, btn, opts)` (`web/app.js`) → `qTask(label, fn, {parent, task})` (
@@ -326,7 +343,7 @@ keyed `inboxDir()` + the file's name) → `inboxSoon()` → `loadInbox`. Until t
 seen the file, the row shows a disabled Downloaded button instead of its links (`FREEDL_GOT` in `web/app.js`,
 `gotBtn` in `web/pages/playlist.js`, ended by `freeDlSeen`); then Move in (`waitingBtn`) or, after an auto-move,
 Have takes over. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
-kicks the Bandcamp search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
+kicks the link search) and the link opens in the browser. Stop: `dlStopAll` → `/api/free-download/stop`
 → `dlstop.stopAll`. `opts.parent`/`opts.bulk` group many downloads under one bulk task row (`qItemHtml`,
 `qBulkResult`, `qRetry`; "Retry all failed" = `qRetryAll`, `task.width` at a time); no page in this repo
 starts a bulk download itself. `qRender` updates the badge and coalesces panel paints to one per frame;

@@ -1298,7 +1298,7 @@ async function ensureClientId(): Promise<string> {
 /** api-v2 request, optionally as the signed-in user; rescrapes the client_id once when
  *  SoundCloud rejects it (a 401 *with* a token means the session is gone, not the id).
  *  before: called right before the request goes out; a throw sends nothing. */
-async function scFetch(method: string, pathAndQuery: string, token?: string | null, body?: any, before?: () => Promise<void>): Promise<any> {
+async function scFetch(method: string, pathAndQuery: string, token?: string | null, body?: any, before?: () => Promise<void>, signal?: AbortSignal): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     const cid = await ensureClientId();
     const sep = pathAndQuery.includes("?") ? "&" : "?";
@@ -1314,7 +1314,7 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
     } else {
       if (before) await before();
       let r: Response;
-      try { r = await fetch(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload }); }
+      try { r = await fetch(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload, signal }); }
       catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }
       status = r.status; txt = await r.text();
     }
@@ -1329,6 +1329,26 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
     if (status === 404) throw appError("sc_not_found", `SoundCloud could not find that (${where})`, { where });
     throw appError(detail ? "sc_status_detail" : "sc_status", `SoundCloud answered ${status} on ${where}${detail ? ": " + detail : ""}`, { status, where, detail });
   }
+}
+
+/** a read for the link search (src/scfind.ts), without the user's session, given up after 20 s */
+async function scLookup(pathAndQuery: string): Promise<any> {
+  const signal = AbortSignal.timeout(20000);
+  const late = new Promise<never>((_, no) => signal.addEventListener("abort",
+    () => no(appError("sc_offline", "SoundCloud did not answer in time", { error: "timeout" })), { once: true }));
+  return Promise.race([scFetch("GET", pathAndQuery, null, undefined, undefined, signal), late]);
+}
+const noData = () => appError("sc_unreachable", "SoundCloud sent no list of tracks");
+export async function scSearchTracks(q: string, limit = 20): Promise<any[]> {
+  const j = await scLookup(`search/tracks?q=${encodeURIComponent(q)}&limit=${limit}`);
+  if (!Array.isArray(j?.collection)) throw noData();
+  return j.collection.filter((t: any) => t?.kind === "track");
+}
+/** what SoundCloud says about these tracks (at most 40) */
+export async function scTracksInfo(ids: number[]): Promise<any[]> {
+  const j = await scLookup(`tracks?ids=${ids.slice(0, 40).join(",")}`);
+  if (!Array.isArray(j)) throw noData();
+  return j;
 }
 
 const meCache = new Map<string, ScUser>();
@@ -2094,6 +2114,7 @@ function ratio(a: string, b: string): number {
   return (2 * matches) / (a.length + b.length);
 }
 
+export function nameSim(a: string, b: string): number { return sim(a, b); }
 function sim(a: string, b: string): number {
   const na = norm(a), nb = norm(b);
   const ta = new Set(na.split(" ").filter(Boolean));
@@ -2521,8 +2542,12 @@ export interface BuyLink {
   sc_dl?: boolean;
   /** the file can be downloaded without a page (see directdl.ts) */
   direct?: DirectKind;
-  /** found by the Bandcamp search, not given by the uploader */
+  /** found by a link search, not given by the uploader */
   found?: boolean;
+  /** which search found it, when not Bandcamp's */
+  src?: string;
+  /** the page a search found it on: what "Wrong link" refuses (src/lookups.ts) */
+  pick?: string;
   /** an addon handles this link: what it calls the link (passed back to its download), the label
    *  it wants next to the button and how that label should look */
   via?: string;
@@ -2535,6 +2560,11 @@ let claimFn: ((url: string, direct?: string) => { via: string; badge?: string; t
 /** addonId -> what the addon adds to the view */
 let viewsFn: (() => Record<string, unknown> | null) | null = null;
 export function setLinkClaim(fn: typeof claimFn): void { claimFn = fn; }
+/** What the link searches add to a track (src/lookups.ts hands itself in, like the addon hooks):
+ *  `links` to get it, `proposals` (near misses), `at` the last SoundCloud search (0: none), `no`
+ *  whether the user refused a page for it. */
+let foundHook: { links(id: number): BuyLink[]; proposals(id: number): unknown[]; at(id: number): number; no(id: number, url: string): boolean } | null = null;
+export function setFoundLinks(h: typeof foundHook): void { foundHook = h; }
 export function setAddonViews(fn: typeof viewsFn): void { viewsFn = fn; }
 /** what the cloud-folder sync adds to the view (src/sync.ts: its state and data_gen) */
 let syncViewFn: (() => Record<string, unknown> | null) | null = null;
@@ -2587,6 +2617,29 @@ function linkRank(l: BuyLink): number {
   return l.direct ? (l.fmt === "MP3" ? 1.5 : l.fmt ? 4 : 3) : l.fmt === "MP3" ? 0 : l.fmt ? 2 : 1;
 }
 
+function buildLink(url: string, kind: "free" | "buy", title: string, host: string, scDl = false, found = false): BuyLink {
+  // Bandcamp is always Buy: a paid release is, and a name-your-price one is too (pay the artist
+  // what you can, even if 0 is allowed), so DJ HQ never offers it as a free download
+  if (BANDCAMP.test(host)) kind = "buy";
+  const l: BuyLink = { url, kind, label: kind === "free" ? "Free DL" : "Buy", title, host, fmt: fmtHint(title, host) };
+  if (scDl) l.sc_dl = true;
+  if (found) l.found = true;
+  const direct = scDl ? "soundcloud" : kind === "free" ? directKind(url) : null;
+  if (direct) l.direct = direct;
+  if (kind === "free") {
+    const claim = freeProvider(url, l.direct);
+    if (claim) { l.via = claim.via; if (claim.badge) l.badge = claim.badge; if (claim.tone) l.tone = claim.tone; }
+  }
+  return l;
+}
+/** A link a search found, or the user took from a suggestion: `src` the search, `page` where it was. */
+export function foundLink(url: string, kind: "buy" | "free", title: string, src?: string, page?: string): BuyLink {
+  const l = buildLink(url, kind, title, hostOf(url), false, true);
+  if (src) l.src = src;
+  if (page) l.pick = page;
+  return l;
+}
+
 /** Every link a track offers, best first within a kind is NOT decided here (see trackLinks): the
  *  uploader's purchase button, links found in the description, the release card of the track's
  *  page (the "Free Download · Digital · FREE" storefront banner, STATE.sc_card), SoundCloud's own
@@ -2596,19 +2649,8 @@ function linkCandidates(t: PlTrack): { l: BuyLink; card: boolean }[] {
   const out: { l: BuyLink; card: boolean }[] = [];
   const add = (url: string, kind: "free" | "buy", title: string, host: string, scDl = false, found = false, card = false) => {
     if (out.some((o) => o.l.url === url)) return;
-    // Bandcamp is always Buy: a paid release is, and a name-your-price one is too (pay the artist
-    // what you can, even if 0 is allowed), so DJ HQ never offers it as a free download
-    if (BANDCAMP.test(host)) kind = "buy";
-    const l: BuyLink = { url, kind, label: kind === "free" ? "Free DL" : "Buy", title, host, fmt: fmtHint(title, host) };
-    if (scDl) l.sc_dl = true;
-    if (found) l.found = true;
-    const direct = scDl ? "soundcloud" : kind === "free" ? directKind(url) : null;
-    if (direct) l.direct = direct;
-    if (kind === "free") {
-      const claim = freeProvider(url, l.direct);
-      if (claim) { l.via = claim.via; if (claim.badge) l.badge = claim.badge; if (claim.tone) l.tone = claim.tone; }
-    }
-    out.push({ l, card: card && kind === "free" });
+    const l = buildLink(url, kind, title, host, scDl, found);
+    out.push({ l, card: card && l.kind === "free" });
   };
   if (t.buy_url && /^https?:\/\//i.test(t.buy_url) && !isPresave(t.buy_url) && !PRESAVE_WORDS.test(t.buy_title || "")) {
     const host = hostOf(t.buy_url);
@@ -2665,8 +2707,47 @@ export function trackLinks(t: PlTrack, skip: readonly string[] = []): BuyLink[] 
   if (best.free) out.push(best.free.l);
   return out;
 }
+/** a Buy link good enough that no search is needed: a shop's release, not a smart link or a bare page */
+export const goodBuy = (l: BuyLink): boolean => l.kind === "buy" && linkRank(l) >= 2;
+/** Where another upload of a track says to get it (src/scfind.ts): its Buy link, else its Free one.
+ *  SoundCloud's own button opens the upload's page. Never another SoundCloud address, an artist's
+ *  Bandcamp page or a purchase button to a social or streaming site (NOISE_HOSTS: a "Follow" or
+ *  "Stream" button is not where to get the track). */
+export function uploadLink(apiTrack: any): { url: string; kind: "buy" | "free"; title: string } | null {
+  const t = trackFromApi(apiTrack, 0);
+  // dropped before trackLinks picks: on a tie the button would push out the description's link
+  if (t.buy_url && NOISE_HOSTS.test(hostOf(t.buy_url))) t.buy_url = null;
+  for (const l of trackLinks(t)) {
+    const url = l.sc_dl ? t.url : l.url;
+    if (!/^https:\/\//i.test(url) || (/(^|\.)soundcloud\.com$/i.test(hostOf(url)) && url !== t.url) || (BANDCAMP.test(l.host) && bandcampRoot(url))) continue;
+    return { url, kind: l.kind, title: l.sc_dl ? "Download on SoundCloud" : l.title };
+  }
+  return null;
+}
 /** the free links marked "doesn't work now" for a track */
 const deadOf = (id: number): string[] => STATE.dl_dead?.[String(id)]?.urls || [];
+
+/** A track's links with what the searches found: a found link only fills a gap (no link of that kind
+ *  yet) and is never one marked as not working. Buy sorts first. Only for what is shown and fetched:
+ *  trackLinks, trackFreeUrls and the signature of a "not available" mark leave them out, since those
+ *  marks sync and another computer does not know the link. */
+function withFound(id: number, links: BuyLink[]): BuyLink[] {
+  if (!foundHook) return links;
+  const out = [...links], dead = deadOf(id);
+  for (const l of foundHook.links(id))
+    if (!out.some((x) => x.kind === l.kind) && !dead.includes(l.url)) out.push(l);
+  return out.sort((a, b) => Number(a.kind !== "buy") - Number(b.kind !== "buy"));
+}
+/** The near misses a row shows: only a missing track that is not marked not available and has no Buy
+ *  link. A near miss whose kind of link the track has already offers none to use (it would add nothing). */
+export function rowProposals(id: number, have: boolean, na: boolean, links: BuyLink[]): unknown[] {
+  if (!foundHook || have || na || links.some((l) => l.kind === "buy")) return [];
+  return foundHook.proposals(id).map((p: any) => {
+    if (!p.link || !links.some((l) => l.kind === p.link.kind)) return p;
+    const { link, ...rest } = p;
+    return rest;
+  });
+}
 
 /** An outside link as SoundCloud's storefront keeps it: often without a scheme ("gaterush.me/a2kHFL"),
  *  which a page would resolve against soundcloud.com. Such a host/path gets https://; "" when it is
@@ -2678,6 +2759,14 @@ export function bareHttps(raw: string): string {
   if (/^\/\//.test(s)) return "https:" + s;
   if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return "";   // mailto:, javascript: …
   return /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?([\/?#]|$)/i.test(s) ? "https://" + s : "";
+}
+/** May this address be handed to the system to open? Only a web address: any other protocol could
+ *  start another program. For what the app's window is asked to open, framed pages included. */
+export function isWebUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch { return false; }
 }
 /** SoundCloud's redirect around an outside link (gate.sc / exit.sc ?url=): the link itself */
 function unwrapSc(url: string): string {
@@ -2871,8 +2960,9 @@ export async function scBuyLookup(data: any): Promise<{ looked: number; changed:
 export function knownLink(id: string, url: string): { id: number; url: string; name: string; link: BuyLink } | null {
   const all = [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || [])];
   // without an id (a link from Work through) the track is the one that carries the link
-  const t = id ? all.find((x) => String(x.id) === id) : all.find((x) => trackLinks(x, deadOf(x.id)).some((l) => l.url === url));
-  const link = t && trackLinks(t, deadOf(t.id)).find((l) => l.url === url);
+  const linksFor = (x: PlTrack) => withFound(x.id, trackLinks(x, deadOf(x.id)));
+  const t = id ? all.find((x) => String(x.id) === id) : all.find((x) => linksFor(x).some((l) => l.url === url));
+  const link = t && linksFor(t).find((l) => l.url === url);
   if (!t || !link) return null;
   const nm = artistTitle(t);
   return { id: t.id, url: t.url, name: [nm.artist, nm.title].filter(Boolean).join(" - "), link };
@@ -2894,9 +2984,22 @@ export async function scProfileLinks(profile: string): Promise<string[]> {
   return Array.isArray(list) ? list.map((x: any) => String(x?.url || "")).filter(Boolean) : [];
 }
 
-/** The active library's tracks worth a Bandcamp search: missing ones (not found links that are
+/** words of a title that say nothing about which version it is, and the ones that make it a remix
+ *  (the link searches' name rules, src/bandcamp.ts) */
+export const PLAIN_WORDS = new Set(["extended", "original", "mix", "version", "radio", "club", "short", "full", "free", "dl", "download",
+  "premiere", "out", "now", "the", "a", "master", "unreleased", "preview", "snippet", "clip", "teaser", "exclusive", "forthcoming",
+  "unmastered", "wip"]);
+export const REMIX_WORDS = new Set(["remix", "edit", "bootleg", "rework", "flip", "refix", "mashup", "vip", "dub", "tool"]);
+/** the label a title brackets last ("Title [Some Label]"): no catalogue number, remix or filler word */
+function bracketLabel(title: string): string[] {
+  const x = [...String(title || "").matchAll(/\[([^\]]*)\]/g)].pop()?.[1].trim() || "";
+  const w = nameTokens(x);
+  return w.length && !/\d/.test(x) && !w.some((t) => REMIX_WORDS.has(t)) && !w.every((t) => PLAIN_WORDS.has(t)) ? [x] : [];
+}
+
+/** The active library's tracks worth a link search: missing ones (not found links that are
  *  good already) and lossy files, newest first; with an id that track alone, whatever it has. */
-export async function bandcampWanted(id?: string): Promise<{ id: number; artist: string; title: string; names: string[]; dur: number; prio: number; profile: string; hosts: string[] }[]> {
+export async function bandcampWanted(id?: string): Promise<{ id: number; artist: string; title: string; names: string[]; dur: number; prio: number; profile: string; hosts: string[]; raw: string; sure: boolean; labels: string[] }[]> {
   const lib = requireLib();
   const view = await buildView(lib);
   const rows = new Map<number, any>((view.tracks || []).map((r: any) => [r.id, r]));
@@ -2904,12 +3007,14 @@ export async function bandcampWanted(id?: string): Promise<{ id: number; artist:
   for (const t of lib.playlist?.tracks || []) {
     const r = rows.get(t.id);
     if (!r || (id !== undefined && String(t.id) !== id)) continue;
-    const good = (r.links as BuyLink[]).some((l) => (l.kind === "buy" && linkRank(l) >= 2) || (l.found && l.kind === "free"));
+    // (a Free DL the SoundCloud search found does not count: Bandcamp may still sell the track)
+    const good = (r.links as BuyLink[]).some((l) => goodBuy(l) || (l.found && !l.src && l.kind === "free"));
     if (id === undefined && (good || (r.have && !r.lossy))) continue;
     const slug = /soundcloud\.com\/([^/?#]+)/i.exec(t.url || "")?.[1] || "";
     const names = [...new Set([...nameParts(r.artist), r.artist, ...uploaderNames(t)].map((n: string) => n.trim()).filter((n) => compact(n)))];
     const hosts = [...new Set([t.buy_url || "", STATE.sc_card?.[String(t.id)]?.url || "", ...(t.desc_links || []).map((d) => d[0])].map(hostOf).filter((h) => /\.bandcamp\.com$/i.test(h)))];
-    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts } });
+    out.push({ row: r, w: { id: t.id, artist: r.artist, title: r.title, names, dur: t.dur, prio: r.have ? 2 : r.links.length ? 1 : 0, profile: slug ? "https://soundcloud.com/" + slug : "", hosts,
+      raw: t.title, sure: r.name_conf === "high" || !!r.name_ok || !!r.edited, labels: bracketLabel(t.title) } });
   }
   return out.sort((a, b) => Number(a.row.have) - Number(b.row.have) || (b.row.added || 0) - (a.row.added || 0)).map((x) => x.w);
 }
@@ -2924,11 +3029,12 @@ export function linksOf(id: number): BuyLink[] {
   const dead = STATE.dl_dead?.[String(id)]?.urls || [];
   for (const l of STATE.libraries) {
     const t = l.playlist?.tracks.find((x) => x.id === id);
-    if (t) return trackLinks(t, dead);
+    if (t) return withFound(id, trackLinks(t, dead));
   }
   return [];
 }
-export const bandcampNo = (id: number, url: string) => !!STATE.bandcamp?.[String(id)]?.no?.includes(url);
+/** a page the user said is not this track: on a Bandcamp link, or on a suggestion or a found link */
+export const bandcampNo = (id: number, url: string) => !!STATE.bandcamp?.[String(id)]?.no?.includes(url) || !!foundHook?.no(id, url);
 /** "Not this track" on a link the Bandcamp search found: that page is never offered for it again */
 export async function bandcampReject(data: any): Promise<any> {
   const tid = String(data.id), rec = STATE.bandcamp?.[tid];
@@ -4410,7 +4516,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       if (urls.length !== deadRec.urls.length) { if (urls.length) deadRec.urls = urls; else delete STATE.dl_dead![String(t.id)]; naDirty = true; }
     }
     const deadUrls = STATE.dl_dead?.[String(t.id)]?.urls || [];
-    const links = deadUrls.length ? trackLinks(t, deadUrls) : allLinks;
+    const links = withFound(t.id, deadUrls.length ? trackLinks(t, deadUrls) : allLinks);
     const dead_links = deadUrls.map((u) => ({ url: u, host: hostOf(u) }));
     // "not available now" ends by itself when a file turns up or the links change (a gone track's links only
     // change by dying with it: that makes nothing available)
@@ -4446,6 +4552,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     } else if (ak in STATE.acquired && !keep) { delete STATE.acquired[ak]; naDirty = true; }
     const acquired = m ? STATE.acquired[ak] : 0;
     const look = nameLook(nm, ed, hand, confirmed, differs);
+    const proposals = rowProposals(t.id, have, na, links);
     return { n: i + 1, id: t.id, artist: a, title: ti, user: t.user, sc_title: t.title,
              name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: look.check, ...differs,
              dur: fmtDur(t.dur), url: t.url, art: t.art, ...(t.gone !== undefined ? { gone: t.gone } : {}),
@@ -4459,6 +4566,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              match_ok: !!m && m[1] >= 0 && STATE.match_ok[String(t.id)] === m[0],
              last_undo: lastUndo(["t:" + t.id, ...(m ? ["f:" + m[0]] : [])]),
              rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
+             sc_at: foundHook?.at(t.id) || 0, ...(proposals.length ? { proposals } : {}),
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
              tagged, incompat, key, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
@@ -6257,7 +6365,7 @@ async function undoTags(u: any, confirmChanged: boolean): Promise<void> {
 }
 
 /** "Free DL doesn't work now" on a track's link: the button goes, the track counts as having no
- *  free download (the Bandcamp search takes it up as one to buy, at once when it is due), until
+ *  free download (the link search takes it up as one to find, on Bandcamp at once), until
  *  the mark is taken off or the link is no longer the track's. */
 export async function setDlDead(data: any): Promise<any> {
   const tid = String(data.id), url = String(data.url || "");

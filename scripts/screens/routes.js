@@ -95,6 +95,7 @@ const TABLE = {
   "POST /api/peaks/fine": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/pick-folder": F(DIALOG),
   "POST /api/prefs": P(SANDBOX),
+  "POST /api/proposals": P(SANDBOX),
   "POST /api/refresh": F(NET + " (a routine fixture answers with /api/rescan)"),
   "POST /api/rekordbox": F(RB + "; " + APPS),
   "POST /api/rename": P(SANDBOX),

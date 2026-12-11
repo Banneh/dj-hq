@@ -164,9 +164,13 @@ const plAt = a => typeof dlOn === 'function' && dlOn() ? dlAt() : a.currentTime;
  *  { src: 'file' | 'sc', title, tip, sub (html), art, playing, loading, at, of (seconds), acts (html) } */
 function plModel() {
   const a = PLAYER.audio;
-  // SoundCloud started playing (on Discover) while a file was in the bar: the file makes way.
-  // Not in the first moments after the file started, when SoundCloud is still being paused for it
-  if (PLAYER.path && typeof SC !== 'undefined' && SC.now && SC.now.playing && Date.now() - PLAYER.since > 2500) stopPlayer();
+  // SoundCloud started playing (on Discover) while a file was in the bar: the file makes way, and so
+  // does Bandcamp's card (pages/proposals.js).
+  // Not in the first moments after either started, when SoundCloud is still being paused for it
+  if (typeof SC !== 'undefined' && SC.now && SC.now.playing) {
+    if (PLAYER.path && Date.now() - PLAYER.since > 2500) stopPlayer();
+    if (typeof bcpClose === 'function' && Date.now() - BCP.since > 2500) bcpClose();
+  }
   if (PLAYER.path && a) {
     return { src: 'file', title: PLAYER.label, tip: PLAYER.path, sub: esc(PLAYER.sub), art: '', playing: !a.paused, loading: false,
              at: plAt(a) || 0, of: isFinite(a.duration) && a.duration > 0 ? a.duration : 0, acts: '' };
@@ -229,6 +233,7 @@ function plRender() {
 /** start a file, or pause/resume it when it is the one already loaded */
 function playFile(filePath, label, sub) {
   if (!filePath) return;
+  if (typeof bcpClose === 'function') bcpClose();   // one thing plays at a time: Bandcamp's player goes (pages/proposals.js)
   const a = plEnsure();
   if (PLAYER.path === filePath) return togglePlay();
   if (typeof scYield === 'function') scYield();   // one thing plays at a time: SoundCloud pauses and hands the bar over

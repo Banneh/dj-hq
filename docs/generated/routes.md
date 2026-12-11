@@ -32,7 +32,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (88)
+## POST (89)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -45,9 +45,9 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/art` | route | `core.claimTagRun`, `core.addArt` |
 | `/api/assign` | route | `core.setAssign` |
 | `/api/backups` | route | `core.backupsView` |
-| `/api/bandcamp/find` | direct | `bandcamp.findOne` |
-| `/api/bandcamp/reject` | route | `core.bandcampReject` |
-| `/api/bandcamp/start` | direct | `bandcamp.start` |
+| `/api/bandcamp/find` | direct | `linksearch.findOne` |
+| `/api/bandcamp/reject` | route | `core.bandcampReject`, `linksearch.refresh` |
+| `/api/bandcamp/start` | direct | `linksearch.start` |
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | route | `core.collectionOp`, `watch.sync` |
@@ -61,7 +61,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/convert` | route | `core.claimTagRun`, `core.convertAll` |
 | `/api/cue-fix` | route | `cueFixRoute` |
 | `/api/device` | route | `core.setDevice` |
-| `/api/dl-dead` | route | `core.setDlDead`, `bandcamp.start` |
+| `/api/dl-dead` | route | `core.setDlDead`, `linksearch.refresh`, `linksearch.start` |
 | `/api/edit` | route | `core.setEdit` |
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
 | `/api/fetch-link` | direct | `core.knownLink`, `directdl.download`, `core.scTokenUse` |
@@ -87,6 +87,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/peaks/fine` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
 | `/api/pick-folder` | inline |  |
 | `/api/prefs` | inline (not queued) |  |
+| `/api/proposals` | route | `lookups.answer`, `linksearch.refresh` |
 | `/api/refresh` | route | `core.refresh` |
 | `/api/rekordbox` | direct | `rekordbox.op` |
 | `/api/rename` | route / idle | `core.renameFiles` |
