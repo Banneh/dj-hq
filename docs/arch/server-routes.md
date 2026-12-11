@@ -61,6 +61,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory
   (`no-store`).
+- **`GET /api/libraries`**: the Playlists screen's numbers (`core.librariesInfo`), not a view; it waits its turn
+  in the request queue, errors answer `errBody` with 500.
 - **`GET /api/app`**: version, platform, arch, packaged, the capabilities (`sc`, `updater`, `do_all`,
   `dev_mode`) and the extension and access-key-card state.
 

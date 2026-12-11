@@ -1,0 +1,23 @@
+/* DJ HQ strings: playlists, Polish. */
+I18N.add('pl', 'playlists', {
+  title: 'Playlisty',
+  sub: { one: '{n} playlista w DJ HQ', few: '{n} playlisty w DJ HQ', many: '{n} playlist w DJ HQ', other: '{n} playlisty w DJ HQ' },
+  manage: 'Zarządzaj playlistami…',
+  manageTip: 'Zarządzaj playlistami',
+  open: 'Otwórz',
+  openTip: 'Przełącz DJ HQ na tę playlistę',
+  current: 'Teraz otwarta',
+  likes: 'Polubienia',
+  private: 'Link prywatny',
+  noLink: 'Brak linku do SoundCloud',
+  sameLink: 'Prowadzi do tej samej playlisty na SoundCloud co „{name}”.',
+  sameTracks: 'Ma dokładnie te same utwory co „{name}”.',
+  details: 'Szczegóły playlisty {name}',
+  tracks: 'Utwory',
+  tracksVal: 'Razem: {n}, w kolekcji: {have}, brakuje: {missing}',
+  never: 'Jeszcze nie pobrana',
+  changed: 'Ostatnia zmiana listy',
+  dest: 'Nowe utwory trafiają do',
+  lastTip: 'Nie można usunąć ostatniej playlisty',
+  loadFailed: 'Nie udało się odczytać szczegółów playlist.',
+});

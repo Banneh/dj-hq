@@ -13,6 +13,7 @@
        onHide:  () => {},                  // optional, runs when another page takes over
        onCover: (on) => {},                // optional, a menu or dialog is open (true) / closed again
        toast:   (msg, isErr, ms) => bool,      // optional, show feedback itself (return true to swallow the toast)
+       noData:  true,                      // optional, drawn also while the active playlist was never fetched (!DATA.ready)
      };
 
    Everything here is global on purpose: markup uses inline onclick handlers. */
@@ -1611,7 +1612,7 @@ function render() {
   search.placeholder = typeof page.search === 'string' ? page.search : t('app.head.search');
   const guideBtn = $('#btn-guide');
   if (guideBtn) guideBtn.hidden = !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE];
-  if (!DATA.ready) {   // library exists, playlist never fetched (or fetch failed on first run)
+  if (!DATA.ready && !page.noData) {   // library exists, playlist never fetched (or fetch failed on first run)
     const ferr = freshOf(DATA.active).err;
     $('#ph-title').innerHTML = `<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
@@ -1648,6 +1649,7 @@ function renderSidebar() {
   sel.innerHTML = libs.map(l => `<option value="${esc(l.id)}" ${l.id === DATA.active ? 'selected' : ''}>${esc(l.name)}</option>`).join('')
     + `<option disabled>──────────</option>`
     + (libs.length ? `<option value="__settings">${esc(t('app.lib.plSettingsOption'))}</option>` : '')
+    + (libs.length ? `<option value="__manage">${esc(t('playlists.manage'))}</option>` : '')
     + `<option value="__add">${esc(t('app.lib.addOption'))}</option>`;
   sel.value = DATA.active || '';
   const cur = libs.find(l => l.id === DATA.active);
@@ -1728,16 +1730,41 @@ async function addLibrary(dir, url) {
     return false;
   }
 }
-async function removeLibrary() {
-  const lib = (DATA.libraries || []).find(l => l.id === DATA.active);
+/** make `id` the active playlist (the switcher, Open on the Playlists screen); false when it failed */
+async function selectLibrary(id) {
+  try {
+    // the status line follows at once (render): the other playlist's own freshness, never this one's
+    DATA = await api('/api/library', { op: 'select', id }); EDIT_ID = null; render(); bandcampRun();
+    if (typeof loadInbox === 'function') loadInbox();
+    if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes({ quiet: true });   // its Add and Remove are the other playlist's
+    return true;
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); return false; }
+}
+/** remove a playlist from DJ HQ, the active one unless `id` names another, after a confirmation that says what goes.
+ *  Never pass it bare as a click handler: the event would arrive as the id */
+async function removeLibrary(id = DATA.active) {
+  const lib = (DATA.libraries || []).find(l => l.id === id);
+  const link = lib ? plLinkText(lib.url).text : '';
+  const body = [th('app.lib.removeBody'), link ? th('app.lib.removeLink', { link }) : '', th('app.lib.removeMatches'),
+    DATA.sync ? th('app.lib.removeSync') : ''];
   const ok = await uiConfirm({
     title: lib ? t('app.lib.removeTitle', { name: lib.name }) : t('app.lib.removeTitleAnon'),
-    body: `<p>${th('app.lib.removeBody')}</p>`,
+    body: body.filter(Boolean).map(p => `<p>${p}</p>`).join(''),
     ok: t('common.remove'), danger: true, icon: 'trash',
   });
   if (!ok) return;
-  try { DATA = await api('/api/library', { op: 'remove', id: DATA.active }); render(); toast(t('app.lib.removed')); }
-  catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  try {
+    const wasActive = id === DATA.active;
+    DATA = await api('/api/library', { op: 'remove', id });
+    if (wasActive) EDIT_ID = null;
+    // Collection and Your Likes say which playlists have a track: their lists are read again
+    if (PAGE !== 'collection' && typeof COLL !== 'undefined') COLL = null;
+    if (typeof lkForget === 'function') lkForget();
+    render(); toast(t('app.lib.removed'));
+    if (wasActive) { bandcampRun(); if (typeof loadInbox === 'function') loadInbox(); }
+    if (PAGE === 'collection' && typeof loadCollection === 'function') loadCollection({ quiet: true });
+    if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes();
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 /** The Downloads list depends on which tracks you have: after a match, a status change
  *  or a found file, look at the downloads folder again (quietly, in the background). */
@@ -1768,8 +1795,9 @@ function libraryMenu(anchor) {
     { label: t('app.libMenu.checkUpdates'), icon: 'refresh', hint: APP.version ? t('app.libMenu.thisVersion', { version: APP.version }) : '', onclick: () => checkForUpdates({ manual: true }) },
     { label: t('app.libMenu.settings'), icon: 'settings', onclick: () => go('settings') },
     '-',
+    { label: t('playlists.manage'), icon: 'listMusic', onclick: () => go('playlists') },
     { label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() },
-    { label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: removeLibrary },
+    { label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: () => removeLibrary() },
   ]);
 }
 
@@ -2033,10 +2061,13 @@ async function boot() {
       e.target.value = DATA && DATA.active || '';
       return void (typeof plSettingsDialog === 'function' && plSettingsDialog());
     }
-    // the status line follows at once (render): the other playlist's own freshness, never this one's
-    try { DATA = await api('/api/library', { op: 'select', id: e.target.value }); EDIT_ID = null; render(); bandcampRun(); if (typeof loadInbox === 'function') loadInbox(); }
-    catch (err) { toast(t('common.error', { msg: errText(err) }), true); }
+    if (e.target.value === '__manage') {   // the Playlists screen
+      e.target.value = DATA && DATA.active || '';
+      return void go('playlists');
+    }
+    await selectLibrary(e.target.value);
   };
+  $('#btn-playlists').onclick = () => go('playlists');
   $('#btn-libmenu').onclick = e => { e.stopPropagation(); libraryMenu(e.currentTarget); };
   $('#btn-queue').onclick = e => { e.stopPropagation(); qToggle(e.currentTarget); };
   $('#btn-addlib').onclick = () => typeof uiAddLibrary === 'function' && uiAddLibrary();

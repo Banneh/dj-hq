@@ -1305,6 +1305,7 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | Call | Body | Does |
 | --- | --- | --- |
 | `GET /api/state` | | current view |
+| `GET /api/libraries` | | every playlist's numbers (not a view): `{libraries: [{id, tracks, have, missing, snap_at, same: [{id, how}]}]}`; the numbers are `null` for a playlist never fetched; `same` names the other playlists with the same SoundCloud link (`how: "link"`) or exactly the same tracks (`how: "tracks"`) |
 | `GET /api/app` | | app version, platform and whether it runs packaged (not a view) |
 | `POST /api/refresh` | | fetch the playlist, then the view (with `fetch_report: {unreadable}`, tracks SoundCloud wouldn't hand out) |
 | `POST /api/rescan` | | rescan the collection folders |

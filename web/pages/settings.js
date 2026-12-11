@@ -440,14 +440,28 @@ function stCollectionCard() {
      <button class="btn btn-sm" onclick="rescanFolder()">${icon('refresh')}${esc(t('app.libMenu.rescan'))}</button>`);
 }
 
+/* ---------- the playlist's link as it is shown ---------- */
+/** a SoundCloud link without its scheme, www., m., query or hash. A share link's secret is never shown: its last
+ *  segment reads s-… (`private`). Buttons go on using the whole link */
+function plLinkText(url) {
+  const segs = String(url || '').trim().replace(/[?#].*$/, '').replace(/^[a-z]+:\/\//i, '').replace(/^(www|m)\./i, '').replace(/\/+$/, '').split('/');
+  // <host>/<user>/sets/<name>/s-<secret>
+  const secret = segs.length === 5 && segs[2].toLowerCase() === 'sets' && /^s-[A-Za-z0-9]+$/.test(segs[4]);
+  if (secret) segs[4] = 's-…';
+  return { text: segs.join('/'), private: secret };
+}
+const plLinkHtml = url => `<div class="path st-link-box">${icon('link')}<span>${esc(plLinkText(url).text || t('playlists.noLink'))}</span></div>`;
+
 /* ---------- the Playlist card's controls (also the gear dialog next to the playlist switcher) ---------- */
 function stPlaylistControls(lib, isLikes) {
   const target = lib.target || '';
   // where a download moved for this playlist really lands, and which setting says so (ibDest)
   const d = ibDestOf(lib);
-  return `${DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
+  return `${plLinkHtml(lib.url)}
+     ${DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
      <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t('settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
      <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
+     <button class="btn btn-sm" data-a="manage" onclick="go('playlists')">${icon('listMusic')}${esc(t('playlists.manage'))}</button>
      <div class="st-path-row st-wide st-dest" title="${esc(d.dir)}"><span class="st-dest-tx">${d.dir
          ? th('settings.pl.dest', { dir: shortPath(d.dir) }) + ` <span class="faint">${esc(t('settings.pl.src.' + d.src))}</span>` : esc(t('settings.pl.destNone'))}</span>
        <button class="btn btn-sm" onclick="stPickPlTarget()" title="${esc(t('settings.pl.targetHint'))}">${icon('folder')}${esc(t('common.change'))}</button>
@@ -464,6 +478,8 @@ function plSettingsDialog() {
     sub: th(isLikes ? 'settings.pl.textLikes' : 'settings.pl.text'),
     body: `<div class="st-controls pl-dlg">${stPlaylistControls(lib, isLikes)}</div>`,
     foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
+    // the Playlists screen takes the dialog's place
+    open(dlg, done) { dlg.querySelector('[data-a=manage]').onclick = () => { done(null); go('playlists'); }; },
   });
 }
 
@@ -543,8 +559,8 @@ async function stClearPlTarget() {
   await stLibrary({ op: 'set_target', dir: '' }, t('settings.pl.targetCleared'));
 }
 /* the library's SoundCloud link: the new one is fetched first, the old one stays if that fails */
-function stChangeLink() {
-  const lib = (DATA.libraries || []).find(l => l.id === DATA.active) || {};
+function stChangeLink(id = DATA.active) {
+  const lib = (DATA.libraries || []).find(l => l.id === id) || {};
   return dialog({
     title: th('settings.link.title'),
     sub: th('settings.link.sub'),
@@ -568,12 +584,12 @@ function stChangeLink() {
       input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
       input.focus(); input.select();
     },
-  }).then(url => { if (url) stSetLink(url); });
+  }).then(url => { if (url) stSetLink(url, false, id); });
 }
-async function stSetLink(url, confirm) {
+async function stSetLink(url, confirm, id = DATA.active) {
   toast(t('settings.link.fetching'));
   try {
-    const res = await api('/api/library', { op: 'set_url', url, confirm: !!confirm });
+    const res = await api('/api/library', { op: 'set_url', url, confirm: !!confirm, id });
     if (res.confirm) {   // the new link misses tracks the library had: nothing changed yet
       const c = res.confirm, gone = c.had - c.same;
       const ok = await uiConfirm({
@@ -583,10 +599,10 @@ async function stSetLink(url, confirm) {
           + ` ${c.same < c.had / 2 ? th('settings.link.confirm.different') + ' ' : ''}${tnh('settings.link.confirm.leave', gone)}</p>`,
         ok: t('settings.link.confirm.ok'), danger: true, icon: 'link',
       });
-      return ok ? stSetLink(url, true) : toast(t('settings.link.notChanged'));
+      return ok ? stSetLink(url, true, id) : toast(t('settings.link.notChanged'));
     }
     DATA = res;
-    freshDone(DATA.active, DATA);   // the new link was read: the playlist is checked
+    freshDone(id, DATA);   // the new link was read: the playlist is checked (when it is the active one)
     render();
     const r = DATA.fetch_report || {};
     const unread = unreadableNote(r);

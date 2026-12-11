@@ -3927,6 +3927,36 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   };
 }
 
+/** what the Playlists screen shows of a library beyond the view's name and link. tracks, have, missing: null while its
+ *  list was never fetched. snap_at: when that list last changed (null: not known). same: the other libraries that are
+ *  this playlist again, `link` for the same SoundCloud playlist or likes page (libraryKey), `tracks` for another link
+ *  with exactly the same tracks */
+export interface LibraryInfo {
+  id: string; tracks: number | null; have: number | null; missing: number | null; snap_at: number | null;
+  same: { id: string; how: "link" | "tracks" }[];
+}
+export async function librariesInfo(): Promise<{ libraries: LibraryInfo[] }> {
+  const gen = STATE_GEN;
+  const libs = [...STATE.libraries];
+  const keys = libs.map(libraryKey);
+  const ids = libs.map((l) => new Set((l.playlist?.tracks || []).map((t) => t.id)));
+  const sameTracks = (a: Set<number>, b: Set<number>) => a.size > 0 && a.size === b.size && [...a].every((id) => b.has(id));
+  const out: LibraryInfo[] = [];
+  for (const [i, lib] of libs.entries()) {
+    const view = lib.playlist ? await buildView(lib) : null;
+    if (gen !== STATE_GEN) return librariesInfo();   // the state was replaced (an import) meanwhile
+    const same: LibraryInfo["same"] = [];
+    libs.forEach((o, j) => {
+      if (j === i) return;
+      if (keys[i] !== null && keys[j] === keys[i]) same.push({ id: o.id, how: "link" });
+      else if (sameTracks(ids[i], ids[j])) same.push({ id: o.id, how: "tracks" });
+    });
+    out.push({ id: lib.id, tracks: view ? view.tracks.length : null, have: view ? view.have : null, missing: view ? view.missing : null,
+               snap_at: lib.snap_at || null, same });
+  }
+  return { libraries: out };
+}
+
 /** The collection browser: every file of every root, with what the playlists make of it.
  *  `unmatched`: the file is no playlist's track and has no found record either. */
 export async function collectionView(): Promise<any> {

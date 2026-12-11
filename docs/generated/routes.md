@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `doAll
 feature; `syncRoute` = direct, sync error body; `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (20)
+## GET (21)
 
 | Path | Calls |
 | --- | --- |
@@ -22,6 +22,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/cover?…` |  |
 | `/api/do-all/status` | `pipeline.status` |
 | `/api/file?…` |  |
+| `/api/libraries` | `core.librariesInfo` |
 | `/api/prefs` |  |
 | `/api/state` | `core.buildView` |
 | `/api/state/raw` |  |

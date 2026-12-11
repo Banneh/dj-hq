@@ -362,6 +362,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         return send(200, "text/html; charset=utf-8", fs.readFileSync(indexPath));
       if (req.url === "/api/state")
         return void core.buildView().then(json, (e) => json(errBody(e), 500));
+      // the Playlists screen: it builds every library's view, so it waits its turn behind file operations
+      if (req.url === "/api/libraries") return void enqueue(() => core.librariesInfo()).then((r) => json(r), (e) => json(errBody(e), 500));
       if (req.url === "/api/prefs") return json(readPrefs());
       if (req.url === "/api/update") return json(opts.updater ? opts.updater.status() : { supported: false, state: "idle" });
       // the running addon's page side, from memory, never cached

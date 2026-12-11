@@ -36,6 +36,7 @@ const TABLE = {
   "GET /api/cover?…": P(SANDBOX),
   "GET /api/do-all/status": F(FEATURE),
   "GET /api/file?…": P("streams a sandbox audio file to the player"),
+  "GET /api/libraries": P(SANDBOX),
   "GET /api/prefs": P(SANDBOX),
   "GET /api/state": P(SANDBOX),
   "GET /api/state/raw": F("a download of the saved data (the save form)"),
