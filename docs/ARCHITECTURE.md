@@ -158,7 +158,7 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `core.refresh` → `core.fetchPlaylist` (api-v2 with a scraped `client_id`) → snapshot → `buildView`.
   A row the read no longer returns is checked (`core.lostRows`). SoundCloud answers 404 or 410 for its track: it
   vanished, and the row stays, marked `gone`, so matching and tags go on working on it (until a live row of the same
-  playlist is the same recording, a new upload: that one gets the file, `core.goneDoubles`). The track is alive and no
+  playlist is the same recording, a new upload: that one gets the file, `core.standIns`). The track is alive and no
   longer in the playlist: it was removed, and the row goes. So does an unlisted private track (`PlTrack.priv`, or a
   secret in its link), without asking: removed and deleted can't be told apart there. Everything else keeps the row
   unmarked for a later read (a listed private track without a secret in its link too, which a 404 says nothing about):
@@ -171,7 +171,7 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   Discover add/remove/like go through `/api/sc/*` with the signed-in page's token.
 - **Matching:** `core.matchFiles` (pure): pins first, then each file to the track whose normalised name
   (`norm`, `sim`) and length are closest, never a `rejected` pair; close calls go to "Check file"
-  (`MATCH_DOUBT`). A gone row with a live double sits out (`core.goneDoubles`, `matchable`). Test: `npm run test:match`.
+  (`MATCH_DOUBT`). A gone row with a live double sits out, and the double is matched for it (`core.standIns`, `forMatching`). Test: `npm run test:match`.
 - **Where-to-get-it links:** `core.linkCandidates` collects a track's links (purchase button, description,
   release card, SoundCloud's download button, Bandcamp); `core.trackLinks` picks one Buy and one Free,
   skipping links marked dead. The release card is read off the Discover page or looked up over GraphQL
@@ -247,7 +247,7 @@ The app can load one signed extension module; the app's side names nothing about
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
 | Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; panel `web/notices.js` `ntToggle`, `noticeAct`; `scripts/test-notices.js` |
-| A track gone from SoundCloud | `src/core.ts` `lostRows`, `goneDoubles`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `web/pages/playlist.js` `trackRow`, `forgetGone`; `scripts/test-notices.js` |
+| A track gone from SoundCloud | `src/core.ts` `lostRows`, `goneDoubles`, `standIns`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `web/pages/playlist.js` `trackRow`, `forgetGone`; `scripts/test-notices.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |

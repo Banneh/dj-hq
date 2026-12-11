@@ -3783,8 +3783,32 @@ function goneDoubles(tracks: PlTrack[]): Map<number, number[]> {
   }
   return out;
 }
-/** the tracks files are matched with: all but the gone rows a live row stands in for */
-const matchable = (tracks: PlTrack[], doubles = goneDoubles(tracks)): PlTrack[] => doubles.size ? tracks.filter((t) => !doubles.has(t.id)) : tracks;
+/** For the gone rows with a live double: `heir`, gone id -> the double that stands for it in matching, and `pins`,
+ *  that live id -> the gone id whose pinned file it uses (a double with no choice of its own that did not say no to
+ *  the file). Nothing is rewritten: the records stay with the old track, where another playlist that lists only that
+ *  one reads them and an Undo puts them back. */
+function standIns(tracks: PlTrack[]): { heir: Map<number, number>; pins: Map<number, number> } {
+  const heir = new Map<number, number>(), pins = new Map<number, number>();
+  for (const [old, ids] of goneDoubles(tracks)) {
+    const file = STATE.assigned[old];
+    const to = file ? ids.find((id) => !pins.has(id) && !(id in STATE.assigned) && !STATE.rejected[id]?.includes(file)) : undefined;
+    if (to !== undefined) pins.set(to, old);
+    heir.set(old, to ?? ids[0]);
+  }
+  return { heir, pins };
+}
+/** the tracks files are matched with (all but the gone rows a double stands for) and what each is compared with: a
+ *  double by the old row's names too, a corrected one included */
+function forMatching(all: PlTrack[], heir: Map<number, number>): { tracks: PlTrack[]; names: Map<number, string[]> } {
+  const names = trackMatchNames(all);
+  for (const [old, id] of heir) names.set(id, [...new Set([...names.get(id)!, ...names.get(old)!])]);
+  return { tracks: heir.size ? all.filter((t) => !heir.has(t.id)) : all, names };
+}
+/** the gone track whose pin a row of this playlist uses (standIns), else undefined */
+function lentPin(lib: Library | null | undefined, tid: string): string | undefined {
+  const old = standIns(lib?.playlist?.tracks || []).pins.get(Number(tid));
+  return old === undefined ? undefined : String(old);
+}
 /** every normalised word of a track's names: a file sharing none of them is never a candidate */
 const nameToks = (names: string[]): Set<string> => new Set(names.flatMap((n) => norm(n).split(" ")).filter(Boolean));
 /** the name part of a match score: the best sim of any of a file's names with any of a track's */
@@ -3795,17 +3819,24 @@ function nameScore(fileNames: string[], trackNames: string[]): number {
 }
 /** the length part: +0.15 within 3 s, +0.07 within 10 s */
 const durBonus = (a: number, b: number): number => { const dd = Math.abs(a - b); return dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0; };
-/** dl_origin as matchFiles' `origin`: file path -> the track whose Free DL brought it */
-function dlBound(): Map<string, number> {
-  return new Map(Object.entries(STATE.dl_origin || {}).map(([k, o]) => [k, o.track] as [string, number]));
+/** dl_origin as matchFiles' `origin`: file path -> the track whose Free DL brought it (`heir`: standIns) */
+function dlBound(heir: Map<number, number>): Map<string, number> {
+  return new Map(Object.entries(STATE.dl_origin || {}).map(([k, o]) => [k, heir.get(o.track) ?? o.track] as [string, number]));
 }
 
 /** matchFiles for a library against the collection, memoised: the result holds until the
  *  collection changes (COLL_VERSION), the playlist's tracks change or the pins change. */
 const MATCH_CACHE = new Map<string, { ver: number; sig: string } & MatchResult>();
-function matchLib(lib: Library, files: LocalFile[], tracks: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>>): MatchResult {
+function matchLib(lib: Library, files: LocalFile[], all: PlTrack[], manual: Map<number, string>, rejected: Map<number, Set<string>>): MatchResult {
+  // a double takes over the old row's names, "Not this file" and Free DLs (standIns)
+  const { heir } = standIns(all);
+  const { tracks, names } = forMatching(all, heir);
+  for (const [old, id] of heir) {
+    const no = [...(rejected.get(id) || []), ...(rejected.get(old) || [])];
+    if (no.length) rejected = new Map(rejected).set(id, new Set(no));
+  }
   // the names (Check names edits change them) and the Free DL records are part of the input too
-  const names = trackMatchNames(tracks), origin = dlBound();
+  const origin = dlBound(heir);
   const sig = tracks.map((t) => t.id).join(",") + "|" + [...manual].map(([k, v]) => k + ":" + v).sort().join("|")
     + "|" + [...rejected].map(([k, v]) => k + ":" + [...v].join("/")).sort().join("|")
     + "|" + [...names].map(([k, v]) => k + ":" + v.join("/")).join("|")
@@ -3935,30 +3966,20 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2)) && gone(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
     if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
   }
-  // a gone row's pin goes to the live row of the same recording (goneDoubles), unless that one said no to it. It is
-  // saved: Forget on the old row would drop it
-  const doubles = goneDoubles(pl.tracks);
-  for (const [old, ids] of doubles) {
-    const file = STATE.assigned[old];
-    const to = file ? ids.find((id) => !(id in STATE.assigned) && !STATE.rejected[id]?.includes(file)) : undefined;
-    if (to === undefined) continue;
-    STATE.assigned[to] = file;
-    if (STATE.by_hand[old]) STATE.by_hand[to] = true; else delete STATE.by_hand[to];
-    delete STATE.assigned[old]; delete STATE.by_hand[old];
-    assignedDirty = true;
-  }
   if (assignedDirty) saveState();
+  // a gone row whose recording is listed again stands aside; the live row uses its pin (standIns)
+  const { heir, pins } = standIns(pl.tracks);
   const manual = new Map<number, string>(); // track id -> file name ("" = no file)
   for (const [k, fname] of Object.entries(STATE.assigned)) {
     if (!trackIds.has(Number(k))) continue;   // another library's pin: its file name means nothing here
-    if (doubles.has(Number(k))) continue;     // a gone row that stands aside
+    if (heir.has(Number(k))) continue;        // a gone row that stands aside
     manual.set(Number(k), fname);
   }
+  for (const [id, old] of pins) manual.set(id, STATE.assigned[old]);
   const rejected = new Map<number, Set<string>>();
   for (const [k, fs_] of Object.entries(STATE.rejected))
     if (trackIds.has(Number(k)) && fs_.length) rejected.set(Number(k), new Set(fs_));
-  const forFiles = matchable(pl.tracks, doubles);
-  const { matched, fileHit, doubt } = matchLib(lib, files, forFiles, manual, rejected);
+  const { matched, fileHit, doubt } = matchLib(lib, files, pl.tracks, manual, rejected);
   // the inbox is part of the index: a fresh download already matches its track and the row
   // says "in inbox" instead of "missing", before anything is moved into the collection
   const inboxMatch = new Map<number, { name: string; zip: string | null; score: number }>();
@@ -3966,7 +3987,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     const idir = inboxDir();
     if (fs.existsSync(idir) && !collRoots().some((r) => sameDir(r.path, idir))) {
       const ifiles = (await scanInbox(idir)).files;
-      const trackFor = inboxMatcher(idir, ifiles, forFiles);
+      const trackFor = inboxMatcher(idir, ifiles, pl.tracks);
       for (const f of ifiles) {
         if (fmap.has(f.path)) continue;   // the inbox lies inside a root: the file is in the collection already
         const [t, score] = trackFor(f);
@@ -4042,7 +4063,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              have, na, in_inbox: !have && !na ? inboxMatch.get(t.id) || null : null,
              auto: !!m, file: m ? m[0] : null, file_disp: m ? collDisplay(m[0]) : null, path: m ? fmap.get(m[0])!.path : null,
              score: m && m[1] >= 0 ? Math.min(1, m[1]) : null,
-             pinned: manual.has(t.id), manual_match: manual.has(t.id) && !!STATE.by_hand[t.id],
+             pinned: manual.has(t.id), manual_match: manual.has(t.id) && !!STATE.by_hand[pins.get(t.id) ?? t.id],
              // an uncertain auto-match the user has not confirmed yet ("Check file")
              check_match: !!m && m[1] >= 0 && doubt.has(t.id) && STATE.match_ok[String(t.id)] !== m[0] && o !== "have",
              ...(m && m[1] >= 0 && doubt.has(t.id) ? { match_why: doubt.get(t.id) } : {}),
@@ -5361,11 +5382,30 @@ export async function goneForget(data: any): Promise<any> {
   if (at < 0) return answerWith(null);   // not there: nothing changes, no history line
   const track = lib.playlist!.tracks[at];
   if (track.gone === undefined) throw appError("bad_request", "only a track that is gone from SoundCloud can be forgotten");
-  const ref = logAction("t:" + track.id, "sc_forget", {},
-    { type: "gone", lib: lib.uid, at, track, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(track.id)])) });
+  // the live double of this row, if it has one (standIns), and the file it shows now
+  const { heir, pins } = standIns(lib.playlist!.tracks);
+  const to = heir.get(track.id);
+  const shownFile = async (): Promise<string | null> => (await buildView(lib)).tracks.find((r: any) => r.id === to)?.file || null;
+  const had = to === undefined ? null : await shownFile();
+  const undo: any = { type: "gone", lib: lib.uid, at, track, snap: snapOf(PRUNED_MAPS.map((m) => [m, String(track.id)])) };
+  const ref = logAction("t:" + track.id, "sc_forget", {}, undo);
   lib.playlist!.tracks.splice(at, 1);
   lib.snap_at = Date.now();
   saveState();
+  // what the double showed through this row stays with it: the pin it used, or a file matched only by this row's
+  // name. Not when a playlist without the double still lists this track: the pin stays here for that one
+  const needed = STATE.libraries.some((l) => l.playlist?.tracks.some((t) => t.id === track.id) && !l.playlist.tracks.some((t) => t.id === to));
+  if (to !== undefined && !needed && !(to in STATE.assigned)) {
+    const lent = pins.get(to) === track.id;
+    const file = lent ? STATE.assigned[track.id] : had && !(await shownFile()) ? had : null;
+    if (file) {
+      STATE.assigned[to] = file;
+      if (lent && STATE.by_hand[track.id]) STATE.by_hand[to] = true;
+      if (lent) { delete STATE.assigned[track.id]; delete STATE.by_hand[track.id]; }
+      undo.handed = { to: String(to), file };
+      saveState();
+    }
+  }
   return answerWith(ref);
 }
 
@@ -5586,6 +5626,8 @@ function undoForget(u: any): void {
   if (lib.playlist.tracks.some((t) => t.id === u.track.id)) return;   // listed again: nothing to put back
   lib.playlist.tracks.splice(Math.min(u.at, lib.playlist.tracks.length), 0, { ...u.track });
   lib.snap_at = Date.now();
+  // what Forget handed to the live double goes back, unless that row was given another file since
+  if (u.handed && STATE.assigned[u.handed.to] === u.handed.file) { delete STATE.assigned[u.handed.to]; delete STATE.by_hand[u.handed.to]; }
   putRemoved({ tid: u.track.id, snap: u.snap });
 }
 
@@ -5669,12 +5711,18 @@ export async function setAssign(data: any): Promise<any> {
   }
   // file: name = pin this file to the track, "" = force no file, null = back to auto
   const file = data.file;
+  // a row of a new upload may be using the pin of the old one (standIns)
+  const lent = lentPin(activeLib(), tid);
   // the file pinned to this track already: nothing changes, so no history entry and no Undo
-  if (file && STATE.assigned[tid] === file && STATE.by_hand[tid]) return { ...(await buildView()), unchanged: true };
+  if (file && STATE.assigned[lent ?? tid] === file && STATE.by_hand[lent ?? tid]) return { ...(await buildView()), unchanged: true };
   const pairs = trackPairs(tid);
   if (file) for (const k of Object.keys(STATE.assigned)) if (k !== tid && STATE.assigned[k] === file) pairs.push(["assigned", k], ["by_hand", k]);
   const kind = file === null || file === undefined ? "auto" : file ? "pin" : "nofile";
+  // back to automatic takes a lent pin off where it is
+  const drop = kind === "auto" ? lent : undefined;
+  if (drop !== undefined) pairs.push(["assigned", drop], ["by_hand", drop]);
   const ref = logSnap("t:" + tid, kind, file ? { file: collDisplay(file) } : {}, snapOf(pairs));
+  if (drop !== undefined) { delete STATE.assigned[drop]; delete STATE.by_hand[drop]; }
   assignFile(tid, file);
   return answerWith(ref);
 }
@@ -6741,25 +6789,26 @@ const dlOriginAt = (orig: Record<string, DlOrigin>, p: string): DlOrigin | undef
 /** The inbox's track finder: a file a Free DL brought in goes to its track (score 1); of a zip
  *  only the entry whose name fits that track best does, the others are matched by name as before.
  *  Records of files that are gone are dropped. */
-function inboxMatcher(dir: string, files: InboxFile[], tracks: PlTrack[]): (f: InboxFile) => [PlTrack | null, number, boolean] {
+function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[]): (f: InboxFile) => [PlTrack | null, number, boolean] {
   const orig = STATE.dl_origin || {};
   let dirty = false;
   const gone = (k: string) => ![k, k.normalize("NFC"), k.normalize("NFD")].some((p) => fs.existsSync(p));
   for (const k of Object.keys(orig)) if (sameDir(path.dirname(k), dir) && gone(k)) { delete orig[k]; dirty = true; }
   if (dirty) saveState();
+  const { heir } = standIns(all);
+  const { tracks, names: tnames } = forMatching(all, heir);
   const byId = new Map(tracks.map((t) => [t.id, t]));
-  const tnames = trackMatchNames(tracks);
   const zipPick = new Map<string, [string, number]>();   // zip path -> [entry path, score] for its track
   for (const f of files) {
     if (!f.zip) continue;
-    const o = dlOriginAt(orig, path.join(dir, f.zip)), t = o && byId.get(o.track);
+    const o = dlOriginAt(orig, path.join(dir, f.zip)), t = o && byId.get(heir.get(o.track) ?? o.track);
     if (!t) continue;
     const [, s] = bestTrackNames(f.matchNames, f.dur, [t], tnames);
     const prev = zipPick.get(f.zip);
     if (!prev || s > prev[1]) zipPick.set(f.zip, [f.path, s]);
   }
   return (f) => {
-    const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(o.track);
+    const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(heir.get(o.track) ?? o.track);
     if (t && (!f.zip || zipPick.get(f.zip)?.[0] === f.path)) return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true];
     const [bt, s] = bestTrackNames(f.matchNames, f.dur, tracks, tnames);
     return [bt, s, false];
@@ -6851,7 +6900,7 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   const scan = await scanInbox(dir);
   base.zip_errors = scan.errors;
   base.zip_error_items = scan.error_items;
-  const trackFor = inboxMatcher(dir, scan.files, matchable(lib.playlist.tracks));
+  const trackFor = inboxMatcher(dir, scan.files, lib.playlist.tracks);
   const hidden = inboxHidden(dir, scan.files);
   const orig = STATE.dl_origin || {};
   for (const f of scan.files) {
@@ -6995,7 +7044,8 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   // the track's own Free DL (the move forgets the record; Undo brings it back)
   const originKey = STATE.dl_origin ? dlOriginKey(STATE.dl_origin, src) : undefined;
   const origin = originKey !== undefined ? STATE.dl_origin![originKey] : null;
-  const fromDl = !!tid && origin?.track === Number(tid);
+  // a Free DL of the old upload is the new one's too (standIns)
+  const fromDl = !!tid && !!origin && (standIns(lib.playlist?.tracks || []).heir.get(origin.track) ?? origin.track) === Number(tid);
   // the WAV would become an AIFF that is there already
   const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
   const taken = (p: string) => fs.existsSync(p) || (toAiff && aiffThere(p));
@@ -7016,6 +7066,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     try { extractEntry(src, entry, staged); } catch (e) { doneTmp(staged); throw e; }
   }
   const row = tid ? (await buildView()).tracks.find((r: any) => String(r.id) === tid) : null;
+  const lent = tid ? lentPin(lib, tid) : undefined;
   // the track's own Free DL against a file only guessed by name: the guess stays in the collection, unmatched
   let kept: [string, string] | null = null;
   if (row?.have && row.file && !(fromDl && !row.pinned)) {
@@ -7084,6 +7135,8 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   // the history line: what the records were, so Undo can take the file back out
   const pairs: [string, string][] = [["found", "x:" + at], ["dl_origin", at]];
   if (tid) pairs.push(...trackPairs(tid));
+  // the file the row used was pinned to the old upload: Undo brings that pin back with the file
+  if (lent !== undefined) pairs.push(["assigned", lent], ["by_hand", lent]);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) pairs.push(["assigned", a], ["by_hand", a]);
   const snap = snapOf(pairs);
   snap.push(["dl_origin", src, origin]);
