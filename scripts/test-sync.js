@@ -2651,16 +2651,30 @@ test("data of a DJ HQ that had Do everything loads, unused", async () => {
   core.STATE.settings = { auto_move: true, do_all: clone(old) };
   core.saveState();
   core.shutdown();
-  const job = path.join(data, "pipeline.json");
-  const jobText = JSON.stringify({ id: "j1", version: 1, created: 1, updated: 2, lib: "lib1", status: "running", steps: [], items: [] }, null, 1);
+  // a job the older version took for a running one: its start rewrote the file as interrupted
+  const job = path.join(data, "pipeline.json"), fileSteps = ["move", "tag", "pn", "mik", "xml"];
+  const at = (id) => ({ state: id === "tag" ? "running" : "pending" });
+  const jobText = JSON.stringify({ id: "j1", version: 1, created: 1, updated: 2, lib: "lib1", status: "running", step: "tag",
+    steps: [...fileSteps, "finish"].map((id) => ({ id, ...at(id) })),
+    items: [{ n: 1, label: "u - T", source: null, key: null, path: null, track_id: 42,
+              steps: Object.fromEntries(fileSteps.map((id) => [id, at(id)])) }],
+    messages: [], options: { include_pending: false } }, null, 1);
   fs.writeFileSync(job, jobText);
 
-  // it loads; nothing of the old settings shows, and the job file is left as it is
-  core.init(data, false);
-  const got = core.getSettings();
-  assert.strictEqual(got.auto_move, true);
-  assert.deepStrictEqual(Object.keys(got).filter((k) => k.startsWith("do_all")), []);
-  assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
+  // the server starts on it: the job file is left as it is, and nothing of the old settings shows
+  const { startServer } = require("../dist/server"), sync = require("../dist/sync"), watch = require("../dist/watch");
+  const rbDb = process.env.DJHQ_RB_DB;
+  process.env.DJHQ_RB_DB = path.join(tmpDir("older-rekordbox"), "master.db");   // none there
+  const server = await startServer({ dataDir: data, port: 0, packaged: false });
+  try {
+    assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
+    const got = core.getSettings();
+    assert.strictEqual(got.auto_move, true);
+    assert.deepStrictEqual(Object.keys(got).filter((k) => k.startsWith("do_all")), []);
+  } finally {
+    server.close(); sync.stop(); watch.stop();
+    if (rbDb === undefined) delete process.env.DJHQ_RB_DB; else process.env.DJHQ_RB_DB = rbDb;
+  }
 
   // an old page's patch: its other fields apply, do_all stays as it was stored
   await core.setSettings({ do_all: { on: false }, refresh_min: 30 });
