@@ -314,6 +314,75 @@ test("two conversions undone from the file's history bring the first original ba
   same(a, orig, "the second Undo brings back the first conversion's original");
 });
 
+test("a folder that takes the number of a removed one does not get that folder's originals", async () => {
+  const w = await world("renumber");
+  const a = w.file("a.wav");
+  const orig = wav24(a);
+  w.pin(1, a);
+  await w.convert();
+  const { id, uid } = core.STATE.collection.roots[0];
+  await core.collectionOp({ op: "remove_root", id });
+  const other = tmpDir("renumber-other"), theirs = wav24(path.join(other, "a.wav"), 220);
+  await core.collectionOp({ op: "add_root", dir: other });
+  assert.strictEqual(core.STATE.collection.roots[0].id, id, "the number passes on");
+  const files = filesOf(await core.backupsView());
+  assert.deepStrictEqual(files.map((x) => x.state), ["folder"]);
+  await core.restoreAll(files.map((x) => x.id));
+  await core.restoreAll();
+  same(path.join(other, "a.wav"), theirs, "another folder's file of that name stays");
+  // the same folder somewhere else (its identity comes along) gets its original back
+  await core.collectionOp({ op: "remove_root", id });
+  const moved = tmpDir("renumber-moved");
+  fs.copyFileSync(a, path.join(moved, "a.wav"));
+  await core.collectionOp({ op: "add_root", dir: moved, uid });
+  const r = await core.restoreAll(filesOf(await core.backupsView()).map((x) => x.id));
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [1, []]);
+  same(path.join(moved, "a.wav"), orig);
+});
+
+test("an AIFF rule after a header fix keeps both WAVs, and each Undo brings back its own", async () => {
+  const w = await world("header");
+  core.STATE.device = "cdj-3000";
+  const a = w.file("a.wav");
+  const orig = wav24(a);
+  w.pin(1, a);
+  await w.convert();
+  const fixed = fs.readFileSync(a);
+  assert.ok(!fixed.equals(orig), "the player conversion rewrote the header");
+  core.STATE.settings.aiff_auto = true;
+  await w.rules();
+  assert.deepStrictEqual((await core.backupsView()).libs[0].groups.map((g) => g.kind).sort(), ["player", "rules"]);
+  await w.undo(w.file("a.aif"));
+  same(a, fixed, "the WAV the rule converted, with its fixed header");
+  await w.undo(a);
+  same(a, orig);
+});
+
+test("what Restore originals set aside comes back from the file's history", async () => {
+  const w = await world("unrestore");
+  const a = w.file("a.wav"), b = w.file("b.flac");
+  const origA = wav24(a), origB = flac(b);
+  w.pin(1, a); w.pin(2, b);
+  await w.convert();
+  const aif = w.file("b.aif"), convA = fs.readFileSync(a), convB = fs.readFileSync(aif);
+  await core.restoreAll(filesOf(await core.backupsView()).map((x) => x.id));
+  same(a, origA);
+  assert.strictEqual(core.historyOf({ file: a }).entries[0].kind, "restore");
+  await w.undo(a);
+  same(a, convA);
+  await w.undo(b);
+  same(aif, convB);
+  assert.ok(!fs.existsSync(b));
+  assert.strictEqual(core.STATE.assigned[2], aif);
+  const lib = (await core.backupsView()).libs[0];
+  assert.deepStrictEqual([lib.groups.flatMap((g) => g.files.map((x) => x.state)), lib.other.files], [["can", "can"], 0]);
+  // and the originals can be put back once more
+  await core.restoreAll(lib.groups.flatMap((g) => g.files.map((x) => x.id)));
+  same(a, origA);
+  same(b, origB);
+  for (const lang of ["en", "pl"]) assert.ok(dict(lang, "common").history.kind.restore.includes("{file}"), lang);
+});
+
 // ======================= the page =======================
 
 const WEB = path.join(__dirname, "..", "web");
@@ -786,6 +855,111 @@ rbTest("a path is never written for a file that is not there; one whose folder i
   fs.renameSync(away, usb);
   await rb.op({ op: "flush" });
   assert.deepStrictEqual([row(1001).FolderPath, row(1002).BitDepth, queue()], [path.join(usb, "c.aif"), 16, EMPTY]);
+  opened();
+});
+
+rbTest("a moved track the user adds or imports before a save keeps that row through later changes", async () => {
+  const move = async (name) => {
+    const w = await rbWorld(name);
+    const download = path.join(w.inbox, "m.wav");
+    tone(download);
+    masterDb();
+    return { w, download, one: await core.inboxMoveOne({ file: "m.wav", id: 1 }) };   // rekordbox open
+  };
+  const imported = (p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', ?, ?, 0)").run(p, path.basename(p)));
+  const paths = () => rows().map((r) => r.FolderPath);
+
+  // added on Track analysis, then renamed
+  let { w, download, one } = await move("rb-added");
+  closed();
+  assert.deepStrictEqual(await rb.op({ op: "add", path: one.path }), { added: true });
+  assert.deepStrictEqual(queue(), EMPTY);
+  await core.renameFiles({});
+  await rb.op({ op: "flush" });
+  assert.deepStrictEqual(paths(), [w.file("U - T1.wav")]);
+
+  // imported by hand in rekordbox, then renamed
+  ({ w, download, one } = await move("rb-imported"));
+  imported(one.path);
+  await core.renameFiles({});
+  await write();
+  assert.deepStrictEqual([paths(), queue()], [[w.file("U - T1.wav")], EMPTY]);
+
+  // imported by hand, then the move undone
+  ({ w, download, one } = await move("rb-imported-undo"));
+  imported(one.path);
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  await write();
+  assert.deepStrictEqual([paths(), queue()], [[download], EMPTY]);
+
+  // "add" for a track rekordbox already has under its downloads path: that row comes along
+  w = await rbWorld("rb-add-known");
+  download = path.join(w.inbox, "m.wav");
+  tone(download);
+  masterDb([download]);
+  one = await core.inboxMoveOne({ file: "m.wav", id: 1 });
+  closed();
+  assert.deepStrictEqual(await rb.op({ op: "add", path: one.path }), { added: false, skipped: "already" });
+  assert.deepStrictEqual([rows().length, row(1000).FolderPath, queue()], [1, one.path, EMPTY]);
+  opened();
+});
+
+rbTest("a file back under its old name but not the same file still updates its row", async () => {
+  // converted to AIFF and back before a save
+  let w = await rbWorld("rb-roundtrip");
+  const a = w.file("a.wav");
+  tone(a, ["-c:a", "pcm_s16le", "-fflags", "+bitexact"]);   // a bare header, which a WAV made back from AIFF isn't
+  w.pin(1, a);
+  masterDb([a]);
+  const was = fs.statSync(a).size;
+  core.STATE.settings.aiff_auto = true;
+  await w.rules("to-aiff");
+  core.STATE.settings.aiff_auto = false;
+  core.STATE.settings.convert_rules = { v: 2, aiff: "wav" };
+  await w.rules("to-wav");
+  assert.notStrictEqual(fs.statSync(a).size, was);
+  await write();
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(a, 11, 16), EMPTY]);
+
+  // moved in, converted there, and the move undone
+  w = await rbWorld("rb-roundtrip-move");
+  const download = path.join(w.inbox, "m.wav");
+  wav24(download);
+  masterDb([download]);
+  const one = await core.inboxMoveOne({ file: "m.wav", id: 1 });
+  await w.convert();
+  await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+  await write();
+  assert.deepStrictEqual([shows(1000), queue()], [fileShows(download, 11, 16), EMPTY]);
+});
+
+rbTest("an Undo from an identical backup with an older date brings the date back and leaves nothing to save", async () => {
+  const w = await rbWorld("rb-olddate");
+  const a = w.file("a.wav");
+  wav24(a);
+  w.pin(1, a);
+  masterDb([a]);
+  fs.mkdirSync(path.dirname(w.backup("a.wav")), { recursive: true });
+  fs.copyFileSync(a, w.backup("a.wav"));
+  fs.utimesSync(w.backup("a.wav"), new Date(2020, 0, 1), new Date(2020, 0, 1));
+  const date = fs.statSync(a).mtimeMs;
+  await w.convert();
+  await w.undo(a);
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.ok(Math.abs(fs.statSync(a).mtimeMs - date) < 1000, "the file has its own date again");
+});
+
+rbTest("a move of a download rekordbox doesn't know takes no copy of its database before something is written", async () => {
+  const w = await rbWorld("rb-nocopy");
+  masterDb();
+  restart(w);   // a new session: no copy taken yet
+  closed();
+  tone(path.join(w.inbox, "m.wav"));
+  const one = await core.inboxMoveOne({ file: "m.wav", id: 1 });
+  await rb.sweep();
+  assert.deepStrictEqual([backedUp(w), rows().length, queue()], [false, 0, { pending: [one.path], renames: [], changed: [] }]);
+  await rb.op({ op: "flush", stamp: (await plan()).stamp, adds: true });
+  assert.deepStrictEqual([backedUp(w), rows().length], [true, 1]);
   opened();
 });
 

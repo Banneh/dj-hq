@@ -5,7 +5,8 @@ Verified at 2b572b2, 2026-12-06.
 master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
 null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (`DJHQ_RB_DB` override when
 unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
-running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5;
+running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5; a sweep
+takes it only when `mightWrite`;
 `restoreBackup`). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
@@ -23,8 +24,15 @@ Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conve
 `pending`, then `refreshRows` of changed and renamed paths;
 what failed stays queued; errors `rb_off`, `rb_running`, `rb_check_failed`, `rb_plan_changed`; one at a
 time, a manual one waits). A rename or an undone move of a path in `pending` is queued too when rekordbox
-has that path (`knows`). `settings.rekordbox.before` keeps a changed file's stamp from before: back at it
-(an Undo), the file leaves `changed`.
+has that path (`knows`).
+
+A waiting rename is `Rename {from, to, via?, taken?}`: `via` = names the file had on the way, where the row
+may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = rekordbox listed another file
+at `to` when this one came, so that name never joins `via`. `addOne` first moves a row that waits to come to
+the path, then drops what waited for it. `queueChanged` queues nothing when the row already says what the file
+is (`rowState`), and a file back under its old name stays in `changed` when the row says something else
+(`backAt`). Both read the rows once per database state (`rowsNow`). `settings.rekordbox.before` keeps a changed
+file's stamp from before: back at it (an Undo), the file leaves `changed`.
 
 **Held and new tracks.** An automatic sweep that finds rekordbox open sets `settings.rekordbox.held`; while
 set only a manual flush writes (also after a restart). It goes after a sweep that didn't throw, or when the

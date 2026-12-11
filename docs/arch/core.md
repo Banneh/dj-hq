@@ -135,14 +135,16 @@ next to it for unreadable formats, original to backups, `aiff_from` record), `pr
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
 `settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
 `keep`). `moving` (`wavToAiff`, `toCopy`, from `inboxMoveIn`) tells rekordbox nothing: the move itself names
-the download and the final file. A different backup already under a file's name is left, the new original then goes to `replaced/`.
+the download and the final file. A different backup already under a file's name is left, the new original then goes to `replaced/`. Only a
+byte-identical one (`sameBytes`) stands for the file, and takes its dates (`takeTimes`).
 
 **conversion records** — `STATE.conversions` (`Conversion {run, at, kind: player|rules|move, device?, from,
-to}`, keyed by `backupId(path)` = the backup's path under `originals/`): `noteConversion` writes one while a
+to, root?}` (`root`: the uid of the folder of `from`), keyed by `backupId(path)` = the backup's path under `originals/`): `noteConversion` writes one while a
 run holds `CONV` (else kind `move`, one run per day); `moveConversion`, `renameConversions` (rename) and
 `dropConversions` (`replacedName`, `cleanBackups`) keep them in step. Assigned whole, never mutated. Local
 only (`replaceState` keeps them). `backupItem` says where one kept original goes (its record's `from` when
-that is in the collection, else its key's place) and what Undo does: `can`, `back` (it is already there:
+that is in the collection, else its key's place, unless the root number in the key belongs to another folder
+than the record's `root` by now) and what Undo does: `can`, `back` (it is already there:
 `sameStamp`), `twin` (another extension has its place), `folder` (not there, or not in the collection any
 more). A conversion's history line names its backup (`undo.backup`, `backupOf`; `moveConversion` takes it
 along): `restoreOriginal` restores that one, and without it goes by the newest record naming the file, else
@@ -151,7 +153,8 @@ by the file's place.
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
-made into paths; `restoreEntry` copies a different file in the way to `replaced/` first), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+made into paths; `restoreEntry` copies a different file in the way to `replaced/` first; each restore that
+changed something gets a `restore` line in the file's history, undone by `undoRestore`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's
@@ -164,7 +167,7 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
-`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `restore` (`undoRestore`), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.

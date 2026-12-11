@@ -165,6 +165,7 @@ I18N.add('en', 'common', {
       art: 'Cover art added',
       aiff: 'WAV made into AIFF ({from})',
       convert: 'Converted to {to}',
+      restore: 'Original restored: {file}',
       rename: 'Renamed from {from}',
       found: 'Found on SoundCloud: {name}',
       found_forget: 'Forgot the SoundCloud match: {name}',

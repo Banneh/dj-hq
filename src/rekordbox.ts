@@ -70,8 +70,12 @@ const pendingList = (): string[] => {
   if (!Array.isArray(r.pending)) r.pending = [];
   return r.pending;
 };
+/** a waiting rename. `via`: names the file had on the way, where rekordbox may have got its row
+ *  meanwhile (added or imported by hand); `taken`: rekordbox listed another file at `to` already
+ *  when this one came there */
+export interface Rename { from: string; to: string; via?: string[]; taken?: boolean; }
 /** renames waiting for rekordbox to be closed: old path -> new path */
-const renameList = (): { from: string; to: string }[] => {
+const renameList = (): Rename[] => {
   const r = rbSettings();
   if (!Array.isArray(r.renames)) r.renames = [];
   return r.renames;
@@ -259,20 +263,47 @@ function rowPath(db: any, p: string): string | null {
   for (const f of pathForms(p)) if (st.get(f)) return f;
   return null;
 }
-/** Whether rekordbox has a row for a file, read from where reads go (readPath), once for each state
- *  of that database: asked about a track that waits to be added. False when it can't be read. */
-let KNOWN: { stamp: string; paths: Set<string> } | null = null;
-function knows(p: string): boolean {
+/** The FolderPath of the row a waiting rename is for: the one under the old path, else the one the
+ *  file got at the latest name it had on the way. */
+function renameRow(db: any, x: Rename): string | null {
+  for (const p of [x.from, ...[...(x.via || [])].reverse()]) {
+    const found = rowPath(db, p);
+    if (found !== null) return found;
+  }
+  return null;
+}
+/** What rekordbox's rows say about their files, read from where reads go (readPath), once for each
+ *  state of that database. Null when it can't be read. */
+let ROWS: { stamp: string; rows: Map<string, Record<string, unknown>> } | null = null;
+function rowsNow(): Map<string, Record<string, unknown>> | null {
   try {
     const src = readPath();
     const stamp = [src, src + "-wal"].map((f) => { try { const x = fs.statSync(f); return `${f}:${x.size}:${x.mtimeMs}`; } catch { return "-"; } }).join("|");
-    if (KNOWN?.stamp !== stamp) {
+    if (ROWS?.stamp !== stamp) {
       const db = openDb(true, src);
-      try { KNOWN = { stamp, paths: new Set((db.prepare("SELECT FolderPath FROM djmdContent").all() as any[]).map((r) => String(r.FolderPath))) }; }
-      finally { db.close(); }
+      try {
+        const cols = columns(db), want = ["FolderPath", "FileType", "FileSize", "SampleRate", "BitDepth"].filter((c) => cols.has(c));
+        ROWS = { stamp, rows: new Map((db.prepare(`SELECT ${want.join(", ")} FROM djmdContent`).all() as any[]).map((r) => [String(r.FolderPath), r])) };
+      } finally { db.close(); }
     }
-    return pathForms(p).some((f) => KNOWN!.paths.has(f));
-  } catch { return false; }
+    return ROWS.rows;
+  } catch { return null; }
+}
+const rowIn = (rows: Map<string, Record<string, unknown>>, p: string) => pathForms(p).map((f) => rows.get(f)).find((r) => r);
+/** Whether rekordbox has a row for a file; false when it can't be read. */
+function knows(p: string): boolean {
+  const rows = rowsNow();
+  return !!rows && !!rowIn(rows, p);
+}
+/** rekordbox's row for `p` against the file there now: "same" (nothing to write), "other", "none"
+ *  (no row), or null when that can't be told */
+function rowState(p: string): "same" | "other" | "none" | null {
+  const rows = rowsNow();
+  if (!rows) return null;
+  const row = rowIn(rows, p);
+  if (!row) return "none";
+  try { return Object.entries(fileFields(new Set(Object.keys(row)), p)).every(([k, v]) => Number(row[k]) === v) ? "same" : "other"; }
+  catch { return null; }
 }
 /** What rekordbox has is no new track, asked about or not: such a path leaves the queue of adds, so
  *  that its later renames and conversions reach its row. Reads only. */
@@ -292,13 +323,13 @@ const missing = (out: { skipped: string[]; away: string[] }, p: string) =>
  *  pyrekordbox's update_content_path does; nothing happens to a path rekordbox doesn't know, or
  *  when the new path is in the collection already, or when there is no file at it. Exported for
  *  tests; sweep() runs it. */
-export function renamePaths(list: { from: string; to: string }[]): RenameResult {
+export function renamePaths(list: Rename[]): RenameResult {
   const out: RenameResult = { renamed: [], skipped: [], away: [], errors: [] };
   const db = openDb(false);
   try {
     checkSchema(db);
-    const tx = db.transaction((from: string, to: string): boolean => {
-      const found = rowPath(db, from);
+    const tx = db.transaction((x: Rename): boolean => {
+      const found = renameRow(db, x), to = x.to;
       if (found === null) return false;
       const toForm = found.includes("/") && !found.includes("\\") && process.platform === "win32" ? to.replace(/\\/g, "/") : to;
       const other = rowPath(db, toForm);
@@ -311,7 +342,7 @@ export function renamePaths(list: { from: string; to: string }[]): RenameResult 
       return true;
     });
     for (const r of list) {
-      try { if (!fs.existsSync(r.to)) missing(out, r.to); else if (tx(r.from, r.to)) out.renamed.push(r.to); else out.skipped.push(r.to); }
+      try { if (!fs.existsSync(r.to)) missing(out, r.to); else if (tx(r)) out.renamed.push(r.to); else out.skipped.push(r.to); }
       catch (e: any) { out.errors.push({ path: r.to, error: String(e?.message || e) }); }
     }
   } finally { try { db.close(); } catch { /* ignore */ } }
@@ -432,6 +463,21 @@ function followIn(list: string[], from: string, to: string): boolean {
   if (list.includes(to)) list.splice(i, 1); else list[i] = to;
   return true;
 }
+/** a waiting rename goes on to `to` */
+function moveOn(x: Rename, to: string): void {
+  const via = [...(x.via || []), ...(x.taken ? [] : [x.to])].filter((p) => p !== to);
+  if (via.length) x.via = via; else delete x.via;
+  if (knows(to)) x.taken = true; else delete x.taken;
+  x.to = to;
+}
+const rename = (from: string, to: string): Rename => ({ from, to, ...(knows(to) ? { taken: true } : {}) });
+/** a file is back under the name rekordbox knows it by, perhaps as another file than the row says
+ *  (converted there and back): then the row still takes what it is now */
+function backAt(p: string): void {
+  const state = rowState(p), changed = changedList(), i = changed.indexOf(p);
+  if (state === "same" && i >= 0) changed.splice(i, 1);
+  else if ((state === "other" || state === null) && i < 0) changed.push(p);
+}
 /** A file DJ HQ renamed, or one that became another file: rekordbox's row for it follows when
  *  rekordbox is closed. A file still waiting to be added goes in under its new name (and its row
  *  follows too, when rekordbox has it all the same); a rename of a rename keeps the first old path. */
@@ -441,8 +487,12 @@ export function queueRename(from: string, to: string): void {
   const before = beforeMap();
   if (followIn(changedList(), from, to) && before[from]) before[to] = before[from];
   const list = renameList(), waiting = list.filter((x) => x.to === from);
-  for (const x of waiting) { x.to = to; if (x.from === to) list.splice(list.indexOf(x), 1); }
-  if (!waiting.length && (!added || knows(from))) list.push({ from, to });
+  for (const x of waiting) {
+    if (x.from !== to) { moveOn(x, to); continue; }
+    list.splice(list.indexOf(x), 1);
+    backAt(to);
+  }
+  if (!waiting.length && (!added || knows(from))) list.push(rename(from, to));
   saveQueue();
   scheduleSweep();
 }
@@ -452,13 +502,14 @@ function sameStamp(a: string, b: string): boolean {
   return x[0] === y[0] && Math.abs(Number(x[1]) - Number(y[1])) <= 1;
 }
 /** A file DJ HQ rewrote under its own name: rekordbox's row takes its new type, size and format.
- *  `was` is the file's stamp before this change: with the file back at the stamp it had before the
- *  first change that waits (an Undo), there is nothing to write any more. */
+ *  `was` is the file's stamp before this change. There is nothing to write when the row says what the
+ *  file is, or when the file is back at the stamp it had before the first change that waits (an Undo). */
 export function queueChanged(p: string, was?: string): void {
   if (!isOn()) return;
   const changed = changedList(), before = beforeMap(), i = changed.indexOf(p);
-  if (i >= 0 && before[p] && sameStamp(before[p], core.fileStamp(p))) changed.splice(i, 1);
-  else if (i < 0) {
+  if (rowState(p) === "same" || (i >= 0 && before[p] && sameStamp(before[p], core.fileStamp(p)))) {
+    if (i >= 0) changed.splice(i, 1);
+  } else if (i < 0) {
     changed.push(p);
     if (was) before[p] = was; else delete before[p];
   }
@@ -475,8 +526,14 @@ export function queueBack(at: string, to: string | null): void {
   const c = changed.indexOf(at);
   if (c >= 0) changed.splice(c, 1);
   const waiting = list.filter((x) => x.to === at);
-  for (const x of waiting) { if (to === null || x.from === to) list.splice(list.indexOf(x), 1); else x.to = to; }
-  if (!waiting.length && to !== null && (added < 0 || knows(at))) list.push({ from: at, to });
+  for (const x of waiting) {
+    if (to !== null && x.from !== to) { moveOn(x, to); continue; }
+    list.splice(list.indexOf(x), 1);
+    if (to === null) continue;
+    // a row it got in the collection meanwhile goes back with it; else its row in the downloads stays
+    if (!x.taken && knows(at)) list.push(rename(at, to)); else backAt(to);
+  }
+  if (!waiting.length && to !== null && (added < 0 || knows(at))) list.push(rename(at, to));
   saveQueue();
   scheduleSweep();
 }
@@ -507,6 +564,19 @@ export async function sweep(manual = false, confirm: Confirm = {}): Promise<Swee
   const run = sweepNow(manual, confirm);
   SWEEPING = run;
   try { return await run; } finally { SWEEPING = null; }
+}
+/** whether writing what waits would change anything in master.db (`adds`: the new tracks that go in
+ *  now): asked before the session's copy of it is taken. True when that can't be told. */
+function mightWrite(adds: string[]): boolean {
+  try {
+    const db = openDb(true);
+    try {
+      const cols = columns(db);
+      return renameList().some((x) => renameRow(db, x) !== null && fs.existsSync(x.to))
+        || adds.some((p) => !!FILE_TYPE[path.extname(p).toLowerCase()] && fs.existsSync(p) && rowPath(db, p) === null)
+        || changedList().some((p) => { const found = rowPath(db, p); return found !== null && fs.existsSync(p) && !rowSays(db, found, fileFields(cols, p)); });
+    } finally { db.close(); }
+  } catch { return true; }
 }
 async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult | null> {
   const nothing: SweepResult = { added: [], skipped: [], errors: [], saved: 0, failed: 0 };
@@ -539,7 +609,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     return nothing;
   }
   try {
-    if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+    if (!BACKED_UP_SESSION && mightWrite(adds)) { backupMaster(); BACKED_UP_SESSION = true; }
     // renames first: a file renamed and then moved again is looked up under the path rekordbox has
     const rr: RenameResult = renames.length ? renamePaths(renames) : { renamed: [], skipped: [], away: [], errors: [] };
     const notRenamed = new Set([...rr.errors.map((e) => e.path), ...rr.away]);
@@ -580,11 +650,11 @@ function plan(closed: boolean): { stamp: string; items: PlanItem[]; more: number
   try {
     db = openDb(true, closed ? masterDbPath() : readPath());
     const cols = columns(db), has = (p: string) => rowPath(db, p) !== null;
-    const reached = new Set(renames.filter((x) => has(x.from)).map((x) => x.to));
+    const reached = new Set(renames.filter((x) => renameRow(db, x) !== null).map((x) => x.to));
     for (const x of renames) {
-      const known = has(x.from);
+      const old = renameRow(db, x), known = old !== null;
       if (!known && pending.includes(x.to)) continue;   // the new track says it all
-      const old = rowPath(db, x.from), other = rowPath(db, x.to);
+      const other = rowPath(db, x.to);
       const what = other !== null && other !== old ? "there" : !known ? "unknown" : fs.existsSync(x.to) ? "write" : "gone";
       items.push(item("path", x.to, { from: x.from, what }));
     }
@@ -642,12 +712,17 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   if (!FILE_TYPE[path.extname(p).toLowerCase()]) throw core.appError("rb_add_format", "rekordbox can't take {name}: it doesn't play this format", { name: path.basename(p) });
   await assertClosed("close rekordbox first, then try again");
   if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+  // rekordbox may have it under an earlier path that waits to be updated: that row comes, not a second one
+  const waits = renameList().filter((x) => x.to === p);
+  if (waits.length) renamePaths(waits);
   const r = addPaths([p]);
   afterWrite();
   if (r.errors.length) throw core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error: r.errors[0].error });
-  // a file waiting in the queue is done now
+  // the file has its row now: what waited to give it one is done, and later changes start from here
   const pending = pendingList(), i = pending.indexOf(p);
-  if (i >= 0) { pending.splice(i, 1); saveQueue(); }
+  if (i >= 0) pending.splice(i, 1);
+  rbSettings().renames = renameList().filter((x) => x.to !== p);
+  if (i >= 0 || waits.length) saveQueue();
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
