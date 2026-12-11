@@ -30,7 +30,7 @@
  *
  *  Kept per computer: <data dir>/sync-base/ (config.json, one file per document with its base,
  *  lineage and carry, aliases.json, moves.json, own-links.json: the share-link secrets this
- *  computer published, per profile, kept when sync is switched off; joined.json: the playlists it
+ *  computer published (and those it took back), per profile, kept when sync is switched off; joined.json: the playlists it
  *  joined lately, to undo a join that another computer's late link change shows was wrong) and
  *  <data dir>/sync-conflicts/
  *  (queue.json, the conflict copies taken out of the folder). */
@@ -154,6 +154,8 @@ interface QItem {
 }
 interface QRes { doc: string; key: FlatKey; src: string; pick: "local" | "remote"; local: string; remote: string; at: string; }
 interface Queue { v: 1; items: QItem[]; resolutions: QRes[]; }
+/** profile id -> document -> record -> the hashes of values */
+type OwnLinks = Map<string, Map<string, Record<FlatKey, string[]>>>;
 /** one line of the moves journal (the music side's syncfiles.MoveEntry) */
 export type MoveEntry = S.MoveEntry;
 interface MovesData { m: Record<string, MoveEntry>; }
@@ -211,7 +213,12 @@ let MOVES: MovesData = { m: {} };
  *  links), by profile id and document: the record -> a hash of its value. When the user stops
  *  sharing, or joins again without sharing, these leave the folder. Kept in own-links.json, which
  *  clearMemory leaves alone: switching sync off doesn't take the links out of the folder. */
-let OWN = new Map<string, Map<string, Record<FlatKey, string>>>();
+let OWN: OwnLinks = new Map();
+/** The hashes OWN forgot because the document of a playlist no longer held the record as written
+ *  here, by profile id and document (a record can have had several): a copy or an old version of the
+ *  document may still arrive. Asked only with sharing off and for a playlist that is nowhere
+ *  (ownOrWithdrawn). In own-links.json too, as long as OWN's. */
+let OWN_GONE: OwnLinks = new Map();
 /** OWN isn't in own-links.json yet (a change, or a write that failed: the next round tries again) */
 let OWN_CHANGED = false;
 /** what an earlier build remembered (docs/*.json) is in OWN only: those files stay as they are until
@@ -413,12 +420,16 @@ function loadJoined(): S.JoinRecord[] {
   return (Array.isArray(j) ? j : []).filter((r: any): r is S.JoinRecord => isObj(r) && isUid(r.gone) && isUid(r.kept) && typeof r.key === "string"
     && Array.isArray(r.ids) && r.ids.every((x: unknown) => typeof x === "string") && Number.isFinite(r.at) && Date.now() - r.at < JOIN_KEEP_MS);
 }
-/** a document's records of own-links.json as read from a file (only record -> hash) */
-const hashes = (v: unknown): Record<FlatKey, string> =>
-  Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, h]) => typeof h === "string")) as Record<FlatKey, string>;
+/** a document's records of own-links.json as read from a file (record -> hash, or several) */
+const hashes = (v: unknown): Record<FlatKey, string[]> =>
+  Object.fromEntries(Object.entries(isObj(v) ? v : {}).map(([k, h]): [string, string[]] => [k, [h].flat().filter((x): x is string => typeof x === "string")])
+    .filter(([, h]) => h.length));
+/** OWN or OWN_GONE as own-links.json holds it (one hash of a record: as it is) */
+const linksJson = (links: OwnLinks) => Object.fromEntries([...links].map(([p, docs]) => [p, Object.fromEntries([...docs].map(([doc, records]) =>
+  [doc, Object.fromEntries(Object.entries(records).map(([k, h]) => [k, h.length === 1 ? h[0] : h]))]))]));
 function saveOwnLinks(): void {
   OWN_CHANGED = true;
-  writeJson(ownLinksFile(), { v: 1, profiles: Object.fromEntries([...OWN].map(([p, docs]) => [p, Object.fromEntries(docs)])) });
+  writeJson(ownLinksFile(), { v: 1, profiles: linksJson(OWN), ...(OWN_GONE.size ? { withdrawn: linksJson(OWN_GONE) } : {}) });
   OWN_CHANGED = OWN_CARRIED = false;
 }
 /** the same where a file that can't be written must stop nothing: kept in memory, tried again later */
@@ -429,24 +440,26 @@ function trySaveOwnLinks(): void {
  *  each document's memory (`secrets`) goes to the profile in use. */
 function loadOwnLinks(): void {
   OWN = new Map();
+  OWN_GONE = new Map();
   OWN_CHANGED = OWN_CARRIED = false;
-  const take = (profile: string, doc: string, v: unknown) => {
+  const take = (into: OwnLinks, profile: string, doc: string, v: unknown) => {
     const h = hashes(v);
     if (!D.docKind(doc) || !Object.keys(h).length) return;
-    const docs = OWN.get(profile) || new Map<string, Record<FlatKey, string>>();
+    const docs = into.get(profile) || new Map<string, Record<FlatKey, string[]>>();
     docs.set(doc, h);
-    OWN.set(profile, docs);
+    into.set(profile, docs);
   };
   if (fs.existsSync(ownLinksFile())) {
     const j = readJson(ownLinksFile());
-    if (isObj(j) && j.v === 1 && isObj(j.profiles))
-      for (const [profile, docs] of Object.entries(j.profiles)) if (isObj(docs)) for (const [doc, v] of Object.entries(docs)) take(profile, doc, v);
+    if (isObj(j) && j.v === 1)
+      for (const [into, part] of [[OWN, j.profiles], [OWN_GONE, j.withdrawn]] as [OwnLinks, unknown][])
+        if (isObj(part)) for (const [profile, docs] of Object.entries(part)) if (isObj(docs)) for (const [doc, v] of Object.entries(docs)) take(into, profile, doc, v);
     return;
   }
   if (!CFG) return;
   let names: string[] = [];
   try { names = fs.readdirSync(docsDir()); } catch { /* nothing synced yet */ }
-  for (const n of names) if (n.endsWith(".json")) take(CFG.profile_id, n.slice(0, -5).replace(/~/g, "/"), readJson(path.join(docsDir(), n))?.secrets);
+  for (const n of names) if (n.endsWith(".json")) take(OWN, CFG.profile_id, n.slice(0, -5).replace(/~/g, "/"), readJson(path.join(docsDir(), n))?.secrets);
   OWN_CARRIED = true;
   trySaveOwnLinks();
 }
@@ -523,6 +536,7 @@ const myId = (): string => machineInfo()?.id || "";
 function takeNewMachineId(): void {
   store.newMachineId();
   OWN = new Map();
+  OWN_GONE = new Map();
   OWN_CARRIED = false;
   trySaveOwnLinks();   // (the file, empty: loadOwnLinks carries nothing over from the documents' memory)
 }
@@ -596,36 +610,63 @@ function localSig(): string {
 const codecCtx = (st: AppState): S.CodecCtx => ({ platform: PLATFORM, roots: S.localRoots(st), aliases: ALIASES,
   includePrivateLinks: CFG?.private_links === "accepted", ownSecret, info: S.infoFromCache(st) });
 const secretHash = (v: unknown) => valueHash(canonical(v));
+/** do `links` hold this value of a record for the folder of `profile`? */
+function holds(links: OwnLinks, profile: string | undefined, doc: string, key: FlatKey, value: unknown): boolean {
+  const h = profile ? links.get(profile)?.get(doc)?.[key] : undefined;
+  return !!h && h.includes(secretHash(value));
+}
 /** is the folder's value of a record the one this computer published with its secret into the
  *  folder of `profile`? */
-const ownIn = (profile: string | undefined) => (doc: string, key: FlatKey, value: unknown): boolean => {
-  const h = profile ? OWN.get(profile)?.get(doc)?.[key] : undefined;
-  return !!h && h === secretHash(value);
-};
+const ownIn = (profile: string | undefined) => (doc: string, key: FlatKey, value: unknown): boolean => holds(OWN, profile, doc, key, value);
 /** the same for the folder in use */
 function ownSecret(doc: string, key: FlatKey, value: unknown): boolean { return ownIn(CFG?.profile_id)(doc, key, value); }
+/** the same, or one it had published and took back (OWN_GONE): only for the documents of a playlist
+ *  that is nowhere, where no computer's playlist can hold that link now */
+function ownOrWithdrawn(doc: string, key: FlatKey, value: unknown): boolean {
+  return ownSecret(doc, key, value) || holds(OWN_GONE, CFG?.profile_id, doc, key, value);
+}
+/** a playlist document's uid, and is it named by `index` (a collection document)? */
+const uidOf = (doc: string): string => doc.slice(doc.lastIndexOf("/") + 1);
+const indexNames = (index: Record<string, unknown>, doc: string): boolean =>
+  isObj(index.playlists) && Object.prototype.hasOwnProperty.call(index.playlists, uidOf(doc));
 /** after a write: the records with a secret that this computer's write put there (sharing on);
  *  the ones the document no longer holds as written here are forgotten (but for those `elsewhere`
- *  in the folder: in a conflict copy that has to go yet) */
+ *  in the folder: in a conflict copy that has to go yet), a playlist's into OWN_GONE */
 function noteSecrets(doc: string, published: Record<string, unknown>, before: Record<string, unknown> | null,
                      elsewhere: (key: FlatKey, hash: string) => boolean = () => false): void {
   if (!CFG) return;
-  const docs = OWN.get(CFG.profile_id) || new Map<string, Record<FlatKey, string>>();
+  const docs = OWN.get(CFG.profile_id) || new Map<string, Record<FlatKey, string[]>>();
   const was = docs.get(doc) || {};
   const pf = S.flatDoc(doc, published), bf = before ? S.flatDoc(doc, before) : new Map<FlatKey, unknown>();
-  const out: Record<FlatKey, string> = {};
-  for (const [k, h] of Object.entries(was)) if ((pf.has(k) && secretHash(pf.get(k)) === h) || elsewhere(k, h)) out[k] = h;
+  const out: Record<FlatKey, string[]> = {};
+  for (const [k, hs] of Object.entries(was)) for (const h of hs) if ((pf.has(k) && secretHash(pf.get(k)) === h) || elsewhere(k, h)) addHash(out, k, h);
   if (CFG.private_links === "accepted")
-    for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) out[k] = secretHash(v);
+    for (const [k, v] of pf) if (S.hasSecret(v) && (!bf.has(k) || canonical(bf.get(k)) !== canonical(v))) addHash(out, k, secretHash(v));
   if (canonical(out) === canonical(was)) return;
+  if (D.docKind(doc) === "playlist") withdraw(doc, was, out);
   if (Object.keys(out).length) docs.set(doc, out); else docs.delete(doc);
   OWN.set(CFG.profile_id, docs);
   OWN_CHANGED = true;
+}
+/** one more hash of a record (a new list: the one before may be OWN's) */
+function addHash(records: Record<FlatKey, string[]>, key: FlatKey, hash: string): void {
+  if (!records[key]?.includes(hash)) records[key] = [...(records[key] || []), hash];
+}
+/** the hashes of `was` that `now` has no more go to OWN_GONE */
+function withdraw(doc: string, was: Record<FlatKey, string[]>, now: Record<FlatKey, string[]>): void {
+  const docs = OWN_GONE.get(CFG!.profile_id) || new Map<string, Record<FlatKey, string[]>>();
+  const gone = { ...docs.get(doc) };
+  for (const [k, hs] of Object.entries(was)) for (const h of hs) if (!now[k]?.includes(h)) addHash(gone, k, h);
+  if (!Object.keys(gone).length) return;
+  docs.set(doc, gone);
+  OWN_GONE.set(CFG!.profile_id, docs);
 }
 /** the playlist documents this computer put a share-link secret into (noteSecrets) */
 function secretDocs(): string[] {
   return [...(OWN.get(CFG?.profile_id || "")?.keys() || [])].filter((doc) => D.docKind(doc) === "playlist");
 }
+/** the playlist documents it took such a secret out of (OWN_GONE) */
+const withdrawnDocs = (): string[] => [...(OWN_GONE.get(CFG?.profile_id || "")?.keys() || [])];
 function basesMap(): Map<string, unknown> {
   const m = new Map<string, unknown>();
   for (const d of [D.DOC.collection, D.DOC.tracks, D.DOC.files]) { const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
@@ -965,8 +1006,9 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
     if (isObj(cd?.data?.playlists)) for (const u of Object.keys(cd!.data!.playlists)) if (isUid(u)) uids.add(u);
     for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await read(D.playlistDoc(u)));
     // sharing off: also the documents with a secret of this computer that no playlist here or in the
-    // index names (phaseB takes it back; one that can't be read now is not waited for)
-    if (cfg.private_links !== "accepted") for (const doc of secretDocs()) {
+    // index names (phaseB takes it back; one that can't be read now is not waited for), and those it
+    // took one out of that are in the folder (an old version can come back)
+    if (cfg.private_links !== "accepted") for (const doc of [...secretDocs(), ...withdrawnDocs().filter((d) => scan.docs.some((x) => x.doc === d))]) {
       if (remotes.has(doc)) continue;
       const r = await read(doc);
       if (r.kind === "ok") remotes.set(doc, r);
@@ -1132,19 +1174,18 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
 
 /** Sharing off: the conflict copies of playlists that are nowhere any more (no library here, not in
  *  `index`, the collection document this round read: no merge takes such a copy in) that hold a link
- *  this computer shared leave the folder (kept here), another computer's copy after COPY_GRACE_MS;
- *  none in a round without the index (null). The answer says, for the document of such a playlist
+ *  this computer shared, also one it took out of the folder before (ownOrWithdrawn: a copy can arrive
+ *  late), leave the folder (kept here), another computer's copy after COPY_GRACE_MS; none in a round
+ *  without the index (null). The answer says, for the document of such a playlist
  *  (undefined for another), which of its records of own-links.json a copy that stays this time still
  *  holds, or may hold (one that can't be read now): a later round has to know them as this computer's. */
 async function takeOutCopies(dir: string, me: string, scan: D.FolderScan, index: Record<string, unknown> | null, writable: boolean, now: number):
   Promise<(doc: string) => ((key: FlatKey, hash: string) => boolean) | undefined> {
-  const uidOf = (doc: string) => doc.slice(doc.lastIndexOf("/") + 1);
-  const named: object = index && isObj(index.playlists) ? index.playlists : {};
   const nowhere = (doc: string) => D.docKind(doc) === "playlist" && !core.STATE.libraries.some((l) => l.uid === uidOf(doc))
-    && !Object.prototype.hasOwnProperty.call(named, uidOf(doc));
+    && !(index && indexNames(index, doc));
   const stay = new Map<string, Flat[]>();
   for (const c of scan.copies) {
-    if (!nowhere(c.doc) || !isObj(c.env.data) || !S.withoutOwnSecrets(c.doc, c.env.data, ownSecret)) continue;
+    if (!nowhere(c.doc) || !isObj(c.env.data) || !S.withoutOwnSecrets(c.doc, c.env.data, index ? ownOrWithdrawn : ownSecret)) continue;
     if (index && writable && (c.env.writer === me || now - (COPY_SEEN.get(c.file) ?? now) >= COPY_GRACE_MS)) {
       try { await D.moveOut(dir, c.file, conflictsDir(), io()); COPY_SEEN.delete(c.file); note(`conflict copy ${c.file}: taken out with this computer's links`); continue; }
       catch (e: any) { note(`conflict copy ${c.file}: ${e?.code || e}`); }
@@ -1403,7 +1444,9 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       const here = new Set(st.libraries.map((l) => l.uid && D.playlistDoc(l.uid)));
       for (const [doc, rm] of remotes) {
         if (D.docKind(doc) !== "playlist" || rm.kind !== "ok" || here.has(doc)) continue;
-        const data = S.withoutOwnSecrets(doc, rm.data!, ownSecret);
+        // (nowhere: not in the index either, so also what it had taken back before)
+        const nowhere = coll?.kind === "ok" && !indexNames(coll.data!, doc);
+        const data = S.withoutOwnSecrets(doc, rm.data!, nowhere ? ownOrWithdrawn : ownSecret);
         const mem = memOf(doc);
         if (data) plans.push({ doc, remote: rm, publish: data, base: data, baseR: rm.data, carry: mem.carry, conflicts: [], settled: [],
                                parents: lineageOf(doc, mem, rm, [], []), copies: [] });
@@ -2201,7 +2244,7 @@ export async function disable(data: any): Promise<Record<string, unknown>> {
       try { await fs.promises.unlink(path.join(cfg.dir, ...D.docFile(D.machineDoc(me)).split("/"))); } catch { /* gone already */ }
     }
     note(`disabled (${remove})` + (removed ? `: ${removed.removed} files of DJ HQ's removed, ` + (removed.gone ? "the folder too" : `the folder stays (${removed.left.slice(0, 5).join(", ")})`) : ""));
-    if (removed?.gone && OWN.delete(cfg.profile_id)) trySaveOwnLinks();
+    if (removed?.gone && [OWN.delete(cfg.profile_id), OWN_GONE.delete(cfg.profile_id)].includes(true)) trySaveOwnLinks();
     CFG = null;
     try { fs.rmSync(confFile(), { force: true }); } catch { /* gone */ }
     clearMemory();

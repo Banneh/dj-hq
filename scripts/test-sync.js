@@ -2901,7 +2901,8 @@ test("private links (the engine): a conflict copy of a playlist that is nowhere 
       restart(E);
       await linksJoin(E, "declined", "keep_local");
       await E.sync.now();
-      const own = () => fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8").includes(doc);
+      // (the records still held as published: what was taken back is listed apart, under "withdrawn")
+      const own = () => JSON.stringify(JSON.parse(fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")).profiles).includes(doc);
       if (waits) {
         assert.deepStrictEqual([fs.existsSync(file(" (1)")), (await D.readDoc(E.dir, doc)).env.data.url, own()], [true, TWO, true], "the document is clean, the copy waits");
         await E.sync.now();
@@ -3012,6 +3013,58 @@ test("private links (the engine): sync isn't switched off while what an earlier 
     await linksJoin(E, "declined", "keep_local");
     linksOut(E, "rejoined without sharing");
   } finally { if (blocked) fs.rmdirSync(own + ".tmp"); E.restore(); }
+});
+
+test("private links (the engine): a copy or an old version of a removed playlist's document that arrives after the folder was cleaned loses this computer's link too; another computer's link stays", async () => {
+  const doc = D.playlistDoc(L2), other = TWO + "/s-Other1";
+  const E = await sharedLinks("own-links-late");
+  try {
+    const file = (n) => path.join(E.dir, "shared", "playlists", L2 + n + ".json");
+    const old = (await D.readDoc(E.dir, doc)).env, oldText = fs.readFileSync(file(""), "utf8");
+    const put = (n, data, writer) => fs.writeFileSync(file(n), D.envelopeText(D.makeEnvelope(doc, data, { rev: 9, writer, parents: [D.versionId(old)] })));
+    const clean = (what) => assert.ok(!folderText(E.dir).includes("s-Secret1"), what);
+    const kept = (n) => fs.readdirSync(path.join(E.data, "sync-conflicts")).some((f) => f.endsWith(L2 + n + ".json"));
+    const quiet = async (what) => {
+      const was = [await linksRevs(E), fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")];
+      await E.sync.now();
+      await E.sync.now();
+      assert.deepStrictEqual([await linksRevs(E), fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8")], was, what + ": two more rounds change nothing");
+    };
+    await core.libraryOp({ op: "remove", id: "lib2" });
+    await E.sync.now();
+    await E.sync.privateLinks({ accept: false });
+    await E.sync.now();
+    clean("the folder is clean first");
+
+    // copies that arrive only now: this computer's own, one another computer wrote, one with only that one's link
+    process.env.DJHQ_SYNC_COPY_GRACE_MS = "3600000";
+    restart(E);
+    put(" (1)", old.data, E.sync.machineInfo().id);
+    put(" (2)", old.data, U.newMachineUuid());
+    put(" (3)", { ...old.data, url: other, snapshot: { at: 900, playlist: { ...pl("two", [3]), url: other } } }, U.newMachineUuid());
+    await E.sync.now();
+    assert.deepStrictEqual([" (1)", " (2)", " (3)"].map((n) => fs.existsSync(file(n))), [false, true, true], "another computer's waits");
+    process.env.DJHQ_SYNC_COPY_GRACE_MS = "0";
+    restart(E);
+    await E.sync.now();
+    assert.deepStrictEqual([" (1)", " (2)", " (3)"].map((n) => fs.existsSync(file(n))), [false, false, true]);
+    assert.deepStrictEqual([kept(" (1)"), kept(" (2)")], [true, true], "kept on this computer");
+    clean("the copies");
+    await quiet("the copies");
+
+    // and the document's old version, over a restart and sync switched off and joined again
+    await E.sync.disable({ remove: "none" });
+    restart(E);
+    fs.writeFileSync(file(""), oldText);
+    await linksJoin(E, "declined", "keep_local");
+    await E.sync.now();
+    clean("the document");
+    assert.strictEqual((await D.readDoc(E.dir, doc)).env.data.url, TWO);
+    await quiet("the document");
+
+    await E.sync.disable({ remove: "all" });
+    assert.ok(!fs.readFileSync(path.join(E.data, "sync-base", "own-links.json"), "utf8").includes(doc), "they went with the folder");
+  } finally { E.restore(); }
 });
 
 test("private links: taking back a tracks record keeps the document valid (a short link there stays, a secret is cut)", () => {

@@ -175,7 +175,11 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   cut. A conflict copy of such a playlist's document that holds a link this computer shared is taken out of
   the folder whole (`takeOutCopies`, into `<data>/sync-conflicts/`; another computer's copy after `COPY_GRACE`),
   in a round that read the collection document and doesn't find the playlist in it; the record of the link
-  stays until no copy in the folder holds it. A document outside this computer's sync scope is neither read nor written. Spelling
+  stays until no copy in the folder holds it. The hash of a record this computer forgets because a playlist's document
+  no longer holds it as written is kept as withdrawn: a copy, or an old version of the document, that arrives later
+  is treated the same way, but only for a playlist that is nowhere (no library here, not in the collection document
+  that round read) and only with sharing off, so a playlist that exists keeps the link another computer shares.
+  A document outside this computer's sync scope is neither read nor written. Spelling
   doesn't matter (`core.playlistKey`): without the user's yes the folder's link of the same playlist
   stays as written there (one another computer shared keeps its secret), and a secret here stays
   when the folder has the same address without it. This computer's short link stays when the
@@ -308,8 +312,9 @@ exists only while sync is on; switching sync on with another computer's data tak
 
 **Kept per computer:** `<data>/sync-base/` (`config.json`; `docs/<doc>.json` = `{hist: [{vid, base}],
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal;
-`own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash>}}}}`, the share-link
-secrets this computer published: it stays when sync is switched off, a profile's entry goes only
+`own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash> | [<hash>, …]}}}, withdrawn?: (the
+same shape)}`, the share-link secrets this computer published, and those it took back out of a playlist's
+document: it stays when sync is switched off, a profile's entry goes only
 with its whole sync folder, and all of it when DJ HQ gives this computer a new id (`takeNewMachineId`);
 the `secrets` an earlier build kept in `docs/` are carried over at start (a write that fails then stops
 nothing: the next round tries again before anything else, and until it is written those `docs/` files are
