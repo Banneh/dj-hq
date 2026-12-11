@@ -8,6 +8,7 @@ import * as path from "path";
 import * as core from "./core";
 import * as config from "./config";
 import * as bandcamp from "./bandcamp";
+import "./lookups";   // what the link searches found reaches core's rows through its hook
 import * as directdl from "./directdl";
 import * as dlstop from "./dlstop";
 import * as pipeline from "./pipeline";

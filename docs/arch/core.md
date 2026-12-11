@@ -86,6 +86,9 @@ brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraNam
 other gates; `dl_dead` links skipped so the next free link shows), `trackFreeUrls`, `linksOf`, `isPresave`,
 `bareHttps` (scheme-less storefront links), `directKind`, `driveFileId`, `cardKind`, `unwrapSc`, `scCardSeen`, `knownLink`, `scDownloadUrl`, extension hooks
 `setLinkClaim`/`setAddonViews`, `setSyncView`, Bandcamp hooks (`bandcampWanted/Found/Reject`).
+What the link searches add (`src/lookups.ts`, hook `setFoundLinks`): `foundLink` builds such a link,
+`withFound` adds it to a row, `linksOf` and `knownLink` only where no link of that kind is there yet (never
+into `trackLinks`, `trackFreeUrls` or a "not available" signature), `rowProposals` gives a row its near misses.
 The release card over GraphQL: `scBuyLookup` (`POST /api/buy-lookup {ids}`) → `buyLookupWanted` (Missing,
 no working free link or only the purchase-button gate) → `scGraph` (`TrackBuyModuleByPermalink`; client_id,
 then the Discover transport on 401/403) → `buyModuleCard` → `keepCard`; ≤20 per call, 1.5 s apart, once a

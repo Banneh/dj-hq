@@ -78,6 +78,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `pipeline.ts` | "Do everything": move → tag → Platinum Notes → Mixed In Key → XML; queues its own file ops | `start`, `status`, `controlJob` |
 | `extapps.ts` | Platinum Notes / Mixed In Key detection, launch, quit; macOS and Windows implementations | `platformApps`, `ExtApps` |
 | `bandcamp.ts` | Bandcamp lookup over HTTP for tracks without a good link | `start`, `findOne` |
+| `lookups.ts` | what the link searches found and what the user said about it (`link-lookups.json`), handed to core's rows through `core.setFoundLinks` | `links`, `proposals`, `say` |
 | `directdl.ts` | direct free downloads (Drive, Dropbox, audio/zip URL, SoundCloud's button) | `download`, `fileUrl` |
 | `dlstop.ts` | one Stop for every download in flight, time limits | `stopAll`, `signal`, `until` |
 | `config.ts` | `.djhq.json` configuration export / import (plan → probe → apply) | `buildExport`, `plan`, `probe`, `apply` |
@@ -96,7 +97,8 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 **Cross-module hooks** (core can't import its callers, so they register): `core.setRbTrack`,
 `core.setRbHook` and `core.setRbRenameHook` (from `rekordbox.init`); `core.setSyncHooks` (from
 `syncmusic.init`); `core.setSaveHook`, `core.setRootGuard`, `core.setSyncView` (from `sync.init`);
-`core.setLinkClaim`, `core.setAddonViews` (from the extension host); `core.setScTransport`,
+`core.setLinkClaim`, `core.setAddonViews` (from the extension host); `core.setFoundLinks` (from `lookups.ts` on
+import); `core.setScTransport`,
 `core.setTrash` (from `startServer`).
 
 **web/** (plain JS, all globals; map: [arch/web.md](arch/web.md)): `web/index.html` (layout and script

@@ -64,6 +64,9 @@ jobs:
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
 
+      # the link searches on made-up answers, and the tracks without a link counted one way (offline)
+      - run: npm run test:lookups
+
       # shortcuts with Mod (src/shortcuts.ts, web/shortcuts.js) on every system's keyboard
       - run: npm run test:shortcuts
 
