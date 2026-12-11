@@ -168,6 +168,12 @@ export function nextLibId(libs: Library[], retired: string[] = []): string {
 const originalsDir = (id: string): string => path.join(DATA_DIR, "originals", id);
 /** are there backups under a library id (whoever's: one removed by an older DJ HQ left its folder too)? */
 const hasOriginals = (id: string): boolean => !!DATA_DIR && fs.existsSync(originalsDir(id));
+/** `lib` gives its id away (it is removed, or joined into another): the folders that the old relative
+ *  keys of its backups mean stay known for that id (AppState.backups_of) */
+export function keepFolders(st: AppState, lib: Library): void {
+  if (!lib.dir || !hasOriginals(lib.id)) return;
+  st.backups_of = { ...st.backups_of, [lib.id]: { ...st.backups_of?.[lib.id], dir: lib.dir, dirs: lib.dirs, subfolders: lib.subfolders } };
+}
 /** `lib` takes over the backups kept under `ids` (a removed copy of its playlist): they count as
  *  those of a library joined into it (former_ids), and `aiff_from` adds to its own, which wins */
 function takeBackups(st: AppState, lib: Library, ids: string[], aiff?: Record<string, string>): void {
@@ -199,6 +205,7 @@ function reclaimRemoved(st: AppState, lib: Library, key: string): void {
 export function rememberRemoved(st: AppState, lib: Library): void {
   const key = libraryKey(lib);
   if (!key) return;   // it can't be recognised when it is added again
+  keepFolders(st, lib);
   const ids = [lib.id, ...(lib.former_ids || [])];
   const out: NonNullable<AppState["removed_libs"]> = {};   // a new object: the one before may be the live state's (sync.stateCopy)
   const theirs = new Set(st.libraries.filter((l) => l !== lib).flatMap((l) => [l.id, ...(l.former_ids || [])]));
@@ -253,6 +260,11 @@ export interface AppState {
    *  one gets them (rememberRemoved, newLibIds); none while a copy of the playlist is here, which has
    *  them as its own. A rename reaches them (renameOne). Assigned whole, never changed in place */
   removed_libs?: Record<string, { ids: string[]; aiff_from?: Record<string, string> }>;
+  /** what is known of the backups under a library id that changed hands (a playlist removed, joined
+   *  into another): `dir`, `dirs`, `subfolders` as in the Library that had the id, which its old
+   *  relative backup keys are read with (foldersOf). This computer's only. Assigned whole,
+   *  never changed in place */
+  backups_of?: Record<string, Partial<OldFolders>>;
   /** the music collection (see Collection); absent only in a pre-collection state, filled by migration */
   collection?: Collection;
   dur_cache: Record<string, any[]>;
@@ -578,6 +590,7 @@ export function replaceState(next: AppState): () => void {
   ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
   if (prev.retired_ids) next.retired_ids = [...new Set([...(next.retired_ids || []), ...prev.retired_ids])];
   if (!next.removed_libs && prev.removed_libs) next.removed_libs = prev.removed_libs;
+  if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -901,13 +914,23 @@ export function rootRelKey(p: string): string | null {
   if (!r) return null;
   return "@" + r.id + "/" + path.relative(r.path, p).split(path.sep).join("/");
 }
-/** The absolute path a backup key names: "@<root id>/<rel>" under that root (null when the
- *  root is gone), anything else through the legacy library layout. */
-function backupKeyPath(lib: Library, key: string): string | null {
+/** the folders old relative keys of the backups under a library id mean: the library's that has the
+ *  id, else those remembered for it (AppState.backups_of) */
+function foldersOf(id: string, st: AppState): OldFolders | null {
+  const l = st.libraries.find((x) => x.id === id), f = l?.dir ? l : st.backups_of?.[id];
+  return f?.dir ? { dir: f.dir, dirs: f.dirs, subfolders: f.subfolders } : null;
+}
+/** The absolute path a key of the backups under a library id names: "@<root id>/<rel>" under that
+ *  root (null when the root is gone), an old relative one in that id's own folders (null when they
+ *  aren't known: never another library's, never the folder the app happens to run in). */
+function backupKeyPath(id: string, key: string, st: AppState = STATE): string | null {
   if (key.startsWith("@@/")) return null;   // backed up from outside the roots: left for recovery by hand
   const m = /^@(r\d+)\/(.+)$/.exec(key);
-  if (!m) return legacyLibPath(lib, key);
-  const r = collRoots().find((x) => x.id === m[1]);
+  if (!m) {
+    const f = foldersOf(id, st), p = f && legacyLibPath(f, key);
+    return p && path.isAbsolute(p) ? p : null;
+  }
+  const r = (st.collection?.roots || []).find((x) => x.id === m[1]);
   return r ? path.join(r.path, ...m[2].split("/")) : null;
 }
 /** A short display name for a file of the collection: its path relative to its root
@@ -920,11 +943,12 @@ export function collDisplay(p: string): string {
 }
 
 /** The folders of a library before the collection model (kept for old backups and rollback). */
-function legacyDirs(lib: Library): string[] {
+type OldFolders = Pick<Library, "dir" | "dirs" | "subfolders">;
+function legacyDirs(lib: OldFolders): string[] {
   return [lib.dir, ...(lib.dirs || [])].filter(Boolean);
 }
 /** The pre-collection key prefixes of a library's folders (see the old scanLocal keys). */
-function legacyPrefixes(lib: Library): Map<string, string> {
+function legacyPrefixes(lib: OldFolders): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
   if (lib.subfolders && lib.dir) {
@@ -944,7 +968,7 @@ function legacyPrefixes(lib: Library): Map<string, string> {
   return out;
 }
 /** Absolute path of a pre-collection library file key. */
-function legacyLibPath(lib: Library, key: string): string {
+function legacyLibPath(lib: OldFolders, key: string): string {
   for (const [d, prefix] of legacyPrefixes(lib))
     if (prefix && key.startsWith(prefix)) return path.join(d, ...key.slice(prefix.length).split("/"));
   return path.join(lib.dir || "", ...key.split("/"));
@@ -3099,36 +3123,43 @@ function copyPreservingTimes(src: string, dst: string): void {
 const backupDir = (lib: Library) => originalsDir(lib.id);
 /** every folder with backups of a library: its own (where new ones go), then those of the
  *  libraries joined into it (former_ids) */
-const backupDirs = (lib: Library) => [backupDir(lib), ...(lib.former_ids || []).map(originalsDir)];
+const backupIds = (lib: Library) => [lib.id, ...(lib.former_ids || [])];
+const backupDirs = (lib: Library) => backupIds(lib).map(originalsDir);
 
 /** the backup of a collection file (backupKeyFor) that is there already, in whichever folder of the
  *  library, else null: asked before another is written, which would hide it (backupEntries) */
 const backupThere = (lib: Library, p: string): string | null =>
   backupDirs(lib).map((d) => path.join(d, ...backupKeyFor(p).split("/"))).find((b) => fs.existsSync(b)) ?? null;
 
-/** Backed-up originals of a library: [key, backup path], key as scanLocal hands it
- *  out (backups mirror the library's folder layout under originals/<lib>/; the
- *  replaced/ folder holds MP3s that lossless downloads replaced and is not one).
- *  From the folder of a library joined into this one only "@…" keys count (an older,
- *  relative key meant that library's own folders), and a key listed already is skipped. */
-function backupEntries(lib: Library): [string, string][] {
-  const out: [string, string][] = [], seen = new Set<string>();
-  backupDirs(lib).forEach((bdir, i) => {
-    const walk = (dir: string, rel: string): void => {
-      let entries: fs.Dirent[];
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-        if (e.isDirectory()) { if (!(dir === bdir && e.name === "replaced")) walk(path.join(dir, e.name), rel + e.name + "/"); }
-        else if (e.isFile()) {
-          const key = rel + e.name;
-          if ((i > 0 && !key.startsWith("@")) || seen.has(key)) continue;
-          seen.add(key);
-          out.push([key, path.join(dir, e.name)]);
-        }
-      }
-    };
-    walk(bdir, "");
-  });
+/** the backups under a library id: [key, backup path], the key as it was made (backups mirror the
+ *  layout of the files under originals/<id>/; the replaced/ folder there holds MP3s that lossless
+ *  downloads replaced and is not one) */
+function backupsUnder(id: string): [string, string][] {
+  const out: [string, string][] = [], bdir = originalsDir(id);
+  const walk = (dir: string, rel: string): void => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      if (e.isDirectory()) { if (!(dir === bdir && e.name === "replaced")) walk(path.join(dir, e.name), rel + e.name + "/"); }
+      else if (e.isFile()) out.push([rel + e.name, path.join(dir, e.name)]);
+    }
+  };
+  walk(bdir, "");
+  return out;
+}
+/** Backed-up originals of a library whose place is known: [key, backup path, where it goes]. Each
+ *  folder's keys are read as that id's (backupKeyPath); of the backups of one file in several
+ *  folders, only the one in the first (its own folder before those of joined libraries). */
+function backupEntries(lib: Library): [string, string, string][] {
+  const out: [string, string, string][] = [], seen = new Set<string>();
+  for (const id of backupIds(lib)) {
+    const at = out.length;
+    for (const [key, src] of backupsUnder(id)) {
+      const dst = backupKeyPath(id, key);
+      if (dst && !seen.has(dst)) out.push([key, src, dst]);
+    }
+    for (const [, , dst] of out.slice(at)) seen.add(dst);
+  }
   return out;
 }
 
@@ -3151,7 +3182,7 @@ function backupKeyFor(p: string): string {
  *  file's own place in the collection. */
 function aiffOfBackup(lib: Library, abs: string): [string, string] | null {
   const aAbs = lib.aiff_from?.[abs];
-  if (!aAbs) return null;
+  if (!aAbs || !path.isAbsolute(aAbs)) return null;
   if (fs.existsSync(aAbs)) return [aAbs, aAbs];
   // the AIFF was renamed in another letter case or to .aiff meanwhile: the one such file
   const c = otherExt(abs).filter((q) => /\.aiff?$/i.test(q));
@@ -3164,9 +3195,8 @@ function aiffOfBackup(lib: Library, abs: string): [string, string] | null {
  *  not convert it to (converted by hand): putting the original back would double the file. */
 function restorable(lib: Library): [string, string, string, [string, string] | null][] {
   const out: [string, string, string, [string, string] | null][] = [];
-  for (const [key, src] of backupEntries(lib)) {
-    const dst = backupKeyPath(lib, key);
-    if (!dst || !fs.existsSync(path.dirname(dst))) continue;
+  for (const [key, src, dst] of backupEntries(lib)) {
+    if (!fs.existsSync(path.dirname(dst))) continue;
     const aiff = aiffOfBackup(lib, dst);
     if (!aiff && !fs.existsSync(dst) && otherExt(dst).length) continue;
     out.push([key, src, dst, aiff]);

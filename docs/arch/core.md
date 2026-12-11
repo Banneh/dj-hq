@@ -20,11 +20,14 @@ keeps those ids when that library is removed too, `nextLibId(libs, retired)` nev
 another library of the same link key is here, nothing is parked: that library takes the ids into its
 `former_ids` and the `aiff_from` records (its own win; its Clean up deletes those originals too), and
 `libraryOp` add of a playlist that is here takes over an entry an earlier DJ HQ left for it. An entry can
-outlive its playlist being added again, so an id another library has is never handed over from one. A rename
+outlive its playlist being added again, so an id another library has is never handed over from one.
+`AppState.backups_of` keeps, by library id, the pre-collection folders (`dir/dirs/subfolders`) of a library whose id
+changes hands (`keepFolders`: removed, joined into another): the old relative keys of the backups under that id are
+read with those wherever the id goes; only on this computer. A rename
 reaches the originals and `aiff_from` kept in an entry (`renameOne`). A
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
-a whole new state without it keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+a whole new state without them keeps the old one's, `replaceState`), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …),
 `DoAll`. Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
@@ -106,7 +109,10 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
-them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
+them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPath(id, key)` (where a backup goes
+back: an old relative key only through the folders of the id it is under, `foldersOf`; null when those aren't known
+or it wouldn't be an absolute path, and Restore skips it), `backupEntries` (one per destination over several
+folders), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 `aiffOfBackup`, `restorable(lib)`, `restorableCount`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),

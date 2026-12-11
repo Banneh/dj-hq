@@ -1245,8 +1245,10 @@ async function withOriginals(name) {
   await core.collectionOp({ op: "add_root", dir: music });
   const root = "@" + core.STATE.collection.roots[0].id;
   return {
-    backup: (id, file) => {
-      const f = path.join(data, "originals", id, root, file);
+    data, music,
+    /** `key`: the folder under originals/<id>/ ("": a backup from before the collection) */
+    backup: (id, file, key = root) => {
+      const f = path.join(data, "originals", id, key, file);
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, Buffer.alloc(3000, 1));
       fs.writeFileSync(path.join(music, file), Buffer.alloc(10, 2));
@@ -1414,6 +1416,60 @@ test("a rename reaches the originals kept for a removed playlist: Restore origin
       await core.restoreAll();
       assert.ok(fs.readFileSync(recording).equals(other), rename + ": the other recording is as it was");
       assert.ok(fs.readFileSync(renamed).equals(original), rename + ": the renamed file has the original's bytes");
+    } finally { core.shutdown(); }
+  }
+});
+
+/** the folder the app runs in is one with another "a.mp3" while `fn` runs; that file must stay as it is */
+async function inOtherFolder(fn) {
+  const was = process.cwd(), dir = tmpDir("cwd");
+  fs.writeFileSync(path.join(dir, "a.mp3"), Buffer.alloc(20, 3));
+  process.chdir(dir);
+  try { await fn(); } finally { process.chdir(was); }
+  assert.ok(fs.readFileSync(path.join(dir, "a.mp3")).equals(Buffer.alloc(20, 3)), "the file of the app's folder is as it was");
+}
+
+test("originals from before the collection (relative keys): Restore originals reads them with the folders of the library they were made for, whoever has them now, and never with the folder the app runs in", async () => {
+  const late = (st) => {   // joined, then another computer's link change comes late
+    const same = S.joinSame(st, { base: null, remote: null, env: {} });
+    const records = [...same.took].map(([gone, t]) => ({ gone, ...t, key: core.libraryKey(st.libraries[0]), at: 0 }));
+    S.unjoinLate(st, records, () => [{ url: TWO }]);
+    st.active = st.libraries.find((l) => l.uid === HIGH).id;
+  };
+  for (const how of ["comes back with its library", "comes back with a new library", "removed and added again", "removed, a copy stays", "never had folders"]) {
+    const w = await withOriginals("legacy-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      await inOtherFolder(async () => {
+        const st = core.STATE, other = tmpDir("legacy-other");
+        fs.writeFileSync(path.join(other, "a.mp3"), Buffer.alloc(10, 2));
+        const old = w.backup("lib2", "a.mp3", "");
+        const two = how.startsWith("comes back") ? ONE : TWO;
+        st.libraries = [ownLib("lib1", LOW, how.startsWith("removed and") ? "https://soundcloud.com/dj/sets/three" : two, pl("one", [1])),
+                        ownLib("lib2", HIGH, two, pl("one", [1]), how === "never had folders" ? {} : { dir: w.music })];
+        if (how === "comes back with a new library") st.libraries[0].dir = other;
+        st.active = "lib2";
+        core.saveState();
+        if (how.startsWith("comes back")) {
+          late(st);
+          const l = st.libraries;
+          assert.deepStrictEqual(l.map((x) => x.uid), [LOW, HIGH], how);
+          assert.strictEqual(l[1].id === "lib2", how === "comes back with its library", how);
+          st.active = l[0].id;
+          assert.strictEqual(await w.restored(), 0, how + ": not the other playlist's");
+          st.active = l[1].id;
+        } else if (how !== "never had folders") {
+          await core.libraryOp({ op: "remove", id: "lib2" });
+          if (how === "removed and added again") assert.strictEqual((await w.add(TWO)).id, "lib2");
+          else assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true);
+        }
+        const none = how === "never had folders";
+        assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], none ? [0, 10] : [1, 3000], how);
+        assert.strictEqual(fs.statSync(path.join(other, "a.mp3")).size, 10, how);
+        if (how === "removed, a copy stays") {
+          assert.strictEqual((await core.buildView()).backup_bytes, 3000);
+          assert.deepStrictEqual([(await core.cleanBackups()).clean_report, fs.existsSync(old)], [{ freed_bytes: 3000, files: 1 }, false]);
+        }
+      });
     } finally { core.shutdown(); }
   }
 });

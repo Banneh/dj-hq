@@ -1309,6 +1309,7 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
   into.uid = winner;
   if (!gone.length) return;
 
+  for (const l of gone) core.keepFolders(st, l);
   into.former_ids = [...new Set([...(into.former_ids || []), ...gone.flatMap((l) => [l.id, ...(l.former_ids || [])])])];
   st.retired_ids = [...new Set([...(st.retired_ids || []), ...into.former_ids])];
   const goneIds = new Set(gone.map((l) => l.id));
@@ -1397,19 +1398,23 @@ export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: stri
     const theirs = new Set(records.filter((x) => x.kept === r.kept && x.key === r.key).flatMap((x) => x.ids));
     const former = (kept.former_ids || []).filter((id) => !theirs.has(id));
     const moved = (kept.former_ids || []).filter((id) => theirs.has(id));
-    let ids: Pick<Library, "id" | "former_ids" | "aiff_from">;
+    let ids: Pick<Library, "id" | "former_ids" | "aiff_from"> & Partial<Pick<Library, "dir" | "dirs" | "subfolders">>;
     if (theirs.has(kept.id)) {
-      // the join kept a library of theirs: it goes back with them, and the kept playlist takes up
-      // its own id again (a new one where it had none here)
+      // the join kept a library of theirs: it goes back with them and its old folders, which its
+      // backups' old keys mean, and the kept playlist takes up its own id again (a new one where it
+      // had none here; its own folders are in AppState.backups_of)
       const was = kept.id;
-      ids = { id: was };
+      ids = { id: was, dir: kept.dir, ...(kept.dirs ? { dirs: kept.dirs } : {}), ...(kept.subfolders ? { subfolders: true } : {}) };
+      kept.dir = "";
+      delete kept.dirs;
+      delete kept.subfolders;
       kept.id = former.shift() ?? core.newLibIds(st, null).id;
       if (st.active === was) st.active = kept.id;
       const acquired = { ...st.acquired };   // a new object: the one before may be the live state's (sync.stateCopy)
       for (const [k, v] of Object.entries(st.acquired || {})) if (k.startsWith(was + ":")) acquired[kept.id + k.slice(was.length)] ??= v;
       st.acquired = acquired;
     } else ids = core.newLibIds(st, r.key);
-    const back: Library = { ...ids, uid: r.gone, dir: "", url: kept.url, playlist: clone(kept.playlist) };
+    const back: Library = { dir: "", ...ids, uid: r.gone, url: kept.url, playlist: clone(kept.playlist) };
     if (kept.snap_at !== undefined) back.snap_at = kept.snap_at;
     if (kept.seen_mark !== undefined) back.seen_mark = kept.seen_mark;
     if (kept.target !== undefined) back.target = kept.target;
