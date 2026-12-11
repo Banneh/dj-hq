@@ -25,6 +25,7 @@
     "test:access": "npm run build && node scripts/test-access.js",
     "test:match": "npm run build && node scripts/test-match.js",
     "test:links": "npm run build && node scripts/test-links.js",
+    "test:rekordbox": "npm run build && node scripts/test-rekordbox.js",
     "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",
     "test:sync": "npm run build && node scripts/test-sync.js",
     "test:sync-e2e": "npm run build && node scripts/test-sync-e2e.js",

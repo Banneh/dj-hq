@@ -129,7 +129,17 @@ page's id for the attempt, else one made here; a refused claim leaves the last r
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all), `addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
-preview), `coverFile`, `setTrash`.
+preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
+`settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
+`keep`). A different backup already under a file's name is left, the new original then goes to `replaced/`.
+
+**conversion records** — `STATE.conversions` (`Conversion {run, at, kind: player|rules|move, device?, from,
+to}`, keyed by `backupId(path)` = the backup's path under `originals/`): `noteConversion` writes one while a
+run holds `CONV` (else kind `move`, one run per day); `moveConversion`, `renameConversions` (rename) and
+`dropConversions` (`replacedName`, `cleanBackups`) keep them in step. Assigned whole, never mutated. Local
+only (`replaceState` keeps them). `backupItem` says what one kept original does: `can`, `back` (it is
+already where it was: `sameStamp`), `twin` (another extension has its place), `folder` (gone).
+`restoreOriginal` goes by the newest record naming the file, else by the file's place.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
