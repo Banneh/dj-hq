@@ -144,7 +144,7 @@ function suggestions(p) {
   const total = Math.max(8, Math.floor((lengthOf(p) * 1000 - OFFSET_MS) / BEAT_MS));
   const at = (b) => Math.round(OFFSET_MS + Math.min(total, b) * BEAT_MS);
   const [a, b, c] = [0.16, 0.26, 0.74].map((f) => Math.round(f * total));
-  return { suggestions: [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null }, { id: "out", ms: at(c), out: at(c + 128) }] };
+  return { suggestions: [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null }, { id: "out", ms: at(c), out: at(c + 128) }], fixes: [] };
 }
 
 /** the answer of POST /api/rekordbox (op status) of a computer that has rekordbox: a copy of its database every 15 minutes */

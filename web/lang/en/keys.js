@@ -275,6 +275,9 @@ I18N.add('en', 'keys', { phr: {
   kindL: 'Kind', split: 'Split at the play head', splitTip: 'The selected phrase becomes two: the second one starts at the beat nearest the play head',
   splitHere: 'Split here (bar {bar})', splitOut: 'The split point has to be inside the selected phrase', splitDone: 'Phrase split in two',
   dragHint: 'On the waveform: drag a phrase’s start (it snaps to bars, Shift: to beats), right-click a phrase for its kind, split and merge.',
+  fixTitle: 'Suggested corrections',
+  fixHint: 'The waveform changes a few bars away from where these phrases start. An accepted correction is an edit: nothing goes into rekordbox until you save.',
+  fixRow: '{kind} starts at bar {from}. The waveform changes at bar {to}.', fixGo: 'Listen', fixYes: 'Accept', fixNo: 'Reject',
 } });
 
 /* suggested cues (pages/cuesuggest.js) */

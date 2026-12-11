@@ -275,6 +275,9 @@ I18N.add('pl', 'keys', { phr: {
   kindL: 'Typ', split: 'Podziel w miejscu głowicy', splitTip: 'Zaznaczona fraza staje się dwiema: druga zaczyna się na beacie najbliżej głowicy',
   splitHere: 'Podziel tutaj (takt {bar})', splitOut: 'Miejsce podziału musi być wewnątrz zaznaczonej frazy', splitDone: 'Fraza podzielona na dwie',
   dragHint: 'Na waveformie: przeciągnij początek frazy (przyciąga do taktów, z Shift do beatów), prawy klik na frazie: typ, podział, łączenie.',
+  fixTitle: 'Proponowane korekty fraz',
+  fixHint: 'Na waveformie zmiana jest kilka taktów obok początku tych fraz. Przyjęta korekta to zwykła edycja: nic nie trafia do rekordboxa, dopóki nie zapiszesz.',
+  fixRow: '{kind} zaczyna się w takcie {from}. Na waveformie zmiana jest w takcie {to}.', fixGo: 'Posłuchaj', fixYes: 'Przyjmij', fixNo: 'Odrzuć',
 } });
 
 /* suggested cues (pages/cuesuggest.js) */

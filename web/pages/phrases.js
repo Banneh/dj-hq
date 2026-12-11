@@ -1,9 +1,14 @@
 /* DJ HQ: Track analysis, rekordbox's phrases (Intro, Up, Down, Chorus, Outro … from its .EXT analysis).
    Shown as a band on the overview and a tint on the close-up; the Phrases part (kcPart 'phr') lists them
    and edits where they start and which merge. Saved straight into rekordbox's file (POST /api/track/phrases,
-   rekordbox closed, the old file backed up, Undo). Phrase starts are beats of rekordbox's own grid. */
+   rekordbox closed, the old file backed up, Undo). Phrase starts are beats of rekordbox's own grid.
+   The part also offers corrections: starts the waveform contradicts (POST /api/track/suggest), each to take as
+   an ordinary edit or to turn down. */
 
 const KPH = { path: null, edit: null, sel: 0, saving: false };
+/** the corrections asked for, by file and analysis (`kphFixKey`): [{from, beat}], [] while asked; and the ones turned
+ *  down, until the app closes */
+const KPH_FIX = new Map(), KPH_NO = new Set();
 
 /** rekordbox's phrases of the open file: {mood, end_beat, list, editable, sha}, or null */
 function kphInfo() { return KC.path === KSEL && KC.rb && KC.rb.phrases && KC.rb.grid && KC.rb.grid.length ? KC.rb.phrases : null; }
@@ -78,6 +83,66 @@ function kphBar(beat) {
 /** the phrase playing at a time (index into kphList) */
 function kphAt(ms, L) { let k = 0; for (let i = 0; i < L.length; i++) if (kphMs(L[i].beat) <= ms + 1) k = i; return k; }
 
+/* ---------- corrections ---------- */
+/** the open file and its analysis, when its phrases can be edited; else null */
+function kphFixKey() { const info = kphInfo(); return info && info.editable ? JSON.stringify([KC.path, info.sha]) : null; }
+/** ask once per file and analysis which starts the waveform contradicts; an error: none */
+async function kphFixAsk() {
+  const key = kphFixKey(); if (!key || KPH_FIX.has(key)) return;
+  KPH_FIX.set(key, []);
+  let fixes = [];
+  try { fixes = (await api('/api/track/suggest', { path: KC.path })).fixes || []; } catch { /* no corrections then */ }
+  // another file or analysis by now: the answer is dropped, and asked for again when this one is back
+  if (kphFixKey() !== key) { KPH_FIX.delete(key); return; }
+  KPH_FIX.set(key, fixes);
+  kcRender(); kpDraw();
+}
+/** the corrections still open, [{from, i: its phrase in kphList, beat: its new start}]: the phrase is where rekordbox
+ *  has it, the new start fits between its neighbours and it was not turned down */
+function kphFixes() {
+  const key = kphFixKey(); if (!key) return [];
+  const info = kphInfo(), L = kphList();
+  return (KPH_FIX.get(key) || []).flatMap(f => {
+    const i = L.findIndex(p => p.from === f.from);
+    if (i < 0 || L[i].beat !== info.list[f.from - 1].beat || KPH_NO.has(key + f.from)) return [];
+    const [lo, hi] = kphRoom(L, i);
+    return f.beat >= lo && f.beat <= hi ? [{ from: f.from, i, beat: f.beat }] : [];
+  });
+}
+/** Listen to a correction's new start, take it (an edit like any other, sent only by Save) or turn it down */
+function kphFixAct(a, from) {
+  const f = kphFixes().find(x => x.from === from); if (!f) return;
+  if (a === 'Go') return void kpSeek(kphMs(f.beat) / 1000);
+  if (a === 'No') KPH_NO.add(kphFixKey() + from);
+  else { const L = kphList(); L[f.i].beat = f.beat; kphSet(kphEdits(L)); }
+  kcRender(); kpDraw();
+}
+/** the block under the list while a correction is open */
+function kphFixHtml() {
+  const fixes = kphFixes(); if (!fixes.length) return '';
+  const L = kphList();
+  const btn = (a, from, ico, cls = '') => `<button class="btn btn-sm${cls}" data-fx="${a}" data-from="${from}"${a === 'Yes' && KPH.saving ? ' disabled' : ''}>${icon(ico)}${esc(t('keys.phr.fix' + a))}</button>`;
+  return `<div class="kph-fixes">
+    <b>${esc(t('keys.phr.fixTitle'))}</b><p class="faint kc-ghint">${esc(t('keys.phr.fixHint'))}</p>
+    ${fixes.map(f => `<div class="kph-fix">
+      <span class="kph-fix-what">${esc(t('keys.phr.fixRow', { kind: kphName(L[f.i].kind), from: kphBar(L[f.i].beat), to: kphBar(f.beat) }))}</span>
+      <span class="kph-fix-acts">${btn('Go', f.from, 'play')}${btn('Yes', f.from, 'check')}${btn('No', f.from, 'x', ' btn-ghost')}</span>
+    </div>`).join('')}
+  </div>`;
+}
+/** each open correction's new start, a white line with dark edges on both waveforms (from kcDraw, over the grid) */
+function kphFixDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
+  if (kcPart() !== 'phr') return;
+  const dpr = window.devicePixelRatio || 1;
+  for (const f of kphFixes()) {
+    const ms = kphMs(f.beat);
+    for (const [ctx, px, h] of [[oc, W * ms / durMs, H], [dc, DW / 2 + (ms - atMs) / span * DW, DH]]) {
+      ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(Math.round(px - 2 * dpr), 0, Math.round(4 * dpr), h);
+      ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(px - dpr), 0, Math.round(2 * dpr), h);
+    }
+  }
+}
+
 /* ---------- drawing (from kcDraw) ---------- */
 function kphDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   kphHook(oc.canvas); kphHook(dc.canvas);
@@ -131,8 +196,10 @@ function kphCard() {
     }).join('');
     const s = KPH.sel, first = s === 0, last = s === L.length - 1, ro = !info.editable;
     const dis = c => c || ro || KPH.saving ? ' disabled' : '';
+    if (kcPart() === 'phr') kphFixAsk();
     body = `${ro ? `<p class="faint kc-ghint">${esc(t('keys.phr.masked'))}</p>` : ''}
       <div class="kph-list">${rows}</div>
+      ${kphFixHtml()}
       <div class="kc-gridrow kph-tools">
         <span class="kc-gl">${esc(t('keys.phr.start'))}</span>
         <span class="kc-seg"><button class="btn btn-sm btn-icon" data-pa="earlier" title="${esc(t('keys.phr.earlierTip'))}"${dis(first)}>${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" data-pa="later" title="${esc(t('keys.phr.laterTip'))}"${dis(first)}>${icon('arrowRight')}</button></span>
@@ -164,6 +231,8 @@ function kphBind(box) {
   card.onclick = e => {
     const r = e.target.closest('[data-ph]');
     if (r) { KPH.sel = +r.dataset.ph; const L = kphList(); if (L[KPH.sel]) kpSeek(kphMs(L[KPH.sel].beat) / 1000); kcRender(); kpDraw(); return; }
+    const fx = e.target.closest('[data-fx]');
+    if (fx) { if (!fx.disabled) { fx.blur(); kphFixAct(fx.dataset.fx, +fx.dataset.from); } return; }
     const b = e.target.closest('[data-pa]'); if (!b || b.disabled) return;
     b.blur();
     kphAct(b.dataset.pa, e.shiftKey);

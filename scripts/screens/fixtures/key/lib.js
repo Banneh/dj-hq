@@ -24,6 +24,7 @@ function routes(o = {}) {
     "POST /api/peaks": D.peaks(o.auto !== false),
     "POST /api/peaks/fine": D.peaksFine(),
     "POST /api/track": (req) => ({ json: D.track(req.body && req.body.path, o.track || {}) }),
+    "POST /api/track/suggest": (req) => ({ json: D.suggestions(req.body && req.body.path) }),
   };
   return { ...r, ...(o.extra || {}) };
 }

@@ -986,6 +986,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     mark(oc, px, H, col, lab, 11, lx);
     if (lab) end = lx + Math.round(11 * dpr);
   }
+  if (typeof kphFixDraw === 'function' && (typeof kpTabNow !== 'function' || kpTabNow() === 'cue')) kphFixDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
 }
 
 /* ---------- keys (shortcuts.js, cue.*; by default with Shift / Alt (Option), so the piano keeps the letters) ---------- */
