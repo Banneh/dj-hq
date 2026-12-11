@@ -99,6 +99,9 @@ export interface PlTrack {
   /** ms when DJ HQ noticed the track is gone from SoundCloud (it answers 404 or 410 for it): the row stays, with
    *  everything SoundCloud said about it, until SoundCloud hands it out again or the user forgets it */
   gone?: number;
+  /** SoundCloud called the track private (absent otherwise): its link may come without the secret, which is
+   *  never kept apart from it */
+  priv?: boolean;
 }
 export interface Playlist { title: string; url: string; tracks: PlTrack[]; }
 
@@ -1077,9 +1080,13 @@ async function lostRows(prev: PlTrack[], read: PlaylistRead, before: number[]): 
   const secretOf = (row: PlTrack) => scSecret(normScUrl(row.url));
   for (const row of prev) {
     if (got.has(row.id)) continue;
+    const secret = secretOf(row);
     if (row.gone !== undefined) keep.push(row);
     // a private track taken out of the playlist can't be told from a deleted one: it was removed
-    else if (listed.has(row.id) || !secretOf(row)) ask.push(row);
+    else if (!listed.has(row.id) && (row.priv || secret)) continue;
+    // private, and no secret to ask with: SoundCloud's 404 for the bare id would say nothing
+    else if (row.priv && !secret) keep.push(row);
+    else ask.push(row);
   }
   // never asked first (in the playlist's order), then the one asked longest ago
   const turn = new Map(before.map((id, i) => [id, i]));
@@ -1256,6 +1263,7 @@ export function trackFromApi(t: any, added: number): PlTrack {
     sc_dl: !!(t.downloadable && t.has_downloads_left),
     desc_links: extractLinks(t.description || ""),
     added,
+    ...(t.sharing === "private" || t.secret_token ? { priv: true } : {}),
   };
 }
 

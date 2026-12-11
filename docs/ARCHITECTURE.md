@@ -159,8 +159,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   A row the read no longer returns is checked (`core.lostRows`). SoundCloud answers 404 or 410 for its track: it
   vanished, and the row stays, marked `gone`, so matching and tags go on working on it (until a live row of the same
   playlist is the same recording, a new upload: that one gets the file, `core.goneDoubles`). The track is alive and no
-  longer in the playlist: it was removed, and the row goes. So does an unlisted track with a private link, without
-  asking: removed and deleted can't be told apart there. Everything else keeps the row unmarked for a later read:
+  longer in the playlist: it was removed, and the row goes. So does an unlisted private track (`PlTrack.priv`, or a
+  secret in its link), without asking: removed and deleted can't be told apart there. Everything else keeps the row
+  unmarked for a later read (a listed private track without a secret in its link too, which a 404 says nothing about):
   alive but still listed, any other error or an answer that isn't that track, and a track past the 20 asked one by
   one per read (those go first next time, `Library.gone_asked`). The refresh notes the vanished tracks and the
   playlist's changes (`src/notices.ts`).

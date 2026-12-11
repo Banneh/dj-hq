@@ -342,6 +342,31 @@ for (const [form, url] of [["in its path", SONG2 + "/s-AbC123"], ["as ?secret_to
   });
 }
 
+gtest("U2: a private track with a bare link: taken out it goes without a notice, listed a 404 for its id marks nothing", async () => {
+  const token = "s-NeverKeepMe1";
+  for (const extra of [{ sharing: "private", secret_token: token }, { sharing: "private" }, { secret_token: token }]) {
+    const what = JSON.stringify(extra);
+    await fresh([1, 2], { 2: extra });
+    assert.strictEqual(row(2).priv, true, what);
+    assert.ok(!("priv" in row(1)), what);
+    assert.ok(!JSON.stringify(core.STATE.libraries).includes(token), "the secret is never kept");
+    vanish(2);
+    let view = await core.refresh();
+    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [[1], 0, 0], what);
+    assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), [], what);
+    await fresh([1, 2], { 2: extra });
+    vanish(2, true);
+    view = await core.refresh();
+    assert.deepStrictEqual([ids(), row(2).gone, row(2).priv, view.fetch_report, ofKind("sc_gone").length], [[1, 2], undefined, true, { unreadable: 1, gone: 0 }, 0], what);
+  }
+  // a public track says so and behaves as before
+  await fresh([1, 2], { 2: { sharing: "public", secret_token: null } });
+  assert.ok(!("priv" in row(2)));
+  vanish(2);
+  const view = await core.refresh();
+  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2], true, 1]);
+});
+
 gtest("a track that comes back gets a fresh row without the mark", async () => {
   await fresh([1, 2, 3]);
   const added = row(2).added;
@@ -418,6 +443,13 @@ gtest("a configuration document keeps a gone mark and refuses one that is no tim
   assert.strictEqual(checkPlaylist(pl(1700000000000), "p").tracks[0].gone, 1700000000000);
   assert.ok(!("gone" in checkPlaylist(pl(undefined), "p").tracks[0]));
   for (const bad of ["x", null, true]) assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", String(bad));
+});
+
+gtest("U2: a configuration document keeps the private mark and refuses one that is no yes or no", async () => {
+  const pl = (priv) => ({ title: "Warm up", url: PL, tracks: [{ id: 1, title: "T", user: "U", dur: 30, url: "", art: "", priv }] });
+  assert.strictEqual(checkPlaylist(pl(true), "p").tracks[0].priv, true);
+  assert.ok(!("priv" in checkPlaylist(pl(undefined), "p").tracks[0]));
+  for (const bad of ["s-AbC123", null, 1]) assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", String(bad));
 });
 
 // ---- a re-upload: the gone row and a live row of the same recording ----
