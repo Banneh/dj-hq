@@ -108,6 +108,7 @@ I18N.add('pl', 'app', {
     moveAll: 'Przenoszenie pobranych plików do kolekcji',
     lib: 'playlista',
     bandcamp: 'Szukanie linków do utworów',
+    linkMiss: 'Nic nowego',
     bandcampFound: { one: 'znaleziono {n} utwór', few: 'znaleziono {n} utwory', many: 'znaleziono {n} utworów' },
     bandcampStopped: '{name} prosi o przerwę, DJ HQ dokończy później.',
     noFileBulk: 'nie przyszedł żaden plik',

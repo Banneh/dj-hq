@@ -109,6 +109,12 @@ I18N.add('pl', 'playlist', {
       few: '{n} utwory do zdobycia',
       many: '{n} utworów do zdobycia',
     },
+    noLink: {
+      notFound: 'Nie znaleziono: {n}',
+      queued: 'W kolejce: {n}',
+      dead: 'Link przestał działać: {n}',
+      none: 'Jeszcze nie sprawdzono: {n}',
+    },
     withLink: '<b>{n}</b> z linkiem do pobrania lub do sklepu',
     na: {
       one: '{n} teraz niedostępny',

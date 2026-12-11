@@ -105,6 +105,12 @@ I18N.add('en', 'playlist', {
       one: '{n} track still to get',
       other: '{n} tracks still to get',
     },
+    noLink: {
+      notFound: '{n} not found',
+      queued: '{n} in the queue',
+      dead: '{n} with a link that stopped working',
+      none: '{n} not looked up yet',
+    },
     withLink: '<b>{n}</b> with a download or shop link',
     na: {
       one: '{n} not available right now',

@@ -22,9 +22,9 @@ const RUNNING_TYPICAL = `
     { id: 9013, label: 'Marrow & Vane - Cold Fusion', status: 'done', msg: 'Marrow & Vane - Cold Fusion.wav', dl: { url: 'https://www.dropbox.com/s/sample/cold-fusion.wav?dl=0', id: '', name: 'Marrow & Vane - Cold Fusion' } },
     { id: 9014, label: 'Oriel - Tidal (Original Mix)', status: 'running', msg: '', dl: { url: 'https://www.dropbox.com/s/sample/tidal.wav?dl=0', id: '', name: 'Oriel - Tidal (Original Mix)' } } ] });
   QUEUE.push({ id: 9002, label: t('app.queue.bandcamp'), status: 'done', started: now - 600000, ended: now - 540000, done: 3, total: 3, msg: tn('app.queue.bandcampFound', 1), items: [
-    { label: 'Faye Idris - Paper Lanterns', status: 'miss', msg: t('tags.link.notFound') },
+    { label: 'Faye Idris - Paper Lanterns', status: 'miss', msg: t('app.queue.linkMiss') },
     { label: 'Kessler & Monroe - Half Light', status: 'done', msg: 'Half Light (Original Mix)' },
-    { label: 'Solenne - Afterglow (Dub)', status: 'miss', msg: t('tags.link.notFound') } ] });
+    { label: 'Solenne - Afterglow (Dub)', status: 'miss', msg: t('app.queue.linkMiss') } ] });
   QUEUE.push({ id: 9003, label: t('app.queue.tags', { lib: qLib() }), status: 'done', started: now - 900000, ended: now - 880000, done: 0, total: 0, msg: '' });
   Q_OPEN.add(9001);`;
 /** the stress data: thirty tasks, a run with a dozen tracks, one error as long as a message gets */

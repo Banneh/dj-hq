@@ -65,7 +65,7 @@ const haveEmpty = (f) => `go('have');
 const LINK = `const L = (kind, host, o) => ({ kind, url: 'https://' + host + '/sample/' + kind, host, title: kind === 'free' ? 'FREE DOWNLOAD' : 'Buy the WAV', ...o });
   const pool = DATA.tracks.filter((r) => !r.have && !r.na && !r.file);
   if (pool.length < 5) throw new Error('fewer than five missing tracks without a file');
-  const plain = { dead_links: [], bc_at: 0 };`;
+  const plain = { dead_links: [], bc_at: 0, sc_at: 0 };`;
 const BUTTONS_A = `go('missing'); ${LINK}
   const rows = [
     { ...pool[0], ...plain, links: [L('buy', 'label.bandcamp.com', { fmt: 'FLAC' }), L('free', 'hypeddit.com')] },

@@ -104,6 +104,7 @@ I18N.add('en', 'app', {
     moveAll: 'Moving downloads into the collection',
     lib: 'your playlist',
     bandcamp: 'Looking for links to tracks',
+    linkMiss: 'Nothing new',
     bandcampFound: { one: '{n} track found', other: '{n} tracks found' },
     bandcampStopped: '{name} asked for a break, DJ HQ goes on later.',
     noFileBulk: 'no file came back',

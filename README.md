@@ -247,7 +247,10 @@ that isn't in your folder, with the links to get it.
 **To work through the list**
 
 1. Use the chips above the list to narrow it down: tracks with a free download,
-   with a shop link, or with no link at all.
+   with a shop link, or with no link at all. Above the tracks without a link, a
+   line says how many were not found, are in the queue, have a link that stopped
+   working or were not looked up yet. A track whose file already waits in
+   Downloads is not counted there.
 2. Click **Free DL** or **Buy**. The link opens in your browser (a blue button
    downloads by itself); the file ends up in your Downloads folder as usual.
 3. Switch to **Downloads** in the sidebar once a few files have landed, and

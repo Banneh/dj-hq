@@ -250,7 +250,9 @@ ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
 **Jak przejść przez listę**
 
 1. Zawęź listę filtrami nad nią: utwory z darmowym pobieraniem, z linkiem do
-   sklepu albo bez żadnego linku.
+   sklepu albo bez żadnego linku. Nad utworami bez linku wiersz mówi, ilu nie
+   znaleziono, ile czeka w kolejce, ilu link przestał działać, a ilu jeszcze nie
+   sprawdzono. Utwór, którego plik czeka już w Pobranych, się tam nie liczy.
 2. Kliknij **Za darmo** albo **Kup**. Link otworzy się w przeglądarce
    (niebieski przycisk pobiera sam); plik jak zwykle trafi do folderu Pobrane.
 3. Gdy pobierze się kilka plików, przejdź na pasku bocznym do **Pobrane**

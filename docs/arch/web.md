@@ -17,7 +17,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
 | `guide.js` / `tour.js` / `demo.js` / `news.js` | `?` Guide panel (`GUIDES`), guided tour on sample data (`demo.js`), What's new (`NEWS`, `maybeShowNews`) |
-| `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), status/row menus, tag runs (`/api/tag`, `/api/art`) |
+| `pages/playlist.js` | `PAGES.missing/have/all/new`: track rows, link buttons (`linkBtn`, `freeDlItem`, `linkBadge`), a missing track without a link (`noLinkState`: the No link chip, `noLinkLine` above its list and `noLinkNote` in the row all go by it), status/row menus, tag runs (`/api/tag`, `/api/art`) |
 | `pages/proposals.js` | `PAGES.proposals` (Suggestions): the link search's near misses (`proposalRows`); Use this link / Not this track (`prpSay` → `/api/proposals`, Undo `prpUndo`; also the row menu's Wrong link), Bandcamp's embedded player in a card on the body (`bcpOpen`; `bcpClose` also from `playFile` and `scPlayBg`) |
 | `pages/extras.js` | `PAGES.collection` (Collection): `loadCollection` (only the newest read writes `COLL`), `exRow`, `openFind`, `markNoSc`, `coDelete`, `findAll` |
 | `pages/inbox.js` | `PAGES.inbox` (Downloads): `loadInbox`, `inboxMove`, `inboxMoveAll`, `ibFind`, `ibSetHidden` |

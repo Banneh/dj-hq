@@ -499,6 +499,68 @@ test("an answer given while a search runs is not undone by the run's own copy", 
   assert.deepStrictEqual([R.proposals["2"], R.links["2"]], [[], undefined], "the view carries a link taken, not the run");
 });
 
+// ---------------- the page: missing tracks without a link ----------------
+
+/** the page's own scripts in a vm (i18n, the dictionaries, app.js, pages/playlist.js) with a fake DOM */
+function playlistPage() {
+  const vm = require("vm");
+  const WEB = path.join(__dirname, "..", "web");
+  const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null,
+    removeAttribute() {}, hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, appendChild: (c) => c });
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const ctx = {
+    document: { documentElement: el(), body: el(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: el, getElementById: () => null },
+    localStorage: storage, sessionStorage: storage, console, URL, setTimeout, clearTimeout, setInterval, clearInterval,
+    navigator: { language: "en", languages: ["en"], platform: "MacIntel", userAgent: "node" },
+    location: { search: "", href: "http://127.0.0.1/", hostname: "127.0.0.1" },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: (f) => setTimeout(f, 0), addEventListener() {},
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+  const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
+  for (const f of ["i18n.js", ...langs, "app.js", "pages/playlist.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  vm.runInContext("I18N.init('en')", ctx);
+  return (code) => vm.runInContext(code, ctx);
+}
+
+test("the page: the No link chip, its list and the line above it count the same tracks", () => {
+  const web = playlistPage();
+  const r = (id, extra = {}) => ({ id, n: id, title: "T" + id, artist: "A", user: "A", dur: "5:00", url: "https://soundcloud.com/a/t" + id,
+    art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...extra });
+  const dead = [{ url: "https://hypeddit.com/x", host: "hypeddit.com" }];
+  const free = [{ kind: "free", url: "https://hypeddit.com/y", host: "hypeddit.com", title: "" }];
+  const rows = [
+    r(1, { have: true }), r(2, { na: true }), r(3, { bc_at: 1e12 }) /* its file waits */, r(4, { bc_at: 1e12 }) /* just downloaded */,
+    r(5, { links: free, bc_at: 1e12 }),
+    r(6), r(7, { bc_at: 1e12 }) /* queued */, r(8, { sc_at: 1e12 }), r(9, { bc_at: 1e12, sc_at: 1e12, dead_links: dead }), r(10, { dead_links: dead }), r(11), r(12, { na: true, bc_at: 1e12 }),
+  ];
+  web(`DATA = { tracks: ${JSON.stringify(rows)}, missing: 9, settings: {} };
+    INBOX = { items: [{ id: 3, name: 'T3.wav' }] };
+    FREEDL_GOT.set('4', { name: 'T4.wav' });
+    BC = { running: true, pending: [6, 7], now_id: 6 };`);
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(DATA.tracks.map(noLinkState))")),
+    [null, null, null, null, null, "queued", "queued", "notFound", "notFound", "dead", "none", null]);
+
+  web("MFILTER = 'none'");
+  const chip = Number(/MFILTER='none';renderTop\(\)">.*?<span class="n">(\d+)</.exec(web("PAGES.missing.tools()"))[1]);
+  const body = web("PAGES.missing.body('')");
+  assert.strictEqual(web("LAST_ROWS.length"), chip);
+  assert.strictEqual(chip, 6);
+  const line = /<div class="note-line nolink-line">(.*?)<\/div>/.exec(body)[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
+  assert.strictEqual(line, "2 not found \u00b7 2 in the queue \u00b7 1 with a link that stopped working \u00b7 1 not looked up yet");
+  assert.strictEqual(line.match(/\d+/g).reduce((a, n) => a + Number(n), 0), chip);
+
+  // a row says the same on every list; a track not available says nothing
+  const mark = (id) => web(`noLinkNote(DATA.tracks.find((x) => x.id === ${id}))`);
+  assert.strictEqual(mark(2), "");
+  assert.strictEqual(mark(12), "");
+  assert.match(mark(8), /title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">Not found</);
+  assert.match(mark(9), /SoundCloud \([^)]+\) and Bandcamp \([^)]+\)/);
+  web("MFILTER = 'all'");
+  assert.ok(!web("PAGES.missing.body('')").includes("nolink-line"));
+});
+
 (async () => {
   for (const t of pending) await t();
   globalThis.fetch = realFetch;

@@ -80,11 +80,33 @@ function deadNote(r) {
   const d = (r.dead_links || [])[0];
   return d ? `<span class="nolink link" data-dead="${esc(d.url)}" onclick="markDlDead(${r.id}, this.dataset.dead, false)" title="${esc(t('common.dlDead.noteTip', { host: d.host }))}">${icon('xCircle')}${esc(t('common.dlDead.note'))}</span>` : '';
 }
-/** a row without any link: being looked up on Bandcamp, or looked up and not there */
-function bcRow(r) {
-  if (bcPending(r.id)) return BC.now_id === r.id ? `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`
+/** where a missing track without a link stands: 'queued' | 'notFound' | 'dead' | 'none'; null when it is
+ *  not one: you have it, it is not available, its file waits in Downloads or has just been downloaded,
+ *  or it has a link. The No link chip, the line above its list and the row's mark all go by this */
+function noLinkState(r) {
+  if (r.have || r.na || waitingFile(r) || gotBtn(r) || (r.links || []).length) return null;
+  if (bcPending(r.id)) return 'queued';
+  if (r.bc_at || r.sc_at) return 'notFound';
+  return (r.dead_links || []).length ? 'dead' : 'none';
+}
+/** the mark of such a row, in place of the link buttons */
+function noLinkNote(r) {
+  const state = noLinkState(r);
+  if (state === 'queued') return BC.now_id === r.id ? `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`
     : `<span class="bc-row" title="${esc(t('tags.link.queuedTip'))}">${esc(t('tags.link.queued'))}</span>`;
-  return r.bc_at ? `<span class="bc-row" title="${esc(t('tags.link.notFoundTip', { date: I18N.date ? I18N.date(r.bc_at) : new Date(r.bc_at).toLocaleDateString() }))}">${esc(t('tags.link.notFound'))}</span>` : '';
+  if (state === 'notFound') {
+    const where = I18N.list([['SoundCloud', r.sc_at], ['Bandcamp', r.bc_at]].filter(x => x[1]).map(x => `${x[0]} (${I18N.date(x[1])})`));
+    return `<span class="bc-row" title="${esc(t('tags.link.notFoundTip', { where }))}">${esc(t('tags.link.notFound'))}</span>`;
+  }
+  if (state === 'dead') return deadNote(r);
+  return state ? `<span class="nolink">${esc(t('tags.link.none'))}</span>` : '';
+}
+/** the line above the No link list: its rows by where they stand (the parts add up to the chip's number) */
+function noLinkLine(rows) {
+  const n = {};
+  for (const r of rows) { const s = noLinkState(r); if (s) n[s] = (n[s] || 0) + 1; }
+  const parts = ['notFound', 'queued', 'dead', 'none'].filter(s => n[s]).map(s => th('playlist.missing.noLink.' + s, { n: I18N.num(n[s]) }));
+  return parts.length ? `<div class="note-line nolink-line"><span>${factsHtml(parts)}</span></div>` : '';
 }
 
 /** the server's reason a file won't play ("24-bit", "88.2 kHz", "OGG unsupported") in the app's language */
@@ -250,7 +272,7 @@ function trackRow(r, opts = {}) {
       </div>
       <span class="dur">${esc(r.dur)}</span>
       ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
-      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || bcRow(r) || deadNote(r) || `<span class="nolink">${esc(t('tags.link.none'))}</span>` : ''}</div>`}
+      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || noLinkNote(r) : ''}</div>`}
       <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
@@ -659,7 +681,7 @@ const emptyOf = (ico, title, text, kind) => ({ ico, kind: kind || '', title: th(
 /* ---------- pages ---------- */
 /** the Missing chips: all · free download · buy · no link · check name */
 const missingFilter = r => MFILTER === 'all' ? true : MFILTER === 'free' ? hasLink(r, 'free') : MFILTER === 'buy' ? hasLink(r, 'buy')
-  : MFILTER === 'names' ? !!r.check_name : !r.links.length;
+  : MFILTER === 'names' ? !!r.check_name : noLinkState(r) !== null;
 
 PAGES.missing = {
   title: () => t('app.nav.missing'),
@@ -674,7 +696,7 @@ PAGES.missing = {
   },
   tools: () => {
     const rows = DATA.tracks.filter(r => !r.have && !r.na && matchesQ(r, Q.trim().toLowerCase()));
-    const n = { all: rows.length, free: rows.filter(r => hasLink(r, 'free')).length, buy: rows.filter(r => hasLink(r, 'buy')).length, none: rows.filter(r => !r.links.length).length,
+    const n = { all: rows.length, free: rows.filter(r => hasLink(r, 'free')).length, buy: rows.filter(r => hasLink(r, 'buy')).length, none: rows.filter(r => noLinkState(r) !== null).length,
                 names: rows.filter(r => r.check_name).length };
     const shown = rows.filter(missingFilter);
     const withLink = shown.filter(r => r.links.length).length;
@@ -691,7 +713,7 @@ PAGES.missing = {
       ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : MFILTER === 'names' ? 'playlist.missing.noNamesLeft' : 'tags.empty.filter')
       : emptyOf('checkCircle', 'playlist.missing.nothingTitle', 'playlist.missing.nothingText', 'green');
     const opts = { status: false, page: DATA.tracks.filter(r => !r.have || r.na) };   // the list and the section under it: the same columns
-    return trackTable(rows, empty, opts) + (na.length ? `
+    return (MFILTER === 'none' ? noLinkLine(rows) : '') + trackTable(rows, empty, opts) + (na.length ? `
       <div class="section">${esc(t('playlist.missing.naSection'))} ${badge(na.length)}<span class="hint">${esc(t('playlist.missing.naHint'))}</span></div>
       ${trackTable(na, null, opts, false)}` : '');
   },

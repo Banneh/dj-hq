@@ -761,7 +761,7 @@ async function bandcampRun({ force = false } = {}) {
 function bcItems(p) {
   const items = (p.log || []).map(x => x.err
     ? { label: x.name, status: 'failed', msg: x.err }
-    : x.found ? { label: x.name, status: 'done', msg: x.found } : { label: x.name, status: 'miss', msg: t('tags.link.notFound') });
+    : x.found ? { label: x.name, status: 'done', msg: x.found } : { label: x.name, status: 'miss', msg: t('app.queue.linkMiss') });
   if (p.running && p.now) items.push({ label: p.now, status: 'running', msg: '' });
   return items;
 }
