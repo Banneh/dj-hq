@@ -346,6 +346,47 @@ test("a number in front of a file name is cut only when it is a track number, no
   ]) assert.strictEqual(artist(name), want, name);
 });
 
+test("one or two digits joined to a word stay in the artist and ask for a look; a track number is still cut", () => {
+  const read = (name, tags) => {
+    const n = core.matchInternals.extraName({ base: name + ".wav", ...(tags ? { tags } : {}) });
+    return [n.artist, n.why];
+  };
+  for (const [name, want] of [
+    ["10-FEET - Skyline", "10-FEET"], ["88-Keys - Song", "88-Keys"], ["16-Bit - Song", "16-Bit"], ["12-Artist - Song", "12-Artist"],
+    ["8-Bit Crew - Song", "8-Bit Crew"],
+  ]) {
+    assert.deepStrictEqual(read(name), [want, "lead-number"], name);
+    // the file's own artist says the same, number included: nothing to ask. Without the number it does not
+    assert.deepStrictEqual(read(name, [want.toUpperCase(), "Song", ""]), [want, "file-name"], name);
+    assert.deepStrictEqual(read(name, [want.replace(/^\d+-/, ""), "Song", ""]), [want, "lead-number"], name);
+  }
+  for (const name of ["24-7 Crew - Song", "2-4 Grooves - Song", "3.14 Crew - Song"]) assert.strictEqual(read(name)[1], "file-name", name);
+  // a number that was cut leaves nothing to ask, also in front of an artist that starts with one
+  for (const [name, want] of [
+    ["07 - A - B", "A"], ["12 - A - B", "A"], ["7. A - B", "A"], ["12. A - B", "A"], ["07_A - B", "A"], ["01-Artist - Song", "Artist"],
+    ["8A - A - B", "A"], ["07 - 10-FEET - Song", "10-FEET"],
+  ]) assert.deepStrictEqual(read(name), [want, "file-name"], name);
+});
+
+testAsync("Write tags keeps the number of 10-FEET; Keep and a hand edit settle its Check name", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("10-FEET - Skyline.wav", 34, 531), kept = fold("88-Keys - Song.wav", 35, 532), typed = fold("12-Artist - Song.wav", 36, 533);
+  await looseSetup();
+  let v = await core.buildView();
+  let row = looseOf(v, p);
+  assert.deepStrictEqual([row.artist, row.title, row.name_why, row.check_name, row.tagged], ["10-FEET", "Skyline", "lead-number", true, false]);
+  v = await core.setEdit({ file: kept, confirm: true });
+  assert.deepStrictEqual([looseOf(v, kept).check_name, looseOf(v, kept).artist], [false, "88-Keys"]);
+  v = await core.setEdit({ file: typed, artist: "Artist", title: "Song" });
+  assert.deepStrictEqual([looseOf(v, typed).check_name, looseOf(v, typed).artist], [false, "Artist"]);
+  v = await core.tagAll({ only: p });
+  assert.strictEqual(v.tag_report.done, 1, JSON.stringify(v.tag_report));
+  const artist = cp.spawnSync(core.FFPROBE, ["-v", "error", "-show_entries", "format_tags=artist", "-of", "default=nw=1:nk=1", p]).stdout.toString().trim();
+  assert.strictEqual(artist, "10-FEET");
+  row = looseOf(v, p);
+  assert.deepStrictEqual([row.artist, row.name_why, row.check_name, row.tagged], ["10-FEET", "file-name", false, true]);
+});
+
 // does this volume keep "a.wav" and "A.wav" apart (Linux; macOS and Windows as installed don't)
 const caseCounts = () => {
   const p = path.join(tmp, "Case.probe");
@@ -378,6 +419,29 @@ testAsync("a change of letter case alone renames the file, and never writes over
   await core.renameFiles({ pattern: "at", keys: [p] });
   assert.deepStrictEqual(names(), ["Synth - Dawn.wav", "synth - dawn.wav"]);
   assert.ok(other.equals(fs.readFileSync(p)) && mine.equals(fs.readFileSync(to)), "a recording was written over");
+});
+
+testAsync("a change of capitals leaves what a cut-off rename left behind, and keeps the file when it fails", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("pale - ridge.wav", 37, 534), to = path.join(LOOSE, "Pale - Ridge.wav"), left = p + ".djhq-rename";
+  fs.writeFileSync(left, "a recording an earlier rename left here");
+  await looseSetup();
+  await core.setEdit({ file: p, artist: "Pale", title: "Ridge" });
+  const mine = fs.readFileSync(p);
+  const names = () => fs.readdirSync(LOOSE).filter((n) => /^pale - /i.test(n)).sort();
+  const asIs = ["pale - ridge.wav", "pale - ridge.wav.djhq-rename"];
+  // the second step fails: the file has its old name again
+  const rename = fs.renameSync;
+  let v;
+  fs.renameSync = (a, b) => { if (b === to) throw new Error("disk says no"); return rename(a, b); };
+  try { v = await core.renameFiles({ pattern: "at", keys: [p] }); } finally { fs.renameSync = rename; }
+  assert.deepStrictEqual([v.rename_report.done, v.rename_report.errors.length], [0, 1], JSON.stringify(v.rename_report));
+  assert.deepStrictEqual(names(), asIs);
+  v = await core.renameFiles({ pattern: "at", keys: [p] });
+  assert.strictEqual(v.rename_report.done, 1, JSON.stringify(v.rename_report));
+  assert.deepStrictEqual(names(), ["Pale - Ridge.wav", "pale - ridge.wav.djhq-rename"]);
+  assert.ok(mine.equals(fs.readFileSync(to)));
+  assert.strictEqual(fs.readFileSync(left, "utf8"), "a recording an earlier rename left here");
 });
 
 testAsync("Undo of Write tags puts a file in no playlist back as it was", async () => {

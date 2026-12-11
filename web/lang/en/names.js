@@ -17,6 +17,7 @@ I18N.add('en', 'names', {
     'uploader': 'No dash in the title: the artist is the uploader’s name.',
     'file-name': 'Taken from the file name: artist before the dash, title after it.',
     'no-dash': 'The file name has no dash, so there is no artist yet.',
+    'lead-number': 'The number at the start of the file name is kept as part of the artist. If it is a track number, correct the artist.',
     'file-tags': 'Taken from the artist and title in the file’s tags.',
     'found-sc': 'Taken from the SoundCloud track found for this file. Check that it is right.',
     'file-differs': 'The file already has a different name. Keep DJ HQ’s, or take the one in the file with Use the file’s.',

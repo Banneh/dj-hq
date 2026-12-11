@@ -68,8 +68,8 @@
 .pp-state { margin-top: 16px; }
 .pp-state .empty { padding: 20px 16px; }
 
-/* Do everything's card at rest, under the list */
-.pp-table + .da-slot, .pp-table + .da-slot > *, .pp-state + .da-slot, .pp-state + .da-slot > * { margin-top: 16px; }
+/* Do everything's card at rest, under the list (or under the note of a failed check, with no list) */
+.pp-table + .da-slot, .pp-table + .da-slot > *, .pp-state + .da-slot, .pp-state + .da-slot > *, .pp-steps ~ .note + .da-slot > * { margin-top: 16px; }
 /* Do everything's card while it runs, over the steps */
 .da-slot + .pp-steps { margin-top: 16px; }
 

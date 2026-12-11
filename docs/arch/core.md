@@ -79,7 +79,8 @@ pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfo
 **matching** — `norm` (lowercase, NFKD, strips ext and words like mix/edit/feat/free/dl), `ratio`
 (difflib port), `sim` (0.6 Jaccard + 0.4 ratio of norm'd strings), `cleanTitle` (free-DL junk in
 brackets), name derivation `artistTitle`, `libraryNames`, `shownName`, `extraName`/`extraArtistTitle`
-(names for files in no playlist: the file name, a number or key in front left out; a name with no artist
+(names for files in no playlist: the file name, a number or key in front left out (`LEAD_MARK`; a number
+joined to a word, as in "10-FEET", stays and asks for Check name, `JOINED_NUMBER`); a name with no artist
 takes the file's own tags, else the SoundCloud track found for it; also used on downloads and a bare
 `{base}`), `fileDiffers`, `tagPlan`, `nameSig`/`handEdit`.
 
@@ -171,7 +172,8 @@ Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
 and the files in no playlist with `loose` or when `keys` names the files; `setRbRenameHook` → rekordbox
 `queueRename`). `nameTaken` guards the preview and the rename: a change of letter case alone goes
-through only when no other file in the folder has the new name. A file in no playlist reads its names from its file name: when the new name would read
+through only when no other file in the folder has the new name, by way of a temporary name that is new
+each time (`renameCase`). A file in no playlist reads its names from its file name: when the new name would read
 otherwise, `keepLooseName` stores them as an edit, which Undo takes back (`dropKeptName`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track

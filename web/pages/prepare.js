@@ -10,8 +10,11 @@ const ppDevice = () => (DATA.devices || []).find(d => d.id === DATA.device) || {
 const ppOn = (key, anyKey, html) => { const p = ppDevice().label, f = html ? th : t; return p ? f(key, { player: p }) : f(anyKey); };
 
 /* ---------- what the page knows beyond the view ---------- */
-/** the last look at the files from here (Change, Rescan): state '' | 'checking' | 'failed', err: why it failed */
+/** the last look at the files from here (Change, Rescan): state '' | 'checking' | 'failed', err: why it failed,
+ *  retry: this look follows one that failed */
 let PP_CHECK = { state: '', err: null };
+/** a look starts */
+const ppChecking = () => { PP_CHECK = { state: 'checking', err: null, retry: PP_CHECK.state === 'failed' || !!PP_CHECK.retry }; };
 /** the conversion while it runs: {done, total, run} from GET /api/tag/progress (done counts a file as it starts), else null */
 let PP_CONV = null, PP_CONV_ASKING = false, PP_CONV_SEQ = 0;
 /** the last conversion's outcome, shown under the steps until closed: {run, report, error, open, last, lastOpen}.
@@ -210,7 +213,7 @@ PAGES.prepare = {
     // Do everything (pages/doall.js; nothing while it is switched off): over the steps while it runs, under the list at rest
     const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
     const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
-    // the list, or one sentence for what it would hold
+    // the list, or one sentence for what it would hold (none after a look that failed, ppStateHtml)
     const stale = PP_CHECK.state === 'failed' && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
       : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(t('prepare.st.failed'))}${PP_CHECK.err ? ' ' + esc(errText(PP_CHECK.err)) : ''}</p>`,
@@ -221,15 +224,18 @@ PAGES.prepare = {
       <div class="table pp-table" role="table" aria-label="${esc(t('prepare.attention'))}">
         <div class="thead pp-tr" role="row"><span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
         ${rows.map(ppRow).join('')}
-      </div>` : `<div class="table pp-state">${ppStateHtml(f)}</div>`;
+      </div>` : ppStateHtml(f);
     return (daNow ? doAll : '') + steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list + (daNow ? '' : doAll);
   },
 };
-/** the list is empty: what was checked, and no more. The green check only when every file was read, nothing
- *  runs and the last look at the files did not fail */
+/** the list is empty: what was checked, and no more. The green check only when every file was read and nothing
+ *  runs or is being looked at. After a look that failed nothing at all, until one works: the note about it and
+ *  the steps' "Not checked" say enough. A collection with no files keeps its own screen */
 function ppStateHtml(f) {
-  if (ppNoFiles()) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
+  const box = o => `<div class="table pp-state">${emptyHtml(o)}</div>`;
+  if (ppNoFiles()) return box({ ico: 'folder', title: esc(t('prepare.st.empty')),
     acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('prepare.st.openColl'))}</button>` });
+  if (PP_CHECK.state === 'failed' || PP_CHECK.retry) return '';
   const read = r => !r.unprobed && !r.cloud_only;
   const mine = f.mine.filter(read).length, all = mine + f.loose.filter(read).length;
   const player = ppDevice().label, n = I18N.num(mine);
@@ -240,7 +246,7 @@ function ppStateHtml(f) {
     (DATA.libraries || []).length > 1 ? t('prepare.st.others') : '',
   ].filter(Boolean);
   const green = !f.unread && !PP_ALL && !PP_CONV && !PP_CHECK.state;
-  return emptyHtml({ ...(green ? { kind: 'green' } : {}), title: esc(t('prepare.st.ready')), text: lines.map(esc).join('<br>') });
+  return box({ ...(green ? { kind: 'green' } : {}), title: esc(t('prepare.st.ready')), text: lines.map(esc).join('<br>') });
 }
 /** Settings, at the file conversion rules (the card that holds their controls) */
 function ppOpenRules() {
@@ -282,7 +288,7 @@ function ppMore(anchor) {
 /* ---------- actions ---------- */
 /** a model chosen in Change: the list is checked again for it; it changes when the answer is in, and the focus goes back to Change */
 async function ppSetDevice(id) {
-  PP_CHECK = { state: 'checking', err: null };
+  ppChecking();
   render();
   const back = () => { const a = document.querySelector('.pp-change'); if (a) a.focus(); };
   back();
@@ -296,7 +302,7 @@ async function ppSetDevice(id) {
 }
 /** Rescan after a check that failed: the folder is read again */
 async function ppRescan() {
-  PP_CHECK = { state: 'checking', err: null };
+  ppChecking();
   render();
   try { DATA = await api('/api/rescan', {}); PP_CHECK = { state: '', err: null }; }
   catch (e) { PP_CHECK = { state: 'failed', err: e }; }

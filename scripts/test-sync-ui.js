@@ -764,6 +764,57 @@ test('the toast after Write tags offers Undo for names kept from the files, also
   assert.deepStrictEqual(said({ done: 1, kept_own: 1, kept: [], all: true }).slice(1), [false, '']);
 });
 
+test('the toast\'s Undo after Write tags says when tags in the playlist\'s files stayed', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(`toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr]); __P.action = action || __P.action; };`);
+    P.server['POST /api/undo'] = () => ({ status: 200, json: { ...P.view, undo_report: { done: 1, error_items: [], changed: [] } } });
+    const undone = async undo => {
+      P.action = null; P.calls.length = 0;
+      P.run(`tagToast(${JSON.stringify({ done: undo.length, kept: [], undo })})`);
+      await P.action.onclick();
+      assert.deepStrictEqual(P.calls.filter(c => c[1] === '/api/undo').map(c => plain(c[2].refs.map(r => r.key))), [['f:/m/loose.wav']]);
+      assert.ok(!P.calls.some(c => c[1] === '/api/restore'));
+      return P.toasts.pop()[0];
+    };
+    const loose = { key: 'f:/m/loose.wav', at: 1 }, mine = { key: 'f:/m/mine.wav', at: 2, original: true };
+    assert.strictEqual(await undone([loose, mine]), lang === 'en'
+      ? 'Undone, but tags in some of the playlist’s files stayed as written.'
+      : 'Cofnięto, ale w części plików z playlisty tagi zostały tak, jak je zapisano.');
+    assert.strictEqual(await undone([loose]), lang === 'en' ? 'Undone' : 'Cofnięto');
+  }
+});
+
+test('Prepare with nothing listed says nothing about checked files after a check that failed, until one works', async () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(`PAGE = 'prepare'; DATA = Object.assign({}, __P.view, { untagged: 0, incompatible: 0, local_count: 1, backups: 0, art: { add: 0 }, renames: 0,
+      devices: [{ id: 'xdj-700', label: 'XDJ-700' }], loose: [], tracks: [{ id: 1, file: '/m/a.wav', tagged: true, check_name: false, incompat: false }] });`);
+    const body = () => P.run('PAGES.prepare.body()');
+    const ready = () => body().includes(P.run(`t('prepare.st.ready')`));
+    const noPanel = why => { assert.ok(!ready() && !body().includes('pp-state'), why + ': ' + body()); };
+    assert.ok(ready());
+    let fail = true;
+    const answer = () => fail ? { status: 500, json: { error: 'no', code: 'rb_write_full' } } : { status: 200, json: P.run('DATA') };
+    P.server['POST /api/device'] = answer;
+    P.server['POST /api/rescan'] = () => { noPanel('while the retry runs'); return answer(); };
+    await P.run(`ppSetDevice('xdj-700')`);
+    noPanel('after a failed change of player');
+    const failed = checkHtml(body(), 'prepare failed', lang);
+    assert.ok(failed.includes(P.run(`t('prepare.st.rescan')`)) && failed.includes(P.run(`t('prepare.step.unknown')`)), failed);
+    // a collection with no files keeps its own screen
+    P.run('DATA.local_count = 0;');
+    assert.ok(body().includes(P.run(`t('prepare.st.empty')`)));
+    P.run('DATA.local_count = 1;');
+    await P.run('ppRescan()');
+    noPanel('after a retry that failed too');
+    fail = false;
+    P.server['POST /api/rescan'] = answer;
+    await P.run('ppRescan()');
+    assert.ok(ready(), 'back after a check that works');
+  }
+});
+
 test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);

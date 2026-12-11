@@ -202,6 +202,14 @@ module.exports = {
       assert: both(onPage("prepare"), shows(".pp-stale"), async (win) => (await win.js(`return [...document.querySelectorAll('#page-body .note button')].some(b => b.textContent.includes(t('prepare.st.rescan')))`)) || "no Rescan"),
       leave: leaveView },
 
+    // the check failed with nothing listed: the note and the steps say so, no panel claims the files are ready
+    { id: "PRE-01j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${NOTHING_OPEN} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
+      assert: both(onPage("prepare"), shows(".pp-steps"), async (win) => (await win.js(`return !document.querySelector('.pp-state') && !document.getElementById('page-body').textContent.includes(t('prepare.st.ready'))
+        && document.getElementById('pp-step-tags').textContent === t('prepare.step.unknown')
+        && [...document.querySelectorAll('#page-body .note button')].some(b => b.textContent.includes(t('prepare.st.rescan')))`)) || "after a failed check the page still says the files are ready, or offers no Rescan"),
+      leave: leaveView },
+
     // files in no playlist are listed and counted when the playlist itself has nothing open: no word of readiness
     { id: "PRE-01h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${TWO_LOOSE}`); },

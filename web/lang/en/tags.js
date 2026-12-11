@@ -102,6 +102,7 @@ I18N.add('en', 'tags', {
     one: 'Tagged {n} file, so rekordbox will show the right names',
     other: 'Tagged {n} files, so rekordbox will show the right names',
   },
+  undoneSome: 'Undone, but tags in some of the playlist’s files stayed as written.',
   keptNames: {
     one: '{n} file has a different artist or title in its tags and was left as it is. Check names shows it.',
     other: '{n} files have a different artist or title in their tags and were left as they are. Check names shows them.',

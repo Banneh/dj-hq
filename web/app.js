@@ -506,11 +506,12 @@ function inboxSoon() {
    The server writes a history line for every change of a track or a file (core.ts logAction) and
    answers with its reference: undo_ref (one change), move_report.undo / inbox_report.undo /
    moved_undo (moves). undoAction(refs) is the toast's Undo button for those. */
-function undoAction(refs) {
+function undoAction(refs, done) {
   refs = (Array.isArray(refs) ? refs : [refs]).filter(Boolean);
-  return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs) } : null;
+  return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs, false, done) } : null;
 }
-async function undoRefs(refs, confirmChanged) {
+/** `done`: what to say when it worked, instead of "Undone" (the refs are only a part of what was done) */
+async function undoRefs(refs, confirmChanged, done) {
   try {
     const v = await api('/api/undo', confirmChanged ? { refs, confirm_changed: true } : { refs });
     const rep = v.undo_report || {}; delete v.undo_report;
@@ -528,10 +529,10 @@ async function undoRefs(refs, confirmChanged) {
         body: `<p>${tnh('common.undoChanged.text', changed.length, { name: names[0] || '', names: I18N.list(names.slice(0, 5)) + (names.length > 5 ? ' …' : '') })}</p>`,
         ok: t('common.undoChanged.ok'), icon: 'undo', safe: true,
       });
-      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true);
+      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true, done);
       if (!Number(rep.done)) return;   // nothing else was undone
     }
-    toast(t('common.undone'));
+    toast(done || t('common.undone'));
   } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
 }
 /** a track's history (with its file's), or a file's: the last changes, Undo on the newest one */

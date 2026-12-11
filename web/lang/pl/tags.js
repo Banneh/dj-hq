@@ -103,6 +103,7 @@ I18N.add('pl', 'tags', {
     few: 'Zapisano tagi w {n} plikach, więc rekordbox pokaże właściwe nazwy',
     many: 'Zapisano tagi w {n} plikach, więc rekordbox pokaże właściwe nazwy',
   },
+  undoneSome: 'Cofnięto, ale w części plików z playlisty tagi zostały tak, jak je zapisano.',
   keptNames: {
     one: '{n} plik ma w tagach innego wykonawcę lub tytuł i został bez zmian. Znajdziesz go w oknie Sprawdź nazwy.',
     few: '{n} pliki mają w tagach innego wykonawcę lub tytuł i zostały bez zmian. Znajdziesz je w oknie Sprawdź nazwy.',

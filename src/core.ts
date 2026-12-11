@@ -2193,7 +2193,7 @@ function libraryNames(tracks: PlTrack[]): Map<number, Named> {
 }
 
 /** Worth a look in Check names: nothing confirms the order, or a risky split. */
-const nameNeedsLook = (n: Named) => n.conf === "low" || n.why === "pipe" || n.why === "loose-dash";
+const nameNeedsLook = (n: Named) => n.conf === "low" || n.why === "pipe" || n.why === "loose-dash" || n.why === "lead-number";
 /** A row's Check names flag and the reason shown for it: the derivation's doubts, or the
  *  file already carrying a different name (unless the user typed the name, or kept DJ
  *  HQ's having seen that very difference). */
@@ -2261,13 +2261,17 @@ const keptOver = (ed: AppState["edits"][string] | undefined, confirmed: boolean,
 
 /** a track number ("07 - ", "7. ", "07_") or a Camelot key ("8A - ") in front of a file name. A number that may
  *  belong to the artist is none: without a leading zero and right before another digit ("24-7 Crew", "3.14 Crew"),
- *  or one digit joined to a word ("8-Bit Crew"). */
-const LEAD_MARK = /^(?:\s*(?:0\d\s*[.)_-]|(?!\d-\p{L})[0-9]\d?\s*[.)_-](?!\d))\s*|\d{1,2}[AB]\s+-\s+)/u;
+ *  or joined to a word by a hyphen ("8-Bit Crew", "10-FEET"). */
+const LEAD_MARK = /^(?:\s*(?:0\d\s*[.)_-]|(?!\d{1,2}-\p{L})[0-9]\d?\s*[.)_-](?!\d))\s*|\d{1,2}[AB]\s+-\s+)/u;
+/** a number joined to a word at the start of a file name: kept in the artist, yet it may be a track number
+ *  written without a space ("12-Artist"), so Check names asks about it */
+const JOINED_NUMBER = /^\s*[1-9]\d?-\p{L}/u;
 
 /** Artist/title for a local file that isn't in the playlist, from "Artist - Title.ext" (no uploader
  *  to check against, so a clean dash split is trusted; a number or key in front is left out when a
- *  dash split is still there). A file name with no artist takes the file's own tags, else the
- *  SoundCloud track found for the file. Also called with downloads and with a bare { base }. */
+ *  dash split is still there; a number kept in the artist asks for a look until the file's own artist
+ *  tag says the same). A file name with no artist takes the file's own tags, else the SoundCloud track
+ *  found for the file. Also called with downloads and with a bare { base }. */
 function extraName(f: LocalFile): Named {
   let stem = f.base.replace(/\.[^.]+$/, "");
   const cut = stem.replace(LEAD_MARK, "");
@@ -2279,6 +2283,8 @@ function extraName(f: LocalFile): Named {
   else if (dangling || !sp.l || !sp.r || bracketOnly(sp.r) || bracketOnly(sp.l))
     res = { artist: "", title: [sp.l, sp.r].filter(Boolean).join(" "), conf: "low", why: "fragment" };
   else res = { artist: sp.l, title: sp.r, conf: sp.sep === "dash" ? "high" : "medium", why: sp.sep === "dash" ? "file-name" : sp.sep };
+  if (res.why === "file-name" && JOINED_NUMBER.test(f.base) && !ownNames(f, 0).some((a) => looseEq(a, res.artist)))
+    res = { ...res, conf: "medium", why: "lead-number" };
   if (res.artist) return res;
   const artist = ownNames(f, 0)[0], title = ownNames(f, 1)[0];
   if (artist && title) return { artist, title, conf: "medium", why: "file-tags" };
@@ -5780,6 +5786,22 @@ async function renameRun(data: any): Promise<any> {
   return out;
 }
 
+/** A change of letter case alone goes through a name in between, since a volume that folds case sees one
+ *  file. That name is a new one each time, so a recording left under an earlier one by a rename that was
+ *  cut off is never written over; when the second step fails the file gets its old name back. */
+function renameCase(from: string, to: string): void {
+  let tmp: string;
+  do tmp = `${from}.${require("crypto").randomBytes(4).toString("hex")}.djhq-rename`; while (fs.existsSync(tmp));
+  fs.renameSync(from, tmp);
+  try {
+    if (fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
+    fs.renameSync(tmp, to);
+  } catch (e) {
+    if (!fs.existsSync(from)) fs.renameSync(tmp, from);
+    throw e;
+  }
+}
+
 /** Rename one collection file in its folder; everything DJ HQ keeps about it follows (pins, names,
  *  "Not this file", its history, a Convert's WAV link, the original's backup) and so does
  *  rekordbox's row for it (queued until rekordbox is closed). */
@@ -5787,7 +5809,7 @@ function renameOne(from: string, to: string): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   if (nameTaken(from, to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
   const caseOnly = from.normalize("NFC").toLowerCase() === to.normalize("NFC").toLowerCase();
-  if (caseOnly) { const tmp = from + ".djhq-rename"; fs.renameSync(from, tmp); fs.renameSync(tmp, to); }
+  if (caseOnly) renameCase(from, to);
   else fs.renameSync(from, to);
   const ids = new Set(STATE.libraries.flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
   moveRecords(ids, from, to, from, to);
