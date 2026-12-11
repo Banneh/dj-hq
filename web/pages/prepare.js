@@ -132,8 +132,8 @@ function ppFiles() {
   const unread = r => !!(r.unprobed || r.cloud_only);
   return { mine, loose, mineUnread: mine.filter(unread).length, unread: mine.filter(unread).length + loose.filter(unread).length };
 }
-/** no file of this playlist and none in no playlist: no steps, one sentence */
-const ppNoFiles = f => !(DATA.local_count || 0) || (!f.mine.length && !f.loose.length);
+/** the collection has no file at all: no steps, one sentence (files of other playlists keep the steps) */
+const ppNoFiles = () => !(DATA.local_count || 0);
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
  *  only after a look at them that did not fail; rekordbox is never checked */
 function ppStepsHtml(rows, f) {
@@ -202,7 +202,7 @@ PAGES.prepare = {
   body: () => {
     const rows = ppAttention(), f = ppFiles();
     ppAllResume();   // once: a run started before a reload
-    const steps = ppNoFiles(f) ? '' : ppStepsHtml(rows, f);
+    const steps = ppNoFiles() ? '' : ppStepsHtml(rows, f);
     // this playlist's files a cloud drive keeps only online: every run here leaves them out (how to keep them: sync.js)
     const co = Number(DATA.cloud_only) || 0;
     const cloud = co ? `<div class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
@@ -228,7 +228,7 @@ PAGES.prepare = {
 /** the list is empty: what was checked, and no more. The green check only when every file was read, nothing
  *  runs and the last look at the files did not fail */
 function ppStateHtml(f) {
-  if (ppNoFiles(f)) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
+  if (ppNoFiles()) return emptyHtml({ ico: 'folder', title: esc(t('prepare.st.empty')),
     acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('prepare.st.openColl'))}</button>` });
   const read = r => !r.unprobed && !r.cloud_only;
   const mine = f.mine.filter(read).length, all = mine + f.loose.filter(read).length;

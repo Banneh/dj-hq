@@ -150,7 +150,8 @@ function coArt(f) {
     src ? `<img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}<span class="ov">${on ? plIcon('pause') : icon('play')}</span></button>`;
 }
 function exRow(f, i) {
-  if ('x' + i === EDIT_ID) return `
+  const going = CO_DELETING.has(f.name);   // a busy row that takes no click or key, never an edit form
+  if (!going && 'x' + i === EDIT_ID) return `
     <div class="tr tr-edit ex-row" style="grid-template-columns:40px minmax(0,1fr);height:auto">
       <span></span><!-- no art cell: the edit form takes the width -->
       ${editFormHtml(f, `saveExtra(${i})`, `resetExtra(${i})`, t('extras.resetTip'))}
@@ -159,7 +160,7 @@ function exRow(f, i) {
   const shown = CIN.startsWith('root:') || CIN.startsWith('dir:') ? coRel(f) : (f.disp || f.base);
   const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t('tags.keyTip'), label: f.key }] : [])], 'compact');
   return `
-    <div class="tr ex-row"${CO_DELETING.has(f.name) ? ' aria-busy="true"' : ''}>
+    <div class="tr ex-row"${going ? ' aria-busy="true" inert' : ''}>
       ${coArt(f)}
       <div class="t-meta">
         <div class="t-title"><span title="${esc(f.title)}">${esc(f.title)}</span>${
@@ -307,8 +308,8 @@ async function markNoSc(i, on) {
     if (!same) toast(on ? t('extras.noSc.done', { name: f.title || f.base }) : t('extras.noSc.undone'), false, 0, undoAction(ref));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
-/** the files being deleted (their names): their rows are dimmed and take no clicks, and they are not offered
- *  again, until the answer is in and the list is read anew */
+/** the files being deleted (their names): their rows are dimmed and inert, an edit form open on one closes,
+ *  and they are not offered again, until the answer is in and the list is read anew */
 const CO_DELETING = new Set();
 /** Delete files no playlist uses (they go to DJ HQ's backups; Undo brings back what the report lists).
  *  Cancel has the focus; Delete closes the dialog at once, a toast says the files are being deleted. */
@@ -330,6 +331,8 @@ async function coDelete(fs) {
   if (!sure) return;   // Cancel, Esc or a click outside
   const names = fs.map(f => f.name);
   for (const n of names) CO_DELETING.add(n);
+  // the form is known by its row's place: left open, it would show on the file that takes that place
+  if (EDIT_ID && EDIT_ID[0] === 'x' && CO_DELETING.has((COLL.files[+EDIT_ID.slice(1)] || {}).name)) EDIT_ID = null;
   render();
   toast(t('coll.del.deleting'), false, 20000);
   let rep = null, failed = null;

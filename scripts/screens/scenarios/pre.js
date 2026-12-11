@@ -213,6 +213,15 @@ module.exports = {
         return !!document.querySelector('.pp-table button.itag[aria-label*="track 07"]') && !!document.getElementById('pp-rename') || 'no Check name button for the file, or no Rename files'`))),
       leave: leaveView },
 
+    // every file of the collection is another playlist's: the steps stay, and the list says to switch to it
+    { id: "PRE-01i", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${NOTHING_OPEN} for (const x of DATA.tracks) { x.file = null; x.tagged = null; x.incompat = null; }
+        DATA.local_count = 1; if (DATA.libraries.length < 2) DATA.libraries = [...DATA.libraries, { ...DATA.libraries[0], id: 'other' }]; render(); return true;`); },
+      assert: both(onPage("prepare"), shows(".pp-steps"), async (win) => (await win.js(`const s = document.querySelector('.pp-state');
+        return !!s && s.textContent.includes(t('prepare.st.others')) && !s.textContent.includes(t('prepare.st.empty'))
+          && document.getElementById('pp-step-format').textContent === t('prepare.step.noFiles')`)) || "the page reads as an empty collection"),
+      leave: leaveView },
+
     // ---- PRE-02 the player choice
     { id: "PRE-02a", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["ppDevicePop"],
       async enter(win) { await win.js(`go('prepare'); ${clickJs(".pp-change")} return true;`); },

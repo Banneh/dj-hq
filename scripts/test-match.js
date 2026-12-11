@@ -337,6 +337,107 @@ testAsync("a file of another playlist is not in no playlist; Keep stops the Chec
   assert.strictEqual((await core.setEdit({ file: p, artist: "Mara Quint", title: "Open Door" })).unchanged, true);
 });
 
+// does this volume keep "a.wav" and "A.wav" apart (Linux; macOS and Windows as installed don't)
+const caseCounts = () => {
+  const p = path.join(tmp, "Case.probe");
+  fs.writeFileSync(p, "");
+  const apart = !fs.existsSync(path.join(tmp, "case.probe"));
+  fs.rmSync(p);
+  return apart;
+};
+
+testAsync("a change of letter case alone renames the file, and never writes over another recording", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("synth - dawn.wav", 28, 480), to = path.join(LOOSE, "Synth - Dawn.wav");
+  await looseSetup();
+  await core.setEdit({ file: p, artist: "Synth", title: "Dawn" });
+  let v = await core.renameFiles({ pattern: "at", keys: [p] });
+  const names = () => fs.readdirSync(LOOSE).filter((n) => /^synth - /i.test(n)).sort();
+  assert.deepStrictEqual(names(), ["Synth - Dawn.wav"], JSON.stringify(v.rename_report));
+  if (!caseCounts()) return;   // the rest needs two files whose names differ by case alone
+  // Undo: another recording has the old name by now
+  fold("synth - dawn.wav", 29, 490);
+  const other = fs.readFileSync(p), mine = fs.readFileSync(to);
+  v = await core.historyUndo({ refs: v.rename_report.undo });
+  assert.strictEqual(v.undo_report.errors.length, 1, JSON.stringify(v.undo_report));
+  assert.ok(other.equals(fs.readFileSync(p)) && mine.equals(fs.readFileSync(to)), "a recording was written over");
+  // Rename files: the preview names the conflict and the run leaves both
+  core.collDirty();
+  await core.setEdit({ file: p, artist: "Synth", title: "Dawn" });
+  const plan = await core.renameFiles({ pattern: "at", keys: [p], preview: true });
+  assert.strictEqual(plan.items.find((it) => it.key === p)?.conflict, "exists", JSON.stringify(plan.items));
+  await core.renameFiles({ pattern: "at", keys: [p] });
+  assert.deepStrictEqual(names(), ["Synth - Dawn.wav", "synth - dawn.wav"]);
+  assert.ok(other.equals(fs.readFileSync(p)) && mine.equals(fs.readFileSync(to)), "a recording was written over");
+});
+
+testAsync("Undo of Write tags puts a file in no playlist back as it was", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Lune Ardo - Soft Static.wav", 31, 500);
+  await looseSetup();
+  const before = fs.readFileSync(p);
+  let v = await core.tagAll({ only: p });
+  assert.strictEqual(v.tag_report.done, 1, JSON.stringify(v.tag_report));
+  assert.ok(!before.equals(fs.readFileSync(p)));
+  v = await core.historyUndo({ refs: v.tag_report.undo });
+  assert.deepStrictEqual(v.undo_report.errors, []);
+  assert.ok(before.equals(fs.readFileSync(p)), "the file is not as it was");
+  assert.strictEqual(looseOf(v, p).tagged, false);
+});
+
+testAsync("a SoundCloud track found for a file makes it its playlist's, before that playlist is viewed", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("take_0042.wav", 32, 510), second = fold("take_0043.wav", 33, 520);
+  await looseSetup();
+  const lib2 = core.STATE.libraries.find((l) => l.id === "lib2");
+  lib2.playlist.tracks.push(track(41, "Orla Finch - Night Ferry", "Orla Finch", 32));
+  const found = { id: 41, url: "https://soundcloud.com/test/ferry", title: "Orla Finch - Night Ferry", user: "Orla Finch", dur: 32 };
+  core.STATE.found["x:" + p] = { ...found };
+  const before = fs.readFileSync(p);
+  let v = await core.buildView();
+  assert.strictEqual(core.STATE.active, "lib1");
+  assert.ok(!looseOf(v, p), "listed as a file in no playlist");
+  await core.tagAll({ loose: true });
+  assert.ok(before.equals(fs.readFileSync(p)), "the file was rewritten");
+  // the track has a file already: a second one found for it stays in no playlist, as its view has it
+  core.STATE.assigned["41"] = p;
+  core.STATE.found["x:" + second] = { ...found };
+  core.collDirty();
+  v = await core.buildView();
+  assert.ok(looseOf(v, second) && !looseOf(v, p));
+  delete core.STATE.found["x:" + p];
+  delete core.STATE.found["x:" + second];
+});
+
+testAsync("a file of two playlists reads in Collection as the active one has it", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Quill - Harbor Lights.wav", 34, 530);
+  await looseSetup();
+  const [lib1, lib2] = ["lib1", "lib2"].map((id) => core.STATE.libraries.find((l) => l.id === id));
+  lib1.playlist.tracks.push(track(51, "Harbor Lights", "Quill", 34));
+  lib2.playlist.tracks.push(track(52, "Harbor Lights", "Quill", 34));
+  core.STATE.edits["51"] = { artist: "Quill", title: "Harbor Lights One" };
+  core.STATE.edits["52"] = { artist: "Quill", title: "Harbor Lights Two" };
+  core.STATE.assigned["51"] = p;
+  core.STATE.assigned["52"] = p;
+  core.STATE.active = "lib2";
+  try {
+    core.collDirty();
+    const row = (await core.collectionView()).files.find((f) => f.name === p);
+    assert.deepStrictEqual([row.title, row.in[0].lib, row.in[0].id, row.in.length], ["Harbor Lights Two", "lib2", 52, 2]);
+  } finally { core.STATE.active = "lib1"; }
+});
+
+test("the Guide's tips on files in no playlist name Write tags and Rename files, in both languages", () => {
+  for (const lang of ["en", "pl"]) {
+    const s = {};
+    for (const area of ["guide", "tags", "prepare"])
+      new Function("I18N", fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, area + ".js"), "utf8"))({ add: (_l, a, v) => { s[a] = v; } });
+    for (const tip of [s.guide.extras.s2.t1, s.guide.prepare.s3.t2])
+      for (const step of [s.tags.writeTags, s.prepare.rename.button]) assert.ok(tip.includes(`<b>${step}</b>`), `${lang}: "${step}" is not in: ${tip}`);
+  }
+});
+
 // ---------- every-file runs: which attempt a report belongs to (core.claimTagRun, GET /api/tag/progress) ----------
 test("a run keeps the page's id; a refused claim leaves the last run's id and report", () => {
   const R = core.TAG_RUN;

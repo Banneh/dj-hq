@@ -100,7 +100,7 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 `keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
-replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
+replaced MP3s, deleted files, AIFFs undone, and the copies Write tags makes of files in no playlist. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
 them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 `aiffOfBackup`, `restorable(lib)`, `restorableCount`.
@@ -122,11 +122,12 @@ union-find) → `{groups, pending}`.
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
 `sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
 also carries `loose`, one `looseRow` per collection file matched to no track of any library
-(`matchedKeys`, with `matchInput` per library; `no_name`: nobody knows the artist, so it is neither
-tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
+(`matchedKeys`, with `matchInput` per library plus the pins that library's next view would make of
+`found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
 `collectionView()`: every file with `in`
-(playlists using it, built by calling buildView per library), names, `tagged`, `incompat`, `found`, `no_sc`,
+(playlists using it, built by calling buildView per library; the active one first, and the row's names are
+those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`.
 
@@ -134,7 +135,8 @@ tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `unta
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
-playlist only with `loose` or `only`, never with `all`, and writes no genre into them),
+playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one
+it copies the file to replaced/, which its Undo puts back),
 `addArt`/`artRun`, `tagFile`, `batchInfo`.
 **originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
@@ -155,14 +157,16 @@ edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
-`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `rename` (`renameOne` back), `deleted`
+`snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `tags` (`undoTags`: Write tags in a file in
+no playlist; the copy goes back when the audio is still the same), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
 and the files in no playlist with `loose` or when `keys` names the files; `setRbRenameHook` → rekordbox
-`queueRename`). A file in no playlist reads its names from its file name: when the new name would read
+`queueRename`). `nameTaken` guards the preview and the rename: a change of letter case alone goes
+through only when no other file in the folder has the new name. A file in no playlist reads its names from its file name: when the new name would read
 otherwise, `keepLooseName` stores them as an edit, which Undo takes back (`dropKeptName`).
 
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
