@@ -29,7 +29,7 @@ I18N.add('pl', 'keys', {
   more: 'Jeszcze {n}: zawęź listę wyszukiwaniem',
   state: {
     all: 'Wszystkie', allTip: 'Wszystkie pliki z kolekcji',
-    nokey: 'Bez klucza', nokeyTip: 'Pliki bez klucza w tagu',
+    nokey: 'Bez klucza', nokeyTip: 'Pliki bez klucza w tagu i w rekordboxie',
     differ: 'Inny niż w rekordboxie', differTip: 'Klucz w tagu różni się od tego, który znalazł rekordbox',
     rb: 'Przeanalizowane', rbTip: 'Pliki przeanalizowane przez rekordboxa: sprawdź jego klucz na słuch',
     norb: 'Poza rekordboxem', norbTip: 'Pliki, dla których rekordbox nie ma klucza',

@@ -150,6 +150,10 @@ module.exports = {
     { ...base, id: "KEY-02d", kind: "page", layers: PAGE, covers: ["page:keys"],
       routes: L.routes(), enter: opens({ file: "same", step: "m" }),
       assert: both(onPage("keys"), onKey, L.holds("KP.step === 'm' && KP.marks.size === 0 && KP.el.classList.contains('marking')"), L.hasKey("#kp-fit", "keys.marks.none")) },
+    // a key only rekordbox has: shown with the disc in the deck's head and in the row
+    { ...base, id: "KEY-02f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ file: "rb", step: "1" }),
+      assert: both(onPage("keys"), onKey, L.holds("!!document.querySelector('#kp-head .kp-chip.kp-rbkey') && !!kRowEl(KSEL).querySelector('.kp-k.kp-rbkey')", "rekordbox's key is not in the deck's head and in the chosen row")) },
     { ...base, id: "KEY-03a", kind: "page", layers: PAGE, covers: ["page:keys"],
       routes: L.routes(),
       // the home note held, sustain on, a chord pressed: the keys are lit and the computer's letters show on them

@@ -29,7 +29,7 @@ I18N.add('en', 'keys', {
   more: '{n} more: search to narrow the list',
   state: {
     all: 'All', allTip: 'Every file in the collection',
-    nokey: 'No key', nokeyTip: 'Files whose tag has no key',
+    nokey: 'No key', nokeyTip: 'Files with no key in the tag or in rekordbox',
     differ: 'Not as rekordbox', differTip: 'The key in the tag is not the one rekordbox found',
     rb: 'Analysed', rbTip: 'Files rekordbox has analysed: check its key by ear',
     norb: 'Not in rekordbox', norbTip: 'Files rekordbox has no key for',
