@@ -20,8 +20,9 @@ Queue, wired in `init()`: `queueAdd(p, from)` (`core.setRbHook`: a file moved in
 Downloads, queued as a rename too), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
 (`setRbBackHook`: a move undone; when the file it had replaced is back at the path, the row there is that
-file's and stays, unless `queueAdd` answered at the move that rekordbox had nothing there: the history line
-keeps that as `rb_own`, and the row goes back with the moved file). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
+file's and stays, unless the row is the moved file's own: `queueAdd` answered at the move that rekordbox had nothing
+there, or a write brought or added the row (`core.rbOwnRow`). The history line keeps that as `rb_own`, and
+the row goes back with the moved file). Persisted in `settings.rekordbox.pending`/`renames`/`changed`;
 `scheduleSweep` → `sweep(manual, confirm)` (renames, adds, `dropKnown`: a path rekordbox has leaves
 `pending`, then `refreshRows` of changed and renamed paths;
 what failed stays queued; errors `rb_off`, `rb_running`, `rb_check_failed`, `rb_plan_changed`; one at a
@@ -30,9 +31,13 @@ certainly lacks that path (`absent`: its database as it is now has no row; DJ HQ
 state, told by `masterStamp`, never says so). A sweep or `addOne` that changed a path saves it to `changed`
 before it goes on.
 
-A waiting rename is `Rename {from, to, via?, taken?}`: `via` = names the file had on the way, where the row
-may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = rekordbox listed another file
-at `to` when this one came, so that name never joins `via`. `addOne` first moves a row that waits to come to
+A waiting rename is `Rename {from, to, via?, taken?, settled?, maybe?}`: `via` = names the file had on the way, where the row
+may have appeared meanwhile (imported by hand), found by `renameRow`; `taken` = a row at `to` may be another
+file's (`mayBeOthers`: there was one when this file came, or none couldn't be told for certain), so that name
+never joins `via`; `settled` = another file was moved in at `to`, so the row goes there and no further;
+`maybe` = it waits only in case rekordbox has a row for it (`doubt`), and `recheck` (each `status` and each new
+sync copy) drops it once the database says no. `settings.rekordbox.others` = the paths in `pending` where a row
+may be another file's. `addOne` first moves a row that waits to come to
 the path, then drops what waited for it and refreshes the row (a failed rename adds no second row and stays
 queued, a failed refresh leaves the path in `changed`). `queueChanged` queues nothing when the row already says what the file
 is (`rowState`), and a file back under its old name stays in `changed` when the row says something else

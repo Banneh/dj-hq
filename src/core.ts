@@ -7110,6 +7110,18 @@ export function moveDest(lib: Library | null): string | null {
  *  throws into the move. */
 let RB_HOOK: ((p: string, from?: string) => boolean) | null = null;
 export function setRbHook(fn: ((p: string, from?: string) => boolean) | null): void { RB_HOOK = fn; }
+/** rekordbox's row at `p` has just come there for the file that is there (src/rekordbox.ts wrote it:
+ *  `from`, the names the row was brought from, or none: a new row). When a move had put that file in
+ *  the place of another one, its Undo takes the row along. */
+export function rbOwnRow(p: string, from?: string[]): void {
+  let last: HistEntry | null = null;
+  for (const list of Object.values(STATE.history || {}))
+    for (const e of list) if (e.undo?.type === "move" && !e.undone && e.undo.at === p && (!last || e.at > last.at)) last = e;
+  const u = last?.undo;
+  if (!u || !u.kept || u.zip || u.rb_own || (from && !from.includes(u.src))) return;
+  u.rb_own = true;
+  saveState();
+}
 /** Undo of such a move: the collection path, where the file went back to (null: out of a zip), and
  *  (null: not so) when the file it had replaced is at that path again and rekordbox's row there is
  *  that file's, where the move took the undone one from */

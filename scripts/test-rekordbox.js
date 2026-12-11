@@ -827,6 +827,96 @@ rbTest("undoing a move that replaced a file takes the moved file's own rekordbox
   }
 });
 
+rbTest("a row that a save brings to a moved-in file is that file's, also when it couldn't be told at the move", async () => {
+  const replace = async (name, setup) => {
+    const w = await rbWorld(name);
+    core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+    const a = w.file("m.aif"), src = path.join(w.inbox, "m.flac");
+    const orig = tone(a, ["-c:a", "pcm_s16be"]);
+    w.pin(1, a);
+    flac(src, 330);
+    masterDb();
+    await setup(w, src, a);
+    return { w, a, src, orig, back: path.join(w.inbox, "m.aif"), one: await core.inboxMoveOne({ file: "m.flac", id: 1 }) };
+  };
+  const imported = (p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', ?, ?, 0)").run(p, path.basename(p)));
+  const undone = async (x) => {
+    restart(x.w);
+    const v = await core.historyUndo({ refs: [{ key: x.one.ref.key, at: x.one.ref.at }] });
+    assert.deepStrictEqual(v.undo_report.errors, []);
+    same(x.a, x.orig);
+    await write();
+    return rows().map((r) => r.FolderPath);
+  };
+  // the download was imported after DJ HQ's copy of the database was made
+  let x = await replace("rb-own-stale", async (w, src) => { await rb.op({ op: "sync_set", min: 30 }); imported(src); });
+  await write();
+  assert.deepStrictEqual(rows().map((r) => r.FolderPath), [x.a]);
+  assert.deepStrictEqual([await undone(x), queue()], [[x.back], EMPTY]);
+  await rb.op({ op: "sync_set", min: 0 });
+  // so was the file it replaced: that row stays
+  x = await replace("rb-own-stale-old", async (w, src, a) => { await rb.op({ op: "sync_set", min: 30 }); imported(a); });
+  await write();
+  assert.deepStrictEqual([await undone(x), queue()], [[x.a], EMPTY]);
+  await rb.op({ op: "sync_set", min: 0 });
+  // moved with the link off, added on Track analysis
+  x = await replace("rb-own-off", () => rb.op({ op: "set", on: false }));
+  await rb.op({ op: "set", on: true });
+  closed();
+  assert.deepStrictEqual(await rb.op({ op: "add", path: x.a }), { added: true });
+  opened();
+  assert.deepStrictEqual([await undone(x), queue()], [[x.back], EMPTY]);
+});
+
+rbTest("renaming a moved-in file never takes the rekordbox row of the file it replaced", async () => {
+  const imported = (p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('0999', ?, ?, 0)").run(p, path.basename(p)));
+  const paths = () => rows().map((r) => r.FolderPath);
+  const replaced = async (name, file) => {
+    const w = await rbWorld(name);
+    core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+    tone(w.file(file), ["-c:a", "pcm_s16be"]);
+    w.pin(1, w.file(file));
+    return w;
+  };
+  const save = async () => { closed(); try { return await rb.op({ op: "flush" }); } finally { opened(); } };
+
+  // rekordbox got the row after DJ HQ's copy of its database was made
+  let w = await replaced("rb-via-stale", "m.aif");
+  const a = w.file("m.aif");
+  masterDb();
+  await rb.op({ op: "sync_set", min: 30 });
+  imported(a);
+  flac(path.join(w.inbox, "m.flac"), 330);
+  await core.inboxMoveOne({ file: "m.flac", id: 1 });
+  await core.renameFiles({});
+  await save();
+  assert.deepStrictEqual([paths()[0], paths().length, paths()[1], queue()], [a, 2, w.file("U - T1.aif"), EMPTY]);
+  await rb.op({ op: "sync_set", min: 0 });
+
+  // the row of the replaced file is under an earlier name, and its rename to this one waits
+  w = await replaced("rb-via-waits", "old.aif");
+  masterDb();
+  imported(w.file("old.aif"));
+  await core.renameFiles({});
+  const named = w.file("U - T1.aif"), next = w.file("next.aif");
+  flac(path.join(w.inbox, "U - T1.flac"), 330);
+  await core.inboxMoveOne({ file: "U - T1.flac", id: 1 });
+  rb.queueRename(named, next);
+  fs.copyFileSync(named, next);
+  await save();
+  assert.deepStrictEqual([paths()[0], paths().length, paths()[1], queue()], [named, 2, next, EMPTY]);
+
+  // a file out of a zip has no path in the downloads folder that rekordbox may know it by
+  w = await replaced("rb-via-zip", "z.aif");
+  masterDb();
+  imported(w.file("z.aif"));
+  rb.queueAdd(w.file("z.aif"));
+  rb.queueRename(w.file("z.aif"), w.file("z2.aif"));
+  fs.copyFileSync(w.file("z.aif"), w.file("z2.aif"));
+  await save();
+  assert.deepStrictEqual([paths()[0], paths().length, paths()[1], queue()], [w.file("z.aif"), 2, w.file("z2.aif"), EMPTY]);
+});
+
 rbTest("an in-place conversion undone while it waits leaves nothing to save", async () => {
   const w = await rbWorld("rb-inplace-undo");
   const a = w.file("a.wav"), c = w.file("c.wav");
@@ -998,7 +1088,7 @@ rbTest("with Don't add them, moving in a file rekordbox doesn't know leaves noth
   assert.deepStrictEqual([rows().map((r) => r.FolderPath), queue()], [[two.path, three.path], EMPTY]);
   fs.writeFileSync(dbFile, "not a database");
   const src = put("n.wav", 660), four = await core.inboxMoveOne({ file: "n.wav", id: 4 });
-  assert.deepStrictEqual(queue().renames, [{ from: src, to: four.path }]);
+  assert.deepStrictEqual(queue().renames.map((x) => [x.from, x.to]), [[src, four.path]]);
 });
 
 rbTest("choosing Don't add them takes the waiting new tracks out of the queue, and only them", async () => {
@@ -1188,6 +1278,42 @@ rbTest("DJ HQ's older copy of rekordbox's database never drops a rename of a tra
   await core.inboxMoveOne({ file: "d.wav", id: 1 });
   assert.deepStrictEqual(queue(), EMPTY);
   await rb.op({ op: "sync_set", min: 0 });
+});
+
+rbTest("a download kept waiting only in case goes once rekordbox's database says it isn't there", async () => {
+  for (const when of ["before", "after", "undone"]) {   // "Don't add them" chosen before the move, after it, or the move undone
+    const w = await rbWorld("rb-recheck-" + when);
+    for (const n of ["d.wav", "k.wav"]) tone(path.join(w.inbox, n), undefined, n === "d.wav" ? 440 : 330);
+    const known = path.join(w.inbox, "k.wav"), insert = (id, p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES (?, ?, 'x', 0)").run(id, p));
+    masterDb();
+    await rb.op({ op: "sync_set", min: 30 });
+    insert("2000", w.file("other.wav"));   // the copy is an older one now
+    if (when !== "after") await rb.op({ op: "analysis", value: "skip" });
+    const one = await core.inboxMoveOne({ file: "d.wav", id: 1 });
+    insert("2001", known);
+    const two = await core.inboxMoveOne({ file: "k.wav", id: 2 });
+    if (when === "after") await rb.op({ op: "analysis", value: "skip" });
+    if (when === "undone") await core.historyUndo({ refs: [{ key: one.ref.key, at: one.ref.at }] });
+    await rb.sweep();   // rekordbox is open: held
+    assert.ok((await view()).waiting >= 1 && queue().renames.some((x) => x.from === known), when);
+    const s = await rb.op({ op: "sync" });
+    assert.deepStrictEqual([s.waiting, queue().renames.map((x) => [x.from, x.to])], [1, [[known, two.path]]], when);
+    await write();
+    assert.deepStrictEqual([row(2001).FolderPath, queue()], [two.path, EMPTY], when);
+    await rb.op({ op: "sync_set", min: 0 });
+  }
+  // nothing but such a download: the notice goes with it
+  const w = await rbWorld("rb-recheck-alone");
+  tone(path.join(w.inbox, "d.wav"));
+  masterDb();
+  await rb.op({ op: "analysis", value: "skip" });
+  fs.writeFileSync(dbFile, "not a database");
+  await core.inboxMoveOne({ file: "d.wav", id: 1 });
+  await rb.sweep();
+  assert.deepStrictEqual([(await view()).waiting, (await view()).held], [1, true]);
+  masterDb();
+  await rb.op({ op: "status" });
+  assert.deepStrictEqual(await view(), { on: true, waiting: 0, held: false, ask: false, error: null });
 });
 
 rbTest("a moved track the user adds or imports before a save keeps that row through later changes", async () => {
