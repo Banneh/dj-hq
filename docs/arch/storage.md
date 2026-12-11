@@ -30,7 +30,7 @@ UI prefs (theme, lang, `keys`, `newsSeen` …) are `getPrefs/setPrefs` (`POST /a
 **rekordbox master.db**: SQLCipher, opened with `better-sqlite3-multiple-ciphers` (lazy `loadDriver`),
 path `masterDbPath()` (`DJHQ_RB_DB` override, unpackaged only). What waits to be written is in
 `settings.rekordbox` (`pending`, `renames`, `changed`, `before`, `others`, `held`, `analysis`; this computer only),
-and which paths hold a file that replaced one with a rekordbox row (`replaced`). Writes only while rekordbox is closed,
+and the marks of files that replaced one with a rekordbox row (`replaced`: that row's path, where the new file is now, how many replacements). Writes only while rekordbox is closed,
 after a backup. Tests must use a copy.
 
 **Synced vs local** (sync on): shared docs `shared/settings` (`SHARED_SETTINGS`, `SHARED_PREFS` in

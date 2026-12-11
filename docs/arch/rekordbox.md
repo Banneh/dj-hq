@@ -37,13 +37,21 @@ file's, so that name never joins `via`; `settled` = another file was moved in at
 `maybe` = it waits only in case rekordbox has a row for it (`doubt`, also when an older copy shows one), and
 `recheck` (each `status` and each new
 sync copy) drops it once the database says no. `settings.rekordbox.others` = the paths in `pending` where a row
-may be another file's. That is (`mayBeOthers`): the move replaced a file there (`settings.rekordbox.replaced`,
-unless rekordbox certainly has no row there), a row is really seen there, or another waiting rename ends there. A
-copy that may be old, or a database that can't be read, says nothing about a row it doesn't show.
-`settings.rekordbox.replaced` waits for nothing (no notice) and survives an empty queue. With "Don't add them"
-the new file never gets a row of its own, so `queueRename` and `queueBack` leave the row at such a path alone
-(`leftBehind`). A path leaves the list when its file is renamed or its move undone, when a write or `addOne` made
-the row there the new file's, and once rekordbox certainly has none. `addOne` first moves a row that waits to come to
+may be another file's. That is (`mayBeOthers`): a mark acts there (`markAt`), a row is really seen there, or
+another waiting rename ends there. A copy that may be old, or a database that can't be read, says nothing about a
+row it doesn't show.
+
+**Replaced files.** `settings.rekordbox.replaced` is a list of marks `{row, file, n}` (an older list of paths is
+still read, `marks`). `queueAdd` marks the path (`mark`) when the move took a file away from it and rekordbox
+may have that file's row there: unless it certainly has none and no waiting rename ends there. `file` is where
+the moved-in file is now: `queueRename` takes it on, and the mark acts only while it is `row`, so a rename undone
+brings it back. `n` counts the moves that replaced a file there one over the other; `queueBack` takes off one
+(`unmark`). A mark waits for nothing (no notice) and survives an empty queue. With "Don't add them" the new file
+never gets a row of its own, so while a mark acts `queueRename` and `queueBack` leave the row there alone
+(`leftBehind`; also `queueBack` of a second replacement, which brings the first moved-in file back and gives it
+no row). A mark also goes when a write added the path or renamed a row onto it (not a `settled` rename, which
+brings the replaced file's own row), on `addOne` for the path, and in `recheck` once rekordbox certainly has no
+row there and no rename waits to bring one. `addOne` first moves a row that waits to come to
 the path, then drops what waited for it and refreshes the row (a failed rename adds no second row and stays
 queued, a failed refresh leaves the path in `changed`). `queueChanged` queues nothing when the row already says what the file
 is (`rowState`), and a file back under its old name stays in `changed` when the row says something else

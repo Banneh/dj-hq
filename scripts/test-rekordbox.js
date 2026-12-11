@@ -1491,29 +1491,30 @@ rbTest("with Don't add them, renaming a moved-in file leaves the rekordbox row o
     return rows().map((r) => r.FolderPath);
   };
   const marks = () => core.STATE.settings.rekordbox.replaced;
+  const away = (x) => [{ row: x.a, file: x.to, n: 1 }];   // kept: the new file may come back to the path
 
   let x = await move("rb-left-before", { skip: "before" });
   assert.deepStrictEqual([await view(), queue()], [{ on: true, waiting: 0, held: false, ask: false, error: null }, EMPTY]);
   closed(); await rb.sweep(); await write(); opened();   // nothing to write
   restart(x.w);
-  assert.deepStrictEqual([await save(x), marks()], [[x.a], undefined]);
+  assert.deepStrictEqual([await save(x), marks()], [[x.a], away(x)]);
 
   x = await move("rb-left-after", { skip: "after" });
   await skip();
   restart(x.w);
-  assert.deepStrictEqual([await save(x), marks()], [[x.a], undefined]);
+  assert.deepStrictEqual([await save(x), marks()], [[x.a], away(x)]);
 
   // rekordbox was closed: the new track has left the queue by the time the choice is made
   x = await move("rb-left-swept", { skip: "after" });
   closed(); await rb.sweep(); opened();
   assert.deepStrictEqual(queue(), EMPTY);
   await skip();
-  assert.deepStrictEqual([await save(x), marks()], [[x.a], undefined]);
+  assert.deepStrictEqual([await save(x), marks()], [[x.a], away(x)]);
 
   // the choice made in the save dialog, and remembered
   x = await move("rb-left-dialog", { skip: "after" });
   closed(); await rb.op({ op: "flush", stamp: (await plan()).stamp, adds: false, remember: true }); opened();
-  assert.deepStrictEqual([await save(x), marks()], [[x.a], undefined]);
+  assert.deepStrictEqual([await save(x), marks()], [[x.a], away(x)]);
 
   // Undo of the move: the row stays with the file that is back, and follows that one
   x = await move("rb-left-undo", { skip: "before" });
@@ -1553,6 +1554,88 @@ rbTest("with Don't add them, renaming a moved-in file leaves the rekordbox row o
   await core.renameFiles({});
   await write();
   assert.deepStrictEqual([row(1000).FolderPath, row(1001).FolderPath, queue()], [x.to, x.a, EMPTY]);
+});
+
+/** "Don't add them", and a download that became m.aif took the place of the collection's m.aif, which
+ *  rekordbox has as row 1000 */
+async function leftOutReplacement(name) {
+  const w = await rbWorld(name);
+  core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+  const a = w.file("m.aif");
+  tone(a, ["-c:a", "pcm_s16be"]);
+  w.pin(1, a);
+  masterDb([a]);
+  await rb.op({ op: "analysis", value: "skip" });
+  const move = async (freq) => {
+    flac(path.join(w.inbox, "m.flac"), freq);
+    const one = await core.inboxMoveOne({ file: "m.flac", id: 1 });
+    assert.strictEqual(one.path, a);
+    return one;
+  };
+  await move(330);
+  return { w, a, move, to: w.file("U - T1.aif") };
+}
+const paths = () => rows().map((r) => r.FolderPath);
+
+rbTest("with Don't add them, a rename undone and made again still leaves the replaced file's row", async () => {
+  const x = await leftOutReplacement("rb-mark-again");
+  const v = await core.renameFiles({});
+  assert.ok(fs.existsSync(x.to));
+  const back = await core.historyUndo({ refs: v.rename_report.undo });
+  assert.deepStrictEqual(back.undo_report.errors, []);
+  assert.ok(fs.existsSync(x.a));
+  restart(x.w);
+  await core.renameFiles({});
+  assert.ok(fs.existsSync(x.to) && !fs.existsSync(x.a));
+  assert.deepStrictEqual([queue(), (await view()).waiting], [EMPTY, 0]);
+  await write();
+  assert.deepStrictEqual(paths(), [x.a]);
+});
+
+rbTest("with Don't add them, undoing the second of two replacements keeps the first one's row apart", async () => {
+  const x = await leftOutReplacement("rb-mark-twice");
+  const first = fs.readFileSync(x.a), before = rows();
+  const two = await x.move(550);
+  const v = await core.historyUndo({ refs: [{ key: two.ref.key, at: two.ref.at }] });
+  assert.deepStrictEqual(v.undo_report.errors, []);
+  same(x.a, first);
+  assert.deepStrictEqual([queue(), (await view()).waiting], [EMPTY, 0], "the row is not the first download's");
+  await write();
+  await core.renameFiles({});
+  assert.ok(fs.existsSync(x.to));
+  await write();
+  assert.deepStrictEqual(rows(), before);
+});
+
+rbTest("with Don't add them, a replaced file's row that a waiting rename brings stays with that file", async () => {
+  const w = await rbWorld("rb-mark-waits");
+  core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
+  const a = w.file("old.aif"), named = w.file("U - T1.aif"), next = w.file("next.aif");
+  tone(a, ["-c:a", "pcm_s16be"]);
+  w.pin(1, a);
+  masterDb([a]);
+  await rb.op({ op: "analysis", value: "skip" });
+  await core.renameFiles({});   // rekordbox is open: the rename waits
+  flac(path.join(w.inbox, "U - T1.flac"), 330);
+  const one = await core.inboxMoveOne({ file: "U - T1.flac", id: 1 });
+  assert.strictEqual(one.path, named);
+  await rb.op({ op: "status" });   // no row is there yet
+  await write();
+  assert.deepStrictEqual([paths(), queue()], [[named], EMPTY]);
+  fs.renameSync(named, next);
+  core.rbFollow(named, next);
+  await write();
+  assert.deepStrictEqual([paths(), queue()], [[named], EMPTY]);
+});
+
+rbTest("a replaced list saved as paths alone is still read", async () => {
+  const x = await leftOutReplacement("rb-mark-older");
+  core.STATE.settings.rekordbox.replaced = [x.a];
+  core.saveState();
+  restart(x.w);
+  await core.renameFiles({});
+  await write();
+  assert.deepStrictEqual([paths(), queue()], [[x.a], EMPTY]);
 });
 
 rbTest("with Don't add them, a file rekordbox doesn't know brings no notice, whatever is done with it", async () => {
