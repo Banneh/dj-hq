@@ -198,6 +198,14 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   kept in `Library.former_ids` (their backed-up originals); its link is one with a secret, else a short
   link, before an address without access. What was asked about their documents
   leaves the conflict list. No message and no Undo: the before-sync backup is the way back.
+  A join can come before another computer's change of the kept playlist's link: this computer
+  remembers each join it made (`SamePlaylists.took`, `<data>/sync-base/joined.json`), and when a version
+  of the kept playlist's document (or a conflicted copy) names another playlist, the one that gave way
+  comes back first (`unjoinLate`: its uid, the kept one's link and snapshot, the originals the join
+  moved), is not joined again in that round, and the kept one then takes the new link. A link changed on
+  this computer is deliberate and brings nothing back. The limit: a join is remembered for 30 days, and
+  within them a deliberate link change on another computer brings the old playlist back too, listed next
+  to the new one.
 
 ### Files on a different layout
 
@@ -293,7 +301,9 @@ exists only while sync is on; switching sync on with another computer's data tak
 carry, trouble_since}`; `aliases.json`; `moves.json`, this computer's copy of the journal;
 `own-links.json` = `{v: 1, profiles: {<profile_id>: {<doc>: {<record>: <hash>}}}}`, the share-link
 secrets this computer published: it stays when sync is switched off, and a profile's entry goes only
-with its whole sync folder; the `secrets` an earlier build kept in `docs/` are carried over at start),
+with its whole sync folder; the `secrets` an earlier build kept in `docs/` are carried over at start;
+`joined.json` = `[{gone, kept, key, ids, at}]`, the joins of the last 30 days, gone when sync is switched
+off or set up again),
 `<data>/sync-conflicts/` (`queue.json` with the user's answers, the conflict copies taken out of
 the folder), `<data>/backups/<time>-before-sync.djhq.db` (at most one per 6 hours, and one before
 playlists of this computer are joined; the newest 5 kept). `.gitignore` has `sync-base/` and `sync-conflicts/` (the data folder is the project folder
@@ -421,7 +431,8 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
 | `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |
-| `interface SamePlaylists {uids, adopted, joined}`, `joinSame(state, {base, remote, env})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone; `ReconcileIn.same` |
+| `interface SamePlaylists {uids, adopted, joined, took}`, `joinSame(state, {base, remote, env, apart?})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone, which joins this computer made itself; `apart`: uids left out this time; `ReconcileIn.same` |
+| `interface JoinRecord {gone, kept, key, ids, at}`, `unjoinLate(state, records, docs)` | brings back a joined playlist when the kept one's document turns out to name another (Merge rules); changes the libraries, answers the records that still stand |
 | `interface ReconcileIn / ReconcileOut`, `reconcileDoc(i)` | one document, start to end |
 | `docIds(state)`, `keysIn(docs)`, `hintsOf(files)`, `infoFromCache(state)`, `dormantCounts(resolved)`, `isMachineId`, `keyOf`, `ABSENT` | helpers |
 

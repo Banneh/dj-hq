@@ -2147,7 +2147,7 @@ async function notHereYet(name, knobs) {
   core.STATE.active = "lib1";
   core.saveState();
   const real = S.joinSame;
-  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
   try {
     await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
     await E.sync.now();
@@ -2193,7 +2193,7 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
       if (how === "from scratch") {
         // sync switched off and on again: nothing is remembered, and the document still isn't here
         const real = S.joinSame;
-        S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+        S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
         try {
           await E.sync.disable({ remove: "none" });
           fs.unlinkSync(path.join(E.dir, "shared", "playlists", LOW + ".json"));
@@ -2237,7 +2237,7 @@ async function syncedTwice(name, high = ONE, knobs = {}) {
   core.STATE.active = "lib1";
   core.saveState();
   const real = S.joinSame;
-  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map() });
+  S.joinSame = () => ({ uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() });
   try {
     await E.sync.enable({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined" });
     await E.sync.now();
@@ -2303,6 +2303,56 @@ test("same playlist (the engine): the document from before comes back over the o
     await E.sync.now();
     await E.sync.now();
     assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]]);
+  } finally { E.restore(); }
+});
+
+/** LOW and HIGH of one playlist, synced, then joined by a round; `late()` is another computer's
+ *  version of LOW with another link, written from the version before the join */
+async function joinedTwice(name) {
+  const E = await syncedTwice(name);
+  const file = E.original();
+  const before = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+  await E.sync.now();
+  assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]], "joined");
+  const url = "https://soundcloud.com/dj/sets/replacement";
+  const late = () => D.makeEnvelope(D.playlistDoc(LOW), { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } },
+    { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] });
+  return { ...E, file, url, late };
+}
+
+test("same playlist (the engine): another computer's link change that comes after the join brings the joined playlist back, with its originals", async () => {
+  for (const how of ["the folder's version", "a conflict copy", "after a restart"]) {
+    const E = await joinedTwice("late-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      if (how === "after a restart") restart(E);
+      if (how === "a conflict copy") fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(E.late()));
+      else assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+      await E.sync.now();
+      await E.sync.now();
+      const check = async (what) => {
+        assert.deepStrictEqual(core.STATE.libraries.map((l) => [l.uid, l.url]), [[LOW, E.url], [HIGH, ONE]], what);
+        assert.deepStrictEqual([await E.index(), (await E.sync.status()).conflicts], [[LOW, HIGH], 0], what);
+      };
+      await check(how);
+      restart(E);
+      await E.sync.now();
+      await E.sync.now();
+      await check(how + ", stable");
+      core.STATE.active = core.STATE.libraries[1].id;
+      assert.deepStrictEqual([(await core.restoreAll()).restore_report.done, fs.statSync(E.file).size], [1, 3000], how);
+    } finally { E.restore(); }
+  }
+});
+
+test("same playlist (the engine): a link changed on this computer after the join is deliberate: nothing comes back", async () => {
+  const E = await joinedTwice("late-own-change");
+  try {
+    Object.assign(core.STATE.libraries[0], { url: "https://soundcloud.com/dj/sets/mine", playlist: pl("mine", [5]), snap_at: 1000 });
+    core.saveState();
+    assert.strictEqual((await D.writeDoc(E.dir, E.late())).state, "ok");
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => l.uid), await E.index()], [[LOW], [LOW]]);
   } finally { E.restore(); }
 });
 

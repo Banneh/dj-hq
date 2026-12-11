@@ -15,7 +15,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
 | `rekordbox-sync/master.db` | rekordbox.ts | periodic read copy of master.db (+WAL folded in); every read goes through `readPath()` |
-| `sync-base/`, `sync-conflicts/`, `sync-music.json` | sync.ts, syncmusic.ts | per-computer sync bookkeeping (bases, aliases, moves, queue; `own-links.json`: the private links this computer shared, kept when sync is switched off) |
+| `sync-base/`, `sync-conflicts/`, `sync-music.json` | sync.ts, syncmusic.ts | per-computer sync bookkeeping (bases, aliases, moves, queue; `own-links.json`: the private links this computer shared, kept when sync is switched off; `joined.json`: the playlists it joined lately) |
 | `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
 
 **In memory:** `core.STATE` (`AppState` in `src/core.ts`; every field documented inline in the interface):

@@ -29,7 +29,9 @@
  *
  *  Kept per computer: <data dir>/sync-base/ (config.json, one file per document with its base,
  *  lineage and carry, aliases.json, moves.json, own-links.json: the share-link secrets this
- *  computer published, per profile, kept when sync is switched off) and <data dir>/sync-conflicts/
+ *  computer published, per profile, kept when sync is switched off; joined.json: the playlists it
+ *  joined lately, to undo a join that another computer's late link change shows was wrong) and
+ *  <data dir>/sync-conflicts/
  *  (queue.json, the conflict copies taken out of the folder). */
 import * as fs from "fs";
 import * as os from "os";
@@ -77,6 +79,8 @@ const BACKUP_KEEP = 5;
 const HIST_MAX = 2 * D.MAX_PARENTS;
 /** at most this many of those (other computers' last synced versions) in a write's parents */
 const ANCHORS_MAX = 4;
+/** how long a join is remembered, for another computer's link change that comes after it */
+const JOIN_KEEP_MS = 30 * 24 * 3600000;
 const APP_VERSION: string = (() => { try { return require("../package.json").version || "0"; } catch { return "0"; } })();
 const PLATFORM = process.platform;
 
@@ -208,6 +212,8 @@ let MOVES: MovesData = { m: {} };
  *  clearMemory leaves alone: switching sync off doesn't take the links out of the folder. */
 let OWN = new Map<string, Map<string, Record<FlatKey, string>>>();
 let OWN_CHANGED = false;
+/** the joins this computer made lately (syncdocs.unjoinLate), joined.json */
+let JOINED: S.JoinRecord[] = [];
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
 let EXT_BUSY: () => boolean = () => false;
 let RB: { here: () => boolean; set: (on: boolean) => Promise<unknown> } | null = null;
@@ -286,6 +292,7 @@ const docMemFile = (doc: string) => path.join(docsDir(), doc.replace(/\//g, "~")
 const aliasesFile = () => path.join(baseDir(), "aliases.json");
 const movesFile = () => path.join(baseDir(), "moves.json");
 const ownLinksFile = () => path.join(baseDir(), "own-links.json");
+const joinedFile = () => path.join(baseDir(), "joined.json");
 const conflictsDir = () => path.join(DATA, "sync-conflicts");
 const queueFile = () => path.join(conflictsDir(), "queue.json");
 
@@ -393,6 +400,13 @@ function localAt(doc: string, key: FlatKey, sig: string): string | null {
 function saveQueue(): void { writeJson(queueFile(), QUEUE); }
 function saveAliases(): void { writeJson(aliasesFile(), ALIASES.toJSON()); }
 function saveMoves(): void { writeJson(movesFile(), MOVES); }
+function saveJoined(): void { writeJson(joinedFile(), JOINED); }
+/** joined.json: the records that are whole and not too old */
+function loadJoined(): S.JoinRecord[] {
+  const j = readJson(joinedFile());
+  return (Array.isArray(j) ? j : []).filter((r: any): r is S.JoinRecord => isObj(r) && isUid(r.gone) && isUid(r.kept) && typeof r.key === "string"
+    && Array.isArray(r.ids) && r.ids.every((x: unknown) => typeof x === "string") && Number.isFinite(r.at) && Date.now() - r.at < JOIN_KEEP_MS);
+}
 /** a document's records of own-links.json as read from a file (only record -> hash) */
 const hashes = (v: unknown): Record<FlatKey, string> =>
   Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, h]) => typeof h === "string")) as Record<FlatKey, string>;
@@ -433,6 +447,8 @@ function clearMemory(): void {
   try { fs.rmSync(queueFile(), { force: true }); } catch { /* gone */ }
   MOVES = { m: {} };
   try { fs.rmSync(movesFile(), { force: true }); } catch { /* gone */ }
+  JOINED = [];
+  try { fs.rmSync(joinedFile(), { force: true }); } catch { /* gone */ }
   MACHINES = new Map(); REMOTE_COLL = null; DORMANT_FILES = 0; FOLDER_SIG = ""; MACHINE_WRITTEN = ""; LAST_LOCAL_SIG = "";
   WAITING_DOCS = []; COPY_SEEN.clear();
 }
@@ -1284,12 +1300,26 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
 
   // one SoundCloud playlist once: joined before the documents are merged (every round: an older
   // DJ HQ on another computer can bring a duplicate back). A document this computer put there itself
-  // for one that didn't come counts as one that isn't here (DocMem.stood_in)
+  // for one that didn't come counts as one that isn't here (DocMem.stood_in). First, a join made
+  // before a link change of another computer arrived is undone (unjoinLate)
   const coll = remotes.get(D.DOC.collection);
+  /** the joins to remember once this round's changes are in */
+  let joins: S.JoinRecord[] | null = null;
   if (cfg.scope.playlists && coll && coll.kind !== "skip") {
-    same = out.same = S.joinSame(st, { base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
+    const versions = (u: string) => {
+      const data = playlistData(u);
+      return [...(data ? [data] : []), ...(copies.get(D.playlistDoc(u)) || []).map((c) => c.data)];
+    };
+    const had = new Set(st.libraries.map((l) => l.uid));
+    joins = S.unjoinLate(st, JOINED.filter((r) => roundNow - r.at < JOIN_KEEP_MS), versions);
+    const apart = new Set(st.libraries.map((l) => l.uid!).filter((u) => !had.has(u)));
+    same = out.same = S.joinSame(st, { apart, base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
                                        remote: coll.kind === "absent" ? null : coll.data,
                                        env: { ...env(coll), playlistData: (u) => memOf(D.playlistDoc(u)).stood_in ? null : playlistData(u) } });
+    for (const [gone, { kept, ids }] of same.took) {
+      const lib = st.libraries.find((l) => l.uid === kept), key = lib && core.libraryKey(lib);
+      if (key && !joins.some((r) => r.gone === gone && r.kept === kept)) joins.push({ gone, kept, key, ids, at: roundNow });
+    }
     enc = null;
   }
 
@@ -1332,6 +1362,8 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
       }
     } finally { APPLYING = false; }
   }
+  // (only now: a round that was deferred or failed remembers nothing)
+  if (joins && canonical(joins) !== canonical(JOINED)) { JOINED = joins; saveJoined(); }
   if (out.newMoves) { MOVES = out.newMoves; saveMoves(); }
   for (const a of out.addons) { const s = addonStore.stores().find((x) => x.sid === a.sid); if (s) { try { s.replace(a.data); } catch (e) { note(`addon store ${a.sid}: ${e}`); } } }
   if (changed || prefsChanged || out.addons.length || out.moved?.applied) {
@@ -1607,6 +1639,7 @@ export function init(o: InitOptions): void {
   MOVES = S.movesDoc(S.movesList(readJson(movesFile())));
   MOVES_HANDED = false;
   loadOwnLinks();
+  JOINED = loadJoined();
   core.setSaveHook(markDirty);
   core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);

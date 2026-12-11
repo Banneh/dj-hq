@@ -13,7 +13,7 @@ timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 **state** — interfaces `PlTrack`, `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
-playlist, whose originals it reads; `AppState.retired_ids`
+playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`
 keeps those ids when that library is removed too, `nextLibId(libs, retired)` never gives them again;
 `AppState.removed_libs`: link key of a removed playlist to its ids that have backups under `originals/`
 (and its `aiff_from`), written by `rememberRemoved(st, lib)` (`libraryOp` remove, sync's `applyDoc`). While
