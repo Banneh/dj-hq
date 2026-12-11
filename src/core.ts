@@ -7,7 +7,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { execFile, ChildProcess } from "child_process";
+import { execFile, spawn, ChildProcess } from "child_process";
 import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, copyAfterTag, readKeyInfo, id3Version, infoFields, id3Names, rewriteLosses,
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
 import { listEntries, extractEntry, ZipEntry } from "./zip";
@@ -285,6 +285,8 @@ export function newLibIds(st: AppState, key: string | null): Pick<Library, "id" 
 type CacheEntry = [number, number, number, [string, number, number], [string, string, string],
   [string | null, boolean | null, ([string, string] | null)?, ([string, string] | null)?, boolean?, number?, boolean?]?];
 
+/** a removed playlist's entry of AppState.removed_libs */
+type RemovedLib = { ids: string[]; aiff_from?: Record<string, string> };
 export interface AppState {
   libraries: Library[];
   active: string | null;
@@ -295,7 +297,7 @@ export interface AppState {
    *  ids (and Library.aiff_from), so the same playlist added again finds its originals and no other
    *  one gets them (rememberRemoved, newLibIds); none while a copy of the playlist is here, which has
    *  them as its own. A rename reaches them (renameOne). Assigned whole, never changed in place */
-  removed_libs?: Record<string, { ids: string[]; aiff_from?: Record<string, string> }>;
+  removed_libs?: Record<string, RemovedLib>;
   /** what is known of the backups under a library id. `dir`, `dirs`, `subfolders`, once the id
    *  changed hands (a playlist removed, joined into another): as in the Library that had it, which
    *  its old relative backup keys are read with (foldersOf). `files`: the files its backups are of
@@ -3630,13 +3632,12 @@ function fpOf(p: string): Fingerprint | null {
   try { const st = fs.statSync(p); if (st.size === c.size && Math.floor(st.mtimeMs) === c.mtime) return c.fp; } catch { /* gone */ }
   return null;
 }
-/** ffmpeg's raw output (the decoded PCM); what came of it when ffmpeg failed or reached a limit,
- *  nothing then with `whole` */
-function runRaw(args: string[], timeoutMs: number, whole = false): Promise<Buffer> {
+/** ffmpeg's raw output (the decoded PCM) */
+function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
   return new Promise((resolve) => {
-    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (e, out) => {
+    const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
       CHILDREN.delete(child);
-      resolve(Buffer.isBuffer(out) && !(whole && e) ? out : Buffer.alloc(0));
+      resolve(Buffer.isBuffer(out) ? out : Buffer.alloc(0));
     });
     CHILDREN.add(child);
   });
@@ -3688,37 +3689,50 @@ function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
   return va <= 1e-9 || vb <= 1e-9 ? 0 : (sab - sa * sb / n) / Math.sqrt(va * vb);
 }
 // Is a backup surely of the recording a file is (a rename takes it along then)? Unlike a duplicate's
-// fingerprint, which looks at parts of a file, this compares all of it: both decoded to 16 kHz stereo,
-// and in every quarter of a second the difference of the two at most 0.1 % of the sound's energy (a 24 to
-// 16 bit, sample rate or 320 kbps MP3 conversion stays under 0.04 %; another mix, an intro or a gap of a
-// few ms doesn't), or no louder than SOUND_QUIET (both silent). A limit of runRaw (about 40 minutes) is
-// "can't tell" as well.
-const SOUND_SR = 16000, SOUND_PART = SOUND_SR / 4 * 2, SOUND_DIFF = 0.001, SOUND_QUIET = 3;
-/** all of a file's sound (16 bit, SOUND_SR, two channels), null when it isn't surely whole */
-async function wholeSound(p: string): Promise<Buffer | null> {
-  const dur = await probeDuration(p);
-  if (!dur) return null;
-  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "2", "-ar", String(SOUND_SR), "-f", "s16le", "-"], 180000, true);
-  return raw.length && raw.length / (SOUND_SR * 4) >= dur - 0.1 ? raw : null;
+// fingerprint, which looks at parts of a file, this compares all of it, the whole band: the backup is
+// decoded as a conversion to the file's sample rate would make it, to 16 bit, and in every quarter of a
+// second the two may differ by SOUND_SAME (rms, in steps of 16 bit: -84 dB) at most. A conversion of
+// DJ HQ's (bits, sample rate, format) comes out the same within one step; another mix, an intro, a gap
+// or a quiet addition anywhere doesn't.
+const SOUND_SAME = 2;
+/** a file's sound in parts of `size` bytes (16 bit, at the sample rate `sr`, its own channels), the last
+ *  one shorter; throws when it can't be decoded to its end */
+async function* soundParts(p: string, sr: number, size: number): AsyncGenerator<Buffer> {
+  const child = spawn(FFMPEG, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ar", String(sr), "-f", "s16le", "-"],
+    { stdio: ["ignore", "pipe", "ignore"], timeout: 600000, windowsHide: true });
+  CHILDREN.add(child);
+  const ended = new Promise<number | null>((resolve) => { child.once("error", () => resolve(null)); child.once("close", resolve); });
+  try {
+    let left: Buffer = Buffer.alloc(0);
+    for await (const chunk of child.stdout) {
+      left = Buffer.concat([left, chunk]);
+      for (; left.length >= size; left = left.subarray(size)) yield left.subarray(0, size);
+    }
+    if (await ended !== 0) throw new Error("not decoded to its end");
+    if (left.length) yield left;
+  } finally { child.kill(); CHILDREN.delete(child); }
 }
 /** is `b` (a backup) surely the recording `p` is, by the whole sound of both? false as well when that
  *  can't be told (unreadable, cut off) */
 async function soundsLike(b: string, p: string): Promise<boolean> {
+  const parts: AsyncGenerator<Buffer>[] = [];
   try {
-    const x = await wholeSound(b), y = x && await wholeSound(p);
-    if (!x || !y || Math.abs(x.length - y.length) > SOUND_SR * 4 / 50) return false;   // (20 ms)
-    const n = Math.max(x.length, y.length) >> 1, at = (s: Buffer, i: number) => 2 * i + 1 < s.length ? s.readInt16LE(2 * i) : 0;
-    for (let i = 0, end = 0; i < n; i = end) {
-      end = n - i < 2 * SOUND_PART ? n : i + SOUND_PART;   // (the last part takes the rest)
-      let diff = 0, ex = 0, ey = 0;
-      for (let k = i; k < end; k++) {
-        const a = at(x, k), c = at(y, k);
-        diff += (a - c) * (a - c); ex += a * a; ey += c * c;
-      }
-      if (diff > Math.max(SOUND_DIFF * Math.min(ex, ey), SOUND_QUIET * SOUND_QUIET * (end - i))) return false;
+    const x = await probeAudio(b), y = await probeAudio(p);
+    if (!x?.dur || !y?.dur || !y.sr || !y.ch || x.ch !== y.ch) return false;
+    const second = y.sr * y.ch * 2, size = Math.ceil(y.sr / 4) * y.ch * 2, len = [0, 0];
+    parts.push(soundParts(b, y.sr, size), soundParts(p, y.sr, size));
+    for (;;) {
+      const [c, d] = (await Promise.all(parts.map((g) => g.next()))).map((r, i) => { const v: Buffer = r.value || Buffer.alloc(0); len[i] += v.length; return v; });
+      const n = Math.max(c.length, d.length) >> 1, at = (s: Buffer, i: number) => 2 * i + 1 < s.length ? s.readInt16LE(2 * i) : 0;
+      if (!n) break;
+      let diff = 0;
+      for (let i = 0; i < n; i++) { const e = at(c, i) - at(d, i); diff += e * e; }
+      if (diff > SOUND_SAME * SOUND_SAME * n) return false;
     }
-    return true;
+    // all of it, and one length (within 20 ms)
+    return Math.abs(len[0] - len[1]) <= second / 50 && len[0] / second >= x.dur - 0.1 && len[1] / second >= y.dur - 0.1;
   } catch { return false; }
+  finally { for (const g of parts) void g.return(undefined).catch(() => {}); }
 }
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
 function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
@@ -5777,16 +5791,36 @@ export async function renameFiles(data: any): Promise<any> {
 /** Rename one collection file in its folder; everything DJ HQ keeps about it follows (pins, names,
  *  "Not this file", its history, a Convert's WAV link, the original's backup (moveBackups); those two
  *  of a removed playlist as well, renameParked) and so does rekordbox's row for it (queued until
- *  rekordbox is closed). `others` (otherBackups, asked before) are set aside and forgotten first. */
+ *  rekordbox is closed). `others` (otherBackups, asked before) are set aside and forgotten. All or nothing:
+ *  what fails leaves the file, its backups and the records as they were. */
 function renameOne(from: string, to: string, others: OtherBackups): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   const caseOnly = from.toLowerCase() === to.toLowerCase();
   if (!caseOnly && fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
-  if (caseOnly) { const tmp = from + ".djhq-rename"; fs.renameSync(from, tmp); fs.renameSync(tmp, to); }
-  else fs.renameSync(from, to);
+  const live = new Set(STATE.libraries.flatMap(backupIds));
+  let parked: [key: string, entry: RemovedLib, some: boolean, own: boolean][] = [];
+  // the backups first, the file last: when any of it fails, what was moved goes back and nothing has changed
+  const moved: [string, string][] = [];
+  const move: MoveFile = (a, b) => { fs.renameSync(a, b); moved.push([a, b]); };
+  try {
+    for (const [id, b] of others.backups) setAside(id, b, move);
+    // the original's backup follows, so Restore original puts it back under the new name
+    for (const id of live) moveBackups(id, [from], to, true, move);
+    // a removed playlist's too: added again, Restore originals must not write over what has the old name
+    // then. (An id a playlist has by now is that one's, whatever the entry says: done above)
+    parked = Object.entries(STATE.removed_libs || {}).map(([k, e]) => {
+      const ids = e.ids.filter((id) => !live.has(id));
+      return [k, e, ids.length > 0, ids.filter((id) => renameParked(id, e.aiff_from || {}, from, to, move)).length > 0];
+    });
+    if (caseOnly) { const tmp = from + ".djhq-rename"; move(from, tmp); move(tmp, to); }
+    else move(from, to);
+  } catch (e) {
+    for (const [a, b] of moved.reverse()) try { fs.renameSync(b, a); } catch { /* it stays where it is: nothing is lost */ }
+    throw e;
+  }
   const ids = new Set(STATE.libraries.flatMap((l) => (l.playlist?.tracks || []).map((t) => t.id)));
   moveRecords(ids, from, to, from, to);
-  for (const [id, b] of others.backups) setAside(id, b);
+  for (const id of new Set([...live, ...parked.flatMap(([, e]) => e.ids)])) followStamp(id, from, to);
   // (before the records of `from` get the new name; an AIFF noted for that name was the backup's set aside)
   const stillSo = (af: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(af).filter(([w, a]) =>
     !(others.gone && w === to) && !others.records.some(([wav, aiff]) => w === wav && a === aiff)));
@@ -5796,20 +5830,10 @@ function renameOne(from: string, to: string, others: OtherBackups): void {
     return af;
   };
   for (const l of STATE.libraries) if (l.aiff_from) l.aiff_from = renameAiff(stillSo(l.aiff_from));
-  // the original's backup follows, so Restore original puts it back under the new name
-  const live = new Set(STATE.libraries.flatMap(backupIds));
-  for (const id of live) {
-    moveBackups(id, [from], to, true);
-    followStamp(id, from, to);
-  }
-  // a removed playlist's too: added again, Restore originals must not write over what has the old name
-  // then. (An id a playlist has by now is that one's, whatever the entry says: done above)
-  if (STATE.removed_libs) STATE.removed_libs = Object.fromEntries(Object.entries(STATE.removed_libs).map(([k, e]) => {
-    const parked = e.ids.filter((id) => !live.has(id));
-    const own = new Set(parked.filter((id) => renameParked(id, e.aiff_from || {}, from, to)));
+  if (STATE.removed_libs) STATE.removed_libs = Object.fromEntries(parked.map(([k, e, some, own]) => {
     if (!e.aiff_from) return [k, e];
     const had = stillSo(e.aiff_from);
-    const af = !parked.length ? had : own.size ? renameAiff(had) : Object.fromEntries(Object.entries(had).filter(([w, a]) => w !== from && a !== from));
+    const af = !some ? had : own ? renameAiff(had) : Object.fromEntries(Object.entries(had).filter(([w, a]) => w !== from && a !== from));
     return [k, { ...e, aiff_from: af }];
   }));
   const h = STATE.history;
@@ -5875,7 +5899,7 @@ async function otherBackups(from: string, to: string): Promise<OtherBackups> {
     .filter((id) => !own.has(id)).flatMap((id) => at(id, to));
   const aiffs = !free ? [] : aiffRecordsAt(to).map(([wav, aiff, ids]) => ({ wav, aiff, backups: ids.flatMap((id) => at(id, wav)) }));
   const out: OtherBackups = { backups: [], gone: false, records: [] };
-  /** (`p`: the file the backup is of) */
+  /** how many are set aside (`p`: the file the backups are of) */
   const others = async (asked: [string, string][], p: string): Promise<number> => {
     let n = 0;
     for (const [id, b] of asked) {
@@ -5887,27 +5911,28 @@ async function otherBackups(from: string, to: string): Promise<OtherBackups> {
   };
   await others(old, from);
   out.gone = await others(kept, to) > 0;
-  for (const { wav, aiff, backups } of aiffs) if (await others(backups, aiff) || !backups.length) out.records.push([wav, aiff]);
+  // (a record stays while a backup of this recording does: Restore originals goes by it)
+  for (const { wav, aiff, backups } of aiffs) if (await others(backups, aiff) === backups.length) out.records.push([wav, aiff]);
   return out;
 }
+/** one file's move of a rename (renameOne puts it back when a later one fails) */
+type MoveFile = (from: string, to: string) => void;
 /** a backup of a library id that Restore originals must not put anywhere by itself: to "@@/", under a
  *  free name */
-function setAside(id: string, backup: string): void {
-  const nb = freeName(path.join(originalsDir(id), "@@"), path.basename(backup));
-  fs.mkdirSync(path.dirname(nb), { recursive: true });
-  fs.renameSync(backup, nb);
+function setAside(id: string, backup: string, move: MoveFile): void {
+  move(backup, freeName(path.join(originalsDir(id), "@@"), path.basename(backup)));
 }
 /** renameOne for the backups under one library id: those that go back to one of `places` follow to
  *  the key of `to` (`follow`). What can't (another backup has that key, a second one meant the same
  *  place, or `follow` is false) is set aside under "@@/" with a free name, where Restore originals
  *  leaves it for recovery by hand: after a rename no backup goes back to the old name, and none is
  *  written over. */
-function moveBackups(id: string, places: string[], to: string, follow: boolean): void {
+function moveBackups(id: string, places: string[], to: string, follow: boolean, move: MoveFile): void {
   for (const ob of places.flatMap((p) => backupsAt(id, p))) {
     const nb = path.join(originalsDir(id), ...backupKeyFor(to).split("/"));
-    if (!follow || (fs.existsSync(nb) && !sameButCase(ob, nb))) { setAside(id, ob); continue; }
+    if (!follow || (fs.existsSync(nb) && !sameButCase(ob, nb))) { setAside(id, ob, move); continue; }
     fs.mkdirSync(path.dirname(nb), { recursive: true });
-    fs.renameSync(ob, nb);
+    move(ob, nb);
   }
 }
 /** are two paths that differ in letter case only one file (a file system that doesn't tell case apart)? */
@@ -5916,14 +5941,14 @@ function sameButCase(a: string, b: string): boolean {
   const x = fs.statSync(a), y = fs.statSync(b);
   return x.ino === y.ino && x.dev === y.dev;
 }
-/** renameOne for the backups under a removed playlist's id: the original of the file follows it, but
- *  only while that is surely the file the backup is of (its stamp, AppState.backups_of; answered
+/** renameOne for the backups under a removed playlist's id, before the file is renamed: the original of
+ *  the file follows it, but only while that is surely the file the backup is of (its stamp, AppState.backups_of; answered
  *  true). Another recording can have the name by now, and backups made by an older DJ HQ have no
  *  stamp: then those that would go back there are set aside (moveBackups). */
-function renameParked(id: string, aiff: Record<string, string>, from: string, to: string): boolean {
-  const same = followStamp(id, from, to);
+function renameParked(id: string, aiff: Record<string, string>, from: string, to: string, move: MoveFile): boolean {
+  const same = STATE.backups_of?.[id]?.files?.[from] === exactStamp(from);
   const wavs = same ? [] : Object.keys(aiff).filter((w) => aiff[w] === from);   // (an AIFF's original is under the WAV's name)
-  moveBackups(id, [from, ...wavs], to, same);
+  moveBackups(id, [from, ...wavs], to, same, move);
   return same;
 }
 /** for syncmusic.ts (a conflict copy that goes, or takes the original's name): what DJ HQ keeps
