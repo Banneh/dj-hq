@@ -1178,12 +1178,12 @@ test("playlist link keys; the originals of a joined library are counted, restore
   fs.writeFileSync(path.join(former, "@r1", "a.mp3"), Buffer.alloc(3000, 1));
   fs.writeFileSync(path.join(former, "relative.mp3"), Buffer.alloc(10, 1));   // an older key: meant that library's own folders
   fs.writeFileSync(path.join(music, "a.mp3"), Buffer.alloc(2000, 2));
-  assert.strictEqual(core.backupBytes(core.STATE.libraries[0]), 3010);
+  assert.strictEqual(core.backupBytes(core.STATE.libraries[0]), 3000);
   const restored = await core.restoreAll();
   assert.deepStrictEqual([restored.restore_report.done, restored.restore_report.errors, fs.statSync(path.join(music, "a.mp3")).size], [1, [], 3000]);
   assert.ok(!fs.existsSync(path.join(music, "relative.mp3")));
   const cleaned = await core.cleanBackups();
-  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3010, files: 2 }, false]);
+  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3000, files: 1 }, true]);
   const real = global.fetch;
   global.fetch = async () => { throw new Error("offline"); };
   try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }
@@ -1469,6 +1469,47 @@ test("originals from before the collection (relative keys): Restore originals re
           assert.strictEqual((await core.buildView()).backup_bytes, 3000);
           assert.deepStrictEqual([(await core.cleanBackups()).clean_report, fs.existsSync(old)], [{ freed_bytes: 3000, files: 1 }, false]);
         }
+      });
+    } finally { core.shutdown(); }
+  }
+});
+
+test("originals of a former id from before the collection, its folders not known: not restored, not counted, and Clean up leaves them", async () => {
+  const w = await withOriginals("legacy-unknown");
+  try {
+    await inOtherFolder(async () => {
+      core.STATE.libraries = [ownLib("lib1", LOW, TWO, pl("two", [3]), { dir: w.music, former_ids: ["lib2"] })];
+      core.STATE.active = "lib1";
+      core.saveState();
+      const old = w.backup("lib2", "a.mp3", ""), sub = w.backup("lib2", "b.mp3"), gone = w.backup("lib2", "c.mp3", "replaced");
+      assert.strictEqual((await core.buildView()).backups, 1, "b.mp3 alone");
+      assert.deepStrictEqual([await w.restored(), w.size("a.mp3"), w.size("b.mp3")], [1, 10, 3000]);
+      assert.strictEqual((await core.buildView()).backup_bytes, 6000);
+      const view = await core.cleanBackups();
+      assert.deepStrictEqual([view.clean_report, view.backup_bytes], [{ freed_bytes: 6000, files: 2 }, 0]);
+      assert.deepStrictEqual([old, sub, gone].map((f) => fs.existsSync(f)), [true, false, false]);
+      assert.deepStrictEqual((await core.cleanBackups()).clean_report, { freed_bytes: 0, files: 0 });
+    });
+  } finally { core.shutdown(); }
+});
+
+test("Clean up leaves what Restore originals has no place for, under every id of the playlist: an id parked by an older build, and what was set aside", async () => {
+  for (const how of ["taken over by the playlist that is here", "its own id again"]) {
+    const w = await withOriginals("unplaced-" + how.replace(/[^a-z]+/g, "-"));
+    try {
+      await inOtherFolder(async () => {
+        const here = how.startsWith("taken");
+        core.STATE.libraries = [ownLib("lib1", LOW, here ? TWO : ONE, pl("two", [3]))];
+        core.STATE.active = "lib1";
+        core.STATE.removed_libs = { "dj/sets/two": { ids: ["lib2"] } };   // (no backups_of: its folders were never kept)
+        core.saveState();
+        const old = w.backup("lib2", "a.mp3", ""), aside = w.backup("lib2", "b.mp3", "@@"), root = w.backup("lib2", "c.mp3", "@r9");
+        if (here) assert.strictEqual((await core.libraryOp({ op: "add", url: TWO })).library_known, true, how);
+        else assert.strictEqual((await w.add(TWO)).id, "lib2", how);
+        assert.deepStrictEqual([await w.restored(), w.size("a.mp3")], [0, 10], how);
+        assert.strictEqual((await core.buildView()).backup_bytes, 3000, how + ": the removed folder's alone");
+        assert.deepStrictEqual((await core.cleanBackups()).clean_report, { freed_bytes: 3000, files: 1 }, how);
+        assert.deepStrictEqual([old, aside, root].map((f) => fs.existsSync(f)), [true, true, false], how);
       });
     } finally { core.shutdown(); }
   }

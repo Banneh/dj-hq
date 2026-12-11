@@ -115,7 +115,9 @@ them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPa
 back: an old relative key only through the folders of the id it is under, `foldersOf`; null when those aren't known
 or it wouldn't be an absolute path, and Restore skips it), `backupEntries` (one per destination over several
 folders), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
-`aiffOfBackup`, `restorable(lib)`, `restorableCount`.
+`aiffOfBackup`, `restorable(lib)`, `restorableCount`. `unplaced(lib)`: what Restore has no place for and only the
+user can put back (`@@/` keys, old relative keys whose folders aren't known), under any of its ids; `backupBytes`
+doesn't count it and `cleanBackups` leaves it.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -147,7 +149,8 @@ preview), `coverFile`, `setTrash`.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
-`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
+folders, but for `unplaced`), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's

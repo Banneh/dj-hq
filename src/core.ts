@@ -891,12 +891,19 @@ export async function setSettings(data: any): Promise<any> {
 export function allowedDirs(): string[] {
   return [...collRoots().map((r) => path.resolve(r.path)), path.resolve(inboxDir())];
 }
-/** Total bytes under originals/<lib>/ (backups of converted files + replaced MP3s). */
+/** Total bytes of what Clean up deletes: the files under originals/<lib>/ (backups of converted
+ *  files + replaced MP3s) and under the folders of its former ids, but for those in unplaced. */
 export function backupBytes(lib: Library | null): number {
   if (!lib) return 0;
+  const stays = unplaced(lib);
   const walk = (d: string): number => {
     let n = 0;
-    try { for (const e of fs.readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? walk(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size; } catch {}
+    try {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        n += e.isDirectory() ? walk(p) : stays.has(p) ? 0 : fs.statSync(p).size;
+      }
+    } catch {}
     return n;
   };
   return backupDirs(lib).reduce((n, d) => n + walk(d), 0);
@@ -3185,6 +3192,15 @@ function backupEntries(lib: Library): [string, string, string][] {
   return out;
 }
 
+/** the backups of a library that only the user can put anywhere: under "@@/" (set aside by a rename,
+ *  or made of a file outside every root) and old relative keys whose folders aren't known, under any
+ *  of its ids. Restore has no place for them, so Clean up leaves them and they aren't counted. (The
+ *  backups of a root that was removed are cleaned.) */
+function unplaced(lib: Library): Set<string> {
+  return new Set(backupIds(lib).flatMap((id) =>
+    backupsUnder(id).filter(([key]) => !/^@r\d+\//.test(key) && !backupKeyPath(id, key)).map(([, p]) => p)));
+}
+
 /** The files next to `p` with its name and another audio extension ("X.aif" for "X.wav"; rule E). */
 function otherExt(p: string): string[] {
   const dir = path.dirname(p), base = path.basename(p), stem = stemKey(base);
@@ -5017,18 +5033,24 @@ export async function restoreAll(): Promise<any> {
 }
 
 /** Delete every backup of the active library (originals/<lib>/, including replaced/, and the
- *  folders of the libraries joined into it). */
+ *  folders of the libraries joined into it), but for what Restore has no place for (unplaced). */
 export async function cleanBackups(): Promise<any> {
   const lib = requireLib();
   let files = 0, freed = 0;
-  const walk = (d: string): void => {
+  const stays = unplaced(lib);
+  /** true: the folder is empty now, and gone */
+  const clean = (d: string): boolean => {
+    let empty = true;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else { freed += fs.statSync(p).size; files++; }
+      if (e.isDirectory()) { if (!clean(p)) empty = false; }
+      else if (stays.has(p)) empty = false;
+      else { freed += fs.statSync(p).size; files++; fs.rmSync(p, { force: true }); }
     }
+    if (empty) fs.rmSync(d, { recursive: true, force: true });
+    return empty;
   };
-  for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) { walk(bdir); fs.rmSync(bdir, { recursive: true, force: true }); }
+  for (const bdir of backupDirs(lib)) if (fs.existsSync(bdir)) clean(bdir);
   if (lib.aiff_from) { delete lib.aiff_from; saveState(); }   // nothing left to undo
   const view = await buildView();
   view.clean_report = { freed_bytes: freed, files };
