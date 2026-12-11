@@ -794,24 +794,38 @@ test('Prepare with nothing listed says nothing about checked files after a check
     const ready = () => body().includes(P.run(`t('prepare.st.ready')`));
     const noPanel = why => { assert.ok(!ready() && !body().includes('pp-state'), why + ': ' + body()); };
     assert.ok(ready());
-    let fail = true;
+    // the page as it was while a retry ran: asserted afterwards, a throw inside the request would read as its failure
+    let fail = true, during = '';
     const answer = () => fail ? { status: 500, json: { error: 'no', code: 'rb_write_full' } } : { status: 200, json: P.run('DATA') };
     P.server['POST /api/device'] = answer;
-    P.server['POST /api/rescan'] = () => { noPanel('while the retry runs'); return answer(); };
+    P.server['POST /api/rescan'] = () => { during = body(); return answer(); };
+    const unknown = (html, why) => {
+      assert.strictEqual(html.split(P.run(`t('prepare.step.unknown')`)).length - 1, 4, why + ': ' + html);
+      assert.ok(!html.includes('pp-step-n ok') && !html.includes('pp-state') && !html.includes(P.run(`t('prepare.st.ready')`)), why + ': ' + html);
+    };
     await P.run(`ppSetDevice('xdj-700')`);
     noPanel('after a failed change of player');
+    unknown(body(), 'after a failed change of player');
     const failed = checkHtml(body(), 'prepare failed', lang);
-    assert.ok(failed.includes(P.run(`t('prepare.st.rescan')`)) && failed.includes(P.run(`t('prepare.step.unknown')`)), failed);
+    assert.ok(failed.includes(P.run(`t('prepare.st.rescan')`)), failed);
     // a collection with no files keeps its own screen
     P.run('DATA.local_count = 0;');
     assert.ok(body().includes(P.run(`t('prepare.st.empty')`)));
     P.run('DATA.local_count = 1;');
     await P.run('ppRescan()');
-    noPanel('after a retry that failed too');
-    fail = false;
-    P.server['POST /api/rescan'] = answer;
+    unknown(during, 'while the retry runs');
+    unknown(body(), 'after a retry that failed too');
+    // files listed: they stay marked as the previous check's until one works
+    const stale = () => P.run(`t('prepare.list.stale')`);
+    P.run(`ppRow = () => ''; DATA.tracks[0].tagged = false; DATA.untagged = 1;`);   // a row's own markup needs the shell
+    during = '';
     await P.run('ppRescan()');
-    assert.ok(ready(), 'back after a check that works');
+    assert.ok(body().includes(stale()), 'a list after a check that failed: ' + body());
+    assert.ok(during.includes(stale()), 'a list while the retry runs: ' + during);
+    P.run('DATA.tracks[0].tagged = true; DATA.untagged = 0;');
+    fail = false;
+    await P.run('ppRescan()');
+    assert.ok(ready() && body().includes('pp-step-n ok') && !body().includes(stale()), 'back after a check that works');
   }
 });
 

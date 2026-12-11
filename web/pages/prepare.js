@@ -13,8 +13,10 @@ const ppOn = (key, anyKey, html) => { const p = ppDevice().label, f = html ? th 
 /** the last look at the files from here (Change, Rescan): state '' | 'checking' | 'failed', err: why it failed,
  *  retry: this look follows one that failed */
 let PP_CHECK = { state: '', err: null };
+/** the last look failed and none has worked since, a retry that still runs included: nothing counts as checked */
+const ppUnchecked = () => PP_CHECK.state === 'failed' || !!PP_CHECK.retry;
 /** a look starts */
-const ppChecking = () => { PP_CHECK = { state: 'checking', err: null, retry: PP_CHECK.state === 'failed' || !!PP_CHECK.retry }; };
+const ppChecking = () => { PP_CHECK = { state: 'checking', err: null, retry: ppUnchecked() }; };
 /** the conversion while it runs: {done, total, run} from GET /api/tag/progress (done counts a file as it starts), else null */
 let PP_CONV = null, PP_CONV_ASKING = false, PP_CONV_SEQ = 0;
 /** the last conversion's outcome, shown under the steps until closed: {run, report, error, open, last, lastOpen}.
@@ -138,9 +140,9 @@ function ppFiles() {
 /** the collection has no file at all: no steps, one sentence (files of other playlists keep the steps) */
 const ppNoFiles = () => !(DATA.local_count || 0);
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
- *  only after a look at them that did not fail; rekordbox is never checked */
+ *  none after a look at them that failed, until one works (ppUnchecked); rekordbox is never checked */
 function ppStepsHtml(rows, f) {
-  const busy = !!(PP_ALL || PP_CONV), failed = PP_CHECK.state === 'failed';
+  const busy = !!(PP_ALL || PP_CONV), failed = ppUnchecked();
   const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
   const num = k => I18N.num(k);
   /** a step's state: count > 0 what is left; 0 done, or done as far as the files could be read */
@@ -214,7 +216,7 @@ PAGES.prepare = {
     const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
     const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
     // the list, or one sentence for what it would hold (none after a look that failed, ppStateHtml)
-    const stale = PP_CHECK.state === 'failed' && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
+    const stale = ppUnchecked() && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
       : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(t('prepare.st.failed'))}${PP_CHECK.err ? ' ' + esc(errText(PP_CHECK.err)) : ''}</p>`,
         `<button class="btn btn-sm" onclick="ppRescan()">${icon('refresh')}${esc(t('prepare.st.rescan'))}</button>`, 'red', 'alert') : '';
@@ -229,13 +231,13 @@ PAGES.prepare = {
   },
 };
 /** the list is empty: what was checked, and no more. The green check only when every file was read and nothing
- *  runs or is being looked at. After a look that failed nothing at all, until one works: the note about it and
- *  the steps' "Not checked" say enough. A collection with no files keeps its own screen */
+ *  runs or is being looked at. After a look that failed nothing at all, until one works: the note about it (or the
+ *  retry's spinner) and the steps' "Not checked" say enough. A collection with no files keeps its own screen */
 function ppStateHtml(f) {
   const box = o => `<div class="table pp-state">${emptyHtml(o)}</div>`;
   if (ppNoFiles()) return box({ ico: 'folder', title: esc(t('prepare.st.empty')),
     acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('prepare.st.openColl'))}</button>` });
-  if (PP_CHECK.state === 'failed' || PP_CHECK.retry) return '';
+  if (ppUnchecked()) return '';
   const read = r => !r.unprobed && !r.cloud_only;
   const mine = f.mine.filter(read).length, all = mine + f.loose.filter(read).length;
   const player = ppDevice().label, n = I18N.num(mine);
