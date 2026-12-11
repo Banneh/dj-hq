@@ -1334,8 +1334,8 @@ function joinLibraries(st: AppState, mine: Library[], winner: string, from: Libr
  *  deleting (one this computer synced and the folder no longer names: the merge is about to remove
  *  it). While a document of a group can't be read, only the uids another computer already took out
  *  of the index are joined (the merge would delete them). `base` / `remote`: the collection document's
- *  data. `apart`: uids unjoinLate just brought back, left out this time (the folder's document of the
- *  one they came from may still have the old link, only a conflicted copy the new one). Changes `st`
+ *  data. `apart`: uids left out this time (those unjoinLate just brought back, and those a conflicted
+ *  copy of whose document names another playlist). Changes `st`
  *  (this computer's libraries); what reconcileDoc and sync.ts have to know of it is returned. */
 export function joinSame(st: AppState, i: { base: Record<string, unknown> | null; remote: Record<string, unknown> | null; env: ApplyEnv; apart?: Set<string> }): SamePlaylists {
   const out: SamePlaylists = { uids: new Map(), adopted: new Set(), joined: new Map(), took: new Map() };
@@ -1383,6 +1383,11 @@ export interface JoinRecord {
   /** when (ms) */
   at: number;
 }
+/** is a playlist document's link another playlist's than `key` (core.libraryKey)? */
+export function namesAnother(d: any, key: string): boolean {
+  const k = isStr(d?.url) ? core.playlistKey(d.url) : null;
+  return !!k && k !== key;
+}
 /** A join made before another computer's change of the kept playlist's link arrived: the playlist
  *  that gave way comes back, before the kept one takes that link (or the old one would be in DJ HQ
  *  no more). `docs(uid)`: the versions of that playlist's document the folder has now (its own and
@@ -1392,8 +1397,7 @@ export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: stri
     const kept = libByUid(st, r.kept);
     // gone, its link changed here (deliberate), or the playlist that gave way is here again
     if (!kept || core.libraryKey(kept) !== r.key || libByUid(st, r.gone) || st.libraries.some((l) => l !== kept && core.libraryKey(l) === r.key)) return false;
-    const late = docs(r.kept).some((d) => { const k = isStr(d?.url) ? core.playlistKey(d.url) : null; return !!k && k !== r.key; });
-    if (!late) return true;
+    if (!docs(r.kept).some((d) => namesAnother(d, r.key))) return true;
     // the ids of the copies that gave way here: their originals are the returned playlist's again
     const theirs = new Set(records.filter((x) => x.kept === r.kept && x.key === r.key).flatMap((x) => x.ids));
     const former = (kept.former_ids || []).filter((id) => !theirs.has(id));

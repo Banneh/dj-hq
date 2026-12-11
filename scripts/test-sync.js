@@ -2543,6 +2543,32 @@ test("same playlist: a join that takes over a uid of the folder gives the librar
   assert.strictEqual(st.active, "lib2");
 });
 
+test("same playlist (the engine): while a conflict copy with another playlist's link waits for an answer, the playlists stay two in every round", async () => {
+  const secret = ONE + "/s-Secret1";
+  const E = await syncedTwice("late-asked", secret);
+  try {
+    const before = (await D.readDoc(E.dir, D.playlistDoc(LOW))).env;
+    await E.sync.privateLinks({ accept: true });
+    await E.sync.now();
+    await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.uid, l.url]), (await D.readDoc(E.dir, D.playlistDoc(LOW))).env.data.url], [[[LOW, secret]], secret], "joined, shared");
+    const url = "https://soundcloud.com/dj/sets/replacement";
+    fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(D.makeEnvelope(D.playlistDoc(LOW),
+      { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } }, { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] })));
+    const backups = () => fs.readdirSync(path.join(E.data, "backups")).filter((f) => f.endsWith("-before-sync.djhq.db")).length;
+    let first = 0;
+    for (let i = 1; i <= 6; i++) {
+      await E.sync.now();
+      first = first || backups();
+      assert.deepStrictEqual([core.STATE.libraries.map((l) => l.uid), (await E.sync.status()).conflicts > 0, backups()], [[LOW, HIGH], true, first], "round " + i);
+    }
+    // the user keeps this computer's link: one playlist again
+    E.sync.resolve({ items: E.sync.conflicts().items.map((i) => ({ id: i.id, pick: "local" })) });
+    for (let i = 0; i < 3; i++) await E.sync.now();
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.uid, l.url]), (await E.sync.status()).conflicts], [[[LOW, secret]], 0]);
+  } finally { E.restore(); }
+});
+
 test("same playlist (the engine): a link changed on this computer after the join is deliberate: nothing comes back", async () => {
   const E = await joinedTwice("late-own-change");
   try {

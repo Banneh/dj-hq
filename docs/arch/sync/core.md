@@ -193,7 +193,8 @@ document, the carry of every document, `Aliases.toJSON()`, the conflict queue wi
   wins: the merge is about to remove it, and the playlist would be lost everywhere). It runs in every
   round (and does nothing when there is nothing to join), because an older DJ HQ on another computer
   can bring a duplicate back. A group waits while the index names one of its uids whose document can't
-  be read now (the cloud is still downloading it: it may bring another link), also after `GRACE`, when this
+  be read now (the cloud is still downloading it: it may bring another link), and a playlist stays out while a
+  conflict copy of its document names another playlist (until the user answers), also after `GRACE`, when this
   computer has written the document itself (`DocMem.stood_in`, cleared by `readRemote`, below). Not
   waiting: uids of the group that another computer already took out of the index (in the base index, not
   in the folder's) are joined at once into the smallest uid the index names, or the merge would delete
@@ -442,7 +443,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type Carry`, `interface DocMerge`, `autoResolve(kind, path, c)`, `mergeDoc(doc, base, local, remote, {applicable, carry?, resolutions?})`, `nextCarry(local, merge, refused)` | merge with the codec's rules |
 | `interface ApplyEnv` (+ `keysLocal`: this computer's shortcut format, `keysOk`: the document's set can be read), `applicable(doc, state, path, value, env)`, `interface Change`, `interface ApplyResult`, `changesOf(merge)`, `applyDoc(doc, state, prefs, changes, env, merged?)` | documents → state |
 | `validateDoc(doc, data)` | throws `sync_invalid` `{doc, what}` |
-| `interface SamePlaylists {uids, adopted, joined, took}`, `joinSame(state, {base, remote, env, apart?})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone, which joins this computer made itself; `apart`: uids left out this time; `ReconcileIn.same` |
+| `interface SamePlaylists {uids, adopted, joined, took}`, `joinSame(state, {base, remote, env, apart?})` | one playlist once (Merge rules): `base` / `remote` = the collection document; changes this computer's libraries, answers which uids gave way, which of the folder's it took over, which libraries are gone, which joins this computer made itself; `apart`: uids left out this time (just brought back, or with a conflict copy that names another playlist: `namesAnother`); `ReconcileIn.same` |
 | `interface JoinRecord {gone, kept, key, ids, at}`, `unjoinLate(state, records, docs)` | brings back a joined playlist when the kept one's document turns out to name another (Merge rules); changes the libraries, answers the records that still stand |
 | `interface ReconcileIn / ReconcileOut`, `reconcileDoc(i)` | one document, start to end |
 | `docIds(state)`, `keysIn(docs)`, `hintsOf(files)`, `infoFromCache(state)`, `dormantCounts(resolved)`, `isMachineId`, `keyOf`, `ABSENT` | helpers |

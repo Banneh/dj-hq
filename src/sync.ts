@@ -1373,6 +1373,14 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     const had = new Set(st.libraries.map((l) => l.uid));
     joins = S.unjoinLate(st, JOINED.filter((r) => roundNow - r.at < JOIN_KEEP_MS), versions);
     const apart = new Set(st.libraries.map((l) => l.uid!).filter((u) => !had.has(u)));
+    // while a conflict copy waits that names another playlist, its playlist joins none either: the
+    // next round would bring the other one back again, and so on until the user answers
+    for (const [doc, list] of copies) {
+      if (D.docKind(doc) !== "playlist") continue;
+      const u = doc.slice(doc.lastIndexOf("/") + 1), d: any = st.libraries.find((l) => l.uid === u) ?? playlistData(u);
+      const key = d && core.libraryKey({ url: d.url, playlist: d.playlist ?? d.snapshot?.playlist });
+      if (key && list.some((c) => S.namesAnother(c.data, key))) apart.add(u);
+    }
     if (coll && coll.kind !== "skip") {
       same = out.same = S.joinSame(st, { apart, base: baseFor(D.DOC.collection, memOf(D.DOC.collection), coll),
                                          remote: coll.kind === "absent" ? null : coll.data,
