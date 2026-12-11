@@ -1182,8 +1182,9 @@ test("playlist link keys; the originals of a joined library are counted, restore
   const restored = await core.restoreAll();
   assert.deepStrictEqual([restored.restore_report.done, restored.restore_report.errors, fs.statSync(path.join(music, "a.mp3")).size], [1, [], 3000]);
   assert.ok(!fs.existsSync(path.join(music, "relative.mp3")));
+  assert.strictEqual(fs.statSync(path.join(data, "originals", "lib2", "replaced", "a.mp3")).size, 2000, "the file in its place is kept");
   const cleaned = await core.cleanBackups();
-  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 3010, files: 2 }, false]);
+  assert.deepStrictEqual([cleaned.clean_report, fs.existsSync(former)], [{ freed_bytes: 5010, files: 3 }, false]);
   const real = global.fetch;
   global.fetch = async () => { throw new Error("offline"); };
   try { await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/new" })); }

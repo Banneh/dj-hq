@@ -3232,17 +3232,71 @@ function restorableCount(lib: Library | null): number {
 /** "can": Undo puts it back; "back": the file there is this original already; "twin": its file is
  *  there under another extension DJ HQ didn't convert it to; "folder": its folder or root is gone */
 type BackupState = "can" | "back" | "twin" | "folder";
-interface BackupItem { id: string; src: string; dst: string | null; aiff: [string, string] | null; rec: Conversion | null; state: BackupState; }
+interface BackupItem { id: string; src: string; key: string | null; dst: string | null; aiff: [string, string] | null; rec: Conversion | null; state: BackupState; }
 
 /** one kept original: `key` of a backup that mirrors the folder layout, null for one in replaced/,
  *  whose place only its record names. The same cases as restorable() leaves out, told apart */
 function backupItem(lib: Library, src: string, key: string | null, rec: Conversion | null): BackupItem {
   const id = backupId(src), dst = key !== null ? backupKeyPath(lib, key) : rec!.from;
-  if (!dst || !fs.existsSync(path.dirname(dst))) return { id, src, dst, aiff: null, rec, state: "folder" };
+  if (!dst || !fs.existsSync(path.dirname(dst))) return { id, src, key, dst, aiff: null, rec, state: "folder" };
   const aiff: [string, string] | null = rec && rec.to !== rec.from && fs.existsSync(rec.to) ? [rec.to, rec.to] : aiffOfBackup(lib, dst);
   const state: BackupState = aiff ? "can" : !fs.existsSync(dst) && otherExt(dst).length ? "twin" : sameStamp(src, dst) ? "back" : "can";
-  return { id, src, dst, aiff, rec, state };
+  return { id, src, key, dst, aiff, rec, state };
 }
+
+/** a library's kept originals: those that mirror its folders and those of a conversion in
+ *  replaced/; `other` counts the rest of replaced/ (replaced and deleted files) */
+function keptOriginals(lib: Library): { items: BackupItem[]; other: { files: number; bytes: number } } {
+  const records = STATE.conversions || {};
+  const hidden = (p: string) => path.basename(p).startsWith(".") && !AUDIO_EXT_RE.test(p);   // a .DS_Store is no original
+  const items = backupEntries(lib).filter(([, src]) => !hidden(src)).map(([key, src]) => backupItem(lib, src, key, records[backupId(src)] || null));
+  const other = { files: 0, bytes: 0 };
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && !hidden(p)) {
+        const rec = records[backupId(p)];
+        if (rec) items.push(backupItem(lib, p, null, rec));
+        else { other.files++; other.bytes += fs.statSync(p).size; }
+      }
+    }
+  };
+  for (const d of backupDirs(lib)) walk(path.join(d, "replaced"));
+  return { items, other };
+}
+
+/** POST /api/backups: the kept originals of every playlist, the open one first, grouped by the
+ *  conversion that left them (newest first; those without a record come last, as "earlier") */
+export async function backupsView(): Promise<any> {
+  const activeId = activeLib()?.id;
+  const ext = (p: string) => path.extname(p).slice(1).toLowerCase();
+  const libs: any[] = [];
+  let bytes = 0;
+  for (const lib of [...STATE.libraries].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))) {
+    const { items, other } = keptOriginals(lib);
+    if (!items.length && !other.files) continue;
+    const groups = new Map<string, any>();
+    for (const it of items) {
+      const c = it.rec, run = c ? c.run : "earlier";
+      let g = groups.get(run);
+      if (!g) groups.set(run, g = { run, at: 0, kind: c ? c.kind : "earlier", device: c?.device ? DEVICES[c.device]?.label || c.device : null, files: [] });
+      if (c) g.at = Math.max(g.at, c.at);
+      const size = fs.statSync(it.src).size, goes = it.dst || c?.from;
+      bytes += size;
+      // what its place holds now: the original again, the converted copy, or what is there instead
+      const now = it.state === "back" ? it.src : it.aiff ? it.aiff[1] : it.state === "twin" ? otherExt(it.dst!)[0] : it.dst || it.src;
+      g.files.push({ id: it.id, name: goes ? collDisplay(goes) : path.basename(it.src), from_ext: ext(it.src), to_ext: ext(now), bytes: size, state: it.state });
+    }
+    for (const g of groups.values()) g.files.sort((a: any, b: any) => a.name.localeCompare(b.name));
+    bytes += other.bytes;
+    libs.push({ id: lib.id, name: libName(lib), active: lib.id === activeId, groups: [...groups.values()].sort((a, b) => b.at - a.at), other });
+  }
+  return { libs, bytes };
+}
+
 const fmtDur = (d: number) => `${Math.floor(d / 60)}:${String(d % 60).padStart(2, "0")}`;
 
 // ---------------- rule E: the audio extension does not matter ----------------
@@ -5012,33 +5066,73 @@ async function aiffRun(preview: boolean): Promise<any> {
  *  WAV files to AIFF made an AIFF of is an undo of that: the WAV comes back, the AIFF goes to
  *  originals/<lib>/replaced/ (nothing is deleted; Clean up frees it), and what DJ HQ remembers
  *  about the AIFF (pins, found, edits) moves back to the WAV. */
-/** one backup back into the library (restoreAll, or a file's history); true when it undid a WAV to AIFF */
+/** one backup back into the library (restoreAll, or a file's history); true when it undid a WAV to AIFF.
+ *  A file there with the original's size and time is left as it is; any other file in its place is
+ *  copied to replaced/ first, and that copy goes again when restoring fails */
 function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string, [string, string] | null]): boolean {
-  const had = fs.existsSync(dst);
-  copyPreservingTimes(src, dst);
-  if (!aiff) { delete STATE.dur_cache[dst]; return false; }
-  try { backupMove(aiff[1], replacedName(lib, path.basename(aiff[1]))); }
-  catch (e) { if (!had) try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
+  const had = fs.existsSync(dst), same = had && sameStamp(src, dst);
+  let copy = "", wrote = false;
+  try {
+    if (!same) {
+      if (had) { const to = replacedName(lib, path.basename(dst)); copyPreservingTimes(dst, to); copy = to; }
+      copyPreservingTimes(src, dst);
+      wrote = true;
+    }
+    if (aiff) backupMove(aiff[1], replacedName(lib, path.basename(aiff[1])));
+  } catch (e) {
+    try {
+      if (wrote && had) copyPreservingTimes(copy, dst);
+      else if (wrote) fs.unlinkSync(dst);
+      if (copy) fs.unlinkSync(copy);
+    } catch { /* the copy in replaced/ stays */ }
+    throw e;
+  }
+  if (!same) { delete STATE.dur_cache[dst]; COLL_DIRTY = true; }
+  if (!aiff) return false;
   renameRecords(lib, aiff[0], dst);
   delete STATE.dur_cache[aiff[1]];
   movedFiles([{ from: libPath(lib, aiff[0]), to: dst, kind: "convert" }]);
   return true;
 }
-export async function restoreAll(): Promise<any> {
-  const lib = requireLib();
+/** POST /api/restore. Without `ids`: every original of the open playlist that mirrors its folders.
+ *  With `ids` (of backupsView): exactly those, of any playlist, as far as Undo can put them back.
+ *  An id is only ever looked up in the list, never made into a path */
+export async function restoreAll(ids?: unknown): Promise<any> {
+  if (ids !== undefined && !(Array.isArray(ids) && ids.every((i) => typeof i === "string")))
+    throw appError("bad_request", "ids must be a list of originals");
+  type Job = { lib: Library; name: string; paths: (string | null)[]; entry: () => [string, string, string, [string, string] | null] | null };
+  let jobs: Job[];
+  if (ids === undefined) {
+    const lib = requireLib();
+    jobs = restorable(lib).map((e) => ({ lib, name: e[0], paths: [e[2], e[3] ? e[3][1] : null], entry: () => e }));
+  } else {
+    const all = new Map<string, { lib: Library; it: BackupItem }>();
+    for (const lib of STATE.libraries) for (const it of keptOriginals(lib).items) if (!all.has(it.id)) all.set(it.id, { lib, it });
+    jobs = [...new Set(ids as string[])].flatMap((id) => {
+      const found = all.get(id);
+      if (!found || found.it.state !== "can") return [];
+      const { lib, it } = found;
+      // asked again when its turn comes: one restored just before it may have taken its place
+      const entry = (): [string, string, string, [string, string] | null] | null => {
+        const now = backupItem(lib, it.src, it.key, it.rec);
+        return now.state === "can" ? ["", now.src, now.dst!, now.aiff] : null;
+      };
+      return [{ lib, name: collDisplay(it.dst!), paths: [it.dst, it.aiff ? it.aiff[1] : null], entry }];
+    });
+  }
   let done = 0, aiff_undone = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
-  const entries = restorable(lib);
-  const lease = await fileLease(entries.flatMap(([, , dst, aiff]) => [dst, aiff ? aiff[1] : null]), "restore");
-  try { for (const entry of entries) {
-    const key = entry[0];
+  const lease = await fileLease(jobs.flatMap((j) => j.paths), "restore");
+  try { for (const job of jobs) {
     try {
       lease.check();
-      if (restoreEntry(lib, entry)) aiff_undone++;
+      const entry = job.entry();
+      if (!entry) continue;
+      if (restoreEntry(job.lib, entry)) aiff_undone++;
       done++;
     } catch (e: any) {
-      errors.push(`${key}: ${e.message}`);
-      error_items.push(errItem(key, e));
+      errors.push(`${job.name}: ${e.message}`);
+      error_items.push(errItem(job.name, e));
     }
   } } finally { lease.release(); }
   const view = await buildView();

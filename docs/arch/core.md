@@ -101,7 +101,9 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 replaced MP3s, deleted files, AIFFs undone. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
 them (`backupThere`) before it writes a backup. `backupEntries`, `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
-`aiffOfBackup`, `restorable(lib)`, `restorableCount`.
+`aiffOfBackup`, `restorable(lib)`, `restorableCount`. `keptOriginals(lib)` (the same, plus the recorded files
+in `replaced/`; the rest of `replaced/` only counted) → `backupsView` (/api/backups: per playlist, grouped by
+conversion).
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -143,7 +145,8 @@ already where it was: `sameStamp`), `twin` (another extension has its place), `f
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
 (rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
-`restoreAll` (/api/restore), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
+`restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
+made into paths; `restoreEntry` copies a different file in the way to `replaced/` first), `cleanBackups` (deletes originals/<lib>/ incl. replaced/), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
 library in the error's `library`), `set_url` to another library's

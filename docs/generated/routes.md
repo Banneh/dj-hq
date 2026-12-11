@@ -32,7 +32,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (89)
+## POST (90)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -44,6 +44,7 @@ feature; `syncRoute` = direct, sync error body; `inline` = answered in the handl
 | `/api/aiff/rekordbox` | route | `remapExport` |
 | `/api/art` | route | `pipeline.status`, `core.claimTagRun`, `core.addArt` |
 | `/api/assign` | route | `core.setAssign` |
+| `/api/backups` | route | `core.backupsView` |
 | `/api/bandcamp/find` | direct | `bandcamp.findOne` |
 | `/api/bandcamp/reject` | route | `core.bandcampReject` |
 | `/api/bandcamp/start` | direct | `bandcamp.start` |

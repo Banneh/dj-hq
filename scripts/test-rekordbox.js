@@ -177,6 +177,79 @@ test("the records follow a rename, and Clean up backups drops them", async () =>
   assert.deepStrictEqual(w.records(), {});
 });
 
+// ======================= Restore originals =======================
+
+const filesOf = (view, id = "lib1") => (view.libs.find((l) => l.id === id)?.groups || []).flatMap((g) => g.files);
+
+test("the list names every kept original by playlist and conversion, and one or all of them can be undone", async () => {
+  const w = await world("list");
+  core.STATE.libraries.push(library("lib2", [11]));
+  const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.wav");
+  const origA = wav24(a), origB = flac(b), origC = wav24(c, 330);
+  const older = wav24(w.backup("e.wav"), 220);              // an original without a record
+  const stray = tone(w.replaced("gone.mp3"), ["-c:a", "libmp3lame"]);   // a deleted file
+  w.pin(1, a); w.pin(2, b); w.pin(11, c);
+  await w.convert("first");
+  core.STATE.active = "lib2";
+  await w.convert("second");
+  core.STATE.active = "lib1";
+
+  let v = await core.backupsView();
+  assert.deepStrictEqual(v.libs.map((l) => [l.id, l.active, l.name]), [["lib1", true, "List lib1"], ["lib2", false, "List lib2"]]);
+  const [mine, other] = v.libs;
+  assert.deepStrictEqual(mine.groups.map((g) => [g.run, g.kind, g.device]), [["first", "player", "XDJ-700 / XDJ-1000 / CDJ-2000NXS"], ["earlier", "earlier", null]]);
+  assert.strictEqual(mine.groups[1].at, 0);
+  assert.deepStrictEqual(mine.groups[0].files.map((f) => [f.name, f.from_ext, f.to_ext, f.state]),
+    [["a.wav", "wav", "wav", "can"], ["b.flac", "flac", "aif", "can"]]);
+  assert.deepStrictEqual(mine.other, { files: 1, bytes: stray.length });
+  assert.deepStrictEqual(other.groups.map((g) => g.run), ["second"]);
+  assert.strictEqual(v.bytes, origA.length + origB.length + older.length + stray.length + origC.length);
+
+  // one file of a playlist that is not open
+  const idC = filesOf(v, "lib2")[0].id, converted = fs.readFileSync(c);
+  let r = await core.restoreAll([idC, "lib1/replaced/nothing.wav", "lib1/../../../" + path.basename(a), "../x"]);
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [1, []]);
+  same(c, origC);
+  same(w.replaced("c.wav", "lib2"), converted, "the converted file it replaced is kept");
+  assert.ok(!fs.readFileSync(a).equals(origA), "a.wav was not asked for");
+  v = await core.backupsView();
+  assert.deepStrictEqual(filesOf(v, "lib2").map((f) => [f.state, f.to_ext]), [["back", "wav"]]);
+  assert.strictEqual(v.libs[1].other.files, 1);
+
+  // twice is harmless
+  r = await core.restoreAll([idC]);
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [0, []]);
+  assert.strictEqual((await core.backupsView()).libs[1].other.files, 1);
+
+  // a whole conversion
+  const aif = fs.readFileSync(w.file("b.aif"));
+  r = await core.restoreAll((await core.backupsView()).libs[0].groups[0].files.map((f) => f.id));
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.aiff_undone, r.restore_report.errors], [2, 1, []]);
+  same(a, origA);
+  same(b, origB);
+  assert.ok(!fs.existsSync(w.file("b.aif")));
+  same(w.replaced("b.aif"), aif);
+  assert.strictEqual(core.STATE.assigned[2], b);
+  assert.deepStrictEqual((await core.backupsView()).libs[0].groups[0].files.map((f) => [f.state, f.to_ext]), [["back", "wav"], ["back", "flac"]]);
+
+  await assert.rejects(() => core.restoreAll("lib1"), (e) => e.code === "bad_request");
+});
+
+test("a folder that is gone, and a file that has another's place, are named and left alone", async () => {
+  const w = await world("states");
+  const a = w.file(path.join("sub", "a.wav")), b = w.file("b.wav");
+  wav24(a); wav24(b);
+  w.pin(1, a); w.pin(2, b);
+  await w.convert();
+  fs.rmSync(path.dirname(a), { recursive: true });
+  fs.renameSync(b, w.file("b.flac"));                       // converted by hand meanwhile
+  const files = filesOf(await core.backupsView());
+  assert.deepStrictEqual(files.map((f) => f.state).sort(), ["folder", "twin"]);
+  const r = await core.restoreAll(files.map((f) => f.id));
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [0, []]);
+  assert.ok(!fs.existsSync(path.dirname(a)) && !fs.existsSync(b));
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {
