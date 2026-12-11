@@ -32,7 +32,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (87)
+## POST (88)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -119,6 +119,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/track/grid-detect` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
 | `/api/track/phrases` | idle | `core.rbWritePhrases` |
 | `/api/track/rb-write` | idle | `core.rbWriteCues` |
+| `/api/track/suggest` | direct | `core.suggestCues` |
 | `/api/track/xml` | route | `core.exportCuesXml` |
 | `/api/undo` | route | `core.historyUndo` |
 | `/api/update/check` | direct |  |

@@ -1400,6 +1400,287 @@ testAsync("a likes read from before the Undo of a removal does not hide the trac
   }
 });
 
+// ---------------- Track analysis' deck: a cue's loop and Listen on a suggested cue ----------------
+
+/** an audio element as far as the deck uses one: a new `src` forgets the length, `meta()` brings it */
+const fakeAudio = () => {
+  let waiting = [];
+  return {
+    paused: true, currentTime: 0, duration: NaN,
+    set src(_url) { this.currentTime = 0; this.duration = NaN; this.paused = true; },
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+    addEventListener(type, fn) { if (type === "loadedmetadata") waiting.push(fn); },   // `once` ones, all of them here
+    meta(sec = 600) { this.duration = sec; const l = waiting; waiting = []; for (const fn of l) fn(); },
+  };
+};
+/** Track analysis with 'a.wav' (600 s, a hand grid of 128 BPM) open, loaded and paused; `frame` runs the deck's
+ *  animation frame once */
+const deckSetup = () => {
+  const { pg } = kaSetup("linux", undefined, "keys", "cue", { el: false });
+  for (const f of ["web/lang/en/keys.js", "web/player.js", "web/pages/cuesuggest.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+  const audio = fakeAudio(), frames = [];
+  pg.ctx.document.querySelectorAll = () => [];
+  Object.assign(pg.ctx, { AUDIO: audio, $: () => null, requestAnimationFrame: (fn) => frames.push(fn) });
+  pg.run(`PLAYER.audio = AUDIO; PLAYER.path = KSEL; KC.path = KSEL; KC.hand = { bpm: 128, ms: 0 };
+    KEYS = { files: [{ path: KSEL, base: 'a.wav', disp: 'a.wav' }] };
+    scYield = () => {}; plSync = () => {}; kcKeep = () => {}; kcAutoSoon = () => {}; 0`);
+  audio.duration = 600;
+  const frame = () => { assert.ok(frames.length, "the deck asked for no frame"); frames.shift()(); };
+  return { pg, audio, frame };
+};
+/** a card with the entry (a point at 60 s) and the end loop (200 s to 260 s) suggested for the open file */
+const SUGGEST_CARD = `SUG.cur = { path: KSEL, busy: false, err: '', list: [{ id: 'in', ms: 60000, out: null }, { id: 'out', ms: 200000, out: 260000 }] };`;
+const END_LOOP = { from: 200, len: 60, beats: -1 };
+
+test("Listen plays from the suggestion: a paused file starts, a playing one goes on", () => {
+  const { pg, audio } = deckSetup();
+  const now = () => [audio.currentTime, audio.paused, clone(pg.run("KP.loop"))];
+  audio.currentTime = 10;
+  pg.run(`${SUGGEST_CARD} ksugListen('out'); 0`);
+  assert.deepStrictEqual(now(), [200, false, END_LOOP]);
+  pg.run("ksugListen('in'); 0");
+  assert.deepStrictEqual(now(), [60, false, null]);
+  assert.strictEqual(pg.run("KC.cues.length"), 0, "listening sets nothing");
+});
+
+test("Earlier and Later move a suggestion by the beat jump's length and say how far", () => {
+  const { pg } = deckSetup();
+  pg.run(`KP.wavePath = KSEL; KP.wave = { dur: 600 }; ${SUGGEST_CARD} 0`);
+  const at = () => pg.run("SUG.cur.list[0].ms"), card = () => pg.run("ksugCard()");
+  pg.run("KC.jump = 4; ksugMove('in', KC.jump); 0");
+  assert.strictEqual(at(), 61875, "1 bar: 4 beats of 128 BPM");
+  assert.ok(card().includes('title="1 bar earlier"') && card().includes('title="1 bar later"'), card());
+  pg.run("KC.jump = .25; ksugMove('in', KC.jump); 0");
+  assert.strictEqual(at(), 61992, "a quarter of a beat is not rounded away");
+  assert.ok(card().includes('title="1/4 beat later"'), card());
+  pg.run("KC.jump = 2; 0");
+  assert.ok(card().includes('title="2 beats later"'), card());
+  pg.run("KC.jump = 128; 0");
+  assert.ok(card().includes('title="32 bars later"'), card());
+});
+
+test("Listen on a file the player does not hold loads it and plays from the suggestion, not from 0:00", () => {
+  const { pg, audio } = deckSetup();
+  const listen = () => pg.run(`KSEL = KC.path; PLAYER.path = ''; KP.loop = null; ${SUGGEST_CARD}
+    KC.cues = [{ kind: 'memory', ms: 1000, out: null }]; ksugListen('out'); 0`);
+  const now = () => [audio.currentTime, clone(pg.run("KP.loop"))];
+  listen();
+  assert.strictEqual(pg.run("PLAYER.path"), "a.wav");
+  assert.deepStrictEqual(now(), [0, null], "nothing before the length is there");
+  audio.meta();
+  assert.deepStrictEqual(now(), [200, END_LOOP]);
+  assert.strictEqual(audio.paused, false);
+  assert.deepStrictEqual(clone(pg.run("[SUG.cur.list.length, KC.cues.length]")), [2, 1], "the card and the draft stay");
+  // the suggestion is gone by the time the length arrives
+  listen();
+  pg.run("ksugSkip('out'); 0");
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+  // another file was opened meanwhile ...
+  listen();
+  pg.run("KSEL = 'b.wav'; playFile('b.wav'); 0");
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+  // ... also when it is the first one again, loaded anew
+  listen();
+  pg.run("playFile('b.wav'); playFile('a.wav'); PLAYER.since++; 0");   // ++: a later load, here within the same millisecond
+  audio.meta();
+  assert.deepStrictEqual(now(), [0, null]);
+});
+
+const WAITING = { from: 200, len: 7.5, beats: -1 };
+/** the track's auto loop as it waits (16 beats at 200 s), or another loop in its place */
+const armLoop = (pg, beats = -1) => pg.run(`KP.loop = { from: 200, len: 7.5, beats: ${beats} }; 0`);
+const loopNow = (pg) => { const L = clone(pg.run("KP.loop")); if (L) delete L.lastCt; return L; };
+
+test("a waiting auto loop keeps its place and length when the loop or jump length changes", () => {
+  const { pg, audio } = deckSetup();
+  audio.currentTime = 10;
+  armLoop(pg);
+  pg.run("kcLoopSize(1); kcHot(0); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(pg.run("KC.loopBeats"), 8);
+  assert.deepStrictEqual(clone(pg.run("KC.cues.map(c => [c.ms, c.out])")), [[9844, null]], "a point at the play head");
+  // "loop = jump" on: the jump's length goes to the loop length the same way
+  pg.run("kcLinkSet(true); kcJumpSize(1); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
+  // in the loop it takes the new length at once
+  audio.currentTime = 201;
+  pg.run("kcLoopSize(-1); 0");
+  const beats = pg.run("KC.loopBeats");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: beats * 60 / 128, beats });
+});
+
+test("a jump that stays before a waiting auto loop leaves it waiting; one out of a loop still ends it", () => {
+  const { pg, audio, frame } = deckSetup();
+  /** a loop armed with the play head at `from`, then moved by `go`; the loop after the next frame */
+  const after = (from, go, beats = -1) => {
+    audio.currentTime = from;
+    armLoop(pg, beats);
+    frame();
+    go();
+    frame();
+    return loopNow(pg);
+  };
+  const to = (s) => () => { audio.currentTime = s; };
+  pg.run("kpLoop(); 0");
+  assert.deepStrictEqual(after(10, () => pg.run("kcJump(1); 0")), WAITING, "a beat jump forward");
+  assert.ok(audio.currentTime > 11, "the jump itself happened");
+  assert.deepStrictEqual(after(10, () => pg.run("kcJump(-1); 0")), WAITING, "a beat jump back");
+  assert.strictEqual(after(10, to(300)), null, "past its end");
+  assert.strictEqual(after(201, to(10)), null, "out of the loop it was in");
+  assert.strictEqual(after(300, to(10)), null, "from past its end");
+  assert.strictEqual(after(10, to(12), 16), null, "a loop of the Loop button");
+});
+
+// ---------------- the gapless loop (pages/deckloop.js) over a made-up audio context ----------------
+
+/** a context as far as the loop uses one: its sources note how they were started and stopped */
+const fakeContext = () => {
+  const sources = [], gains = [];
+  const param = () => ({ value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} });
+  return {
+    sources, gains, currentTime: 100, sampleRate: 48000, outputLatency: 0, state: "running", destination: {},
+    resume: () => Promise.resolve(),
+    createGain() { const g = { gain: param(), connect() {} }; gains.push(g); return g; },
+    createBufferSource() {
+      const s = { loop: false, loopStart: 0, loopEnd: 0, started: null, stopped: null, connect() {},
+        start(t, off) { s.started = [t, off]; }, stop(t) { s.stopped = t; } };
+      sources.push(s);
+      return s;
+    },
+    decodeAudioData: () => Promise.resolve({ sampleRate: 48000, duration: 600, length: 600 * 48000 }),
+  };
+};
+/** the deck with the loop player, 'a.wav' decoded, playing and in a loop of 200 s to 208 s (the play head at 201 s);
+ *  `frame` runs a frame of the deck, `later` the timers it left */
+const loopSetup = async (o = {}) => {
+  const d = deckSetup(), { pg, audio } = d, ctx = fakeContext(), timers = [], on = {};
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "web/pages/deckloop.js"), "utf8"), pg.ctx, { filename: "web/pages/deckloop.js" });
+  const meta = audio.addEventListener;
+  audio.addEventListener = (type, fn) => { (on[type] = on[type] || []).push(fn); meta.call(audio, type, fn); };
+  Object.assign(audio, { volume: 1, muted: false, seeking: false });
+  const asked = [];
+  Object.assign(pg.ctx, { CTX: ctx, setTimeout: (fn) => { timers.push(fn); return timers.length; }, performance: { now: () => 0 },
+    fetch: (url) => { asked.push(url); return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }); } });
+  pg.run("KP.ac = CTX; 0");
+  if (o.duration) audio.duration = o.duration;
+  audio.play();
+  audio.currentTime = 201;
+  pg.run("KP.loop = { from: 200, len: 8, beats: -1 }; kpLoop(); 0");
+  const later = () => { for (const fn of timers.splice(0)) fn(); };
+  const emit = (type) => { for (const fn of on[type] || []) fn(); };
+  d.frame();                                            // asks for the file
+  await new Promise((r) => setImmediate(r));            // ... which is decoded
+  await new Promise((r) => setImmediate(r));
+  d.frame();                                            // takes over
+  later();
+  return { ...d, ctx, later, emit, asked };
+};
+const sounding = (ctx) => ctx.sources.filter((s) => s.started && s.stopped == null);
+
+test("dlPos after 1000 repeats is where the elapsed time puts it in the loop", () => {
+  const { pg } = deckSetup();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "web/pages/deckloop.js"), "utf8"), pg.ctx, { filename: "web/pages/deckloop.js" });
+  const from = 1, len = 0.46875, off = 1.1, t0 = 5, t = t0 + 1000 * len + 0.2;
+  const at = (x) => pg.run(`dlPos({ off: ${off}, t0: ${t0}, loop: { from: ${from}, to: ${from + len} } }, ${x})`);
+  assert.ok(Math.abs(at(t) - (from + ((off - from + (t - t0)) % len))) < 1e-6, String(at(t)));
+  assert.strictEqual(at(t0 - 1), off, "never before its start");
+  assert.strictEqual(pg.run("dlPos({ off: 1.1, t0: 5, loop: null }, 25)"), 21.1, "no loop: straight on");
+});
+
+testAsync("a loop plays from the decoded file and the element goes silent", async () => {
+  const { ctx, audio, pg, asked } = await loopSetup();
+  assert.deepStrictEqual(asked, ["/api/file?path=a.wav"]);
+  assert.strictEqual(sounding(ctx).length, 1);
+  const s = sounding(ctx)[0];
+  assert.deepStrictEqual([s.loop, s.loopStart, s.loopEnd], [true, 200, 208]);
+  assert.ok(Math.abs(s.started[0] - 100.03) < 1e-4 && Math.abs(s.started[1] - 201.03) < 1e-4, "30 ms ahead: " + s.started);
+  assert.strictEqual(audio.volume, 0);
+  assert.strictEqual(audio.paused, false, "the element still says that the file plays");
+  ctx.currentTime = 110.03;   // 10 s on: once round the 8 s loop
+  assert.ok(Math.abs(pg.run("kpAt()") - 203.03) < 1e-4, "the play head follows what is heard: " + pg.run("kpAt()"));
+});
+
+testAsync("pause, a jump out of the loop and another file give the element its sound back", async () => {
+  let s = await loopSetup();
+  s.audio.pause(); s.emit("pause");
+  assert.deepStrictEqual([s.audio.volume, sounding(s.ctx).length], [1, 0], "pause");
+  assert.ok(Math.abs(s.audio.currentTime - 201.03) < 1e-4, "where the loop was heard: " + s.audio.currentTime);
+  s = await loopSetup();
+  s.pg.run("kpSeek(300); 0");
+  assert.deepStrictEqual([s.audio.volume, s.audio.currentTime, sounding(s.ctx).length], [1, 300, 0], "a jump out");
+  s = await loopSetup();
+  s.pg.run("KSEL = 'b.wav'; KEYS.files.push({ path: 'b.wav', base: 'b.wav', disp: 'b.wav' }); KP.loop = null; playFile('b.wav'); 0");
+  s.audio.play();
+  s.frame();
+  assert.deepStrictEqual([s.audio.volume, sounding(s.ctx).length], [1, 0], "another file");
+});
+
+testAsync("a jump inside the loop plays on from there; leaving the page hands the sound back", async () => {
+  const s = await loopSetup();
+  s.pg.run("plSeekTo(205); 0");
+  assert.strictEqual(sounding(s.ctx).length, 1);
+  assert.ok(Math.abs(sounding(s.ctx)[0].started[1] - 205) < 1e-4);
+  assert.strictEqual(s.audio.volume, 0);
+  s.ctx.currentTime += 1;
+  s.pg.run("dlHide(); 0");
+  assert.deepStrictEqual([s.audio.volume, sounding(s.ctx).length, s.pg.run("DL.buf")], [1, 0, null]);
+  assert.ok(Math.abs(s.audio.currentTime - 205.99) < 1e-4, String(s.audio.currentTime));
+});
+
+testAsync("Loop off keeps playing from the decoded file, past the loop's end", async () => {
+  const { ctx, pg, frame, audio } = await loopSetup();
+  ctx.currentTime = 101.03;
+  pg.run("kcLoop(); 0");
+  frame();
+  const s = sounding(ctx)[0];
+  assert.strictEqual(sounding(ctx).length, 1);
+  assert.strictEqual(s.loop, false);
+  ctx.currentTime = 111.03;
+  assert.ok(pg.run("dlOn()") && pg.run("kpAt()") > 208, "heard: " + pg.run("kpAt()"));
+  assert.strictEqual(audio.volume, 0);
+});
+
+testAsync("a shorter loop keeps the place, counted round its length", async () => {
+  const { ctx, pg, frame } = await loopSetup();
+  ctx.currentTime = 106.03;   // heard: 207.03
+  pg.run("KC.hand = { bpm: 120, ms: 0 }; kcSetLoop(4); 0");   // 4 beats of 120 BPM: 2 s
+  assert.strictEqual(pg.run("KP.loop.len"), 2);
+  frame();
+  const s = sounding(ctx)[0];
+  assert.deepStrictEqual([s.loopStart, s.loopEnd], [200, 202]);
+  assert.ok(Math.abs(s.started[1] - (200 + (207.04 - 200) % 2)) < 1e-4, String(s.started[1]));
+});
+
+testAsync("the metronome clicks the loop's first beat right after its last", async () => {
+  const { ctx, pg, audio } = await loopSetup(), clicks = [];
+  ctx.createOscillator = () => ({ frequency: {}, connect() {}, start(t) { clicks.push([t, this.frequency.value]); }, stop() {} });
+  const gain = ctx.createGain.bind(ctx);
+  ctx.createGain = () => { const g = gain(); g.gain.exponentialRampToValueAtTime = () => {}; return g; };
+  pg.run("KC.hand = { bpm: 120, ms: 0 }; KC.metro = true; 0");
+  audio.currentTime = 207.95;
+  ctx.currentTime = 106.95;   // heard from the file: 207.95, 50 ms before the loop's end
+  pg.run("kcTick(); 0");
+  ctx.currentTime = 106.96;
+  pg.run("kcTick(); 0");
+  assert.strictEqual(clicks.length, 1, "one click, not one a frame");
+  assert.ok(Math.abs(clicks[0][0] - 107) < 1e-4, "at the loop's end: " + clicks[0][0]);
+  assert.strictEqual(clicks[0][1], 1760, "the beat on the loop's start is a bar's first");
+});
+
+testAsync("a file over 20 minutes loops the old way, by the element", async () => {
+  const { ctx, audio, frame, asked } = await loopSetup({ duration: 1300 });
+  assert.deepStrictEqual([asked.length, ctx.sources.length, audio.volume], [0, 0, 1]);
+  audio.currentTime = 207.9;   // played towards the end, not jumped there
+  frame();
+  audio.currentTime = 208.1;
+  frame();
+  assert.strictEqual(audio.currentTime, 200);
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

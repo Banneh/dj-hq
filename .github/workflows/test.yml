@@ -61,6 +61,9 @@ jobs:
 
       - run: npm run test:match
 
+      # suggested cues: made-up tracks, and a synthetic WAV through the bundled ffmpeg
+      - run: npm run test:cues
+
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
       # Kept originals, undoing a conversion, and what gets written into a made-up rekordbox database

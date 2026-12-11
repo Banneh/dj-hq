@@ -71,6 +71,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `keys.ts` | musical key parse/format (Camelot, Open Key, musical) | `parseKey`, `formatKey`, `sameKey` |
 | `rekordbox.ts` | master.db bridge: add/rename/refresh rows, the queue of what waits and its confirmation, cues, phrases, analysis read, backups, periodic copy | [arch/rekordbox.md](arch/rekordbox.md) |
 | `phrases.ts` | rekordbox's phrase section (PSSI) of ANLZ `.EXT` files | `readPhrases`, `editPhrases` |
+| `cuesuggest.ts` | where to suggest cues in a track, from its waveform bands, beats, drums and bass and phrases, and which phrase starts the sound contradicts (pure) | `suggest`, `beatLevels`, `phraseFixes` |
 | `rbxml.ts` | the user's own rekordbox XML: reading, and rewriting it in place | `readXml`, `rewriteXmlFile` |
 | `aiff.ts` | remap a rekordbox collection export after WAV → AIFF or folder moves | `remapExport` |
 | `aifplay.ts` | an AIFF streamed as WAV for the preview player | `aifAsWav` |

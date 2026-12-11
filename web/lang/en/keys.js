@@ -195,7 +195,7 @@ I18N.add('en', 'keys', {
     loopCue: 'loop',
     jfrac: '{n} beat',
     link: 'Loop = jump', linkTip: 'One length for the loop and the beat jump: changing either changes both',
-    gLoop: 'Loop', gJump: 'Jump', gQuant: 'Quantize',
+    gLoop: 'Loop', gJump: 'Jump', gJumpSize: 'Jump size', gQuant: 'Quantize',
     loopLess: 'Shorter loop ({k_cue_loopLess})', loopMore: 'Longer loop ({k_cue_loopMore})',
     on: 'On', off: 'Off',
   },
@@ -275,4 +275,26 @@ I18N.add('en', 'keys', { phr: {
   kindL: 'Kind', split: 'Split at the play head', splitTip: 'The selected phrase becomes two: the second one starts at the beat nearest the play head',
   splitHere: 'Split here (bar {bar})', splitOut: 'The split point has to be inside the selected phrase', splitDone: 'Phrase split in two',
   dragHint: 'On the waveform: drag a phrase’s start (it snaps to bars, Shift: to beats), right-click a phrase for its kind, split and merge.',
+  fixTitle: 'Suggested corrections',
+  fixHint: 'The waveform changes a few bars away from where these phrases start. An accepted correction is an edit: nothing goes into rekordbox until you save.',
+  fixRow: '{kind} starts at bar {from}. The waveform changes at bar {to}.', fixGo: 'Listen', fixYes: 'Accept', fixNo: 'Reject',
 } });
+
+/* suggested cues (pages/cuesuggest.js) */
+I18N.add('en', 'keys', { sug: {
+  btn: 'Suggest cues',
+  btnTip: 'DJ HQ proposes three cues: a 4-bar loop at the end of the intro, the place where bass and drums first play together, and a 32-bar loop near the end. Nothing is set until you add it.',
+  title: 'Suggested cues', hint: 'Listen, move, then add the ones you want.',
+  busy: 'Looking for good places…', none: 'No good places found in this track.', have: 'All the suggested cues are set.',
+  range: '{from} to {to}',
+  name: { intro: '4-bar loop, end of intro', in: 'Bass and drums together', out: '32-bar loop, end of track' },
+  note: { intro: 'Intro loop', in: 'Bass + drums', out: 'Outro loop' },
+  to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto' },
+  full: 'All hot cue pads are taken',
+  listen: 'Listen', earlier: '{len} earlier', later: '{len} later',
+  add: 'Add', all: 'Add all', skip: 'Skip this one', close: 'Close',
+} });
+I18N.add('en', 'err', {
+  suggest_no_grid: 'no beat grid was found in this track; set one by hand first',
+  suggest_too_long: 'cues are only suggested for tracks up to 20 minutes',
+});

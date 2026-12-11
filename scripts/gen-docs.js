@@ -29,6 +29,7 @@ const NOTES = {
   headless: "build, then the HTTP server alone on http://localhost:8765 (`DJHQ_PORT`)",
   "test:access": "access key card: key parsing and signed-build verification in `src/access.ts`, with throw-away keys",
   "test:match": "the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state",
+  "test:cues": "suggested cues (`src/cuesuggest.ts`): made-up tracks of kicks, breaks and quiet ends, and one synthetic WAV through `core.suggestCues`",
   "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (the token provider `src/sctoken.ts` over a stand-in cookie store and clock, `core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:rekordbox": "originals kept by every conversion and their restore, and rekordbox following the files, on made-up audio and a made-up `master.db`",
   "test:notices": "the notification list (`src/notices.ts`) and its routes; tracks that vanished from SoundCloud with a stand-in fetch (kept, reported, forgotten, undone); the panel's row, links and badge and a gone track's cover in a node vm",

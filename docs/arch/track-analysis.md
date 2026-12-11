@@ -2,7 +2,7 @@
 
 Verified at 2b572b2, 2026-12-06.
 
-web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js; phrase part web/pages/phrases.js.
+web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js.
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
@@ -21,7 +21,16 @@ computer letters shown only while typing, `kpTyping`) and `KP.cueEl` (= `#kc`, f
 list, loop/jump/quantize card, grid card with `KC.grid` disclosure, sticky save bar `.kc-save`); `kq(sel)` searches
 all three. Re-appended into the mounts on every render (keeps piano and player state).
 Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a
-rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
+rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s.
+**The gapless loop** (web/pages/deckloop.js, `dl*`, state `DL`): while a loop plays, the sound is the decoded file
+through Web Audio (`dlLoad`: `/api/file` + `decodeAudioData` in the piano's context, one file kept, after 1 s on Grid &
+cues or at once when a loop is set), and a buffer source repeats the loop to the sample; the `<audio>` element runs along
+at volume 0 and stays the play / pause state. `dlTick` (first in each frame) takes over once the play head is in
+`KP.loop`, starts a new segment when the loop changes (`dlPlay`, 8 ms crossfade; loop off: straight on) and puts the
+element back when it strays over 0.25 s; `plSeekTo` calls `dlSeek` before the element's seek; pause, another file and
+`PAGES.keys.onHide` hand the sound back (`dlStop`). Every read of the deck's position goes through `kpAt` (what is
+heard), and the metronome counts on the segment's clock. A file over 20 min or one that can't be decoded loops the old
+way, `kpLoop` seeking the element. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
 [ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
 **Cues** (web/pages/cues.js, `KC`; a switch on top shows Cues & loops or Grid, `kcPart`, localStorage `djhq.keys.part`; the loop / jump / quantize card is moved into the deck's `#kp-cuebar` under the transport): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
@@ -35,7 +44,7 @@ session; row-level: a cue already there (kind, in, out, comment) keeps its row a
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
 (0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
 Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H; a memory loop's `active` (one per track, the "auto" switch on its chip)
-= ActiveLoop 1, changed in place, armed as KP.loop when the track loads. Cues show in two banks: Hot cue A–H and Memory cue 1–10
+= ActiveLoop 1, changed in place, armed as KP.loop when the track loads. A cue's loop in KP.loop (`beats: -1`: that one, or one chosen from a cue) counts for new pads, + Memory cue, beat jumps and the loop length only while the play head is in it (`kcLoopHere`; `kcSetLoop` always sets `KC.loopBeats` but leaves a waiting loop as it is). A jump of the play head that lands outside the loop ends it (`kpLoop`), except a `beats: -1` loop still ahead when the jump stays before it; a click on the waveform outside any loop ends it (`kcLeaveLoop`). Cues show in two banks: Hot cue A–H and Memory cue 1–10
 (KC_MEM_MAX = 10 added from DJ HQ; more read from rekordbox are still shown and kept). Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
 every column, inserted removed, colours back; refused if any row changed since),
 `/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
@@ -52,3 +61,40 @@ analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via
 POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
 Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
+Phrase corrections (`kphFix*`): while the part is selected and the analysis can be edited, `kphFixAsk` asks
+`/api/track/suggest` once per file and analysis for its `fixes` (see Suggested cues); an error means none. `kphFixHtml`
+lists the open ones under the phrases with Listen, Accept and Reject (`kphFixAct`), and `kphFixDraw` (from `kcDraw`)
+marks each new start on both waveforms. A correction is open while its phrase is where rekordbox has it, the new start
+fits between the neighbours (`kphFixes`) and it was not rejected (`KPH_NO`, until the page is loaded again). Accept is an
+ordinary phrase edit, so it reaches rekordbox only through Save.
+**Suggested cues**: POST /api/track/suggest {path} (`core.suggestCues`, never queued) answers `{suggestions: [{id, ms,
+out}], fixes: [{from, beat}]}` and keeps nothing. The search is src/cuesuggest.ts (pure) over the `peaks()` bands, every
+beat of the grid in use (grid priority as above), the drums and bass of each beat and rekordbox's phrases (as ms along
+rekordbox's grid, also under a hand grid, with their end `end_beat`).
+`beatLevels` reads drums and bass from the cached 8 kHz audio (`rawOf`): the bass is the low band between the kicks, the
+drums the low band's punch at the beat or its click high up; 1 = the track's loud level, a bar has it from 0.35.
+`suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run, else the entry),
+earlier only when the low band is gone in at least 3 of them, never onto the first 4 bars; fill-ins don't move it. `in`
+is the first phrase start from which bass and drums play together. `out` is the latest 32-bar loop from and to a phrase
+start (or a multiple of 8 bars into a phrase) that stays loud and keeps its drums and bass to its end, so it stops
+before a fade-out or a stripped tail; none passing, no `out`. Without phrases, phrase starts are every 8 bars from where
+the sound changes most.
+`phraseFixes`: a phrase start of rekordbox's the sound clearly contradicts, because it changes a whole number of bars (up
+to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lists them (`from` the phrase, 1-based,
+`beat` its new start); the suggestions already use the corrected starts. The first phrase never moves.
+Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
+The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
+`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (at the end of
+`kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card).
+`ksugDraw` puts the suggestions on both waveforms over the set cues and loops, in white with a dark edge, which no cue
+has: a line at a point and at both ends of a loop, hatching inside a loop, a named bar or flag above the beat tags of the
+close-up and a bar or flag above the track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker
+lines, a light fill and a filled name. Earlier and Later (`ksugMove`) move by the beat jump's length (`KC.jump`) and
+their tooltips say how far. `ksugPlan` says what each row would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
+the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
+cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
+starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
+(`loadedmetadata`), unless another file was loaded or the row is gone by then. When Add, Skip or Close take the focused
+button away, `ksugRefocus` puts the focus on the same button of the row now there, else of the last row, else on the
+card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
+search began and is on nothing else now.

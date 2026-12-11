@@ -24,6 +24,7 @@
     "headless": "npm run build && node dist/server.js",
     "test:access": "npm run build && node scripts/test-access.js",
     "test:match": "npm run build && node scripts/test-match.js",
+    "test:cues": "npm run build && node scripts/test-cues.js",
     "test:links": "npm run build && node scripts/test-links.js",
     "test:rekordbox": "npm run build && node scripts/test-rekordbox.js",
     "test:notices": "npm run build && node scripts/test-notices.js",

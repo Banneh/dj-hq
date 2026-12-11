@@ -548,6 +548,7 @@ the deck under the waveform, and what is on lights up:
   the empty ones dashed (a click on one, or **+ Memory cue**, Alt+M, adds one). Any cue can be a loop, have a description (shown in rekordbox and on
   the players) and a colour (right-click); one memory loop can be **AUTO**, so
   it turns on by itself when the track loads.
+- **Suggest cues** proposes three cues for the track: a 4-bar loop at the end of the intro, the place where bass and drums first play together, and a 32-bar loop near the end that is also a memory cue with **AUTO**. Listen to each, move it by the beat jump's length, then add the ones you want.
 - **Loop**, **jump** (beat jump 1 beat to 32 bars, Shift+← / Shift+→, the length with
   Shift+↑ / Shift+↓) and **quantize** are labelled groups and snap to the grid.
   Tick **Loop = jump** and the loop and the beat jump share one length (a quarter

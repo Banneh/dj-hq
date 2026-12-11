@@ -563,6 +563,7 @@ waveformem, a to, co włączone, się podświetla:
   slotów, puste z przerywaną ramką (klik w pusty albo **+ Memory cue**, Alt+M, dodaje cue). Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
   odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
+- **Zaproponuj cue** proponuje trzy cue dla utworu: pętlę na 4 takty na końcu intra, miejsce, od którego bas i perkusja grają razem, i pętlę na 32 takty pod koniec, która jest też memory cue z **AUTO**. Posłuchaj każdego, przesuń o długość skoku i dodaj te, które chcesz.
 - **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
   Shift+↑ / Shift+↓) i **kwantyzacja** to opisane grupy i trzymają się gridu.
   Po zaznaczeniu **Pętla = skok** pętla i beat jump mają jedną długość (od 1/4
