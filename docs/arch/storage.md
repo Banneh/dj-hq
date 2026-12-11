@@ -24,7 +24,8 @@ What is synced between computers: [sync/core.md](sync/core.md).
 **In memory:** `core.STATE` (`AppState` in `src/core.ts`; every field documented inline in the interface):
 `libraries[]` (one SoundCloud playlist each, with `playlist` snapshot), `collection.roots[]`, per-track
 maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
-`sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`),
+`sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, and `sc_look`, what Find all
+saw: local to this computer, never synced, kept whole in `kv`),
 `dl_origin`, `history`, `settings`, `cues`, `grids`, `conversions` (which run made each kept original,
 and from which folder; never synced), caches `dur_cache`/`zip_cache`. Every change →
 `saveState()` → `store.save(STATE)` (diff, one transaction) → save hook → `sync.markDirty`.

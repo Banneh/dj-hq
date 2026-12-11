@@ -12,7 +12,7 @@ I18N.add('en', 'coll', {
   search: 'Search the collection…',
   rescanTip: 'Read the collection folders again',
   chip: { unmatched: 'In no playlist' },
-  state: { all: 'All', unmatched: 'No playlist', tags: 'Tags', dups: 'Duplicates' },
+  state: { all: 'All', unmatched: 'No playlist', decide: 'To decide', tags: 'Tags', dups: 'Duplicates' },
   dup: {
     tag: { one: '{n} copies', other: '{n} copies' },
     tip: 'The same audio as: {list}. No playlist uses this one, so Delete unmatched copies takes it.',

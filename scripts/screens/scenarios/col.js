@@ -44,7 +44,7 @@ function dupGroups(files) {
   return groups;
 }
 
-/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, twins, noFolders } */
+/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, twins, noFolders, looks } */
 const collectionView = (o = {}, ctx = {}) => ({
   transform(_req, res) {
     const j = res && res.json;
@@ -65,6 +65,21 @@ const collectionView = (o = {}, ctx = {}) => ({
       const f = out.files.find(isUsed);
       if (f) f.in.push(...["A", "B"].map((x, k) => ({ lib: "lib-tw" + k, name: "Warm-Up Selection: Deep and Melodic Afterhours Vol. 2, Part " + x, id: 992000 + k, pinned: false,
         track: "Aurelia_Kane_Featuring_Velour_Static - SirensOverLisbonClubEditExtendedVersionRemasteredFinalFinalVersionTwoPointOh (Original Mix)" })));
+    }
+    // what Find all left: the first open file has a sure match waiting to be added, the rest take pick, playlist and none
+    // in turn (one of the picks with a very long best name)
+    if (o.looks) {
+      // the profile has one or two files in no playlist: a few of the others are taken out of theirs
+      let take = Math.max(0, 6 - out.files.filter((f) => f.unmatched && !f.found && !f.no_sc).length);
+      for (const f of out.files) if (take > 0 && (f.in || []).length) { f.in = []; f.unmatched = true; f.dup = undefined; take--; }
+      const open = out.files.filter((f) => f.unmatched && !f.found && !f.no_sc && !DELETED.has(f.name));
+      open.forEach((f, k) => {
+        const name = [f.artist || "Unknown Artist", f.title].join(" - ");
+        if (k === 0) { f.found = { id: 900301, url: "https://soundcloud.com/unknown/found", title: f.title, user: f.artist || "Unknown Artist", dur: "8:12" }; return; }
+        const kind = ["pick", "playlist", "none"][(k - 1) % 3];
+        f.look = kind === "none" ? { kind, n: 0, best: "" }
+          : { kind, n: kind === "pick" ? 1 + (k % 4) : 1, best: k === 4 ? "Aurelia Kane Featuring Velour Static - Sirens Over Lisbon Club Edit Extended Version Remastered" : name };
+      });
     }
     out.files = out.files.filter((f) => !DELETED.has(f.name));
     let live = 0;
@@ -177,6 +192,13 @@ const foundOk = (found) => async (req) => {
   return { json: await RUN.api("/api/rescan") };
 };
 
+/** Find all's answer: the current view and its report */
+const findAllDone = async () => {
+  const v = await RUN.api("/api/rescan");
+  v.find_report = { found: 1, in_playlist: 2, unsure: 3, none: 2, left: 0, errors: [], error_items: [] };
+  return { json: v };
+};
+
 /** the Find dialog's own search, answered with prepared results */
 const findWith = (candidates, more = {}) => (req) => ({ json: { q: req.body && req.body.q, candidates, ...more } });
 
@@ -249,6 +271,28 @@ module.exports = {
       routes: { "POST /api/collection/view": collectionView({ pending: 4 }) },
       async enter(win) { await collection(win); },
       assert: both(onPage("collection"), rows, showsText("#ph-title .sub", "tn('coll.sub.dupsPending', 4).replace(/<[^>]+>/g, '')")), leave: reset },
+
+    // what Find all left on the rows: a found track to add, choose, confirm, search again (and "Not on SoundCloud?");
+    // To decide lists the first three, No playlist all of them
+    { id: "COL-02f", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes"], covers: [],
+      routes: { "POST /api/collection/view": collectionView({ looks: true }) },
+      async enter(win) { await collection(win); await win.js(`CSTATE = 'decide'; renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.decide')"),
+        pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(coDecide).length", "the list is not the files to decide"),
+        pageIs("COLL.files.some(f => f.look && f.look.kind === 'pick') && COLL.files.some(f => f.look && f.look.kind === 'playlist')", "no pick and no playlist look"),
+        shows("#page-body .co-pls .btn-accent"), pageIs("!document.querySelector('#btn-findall.btn-primary') && !document.querySelector('#btn-findall .badge')", "Find all still counts files to look up")), leave: reset },
+    { id: "COL-02g", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "focus"], covers: [],
+      routes: { "POST /api/collection/view": collectionView({ looks: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CSTATE = 'unmatched'; renderTop(); const b = document.querySelector('#page-body .co-link'); if (b) b.scrollIntoView({ block: 'center' }); return true;`);
+      },
+      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.unmatched')"),
+        pageIs(`(() => { const say = s => String(s).replace(/[\\u2060-\\u2064]/g, ''), has = (sel, want) => [...document.querySelectorAll(sel)].some(e => say(e.textContent).includes(say(want)));
+          return has('#page-body .co-pls .btn', t('extras.look.again')) && has('#page-body .co-pls .co-link', t('extras.look.notOnSc'))
+            && has('#page-body .co-pls .btn', t('extras.look.confirm')) && has('#page-body .co-pls .btn', t('extras.look.pick', { n: '' }).replace(')', '')); })()`,
+          "the rows do not offer Choose, Confirm and Search again with Not on SoundCloud?"),
+        pageIs("[...document.querySelectorAll('#page-body .tr.ex-row')].every(r => r.getBoundingClientRect().height <= 60.5)", "a row is taller than 60 px")), leave: reset },
 
     // ---- COL-03: a filter or a search without results
     { id: "COL-03a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
@@ -370,6 +414,22 @@ module.exports = {
         await win.tick(500);   // the dialog's own closing timer
       },
       assert: both(shows("#toast.show"), showsText("#toast.show", "t('extras.find.matched', { num: 3 })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")), leave: reset },
+
+    // the dialog opens with what Find all saw
+    { id: "COL-08h", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["openFind"],
+      routes: { "POST /api/find": findWith(CANDIDATES, { sc_searched: true, saved: true }) },
+      async enter(win) { await collection(win); await found(win); },
+      assert: both(shows(".dialog .optlist .opt"), showsText(".dialog .ex-more", "t('extras.find.saved')")), leave: reset },
+    // Find all done: the toast counts what it found and offers the files to decide
+    { id: "COL-08i", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["findAll#toast"],
+      routes: { "POST /api/find-all": findAllDone, "POST /api/collection/view": collectionView({ looks: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.click("#btn-findall");
+        await until(win, "document.querySelector('#toast.show .toast-act')");
+      },
+      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show .toast-act", "t('extras.findAll.show')"),
+        showsText("#toast.show", "tn('extras.findAll.unsure', 3)")), leave: reset },
 
     // ---- COL-09: delete files
     { id: "COL-09a", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],

@@ -31,7 +31,7 @@ playlist added again, or brought back by sync, gets its ids through `newLibIds(s
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
 was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
-`rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `dl_origin`, `dl_dead`,
+`rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `sc_look`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
@@ -232,7 +232,7 @@ playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 (max 10 per item, 5000 items, debounced save; `historyRun` around Write tags, Rename files and Delete keeps every item of the
 last such run, and `trimHistory` applies the 5000 to the others), `logSnap(key, kind, vars, snap)`; `snapOf([[map,key]…])`
 captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overrides, na, rejected, match_ok,
-edits, dl_dead, found, dl_origin, no_sc) can be restored by `putSnap`. `keptRef` / `answerWith`
+edits, dl_dead, found, dl_origin, no_sc, sc_look) can be restored by `putSnap`. `keptRef` / `answerWith`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
 `historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
@@ -279,11 +279,21 @@ where Restore originals leaves it for recovery by hand. The conversions' records
 **soundcloud search** — `scApi`, `searchText` (strips URLs, BPM, bit depth, kbps, MASTER, Camelot/track
 number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (active playlist first),
 `surePlaylistHit`, `searchCandidates(lib, f, q, {broad, local})` (bracket-free query first, merged),
-`confident`, `findTrack` (/api/find), `setFound` (/api/found; a track already in the playlist becomes a
+`confident`, `findTrack` (/api/find; without `broad` and with the file's own query it answers what Find all saw, `saved: true`), `setFound` (/api/found; a track already in the playlist becomes a
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
 `deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
-`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, cap 300,
-skips found/no_sc).
+`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, cap `FIND_ALL.cap` = 300 a run,
+skips found/no_sc; files with no valid record first, then the oldest `at`; candidates are judged best score
+first; every searched file's result is kept in `sc_look`, `putLook`).
+
+**what Find all left (`sc_look`)** — `STATE.sc_look["x:"+path] = {at, q, c}`: the query used (`extraQuery`) and at most
+`LOOK_KEEP` candidates, best score first, without `in_playlist` (worked out when read, against the active playlist:
+`lookCandidates`, so another playlist's saved answer never reads as in-playlist). `validLook(f)` counts a record only
+while `q` is still the file's query (an edited name drops it). `lookKind` is the one classification
+(`playlist` / `pick` / `none`) that `findAll`'s report counters and the collection row's `look`
+(`{kind, n, best}`, `rowLook`) share. Local to this computer: not in the sync documents or the configuration file;
+follows renames and moves (`moveRecords`, `followRenamed`), pruned and removed with a deleted file (Undo brings it back)
+where `no_sc` is. Stored whole in `kv` (not in `MAPS`). Test: `npm run test:find`.
 
 **keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
 `key_names` pl|us|hybrid|both, `wave_style` 3band|rgb|blue), `keysList(rbMap, rbError)` (every collection

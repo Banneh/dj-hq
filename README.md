@@ -477,8 +477,13 @@ Tracks in your folder that match nothing in the playlist. The aim is to add
 them to the playlist, so that the playlist keeps listing all your tracks.
 
 1. Click **Find all** to search SoundCloud for every file at once. Sure matches
-   are accepted automatically; the rest are left for you.
-2. For those, click **Find on SoundCloud**. Candidates are listed with their
+   are accepted automatically; the rest are left for you. Each row says what is
+   left to decide: **Choose** (some tracks fit), **Confirm** (the file looks like
+   a track of the playlist) or **Search again** (nothing fit, with **Not on
+   SoundCloud?** under it). The **To decide** filter lists them, and Find opens
+   with what Find all saw. The next Find all looks up the files it has not seen
+   first, then the oldest look.
+2. For the rest, click **Find on SoundCloud**. Candidates are listed with their
    length and how well they match; a candidate already in the playlist is
    marked, and picking it links the file to that track. If nothing fits, edit
    the search text: shorter works better, so drop the remix part.
@@ -1388,9 +1393,9 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/convert` | `{run?}` | convert for the player (adds `convert_report`; the originals are always kept); `run`: the caller's id for this attempt (letters, digits, `.:_-`, at most 64), echoed in `/api/tag/progress` |
 | `POST /api/aiff` | `{preview?}` | Convert WAV files to AIFF (16, 24 and 32 bit PCM only, same rate and depth; tags, cover and the other tag frames carried; decoded audio compared before the WAV goes to the backups); adds `aiff_report` `{done, total, kept, errors, error_items, changed, backup_dir}`; `preview` answers `{wav, convert, skip: {format, exists}, kept, bytes, free_bytes, backup_dir}` (`kept`: the files that stay WAV, with the reason). `POST /api/restore` undoes a conversion: the WAV back, the AIFF to `originals/<lib>/replaced/`. An every-file run like `/api/art` (`kind` `aiff` in `/api/tag/progress`, refused with `aiff_running` meanwhile). The view's `aiff` is `{on, wav}` |
 | `POST /api/aiff/rekordbox` | `{pick: true}` · `{path}` | writes `<export> AIFF.xml` (`<export> moved.xml` when no WAV became an AIFF) next to a collection exported from rekordbox, with converted or moved tracks pointing at their new files (cue points and grids kept, cue-less duplicates left out, an entry of the new file that has cue points of its own kept and listed in the playlists instead, changed playlists renamed with the same suffix); answers `{file, out, total, remapped, wav_to_aiff, folder_moved, missing, missing_names, dropped, own_cues, cues, no_cues, playlists, loose, suffix}` (`out` null when nothing needed it; `loose`: remapped tracks no playlist lists) |
-| `POST /api/find` | `{file, q?}` | SoundCloud candidates for a local file (not a view) |
+| `POST /api/find` | `{file, q?, broad?}` | SoundCloud candidates for a local file (not a view); without `broad`, and for the file's own query, what Find all saw of it (`saved: true`) |
 | `POST /api/found` | `{file, track \| null}` | remember / forget the picked track |
-| `POST /api/find-all` | | search every unresolved file, accept sure matches |
+| `POST /api/find-all` | | search unresolved files (300 a run, the unseen and the oldest first), accept sure matches, keep what is left to decide for each row |
 | `POST /api/inbox` | | downloads that match the playlist (`items`), audio that matches nothing (`unmatched`) and such audio hidden with Don't show (`hidden`), including tracks inside zips (not a view; carries `moved` when auto-move acted) |
 | `POST /api/inbox-move` · `/api/inbox-move-all` | `{file, id?, zip?, track?}` · | move downloads into the collection (unpacks from a zip when `zip` is given); without `id` the file is moved as it is, `track` (a search result) remembers it as found for that track |
 | `POST /api/inbox-find` | `{file, zip?, q?}` | search SoundCloud for an unmatched download, scored like `/api/find` |

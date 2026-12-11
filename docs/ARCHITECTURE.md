@@ -126,7 +126,7 @@ disk. Its files: [arch/storage.md](arch/storage.md).
   `meta`, `kv`, `prefs`, `libraries`, `tracks`, plus one per map in `MAPS`; other `STATE` keys whole in `kv`.
 - **In memory:** `core.STATE` (`AppState`): `libraries[]` (one SoundCloud playlist each, with a snapshot),
   `collection.roots[]`, per-track maps keyed by track id (`assigned`, `by_hand`, `rejected`, `overrides`,
-  `na`, `dl_dead`, `sc_card` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`),
+  `na`, `dl_dead`, `sc_card` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, `sc_look`: what Find all saw, this computer only),
   `history`, `settings`, `cues`, `grids`, caches. Every change → `saveState()` → `store.save` (row diff, one
   transaction) → save hook → `sync.markDirty`. UI prefs (`getPrefs` / `setPrefs`) are separate and not queued.
 - **rekordbox master.db:** SQLCipher, written only while rekordbox is closed, after a backup ([arch/rekordbox.md](arch/rekordbox.md)).

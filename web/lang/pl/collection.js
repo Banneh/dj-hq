@@ -11,7 +11,7 @@ I18N.add('pl', 'coll', {
   search: 'Szukaj w kolekcji…',
   rescanTip: 'Przeczytaj foldery kolekcji jeszcze raz',
   chip: { unmatched: 'Poza playlistami' },
-  state: { all: 'Wszystkie', unmatched: 'Bez playlisty', tags: 'Tagi', dups: 'Duplikaty' },
+  state: { all: 'Wszystkie', unmatched: 'Bez playlisty', decide: 'Do decyzji', tags: 'Tagi', dups: 'Duplikaty' },
   dup: {
     tag: { one: '{n} kopie', few: '{n} kopie', many: '{n} kopii', other: '{n} kopii' },
     tip: 'Ten sam dźwięk co: {list}. Ta nie jest w żadnej playliście, więc „Usuń niedopasowane kopie” ją usunie.',

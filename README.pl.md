@@ -488,7 +488,13 @@ twoje utwory.
 
 1. Kliknij **Znajdź wszystkie**, żeby wyszukać na SoundCloud wszystkie pliki
    naraz. Pewne dopasowania są od razu przyjmowane, reszta czeka na twój
-   wybór.
+   wybór. Każdy wiersz mówi, co zostało do rozstrzygnięcia: **Wybierz** (pasuje
+   kilka utworów), **Potwierdź** (plik wygląda na utwór z playlisty) albo
+   **Szukaj ponownie** (nic nie pasuje, a pod spodem jest **Nie ma na
+   SoundCloud?**). Filtr **Do decyzji** je zbiera, a okno wyszukiwania otwiera
+   się z tym, co znalazło „Znajdź wszystkie”. Kolejne „Znajdź wszystkie” bierze
+   najpierw pliki, których jeszcze nie widziało, potem te z najstarszym
+   wyszukiwaniem.
 2. Dla pozostałych kliknij **Znajdź na SoundCloud**. Wyniki są wypisane
    z długością i stopniem dopasowania; wynik, który już jest na playliście,
    jest oznaczony, a jego wybór łączy plik z tym utworem. Jeśli nic nie pasuje,

@@ -11,7 +11,7 @@
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
 let COLL_SEQ = 0, COLL_READ = null;   // the newest read, the only one that writes COLL
-let CSTATE = 'all';   // 'all' | 'unmatched' | 'tags'
+let CSTATE = 'all';   // 'all' | 'unmatched' | 'decide' | 'tags' | 'dups'
 let CIN = '';         // '' | 'lib:<id>' | 'root:<id>' | 'dir:<root id>/<subfolder>'
 
 function loadCollection({ quiet = false } = {}) {
@@ -38,8 +38,13 @@ const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' '
   + ' ' + (f.in || []).map(u => u.track + ' ' + u.name).join(' ')).toLowerCase().includes(q);
 const coState = (f, st = CSTATE) => st === 'all' ? true
   : st === 'unmatched' ? f.unmatched
+  : st === 'decide' ? coDecide(f)
   : st === 'dups' ? !!f.dup
   : f.tagged === false || !!f.no_name;   // no_name: it needs its artist before it can have tags
+/** a file in no playlist that Find all leaves to the user: a found track waiting to be added, or something to pick or confirm */
+const coDecide = f => !!f.unmatched && (!!f.found || (!!f.look && f.look.kind !== 'none'));
+/** a file in no playlist that nothing has settled: no found track, not marked as not on SoundCloud (what Find all looks up) */
+const coOpen = f => !!f.unmatched && !f.found && !f.no_sc;
 /** a copy of a recording that a delete of the unmatched copies takes: no playlist uses it, another copy stays */
 const coSpare = f => !!f.dup && !f.dup.keep && !(f.in || []).length;
 /** a file's path inside its collection folder ("Deep/Artist - Title.wav"); disp has the folder's name in front when there are several */
@@ -134,6 +139,13 @@ function coPlaylists(f, i) {
     return `${add}<span class="co-found link" onclick="openFind(${i})" title="${esc(t('extras.foundTip'))}">${esc(t('coll.found', { name: fd.user + ' - ' + fd.title }))}</span>`;
   }
   if (f.no_sc) return tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip'));   // marked: no Find; ⋯ takes the mark off
+  const lk = f.look;   // what Find all saw: something to pick, a playlist track to confirm, or nothing
+  if (lk && lk.kind === 'pick') return `<button class="btn btn-sm btn-accent" onclick="openFind(${i})" title="${esc(tn('extras.look.pickTip', lk.n, { best: lk.best }))}">${esc(t('extras.look.pick', { n: I18N.num(lk.n) }))}</button>`
+    + `<span class="co-found link" onclick="openFind(${i})" title="${esc(lk.best)}">${esc(lk.best)}</span>`;
+  if (lk && lk.kind === 'playlist') return `<button class="btn btn-sm btn-accent" onclick="openFind(${i})" title="${esc(t('extras.look.confirmTip', { best: lk.best }))}">${esc(t('extras.look.confirm'))}</button>`
+    + `<span class="co-found link" onclick="openFind(${i})" title="${esc(t('extras.look.inPlaylist', { name: lk.best }))}">${esc(t('extras.look.inPlaylist', { name: lk.best }))}</span>`;
+  if (lk) return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.look.againTip'))}">${icon('search')}${esc(t('extras.look.again'))}</button>`
+    + `<button class="co-link" onclick="markNoSc(${i}, true)" title="${esc(t('extras.noSc.markHint'))}">${esc(t('extras.look.notOnSc'))}</button>`;
   return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>`;
 }
 /** one playlist: open it; several: list them, each opens its playlist */
@@ -298,7 +310,8 @@ function openFind(i) {
         try {
           const r = await api('/api/find', { file: f.name, q: qin.value, broad });
           list.innerHTML = (r.candidates.length ? r.candidates.map(exCandidate).join('') : emptyHtml(emptyOf('search', 'common.noResults', 'tags.find.shorter')))
-            + (r.sc_searched === false ? `<div class="ex-more"><span class="hint">${esc(t('extras.find.playlistOnly'))}</span><button class="btn btn-sm btn-ghost" data-broad>${icon('cloud')}${esc(t('extras.find.scToo'))}</button></div>` : '');
+            + (r.sc_searched === false ? `<div class="ex-more"><span class="hint">${esc(t('extras.find.playlistOnly'))}</span><button class="btn btn-sm btn-ghost" data-broad>${icon('cloud')}${esc(t('extras.find.scToo'))}</button></div>`
+              : r.saved ? `<div class="ex-more"><span class="hint">${esc(t('extras.find.saved'))}</span></div>` : '');
           list.querySelectorAll('.opt').forEach(b => b.onclick = () => done(r.candidates[+b.dataset.k]));
           const more = list.querySelector('[data-broad]'); if (more) more.onclick = () => search(true);
         } catch (e) {
@@ -411,6 +424,7 @@ async function findAll() {
   const b = $('#btn-findall');
   // the spinner takes the icon's place and the label and count stay, so the button keeps its width (as Rescan does);
   // "Searching SoundCloud…" is read out
+  let report = null;
   if (b) { b.disabled = true; b.setAttribute('aria-label', t('common.searching')); const ic = b.querySelector('svg.ic'); if (ic) ic.outerHTML = '<span class="spin ib-scanning"></span>'; }
   try {
     DATA = await api('/api/find-all', {});
@@ -423,10 +437,18 @@ async function findAll() {
     if (r.none) parts.push(t('extras.findAll.notOnSc', { n: I18N.num(r.none) }));
     if (r.left) parts.push(tn('coll.findAllLeft', r.left));
     if (errs.length) parts.push(t('extras.findAll.failed', { n: I18N.num(errs.length), err: errLine(errs[0]) }));
-    toast(parts.join(' · '), !!errs.length);
+    report = { msg: parts.join(' · '), err: !!errs.length, decide: (r.found || 0) + (r.unsure || 0) + (r.in_playlist || 0) > 0 };
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
   await loadCollection({ quiet: true });
-  render();
+  render();   // the new rows show at once, the toast after them
+  if (report) toast(report.msg, report.err, report.decide ? 8000 : 0,
+    report.decide ? { label: t('extras.findAll.show'), icon: 'chevronRight', onclick: coShowDecide } : undefined);
+}
+/** the toast's Show: the files Find all left to decide, on the collection page (any "In" and search cleared) */
+function coShowDecide() {
+  CIN = ''; CSTATE = 'decide'; Q = '';
+  const q = $('#q'); if (q) q.value = '';
+  if (PAGE !== 'collection') go('collection'); else renderTop();
 }
 
 /* ---------- page ---------- */
@@ -498,14 +520,15 @@ PAGES.collection = {
     return factsHtml(parts);
   },
   actions: () => {
-    const todo = COLL && !COLL.error ? COLL.files.filter(f => f.unmatched && !f.found && !f.no_sc).length : 0;
+    const open = COLL && !COLL.error ? COLL.files.filter(coOpen) : [];
+    const todo = open.filter(f => !f.look).length;   // never looked up (or renamed since)
     // on Duplicates: delete the copies no playlist uses, keeping one of each recording
     const spares = COLL && !COLL.error && CSTATE === 'dups' ? coSpares().length : 0;
     if (spares) return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? 'disabled' : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
       + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (todo ? `<button class="btn btn-primary" id="btn-findall" onclick="findAll()" title="${esc(t('extras.findAll.tip'))}">${icon('search')}${esc(t('extras.findAll.button'))}${badge(todo)}</button>` : '');
+      + (open.length ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';
@@ -513,8 +536,9 @@ PAGES.collection = {
     const q = Q.trim().toLowerCase();
     // the rail's counts follow "In" and the search
     const fs = COLL.files.filter(f => coMatches(f, q) && coIn(f));
-    if (!['all', 'unmatched', 'tags', 'dups'].includes(CSTATE)) CSTATE = 'all';
-    const st = ['all', 'unmatched', 'tags', 'dups'].map(k => [k, fs.filter(f => coState(f, k)).length]);
+    const rail = ['all', 'unmatched', 'decide', 'tags', 'dups'];
+    if (!rail.includes(CSTATE)) CSTATE = 'all';
+    const st = rail.map(k => [k, fs.filter(f => coState(f, k)).length]);
     return '<div class="chips co-rail" role="radiogroup">' + st.map(([k, n]) =>
       `<button class="chip${CSTATE === k ? ' on' : ''}" role="radio" aria-checked="${CSTATE === k}" ${n || CSTATE === k ? '' : 'disabled'} onclick="CSTATE='${k}';renderTop()">${esc(t('coll.state.' + k))}<span class="n">${n}</span></button>`).join('')
       + '</div>' + coInButton(q);

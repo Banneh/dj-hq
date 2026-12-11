@@ -44,7 +44,12 @@
 .co-found { font-size: var(--fs-meta); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .co-found:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 
-/* the filters: the state rail (always four) and "In" */
+/* "Not on SoundCloud?" under Search again: a small link that is a real button (keyboard, focus ring) */
+.co-link { align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--fs-meta);
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.co-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* the filters: the state rail (five) and "In" */
 .co-rail { flex-wrap: nowrap; }
 .co-rail .chip:disabled { opacity: .4; pointer-events: none; }
 .co-in { display: inline-flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2);

@@ -366,6 +366,13 @@ export interface AppState {
   /** "Not on SoundCloud" on a collection file in no playlist (setNoSc): "x:" + its path -> when.
    *  Find all skips it and its row stops offering Find; finding a track for it takes the mark off. */
   no_sc?: Record<string, { at: number }>;
+  /** What Find all (and no other search) saw for a collection file in no playlist: "x:" + its path -> when it
+   *  looked (`at`), the query it used (`q`, extraQuery) and the best candidates, best score first, at most
+   *  LOOK_KEEP (none, or none that scores 0.5, = nothing plausible on SoundCloud). The row shows what is left to
+   *  decide from it and Find opens with it; it counts only while `q` is the file's current query (the name was
+   *  not edited since). On this computer only: never synced, never exported. Follows renames and moves, goes
+   *  with a deleted file (Undo brings it back). `in_playlist` is not kept: it is worked out when the record is read. */
+  sc_look?: Record<string, ScLook>;
   /** the last actions per track ("t:" + id) and per file ("f:" + key), with their Undo (logAction) */
   history?: Record<string, HistEntry[]>;
   /** SoundCloud track picked for a local file that isn't in the playlist, keyed "x:" + path */
@@ -637,6 +644,7 @@ export function replaceState(next: AppState): () => void {
   if (!("removed_libs" in next) && prev.removed_libs) next.removed_libs = prev.removed_libs;
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
+  if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -3627,6 +3635,8 @@ const AUDIO_EXT_RE = /\.(wav|mp3|aiff?|flac|m4a|ogg)$/i;
 export function stemKey(key: string): string {
   return key.normalize("NFC").replace(AUDIO_EXT_RE, "").toLowerCase();
 }
+/** one search's result of a file (AppState.sc_look) */
+export interface ScLook { at: number; q: string; c: Omit<Candidate, "in_playlist">[]; }
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
@@ -3644,7 +3654,7 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       if (f === oldKey && trackIds.has(Number(tid))) { STATE.match_ok[tid] = newKey; changed = true; }
   }
   if (oldPath !== newPath) {
-    for (const map of [STATE.found, STATE.edits, STATE.no_sc] as (Record<string, unknown> | undefined)[]) {
+    for (const map of [STATE.found, STATE.edits, STATE.no_sc, STATE.sc_look] as (Record<string, unknown> | undefined)[]) {
       const ok = "x:" + oldPath, nk = "x:" + newPath;
       if (map && ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
@@ -3698,7 +3708,7 @@ function followRenamed(files: LocalFile[], byPath: Map<string, LocalFile>): void
     STATE.assigned[tid] = c.name;
     changed = true;
   }
-  for (const map of [STATE.found, STATE.edits] as Record<string, unknown>[]) {
+  for (const map of [STATE.found, STATE.edits, ...(STATE.sc_look ? [STATE.sc_look] : [])] as Record<string, unknown>[]) {
     for (const k of Object.keys(map)) {
       if (!k.startsWith("x:")) continue;
       const p = k.slice(2);
@@ -4526,6 +4536,11 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     for (const k of Object.keys(STATE.no_sc)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2)) && gone(k.slice(2))) { delete STATE.no_sc[k]; assignedDirty = true; }
     if (!Object.keys(STATE.no_sc).length) delete STATE.no_sc;
   }
+  // what Find all saw of files no longer in the collection
+  if (STATE.sc_look && !keep) {
+    for (const k of Object.keys(STATE.sc_look)) if (rootOf(k.slice(2)) && !byPath.has(k.slice(2)) && gone(k.slice(2))) { delete STATE.sc_look[k]; assignedDirty = true; }
+    if (!Object.keys(STATE.sc_look).length) delete STATE.sc_look;
+  }
   if (assignedDirty) saveState();
   // an old upload's gone row stands aside; the row that stands in for it uses its pin (standIns)
   const { manual, rejected, pins } = matchInput(pl.tracks);
@@ -4707,6 +4722,14 @@ export async function librariesInfo(): Promise<{ libraries: LibraryInfo[] }> {
   return { libraries: out };
 }
 
+/** what is left to decide for a file in no playlist, from its record of Find all (null: no record for its name now) */
+function rowLook(f: LocalFile, places: Map<number, number>): RowLook | null {
+  const r = validLook(f);
+  if (!r) return null;
+  const c = lookCandidates(r, places), kind = lookKind(c), top = c[0];
+  return { kind, n: c.filter((x) => x.score >= 0.5).length, best: kind === "none" ? "" : `${top.user} - ${top.title}` };
+}
+
 /** The collection browser: every file of every root, with what the playlists make of it.
  *  `unmatched`: the file is no playlist's track and has no found record either. */
 export async function collectionView(): Promise<any> {
@@ -4731,6 +4754,7 @@ export async function collectionView(): Promise<any> {
       usedBy.set(r.file, [...(usedBy.get(r.file) || []), { lib: l.id, name: libName(l), track: label, row: r }]);
     }
   }
+  const places = playlistPlaces(activeLib());
   const rows = files.map((f, i) => {
     // a file of several playlists reads as the active one has it, else the first: the row, its edit,
     // Check name and Rename files all go by that one (`in[0]`)
@@ -4758,7 +4782,8 @@ export async function collectionView(): Promise<any> {
              in: used.map(({ lib, name, track, row }) => ({ lib, name, track, id: row.id, pinned: !!row.pinned })),
              unmatched: !used.length,   // in no playlist, also when found on SoundCloud but not added yet
              found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null,
-             no_sc: !used.length && !!STATE.no_sc?.["x:" + f.path] };
+             no_sc: !used.length && !!STATE.no_sc?.["x:" + f.path],
+             look: !used.length && !fnd && !STATE.no_sc?.["x:" + f.path] ? rowLook(f, places) : null };
   });
   // copies of one recording: each row names the others, and which copy stays (the ones a playlist
   // uses, else the best file of them) when the unmatched copies are deleted
@@ -6156,7 +6181,7 @@ export async function setOverride(data: any): Promise<any> {
 /** What an action changed in the saved records, as it was before: [STATE map, key, the value or
  *  null when there was none]. Undo writes these back. Only these maps can be named. */
 export type Snap = [string, string, any][];
-const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc"]);
+const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc", "sc_look"]);
 const TRACK_MAPS = ["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead"];
 function snapOf(pairs: [string, string][]): Snap {
   const out: Snap = [];
@@ -6922,9 +6947,54 @@ export function searchText(s: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
+/** words as the search takes them (searchText, cleanTitle, no dash at an end) */
+const queryOf = (s: string): string => searchText(cleanTitle(s)).replace(/^-\s*|\s*-$/g, "").trim();
 function extraQuery(f: LocalFile): string {
   const [a, t] = extraArtistTitle(f);
-  return searchText(cleanTitle(`${a} ${t}`)).replace(/^-\s*|\s*-$/g, "").trim();
+  return queryOf(`${a} ${t}`);
+}
+
+// ---- what Find all saw of a file (AppState.sc_look) ----
+
+/** the most candidates a file's record keeps */
+export const LOOK_KEEP = 6;
+/** What is left to decide for a file the search did not settle: "playlist" (the best candidate is a track of the
+ *  active playlist the matcher did not match, and its length fits: the user confirms), "pick" (something plausible
+ *  on SoundCloud: the user picks) or "none" (nothing plausible). */
+export type LookKind = "playlist" | "pick" | "none";
+/** a row's `look` (collectionView) */
+export interface RowLook { kind: LookKind; n: number; best: string; }
+/** best score first; a tie keeps the order it came in */
+const byScore = <T extends { score: number }>(c: T[]): T[] => [...c].sort((a, b) => b.score - a.score);
+/** the one place that says what is left to decide: `c` best score first, in_playlist as of the active playlist now */
+function lookKind(c: Candidate[]): LookKind {
+  const top = c[0];
+  if (!top || top.score < 0.5) return "none";
+  return top.in_playlist && Math.abs(top.dur_diff) <= 3 ? "playlist" : "pick";
+}
+/** track id -> its place in the active playlist */
+function playlistPlaces(lib: Library | null): Map<number, number> {
+  const m = new Map<number, number>();
+  (lib?.playlist?.tracks || []).forEach((t, i) => m.set(t.id, i + 1));
+  return m;
+}
+/** the file's record, only while it was made for the name the file has now */
+function validLook(f: LocalFile): ScLook | null {
+  const r = STATE.sc_look?.["x:" + f.path];
+  if (!r || !Array.isArray(r.c) || typeof r.q !== "string" || r.q !== extraQuery(f)) return null;
+  return r;
+}
+/** a record's candidates best first with their place in the active playlist worked out now (a stored one may be
+ *  another playlist's, or an older one's); damaged entries are left out */
+function lookCandidates(r: ScLook, places: Map<number, number>): Candidate[] {
+  const ok = r.c.filter((x) => x && typeof x === "object" && Number.isFinite(x.id) && Number.isFinite(x.score) && typeof x.url === "string");
+  return byScore(ok.map((x) => ({ ...x, in_playlist: places.get(x.id) || null })));
+}
+/** keep what a search saw (`c` any order, may hold up to the playlist's four and SoundCloud's six) */
+function putLook(f: LocalFile, q: string, c: Candidate[]): void {
+  const best = byScore(c).slice(0, LOOK_KEEP).map(({ in_playlist: _p, ...x }) => x);
+  const map = STATE.sc_look || (STATE.sc_look = {});
+  map["x:" + f.path] = { at: Date.now(), q, c: best.some((x) => x.score >= 0.5) ? best : [] };
 }
 
 /** The active playlist's tracks that may be this file, scored as SoundCloud's results are (by its
@@ -7016,6 +7086,11 @@ export async function findTrack(data: any): Promise<any> {
   const f = (await scanLocal(lib)).find((x) => x.name === data.file);
   if (!f) throw appError("file_not_found", "file not found in the collection");
   const q = String(data.q || "").trim() || extraQuery(f);
+  // what Find all saw of this file, for its own query: shown at once (Search still asks SoundCloud, broad)
+  if (!data.broad && queryOf(q) === extraQuery(f)) {
+    const r = validLook(f), c = r ? lookCandidates(r, playlistPlaces(lib)) : [];
+    if (c.some((x) => x.score >= 0.5)) return { q, candidates: c, sc_searched: true, saved: true };
+  }
   // the active playlist first; SoundCloud when nothing there is sure, or when asked (broad)
   const c = await searchCandidates(lib, f, q, { local: true, broad: !!data.broad });
   return { q, candidates: [...c], sc_searched: c.sc_searched !== false };
@@ -7083,11 +7158,12 @@ async function deleteRun(data: any): Promise<any> {
       if (!r || !fs.existsSync(r.path)) throw appError("delete_gone", `${path.basename(n)}: no longer in the collection`, { name: path.basename(n) });
       if (r.in.length) throw appError("delete_used", `${r.disp}: a playlist uses this file`, { name: r.disp });
       const p: string = r.path, key = "x:" + p;
-      const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["dl_origin", p]]);
+      const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["sc_look", key], ["dl_origin", p]]);
       const at = replacedName(lib, path.basename(p));
       backupMove(p, at);
       delete STATE.found[key]; delete STATE.edits[key];
       if (STATE.no_sc) delete STATE.no_sc[key];
+      if (STATE.sc_look) { delete STATE.sc_look[key]; if (!Object.keys(STATE.sc_look).length) delete STATE.sc_look; }
       if (STATE.dl_origin) delete STATE.dl_origin[p];
       delete STATE.dur_cache[p];
       undo.push(logAction("f:" + n, "delete", { file: r.disp }, { type: "deleted", from: p, at, snap }));
@@ -7109,33 +7185,46 @@ function undoDelete(u: any): void {
   putSnap(u.snap as Snap);
 }
 
-const FIND_ALL_CAP = 300;
+/** files a Find all run looks up at most (`cap`; a test lowers it) */
+const FIND_ALL = { cap: 300 };
+/** Look up the collection files in no playlist that nothing has settled (not found, not marked "not on
+ *  SoundCloud"): up to FIND_ALL.cap a run, files with no record of an earlier look first, then the oldest look. A sure
+ *  hit becomes the file's found track; everything else is kept as the file's record (putLook) for its row and for
+ *  Find. `left`: files that still have no record after the run. */
 export async function findAll(): Promise<any> {
   const lib = requireLib();
   const cv = await collectionView();
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
-  let found = 0, in_playlist = 0, unsure = 0, none = 0, left = 0;
+  let found = 0, in_playlist = 0, unsure = 0, none = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
-  const todo = (cv.files || []).filter((e: any) => e.unmatched && !e.found && !e.no_sc);
-  left = Math.max(0, todo.length - FIND_ALL_CAP);
-  for (const e of todo.slice(0, FIND_ALL_CAP)) {
-    const f = fmap.get(e.name);
-    if (!f) continue;
+  const at = (f: LocalFile): number => { const r = validLook(f); return r ? Number(r.at) || 0 : -1; };   // -1: never looked
+  const todo = (cv.files || []).filter((e: any) => e.unmatched && !e.found && !e.no_sc)
+    .map((e: any) => fmap.get(e.name)).filter((f: LocalFile | undefined): f is LocalFile => !!f);
+  const order = new Map<LocalFile, number>(todo.map((f: LocalFile) => [f, at(f)] as [LocalFile, number]));
+  todo.sort((a: LocalFile, b: LocalFile) => order.get(a)! - order.get(b)!);   // stable: the collection's order within a tie
+  for (const f of todo.slice(0, FIND_ALL.cap)) {
     try {
-      const c = await searchCandidates(lib, f, extraQuery(f), { local: true });
+      const q = extraQuery(f);
+      // the best score first: a weak playlist track (always listed first) must not hide a sure SoundCloud hit
+      const c = byScore(await searchCandidates(lib, f, q, { local: true }));
+      putLook(f, q, c);
       if (confident(c)) {
         const { id, url, title, user, dur } = c[0];
         STATE.found["x:" + f.path] = { id, url, title, user, dur };
         found++;
-      } else if (!c.length || c[0].score < 0.5) none++; // nothing plausible
-      else if (c[0].in_playlist && Math.abs(c[0].dur_diff) <= 3) in_playlist++; // matcher missed it; user confirms
-      else unsure++;
+      } else {
+        const kind = lookKind(c);
+        if (kind === "none") none++; // nothing plausible
+        else if (kind === "playlist") in_playlist++; // matcher missed it; user confirms
+        else unsure++;
+      }
     } catch (err: any) {
       errors.push(`${f.name}: ${err.message}`);
       error_items.push(errItem(f.name, err));
     }
   }
   saveState();
+  const left = todo.filter((f: LocalFile) => !STATE.found["x:" + f.path] && !validLook(f)).length;
   const view = await buildView();
   view.find_report = { found, in_playlist, unsure, none, left, errors, error_items };
   return view;
@@ -8318,6 +8407,6 @@ export async function setEdit(data: any): Promise<any> {
   return answerWith(ref);
 }
 
-/** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
+/** the auto-matcher's pieces for scripts/test-match.js (and Find all's cap for scripts/test-find.js): pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags };
+export const matchInternals = { FIND_ALL, matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags };
