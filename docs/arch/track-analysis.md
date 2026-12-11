@@ -9,7 +9,7 @@ Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each ma
 page body (`kpage`) puts the list on the right of deck and editor (two columns, list 280–360 px, editor scrolls on its own)
 when 836 px fit; else one column in the scrolling page body: deck (not sticky), the list right under the transport (filter and
 three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex, `kListKey`:
-↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls),
+↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
 both tabs,
 from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; filters all|nokey, plus differ|rb|norb only
 when `KEYS.rb.on` — `kStates`); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).

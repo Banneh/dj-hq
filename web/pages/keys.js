@@ -114,8 +114,11 @@ const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
    The list is one stop for Tab (the current row, else the first); ↑ ↓ Home End move in it, Enter and
    Space choose the row (it plays), and focus alone plays nothing. */
 let K_COUNTS = {};
-/** what a redraw keeps (render() keeps the page body's scroll): the focused row (by path), the scroll of the list and of the editor */
-let K_KEEP = { focus: '', list: null, main: null };
+/** what a redraw keeps: the focused row (by path), the scroll of the list, of the editor and of the page body (render()
+ *  puts that one back before the deck and the editor are in the page again, which cuts it short) */
+let K_KEEP = { focus: '', list: null, main: null, body: null };
+/** the place to go back to on the direct return to this page (go() in app.js), until the list is drawn */
+let K_BACK = null;
 /** the list's filter as a picker (as Collection's "In"): each state with its count */
 function kStateOpen(anchor) {
   const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
@@ -139,6 +142,8 @@ PAGES.keys = {
   title: () => t('app.nav.keys'),
   onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
   onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); KP.chordKey = null; kpChordUp(); },
+  place: () => K_BACK || { list: kTop('#kp-list'), main: kTop('#kp-mount') },
+  placeBack: (place, top) => { K_BACK = place ? { body: top, ...place } : null; kBackApply(); },
   // the tabs sit under the page title: they switch the whole work area
   sub: () => `<div class="seg ka-tabs" role="tablist" aria-label="${esc(t('app.nav.keys'))}" id="ka-tabs">${['key', 'cue'].map(v =>
     `<button role="tab" data-tab="${v}" class="${kpTabNow() === v ? 'on' : ''}" aria-selected="${kpTabNow() === v}" onclick="kpTab('${v}')">${esc(t('keys.tabs.' + v))}</button>`).join('')}</div>`,
@@ -201,20 +206,29 @@ PAGES.keys = {
     kKeepApply();
   },
 };
-/** before a redraw: what the page had (the focused row, the scroll of the list and of the editor) */
+const kTop = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
+const kPutTop = (sel, v) => { const e = document.querySelector(sel); if (e && v != null) e.scrollTop = v; };
+/** before a redraw: what the page had (the focused row, the scroll of the list, the editor and the page body) */
 function kKeepNow() {
-  const fe = document.activeElement, row = fe && fe.closest && fe.closest('.kp-list .kp-row');
-  const top = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
-  K_KEEP = { focus: row ? row.dataset.path : '', list: top('#kp-list'), main: top('#kp-mount') };
+  const fe = document.activeElement, row = fe && fe.closest && fe.closest('.kp-list .kp-row'), list = kTop('#kp-list');
+  K_KEEP = { focus: row ? row.dataset.path : '', list, main: kTop('#kp-mount'), body: list == null ? null : kTop('#page-body') };
 }
 /** after it: the same scrolls, the focus on the same file while it is still in the list; the chosen row in the list's view */
 function kKeepApply() {
-  const k = K_KEEP, put = (sel, v) => { const e = document.querySelector(sel); if (e && v != null) e.scrollTop = v; };
-  put('#kp-mount', k.main);
-  if (k.list != null) put('#kp-list', k.list); else if (KSEL) kpRowInView(KSEL);
+  const k = K_KEEP;
+  kPutTop('#kp-mount', k.main);
+  kPutTop('#page-body', k.body);
+  if (k.list != null) kPutTop('#kp-list', k.list); else if (KSEL && !K_BACK) kpRowInView(KSEL);
   const row = k.focus && kRowEl(k.focus);
   if (row) { kRowEntry(row); row.focus({ preventScroll: true }); }
-  K_KEEP = { focus: '', list: null, main: null };
+  K_KEEP = { focus: '', list: null, main: null, body: null };
+  kBackApply();
+}
+/** back on the page it was left from: the list, the editor and the page body where they were (once the list is drawn) */
+function kBackApply() {
+  if (!K_BACK || !document.querySelector('#kp-list')) return;
+  const b = K_BACK; K_BACK = null;
+  kPutTop('#page-body', b.body); kPutTop('#kp-mount', b.main); kPutTop('#kp-list', b.list);
 }
 const kRowEl = p => [...document.querySelectorAll('#kp-list .kp-row')].find(el => el.dataset.path === p) || null;
 /** the row is the list's one stop for Tab */

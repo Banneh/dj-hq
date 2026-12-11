@@ -670,6 +670,100 @@ test('files only in the cloud: a label on rows, reports and previews say what wa
   }
 });
 
+test('back on Track analysis the list and the editor stand where they were; opened any other way it starts anew', () => {
+  const P = withPages(page('en'));
+  P.run(`
+    var EL = {}, SHOWN = [];
+    document.querySelector = s => EL[s] || null;
+    EL['#page-body'] = { scrollTop: 0 };
+    PAGES.settings = { title: () => 'Settings' }; PAGES.missing = { title: () => 'Missing' };
+    loadKeys = quiet => { SHOWN.push(!!quiet); }; kpLoop = kRbWatch = kpDroneOff = kpChordUp = () => {};
+    kpRowInView = () => { if (EL['#kp-list']) EL['#kp-list'].scrollTop = 900; };
+    cancelAnimationFrame = () => {};
+    // a redraw as render() makes it: Track analysis gets a new list and editor, any other page has none
+    render = () => {
+      const keys = PAGE === 'keys';
+      if (keys) kKeepNow();
+      EL['#kp-list'] = keys && KEYS ? { scrollTop: 0 } : null;
+      EL['#kp-mount'] = keys && KEYS ? { scrollTop: 0 } : null;
+      if (keys && KEYS) kKeepApply();
+    };
+    var place = () => [EL['#kp-list'].scrollTop, EL['#kp-mount'].scrollTop, EL['#page-body'].scrollTop].join();
+    KEYS = { files: [] };`);
+  for (const sel of ['', '/m/a.wav']) {
+    P.run(`KSEL = ${JSON.stringify(sel)}; PREV = null; PAGE = 'missing'; go('keys');
+      EL['#kp-list'].scrollTop = 500; EL['#kp-mount'].scrollTop = 120; EL['#page-body'].scrollTop = 60; go('settings');`);
+    P.run(`EL['#page-body'].scrollTop = 333; go('keys')`);
+    assert.strictEqual(P.run('place()'), '500,120,60', 'back from Settings, selected: ' + sel);
+    P.run('render()');   // the quiet reload
+    assert.strictEqual(P.run('place()'), '500,120,60', 'the quiet reload keeps the place, selected: ' + sel);
+    // the list is still to be read: the place waits for its rows
+    P.run(`go('settings'); var kept = KEYS; KEYS = null; go('keys'); EL['#page-body'].scrollTop = 0; KEYS = kept; render();`);
+    assert.strictEqual(P.run('place()'), '500,120,60', 'the rows came later, selected: ' + sel);
+    // by way of another page: as on any first look, the chosen row in view
+    P.run(`go('settings'); go('missing'); go('keys');`);
+    assert.strictEqual(P.run('place()'), sel ? '900,0,0' : '0,0,0', 'opened another way, selected: ' + sel);
+  }
+});
+
+test('the edit form of a Collection file stays on its file, with what is typed, as other files come and go', async () => {
+  const P = withPages(page('en'));
+  const file = n => ({ name: '/m/' + n + '.wav', path: '/m/' + n + '.wav', base: n + '.wav', disp: n + '.wav', artist: n, title: 'Song', dur: '3:00', in: [], unmatched: true });
+  P.server['POST /api/collection/view'] = () => ({ status: 200, json: P.coll });
+  P.server['POST /api/collection/delete'] = () => ({ status: 200, json: { ...P.view, delete_report: { done: 1, error_items: [], undo: [] } } });
+  P.server['POST /api/edit'] = () => ({ status: 200, json: P.view });
+  P.ctx.__coll = P.run('JSON').parse(JSON.stringify({ files: ['First', 'Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] }));
+  P.coll = { files: ['Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] };
+  // the page body in this vm: the edit form as it was drawn last, read back by exKeepDraft
+  P.run(`
+    var HTML = '', TYPED = null;
+    const formName = () => { const m = /tr-edit ex-row" data-name="([^"]*)"/.exec(HTML); return m && m[1]; };
+    document.querySelector = s => !formName() ? null : s === '#page-body .tr-edit' ? { dataset: { name: formName() } }
+      : s === '#e-artist' || s === '#e-title' ? { focus() {}, value: TYPED && TYPED[s] != null ? TYPED[s] : new RegExp('id="' + s.slice(1) + '" value="([^"]*)"').exec(HTML)[1] } : null;
+    render = () => { const h = PAGES.collection.body(''); HTML = h; TYPED = null; };
+    dialog = async () => true; inboxChanged = () => {};
+    COLL = __coll; PAGE = 'collection'; CSTATE = 'all'; CIN = '';
+    exEdit(1); TYPED = { '#e-artist': 'Typed, not saved' };`);
+  assert.strictEqual(P.run('formName()'), '/m/Second.wav');
+  await P.run('coDelete([COLL.files[0]])');
+  assert.deepStrictEqual(plain(P.run('COLL.files.map(f => f.artist)')), ['Second', 'Third']);
+  assert.strictEqual(P.run('formName()'), '/m/Second.wav', 'the form is on another file');
+  assert.strictEqual(P.run(`$('#e-artist').value`), 'Typed, not saved');
+  const edits = () => P.calls.filter(c => c[1] === '/api/edit').map(c => plain(c[2]));
+  await P.run('saveExtra()');
+  assert.deepStrictEqual(edits(), [{ file: '/m/Second.wav', artist: 'Typed, not saved', title: 'Song' }]);
+  assert.strictEqual(P.run('formName()'), null);
+  // a form opened again starts from the file's own names
+  P.run('exEdit(0)');
+  assert.strictEqual(P.run(`$('#e-artist').value`), 'Second');
+  // its file being deleted: the form closes
+  await P.run('coDelete([COLL.files[0]])');
+  assert.strictEqual(P.run('EDIT_ID'), null);
+  // its file gone from the disk: the form closes with the list read anew, and a Save that comes first saves nothing
+  for (const act of ['saveExtra()', 'resetExtra()', 'loadCollection({ quiet: true })']) {
+    P.run('exEdit(0)');
+    assert.strictEqual(P.run('formName()'), '/m/Second.wav');
+    P.coll = { files: [file('Third')], roots: [{ id: 'r1', path: '/m' }] };
+    if (act.startsWith('load')) await P.run(act);
+    else { P.run('COLL = Object.assign({}, COLL, { files: COLL.files.slice(1) })'); await P.run(act); }
+    assert.strictEqual(P.run('EDIT_ID'), null, act);
+    assert.strictEqual(edits().length, 1, act + ' saved something');
+    P.coll = { files: ['Second', 'Third'].map(file), roots: [{ id: 'r1', path: '/m' }] };
+    await P.run('loadCollection({ quiet: true })');
+  }
+});
+
+test('the toast after Write tags offers Undo for names kept from the files, also when no file was written', () => {
+  const P = withPages(page('en'));
+  P.run(`toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr, action ? 'undo' : '']); };`);
+  const said = r => { P.run(`tagToast(${JSON.stringify(r)})`); return plain(P.toasts.pop()); };
+  assert.deepStrictEqual(said({ done: 0, kept_own: 2, kept: [], undo: [{ key: 'f:/m/a.wav', at: 1 }] }).slice(1), [false, 'undo']);
+  assert.deepStrictEqual(said({ done: 1, kept_own: 1, kept: [], undo: [{ key: 't:1', at: 1 }, { key: 'f:/m/a.wav', at: 2, original: true }] }).slice(1), [false, 'undo']);
+  // the tags of a playlist's file alone, or the every-file run: no Undo here
+  assert.deepStrictEqual(said({ done: 1, kept: [], undo: [{ key: 'f:/m/a.wav', at: 2, original: true }] }).slice(1), [false, '']);
+  assert.deepStrictEqual(said({ done: 1, kept_own: 1, kept: [], all: true }).slice(1), [false, '']);
+});
+
 test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);

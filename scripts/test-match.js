@@ -337,6 +337,15 @@ testAsync("a file of another playlist is not in no playlist; Keep stops the Chec
   assert.strictEqual((await core.setEdit({ file: p, artist: "Mara Quint", title: "Open Door" })).unchanged, true);
 });
 
+test("a number in front of a file name is cut only when it is a track number, not the start of the artist", () => {
+  const artist = (name) => core.matchInternals.extraName({ base: name + ".wav" }).artist;
+  for (const [name, want] of [
+    ["24-7 Crew - Song", "24-7 Crew"], ["2-4 Grooves - Song", "2-4 Grooves"], ["3.14 Crew - Song", "3.14 Crew"], ["8-Bit Crew - Song", "8-Bit Crew"],
+    ["01-Artist - Song", "Artist"], ["07 - Artist - Song", "Artist"], ["7. Artist - Song", "Artist"], ["07_Artist - Song", "Artist"],
+    ["07-2 Unlimited - Song", "2 Unlimited"], ["8A - Artist - Song", "Artist"], ["12 - 2 Unlimited - Song", "2 Unlimited"],
+  ]) assert.strictEqual(artist(name), want, name);
+});
+
 // does this volume keep "a.wav" and "A.wav" apart (Linux; macOS and Windows as installed don't)
 const caseCounts = () => {
   const p = path.join(tmp, "Case.probe");
@@ -383,6 +392,83 @@ testAsync("Undo of Write tags puts a file in no playlist back as it was", async 
   assert.deepStrictEqual(v.undo_report.errors, []);
   assert.ok(before.equals(fs.readFileSync(p)), "the file is not as it was");
   assert.strictEqual(looseOf(v, p).tagged, false);
+});
+
+testAsync("Undo of Write tags removes its own copy and nothing else from the backups", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Aya Moss - Night Bus.wav", 31, 505), q = fold("Aya Moss - Day Bus.wav", 32, 506);
+  await looseSetup();
+  const undo = async (file, beside) => {
+    const refs = (await core.tagAll({ only: file })).tag_report.undo;
+    const copy = core.STATE.history[refs[0].key].find((e) => e.at === refs[0].at).undo.before;
+    if (beside) wav(path.join(path.dirname(copy), beside), 5, 700);
+    const v = await core.historyUndo({ refs });
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [1, []]);
+    assert.ok(!fs.existsSync(copy));
+    return path.dirname(copy);
+  };
+  // another recording somebody put beside the copy stays; a folder with nothing else goes
+  const dir = await undo(p, "My only take.wav");
+  assert.deepStrictEqual(fs.readdirSync(dir), ["My only take.wav"]);
+  assert.ok(!fs.existsSync(await undo(q)));
+});
+
+testAsync("names kept from the files in Write tags can be undone, with the tag write and without one", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Own Name - Own Song.wav", 33, 515);
+  const t = fold("Lark Veil - Old Pier.wav", 44, 516);
+  await looseSetup();
+  const st = core.STATE;
+  st.libraries.find((l) => l.id === "lib1").playlist.tracks.push(track(91, "Old Pier", "Lark Veil", 44));
+  st.assigned["91"] = t;
+  // the files carry other names: in full (nothing left to write), and only the artist (the tags are still written)
+  await core.tagFile(p, "Tag Artist", "Tag Song", "");
+  await core.tagFile(t, "Tag Lark", "Tag Pier", "Trance");
+  core.collDirty();
+  const kept = async (file, id) => {
+    const key = id ? String(id) : "x:" + file, was = JSON.stringify(st.edits[key] || null);
+    const pv = await core.tagAll({ preview: true, only: file });
+    const seen = pv.replaces.map((x) => x.sig);
+    assert.strictEqual(seen.length, 1, JSON.stringify(pv));
+    const v = await core.tagAll({ only: file, keep_file: true, seen });
+    assert.strictEqual(v.tag_report.kept_own, 1, JSON.stringify(v.tag_report));
+    assert.notStrictEqual(JSON.stringify(st.edits[key] || null), was);
+    return { report: v.tag_report, key, was };
+  };
+  const undone = async (k) => {
+    const v = await core.historyUndo({ refs: k.report.undo.filter((r) => !r.original) });
+    assert.deepStrictEqual(v.undo_report.errors, []);
+    assert.strictEqual(JSON.stringify(st.edits[k.key] || null), k.was);
+    return v;
+  };
+  // a file in no playlist that has no edit: nothing is written, the Undo is there
+  let k = await kept(p);
+  assert.deepStrictEqual([k.report.done, k.report.undo.map((r) => r.key)], [0, ["f:" + p]], JSON.stringify(k.report));
+  assert.deepStrictEqual(st.edits["x:" + p], { artist: "Tag Artist", title: "Tag Song" });
+  let row = looseOf(await undone(k), p);
+  assert.deepStrictEqual([row.artist, row.title], ["Own Name", "Own Song"]);
+  // a playlist's file: the line is its track's
+  k = await kept(t, 91);
+  assert.ok(k.report.undo.some((r) => r.key === "t:91"), JSON.stringify(k.report));
+  assert.deepStrictEqual(st.edits["91"], { artist: "Tag Lark", title: "Tag Pier" });
+  row = (await undone(k)).tracks.find((r) => r.id === 91);
+  assert.deepStrictEqual([row.artist, row.title], ["Lark Veil", "Old Pier"]);
+  // an edit typed in one field stays the user's and comes back as it was; the tags are written as well, and one
+  // Undo takes back both
+  await core.setEdit({ file: p, artist: "Typed Artist", title: "" });
+  const bytes = fs.readFileSync(p);
+  k = await kept(p);
+  assert.deepStrictEqual([k.report.done, k.report.undo.length], [1, 2], JSON.stringify(k.report));
+  assert.deepStrictEqual(st.edits["x:" + p], { artist: "Typed Artist", title: "Tag Song" });
+  await undone(k);
+  assert.ok(bytes.equals(fs.readFileSync(p)), "the file is not as it was");
+  // the every-file run answers no Undo, but its name changes are in the history
+  await core.setEdit({ file: p, artist: "", title: "" });
+  const lines = () => (st.history["t:91"] || []).filter((e) => e.kind === "name" && !e.undone).length, before = lines();
+  const seen = (await core.tagAll({ preview: true, all: true })).replaces.filter((x) => x.key === t).map((x) => x.sig);
+  core.claimTagRun("tags");
+  const rep = (await core.tagAll({ all: true, keep_file: true, seen })).tag_report;
+  assert.deepStrictEqual([rep.kept_own, rep.undo, lines() - before], [1, undefined, 1], JSON.stringify(rep));
 });
 
 testAsync("a SoundCloud track found for a file makes it its playlist's, before that playlist is viewed", async () => {
@@ -494,6 +580,15 @@ testAsync("the name of another playlist's file saved as Collection shows it chan
   assert.deepStrictEqual([v.unchanged, v.undo_ref, core.STATE.edits["81"]], [true, undefined, undefined]);
   await core.setEdit({ id: 81, lib: "lib2", artist: "Dusk", title: "Winter Bells" });
   assert.deepStrictEqual(core.STATE.edits["81"], { artist: "Dusk", title: "Winter Bells" });
+});
+
+test("the Guide says that Prepare's list holds names, tags, file names, conversions and files in no playlist", () => {
+  for (const [lang, words] of [["en", ["a name to check", "tags", "file name", "conversion", "files in no playlist"]],
+    ["pl", ["sprawdzenia nazwy", "tagów", "zmiany nazwy pliku", "konwersji", "pliki bez playlisty"]]]) {
+    const guide = fs.readFileSync(path.join(__dirname, "..", "web", "lang", lang, "guide.js"), "utf8");
+    const text = /i9: \{ name: '(?:Files needing attention|Pliki wymagające uwagi)', text: '([^']*)'/.exec(guide)[1];
+    for (const w of words) assert.ok(text.includes(w), `${lang}: "${w}" is not in: ${text}`);
+  }
 });
 
 test("Delete backups says that tag writes into files in no playlist lose their Undo, in both languages", () => {

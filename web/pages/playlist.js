@@ -581,8 +581,9 @@ function tagToast(r) {
   if (kept) msg += ' ' + tn('tags.keptNames', kept);
   if (r.left) msg += ' ' + tn('tags.all.left', r.left);
   if (changed) msg += ' ' + tn('tags.all.changed', changed);
-  // one toast: a second would cover the first
-  toast(msg, err || !!kept || !!changed);
+  // one toast: a second would cover the first. Its Undo: the names kept from the files and the tags of files in no
+  // playlist; the tags of a playlist's file only go back with Restore original, which its history offers by that name
+  toast(msg, err || !!kept || !!changed, 0, undoAction((r.undo || []).filter(x => !x.original)));
 }
 /** the one confirmation before Write tags in every file: how many, what stays (names the user
     set count here: they get no list of their own), what is left, and Reload Tag in rekordbox.

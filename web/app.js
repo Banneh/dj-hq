@@ -11,6 +11,9 @@
        after:   () => {},                  // optional, runs after body is in the DOM
        onShow:  () => {},                  // optional, runs when the page is navigated to
        onHide:  () => {},                  // optional, runs when another page takes over
+       place:   () => any,                 // optional, the scrolls inside the page, read when it is left
+       placeBack: (place, top) => {},      // optional, every time it is opened: that place (and the page body's
+                                           // scroll) on the direct return to it, else null
        onCover: (on) => {},                // optional, a menu or dialog is open (true) / closed again
        toast:   (msg, isErr, ms) => bool,      // optional, show feedback itself (return true to swallow the toast)
      };
@@ -23,8 +26,8 @@
 let DATA = null;          // last /api/state (or any mutating call: every call returns the fresh view)
 let PAGE = 'missing';     // current page id
 let Q = '';               // search text
-let EDIT_ID = null;       // track id (or 'x<i>' for a local file) with the inline edit form open
-let PREV = null;          // { page, top }: the page before this one and where it was scrolled to
+let EDIT_ID = null;       // track id (or 'x<name>' for a Collection file) with the inline edit form open
+let PREV = null;          // { page, top, place }: the page before this one, where it was scrolled to and its own place()
 let SET_FROM = '';        // the page Settings was opened from (its button back); '' when Settings came first
 let INBOX = null;         // last /api/inbox result (pages/inbox.js)
 let INFLIGHT = 0;         // API calls in progress
@@ -1517,17 +1520,19 @@ function go(page) {
   const body = $('#page-body');
   // Coming straight back to the page you left (Missing → Discover → Missing) lands where you
   // were; opening any page another way starts at the top.
-  const top = PREV && PREV.page === page ? PREV.top : 0;
+  const back = PREV && PREV.page === page ? PREV : null, top = back ? back.top : 0;
   if (page !== PAGE) {
     if (page === 'settings') SET_FROM = PAGE;
-    PREV = { page: PAGE, top: body ? body.scrollTop : 0 };
-    PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();
+    const left = PAGES[PAGE];
+    PREV = { page: PAGE, top: body ? body.scrollTop : 0, place: left && left.place ? left.place() : null };
+    left && left.onHide && left.onHide();
   }
   PAGE = page; EDIT_ID = null; closeMenu();
   render();
   const p = PAGES[page];
   p.onShow && p.onShow();
   if (body) body.scrollTop = top;
+  p.placeBack && p.placeBack(back && back.place, top);
 }
 
 /* ---------- data safety notices ----------

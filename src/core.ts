@@ -2259,8 +2259,10 @@ function tagPlan(f: LocalFile, artist: string, title: string, hand: [boolean, bo
 const keptOver = (ed: AppState["edits"][string] | undefined, confirmed: boolean, differs: ReturnType<typeof fileDiffers>) =>
   confirmed && !!differs && ed?.file === nameSig(differs.file_artist, differs.file_title);
 
-/** a track number ("07 - ", "7. ", "07_") or a Camelot key ("8A - ") in front of a file name */
-const LEAD_MARK = /^(?:\s*\d{1,2}\s*[.)_-]\s*|\d{1,2}[AB]\s+-\s+)/;
+/** a track number ("07 - ", "7. ", "07_") or a Camelot key ("8A - ") in front of a file name. A number that may
+ *  belong to the artist is none: without a leading zero and right before another digit ("24-7 Crew", "3.14 Crew"),
+ *  or one digit joined to a word ("8-Bit Crew"). */
+const LEAD_MARK = /^(?:\s*(?:0\d\s*[.)_-]|(?!\d-\p{L})[0-9]\d?\s*[.)_-](?!\d))\s*|\d{1,2}[AB]\s+-\s+)/u;
 
 /** Artist/title for a local file that isn't in the playlist, from "Artist - Title.ext" (no uploader
  *  to check against, so a clean dash split is trusted; a number or key in front is left out when a
@@ -4164,9 +4166,10 @@ const fileStamp = (p: string, cached = false) => {
  *  (so the file keeps them and only gets what it lacks); with neither it is left alone and
  *  listed in `kept`. `replace` / `keep_file` cover only the previewed replaces (`seen`:
  *  the preview's sigs), so one that turned up meanwhile is never written over unasked. A
- *  name the user chose is written without asking. `loose`: the files in no playlist are
- *  written too; `only` may name one of them. `preview` writes nothing: {writes,
- *  replaces} for the page to ask with. */
+ *  name the user chose is written without asking. Each name `keep_file` changes is a history line
+ *  of its own (the track's, or the file's in no playlist) and comes first in tag_report.undo.
+ *  `loose`: the files in no playlist are written too; `only` may name one of them. `preview`
+ *  writes nothing: {writes, replaces} for the page to ask with. */
 export async function tagAll(opts: { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean } = {}): Promise<any> {
   if (!opts.all || opts.preview) return tagRun(opts);
   try {
@@ -4209,17 +4212,20 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
       title: x.plan.title, file_artist: x.file_artist, file_title: x.file_title, hand: x.plan.hand, sig: sig(x) })) };
   }
   let keptOwn = 0;
+  const undoRefs: (HistRef & { original?: boolean })[] = [];
   if (opts.keep_file && !opts.replace && todo.some(shown)) {
     for (const x of todo.filter(shown)) {
       // a field the user typed stays theirs; the rest becomes what the file says
       const ed = STATE.edits[x.edit], [ha, ht] = handFields(ed);
       const a = ha ? ed!.artist : x.file_artist, t = ht ? ed!.title : x.file_title;
-      if (a || t) { STATE.edits[x.edit] = { artist: a, title: t }; keptOwn++; }
+      if (!a && !t || sameValue(ed, { artist: a, title: t })) continue;
+      undoRefs.push(logSnap((x.loose ? "f:" + x.key : "t:" + x.edit), "name", { artist: a, title: t }, snapOf([["edits", x.edit]])));
+      STATE.edits[x.edit] = { artist: a, title: t };
+      keptOwn++;
     }
     saveState();
     ({ view, todo, stamps } = await list());
   }
-  const undoRefs: HistRef[] = [];
   let done = 0, stopped: ReturnType<typeof leaseLost> = null;
   const errors: string[] = [], error_items: ErrorItem[] = [], kept: string[] = [], changed: string[] = [];
   if (all) TAG_RUN.total = todo.length;
@@ -4243,7 +4249,8 @@ async function tagRun(opts: { preview?: boolean; replace?: boolean; keep_file?: 
       // `after`: the written file's checksum, so Undo knows a later change by another app
       const undo = before ? { type: "tags", file: x.key, before, after: await fileSha(p).catch(() => "") }
         : { type: "original", file: x.key, stamp: fileStamp(p) };
-      undoRefs.push(logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, undo));
+      // `original`: its Undo is Restore original (the backup of a conversion), which no bulk Undo offers unasked
+      undoRefs.push({ ...logAction("f:" + x.key, "tags", { artist: x.plan.artist, title: x.plan.title }, undo), ...(before ? {} : { original: true }) });
       done++;
     } catch (e: any) {
       errors.push(`${x.key}: ${e.message}`);
@@ -4265,7 +4272,10 @@ function tagCopyPath(lib: Library, p: string): string {
   fs.mkdirSync(dir, { recursive: true });
   return path.join(dir, path.basename(p));
 }
-const dropTagCopy = (copy: string) => fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+/** That copy and its folder, which goes only when nothing else is in it. Never fails what it cleans up after. */
+function dropTagCopy(copy: string): void {
+  try { fs.rmSync(copy, { force: true }); fs.rmdirSync(path.dirname(copy)); } catch { /* something else is in there, or it is gone */ }
+}
 /** SHA-1 of a whole file */
 async function fileSha(p: string): Promise<string> {
   const hash = require("crypto").createHash("sha1");
@@ -7155,4 +7165,4 @@ export async function setEdit(data: any): Promise<any> {
 
 /** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT };
+export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, extraName };

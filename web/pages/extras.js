@@ -6,7 +6,7 @@
    (Find dialog / Find all); once the user adds the track to the playlist there, the next
    refresh matches the file.
    Globals used by other code: COLL, loadCollection(), PAGES.collection, openFind(i),
-   saveExtra(i), resetExtra(i), findBoxHtml, exCandidate (the Downloads page's find). */
+   saveExtra(), resetExtra() (the file of the open edit form), findBoxHtml, exCandidate (the Downloads page's find). */
 
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
@@ -158,10 +158,10 @@ function coArt(f) {
 }
 function exRow(f, i) {
   const going = CO_DELETING.has(f.name);   // a busy row that takes no click or key, never an edit form
-  if (!going && 'x' + i === EDIT_ID) return `
-    <div class="tr tr-edit ex-row" style="grid-template-columns:40px minmax(0,1fr);height:auto">
+  if (!going && 'x' + f.name === EDIT_ID) return `
+    <div class="tr tr-edit ex-row" data-name="${esc(f.name)}" style="grid-template-columns:40px minmax(0,1fr);height:auto">
       <span></span><!-- no art cell: the edit form takes the width -->
-      ${editFormHtml(f, `saveExtra(${i})`, `resetExtra(${i})`, t('extras.resetTip'))}
+      ${editFormHtml({ ...f, ...(EX_DRAFT && EX_DRAFT.id === EDIT_ID ? EX_DRAFT.typed : {}) }, 'saveExtra()', 'resetExtra()', t('extras.resetTip'))}
     </div>`;
   // the file with its subfolders; the collection folder's name in front too while "In" isn't one folder and there are several
   const shown = CIN.startsWith('root:') || CIN.startsWith('dir:') ? coRel(f) : (f.disp || f.base);
@@ -187,8 +187,20 @@ function exRow(f, i) {
       <button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
+/** the edit form belongs to a file (EDIT_ID 'x<name>'), not to a row: the rows move as files come and go */
+const exEditing = id => typeof id === 'string' && id[0] === 'x';
+const exEditFile = () => exEditing(EDIT_ID) && COLL && COLL.files.find(f => 'x' + f.name === EDIT_ID) || null;
+/** before a redraw: what is typed in the open form and not saved yet, for the same file's form in the new one;
+ *  the form of a file that is gone closes */
+let EX_DRAFT = null;   // { id: the form's EDIT_ID, typed: { artist, title } }
+function exKeepDraft() {
+  if (exEditing(EDIT_ID) && COLL && !COLL.error && !exEditFile()) EDIT_ID = null;
+  if (EX_DRAFT && EX_DRAFT.id !== EDIT_ID) EX_DRAFT = null;
+  const row = exEditing(EDIT_ID) && document.querySelector('#page-body .tr-edit');
+  if (row && 'x' + row.dataset.name === EDIT_ID) EX_DRAFT = { id: EDIT_ID, typed: { artist: $('#e-artist').value, title: $('#e-title').value } };
+}
 function exEdit(i) {
-  EDIT_ID = 'x' + i; render();
+  EDIT_ID = 'x' + COLL.files[i].name; render();
   const a = $('#e-artist'); if (a) a.focus();
 }
 function exMenu(anchor, i) {
@@ -226,8 +238,10 @@ function exMenu(anchor, i) {
 /** what /api/edit takes for a file: a playlist reads its names by the track, not by the file; `lib` says
  *  which playlist's row is on screen, so a save of the name as it is changes nothing */
 const exTarget = f => (f.in || []).length ? { id: f.in[0].id, lib: f.in[0].lib } : { file: f.name };
-async function saveExtra(i) {
-  const target = exTarget(COLL.files[i]);
+async function saveExtra() {
+  const f = exEditFile();
+  if (!f) { EDIT_ID = null; return render(); }   // the file is gone: nothing to save
+  const target = exTarget(f);
   const artist = $('#e-artist').value.trim(), title = $('#e-title').value.trim();
   EDIT_ID = null;
   try { const v = await api('/api/edit', { ...target, artist, title }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.saved')); }
@@ -238,8 +252,10 @@ async function exSwap(i) {
   try { const v = await api('/api/edit', { ...exTarget(f), artist: f.title, title: f.artist }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('tags.swapped')); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
-async function resetExtra(i) {
-  const target = exTarget(COLL.files[i]);
+async function resetExtra() {
+  const f = exEditFile();
+  if (!f) { EDIT_ID = null; return render(); }
+  const target = exTarget(f);
   EDIT_ID = null;
   try { const v = await api('/api/edit', { ...target, artist: '', title: '' }), same = v.unchanged; delete v.unchanged; DATA = v; await loadCollection({ quiet: true }); render(); if (!same) toast(t('extras.resetDone')); }
   catch (e) { render(); toast(t('common.error', { msg: errText(e) }), true); }
@@ -296,7 +312,7 @@ function openFind(i) {
     },
   }).then(async c => {
     if (!c) return;
-    if (c.noSc) return markNoSc(i, true);
+    if (c.noSc) return markNoSc(COLL.files.findIndex(x => x.name === f.name), true);   // the list may have been read anew meanwhile
     try {
       const v = await api('/api/found', { file: f.name, track: c }), same = v.unchanged; delete v.unchanged; delete v.undo_ref;
       DATA = v;
@@ -339,8 +355,7 @@ async function coDelete(fs) {
   if (!sure) return;   // Cancel, Esc or a click outside
   const names = fs.map(f => f.name);
   for (const n of names) CO_DELETING.add(n);
-  // the form is known by its row's place: left open, it would show on the file that takes that place
-  if (EDIT_ID && EDIT_ID[0] === 'x' && CO_DELETING.has((COLL.files[+EDIT_ID.slice(1)] || {}).name)) EDIT_ID = null;
+  if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
   render();
   toast(t('coll.del.deleting'), false, 20000);
   let rep = null, failed = null;
@@ -506,6 +521,7 @@ PAGES.collection = {
   },
   get search() { return t('coll.search'); },
   body: q => {
+    exKeepDraft();
     if (!COLL) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
     if (COLL.error) return `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
       acts: `<button class="btn" onclick="loadCollection()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
