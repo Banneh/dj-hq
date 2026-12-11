@@ -139,7 +139,9 @@ conversion).
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
-`matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds → "Check file"), `sameRecording(a,b)` (same stem
+`matchFiles` (the auto-matcher; `MATCH_DOUBT` thresholds → "Check file". A pair under `MATCH_MIN` is never read, so
+`matchNamePart` compares letters (`ratio`, the costly part of `sim`) only where `ratioMost` says the pair can still get
+there; each name is normalised once per run, `matchName`), `sameRecording(a,b)` (same stem
 or norm name, dur ±2 s), `betterFile(a,b,cur,aiffFirst)` (lossless > lossy, PCM > FLAC/ALAC, higher res,
 keep current, AIFF if aiff_auto), `COPY_MARK` (" (2)", " copy"), `trackMatchNames`, `dlBound`, `matchLib`.
 A gone row whose recording a live row of the same playlist lists again (`goneDoubles`: length within 3 s and the
@@ -170,7 +172,9 @@ counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `
 `sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
 also carries `loose`, one `looseRow` per collection file matched to no track of any library
 (`matchedKeys`: `matchInput` per library, settled as that library's next view would: waiting pins
-(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. `untagged`, `renames` and
+(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. That matches
+every playlist again after any file change, so a step that only looks rows up, and runs once per file (`inboxMoveIn`),
+passes the library. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
 `collectionView()`: every file with `in`
 (playlists using it, built by calling buildView per library; the active one first, and the row's names are

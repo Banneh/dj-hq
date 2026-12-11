@@ -118,6 +118,26 @@ test("a path is compared with rekordbox's in NFC on a Mac, as it is elsewhere", 
   assert.strictEqual(core.rbPathKey(p.normalize("NFD")) === core.rbPathKey(p.normalize("NFC")), process.platform === "darwin");
 });
 
+// matchFiles leaves out the costly part of a comparison that can't reach its 0.6 bar: what a pair gets (or that it
+// gets nothing) stays what nameSim (the full comparison) and the length say
+test("a file and a track score as nameSim and the length say, whichever comparisons are left out", () => {
+  const WORDS = ["night", "love", "sun", "deep", "lost", "kora", "lind", "glass", "house", "drive", "pay", "play", "vip", "2", "the", "mix", "id"];
+  let seed = 3, over = 0, under = 0;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  const words = (max) => Array.from({ length: 1 + rnd(max) }, () => WORDS[rnd(WORDS.length)]).join(" ");
+  for (let i = 0; i < 4000; i++) {
+    const t = track(100000 + i, words(rnd(10) ? 5 : 20), words(2), 200);
+    const f = file(`/m/${rnd(3) ? words(5) : t.title + " " + words(2)}.wav`, 200 + [0, 2, 3, 8, 10, 40][rnd(6)]);
+    const off = Math.abs(f.dur - t.dur);
+    const bonus = off < 3 ? 0.15 : off < 10 ? 0.07 : 0;
+    const want = Math.max(...trackMatchNames([t]).get(t.id).map((n) => core.nameSim(f.base, n))) + bonus;
+    const got = run([f], [t]).matched.get(t.id);
+    if (want >= 0.6) { over++; assert.deepStrictEqual(got, [f.name, Math.round(want * 100) / 100], `${f.base} | ${t.title}`); }
+    else { under++; assert.strictEqual(got, undefined, `${f.base} | ${t.title}: ${want}`); }
+  }
+  assert.ok(over > 500 && under > 500, `${over} over the bar, ${under} under`);
+});
+
 // ---------- the Playlists screen's data (core.librariesInfo) ----------
 const stest = [];   // async checks that need no ffprobe
 stest.push(["librariesInfo: counts, and the libraries that are one playlist again, by link or by their tracks", async () => {
@@ -829,6 +849,27 @@ testAsync("a run over more files than the history holds keeps every line its Und
     assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [3, []]);
     assert.ok(ps.every((p) => fs.existsSync(p)));
   } finally { limit.keys = full; }
+});
+
+// every moved file looks its row up in the playlist it goes into; matching all the others for that made Move all
+// several times slower with many playlists
+testAsync("moving a download in matches the active playlist only", async () => {
+  const COLL = path.join(tmp, "coll"), DL = path.join(tmp, "dl");
+  await looseSetup();
+  const st = core.STATE, cache = core.matchInternals.MATCH_CACHE;
+  st.libraries.find((l) => l.id === "lib1").playlist.tracks.push(track(41, "Moss Arden - Slow River", "Moss Arden", 16));
+  st.libraries.push({ id: "lib3", uid: "c1b2c3d4e5f60718", dir: "", url: "https://soundcloud.com/test/sets/three", acq_init: true,
+    playlist: { title: "Third", url: "https://soundcloud.com/test/sets/three", tracks: [track(42, "Nobody - Nothing Here", "Nobody", 99)] } });
+  const dl = wav(path.join(DL, "Moss Arden - Slow River.wav"), 16, 480);
+  assert.strictEqual(st.active, "lib1");
+  cache.clear();
+  const r = await core.inboxMoveOne({ file: path.basename(dl), id: 41 });
+  assert.strictEqual(st.assigned["41"], path.join(COLL, "Moss Arden - Slow River.wav"));
+  assert.strictEqual(r.track_id, 41);
+  assert.deepStrictEqual([...cache.keys()], ["lib1"]);
+  // the page's own view does ask every playlist: it lists the files in none
+  await core.buildView();
+  assert.ok(cache.has("lib3"), [...cache.keys()].join());
 });
 
 (async () => {

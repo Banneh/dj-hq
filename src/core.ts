@@ -2114,16 +2114,25 @@ function ratio(a: string, b: string): number {
   return (2 * matches) / (a.length + b.length);
 }
 
+/** a name as sim() reads it: normalised, and its words */
+interface SimName { text: string; words: Set<string>; }
+function simName(s: string): SimName {
+  const text = norm(s);
+  return { text, words: new Set(text.split(" ").filter(Boolean)) };
+}
+/** the word part of sim (Jaccard), -1 when one of the names has no word (sim is 0 then) */
+function sharedWords(a: SimName, b: SimName): number {
+  if (!a.words.size || !b.words.size) return -1;
+  let inter = 0;
+  for (const w of a.words) if (b.words.has(w)) inter++;
+  return inter / (a.words.size + b.words.size - inter);
+}
+const simOf = (words: number, letters: number): number => 0.6 * words + 0.4 * letters;
+
 export function nameSim(a: string, b: string): number { return sim(a, b); }
 function sim(a: string, b: string): number {
-  const na = norm(a), nb = norm(b);
-  const ta = new Set(na.split(" ").filter(Boolean));
-  const tb = new Set(nb.split(" ").filter(Boolean));
-  if (!ta.size || !tb.size) return 0;
-  let inter = 0;
-  for (const t of ta) if (tb.has(t)) inter++;
-  const jac = inter / (ta.size + tb.size - inter);
-  return 0.6 * jac + 0.4 * ratio(na, nb);
+  const x = simName(a), y = simName(b), words = sharedWords(x, y);
+  return words < 0 ? 0 : simOf(words, ratio(x.text, y.text));
 }
 
 /** Free-download and follower-special junk: any bracket that says "free dl/download"
@@ -3825,30 +3834,33 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
   const nameS = new Map<number, number>();   // the name part of a match's score (before the length bonus)
   const byName = new Map(files.map((f) => [f.name, f]));
   const tById = new Map(tracks.map((t) => [t.id, t]));
-  // A file and a track with no normalised word in common can never reach the 0.6 bar
+  // A file and a track with no normalised word in common can never reach the 0.6 bar (MATCH_MIN)
   // (without the Jaccard part the most a pair can score is 0.4 + 0.15), so each file is
   // only scored against the tracks it shares a word with. The collection can hold tens
   // of thousands of files; comparing each with every track would not scale.
   const byToken = new Map<string, number[]>();
   const tn = names.size ? names : trackMatchNames(tracks);
-  const cands: string[][] = tracks.map((t) => tn.get(t.id) || trackMatchNames([t]).get(t.id)!);
-  tracks.forEach((t, i) => {
-    for (const w of nameToks(cands[i])) byToken.set(w, [...(byToken.get(w) || []), i]);
+  // every name is normalised once here, not once for each pair it is compared in
+  const cands: MatchName[][] = tracks.map((t) => (tn.get(t.id) || trackMatchNames([t]).get(t.id)!).map(matchName));
+  tracks.forEach((_, i) => {
+    for (const w of new Set(cands[i].flatMap((n) => [...n.words]))) byToken.set(w, [...(byToken.get(w) || []), i]);
   });
   for (const f of files) {
     if (manualFiles.has(f.name)) { fileHit.add(f.name); continue; }
+    const own = matchName(f.base);
     const cand = new Set<number>();
-    for (const w of norm(f.base).split(" ")) if (w) for (const i of byToken.get(w) || []) cand.add(i);
+    for (const w of own.words) for (const i of byToken.get(w) || []) cand.add(i);
     let best: PlTrack | null = null, bestS = 0, bestN = 0, second = 0, secondT: PlTrack | null = null;
     for (const i of cand) {
       const t = tracks[i];
       if (manual.has(t.id)) continue; // manually decided, don't steal / re-fill
       if (rejected.get(t.id)?.has(f.name)) continue; // "Not this file"
-      const n = nameScore([f.base], cands[i]);
-      const s = n + durBonus(f.dur, t.dur);
+      const bonus = durBonus(f.dur, t.dur);
+      const n = matchNamePart(own, cands[i], bonus);
+      const s = n + bonus;
       if (s > bestS) { second = bestS; secondT = best; best = t; bestS = s; bestN = n; } else if (s > second) { second = s; secondT = t; }
     }
-    if (best && bestS >= 0.6) {
+    if (best && bestS >= MATCH_MIN) {
       const prev = matched.get(best.id);
       const prevF = prev ? byName.get(prev[0]) : undefined;
       // the same recording twice (a WAV and its AIFF copy, a copy in another folder, or two files
@@ -3869,7 +3881,7 @@ function matchFiles(files: LocalFile[], tracks: PlTrack[], manual: Map<number, s
         matched.set(best.id, [f.name, Math.round(bestS * 100) / 100]);
         nameS.set(best.id, bestN);
         // another track fits this file nearly as well
-        if (second >= 0.6 && bestS - second < MATCH_DOUBT.close && secondT) close.set(best.id, "t:" + secondT.id);
+        if (second >= MATCH_MIN && bestS - second < MATCH_DOUBT.close && secondT) close.set(best.id, "t:" + secondT.id);
         fdur.set(f.name, f.dur);
       } else if (prev[1] - bestS < MATCH_DOUBT.close) close.set(best.id, "f:" + f.name);
       fileHit.add(f.name);
@@ -4270,6 +4282,35 @@ function nameScore(fileNames: string[], trackNames: string[]): number {
 }
 /** the length part: +0.15 within 3 s, +0.07 within 10 s */
 const durBonus = (a: number, b: number): number => { const dd = Math.abs(a - b); return dd < 3 ? 0.15 : dd < 10 ? 0.07 : 0; };
+/** the least score (name and length) that gives a file to a track; matchFiles reads nothing of a lower one */
+const MATCH_MIN = 0.6;
+/** a name as matchFiles compares it: simName, and how often each of norm's characters (a to z, 0 to 9, the
+ *  space) is in it */
+interface MatchName extends SimName { counts: Int32Array; }
+function matchName(s: string): MatchName {
+  const n = simName(s), counts = new Int32Array(123);   // up to "z"
+  for (let i = 0; i < n.text.length; i++) counts[n.text.charCodeAt(i)]++;
+  return { ...n, counts };
+}
+/** the most ratio() can say of two names: as if every character they both have matched */
+function ratioMost(a: MatchName, b: MatchName): number {
+  let both = 0;
+  for (let c = 32; c < a.counts.length; c++) both += Math.min(a.counts[c], b.counts[c]);
+  return (2 * both) / (a.text.length + b.text.length);
+}
+/** nameScore as matchFiles needs it, `bonus` being the pair's length part. ratio() is where the time goes, so a
+ *  name is not compared when even its most can't raise the score or reach MATCH_MIN. Exact whenever the pair
+ *  reaches MATCH_MIN; under it the number may be lower than nameScore's, which matchFiles never reads */
+function matchNamePart(file: MatchName, names: MatchName[], bonus: number): number {
+  let s = 0;
+  const useless = (most: number) => most <= s || most + bonus < MATCH_MIN;
+  for (const b of names) {
+    const words = sharedWords(file, b);
+    if (words < 0 || useless(simOf(words, 1)) || useless(simOf(words, ratioMost(file, b)))) continue;
+    s = Math.max(s, simOf(words, ratio(file.text, b.text)));
+  }
+  return s;
+}
 /** dl_origin as matchFiles' `origin`: file path -> the track whose Free DL brought it (`heir`: standIns) */
 function dlBound(heir: Map<number, number>): Map<string, number> {
   return new Map(Object.entries(STATE.dl_origin || {}).map(([k, o]) => [k, heir.get(o.track) ?? o.track] as [string, number]));
@@ -8101,7 +8142,9 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     staged = staleGone(dst + ".tmp" + path.extname(dst));
     try { extractEntry(src, entry, staged); } catch (e) { doneTmp(staged); throw e; }
   }
-  const row = tid ? (await buildView()).tracks.find((r: any) => String(r.id) === tid) : null;
+  // with `lib`: only this playlist is matched. The view without it also looks for the files in no playlist
+  // (every playlist matched), which a lookup made for each moved file has no use for
+  const row = tid ? (await buildView(lib)).tracks.find((r: any) => String(r.id) === tid) : null;
   const lent = tid ? lentPin(lib, tid) : undefined;
   // the track's own Free DL against a file only guessed by name: the guess stays in the collection, unmatched
   let kept: [string, string] | null = null;
@@ -8277,4 +8320,4 @@ export async function setEdit(data: any): Promise<any> {
 
 /** the auto-matcher's pieces for scripts/test-match.js: pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, extraName, HISTORY, writeTags };
+export const matchInternals = { matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags };
