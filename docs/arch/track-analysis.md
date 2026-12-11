@@ -60,6 +60,12 @@ analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via
 POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
 Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
+Phrase corrections (`kphFix*`): while the part is selected and the analysis can be edited, `kphFixAsk` asks
+`/api/track/suggest` once per file and analysis for its `fixes` (see Suggested cues); an error means none. `kphFixHtml`
+lists the open ones under the phrases with Listen, Accept and Reject (`kphFixAct`), and `kphFixDraw` (from `kcDraw`)
+marks each new start on both waveforms. A correction is open while its phrase is where rekordbox has it, the new start
+fits between the neighbours (`kphFixes`) and it was not rejected (`KPH_NO`, until the page is loaded again). Accept is an
+ordinary phrase edit, so it reaches rekordbox only through Save.
 **Suggested cues**: POST /api/track/suggest {path} (`core.suggestCues`, never queued) answers `{suggestions: [{id, ms,
 out}], fixes: [{from, beat}]}` and keeps nothing. The search is src/cuesuggest.ts (pure) over the `peaks()` bands, every
 beat of the grid in use (grid priority as above), the drums and bass of each beat and rekordbox's phrases (as ms along
@@ -77,9 +83,13 @@ to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lis
 `beat` its new start); the suggestions already use the corrected starts. The first phrase never moves.
 Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
 The page side is web/pages/cuesuggest.js (`ksug*`, state `SUG.cur`), which cues.js calls through guarded hooks:
-`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (both
-waveforms, in `kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card). `ksugPlan` says what each row
-would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
+`ksugBtn` and `ksugCard` (the Suggest cues button and the card, in `kcRender`), `ksugBind`, `ksugDraw` (at the end of
+`kcDraw`) and `ksugDrop` (a changed grid in `kcSetGrid` closes the card).
+`ksugDraw` puts the suggestions on both waveforms over the set cues and loops, in white with a dark edge, which no cue
+has: a line at a point and at both ends of a loop, hatching inside a loop, a named bar or flag above the beat tags of the
+close-up and a bar or flag above the track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker
+lines, a light fill and a filled name. Earlier and Later (`ksugMove`) move by the beat jump's length (`KC.jump`) and
+their tooltips say how far. `ksugPlan` says what each row would add: hot cues take the free pads in order, the end loop also a memory loop (below `KC_MEM_MAX`, auto only while
 the track has no auto loop); a row whose cues are set is left out. Add and Add all end in one `kcChanged`, so the added
 cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
 starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read

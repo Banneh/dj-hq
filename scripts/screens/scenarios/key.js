@@ -79,7 +79,42 @@ async function suggest(win) {
   await L.until(win, "SUG.cur && !SUG.cur.busy && !!document.querySelector('.ksug')");
   await win.js(`document.querySelector('.ksug').scrollIntoView({ block: 'center' }); return true;`);
 }
-const SUGGESTED = { "POST /api/track/suggest": (req) => ({ json: D.suggestions(req.body && req.body.path) }) };
+/** suggestions close to the cues rekordbox has (KEY-11a): the intro loop over its memory loop, the second cue on hot
+ *  cue C and the end loop soon after it, so one 48 s close-up holds all of them. The second cue is 40 ms after the hot
+ *  cue: within 30 ms (KSUG_SAME) the cue would count as set already and have no row */
+function overlapping(p) {
+  const cues = D.cues(D.lengthOf(p));
+  const memory = cues.find((c) => c.kind === "memory" && c.out), hot = cues.find((c) => c.kind === "hot" && c.slot === 2);
+  const at = (ms, beats) => Math.round(ms + beats * D.BEAT_MS);
+  return { suggestions: [{ id: "intro", ms: at(memory.ms, -6), out: at(memory.ms, 10) }, { id: "in", ms: hot.ms + 40, out: null },
+    { id: "out", ms: at(hot.ms, 8), out: at(hot.ms, 136) }], fixes: [] };
+}
+/** two corrections that fit the made-up phrases (KEY-11b): the second phrase a bar later, the fourth two bars earlier */
+function corrected(p) {
+  const list = D.phrases(D.lengthOf(p)).list;
+  return { ...D.suggestions(p), fixes: [{ from: 2, beat: list[1].beat + 4 }, { from: 4, beat: list[3].beat - 8 }] };
+}
+/** in the page: the loop player rendered offline. The file's sample i is i / 2^20, so a rendered sample says which
+ *  frame it came from; the loop is made twice as long after 5 s. Answers the worst difference from where dlPos says
+ *  the play head is, after the 8 ms fade in */
+const LOOP_RENDER = `const sr = 44100, ctx = new OfflineAudioContext(1, 30 * sr, sr), buf = ctx.createBuffer(1, 4 * sr, sr);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = i / 1048576;
+  const first = dlSeg(ctx, ctx.destination, buf, 0.5, { from: 1, to: 1.46875 }, 0);
+  const at = dlPos(first, 5);
+  dlEnd(first, 5);
+  const second = dlSeg(ctx, ctx.destination, buf, at, { from: 1, to: 1.9375 }, 5);
+  const out = (await ctx.startRendering()).getChannelData(0);
+  let worst = 0, where = 0;
+  for (let n = Math.ceil(0.008 * sr); n < out.length; n++) {
+    // a ten thousandth of a frame on: at a seam dlPos then says the loop's start, not its end
+    const t = (n + 1e-4) / sr;
+    const off = Math.abs(out[n] - dlPos(t < 5 ? first : second, t) * sr / 1048576);
+    if (off > worst) { worst = off; where = n; }
+  }
+  return { worst, at: where / sr, samples: out.length };`;
+/** what KEY-11b and KEY-11c read in the page, kept per window */
+const PHRASE_SEEN = new WeakMap(), LOOP_SEEN = new WeakMap();
 /** what KEY-10c reads in the page, kept per window */
 const SUGGEST_SEEN = new WeakMap();
 
@@ -507,7 +542,7 @@ module.exports = {
     // ---- suggested cues (KEY-10) ----
     { ...base, id: "KEY-10a", kind: "page", layers: FILES, covers: ["page:keys"],
       // three places suggested, each with where it would go; nothing is set yet
-      routes: L.routes({ extra: SUGGESTED }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
       assert: both(onPage("keys"), onCue, L.holds("document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 4"), L.hasKey(".ksug", "keys.sug.title")) },
     { ...base, id: "KEY-10b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // no grid in the file: the card says so
@@ -517,7 +552,7 @@ module.exports = {
     { ...base, id: "KEY-10c", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // Add all: pads E to G and one memory loop more, the track's own auto loop stays the only one. Then a cue's loop
       // waits ahead of the play head: a pad and + Memory cue still set a point there, a beat jump leaves the loop alone
-      routes: L.routes({ extra: { ...L.WRITES, ...SUGGESTED } }),
+      routes: L.routes({ extra: L.WRITES }),
       async enter(win) {
         await L.open(win, { tab: "cue", part: "cue", file: "same" });
         await suggest(win);
@@ -579,6 +614,58 @@ module.exports = {
         if (after.auto.length !== 1 || after.auto[0] !== before.auto[0]) return `auto loops at ${after.auto.join()}, not the track's own at ${before.auto.join()}`;
         return (!!w.pad && w.pad[0] === w.here && w.pad[1] == null && !!w.mem && w.mem[1] == null && w.moved === 0)
           || `with a loop waiting ahead, at ${w.here}: pad ${JSON.stringify(w.pad)}, memory cue ${JSON.stringify(w.mem)}, the loop moved by ${w.moved} s`;
+      }) },
+    // ---- suggestions over set cues, phrase corrections, the loop player (KEY-11) ----
+    { ...base, id: "KEY-11a", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the intro loop lies over rekordbox's memory loop and the second cue on hot cue C; the intro loop was moved on,
+      // so it is the one that stands out
+      routes: L.routes({ extra: { "POST /api/track/suggest": (req) => ({ json: overlapping(req.body && req.body.path) }) } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same", at: 0.45, zoom: 48 });
+        await suggest(win);
+        await win.js(click('.ksug [data-sa="later"][data-sid="intro"]'));
+        // a short window scrolls the deck away with the page: back to the top, where both waveforms are
+        await win.js(`if (innerHeight < 700) document.getElementById('page-body').scrollTop = 0; return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.holds("document.querySelectorAll('.ksug-row').length === 3 && SUG.cur.sel === 'intro'")) },
+    { ...base, id: "KEY-11b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // two corrections offered: one taken (an edit, nothing sent), the other one left. Turning that one down leaves the
+      // edit as it is; it is put back for the picture
+      routes: L.routes({ extra: { "POST /api/track/suggest": (req) => ({ json: corrected(req.body && req.body.path) }) } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "phr", file: "same", at: 0.32 });
+        await L.until(win, "document.querySelectorAll('.kph-fix').length === 2");
+        const read = `return { rows: document.querySelectorAll('.kph-fix').length, dirty: !!kphDirty(), edit: JSON.stringify(KPH.edit) };`;
+        const seen = {};
+        PHRASE_SEEN.set(win, seen);
+        await win.js(click('.kph-fix [data-fx="Yes"][data-from="2"]'));
+        seen.taken = await win.js(read);
+        await win.js(click('.kph-fix [data-fx="No"][data-from="4"]'));
+        seen.turned = await win.js(read);
+        await win.js(`KPH_NO.clear(); kcRender(); document.querySelector('.kph-fixes').scrollIntoView({ block: 'center' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), L.holds("kpTabNow() === 'cue' && kcPart() === 'phr' && document.querySelectorAll('.kph-fix').length === 1"),
+        L.hasKey(".kph-fixes", "keys.phr.fixTitle"), async (win) => {
+          const { taken, turned } = PHRASE_SEEN.get(win);
+          if (taken.rows !== 1 || !taken.dirty) return `after taking one: ${taken.rows} rows, dirty ${taken.dirty}`;
+          if (turned.rows !== 0 || turned.edit !== taken.edit) return `after turning the other down: ${turned.rows} rows, the edit ${turned.edit === taken.edit ? "kept" : "changed"}`;
+          const sent = win.requests().filter((r) => r.path === "/api/track/phrases").length;
+          return sent === 0 || `${sent} requests to /api/track/phrases, not 0`;
+        }) },
+    { ...base, id: "KEY-11c", kind: "page", layers: ["core"], covers: ["page:keys"],
+      // the loop player, rendered offline: every sample is where the play head says, across every seam and the change of
+      // the loop's length
+      routes: L.routes(),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        LOOP_SEEN.set(win, await win.js(LOOP_RENDER));
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, async (win) => {
+        const r = LOOP_SEEN.get(win);
+        return (r.samples === 30 * 44100 && r.worst < 2e-6) || `the rendered loop is off by ${r.worst} at ${r.at} s`;
       }) },
   ].map(deckVolatile),
   missing: [],
