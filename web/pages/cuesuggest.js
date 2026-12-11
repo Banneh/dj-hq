@@ -1,12 +1,12 @@
 /* Track analysis, suggested cues (loaded after pages/cues.js, which calls the ksug* hooks): "Suggest cues" asks DJ HQ
    for up to three places in the open file (POST /api/track/suggest: intro loop, entry, end loop). Each can be listened
-   to, moved by 4 bars, added or skipped. Nothing is set until it is added, and an added one is an ordinary cue of the
-   draft; the cues the file has are never changed. */
+   to, moved by the beat jump's length, added or skipped. Nothing is set until it is added, and an added one is an
+   ordinary cue of the draft; the cues the file has are never changed. */
 
 /** cur: the last search, { path, busy, err, list: the suggestions not skipped }; null while the card is closed */
 const SUG = { cur: null };
-/** beats Earlier / Later move a suggestion by (4 bars), and the beats of each loop */
-const KSUG_MOVE = 16, KSUG_BEATS = { intro: 16, out: 128 };
+/** the beats of each suggested loop */
+const KSUG_BEATS = { intro: 16, out: 128 };
 /** a cue this close (ms) in both ends is the suggested one already */
 const KSUG_SAME = 30;
 
@@ -75,9 +75,10 @@ const ksugColor = r => kcColor(r.slot != null ? { kind: 'hot', slot: r.slot, out
 /** where a suggestion moved by `beats` would be; null when that leaves the track (or the grid is not there yet) */
 function ksugMoved(s, beats) {
   if (!kcGrid()) return null;
-  if (kcBeatsFrom(s.ms, beats) < -KSUG_SAME) return null;   // kcSnap would stop at the start, short of 4 bars
-  const ms = Math.round(kcSnap(kcBeatsFrom(s.ms, beats), 1));
-  const out = s.out == null ? null : Math.round(kcSnap(kcBeatsFrom(ms, KSUG_BEATS[s.id]), 1));
+  if (kcBeatsFrom(s.ms, beats) < -KSUG_SAME) return null;   // kcSnap would stop at the start, short of the jump
+  // on a beat, or on the jump's own step when it is shorter than one
+  const res = Math.min(1, KC.jump), ms = Math.round(kcSnap(kcBeatsFrom(s.ms, beats), res));
+  const out = s.out == null ? null : Math.round(kcSnap(kcBeatsFrom(ms, KSUG_BEATS[s.id]), res));
   const dur = KP.wavePath === KC.path && KP.wave && KP.wave.dur ? KP.wave.dur * 1000 : null;
   return dur == null || (out ?? ms) > dur ? null : { ms, out };
 }
@@ -149,9 +150,10 @@ function ksugRow(r) {
   const btn = (act, label, body, off, cls = '', iconOnly = false) => `<button class="btn btn-sm${cls}" data-sa="${act}" data-sid="${id}"`
     + `${iconOnly ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ''}${off ? ' disabled' : ''}>${body}</button>`;
   const time = s.out == null ? kcTime(s.ms) : t('keys.sug.range', { from: kcTime(s.ms), to: kcTime(s.out) });
+  const len = kcJumpText(KC.jump);
   return `<div class="ksug-row">
     <span class="ksug-what"><i class="kc-sq" style="--c:${ksugColor(r)}"></i><b>${esc(t('keys.sug.name.' + id))}</b><span class="tnum ksug-time">${esc(time)}</span><span class="faint">${esc(ksugTo(r))}</span></span>
-    <span class="ksug-acts"><span class="kc-seg">${btn('earlier', t('keys.sug.earlier'), icon('arrowLeft'), !ksugMoved(s, -KSUG_MOVE), ' btn-icon', true)}${btn('later', t('keys.sug.later'), icon('arrowRight'), !ksugMoved(s, KSUG_MOVE), ' btn-icon', true)}</span>
+    <span class="ksug-acts"><span class="kc-seg">${btn('earlier', t('keys.sug.earlier', { len }), icon('arrowLeft'), !ksugMoved(s, -KC.jump), ' btn-icon', true)}${btn('later', t('keys.sug.later', { len }), icon('arrowRight'), !ksugMoved(s, KC.jump), ' btn-icon', true)}</span>
       ${btn('listen', '', icon('play') + esc(t('keys.sug.listen')), false)}
       ${btn('add', '', icon('plus') + esc(t('keys.sug.add')), !ksugCan(r))}
       ${btn('skip', t('keys.sug.skip'), icon('x'), false, ' btn-icon btn-ghost', true)}</span>
@@ -177,7 +179,7 @@ function ksugBind(box) {
     else if (act === 'add') ksugAdd([id]);
     else if (act === 'listen') ksugListen(id);
     else if (act === 'skip') ksugSkip(id);
-    else ksugMove(id, act === 'earlier' ? -KSUG_MOVE : KSUG_MOVE);
+    else ksugMove(id, act === 'earlier' ? -KC.jump : KC.jump);
   }; });
 }
 /** the suggestions on both waveforms, half as strong as the cues: loops as loops, a point as a dashed line */

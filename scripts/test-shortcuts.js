@@ -1418,7 +1418,7 @@ const fakeAudio = () => {
  *  animation frame once */
 const deckSetup = () => {
   const { pg } = kaSetup("linux", undefined, "keys", "cue", { el: false });
-  for (const f of ["web/player.js", "web/pages/cuesuggest.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+  for (const f of ["web/lang/en/keys.js", "web/player.js", "web/pages/cuesuggest.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
   const audio = fakeAudio(), frames = [];
   pg.ctx.document.querySelectorAll = () => [];
   Object.assign(pg.ctx, { AUDIO: audio, $: () => null, requestAnimationFrame: (fn) => frames.push(fn) });
@@ -1442,6 +1442,22 @@ test("Listen plays from the suggestion: a paused file starts, a playing one goes
   pg.run("ksugListen('in'); 0");
   assert.deepStrictEqual(now(), [60, false, null]);
   assert.strictEqual(pg.run("KC.cues.length"), 0, "listening sets nothing");
+});
+
+test("Earlier and Later move a suggestion by the beat jump's length and say how far", () => {
+  const { pg } = deckSetup();
+  pg.run(`KP.wavePath = KSEL; KP.wave = { dur: 600 }; ${SUGGEST_CARD} 0`);
+  const at = () => pg.run("SUG.cur.list[0].ms"), card = () => pg.run("ksugCard()");
+  pg.run("KC.jump = 4; ksugMove('in', KC.jump); 0");
+  assert.strictEqual(at(), 61875, "1 bar: 4 beats of 128 BPM");
+  assert.ok(card().includes('title="1 bar earlier"') && card().includes('title="1 bar later"'), card());
+  pg.run("KC.jump = .25; ksugMove('in', KC.jump); 0");
+  assert.strictEqual(at(), 61992, "a quarter of a beat is not rounded away");
+  assert.ok(card().includes('title="1/4 beat later"'), card());
+  pg.run("KC.jump = 2; 0");
+  assert.ok(card().includes('title="2 beats later"'), card());
+  pg.run("KC.jump = 128; 0");
+  assert.ok(card().includes('title="32 bars later"'), card());
 });
 
 test("Listen on a file the player does not hold loads it and plays from the suggestion, not from 0:00", () => {

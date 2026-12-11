@@ -358,8 +358,8 @@ function kcLinkSet(on) {
   kcSetJump(near(KC_JUMPS, KC.jump));
   if (!KC_LOOPS.includes(KC.loopBeats)) kcSetLoop(near(KC_LOOPS, KC.loopBeats)); else kcRender();
 }
-/** a jump size in words: beats, with bars beside from 4 beats on; past 32 beats bars only */
-const kcJumpText = n => n < 1 ? t('keys.cue.jfrac', { n: kcLen(n) }) : n > 32 ? tn('keys.cue.jbars', n / 4) : tn('keys.cue.jbeats', n) + (n >= 4 ? ' · ' + tn('keys.cue.jbars', n / 4) : '');
+/** a jump size in words: beats, from 4 beats on bars */
+const kcJumpText = n => n < 1 ? t('keys.cue.jfrac', { n: kcLen(n) }) : n < 4 ? tn('keys.cue.jbeats', n) : tn('keys.cue.jbars', n / 4);
 /** a loop of KC.loopBeats beats from the (quantized) play head; again: off */
 function kcLoop() {
   const a = kpAudio(); if (!a) { if (KSEL) kpToggle(); return; }
@@ -721,8 +721,10 @@ function kcRender() {
       <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
         <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}"${KC.loopBeats === kcLoops()[0] ? ' disabled' : ''}>−</button><span class="kc-v tnum">${kcLen(KC.loopBeats)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}"${KC.loopBeats === kcLoops()[kcLoops().length - 1] ? ' disabled' : ''}>+</button></span></div>
       <label class="kc-link" title="${esc(t('keys.cue.linkTip'))}"><input type="checkbox" id="kc-link"${KC.link ? ' checked' : ''}>${icon('link')}<span>${esc(t('keys.cue.link'))}</span></label>
+      <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJumpSize'))}</span>
+        <span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === kcJumps()[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === kcJumps()[kcJumps().length - 1] ? ' disabled' : ''}>+</button></span></div>
       <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJump'))}</span>
-        <span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === kcJumps()[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === kcJumps()[kcJumps().length - 1] ? ' disabled' : ''}>+</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></span></div>
+        <span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-jb" aria-label="${esc(t('keys.cue.jumpBack'))}">${icon('arrowLeft')}</button><button class="btn btn-sm btn-icon" id="kc-jf" aria-label="${esc(t('keys.cue.jumpFwd'))}">${icon('arrowRight')}</button></span></div>
       <div class="kc-grp" title="${esc(t('keys.cue.quantTip'))}"><span class="kc-gl">${esc(t('keys.cue.gQuant'))}</span>
         <span class="kc-seg"><button class="btn btn-sm${KC.quant ? ' on' : ''}" id="kc-q" aria-pressed="${!!KC.quant}">${esc(t(KC.quant ? 'keys.cue.on' : 'keys.cue.off'))}</button><div class="select-wrap kc-sel"><select id="kc-qres" aria-label="${esc(t('keys.cue.quantRes'))}">${KC_QRES.map(r => `<option value="${r}"${r === KC.qres ? ' selected' : ''}>${esc(t('keys.cue.res.' + String(r).replace('.', '_')))}</option>`).join('')}</select></div></span></div>
     </section>
