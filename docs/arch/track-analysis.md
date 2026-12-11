@@ -2,7 +2,7 @@
 
 Verified at 2b572b2, 2026-12-06.
 
-web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js.
+web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js.
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
@@ -20,7 +20,16 @@ computer letters shown only while typing, `kpTyping`) and `KP.cueEl` (= `#kc`, f
 list, loop/jump/quantize card, grid card with `KC.grid` disclosure, sticky save bar `.kc-save`); `kq(sel)` searches
 all three. Re-appended into the mounts on every render (keeps piano and player state).
 Plays through the global player (`playFile`, `PLAYER.audio`, `kpAudio()`); waveform canvases redrawn in a
-rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s. Piano = the "Ear
+rAF loop while the page is shown (`kpLoop`), detail = 12 s around the play head; Loop 8 s.
+**The gapless loop** (web/pages/deckloop.js, `dl*`, state `DL`): while a loop plays, the sound is the decoded file
+through Web Audio (`dlLoad`: `/api/file` + `decodeAudioData` in the piano's context, one file kept, after 1 s on Grid &
+cues or at once when a loop is set), and a buffer source repeats the loop to the sample; the `<audio>` element runs along
+at volume 0 and stays the play / pause state. `dlTick` (first in each frame) takes over once the play head is in
+`KP.loop`, starts a new segment when the loop changes (`dlPlay`, 8 ms crossfade; loop off: straight on) and puts the
+element back when it strays over 0.25 s; `plSeekTo` calls `dlSeek` before the element's seek; pause, another file and
+`PAGES.keys.onHide` hand the sound back (`dlStop`). Every read of the deck's position goes through `kpAt` (what is
+heard), and the metronome counts on the segment's clock. A file over 20 min or one that can't be decoded loops the old
+way, `kpLoop` seeking the element. Piano = the "Ear
 Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y U O P, Z/X, Tab, Q drone,
 [ ] prima, Enter, M, 1/2; Space and ←/→ stay the player's. Note naming styles: pl, us, hy(brid), both.
 **Cues** (web/pages/cues.js, `KC`; a switch on top shows Cues & loops or Grid, `kcPart`, localStorage `djhq.keys.part`; the loop / jump / quantize card is moved into the deck's `#kp-cuebar` under the transport): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per

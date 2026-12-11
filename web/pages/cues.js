@@ -268,7 +268,7 @@ async function kcAutoRun(p) {
 }
 /** a file's cues and grid can be changed once they have loaded (else the loaded ones would be lost) */
 const kcReady = () => !!(KSEL && KC.path === KSEL && !KC.loading);
-const kcNow = () => { const a = kpAudio(); return a ? a.currentTime * 1000 : 0; };
+const kcNow = () => kpAt() * 1000;
 const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues)) === JSON.stringify(kcNorm(KC.rb.cues || []));
 const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0, (c.comment || '').trim()]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
@@ -380,9 +380,11 @@ function kcSetLoop(n) {
   const L = kcLoopHere();
   if (L && kcGrid()) {
     const from = L.from * 1000; L.len = (kcBeatsFrom(from, KC.loopBeats) - from) / 1000; L.beats = KC.loopBeats;
-    // a shorter loop now behind the play head: the play head goes to the same place in the new loop
+    // a shorter loop now behind the play head: the play head goes to the same place in the new loop (a loop playing
+    // from the decoded file does that itself, in the next frame)
     const a = kpAudio();
-    if (a && a.currentTime >= L.from + L.len) { a.currentTime = L.from + ((a.currentTime - L.from) % L.len); L.lastCt = a.currentTime; }
+    if (typeof dlOn === 'function' && dlOn()) L.lastCt = kpAt();
+    else if (a && kpAt() >= L.from + L.len) { a.currentTime = L.from + ((kpAt() - L.from) % L.len); L.lastCt = a.currentTime; }
   }
   kcRender(); kpDraw();
 }
@@ -445,7 +447,7 @@ function kcGridBpm(v) {
 }
 /** tap tempo: the mean of the last taps (a pause of 2 s starts over); the grid's "one" goes to the first tap */
 function kcTap() {
-  const now = performance.now(), a = kpAudio(), pos = a ? a.currentTime * 1000 : 0;
+  const now = performance.now(), pos = kcNow();
   if (KC.taps.length && now - KC.taps[KC.taps.length - 1].t > 2000) KC.taps = [];
   KC.taps.push({ t: now, pos });
   if (KC.taps.length > 12) KC.taps.shift();
@@ -460,13 +462,24 @@ function kcTap() {
 function kcTick() {
   const a = kpAudio();
   if (!KC.metro || !a || a.paused || !kcGrid()) { KC.next = 0; return; }
-  const ac = kpAC(), now = a.currentTime * 1000;
+  // a loop playing from the decoded file: its own clock, and the click after its end is the one on its start
+  const ac = kpAC(), on = typeof dlOn === 'function' && dlOn(), now = (on ? dlPos(DL.on, ac.currentTime) : a.currentTime) * 1000;
   let b = kcBeatAt(now); if (!b) return;
   if (b.ms < now - 5) b = kcBeatAt(b.ms + b.len + 1);
-  if (!b || b.ms === KC.next || b.ms - now > 120) return;
-  if (KP.loop && b.ms >= (KP.loop.from + KP.loop.len) * 1000 - 1) return;
-  KC.next = b.ms;
-  const at = ac.currentTime + Math.max(0, (b.ms - now) / 1000), o = ac.createOscillator(), g = ac.createGain();
+  if (!b) return;
+  let wait = b.ms - now;
+  const round = on && DL.on.loop;
+  if (round && b.ms >= round.to * 1000 - 1) {
+    wait = round.to * 1000 - now;
+    b = kcBeatAt(round.from * 1000 + 5);
+    if (Math.abs(b.ms - round.from * 1000) > 5) return;   // the loop does not start on a beat
+  }
+  if (wait > 120 || (!on && b.ms === KC.next)) return;
+  if (!on && KP.loop && b.ms >= (KP.loop.from + KP.loop.len) * 1000 - 1) return;
+  const at = ac.currentTime + Math.max(0, wait / 1000);
+  if (on && Math.abs(at - KC.clickAt) < .03) return;   // this click is on its way
+  KC.next = b.ms; KC.clickAt = at;
+  const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.value = b.n === 1 ? 1760 : 1175; o.type = 'square';
   g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(b.n === 1 ? .35 : .2, at + .002); g.gain.exponentialRampToValueAtTime(.0001, at + .05);
   o.connect(g); g.connect(KP.master || ac.destination); o.start(at); o.stop(at + .06);

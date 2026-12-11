@@ -138,7 +138,7 @@ const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
   onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
-  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; kpDroneOff(); KP.chordKey = null; kpChordUp(); },
+  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; if (typeof dlHide === 'function') dlHide(); kpDroneOff(); KP.chordKey = null; kpChordUp(); },
   // the tabs sit under the page title: they switch the whole work area
   sub: () => `<div class="seg ka-tabs" role="tablist" aria-label="${esc(t('app.nav.keys'))}" id="ka-tabs">${['key', 'cue'].map(v =>
     `<button role="tab" data-tab="${v}" class="${kpTabNow() === v ? 'on' : ''}" aria-selected="${kpTabNow() === v}" onclick="kpTab('${v}')">${esc(t('keys.tabs.' + v))}</button>`).join('')}</div>`,
@@ -574,8 +574,10 @@ function kpStep(d) {
 
 /** the audio element while it plays the chosen file (else null) */
 const kpAudio = () => typeof PLAYER !== 'undefined' && PLAYER.audio && PLAYER.path && PLAYER.path === KSEL ? PLAYER.audio : null;
+/** the deck's play head, in seconds: what is heard while a loop plays from the decoded file (pages/deckloop.js) */
+const kpAt = () => { const a = kpAudio(); return !a ? 0 : typeof dlOn === 'function' && dlOn() ? dlAt() : a.currentTime; };
 function kpToggle() { if (!KSEL) return; if (kpAudio()) togglePlay(); else kpSelect(KSEL); }
-function kpSeekBy(s) { const a = kpAudio(); if (a) plSeekTo(a.currentTime + s); }
+function kpSeekBy(s) { if (kpAudio()) plSeekTo(kpAt() + s); }
 function kpSeek(secs) {
   if (!KSEL) return;
   if (!kpAudio()) { kpSelect(KSEL); const a = PLAYER.audio; a && a.addEventListener('loadedmetadata', () => plSeekTo(secs), { once: true }); return; }
@@ -758,7 +760,7 @@ function kpDraw() {
   const w = KP.wave;
   if (!w || !w.n) return;
   const a = kpAudio(), dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : w.dur;
-  const at = KP.scrub != null ? KP.scrub : a ? a.currentTime : 0;
+  const at = KP.scrub != null ? KP.scrub : kpAt();
   const px = W * at / dur, col = at / dur * w.n;
   // overview: played part dimmed, the play head, the loop
   kpBars(oc, w, 0, w.n, 0, W, H, false, true);
@@ -808,20 +810,23 @@ function kpWaveEvents(over, det) {
   det.addEventListener('pointerdown', e => {
     const a = kpAudio(); if (e.button !== 0 || !a || !dur()) return;
     try { det.setPointerCapture(e.pointerId); } catch {}
-    const x0 = e.clientX, t0 = a.currentTime, wpx = det.getBoundingClientRect().width;
+    const x0 = e.clientX, t0 = kpAt(), wpx = det.getBoundingClientRect().width;
     KP.scrub = t0;
     const move = ev => { KP.scrub = Math.max(0, Math.min(dur(), t0 - (ev.clientX - x0) / wpx * (KP.zoom || 12))); kpDraw(); };
     const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); const s = KP.scrub; KP.scrub = null; if (s != null) kpSeek(s); };
     det.addEventListener('pointermove', move); det.addEventListener('pointerup', up);
   });
 }
-/** while the page is shown: the waveform follows the play head, the loop jumps back */
+/** while the page is shown: the waveform follows the play head, and a loop plays round (pages/deckloop.js; the element
+ *  jumps back itself for a file that can't be decoded) */
 function kpLoop() {
   if (KP.raf) return;
   const tick = () => {
     if (PAGE !== 'keys') { KP.raf = 0; return; }
+    if (typeof dlTick === 'function') dlTick();
     const a = kpAudio();
-    if (a && KP.loop) {
+    if (a && KP.loop && typeof dlOn === 'function' && dlOn()) KP.loop.lastCt = kpAt();
+    else if (a && KP.loop) {
       const L = KP.loop, end = L.from + L.len, ct = a.currentTime;
       // a jump (the play head moved far between two frames) that lands outside the loop ends it, except a cue's loop
       // (beats -1) still waiting ahead when the jump stays before it;

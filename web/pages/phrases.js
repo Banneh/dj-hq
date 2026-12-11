@@ -184,7 +184,7 @@ function kphCard() {
     const why = rb.error ? 'error' : !rb.in_rb ? 'notInRb' : !rb.grid ? 'noGrid' : 'none';
     body = `<p class="faint kc-ghint">${esc(t('keys.phr.empty.' + why))}</p>`;
   } else {
-    const L = kphList(), at = (kpAudio() ? kpAudio().currentTime : 0) * 1000, now = kphAt(at, L);
+    const L = kphList(), now = kphAt(kpAt() * 1000, L);
     if (KPH.sel >= L.length) KPH.sel = L.length - 1;
     const bar = kphBar;
     const rows = L.map((p, i) => {
@@ -247,7 +247,7 @@ function kphAct(a, fine, arg) {
   if (a === 'save') return kphSave();
   if (a === 'revert') { KPH.edit = null; kcRender(); kpDraw(); return; }
   if (!info.editable) return;
-  const L = kphList(), s = KPH.sel, head = kphBeatAt((kpAudio() ? kpAudio().currentTime : 0) * 1000);
+  const L = kphList(), s = KPH.sel, head = kphBeatAt(kpAt() * 1000);
   const [lo, hi] = kphRoom(L, s);
   let say = '';
   if (a === 'earlier' || a === 'later' || a === 'here') {
@@ -278,7 +278,7 @@ function kphGeo(c) {
     const p = KP_OVER_PAD.x, w = Math.max(1, r.width - 2 * p);
     return { r, dur, ms: x => (x - r.left - p) / w * dur, x: ms => r.left + p + ms / dur * w };
   }
-  const at = (KP.scrub != null ? KP.scrub : a ? a.currentTime : 0) * 1000, Z = (KP.zoom || 12) * 1000;
+  const at = (KP.scrub != null ? KP.scrub : kpAt()) * 1000, Z = (KP.zoom || 12) * 1000;
   return { r, dur, ms: x => at + (x - r.left - r.width / 2) / r.width * Z, x: ms => r.left + r.width / 2 + (ms - at) / Z * r.width };
 }
 /** the phrase start (index ≥ 1) within 6 px of x, else -1 */

@@ -158,6 +158,8 @@ function plMute() {
   b.innerHTML = plIcon(a.muted ? 'muted' : 'volume');
   b.title = t(a.muted ? 'player.unmute' : 'player.mute');
 }
+/** where the loaded file is, in seconds: what is heard while a loop of it plays (pages/deckloop.js) */
+const plAt = a => typeof dlOn === 'function' && dlOn() ? dlAt() : a.currentTime;
 /** what the bar shows: the file that is loaded, else SoundCloud's track (null: no bar).
  *  { src: 'file' | 'sc', title, tip, sub (html), art, playing, loading, at, of (seconds), acts (html) } */
 function plModel() {
@@ -167,14 +169,19 @@ function plModel() {
   if (PLAYER.path && typeof SC !== 'undefined' && SC.now && SC.now.playing && Date.now() - PLAYER.since > 2500) stopPlayer();
   if (PLAYER.path && a) {
     return { src: 'file', title: PLAYER.label, tip: PLAYER.path, sub: esc(PLAYER.sub), art: '', playing: !a.paused, loading: false,
-             at: a.currentTime || 0, of: isFinite(a.duration) && a.duration > 0 ? a.duration : 0, acts: '' };
+             at: plAt(a) || 0, of: isFinite(a.duration) && a.duration > 0 ? a.duration : 0, acts: '' };
   }
   return typeof scBarModel === 'function' ? scBarModel() : null;
 }
 /** jump to a position in seconds, in whichever player the bar is showing */
 function plSeekTo(secs) {
   const a = PLAYER.audio;
-  if (PLAYER.path && a) { if (isFinite(a.duration) && a.duration > 0) a.currentTime = Math.max(0, Math.min(a.duration, secs)); }
+  if (PLAYER.path && a) {
+    if (!(isFinite(a.duration) && a.duration > 0)) return;
+    const to = Math.max(0, Math.min(a.duration, secs));
+    if (typeof dlSeek === 'function') dlSeek(to);
+    a.currentTime = to;
+  }
   else if (typeof scSeekTo === 'function') scSeekTo(secs);
 }
 /** draw the bar for what plays now; only the parts that changed are touched, so hover, focus
@@ -299,7 +306,7 @@ document.addEventListener('keydown', e => {
   if (seek) {
     // dialogs and the tour use the arrows themselves
     if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-    e.preventDefault(); plSeekTo(PLAYER.audio.currentTime + seek); plPaint();
+    e.preventDefault(); plSeekTo(plAt(PLAYER.audio) + seek); plPaint();
     return;
   }
   if (!deck && (tag === 'BUTTON' || (el && el.classList && el.classList.contains('play-btn')))) return;
