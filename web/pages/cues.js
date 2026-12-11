@@ -345,15 +345,16 @@ function kcJump(dir) {
 function kcJumpSize(d) {
   const L = kcJumps(), i = L.indexOf(KC.jump);
   kcSetJump(L[Math.max(0, Math.min(L.length - 1, (i < 0 ? L.indexOf(4) : i) + d))]);
-  if (KC.link) return kcSetLoop(KC.jump);
+  if (KC.link) KC.loopBeats = KC.jump;   // the next loop's length only: a loop in play keeps its own
   kcRender();
 }
 function kcSetJump(n) { KC.jump = n; try { localStorage.setItem('djhq.keys.jump', String(n)); } catch {} }
-/** "loop = jump" on or off: on, the loop takes the jump's length; off, each goes back to its own steps */
+/** "loop = jump" on or off: on, the next loop's length (KC.loopBeats) becomes the jump's, a loop in play is not resized;
+ *  off, each goes back to its own steps */
 function kcLinkSet(on) {
   KC.link = on;
   try { localStorage.setItem('djhq.keys.loopjump', on ? '1' : '0'); } catch {}
-  if (on) return kcSetLoop(KC.jump);
+  if (on) { KC.loopBeats = KC.jump; return kcRender(); }
   const near = (L, v) => L.reduce((a, b) => Math.abs(Math.log2(b / v)) < Math.abs(Math.log2(a / v)) ? b : a);
   kcSetJump(near(KC_JUMPS, KC.jump));
   if (!KC_LOOPS.includes(KC.loopBeats)) kcSetLoop(near(KC_LOOPS, KC.loopBeats)); else kcRender();

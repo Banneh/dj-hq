@@ -1430,7 +1430,7 @@ const deckSetup = () => {
   return { pg, audio, frame };
 };
 /** a card with the entry (a point at 60 s) and the end loop (200 s to 260 s) suggested for the open file */
-const SUGGEST_CARD = `SUG.cur = { path: KSEL, busy: false, err: '', list: [{ id: 'in', ms: 60000, out: null }, { id: 'out', ms: 200000, out: 260000 }] };`;
+const SUGGEST_CARD = `SUG.cur = { path: KSEL, busy: false, err: '', got: new Set(['in', 'out']), list: [{ id: 'in', ms: 60000, out: null }, { id: 'out', ms: 200000, out: 260000 }] };`;
 const END_LOOP = { from: 200, len: 60, beats: -1 };
 
 test("Listen plays from the suggestion: a paused file starts, a playing one goes on", () => {
@@ -1511,6 +1511,27 @@ test("a waiting auto loop keeps its place and length when the loop or jump lengt
   pg.run("kcLoopSize(-1); 0");
   const beats = pg.run("KC.loopBeats");
   assert.deepStrictEqual(loopNow(pg), { from: 200, len: beats * 60 / 128, beats });
+});
+
+test("loop = jump: a jump size change or turning the link on sets the next loop's length, never the loop in play", () => {
+  const { pg, audio } = deckSetup();
+  audio.currentTime = 201;
+  const L = { from: 200, len: 8 * 60 / 128, beats: 8 };   // a loop of 8 beats playing, the play head in it
+  pg.run(`KC.loopBeats = 8; KP.loop = ${JSON.stringify(L)}; 0`);
+  pg.run("kcLinkSet(true); 0");
+  assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true, "the next loop gets the jump's length");
+  assert.deepStrictEqual(loopNow(pg), L, "turning the link on leaves the loop in play");
+  pg.run("kcJumpSize(1); 0");
+  assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
+  pg.run("kcJumpSize(-1); kcJumpSize(-1); 0");
+  assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
+  assert.deepStrictEqual(loopNow(pg), L, "a jump size change leaves the loop in play");
+  assert.strictEqual(audio.currentTime, 201, "and the play head");
+  // the loop size still resizes the loop in play and sets the jump
+  pg.run("kcLoopSize(1); 0");
+  const n = pg.run("KC.loopBeats");
+  assert.strictEqual(pg.run("KC.jump"), n);
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: n * 60 / 128, beats: n });
 });
 
 test("a jump that stays before a waiting auto loop leaves it waiting; one out of a loop still ends it", () => {
