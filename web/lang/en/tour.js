@@ -43,10 +43,6 @@ I18N.add('en', 'tour', {
       title: 'Prepare for player',
       text: 'Pick your player, check the names DJ HQ isn’t sure about, write the tags rekordbox reads, convert the files it can’t play (your cues survive), and export a rekordbox playlist.',
     },
-    doall: {
-      title: 'Do everything',
-      text: 'One click for all the steps: the new downloads move into your collection, get their tags, go through Platinum Notes and Mixed In Key, and land with their keys in your rekordbox XML. Switch it on and set it up in Settings; it needs both apps on this computer.',
-    },
     refresh: {
       title: 'Always up to date',
       text: 'The playlist is checked every 15 minutes while the window is open. Refresh checks right now and rescans the collection folders too.',

@@ -144,9 +144,6 @@ PAGES.prepare = {
     const cloud = co ? `<span class="pp-skip" title="${esc(tn('prepare.cloudOnly', co).replace(/<[^>]+>/g, ''))}">${icon('cloud')}<span>${esc(t('prepare.st.cloud', { n: I18N.num(co) }))}</span>${
       typeof syncKeepHelp === 'function' ? `<button class="btn btn-sm btn-ghost" onclick="syncKeepHelp(syncMainProvider())">${esc(t('prepare.st.cloudHow'))}</button>` : ''}</span>` : '';
     const bar = `<div class="pp-ops" aria-label="${esc(t('prepare.ops.label'))}">${acts.join('')}${cloud}</div>`;
-    // Do everything (pages/doall.js; nothing while it is switched off): over the list while it runs, under it at rest
-    const doAll = typeof daCardHtml === 'function' ? daCardHtml() : '';
-    const daNow = !!doAll && typeof daKind === 'function' && daKind() === 'running';
     // the list, or one sentence for what it would hold
     const stale = PP_CHECK.state === 'failed' && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
@@ -170,7 +167,7 @@ PAGES.prepare = {
       <div class="pp-aux-row"><span class="pp-aux-h">${esc(t('prepare.rules.title'))}</span><span class="pp-aux-v"></span>
         <span class="pp-aux-acts"><button class="btn btn-sm" onclick="ppOpenRules()" aria-label="${esc(t('prepare.aux.rulesLabel'))}">${icon('swap')}${esc(t('prepare.aux.rulesEdit'))}</button></span></div>
     </div>`;
-    return bar + ppConvOutHtml() + ppJobHtml() + (daNow ? doAll : '') + head + check + list + aux + (daNow ? '' : doAll);
+    return bar + ppConvOutHtml() + ppJobHtml() + head + check + list + aux;
   },
 };
 /** the list is empty: why, in one sentence. Ready only for files read here, with nothing running and nothing left unread */
@@ -430,7 +427,7 @@ async function exportXml() {
 }
 
 /* ---------- cue points one beat late (Mixed In Key's cues against rekordbox's beatgrid) ---------- */
-const ppCueErr = e => errText(e, 'doall');
+const ppCueErr = e => errText(e);
 async function ppCueFix() {
   const b = $('#pp-cues'), old = b ? b.innerHTML : '';
   const busy = on => { if (!b) return; if (on) ppBusy('#pp-cues', t('prepare.cues.checking')); else { b.disabled = false; b.innerHTML = old; } };

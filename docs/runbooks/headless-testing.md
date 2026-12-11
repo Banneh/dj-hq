@@ -29,8 +29,7 @@ Node ≥ 22.13 (built-in `node:sqlite`).
 ## Other knobs
 
 Every environment variable and where it is read: [../generated/env.md](../generated/env.md). The
-useful ones: `DJHQ_FAKE_APPS` (stand-in Platinum Notes / Mixed In Key), `DJHQ_PIPE_POLL_MS`,
-`DJHQ_TEST_*` (store failure injection), `DJHQ_SYNC_*` (sync timings, `DJHQ_SYNC_LOG`,
+useful ones: `DJHQ_TEST_*` (store failure injection), `DJHQ_SYNC_*` (sync timings, `DJHQ_SYNC_LOG`,
 `DJHQ_SYNC_MACHINE_NAME`), `DJHQ_CLOUD_ROOTS` (stand-in cloud drives), `DJHQ_MACHINE_HW` (stand-in
 hardware id), `DJHQ_SCREENS_*` (screenshot scripts). A packaged app ignores the test knobs.
 
@@ -40,7 +39,7 @@ For screenshot scripts and UI checks an agent runs Electron without a window in 
 
 - Before `app` is ready: `app.setActivationPolicy("prohibited")` and `app.dock.hide()` (macOS), so no
   dock icon or focus steal.
-- Clear `DJ_HQ_DO_ALL_FEATURE_ENABLED`, `DJ_HQ_DEVELOPER_MODE` and the `DJHQ_*` host and test variables
+- Clear `DJ_HQ_DEVELOPER_MODE` and the `DJHQ_*` host and test variables
   ([../generated/env.md](../generated/env.md)) BEFORE requiring `dist/server.js`: they are read at load time.
 - Each run gets its own sandbox under `/Users/Shared` (data folder, music, downloads).
 - At most ~8 such runs on the machine at once: take a slot with an `mkdir` lock (one folder per slot) and
@@ -308,11 +307,9 @@ The trust rule above applies first: run only a file you would run as a script.
   (DevTools focus emulation, since a hidden window is never focused) and its computed outline, ring or border,
   where it is not clipped, must reach 3:1 against what it touches. It also runs `SYN-review-many` (Tab over
   1000 differences).
-- **Scope of strings** (`scripts/screens/reach.js`): every key of each language is `feature-only`
-  (reachable only while `APP.do_all` is true; excluded), `shared` (a `doall.code.*` key whose code is
-  thrown outside `src/pipeline.ts`) or `app`. In scope: `app` and `shared`.
-- **Exclusions** (`scripts/screens/exclusions.js`), each with the owner's decision: what the feature
-  behind `DJ_HQ_DO_ALL_FEATURE_ENABLED` alone reaches (D5), native elements (D7). **Missing**: the
+- **Scope of strings** (`scripts/screens/reach.js`): every key of each language is in scope.
+- **Exclusions** (`scripts/screens/exclusions.js`), each with the owner's decision: native elements
+  (D7). **Missing**: the
   `missing` list of each scenario file, a defect list.
 - **Static completeness** (`scripts/screens/scan.js`, in `npm run test:screens` and
   [screens.md](../generated/screens.md)): every page, opener, branch and wrapper entry point of
@@ -327,7 +324,7 @@ The trust rule above applies first: run only a file you would run as a script.
   text is drawn inside the captured rectangle and the render's visible text and its layout equal the
   capture's; otherwise the state is listed as `attribution failed`.
 - **Text sheets** (group `txt`, layer `sheets`, `scripts/screens/scenarios/txt.js`): every in-scope
-  `err.*` text, the shared codes as `errText(e)` and `errText(e, 'doall')`, and the `common.*` toast
+  `err.*` text and the `common.*` toast
   texts, each in a toast, a note and a task row, at 900×600, in both languages.
 
 ### Output

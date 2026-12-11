@@ -19,7 +19,6 @@ const RB = "writes to rekordbox, reads its database or files outside the run's s
 const APPS = "looks for other applications on the computer";
 const KEYS = "talks to the key service";
 const SC = "the SoundCloud view and account (Electron only, signed in)";
-const FEATURE = "the Do everything feature (off as the app ships)";
 const SANDBOX = "reads or writes inside the sandbox";
 
 /** "METHOD path" exactly as docs/generated/routes.md writes the path */
@@ -34,7 +33,6 @@ const TABLE = {
   "GET /api/config/export": F("a download of the configuration (the save form)"),
   "GET /api/config/export?…": F("a download of the configuration (the save form)"),
   "GET /api/cover?…": P(SANDBOX),
-  "GET /api/do-all/status": F(FEATURE),
   "GET /api/file?…": P("streams a sandbox audio file to the player"),
   "GET /api/prefs": P(SANDBOX),
   "GET /api/state": P(SANDBOX),
@@ -70,10 +68,6 @@ const TABLE = {
   "POST /api/cue-fix": F(RB),
   "POST /api/device": P(SANDBOX),
   "POST /api/dl-dead": F(NET + " (starts a look-up run)"),
-  "POST /api/do-all/access": F(FEATURE + "; " + APPS),
-  "POST /api/do-all/control": F(FEATURE),
-  "POST /api/do-all/detect": F(FEATURE + "; " + APPS),
-  "POST /api/do-all/start": F(FEATURE + "; " + APPS),
   "POST /api/edit": P(SANDBOX),
   "POST /api/export-xml": P("writes the XML into the sandbox"),
   "POST /api/fetch-link": F(NET + " (a download)"),
@@ -95,7 +89,6 @@ const TABLE = {
   "POST /api/override": P(SANDBOX),
   "POST /api/peaks": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/peaks/fine": P("reads sandbox audio with the bundled ffmpeg"),
-  "POST /api/pick-file": F(DIALOG),
   "POST /api/pick-folder": F(DIALOG),
   "POST /api/prefs": P(SANDBOX),
   "POST /api/refresh": F(NET + " (a routine fixture answers with /api/rescan)"),
@@ -139,9 +132,9 @@ for (const a of ["add", "bounds", "hide", "keys", "like", "likes", "nav", "playe
 
 /** the routes the runbook says are fake at the least */
 const MUST_FAKE = ["POST /api/refresh", "POST /api/find", "POST /api/find-all", "POST /api/inbox-find", "POST /api/buy-lookup", "POST /api/bandcamp/start",
-  "POST /api/bandcamp/find", "POST /api/fetch-link", "POST /api/update/check", "POST /api/update/install", "POST /api/sc/<action>", "POST /api/pick-file",
+  "POST /api/bandcamp/find", "POST /api/fetch-link", "POST /api/update/check", "POST /api/update/install", "POST /api/sc/<action>",
   "POST /api/pick-folder", "POST /api/reveal", "POST /api/config/export", "GET /api/state/raw", "POST /api/rekordbox", "POST /api/track/rb-write",
-  "POST /api/track/phrases", "POST /api/do-all/start", "POST /api/access/check"];
+  "POST /api/track/phrases", "POST /api/access/check"];
 
 /** web assets: every GET that is neither an /api/ nor an /addons/ path is the page's own file */
 const STATIC = { cls: "pass", why: "the page's own files under web/" };

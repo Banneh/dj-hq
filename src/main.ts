@@ -2,7 +2,7 @@
  *  and opens the UI in a window. External links open in the default browser.
  *  The Discover page embeds soundcloud.com in a WebContentsView that keeps its
  *  own session (persist:soundcloud), so the user signs in once and stays in. */
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, systemPreferences, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, WebContentsView } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
@@ -625,34 +625,20 @@ const sc: ScView = {
   },
 };
 
-/** The file pickers of the "Do everything" setup. On macOS an app is a folder (a
- *  bundle) that the open panel shows as one item when "app" is the only extension;
- *  a path inside a bundle is cut back to the bundle. */
-const PICK_TEXT = { pn_app: "pick.pn_app", mik_app: "pick.mik_app", mik_db: "pick.mik_db", rb_xml: "pick.rb_xml", config: "pick.config", rb_export: "pick.rb_export" } as const satisfies Record<PickKind, string>;
+/** The file dialogs: a configuration to import, or a collection exported from rekordbox. */
+const PICK_TEXT = { config: "pick.config", rb_export: "pick.rb_export" } as const satisfies Record<PickKind, string>;
 async function pickFile(kind: PickKind): Promise<string | null> {
-  const mac = process.platform === "darwin", winOs = process.platform === "win32";
-  const home = app.getPath("home");
   const lang = uiLang();
   const opt: Electron.OpenDialogOptions = { title: mt(lang, PICK_TEXT[kind]), properties: ["openFile"] };
-  if (kind === "pn_app" || kind === "mik_app") {
-    opt.filters = [{ name: mt(lang, "filter.apps"), extensions: [mac ? "app" : winOs ? "exe" : "*"] }];
-    opt.defaultPath = mac ? "/Applications" : winOs ? path.join(process.env.LOCALAPPDATA || home, "Programs") : home;
-  } else if (kind === "mik_db") {
-    opt.filters = [{ name: mt(lang, "filter.mikDb"), extensions: mac ? ["mikdb"] : ["db"] }, { name: mt(lang, "filter.allFiles"), extensions: ["*"] }];
-    opt.defaultPath = mac ? path.join(home, "Library", "Application Support", "Mixedinkey")
-      : path.join(process.env.LOCALAPPDATA || home, "Mixed In Key", "Mixed In Key");
-  } else if (kind === "config") {
+  if (kind === "config") {
     opt.filters = [{ name: mt(lang, "filter.config"), extensions: ["json"] }, { name: mt(lang, "filter.allFiles"), extensions: ["*"] }];
     opt.defaultPath = app.getPath("documents");
   } else {
     opt.filters = [{ name: mt(lang, "filter.rbXml"), extensions: ["xml"] }];
-    opt.defaultPath = path.join(home, "Documents");
+    opt.defaultPath = path.join(app.getPath("home"), "Documents");
   }
   const r = win ? await dialog.showOpenDialog(win, opt) : await dialog.showOpenDialog(opt);
-  if (r.canceled || !r.filePaths[0]) return null;
-  let p = r.filePaths[0];
-  if (mac) { const i = p.indexOf(".app/"); if (i >= 0) p = p.slice(0, i + 4); }
-  return p;
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 }
 
 /** Export configuration (or the raw data): a save dialog (Documents by default), then the file written whole. */
@@ -665,18 +651,6 @@ async function saveFile(defaultName: string, text: string, kind: "config" | "raw
   if (r.canceled || !r.filePath) return null;
   core.writeFileAtomic(r.filePath, text);
   return r.filePath;
-}
-
-/** Do everything's "Press Start for me" needs DJ HQ in Privacy & Security → Accessibility.
- *  macOS shows its own prompt only once; after that the list itself is opened. */
-let axAsked = false;
-function axTrusted(prompt: boolean): boolean {
-  if (process.platform !== "darwin") return false;
-  const trusted = systemPreferences.isTrustedAccessibilityClient(false);
-  if (trusted || !prompt) return trusted;
-  if (!axAsked) { axAsked = true; return systemPreferences.isTrustedAccessibilityClient(true); }
-  shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-  return false;
 }
 
 // ---------------- the addon ----------------
@@ -804,7 +778,6 @@ app.whenReady().then(async () => {
       },
       pickFile,
       saveFile,
-      ...(process.platform === "darwin" ? { axTrusted } : {}),
       reveal: (p) => shell.showItemInFolder(p),
       trash: (p) => shell.trashItem(p),
       packaged: app.isPackaged,

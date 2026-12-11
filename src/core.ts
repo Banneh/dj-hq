@@ -12,7 +12,6 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
-import { checkXmlFile } from "./rbxml";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import { newUid, isUid } from "./uid";
@@ -276,7 +275,7 @@ export interface AppState {
   /** folder watched for fresh downloads; default ~/Downloads */
   inbox_dir?: string;
   /** user settings (see getSettings) */
-  settings?: { auto_move?: boolean; refresh_min?: number; like_on_add?: boolean; sc_open?: "discover" | "browser"; do_all?: DoAll;
+  settings?: { auto_move?: boolean; refresh_min?: number; like_on_add?: boolean; sc_open?: "discover" | "browser";
                /** WAV files DJ HQ moves into a library become AIFF files (wavToAiff); off by default */
                aiff_auto?: boolean;
                /** the Keys page: how a key is written into a file's tag, and how notes are named */
@@ -304,32 +303,6 @@ export interface AppState {
   acquired: Record<string, number>;
   client_id: string | null;
   device: string;
-}
-
-/** "Do everything" (move, tag, Platinum Notes, Mixed In Key, rekordbox XML) setup. Paths
- *  are of this computer, so a config export must leave them out. */
-export interface DoAll {
-  on?: boolean;
-  /** Platinum Notes / Mixed In Key: the .app bundle (macOS) or .exe (Windows) */
-  pn_app?: string; mik_app?: string;
-  /** Mixed In Key's collection database: read (never written) for files that end up without a key tag */
-  mik_db?: string;
-  /** the rekordbox XML rekordbox imports from: tracks and keys are merged into it */
-  rb_xml?: string;
-  /** which optional steps the run performs (each defaults to on): Platinum Notes,
-   *  Mixed In Key and the rekordbox XML; a step switched off is skipped whole and
-   *  its setup fields neither block the run nor show in Settings */
-  steps?: { pn?: boolean; mik?: boolean; xml?: boolean };
-  /** quit Platinum Notes / Mixed In Key after their step, when DJ HQ started them (default on) */
-  close_apps?: boolean;
-  /** macOS: press Start Processing in Platinum Notes for the user (needs Accessibility; default off) */
-  press_start?: boolean;
-  /** also send library files that have no Platinum Notes mark or no key (default: only this run's downloads) */
-  include_pending?: boolean;
-  /** Platinum Notes' output mode as last read (wizard, run start); "unknown" where it can't be read (Windows) */
-  pn_mode?: "replace" | "other" | "unknown"; pn_mode_at?: number;
-  /** the user says Platinum Notes is set to replace the originals (only asked where pn_mode is "unknown") */
-  pn_replace_confirmed?: boolean;
 }
 
 /** An error the UI can show in the user's language: a short stable code plus English text. */
@@ -605,7 +578,6 @@ export function getSettings(): any {
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
-    ...doAllStatus(),
   };
 }
 
@@ -627,71 +599,14 @@ export function freeLinks(): Array<{ url: string; trackId: number }> {
   return out;
 }
 
-/** The feature switch for "Do everything": the button, its Settings card, the wizard, the
- *  Guide and tour entries and the /api/do-all routes exist only when the environment has
- *  DJ_HQ_DO_ALL_FEATURE_ENABLED=true (also 1 / yes / on; the lower-case name works too).
- *  Read once at start: changing it needs a restart. */
-export const DO_ALL_FEATURE = /^(1|true|yes|on)$/i.test(
-  String(process.env.DJ_HQ_DO_ALL_FEATURE_ENABLED ?? process.env.dj_hq_do_all_feature_enabled ?? "").trim());
-
 /** The feature switch for developer mode, handed to an addon (AddonHost.devMode). Only when the
  *  environment has DJ_HQ_DEVELOPER_MODE=true (also 1 / yes / on; the lower-case name works too).
  *  Read once at start: changing it needs a restart. */
 export const DEV_MODE = /^(1|true|yes|on)$/i.test(
   String(process.env.DJ_HQ_DEVELOPER_MODE ?? process.env.dj_hq_developer_mode ?? "").trim());
 
-/** The "Do everything" settings with defaults, and what keeps it from running, as stable
- *  codes. Only cheap existence checks: this runs on every view. */
-export function doAllStatus(): { do_all: Required<Omit<DoAll, "pn_mode" | "pn_mode_at" | "steps">> & { pn_mode: string | null; pn_mode_at: number | null; switched_off: boolean; steps: { pn: boolean; mik: boolean; xml: boolean } };
-                                 do_all_ready: boolean; do_all_missing: string[]; do_all_optional: string[] } {
-  const d: DoAll = STATE.settings?.do_all || {};
-  const exists = (p?: string) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
-  const missing: string[] = [], optional: string[] = [];
-  // which optional steps are part of the run; a step switched off needs no setup at all
-  const st = { pn: d.steps?.pn !== false, mik: d.steps?.mik !== false, xml: d.steps?.xml !== false };
-  if (st.pn) { if (!d.pn_app) missing.push("pn_app_missing"); else if (!exists(d.pn_app)) missing.push("pn_app_not_found"); }
-  // Mixed In Key is optional: with no app set, its step is skipped
-  if (st.mik) { if (!d.mik_app) optional.push("mik_app_missing"); else if (!exists(d.mik_app)) missing.push("mik_app_not_found"); }
-  if (st.xml) {
-    if (!d.rb_xml) missing.push("rb_xml_missing");
-    else if (!exists(d.rb_xml)) missing.push("rb_xml_not_found");
-    else if (isExportXml(d.rb_xml)) missing.push("rb_xml_is_export");
-    else { try { fs.accessSync(d.rb_xml, fs.constants.R_OK | fs.constants.W_OK); } catch { missing.push("rb_xml_not_writable"); } }
-  }
-  if (st.pn) {
-    if (!d.pn_mode) missing.push("pn_mode_unchecked");
-    else if (d.pn_mode === "other") missing.push("pn_mode_wrong");
-    else if (d.pn_mode === "unknown" && !d.pn_replace_confirmed) missing.push("pn_mode_unknown");
-  }
-  if (st.mik) { if (!d.mik_db) optional.push("mik_db_missing"); else if (!exists(d.mik_db)) optional.push("mik_db_not_found"); }
-  return {
-    do_all: { on: !!d.on, pn_app: d.pn_app || "", mik_app: d.mik_app || "", mik_db: d.mik_db || "", rb_xml: d.rb_xml || "",
-              close_apps: d.close_apps !== false, press_start: !!d.press_start, include_pending: !!d.include_pending,
-              pn_replace_confirmed: !!d.pn_replace_confirmed, pn_mode: d.pn_mode || null, pn_mode_at: d.pn_mode_at || null,
-              // off by the user's choice (not just never set up): the button is hidden then
-              switched_off: d.on === false, steps: st },
-    do_all_ready: missing.length === 0, do_all_missing: missing, do_all_optional: optional,
-  };
-}
-
-/** Remember Platinum Notes' output mode as just read (detection, run start). */
-export function setPnMode(mode: "replace" | "other" | "unknown"): void {
-  const s = STATE.settings || (STATE.settings = {});
-  const d = s.do_all || (s.do_all = {});
-  if (d.pn_mode === mode) { d.pn_mode_at = Date.now(); return; }
-  d.pn_mode = mode; d.pn_mode_at = Date.now();
-  saveState();
-}
-
-/** DJ HQ's own Export XML file: rewritten whole on every export, so it can't be the
- *  file Do everything merges into (what it adds there would be lost). */
-function isExportXml(p: string): boolean {
-  const real = (x: string) => { try { return fs.realpathSync.native(x); } catch { return path.resolve(x); } };
-  return real(p).toLowerCase() === real(rekordboxXmlPath()).toLowerCase();
-}
-
 /** A path as the user typed or pasted it: trimmed, one pair of surrounding quotes off
- *  (Windows' "Copy as path" adds them), a Terminal-escaped one ("Platinum\ Notes")
+ *  (Windows' "Copy as path" adds them), a Terminal-escaped one ("My\ Music")
  *  unescaped, ~ and file:// URLs expanded, made absolute. "" when empty. */
 export function typedPath(v: unknown): string {
   let s = String(v ?? "").trim();
@@ -706,59 +621,10 @@ export function typedPath(v: unknown): string {
   return path.resolve(s.replace(/^~(?=$|[\/\\])/, os.homedir()));
 }
 
-/** Check and apply a do_all patch (see DoAll). Paths: "" or null clears one. The app
- *  paths are checked for their bundle / exe by the server before this runs. */
-function patchDoAll(p: any): void {
-  if (!p || typeof p !== "object") throw appError("bad_request", "do_all must be an object");
-  const s = STATE.settings || (STATE.settings = {});
-  const d: DoAll = { ...(s.do_all || {}) };
-  for (const k of ["on", "close_apps", "press_start", "include_pending", "pn_replace_confirmed"] as const)
-    if (k in p) d[k] = !!p[k];
-  if ("steps" in p) {
-    const sp = p.steps && typeof p.steps === "object" ? p.steps : {};
-    const cur = { ...(d.steps || {}) };
-    for (const k of ["pn", "mik", "xml"] as const) if (k in sp) cur[k] = !!sp[k];
-    d.steps = cur;
-  }
-  const file = (v: any): string | null => typedPath(v) || null;
-  for (const k of ["pn_app", "mik_app"] as const) if (k in p) {
-    const v = file(p[k]);
-    if (v && !fs.existsSync(v)) throw appError(k + "_not_found", "that app isn't there");
-    // stored as the real path (true case, no symlink): it is compared with running apps' paths
-    if (v) { try { d[k] = fs.realpathSync.native(v); } catch { d[k] = v; } } else delete d[k];
-  }
-  if ("mik_db" in p) {
-    const v = file(p.mik_db);
-    if (v) {
-      if (!fs.existsSync(v) || !fs.statSync(v).isFile()) throw appError("mik_db_not_found", "that file isn't there");
-      let head = "";
-      try { const fd = fs.openSync(v, "r"); const b = Buffer.alloc(16); fs.readSync(fd, b, 0, 16, 0); fs.closeSync(fd); head = b.toString("latin1"); } catch {}
-      if (head !== "SQLite format 3\0") throw appError("mik_db_not_sqlite", "that file isn't a Mixed In Key database");
-      d.mik_db = v;
-    } else delete d.mik_db;
-  }
-  if ("rb_xml" in p) {
-    const v = file(p.rb_xml);
-    if (v) {
-      if (!fs.existsSync(v) || !fs.statSync(v).isFile()) throw appError("rb_xml_not_found", "that file isn't there");
-      let head = "";
-      try { const fd = fs.openSync(v, "r"); const b = Buffer.alloc(4096); const n = fs.readSync(fd, b, 0, 4096, 0); fs.closeSync(fd); head = b.toString("utf8", 0, n); } catch {}
-      if (!/<DJ_PLAYLISTS[\s>]/.test(head)) throw appError("rb_xml_not_rekordbox", "that file isn't a rekordbox XML collection");
-      if (isExportXml(v)) throw appError("rb_xml_is_export", "that is the file DJ HQ's Export XML rewrites; choose rekordbox's own XML file", { path: v });
-      // the whole file, merged with a made-up track in memory: a file the run couldn't
-      // merge into is refused now, not after the audio was processed
-      try { checkXmlFile(v); }
-      catch (e: any) { throw appError(typeof e?.code === "string" ? e.code : "rb_xml_failed", String(e?.message || e), { path: v, error: String(e?.message || e) }); }
-      d.rb_xml = v;
-    } else delete d.rb_xml;
-  }
-  s.do_all = d;
-}
 /** POST /api/settings {inbox_dir?: string|null ("" or null = back to ~/Downloads), auto_move?: boolean, refresh_min?: number,
  *  like_on_add?: boolean (Discover: also like a track when adding it to the playlist),
  *  sc_open?: "discover" | "browser" (where SoundCloud links open; the desktop app defaults to Discover),
- *  aiff_auto?: boolean (WAV files moved into the library become AIFF files),
- *  do_all?: a partial DoAll (the "Do everything" setup; see patchDoAll)} */
+ *  aiff_auto?: boolean (WAV files moved into the library become AIFF files)} */
 export async function setSettings(data: any): Promise<any> {
   const s = STATE.settings || (STATE.settings = {});
   if ("inbox_dir" in data) {
@@ -815,7 +681,6 @@ export async function setSettings(data: any): Promise<any> {
     if (!["3band", "rgb", "blue"].includes(data.wave_style)) throw appError("bad_request", "the waveform must be 3band, rgb or blue");
     s.wave_style = data.wave_style;
   }
-  if ("do_all" in data) patchDoAll(data.do_all);
   if ("refresh_min" in data) {
     const n = Number(data.refresh_min);
     if (!REFRESH_CHOICES.includes(n)) throw appError("bad_request", "refresh interval must be one of " + REFRESH_CHOICES.join(", ") + " minutes");
@@ -1726,8 +1591,8 @@ export function compatReason(fmt: [string, number, number], devKey: string, wext
 /** name: the key the UI and state use (relative to its library folder, "/"-separated,
  *  prefixed with the folder name for extra folders); base: the file name alone. */
 interface LocalFile { name: string; base: string; path: string; dur: number; fmt: [string, number, number]; tags: [string, string, string];
-  /** musical key from the file's tags, and whether Platinum Notes processed it (null = can't tell) */
-  key?: string | null; pn?: boolean | null;
+  /** musical key from the file's tags */
+  key?: string | null;
   /** a WAV's LIST/INFO [artist, title] (null: it has none, so rekordbox shows no names even
    *  when its ID3 chunk has them); undefined for other formats */
   info?: [string, string] | null;
@@ -1869,12 +1734,12 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
   const listed = (rel: string, f: string, p: string, en: CacheEntry | undefined, avail?: "online_only" | "unknown") => {
     const wav = path.extname(f).toLowerCase() === ".wav";
     if (!en) {   // only in the cloud, never probed: nothing known but its name
-      files.push({ name: rel + f, base: f, path: p, dur: 0, fmt: ["", 0, 0], tags: ["", "", ""], key: null, pn: null, pic: false, tagv: 0,
+      files.push({ name: rel + f, base: f, path: p, dur: 0, fmt: ["", 0, 0], tags: ["", "", ""], key: null, pic: false, tagv: 0,
                    ...(wav ? { info: null, id3: null, wext: false } : {}), avail: "online_only", unprobed: true });
       return;
     }
     files.push({ name: rel + f, base: f, path: p, dur: en[2], fmt: en[3], tags: en[4],
-                 key: en[5]?.[0] ?? null, pn: en[5]?.[1] ?? null, pic: !!en[5]?.[4], tagv: en[5]?.[5] ?? 0,
+                 key: en[5]?.[0] ?? null, pic: !!en[5]?.[4], tagv: en[5]?.[5] ?? 0,
                  ...(wav ? { info: en[5]?.[2] ?? null, id3: en[5]?.[3] ?? null, wext: !!en[5]?.[6] } : {}), ...(avail ? { avail } : {}) });
   };
   const walk = async (dir: string, rel: string): Promise<void> => {
@@ -2237,7 +2102,7 @@ const ownNames = (f: LocalFile, i: 0 | 1) => [f.tags[i].trim(), (f.id3?.[i] || "
 /** one of those that says something else than `want` (an empty `want` writes nothing over) */
 const differingName = (f: LocalFile, i: 0 | 1, want: string) => want ? ownNames(f, i).find((v) => !looseEq(v, want)) : undefined;
 
-/** What tagging a file writes, decided in one place for Write tags and the pipeline.
+/** What tagging a file writes, decided in one place.
  *  A derived (or kept) name that only differs from the file's in spelling (case,
  *  punctuation, junk words) leaves the file's spelling: the file is usually the better
  *  source of capitals. A hand-typed field is written exactly. An empty name writes the
@@ -3849,7 +3714,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       } else na = true;
     }
     let tagged: boolean | null = null, incompat: string | null = null, lossy = false;
-    let key: string | null = null, pn: boolean | null = null;
+    let key: string | null = null;
     let differs: ReturnType<typeof fileDiffers> = null, plan: TagPlan | null = null, artWhy: ArtWhy | null = null;
     const mf = m ? fmap.get(m[0])! : null;
     if (m && mf!.unprobed) {
@@ -3862,7 +3727,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       if (!tagged || opts.plans) plan = tagPlan(f, a, ti, handFields(ed), keptOver(ed, confirmed, differs));
       incompat = compatReason(f.fmt, dev, f.wext);
       lossy = LOSSY.test(f.fmt[0]);
-      key = f.key ?? null; pn = f.pn ?? null;
+      key = f.key ?? null;
     }
     const upgrade = have && lossy && links.some((l) => l.kind === "buy" && !!l.fmt && l.fmt !== "MP3");
     // when did a file for this track first turn up? (NEW FILE until marked seen)
@@ -3887,7 +3752,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              rejected: (STATE.rejected[String(t.id)] || []).length, rejected_files: STATE.rejected[String(t.id)] || [], links, dead_links, bc_at: STATE.bandcamp?.[String(t.id)]?.v === BANDCAMP_RULES ? STATE.bandcamp[String(t.id)].at : 0, lossy, upgrade,
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
-             tagged, incompat, key, pn, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
+             tagged, incompat, key, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
              ...(artWhy ? { art_why: artWhy } : {}),
              // the file is only in the cloud: runs over every file leave it until it is on this computer
              ...(mf && isOnline(mf) ? { cloud_only: true, ...(mf.unprobed ? { unprobed: true } : {}) } : {}) };
@@ -3980,7 +3845,7 @@ export async function collectionView(): Promise<any> {
              incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
              ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
              ...named,
-             key: f.key ?? null, pn: f.pn ?? null,
+             key: f.key ?? null,
              in: used.map(({ lib, name, track, row }) => ({ lib, name, track, id: row.id, pinned: !!row.pinned })),
              unmatched: !used.length,   // in no playlist, also when found on SoundCloud but not added yet
              found: fnd ? { ...fnd, dur: fmtDur(fnd.dur) } : null,
@@ -4224,79 +4089,6 @@ async function artRun(preview: boolean): Promise<any> {
   return view;
 }
 
-/** What DJ HQ knows about some files of the active library (keys as the view hands
- *  them out): the names it would tag them with, whether the tags already say so,
- *  whether the name needs a look (Check names), duration, musical key and Platinum
- *  Notes mark from the file's tags. One view build for the lot; files not in the
- *  library (any more) are left out. */
-export interface BatchFile { key: string; path: string; track_id: number | null; artist: string; title: string; genre: string;
-  tagged: boolean; check_name: boolean; dur: number; size: number; tkey: string | null; pn: boolean | null;
-  /** when not tagged: what tagging writes (tagPlan), and the file's current names */
-  plan: TagPlan | null; file_artist: string; file_title: string; file_genre: string;
-  /** a WAV's LIST/INFO [artist, title] (null: none); undefined for other formats */
-  info?: [string, string] | null; }
-export async function batchInfo(keys: string[]): Promise<BatchFile[]> {
-  const lib = requireLib();
-  const view = await buildView(lib);
-  if (!view.ready) return [];
-  const files = new Map((await scanCollection()).map((f) => [f.name, f]));
-  const rows = new Map<string, any>();
-  for (const r of view.tracks || []) if (r.file) rows.set(r.file, r);
-  const out: BatchFile[] = [];
-  for (const k of keys) {
-    const f = files.get(k);
-    let r = rows.get(k);
-    if (!f) continue;
-    if (!r) {
-      // not one of this playlist's matched files: its names as the collection browser derives them
-      const nm = extraName(f);
-      let xa = nm.artist, xt = nm.title;
-      const ed = STATE.edits["x:" + f.path];
-      const hand = handEdit(ed);
-      if (hand) { xa = ed!.artist || xa; xt = ed!.title || xt; }
-      const confirmed = !hand && !!ed?.ok && ed.ok === nameSig(xa, xt);
-      const differs = fileDiffers(f, xa, xt);
-      const look = nameLook(nm, ed, hand, confirmed, differs);
-      const tagged = isTagged(f, xa, xt, view.genre || "Trance", handFields(ed));
-      r = { id: null, artist: xa, title: xt, tagged, check_name: look.check,
-            tag_plan: tagged ? null : tagPlan(f, xa, xt, handFields(ed), keptOver(ed, confirmed, differs)) };
-    }
-    let size = 0;
-    try { size = fs.statSync(f.path).size; } catch {}
-    out.push({ key: k, path: f.path, track_id: typeof r.id === "number" ? r.id : null, artist: r.artist, title: r.title,
-               genre: view.genre || "Trance", tagged: r.tagged !== false, check_name: !!r.check_name,
-               dur: f.dur, size, tkey: f.key ?? null, pn: f.pn ?? null,
-               plan: r.tagged === false ? r.tag_plan || null : null,
-               file_artist: ownNames(f, 0)[0] || "", file_title: ownNames(f, 1)[0] || "", file_genre: f.tags[2],
-               ...(f.info !== undefined ? { info: f.info } : {}) });
-  }
-  return out;
-}
-
-/** The artist / title a file goes into the rekordbox XML with: the file's own spelling where
- *  it says the same as DJ HQ's name (as tagging keeps it), and the file's whole name when it
- *  has a different one the user hasn't settled yet (`own`: the pipeline didn't write over it). */
-export function listedNames(f: BatchFile, own: boolean): { artist: string; title: string } {
-  const pick = (cur: string, want: string) => cur.trim() && (own || !want || looseEq(cur, want)) ? cur : want;
-  return { artist: pick(f.file_artist, f.artist), title: pick(f.file_title, f.title) };
-}
-
-/** The file still says exactly these names (and genre), where rekordbox reads them: for a
- *  WAV in its LIST/INFO chunk too. Empty values aren't checked. */
-export function fileCarries(f: BatchFile, artist: string, title: string, genre: string): boolean {
-  const ok = (cur: string, want: string) => !want || sameName(cur, want);
-  return ok(f.file_artist, artist) && ok(f.file_title, title) && (!genre || looseEq(f.file_genre, genre))
-    && (f.info === undefined || (!!f.info && ok(f.info[0], artist) && ok(f.info[1], title)));
-}
-
-/** Tag one library file (writeTags: bit-perfect audio, other frames and chunks kept).
- *  Callers pass a BatchFile's plan names, so the file's spelling rule holds here too. */
-export async function tagFile(key: string, artist: string, title: string, genre: string): Promise<void> {
-  const p = libPath(requireLib(), key);
-  const lease = await fileLease([p], "tags");
-  try { lease.check(); await writeTags(p, artist, title, genre); } finally { lease.release(); }
-}
-
 /** The collection files matched to a library's playlist: what that playlist's bulk runs
  *  (Write tags, Convert, WAV to AIFF) work on. The rest of the collection is not this
  *  playlist's to rewrite. */
@@ -4304,13 +4096,6 @@ async function matchedFilesOf(lib: Library): Promise<LocalFile[]> {
   const view = await buildView(lib);
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
   return (view.tracks || []).filter((r: any) => r.file && fmap.has(r.file)).map((r: any) => fmap.get(r.file)!);
-}
-
-/** The active playlist's matched files that look unprocessed: no Platinum Notes mark
- *  (where the format can tell) or no musical key in the tags. */
-export async function unprocessedFiles(): Promise<string[]> {
-  const lib = requireLib();
-  return (await matchedFilesOf(lib)).filter((f) => !isOnline(f) && (f.pn === false || !f.key)).map((f) => f.name);
 }
 
 /** The file conversion rules (Settings › File conversion rules), one per format:
@@ -6633,7 +6418,7 @@ export async function setInboxHidden(data: any): Promise<any> {
   return { key, hidden: true };
 }
 
-export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
+export async function inboxView(): Promise<any> {
   const lib = requireLib();
   const dir = inboxDir();
   // hidden: downloads that match nothing and were hidden with Don't show (setInboxHidden)
@@ -6688,7 +6473,7 @@ export async function inboxView(opts: { auto?: boolean } = {}): Promise<any> {
   }
   base.others = base.unmatched.length;
   // auto-move: exact matches (same name, same length) of tracks we don't have yet
-  if (opts.auto !== false && STATE.settings?.auto_move && base.items.length && !collRoots().some((r) => sameDir(r.path, dir))) {
+  if (STATE.settings?.auto_move && base.items.length && !collRoots().some((r) => sameDir(r.path, dir))) {
     const movedTracks = new Set<number>();
     const keep: any[] = [];
     for (const it of base.items) {
@@ -6758,7 +6543,7 @@ function resolveMoveDest(lib: Library | null, dest: unknown): { dir: string; cho
 }
 
 /** The folder a move for this library would land in right now, or null when the collection
- *  has no usable folder (the pipeline checks it before planning). */
+ *  has no usable folder. */
 export function moveDest(lib: Library | null): string | null {
   try { return resolveMoveDest(lib, undefined).dir; } catch { return null; }
 }
@@ -6939,14 +6724,6 @@ export async function inboxMoveAll(): Promise<any> {
 
 /** "<file>: <message>", unless the message names the file already */
 const withName = (name: string, msg: string) => String(msg).startsWith(name + ":") ? String(msg) : `${name}: ${msg}`;
-
-/** What "Move all" would move right now, without moving anything (auto-move is not
- *  run either): the matched downloads, never the unmatched ones. Each entry is what
- *  inboxMoveOne takes, plus its names for display. */
-export async function inboxMovePlan(): Promise<{ file: string; zip: string | null; id: number; artist: string; title: string; action: string }[]> {
-  const scan = await inboxView({ auto: false });
-  return scan.items.map((it: any) => ({ file: it.name, zip: it.zip, id: it.id, artist: it.artist, title: it.title, action: it.action }));
-}
 
 export async function markSeen(): Promise<any> {
   requireLib().seen_mark = Date.now();

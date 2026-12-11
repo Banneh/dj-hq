@@ -98,12 +98,7 @@ function demoView() {
     incompatible: tracks.filter(x => x.file && x.incompat).length + extras.filter(f => f.incompat).length,
     local_count: local_files.length,
     settings: { inbox_dir: DEMO_HOME + '/Downloads', inbox_default: DEMO_HOME + '/Downloads', inbox_custom: false,
-                auto_move: false, refresh_min: 15, data_dir: DEMO_DATA_DIR,
-                // Do everything, set up and switched on, so its card and button show (the tour never starts a run)
-                do_all: { on: true, pn_app: '/Applications/Platinum Notes 10.app', mik_app: '/Applications/Mixed In Key 11.app',
-                          mik_db: DEMO_HOME + '/Library/Application Support/Mixedinkey/Collection11.mikdb', rb_xml: DEMO_HOME + '/Documents/rekordbox.xml',
-                          close_apps: true, press_start: false, include_pending: false, pn_replace_confirmed: false, pn_mode: 'replace', pn_mode_at: now },
-                do_all_ready: true, do_all_missing: [], do_all_optional: [] },
+                auto_move: false, refresh_min: 15, data_dir: DEMO_DATA_DIR },
     backup_bytes: 0,
   };
 }
@@ -137,11 +132,11 @@ function demoCollection() {
     if (!x.file) continue;
     files.push({ name: root + '/' + x.file, disp: x.file, base: x.file, path: root + '/' + x.file, root: 'r1',
       dur: x.dur, lossy: !!x.lossy, incompat: x.incompat || null, artist: x.artist, title: x.title,
-      edited: false, check_name: false, tagged: x.tagged !== false, key: null, pn: null,
+      edited: false, check_name: false, tagged: x.tagged !== false, key: null,
       in: [{ lib: 'demo', name: t('demo.library'), track: (x.artist ? x.artist + ' - ' : '') + x.title }], unmatched: false, found: null });
   }
   for (const f of v.extras || [])
-    files.push({ ...f, disp: f.name, base: f.name, path: root + '/' + f.name, root: 'r1', key: null, pn: null, in: [], unmatched: true });
+    files.push({ ...f, disp: f.name, base: f.name, path: root + '/' + f.name, root: 'r1', key: null, in: [], unmatched: true });
   files.forEach((f, i) => { f.n = i + 1; });
   return { roots: [{ id: 'r1', path: root, subfolders: false }], folders_away: [], files,
     total: files.length, unmatched: files.filter(f => f.unmatched).length,

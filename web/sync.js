@@ -286,7 +286,7 @@ function syncCardInner() {
       ${syncWhatHtml(null)}</div></div>`;
 
   const text = state === 'error' ? (st.error ? th('sync.stateText.error', { error: syncErrText(st.error).replace(/[.\s]+$/, '') }) : th('sync.stateText.errorAny'))
-    : state === 'syncing' && st.detail === 'sync_deferred' ? th('sync.stateText.deferred')   // applying waits for a tag run or Do everything here
+    : state === 'syncing' && st.detail === 'sync_deferred' ? th('sync.stateText.deferred')   // applying waits for a tag run here
     : state === 'new_computer' ? syncNewText()
     : th('sync.stateText.' + state);
   const folder = `<div class="st-path-row"><div class="path" title="${esc(st.folder || '')}">${icon('cloud')}<span>${esc(shortPath(st.folder || ''))}</span>${
@@ -329,7 +329,7 @@ function syncWhatHtml(scope) {
   const item = k => `<li class="${on(k) ? '' : 'off'}">${icon(on(k) ? 'check' : 'minusCircle')}<span><b>${esc(t('sync.what.' + k + '.title'))}</b> · ${th('sync.what.' + k + '.text')}</span>${on(k) ? '' : tag(t('sync.what.offTag'), 'outline')}</li>`;
   return `<details class="sync-what" ${SYNC.whatOpen ? 'open' : ''} ontoggle="SYNC.whatOpen = this.open"><summary>${icon('chevronRight')}${esc(t('sync.what.title'))}</summary>
     <div class="sync-what-body"><h4>${esc(t('sync.what.shared'))}</h4><ul>${['settings', 'playlists', 'files'].map(item).join('')}</ul>
-      <h4>${esc(t('sync.what.localTitle'))}</h4><p>${th(APP.do_all ? 'sync.what.localDa' : 'sync.what.local')}</p><p class="faint">${th('sync.what.music')}</p></div></details>`;
+      <h4>${esc(t('sync.what.localTitle'))}</h4><p>${th('sync.what.local')}</p><p class="faint">${th('sync.what.music')}</p></div></details>`;
 }
 
 /* ---------- the card's actions ---------- */
@@ -1049,7 +1049,7 @@ function syncWhatStepHtml(W) {
     + (none ? `<p class="cf-count cf-bad" role="alert">${icon('alert')}<span>${esc(t('sync.what.needOne'))}</span></p>` : '')
     + `<p class="sync-local">${icon('monitor')}<span>${esc(t('sync.what.localLine'))}</span></p>
       <details class="sync-local-more" ${W.localOpen ? 'open' : ''} ontoggle="if (SYNC.wiz) SYNC.wiz.localOpen = this.open"><summary data-k="local-more">${icon('chevronRight')}${esc(t('sync.what.localMore'))}</summary>
-        <p class="da-small">${th(APP.do_all ? 'sync.what.localMoreDa' : 'sync.what.localMoreText')}</p><p class="da-small">${th('sync.what.music')}</p></details>`
+        <p class="da-small">${th('sync.what.localMoreText')}</p><p class="da-small">${th('sync.what.music')}</p></details>`
     + (W.privAsk && W.scope.playlists ? syncPrivStepHtml(W) : '')
     + (W.mode === 'join' && W.plan ? syncBulkHtml(W) + syncMachineHtml(W) : '');
 }
@@ -1087,7 +1087,6 @@ function syncMachineHtml(W) {
   const pathHere = p => APP.platform === 'win32' ? /^([A-Za-z]:[\\/]|\\\\)/.test(p) : String(p).startsWith('/');
   if (m.inbox_dir && pathHere(m.inbox_dir)) items.push(['inbox_dir', th('sync.join.mInbox', { path: shortPath(m.inbox_dir) })]);
   if (m.rekordbox) items.push(['rekordbox', th('sync.join.mRekordbox')]);
-  if (m.do_all && APP.do_all) items.push(['do_all', th('sync.join.mDoAll')]);
   if (!items.length) return '';
   return `<div class="sync-block"><h4 class="sync-h4">${icon('monitor')}${esc(who ? t('sync.join.mTitle', { machine: who }) : t('sync.join.mTitleAny'))}</h4><p class="cf-p">${esc(t('sync.join.mHint'))}</p>${
     items.map(([k, label]) => `<label class="da-check sync-radio"><input type="checkbox" data-k="machine-${k}" ${W.machine[k] ? 'checked' : ''} onchange="syncWizMachine('${k}', this.checked)"><span>${label}</span></label>`).join('')}</div>`;
@@ -1144,7 +1143,7 @@ async function syncWizApply() {
       for (const r of W.plan.roots || []) roots[r.uid] = W.away[r.uid] ? null : String(W.dirs[r.uid] || '').trim() || null;
       for (const f of W.plan.files_ambiguous || []) files[f.key] = W.files[f.key] || null;
       const body = { folder: W.folder, roots, files, scope: W.scope, private_links: priv, bulk: W.bulk };
-      if (W.plan.machine) body.machine = Object.assign({ inbox_dir: false, rekordbox: false, do_all: false }, W.machine);
+      if (W.plan.machine) body.machine = Object.assign({ inbox_dir: false, rekordbox: false }, W.machine);
       st = await api('/api/sync/join/apply', body);
       try { W.view = await api('/api/state'); } catch { W.view = null; }
     }
@@ -1232,7 +1231,7 @@ async function syncApplyView(v, { notice = true } = {}) {
 function syncLocked(err) {
   syncSoon(150);   // the note on top tells who works where (the error's own words: I18N_ERR_VARS below)
 }
-/* another computer's lease on a music folder, in an error's sentence (api(), a Do everything step):
+/* another computer's lease on a music folder, in an error's sentence (api()):
    its name (never empty) and what it does in words */
 if (typeof I18N_ERR_VARS === 'object')
   I18N_ERR_VARS.sync_locked = I18N_ERR_VARS.sync_waiting = v => ({

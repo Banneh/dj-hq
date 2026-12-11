@@ -7,7 +7,6 @@
 /* structure only: page id → icon and, per section, the item icons or the number of tips.
    Every text is in lang/<en|pl>/guide.js: guide.<page>.title / .lead, .s<i>.h,
    .s<i>.i<j>.name / .text (html allowed), .s<i>.t<j> (tips); i and j count from 1.
-   An item's .textNoDa, where there is one, replaces .text while Do everything is off (APP.do_all).
    An entry reads as { icon, title, lead (html), sections: [{ h, items: [[icon, name, text (html)]] | tips: [html] }] }
    whose texts are getters, looked up each time the panel is drawn (so it follows a language change);
    pages/discover.js adds its own entries in the same shape and swaps a few items. */
@@ -21,8 +20,7 @@ function guidePage(page, ico, shape) {
     if (Array.isArray(sec)) s.items = sec.map((ic, j) => {
       const it = [ic];
       getter(it, 1, () => t(p + 'i' + (j + 1) + '.name'));
-      const tk = p + 'i' + (j + 1) + '.text';
-      getter(it, 2, () => th(!APP.do_all && I18N.has(tk + 'NoDa') ? tk + 'NoDa' : tk));
+      getter(it, 2, () => th(p + 'i' + (j + 1) + '.text'));
       return it;
     });
     else {
@@ -41,30 +39,13 @@ const GUIDES = {
   missing: guidePage('missing', 'download', [['download', 'bag', 'play', 'copy'], ['sliders', 'cloudOff', 'pin'], 3]),
   have: guidePage('have', 'checkCircle', [['tag', 'sliders', 'music', 'arrowUp', 'pin'], ['link', 'play'], 3]),
   new: guidePage('new', 'listMusic', [['listMusic', 'file', 'eye'], 3]),
-  inbox: guidePage('inbox', 'inbox', [['inbox', 'folderIn', 'arrowUpCircle', 'file', 'check'], ['search', 'folderIn'], 5]),
+  inbox: guidePage('inbox', 'inbox', [['inbox', 'folderIn', 'arrowUpCircle', 'file', 'check'], ['search', 'folderIn'], 4]),
   collection: guidePage('extras', 'folder', [['search', 'search', 'plus', 'pencil'], 3]),
-  prepare: guidePage('prepare', 'disc', [['disc', 'listMusic', 'tag', 'refresh', 'image', 'sliders', 'history', 'upload', 'alert', 'sliders'],
-    ['tasks', 'settings', 'folder', 'swap', 'upload', 'check', 'play', 'x'], 3]),
-  settings: guidePage('settings', 'settings', [['folder', 'inbox', 'tasks', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
+  prepare: guidePage('prepare', 'disc', [['disc', 'listMusic', 'tag', 'refresh', 'image', 'sliders', 'history', 'upload', 'alert', 'sliders'], 3]),
+  settings: guidePage('settings', 'settings', [['folder', 'inbox', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
 };
 
 let GUIDE = null;   // the open panel's root element
-
-/* what the Guide says about Do everything, as [page, section, item or tip] (counted from 0): left out
-   while the feature is off (APP.do_all, see pages/doall.js) */
-const GUIDE_DO_ALL = [['inbox', 2, 4], ['prepare', 1, -1], ['settings', 0, 2]];
-/** the entry as shown: without the Do everything parts while that feature is off */
-function guideShown(page, g) {
-  if (APP.do_all) return g;
-  const cut = GUIDE_DO_ALL.filter(c => c[0] === page);
-  if (!cut.length) return g;
-  const sections = g.sections.map((s, i) => {
-    if (cut.some(c => c[1] === i && c[2] < 0)) return null;
-    const keep = (_, j) => !cut.some(c => c[1] === i && c[2] === j);
-    return { h: s.h, items: s.items && s.items.filter(keep), tips: s.tips && s.tips.filter(keep) };
-  }).filter(Boolean);
-  return { icon: g.icon, title: g.title, lead: g.lead, sections };
-}
 
 function guideHtml(g) {
   const item = ([ico, name, text]) => `<div class="g-item"><span class="g-ic">${icon(ico)}</span><div><b>${esc(name)}</b><span>${text}</span></div></div>`;
@@ -82,8 +63,7 @@ function guideHtml(g) {
 
 /** open the guide for a page (default: the current one) */
 function openGuide(page) {
-  const raw = GUIDES[page || PAGE]; if (!raw) return;
-  const g = guideShown(page || PAGE, raw);
+  const g = GUIDES[page || PAGE]; if (!g) return;
   closeGuide(true);
   closeMenu();
   const ov = document.createElement('div'); ov.className = 'guide-ov';

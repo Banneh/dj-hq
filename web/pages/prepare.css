@@ -63,7 +63,6 @@
 .pp-aux-h { flex: 0 0 11em; font-size: var(--fs-control); font-weight: 600; color: var(--text); }
 .pp-aux-v { flex: 1 1 8em; min-width: 0; font-size: var(--fs-control); color: var(--text-2); }
 .pp-aux-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.pp-aux + .da-slot, .pp-aux + .da-slot > * { margin-top: 16px; }
 
 /* the conversion's confirmation: the goal and the count in the head, three short sections */
 .dialog.pp-conv .dlg-head h3 { overflow-wrap: anywhere; }

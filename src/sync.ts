@@ -13,8 +13,8 @@
  *       three-way merge with the base this computer kept (picked by the document's lineage:
  *       envelope `parents`, so a write two computers made at once is never lost), apply what
  *       changed into a copy of the state, then one core.replaceState (after a before-sync
- *       backup) and one preferences patch. Deferred while a tag run, "Do everything" or a
- *       blocked store is on;
+ *       backup) and one preferences patch. Deferred while a tag run or a blocked
+ *       store is on;
  *    C. write (async): every document that has something new, atomically and read back; the
  *       base, carry and history of a document are kept only after its write checked out; the
  *       conflict copies that merged clean go to <data dir>/sync-conflicts/; this computer's
@@ -188,8 +188,6 @@ export interface InitOptions {
   packaged?: boolean;
   /** the server's request queue: the apply step runs in it */
   enqueue?: <T>(fn: () => Promise<T>) => Promise<T>;
-  /** "Do everything" is working on the files (the apply waits) */
-  busy?: () => boolean;
   /** rekordbox on this computer (server.ts: rekordbox.ts): is its library here, and switching
    *  DJ HQ's connection to it on (the join's per-computer things) */
   rekordbox?: { here: () => boolean; set: (on: boolean) => Promise<unknown> };
@@ -204,7 +202,6 @@ let QUEUE: Queue = { v: 1, items: [], resolutions: [] };
 let ALIASES = new S.Aliases(PLATFORM);
 let MOVES: MovesData = { m: {} };
 let ENQUEUE: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn();
-let EXT_BUSY: () => boolean = () => false;
 let RB: { here: () => boolean; set: (on: boolean) => Promise<unknown> } | null = null;
 let MUSIC: MusicHooks = {};
 let JOURNAL: JournalHooks = {};
@@ -1031,7 +1028,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
 
 /** busy: the apply waits (the merge and the reading still run, local changes still go out
  *  when nothing has to change here) */
-const busyNow = (): boolean => core.TAG_RUN.running || EXT_BUSY() || !core.canSave();
+const busyNow = (): boolean => core.TAG_RUN.running || !core.canSave();
 
 /** the base for merging the folder's version: its lineage's (lineageBase), the base itself where
  *  it stands in for a document gone missing, else none (two-way: never this computer's own
@@ -1103,7 +1100,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
     dataDoc(D.DOC.moves, clone(MOVES) as any, (d) => { out.newMoves = d as unknown as MovesData; },
             (d) => S.movesDoc(journal(S.movesList(d), [])) as unknown as Record<string, unknown>);
     // other computers' entries new here (after a start: all of them; the music side keeps what
-    // it applied and skips it); while "Do everything" works they wait for the next round
+    // it applied and skips it); while busy (busyNow) they wait for the next round
     const theirs = S.movesList(out.newMoves || MOVES).filter((e) => e.machine !== me && (!MOVES_HANDED || !had.has(S.moveRecordId(e))));
     if (MUSIC.applyRemoteMoves && !busyNow()) {
       if (!theirs.length) MOVES_HANDED = true;
@@ -1313,7 +1310,7 @@ async function writeMachine(dir: string, id: string, published: boolean): Promis
   for (const [doc, m] of MEM) if (inScope(doc) && D.docKind(doc) !== "machine" && m.hist[0]) synced[doc] = m.hist[0].vid;
   const data = S.encodeMachine(core.STATE, { name: hostName(), platform: PLATFORM, app_version: APP_VERSION, known: [...known].sort(), cloud: CLOUD,
     ...(core.STATE.inbox_dir ? { inbox_dir: core.STATE.inbox_dir } : {}),
-    capabilities: { rekordbox: !!settings.rekordbox?.on, do_all: !!settings.do_all?.on, keys_v2: true, addons: addonStore.stores().length > 0 }, synced });
+    capabilities: { rekordbox: !!settings.rekordbox?.on, keys_v2: true, addons: addonStore.stores().length > 0 }, synced });
   const sig = canonical({ ...data, last_seen: undefined });
   if (!PRESENCE_DUE && !published && sig === MACHINE_WRITTEN && MACHINES.has(id)) return;
   const doc = D.machineDoc(id);
@@ -1535,7 +1532,6 @@ export function init(o: InitOptions): void {
   readKnobs();
   FS = folderFs();
   if (o.enqueue) ENQUEUE = o.enqueue;
-  if (o.busy) EXT_BUSY = o.busy;
   RB = o.rekordbox || null;
   CFG = loadConfig();
   MEM.clear();
@@ -1845,10 +1841,9 @@ const samePlace = (a: string, b: string): boolean => {
  *  join to offer (each off unless ticked, docs/arch/sync/ui.md): its downloads folder when that
  *  can be one here (the same folder, on the same kind of system, or the same place in this
  *  computer's cloud drive of that provider), its rekordbox connection when rekordbox's library
- *  is on this computer, Do everything when this DJ HQ has it. Only what this computer doesn't
- *  have already; null: nothing to offer. */
+ *  is on this computer. Only what this computer doesn't have already; null: nothing to offer. */
 async function machineOffer(machines: { id: string; data: S.MachineData }[], cloud: C.CloudRoot[]):
-  Promise<{ machine_name: string; inbox_dir: string | null; rekordbox: boolean; do_all: boolean } | null> {
+  Promise<{ machine_name: string; inbox_dir: string | null; rekordbox: boolean } | null> {
   const o = machines.filter((m) => m.id !== myId())
     .sort((a, b) => String(b.data.last_seen || "").localeCompare(String(a.data.last_seen || "")))[0];
   if (!o) return null;
@@ -1863,19 +1858,17 @@ async function machineOffer(machines: { id: string; data: S.MachineData }[], clo
   let rbHere = false;
   try { rbHere = !!RB?.here(); } catch { rbHere = false; }
   const rekordbox = caps.rekordbox === true && !settings.rekordbox?.on && rbHere;
-  const do_all = caps.do_all === true && !!core.DO_ALL_FEATURE && !settings.do_all?.on;
-  if (!inbox && !rekordbox && !do_all) return null;
-  return { machine_name: String(md.name || ""), inbox_dir: inbox, rekordbox, do_all };
+  if (!inbox && !rekordbox) return null;
+  return { machine_name: String(md.name || ""), inbox_dir: inbox, rekordbox };
 }
-/** join/apply's `machine` {inbox_dir, rekordbox, do_all}: what was ticked of what the plan offered,
+/** join/apply's `machine` {inbox_dir, rekordbox}: what was ticked of what the plan offered,
  *  set on this computer only (the offer is worked out again: nothing else is taken) */
 async function applyMachine(want: any, machines: { id: string; data: S.MachineData }[]): Promise<void> {
-  if (!isObj(want) || !(want.inbox_dir === true || want.rekordbox === true || want.do_all === true)) return;
+  if (!isObj(want) || !(want.inbox_dir === true || want.rekordbox === true)) return;
   const offer = await machineOffer(machines, await cloudRoots());
   if (!offer) return;
   await ENQUEUE(async () => {
     if (want.inbox_dir === true && offer.inbox_dir) await core.setSettings({ inbox_dir: offer.inbox_dir });
-    if (want.do_all === true && offer.do_all) await core.setSettings({ do_all: { on: true } });
   });
   if (want.rekordbox === true && offer.rekordbox && RB) await ENQUEUE(() => Promise.resolve(RB!.set(true)));
 }

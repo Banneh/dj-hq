@@ -43,10 +43,6 @@ I18N.add('pl', 'tour', {
       title: 'Przygotuj na odtwarzacz',
       text: 'Wybierz swój odtwarzacz, sprawdź wątpliwe nazwy, zapisz tagi, które czyta rekordbox, przekonwertuj pliki, których odtwarzacz nie odtworzy (twoje punkty cue przetrwają), i wyeksportuj playlistę rekordbox.',
     },
-    doall: {
-      title: 'Zrób wszystko',
-      text: 'Jedno kliknięcie na wszystkie kroki: nowe pobrane pliki trafiają do twojej kolekcji, dostają tagi, przechodzą przez Platinum Notes i Mixed In Key i lądują z tonacjami w twoim pliku XML rekordbox. Włącz i skonfiguruj tę funkcję w Ustawieniach; oba programy muszą być na tym komputerze.',
-    },
     refresh: {
       title: 'Zawsze na bieżąco',
       text: 'Playlista jest sprawdzana co 15 minut, gdy okno jest otwarte. Odśwież sprawdza ją od razu i przy okazji ponownie skanuje foldery kolekcji.',

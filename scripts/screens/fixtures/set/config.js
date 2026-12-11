@@ -38,7 +38,7 @@ const plan = () => ({
   roots: [{ i: 0, name: "Trance", hint: "/Users/dj/Music/Trance", suggest: L.music("Trance"), wants: { pins: 6 } },
           { i: 1, name: "Bandcamp purchases", hint: "/Users/dj/Music/Bandcamp purchases", suggest: L.music("Bandcamp purchases"), wants: { pins: 2 } }],
   dropped: { edits: 1, found: 0, pins: 0 }, notes: [],
-  machine: { inbox_dir: "/Users/dj/Downloads", do_all: false, same_platform: true },
+  machine: { inbox_dir: "/Users/dj/Downloads", same_platform: true },
   replaces: [{ name: "Trance Selection" }],
 });
 const probe = (req) => {

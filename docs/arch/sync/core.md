@@ -1,6 +1,6 @@
 # Sync between computers: the core and the engine
 
-Verified at 84cb6c2, 2026-12-10.
+Verified at 6e9735b, 2026-12-11.
 
 Settings, playlists and file records kept the same on several computers through a "DJ HQ Sync/" folder
 inside a folder the user's cloud drive syncs. `djhq.db` never goes into the cloud: the sync folder holds
@@ -96,7 +96,7 @@ and the music side takes the records along once the file moved here. The journal
 with the documents' (they don't count as files not here).
 
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
-`settings.rekordbox`, `do_all`, `cue_autosave`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
+`settings.rekordbox`, `cue_autosave`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
 `dur_cache`, `zip_cache`, `client_id`, `acquired`, `active`, `last_target`, `files_pending`, `acq_init`,
 legacy library fields, prefs `newsSeen, setupDone, setupPending`, an extension's own files (its shared
 store is synced as `shared/addon-<id>`, `src/syncaddon.ts`).
@@ -122,7 +122,7 @@ files), re-encoding after each apply:
 5. `reconcileDoc({doc, st: <a copy of STATE>, prefs, base, local, remote, carry, resolutions, env})`
    → `publish` (data to write, or null), new `base`, new `carry`, `conflicts`, `apply`
    (`prefs` patch, libraries added/removed). The state copy goes in with `core.replaceState`
-   (after a `before-sync` backup, deferred while a tag run, a pipeline or `SAVE_BLOCKED` is on);
+   (after a `before-sync` backup, deferred while a tag run or `SAVE_BLOCKED` is on);
    the prefs patch with `store.setPrefs`.
 6. Write `publish` with `makeEnvelope(doc, data, {rev: remote.rev + 1, writer: machineId})` +
    `writeDoc`. Keep the new `base` and `carry` only after the write is `ok` (`changed`: read and
@@ -242,7 +242,7 @@ One **round** at a time (`runRound`; asked again while one runs: one more after 
   a move stay); then per document in `docIds` order the conflict copies (as this computer's own
   changes) and the folder's version, each against the base its lineage names (below); one
   `core.replaceState` (after a `before-sync` backup) and one preferences patch. Deferred while a
-  tag run, "Do everything" or a blocked store is on (`detail: sync_deferred`, tried again in 15 s).
+  tag run or a blocked store is on (`detail: sync_deferred`, tried again in 15 s).
 - **C, write** (async): the manifest is read again (another profile or none: nothing is written,
   the round waits); every document with something new, `rev + 1`, its parents, atomically and read
   back (`writeDoc` never makes a folder: a vanished sync folder is never set up again by a write);
@@ -415,7 +415,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 ### src/sync.ts (the engine)
 | Export | |
 | --- | --- |
-| `init({dataDir, packaged?, enqueue?, busy?})` | at start (server.ts): config and memory, core's save hook and view; a round 0.8 s later when sync is on |
+| `init({dataDir, packaged?, enqueue?})` | at start (server.ts): config and memory, core's save hook and view; a round 0.8 s later when sync is on |
 | `status()` (async), `detect()`, `check(data)`, `enable(data)`, `joinPlan(data)`, `joinProbe(data)`, `joinApply(data)`, `now()`, `disable(data)`, `conflicts()`, `resolve(data)`, `privateLinks(data)`, `newComputer(data)`, `rootsMap(data)` | the routes' work ([api.md](api.md)); errors carry `code`, `status`, `vars` |
 | `syncFolder()`, `syncState()`, `machineInfo()`, `machineNames()` | "…/DJ HQ Sync" or null; the state name; this computer `{id, name, platform}`; the user's computers' names |
 | `publishMoves(entries)`, `readMoves()` | the moves journal (above) |

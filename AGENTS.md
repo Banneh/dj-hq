@@ -29,9 +29,9 @@ docs checks, the build and the offline suites on macOS, Windows and Linux.
 - **This repo is public.** No mention of other, private projects, no local paths, no personal data: not in
   code, comments, docs, commit messages, branch names, tags or release notes. The app's code for loadable
   extensions is described generically ("host API", "access key card").
-- **Cross-platform:** platform specifics go behind an interface (`src/extapps.ts` has macOS and Windows
-  implementations). Headless has no reveal, pickers, Discover or save dialogs: those routes answer
-  `{unsupported: true}` and `DATA.can_reveal` is false.
+- **Cross-platform:** platform specifics go behind an interface (`masterDbPath` in `src/rekordbox.ts` has
+  the macOS and Windows places). Headless has no reveal, pickers, Discover or save dialogs: those routes
+  answer `{unsupported: true}` and `DATA.can_reveal` is false.
 - **A confirmed no-op must not create an Undo.** Actions log a snapshot (`logSnap`) and answer through
   `answerWith(ref)`; `keptRef` drops an unchanged line, the answer carries `unchanged: true`, no `undo_ref`.
 - **Every UI string in both languages:** `web/lang/en/*.js` and `web/lang/pl/*.js`, same keys.

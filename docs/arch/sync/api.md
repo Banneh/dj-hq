@@ -1,6 +1,6 @@
 # Sync between computers: the HTTP contract
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 The `/api/sync/*` routes (`src/server.ts`, work in `src/sync.ts`; the music side's in `src/syncmusic.ts`).
 The contract is fixed: changes are only additive. The engine behind it: [core.md](core.md); the music side:
@@ -74,7 +74,7 @@ computer's. With sync off nothing is asked: `enable` / `join/apply` take a new m
 
 **`GET /api/sync/status`** adds: `data_gen` (n, goes up whenever a sync applied changes here) and
 `data_changed_at`; `detail` (why it waits or syncs: `sync_folder_missing`, `sync_folder_offline`,
-`sync_deferred` = applying waits for a tag run or "Do everything"); `private_links_count` (private
+`sync_deferred` = applying waits for a tag run or a blocked store); `private_links_count` (private
 links in this computer's data, for the question); `syncing` (a round runs); `pending` (a change
 here waits to go out); `read_only`; `waiting` (`["<doc>:<why>"]`, documents not merged yet: `missing`,
 `not_downloaded`, `partial` (not here yet: never read as deleted), `newer` (a newer DJ HQ's),

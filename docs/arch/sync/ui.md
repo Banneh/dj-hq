@@ -1,6 +1,6 @@
 # Sync between computers: the user interface
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 6e9735b, 2026-12-11.
 
 The page side of sync: `web/sync.js` and its hooks into the shell and the pages. It follows the HTTP
 contract in [api.md](api.md) and the music side's [music.md](music.md). Its offline test runs it against
@@ -19,7 +19,6 @@ server; strings, tests and screenshots; known limits.
 | `web/lang/{en,pl}/sync.js` | The `sync.*` area. |
 | `web/lang/{en,pl}/err.js` | Every error code the engine and the music side send. |
 | `web/lang/{en,pl}/common.js` | `common.undoChanged.*`, `common.cloud.*`, `common.runStopped`, and the history and Undo kinds `conflict_keep_original` and `conflict_keep_copy`. |
-| `web/lang/{en,pl}/doall.js` | `doall.code.sync_waiting` and `doall.code.sync_locked`. These are full sentences, like the other Do everything codes. |
 | `web/lang/{en,pl}/prepare.js` | `prepare.cloudOnly`. |
 | `scripts/lib/sync-mock.js` | The routes as fixtures: off, join, off-private, race, synced, alone, syncing, conflicts, locked, dormant, unsynced, new-computer, private-unset, waiting, not-downloaded, paused, read-only, error. |
 | `scripts/test-sync-ui.js` | `npm run test:sync-ui`. |
@@ -100,7 +99,7 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
    - For each music folder: where the others keep it, a proposed path, a live count of matching files, Browse, or "Not on this computer".
    - Files that could be one of several: pick one.
    - The first sync's differences, with a bulk choice: ask, keep this computer's, or keep the other's.
-   - The other computer's per-computer settings (downloads folder, rekordbox, Do everything) are offered unticked.
+   - The other computer's per-computer settings (downloads folder, rekordbox) are offered unticked.
 6. **Differences.** Each item shows this computer's value and the other computer's, side by side (one under the other
    when a side would not fit), grouped by document; a long value has "Show value" (`syncValFull`; links are never shown
    wider). Under the list, closed, "Choose for all differences" only selects. Nothing is preselected, and Apply selected
@@ -132,7 +131,7 @@ Everything follows [api.md](api.md). Additions are only read when present, and t
   - `data_gen`: the mark for data put in place from another computer.
   - `private_links_count`: 0 means there is nothing to ask.
   - `new_computer_names: {was, now}`: the computer the data was last used on and this one, for the new-computer question.
-  - `detail: "sync_deferred"` while syncing: the card says changes wait until a tag run or Do everything here is done.
+  - `detail: "sync_deferred"` while syncing: the card says changes wait until the work on files here is done.
 - **Additions it doesn't read:** `data_changed_at`, `syncing`, `pending`, `read_only` (the state says it), `waiting`, `profile_id`, `log`, and `detail`'s `sync_folder_missing` / `sync_folder_offline` (the Waiting for the drive text covers both).
 - **`error`:** a code, said through `sync.folder.<code>` or `err.<code>`. Unknown words are shown as they come.
 - **`new_computer: true`:** the state is "Waiting for you", whatever `state` and `error` say.
@@ -155,7 +154,7 @@ How `api()` reads them:
 - **`err.code`:** `code`, or `error` when that is a code.
 - **`err.message`:** `message` when `error` is a code.
 - **`err.vars`:** the top-level details merged with `vars`.
-- **Op names:** `I18N_ERR_VARS` turns `op` into words (`sync.op.*`: tags, art, convert, aiff, rename, move, delete, restore, undo, key, do_all, conflicts, other). An empty `machine_name` becomes "another computer".
+- **Op names:** `I18N_ERR_VARS` turns `op` into words (`sync.op.*`: tags, art, convert, aiff, rename, move, delete, restore, undo, key, conflicts, other). An empty `machine_name` becomes "another computer".
 
 ### Routes
 
@@ -164,9 +163,9 @@ How `api()` reads them:
 | `detect` | `candidates[{provider, label, path, has_profile?}]`, `data_dir_in_cloud`, `roots_in_cloud`. A drive with `has_profile` gets a "Has a DJ HQ setup" tag. `account` isn't read: the engine's label already names it. |
 | `check {folder}` | `ok`, `error`, `profile.machines`, and the additions `folder` (the sync folder itself) and `warnings`. The UI says where DJ HQ will keep its files: the server's `folder`, else `syncSubfolder()`, which adds "DJ HQ Sync" as the engine does. `not_cloud` adds a note that the folder must be kept in sync by something; it doesn't block. The folder sent to `enable` and `join/*` is the one the user chose. |
 | `enable {folder, scope, private_links}` | A 409 `sync_has_profile` turns the dialog into a join. `private_links` is `declined` unless the user said yes, also when there is nothing private. |
-| `join/plan {folder}` | `roots[{uid, label, others, proposed_path, match_count}]`, `files_ambiguous`, `conflicts_preview`. Optional `machine: {machine_name?, inbox_dir?, rekordbox?, do_all?}`: the other computer's per-computer things, offered unticked (step 5 of the join dialog). |
+| `join/plan {folder}` | `roots[{uid, label, others, proposed_path, match_count}]`, `files_ambiguous`, `conflicts_preview`. Optional `machine: {machine_name?, inbox_dir?, rekordbox?}`: the other computer's per-computer things, offered unticked (step 5 of the join dialog). |
 | `join/probe {uid, path}` | `{match_count}`, and `path` when the server normalized it. |
-| `join/apply` | `{folder, roots, files, scope, private_links, bulk}`, plus `machine: {inbox_dir, rekordbox, do_all}` when the plan offered it. |
+| `join/apply` | `{folder, roots, files, scope, private_links, bulk}`, plus `machine: {inbox_dir, rekordbox}` when the plan offered it. |
 | `now`, `disable {remove}`, `private-links {accept}`, `new-computer {is_new}`, `roots/map {uid, path}` | The UI reads the status that comes back. |
 | `conflicts` | `items[{id, doc, key, kind, label, local, remote}]`, where `local` and `remote` are `{value, at, machine_name, absent?, text?}`. `absent: true` shows as "deleted". `text` is optional: the server's own words for the value, used instead of the UI's rendering. Cues (`[{kind, slot?, ms, out?, comment?}]`) show as their pads and times (hot cues first, five at most, `syncCuesHtml`), a grid (`{bpm, ms}`) as its tempo and first beat. Kinds come in both forms: the contract's (`pin`, `cues` …) and the engine's (`track_pin`, `file_cues`, `playlist_url`, `folder_label` …). `addon` and `other` get no kind tag: an extension's documents are grouped under "Other" and never named. |
 | `conflicts/resolve {items[{id, pick}]}` | `{left}`. |
@@ -186,7 +185,6 @@ How `api()` reads them:
 
 - **Coverage:** every string exists in en and pl, with the same keys and the same placeholders. Polish has `one`, `few` and `many` plural forms, the informal "ty", and „…” quotes.
 - **`err.*`:** fragments without a full stop, lowercase unless they start with a name. They are used inside sentences such as "Last attempt failed · {error}. …".
-- **`doall.code.*`:** full sentences.
 - **Codes covered:**
   - the contract's and the engine's: `sync_invalid`, `sync_timeout`, `sync_folder_*`, `sync_has_profile`, `sync_write_check`, `sync_move_out_*`, `sync_failed`, `sync_already_on`, `sync_backup_failed {error}`, `sync_manifest_missing`, `sync_new_computer`, `sync_no_profile`, `sync_other_profile`, `sync_root_taken {dir}`, `sync_update_needed`, `sync_write_failed`, `store_blocked`, `store_closed`;
   - the music side's: `sync_locked`, `sync_waiting`, `undo_file_changed {name}`, `conflict_gone {name}`.
@@ -215,5 +213,4 @@ How `api()` reads them:
 - **The welcome screen's footer** says "Everything stays on this computer. Nothing is uploaded." That stays true of DJ HQ itself, but once sync is set up the cloud drive uploads the "DJ HQ Sync" folder. The wording should be reconsidered (`welcome.privacy`).
 - **The Polish cloud-app menu names** in the keep-offline help were written from the apps' documentation. They need checking in the Polish versions of OneDrive, Google Drive, Dropbox, iCloud and Box.
 - **Not shown:** the 423's `label`, because the sentence says "this music folder"; the status's `log` and `waiting` (a "recent activity" list could use them later).
-- **Do everything's waiting step** (`sync_waiting`) is drawn by `pages/doall.js` with the new strings. It is covered by the tests but not by a screenshot, because a real run is needed.
 - **The Collection page has no filter** for files that are only in the cloud; they carry the label only.

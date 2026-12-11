@@ -1,6 +1,6 @@
 /* Page: Settings — library (its folders, subfolder scanning, its SoundCloud link, a new main
    folder), downloads folder + auto-move, AIFF instead of WAV (the setting, converting the WAVs there
-   and updating a rekordbox export), Do everything (its card is built in pages/doall.js), refresh interval, appearance, backups,
+   and updating a rekordbox export), refresh interval, appearance, backups,
    moving or backing up the setup (export / import, built in pages/config.js) and about. Reads DATA.settings /
    DATA.backup_bytes, writes through POST /api/settings; folder and link changes go through
    POST /api/library. */
@@ -178,7 +178,6 @@ PAGES.settings = {
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.about.dataFolder'))}</span><div class="path" title="${esc(S.data_dir || '')}">${icon('folder')}<span>${esc(shortPath(S.data_dir || ''))}</span></div></div>
        <div class="st-path-row st-wide"><button class="btn btn-sm" onclick="stRawExport()" title="${esc(t('settings.about.rawHint'))}">${icon('download')}${esc(t('settings.about.rawExport'))}</button><span class="faint" style="flex-shrink: 1; min-width: 0">${th('settings.about.rawHint')}</span></div>`);
 
-    const doAll = typeof daSettingsCard === 'function' ? daSettingsCard() : '';   // pages/doall.js
     const config = typeof cfSettingsCard === 'function' ? cfSettingsCard() : '';  // pages/config.js: export / import
     const rekordbox = stRbxCard();
 
@@ -191,7 +190,7 @@ PAGES.settings = {
       ${group('playlist', playlist, refresh)}
       ${group('files', aiff, backups)}
       ${group('analysis', keys, cueCard)}
-      ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp, doAll)}
+      ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); },
@@ -612,7 +611,7 @@ async function stSave(patch, msg, field = '', typed = field ? stDraftOf(field) :
     }
   }, () => stSave(patch, msg, field, typed), { key: stPatchKey(patch), field, typed, value: field ? Object.values(patch)[0] : undefined });
 }
-/** which setting a patch changes: the path of each value in it (convert_rules.flac, do_all.steps.tags) */
+/** which setting a patch changes: the path of each value in it (convert_rules.flac) */
 function stPatchKey(patch) {
   const paths = (o, pre) => Object.entries(o).flatMap(([k, v]) => v && typeof v === 'object' && !Array.isArray(v) ? paths(v, pre + k + '.') : [pre + k]);
   return 'settings:' + paths(patch, '').sort().join(',');

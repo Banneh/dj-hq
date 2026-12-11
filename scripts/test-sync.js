@@ -1817,7 +1817,7 @@ test("the music side wired in (a fake): told of sync on and off, moves out throu
     const k = (rel) => `@${R}/${rel}`, at = (rel) => path.join(root, ...rel.split("/"));
     core.STATE.no_sc = { ["x:" + at("x.mp3")]: { at: 1 } };   // "not on SoundCloud", per file
     core.saveState();
-    sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+    sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn() });
 
     const calls = [];
     const OTHER = U.newMachineUuid();
@@ -1931,7 +1931,7 @@ async function lineageEngine(name, overrides, knobs = {}) {
   core.init(data, false);
   core.STATE.overrides = { ...overrides };
   core.saveState();
-  sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+  sync.init({ dataDir: data, packaged: false, enqueue: (fn) => fn() });
   const restore = () => { try { sync.stop(); } catch {} for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
   return { sync, data, cloud, dir: path.join(cloud, "DJ HQ Sync"), restore };
 }
@@ -2114,7 +2114,7 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
       await E.sync.now();
       await E.sync.now();
       // (after a restart too)
-      E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+      E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn() });
       await E.sync.now();
       assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], how + ": both wait");
       if (how === "confirmed") {
@@ -2205,7 +2205,7 @@ test("lineage (a): five offline rounds, then the other computer's version on the
     });
     assert.deepStrictEqual(whole[whole.length - 1].base.t, v0.data.t, "the oldest kept is the common version");
     fs.writeFileSync(memFile, JSON.stringify({ ...mem, hist: whole }));
-    E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn(), busy: () => false });
+    E.sync.init({ dataDir: E.data, packaged: false, enqueue: (fn) => fn() });
     await loseTo(E.dir, vO, "tracks (Laptop's conflicted copy 2026-12-05).json");
     await E.sync.now();
     assert.deepStrictEqual(core.STATE.overrides, { 1001: "have", 1101: "missing", 1102: "missing", 1103: "missing", 1104: "missing", 1105: "missing", 3001: "have" });

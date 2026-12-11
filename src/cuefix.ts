@@ -9,8 +9,8 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { execFile } from "child_process";
 import { El, locationKey, parse, readXmlText, rewriteXmlFile } from "./rbxml";
-import { platformApps } from "./extapps";
 
 /** one beat of rekordbox's grid: its number in the bar (1 to 4), the tempo there, its time */
 interface Beat { n: number; bpm: number; ms: number; }
@@ -183,14 +183,80 @@ export function cueFixFile(file: string, apply: boolean, dirs = anlzDirs()): Cue
   return { ...rest, file: w.file, backup: w.backup, applied: !!w.backup };
 }
 
-/** POST /api/cue-fix {apply?}: the rekordbox XML Mixed In Key writes its cue points to is
- *  the one set up for Do everything, else the one Mixed In Key or rekordbox names. */
-export async function cueFixRoute(setFile: string, apply: boolean): Promise<CueFixResult> {
-  let file = setFile && fs.existsSync(setFile) ? setFile : "";
-  if (!file) {
-    const found = (await platformApps().suggestRekordboxXml().catch(() => [])).filter((s) => s.exists);
-    file = (found.find((s) => s.source === "mik") || found[0])?.path || "";
+// ---------------- which XML file ----------------
+
+interface XmlSuggestion { path: string; source: "rekordbox" | "mik"; exists: boolean; }
+
+const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+const listDir = (d: string) => { try { return fs.readdirSync(d); } catch { return [] as string[]; } };
+
+/** "~/x", "file:///x" and "file://localhost/x" as a plain path */
+function plainPath(raw: string): string {
+  let s = String(raw || "").trim();
+  if (/^file:/i.test(s)) {
+    s = s.replace(/^file:(\/\/localhost)?/i, "").replace(/^\/\/(?=\/)/, "");
+    try { s = decodeURIComponent(s); } catch { /* keep as is */ }
+    if (/^\/[A-Za-z]:\//.test(s)) s = s.slice(1);
   }
+  if (s === "~" || s.startsWith("~/") || s.startsWith("~\\")) s = path.join(os.homedir(), s.slice(2));
+  return s;
+}
+
+/** rekordbox's "Imported Library" (Preferences > Advanced > Database > rekordbox xml) */
+function bridgeXml(settingsFile: string): string | null {
+  try {
+    const s = fs.readFileSync(settingsFile, "utf8");
+    const m = /<VALUE\s+name="bridgeImportedLibraryFile"\s+val="([^"]*)"/.exec(s);
+    const v = m ? m[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'") : "";
+    return v.trim() || null;
+  } catch { return null; }
+}
+
+function addXml(out: XmlSuggestion[], raw: string, source: XmlSuggestion["source"]): void {
+  const q = plainPath(raw);
+  if (q && !out.some((s) => s.path === q)) out.push({ path: q, source, exists: isFile(q) });
+}
+
+/** the files rekordbox's settings name, in its folder of `pioneer` (6 and 7 both keep theirs under rekordbox6) */
+function addSettingsXml(out: XmlSuggestion[], pioneer: string): void {
+  for (const d of listDir(pioneer).filter((n) => /^rekordbox\d*$/i.test(n)).sort().reverse()) {
+    const v = bridgeXml(path.join(pioneer, d, "rekordbox3.settings"));
+    if (v) addXml(out, v, "rekordbox");
+  }
+}
+
+/** the file Mixed In Key's preferences name (macOS); "" when it can't be read */
+const mikXmlPref = () => new Promise<string>((resolve) => {
+  try {
+    execFile("/usr/bin/defaults", ["read", "com.mixedinkey.application", "RekordboxFileUserSetLocationURL"], { timeout: 5000 },
+      (err, stdout) => resolve(err ? "" : String(stdout).trim()));
+  } catch { resolve(""); }
+});
+
+/** macOS: the rekordbox XML rekordbox imports from, then the one Mixed In Key writes to */
+async function suggestXmlMac(): Promise<XmlSuggestion[]> {
+  const out: XmlSuggestion[] = [];
+  addSettingsXml(out, path.join(os.homedir(), "Library", "Application Support", "Pioneer"));
+  const mik = await mikXmlPref();
+  if (mik) addXml(out, mik, "mik");
+  return out;
+}
+
+/** Windows: the rekordbox XML rekordbox imports from */
+async function suggestXmlWin(): Promise<XmlSuggestion[]> {
+  const out: XmlSuggestion[] = [];
+  addSettingsXml(out, path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Pioneer"));
+  return out;
+}
+
+const suggestXml = (): Promise<XmlSuggestion[]> =>
+  process.platform === "darwin" ? suggestXmlMac() : process.platform === "win32" ? suggestXmlWin() : Promise.resolve([]);
+
+/** POST /api/cue-fix {apply?}: the rekordbox XML Mixed In Key writes its cue points to is
+ *  the one Mixed In Key names, else the one rekordbox imports from. */
+export async function cueFixRoute(apply: boolean): Promise<CueFixResult> {
+  const found = (await suggestXml().catch(() => [] as XmlSuggestion[])).filter((s) => s.exists);
+  const file = (found.find((s) => s.source === "mik") || found[0])?.path || "";
   if (!file) throw coded("cue_no_xml", "no rekordbox XML file was found");
   try { return cueFixFile(file, apply); }
   catch (e: any) { if (e && !e.vars) e.vars = { path: file, error: String(e.message || e) }; throw e; }
