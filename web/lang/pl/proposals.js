@@ -23,4 +23,5 @@ I18N.add('pl', 'proposals', {
   },
   used: 'Dodano link do utworu',
   removed: 'Usunięto propozycję',
+  linkRemoved: 'Usunięto link',
 });

@@ -63,27 +63,29 @@ const messageOf = (e: any) => String(e?.message || e);
 const sigOf = (w: Wanted) => `${w.artist}\t${w.title}`;
 /** days from Settings are over since `at` (0 days: never) */
 const over = (at: number) => { const days = core.getSettings().bandcamp_days; return days > 0 && Date.now() - at > days * 24 * 3600 * 1000; };
-/** SoundCloud, for a missing track: never looked up, or no link of its own and another name or the
- *  time over. `force` (Search now): any without a link. */
+/** Does the row show what the SoundCloud search found on `page`? Not when the row has a link of that
+ *  kind already, or the link is marked as not working or refused. */
+const onRow = (id: number, page: string | undefined) => !!page && core.linksOf(id).some((l) => l.pick === page);
+/** SoundCloud, for a missing track: never looked up, or the row shows no link of this search and the
+ *  name is another one or the time is over. `force` (Search now): any whose row shows none. */
 export function scDue(w: Wanted, force = false): boolean {
   if (w.prio >= 2) return false;
   const r = lookups.looked(w.id);
-  const link = !!r?.link && !!r.page && lookups.said(w.id, r.page) !== "no";
-  return !r || (!link && (force || r.sig !== sigOf(w) || over(r.at)));
+  return !r || (!(r.link && onRow(w.id, r.page)) && (force || r.sig !== sigOf(w) || over(r.at)));
 }
-/** Bandcamp: never looked up, or not found and another name or the time over, or not found before the
- *  search had `lookups` records (the newer queries have not seen it). `force`: any not found. */
+/** Bandcamp: never looked up, or not found and another name or the time over, or not found and
+ *  Bandcamp has not answered since the newer queries (no `bc` mark). `force`: any not found. */
 export function bcDue(w: Wanted, force = false): boolean {
   if (force) return !core.bandcampFound(w.id);
   const r = core.STATE.bandcamp![String(w.id)];
-  return !r || r.v !== core.BANDCAMP_RULES || (!r.url && (r.sig !== sigOf(w) || over(r.at) || !lookups.looked(w.id)));
+  return !r || r.v !== core.BANDCAMP_RULES || (!r.url && (r.sig !== sigOf(w) || over(r.at) || !lookups.looked(w.id)?.bc));
 }
 
 function keepSc(w: Wanted, r: scfind.ScResult): void {
   const old = lookups.looked(w.id);
   // a link found before stays when this search is sure of none, unless the user refused it
   const stays = !r.link && !!old?.link && !!old.page && lookups.said(w.id, old.page) !== "no";
-  lookups.setLooked(w.id, { at: Date.now(), sig: sigOf(w),
+  lookups.setLooked(w.id, { at: Date.now(), sig: sigOf(w), ...(old?.bc ? { bc: true as const } : {}),
     ...(r.link ? { link: r.link, page: r.page } : stays ? { link: old!.link, page: old!.page } : {}) });
   lookups.setSeen(w.id, "soundcloud", r.proposals.filter((p) => !stays || p.url !== old!.page));
 }
@@ -93,8 +95,9 @@ function keepBc(w: Wanted, h: bandcamp.Hit | null, maybe: lookups.Proposal[]): v
     map[k] = { at: Date.now(), sig: sigOf(w), v: core.BANDCAMP_RULES, ...(h ? { url: h.url, title: h.title, ...(h.free ? { free: true as const } : {}) } : {}), ...(no ? { no } : {}) };
   }
   lookups.setSeen(w.id, "bandcamp", maybe);
-  // Bandcamp has seen it with these queries; no name and no time: SoundCloud has not looked yet
-  if (!lookups.looked(w.id)) lookups.setLooked(w.id, { at: 0, sig: "" });
+  // Bandcamp has answered with these queries (bcDue); no name and no time: SoundCloud has not looked yet
+  const rec = lookups.looked(w.id) || { at: 0, sig: "" };
+  if (!rec.bc) lookups.setLooked(w.id, { ...rec, bc: true });
 }
 const proposalsOf = (w: Wanted) => core.rowProposals(w.id, w.prio === 2, !!core.STATE.na[String(w.id)], core.linksOf(w.id));
 
@@ -170,7 +173,7 @@ async function run(): Promise<void> {
         const r = await scfind.find(w);
         keepSc(w, r);
         answered = true;
-        if (r.link) found = r.title || r.page!;
+        if (r.link && onRow(w.id, r.page)) found = r.title || r.page!;   // else a miss
       }
     } catch (e) { errors.push(messageOf(e)); refuse("sc", messageOf(e)); }
     if (bc && !out("bc") && !core.linksOf(w.id).some(core.goodBuy)) try {
@@ -220,7 +223,8 @@ export async function findOne(id: unknown): Promise<{ found: boolean; title?: st
     if (!sc && !bc) throw core.appError("bandcamp_failed", "The link search failed: " + errors.join("; "), { error: errors.join("; ") });
     core.saveState();
     refresh(w.id);
-    const title = bc?.hit ? bc.hit.title : sc?.link ? sc.title : undefined;
-    return { found: !!(bc?.hit || sc?.link), ...(title ? { title } : {}), proposals: proposalsOf(w).length };
+    const onSc = !!sc?.link && onRow(w.id, sc.page);
+    const title = bc?.hit ? bc.hit.title : onSc ? sc!.title : undefined;
+    return { found: !!bc?.hit || onSc, ...(title ? { title } : {}), proposals: proposalsOf(w).length };
   } finally { manual--; if (!RUN.running) { bandcamp.forget(); scfind.forget(); } }
 }

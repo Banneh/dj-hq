@@ -693,10 +693,14 @@ async function freeDownload(url, btn, opts = {}) {
     if (opts.bulk) return out;
     if (r.file) toast(t('app.freedl.saved', { name: r.file.split(/[\\/]/).pop() }), false, 8000);
     else {
-      // no file came: the link may be dead; one click marks it so (the browser shows the page meanwhile)
+      // no file came: the link may be dead; one click marks it so (the browser shows the page meanwhile).
+      // A link a search found (l.pick) can't be marked: it is taken away instead, as the row menu's "Wrong link" does
       const tid = opts.track || id || trackOfLink(url);
+      const row = ((DATA && DATA.tracks) || []).find(x => String(x.id) === String(tid));
+      const l = row && (row.links || []).find(x => x.url === url);
       toast(t(id ? 'app.freedl.noFileDirect' : 'app.freedl.noFile'), false, 9000,
-        tid ? { label: t('common.dlDead.mark'), icon: 'xCircle', onclick: () => markDlDead(tid, url) } : null);
+        !tid ? null : l && l.pick ? { label: t('playlist.menu.linkNo'), icon: 'x', onclick: () => prpSay(row.id, l.pick, 'no') }
+          : { label: t('common.dlDead.mark'), icon: 'xCircle', onclick: () => markDlDead(tid, url) });
       window.open(url, '_blank', 'noopener');
     }
   } catch (e) {

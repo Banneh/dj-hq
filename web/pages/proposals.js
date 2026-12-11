@@ -63,13 +63,16 @@ function prpOpen(btn) {
 }
 
 /** say: 'yes' (use the page's link for the track) or 'no' (not this track). The toast's Undo sends
- *  back the answer it replaced. Also the row menu's "Wrong link" (pages/playlist.js). */
+ *  back the answer it replaced. Also "Wrong link" on a link the row has (the row menu, and the toast
+ *  of a download that brought no file): then the toast says the link went, not a suggestion. */
 async function prpSay(id, url, say) {
+  const row = ((DATA && DATA.tracks) || []).find(r => r.id === id);
+  const had = !!row && (row.links || []).some(l => l.pick === url);
   try {
     const v = await api('/api/proposals', { id, url, say });
     const was = v.proposal_was, same = v.unchanged; delete v.proposal_was; delete v.unchanged;
     DATA = v; render();
-    if (!same) toast(t(say === 'yes' ? 'proposals.used' : 'proposals.removed'), false, 0, { label: t('common.undo'), onclick: () => prpUndo(id, url, was) });
+    if (!same) toast(t(say === 'yes' ? 'proposals.used' : had ? 'proposals.linkRemoved' : 'proposals.removed'), false, 0, { label: t('common.undo'), onclick: () => prpUndo(id, url, was) });
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 async function prpUndo(id, url, say) {
@@ -82,13 +85,17 @@ async function prpUndo(id, url, say) {
 
 /* ---------- Bandcamp's player ----------
    One card on the page's body: a redraw of the list, or another page, leaves it playing. Playing a file or
-   a SoundCloud track takes it away (playFile in player.js, scPlayBg in pages/discover.js). */
+   a SoundCloud track takes it away (playFile in player.js, scPlayBg in pages/discover.js), and so does
+   SoundCloud playing on by another way: its own page on Discover, the player bar (plModel in player.js). */
+/** when the card was last opened: SoundCloud is still being paused for it in the first moments */
+const BCP = { since: 0 };
 function bcpClose() {
   const el = $('#bcp-card');
   if (el) el.remove();
 }
 function bcpOpen(p) {
   bcpClose();
+  BCP.since = Date.now();
   if (typeof stopPlayer === 'function') stopPlayer();   // one thing plays at a time
   if (typeof scYield === 'function') scYield();
   const el = document.createElement('div'); el.id = 'bcp-card';

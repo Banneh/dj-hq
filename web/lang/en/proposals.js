@@ -18,4 +18,5 @@ I18N.add('en', 'proposals', {
   },
   used: 'Link added to the track',
   removed: 'Suggestion removed',
+  linkRemoved: 'Link removed',
 });

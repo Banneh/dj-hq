@@ -225,6 +225,22 @@ test("Bandcamp: an unsure name is searched the wrong way round too", async () =>
   assert.deepStrictEqual(r.maybe, [], "no suggestions next to a sure hit");
 });
 
+test("Bandcamp: turned round, only the swapped name's page at a near length is sure", async () => {
+  reset();
+  const w = wanted("Fisher", "Losing It", { sure: false });
+  const selfTitled = (dur) => [{ id: 16, name: "Fisher", host: "fisher.bandcamp.com", tracks: [{ id: 160, title: "Fisher", dur }] }];
+  for (const [dur, why] of [[300, "name"], [500, "length"]]) {
+    world(selfTitled(dur));
+    const r = await search(w);
+    assert.strictEqual(r.hit, null, "a track named like the artist is not the track, at " + dur + " s");
+    assert.deepStrictEqual(r.maybe.map((p) => [p.url, p.why]), [["https://fisher.bandcamp.com/track/160", why]]);
+  }
+  world([{ id: 10, name: "Velour", host: "velour.bandcamp.com", tracks: [{ id: 100, title: "Glass Lanterns", dur: 500 }] }]);
+  const swap = await search(wanted("Glass Lanterns", "Velour", { names: ["Glass Lanterns", "someone"], sure: false }));
+  assert.strictEqual(swap.hit, null, "a real swap at another length is a near miss too");
+  assert.deepStrictEqual(swap.maybe.map((p) => p.why), ["length"]);
+});
+
 test("Bandcamp: the second artist's page", async () => {
   reset();
   world([{ id: 11, name: "Marrow", host: "marrow.bandcamp.com", tracks: [{ id: 110, title: "Tidewater" }] }]);
@@ -419,6 +435,51 @@ test("the run: a Buy link from SoundCloud spares the Bandcamp search; suggestion
   assert.deepStrictEqual((await row(2)).proposals.map((p) => p.why), ["uploader"]);
 });
 
+test("a SoundCloud find the row does not show is a miss, and is searched again as usual", async () => {
+  const OWN = "https://hypeddit.com/own/gate";
+  reset([track(1, "Velour - " + TITLE, { purchase_url: OWN, purchase_title: "Free DL" })]);
+  world([]);
+  scWorld([upload(36, "Velour", TITLE, GATE)]);
+  const R = await run();
+  assert.deepStrictEqual([R.done, R.found, R.log.map((x) => x.found), R.links], [1, 0, [""], {}]);
+  assert.deepStrictEqual((await row(1)).links.map((l) => l.url), [OWN], "the uploader's Free DL stays");
+  assert.strictEqual(lookups.looked(1).link.url, GATE.purchase_url);
+  const [w] = await core.bandcampWanted();
+  assert.ok(!linksearch.scDue(w), "just looked up");
+  assert.ok(linksearch.scDue(w, true), "Search now");
+  assert.ok(linksearch.scDue({ ...w, title: "Another" }), "another name");
+  lookups.setLooked(1, { ...lookups.looked(1), at: Date.now() - 400 * 24 * 3600e3 });
+  assert.ok(linksearch.scDue(w), "the days from Settings are over");
+
+  reset([track(1, "Velour - " + TITLE, { purchase_url: SHOP, purchase_title: "Buy" })]);
+  world([]);
+  scWorld([upload(37, "Some Label", "Velour - " + TITLE, BUY("somelabel.bandcamp.com"))]);
+  assert.deepStrictEqual(await linksearch.findOne(1), { found: false, proposals: 0 });
+});
+
+test("Bandcamp refusing in the first run: tracks not found before still wait for its new queries", async () => {
+  reset();
+  await run();   // (Search now on an empty list: no source is paused any more)
+  twoTracks();
+  const old = (title) => ({ at: Date.now() - 24 * 3600e3, sig: "Velour\t" + title, v: core.BANDCAMP_RULES });
+  core.STATE.bandcamp = { 1: old(TITLE), 2: old("Tidewater") };
+  world([], 403);
+  scWorld([]);
+  const R = await run(false);
+  assert.deepStrictEqual([R.done, R.stopped], [2, ["Bandcamp"]]);
+  assert.ok(lookups.looked(1).at && lookups.looked(2).at, "SoundCloud finished");
+  const list = await core.bandcampWanted();
+  assert.deepStrictEqual(list.map((w) => linksearch.bcDue(w)), [true, true]);
+  world([]);
+  scWorld([]);
+  await run();
+  assert.deepStrictEqual(list.map((w) => linksearch.bcDue(w)), [false, false], "a real miss");
+  await linksearch.findOne(1);
+  world([], 403);
+  await linksearch.findOne(1);
+  assert.ok(!linksearch.bcDue(list.find((w) => w.id === 1)), "SoundCloud's later answers keep the mark");
+});
+
 test("the run: with the search switched off nothing runs", async () => {
   twoTracks();
   world(bcShop());
@@ -438,16 +499,18 @@ test("due again after the days from Settings (0 = never), and once for a record 
   bc(1 * DAY);
   assert.ok(linksearch.bcDue(w), "not found before this version: the new queries have not seen it");
   lookups.setLooked(1, { at: Date.now() - DAY, sig });
+  assert.ok(!linksearch.scDue(w) && linksearch.bcDue(w), "SoundCloud's record says nothing about Bandcamp");
+  lookups.setLooked(1, { at: Date.now() - DAY, sig, bc: true });
   assert.ok(!linksearch.scDue(w) && !linksearch.bcDue(w));
   assert.ok(linksearch.scDue({ ...w, title: "Another" }) && linksearch.bcDue({ ...w, title: "Another" }), "another name");
   assert.ok(linksearch.scDue(w, true) && linksearch.bcDue(w, true), "Search now");
   bc(8 * DAY);
-  lookups.setLooked(1, { at: Date.now() - 8 * DAY, sig });
+  lookups.setLooked(1, { at: Date.now() - 8 * DAY, sig, bc: true });
   assert.ok(linksearch.scDue(w) && linksearch.bcDue(w));
   days(0);
   assert.ok(!linksearch.scDue(w) && !linksearch.bcDue(w), "never again");
   assert.ok(!linksearch.scDue({ ...w, prio: 2 }), "a file you have is not searched on SoundCloud");
-  lookups.setLooked(1, { at: 1, sig, link: { url: GATE.purchase_url, kind: "free", title: "" }, page: SC_PAGE });
+  lookups.setLooked(1, { at: 1, sig, link: { url: GATE.purchase_url, kind: "free", title: "" }, page: SC_PAGE, bc: true });
   days(1);
   assert.ok(!linksearch.scDue(w) && !linksearch.scDue(w, true), "a link in hand");
   lookups.say(1, SC_PAGE, "no");
@@ -501,8 +564,8 @@ test("an answer given while a search runs is not undone by the run's own copy", 
 
 // ---------------- the page: missing tracks without a link ----------------
 
-/** the page's own scripts in a vm (i18n, the dictionaries, app.js, pages/playlist.js) with a fake DOM */
-function playlistPage() {
+/** the page's own scripts in a vm (i18n, the dictionaries, app.js, then `scripts`) with a fake DOM */
+function playlistPage(scripts = ["pages/playlist.js"], lang = "en") {
   const vm = require("vm");
   const WEB = path.join(__dirname, "..", "web");
   const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null,
@@ -519,8 +582,8 @@ function playlistPage() {
   vm.createContext(ctx);
   const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of ["i18n.js", ...langs, "app.js", "pages/playlist.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
-  vm.runInContext("I18N.init('en')", ctx);
+  for (const f of ["i18n.js", ...langs, "app.js", ...scripts]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  vm.runInContext(`I18N.init('${lang}')`, ctx);
   return (code) => vm.runInContext(code, ctx);
 }
 
@@ -559,6 +622,49 @@ test("the page: the No link chip, its list and the line above it count the same 
   assert.match(mark(9), /SoundCloud \([^)]+\) and Bandcamp \([^)]+\)/);
   web("MFILTER = 'all'");
   assert.ok(!web("PAGES.missing.body('')").includes("nolink-line"));
+});
+
+test("the page: a found link that brought no file offers Wrong link, and says the link went", async () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  const found = { kind: "free", url: GATE.purchase_url, host: "hypeddit.com", title: "", pick: SC_PAGE };
+  const own = { kind: "free", url: "https://hypeddit.com/own/gate", host: "hypeddit.com", title: "" };
+  web(`DATA = { tracks: [{ id: 1, links: [${JSON.stringify(found)}] }, { id: 2, links: [${JSON.stringify(own)}] }], settings: {} };
+    var TOASTS = [], POSTS = [];
+    toast = (msg, isErr, ms, action) => { TOASTS.push({ msg, action }); };
+    qTask = (label, fn) => fn({});
+    render = () => {}; buyLookupRun = () => {}; open = () => {};
+    api = async (path, body) => { if (path === '/api/fetch-link') return {}; POSTS.push([path, body]); return { ...DATA, proposal_was: null }; };`);
+  const last = () => web("TOASTS[TOASTS.length - 1]");
+  const noFile = async (id, url) => { await web(`freeDownload(${JSON.stringify(url)}, null, { id: '${id}' })`); return last().action; };
+
+  const wrong = await noFile(1, found.url);
+  assert.strictEqual(wrong.label, "Wrong link");
+  await wrong.onclick();
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(POSTS.pop())")), ["/api/proposals", { id: 1, url: SC_PAGE, say: "no" }]);
+  assert.deepStrictEqual([last().msg, last().action.label], ["Link removed", "Undo"]);
+
+  const dead = await noFile(2, own.url);
+  assert.strictEqual(dead.label, web("t('common.dlDead.mark')"));
+  await dead.onclick();
+  assert.strictEqual(web("POSTS.pop()[0]"), "/api/dl-dead");
+
+  // "Not this track" on a suggestion is still a suggestion removed
+  await web(`prpSay(2, ${JSON.stringify(SC_PAGE)}, 'no')`);
+  assert.strictEqual(last().msg, "Suggestion removed");
+});
+
+test("the page: SoundCloud playing takes Bandcamp's card away, not while it is still being paused for it", () => {
+  const web = playlistPage(["player.js", "pages/proposals.js"], "pl");
+  web(`var SC = { now: { playing: true } }, CLOSED = 0; bcpClose = () => { CLOSED++; };`);
+  web("BCP.since = Date.now(); plModel()");
+  assert.strictEqual(web("CLOSED"), 0, "just opened");
+  web("BCP.since = Date.now() - 3000; SC.now.playing = false; plModel()");
+  assert.strictEqual(web("CLOSED"), 0, "SoundCloud paused");
+  web("SC.now.playing = true; plModel()");
+  assert.strictEqual(web("CLOSED"), 1);
+  assert.strictEqual(web("t('app.queue.bandcampStopped', { name: I18N.list(['SoundCloud', 'Bandcamp']) })"),
+    "SoundCloud i Bandcamp: przerwa w szukaniu. DJ HQ dokończy później.");
+  assert.strictEqual(web("t('proposals.linkRemoved')"), "Usunięto link");
 });
 
 (async () => {

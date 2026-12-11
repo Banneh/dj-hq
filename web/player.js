@@ -162,9 +162,13 @@ function plMute() {
  *  { src: 'file' | 'sc', title, tip, sub (html), art, playing, loading, at, of (seconds), acts (html) } */
 function plModel() {
   const a = PLAYER.audio;
-  // SoundCloud started playing (on Discover) while a file was in the bar: the file makes way.
-  // Not in the first moments after the file started, when SoundCloud is still being paused for it
-  if (PLAYER.path && typeof SC !== 'undefined' && SC.now && SC.now.playing && Date.now() - PLAYER.since > 2500) stopPlayer();
+  // SoundCloud started playing (on Discover) while a file was in the bar: the file makes way, and so
+  // does Bandcamp's card (pages/proposals.js).
+  // Not in the first moments after either started, when SoundCloud is still being paused for it
+  if (typeof SC !== 'undefined' && SC.now && SC.now.playing) {
+    if (PLAYER.path && Date.now() - PLAYER.since > 2500) stopPlayer();
+    if (typeof bcpClose === 'function' && Date.now() - BCP.since > 2500) bcpClose();
+  }
   if (PLAYER.path && a) {
     return { src: 'file', title: PLAYER.label, tip: PLAYER.path, sub: esc(PLAYER.sub), art: '', playing: !a.paused, loading: false,
              at: a.currentTime || 0, of: isFinite(a.duration) && a.duration > 0 ? a.duration : 0, acts: '' };

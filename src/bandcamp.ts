@@ -8,7 +8,8 @@
  *
  *  A remixer named in the title counts as one of the names, a label the title brackets is looked
  *  through like an artist, and a name the app is not sure of is searched with artist and title
- *  swapped. One track gets no new stage after MAX_REQUESTS requests.
+ *  swapped; there a hit is sure only when its artist or page is one of the swapped names and the
+ *  length is near. One track gets no new stage after MAX_REQUESTS requests.
  *
  *  Whose page it is decides: the artist's or the uploader's own (by its name, or because they link
  *  to it), or a label's (Bandcamp says so) that credits the artist. Anybody else's page is never
@@ -365,7 +366,9 @@ export async function find(wanted: Wanted, maybe?: Proposal[]): Promise<Hit | nu
   };
   const asked = new Set<string>();
   let other: Hit | null = null;   // the right page but another length: when nothing better turns up
-  const byTitle = async (v: Wanted, q: string): Promise<Hit | null> => {
+  /** `turned`: `v` is the track's name the wrong way round, and these are the only names a sure hit
+   *  may have as its artist or page, at a near length. The rest are near misses. */
+  const byTitle = async (v: Wanted, q: string, turned?: Wanted): Promise<Hit | null> => {
     const key = v.artist + "\n" + q;
     if (asked.has(key)) return null;
     asked.add(key);
@@ -375,8 +378,11 @@ export async function find(wanted: Wanted, maybe?: Proposal[]): Promise<Hit | nu
       if (!artistOk(v, by, dashArtist(name)) || !sameTitle(v, name, by) || ++tries > 4) { miss(v, x); continue; }
       const r = await hit(v, Number(x.band_id), Number(x.id));
       if (r) {
-        if (near(v.dur, r.dur) && (r.own || await labelPage(r.url))) return r;
-        if (r.own && (!other || Math.abs(r.dur - v.dur) < Math.abs(other.dur - v.dur))) other = r;
+        const fits = !turned || ownPage(turned, by) || artistOk(turned, dashArtist(name));
+        if (fits && near(v.dur, r.dur) && (r.own || await labelPage(r.url))) return r;
+        if (!turned && r.own && (!other || Math.abs(r.dur - v.dur) < Math.abs(other.dur - v.dur))) other = r;
+        // artist and title fit this way round: that reading says best why it is not sure
+        if (turned) misses.delete(Number(x.id));
       }
       miss(v, x);
     }
@@ -429,10 +435,11 @@ export async function find(wanted: Wanted, maybe?: Proposal[]): Promise<Hit | nu
     // 4. an unsure name may be the wrong way round
     if (!w.sure && w.artist && w.title) {
       const swapped = { ...w, artist: w.title, title: w.artist, names: [...new Set([...core.nameParts(w.title), ...w.names])] };
+      const turned = { ...swapped, names: core.nameParts(w.title) };
       for (const q of queries(swapped)) {
         if (spent()) break;
-        const r = await byTitle(swapped, q);
-        if (r || other) return r || other;
+        const r = await byTitle(swapped, q, turned);
+        if (r) return r;
       }
     }
     return null;

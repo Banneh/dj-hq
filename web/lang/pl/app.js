@@ -110,7 +110,7 @@ I18N.add('pl', 'app', {
     bandcamp: 'Szukanie linków do utworów',
     linkMiss: 'Nic nowego',
     bandcampFound: { one: 'znaleziono {n} utwór', few: 'znaleziono {n} utwory', many: 'znaleziono {n} utworów' },
-    bandcampStopped: '{name} prosi o przerwę, DJ HQ dokończy później.',
+    bandcampStopped: '{name}: przerwa w szukaniu. DJ HQ dokończy później.',
     noFileBulk: 'nie przyszedł żaden plik',
     saved: 'Zapisano',
     noFileShort: 'Brak pliku',

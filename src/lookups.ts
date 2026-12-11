@@ -1,6 +1,7 @@
 /** What the link searches found and what the user said about it: <data folder>/link-lookups.json.
  *
- *  looked  the SoundCloud search of a track: when, under which name, and the link it is sure of
+ *  looked  the SoundCloud search of a track: when, under which name, and the link it is sure of;
+ *          also whether Bandcamp has answered for it (`bc`)
  *  seen    the near misses of each search (Suggestions page), at most three per source
  *  said    the pages the user took ("yes") or refused ("no") for a track
  *
@@ -24,7 +25,8 @@ export interface Proposal {
   why: "version" | "length" | "uploader" | "name";
   score: number;
 }
-export interface Looked { at: number; sig: string; link?: FoundAt; page?: string; }
+/** at 0 and no sig: only Bandcamp has answered. `bc`: it has, with the queries of this version */
+export interface Looked { at: number; sig: string; link?: FoundAt; page?: string; bc?: true; }
 export type Answer = "yes" | "no";
 interface Said { what: Answer; src: Source; link?: FoundAt; }
 interface LookupFile {
