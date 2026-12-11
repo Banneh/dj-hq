@@ -499,7 +499,11 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
     const rows = db.prepare(`SELECT c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
       LEFT JOIN djmdKey k ON k.ID = c.KeyID WHERE c.rb_local_deleted = 0 AND c.FolderPath IS NOT NULL`).all() as any[];
     const map = new Map<string, { key: string; bpm: number }>();
-    for (const r of rows) map.set(core.rbPathKey(String(r.p)), { key: r.key ? String(r.key) : "", bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0 });
+    for (const r of rows) {
+      const k = core.rbPathKey(String(r.p));
+      if (map.get(k)?.key && !r.key) continue;   // two rows on one path: the one with a key stays
+      map.set(k, { key: r.key ? String(r.key) : "", bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0 });
+    }
     ANALYSIS = { stamp, map };
     return { map, error: null };
   } catch (e: any) {

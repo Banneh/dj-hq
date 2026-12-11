@@ -16,7 +16,7 @@ const lengthOf = (p) => LENGTHS[p] || 240;
 // ---------------- the list ----------------
 
 /** the key each file's tag holds (null: none), and the one rekordbox found; tags in Camelot, as the page writes them by default */
-const TAG_KEYS = ["8A", "5B", "11A", "2B", null, "10A", "7B", "1A", "12B", "6A", null, "3B"];
+const TAG_KEYS = ["8A", null, "11A", "2B", null, "10A", "7B", "1A", "12B", "6A", null, "3B"];
 const RB_KEYS = ["8A", "5B", "12A", "2B", "4A", "10A", "6B", "1A", "12B", "6A", "9B", "3A"];
 const RB_BPM = [128, 126, 124, 130, 122, 128, 132, 125, 127, 129, 123, 131];
 

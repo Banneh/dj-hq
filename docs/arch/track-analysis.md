@@ -11,7 +11,8 @@ when 836 px fit; else one column in the scrolling page body: deck (not sticky), 
 three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex, `kListKey`:
 ↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls),
 both tabs,
-from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; filters all|nokey, plus differ|rb|norb only
+from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
+disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb only
 when `KEYS.rb.on` — `kStates`); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
 with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards

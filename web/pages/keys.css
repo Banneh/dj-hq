@@ -97,6 +97,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-k.none small { color: inherit; opacity: .75; }
 .kp-k.none { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-line); font-family: var(--font); font-size: var(--fs-meta); }
 .kp-k.warn { border-color: var(--amber-line); }
+.kp-k.kp-rbkey { align-items: center; }
+.kp-rbkey .ic { width: 12px; height: 12px; }
 .kp-dot { position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 .kp-k.kp-bpm { min-width: 5.2em; font-weight: 700; color: var(--text); background: none; }
 .kp-more { padding: 10px 12px; font-size: var(--fs-control); }

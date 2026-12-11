@@ -6239,8 +6239,10 @@ export const keyFormat = (): KeyFormat => KEY_FORMATS.includes(STATE.settings?.k
 /** the note names chosen in Settings, or null: the page then names them in the UI's language */
 export const keyNames = (): "pl" | "us" | "hybrid" | "both" | null =>
   (["pl", "us", "hybrid", "both"] as const).find((x) => x === STATE.settings?.key_names) || null;
-/** a path as rekordbox's FolderPath is compared with it (Windows: no case, one kind of slash) */
-export const rbPathKey = (p: string) => process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p);
+/** a path as rekordbox's FolderPath is compared with it (Windows: no case, one kind of slash; macOS: in NFC, as a
+ *  name decomposed on disk is the same file as rekordbox's composed one) */
+export const rbPathKey = (p: string) => process.platform === "win32" ? path.normalize(p).toLowerCase()
+  : process.platform === "darwin" ? path.normalize(p).normalize("NFC") : path.normalize(p);
 
 /** Every collection file with the key in its tag and rekordbox's analysis of it (key, BPM), where
  *  rekordbox has the file. `rb`: rekordbox's rows by rbPathKey, or null with why it can't be read. */

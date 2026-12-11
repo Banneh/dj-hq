@@ -1,5 +1,5 @@
 /* The Keys page: find a track's key by ear and write it into the file.
-   Left: the collection, each file with the key in its tag and rekordbox's analysis (key, BPM),
+   Left: the collection, each file with its key (the tag's, else rekordbox's) and rekordbox's BPM,
    to go through the tracks rekordbox analysed and check them. Right: a big player for the chosen
    file (its waveform in three bands, as rekordbox colours it, plus a close-up around the play
    head; click or drag to move), the key it has, rekordbox's and the one picked on the piano,
@@ -100,7 +100,9 @@ async function loadKeys(quiet) {
   if (PAGE === 'keys') render();
 }
 const kSel = () => KEYS && KEYS.files ? KEYS.files.find(f => f.path === KSEL) || null : null;
-const kState = (f, k) => k === 'all' || (k === 'nokey' && !f.key) || (k === 'differ' && f.differ)
+/** the key the list and the deck show for a file: its tag's, else the one rekordbox found (`rb`); null when neither has one */
+const kShown = f => f.key ? { key: f.cam || f.key, rb: false } : f.rb && f.rb.key ? { key: f.rb.cam || f.rb.key, rb: true } : null;
+const kState = (f, k) => k === 'all' || (k === 'nokey' && !kShown(f)) || (k === 'differ' && f.differ)
   || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key));
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
@@ -299,13 +301,16 @@ function kRbWatch(on) {
   tick();
   K_RBW.timer = setInterval(tick, 30000);
 }
-/** a row of the list: the track (title, artist), its tag key and BPM; amber where rekordbox's key differs.
+/** a row of the list: the track (title, artist), its key (`kShown`: the tag's, else rekordbox's with a disc)
+ *  and BPM; amber where rekordbox's key differs from the tag's, or where neither has a key.
  *  `entry`: the list's one stop for Tab; the current track is the selected option */
 function kRow(f, entry) {
   // the title has the whole first line; the artist, the key and the BPM share the second
   const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum" title="${esc(t('keys.list.bpmLbl'))}">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
+  const shown = kShown(f);
   const key = f.key ? `<span class="kp-k${f.differ ? ' warn' : ''}" title="${esc(t('keys.list.keyLbl') + ' · ' + t('keys.tagTip') + rbTip)}">${esc(f.cam || f.key)}${f.differ ? '<i class="kp-dot"></i>' : ''}</span>`
+    : shown ? `<span class="kp-k kp-rbkey" title="${esc(t('keys.list.rbKey', { key: shown.key }) + ' · ' + t('keys.noTagTip'))}">${icon('disc')}${esc(shown.key)}</span>`
     : `<span class="kp-k none" title="${esc(t('keys.noTagTip') + rbTip)}">${esc(t('keys.cmp.none'))}</span>`;
   // a file its cloud drive keeps only online: its key is as of its last read here
   const cloud = f.cloud_only ? `<span class="kp-k kp-cloud" title="${esc(t('common.cloud.label') + ' · ' + t('common.cloud.tip'))}" aria-label="${esc(t('common.cloud.label'))}">${icon('cloud')}</span>` : '';
@@ -590,6 +595,13 @@ function kpBpm(f) {
   const g = typeof kcGrid === 'function' && typeof KC !== 'undefined' && KC.path === KSEL ? kcGrid() : null;
   return g ? g.bpm : null;
 }
+/** the key chip of the deck's head: the tag's key, else rekordbox's with a disc (`kShown`), else "No key" */
+function kpKeyChip(f) {
+  const shown = kShown(f);
+  return f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}"><small>${esc(t('keys.list.keyLbl'))}</small>${esc(f.cam || f.key)}</span>`
+    : shown ? `<span class="kp-chip kp-rbkey" title="${esc(t('keys.list.rbKey', { key: shown.key }) + ' · ' + t('keys.noTagTip'))}"><small>${esc(t('keys.list.keyLbl'))}</small>${icon('disc')}${esc(shown.key)}</span>`
+    : `<span class="kp-chip none" title="${esc(t('keys.noTagTip'))}"><i></i>${esc(t('keys.cmp.none'))}</span>`;
+}
 /** the deck's head (the track, its key and tempo, its place in the list) and the Key tab's three keys */
 function kpDeck() {
   if (!KP.el) return;
@@ -607,11 +619,9 @@ function kpDeck() {
   }
   const k = kTrack(f), ini = ((k.artist || k.title).split(/[\s&,.-]+/).filter(Boolean).map(w => w[0]).join('') || '♪').slice(0, 2).toUpperCase();
   const bpm = kpBpm(f);
-  const keyChip = f.key ? `<span class="kp-chip${f.differ ? ' warn' : ''}" title="${esc(t('keys.tagTip'))}"><small>${esc(t('keys.list.keyLbl'))}</small>${esc(f.cam || f.key)}</span>`
-    : `<span class="kp-chip none" title="${esc(t('keys.noTagTip'))}"><i></i>${esc(t('keys.cmp.none'))}</span>`;
   head.innerHTML = `<span class="kp-art" aria-hidden="true"><span>${esc(ini)}</span><img src="/api/cover?path=${encodeURIComponent(f.path)}" alt="" onerror="this.remove()"></span>
     <div class="kp-title"><b class="trunc" title="${esc(f.path)}">${esc(k.title)}</b>${k.artist ? `<span class="trunc">${esc(k.artist)}</span>` : ''}${fileNameHtml(shortPath(f.path), { title: f.path, cls: 'kp-path' })}</div>
-    <span class="kp-chips">${keyChip}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? `<small>${esc(t('keys.list.bpmLbl'))}</small>` + esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) : ''}</span></span>${nav}`;
+    <span class="kp-chips">${kpKeyChip(f)}<span class="kp-chip tnum" id="kp-bpmchip"${bpm ? '' : ' hidden'}>${bpm ? `<small>${esc(t('keys.list.bpmLbl'))}</small>` + esc(typeof kcNum === 'function' ? kcNum(bpm) : String(bpm)) : ''}</span></span>${nav}`;
   // the three keys: in the tag, rekordbox's, and the answer found on the piano (with the button that writes it)
   const pick = kFormat(KP.root, KP.mode), pickK = { pc: KP.root, minor: KP.mode === 'moll' };
   const tagK = kParse(f.key), rbK = f.rb ? kParse(f.rb.key) : null;

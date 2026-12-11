@@ -9,10 +9,11 @@ const D = require("./data");
 const LS = ["djhq.keys.tab", "djhq.keys.part", "djhq.keys.keyCues", "djhq.keys.jump", "djhq.keys.loopjump"];
 
 /** a file of the list that a state opens, by property (never by title or id): `kind` is `key` (a tag key and
- *  nothing else asked), `same` (rekordbox's key equals the tag's), `differ` (it does not) or `none` (no key in the
- *  tag). On the `stress` data the one with the longest name of those wins. */
+ *  nothing else asked), `same` (rekordbox's key equals the tag's), `differ` (it does not), `rb` (a key only in
+ *  rekordbox) or `none` (no key in the tag or in rekordbox). On the `stress` data the one with the longest name of
+ *  those wins. */
 const pickCode = (kind, profile) => `(() => {
-  const ok = KEYS.files.filter(f => f.can_write && ${{ key: "f.key", same: "f.key && f.rb && !f.differ", differ: "f.differ", none: "!f.key" }[kind]});
+  const ok = KEYS.files.filter(f => f.can_write && ${{ key: "f.key", same: "f.key && f.rb && !f.differ", differ: "f.differ", rb: "!f.key && f.rb && f.rb.key", none: "!f.key && !(f.rb && f.rb.key)" }[kind]});
   ${profile === "stress" ? "ok.sort((a, b) => (b.disp || '').length - (a.disp || '').length || (a.path < b.path ? -1 : 1));" : ""}
   return ok[0] || null; })()`;
 
@@ -34,7 +35,7 @@ const WRITES = {
 };
 
 /** open Track analysis: tab, part, a file opened (`file`: false for none), the deck's loop stopped so a frame holds still.
- *  o: { tab, part, file: 'key' | 'same' | 'differ' | 'none' | false, step, zoom, grid, cuesOnKey } */
+ *  o: { tab, part, file: 'key' | 'same' | 'differ' | 'rb' | 'none' | false, step, zoom, grid, cuesOnKey } */
 async function open(win, o = {}) {
   const tab = o.tab || "key", part = o.part || "cue";
   await win.js(`localStorage.setItem('djhq.keys.tab', '${tab}'); localStorage.setItem('djhq.keys.part', '${part}');

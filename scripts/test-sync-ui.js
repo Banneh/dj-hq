@@ -670,6 +670,44 @@ test('files only in the cloud: a label on rows, reports and previews say what wa
   }
 });
 
+test('Track analysis: a file with no key in its tag shows rekordbox’s; "No key" is for files neither has one for', () => {
+  const rbKey = (key, cam, bpm = 128) => ({ key, cam, bpm });
+  // [what, the file's fields, the key shown (null: "No key"), whether it is rekordbox's]
+  const cases = [
+    ['tag only', { key: '5B', cam: '5B', rb: null }, '5B', false],
+    ['rekordbox only', { key: null, cam: null, rb: rbKey('Am', '8A') }, '8A', true],
+    ['rekordbox only, not a key', { key: null, cam: null, rb: rbKey('<x>', null, 0) }, '&lt;x&gt;', true],
+    ['both alike', { key: '2B', cam: '2B', rb: rbKey('2B', '2B') }, '2B', false],
+    ['both different', { key: '11A', cam: '11A', rb: rbKey('12A', '12A'), differ: true }, '11A', false],
+    ['neither', { key: null, cam: null, rb: null }, null, false],
+    ['a rekordbox row with no key', { key: null, cam: null, rb: rbKey(null, null) }, null, false],
+    ['rekordbox only, only in the cloud', { key: null, cam: null, rb: rbKey('Am', '8A'), cloud_only: true }, '8A', true],
+  ];
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    const none = P.run(`esc(t('keys.cmp.none'))`);
+    for (const [what, fields, key, fromRb] of cases) {
+      const f = JSON.stringify({ path: '/m/a.wav', base: 'a.wav', disp: 'a.wav', ...fields });
+      for (const [where, html] of [['row', P.run(`kRow(${f})`)], ['chip', P.run(`kpKeyChip(${f})`)]]) {
+        const at = `${what}, ${where} (${lang})`;
+        checkHtml(html, at, lang);
+        assert.strictEqual(html.includes('kp-rbkey'), fromRb, `${at}: marked as rekordbox's: ${html}`);
+        assert.strictEqual(html.includes(' none"'), key === null, `${at}: shown as no key: ${html}`);
+        const shown = key === null ? none : key;
+        assert.ok([`>${shown}</span>`, `>${shown}<i class="kp-dot">`].some(x => html.includes(x)), `${at}: not ${shown}: ${html}`);
+        assert.ok(!html.includes('<x>'), `${at}: not escaped: ${html}`);
+        if (fromRb) {
+          const title = (/kp-rbkey" title="([^"]*)"/.exec(html) || [])[1] || '';
+          for (const want of [P.run(`esc(t('keys.list.rbKey', { key: kShown(${f}).key }))`), P.run(`esc(t('keys.noTagTip'))`)])
+            assert.ok(title.includes(want), `${at}: the title "${title}" lacks "${want}"`);
+        }
+      }
+      assert.strictEqual(P.run(`kState(${f}, 'nokey')`), key === null, `${what}: in the filter "No key" (${lang})`);
+      assert.strictEqual(P.run(`kState(${f}, 'rb')`), !!(fields.rb && fields.rb.key), `${what}: in the filter "Analysed" (${lang})`);
+    }
+  }
+});
+
 test('sync off, a music folder in a cloud drive: a word on the Collection page until "Got it"', () => {
   for (const lang of ['en', 'pl']) {
     const P = page(lang);
