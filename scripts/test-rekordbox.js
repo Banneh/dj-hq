@@ -1886,6 +1886,254 @@ rbTest("a move of a download rekordbox doesn't know takes no copy of its databas
   opened();
 });
 
+// ======================= the rekordbox page: the library, read only =======================
+
+const rbl = () => { delete require.cache[require.resolve("../dist/rblibrary")]; return require("../dist/rblibrary"); };
+const SYNC_COLS = "usn, rb_local_deleted DEFAULT 0, rb_local_synced";
+/** masterDb(files) plus the tables the rekordbox page reads, with the columns rekordbox has (research); `without` drops tables */
+function libraryDb(files = [], without = []) {
+  masterDb(files);
+  withDb((db) => {
+    db.exec(`CREATE TABLE djmdPlaylist (ID, Seq, Name, Attribute, ParentID, SmartList, ${SYNC_COLS});
+      CREATE TABLE djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, ${SYNC_COLS});
+      CREATE TABLE djmdMyTag (ID, Seq, Name, Attribute, ParentID, ${SYNC_COLS});
+      CREATE TABLE djmdSongMyTag (ID, MyTagID, ContentID, TrackNo, ${SYNC_COLS});
+      CREATE TABLE djmdColor (ID, ColorCode, SortKey, ColorName);`);
+    for (const t of without) db.exec(`DROP TABLE ${t}`);
+  });
+}
+const sql = (text, ...args) => withDb((db) => db.prepare(text).run(...args));
+const addPl = (id, seq, name, attr, parent = "root", smart = null, deleted = 0) =>
+  sql("INSERT INTO djmdPlaylist (ID, Seq, Name, Attribute, ParentID, SmartList, rb_local_deleted) VALUES (?, ?, ?, ?, ?, ?, ?)", id, seq, name, attr, parent, smart, deleted);
+const addSong = (pl, content, no, id = pl + ":" + content) => sql("INSERT INTO djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, rb_local_deleted) VALUES (?, ?, ?, ?, 0)", id, pl, content, no);
+const addTag = (id, seq, name, attr, parent = "root") => sql("INSERT INTO djmdMyTag (ID, Seq, Name, Attribute, ParentID, rb_local_deleted) VALUES (?, ?, ?, ?, ?, 0)", id, seq, name, attr, parent);
+const addSongTag = (tag, content) => sql("INSERT INTO djmdSongMyTag (ID, MyTagID, ContentID, TrackNo, rb_local_deleted) VALUES (?, ?, ?, 1, 0)", tag + ":" + content, tag, content);
+const sha1 = (p) => require("crypto").createHash("sha1").update(fs.readFileSync(p)).digest("hex");
+const tree = () => rbl().op({ op: "tree" });
+const SMART = {
+  tempo: '<NODE Id="1" LogicalOperator="1" AutomaticUpdate="1"><CONDITION PropertyName="bpm" Operator="5" ValueUnit="" ValueLeft="12000" ValueRight="13000"/></NODE>',
+  tags: "<NODE AutomaticUpdate='0' LogicalOperator='2' Id='2'><CONDITION ValueRight='' ValueLeft='-2147482880' ValueUnit='' Operator='1' PropertyName='myTag'></CONDITION><CONDITION PropertyName=\"grouping\" Operator=\"1\" ValueUnit=\"\" ValueLeft=\"3\" ValueRight=\"\"/></NODE>",
+  recent: '<?xml version="1.0"?><NODE Id="3" LogicalOperator="1" AutomaticUpdate="1"><CONDITION PropertyName="stockDate" Operator="6" ValueUnit="day" ValueLeft="30" ValueRight=""/><CONDITION PropertyName="artist" Operator="8" ValueUnit="" ValueLeft="Pi&#261;tek &amp; Co &#x42;" ValueRight=""/></NODE>',
+};
+
+test("decodeSmart reads the rules of an intelligent playlist in any attribute order and quote, and turns the rest down", () => {
+  const { decodeSmart } = rbl();
+  assert.deepStrictEqual(decodeSmart(SMART.tempo), { match: "all", rules: [{ prop: "bpm", op: 5, unit: "", left: "12000", right: "13000" }] });
+  assert.deepStrictEqual(decodeSmart(SMART.tags), { match: "any", rules: [
+    { prop: "myTag", op: 1, unit: "", left: "-2147482880", right: "" }, { prop: "grouping", op: 1, unit: "", left: "3", right: "" }] });
+  const r = decodeSmart(SMART.recent);
+  assert.deepStrictEqual(r.rules.map((x) => [x.prop, x.op, x.unit, x.left]), [["stockDate", 6, "day", "30"], ["artist", 8, "", "Piątek & Co B"]]);
+  assert.strictEqual(decodeSmart('<NODE LogicalOperator="1"><CONDITION PropertyName="title" Operator="1" ValueUnit="" ValueLeft="&amp;lt;" ValueRight=""/></NODE>').rules[0].left, "&lt;", "decoded once");
+  assert.deepStrictEqual(decodeSmart('<NODE LogicalOperator="2"/>'), { match: "any", rules: [] });
+  for (const bad of [null, "", "garbage", "<NODE Id=", '<NODE LogicalOperator="3"></NODE>', '<NODE LogicalOperator="1"><CONDITION Operator="1"/></NODE>',
+    '<NODE LogicalOperator="1"><CONDITION PropertyName="bpm" Operator="x"/></NODE>', '<NODE LogicalOperator="1"><CONDITION PropertyName="bpm" Operator="1"/>',
+    '<NODE LogicalOperator="1"><NODE LogicalOperator="2"></NODE></NODE>', '<NODE LogicalOperator="1"><CONDITION PropertyName="bpm" Operator="1" ValueLeft="1"/><junk/></NODE>'])
+    assert.strictEqual(decodeSmart(bad), null, String(bad));
+});
+
+rbTest("the library as rekordbox keeps it: the tree, its order, folders, orphans, kinds and counts", async () => {
+  const w = await rbWorld("rbl-tree");
+  const a = w.file("a.wav"), b = w.file("b.wav");
+  wav24(a); wav24(b);
+  libraryDb([a, b, path.join(w.music, "gone.wav")]);
+  addPl("f1", 2, "Folder", 1);
+  addPl("f2", 1, "Inner", 1, "f1");
+  addPl("p1", 1, "Deep", 0, "f2");
+  addPl("p0", 1, "Root list", 0);
+  addPl("100000", 9, "Special", 0);
+  addPl("s1", 3, "Smart", 4, "root", SMART.tempo);
+  addPl("o1", 4, "Odd", 7);
+  addPl("orph", 5, "Orphan", 0, "ghost");
+  addPl("under-list", 6, "Under a list", 0, "p0");
+  addPl("c1", 7, "Round", 1, "c2");
+  addPl("c2", 8, "And round", 1, "c1");
+  addPl("del", 1, "Deleted", 0, "root", null, 1);
+  addSong("p0", "1000", 1); addSong("p0", "1001", 2); addSong("p1", "1000", 1);
+  sql("INSERT INTO djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, rb_local_deleted) VALUES ('x', 'p0', '1002', 3, 1)");
+  const v = await tree();
+  assert.deepStrictEqual(v.nodes.map((n) => n.id), ["f2", "p0", "p1", "f1", "s1", "o1", "orph", "under-list", "c1", "c2", "100000"], "in the order of Seq, then ID");
+  const by = Object.fromEntries(v.nodes.map((n) => [n.id, n]));
+  assert.ok(!by.del, "a row marked deleted is not there");
+  assert.deepStrictEqual(["f1", "f2", "p1", "p0", "s1", "o1", "100000"].map((id) => [id, by[id].parent, by[id].kind, by[id].n]), [
+    ["f1", "root", "folder", null], ["f2", "f1", "folder", null], ["p1", "f2", "playlist", 1], ["p0", "root", "playlist", 2],
+    ["s1", "root", "smart", null], ["o1", "root", "other", 0], ["100000", "root", "playlist", 0]]);
+  assert.strictEqual(by["100000"].special, true);
+  assert.strictEqual(by.p0.special, undefined);
+  assert.deepStrictEqual([by.orph.parent, by["under-list"].parent], ["root", "root"], "a missing parent, and a parent that is a list");
+  assert.deepStrictEqual([by.c1.parent, by.c2.parent], ["c2", "root"], "a circle is cut");
+  for (const parent of new Set(v.nodes.map((n) => n.parent))) {
+    const s = v.nodes.filter((n) => n.parent === parent).map((n) => n.seq);
+    assert.deepStrictEqual(s, [...s].sort((x, y) => x - y), "children of " + parent + " by Seq");
+  }
+  assert.deepStrictEqual([v.source, v.cloud, v.missing], ["live", false, []]);
+  assert.ok(Math.abs(v.at - Date.now()) < 60000);
+  assert.deepStrictEqual(by.s1.smart, { match: "all", rules: [{ prop: "bpm", op: 5, unit: "", left: "12000", right: "13000" }] });
+  assert.strictEqual(by.p0.smart, undefined);
+});
+
+rbTest("a playlist's tracks come in rekordbox's order, each matched to its collection file", async () => {
+  const w = await rbWorld("rbl-list");
+  const a = w.file("a.wav"), b = w.file("sub/b.wav"), here = w.file("here.wav");
+  wav24(a); wav24(b); wav24(here);
+  libraryDb([a, b, path.join(w.inbox, "elsewhere.wav"), path.join(w.music, "gone.wav"), here]);
+  withDb((db) => {
+    db.exec("INSERT INTO djmdKey VALUES ('k1', 'Am')");
+    db.prepare("UPDATE djmdContent SET BPM = 12850, KeyID = 'k1' WHERE ID = '1000'").run();
+  });
+  tone(path.join(w.inbox, "elsewhere.wav"));
+  addPl("p0", 1, "List", 0);
+  addSong("p0", "1001", 3); addSong("p0", "1000", 1); addSong("p0", "1002", 2); addSong("p0", "1003", 4); addSong("p0", "1004", 5);
+  const v = await rbl().op({ op: "list", id: "p0" });
+  assert.strictEqual(v.id, "p0");
+  assert.deepStrictEqual(v.rows.map((r) => [r.no, r.content_id, r.title]), [[1, "1000", "title 0"], [2, "1002", "title 2"], [3, "1001", "title 1"], [4, "1003", "title 3"], [5, "1004", "title 4"]]);
+  assert.deepStrictEqual(v.rows.map((r) => [!!r.file, r.exists]), [[true, true], [false, true], [true, true], [false, false], [true, true]]);
+  assert.deepStrictEqual(v.rows[0].file, { path: a, disp: core.collDisplay(a) });
+  assert.deepStrictEqual([v.rows[0].bpm, v.rows[0].key, v.rows[0].key_show, v.rows[0].artist], [128.5, "Am", "8A", ""]);
+  assert.deepStrictEqual([v.rows[1].bpm, v.rows[1].key, v.rows[1].key_show], [0, "", ""]);
+  core.STATE.settings.key_format = "musical";
+  assert.strictEqual((await rbl().op({ op: "list", id: "p0" })).rows[0].key_show, "Am");
+  delete core.STATE.settings.key_format;
+  assert.deepStrictEqual((await rbl().op({ op: "list", id: "nothing" })).rows, []);
+  await assert.rejects(rbl().op({ op: "list" }), code("bad_request"));
+  await assert.rejects(rbl().op({ op: "wipe" }), code("bad_request"));
+});
+
+rbTest("a rekordbox with artists: the artist's name comes along", async () => {
+  const w = await rbWorld("rbl-artist");
+  const a = w.file("a.wav");
+  wav24(a);
+  libraryDb([a]);
+  withDb((db) => {
+    db.exec("ALTER TABLE djmdContent ADD COLUMN ArtistID; CREATE TABLE djmdArtist (ID, Name); INSERT INTO djmdArtist VALUES ('ar1', 'Some Artist'); UPDATE djmdContent SET ArtistID = 'ar1'");
+  });
+  addPl("p0", 1, "List", 0);
+  addSong("p0", "1000", 1);
+  assert.strictEqual((await rbl().op({ op: "list", id: "p0" })).rows[0].artist, "Some Artist");
+});
+
+rbTest("a file named in NFD on disk is the file a rekordbox path in NFC names (macOS)", async () => {
+  if (process.platform !== "darwin") return;
+  const w = await rbWorld("rbl-nfd");
+  const nfd = w.file("Café.wav"), nfc = w.file("Café.wav");
+  wav24(nfd);
+  libraryDb([nfc]);
+  addPl("p0", 1, "List", 0);
+  addSong("p0", "1000", 1);
+  const r = (await rbl().op({ op: "list", id: "p0" })).rows[0];
+  assert.ok(r.file, "matched");
+  assert.strictEqual(r.file.path.normalize("NFC"), nfc);
+  assert.strictEqual(r.exists, true);
+});
+
+rbTest("intelligent playlists: a My Tag as its name (a negative id too), a colour, a rule that can't be read", async () => {
+  await rbWorld("rbl-smart");
+  libraryDb();
+  addTag("c1", 1, "Genre", 1); addTag("2147484416", 1, "Peak", 0, "c1");   // -2147482880 as unsigned
+  sql("INSERT INTO djmdColor VALUES ('3', 0, 3, 'Green')");
+  addPl("s1", 1, "Tags", 4, "root", SMART.tags);
+  addPl("s2", 2, "Broken", 4, "root", "<NODE");
+  addPl("s3", 3, "None", 4, "root", null);
+  const by = Object.fromEntries((await tree()).nodes.map((n) => [n.id, n]));
+  assert.deepStrictEqual(by.s1.smart.rules.map((r) => [r.prop, r.tag, r.color]), [["myTag", "Peak", undefined], ["grouping", undefined, "Green"]]);
+  assert.deepStrictEqual([by.s2.smart, by.s3.smart], [null, null]);
+  sql("DELETE FROM djmdMyTag WHERE ID = '2147484416'");
+  sql("UPDATE djmdColor SET ID = '0' WHERE ID = '3'");
+  assert.strictEqual((await tree()).nodes.find((n) => n.id === "s1").smart.rules[0].tag, null, "a My Tag that is gone");
+});
+
+rbTest("My Tag: categories and values in order, with the tracks each is on", async () => {
+  const w = await rbWorld("rbl-tags");
+  const a = w.file("a.wav");
+  wav24(a);
+  libraryDb([a]);
+  addTag("c2", 2, "Mood", 1); addTag("c1", 1, "Genre", 1);
+  addTag("v2", 2, "Dub", 0, "c1"); addTag("v1", 1, "House", 0, "c1"); addTag("v3", 1, "Dark", 0, "c2"); addTag("lost", 1, "Lost", 0, "nowhere");
+  addSongTag("v1", "1000"); addSongTag("v1", "1001"); addSongTag("v3", "1000");
+  sql("INSERT INTO djmdSongMyTag (ID, MyTagID, ContentID, TrackNo, rb_local_deleted) VALUES ('d', 'v1', '1002', 1, 1)");
+  const v = await tree();
+  assert.deepStrictEqual(v.tags.map((c) => [c.name, c.values.map((x) => [x.name, x.n])]), [["Genre", [["House", 2], ["Dub", 0]]], ["Mood", [["Dark", 1]]]]);
+  assert.deepStrictEqual(v.missing, []);
+});
+
+rbTest("traces of Cloud Library Sync make the library `cloud`, in any of the five tables", async () => {
+  await rbWorld("rbl-cloud");
+  libraryDb();
+  addPl("p0", 1, "List", 0);
+  assert.strictEqual((await tree()).cloud, false);
+  sql("UPDATE djmdPlaylist SET usn = 5");
+  assert.strictEqual((await tree()).cloud, true);
+  sql("UPDATE djmdPlaylist SET usn = NULL");
+  assert.strictEqual((await tree()).cloud, false);
+  sql("INSERT INTO djmdSongMyTag (ID, MyTagID, ContentID, TrackNo, rb_local_synced) VALUES ('s', 'v', '1', 1, 1)");
+  assert.strictEqual((await tree()).cloud, true);
+});
+
+rbTest("a rekordbox without a table or column the page reads lists it as missing and shows the rest", async () => {
+  await rbWorld("rbl-missing");
+  libraryDb([], ["djmdMyTag", "djmdSongMyTag", "djmdColor"]);
+  addPl("p0", 1, "List", 0);
+  const v = await tree();
+  assert.deepStrictEqual([v.nodes.map((n) => n.id), v.tags, v.missing], [["p0"], [], ["djmdSongMyTag", "djmdMyTag"]]);
+  withDb((db) => db.exec("DROP TABLE djmdSongPlaylist"));
+  const w = await tree();
+  assert.deepStrictEqual([w.nodes.map((n) => [n.id, n.n]), w.missing.includes("djmdSongPlaylist")], [[["p0", null]], true]);
+  assert.deepStrictEqual((await rbl().op({ op: "list", id: "p0" })).rows, []);
+  libraryDb([], ["djmdPlaylist"]);
+  assert.deepStrictEqual([(await tree()).nodes, (await tree()).missing.includes("djmdPlaylist")], [[], true]);
+});
+
+rbTest("no database or one that can't be read answers with its code", async () => {
+  await rbWorld("rbl-errors");
+  fs.rmSync(path.dirname(dbFile), { recursive: true, force: true });
+  await assert.rejects(tree(), code("rb_db_missing"));
+  await assert.rejects(rbl().op({ op: "list", id: "p0" }), code("rb_db_missing"));
+  fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+  fs.writeFileSync(dbFile, require("crypto").randomBytes(4096));
+  await assert.rejects(tree(), code("rb_db_unreadable"));
+  await assert.rejects(rbl().op({ op: "list", id: "p0" }), code("rb_db_unreadable"));
+});
+
+rbTest("reading while rekordbox runs works and leaves master.db and the data folder alone", async () => {
+  const w = await rbWorld("rbl-running");
+  const a = w.file("a.wav");
+  wav24(a);
+  libraryDb([a]);
+  addPl("p0", 1, "List", 0); addSong("p0", "1000", 1);
+  addTag("c1", 1, "Genre", 1); addTag("v1", 1, "House", 0, "c1");
+  assert.strictEqual(process.env.DJHQ_TEST_RB_RUNNING, "yes");
+  const before = sha1(dbFile);
+  assert.strictEqual((await tree()).nodes.length, 1);
+  assert.strictEqual((await rbl().op({ op: "list", id: "p0" })).rows.length, 1);
+  assert.strictEqual(sha1(dbFile), before);
+  assert.ok(!fs.existsSync(path.join(w.data, "rekordbox-backups")));
+  assert.ok(!fs.existsSync(dbFile + "-wal") && !fs.existsSync(dbFile + "-journal"));
+  assert.deepStrictEqual(queue(), EMPTY);
+});
+
+rbTest("a change only in master.db-wal shows at the next read, and a read from DJ HQ's copy says so", async () => {
+  const w = await rbWorld("rbl-wal");
+  libraryDb();
+  addPl("p0", 1, "List", 0);
+  const writer = new Driver(dbFile);
+  try {
+    rb.applyKey(writer);
+    writer.pragma("journal_mode = WAL");
+    assert.deepStrictEqual((await tree()).nodes.map((n) => n.id), ["p0"]);
+    writer.prepare("INSERT INTO djmdPlaylist (ID, Seq, Name, Attribute, ParentID, rb_local_deleted) VALUES ('p1', 2, 'Fresh', 0, 'root', 0)").run();
+    assert.ok(fs.existsSync(dbFile + "-wal") && fs.statSync(dbFile + "-wal").size > 0, "the new row is in the WAL");
+    assert.deepStrictEqual((await tree()).nodes.map((n) => n.id), ["p0", "p1"]);
+    await rb.op({ op: "sync_set", min: 30 });
+    rb.syncNow(true);
+    const v = await tree();
+    assert.deepStrictEqual([v.source, v.nodes.map((n) => n.id)], ["copy", ["p0", "p1"]]);
+    assert.ok(Math.abs(v.at - Date.now()) < 60000);
+  } finally {
+    await rb.op({ op: "sync_set", min: 0 });
+    writer.close();
+  }
+  assert.strictEqual((await tree()).source, "live");
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {
