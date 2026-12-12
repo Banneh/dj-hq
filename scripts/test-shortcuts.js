@@ -1770,6 +1770,79 @@ test("Quantize off: Loop, a loop's cue and a jump keep the play head's own place
   assert.strictEqual(audio.currentTime, 33.333);
 });
 
+/** Track analysis' card drawn (kcRender) into a stand-in for its box: every control the card binds is an object whose
+ *  `onclick` / `onchange` is the handler the page really attached in that render. `ctl(sel)` is the control of the LAST render. */
+const cardBox = (pg) => {
+  let els = new Map();
+  const mk = () => ({ classList: { remove() {}, add() {}, contains: () => false }, dataset: {}, style: {}, blur() {}, focus() {}, replaceChildren() {}, closest: () => null, matches: () => false, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({}) });
+  const box = {
+    set innerHTML(_html) { els = new Map(); }, get innerHTML() { return ""; },
+    querySelector(s) { if (!els.has(s)) els.set(s, mk()); return els.get(s); },
+    dataset: {}, querySelectorAll: () => [], contains: () => false, replaceChildren() {},
+  };
+  pg.ctx.__box = box; pg.ctx.document.documentElement = { lang: "en" };
+  pg.run("KP.cueEl = __box; 0");
+  return { render: () => pg.run("kcRender(); 0"), ctl: (s) => els.get(s), html: () => els };
+};
+
+const QRES = [0.25, 0.5, 1, 4];
+/** where `ms` goes on a grid of beats `len` ms apart from `first` (a bar every 4 beats, its "one" at `first`), `res` beats */
+const snapTo = (ms, first, len, res) => Math.round(first + Math.round((ms - first) / (len * res)) * len * res);
+const GRIDS = {
+  hand: { first: 0, len: 468.75, set: "KC.rb = null; KC.hand = { bpm: 128, ms: 0 };" },
+  rekordbox: { first: 1000, len: 500, set: "KC.hand = null; KC.rb = { grid: Array.from({ length: 600 }, (_, i) => ({ ms: 1000 + i * 500, n: i % 4 + 1, bpm: 120 })) };" },
+};
+
+test("Quantize switched off and on again, then a resolution chosen: a hot cue, a memory cue and the Loop button snap to it (hand grid and rekordbox's)", () => {
+  for (const [name, g] of Object.entries(GRIDS)) {
+    const { pg, audio } = deckSetup(), card = cardBox(pg);
+    pg.run(`${g.set} 0`);
+    card.render();
+    assert.strictEqual(pg.run("KC.quant"), true, name);
+    card.ctl("#kc-q").onclick(); assert.strictEqual(pg.run("KC.quant"), false, name + " off");
+    card.ctl("#kc-q").onclick(); assert.strictEqual(pg.run("KC.quant"), true, name + " on again");
+    for (const res of QRES) {
+      card.ctl("#kc-qres").onchange({ target: { value: String(res), blur() {} } });
+      assert.strictEqual(pg.run("KC.qres"), res, name + " resolution " + res);
+      for (const at of [12.3456, 33.1, 71.77]) {
+        const want = snapTo(at * 1000, g.first, g.len, res);
+        audio.currentTime = at;
+        pg.run("KC.cues = []; KP.loop = null; kcHot(1); kcMemory(); 0");
+        assert.deepStrictEqual(cuesNow(pg).map((c) => [c[0], c[2]]), [["hot", want], ["memory", want]], `${name} res ${res} at ${at} s`);
+        pg.run("KC.cues = []; kcLoop(); 0");
+        assert.strictEqual(Math.round(loopNow(pg).from * 1000), want, `${name} Loop, res ${res} at ${at} s`);
+        pg.run("KP.loop = null; 0");
+      }
+    }
+  }
+});
+
+test("Quantize on, a loop made while it was off is playing: a new cue snaps to the chosen resolution; its length stays the loop's", () => {
+  for (const [name, g] of Object.entries(GRIDS)) {
+    const { pg, audio } = deckSetup(), card = cardBox(pg);
+    pg.run(`${g.set} 0`);
+    card.render();
+    card.ctl("#kc-q").onclick();   // off
+    audio.currentTime = 10.123;
+    pg.run("kcLoop(); 0");
+    const L = loopNow(pg), from = Math.round(L.from * 1000);
+    assert.strictEqual(from, 10123, name + ": made where the play head was, not snapped");
+    card.ctl("#kc-q").onclick();   // on again
+    for (const res of QRES) {
+      card.ctl("#kc-qres").onchange({ target: { value: String(res), blur() {} } });
+      audio.currentTime = 10.2;
+      const want = snapTo(from, g.first, g.len, res);
+      pg.run("KC.cues = []; kcHot(2); kcMemory(); 0");
+      assert.deepStrictEqual(clone(pg.run("KC.cues.map(c => [c.kind, c.ms, c.out - c.ms])")), [["hot", want, Math.round(L.len * 1000)], ["memory", want, Math.round(L.len * 1000)]], `${name} res ${res}`);
+      assert.deepStrictEqual(loopNow(pg), L, name + ": the loop in play was left as it was");
+    }
+    // Quantize off again: the loop's own start
+    card.ctl("#kc-q").onclick();
+    pg.run("KC.cues = []; kcHot(2); 0");
+    assert.strictEqual(pg.run("KC.cues[0].ms"), from, name + " off");
+  }
+});
+
 // ---------------- the gapless loop (pages/deckloop.js) over a made-up audio context ----------------
 
 /** a context as far as the loop uses one: its sources note how they were started and stopped */

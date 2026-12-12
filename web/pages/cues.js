@@ -290,12 +290,15 @@ function kcLoopHere() {
 function kcMadeLoop() { const L = kcLoopHere(); return L && L.beats !== -1 ? L : null; }
 /** that loop's length as a cue's out point (ms), when there is one */
 const kcLoopOut = from => { const L = kcMadeLoop(); return L ? Math.round(from + L.len * 1000) : null; };
+/** where a new cue goes (ms): the start of a loop made with the Loop button, else the play head; either one on the
+ *  quantize grid (the resolution chosen now) while Quantize is on, also a loop made while it was off or at another step */
+const kcCueAt = () => { const L = kcMadeLoop(); return Math.round(kcQ(L ? L.from * 1000 : kcNow())); };
 function kcHot(i) {
   if (!KSEL || !kpAudio()) { if (KSEL) kpToggle(); return; }
   if (!kcReady()) return;
   const c = KC.cues.find(x => x.kind === 'hot' && x.slot === i);
   if (c) { kcGo(c); return; }
-  const L = kcMadeLoop(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
+  const ms = kcCueAt();
   KC.cues.push({ kind: 'hot', slot: i, ms, out: kcLoopOut(ms) });
   kcChanged();
 }
@@ -314,7 +317,7 @@ function kcGo(c) {
 const KC_MEM_MAX = 10;
 function kcMemory() {
   if (!KSEL || !kpAudio() || !kcReady()) return;
-  const L = kcMadeLoop(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
+  const ms = kcCueAt();
   if (KC.cues.some(c => c.kind === 'memory' && Math.abs(c.ms - ms) < 5)) return;
   if (KC.cues.filter(c => c.kind === 'memory').length >= KC_MEM_MAX) { toast(t('keys.cue.memFull', { n: KC_MEM_MAX }), true); return; }
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });
