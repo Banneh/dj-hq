@@ -810,7 +810,7 @@ testAsync("Track analysis finds rekordbox's row of a file whose name is decompos
   const list = await core.keysList(new Map([[core.rbPathKey(p.normalize("NFC")), { key: "Am", bpm: 128 }]]), null);
   const f = list.files.find((x) => x.path === p);
   assert.strictEqual(f.key, null);
-  assert.deepStrictEqual(f.rb, process.platform === "darwin" ? { key: "Am", cam: "8A", bpm: 128 } : null);
+  assert.deepStrictEqual(f.rb, process.platform === "darwin" ? { key: "Am", cam: "8A", bpm: 128, cues: 0 } : null);
 });
 
 testAsync("a run over more files than the history holds keeps every line its Undo needs; older lines go", async () => {
