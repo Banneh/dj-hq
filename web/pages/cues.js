@@ -459,6 +459,37 @@ function kcLoopScaled(L, f) {
   if (isFinite(a.duration) && L.from + len > a.duration) return null;
   return { len, beats: L.beats > 0 ? nb : L.beats, shown: nb };
 }
+/** the loop in play resized to n beats from its start, exact on the grid: its new length and beats, null off the grid, at the
+ *  limits or where it would run past the end of the track */
+function kcLoopResized(L, n) {
+  const a = kpAudio(); if (!L || !a || !kcGrid() || n < KC_LOOP_MIN - 1e-9 || n > KC_LOOP_MAX) return null;
+  const from = L.from * 1000, len = (kcBeatsFrom(from, n) - from) / 1000;
+  if (isFinite(a.duration) && L.from + len > a.duration) return null;
+  return { len, beats: L.beats > 0 ? n : L.beats, shown: n };
+}
+/** a loop of n beats by key (cue.loop4 / 8 / 16 / 32): none in play, one of n beats from the (quantized) play head; the same
+ *  size while it plays exits it; another size resizes it from its start. Needs the grid: a beat count means nothing without it */
+function kcLoopKey(n) {
+  const a = kpAudio(); if (!a) { if (KSEL) kpToggle(); return; }
+  if (!kcGrid()) return;
+  const L = kcLoopHere();
+  if (!L) {
+    KP.loop = null;   // a cue's loop the play head is not in is not a loop in play
+    KC.loopBeats = n; if (KC.link && KC_LINKED.includes(n)) kcSetJump(n);
+    return kcLoop();
+  }
+  const have = kcBeatsOf(L);
+  if (have != null && Math.abs(have - n) < 1e-6) return kcLoop();   // the loop of this size plays: off
+  const r = kcLoopResized(L, n); if (!r) return;
+  kcLoopApply(L, r);
+}
+/** a loop in play takes a new length (kcLoopScaled, kcLoopResized) */
+function kcLoopApply(L, r) {
+  L.len = r.len; L.beats = r.beats;   // a cue's loop (beats -1) stays one and the cue itself is not touched
+  if (r.shown != null && kcLoops().includes(r.shown)) KC.loopBeats = r.shown;
+  if (r.shown != null && KC.link && KC_LINKED.includes(r.shown)) kcSetJump(r.shown);
+  kcLoopFit(L); kcRender(); kpDraw();
+}
 /** − / +: with a loop in play it halves / doubles it from its start (like a player's loop ½X / 2X), whatever length it was
  *  made with; the length of the next loop then follows when it is one of the steps. With none in play they set the length
  *  of the next loop. */
@@ -472,10 +503,7 @@ function kcLoopSize(d) {
 }
 function kcLoopScale(f) {
   const L = kcLoopHere(), r = kcLoopScaled(L, f); if (!r) return false;
-  L.len = r.len; L.beats = r.beats;   // a cue's loop (beats -1) stays one and the cue itself is not touched
-  if (r.shown != null && kcLoops().includes(r.shown)) KC.loopBeats = r.shown;
-  if (r.shown != null && KC.link && KC_LINKED.includes(r.shown)) kcSetJump(r.shown);
-  kcLoopFit(L); kcRender(); kpDraw();
+  kcLoopApply(L, r);
   return true;
 }
 /** the loop's length in beats; the loop in play (kcLoopHere) takes it at once, a cue's loop that only waits keeps its own */
@@ -952,7 +980,7 @@ function kcRender() {
     </section>
     <section class="card kc-card kc-ctl kc-p-cue">
       <div class="kc-grp" title="${esc(t('keys.cue.loopTip'))}"><span class="kc-gl">${esc(t('keys.cue.gLoop'))}</span>
-        <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm${li.inLoop ? ' on' : ''}" id="kc-reloop" aria-pressed="${li.inLoop}" title="${esc(kcReloopTip(li))}"${!li.inLoop && !li.can ? ' disabled' : ''}><span>${esc(t(li.inLoop ? 'keys.cue.exit' : 'keys.cue.reloop'))}</span></button><span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}" title="${esc(t(li.inLoop ? 'keys.cue.loopHalve' : 'keys.cue.loopLess'))}"${li.less ? '' : ' disabled'}>−</button><span class="kc-v tnum" id="kc-lv">${kcLenShow(li.shown)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}" title="${esc(t(li.inLoop ? 'keys.cue.loopDouble' : 'keys.cue.loopMore'))}"${li.more ? '' : ' disabled'}>+</button></span></div>
+        <button class="btn btn-sm${loopOn ? ' on' : ''}" id="kc-loop" aria-pressed="${loopOn}">${icon('refresh')}${esc(t('keys.cue.loop'))}</button><button class="btn btn-sm${li.inLoop ? ' on' : ''}" id="kc-reloop" aria-pressed="${li.inLoop}" title="${esc(kcReloopTip(li))}"${!li.inLoop && !li.can ? ' disabled' : ''}><span>${esc(t(li.inLoop ? 'keys.cue.exit' : 'keys.cue.reloop'))}</span></button><span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-lh" aria-label="${esc(t('keys.cue.loopLess'))}" title="${esc(t(li.inLoop ? 'keys.cue.loopHalve' : 'keys.cue.loopLess'))}"${li.less ? '' : ' disabled'}>−</button><span class="kc-v tnum" id="kc-lv" title="${esc(t('keys.cue.loopKeys'))}">${kcLenShow(li.shown)}</span><button class="btn btn-sm btn-icon" id="kc-ld" aria-label="${esc(t('keys.cue.loopMore'))}" title="${esc(t(li.inLoop ? 'keys.cue.loopDouble' : 'keys.cue.loopMore'))}"${li.more ? '' : ' disabled'}>+</button></span></div>
       <label class="kc-link" title="${esc(t('keys.cue.linkTip'))}"><input type="checkbox" id="kc-link"${KC.link ? ' checked' : ''}>${icon('link')}<span>${esc(t('keys.cue.link'))}</span></label>
       <div class="kc-grp" title="${esc(t('keys.cue.jumpTip'))}"><span class="kc-gl">${esc(t('keys.cue.gJumpSize'))}</span>
         <span class="kc-seg"><button class="btn btn-sm btn-icon" id="kc-js-" title="${esc(t('keys.cue.jumpLess'))}" aria-label="${esc(t('keys.cue.jumpLess'))}"${KC.jump === kcJumps()[0] ? ' disabled' : ''}>−</button><span class="kc-v kc-jv tnum">${esc(kcJumpText(KC.jump))}</span><button class="btn btn-sm btn-icon" id="kc-js+" title="${esc(t('keys.cue.jumpMore'))}" aria-label="${esc(t('keys.cue.jumpMore'))}"${KC.jump === kcJumps()[kcJumps().length - 1] ? ' disabled' : ''}>+</button></span></div>
@@ -1410,7 +1438,7 @@ document.addEventListener('keydown', e => {
     case 'cue.cuePoint': if (!e.repeat) kcCueDown(e.code); break;
     case 'cue.callPrev': if (!e.repeat) kcCall(-1); break;
     case 'cue.callNext': if (!e.repeat) kcCall(1); break;
-    default: if (!e.repeat && /^cue\.mem\d+$/.test(id)) kcCallN(+id.slice(7));
+    case 'cue.loop4': case 'cue.loop8': case 'cue.loop16': case 'cue.loop32': if (!e.repeat) kcLoopKey(+id.slice(8)); break;
     case 'cue.loopLess': kcLoopSize(-1); break;
     case 'cue.loopMore': kcLoopSize(1); break;
     case 'cue.quant': KC.quant = !KC.quant; kcRender(); break;
@@ -1419,5 +1447,6 @@ document.addEventListener('keydown', e => {
     case 'cue.suggest': if (!e.repeat && typeof ksugKey === 'function') ksugKey(); break;
     case 'cue.zoomOut': kpZoom(1); break;
     case 'cue.zoomIn': kpZoom(-1); break;
+    default: if (!e.repeat && /^cue\.mem\d+$/.test(id)) kcCallN(+id.slice(7));
   }
 }, true);

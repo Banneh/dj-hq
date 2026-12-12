@@ -82,6 +82,8 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.jumpMore', k: 'Shift+ArrowUp', ctx: 'cue' },
   { g: 'cue', id: 'cue.jumpLess', k: 'Shift+ArrowDown', ctx: 'cue' },
   { g: 'cue', id: 'cue.loop', k: 'Alt+KeyL', ctx: 'cue' },
+  // a loop of 4, 8, 16, 32 beats at once (the same key again exits it, another size resizes the loop in play): Control on every system, as stored ('Ctrl', not Mod)
+  ...[4, 8, 16, 32].map((n, i) => ({ g: 'cue', id: 'cue.loop' + n, k: 'Ctrl+Digit' + (i + 1), ctx: 'cue', late: true })),
   { g: 'cue', id: 'cue.loopLess', k: 'Alt+BracketLeft', ctx: 'cue' },
   { g: 'cue', id: 'cue.loopMore', k: 'Alt+BracketRight', ctx: 'cue' },
   { g: 'cue', id: 'cue.reloop', k: 'Alt+KeyR', ctx: 'cue', late: true },
@@ -395,7 +397,8 @@ function kbSave(map) {
   KB.map = Object.fromEntries(Object.entries(map).map(([id, c]) => [id, up(c)]));
   const mine = { [KB_FORMAT_FIELD]: KB_FORMAT };
   for (const k of Object.keys(was)) if (k !== KB_FORMAT_FIELD && k !== '__proto__' && !KB_BY_ID[k]) mine[k] = up(was[k]);
-  for (const d of KB_DEF) if (KB.map[d.id] && KB.map[d.id] !== d.k) mine[d.id] = KB.map[d.id];
+  // (a default with the physical Ctrl, as the loop keys have, is Mod on Windows once an old set is rewritten: still the default)
+  for (const d of KB_DEF) if (KB.map[d.id] && KB.map[d.id] !== d.k && KB.map[d.id] !== up(d.k)) mine[d.id] = KB.map[d.id];
   setPref('keys', mine);
   KB.map = null;   // read again from the set: a `late` action gets its default back once that key is free
   kbTell();

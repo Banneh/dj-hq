@@ -2870,6 +2870,89 @@ test("CUE on the cue point plays while it is held and goes back when let go; Pla
   assert.strictEqual(audio.paused, true);
 });
 
+test("Ctrl+1 / 2 / 3 / 4 set a loop of 4 / 8 / 16 / 32 beats; the same key again exits it, another size resizes it from its start, exact on the grid", () => {
+  const { pg, audio, heard } = deckSetup();
+  pg.run("KC.quant = false; KC.link = false; KC.loopBeats = 2; 0");
+  const len = (b) => b * 60 / 128;
+  /** the loop in play, its length to a microsecond (the grid's own float) */
+  const loopIs = (exp, msg) => { const L = loopNow(pg); assert.ok(L, msg + ": a loop"); assert.deepStrictEqual({ ...L, len: Math.round(L.len * 1e6) / 1e6 }, { ...exp, len: Math.round(exp.len * 1e6) / 1e6 }, msg); };
+  headAt(audio, 10, true);
+  fireKey(heard, "Ctrl+Digit2", true);
+  assert.strictEqual(pg.run("KP.loop"), null, "a held key does not repeat it");
+  fireKey(heard, "Ctrl+Digit2");
+  loopIs({ from: 10, len: len(8), beats: 8 }, "8 beats from the play head");
+  fireKey(heard, "Ctrl+Digit2");
+  assert.strictEqual(pg.run("KP.loop"), null, "the same size while it plays: out");
+  fireKey(heard, "Ctrl+Digit1");
+  loopIs({ from: 10, len: len(4), beats: 4 }, "loop");
+  headAt(audio, 11, true);
+  fireKey(heard, "Ctrl+Digit3");
+  loopIs({ from: 10, len: len(16), beats: 16 }, "another size: resized from its start, the play head stays");
+  assert.strictEqual(audio.currentTime, 11);
+  fireKey(heard, "Ctrl+Digit4");
+  loopIs({ from: 10, len: len(32), beats: 32 }, "loop");
+  assert.strictEqual(pg.run("KC.loopBeats"), 32, "the next loop follows");
+  fireKey(heard, "Ctrl+Digit1");
+  loopIs({ from: 10, len: len(4), beats: 4 }, "down again");
+  fireKey(heard, "Ctrl+Digit1");
+  assert.strictEqual(pg.run("KP.loop"), null);
+  // a loop halved with − is 4 beats exactly: its key exits it
+  pg.run(`KP.loop = { from: 10, len: ${len(8)}, beats: 8 }; kcLoopSize(-1); 0`);
+  fireKey(heard, "Ctrl+Digit1");
+  assert.strictEqual(pg.run("KP.loop"), null);
+  // quantized: from the grid line near the play head
+  pg.run("KC.quant = true; 0");
+  headAt(audio, 10.1, true);
+  const q = pg.run("kcQ(kcNow()) / 1000");
+  fireKey(heard, "Ctrl+Digit2");
+  assert.strictEqual(loopNow(pg).from, q);
+  assert.strictEqual(loopNow(pg).beats, 8);
+  // a cue's loop (beats -1) is resized and stays a cue's loop
+  pg.run(`KP.loop = { from: 200, len: ${len(8)}, beats: -1 }; KC.quant = false; 0`);
+  headAt(audio, 201, true);
+  fireKey(heard, "Ctrl+Digit1");
+  loopIs({ from: 200, len: len(4), beats: -1 }, "4 beats, still the cue's");
+  // not past the end of the track (600 s)
+  pg.run("KP.loop = null; 0");
+  headAt(audio, 599.5, true);
+  fireKey(heard, "Ctrl+Digit1");
+  const edge = loopNow(pg);
+  assert.ok(edge && edge.from === 599.5, "a loop from the play head is made as the Loop button makes it");
+  fireKey(heard, "Ctrl+Digit4");
+  assert.strictEqual(loopNow(pg).beats, 4, "32 beats would run past the end: it stays");
+  // linked to the jump: the jump follows
+  pg.run("KP.loop = null; KC.link = true; 0");
+  headAt(audio, 10, true);
+  fireKey(heard, "Ctrl+Digit3");
+  assert.strictEqual(pg.run("KC.jump"), 16);
+  // a memory cue key calls the cue and nothing else (it once fell through to "shorter loop")
+  pg.run("KC.cues = [{ kind: 'memory', ms: 50000, out: null }]; globalThis.__sizes = 0; const was = kcLoopSize; kcLoopSize = d => { __sizes++; return was(d); }; 0");
+  headAt(audio, 11, true);
+  fireKey(heard, "Alt+Shift+KeyQ");
+  assert.strictEqual(pg.run("__sizes"), 0, "no loop size change");
+  assert.strictEqual(audio.currentTime, 50, "the memory cue was called");
+});
+
+test("the loop size keys: Control on every system, free of clashes, named in both languages and listed in the Loop tooltips", () => {
+  for (const p of OSES) for (const lang of ["en", "pl"]) {
+    const pg = page(p, undefined, lang);
+    [4, 8, 16, 32].forEach((n, i) => {
+      assert.strictEqual(pg.call("kbGet", "cue.loop" + n), "Ctrl+Digit" + (i + 1), p);
+      assert.strictEqual(pg.call("kbKey", "cue.loop" + n), "Ctrl+Digit" + (i + 1), p + ": the physical Control, as a Mac's Control+1");
+      assert.strictEqual(ev(pg, "kbFind", "Ctrl+Digit" + (i + 1), "cue."), "cue.loop" + n, p);
+      assert.strictEqual(ev(pg, "kbFind", PRIM[p] === "Meta" ? "Meta+Digit" + (i + 1) : "Alt+Digit" + (i + 1), "cue.loop"), "", p + ": not Cmd+digit, not the hot cue's");
+      assert.deepStrictEqual(pg.call("kbWarnings", "cue.loop" + n), [], p);
+      assert.ok(pg.run(`!kbSystem(KB_BY_ID['cue.loop${n}'].k)`), p);
+      assert.ok(pg.call("kbLabel", "cue.loop" + n).includes(String(n)), lang);
+    });
+    assert.strictEqual(pg.run("kbConflict(KB.map || (kbGet(''), KB.map))"), null, p);
+    assert.strictEqual(pg.run("kbText('cue.loop8')"), "Ctrl+2", p);
+  }
+  // the tooltips of the Loop group and of the size name the four keys
+  const en = fs.readFileSync(path.join(ROOT, "web/lang/en/keys.js"), "utf8"), pl = fs.readFileSync(path.join(ROOT, "web/lang/pl/keys.js"), "utf8");
+  for (const src of [en, pl]) for (const k of ["loop4", "loop8", "loop16", "loop32"]) assert.ok(new RegExp(`loopKeys: .*k_cue_${k}`).test(src) && new RegExp(`loopTip: .*k_cue_${k}`).test(src), k);
+});
+
 test("CUE, Reloop and CALL have keys, and CUE held as a key plays until the key is let go", () => {
   const { pg, audio, heard } = deckSetup();
   const up = (code) => heard.up.forEach((fn) => fn({ code }));
