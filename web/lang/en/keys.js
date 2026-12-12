@@ -301,13 +301,13 @@ I18N.add('en', 'keys', { phr: {
 /* suggested cues (pages/cuesuggest.js) */
 I18N.add('en', 'keys', { sug: {
   btn: 'Suggest cues',
-  btnTip: 'DJ HQ proposes cues by your cue template (Settings, Cues). The built-in one gives up to three: a 4-bar loop at the end of the intro (hot cue A), the first place after it where everything plays (hot cue B) and a 32-bar loop near the end (hot cue C). A pad that is taken is never used. Nothing is set until you add it.',
+  btnTip: 'DJ HQ proposes cues by your cue template (Settings, Cues). The built-in one gives up to three: a 4-bar loop at the end of the intro (hot cue A), the first place after it where everything plays (hot cue B) and an 8-bar loop near the end (hot cue C). A pad that is taken is never used. Nothing is set until you add it.',
   title: 'Suggested cues', hint: 'Listen, move, then add the ones you want.',
   tpl: 'Template: {name}.', tplLib: 'Template: {name}, from playlist {lib}.',
   busy: 'Looking for good places…', none: 'No good places found in this track.', have: 'All the suggested cues are set.',
   range: '{from} to {to}',
-  name: { intro: '4-bar loop, end of intro', in: 'Everything plays', out: '32-bar loop, end of track', rule: 'Cue at {what}' },
-  miss: { intro: '{l}: no 4-bar intro in this track', in: '{l}: no place where everything plays', out: '{l}: no steady 32 bars near the end', rule: 'No place found in this track for: {name}' },
+  name: { intro: '4-bar loop, end of intro', in: 'Everything plays', out: '8-bar loop, end of track', rule: 'Cue at {what}' },
+  miss: { intro: '{l}: no 4-bar intro in this track', in: '{l}: no place where everything plays', out: '{l}: no steady 8 bars near the end', rule: 'No place found in this track for: {name}' },
   after: 'After {l}', before: 'Before {l}', altLabel: 'Place of cue {l}',
   afterLoop: 'After the intro loop', beforeLoop: 'Before the intro loop', altLabelMem: 'Place of the memory cue',
   note: { intro: 'Intro loop', in: 'Bass + drums', out: 'Outro loop', phrase: '{kind} {n}', last: 'Last {kind}' },

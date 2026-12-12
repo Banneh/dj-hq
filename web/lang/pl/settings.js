@@ -491,7 +491,7 @@ I18N.add('pl', 'keys', { tpl: {
   pick: 'Szablon używany przy proponowaniu cue', picked: 'Proponowanie cue idzie teraz za tym szablonem.',
   new: 'Nowy', newTip: 'Nowy szablon, kopia pokazanego', rename: 'Zmień nazwę', delete: 'Usuń', copyToChange: 'Kopiuj, aby zmienić',
   name: 'Nazwa szablonu', done: 'Gotowe',
-  readOnly: 'Wbudowanego szablonu nie można zmienić: daje pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce, w którym gra wszystko (hot cue B), i pętlę na 32 takty pod koniec utworu (hot cue C, także memory cue z AUTO).',
+  readOnly: 'Wbudowanego szablonu nie można zmienić: daje pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce, w którym gra wszystko (hot cue B), i pętlę na 8 taktów pod koniec utworu (hot cue C, także memory cue z AUTO).',
   fresh: 'Ten szablon jest nowy. Zapisz, aby zaczął działać.',
   deleteTitle: 'Usunąć ten szablon?', deleteAsk: 'Usunąć szablon „{name}”? Playlisty, które go używają, wrócą do aktywnego szablonu. Zapisze się przyciskiem Zapisz.', deleteOk: 'Usuń',
   rule: 'Reguła {n}', place: 'Miejsce', phrase: 'Fraza', which: 'Która', bars: 'Przesunięcie w taktach', loop: 'Cue', pad: 'Hot cue', padNone: 'Brak',

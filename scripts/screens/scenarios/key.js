@@ -127,7 +127,7 @@ const CUSTOM = { id: "chorusmem", name: "Chorus and memory", rules: [
 const LOOPS = { id: "loops", name: "Loops", rules: [
   D.rule("start", { at: "intro_loop" }, { loop: 16, hot: 0, memory: true }),
   D.rule("hotloop", { at: "entry" }, { loop: 8, hot: 1 }),
-  D.rule("end", { at: "end_loop" }, { loop: 128, hot: 2, memory: true, auto: true })] };
+  D.rule("end", { at: "end_loop" }, { loop: 32, hot: 2, memory: true, auto: true })] };
 /** the template of KEY-10h */
 const OWN = { id: "warmup", name: "Warm-up", rules: [D.rule("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { hot: 3, name: "Drop" })] };
 /** what KEY-10c reads in the page, kept per window */

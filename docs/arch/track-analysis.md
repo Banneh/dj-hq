@@ -138,9 +138,11 @@ not. `in` is the first phrase start after the intro loop's end from which everyt
 drums in 6 of 8 bars) and, over those 8 bars, the mids and the highs at `FULL_BAND` (0.3) of their loud level each
 (`fuller`); with no such start in the track, the entry's rule alone. A candidate before the loop's end (the first one)
 goes on the suggestion as `alt` (ms) when one after it is the cue; with only earlier ones, the earlier one is the cue and
-there is no `alt`; with no intro loop, the first candidate and no `alt`. `out` is the latest 32-bar loop from and to a phrase
-start (or a multiple of 8 bars into a phrase) that stays loud and keeps its drums and bass to its end, so it stops
-before a fade-out or a stripped tail; none passing, no `out`. Without phrases, phrase starts are every 8 bars from where
+there is no `alt`; with no intro loop, the first candidate and no `alt`. `out` is the latest 32-beat (8-bar) loop from and to a phrase
+start (or a multiple of 8 bars into a phrase), after the entry, that stays loud and keeps its drums and bass to its end, so it stops
+before a fade-out or a stripped tail (judged on its first 4 bars against the next 2 and the last 2); none passing, no `out`.
+An `end_loop` rule with a longer loop (64 or 128 beats, as in templates saved before the built-in one became 32 beats) searches
+that many beats the same way (`endFor`), so such a template keeps its place. Without phrases, phrase starts are every 8 bars from where
 the sound changes most.
 `phraseFixes`: a phrase start of rekordbox's the sound clearly contradicts, because it changes a whole number of bars (up
 to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lists them (`from` the phrase, 1-based,

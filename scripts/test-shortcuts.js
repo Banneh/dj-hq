@@ -1487,7 +1487,7 @@ testAsync("a corrected grid moves the cues added from suggestions to the nearest
   await Promise.all([300, 310, 320].map((ms) => later(pg, `kcSetGrid({ bpm: 120, ms: ${ms} })`)));
   assert.deepStrictEqual(asked, ["/api/track/grid", "/api/track/grid", "/api/track/grid", "/api/track/suggest"]);
   assert.deepStrictEqual(cueRows(pg), [
-    ["hot", 0, 8320, 16320], ["memory", null, 12345, null], ["hot", 1, 60000, null], ["hot", 2, 200320, 264320], ["memory", null, 200320, 264320]]);
+    ["hot", 0, 8320, 16320], ["memory", null, 12345, null], ["hot", 1, 60000, null], ["hot", 2, 200320, 216320], ["memory", null, 200320, 216320]]);
   assert.ok(pg.ctx.said.length === 1 && /^Moved 3 suggested cues/.test(pg.ctx.said[0]), pg.ctx.said.join("|"));
   assert.strictEqual(pg.run("!!SUG.cur && !SUG.cur.busy"), true, "the card asked again");
   // the same grid again: nothing moves, no toast
@@ -1502,7 +1502,7 @@ testAsync("a corrected grid moves the cues added from suggestions to the nearest
 /** a card of a template with two memory loops (the end loop's rule has auto), a loop on a pad only and a point with a memory cue */
 const AUTO_RULES = [
   { id: "l1", place: { at: "intro_loop" }, bars: 0, loop: 16, hot: 0, memory: true, auto: false, color: null, name: "" },
-  { id: "l2", place: { at: "end_loop" }, bars: 0, loop: 128, hot: 2, memory: true, auto: true, color: null, name: "" },
+  { id: "l2", place: { at: "end_loop" }, bars: 0, loop: 32, hot: 2, memory: true, auto: true, color: null, name: "" },
   { id: "l3", place: { at: "entry" }, bars: 8, loop: 8, hot: 3, memory: false, auto: false, color: null, name: "" },
   { id: "p1", place: { at: "entry" }, bars: 0, loop: 0, hot: 1, memory: true, auto: false, color: null, name: "" },
 ];

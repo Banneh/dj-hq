@@ -19,7 +19,7 @@ const SUG = { cur: null, added: [], again: null, auto: new Set(), soon: false };
  *  auto: the files already asked for by themselves (Settings › Suggest cues by itself), once per file and page session;
  *  soon: that ask is waiting for the redraw that found it to end */
 /** the built-in template's rules: id -> [place, loop in beats]; a rule of that shape keeps the built-in texts */
-const KSUG_BUILT = { intro: ['intro_loop', 16], in: ['entry', 0], out: ['end_loop', 128] };
+const KSUG_BUILT = { intro: ['intro_loop', 16], in: ['entry', 0], out: ['end_loop', 32] };
 /** a cue this close (ms) in both ends is the suggested one already */
 const KSUG_SAME = 30;
 
