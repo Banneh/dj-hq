@@ -66,7 +66,8 @@ Record values in detail:
 | `f.<key>.hint` | `{size?, dur?}` | `dur_cache` (size, length); written once, then it sticks |
 
 **Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules, originals,
-bandcamp, bandcamp_days, key_format, key_names, wave_style, cue_view, cue_colors, grid_round`,
+bandcamp, bandcamp_days, key_format, key_names, wave_style, cue_view, cue_colors, grid_round, cue_templates, cue_template,
+cue_template_libs`,
 `STATE.device`, prefs `theme, palette, lang, updateEvery, keys`.
 
 **Shortcuts** (`prefs.keys`): `{"$v": 2, "<id>": "Mod+KeyL"}` in the folder, `Mod` = the platform's

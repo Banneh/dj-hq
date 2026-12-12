@@ -710,6 +710,25 @@ test("codec: the first computer's documents hold what is shared and nothing of t
   assert.deepStrictEqual([again.published, again.conflicts], [[], []], "nothing changed: nothing written");
 });
 
+test("codec: cue templates, the active one and a playlist's own travel with the settings; a bad one is not applied", () => {
+  const rule = { id: "a", place: { at: "phrase", phrase: "chorus", nth: 1 }, bars: 2, loop: 8, hot: 3, memory: true, auto: false, color: "#28d24a", name: "Drop" };
+  const tpl = { id: "mine", name: "Mine", rules: [rule] };
+  const A = A0(), folder = new Map();
+  Object.assign(A.st.settings, { cue_templates: [tpl], cue_template: "mine", cue_template_libs: { [L1]: "default" } });
+  syncRound(A, folder);
+  const s = folder.get(DOC.settings).settings;
+  assert.deepStrictEqual([s.cue_templates, s.cue_template, s.cue_template_libs], [[tpl], "mine", { [L1]: "default" }]);
+  const B = B0(), first = syncRound(B, folder);
+  syncRound(B, folder, { resolutions: choose(first.conflicts, "remote") });
+  assert.deepStrictEqual([B.st.settings.cue_templates, B.st.settings.cue_template, B.st.settings.cue_template_libs], [[tpl], "mine", { [L1]: "default" }]);
+  // a template this DJ HQ can't use (a rule with no pad and no memory cue) is left out
+  const doc = folder.get(DOC.settings);
+  doc.settings.cue_templates = [{ ...tpl, rules: [{ ...rule, hot: null, memory: false }] }];
+  folder.set(DOC.settings, doc);
+  syncRound(B, folder);
+  assert.deepStrictEqual(B.st.settings.cue_templates, [tpl], "the bad list was not applied");
+});
+
 /** A and B joined: A first, then B with the folder's values for every first-sync difference */
 function joined() {
   const A = A0(), B = B0(), folder = new Map();

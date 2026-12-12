@@ -11,7 +11,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const core = require("../dist/core");
-const { suggest, phraseFixes } = require("../dist/cuesuggest");
+const { suggest, phraseFixes, applyTemplate, templateProblem, phraseName, DEFAULT_TEMPLATE } = require("../dist/cuesuggest");
 
 let failed = 0, passed = 0;
 const pending = [];
@@ -232,6 +232,151 @@ test("17. without an intro loop the first place is the cue, with no alternative"
   same(suggest(track([["KICK", 8], ["FULL", 24]])), { intro: [4, 8], in: [8] });
 });
 
+// ---------------- cue templates ----------------
+
+/** a rule of a template, with the fields a test does not care about filled in */
+const rule = (id, place, extra = {}) => ({ id, place, bars: 0, loop: 0, hot: null, memory: true, auto: false, color: null, name: "", ...extra });
+const tpl = (...rules) => ({ id: "mine", name: "Mine", rules });
+/** the suggestions of one rule on `input` */
+const one = (input, r) => applyTemplate(input, tpl(r));
+const bar = (ms) => Math.round((ms - FIRST) / BAR * 100) / 100;
+
+test("T1. the built-in template gives exactly what suggest gives, on every case above", () => {
+  const rest = [["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]];
+  /** the inputs of `bothWays`: without phrases and with them starting at `bars` */
+  const both = (sections, bars) => [track(sections), { ...track(sections), phrases: phrasesAt(bars) }];
+  const phrases17 = [0, 16, 32, 64, 80, 112].map((b) => ({ ms: at(b), intro: b < 32 }));
+  const nothing = Object.fromEntries(Object.keys(SOUND).map((k) => [k, [0, 0, 0]]));
+  const cases = [
+    track(CASE1), track([["KICK", 32], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 16], ["QUIET", 16]]),
+    { ...track([["KICK", 32], ["FULL", 64], ["KICK", 12], ["QUIET", 9], ["KICK", 27]]), phrases: phrasesAt([0, 32, 72, 104]) },
+    track([["KICK", 28], ["HATS", 4], ["FULL", 32], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]),
+    { ...track(CASE4), phrases: phrases4() }, { ...track(CASE4), phrases: phrases4(at(19)) },
+    { ...track(CASE1), phrases: [0, 16, 32, 64, 80, 112].map((b, i) => ({ ms: at(b), intro: i === 0, fill: null })) },
+    { ...track(CASE1, { first: 630, from: 630 - BEAT }), by: 1 }, track(CASE1, { sound: nothing }), track([["FULL", 20]]),
+    ...both([["KICK", 7], ["HATS", 1], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["KICK", 32]], [0, 8, 40, 56, 96]),
+    ...both([["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 48], ["FULL", 8, [1, 0]]], [0, 16, 48, 64, 112]),
+    ...both([["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["FULL", 16, [1, 0.3]]], [0, 16, 48, 64, 104]),
+    track([["KICK", 16], ["BASS", 16], ...rest]), track([["PAD", 16], ...rest]),
+    track([["KICK", 16], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["BASS", 8]]),
+    track([["AMBIENT", 16], ...rest]), track([["SILENT", 16], ...rest]), track(rest), track([["SILENT", 8], ["AMBIENT", 8], ...rest]),
+    { ...track([["KICK", 16], ...rest]), phrases: [0, 2, 16, 48, 64, 96].map((b) => ({ ms: at(b), intro: b < 2 })) },
+    { ...track([["SILENT", 3], ["KICK", 13], ...rest]), phrases: introsTo([0, 3, 16, 48, 64, 96], 3) },
+    track([["KICK", 8], ["THIN", 16], ["FULL", 24], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]),
+    track([["KICK", 8], ["THIN", 40], ["BREAK", 16], ["THIN", 32], ["KICK", 32]]),
+    { ...track([["KICK", 16], ["FULL", 48], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]), phrases: phrases17 },
+    { ...track([["KICK", 8], ["FULL", 24]]), phrases: [0, 8, 28].map((b) => ({ ms: at(b), intro: b < 28 })) },
+    track([["KICK", 8], ["FULL", 24]]),
+  ];
+  let alts = 0;
+  for (const [i, c] of cases.entries()) {
+    const got = applyTemplate(c, DEFAULT_TEMPLATE), want = suggest(c);
+    assert.deepStrictEqual(got.map(({ rule: r, ...x }) => x), want, "case " + i);
+    assert.ok(got.every((x) => DEFAULT_TEMPLATE.rules.includes(x.rule)), "each suggestion names its rule");
+    alts += want.filter((x) => x.alt !== undefined).length;
+  }
+  assert.ok(alts >= 1, "a case with an alternative is among them");
+});
+
+/** CASE1 with phrases of rekordbox's kinds: bar 0 Intro, 32 and 80 Chorus (kind 5), 48 Down, 112 Outro, mood 1 */
+const phr = (mood, list) => ({ ...track(CASE1), mood, phrases: list.map(([b, kind]) => ({ ms: at(b), intro: kind === 1, kind })) });
+const chorus = (nth, extra = {}) => rule("c", { at: "phrase", phrase: "chorus", nth }, extra);
+const CHORUS = chorus(1);
+
+test("T2. phrase places: the first, second and last section of a name", () => {
+  const input = phr(1, [[0, 1], [32, 5], [48, 3], [80, 5], [112, 6]]);
+  const at_ = (nth, name = "chorus") => one(input, rule("c", { at: "phrase", phrase: name, nth })).map((x) => bar(x.ms));
+  assert.deepStrictEqual(at_(1), [32]);
+  assert.deepStrictEqual(at_(2), [80]);
+  assert.deepStrictEqual(at_(-1), [80]);
+  assert.deepStrictEqual(at_(1, "outro"), [112]);
+  assert.deepStrictEqual(at_(3), [], "no third Chorus");
+  assert.deepStrictEqual(at_(1, "verse"), [], "mood 1 has no Verse");
+  assert.deepStrictEqual(at_(1, "bridge"), []);
+});
+
+test("T2. phrase places: consecutive phrases of one name are one section; mood 2 names Verse and Bridge", () => {
+  const input = phr(2, [[0, 1], [32, 2], [48, 3], [64, 9], [80, 4], [96, 8], [112, 10]]);
+  const at_ = (name, nth) => one(input, rule("c", { at: "phrase", phrase: name, nth })).map((x) => bar(x.ms));
+  assert.deepStrictEqual(at_("verse", 1), [32]);
+  assert.deepStrictEqual(at_("verse", 2), [80], "the Verses at 32 and 48 are one section");
+  assert.deepStrictEqual(at_("verse", 3), []);
+  assert.deepStrictEqual(at_("chorus", 1), [64]);
+  assert.deepStrictEqual(at_("bridge", -1), [96]);
+  assert.deepStrictEqual(at_("up", 1), [], "mood 2 has no Up");
+});
+
+test("T2. phrase places: no phrases, no mood or no kind means no suggestion", () => {
+  assert.deepStrictEqual(one(track(CASE1), CHORUS), []);
+  assert.deepStrictEqual(one({ ...track(CASE1), mood: 1, phrases: [] }, CHORUS), []);
+  assert.deepStrictEqual(one({ ...phr(1, [[0, 1], [32, 5]]), mood: null }, CHORUS), []);
+  assert.deepStrictEqual(one({ ...track(CASE1), mood: 1, phrases: phrasesAt([0, 32]) }, CHORUS), [], "phrases without a kind");
+  assert.strictEqual(phraseName(1, 4), null);
+  assert.strictEqual(phraseName(3, 5), "verse");
+  assert.strictEqual(phraseName(2, 11), null);
+});
+
+test("T3. offsets: bars from the place, a loop of beats; outside the track there is none", () => {
+  const input = phr(1, [[0, 1], [32, 5], [48, 3], [80, 5], [112, 6]]);
+  const go = (r) => one(input, r);
+  const [a] = go({ ...CHORUS, bars: 2, loop: 8 });
+  assert.deepStrictEqual([bar(a.ms), bar(a.out)], [34, 36]);
+  const [b] = go({ ...CHORUS, bars: -8 });
+  assert.deepStrictEqual([bar(b.ms), b.out], [24, null]);
+  assert.strictEqual(a.rule.loop, 8);
+  assert.deepStrictEqual(go({ ...CHORUS, bars: -64 }), [], "before the track");
+  assert.strictEqual(go({ ...CHORUS, bars: 64 }).length, 1, "bar 96 is inside");
+  assert.strictEqual(go(chorus(2, { bars: 64 })).length, 1, "bar 144 is the last bar start");
+  assert.deepStrictEqual(go(chorus(2, { bars: 64, loop: 8 })), [], "its loop ends past the last beat");
+  assert.deepStrictEqual(go(chorus(2, { bars: 63, loop: 8 })), [], "so does this one");
+  assert.strictEqual(go(chorus(2, { bars: 62, loop: 8 })).length, 1, "this one ends on bar 144");
+  assert.deepStrictEqual(go(chorus(2, { bars: 4, loop: 0 })).map((x) => bar(x.ms)), [84]);
+  const end = one(track(CASE1), rule("e", { at: "end_loop" }, { bars: 8, loop: 128 }));
+  assert.deepStrictEqual(end, [], "the end loop moved 8 bars on runs past the end");
+  assert.deepStrictEqual(one(track(CASE1), rule("e", { at: "end_loop" }, { bars: -8, loop: 128 })).map((x) => [bar(x.ms), bar(x.out)]), [[104, 136]]);
+});
+
+test("T3. rules answer in order, a missing place only drops its own rule; alt only with no offset", () => {
+  const phrases = [0, 16, 32, 64, 80, 112].map((b) => ({ ms: at(b), intro: b < 32 }));
+  const input = { ...track([["KICK", 16], ["FULL", 48], ["BREAK", 16], ["FULL", 32], ["KICK", 32]]), phrases };
+  const t = tpl(rule("z", { at: "phrase", phrase: "chorus", nth: 1 }), rule("in", { at: "entry" }, { hot: 3 }),
+    rule("in2", { at: "entry" }, { bars: 4 }), rule("lp", { at: "intro_loop" }, { loop: 4 }));
+  const got = applyTemplate(input, t);
+  assert.deepStrictEqual(got.map((x) => x.id), ["in", "in2", "lp"]);
+  assert.strictEqual(bar(got[0].alt), 16, "the entry keeps its alternative");
+  assert.strictEqual(got[1].alt, undefined, "an offset entry has none");
+  assert.strictEqual(bar(got[1].ms), 36);
+  assert.deepStrictEqual([bar(got[2].ms), bar(got[2].out)], [28, 29]);
+});
+
+test("T4. templateProblem: the built-in is valid, every limit is checked", () => {
+  assert.strictEqual(templateProblem(DEFAULT_TEMPLATE), null);
+  const r = DEFAULT_TEMPLATE.rules, copy = (o) => JSON.parse(JSON.stringify({ ...DEFAULT_TEMPLATE, name: "Mine", id: "mine", ...o }));
+  const bad = (why, t) => assert.ok(templateProblem(t), "refused: " + why);
+  assert.strictEqual(templateProblem(copy({})), null);
+  bad("not an object", null); bad("an array", []); bad("id with capitals", copy({ id: "Mine" })); bad("id too long", copy({ id: "a".repeat(17) }));
+  bad("no name", copy({ name: "" })); bad("name over 40", copy({ name: "x".repeat(41) }));
+  bad("no rules", copy({ rules: [] })); bad("17 rules", copy({ rules: Array.from({ length: 17 }, (_, i) => ({ ...r[0], id: "r" + i, hot: null })) }));
+  const edit = (f) => { const t = copy({}); f(t.rules); return t; };
+  bad("duplicate id", edit((l) => { l[1].id = "intro"; }));
+  bad("duplicate pad", edit((l) => { l[1].hot = 0; }));
+  bad("pad 8", edit((l) => { l[1].hot = 8; }));
+  bad("unknown place", edit((l) => { l[1].place = { at: "start" }; }));
+  bad("phrase without a name", edit((l) => { l[1].place = { at: "phrase", phrase: "other", nth: 1 }; }));
+  bad("nth 0", edit((l) => { l[1].place = { at: "phrase", phrase: "chorus", nth: 0 }; }));
+  bad("nth 9", edit((l) => { l[1].place = { at: "phrase", phrase: "chorus", nth: 9 }; }));
+  assert.strictEqual(templateProblem(edit((l) => { l[1].place = { at: "phrase", phrase: "chorus", nth: -1 }; })), null);
+  bad("bars 65", edit((l) => { l[1].bars = 65; })); bad("bars 1.5", edit((l) => { l[1].bars = 1.5; }));
+  bad("loop 3", edit((l) => { l[1].loop = 3; })); bad("loop 256", edit((l) => { l[1].loop = 256; }));
+  bad("no pad and no memory", edit((l) => { l[1].hot = null; l[1].memory = false; }));
+  bad("auto without memory", edit((l) => { l[0].auto = true; }));
+  bad("auto on a point", edit((l) => { l[1].memory = true; l[1].auto = true; }));
+  bad("two autos", edit((l) => { l[0].memory = true; l[0].auto = true; }));
+  bad("colour", edit((l) => { l[1].color = "red"; }));
+  bad("rule name over 40", edit((l) => { l[1].name = "x".repeat(41); }));
+  assert.strictEqual(templateProblem(edit((l) => { l[1].color = "#A0b1C2"; l[1].name = "x".repeat(40); })), null);
+});
+
 // ---------------- through core.suggestCues, on a synthetic WAV ----------------
 
 const SR = 8000;
@@ -305,6 +450,68 @@ if (runs()) {
       assert.deepStrictEqual(own.fixes, RB_FIXES);
       assert.strictEqual(core.trackOf({ path: long }).cues, null, "nothing is kept as the file's cues");
     } finally { core.setRbTrack(null); }
+  });
+
+  /** a library with a playlist of the tracks `ids` (the shape test-rekordbox.js uses) */
+  const lib = (id, ids) => ({ id, uid: id.padEnd(16, "0"), dir: "", url: "https://soundcloud.com/dj/sets/" + id, snap_at: 1,
+    playlist: { title: "List " + id, url: "https://soundcloud.com/dj/sets/" + id,
+      tracks: ids.map((n) => ({ id: n, title: "T" + n, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + n, art: "" })) } });
+  const mine = (id, ...rules) => ({ id, name: "Template " + id, rules });
+  const ONLY_CHORUS = (id) => mine(id, rule("a", { at: "intro_loop" }, { hot: 5, loop: 4, memory: false }));
+  const ids = (got) => got.suggestions.map((x) => x.id);
+
+  test("core.suggestCues: with no templates the answer is the built-in template's", async () => {
+    core.setTrackGrid({ path: long, grid: { bpm: 128, ms: FIRST } });
+    const got = await core.suggestCues({ path: long });
+    assert.deepStrictEqual(ids(got), ["intro", "in", "out"]);
+    assert.deepStrictEqual(got.template, { id: "default", name: "", rules: DEFAULT_TEMPLATE.rules, lib: null });
+    assert.deepStrictEqual(got.suggestions.map((x) => x.rule), DEFAULT_TEMPLATE.rules);
+    const s = core.getSettings();
+    assert.deepStrictEqual([s.cue_templates, s.cue_template, s.cue_template_libs, s.cue_template_default], [[], "default", {}, DEFAULT_TEMPLATE]);
+  });
+
+  test("core.suggestCues: the active custom template, then a playlist's own one for a file pinned in it", async () => {
+    core.STATE.libraries = [lib("lib1", [1]), lib("lib2", [2])];
+    core.STATE.active = "lib1";
+    core.STATE.assigned[1] = long; core.STATE.assigned[2] = long;
+    const a = ONLY_CHORUS("one"), b = mine("two", rule("b", { at: "end_loop" }, { hot: 1, memory: false }), rule("c", { at: "entry" }, { hot: 2 }));
+    await core.setSettings({ cue_templates: [a, b], cue_template: "one" });
+    let got = await core.suggestCues({ path: long });
+    assert.deepStrictEqual([ids(got), got.template.id, got.template.lib], [["a"], "one", null]);
+    // lib2's own template: the file is pinned there too, but the active playlist comes first and has none
+    await core.setSettings({ cue_template_libs: { [core.STATE.libraries[1].uid]: "two" } });
+    got = await core.suggestCues({ path: long });
+    assert.deepStrictEqual([ids(got), got.template.id, got.template.lib], [["b", "c"], "two", { uid: core.STATE.libraries[1].uid, name: "List lib2" }]);
+    // both have one: the active playlist's wins; the built-in can be chosen for a playlist too
+    await core.setSettings({ cue_template_libs: { [core.STATE.libraries[0].uid]: "default", [core.STATE.libraries[1].uid]: "two" } });
+    got = await core.suggestCues({ path: long });
+    assert.deepStrictEqual([got.template.id, got.template.lib.name], ["default", "List lib1"]);
+    core.STATE.active = "lib2";
+    assert.strictEqual((await core.suggestCues({ path: long })).template.lib.name, "List lib2");
+    // a file no playlist with a template holds follows the active template
+    core.STATE.assigned[1] = path.join(music, "x.wav"); core.STATE.assigned[2] = path.join(music, "y.wav");
+    got = await core.suggestCues({ path: long });
+    assert.deepStrictEqual([ids(got), got.template.lib], [["a"], null]);
+  });
+
+  test("core.setSettings: bad templates are refused; a removed template leaves no reference behind", async () => {
+    const [u1, u2] = core.STATE.libraries.map((l) => l.uid);
+    const refused = (data) => assert.rejects(core.setSettings(data), { code: "bad_request" });
+    await refused({ cue_templates: [{ ...ONLY_CHORUS("x"), rules: [] }] });
+    await refused({ cue_templates: [ONLY_CHORUS("x"), ONLY_CHORUS("x")] });
+    await refused({ cue_templates: [ONLY_CHORUS("default")] });
+    await refused({ cue_templates: "no" });
+    await refused({ cue_template: "nosuch" });
+    await refused({ cue_template_libs: { [u1]: "nosuch" } });
+    await core.setSettings({ cue_template_libs: { [u1]: "two", [u2]: "one" } });
+    assert.strictEqual(core.getSettings().cue_templates.length, 2, "refused saves changed nothing");
+    await core.setSettings({ cue_template: "two" });
+    await core.setSettings({ cue_templates: [ONLY_CHORUS("one")] });
+    const s = core.getSettings();
+    assert.deepStrictEqual([s.cue_template, s.cue_template_libs], ["default", { [u2]: "one" }]);
+    assert.strictEqual(core.STATE.settings.cue_template, "default");
+    await core.setSettings({ cue_templates: [] });
+    assert.deepStrictEqual([core.getSettings().cue_template_libs, (await core.suggestCues({ path: long })).template.id], [{}, "default"]);
   });
 
   test("core.suggestCues: a file with no grid says so", async () => {

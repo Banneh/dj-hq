@@ -44,6 +44,7 @@ import type { Conflict, Flat, FlatKey, MergeResult, Resolution } from "./syncmer
 import { DOC, playlistDoc, docKind } from "./syncdir";
 import type { DocKind } from "./syncdir";
 import { cloudRef, proposeRootPath } from "./cloudroots";
+import { templateProblem, TEMPLATES_MAX } from "./cuesuggest";
 import type { CloudRoot, CloudRef } from "./cloudroots";
 import { isUid, isMachineId } from "./uid";
 import type { SyncFs } from "./syncdir";
@@ -347,7 +348,8 @@ export function normalizeKeys(data: Record<string, unknown>, writerPlatform: str
 // ---------------- what is shared ----------------
 
 export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "aiff_auto", "convert_rules", "originals",
-  "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round"] as const;
+  "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round",
+  "cue_templates", "cue_template", "cue_template_libs"] as const;
 export const SHARED_PREFS = ["theme", "palette", "lang", "updateEvery"] as const;
 const oneOf = (...xs: unknown[]) => (v: unknown) => xs.includes(v);
 const isBool = (v: unknown) => typeof v === "boolean";
@@ -364,6 +366,11 @@ const SETTING_OK: Record<string, (v: any) => boolean> = {
   wave_style: oneOf("3band", "rgb", "blue"),
   cue_view: oneOf("color", "classic"),
   cue_colors: (v) => Array.isArray(v) && v.length === 8 && v.every((x) => /^#[0-9a-f]{6}$/i.test(String(x))),
+  cue_templates: (v) => Array.isArray(v) && v.length <= TEMPLATES_MAX && v.every((t) => !templateProblem(t) && t.id !== "default")
+    && new Set(v.map((t) => t.id)).size === v.length,
+  cue_template: (v) => typeof v === "string" && /^[a-z0-9]{1,16}$/.test(v),
+  cue_template_libs: (v) => isObj(v) && Object.keys(v).length <= 500
+    && Object.entries(v).every(([k, t]) => /^[a-z0-9-]{1,64}$/i.test(k) && typeof t === "string" && /^[a-z0-9]{1,16}$/.test(t)),
   convert_rules: (v) => isObj(v) && Object.keys(v).length <= 8
     && (v.flac === undefined || RULE_LOSSLESS(v.flac)) && (v.alac === undefined || RULE_LOSSLESS(v.alac))
     && (v.other === undefined || oneOf("aiff", "wav", "keep", "skip")(v.other)) && (v.aiff === undefined || oneOf("keep", "wav")(v.aiff))

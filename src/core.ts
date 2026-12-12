@@ -12,7 +12,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
-import { beatLevels, nearestBeat, phraseFixes, suggest, Suggestion } from "./cuesuggest";
+import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -400,6 +400,9 @@ export interface AppState {
                cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
                /** Track analysis: cue changes go into rekordbox by themselves (rekordbox closed) */ cue_autosave?: boolean;
                /** Track analysis: suggested cues are asked for when a file is opened on Grid & cues (this computer only) */ cue_suggest?: boolean;
+               /** Track analysis, Suggest cues: the user's cue templates, the active one's id (none or unknown: the built-in
+                *  "default") and a template per playlist (library uid -> template id); shared between computers */
+               cue_templates?: CueTemplate[]; cue_template?: string; cue_template_libs?: Record<string, string>;
                /** the file conversion rules (convertRules): flac / alac "auto" | "aiff" | "wav" | "keep",
                 *  other (lossy, only when the player can't read it) "aiff" | "wav" | "keep", aiff "keep" | "wav";
                 *  v: 2 once saved by the rules card (older values meant "only when the player can't read it") */
@@ -688,6 +691,26 @@ export function writeFileAtomic(p: string, text: string | Buffer, mode = 0o644):
 /** Settings > Bandcamp: how often a track that was not found is looked up again (days, 0 = never) */
 export const BANDCAMP_DAYS = [1, 3, 7, 14, 30, 0];
 export const REFRESH_CHOICES = [5, 15, 30, 60, 120];
+/** the user's cue templates as saved: the valid ones, at most TEMPLATES_MAX, none called "default", ids once */
+export function cueTemplates(): CueTemplate[] {
+  const l = STATE.settings?.cue_templates, seen = new Set<string>();
+  if (!Array.isArray(l)) return [];
+  return l.filter((t) => !templateProblem(t) && t.id !== DEFAULT_TEMPLATE.id && !seen.has(t.id) && !!seen.add(t.id)).slice(0, TEMPLATES_MAX);
+}
+/** the ids a cue template can have now, the built-in first */
+const templateIds = (): string[] => [DEFAULT_TEMPLATE.id, ...cueTemplates().map((t) => t.id)];
+/** the active cue template's id: the saved one when it exists, else "default" */
+export function cueTemplateId(): string {
+  const id = STATE.settings?.cue_template;
+  return typeof id === "string" && templateIds().includes(id) ? id : DEFAULT_TEMPLATE.id;
+}
+/** each playlist's own cue template (library uid -> template id), the ones that exist */
+export function cueTemplateLibs(): Record<string, string> {
+  const m = STATE.settings?.cue_template_libs, ids = templateIds(), out: Record<string, string> = {};
+  if (m && typeof m === "object" && !Array.isArray(m)) for (const [k, v] of Object.entries(m)) if (/^[a-z0-9-]{1,64}$/i.test(k) && typeof v === "string" && ids.includes(v)) out[k] = v;
+  return out;
+}
+const cueTemplateById = (id: string): CueTemplate => cueTemplates().find((t) => t.id === id) || DEFAULT_TEMPLATE;
 /** What the Settings page shows and edits. inbox_dir is kept top-level for older state files. */
 export function getSettings(): any {
   const s = STATE.settings || (STATE.settings = {});
@@ -701,6 +724,7 @@ export function getSettings(): any {
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
     cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave, cue_suggest: !!s.cue_suggest,
+    cue_templates: cueTemplates(), cue_template: cueTemplateId(), cue_template_libs: cueTemplateLibs(), cue_template_default: DEFAULT_TEMPLATE,
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
     data_dir: DATA_DIR,
@@ -803,6 +827,39 @@ export async function setSettings(data: any): Promise<any> {
     if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
       throw appError("bad_request", "cue colours must be 8 colours like #28d24a");
     s.cue_colors = data.cue_colors.map((c: string) => c.toLowerCase());
+  }
+  if ("cue_templates" in data) {
+    const list = data.cue_templates;
+    if (!Array.isArray(list) || list.length > TEMPLATES_MAX) throw appError("bad_request", `there can be at most ${TEMPLATES_MAX} cue templates`);
+    const ids = new Set<string>();
+    for (const t of list) {
+      const why = templateProblem(t);
+      if (why) throw appError("bad_request", why);
+      if (t.id === DEFAULT_TEMPLATE.id) throw appError("bad_request", "the built-in cue template can't be replaced");
+      if (ids.has(t.id)) throw appError("bad_request", "two cue templates have the id " + t.id);
+      ids.add(t.id);
+    }
+    s.cue_templates = JSON.parse(JSON.stringify(list));
+  }
+  if ("cue_template" in data) {
+    if (typeof data.cue_template !== "string" || !templateIds().includes(data.cue_template)) throw appError("bad_request", "that cue template doesn't exist");
+    s.cue_template = data.cue_template;
+  }
+  if ("cue_template_libs" in data) {
+    const m = data.cue_template_libs, ids = templateIds();
+    if (!m || typeof m !== "object" || Array.isArray(m)) throw appError("bad_request", "cue_template_libs must be an object");
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(m)) {
+      if (!/^[a-z0-9-]{1,64}$/i.test(k) || typeof v !== "string" || !ids.includes(v)) throw appError("bad_request", "a playlist's cue template doesn't exist");
+      out[k] = v;
+    }
+    s.cue_template_libs = out;
+  }
+  // a template that is gone leaves no reference behind: the active one falls back to the built-in, a playlist to the active one
+  if ("cue_templates" in data) {
+    const ids = templateIds();
+    if (s.cue_template && !ids.includes(s.cue_template)) s.cue_template = DEFAULT_TEMPLATE.id;
+    if (s.cue_template_libs) for (const k of Object.keys(s.cue_template_libs)) if (!ids.includes(s.cue_template_libs[k])) delete s.cue_template_libs[k];
   }
   if ("wave_style" in data) {
     if (!["3band", "rgb", "blue"].includes(data.wave_style)) throw appError("bad_request", "the waveform must be 3band, rgb or blue");
@@ -7382,7 +7439,20 @@ export function setTrackGrid(data: any): any {
  *  rekordbox's, DJ HQ's guess), the waveform's bands, the audio's drums and bass and rekordbox's phrases;
  *  `fixes`: the phrases whose start the sound contradicts, each with the beat of rekordbox's grid it should
  *  start on. Reads only: nothing is kept and nothing goes into the history. */
-export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[]; fixes: { from: number; beat: number }[] }> {
+/** The cue template that rules a file: the template of a playlist that uses the file and has its own (the active
+ *  playlist first, else the sidebar order, as collectionView orders a file's playlists), else the active template.
+ *  `lib` names that playlist. */
+export async function cueTemplateFor(p: string): Promise<{ template: CueTemplate; lib: { uid: string; name: string } | null }> {
+  const own = cueTemplateLibs();
+  const libs = STATE.libraries.filter((l) => l.playlist && l.uid && own[l.uid]).sort((a, b) => Number(b.id === STATE.active) - Number(a.id === STATE.active));
+  for (const l of libs) {
+    const v = await buildView(l);
+    if ((v.tracks || []).some((r: any) => r.file === p)) return { template: cueTemplateById(own[l.uid!]), lib: { uid: l.uid!, name: libName(l) } };
+  }
+  return { template: cueTemplateById(cueTemplateId()), lib: null };
+}
+export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggestion[]; fixes: { from: number; beat: number }[];
+  template: { id: string; name: string; rules: CueTemplate["rules"]; lib: { uid: string; name: string } | null } }> {
   const p = trackFile(data);
   const tooLong = () => appError("suggest_too_long", "cues are only suggested for files up to 20 minutes");
   const st = fs.statSync(p), known = STATE.dur_cache[p];
@@ -7433,9 +7503,12 @@ export async function suggestCues(data: any): Promise<{ suggestions: Suggestion[
       fixes.push({ from: f.i + 1, beat: list[f.i].beat + moved[f.i] });
     }
   }
-  const phrases = list.map((x, i) => ({ ms: rbMs(x.beat - 1 + moved[i]), intro: x.kind === 1 }));
+  const phrases = list.map((x, i) => ({ ms: rbMs(x.beat - 1 + moved[i]), intro: x.kind === 1, kind: x.kind }));
   const endMs = endBeat ? rbMs(endBeat - 1) : null;
-  return { suggestions: suggest({ n: wave.n, bands, durMs, ...used, phrases, endMs }), fixes };
+  const { template, lib } = await cueTemplateFor(p);
+  const mood = rb && rb.phrases ? rb.phrases.mood : null;
+  return { suggestions: applyTemplate({ n: wave.n, bands, durMs, ...used, phrases, endMs, mood }, template), fixes,
+           template: { id: template.id, name: template.name, rules: template.rules, lib } };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
  *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. */

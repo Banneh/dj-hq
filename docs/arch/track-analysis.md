@@ -68,11 +68,24 @@ marks each new start on both waveforms. A correction is open while its phrase is
 fits between the neighbours (`kphFixes`) and it was not rejected (`KPH_NO`, until the page is loaded again). Accept is an
 ordinary phrase edit, so it reaches rekordbox only through Save.
 **Suggested cues**: POST /api/track/suggest {path} (`core.suggestCues`, never queued) answers `{suggestions: [{id, ms,
-out}], fixes: [{from, beat}]}` and keeps nothing. The search is src/cuesuggest.ts (pure) over the `peaks()` bands, every
+out, alt?, rule}], fixes: [{from, beat}], template: {id, name, rules, lib}}` and keeps nothing. The search is src/cuesuggest.ts (pure) over the `peaks()` bands, every
 beat of the grid in use (grid priority as above), the drums and bass of each beat and rekordbox's phrases (as ms along
 rekordbox's grid, also under a hand grid, with their end `end_beat`).
 `beatLevels` reads drums and bass from the cached 8 kHz audio (`rawOf`): the bass is the low band between the kicks, the
 drums the low band's punch at the beat or its click high up; 1 = the track's loud level, a bar has it from 0.35.
+**Cue templates**: the suggestions follow a template, an ordered list of rules (`CueTemplate`, `CueRule`, `Place` in
+cuesuggest.ts): a place (`intro_loop`, `entry`, `end_loop`, or a phrase name with its nth section, -1 the last; a section
+is a run of consecutive phrases of one name, named by `phraseName(mood, kind)`, the mirror of `kphKind`), an offset in
+bars, a loop length in beats (0 = a point), a hot cue pad or none, a memory cue, auto, an own colour and a name. One
+search (`search`) finds the built-in places; `applyTemplate` adds each rule's offset and keeps the rule as long as
+the cue (and a loop's end) lie inside the track, else the rule has no suggestion (the page says so); `alt` only for
+`entry` with offset 0. `DEFAULT_TEMPLATE` (id `default`) gives exactly `suggest`'s three cues. `templateProblem` is the
+one validator (settings and sync use it). Settings (shared, `SHARED_SETTINGS`): `cue_templates` (the user's, at most
+20, never `default`), `cue_template` (the active id, an unknown one is `default`) and `cue_template_libs` (library uid
+to template id: a playlist's own template); `getSettings` also answers `cue_template_default`. `setSettings` refuses an
+invalid or duplicate list and drops, in the same save, an active id or a playlist entry naming a removed template.
+`core.cueTemplateFor(path)` picks the template: a playlist with its own whose `buildView` has the file (the active
+playlist first, else the sidebar order), else the active one; the answer's `template.lib` names that playlist.
 `suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run), else, when that
 gives no loop (the phrase ends before 16 beats, or leaves no room), before the entry (the first phrase start from which
 bass and drums play together); earlier only when the low band is gone in at least 3 of them, never onto the first 4
