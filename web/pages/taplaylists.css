@@ -1,0 +1,67 @@
+/* Track analysis: the rekordbox playlists panel (pages/taplaylists.js; loaded after pages/keys.css, tokens from app.css).
+   The panel is the work area's `.ka` with `has-rb` (the panel is there) and `rb-open` or `rb-shut`, so one more
+   column or row appears only when the panel does; without it nothing here applies. It follows the list in the
+   page, and the layout follows the page body's width (container `kpage`, as pages/keys.css):
+   - under 836 px one column: deck, list, the panel (folded until opened: a bar), then the editor;
+   - from 836 px two columns as before, the panel (open until folded: a header, the choice and a few rows) under the list
+     in the right column;
+   - from 1320 px a third column beside the list, the whole height; folded it is a thin rail with the button. */
+.ka-rb { flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden; margin-bottom: 12px; }
+.ka-rb-h { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); }
+.ka-rb-tog { flex: none; }
+.ka-rb-tog .ic { transition: none; }
+.ka-rb.rb-shut .ka-rb-tog .ic { transform: rotate(-90deg); }
+.ka-rb-ttl { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; font-size: var(--fs-control); font-weight: 600; }
+.ka-rb-ttl .ic { flex: none; color: var(--text-3); }
+.ka-rb-re { flex: none; }
+.ka-rb-body { display: none; flex: 1 1 auto; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: 0 var(--sp-2) var(--sp-2); }
+.ka-rb.rb-open .ka-rb-body { display: flex; }
+.ka-rb.rb-shut .ka-rb-h { border-bottom: 0; }
+.ka-rb.rb-open .ka-rb-h { border-bottom: 1px solid var(--line); margin-bottom: var(--sp-2); }
+
+.ta-sel { display: block; flex: none; }
+.ta-sel select { height: var(--ctl-sm); font-size: var(--fs-control); text-overflow: ellipsis; }
+.ta-sum, .ta-hint { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ta-hint { padding: var(--sp-1) var(--sp-1) 0; }
+.ta-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-1); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.ta-err .ic { flex: none; color: var(--amber); }
+.ta-err span { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+
+/* the tracks: one row each, as the page's own list; the loaded one has the accent bar */
+.ta-list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-sm); max-height: calc(5 * 44px + 6px); }
+.ta-row { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: stretch; width: 100%; min-height: 44px; padding: var(--sp-1) var(--sp-3); border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.ta-row:last-child { border-bottom: 0; }
+button.ta-row:hover { background: var(--surface-2); }
+.ta-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.ta-row:focus { outline: none; }
+.ta-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.ta-rt { min-width: 0; font-size: var(--fs-control); font-weight: 600; line-height: 18px; }
+.ta-rs { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 17px; font-size: var(--fs-meta); line-height: 17px; color: var(--text-3); }
+.ta-rs > .trunc { flex: 1 1 auto; min-width: 0; }
+.ta-keys { display: flex; align-items: center; flex: none; gap: var(--sp-1); }
+.ta-k { font: 600 var(--fs-meta) var(--mono); color: var(--text-2); }
+/* a track that can't be opened: dimmed, the reason written on the row and not clickable */
+.ta-row.off { cursor: default; }
+.ta-row.off .ta-rt { color: var(--text-3); font-weight: 500; }
+.ta-why { flex: none; font-size: var(--fs-meta); color: var(--text-3); }
+
+/* narrower than the two columns: the panel is in the page's flow, under the list */
+@container kpage (min-width: 836px) {
+  .ka.has-rb { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "deck list" "main list" "main rb"; }
+  .ka.has-rb .ka-rb { grid-area: rb; margin-bottom: 20px; }
+}
+/* room for a third column: beside the list, the work area's whole height */
+@container kpage (min-width: 1320px) {
+  .ka.has-rb { grid-template-columns: minmax(0, 1fr) clamp(260px, 20%, 320px) clamp(240px, 20%, 300px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "deck list rb" "main list rb"; }
+  .ka.has-rb.rb-shut { grid-template-columns: minmax(0, 1fr) clamp(260px, 20%, 320px) var(--ctl-sm); column-gap: var(--sp-3); }
+  .ka-rb { height: auto; }
+  .ka-rb.rb-open .ka-rb-tog .ic { transform: rotate(-90deg); }
+  .ka-rb.rb-shut .ka-rb-tog .ic { transform: rotate(90deg); }
+  .ta-list { max-height: none; }
+  /* folded: the rail holds only the button */
+  .ka-rb.rb-shut { align-items: center; border-color: transparent; background: none; box-shadow: none; }
+  .ka-rb.rb-shut .ka-rb-h { padding: 0; }
+  .ka-rb.rb-shut .ka-rb-ttl, .ka-rb.rb-shut .ka-rb-re { display: none; }
+}

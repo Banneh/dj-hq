@@ -1,0 +1,22 @@
+/* Teksty DJ HQ: analiza utworu, panel playlist rekordboxa (pages/taplaylists.js), polski. */
+I18N.add('pl', 'tapl', {
+  title: 'Playlisty rekordboxa',
+  hide: 'Zwiń playlisty rekordboxa',
+  show: 'Pokaż playlisty rekordboxa',
+  readAgain: 'Wczytaj bibliotekę rekordboxa jeszcze raz',
+  choose: 'Playlista rekordboxa',
+  none: 'Wybierz playlistę',
+  pick: 'Wybierz playlistę, żeby zobaczyć jej utwory. Kliknij utwór, żeby otworzyć go w decku.',
+  reading: 'Wczytuję playlistę…',
+  noPlaylists: 'Twoja biblioteka rekordboxa nie ma jeszcze playlist.',
+  empty: 'Ta playlista nie ma utworów.',
+  tracks: 'Utwory z playlisty',
+  summary: { one: '{n} utwór, {m} w Twojej kolekcji', few: '{n} utwory, {m} w Twojej kolekcji', many: '{n} utworów, {m} w Twojej kolekcji', other: '{n} utworu, {m} w Twojej kolekcji' },
+  more: 'Pokazuję pierwsze {n} utworów',
+  openTip: 'Otwórz ten utwór w decku',
+  loaded: 'Ten utwór jest w decku',
+  notIn: 'Nie ma go w kolekcji',
+  notInTip: 'Ten utwór nie jest plikiem z kolekcji DJ HQ, więc nie da się go tu otworzyć.',
+  gone: 'Brak pliku',
+  goneTip: 'rekordbox wskazuje plik, którego nie ma już na dysku.',
+});
