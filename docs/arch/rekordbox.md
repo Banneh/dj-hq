@@ -81,3 +81,12 @@ has data or either file changed during the copy); every read (`analysis`, `track
 `readPath()`; `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
+
+**Library read.** `readLibrary()` and `readPlaylist(id)` (the rekordbox page, `src/rblibrary.ts`, POST
+/api/rblib) read djmdPlaylist, djmdSongPlaylist, djmdMyTag, djmdSongMyTag, djmdColor and, for a playlist's
+tracks, djmdContent with djmdArtist and djmdKey. Read only, through `openDb(true, readPath())`: never
+`assertClosed`, never `backupMaster`, so it works while rekordbox runs. Each table's columns are checked with
+`PRAGMA table_info`; a table or column this rekordbox lacks goes into `missing` and its part is empty. The cache
+(`LIB`) is named by the read file's size+mtime and, when master.db itself is read, its `-wal` size+mtime too
+(unlike `analysis()`, which would miss a change that is only in the WAL). `cloud` is true when any of the five
+tables has a row with `usn` set or `rb_local_synced = 1` (traces of Cloud Library Sync; the page only notes it).

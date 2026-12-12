@@ -17,6 +17,7 @@ import { remapExport } from "./aiff";
 import { aifAsWav } from "./aifplay";
 import * as watch from "./watch";
 import * as rekordbox from "./rekordbox";
+import * as rblibrary from "./rblibrary";
 import * as addons from "./addons";
 import * as sync from "./sync";
 import * as syncmusic from "./syncmusic";
@@ -564,6 +565,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/assign":   return route(() => core.setAssign(data));
           // "Not on SoundCloud" on a collection file: {file, on}
           case "/api/no-sc":    return route(() => core.setNoSc(data));
+          // the rekordbox page: the library as rekordbox keeps it, read only (works while rekordbox runs)
+          case "/api/rblib":    return direct(() => rblibrary.op(data));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,

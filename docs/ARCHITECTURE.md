@@ -76,6 +76,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `aiff.ts` | remap a rekordbox collection export after WAV → AIFF or folder moves | `remapExport` |
 | `aifplay.ts` | an AIFF streamed as WAV for the preview player | `aifAsWav` |
 | `cuefix.ts` | cue points one beat late, fixed from ANLZ beat grids | `cueFixRoute`, `planCueFix`, `readAnlz` |
+| `rblibrary.ts` | the rekordbox library read only: the tree of folders and playlists, a playlist's tracks matched to collection files, an intelligent playlist's rules as readable text, My Tag | `op`, `decodeSmart` |
 | `linksearch.ts` | the background link search: which tracks are due, SoundCloud then Bandcamp, pauses per source, what is kept | `start`, `findOne`, `RUN` |
 | `bandcamp.ts` | Bandcamp lookup over HTTP: a sure hit, else near misses | `find` |
 | `scfind.ts` | SoundCloud lookup without signing in: another upload of the track that says where to get it | `hints`, `find` |
@@ -249,6 +250,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Convert / AIFF | `src/core.ts` `convertAll`, `wavToAiff`, `aiffAll`; `src/aiff.ts` (export remap) |
 | rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `refreshRows`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster` |
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
+| rekordbox playlists, My Tag (read) | `src/rekordbox.ts` `readLibrary`, `readPlaylist`; `src/rblibrary.ts` `op`, `decodeSmart` |
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |

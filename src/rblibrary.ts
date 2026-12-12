@@ -1,0 +1,106 @@
+/** The rekordbox page's server side: the library as rekordbox keeps it, read only. The SQL lives in
+ *  rekordbox.ts (readLibrary, readPlaylist); this module turns an intelligent playlist's rules into
+ *  something readable and matches the tracks of a playlist to the collection's files. Nothing
+ *  here writes to rekordbox, and none of it needs rekordbox closed. */
+import * as fs from "fs";
+import * as core from "./core";
+import * as rekordbox from "./rekordbox";
+import { parseKey, formatKey } from "./keys";
+
+/** one condition of an intelligent playlist: the property, rekordbox's operator number (1 =, 2 ≠, 3 >, 4 <,
+ *  5 in range, 6 in the last N, 7 not in the last N, 8 contains, 9 doesn't, 10 starts with, 11 ends with),
+ *  the unit and the value(s) as stored; `tag` is a My Tag rule's value by name, `color` a colour rule's */
+export interface SmartRule { prop: string; op: number; unit: string; left: string; right: string; tag?: string | null; color?: string | null }
+
+/** XML text of an attribute: the five named entities and numeric ones, in one pass (so "&amp;lt;" stays "&lt;") */
+function unescapeXml(s: string): string {
+  return s.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+)|#[xX]([0-9a-fA-F]+));/g, (_m, name, dec, hex) => {
+    if (name) return { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" }[name as string]!;
+    const cp = dec != null ? Number(dec) : parseInt(hex, 16);
+    try { return String.fromCodePoint(cp); } catch { return ""; }
+  });
+}
+/** the attributes of one tag's text, in any order, in either kind of quote */
+function attrsOf(tag: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(tag))) out[m[1]] = unescapeXml(m[2] ?? m[3] ?? "");
+  return out;
+}
+
+/** rekordbox's SmartList XML as the rules it holds, or null when it can't be read (empty, not a single
+ *  NODE with a LogicalOperator of 1 or 2, a condition without its property or operator) */
+export function decodeSmart(xml: string | null): { match: "all" | "any"; rules: SmartRule[] } | null {
+  if (typeof xml !== "string") return null;
+  const text = xml.trim().replace(/^<\?xml[^>]*\?>\s*/, "");
+  const whole = /^<NODE\b([^>]*?)(\/?)>([\s\S]*)$/.exec(text);
+  if (!whole) return null;
+  const node = attrsOf(whole[1]);
+  const match = node.LogicalOperator === "1" ? "all" : node.LogicalOperator === "2" ? "any" : null;
+  if (!match) return null;
+  const body = whole[2] ? "" : whole[3];
+  if (!whole[2] && !/<\/NODE>\s*$/.test(body)) return null;
+  const inner = whole[2] ? "" : body.replace(/<\/NODE>\s*$/, "");
+  if (/<NODE\b/.test(inner)) return null;   // one level of AND/OR only
+  const rules: SmartRule[] = [];
+  const re = /<CONDITION\b([^>]*?)\/?>(?:\s*<\/CONDITION>)?/g;
+  let m: RegExpExecArray | null, rest = inner;
+  while ((m = re.exec(inner))) {
+    const a = attrsOf(m[1]);
+    const op = Number(a.Operator);
+    if (!a.PropertyName || a.Operator === undefined || a.Operator === "" || !isFinite(op)) return null;
+    rules.push({ prop: a.PropertyName, op, unit: a.ValueUnit ?? "", left: a.ValueLeft ?? "", right: a.ValueRight ?? "" });
+    rest = rest.replace(m[0], "");
+  }
+  if (rest.trim()) return null;   // anything else inside the NODE is not a condition: not what this reads
+  return { match, rules };
+}
+
+const TEXT: Record<string, string> = {
+  rb_db_missing: "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)",
+  rb_driver_missing: "the rekordbox database driver is not available in this build",
+  rb_db_unreadable: "the rekordbox database could not be read (an unsupported rekordbox version?)",
+  rb_schema_changed: "this rekordbox version keeps its collection differently; DJ HQ leaves it alone",
+};
+const fail = (code: string) => core.appError(code, TEXT[code] || "the rekordbox library could not be read");
+
+/** POST /api/rblib {op: "tree"} or {op: "list", id}: read only, answers while rekordbox runs */
+export async function op(data: any): Promise<any> {
+  const what = String(data?.op || "");
+  if (what === "tree") {
+    const { lib, error } = rekordbox.readLibrary();
+    if (!lib) throw fail(error || "rb_db_unreadable");
+    const names = new Map<string, string>();
+    for (const c of lib.tags) for (const v of c.values) names.set(v.id, v.name);
+    const resolve = (r: SmartRule): SmartRule => {
+      const p = r.prop.toLowerCase();
+      if (p === "mytag") return { ...r, tag: names.get((Number(r.left) >>> 0).toString()) ?? null };
+      if (p === "grouping") return { ...r, color: r.left === "" || r.left === "0" ? null : lib.colors[r.left] ?? null };
+      return r;
+    };
+    return {
+      source: lib.source, at: lib.at, cloud: lib.cloud, missing: lib.missing, tags: lib.tags,
+      nodes: lib.nodes.map(({ smart, ...n }) => {
+        if (n.kind !== "smart") return n;
+        const d = decodeSmart(smart ?? null);
+        return { ...n, smart: d ? { match: d.match, rules: d.rules.map(resolve) } : null };
+      }),
+    };
+  }
+  if (what === "list") {
+    const id = String(data.id ?? "");
+    if (!id) throw core.appError("bad_request", "a playlist id is needed");
+    const { rows, error } = rekordbox.readPlaylist(id);
+    if (!rows) throw fail(error || "rb_db_unreadable");
+    const files = new Map<string, any>();
+    for (const f of await core.collectionFiles()) files.set(core.rbPathKey(f.path), f);
+    const fmt = core.keyFormat();
+    return { id, rows: rows.map((r) => {
+      const f = r.path ? files.get(core.rbPathKey(r.path)) : null;
+      const k = parseKey(r.key);
+      return { ...r, key_show: k ? formatKey(k, fmt) : r.key, file: f ? { path: f.path, disp: core.collDisplay(f.path) } : null, exists: !!r.path && fs.existsSync(r.path) };
+    }) };
+  }
+  throw core.appError("bad_request", "unknown rekordbox library operation");
+}

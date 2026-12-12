@@ -1050,6 +1050,167 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 
+// ---------------- the library as rekordbox keeps it (the rekordbox page): read only ----------------
+
+/** a node of rekordbox's tree of folders and playlists (djmdPlaylist); `smart` is the raw SmartList XML of an intelligent one */
+export interface RbNode { id: string; parent: string; seq: number; name: string;
+  kind: "playlist" | "folder" | "smart" | "other"; special?: true; n: number | null; smart?: string | null }
+export interface RbTagValue { id: string; name: string; seq: number; n: number }
+export interface RbTagCat { id: string; name: string; seq: number; values: RbTagValue[] }
+export interface RbLibraryRead { source: "copy" | "live"; at: number; cloud: boolean; missing: string[];
+  nodes: RbNode[]; tags: RbTagCat[]; colors: Record<string, string> }
+export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string }
+
+/** the columns of a table, or null when the table is not there */
+function columnsOf(db: any, table: string): Set<string> | null {
+  const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map((c) => String(c.name));
+  return cols.length ? new Set(cols) : null;
+}
+/** playlists rekordbox made itself (the root of "All tracks" style lists), shown with a small tag */
+const SPECIAL_PLAYLISTS = ["100000", "200000"];
+/** what makes a row a trace of Cloud Library Sync (both columns, where they exist) */
+const CLOUD_TABLES = ["djmdPlaylist", "djmdSongPlaylist", "djmdMyTag", "djmdSongMyTag", "djmdContent"];
+
+/** named after the file it was read from and its state, WAL included when master.db itself is read:
+ *  a running rekordbox keeps fresh changes in master.db-wal, which a read-only connection sees,
+ *  so a change to the WAL alone must end the cache too */
+function readStamp(src: string): string {
+  const st = (p: string) => { try { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; } catch { return "-"; } };
+  return src + "|" + st(src) + (src === masterDbPath() ? "|" + st(src + "-wal") : "");
+}
+let LIB: { stamp: string; lib: RbLibraryRead } | null = null;
+
+/** The folders, playlists and My Tag of rekordbox's library, from where reads go (readPath). Never
+ *  writes, never needs rekordbox closed. A table or column this rekordbox doesn't have goes into
+ *  `missing` and its part comes back empty. */
+export function readLibrary(): { lib: RbLibraryRead | null; error: string | null } {
+  const src = readPath();
+  const stamp = readStamp(src);
+  const copy = src !== masterDbPath();
+  if (!fs.existsSync(src)) return { lib: null, error: "rb_db_missing" };
+  const from = () => copy ? { source: "copy" as const, at: SYNC.at ?? (() => { try { return fs.statSync(src).mtimeMs; } catch { return Date.now(); } })() }
+    : { source: "live" as const, at: Date.now() };
+  if (LIB && LIB.stamp === stamp) return { lib: { ...LIB.lib, ...from() }, error: null };
+  let db: any;
+  try { db = openDb(true, src); } catch (e: any) { return { lib: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const missing: string[] = [];
+    const cols = new Map<string, Set<string> | null>();
+    const need = (table: string, wanted: string[]): boolean => {
+      if (!cols.has(table)) cols.set(table, columnsOf(db, table));
+      const have = cols.get(table);
+      if (!have) { missing.push(table); return false; }
+      const lack = wanted.filter((c) => !have.has(c));
+      for (const c of lack) missing.push(table + "." + c);
+      return !lack.length;
+    };
+    const live = (table: string) => cols.get(table)?.has("rb_local_deleted") ? " WHERE rb_local_deleted = 0" : "";
+
+    // how many tracks each playlist holds and each My Tag value is on
+    const counts = new Map<string, number>();
+    const haveSongs = need("djmdSongPlaylist", ["PlaylistID", "ContentID"]);
+    if (haveSongs) for (const r of db.prepare(`SELECT PlaylistID AS id, count(*) AS n FROM djmdSongPlaylist${live("djmdSongPlaylist")} GROUP BY PlaylistID`).all() as any[]) counts.set(String(r.id), Number(r.n));
+    const tagCounts = new Map<string, number>();
+    if (need("djmdSongMyTag", ["MyTagID", "ContentID"]))
+      for (const r of db.prepare(`SELECT MyTagID AS id, count(*) AS n FROM djmdSongMyTag${live("djmdSongMyTag")} GROUP BY MyTagID`).all() as any[]) tagCounts.set(String(r.id), Number(r.n));
+
+    // the tree
+    const nodes: RbNode[] = [];
+    if (need("djmdPlaylist", ["ID", "Seq", "Name", "Attribute", "ParentID"])) {
+      const haveSmart = cols.get("djmdPlaylist")!.has("SmartList");
+      if (!haveSmart) missing.push("djmdPlaylist.SmartList");
+      const rows = db.prepare(`SELECT ID, Seq, Name, Attribute, ParentID${haveSmart ? ", SmartList" : ""} FROM djmdPlaylist${live("djmdPlaylist")} ORDER BY Seq, ID`).all() as any[];
+      for (const r of rows) {
+        const attr = Number(r.Attribute);
+        const kind: RbNode["kind"] = attr === 0 ? "playlist" : attr === 1 ? "folder" : attr === 4 ? "smart" : "other";
+        const id = String(r.ID);
+        const n: RbNode = { id, parent: r.ParentID == null || r.ParentID === "" ? "root" : String(r.ParentID), seq: Number(r.Seq) || 0,
+          name: String(r.Name ?? ""), kind, n: kind === "folder" || kind === "smart" || !haveSongs ? null : counts.get(id) ?? 0 };
+        if (SPECIAL_PLAYLISTS.includes(id)) n.special = true;
+        if (kind === "smart") n.smart = r.SmartList == null ? null : String(r.SmartList);
+        nodes.push(n);
+      }
+      // a parent that is no folder, or one that leads round in a circle: the node goes to the root
+      const byId = new Map(nodes.map((x) => [x.id, x]));
+      for (const x of nodes) {
+        const seen = new Set<string>([x.id]);
+        let at = x;
+        for (;;) {
+          if (at.parent === "root") break;
+          const up = byId.get(at.parent);
+          if (!up || up.kind !== "folder" || seen.has(up.id)) { at.parent = "root"; break; }
+          seen.add(up.id); at = up;
+        }
+      }
+    }
+
+    // My Tag: categories with their values
+    const tags: RbTagCat[] = [];
+    if (need("djmdMyTag", ["ID", "Seq", "Name", "Attribute", "ParentID"])) {
+      const rows = db.prepare(`SELECT ID, Seq, Name, Attribute, ParentID FROM djmdMyTag${live("djmdMyTag")} ORDER BY Seq, ID`).all() as any[];
+      const cats = new Map<string, RbTagCat>();
+      for (const r of rows) if (Number(r.Attribute) === 1 && String(r.ParentID) === "root")
+        cats.set(String(r.ID), { id: String(r.ID), name: String(r.Name ?? ""), seq: Number(r.Seq) || 0, values: [] });
+      for (const r of rows) if (Number(r.Attribute) === 0) {
+        const cat = cats.get(String(r.ParentID));
+        if (cat) cat.values.push({ id: String(r.ID), name: String(r.Name ?? ""), seq: Number(r.Seq) || 0, n: tagCounts.get(String(r.ID)) ?? 0 });
+      }
+      tags.push(...cats.values());
+    }
+
+    // colour names (a rule can name one); a rekordbox without them has none to show
+    const colors: Record<string, string> = {};
+    const colorCols = columnsOf(db, "djmdColor");
+    if (colorCols && colorCols.has("ID") && colorCols.has("ColorName"))
+      for (const r of db.prepare(`SELECT ID, ColorName FROM djmdColor`).all() as any[]) colors[String(r.ID)] = String(r.ColorName ?? "");
+
+    // traces of Cloud Library Sync, in any of the tables the page shows
+    let cloud = false;
+    for (const table of CLOUD_TABLES) {
+      if (!cols.has(table)) cols.set(table, columnsOf(db, table));
+      const have = cols.get(table);
+      if (!have) continue;
+      const tests = [have.has("usn") ? "usn IS NOT NULL" : "", have.has("rb_local_synced") ? "rb_local_synced = 1" : ""].filter(Boolean);
+      if (tests.length && db.prepare(`SELECT 1 FROM ${table} WHERE ${tests.join(" OR ")} LIMIT 1`).get()) { cloud = true; break; }
+    }
+    const lib: RbLibraryRead = { ...from(), cloud, missing, nodes, tags, colors };
+    LIB = { stamp, lib };
+    return { lib, error: null };
+  } catch (e: any) {
+    return { lib: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+/** The tracks of one playlist in rekordbox's order (TrackNo), with what rekordbox knows of each file.
+ *  A rekordbox without the artist or key tables gives "" for those. */
+export function readPlaylist(id: string): { rows: RbRowRead[] | null; error: string | null } {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const song = columnsOf(db, "djmdSongPlaylist");
+    if (!song || !song.has("PlaylistID") || !song.has("ContentID")) return { rows: [], error: null };
+    const content = columnsOf(db, "djmdContent");
+    const artists = columnsOf(db, "djmdArtist"), keys = columnsOf(db, "djmdKey");
+    const withArtist = !!content && content.has("ArtistID") && !!artists && artists.has("ID") && artists.has("Name");
+    const withKey = !!content && content.has("KeyID") && !!keys && keys.has("ID") && keys.has("ScaleName");
+    const has = (c: string) => !!content && content.has(c);
+    const sel = ["s.ContentID AS cid", song.has("TrackNo") ? "s.TrackNo AS no" : "NULL AS no",
+      has("FolderPath") ? "c.FolderPath AS p" : "NULL AS p", has("Title") ? "c.Title AS title" : "NULL AS title", has("BPM") ? "c.BPM AS bpm" : "NULL AS bpm",
+      withArtist ? "a.Name AS artist" : "NULL AS artist", withKey ? "k.ScaleName AS key" : "NULL AS key"];
+    const sql = `SELECT ${sel.join(", ")} FROM djmdSongPlaylist s
+      ${content ? `LEFT JOIN djmdContent c ON c.ID = s.ContentID${has("rb_local_deleted") ? " AND c.rb_local_deleted = 0" : ""}` : ""}
+      ${withArtist ? "LEFT JOIN djmdArtist a ON a.ID = c.ArtistID" : ""}
+      ${withKey ? "LEFT JOIN djmdKey k ON k.ID = c.KeyID" : ""}
+      WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
+      ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}s.ContentID`;
+    const rows = db.prepare(sql).all(String(id)) as any[];
+    return { rows: rows.map((r, i) => ({ no: i + 1, content_id: String(r.cid), path: r.p == null ? "" : String(r.p), title: r.title == null ? "" : String(r.title),
+      artist: r.artist == null ? "" : String(r.artist), bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, key: r.key == null ? "" : String(r.key) })), error: null };
+  } catch {
+    return { rows: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
 // ---------------- cues (Track analysis) ----------------
 
 /** a cue as DJ HQ keeps it: a hot cue (slot 0–7 = A–H) or a memory cue; a loop has `out` */
