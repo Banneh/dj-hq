@@ -20,7 +20,7 @@ const SEEN = new Map();
 /** the key each file's tag holds (null: none), and the one rekordbox found; tags in Camelot, as the page writes them by default */
 const TAG_KEYS = ["8A", null, "11A", "2B", null, "10A", "7B", "1A", "12B", "6A", null, "3B"];
 const RB_KEYS = ["8A", "5B", "12A", "2B", "4A", "10A", "6B", "1A", "12B", "6A", "9B", "3A"];
-/** how many cues rekordbox has for each file (the filter "No cues" lists the 0s, and the files rekordbox does not have) */
+/** how many cues rekordbox has for each file (the toggle "Only without cues" keeps the 0s, and the files rekordbox does not have) */
 const RB_CUES = [0, 3, 5, 0, 2, 0, 4, 1, 0, 6, 2, 0];
 const RB_BPM = [128, 126, 124, 130, 122, 128, 132, 125, 127, 129, 123, 131];
 

@@ -140,7 +140,7 @@ function krbMenuRefresh() {
   if (!m || !m._anchor || m._anchor.id !== 'ka-show' || typeof kStateMenuHtml !== 'function') return;
   const box = m.querySelector('.co-opts');
   if (!box) return;
-  const id = b => b.dataset.k || (b.hasAttribute('data-retry') ? 'retry' : '');
+  const id = b => b.dataset.k || (b.hasAttribute('data-nocue') ? 'nocue' : b.hasAttribute('data-retry') ? 'retry' : '');
   const fe = document.activeElement, was = fe && box.contains(fe) ? id(fe) : null;
   box.innerHTML = kStateMenuHtml();
   kStateBind(m);
@@ -165,7 +165,8 @@ function krbEntries(q) {
   const by = krbPaths(), out = [];
   for (const r of L.rows) {
     const f = r.file && by.get(r.file.path);
-    if (f) { if (kMatches(f, q)) out.push({ f }); }
+    if (f) { if (kMatches(f, q) && kCueOk(f)) out.push({ f }); }
+    else if (kNocue()) continue;   // the toggle "Only without cues": a track that is not a file of the collection has no cue count to go by
     else if (!q || ((r.title || '') + ' ' + (r.artist || '')).toLowerCase().includes(q)) out.push({ r });
   }
   return out;
@@ -187,6 +188,6 @@ function krbState() {
   if (L && L.id === id && L.error) return krbMsg(errText(L.error), 'krbReadList(' + JSON.stringify(id) + ')');
   if (krbBad() && !KRB.busy) return krbMsg(errText(KRB.err), 'krbRead(true)');
   if (!L || L.id !== id || L.busy || !KRB.tree) return `<div class="kp-state" role="status"><span class="spin"></span><span>${esc(t('krb.readingList'))}</span></div>`;
-  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t(id === KRB_NONE ? 'krb.emptyNone' : 'krb.empty')), acts: `<button class="btn btn-sm" onclick="kSetState('all');render()">${esc(t('keys.st.showAll'))}</button>` });
+  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t(id === KRB_NONE ? 'krb.emptyNone' : 'krb.empty')), acts: `<button class="btn btn-sm" onclick="kShowAll()">${esc(t('keys.st.showAll'))}</button>` });
   return '';
 }

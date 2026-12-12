@@ -65,6 +65,11 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-showpop .co-opt.checked .led { background: var(--accent); }
 /* the rekordbox playlists group of the filter (pages/keysrb.js): a path may be long, a failed read is an entry with its own Try again */
 .ka-showpop .co-grp { margin-top: var(--sp-1); }
+/* the toggle "Only without cues": a section of its own under a rule, with a check box, not a radio */
+.ka-showpop .ka-sep { flex: none; height: 1px; margin: var(--sp-1) 0; background: var(--line); }
+.ka-showpop .co-chk .chk { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; margin: 0 var(--sp-1); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.ka-showpop .co-chk.checked .chk { border-color: var(--accent); background: var(--accent); }
+.ka-showpop .co-chk .chk .ic { width: 10px; height: 10px; color: var(--on-accent); }
 .ka-showpop .co-opt .ic { width: 14px; height: 14px; flex: none; color: var(--amber); }
 .ka-showpop .co-retry { flex: none; font-size: var(--fs-meta); font-weight: 600; color: var(--accent-text); }
 .ka-showpop .co-wait { color: var(--text-3); }

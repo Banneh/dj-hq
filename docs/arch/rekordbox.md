@@ -93,7 +93,8 @@ tables has a row with `usn` set or `rb_local_synced = 1` (traces of Cloud Librar
 `readPlaylist` rows carry `sid` (the `djmdSongPlaylist.ID`) and the answer a `ver` (sha1 of the sid order); `readLibrary` has `ver`
 (sha1 of every node's ID, ParentID, Seq, Name, Attribute), `collection: {n, orphans}` and `schema` (the write columns of
 `PL_NEEDED`/`SONGPL_NEEDED` and the update counter are all there). `readCollection` is every non-deleted `djmdContent` row
-with `in_pl`, the number of playlists it is in; only normal playlists count (`Attribute` 0, not deleted, not `100000`/`200000`;
+with `in_pl`, the number of playlists it is in; every row of `readPlaylist` and `readCollection` also carries `cues`, how many hot and memory cues
+rekordbox has for the track (`cueCounts`, the one grouped query over djmdCue that `analysis()` shares; the rekordbox page's chip "Without cues" filters on it); only normal playlists count (`Attribute` 0, not deleted, not `100000`/`200000`;
 intelligent playlists and rekordbox's own lists don't), and "In no playlist" is `in_pl` 0 (`orphans: null` when the playlist
 tables can't say).
 

@@ -24,7 +24,7 @@ async function leave(win) {
   await win.js(`if (RBL_DRAG) rblDragEnd(); clearTimeout(RBL_TIMER);
     RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null; RBL_ORPH = false;
     RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; RBL_CUR.src = RBL_CUR.tgt = null; RBL_ACT = 'src';
-    RBL_HAVE = true; localStorage.removeItem('djhq.rblib.have'); return true;`);
+    RBL_HAVE = true; localStorage.removeItem('djhq.rblib.have'); RBL_CUE = false; localStorage.removeItem('djhq.rblib.nocue'); return true;`);
 }
 /** open the page in the One list layout, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
 const opens = (pick, code) => async (win) => {
@@ -143,6 +143,13 @@ module.exports = {
         holds("document.getElementById('rbl-have').getAttribute('aria-pressed') === 'false' && !document.getElementById('rbl-have').classList.contains('on') && localStorage.getItem('djhq.rblib.have') === '0'", "the chip is not off, or not kept"),
         holds("document.getElementById('rbl-c-src').textContent.startsWith(tn('rblib.list.tracks', 28))", "the count does not follow"),
         says("#rbl-have", "rblib.src.have")) }),
+    // the chip Without cues next to Show tracks already in the playlist: only the tracks with no hot cue and no memory cue stay in the source, the count follows, the chip is on and kept
+    state("RBL-03n", CORE, { routes: R3(), enter: split("p-warm", `rblSetCue(true);`, "RBL_CUE"),
+      assert: both(onPage("rblib"), holds("(() => { const n = RBL_SLIST.rows.filter(r => !(r.cues > 0)).length; return n > 0 && n < 40 && document.querySelectorAll('#rbl-b-src tbody tr').length === n; })()", "the source does not hold only the tracks without cues"),
+        holds("document.getElementById('rbl-cue').getAttribute('aria-pressed') === 'true' && document.getElementById('rbl-cue').classList.contains('on') && localStorage.getItem('djhq.rblib.nocue') === '1'", "the chip is not on, or not kept"),
+        holds("document.getElementById('rbl-have').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the other chip or the playlist changed"),
+        holds("document.getElementById('rbl-c-src').textContent.startsWith(tn('rblib.list.tracks', RBL_SLIST.rows.filter(r => !(r.cues > 0)).length))", "the count does not follow"),
+        says("#rbl-cue", "rblib.src.cues")) }),
     // a drag from the collection in progress: its row carried, the insertion line between two rows of the playlist
     state("RBL-03b", CORE, { routes: R3(), enter: split("p-warm", `rblPaint(); const row = document.querySelector('#rbl-b-src tr[data-key="1020"]');
         const ev = (el, y) => ({ currentTarget: el, clientY: y, preventDefault() {}, relatedTarget: null, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });

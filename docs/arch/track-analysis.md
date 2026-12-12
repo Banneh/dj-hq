@@ -12,10 +12,14 @@ three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab 
 ↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
 both tabs,
 from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
-disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb|nocue only
-when `KEYS.rb.on` — `kStates`; `nocue` = "No cues": no hot cue and no memory cue in rekordbox, from `rb.cues` of the list's row, which
-`rekordbox.analysis()` counts for every file in one pass (a file rekordbox does not have counts as having none; `kcLoad` in
-`pages/cues.js` keeps the open file's `rb.cues` current, the list follows at its next redraw); not remembered, like the other states); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
+disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb only
+when `KEYS.rb.on` — `kStates`; the toggle "Only without cues" (`K_NOCUE`, `kSetNocue`, `kCueOk`; localStorage `djhq.keys.nocue`, a check in its own
+section of the filter's menu under a rule, `.co-chk`, not one of the states) combines with every filter and playlist: no hot cue and no memory cue in
+rekordbox, from `rb.cues` of the list's row, which `rekordbox.analysis()` counts for every file in one pass (a file rekordbox does not have counts as
+having none; `kcLoad` in `pages/cues.js` keeps the open file's `rb.cues` current, the list follows at its next redraw). The button names it ("Warm up ·
+no cues") and counts the resulting rows; the states' counts in the menu are within the toggle, a playlist's is the playlist's own. Over a rekordbox playlist
+the tracks that are not files of the collection are hidden (no cue count to go by, `krbEntries`). Without rekordbox on this computer the toggle is not
+offered and does not filter; "Show all" in an empty list (`kShowAll`) turns it off too); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
 with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards
 `#kp-compare`, piano bar, step tabs `KP.step` 1|2|3|m via `kpSteps`/`kpStepTo`; on step m piano clicks mark notes;
@@ -220,6 +224,6 @@ Read only.
   and the player's queue hold only the files, so ◀ ▶, Alt+←/→ and "n / N" follow the filtered list and skip the dimmed
   rows; the list's arrow keys skip them too (`.kp-row:not(.off)`). A search keeps files by name and other tracks by title or
   artist. While the tracks are read, or when that failed (Try again), `krbState()` is the list's content.
-- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered"),
-  screens `KEY-12a` to `KEY-12g` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
+- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered", "Only without cues"),
+  screens `KEY-12a` to `KEY-12i` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
   `KEY-06a` and `KEY-06b` cover the menu without the group.

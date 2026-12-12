@@ -6,7 +6,7 @@ const { closeAll, until } = require("../../scenario-lib");
 const D = require("./data");
 
 /** what the page keeps in localStorage for this page */
-const LS = ["djhq.keys.tab", "djhq.keys.part", "djhq.keys.keyCues", "djhq.keys.jump", "djhq.keys.loopjump", "djhq.keys.rbpl"];
+const LS = ["djhq.keys.tab", "djhq.keys.part", "djhq.keys.keyCues", "djhq.keys.jump", "djhq.keys.loopjump", "djhq.keys.rbpl", "djhq.keys.nocue"];
 
 /** a file of the list that a state opens, by property (never by title or id): `kind` is `key` (a tag key and
  *  nothing else asked), `same` (rekordbox's key equals the tag's), `differ` (it does not), `rb` (a key only in
@@ -82,7 +82,7 @@ async function freeze(win) {
 /** leave: no overlay, the page's own memory of tab and part gone */
 async function leave(win) {
   await win.js(`${JSON.stringify(LS)}.forEach(k => { try { localStorage.removeItem(k); } catch {} });
-    if (typeof kpDroneOff === 'function' && KP.drone) kpDroneOff(); return true;`);
+    if (typeof kpDroneOff === 'function' && KP.drone) kpDroneOff(); if (typeof K_NOCUE !== 'undefined') K_NOCUE = false; return true;`);
   await closeAll(win);
   await win.tick(8000);
 }

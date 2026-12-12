@@ -2371,8 +2371,9 @@ function taPage(o = {}) {
   const answer = (url, body) => {
     asked.push(body);
     if (body.op === "tree") { if (o.tree instanceof Error) throw o.tree; return o.tree || TA_TREE; }
-    if (o.fail === body.id) throw Object.assign(new Error("x"), { code: "rb_db_unreadable" });
-    return { id: body.id, rows: (o.lists || TA_LISTS)[body.id] || [] };
+    const id = body.op === "collection" ? (body.only ? "*none" : "*all") : body.id;   // the collection's lists are named as the server names them
+    if (o.fail === id) throw Object.assign(new Error("x"), { code: "rb_db_unreadable" });
+    return { id, rows: (o.lists || TA_LISTS)[id] || [] };
   };
   Object.assign(pg.ctx, {
     PAGE: "keys", PAGES: {}, played, queue, toast: () => {}, render: () => { pg.ctx.renders = (pg.ctx.renders || 0) + 1; }, renders: 0,
@@ -2440,36 +2441,87 @@ testAsync("the menu reads the library when it opens, and lists the playlists as 
   assert.ok(pl.menu().includes("Playlisty rekordboxa"), pl.menu());
 });
 
-testAsync("the filter No cues lists the files with neither hot cues nor memory cues in rekordbox (also a file rekordbox does not have), counted, and is not remembered", async () => {
+testAsync("the toggle Only without cues combines with the filter: All, a state, a rekordbox playlist, In no playlist; counted, remembered, and the old entry No cues is gone", async () => {
   const h = taPage({ files: ["/m/a.wav", "/m/b.wav", "/m/c.wav", "/m/d.wav", "/m/e.wav"] });
   // a: 3 cues, b: none, c: not in rekordbox, d: one memory cue, e: none (rekordbox's rows come with `cues`)
   h.pg.run("KEYS.files[0].rb.cues = 3; KEYS.files[1].rb.cues = 0; KEYS.files[2].rb = null; KEYS.files[3].rb.cues = 1; KEYS.files[4].rb.cues = 0; 0");
   await h.later("krbRead()");
-  h.body();   // the counts are made with the list
+  h.body();
   const menu = h.menu();
-  assert.ok(menu.includes('data-k="nocue"') && menu.indexOf('data-k="norb"') < menu.indexOf('data-k="nocue"') && menu.indexOf('data-k="nocue"') < menu.indexOf("co-grp"), "after the other filters, before the playlists");
-  assert.ok(/data-k="nocue"[^>]*><i class="led"><\/i><span class="nm">No cues<\/span><span class="n">3<\/span>/.test(menu), menu.match(/<button[^>]*data-k="nocue"[\s\S]*?<\/button>/)[0]);
-  h.pg.run("kSetState('nocue'); 0");
-  const html = h.body();
-  assert.deepStrictEqual(rows(html).length, 3);
+  assert.ok(!menu.includes('data-k="nocue"') && !menu.includes("No cues"), "no entry of the single choice any more");
+  // a section of its own with a check (not a radio): after the filters, before the playlists
+  assert.ok(menu.includes('role="menuitemcheckbox"') && menu.includes('aria-checked="false"') && menu.includes("Only without cues"), menu);
+  assert.ok(menu.indexOf('data-k="norb"') < menu.indexOf("data-nocue") && menu.indexOf("data-nocue") < menu.indexOf("co-grp"), "after the other filters, before the playlists");
+  assert.ok(!/data-nocue[^>]*aria-selected/.test(menu) && /data-nocue="1"/.test(menu), "turns on when pressed");
+  // off: the list as it was and nothing remembered
+  assert.strictEqual(rows(h.body()).length, 5); assert.strictEqual(h.store["djhq.keys.nocue"], undefined);
+  assert.ok(!h.body().includes("ka-show set"));
+  // on, over All: the files with neither hot cues nor memory cues (also the one rekordbox does not have), the deck's order follows
+  h.pg.run("kSetNocue(true); 0");
+  let html = h.body();
+  assert.strictEqual(rows(html).length, 3);
   assert.deepStrictEqual(clone(h.order()), ["/m/b.wav", "/m/c.wav", "/m/e.wav"], "the deck and the queue go through the same files");
-  assert.ok(html.includes("ka-show set") && /<span class="nm">No cues<\/span><span class="n tnum">3<\/span>/.test(html), html.match(/<button class="ka-show[\s\S]*?<\/button>/)[0]);
-  // the filter is not kept (only a rekordbox playlist is): the key of the storage stays empty
-  assert.strictEqual(h.store["djhq.keys.rbpl"], undefined);
+  assert.ok(html.includes("ka-show set") && /<span class="nm">All · no cues<\/span><span class="n tnum">3<\/span>/.test(html), html.match(/<button class="ka-show[\s\S]*?<\/button>/)[0]);
+  assert.strictEqual(h.store["djhq.keys.nocue"], "1", "remembered");
+  const on = h.menu();
+  assert.ok(/data-nocue="0"/.test(on) && on.includes('aria-checked="true"') && on.includes("co-chk checked"), on);
+  // the filters' counts are within the toggle: Not in rekordbox = files with no key in rekordbox (all five here), without cues 3
+  assert.ok(/data-k="all"[^>]*><i class="led"><\/i><span class="nm">All<\/span><span class="n">3<\/span>/.test(on), on);
+  // combined with another state
+  h.pg.run("KEYS.files[1].rb.key = 'Am'; KEYS.files[4].rb.key = 'Am'; kSetState('rb'); 0");
+  assert.deepStrictEqual(clone(h.pg.run("(PAGES.keys.body(''), KP.order)")), ["/m/b.wav", "/m/e.wav"], "Analysed and without cues");
+  h.pg.run("kSetState('all'); 0");
   // a search narrows it; a file that gets a cue leaves the list once the page is drawn again
   assert.strictEqual(rows(h.body("b.wav")).length, 1);
   h.pg.run("KEYS.files[1].rb.cues = 2; 0");
   assert.deepStrictEqual(clone(h.pg.run("(PAGES.keys.body(''), KP.order)")), ["/m/c.wav", "/m/e.wav"]);
-  // every file has cues: the filter is empty and says so, with the way back
+  // every file has cues: the list is empty and says so, with the way back that also turns the toggle off
   h.pg.run("KEYS.files.forEach(f => { f.rb = { cues: 1 }; }); 0");
   const none = h.body();
-  assert.strictEqual(rows(none).length, 0); assert.ok(none.includes("showAll") || none.includes("Show all"), none.slice(-300));
+  assert.strictEqual(rows(none).length, 0); assert.ok(none.includes("kShowAll()") && none.includes("Show all"), none.slice(-300));
+  h.pg.run("kShowAll(); 0");
+  assert.strictEqual(h.pg.run("K_NOCUE"), false); assert.strictEqual(h.pg.run("KSTATE"), "all"); assert.strictEqual(h.store["djhq.keys.nocue"], undefined);
   // Polish
-  const pl = taPage(); pl.pg.run("I18N.init('pl'); 0");
-  assert.ok(pl.menu().includes("Bez cue"), pl.menu());
-  // no rekordbox on this computer: the filter is not offered
-  const off = taPage({ rbOn: false });
-  assert.ok(!off.menu().includes('data-k="nocue"'));
+  const pl = taPage(); pl.pg.run("I18N.init('pl'); kSetNocue(true); 0");
+  assert.ok(pl.menu().includes("Tylko bez cue") && !pl.menu().includes("Bez cue</span>"), pl.menu());
+  assert.ok(pl.body().includes("Wszystkie · bez cue") || /bez cue/.test(pl.body()), pl.body().match(/<button class="ka-show[\s\S]*?<\/button>/)[0]);
+  // no rekordbox on this computer: the toggle is not offered and does not filter, even when it was left on
+  const off = taPage({ rbOn: false, store: { "djhq.keys.nocue": "1" } });
+  assert.ok(!off.menu().includes("data-nocue"));
+  assert.strictEqual(rows(off.body()).length, 4);
+});
+
+testAsync("the toggle Only without cues over a rekordbox playlist: its tracks in order, the files without cues only, the tracks that are not files hidden; and In no playlist", async () => {
+  // c has a cue, a has none; b is in p2; the others of p1 are not files of the list
+  const tree = { ...TA_TREE, collection: { n: 5, orphans: 3 } };
+  const lists = { ...TA_LISTS, "*none": [taRow(1, "Lonely", "/m/a.wav"), taRow(2, "Busy", "/m/b.wav"), taRow(3, "Not mine", null)] };
+  const h = taPage({ store: { "djhq.keys.nocue": "1" }, tree, lists });   // remembered from last time
+  h.pg.run("KEYS.files[0].rb.cues = 0; KEYS.files[1].rb.cues = 4; KEYS.files[2].rb.cues = 2; 0");   // a none, b four, c two
+  assert.strictEqual(h.pg.run("K_NOCUE"), true, "read from the storage");
+  await h.later("krbRead()");
+  h.pg.run("kSetState('pl:p1'); 0");
+  await settle();
+  let html = h.body();
+  assert.deepStrictEqual(clone(h.order()), ["/m/a.wav"], "p1 is c, a; c has cues");
+  assert.strictEqual(rows(html).length, 1, "the tracks that are not files of the collection are hidden");
+  assert.ok(!html.includes("Not mine") && !html.includes("Gone"), html);
+  assert.ok(/<span class="nm">Sets \/ Warm up · no cues<\/span><span class="n tnum">1<\/span>/.test(html), html.match(/<button class="ka-show[\s\S]*?<\/button>/)[0]);
+  assert.strictEqual(h.store["djhq.keys.rbpl"], "p1");
+  // the toggle off: the whole playlist again, in its order, the others dimmed in their places
+  h.pg.run("kSetNocue(false); 0");
+  html = h.body();
+  assert.strictEqual(rows(html).length, 5); assert.deepStrictEqual(clone(h.order()), ["/m/c.wav", "/m/a.wav"]);
+  // the playlist where every file has cues: empty, with the way back
+  h.pg.run("kSetNocue(true); kSetState('pl:p2'); 0");
+  await settle();
+  html = h.body();
+  assert.strictEqual(rows(html).length, 0); assert.ok(html.includes("kShowAll()"), html);
+  // In no playlist: the tracks of the collection that are in none, then those without cues
+  h.pg.run("kSetState('pl:*none'); 0");
+  await settle();
+  assert.deepStrictEqual(clone(h.asked.at(-1)), { op: "collection", only: "orphans" });
+  assert.strictEqual(h.store["djhq.keys.rbpl"], "*none");
+  assert.deepStrictEqual(clone(h.pg.run("(PAGES.keys.body(''), KP.order)")), ["/m/a.wav"], "in no playlist and without cues");
 });
 
 testAsync("choosing a playlist filters the same list to its tracks in its order: files as rows, the others dimmed in their place and not clickable", async () => {
