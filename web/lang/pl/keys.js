@@ -302,13 +302,13 @@ I18N.add('pl', 'keys', { phr: {
 /* suggested cues (pages/cuesuggest.js) */
 I18N.add('pl', 'keys', { sug: {
   btn: 'Zaproponuj cue',
-  btnTip: 'DJ HQ proponuje cue według Twojego szablonu cue (Ustawienia, Cue). Wbudowany daje do trzech: pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce po niej, w którym gra wszystko (hot cue B), i pętlę na 32 takty pod koniec utworu (hot cue C). Zajęty pad nigdy nie jest używany. Nic się nie ustawi, dopóki tego nie dodasz.',
+  btnTip: 'DJ HQ proponuje cue według Twojego szablonu cue (Ustawienia, Cue). Wbudowany daje do trzech: pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce po niej, w którym gra wszystko (hot cue B), i pętlę na 8 taktów pod koniec utworu (hot cue C). Zajęty pad nigdy nie jest używany. Nic się nie ustawi, dopóki tego nie dodasz.',
   title: 'Proponowane cue', hint: 'Posłuchaj, przesuń i dodaj te, które chcesz.',
   tpl: 'Szablon: {name}.', tplLib: 'Szablon: {name}, z playlisty {lib}.',
   busy: 'Szukam dobrych miejsc…', none: 'Nie udało się znaleźć dobrych miejsc w tym utworze.', have: 'Wszystkie proponowane cue są już ustawione.',
   range: '{from} do {to}',
-  name: { intro: 'Pętla 4 takty, koniec intra', in: 'Gra wszystko', out: 'Pętla 32 takty, koniec utworu', rule: 'Cue: {what}' },
-  miss: { intro: '{l}: w tym utworze nie ma intra na 4 takty', in: '{l}: nie ma miejsca, w którym gra wszystko', out: '{l}: pod koniec nie ma równych 32 taktów', rule: 'W tym utworze nie ma miejsca dla: {name}' },
+  name: { intro: 'Pętla 4 takty, koniec intra', in: 'Gra wszystko', out: 'Pętla 8 taktów, koniec utworu', rule: 'Cue: {what}' },
+  miss: { intro: '{l}: w tym utworze nie ma intra na 4 takty', in: '{l}: nie ma miejsca, w którym gra wszystko', out: '{l}: pod koniec nie ma równych 8 taktów', rule: 'W tym utworze nie ma miejsca dla: {name}' },
   after: 'Po {l}', before: 'Przed {l}', altLabel: 'Miejsce cue {l}',
   afterLoop: 'Po pętli intra', beforeLoop: 'Przed pętlą intra', altLabelMem: 'Miejsce memory cue',
   note: { intro: 'Pętla intro', in: 'Bas + perkusja', out: 'Pętla outro', phrase: '{kind} {n}', last: 'Ostatni {kind}' },

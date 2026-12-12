@@ -1334,6 +1334,30 @@ const HOT_KIND = [1, 2, 3, 5, 6, 7, 8, 9];
 /** rekordbox's frame (1/150 s) of a time, rounded down as rekordbox does */
 const frames = (ms: number) => Math.floor(ms * 150 / 1000);
 
+/** What rekordbox keeps in djmdCue.BeatLoopSize for a loop it made as a loop of N beats: N * 65536 + 1 (read from its
+ *  own rows: 8, 16, 32 and 64 beats gave 524289, 1048577, 2097153 and 4194305, and the loop's length was exactly that many
+ *  beats of the track's grid to the millisecond). Every other loop, and all of DJ HQ's before, has 0. Only those four
+ *  sizes were seen, so only those are written. CueMicrosec is 0 in every row rekordbox has (it is not used), InMpegFrame
+ *  is 0 for the formats that have no MPEG frames. */
+const BEAT_LOOP_SIZES = [8, 16, 32, 64];
+/** two ends of a loop on a grid beat: the milliseconds they were rounded to (each at most half a ms off) */
+const ON_BEAT_MS = 1.5;
+/** BeatLoopSize for a loop from `ms` to `out`: that of N beats when both ends are on beats of `grid` (rekordbox's beat
+ *  list, times in ms) exactly N beats apart and N is one of BEAT_LOOP_SIZES, else 0 */
+export function beatLoopSize(ms: number, out: number | null, grid: { ms: number }[] | null): number {
+  if (!out || out <= ms || !grid || grid.length < 2) return 0;
+  /** the index of the beat nearest `t`, -1 when none is within ON_BEAT_MS */
+  const beat = (t: number): number => {
+    let lo = 0, hi = grid.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (grid[m].ms < t) lo = m + 1; else hi = m; }
+    const i = lo > 0 && t - grid[lo - 1].ms <= grid[lo].ms - t ? lo - 1 : lo;
+    return Math.abs(grid[i].ms - t) <= ON_BEAT_MS ? i : -1;
+  };
+  const a = beat(ms), b = beat(out);
+  if (a < 0 || b < 0 || !BEAT_LOOP_SIZES.includes(b - a)) return 0;
+  return (b - a) * 65536 + 1;
+}
+
 /** rekordbox's analysis files: "share" beside master.db (or the installed rekordbox's, when a
  *  test points DJHQ_RB_DB at a copy) */
 const shareDir = () => {
@@ -1405,6 +1429,14 @@ function phrasesOf(ext: string | null): any {
 }
 /** where rekordbox keeps a track's phrase analysis: the .EXT next to its .DAT */
 const extOf = (c: any): string | null => c && c.AnalysisDataPath ? path.join(shareDir(), String(c.AnalysisDataPath)).replace(/\.DAT$/i, ".EXT") : null;
+/** rekordbox's beat grid of a track (its PQTZ list), null when it has none yet or the file is not readable */
+function gridOf(c: any): { ms: number; n: number; bpm: number }[] | null {
+  if (!c || !c.AnalysisDataPath) return null;
+  try {
+    const g = readAnlz(fs.readFileSync(path.join(shareDir(), String(c.AnalysisDataPath))));
+    return g ? g.beats : null;
+  } catch { return null; /* not analysed yet, or the file is elsewhere */ }
+}
 export function trackInfo(p: string, hint?: { artist?: string; title?: string; dur?: number }): { in_rb: boolean; cues: Cue[]; grid: { ms: number; n: number; bpm: number }[] | null; error?: string; others?: Other[]; phrases?: any } {
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { return { in_rb: false, cues: [], grid: null, error: String(e?.code || "rb_db_unreadable") }; }
@@ -1412,13 +1444,7 @@ export function trackInfo(p: string, hint?: { artist?: string; title?: string; d
     const c = contentOf(db, p);
     if (!c) return { in_rb: false, cues: [], grid: null, others: othersOf(db, p, hint) };
     const cues = cueRows(db, String(c.ID)).map(toCue).filter(Boolean) as Cue[];
-    let grid = null;
-    if (c.AnalysisDataPath) {
-      try {
-        const g = readAnlz(fs.readFileSync(path.join(shareDir(), String(c.AnalysisDataPath))));
-        if (g) grid = g.beats;
-      } catch { /* not analysed yet, or the file is elsewhere */ }
-    }
+    const grid = gridOf(c);
     return { in_rb: true, cues, grid, phrases: phrasesOf(extOf(c)) };
   } catch (e: any) {
     return { in_rb: false, cues: [], grid: null, error: "rb_db_unreadable" };
@@ -1560,7 +1586,9 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
         OutMpegFrame, OutMpegAbs, Kind, Color, ColorTableIndex, ActiveLoop, Comment, BeatLoopSize, CueMicrosec,
         InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, rb_data_status, rb_local_data_status, rb_local_deleted,
         rb_local_synced, usn, rb_local_usn, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+        VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?)`);
+      // a loop of 8, 16, 32 or 64 beats of rekordbox's grid is marked as one, as rekordbox marks its own
+      const grid = plan.some((x) => !x.row && x.out) ? gridOf(c) : null;
       for (const x of plan) {
         if (x.row) {
           if (x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)) {
@@ -1579,7 +1607,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
         const col = colourOf(x.q, x.kind), id = freeId();
         undo.inserted.push(id);
         ins.run(id, cid, x.ms, frames(x.ms), x.out ?? -1, x.out ? frames(x.out) : 0, x.kind, col[0], col[1], activeOf(x.q), x.q.comment || "",
-          String(c.UUID || ""), uuid4(), usn, now, now);
+          beatLoopSize(x.ms, x.out, grid), String(c.UUID || ""), uuid4(), usn, now, now);
       }
       touch(db, cid, usn, now);
     })();

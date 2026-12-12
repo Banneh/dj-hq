@@ -1,5 +1,5 @@
 /** Suggested cues for one track (Track analysis): a 4-bar loop at the end of the intro, the first place
- *  where everything plays (bass, drums, mids and highs) after it, and a 32-bar loop near the end; also the phrase starts the sound
+ *  where everything plays (bass, drums, mids and highs) after it, and a 32-beat (8-bar) loop near the end; also the phrase starts the sound
  *  contradicts. Pure: from the waveform's three bands, the time of every beat, how much drums and bass
  *  each beat has (`beatLevels`) and, where rekordbox has them, its phrases. Places are indexes into
  *  `beats`; a bar is 4 of them. */
@@ -41,8 +41,8 @@ const PHRASE = 32;
 const ENTRY = 32;
 /** how many of those bars have drums and bass together */
 const ENTRY_BARS = 6;
-/** beats in the loop near the end (32 bars) */
-const OUT_LOOP = 128;
+/** beats in the loop near the end (8 bars) */
+const OUT_LOOP = 32;
 /** the track's start and end are not phrase changes: this many beats at each are left out */
 const EDGE = 16;
 /** two sums of changes this close are a tie (rounding of the prefix sums) */
@@ -66,18 +66,18 @@ const HAS = 0.35;
 const LOW_DROP = 0.25;
 /** how many times at most the intro loop steps back to get before the ending */
 const MAX_STEPS = 4;
-/** the end loop: at most this many of its bars are quiet */
-const OUT_QUIET_BARS = 8;
+/** the end loop: at most this part of its bars are quiet (2 of 8) */
+const OUT_QUIET = 1 / 4;
 /** the end loop: its first half is at least this loud next to the track's loud bars. Under half of it, as a
  *  stripped outro (drums alone, no bass or melody) can be: fades are caught by the rules below */
 const OUT_LEVEL = 0.4;
-/** the end loop: at least this many of its bars have drums, when the track has drums at all */
-const OUT_DRUM_BARS = 24;
-/** the end loop: bars 17 to 24 keep this part of the first half's loudness */
+/** the end loop: at least this part of its bars have drums, when the track has drums at all (6 of 8) */
+const OUT_DRUMS = 3 / 4;
+/** the end loop: the bars after its first half, but its last part, keep this part of the first half's loudness */
 const OUT_BODY = 0.7;
-/** the end loop: its last 8 bars keep this part of it, first the stricter one */
+/** the end loop: its last part (the last 2 of 8 bars, the last 8 of 32) keeps this part of it, first the stricter one */
 const OUT_KEEP = [0.9, 0.75];
-/** the end loop: its last 8 bars keep this part of the first half's drums and bass */
+/** the end loop: its last part keeps this part of the first half's drums and bass */
 const OUT_PART = 0.6;
 
 // the drums and the bass of a beat
@@ -114,6 +114,14 @@ const percentile = (l: number[]) => sorted(l)[Math.floor(REF_PCT * (l.length - 1
 const median = (l: number[]) => { const s = sorted(l), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 /** the mean of the 4 beats of the bar at i */
 const barMean = (l: number[], i: number) => (l[i] + l[i + 1] + l[i + 2] + l[i + 3]) / BAR;
+
+/** The ends of a loop of `n` beats that starts on beat `i`, in whole ms: each end is its own beat's time rounded, so the
+ *  loop is n beats of the grid to the millisecond (each end at most half a ms off its beat) and nothing adds up, however
+ *  long the loop or uneven the beats (rekordbox's grid has whole-ms times, a beat of 128 BPM is 468 or 469 ms). `out` is
+ *  null for a point (n 0). Never `ms + n * beat length`. */
+export function loopEnds(beats: number[], i: number, n: number): { ms: number; out: number | null } {
+  return { ms: Math.round(beats[i]), out: n > 0 ? Math.round(beats[i + n]) : null };
+}
 
 /** the index of the beat nearest `ms` */
 export function nearestBeat(beats: number[], ms: number): number {
@@ -185,8 +193,9 @@ function reader({ n, bands, durMs, beats: T, first }: SuggestTrack) {
 
 /** the places the search finds, as indexes into `beats`; -1 = none. `entry`: the second cue, `alt` its earlier
  *  place (or -1); `intro`: where the intro loop starts (INTRO_LOOP beats long), `end`: where the end loop starts
- *  (OUT_LOOP beats long) */
-interface Places { intro: number; entry: number; alt: number; end: number }
+ *  (OUT_LOOP beats long); `endFor(n)`: the same for a loop of n beats (32, 64 or 128: a template saved by an older
+ *  version has 128), the latest steady stretch of that many beats */
+interface Places { intro: number; entry: number; alt: number; end: number; endFor: (loop: number) => number }
 
 /** The one search behind `suggest` and the template's `intro_loop`, `entry` and `end_loop` places; null for a
  *  track with no waveform or a silent one */
@@ -235,7 +244,7 @@ function search(input: SuggestInput): Places | null {
     return m / (ENTRY / BAR) >= FULL_BAND * ref[b];
   });
 
-  const found: Places = { intro: -1, entry: -1, alt: -1, end: -1 };
+  const found: Places = { intro: -1, entry: -1, alt: -1, end: -1, endFor: () => -1 };
 
   // the intro loop: the last 4 bars before the intro's end, earlier only when the low band is gone in them. The
   // end is where rekordbox's Intro phrase ends, else (or when that gives no loop) the entry. Quiet bars at the start
@@ -279,7 +288,7 @@ function search(input: SuggestInput): Places | null {
     }
   }
 
-  // the end loop: from a phrase start (or 8 bars into a phrase) to one, before any fade or loss of drums or bass
+  // the end loop (8 bars): from a phrase start (or 8 bars into a phrase) to one, before any fade or loss of drums or bass
   const places = new Set<number>();
   starts.forEach((v, j) => {
     places.add(v);
@@ -288,42 +297,57 @@ function search(input: SuggestInput): Places | null {
   });
   if (end >= 0) places.add(end);
   const drummed = wave.at.some((i) => drums(i) >= HAS);
-  const fits = (s: number, keep: number) => {
-    const at = Array.from({ length: OUT_LOOP / BAR }, (_, k) => s + k * BAR);
+  /** `loop` beats from `s`: loud, with its drums and bass to its end. The bars of the first half are the
+   *  reference; the next ones, but the last part, must keep OUT_BODY of it and the last part (an eighth, at least
+   *  2 bars) `keep` of it */
+  const fits = (s: number, keep: number, loop: number) => {
+    const bars = loop / BAR, half = bars / 2, g = Math.max(2, bars / 8), tail = bars >= 16 ? 2 : 1;
+    const at = Array.from({ length: bars }, (_, k) => s + k * BAR);
     const silent = at.filter(quiet).length;
-    if (quiet(s) || silent > OUT_QUIET_BARS) return false;
+    if (quiet(s) || silent > OUT_QUIET * bars) return false;
     const A = at.map((i) => Math.sqrt(sum(bar(i)))), D = at.map(drums), B = at.map(bass);
     /** the median of the bars from a to before z */
     const m = (x: number[], a: number, z: number) => median(x.slice(a, z));
-    const A1 = m(A, 0, 16);
+    const A1 = m(A, 0, half);
     if (A1 < OUT_LEVEL * Math.sqrt(refT)) return false;
-    if (drummed && D.filter((v) => v >= HAS).length < OUT_DRUM_BARS) return false;
-    if ([16, 20].some((a) => m(A, a, a + 4) < OUT_BODY * A1)) return false;
-    if ([24, 28].some((a) => m(A, a, a + 4) < keep * A1)) return false;
+    if (drummed && D.filter((v) => v >= HAS).length < Math.ceil(OUT_DRUMS * bars)) return false;
+    /** the groups of g bars after the first half: the body, then the last `tail` of them */
+    const groups: number[] = [];
+    for (let a = half; a + g <= bars; a += g) groups.push(a);
+    const body = groups.slice(0, groups.length - tail), last = groups.slice(groups.length - tail);
+    if (body.some((a) => m(A, a, a + g) < OUT_BODY * A1)) return false;
+    if (last.some((a) => m(A, a, a + g) < keep * A1)) return false;
     return [D, B].every((x) => {
-      const r = m(x, 0, 16);
-      return r < HAS || [24, 28].every((a) => m(x, a, a + 4) >= OUT_PART * Math.min(1, r));
+      const r = m(x, 0, half);
+      return r < HAS || last.every((a) => m(x, a, a + g) >= OUT_PART * Math.min(1, r));
     });
   };
-  const cands = [...places].filter((s) => places.has(s + OUT_LOOP) && s >= Math.max(0, entry) && s + OUT_LOOP < N).sort((a, b) => b - a);
-  for (const keep of OUT_KEEP) {
-    const s = cands.find((c) => fits(c, keep));
-    if (s !== undefined) { found.end = s; break; }
-  }
+  /** the latest start of a steady stretch of `loop` beats that starts and ends on a place, after the entry */
+  const endLoop = (loop: number): number => {
+    const cands = [...places].filter((s) => places.has(s + loop) && s >= Math.max(0, entry) && s + loop < N).sort((a, b) => b - a);
+    for (const keep of OUT_KEEP) {
+      const s = cands.find((c) => fits(c, keep, loop));
+      if (s !== undefined) return s;
+    }
+    return -1;
+  };
+  const known = new Map<number, number>();
+  found.endFor = (loop) => { if (!known.has(loop)) known.set(loop, endLoop(loop)); return known.get(loop) as number; };
+  found.end = found.endFor(OUT_LOOP);
   return found;
 }
 
 /** Where the three built-in suggestions go: a 4-bar loop at the end of the intro, the first place where everything
- *  plays after it and a 32-bar loop near the end. The same as `applyTemplate(input, DEFAULT_TEMPLATE)`. */
+ *  plays after it and a 32-beat (8-bar) loop near the end. The same as `applyTemplate(input, DEFAULT_TEMPLATE)`. */
 export function suggest(input: SuggestInput): Suggestion[] {
   const found = search(input), T = input.beats, out: Suggestion[] = [];
   if (!found) return out;
-  if (found.intro >= 0) out.push({ id: "intro", ms: Math.round(T[found.intro]), out: Math.round(T[found.intro + INTRO_LOOP]) });
+  if (found.intro >= 0) out.push({ id: "intro", ...loopEnds(T, found.intro, INTRO_LOOP) });
   if (found.entry >= 0) {
-    out.push({ id: "in", ms: Math.round(T[found.entry]), out: null });
+    out.push({ id: "in", ...loopEnds(T, found.entry, 0) });
     if (found.alt >= 0) out[out.length - 1].alt = Math.round(T[found.alt]);
   }
-  if (found.end >= 0) out.push({ id: "out", ms: Math.round(T[found.end]), out: Math.round(T[found.end + OUT_LOOP]) });
+  if (found.end >= 0) out.push({ id: "out", ...loopEnds(T, found.end, OUT_LOOP) });
   return out;
 }
 
@@ -491,7 +515,7 @@ export function applyTemplate(input: SuggestInput, t: CueTemplate): RuleSuggesti
     let at = -1, alt = -1;
     if (p.at === "intro_loop") at = found.intro;
     else if (p.at === "entry") { at = found.entry; alt = rule.bars === 0 ? found.alt : -1; }
-    else if (p.at === "end_loop") at = found.end;
+    else if (p.at === "end_loop") at = found.endFor(Math.max(OUT_LOOP, rule.loop));
     else {
       const same = runs.filter((r) => r.name === p.phrase);
       const run = p.nth === -1 ? same[same.length - 1] : same[p.nth - 1];
@@ -500,7 +524,7 @@ export function applyTemplate(input: SuggestInput, t: CueTemplate): RuleSuggesti
     if (at < 0) continue;
     const i = at + rule.bars * BAR;
     if (!(i >= 0 && i < N) || (rule.loop > 0 && i + rule.loop >= N)) continue;
-    const s: RuleSuggestion = { id: rule.id, ms: Math.round(T[i]), out: rule.loop > 0 ? Math.round(T[i + rule.loop]) : null, rule };
+    const s: RuleSuggestion = { id: rule.id, ...loopEnds(T, i, rule.loop), rule };
     if (alt >= 0) s.alt = Math.round(T[alt]);
     out.push(s);
   }

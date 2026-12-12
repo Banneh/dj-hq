@@ -473,7 +473,7 @@ I18N.add('en', 'keys', { tpl: {
   pick: 'Template used by Suggest cues', picked: 'Suggest cues now follows this template.',
   new: 'New', newTip: 'A new template, a copy of the one shown', rename: 'Rename', delete: 'Delete', copyToChange: 'Copy to change',
   name: 'Template name', done: 'Done',
-  readOnly: 'The built-in template can\'t be changed: it gives a 4-bar loop at the end of the intro (hot cue A), the first place where everything plays (hot cue B) and a 32-bar loop near the end (hot cue C, also a memory cue with AUTO).',
+  readOnly: 'The built-in template can\'t be changed: it gives a 4-bar loop at the end of the intro (hot cue A), the first place where everything plays (hot cue B) and an 8-bar loop near the end (hot cue C, also a memory cue with AUTO).',
   fresh: 'This template is new. Save to start using it.',
   deleteTitle: 'Delete this template?', deleteAsk: 'Delete the template "{name}"? Playlists that use it go back to the active template. This is saved with Save.', deleteOk: 'Delete',
   rule: 'Rule {n}', place: 'Place', phrase: 'Phrase', which: 'Which', bars: 'Offset in bars', loop: 'Cue', pad: 'Hot cue', padNone: 'None',

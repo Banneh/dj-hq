@@ -73,7 +73,7 @@ function kcBeatAt(ms) {
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m].ms <= ms) lo = m; else hi = m - 1; }
     const len = lo + 1 < b.length ? b[lo + 1].ms - b[lo].ms : 60000 / b[lo].bpm;
     if (lo === b.length - 1 && ms > b[lo].ms + len) { const k = Math.floor((ms - b[lo].ms) / len); return { ms: b[lo].ms + k * len, len, n: ((b[lo].n - 1 + k) % 4) + 1 }; }
-    return { ms: b[lo].ms, len, n: b[lo].n };
+    return { ms: b[lo].ms, len, n: b[lo].n, i: lo };
   }
   const len = 60000 / g.bpm, k = Math.floor((ms - g.ms) / len);
   return { ms: g.ms + k * len, len, n: ((k % 4) + 4) % 4 + 1 };
@@ -110,15 +110,58 @@ function kcBarOf(b) {
 function kcSnap(ms, res = KC.qres) {
   const b = kcBeatAt(ms); if (!b) return ms;
   if (res >= 4) {   // the nearest first beat of a bar
-    const start = b.ms - (b.n - 1) * b.len, bar = 4 * b.len;
-    return Math.max(0, ms - start < bar / 2 ? start : start + bar);
+    // rekordbox's grid: the bar's own beats (their times differ by a millisecond here and there), else the beat's length times
+    const bs = kcGrid().beats, at = bs && b.i != null ? b.i - (b.n - 1) : -1;
+    const start = at >= 0 ? bs[at].ms : b.ms - (b.n - 1) * b.len, next = at >= 0 && at + 4 < bs.length ? bs[at + 4].ms : start + 4 * b.len;
+    return Math.max(0, ms - start < (next - start) / 2 ? start : next);
   }
   const step = b.len * res, k = Math.round((ms - b.ms) / step);
   return Math.max(0, b.ms + k * step);
 }
 const kcQ = ms => KC.quant ? kcSnap(ms) : ms;
-/** `beats` beats after `ms` (before when negative), along the grid */
-function kcBeatsFrom(ms, beats) { const b = kcBeatAt(ms); return ms + beats * (b ? b.len : 500); }
+/** The grid as a line of beats: `kcBeatPos(ms)` is a time's place on it (beat 0 = rekordbox's first beat, or the hand grid's
+ *  `ms`; a fraction is between two beats), `kcBeatMs(pos)` the time of a place. Along rekordbox's list the times of its own
+ *  beats are used (they are whole ms, so one beat is 468 ms and the next 469 at 128 BPM); before its first beat the first
+ *  beat's length goes on, after its last one the last tempo. Null without a grid. */
+function kcBeatPos(ms) {
+  const g = kcGrid(); if (!g) return null;
+  if (!g.beats) return (ms - g.ms) / (60000 / g.bpm);
+  const b = g.beats, last = b.length - 1;
+  if (ms <= b[0].ms) return (ms - b[0].ms) / (b[1].ms - b[0].ms);
+  if (ms >= b[last].ms) return last + (ms - b[last].ms) / (60000 / b[last].bpm);
+  let lo = 0, hi = last;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m].ms <= ms) lo = m; else hi = m; }
+  return lo + (ms - b[lo].ms) / (b[lo + 1].ms - b[lo].ms);
+}
+function kcBeatMs(pos) {
+  const g = kcGrid(); if (!g) return null;
+  if (!g.beats) return g.ms + pos * (60000 / g.bpm);
+  const b = g.beats, last = b.length - 1;
+  if (pos <= 0) return b[0].ms + pos * (b[1].ms - b[0].ms);
+  if (pos >= last) return b[last].ms + (pos - last) * (60000 / b[last].bpm);
+  const i = Math.floor(pos);
+  return b[i].ms + (pos - i) * (b[i + 1].ms - b[i].ms);
+}
+/** a time this close (ms) to a beat is on it: a cue is stored in whole ms, so its beat is up to half a ms away */
+const KC_ON_BEAT = 1;
+/** `beats` beats after `ms` (before when negative), along the grid: counted from the beat itself when `ms` is on one (to
+ *  KC_ON_BEAT), so a loop's end is exactly the beat that many beats on, whatever the beats' lengths in between. Not rounded. */
+function kcBeatsFrom(ms, beats) {
+  let p = kcBeatPos(ms);
+  if (p == null) return ms + beats * 500;
+  const r = Math.round(p);
+  if (Math.abs(kcBeatMs(r) - ms) <= KC_ON_BEAT) p = r;
+  return kcBeatMs(p + beats);
+}
+/** how many beats a loop from `from` to `out` (ms) is: a whole number (or a 32nd of a beat) when its end is that many beats
+ *  on to within KC_LOOP_TOL ms, which is what a loop stored in whole ms is, else the length as it is, to 3 decimals; null
+ *  without a grid */
+const KC_LOOP_TOL = 1.5;
+function kcLoopBeats(from, out) {
+  if (kcBeatPos(from) == null) return null;
+  const f = kcBeatPos(out) - kcBeatPos(from), n = Math.round(f * 32) / 32;
+  return n > 0 && Math.abs(kcBeatsFrom(from, n) - out) <= KC_LOOP_TOL ? n : Math.round(f * 1000) / 1000;
+}
 
 /* ---------- loading and keeping ---------- */
 async function kcLoad(p) {
@@ -297,7 +340,10 @@ function kcLoopHere() {
  *  start, is where a new cue goes, quantized or not, never the start of the loop that happens to be playing */
 function kcMadeLoop() { const L = kcLoopHere(); return L && L.beats !== -1 ? L : null; }
 /** that loop's length as a cue's out point (ms), when there is one */
-const kcLoopOut = from => { const L = kcMadeLoop(); return L ? Math.round(from + L.len * 1000) : null; };
+const kcLoopOut = from => {
+  const L = kcMadeLoop();
+  return !L ? null : Math.round(L.beats > 0 && kcGrid() ? kcBeatsFrom(from, L.beats) : from + L.len * 1000);   // on the grid, not from + a length
+};
 /** where a new cue goes (ms): the start of a loop made with the Loop button, else the play head; either one on the
  *  quantize grid (the resolution chosen now) while Quantize is on, also a loop made while it was off or at another step */
 const kcCueAt = () => { const L = kcMadeLoop(); return Math.round(kcQ(L ? L.from * 1000 : kcNow())); };
@@ -400,8 +446,7 @@ const KC_LOOP_MIN = 1 / 32, KC_LOOP_MAX = 512;
 /** a loop's length in beats along the grid (a loop of the Loop button has it; a cue's loop is counted), null without a grid */
 function kcBeatsOf(L) {
   if (L.beats > 0) return L.beats;
-  const b = kcBeatAt(L.from * 1000);
-  return b ? Math.round(L.len * 1000 / b.len * 1000) / 1000 : null;
+  return kcLoopBeats(L.from * 1000, (L.from + L.len) * 1000);
 }
 /** the loop in play halved (f = .5) or doubled (f = 2) from its start: its new length and beats, null at the shortest,
  *  the longest (KC_LOOP_MAX beats) or where it would run past the end of the track */
@@ -409,7 +454,7 @@ function kcLoopScaled(L, f) {
   const a = kpAudio(); if (!L || !a) return null;
   const beats = kcBeatsOf(L), nb = beats == null ? null : beats * f;
   if (nb != null && (nb < KC_LOOP_MIN - 1e-9 || nb > KC_LOOP_MAX)) return null;
-  const from = L.from * 1000, len = L.beats > 0 && kcGrid() ? (kcBeatsFrom(from, nb) - from) / 1000 : L.len * f;
+  const from = L.from * 1000, len = nb != null && kcGrid() ? (kcBeatsFrom(from, nb) - from) / 1000 : L.len * f;
   if (nb == null && len < .02) return null;
   if (isFinite(a.duration) && L.from + len > a.duration) return null;
   return { len, beats: L.beats > 0 ? nb : L.beats, shown: nb };

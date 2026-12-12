@@ -89,7 +89,7 @@ const CUE_RULE = (id, place, extra) => ({ id, place, bars: 0, loop: 0, hot: null
 /** a template of the user's: the first Chorus on pad D with a memory loop of 8 beats 2 bars on, an own-coloured point
  *  at where everything plays, and the end loop as a memory loop with auto */
 const CUE_MINE = [CUE_RULE("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { bars: 2, loop: 8, hot: 3, memory: true, name: "Drop" }),
-  CUE_RULE("in", { at: "entry" }, { hot: 4, color: "#e0453a" }), CUE_RULE("out", { at: "end_loop" }, { loop: 128, memory: true, auto: true })];
+  CUE_RULE("in", { at: "entry" }, { hot: 4, color: "#e0453a" }), CUE_RULE("out", { at: "end_loop" }, { loop: 32, memory: true, auto: true })];
 /** page code: `libs` is a page expression */
 const cueTemplates = (list, active, libs = "{}") => `DATA.settings.cue_templates = ${JSON.stringify(list)}; DATA.settings.cue_template = ${JSON.stringify(active)};
   DATA.settings.cue_template_libs = ${libs}; CTPL.draft = null; CTPL.shown = null; CTPL.rename = false; CTPL.fresh.clear();`;

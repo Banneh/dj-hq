@@ -187,9 +187,9 @@ function track(p, o = {}) {
 const rule = (id, place, extra = {}) => ({ id, place, bars: 0, loop: 0, hot: null, memory: false, auto: false, color: null, name: "", ...extra });
 /** the built-in template's rules */
 const DEFAULT_RULES = [rule("intro", { at: "intro_loop" }, { loop: 16, hot: 0 }), rule("in", { at: "entry" }, { hot: 1 }),
-  rule("out", { at: "end_loop" }, { loop: 128, hot: 2, memory: true, auto: true })];
+  rule("out", { at: "end_loop" }, { loop: 32, hot: 2, memory: true, auto: true })];
 
-/** the answer of POST /api/track/suggest: with the built-in template a loop of 4 bars, a point and a loop of 32 bars
+/** the answer of POST /api/track/suggest: with the built-in template a loop of 4 bars, a point and a loop of 8 bars
  *  (shorter in a short file), on whole beats inside the track and clear of the cues rekordbox has. o: { alt: the point has an
  *  earlier place too, omit: ids the search found none for, template: { id, name, rules } another template, where: { rule
  *  id: how far into the track (0 to 1) its place is; a rule with none has no place }, lib: { uid, name } the playlist whose
