@@ -297,7 +297,7 @@ where `no_sc` is. Stored whole in `kv` (not in `MAPS`). Test: `npm run test:find
 
 **keys page** — `keyFormat()`/`keyNames()` (settings `key_format` camelot|musical|openkey,
 `key_names` pl|us|hybrid|both, `wave_style` 3band|rgb|blue), `keysList(rbMap, rbError)` (every collection
-file: tag key, rekordbox key/BPM, `differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)`
+file: tag key, rekordbox key/BPM/`cues` count, `differ`), `setFileKey` (POST /api/keys/set: `writeTags(p,"","","",undefined,key)`
 writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `undoKey`), `rbPathKey` (on macOS
 paths are compared in NFC).
 

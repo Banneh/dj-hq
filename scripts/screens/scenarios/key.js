@@ -307,7 +307,7 @@ module.exports = {
     { ...base, id: "KEY-06a", kind: "popover", layers: [...FILES, "focus"], covers: ["kStateOpen"],
       // rekordbox's analysis can be read but its library answers "no database": no playlists group, once the answer is in
       routes: L.routes(), enter: opens({ file: "same" }, (win) => RB.menu(win)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 5 && !document.querySelector('.ka-showpop .co-grp')")) },
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 6 && !document.querySelector('.ka-showpop .co-grp')")) },
     { ...base, id: "KEY-06b", kind: "popover", layers: FILES, covers: ["kStateOpen"],
       routes: L.routes({ rb: false }), enter: opens({ file: "key" }, (win) => win.js(`kStateOpen(document.getElementById('ka-show')); return true;`)),
       // no rekordbox on this computer: two filters, no group, and the library is never asked
@@ -856,7 +856,7 @@ module.exports = {
     // the filter's menu on a computer with rekordbox: its states, then the group "rekordbox playlists" (folders as a path, with the count; no intelligent playlist)
     { ...base, id: "KEY-12a", kind: "popover", layers: ["core", "min", "focus"], covers: ["kStateOpen"],
       routes: L.routes({ rblib: D.rbLib() }), enter: opens({ file: "same" }, (win) => RB.menu(win)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 9 && document.querySelectorAll('.ka-showpop .krb-pl').length === 3 && document.querySelectorAll('.ka-showpop .krb-none').length === 1"),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 10 && document.querySelectorAll('.ka-showpop .krb-pl').length === 3 && document.querySelectorAll('.ka-showpop .krb-none').length === 1"),
         L.holds("document.querySelector('.ka-showpop .co-grp span').textContent === t('krb.group') && document.querySelector('.ka-showpop .co-grp .n').textContent === '3'"),
         L.holds("[...document.querySelectorAll('.ka-showpop .krb-pl')].map(b => b.querySelector('.nm').textContent + '|' + b.querySelector('.n').textContent).join(';') === 'Sets / Warm up|8;Sets / Peak time|7;Favourites|6'")) },
     // "In no playlist" is the group's first entry: it shows the tracks of rekordbox's collection that are in no playlist, in the same list
@@ -905,10 +905,20 @@ module.exports = {
         await L.freeze(win);
       },
       assert: both(onPage("keys"), L.holds("KSTATE === 'all' && localStorage.getItem('djhq.keys.rbpl') === null && document.querySelectorAll('#kp-list .kp-row').length > 0 && document.getElementById('ka-show').textContent.includes(t('keys.state.all'))")) },
+    // the filter No cues: the files with neither hot cues nor memory cues in rekordbox (and the files rekordbox does not have), counted like the other filters
+    { ...base, id: "KEY-12h", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes({ rblib: D.rbLib() }),
+      async enter(win) {
+        await L.open(win, { file: false });
+        await win.js(`kSetState('nocue'); render(); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), L.holds("KSTATE === 'nocue' && localStorage.getItem('djhq.keys.rbpl') === null && document.getElementById('ka-show').textContent.includes(t('keys.state.nocue')) && document.getElementById('ka-show').classList.contains('set')"),
+        L.holds("(() => { const n = KEYS.files.filter(f => !(f.rb && f.rb.cues > 0)).length; return n > 0 && n < KEYS.files.length && document.querySelectorAll('#kp-list .kp-row').length === n && document.querySelector('#ka-show .n').textContent === String(n); })()")) },
     // the library can't be read now: the menu's group is one entry that says so and tries again
     { ...base, id: "KEY-12e", kind: "popover", layers: ["core", "min"], covers: ["kStateOpen"],
       routes: L.routes({ rblib: D.rbFail("rb_db_unreadable", "the rekordbox database could not be read") }), enter: opens({ file: "same" }, (win) => RB.menu(win)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 6 && document.querySelectorAll('.ka-showpop .co-err[data-retry]').length === 1"),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 7 && document.querySelectorAll('.ka-showpop .co-err[data-retry]').length === 1"),
         L.hasKey(".ka-showpop .co-err .co-retry", "common.tryAgain"), L.hasKey(".ka-showpop .co-err .nm", "krb.failed")) },
     // the playlist chosen but its tracks can't be read: the list says so and offers Try again
     { ...base, id: "KEY-12f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],

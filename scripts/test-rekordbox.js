@@ -2011,6 +2011,29 @@ rbTest("a rekordbox with artists: the artist's name comes along", async () => {
   assert.strictEqual((await rbl().op({ op: "list", id: "p0" })).rows[0].artist, "Some Artist");
 });
 
+rbTest("Track analysis' list carries how many cues rekordbox has for each file (hot and memory cues, no deleted or unknown ones), 0 for none", async () => {
+  const w = await rbWorld("rb-cue-count");
+  const a = w.file("a.wav"), b = w.file("b.wav"), c = w.file("c.wav"), d = w.file("d.wav");
+  [a, b, c, d].forEach((p, i) => wav24(p, 300 + i * 50));
+  libraryDb([a, b, c]);   // d is not in rekordbox
+  withDb((db) => {
+    db.exec("CREATE TABLE djmdCue (ID, ContentID, Kind, InMsec, OutMsec, rb_local_deleted)");
+    const add = db.prepare("INSERT INTO djmdCue VALUES (?, ?, ?, 1000, -1, ?)");
+    add.run("q1", "1000", 0, 0); add.run("q2", "1000", 1, 0); add.run("q3", "1000", 9, 0);   // a: a memory cue and two hot cues
+    add.run("q4", "1001", 2, 1); add.run("q5", "1001", 4, 0);                                 // b: a deleted hot cue and a kind DJ HQ does not model
+  });
+  const an = rb.analysis();
+  assert.strictEqual(an.error, null);
+  assert.deepStrictEqual([...an.map.values()].map((r) => r.cues), [3, 0, 0], "a, b, c");
+  const list = await core.keysList(an.map, null);
+  const cues = (p) => (list.files.find((f) => f.path === p).rb || {}).cues;
+  assert.deepStrictEqual([cues(a), cues(b), cues(c), cues(d)], [3, 0, 0, undefined], "a file rekordbox does not have has no rb");
+  // a rekordbox with no cue table at all: every track has none
+  withDb((db) => db.exec("DROP TABLE djmdCue; UPDATE djmdContent SET Title = Title || ' '"));
+  fs.utimesSync(dbFile, new Date(), new Date(Date.now() + 5000));
+  assert.deepStrictEqual([...rb.analysis().map.values()].map((r) => r.cues), [0, 0, 0]);
+});
+
 rbTest("a file named in NFD on disk is the file a rekordbox path in NFC names (macOS)", async () => {
   if (process.platform !== "darwin") return;
   const w = await rbWorld("rbl-nfd");

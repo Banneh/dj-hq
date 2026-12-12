@@ -103,7 +103,8 @@ const kSel = () => KEYS && KEYS.files ? KEYS.files.find(f => f.path === KSEL) ||
 /** the key the list and the deck show for a file: its tag's, else the one rekordbox found (`rb`); null when neither has one */
 const kShown = f => f.key ? { key: f.cam || f.key, rb: false } : f.rb && f.rb.key ? { key: f.rb.cam || f.rb.key, rb: true } : null;
 const kState = (f, k) => k === 'all' || (k === 'nokey' && !kShown(f)) || (k === 'differ' && f.differ)
-  || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key));
+  || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key))
+  || (k === 'nocue' && !(f.rb && f.rb.cues > 0));   // no hot cue and no memory cue in rekordbox (also a file rekordbox does not have)
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
 /* ---------- the page ----------
@@ -142,7 +143,7 @@ function kStateOpen(anchor) {
 /** the filter's name: a state's, or a rekordbox playlist's path */
 const kStateName = k => k.startsWith('pl:') ? (typeof krbName === 'function' && krbName(k.slice(3))) || t('keys.state.all') : t('keys.state.' + k);
 /** the filters the list offers: rekordbox's only when its analysis can be read */
-const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
+const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb', 'nocue'] : ['all', 'nokey'];
 /** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
 function kTrack(f) {
   if (f.title) return { title: f.title, artist: f.artist || '' };

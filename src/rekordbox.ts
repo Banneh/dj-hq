@@ -1035,11 +1035,11 @@ export function syncNow(force: boolean): void {
 /** after DJ HQ wrote to master.db: the copy follows at once, so reads see the write */
 function afterWrite(): void { if (syncMin()) syncNow(true); }
 
-/** rekordbox's own analysis of its tracks: key (as rekordbox shows it) and BPM, by core.rbPathKey
- *  of the file. Read only, and only again when master.db changed. Works whether or not the
+/** rekordbox's own analysis of its tracks: key (as rekordbox shows it), BPM and how many cues it has (hot cues and memory cues,
+ *  also loops; `cues` is 0 for a track with none), by core.rbPathKey of the file. Read only, and only again when master.db changed. Works whether or not the
  *  collection connection is switched on: nothing is written. */
-let ANALYSIS: { stamp: string; map: Map<string, { key: string; bpm: number }> } | null = null;
-export function analysis(): { map: Map<string, { key: string; bpm: number }> | null; error: string | null } {
+let ANALYSIS: { stamp: string; map: Map<string, { key: string; bpm: number; cues: number }> } | null = null;
+export function analysis(): { map: Map<string, { key: string; bpm: number; cues: number }> | null; error: string | null } {
   let stamp = "";
   const src = readPath();
   try { const st = fs.statSync(src); stamp = src + ":" + st.size + ":" + st.mtimeMs; } catch { return { map: null, error: "rb_db_missing" }; }
@@ -1047,13 +1047,18 @@ export function analysis(): { map: Map<string, { key: string; bpm: number }> | n
   let db: any;
   try { db = openDb(true, src); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
-    const rows = db.prepare(`SELECT c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
+    const rows = db.prepare(`SELECT c.ID AS id, c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
       LEFT JOIN djmdKey k ON k.ID = c.KeyID WHERE c.rb_local_deleted = 0 AND c.FolderPath IS NOT NULL`).all() as any[];
-    const map = new Map<string, { key: string; bpm: number }>();
+    // the cues of every track in one pass: the kinds DJ HQ models (memory cue 0, hot cues A-H), none deleted
+    const cues = new Map<string, number>();
+    try {
+      for (const c of db.prepare(`SELECT ContentID AS id, count(*) AS n FROM djmdCue WHERE rb_local_deleted = 0 AND Kind IN (0, ${HOT_KIND.join(", ")}) GROUP BY ContentID`).all() as any[]) cues.set(String(c.id), Number(c.n));
+    } catch { /* no cue table in this rekordbox: every track counts as having none */ }
+    const map = new Map<string, { key: string; bpm: number; cues: number }>();
     for (const r of rows) {
       const k = core.rbPathKey(String(r.p));
       if (map.get(k)?.key && !r.key) continue;   // two rows on one path: the one with a key stays
-      map.set(k, { key: r.key ? String(r.key) : "", bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0 });
+      map.set(k, { key: r.key ? String(r.key) : "", bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, cues: cues.get(String(r.id)) || 0 });
     }
     ANALYSIS = { stamp, map };
     return { map, error: null };

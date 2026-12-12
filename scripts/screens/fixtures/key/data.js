@@ -20,6 +20,8 @@ const SEEN = new Map();
 /** the key each file's tag holds (null: none), and the one rekordbox found; tags in Camelot, as the page writes them by default */
 const TAG_KEYS = ["8A", null, "11A", "2B", null, "10A", "7B", "1A", "12B", "6A", null, "3B"];
 const RB_KEYS = ["8A", "5B", "12A", "2B", "4A", "10A", "6B", "1A", "12B", "6A", "9B", "3A"];
+/** how many cues rekordbox has for each file (the filter "No cues" lists the 0s, and the files rekordbox does not have) */
+const RB_CUES = [0, 3, 5, 0, 2, 0, 4, 1, 0, 6, 2, 0];
 const RB_BPM = [128, 126, 124, 130, 122, 128, 132, 125, 127, 129, 123, 131];
 
 /** the answer of POST /api/keys with keys beside the files: `rb` true means rekordbox's analysis can be read */
@@ -30,7 +32,7 @@ function listWithKeys(res, { rb = false, target = 0 } = {}) {
     LENGTHS[f.path] = f.dur || LENGTHS[f.path] || 240;
     SEEN.set(f.path, f);
     const key = TAG_KEYS[i % TAG_KEYS.length];
-    const r = rb && i % 5 !== 4 ? { key: RB_KEYS[i % RB_KEYS.length], cam: RB_KEYS[i % RB_KEYS.length], bpm: RB_BPM[i % RB_BPM.length] } : null;
+    const r = rb && i % 5 !== 4 ? { key: RB_KEYS[i % RB_KEYS.length], cam: RB_KEYS[i % RB_KEYS.length], bpm: RB_BPM[i % RB_BPM.length], cues: RB_CUES[i % RB_CUES.length] } : null;
     return { ...f, key, cam: key, rb: r, differ: !!key && !!r && key !== r.key };
   });
   if (target > files.length && files.length) {   // a collection longer than the list draws: the same files again

@@ -12,8 +12,10 @@ three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab 
 ↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
 both tabs,
 from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
-disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb only
-when `KEYS.rb.on` — `kStates`); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
+disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb|nocue only
+when `KEYS.rb.on` — `kStates`; `nocue` = "No cues": no hot cue and no memory cue in rekordbox, from `rb.cues` of the list's row, which
+`rekordbox.analysis()` counts for every file in one pass (a file rekordbox does not have counts as having none; `kcLoad` in
+`pages/cues.js` keeps the open file's `rb.cues` current, the list follows at its next redraw); not remembered, like the other states); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
 with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards
 `#kp-compare`, piano bar, step tabs `KP.step` 1|2|3|m via `kpSteps`/`kpStepTo`; on step m piano clicks mark notes;

@@ -74,7 +74,7 @@ new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted ove
 (`rb_plan_changed`); `discard {stamp}`); `add` = `addOne(path)` (codes `rb_add_gone`,
 `rb_add_format`). Cues: `writeCues` / `undoCues`; phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
 phrases.ts). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads
-djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 by `core.rbPathKey(FolderPath)`; on macOS paths are compared in NFC), cached by
+djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, the number of djmdCue rows of kinds DJ HQ models (memory 0, hot cues A-H) that are not deleted, counted in one grouped query, by `core.rbPathKey(FolderPath)`; on macOS paths are compared in NFC), cached by
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through

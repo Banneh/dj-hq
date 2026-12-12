@@ -33,6 +33,7 @@ I18N.add('pl', 'keys', {
     differ: 'Inny niż w rekordboxie', differTip: 'Klucz w tagu różni się od tego, który znalazł rekordbox',
     rb: 'Przeanalizowane', rbTip: 'Pliki przeanalizowane przez rekordboxa: sprawdź jego klucz na słuch',
     norb: 'Poza rekordboxem', norbTip: 'Pliki, dla których rekordbox nie ma klucza',
+    nocue: 'Bez cue', nocueTip: 'Pliki bez hot cue i bez memory cue w rekordboxie: jeszcze nieoznaczone',
   },
   tagTip: 'Klucz w tagu pliku',
   noTagTip: 'Tag pliku nie ma klucza',

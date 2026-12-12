@@ -7312,7 +7312,7 @@ export const rbPathKey = (p: string) => process.platform === "win32" ? path.norm
 
 /** Every collection file with the key in its tag and rekordbox's analysis of it (key, BPM), where
  *  rekordbox has the file. `rb`: rekordbox's rows by rbPathKey, or null with why it can't be read. */
-export async function keysList(rb: Map<string, { key: string; bpm: number }> | null, rbError: string | null): Promise<any> {
+export async function keysList(rb: Map<string, { key: string; bpm: number; cues?: number }> | null, rbError: string | null): Promise<any> {
   const files = await scanCollection();
   const cam = (k: string | null | undefined) => { const x = parseKey(k); return x ? formatKey(x, "camelot") : null; };
   return {
@@ -7325,7 +7325,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number }> | n
       return { name: f.name, path: f.path, disp: collDisplay(f.path), base: f.base, dur: Math.round(f.dur), ext: ext.slice(1),
         artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
-        rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm } : null,
+        rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm, cues: r.cues ?? 0 } : null,
         differ: !!k && !!rk && !sameKey(k, rk), ...(isOnline(f) ? { cloud_only: true } : {}) };
     }),
   };

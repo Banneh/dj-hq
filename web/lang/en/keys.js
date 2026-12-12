@@ -33,6 +33,7 @@ I18N.add('en', 'keys', {
     differ: 'Not as rekordbox', differTip: 'The key in the tag is not the one rekordbox found',
     rb: 'Analysed', rbTip: 'Files rekordbox has analysed: check its key by ear',
     norb: 'Not in rekordbox', norbTip: 'Files rekordbox has no key for',
+    nocue: 'No cues', nocueTip: 'Files with no hot cues and no memory cues in rekordbox: not cued yet',
   },
   tagTip: 'The key in the file’s tag',
   noTagTip: 'The file’s tag has no key',
