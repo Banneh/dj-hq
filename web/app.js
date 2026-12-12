@@ -1529,6 +1529,7 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { id: 'have', label: 'app.nav.have', icon: 'checkCircle', count: () => DATA.have },
   { id: 'collection', label: 'app.nav.collection', icon: 'folder', count: () => DATA.local_count || 0 },
   { id: 'keys', label: 'app.nav.keys', icon: 'key', count: () => '' },
+  { id: 'rblib', label: 'app.nav.rblib', icon: 'disc', count: () => '' },
   { sec: 'app.nav.secReady', n: 4 },
   { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => prepareCount(), kind: () => prepareCount() ? 'accent' : '', hideZero: true },
 ];

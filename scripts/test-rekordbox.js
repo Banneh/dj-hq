@@ -2134,6 +2134,19 @@ rbTest("a change only in master.db-wal shows at the next read, and a read from D
   assert.strictEqual((await tree()).source, "live");
 });
 
+test("the rekordbox page has the same strings in English and Polish", () => {
+  const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !("other" in v) ? flat(v, pre + k + ".") : [pre + k]);
+  const en = flat(dict("en", "rblib")).sort(), pl = flat(dict("pl", "rblib")).sort();
+  assert.ok(en.length > 40);
+  assert.deepStrictEqual(pl, en);
+  for (const lang of ["en", "pl"]) {
+    const d = dict(lang, "rblib");
+    for (const k of ["one", "other"]) assert.ok(d.list.tracks[k] && d.sub.playlists[k], lang + " plural " + k);
+    if (lang === "pl") for (const k of ["few", "many"]) assert.ok(d.list.tracks[k] && d.sub.playlists[k] && d.tags.values[k], "pl plural " + k);
+    for (let n = 1; n <= 11; n++) assert.ok(d.op[n], lang + " operator " + n);
+  }
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

@@ -53,7 +53,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (34 files)
+## web/ scripts (35 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -87,12 +87,13 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/playlists.js` | yes | `playlists` |
 | `web/pages/prepare.js` | yes | `prepare` |
 | `web/pages/proposals.js` | yes | `proposals` |
+| `web/pages/rblib.js` | yes | `rblib` |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (31)
+## web/lang/ string areas (32)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -118,6 +119,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `playlists` | yes | yes |
 | `prepare` | yes | yes |
 | `proposals` | yes | yes |
+| `rblib` | yes | yes |
 | `rekordbox` | yes | yes |
 | `settings` | yes | yes |
 | `setup` | yes | yes |

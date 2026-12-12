@@ -1,0 +1,57 @@
+/* page-specific styles for pages/rblib.js (tokens and components come from app.css) */
+
+.rbl { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; margin-top: var(--sp-3); }
+/* stacked: the tree scrolls in its own box, so the chosen playlist is not pushed far down the page */
+@media (max-width: 900px) { .rbl { grid-template-columns: minmax(0, 1fr); } .rbl-treebox { max-height: 40vh; overflow-y: auto; } }
+.rbl-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.rbl-treebox, .rbl-tags, .rbl-pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
+.rbl-pane { padding: var(--sp-4); }
+
+/* the tree: nested lists of buttons */
+.rbl-ul { list-style: none; margin: 0; padding: 0; }
+.rbl-ul .rbl-ul { padding-left: var(--sp-4); }
+.rbl-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.rbl-tog, .rbl-tog-pad { flex: none; width: var(--ctl-sm); height: var(--ctl-sm); }
+.rbl-tog { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); }
+.rbl-tog:hover { background: var(--surface-2); color: var(--text); }
+.rbl-node { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; min-height: var(--ctl-sm); padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: var(--fs-control); line-height: var(--lh-control); text-align: left; }
+.rbl-node:hover { background: var(--surface-2); }
+.rbl-node[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.rbl-node .ic { flex: none; color: var(--text-3); }
+.rbl-node[aria-current="true"] .ic { color: var(--accent-text); }
+.rbl-nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rbl-n { flex: none; color: var(--text-3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.rbl-node .tag { flex: none; }
+
+/* My Tag */
+.rbl-tags h3 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-label); font-weight: 600; margin-bottom: var(--sp-2); }
+.rbl-tags h3 .ic { color: var(--text-3); }
+.rbl-cat + .rbl-cat { margin-top: var(--sp-3); }
+.rbl-cat h4 { font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); }
+.rbl-vals { list-style: none; margin: 0; padding: 0; }
+.rbl-vals li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-control); border-top: 1px solid var(--line); }
+.rbl-vals li:first-child { border-top: 0; }
+
+/* the chosen node */
+.rbl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.rbl-head h3 { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rbl-lead { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--text); margin-bottom: var(--sp-2); }
+.rbl-foot { font-size: var(--fs-control); margin-top: var(--sp-3); }
+.rbl-rules, .rbl-kids { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.rbl-rules li { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.rbl-rules li:first-child { border-top: 0; }
+.rbl-prop { font-weight: 600; }
+.rbl-op { color: var(--text-3); }
+.rbl-kids li + li { border-top: 1px solid var(--line); }
+
+/* the tracks */
+.rbl-tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.rbl-tbl table { width: 100%; min-width: 640px; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-control); line-height: var(--lh-control); }
+.rbl-tbl .c-no { width: 48px; } .rbl-tbl .c-title { width: 26%; } .rbl-tbl .c-artist { width: 20%; } .rbl-tbl .c-bpm { width: 64px; } .rbl-tbl .c-key { width: 64px; }
+.rbl-tbl th { padding: var(--sp-2); text-align: left; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); background: var(--surface-2); }
+.rbl-tbl td { padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rbl-tbl .rbl-no, .rbl-tbl .rbl-num { font-variant-numeric: tabular-nums; }
+.rbl-tbl th.rbl-num, .rbl-tbl td.rbl-num { text-align: right; }
+.rbl-no { color: var(--text-3); }
+.rbl-warn { color: var(--amber); }
