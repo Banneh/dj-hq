@@ -837,9 +837,20 @@ module.exports = {
     // the filter's menu on a computer with rekordbox: its states, then the group "rekordbox playlists" (folders as a path, with the count; no intelligent playlist)
     { ...base, id: "KEY-12a", kind: "popover", layers: ["core", "min", "focus"], covers: ["kStateOpen"],
       routes: L.routes({ rblib: D.rbLib() }), enter: opens({ file: "same" }, (win) => RB.menu(win)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 8 && document.querySelectorAll('.ka-showpop .krb-pl').length === 3"),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 9 && document.querySelectorAll('.ka-showpop .krb-pl').length === 3 && document.querySelectorAll('.ka-showpop .krb-none').length === 1"),
         L.holds("document.querySelector('.ka-showpop .co-grp span').textContent === t('krb.group') && document.querySelector('.ka-showpop .co-grp .n').textContent === '3'"),
         L.holds("[...document.querySelectorAll('.ka-showpop .krb-pl')].map(b => b.querySelector('.nm').textContent + '|' + b.querySelector('.n').textContent).join(';') === 'Sets / Warm up|8;Sets / Peak time|7;Favourites|6'")) },
+    // "In no playlist" is the group's first entry: it shows the tracks of rekordbox's collection that are in no playlist, in the same list
+    { ...base, id: "KEY-12g", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes({ rblib: D.rbLib() }),
+      async enter(win) {
+        await L.open(win, { file: false });
+        await RB.choose(win, "*none");
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), L.holds("KSTATE === 'pl:*none' && localStorage.getItem('djhq.keys.rbpl') === '*none' && document.getElementById('ka-show').textContent.includes(t('krb.orphans')) && document.getElementById('ka-show').classList.contains('set')"),
+        L.holds("document.querySelectorAll('#kp-list .kp-row').length === 6 && document.querySelectorAll('#kp-list .kp-row.off').length === 2 && document.querySelectorAll('#kp-list button.kp-row').length === 4"),
+        L.holds("[...document.querySelectorAll('#kp-list .kp-why')].map(e => e.textContent).join('|') === t('krb.notIn') + '|' + t('krb.gone')")) },
     // a playlist chosen: the same list shows its tracks in its order; the ones the collection has are rows, the others dimmed with the reason; the deck counts only the files
     { ...base, id: "KEY-12b", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
       routes: L.routes({ rblib: D.rbLib() }),

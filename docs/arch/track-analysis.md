@@ -188,7 +188,8 @@ search began and is on nothing else now.
 web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The filter dropdown of the file list (`kStateOpen`,
 the `#ka-show` button) ends with a group "rekordbox playlists"; choosing one makes the SAME list show that playlist's tracks.
 There is one list, one deck counter and one queue. Reads go through the rekordbox page's route, `POST /api/rblib`
-(`{op: 'tree'}` for the menu, `{op: 'list', id}` for the chosen playlist; no SQL on the page side, see [rekordbox.md](rekordbox.md)).
+(`{op: 'tree'}` for the menu, `{op: 'list', id}` for the chosen playlist, `{op: 'collection', only: 'orphans'}` for the entry
+below; no SQL on the page side, see [rekordbox.md](rekordbox.md)).
 Read only.
 - **When the group is there:** only where `KEYS.rb.on` (the page's own sign of rekordbox) and the tree answered. `rb_db_missing`
   and `rb_driver_missing` count as "no library": no group, no message. Any other failure gives the group one entry (alert,
@@ -201,6 +202,10 @@ Read only.
   While the tree is read the group is its heading and a disabled "Reading" line; when the answer comes the open menu is
   redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the filter's own (the checked
   entry takes focus on open; the entries are buttons).
+- **"In no playlist":** the group's first entry (`.co-opt.krb-none`, `krbNone()`; its count is the tree's `collection.orphans`, its
+  title the hint that intelligent playlists and rekordbox's own lists don't count) is `pl:*none` (`KRB_NONE`): the tracks of
+  rekordbox's collection that are in no normal playlist, read with `{op: 'collection', only: 'orphans'}`. It is chosen, shown
+  and remembered like a playlist (the same rows, `krbRow` for any that is not a file of the collection).
 - **The filter:** `KSTATE` is a state or `pl:<id>` (`kPl()`); every choice goes through `kSetState`. The button shows the path
   and the number of rows the list draws. The choice is kept in localStorage `djhq.keys.rbpl` (the other filters are not kept:
   they start at All, as before); a playlist that is gone from rekordbox, or when rekordbox can't be read, falls back to All
@@ -213,5 +218,5 @@ Read only.
   rows; the list's arrow keys skip them too (`.kp-row:not(.off)`). A search keeps files by name and other tracks by title or
   artist. While the tracks are read, or when that failed (Try again), `krbState()` is the list's content.
 - **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered"),
-  screens `KEY-12a` to `KEY-12f` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
+  screens `KEY-12a` to `KEY-12g` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
   `KEY-06a` and `KEY-06b` cover the menu without the group.

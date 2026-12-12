@@ -567,6 +567,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/no-sc":    return route(() => core.setNoSc(data));
           // the rekordbox page: the library as rekordbox keeps it, read only (works while rekordbox runs)
           case "/api/rblib":    return direct(() => rblibrary.op(data));
+          // the same page's edits of the playlists: one action, one write, one Undo (closed rekordbox only; not a view)
+          case "/api/rblib/edit": return idle(() => rblibrary.edit(data));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,

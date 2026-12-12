@@ -6449,6 +6449,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
+  else if (u.type === "rbpl") await undoRbPl(u);
   else if (u.type === "gone") undoForget(u);
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);
   else throw appError("undo_gone", "this change can no longer be undone");
@@ -7610,6 +7611,13 @@ export async function rbWritePhrases(data: any): Promise<any> {
     { type: "rbphrases", file: p, ext: r.ext, backup: r.backup, sha_before: r.sha_before, sha_after: r.sha_after });
   saveState();
   return { written: edits.length, phrases: now.phrases || null, undo: [ref] };
+}
+/** the rekordbox side of the rekordbox page's playlist edits, wired by rekordbox.init(): Undo of one edit */
+let RB_LIB: { undo: (u: any) => Promise<void> } | null = null;
+export function setRbLib(fn: typeof RB_LIB): void { RB_LIB = fn; }
+async function undoRbPl(u: any): Promise<void> {
+  if (!RB_LIB) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  await RB_LIB.undo(u);
 }
 async function undoRbPhrases(u: any): Promise<void> {
   if (!RB_TRACK || !RB_TRACK.phrasesUndo) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");

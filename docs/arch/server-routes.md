@@ -18,7 +18,7 @@ kill flushes the sync (at most 3 s), then closes the database.
 | Wrapper | Meaning | Use it for |
 | --- | --- | --- |
 | `route(fn)` | queued | anything that changes state or files |
-| `idle(fn)` | refused while an every-file run goes (`core.tagIdle`), then queued | file operations that must not race a run (restore, delete, key writes, rekordbox writes) |
+| `idle(fn)` | refused while an every-file run goes (`core.tagIdle`), then queued | file operations that must not race a run (restore, delete, key writes, rekordbox writes, `/api/rblib/edit`) |
 | `direct(fn)` | not queued | polls, long waits, work that queues its own steps (the link search, downloads) |
 | `syncRoute(fn)` | direct, sync error body (`syncErrBody`) | `/api/sync/*`: a round queues its own apply step |
 

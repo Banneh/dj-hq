@@ -64,7 +64,7 @@ I18N.add('en', 'shortcuts', {
       console: '{key} switches to a text console',
     },
   },
-  group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues' },
+  group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues', rbl: 'rekordbox playlists' },
   act: {
     player: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward' },
     queue: { prev: 'Previous track in the queue', next: 'Next track in the queue', menu: 'Show the queue' },
@@ -75,5 +75,6 @@ I18N.add('en', 'shortcuts', {
     hot: 'Hot cue {l}', hotDel: 'Delete hot cue {l}', memDel: 'Delete memory cue',
     cue: { jumpBack: 'Beat jump back', jumpFwd: 'Beat jump forward', jumpMore: 'Longer jump', jumpLess: 'Shorter jump', memory: 'Memory cue', loop: 'Loop',
       loopLess: 'Shorter loop', loopMore: 'Longer loop', quant: 'Quantize on / off', tap: 'Tap tempo', metro: 'Metronome', suggest: 'Suggest cues', zoomOut: 'Zoom out', zoomIn: 'Zoom in' },
+    rbl: { add: 'Add the selection to the playlist', up: 'Move the selection up', down: 'Move the selection down' },
   },
 });

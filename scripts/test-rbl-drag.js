@@ -1,0 +1,595 @@
+/* Offline checks of the rekordbox page's playlist editing (web/pages/rbldrag.js, web/pages/rblib.js): the pure helpers
+ * of drag and drop on tables of cases, the drag handlers fed with synthetic events (what a drop sends to the server, what
+ * it never sends), the buttons, the tree's New / Rename / Move to / Delete, and the strings of area `rblib` in both languages.
+ *
+ *   npm run test:rbl-drag
+ *
+ * The page's code runs in a sandbox with its own i18n and a recording `api`; no window, no server, no rekordbox. */
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const ROOT = path.resolve(__dirname, "..");
+let failed = 0, passed = 0;
+const TESTS = [];
+const test = (name, fn) => TESTS.push([name, fn]);
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const clone = (v) => v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
+const settle = () => new Promise((r) => setImmediate(r)).then(() => new Promise((r) => setImmediate(r)));
+
+/* ---------- the world: a tree, two lists, a recording api ---------- */
+const NODES = [
+  { id: "f1", parent: "root", seq: 1, kind: "folder", name: "Sets", special: false },
+  { id: "f2", parent: "f1", seq: 1, kind: "folder", name: "Warm up", special: false },
+  { id: "p1", parent: "f1", seq: 2, kind: "playlist", name: "Peak time", special: false, n: 3 },
+  { id: "p3", parent: "f2", seq: 1, kind: "playlist", name: "Opening", special: false, n: 0 },
+  { id: "p2", parent: "root", seq: 2, kind: "playlist", name: "Closers", special: false, n: 0 },
+  { id: "s1", parent: "root", seq: 3, kind: "smart", name: "Fast", special: false },
+  { id: "sp", parent: "root", seq: 4, kind: "playlist", name: "All tracks", special: true },
+];
+const track = (n, cid, sid) => ({ no: n, content_id: cid, sid: sid || "", title: "Title " + cid, artist: "Artist", bpm: 120, key: "8A", key_show: "8A", path: "/x/" + cid + ".wav", file: null, exists: true });
+const TGT = () => ({ id: "p1", ver: "lv1", rows: [track(1, "c1", "x1"), track(2, "c2", "x2"), track(3, "c3", "x3")] });
+const SRC = () => ({ id: "*all", ver: "", rows: ["c1", "c2", "c3", "c4", "c5", "c6"].map((c, i) => track(i + 1, c)) });
+
+/** a fresh page: i18n, both languages of the page, the two scripts; every global the page expects is a stub that records */
+function world(over = {}) {
+  const calls = [], toasts = [], menus = [], confirms = [], state = { renders: 0, answer: null, undone: [] };
+  const sandbox = {
+    console, setTimeout, clearTimeout, PAGE: "rblib", PAGES: {}, PREFS: {}, APP: {}, navigator: { platform: "MacIntel" },
+    esc: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
+    icon: () => "", tag: (x) => x, noteHtml: (x) => x, emptyHtml: (o) => o.title || "", factsHtml: (a) => a.join(" "),
+    render: () => { state.renders++; },
+    kbPrim: () => "Meta", kbText: () => "", kbIs: (e, id) => e.kb === id,
+    fetch: () => Promise.resolve({}), fmtDate: () => "", fmtTime: () => "",
+    api: async (url, body) => {
+      calls.push({ url, body: clone(body) });
+      if (url === "/api/rekordbox") return { running: !!state.running };
+      if (url === "/api/rblib/edit") {
+        if (state.fail) throw state.fail;
+        return state.answer ? clone(state.answer(body)) : { nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"], list: { id: body.id, ver: "lv1", rows: body.id === "p1" ? TGT().rows : [] }, added: (body.content_ids || []).length };
+      }
+      if (body && body.op === "tree") return { nodes: clone(NODES), ver: "tv3", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, source: "live" };
+      if (body && body.op === "list") return { id: body.id, ver: "pv", rows: [] };
+      if (body && body.op === "collection") return { id: "*all", rows: SRC().rows };
+      return {};
+    },
+    toast: (msg, isErr, ms, action) => toasts.push({ msg, isErr, action }),
+    undoRefs: async (refs) => { state.undone.push(refs); },
+    showMenu: (anchor, items) => { menus.push(items); return {}; },
+    uiConfirm: async (o) => { confirms.push(o); return state.yes !== false; },
+    ...over,
+  };
+  const ctx = vm.createContext(sandbox);
+  for (const f of ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/pages/rbldrag.js", "web/pages/rblib.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  const run = (code) => vm.runInContext(code, ctx);
+  run("I18N.init('en')");
+  const w = { ctx, run, calls, toasts, menus, confirms, state,
+    edits: () => calls.filter((c) => c.url === "/api/rblib/edit").map((c) => c.body) };
+  w.set = (o = {}) => {
+    ctx.__o = Object.assign({ nodes: clone(NODES), tgt: TGT(), src: SRC(), sel: "p1" }, o);
+    run(`RBL = { nodes: __o.nodes, ver: 'tv1', missing: [], tags: [], cloud: false, collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true } };
+      RBL_RUN = false; RBL_EDIT = false; RBL_SPLIT = true; RBL_SEL = __o.sel; RBL_LIST = __o.tgt; RBL_SRC = '*all'; RBL_SLIST = __o.src; RBL_DRAG = null; RBL_REN = null;
+      RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; RBL_Q.src = RBL_Q.tgt = '';`);
+    return w;
+  };
+  return w.set();
+}
+/** a DOM element enough for the handlers */
+function el(dataset, rect, rows) {
+  const classes = new Set();
+  return {
+    dataset, classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)), has: (c) => classes.has(c) },
+    getBoundingClientRect: () => rect, querySelectorAll: () => rows || [], contains: () => false, scrollTop: 0, classes,
+  };
+}
+/** rows 32 px high from y = 0: their middles are 16, 48, 80 … */
+const rowEls = (keys, pane = "tgt") => keys.map((k, i) => el({ pane, key: k }, { top: i * 32, height: 32 }));
+const evt = (cur, y, extra = {}) => ({ currentTarget: cur, clientY: y, prevented: false, preventDefault() { this.prevented = true; }, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: "", dropEffect: "" }, relatedTarget: null, ...extra });
+
+/* ---------- the pure helpers, on tables of cases ---------- */
+test("rblDropIndex: the gap the pointer means among the rows' middles", () => {
+  const w = world(), f = (m, y) => w.run(`rblDropIndex(${JSON.stringify(m)}, ${y})`);
+  assert.strictEqual(f([16, 48, 80], -5), 0, "above the first");
+  assert.strictEqual(f([16, 48, 80], 0), 0);
+  assert.strictEqual(f([16, 48, 80], 15), 0);
+  assert.strictEqual(f([16, 48, 80], 16), 1, "on a middle: after that row");
+  assert.strictEqual(f([16, 48, 80], 40), 1, "between");
+  assert.strictEqual(f([16, 48, 80], 79), 2);
+  assert.strictEqual(f([16, 48, 80], 80), 3, "after the last");
+  assert.strictEqual(f([16, 48, 80], 900), 3, "far below");
+  assert.strictEqual(f([], 40), 0, "no rows");
+});
+
+test("rblReorder: the picked rows keep their order and land before the first unpicked row at or after the gap", () => {
+  const w = world(), f = (o, p, at) => w.run(`rblReorder(${JSON.stringify(o)}, ${JSON.stringify(p)}, ${at})`).join("");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["c"], 0), "cabd", "to the top");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a"], 4), "bcda", "to the bottom");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a"], 2), "bacd", "between");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["d"], 1), "adbc");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b"], 1), "abcd", "where it is: nothing moves");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b"], 2), "abcd", "just after itself: nothing moves");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "b", "c", "d"], 2), "abcd", "all picked");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "c"], 4), "bdac", "not contiguous, to the end");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "c"], 0), "acbd", "not contiguous, to the top");
+  assert.strictEqual(f(["a", "b", "c", "d", "e"], ["b", "d"], 3), "acbde", "the gap is before a picked row: they land before the next unpicked one, e");
+  assert.strictEqual(f([], [], 0), "", "an empty list");
+  assert.strictEqual(f(["a"], ["a"], 5), "a", "a gap past the end is the end");
+  assert.strictEqual(f(["a", "b"], ["b"], -3), "ba", "a gap before the start is the start");
+});
+
+test("rblNudge: each picked row one place, never over another picked row, the edge stays", () => {
+  const w = world(), f = (o, p, d) => w.run(`rblNudge(${JSON.stringify(o)}, ${JSON.stringify(p)}, ${d})`).join("");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b"], -1), "bacd");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b"], 1), "acbd");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a"], -1), "abcd", "at the top");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["d"], 1), "abcd", "at the bottom");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b", "c"], -1), "bcad", "a block moves as one");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["b", "c"], 1), "adbc");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "b"], -1), "abcd", "a block at the top stays");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "c"], 1), "badc", "apart: each one place");
+  assert.strictEqual(f(["a", "b", "c", "d"], ["a", "b", "c", "d"], 1), "abcd");
+});
+
+test("rblRange: the keys from the anchor to the row, either way, both included", () => {
+  const w = world(), f = (o, a, id) => w.run(`rblRange(${JSON.stringify(o)}, ${JSON.stringify(a)}, ${JSON.stringify(id)})`).join("");
+  assert.strictEqual(f(["a", "b", "c", "d"], "b", "d"), "bcd");
+  assert.strictEqual(f(["a", "b", "c", "d"], "d", "b"), "bcd", "upwards");
+  assert.strictEqual(f(["a", "b", "c", "d"], "c", "c"), "c");
+  assert.strictEqual(f(["a", "b", "c", "d"], null, "c"), "c", "no anchor");
+  assert.strictEqual(f(["a", "b", "c", "d"], "x", "c"), "c", "an anchor that is gone");
+  assert.strictEqual(f(["a", "b", "c", "d"], "a", "x"), "", "a row that is not there");
+  assert.strictEqual(f([], "a", "b"), "");
+});
+
+test("rblTreeZone: before, after and (a folder) into", () => {
+  const w = world(), f = (top, h, y, folder) => w.run(`rblTreeZone(${top}, ${h}, ${y}, ${folder})`);
+  assert.strictEqual(f(100, 30, 100, true), "before");
+  assert.strictEqual(f(100, 30, 109, true), "before");
+  assert.strictEqual(f(100, 30, 110, true), "into");
+  assert.strictEqual(f(100, 30, 115, true), "into");
+  assert.strictEqual(f(100, 30, 121, true), "after");
+  assert.strictEqual(f(100, 30, 130, true), "after");
+  assert.strictEqual(f(100, 30, 114, false), "before", "a playlist: halves");
+  assert.strictEqual(f(100, 30, 115, false), "after");
+  assert.strictEqual(f(100, 0, 100, true), "into", "no height: the middle");
+});
+
+test("rblCanMove: user nodes only, into folders only, never into oneself or below", () => {
+  const w = world(), f = (id, parent) => w.run(`rblCanMove(RBL.nodes, ${JSON.stringify(id)}, ${JSON.stringify(parent)})`);
+  assert.strictEqual(f("p1", "root"), true);
+  assert.strictEqual(f("p2", "f1"), true);
+  assert.strictEqual(f("p2", "p1"), false, "a playlist is no folder");
+  assert.strictEqual(f("f1", "f1"), false, "into itself");
+  assert.strictEqual(f("f1", "f2"), false, "into its child");
+  assert.strictEqual(f("f1", "root"), true);
+  assert.strictEqual(f("f2", "root"), true);
+  assert.strictEqual(f("s1", "root"), false, "an intelligent playlist");
+  assert.strictEqual(f("sp", "f1"), false, "rekordbox's own");
+  assert.strictEqual(f("p1", "nope"), false, "a folder that is not there");
+  assert.strictEqual(f("nope", "root"), false);
+});
+
+test("rblNodeSpot: where a node dropped on a zone goes (the place counts the level without it)", () => {
+  const w = world(), f = (id, on, zone) => w.run(`rblNodeSpot(RBL.nodes, ${JSON.stringify(id)}, RBL.nodes.find(n => n.id === ${JSON.stringify(on)}), ${JSON.stringify(zone)})`);
+  assert.deepStrictEqual(clone(f("p2", "f1", "before")), { parent: "root", at: 0 });
+  assert.deepStrictEqual(clone(f("p2", "f1", "after")), { parent: "root", at: 1 }, "p2 is not counted: the level is f1, s1, sp");
+  assert.deepStrictEqual(clone(f("p1", "p2", "after")), { parent: "root", at: 2 }, "p1 comes from f1: the top level is f1, p2, s1, sp");
+  assert.deepStrictEqual(clone(f("p2", "f1", "into")), { parent: "f1" }, "into: the end of the folder (no place; undefined does not survive the copy)");
+  assert.strictEqual(f("p2", "p2", "before"), null, "on itself");
+});
+
+test("rblMoveTargets: the top level and the folders a node can go into, its own subtree and its folder left out", () => {
+  const w = world(), f = (id) => w.run(`rblMoveTargets(RBL.nodes, ${JSON.stringify(id)})`).map((x) => x.id + "=" + x.path).join("|");
+  assert.strictEqual(f("p2"), "f1=Sets|f2=Sets / Warm up", "p2 is at the top: no 'Top level'");
+  assert.strictEqual(f("p1"), "root=|f2=Sets / Warm up", "p1 is in Sets: not Sets again");
+  assert.strictEqual(f("f1"), "", "a top folder: nowhere (not into itself or its child)");
+  assert.strictEqual(f("f2"), "root=", "f2 is in f1: top level, not f1, not itself");
+  assert.strictEqual(f("s1"), "", "an intelligent playlist");
+  assert.strictEqual(f("sp"), "");
+  assert.strictEqual(f("nope"), "");
+});
+
+test("rblCountInside and rblFreeName", () => {
+  const w = world();
+  assert.strictEqual(w.run("rblCountInside(RBL.nodes, 'f1')"), 3, "f2, p1 and p3");
+  assert.strictEqual(w.run("rblCountInside(RBL.nodes, 'f2')"), 1);
+  assert.strictEqual(w.run("rblCountInside(RBL.nodes, 'p1')"), 0);
+  assert.strictEqual(w.run("rblFreeName(RBL.nodes, 'root', 'New playlist')"), "New playlist");
+  assert.strictEqual(w.run("rblFreeName([{parent:'root',name:'New playlist'}], 'root', 'New playlist')"), "New playlist 2");
+  assert.strictEqual(w.run("rblFreeName([{parent:'root',name:'new playlist'},{parent:'root',name:'New playlist 2'}], 'root', 'New playlist')"), "New playlist 3");
+  assert.strictEqual(w.run("rblFreeName([{parent:'f1',name:'New playlist'}], 'root', 'New playlist')"), "New playlist", "another level");
+});
+
+/* ---------- the handlers, fed with synthetic events ---------- */
+/** a drag of source rows `keys` (the first is the one under the pointer) over the target box, dropped at y */
+async function dragSrc(w, keys, y, drop = true) {
+  const start = evt(el({ pane: "src", key: keys[0] }, { top: 0, height: 32 }), 0);
+  w.run("rblDragStart")(start);
+  const box = el({ pane: "tgt" }, { top: 0, height: 96 }, rowEls(["x1", "x2", "x3"]));
+  const over = evt(box, y); w.run("rblDragOver")(over);
+  if (drop) { const dr = evt(box, y); w.run("rblDragDrop")(dr); await settle(); return { start, over, dr, box }; }
+  return { start, over, box };
+}
+
+test("a drop of one source row into the target at a gap sends add with at: k", async () => {
+  const w = world();
+  const r = await dragSrc(w, ["c5"], 40);   // y 40: between the 1st and 2nd row (middles 16, 48, 80): gap 1
+  assert.strictEqual(r.start.prevented, false);
+  assert.strictEqual(r.over.prevented, true, "the target takes it");
+  assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p1", ver: "lv1", content_ids: ["c5"], at: 1 }]);
+  assert.strictEqual(w.run("RBL_DRAG"), null, "the drag is over");
+  assert.ok(/Added to Peak time: 0/.test(w.toasts[0].msg) || w.toasts[0].msg.startsWith("Added to Peak time"), w.toasts[0].msg);
+  assert.ok(w.toasts[0].action, "an Undo on the toast");
+});
+
+test("a selection dragged from a row of it is added in the source's order, at the end past the last row", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c4'); RBL_PICK.src.add('c2'); RBL_PICK.src.add('c6')");
+  await dragSrc(w, ["c4"], 500);
+  assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p1", ver: "lv1", content_ids: ["c2", "c4", "c6"], at: 3 }]);
+});
+
+test("the unselected row under the pointer is dragged alone, even when others are selected", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c2'); RBL_PICK.src.add('c3')");
+  await dragSrc(w, ["c5"], 0);
+  assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p1", ver: "lv1", content_ids: ["c5"], at: 0 }]);
+});
+
+test("with a search the gap is read among the whole list: after the last row drawn is after it in the list", async () => {
+  const w = world();
+  w.run("RBL_Q.tgt = 'title c2'");   // only c2 (x2) is drawn
+  assert.strictEqual(w.run("rblShown('tgt').rows.length"), 1);
+  assert.strictEqual(w.run("rblRealIndex(0)"), 1, "before the one row drawn = before x2");
+  assert.strictEqual(w.run("rblRealIndex(1)"), 2, "after it");
+  w.run("RBL_Q.tgt = 'nothing matches'");
+  assert.strictEqual(w.run("rblRealIndex(0)"), 3, "no rows drawn: the end");
+});
+
+test("a drag within the target sends reorder with rblReorder's order", async () => {
+  const w = world();
+  w.run("RBL_PICK.tgt.add('x3')");
+  const start = evt(el({ pane: "tgt", key: "x3" }, { top: 64, height: 32 }), 70);
+  w.run("rblDragStart")(start);
+  const box = el({ pane: "tgt" }, { top: 0, height: 96 }, rowEls(["x1", "x2", "x3"]));
+  const dr = evt(box, 5); w.run("rblDragOver")(dr); w.run("rblDragDrop")(dr);
+  await settle();
+  assert.deepStrictEqual(w.edits(), [{ op: "reorder", id: "p1", ver: "lv1", order: ["x3", "x1", "x2"] }]);
+});
+
+test("a drag within the target to where the rows already are sends nothing", async () => {
+  const w = world();
+  const start = evt(el({ pane: "tgt", key: "x2" }, { top: 32, height: 32 }), 40);
+  w.run("rblDragStart")(start);
+  const box = el({ pane: "tgt" }, { top: 0, height: 96 }, rowEls(["x1", "x2", "x3"]));
+  const dr = evt(box, 60); w.run("rblDragOver")(dr); w.run("rblDragDrop")(dr);   // gap 2: right after x2
+  await settle();
+  assert.deepStrictEqual(w.edits(), []);
+  assert.strictEqual(w.run("RBL_DRAG"), null);
+});
+
+test("a drop on a playlist of the tree adds at its end (its version is read first); the source is not a drop target", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c1'); RBL_PICK.src.add('c3')");
+  w.run("rblDragStart")(evt(el({ pane: "src", key: "c3" }, { top: 0, height: 32 }), 0));
+  const row = el({ node: "p2", kind: "playlist" }, { top: 100, height: 30 });
+  const over = evt(row, 110); w.run("rblTreeOver")(over);
+  assert.strictEqual(over.prevented, true);
+  assert.ok(row.classes.has("rbl-z-into"), "the node is highlighted");
+  const dr = evt(row, 110); w.run("rblTreeDrop")(dr);
+  await settle();
+  assert.deepStrictEqual(w.calls.map((c) => c.url + " " + (c.body.op || "")), ["/api/rblib list", "/api/rblib/edit add"]);
+  assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p2", ver: "pv", content_ids: ["c1", "c3"] }]);
+  // the source pane takes no drop
+  const w2 = world();
+  w2.run("rblDragStart")(evt(el({ pane: "src", key: "c1" }, { top: 0, height: 32 }), 0));
+  const src = el({ pane: "src" }, { top: 0, height: 96 }, rowEls(["c1", "c2", "c3"], "src"));
+  const o = evt(src, 40); w2.run("rblDragOver")(o); w2.run("rblDragDrop")(evt(src, 40));
+  await settle();
+  assert.strictEqual(o.prevented, false);
+  assert.deepStrictEqual(w2.edits(), []);
+});
+
+test("tracks are no drop onto an intelligent playlist, one of rekordbox's own, or a folder", async () => {
+  const w = world();
+  for (const [node, kind] of [["s1", "smart"], ["sp", "playlist"], ["f1", "folder"]]) {
+    w.run("rblDragStart")(evt(el({ pane: "src", key: "c1" }, { top: 0, height: 32 }), 0));
+    const row = el({ node, kind }, { top: 100, height: 30 });
+    const o = evt(row, 115); w.run("rblTreeOver")(o);
+    assert.strictEqual(o.prevented, false, node);
+    w.run("rblTreeDrop")(evt(row, 115));
+    await settle();
+    assert.strictEqual(w.run("RBL_DRAG"), null);
+  }
+  assert.deepStrictEqual(w.calls, []);
+});
+
+test("a folder dropped into its child, or onto itself, sends nothing and is no drop target", async () => {
+  const w = world();
+  w.run("rblDragStart")(evt(el({ node: "f1" }, { top: 0, height: 30 }), 0));
+  assert.strictEqual(w.run("RBL_DRAG").kind, "node");
+  for (const [node, kind, y] of [["f2", "folder", 115], ["f1", "folder", 115], ["p3", "playlist", 100], ["p1", "playlist", 100]]) {
+    const row = el({ node, kind }, { top: 100, height: 30 });
+    const o = evt(row, y); w.run("rblTreeOver")(o);
+    assert.strictEqual(o.prevented, false, node + " is no place for it");
+    w.run("rblTreeDrop")(evt(row, y));
+    w.run("rblDragStart")(evt(el({ node: "f1" }, { top: 0, height: 30 }), 0));
+  }
+  await settle();
+  assert.deepStrictEqual(w.edits(), []);
+});
+
+test("a node dropped before, after and into: one move each, with the place in the level without it", async () => {
+  const w = world();
+  const drop = async (id, node, kind, y) => {
+    w.run("rblDragStart")(evt(el({ node: id }, { top: 0, height: 30 }), 0));
+    const row = el({ node, kind }, { top: 100, height: 30 });
+    const o = evt(row, y); w.run("rblTreeOver")(o);
+    assert.strictEqual(o.prevented, true, `${id} on ${node}`);
+    w.run("rblTreeDrop")(evt(row, y)); await settle();
+  };
+  await drop("p2", "f1", "folder", 115);   // the middle of a folder: into
+  await drop("p2", "f1", "folder", 101);   // the upper third: before f1
+  await drop("p2", "f1", "folder", 129);   // the lower third: after f1
+  await drop("f2", "p2", "playlist", 125); // the lower half of a playlist: after it
+  assert.deepStrictEqual(w.edits(), [
+    { op: "move", id: "p2", parent: "f1", ver: "tv1" },
+    { op: "move", id: "p2", parent: "root", at: 0, ver: "tv2" },
+    { op: "move", id: "p2", parent: "root", at: 1, ver: "tv2" },
+    { op: "move", id: "f2", parent: "root", at: 2, ver: "tv2" },
+  ]);
+});
+
+test("dragend without a drop sends nothing and clears the drag, the marks and the scroll loop", () => {
+  const w = world();
+  w.run("rblDragStart")(evt(el({ pane: "src", key: "c1" }, { top: 0, height: 32 }), 0));
+  assert.ok(w.run("RBL_DRAG"));
+  const box = el({ pane: "tgt" }, { top: 0, height: 96 }, rowEls(["x1", "x2", "x3"]));
+  w.run("rblDragOver")(evt(box, 5));
+  assert.ok(w.run("RBL_DRAG").over);
+  w.run("rblDragEnd")();
+  assert.strictEqual(w.run("RBL_DRAG"), null);
+  assert.deepStrictEqual(w.calls, []);
+  // leaving the box drops the line too
+  w.run("rblDragStart")(evt(el({ pane: "src", key: "c1" }, { top: 0, height: 32 }), 0));
+  w.run("rblDragOver")(evt(box, 5));
+  w.run("rblDragLeave")({ currentTarget: box, relatedTarget: null });
+  assert.strictEqual(w.run("RBL_DRAG").over, null);
+  assert.strictEqual(w.run("RBL_DRAG").scroll, null);
+});
+
+test("while editing is off, running, cloud, schema-less or busy: no drag starts and nothing is sent", async () => {
+  for (const [name, code] of [["off", "RBL.edit.on = false"], ["running", "RBL_RUN = true"], ["cloud", "RBL.edit.cloud = true"], ["schema", "RBL.edit.schema = false"], ["busy", "RBL_EDIT = true"]]) {
+    const w = world();
+    w.run(code);
+    const s = evt(el({ pane: "src", key: "c1" }, { top: 0, height: 32 }), 0);
+    w.run("rblDragStart")(s);
+    assert.strictEqual(s.prevented, true, name);
+    assert.strictEqual(w.run("RBL_DRAG"), null, name);
+    assert.strictEqual(w.run("rblCan()"), false, name);
+    w.run("rblAddSel()"); w.run("rblRemoveSel()"); w.run("rblNudgeSel(1)"); w.run("rblCreate(false)");
+    await settle();
+    assert.deepStrictEqual(w.edits(), [], name);
+  }
+  // the hint says why (not while it is only busy)
+  const w = world();
+  w.run("RBL.edit.on = false"); assert.ok(/Switch on the rekordbox connection/.test(w.run("rblHint()")));
+  w.set(); w.run("RBL_RUN = true"); assert.ok(/rekordbox is open/.test(w.run("rblHint()")));
+  w.set(); w.run("RBL.edit.cloud = true"); assert.strictEqual(w.run("rblHint()"), "", "Cloud Library Sync has its own note");
+  w.set(); w.run("RBL.edit.schema = false"); assert.ok(w.run("rblHint()").length > 5);
+  w.set(); assert.strictEqual(w.run("rblHint()"), "");
+});
+
+test("a smart or special node is no target: no add, no rows to drag out, and the menu says why", async () => {
+  for (const sel of ["s1", "sp"]) {
+    const w = world({}).set({ sel, tgt: { id: sel, ver: "z", rows: [] } });
+    assert.strictEqual(w.run("rblTargetId()"), "", sel);
+    w.run("RBL_PICK.src.add('c1')");
+    w.run("rblAddSel()");
+    await settle();
+    assert.deepStrictEqual(w.edits(), [], sel);
+    w.run(`rblNodeMenu({}, ${JSON.stringify(sel)})`);
+    assert.strictEqual(w.menus.length, 1);
+    assert.strictEqual(w.menus[0].length, 1, "one line, no actions");
+    assert.ok(w.menus[0][0].header && /can’t be changed|keeps this list itself/.test(w.menus[0][0].label), w.menus[0][0].label);
+  }
+});
+
+test("selection: click selects one, Mod+click toggles, Shift+click takes the range from the anchor", () => {
+  const w = world(), S = () => [...w.run("RBL_PICK.src")].join(",");
+  const click = (key, o = {}) => w.run("rblRowClick")({ currentTarget: el({ pane: "src", key }), shiftKey: false, metaKey: false, ctrlKey: false, ...o }, "src");
+  click("c2"); assert.strictEqual(S(), "c2");
+  click("c4", { metaKey: true }); assert.strictEqual(S(), "c2,c4", "Mod+click adds");
+  click("c2", { metaKey: true }); assert.strictEqual(S(), "c4", "Mod+click again removes");
+  click("c4"); click("c6", { shiftKey: true }); assert.strictEqual(S(), "c4,c5,c6", "Shift+click from the anchor");
+  click("c1", { shiftKey: true }); assert.strictEqual(S(), "c1,c2,c3,c4", "and the other way");
+  click("c3"); assert.strictEqual(S(), "c3", "a plain click selects only it");
+  // Ctrl is no Mod on this (Mac) page
+  click("c5", { ctrlKey: true }); assert.strictEqual(S(), "c5");
+});
+
+test("the buttons: add the source selection at the end, remove the target's, move up and down", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c6'); RBL_PICK.src.add('c1')");
+  w.run("rblAddSel()"); await settle();
+  w.run("RBL_PICK.tgt.add('x2')");
+  w.run("rblNudgeSel(-1)"); await settle();
+  w.run("rblNudgeSel(1)"); await settle();
+  w.run("RBL_PICK.tgt.add('x3')");
+  w.run("rblRemoveSel()"); await settle();
+  assert.deepStrictEqual(w.edits(), [
+    { op: "add", id: "p1", ver: "lv1", content_ids: ["c1", "c6"] },
+    { op: "reorder", id: "p1", ver: "lv1", order: ["x2", "x1", "x3"] },
+    { op: "reorder", id: "p1", ver: "lv1", order: ["x1", "x3", "x2"] },
+    { op: "remove", id: "p1", ver: "lv1", sids: ["x2", "x3"] },
+  ]);
+  // an edge: nothing to move, nothing sent
+  const w2 = world();
+  w2.run("RBL_PICK.tgt.add('x1')"); w2.run("rblNudgeSel(-1)");
+  await settle();
+  assert.deepStrictEqual(w2.edits(), []);
+  // buttons off without a selection
+  assert.ok(/Add to Peak time/.test(w.run("rblTools()")));
+});
+
+test("the page's keys: rbl.add, rbl.up, rbl.down act; a text field keeps its keys", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c2'); RBL_PICK.tgt.add('x3')");
+  const key = (kb, tagName = "DIV") => { const e = { kb, target: { tagName }, defaultPrevented: false, prevented: false, preventDefault() { this.prevented = true; } }; w.run("rblKeydown")(e); return e; };
+  assert.strictEqual(key("rbl.add", "INPUT").prevented, false, "typing");
+  assert.strictEqual(key("rbl.up", "SELECT").prevented, false);
+  assert.strictEqual(key("other").prevented, false);
+  assert.strictEqual(key("rbl.add").prevented, true);
+  await settle();
+  assert.strictEqual(key("rbl.up").prevented, true);
+  await settle();
+  assert.deepStrictEqual(w.edits().map((e) => e.op), ["add", "reorder"]);
+  w.run("PAGE = 'other'");
+  assert.strictEqual(key("rbl.down").prevented, false, "only on its page");
+});
+
+test("answers: Undo on the toast, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c1')");
+  w.run("rblAddSel()"); await settle();
+  assert.strictEqual(w.toasts.length, 1);
+  assert.ok(w.toasts[0].action && w.toasts[0].action.label);
+  await w.toasts[0].action.onclick();
+  assert.deepStrictEqual(w.state.undone, [["u1"]]);
+  // unchanged, nothing skipped: silent
+  w.state.answer = (b) => ({ nodes: clone(NODES), ver: "tv1", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, unchanged: true, list: { id: b.id, ver: "lv1", rows: TGT().rows } });
+  w.toasts.length = 0;
+  w.run("rblAddSel()"); await settle();
+  assert.deepStrictEqual(w.toasts, []);
+  // skipped duplicates: told, without an Undo
+  w.state.answer = (b) => ({ nodes: clone(NODES), ver: "tv1", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, unchanged: true, skipped: 1, list: { id: b.id, ver: "lv1", rows: TGT().rows } });
+  w.run("rblAddSel()"); await settle();
+  assert.strictEqual(w.toasts.length, 1);
+  assert.ok(/already there: 1/.test(w.toasts[0].msg) && !w.toasts[0].action, w.toasts[0].msg);
+  // the playlists changed meanwhile
+  w.state.answer = null; w.state.fail = Object.assign(new Error("x"), { code: "rb_pl_changed" });
+  w.calls.length = 0; w.toasts.length = 0;
+  w.run("rblAddSel()"); await settle();
+  assert.ok(w.toasts[0].isErr && /changed in rekordbox meanwhile/.test(w.toasts[0].msg), w.toasts[0].msg);
+  assert.ok(w.calls.some((c) => c.url === "/api/rblib" && c.body.op === "tree"), "the tree is read again");
+  // rekordbox is running
+  w.state.fail = Object.assign(new Error("x"), { code: "rb_running" }); w.state.running = true;
+  w.run("RBL_EDIT = false"); w.run("rblAddSel()"); await settle();
+  assert.strictEqual(w.run("RBL_RUN"), true);
+  assert.strictEqual(w.run("rblCan()"), false);
+  w.run("clearTimeout(RBL_TIMER)");
+});
+
+test("the tree: New playlist and New folder (inside the chosen folder, else at the top, named so it is free), then renamed inline", async () => {
+  const w = world().set({ sel: "f1" });
+  w.run("rblCreate(false)"); await settle();
+  assert.deepStrictEqual(w.edits()[0], { op: "create", parent: "f1", name: "New playlist", folder: false, ver: "tv1" });
+  const w2 = world().set({ sel: "p1" });
+  w2.run("rblCreate(true)"); await settle();
+  assert.deepStrictEqual(w2.edits()[0], { op: "create", parent: "root", name: "New folder", folder: true, ver: "tv1" });
+  const w3 = world().set({ nodes: [...clone(NODES), { id: "n9", parent: "root", seq: 9, kind: "playlist", name: "New playlist", special: false }], sel: "p2" });
+  w3.run("rblCreate(false)"); await settle();
+  assert.strictEqual(w3.edits()[0].name, "New playlist 2");
+  // the answer has the new node: it goes into rename
+  const w4 = world().set({ sel: "p2" });
+  w4.state.answer = () => ({ nodes: [...clone(NODES), { id: "n7", parent: "root", seq: 9, kind: "playlist", name: "New playlist", special: false, n: 0 }], ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u2"] });
+  w4.run("rblCreate(false)"); await settle();
+  assert.strictEqual(w4.run("RBL_REN"), "n7");
+  assert.ok(/Created New playlist/.test(w4.toasts[0].msg) && w4.toasts[0].action, "one toast with Undo");
+});
+
+test("rename: Enter or blur saves, Esc and an unchanged or empty name do not", async () => {
+  const w = world();
+  w.run("RBL_REN = 'p2'"); w.run("rblRenDone")("  Final hour ");
+  await settle();
+  assert.deepStrictEqual(w.edits(), [{ op: "rename", id: "p2", name: "Final hour", ver: "tv1" }]);
+  assert.strictEqual(w.run("RBL_REN"), null);
+  // blur after Enter: the second call finds nothing to do
+  w.run("rblRenDone")("Again"); await settle();
+  assert.strictEqual(w.edits().length, 1);
+  for (const v of ["Closers", "   ", ""]) { w.run("RBL_REN = 'p2'"); w.run("rblRenDone")(v); }
+  await settle();
+  assert.strictEqual(w.edits().length, 1, "same name, blank: no edit");
+  w.run("RBL_REN = 'p2'");
+  w.run("rblRenKey")({ key: "Escape", preventDefault() {}, currentTarget: { value: "Zzz" } });
+  w.run("rblRenDone")("Zzz"); await settle();
+  assert.strictEqual(w.edits().length, 1, "Esc cancels, the blur after it saves nothing");
+  w.run("RBL_REN = 'p2'");
+  w.run("rblRenKey")({ key: "Enter", preventDefault() {}, currentTarget: { value: "Enter name" } }); await settle();
+  assert.deepStrictEqual(w.edits()[1], { op: "rename", id: "p2", name: "Enter name", ver: "tv2" }, "the version of the answer before");
+  // not on a smart or special node
+  w.run("rblRenameStart('s1'); rblRenameStart('sp')");
+  assert.strictEqual(w.run("RBL_REN"), null);
+});
+
+test("delete: a confirm that names the items inside a folder; no is no edit; one request and one Undo", async () => {
+  const w = world();
+  w.state.yes = false;
+  await w.run("rblDelete('f1')");
+  assert.strictEqual(w.confirms.length, 1);
+  assert.ok(/Delete the folder Sets and everything in it/.test(w.confirms[0].title), w.confirms[0].title);
+  assert.ok(/Items inside: 3/.test(w.confirms[0].body), w.confirms[0].body);
+  assert.strictEqual(w.confirms[0].danger, true);
+  assert.deepStrictEqual(w.edits(), []);
+  w.state.yes = true;
+  await w.run("rblDelete('p2')");
+  assert.ok(/Delete the playlist Closers\?/.test(w.confirms[1].title));
+  assert.ok(!/Items inside/.test(w.confirms[1].body));
+  assert.deepStrictEqual(w.edits(), [{ op: "delete", id: "p2", ver: "tv1" }]);
+  assert.strictEqual(w.toasts.length, 1);
+  assert.ok(w.toasts[0].action);
+  // not a smart or special node
+  await w.run("rblDelete('s1')"); await w.run("rblDelete('sp')");
+  assert.strictEqual(w.confirms.length, 2);
+});
+
+test("the node menu: Rename, Move to (no own subtree), Delete; Move to lists the top level and folders as paths", async () => {
+  const w = world();
+  w.run("rblNodeMenu({}, 'p1')");
+  const items = w.menus[0].filter((x) => x !== "-");
+  assert.deepStrictEqual(clone(items.map((x) => x.label)), ["Rename", "Move to", "Delete"]);
+  assert.ok(items.every((x) => !x.disabled));
+  assert.strictEqual(items[2].danger, true);
+  items[1].onclick();   // opens the second menu
+  const dest = w.menus[1];
+  assert.deepStrictEqual(clone(dest.slice(1).map((x) => x.label)), ["Top level", "Sets / Warm up"]);
+  dest[2].onclick(); await settle();
+  assert.deepStrictEqual(w.edits(), [{ op: "move", id: "p1", parent: "f2", ver: "tv1" }]);
+  // a folder's own subtree is left out; and off: disabled with the reason on top
+  const w2 = world();
+  w2.run("rblNodeMenu({}, 'f1')");
+  assert.ok(w2.menus[0].find((x) => x.label === "Move to").disabled, "nowhere to go");
+  const w3 = world(); w3.run("RBL_RUN = true; rblNodeMenu({}, 'p1')");
+  assert.ok(w3.menus[0][0].header && /rekordbox is open/.test(w3.menus[0][0].label));
+  assert.ok(w3.menus[0].filter((x) => x !== "-" && !x.header).every((x) => x.disabled));
+});
+
+/* ---------- the strings ---------- */
+test("the strings of area rblib are the same keys in English and Polish, and every key the page asks for is there", () => {
+  const dict = (lang, file) => { let out = null; vm.runInNewContext(read(`web/lang/${lang}/${file}.js`), { I18N: { add: (l, a, d) => { if (a === file) out = d; } } }); return out; };
+  const flat = (o, p = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !Object.keys(v).every((k) => ["one", "few", "many", "other"].includes(k)) ? flat(v, p + k + ".") : [p + k]).sort();
+  const en = dict("en", "rblib"), pl = dict("pl", "rblib");
+  assert.deepStrictEqual(flat(en), flat(pl));
+  const keys = new Set(flat(en));
+  const src = read("web/pages/rblib.js") + read("web/pages/rbldrag.js");
+  for (const m of src.matchAll(/\bt[nh]?\('rblib\.([\w.]+)'/g)) if (!m[1].endsWith(".")) assert.ok(keys.has(m[1]), "rblib." + m[1]);
+  for (const m of src.matchAll(/'(rblib\.[\w.]+)'/g)) if (!/\.$/.test(m[1])) assert.ok(keys.has(m[1].slice(6)) || /\.(prop|op)\./.test(m[1]), m[1]);
+  const flatDeep = (o, p = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "string" ? [p + k + "=" + v] : v && typeof v === "object" ? flatDeep(v, p + k + ".") : []);
+  for (const v of [...flatDeep(en), ...flatDeep(pl)]) assert.ok(!/[–—→]/.test(v), "no long dash or arrow: " + v);
+  // the shortcut labels
+  const ks = (l) => dict(l, "shortcuts");
+  for (const l of ["en", "pl"]) { const d = ks(l); assert.ok(d.group.rbl); for (const k of ["add", "up", "down"]) assert.ok(d.act.rbl[k], l + " " + k); }
+  // the three keys are in the table and do not clash (test:shortcuts checks the whole table)
+  const kb = read("web/shortcuts.js");
+  for (const [id, k] of [["rbl.add", "Alt+Shift+ArrowRight"], ["rbl.up", "Alt+Shift+ArrowUp"], ["rbl.down", "Alt+Shift+ArrowDown"]]) assert.ok(kb.includes(`id: '${id}', k: '${k}', ctx: 'rbl', late: true`), id);
+});
+
+(async () => {
+  for (const [name, fn] of TESTS) {
+    try { await fn(); passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

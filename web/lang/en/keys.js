@@ -154,7 +154,7 @@ I18N.add('en', 'settings', {
 });
 I18N.add('en', 'common', {
   undoShort: { key: 'Undo key', key_off: 'Undo key', rb_cues: 'Undo cues' },
-  history: { kind: { key: 'Key written: {key}', key_off: 'Key taken out of the tag', rb_cues: 'Cues saved in rekordbox: {n}' } },
+  history: { kind: { key: 'Key written: {key}', key_off: 'Key taken out of the tag', rb_cues: 'Cues saved in rekordbox: {n}', rb_pl_add: 'Added to {name}: {n}', rb_pl_remove: 'Removed from {name}: {n}', rb_pl_reorder: 'Order of {name} saved', rb_pl_create: 'Created {name}', rb_pl_rename: 'Renamed to {name}', rb_pl_move: 'Moved {name}', rb_pl_delete: 'Deleted {name}' } },
 });
 I18N.add('en', 'err', {
   key_file_gone: '{name} is no longer in the collection',

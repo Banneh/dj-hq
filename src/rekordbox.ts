@@ -44,6 +44,8 @@ let LAST: { at: number; added: number; skipped: number; renamed?: number; error?
 let SWEEP_TIMER: NodeJS.Timeout | null = null;
 let SWEEPING: Promise<unknown> | null = null;
 let BACKED_UP_SESSION = false;
+/** the first playlist edit of a session takes its own copy of master.db and masterPlaylists6.xml together */
+let BACKED_UP_PL = false;
 
 /** the master.db of this computer's rekordbox 6 / 7 (DJHQ_RB_DB overrides it in tests;
  *  never in the packaged app) */
@@ -187,8 +189,13 @@ export function isRunning(): Promise<boolean> {
   });
 }
 
-/** Copy master.db (and its WAL / SHM, when rekordbox left one) to the backups, once per
- *  DJ HQ session before the first write; the last few backups are kept. */
+/** rekordbox's own copy of the playlist tree, next to master.db (playlist edits keep it in step) */
+const plXmlPath = (): string => path.join(path.dirname(masterDbPath()), "masterPlaylists6.xml");
+/** the playlist file's backup that goes with a master.db backup (same stamp) */
+const xmlBackupOf = (dbBackup: string): string => dbBackup.replace(/-master\.db$/, "-masterPlaylists6.xml");
+
+/** Copy master.db (and its WAL / SHM, when rekordbox left one, and masterPlaylists6.xml when it is there) to the
+ *  backups, once per DJ HQ session before the first write; the last few backups are kept. */
 function backupMaster(): string {
   const src = masterDbPath();
   const dir = path.join(core.dataDir(), "rekordbox-backups");
@@ -197,9 +204,12 @@ function backupMaster(): string {
   const dst = path.join(dir, `${stamp}-master.db`);
   fs.copyFileSync(src, dst);
   for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
+  if (fs.existsSync(plXmlPath())) fs.copyFileSync(plXmlPath(), xmlBackupOf(dst));
   const all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort();
-  for (const f of all.slice(0, Math.max(0, all.length - BACKUP_KEEP)))
+  for (const f of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) {
     for (const sfx of ["", "-wal", "-shm"]) { try { fs.unlinkSync(path.join(dir, f + sfx)); } catch { /* gone */ } }
+    try { fs.unlinkSync(xmlBackupOf(path.join(dir, f))); } catch { /* none */ }
+  }
   return dst;
 }
 /** the newest backup in <data>/rekordbox-backups, if any */
@@ -209,7 +219,7 @@ export function latestBackup(): string | null {
   try { all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort(); } catch { return null; }
   return all.length ? path.join(dir, all[all.length - 1]) : null;
 }
-/** Put the newest backup back in place of master.db (rekordbox must not be running). */
+/** Put the newest backup back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running). */
 export async function restoreBackup(): Promise<{ restored: string }> {
   const src = latestBackup();
   if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
@@ -220,6 +230,7 @@ export async function restoreBackup(): Promise<{ restored: string }> {
     try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
     if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
   }
+  if (fs.existsSync(xmlBackupOf(src))) fs.copyFileSync(xmlBackupOf(src), plXmlPath());
   return { restored: path.basename(src) };
 }
 
@@ -269,13 +280,13 @@ function checkCueSchema(db: any): void {
 }
 
 const uuid4 = () => (require("crypto") as typeof import("crypto")).randomUUID();
-/** a random 28-bit id (>= 100) unused in the column, as pyrekordbox generates them */
-function unusedId(db: any, column: "ID" | "rb_file_id"): number {
+/** a random 28-bit id (>= 100) unused in the column (of djmdContent, or of the table named), as pyrekordbox generates them */
+function unusedId(db: any, column: "ID" | "rb_file_id", table: "djmdContent" | "djmdPlaylist" = "djmdContent"): number {
   const crypto = require("crypto") as typeof import("crypto");
   for (let i = 0; i < 1000000; i++) {
     const id = crypto.randomBytes(4).readUInt32BE(0) >>> 4;
     if (id < 100) continue;
-    const hit = db.prepare(`SELECT 1 FROM djmdContent WHERE ${column} = ? LIMIT 1`).get(String(id));
+    const hit = db.prepare(`SELECT 1 FROM ${table} WHERE ${column} = ? LIMIT 1`).get(String(id));
     if (!hit) return id;
   }
   throw core.appError("rb_id_failed", "could not find a free id in the rekordbox database");
@@ -947,6 +958,7 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
   core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
+  core.setRbLib({ undo: undoPlaylists });
   core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   core.setRbChangeHook((p, was) => queueChanged(p, was));
@@ -1058,8 +1070,13 @@ export interface RbNode { id: string; parent: string; seq: number; name: string;
 export interface RbTagValue { id: string; name: string; seq: number; n: number }
 export interface RbTagCat { id: string; name: string; seq: number; values: RbTagValue[] }
 export interface RbLibraryRead { source: "copy" | "live"; at: number; cloud: boolean; missing: string[];
-  nodes: RbNode[]; tags: RbTagCat[]; colors: Record<string, string> }
-export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string }
+  nodes: RbNode[]; tags: RbTagCat[]; colors: Record<string, string>;
+  /** sha1 of every node's ID, ParentID, Seq, Name and Attribute: what an edit of the tree checks the page's view against */ ver: string;
+  /** the collection's size and how many of its tracks are in no playlist (null: the playlists can't be read, so it isn't known) */
+  collection: { n: number; orphans: number | null };
+  /** the write schema of playlists is all there (what PL_NEEDED, SONGPL_NEEDED and the update counter ask for) */ schema: boolean }
+/** `sid`: the djmdSongPlaylist.ID of a playlist row ("" for a collection row); `in_pl`: in how many playlists (a collection row only) */
+export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string; sid?: string; in_pl?: number }
 
 /** the columns of a table, or null when the table is not there */
 function columnsOf(db: any, table: string): Set<string> | null {
@@ -1079,6 +1096,55 @@ function readStamp(src: string): string {
   return src + "|" + st(src) + (src === masterDbPath() ? "|" + st(src + "-wal") : "");
 }
 let LIB: { stamp: string; lib: RbLibraryRead } | null = null;
+
+/** whether any row of the tables the page shows is a trace of Cloud Library Sync (`usn` set or `rb_local_synced` 1) */
+function cloudTraces(db: any): boolean {
+  for (const table of CLOUD_TABLES) {
+    const have = columnsOf(db, table);
+    if (!have) continue;
+    const tests = [have.has("usn") ? "usn IS NOT NULL" : "", have.has("rb_local_synced") ? "rb_local_synced = 1" : ""].filter(Boolean);
+    if (tests.length && db.prepare(`SELECT 1 FROM ${table} WHERE ${tests.join(" OR ")} LIMIT 1`).get()) return true;
+  }
+  return false;
+}
+/** a name for the state of the tree: the same hash for the same nodes, in any order they were read */
+function nodesVer(rows: any[]): string {
+  const h = (require("crypto") as typeof import("crypto")).createHash("sha1");
+  for (const r of [...rows].sort((a, b) => String(a.ID) < String(b.ID) ? -1 : String(a.ID) > String(b.ID) ? 1 : 0))
+    h.update([r.ID, r.ParentID, r.Seq, r.Name, r.Attribute].map((x) => x == null ? "" : String(x)).join("\u0001") + "\u0002");
+  return h.digest("hex");
+}
+/** a name for the order of a playlist's song rows */
+const listVer = (sids: string[]): string => (require("crypto") as typeof import("crypto")).createHash("sha1").update(sids.join("\u0001")).digest("hex");
+/** the song rows that count as "in a playlist" (D1: a normal playlist, not deleted, not one of rekordbox's own lists),
+ *  as SQL over `s` (djmdSongPlaylist) and `p` (djmdPlaylist); null when the tables can't tell */
+function memberFrom(db: any): string | null {
+  const song = columnsOf(db, "djmdSongPlaylist"), pl = columnsOf(db, "djmdPlaylist");
+  if (!song || !pl || !song.has("PlaylistID") || !song.has("ContentID") || !pl.has("ID") || !pl.has("Attribute")) return null;
+  return `FROM djmdSongPlaylist s JOIN djmdPlaylist p ON p.ID = s.PlaylistID WHERE CAST(p.Attribute AS INTEGER) = 0
+    AND p.ID NOT IN (${SPECIAL_PLAYLISTS.map((x) => `'${x}'`).join(", ")})${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}${pl.has("rb_local_deleted") ? " AND p.rb_local_deleted = 0" : ""}`;
+}
+const notDeleted = (db: any, alias: string): string => columnsOf(db, "djmdContent")?.has("rb_local_deleted") ? ` AND ${alias}.rb_local_deleted = 0` : "";
+/** how many tracks the collection holds and how many of them are in no playlist */
+function collectionCount(db: any): { n: number; orphans: number | null } {
+  if (!columnsOf(db, "djmdContent")) return { n: 0, orphans: null };
+  const n = Number((db.prepare(`SELECT count(*) AS n FROM djmdContent c WHERE 1 = 1${notDeleted(db, "c")}`).get() as any).n);
+  const from = memberFrom(db);
+  if (!from) return { n, orphans: null };
+  const orphans = Number((db.prepare(`SELECT count(*) AS n FROM djmdContent c WHERE c.ID NOT IN (SELECT s.ContentID ${from} AND s.ContentID IS NOT NULL)${notDeleted(db, "c")}`).get() as any).n);
+  return { n, orphans };
+}
+/** every column an edit of playlists writes must exist (and the update counter's row), else the page only shows them */
+const PL_NEEDED = ["ID", "Seq", "Name", "ImagePath", "Attribute", "ParentID", "SmartList", "UUID", "rb_data_status", "rb_local_data_status",
+  "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
+const SONGPL_NEEDED = ["ID", "PlaylistID", "ContentID", "TrackNo", "UUID", "rb_data_status", "rb_local_data_status", "rb_local_deleted",
+  "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
+function playlistSchemaOk(db: any): boolean {
+  const pl = columnsOf(db, "djmdPlaylist"), song = columnsOf(db, "djmdSongPlaylist"), reg = columnsOf(db, "agentRegistry");
+  if (!pl || !song || !reg || !reg.has("registry_id") || !reg.has("int_1")) return false;
+  if (PL_NEEDED.some((c) => !pl.has(c)) || SONGPL_NEEDED.some((c) => !song.has(c))) return false;
+  return !!db.prepare("SELECT 1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get();
+}
 
 /** The folders, playlists and My Tag of rekordbox's library, from where reads go (readPath). Never
  *  writes, never needs rekordbox closed. A table or column this rekordbox doesn't have goes into
@@ -1116,11 +1182,13 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
 
     // the tree
     const nodes: RbNode[] = [];
+    const verRows: any[] = [];
     if (need("djmdPlaylist", ["ID", "Seq", "Name", "Attribute", "ParentID"])) {
       const haveSmart = cols.get("djmdPlaylist")!.has("SmartList");
       if (!haveSmart) missing.push("djmdPlaylist.SmartList");
       const rows = db.prepare(`SELECT ID, Seq, Name, Attribute, ParentID${haveSmart ? ", SmartList" : ""} FROM djmdPlaylist${live("djmdPlaylist")} ORDER BY Seq, ID`).all() as any[];
       for (const r of rows) {
+        verRows.push(r);
         const attr = Number(r.Attribute);
         const kind: RbNode["kind"] = attr === 0 ? "playlist" : attr === 1 ? "folder" : attr === 4 ? "smart" : "other";
         const id = String(r.ID);
@@ -1165,15 +1233,11 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
       for (const r of db.prepare(`SELECT ID, ColorName FROM djmdColor`).all() as any[]) colors[String(r.ID)] = String(r.ColorName ?? "");
 
     // traces of Cloud Library Sync, in any of the tables the page shows
-    let cloud = false;
-    for (const table of CLOUD_TABLES) {
-      if (!cols.has(table)) cols.set(table, columnsOf(db, table));
-      const have = cols.get(table);
-      if (!have) continue;
-      const tests = [have.has("usn") ? "usn IS NOT NULL" : "", have.has("rb_local_synced") ? "rb_local_synced = 1" : ""].filter(Boolean);
-      if (tests.length && db.prepare(`SELECT 1 FROM ${table} WHERE ${tests.join(" OR ")} LIMIT 1`).get()) { cloud = true; break; }
-    }
-    const lib: RbLibraryRead = { ...from(), cloud, missing, nodes, tags, colors };
+    const cloud = cloudTraces(db);
+    // the collection and who is in no playlist
+    const collection = collectionCount(db);
+    const schema = playlistSchemaOk(db);
+    const lib: RbLibraryRead = { ...from(), cloud, missing, nodes, tags, colors, ver: nodesVer(verRows), collection, schema };
     LIB = { stamp, lib };
     return { lib, error: null };
   } catch (e: any) {
@@ -1181,31 +1245,67 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 
-/** The tracks of one playlist in rekordbox's order (TrackNo), with what rekordbox knows of each file.
- *  A rekordbox without the artist or key tables gives "" for those. */
-export function readPlaylist(id: string): { rows: RbRowRead[] | null; error: string | null } {
+/** a row of a read the way the page lists it (bpm in rekordbox's hundredths) */
+const readRow = (r: any, no: number): RbRowRead => ({ no, content_id: String(r.cid), path: r.p == null ? "" : String(r.p), title: r.title == null ? "" : String(r.title),
+  artist: r.artist == null ? "" : String(r.artist), bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, key: r.key == null ? "" : String(r.key) });
+/** the SELECT list and joins that give a track its title, artist, BPM and key (`c`: djmdContent), as far as this rekordbox has them */
+function trackParts(db: any): { sel: string[]; joins: string; has: (c: string) => boolean } | null {
+  const content = columnsOf(db, "djmdContent");
+  if (!content) return null;
+  const artists = columnsOf(db, "djmdArtist"), keys = columnsOf(db, "djmdKey");
+  const withArtist = content.has("ArtistID") && !!artists && artists.has("ID") && artists.has("Name");
+  const withKey = content.has("KeyID") && !!keys && keys.has("ID") && keys.has("ScaleName");
+  const has = (c: string) => content.has(c);
+  return {
+    sel: [has("FolderPath") ? "c.FolderPath AS p" : "NULL AS p", has("Title") ? "c.Title AS title" : "NULL AS title", has("BPM") ? "c.BPM AS bpm" : "NULL AS bpm",
+      withArtist ? "a.Name AS artist" : "NULL AS artist", withKey ? "k.ScaleName AS key" : "NULL AS key"],
+    joins: `${withArtist ? "LEFT JOIN djmdArtist a ON a.ID = c.ArtistID" : ""} ${withKey ? "LEFT JOIN djmdKey k ON k.ID = c.KeyID" : ""}`,
+    has,
+  };
+}
+
+/** The tracks of one playlist in rekordbox's order (TrackNo), with what rekordbox knows of each file and the ID of its
+ *  song row (`sid`); `ver` names that order for an edit to check. A rekordbox without the artist or key tables gives "" for those. */
+export function readPlaylist(id: string): { rows: RbRowRead[] | null; ver: string; error: string | null } {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, ver: "", error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const song = columnsOf(db, "djmdSongPlaylist");
+    if (!song || !song.has("PlaylistID") || !song.has("ContentID")) return { rows: [], ver: listVer([]), error: null };
+    const parts = trackParts(db);
+    const sel = ["s.ContentID AS cid", song.has("TrackNo") ? "s.TrackNo AS no" : "NULL AS no", song.has("ID") ? "s.ID AS sid" : "NULL AS sid", ...(parts ? parts.sel : ["NULL AS p", "NULL AS title", "NULL AS bpm", "NULL AS artist", "NULL AS key"])];
+    const sql = `SELECT ${sel.join(", ")} FROM djmdSongPlaylist s
+      ${parts ? `LEFT JOIN djmdContent c ON c.ID = s.ContentID${parts.has("rb_local_deleted") ? " AND c.rb_local_deleted = 0" : ""}` : ""}
+      ${parts ? parts.joins : ""}
+      WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
+      ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}${song.has("ID") ? "s.ID" : "s.ContentID"}`;
+    const rows = db.prepare(sql).all(String(id)) as any[];
+    return { rows: rows.map((r, i) => ({ ...readRow(r, i + 1), sid: r.sid == null ? "" : String(r.sid) })), ver: listVer(rows.map((r) => r.sid == null ? "" : String(r.sid))), error: null };
+  } catch {
+    return { rows: null, ver: "", error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+/** Every track of rekordbox's collection (not deleted), each with the number of playlists it is in (D1: normal playlists
+ *  only); `only: "orphans"` keeps those in none. Rows are in title order. */
+export function readCollection(only?: "orphans"): { rows: RbRowRead[] | null; error: string | null } {
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
-    const song = columnsOf(db, "djmdSongPlaylist");
-    if (!song || !song.has("PlaylistID") || !song.has("ContentID")) return { rows: [], error: null };
-    const content = columnsOf(db, "djmdContent");
-    const artists = columnsOf(db, "djmdArtist"), keys = columnsOf(db, "djmdKey");
-    const withArtist = !!content && content.has("ArtistID") && !!artists && artists.has("ID") && artists.has("Name");
-    const withKey = !!content && content.has("KeyID") && !!keys && keys.has("ID") && keys.has("ScaleName");
-    const has = (c: string) => !!content && content.has(c);
-    const sel = ["s.ContentID AS cid", song.has("TrackNo") ? "s.TrackNo AS no" : "NULL AS no",
-      has("FolderPath") ? "c.FolderPath AS p" : "NULL AS p", has("Title") ? "c.Title AS title" : "NULL AS title", has("BPM") ? "c.BPM AS bpm" : "NULL AS bpm",
-      withArtist ? "a.Name AS artist" : "NULL AS artist", withKey ? "k.ScaleName AS key" : "NULL AS key"];
-    const sql = `SELECT ${sel.join(", ")} FROM djmdSongPlaylist s
-      ${content ? `LEFT JOIN djmdContent c ON c.ID = s.ContentID${has("rb_local_deleted") ? " AND c.rb_local_deleted = 0" : ""}` : ""}
-      ${withArtist ? "LEFT JOIN djmdArtist a ON a.ID = c.ArtistID" : ""}
-      ${withKey ? "LEFT JOIN djmdKey k ON k.ID = c.KeyID" : ""}
-      WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
-      ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}s.ContentID`;
-    const rows = db.prepare(sql).all(String(id)) as any[];
-    return { rows: rows.map((r, i) => ({ no: i + 1, content_id: String(r.cid), path: r.p == null ? "" : String(r.p), title: r.title == null ? "" : String(r.title),
-      artist: r.artist == null ? "" : String(r.artist), bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, key: r.key == null ? "" : String(r.key) })), error: null };
+    const parts = trackParts(db);
+    if (!parts) return { rows: [], error: null };
+    const inPl = new Map<string, number>();
+    const from = memberFrom(db);
+    if (from) for (const r of db.prepare(`SELECT s.ContentID AS cid, count(DISTINCT s.PlaylistID) AS n ${from} AND s.ContentID IS NOT NULL GROUP BY s.ContentID`).all() as any[]) inPl.set(String(r.cid), Number(r.n));
+    const rows = db.prepare(`SELECT c.ID AS cid, ${parts.sel.join(", ")} FROM djmdContent c ${parts.joins}
+      WHERE 1 = 1${notDeleted(db, "c")} ORDER BY ${parts.has("Title") ? "c.Title COLLATE NOCASE, " : ""}c.ID`).all() as any[];
+    const out: RbRowRead[] = [];
+    for (const r of rows) {
+      const n = inPl.get(String(r.cid)) ?? 0;
+      if (only === "orphans" && (n > 0 || !from)) continue;
+      out.push({ ...readRow(r, out.length + 1), in_pl: n });
+    }
+    return { rows: out, error: null };
   } catch {
     return { rows: null, error: "rb_db_unreadable" };
   } finally { try { db.close(); } catch { /* ignore */ } }
@@ -1519,5 +1619,562 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
           .run(x.from, usn, now, x.id);
       touch(db, u.content, usn, now);
     })();
+  } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
+}
+
+// ---------------- playlists (the rekordbox page): edits ----------------
+
+/* One user action is one write: the changes are planned first from the rows as they are (planEdit, pure: no SQL, no
+   write), then, when there is something to change and rekordbox is known to be closed, master.db is backed up (once a
+   session, with masterPlaylists6.xml), the plan is applied in ONE transaction under ONE new update number, the result is
+   read back (reopened read only) and rekordbox's playlist file is edited as text. A write that doesn't check out is
+   put back at once. The record `PlUndo` keeps what Undo needs: the rows deleted whole, the rows inserted, the changed
+   columns before and after, and the XML nodes. */
+
+type PlTable = "djmdPlaylist" | "djmdSongPlaylist";
+type Row = Record<string, any>;
+const sameCell = (a: unknown, b: unknown): boolean => (a == null || b == null) ? (a == null) === (b == null) : String(a) === String(b);
+const PL_TECH = new Set(["rb_local_usn", "updated_at"]);
+const plErr = (code: string, text: string, vars?: Record<string, any>) => core.appError(code, text, vars);
+
+/** a planned change of one row: insert (`vals` without the update number and times, which the write adds), update
+ *  (only the columns that differ) or delete */
+type Mut = { t: "ins"; table: PlTable; vals: Row } | { t: "upd"; table: PlTable; id: string; set: Row } | { t: "del"; table: PlTable; id: string };
+/** what to do to rekordbox's playlist file: ids are djmdPlaylist IDs */
+interface XmlPlan { add: { id: string; parent: string; attr: number }[]; parent: { id: string; parent: string }[]; stamp: string[]; remove: string[] }
+/** what must hold after the write (checked by reading it back) */
+interface PlExpect { lists: Map<string, string[]>; levels: Map<string, string[]>; names: { id: string; parent: string; name: string; folder: boolean }[]; gone: string[] }
+interface PlPlan { muts: Mut[]; xml: XmlPlan; expect: PlExpect; sids: Map<string, string[]>; kind: string; vars: { n: number; name: string }; added?: number; skipped?: number }
+
+/** the record of one write, for Undo (kept in the history line as `{type: "rbpl", ...}`) */
+export interface PlUndo {
+  /** rows deleted, every column as it was */ deleted: { table: PlTable; row: Row }[];
+  /** rows inserted, as they were written */ inserted: { table: PlTable; id: string; row: Row }[];
+  /** the columns changed in place: before and after */ changed: { table: PlTable; id: string; before: Row; after: Row }[];
+  /** what the playlists looked like right after the write: the song rows of each touched playlist in order, the nodes of each touched level in order */
+  lists: { id: string; sids: string[] }[]; levels: { parent: string; ids: string[] }[];
+  /** the nodes of masterPlaylists6.xml: removed (with the node before them), added, changed (the tag before and after); null: the file was not touched */
+  xml: { removed: { id: string; text: string; after: string | null }[]; added: string[]; changed: { id: string; before: string; after: string }[] } | null;
+}
+export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: { n: number; name: string }; added?: number; target?: string }
+
+/** the rows a plan reads (SQL lives in plReader, below) */
+interface PlReader { nodes(): Row[]; songs(pid: string): Row[]; allSongs(pid: string): Row[]; hasContent(cid: string): boolean; freeId(): string }
+const parentOf = (r: Row): string => r.ParentID == null || r.ParentID === "" ? "root" : String(r.ParentID);
+const idOf = (r: Row): string => String(r.ID);
+const bySeq = (a: Row, b: Row): number => (Number(a.Seq) || 0) - (Number(b.Seq) || 0) || (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0);
+
+/** a name as rekordbox may keep it: trimmed, 1 to 255 characters, no control characters */
+function plName(raw: unknown): string {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name || name.length > 255 || /[\u0000-\u001f\u007f]/.test(name)) throw plErr("rb_pl_name_bad", "a name can't be empty, longer than 255 characters or hold control characters");
+  return name;
+}
+const OPS = ["add", "remove", "reorder", "create", "rename", "move", "delete"];
+
+/** The changes one edit makes, worked out from the rows (no SQL here). Throws the guards named in the plan: rb_pl_gone,
+ *  rb_pl_special, rb_pl_smart, rb_pl_name_bad, rb_pl_name_taken, rb_pl_bad_move, bad_request. An edit that changes nothing
+ *  comes back with no `muts`. */
+export function planEdit(e: any, rd: PlReader): PlPlan {
+  const op = String(e?.op || "");
+  const nodes = rd.nodes();
+  const node = (id: unknown): Row | undefined => nodes.find((r) => idOf(r) === String(id));
+  const level = (parent: string): Row[] => nodes.filter((r) => parentOf(r) === parent).sort(bySeq);
+  const plan: PlPlan = { muts: [], xml: { add: [], parent: [], stamp: [], remove: [] }, kind: "rb_pl_" + op, vars: { n: 0, name: "" },
+    expect: { lists: new Map(), levels: new Map(), names: [], gone: [] }, sids: new Map() };
+  // the updates of one row are one update
+  const sets = new Map<string, { table: PlTable; row: Row; set: Row }>();
+  const touch = (table: PlTable, row: Row, set: Row) => {
+    const k = table + ":" + idOf(row);
+    const cur = sets.get(k) || { table, row, set: {} };
+    Object.assign(cur.set, set);
+    sets.set(k, cur);
+  };
+  const finish = (): PlPlan => {
+    for (const { table, row, set } of sets.values()) {
+      const diff: Row = {};
+      for (const c of Object.keys(set)) if (!sameCell(row[c], set[c])) diff[c] = set[c];
+      if (Object.keys(diff).length) plan.muts.push({ t: "upd", table, id: idOf(row), set: diff });
+    }
+    // deletes first, then updates, then inserts: no number is ever held twice meanwhile
+    const rank = { del: 0, upd: 1, ins: 2 } as const;
+    plan.muts.sort((a, b) => rank[a.t] - rank[b.t]);
+    return plan;
+  };
+  const target = (id: unknown, forList: boolean): Row => {
+    const r = node(id);
+    if (!r) throw plErr("rb_pl_gone", "this playlist is not in rekordbox any more");
+    if (SPECIAL_PLAYLISTS.includes(idOf(r))) throw plErr("rb_pl_special", "rekordbox keeps this list itself");
+    const attr = Number(r.Attribute);
+    if (attr !== 0 && attr !== 1) throw plErr("rb_pl_smart", "intelligent playlists can't be changed here yet");
+    if (forList && attr !== 0) throw plErr("bad_request", "a folder holds no tracks");
+    return r;
+  };
+  const taken = (parent: string, name: string, folder: boolean, except: string): boolean =>
+    level(parent).some((r) => idOf(r) !== except && [0, 1].includes(Number(r.Attribute)) && (Number(r.Attribute) === 1) === folder && String(r.Name) === name);
+  const place = <T>(list: T[], at: unknown, fallback: number): number => {
+    const n = Number(at);
+    return Math.max(0, Math.min(list.length, Number.isFinite(n) && at !== null && at !== "" && at !== undefined ? Math.trunc(n) : fallback));
+  };
+  /** the siblings of a level in their order get Seq 1..n */
+  const renumber = (parent: string, ordered: Row[]) => {
+    ordered.forEach((r, i) => { if (!r.__new) touch("djmdPlaylist", r, { Seq: i + 1 }); else r.vals.Seq = i + 1; });
+    plan.expect.levels.set(parent, ordered.map((r) => r.__new ? r.vals.ID : idOf(r)));
+  };
+  /** the song rows of a playlist in their order get TrackNo 1..n */
+  const renumberList = (pid: string, ordered: Row[]) => {
+    ordered.forEach((r, i) => { if (!r.__new) touch("djmdSongPlaylist", r, { TrackNo: i + 1 }); else r.vals.TrackNo = i + 1; });
+    plan.expect.lists.set(pid, ordered.map((r) => String(r.__new ? r.vals.ContentID : r.ContentID)));
+    plan.sids.set(pid, ordered.map((r) => r.__new ? r.vals.ID : idOf(r)));
+  };
+
+  if (op === "add" || op === "remove" || op === "reorder") {
+    const t = target(e.id, true), pid = idOf(t);
+    const rows = rd.songs(pid);
+    plan.vars.name = String(t.Name ?? "");
+    plan.xml.stamp.push(pid);
+    if (op === "add") {
+      const ids = Array.isArray(e.content_ids) ? e.content_ids.map(String) : [];
+      if (!ids.length) throw plErr("bad_request", "no tracks to add");
+      const have = new Set(rows.map((r) => String(r.ContentID))), fresh: string[] = [];
+      let skipped = 0;
+      for (const cid of ids) {
+        if (have.has(cid) || !rd.hasContent(cid)) { skipped++; continue; }   // already there (D5), or not in rekordbox's collection
+        have.add(cid); fresh.push(cid);
+      }
+      plan.skipped = skipped; plan.added = fresh.length; plan.vars.n = fresh.length;
+      if (!fresh.length) { plan.xml.stamp = []; return finish(); }
+      const at = place(rows, e.at, rows.length);
+      const added = fresh.map((cid) => ({ __new: true, vals: { ID: uuid4(), PlaylistID: pid, ContentID: cid, TrackNo: 0, UUID: uuid4() } as Row }));
+      renumberList(pid, [...rows.slice(0, at), ...added, ...rows.slice(at)]);
+      for (const a of added) plan.muts.push({ t: "ins", table: "djmdSongPlaylist", vals: a.vals });
+    } else if (op === "remove") {
+      const sids = new Set((Array.isArray(e.sids) ? e.sids : []).map(String));
+      if (!sids.size) throw plErr("bad_request", "no tracks to remove");
+      const gone = rows.filter((r) => sids.has(idOf(r)));
+      plan.vars.n = gone.length;
+      if (!gone.length) { plan.xml.stamp = []; return finish(); }
+      for (const r of gone) plan.muts.push({ t: "del", table: "djmdSongPlaylist", id: idOf(r) });
+      renumberList(pid, rows.filter((r) => !sids.has(idOf(r))));
+    } else {
+      const order: string[] = Array.isArray(e.order) ? e.order.map(String) : [];
+      const have = new Map(rows.map((r) => [idOf(r), r]));
+      if (order.length !== rows.length || new Set(order).size !== order.length || order.some((x) => !have.has(x))) throw plErr("bad_request", "the order must hold every track once");
+      plan.vars.n = rows.length;
+      renumberList(pid, order.map((x) => have.get(x)!));
+    }
+    plan.expect.names = [];
+    const out = finish();
+    if (!out.muts.length) out.xml.stamp = [];
+    return out;
+  }
+
+  if (op === "create") {
+    const parent = e.parent == null || e.parent === "" ? "root" : String(e.parent);
+    if (parent !== "root") {
+      const p = node(parent);
+      if (!p) throw plErr("rb_pl_gone", "this playlist is not in rekordbox any more");
+      if (SPECIAL_PLAYLISTS.includes(idOf(p))) throw plErr("rb_pl_special", "rekordbox keeps this list itself");
+      if (Number(p.Attribute) !== 1) throw plErr("bad_request", "only a folder holds playlists");
+    }
+    const name = plName(e.name), folder = !!e.folder;
+    if (taken(parent, name, folder, "")) throw plErr("rb_pl_name_taken", "{name} is already on this level", { name });
+    const id = rd.freeId();
+    const row = { __new: true, vals: { ID: id, Seq: 0, Name: name, ImagePath: null, Attribute: folder ? 1 : 0, ParentID: parent, SmartList: null, UUID: uuid4() } as Row };
+    const sibs = level(parent), at = place(sibs, e.at, sibs.length);
+    renumber(parent, [...sibs.slice(0, at), row, ...sibs.slice(at)]);
+    plan.muts.push({ t: "ins", table: "djmdPlaylist", vals: row.vals });
+    plan.xml.add.push({ id, parent, attr: folder ? 1 : 0 });
+    plan.expect.names.push({ id, parent, name, folder });
+    plan.vars = { n: 1, name };
+    return finish();
+  }
+
+  if (op === "rename") {
+    const t = target(e.id, false), id = idOf(t), name = plName(e.name);
+    plan.vars = { n: 1, name };
+    if (name === String(t.Name ?? "")) return finish();
+    const parent = parentOf(t), folder = Number(t.Attribute) === 1;
+    if (taken(parent, name, folder, id)) throw plErr("rb_pl_name_taken", "{name} is already on this level", { name });
+    touch("djmdPlaylist", t, { Name: name });
+    plan.xml.stamp.push(id);
+    plan.expect.names.push({ id, parent, name, folder });
+    return finish();
+  }
+
+  if (op === "move") {
+    const t = target(e.id, false), id = idOf(t), folder = Number(t.Attribute) === 1;
+    const parent = e.parent == null || e.parent === "" ? "root" : String(e.parent);
+    if (parent !== "root") {
+      const p = node(parent);
+      if (!p) throw plErr("rb_pl_gone", "this playlist is not in rekordbox any more");
+      if (SPECIAL_PLAYLISTS.includes(idOf(p))) throw plErr("rb_pl_special", "rekordbox keeps this list itself");
+      if (Number(p.Attribute) !== 1) throw plErr("bad_request", "only a folder holds playlists");
+      // a folder into itself or below it
+      for (let at: Row | undefined = p, seen = 0; at && seen < nodes.length + 1; at = parentOf(at) === "root" ? undefined : node(parentOf(at)), seen++)
+        if (folder && idOf(at) === id) throw plErr("rb_pl_bad_move", "a folder can't go inside itself");
+    }
+    const name = String(t.Name ?? "");
+    if (taken(parent, name, folder, id)) throw plErr("rb_pl_name_taken", "{name} is already on this level", { name });
+    const from = parentOf(t), dest = level(parent).filter((r) => idOf(r) !== id), at = place(dest, e.at, dest.length);
+    const ordered = [...dest.slice(0, at), t, ...dest.slice(at)];
+    plan.vars = { n: 1, name };
+    if (from !== parent) {
+      touch("djmdPlaylist", t, { ParentID: parent });
+      renumber(from, level(from).filter((r) => idOf(r) !== id));
+    }
+    renumber(parent, ordered);
+    plan.xml.stamp.push(id);
+    if (from !== parent) plan.xml.parent.push({ id, parent });
+    plan.expect.names.push({ id, parent, name, folder });
+    return finish();
+  }
+
+  if (op === "delete") {
+    const t = target(e.id, false), id = idOf(t);
+    const ids: string[] = [], walk = (n: Row) => {
+      ids.push(idOf(n));
+      if (Number(n.Attribute) === 1) for (const c of level(idOf(n))) {
+        if (SPECIAL_PLAYLISTS.includes(idOf(c)) || ![0, 1, 4].includes(Number(c.Attribute))) throw plErr("rb_pl_special", "rekordbox keeps this list itself");
+        walk(c);
+      }
+    };
+    walk(t);
+    for (const x of ids) {
+      for (const r of rd.allSongs(x)) plan.muts.push({ t: "del", table: "djmdSongPlaylist", id: idOf(r) });
+      plan.muts.push({ t: "del", table: "djmdPlaylist", id: x });
+    }
+    const from = parentOf(t);
+    renumber(from, level(from).filter((r) => idOf(r) !== id));
+    plan.expect.gone = ids;
+    plan.xml.remove = ids;
+    plan.vars = { n: ids.length - 1, name: String(t.Name ?? "") };
+    return finish();
+  }
+  throw plErr("bad_request", "unknown playlist edit");
+}
+
+/** the reader over an open master.db */
+function plReader(db: any): PlReader {
+  let nodes: Row[] | null = null;
+  const content = new Map<string, boolean>();
+  return {
+    nodes: () => nodes || (nodes = db.prepare("SELECT * FROM djmdPlaylist WHERE rb_local_deleted = 0 ORDER BY Seq, ID").all() as Row[]),
+    songs: (pid) => db.prepare("SELECT * FROM djmdSongPlaylist WHERE PlaylistID = ? AND rb_local_deleted = 0 ORDER BY TrackNo, ID").all(pid) as Row[],
+    allSongs: (pid) => db.prepare("SELECT * FROM djmdSongPlaylist WHERE PlaylistID = ?").all(pid) as Row[],
+    hasContent: (cid) => {
+      if (!content.has(cid)) content.set(cid, !!db.prepare("SELECT 1 FROM djmdContent WHERE ID = ? AND rb_local_deleted = 0").get(cid));
+      return content.get(cid)!;
+    },
+    freeId: () => String(unusedId(db, "ID", "djmdPlaylist")),
+  };
+}
+
+/** the schema an edit needs, no trace of Cloud Library Sync (rb_schema_changed, rb_cloud_sync) */
+function checkPlWritable(db: any): void {
+  const lack: string[] = [];
+  const need = (table: string, cols: string[]) => {
+    const have = columnsOf(db, table);
+    if (!have) { lack.push(table); return; }
+    for (const c of cols) if (!have.has(c)) lack.push(table + "." + c);
+  };
+  need("djmdPlaylist", PL_NEEDED); need("djmdSongPlaylist", SONGPL_NEEDED); need("agentRegistry", ["registry_id", "int_1"]);
+  if (!lack.length && !db.prepare("SELECT 1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get()) lack.push("agentRegistry.localUpdateCount");
+  if (lack.length) throw plErr("rb_schema_changed", "this rekordbox version keeps its collection differently; DJ HQ leaves it alone", { missing: lack.join(", ") });
+  if (cloudTraces(db)) throw plErr("rb_cloud_sync", "this library uses Cloud Library Sync, so DJ HQ only shows it");
+}
+
+// --- rekordbox's playlist file (masterPlaylists6.xml), edited as text: every other byte stays ---
+
+interface XmlNode { start: number; end: number; text: string; lead: string; num: number | null; id: string }
+interface XmlDoc { text: string; open: number; openEnd: number; close: number; nodes: XmlNode[] }
+const xmlHex = (id: string): string | null => /^\d+$/.test(id) ? Number(id).toString(16).toUpperCase() : null;
+const xmlAttr = (tag: string, name: string): string | null => {
+  const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  return m ? (m[1] ?? m[2] ?? "") : null;
+};
+/** the nodes of the file, or null when it isn't a flat <PLAYLISTS> list of NODE tags */
+function xmlRead(text: string): XmlDoc | null {
+  const op = /<PLAYLISTS\b[^>]*>/.exec(text);
+  if (!op || op[0].endsWith("/>")) return null;
+  const close = text.indexOf("</PLAYLISTS>", op.index + op[0].length);
+  if (close < 0) return null;
+  const from = op.index + op[0].length, body = text.slice(from, close), nodes: XmlNode[] = [];
+  const re = /(\s*)(<NODE\b[^>]*>)/g;
+  let m: RegExpExecArray | null, last = 0;
+  while ((m = re.exec(body))) {
+    if (body.slice(last, m.index).trim()) return null;   // something that is not a node between nodes
+    if (!m[2].endsWith("/>")) return null;               // a node with content: not the flat shape DJ HQ knows
+    const tag = m[2], id = xmlAttr(tag, "Id");
+    if (id == null) return null;
+    const hex = /^[0-9a-fA-F]+$/.test(id) ? parseInt(id, 16) : null;
+    nodes.push({ start: from + m.index, end: from + m.index + m[0].length, text: m[0], lead: m[1], num: hex, id });
+    last = m.index + m[0].length;
+  }
+  if (body.slice(last).trim()) return null;
+  return { text, open: op.index, openEnd: from, close, nodes };
+}
+const xmlFind = (doc: XmlDoc, id: string): XmlNode | undefined => /^\d+$/.test(id) ? doc.nodes.find((n) => n.num === Number(id)) : undefined;
+const xmlSetAttr = (tag: string, name: string, value: string): string => {
+  const re = new RegExp(`(\\b${name}\\s*=\\s*)(?:"[^"]*"|'[^']*')`);
+  return re.test(tag) ? tag.replace(re, (_m, a) => `${a}"${value}"`) : tag.replace(/\s*\/>$/, ` ${name}="${value}"/>`);
+};
+/** the file with the edit's changes, and what Undo needs to take them back */
+function xmlApply(text: string, plan: XmlPlan, stamp: string): { text: string; rec: NonNullable<PlUndo["xml"]> } {
+  const rec: NonNullable<PlUndo["xml"]> = { removed: [], added: [], changed: [] };
+  const first = new Map<string, string>();   // a node's tag as it was before this edit touched it
+  const change = (id: string, fn: (tag: string) => string) => {
+    const doc = xmlRead(text)!, n = xmlFind(doc, id);
+    if (!n) return;
+    const tag = n.text.slice(n.lead.length), next = fn(tag);
+    if (next === tag) return;
+    if (!first.has(id)) first.set(id, tag);
+    text = text.slice(0, n.start + n.lead.length) + next + text.slice(n.end);
+  };
+  for (const a of plan.add) {
+    const doc = xmlRead(text)!, hex = xmlHex(a.id);
+    if (hex == null) continue;
+    const parent = a.parent === "root" ? "0" : xmlHex(a.parent) ?? "0";
+    const tag = `<NODE Id="${hex}" ParentId="${parent}" Attribute="${a.attr}" Timestamp="${stamp}" Lib_Type="0" CheckType="0"/>`;
+    const last = doc.nodes[doc.nodes.length - 1];
+    const at = last ? last.end : doc.openEnd, lead = last ? last.lead : "\n    ";
+    text = text.slice(0, at) + lead + tag + text.slice(at);
+    rec.added.push(a.id);
+  }
+  for (const p of plan.parent) change(p.id, (tag) => xmlSetAttr(tag, "ParentId", p.parent === "root" ? "0" : xmlHex(p.parent) ?? "0"));
+  for (const id of plan.stamp) if (!plan.add.some((a) => a.id === id)) change(id, (tag) => xmlSetAttr(tag, "Timestamp", stamp));
+  for (const id of plan.remove) {
+    const doc = xmlRead(text)!, n = xmlFind(doc, id);
+    if (!n) continue;
+    const i = doc.nodes.indexOf(n), before = i > 0 ? doc.nodes[i - 1].id : null;
+    rec.removed.push({ id, text: n.text, after: before });
+    text = text.slice(0, n.start) + text.slice(n.end);
+  }
+  for (const [id, before] of first) {
+    const n = xmlFind(xmlRead(text)!, id);
+    if (n) rec.changed.push({ id, before, after: n.text.slice(n.lead.length) });
+  }
+  return { text, rec };
+}
+/** Undo's check and edit of the file: every node it changed or added is still as it left it, the removed ones are not there */
+function xmlTakeBack(text: string, rec: NonNullable<PlUndo["xml"]>): string | null {
+  let doc = xmlRead(text);
+  if (!doc) return null;
+  for (const c of rec.changed) { const n = xmlFind(doc, c.id); if (!n || n.text.slice(n.lead.length) !== c.after) return null; }
+  for (const id of rec.added) if (!xmlFind(doc, id)) return null;
+  for (const r of rec.removed) if (xmlFind(doc, r.id)) return null;
+  for (const c of rec.changed) { doc = xmlRead(text)!; const n = xmlFind(doc, c.id)!; text = text.slice(0, n.start + n.lead.length) + c.before + text.slice(n.end); }
+  for (const id of rec.added) { doc = xmlRead(text)!; const n = xmlFind(doc, id)!; text = text.slice(0, n.start) + text.slice(n.end); }
+  for (const r of [...rec.removed].reverse()) {
+    doc = xmlRead(text)!;
+    const after = r.after == null ? undefined : doc.nodes.find((n) => n.id === r.after);
+    const at = after ? after.end : doc.openEnd;
+    text = text.slice(0, at) + r.text + text.slice(at);
+  }
+  return xmlRead(text) ? text : null;
+}
+/** the playlist file as text, "" when there is none; throws rb_pl_xml_unreadable for a file that isn't the shape DJ HQ edits */
+function xmlLoad(): string | null {
+  const file = plXmlPath();
+  if (!fs.existsSync(file)) return null;
+  const raw = fs.readFileSync(file), text = raw.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(raw) || !xmlRead(text)) throw plErr("rb_pl_xml_unreadable", "rekordbox's playlist file can't be read, so nothing was changed");
+  return text;
+}
+function xmlSave(text: string): void {
+  const file = plXmlPath(), tmp = file + ".djhq-tmp";
+  fs.writeFileSync(tmp, text, "utf8");
+  fs.renameSync(tmp, file);
+}
+
+// --- writing, checking, undoing ---
+
+const testVerifyFails = (): boolean => !__dirname.includes("app.asar") && process.env.DJHQ_TEST_RBPL_VERIFY_FAIL === "yes";
+const plSongs = (db: any, pid: string): Row[] => db.prepare("SELECT * FROM djmdSongPlaylist WHERE PlaylistID = ? AND rb_local_deleted = 0 ORDER BY TrackNo, ID").all(pid) as Row[];
+const plLevel = (db: any, parent: string): Row[] => (db.prepare("SELECT * FROM djmdPlaylist WHERE rb_local_deleted = 0 ORDER BY Seq, ID").all() as Row[]).filter((r) => parentOf(r) === parent).sort(bySeq);
+const plCols = (db: any, table: PlTable): Set<string> => columnsOf(db, table) || new Set<string>();
+
+/** the plan applied to an open database, inside the caller's transaction; returns what Undo needs */
+function plApply(db: any, plan: PlPlan, usn: number, now: string): PlUndo {
+  const undo: PlUndo = { deleted: [], inserted: [], changed: [], lists: [], levels: [], xml: null };
+  const one = (table: PlTable, id: string): Row | undefined => db.prepare(`SELECT * FROM ${table} WHERE ID = ?`).get(id) as Row | undefined;
+  for (const m of plan.muts) if (m.t === "del") {
+    const row = one(m.table, m.id);
+    if (!row) continue;
+    // a deleted row is kept for Undo as JSON: only plain values survive that
+    if (Object.values(row).some((v) => v !== null && typeof v === "object")) throw plErr("rb_pl_unknown", "a playlist holds data DJ HQ can't keep, so it is left as it is");
+    undo.deleted.push({ table: m.table, row: { ...row } });
+    db.prepare(`DELETE FROM ${m.table} WHERE ID = ?`).run(m.id);
+  }
+  for (const m of plan.muts) if (m.t === "upd") {
+    const row = one(m.table, m.id)!;
+    const before: Row = {}, after: Row = { ...m.set, rb_local_usn: usn, updated_at: now };
+    for (const c of Object.keys(after)) before[c] = row[c] ?? null;
+    db.prepare(`UPDATE ${m.table} SET ${Object.keys(after).map((c) => `"${c}" = ?`).join(", ")} WHERE ID = ?`).run(...Object.values(after), m.id);
+    undo.changed.push({ table: m.table, id: m.id, before, after });
+  }
+  for (const m of plan.muts) if (m.t === "ins") {
+    const row: Row = { ...m.vals, rb_data_status: 0, rb_local_data_status: 0, rb_local_deleted: 0, rb_local_synced: 0, usn: null, rb_local_usn: usn, created_at: now, updated_at: now };
+    const cols = Object.keys(row);
+    db.prepare(`INSERT INTO ${m.table} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]));
+    undo.inserted.push({ table: m.table, id: String(m.vals.ID), row: one(m.table, String(m.vals.ID))! });
+  }
+  db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+  for (const [id, sids] of plan.sids) undo.lists.push({ id, sids });
+  for (const [parent, ids] of plan.expect.levels) undo.levels.push({ parent, ids });
+  return undo;
+}
+const plUsn = (db: any): number => Number((db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any).int_1) + 1;
+
+/** Undo's record applied (inside the caller's transaction), under a new update number */
+function plRevert(db: any, u: PlUndo, usn: number, now: string): void {
+  const cols: Record<PlTable, Set<string>> = { djmdPlaylist: plCols(db, "djmdPlaylist"), djmdSongPlaylist: plCols(db, "djmdSongPlaylist") };
+  for (const x of u.inserted) db.prepare(`DELETE FROM ${x.table} WHERE ID = ?`).run(x.id);
+  for (const x of u.deleted) {
+    const row: Row = { ...x.row, rb_local_usn: usn, updated_at: now };
+    const names = Object.keys(row).filter((k) => cols[x.table].has(k));
+    db.prepare(`INSERT INTO ${x.table} (${names.map((k) => `"${k.replace(/"/g, "")}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`).run(...names.map((k) => row[k]));
+  }
+  for (const x of u.changed) {
+    const set: Row = { ...x.before, rb_local_usn: usn, updated_at: now };
+    const names = Object.keys(set).filter((k) => cols[x.table].has(k));
+    db.prepare(`UPDATE ${x.table} SET ${names.map((k) => `"${k.replace(/"/g, "")}" = ?`).join(", ")} WHERE ID = ?`).run(...names.map((k) => set[k]), x.id);
+  }
+  db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+}
+
+/** reads the written state back through a new read-only connection and checks it is what was planned */
+function plVerify(plan: PlPlan): void {
+  const bad = () => plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
+  if (testVerifyFails()) throw bad();
+  let db: any;
+  try { db = openDb(true); } catch { throw bad(); }
+  try {
+    for (const [pid, order] of plan.expect.lists) {
+      const rows = plSongs(db, pid);
+      if (rows.length !== order.length || rows.some((r, i) => String(r.ContentID) !== order[i] || Number(r.TrackNo) !== i + 1)) throw bad();
+    }
+    const all = db.prepare("SELECT * FROM djmdPlaylist WHERE rb_local_deleted = 0").all() as Row[];
+    const byId = new Map(all.map((r) => [idOf(r), r]));
+    for (const [parent, ids] of plan.expect.levels) {
+      const rows = all.filter((r) => parentOf(r) === parent).sort(bySeq);
+      if (rows.length !== ids.length || rows.some((r, i) => idOf(r) !== ids[i] || Number(r.Seq) !== i + 1)) throw bad();
+      if (parent !== "root" && Number(byId.get(parent)?.Attribute) !== 1) throw bad();
+    }
+    for (const n of plan.expect.names) {
+      const r = byId.get(n.id);
+      if (!r || parentOf(r) !== n.parent || String(r.Name) !== n.name || (Number(r.Attribute) === 1) !== n.folder) throw bad();
+      if (all.some((x) => idOf(x) !== n.id && parentOf(x) === n.parent && [0, 1].includes(Number(x.Attribute)) && (Number(x.Attribute) === 1) === n.folder && String(x.Name) === n.name)) throw bad();
+    }
+    for (const id of plan.expect.gone) {
+      if (db.prepare("SELECT 1 FROM djmdPlaylist WHERE ID = ?").get(id) || db.prepare("SELECT 1 FROM djmdSongPlaylist WHERE PlaylistID = ?").get(id)) throw bad();
+    }
+    const q = db.prepare("PRAGMA quick_check").all() as Row[];
+    if (q.length !== 1 || Object.values(q[0])[0] !== "ok") throw bad();
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+let PL_CHAIN: Promise<unknown> = Promise.resolve();
+/** Edit rekordbox's playlists (see PlEdit ops in rblibrary.edit): serialised, waits for a running queue sweep, refused while rekordbox runs.
+ *  Answers the line to log (kind, vars, undo), or `unchanged` when the edit changes nothing. */
+export function editPlaylists(e: any): Promise<PlResult> {
+  const run = PL_CHAIN.then(async () => { if (SWEEPING) await SWEEPING.catch(() => {}); return editNow(e); });
+  PL_CHAIN = run.catch(() => {});
+  return run;
+}
+async function editNow(e: any): Promise<PlResult> {
+  const op = String(e?.op || "");
+  if (!OPS.includes(op)) throw core.appError("bad_request", "unknown playlist edit");
+  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  await assertClosed();
+  // from here on nothing is awaited until the write is over: rekordbox can't start in between that matters to a sync step
+  const probe = openDb(true);
+  let plan: PlPlan;
+  try {
+    checkPlWritable(probe);
+    const rd = plReader(probe);
+    if (typeof e.ver !== "string" || !e.ver) throw core.appError("bad_request", "the view the edit was made on is needed");
+    const forList = op === "add" || op === "remove" || op === "reorder";
+    const now = forList ? listVer(rd.songs(String(e.id ?? "")).map(idOf)) : nodesVer(rd.nodes());
+    if (now !== e.ver) { syncNow(true); throw core.appError("rb_pl_changed", "the playlists changed in rekordbox meanwhile, so nothing was changed; DJ HQ read them again"); }
+    plan = planEdit(e, rd);
+    if (!plan.muts.length) return { unchanged: true, ...(plan.skipped ? { skipped: plan.skipped } : {}) };
+  } finally { try { probe.close(); } catch { /* ignore */ } }
+  const xmlBefore = xmlLoad();
+  if (!BACKED_UP_PL) { backupMaster(); BACKED_UP_PL = true; BACKED_UP_SESSION = true; }
+  const stamp = String(Date.now());
+  let undo: PlUndo;
+  const db = openDb(false);
+  try {
+    undo = db.transaction(() => { const usn = plUsn(db); return plApply(db, plan, usn, rbNow()); })();
+  } finally { try { db.close(); } catch { /* ignore */ } }
+  try {
+    plVerify(plan);
+    if (xmlBefore != null) {
+      const next = xmlApply(xmlBefore, plan.xml, stamp);
+      undo.xml = next.rec;
+      if (next.text !== xmlBefore) {
+        xmlSave(next.text);
+        if (fs.readFileSync(plXmlPath(), "utf8") !== next.text || !xmlRead(next.text)) throw plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
+      } else undo.xml = { removed: [], added: [], changed: [] };
+    }
+  } catch (err) {
+    // put everything back at once: the rows through the record, the file as it was
+    try {
+      const w = openDb(false);
+      try { w.transaction(() => plRevert(w, undo, plUsn(w), rbNow()))(); } finally { try { w.close(); } catch { /* ignore */ } }
+    } catch { /* the first error is the one to tell */ }
+    if (xmlBefore != null) { try { xmlSave(xmlBefore); } catch { /* ignore */ } }
+    afterWrite();
+    throw (err as any)?.code ? err : plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
+  }
+  afterWrite();
+  return { undo, kind: plan.kind, vars: plan.vars, ...(plan.added != null ? { added: plan.added } : {}), ...(plan.skipped != null ? { skipped: plan.skipped } : {}), target: String(e.id ?? "") };
+}
+
+/** Undo one playlist edit exactly. Refused (undo_pl_changed) when anything it touched was changed in rekordbox since. */
+export async function undoPlaylists(u: PlUndo): Promise<void> {
+  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  await assertClosed("close rekordbox first, then try again");
+  const changed = () => core.appError("undo_pl_changed", "the playlists were changed in rekordbox since, so they stay");
+  if (!u || !Array.isArray(u.inserted) || !Array.isArray(u.deleted) || !Array.isArray(u.changed) || !Array.isArray(u.lists) || !Array.isArray(u.levels)) throw changed();
+  const probe = openDb(true);
+  try {
+    checkPlWritable(probe);
+    const one = (table: PlTable, id: string): Row | undefined => probe.prepare(`SELECT * FROM ${table} WHERE ID = ?`).get(id) as Row | undefined;
+    const same = (row: Row | undefined, want: Row): boolean => !!row && Object.keys(want).every((k) => PL_TECH.has(k) || sameCell(row[k], want[k]));
+    for (const x of u.inserted) { const r = one(x.table, x.id); if (!same(r, x.row) || Number(r!.rb_local_deleted)) throw changed(); }
+    for (const x of u.deleted) if (one(x.table, String(x.row.ID))) throw changed();
+    for (const x of u.changed) if (!same(one(x.table, x.id), x.after)) throw changed();
+    for (const l of u.lists) { const now = plSongs(probe, l.id).map(idOf); if (now.length !== l.sids.length || now.some((s, i) => s !== l.sids[i])) throw changed(); }
+    for (const l of u.levels) { const now = plLevel(probe, l.parent).map(idOf); if (now.length !== l.ids.length || now.some((s, i) => s !== l.ids[i])) throw changed(); }
+  } finally { try { probe.close(); } catch { /* ignore */ } }
+  const xmlBefore = xmlLoad();
+  let xmlNext: string | null = null;
+  if (u.xml && xmlBefore != null) {
+    xmlNext = xmlTakeBack(xmlBefore, u.xml);
+    if (xmlNext == null) throw changed();
+  }
+  if (!BACKED_UP_PL) { backupMaster(); BACKED_UP_PL = true; BACKED_UP_SESSION = true; }
+  const bad = () => plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
+  // the playlist file first (checked by reading it back); the rows after it, and a failure there puts the file back
+  const putFile = xmlNext != null && xmlBefore != null && xmlNext !== xmlBefore;
+  if (putFile) {
+    try { xmlSave(xmlNext!); if (fs.readFileSync(plXmlPath(), "utf8") !== xmlNext) throw bad(); }
+    catch (err) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } throw err; }
+  }
+  const db = openDb(false);
+  try {
+    // checked inside the transaction: a result that doesn't check out is rolled back, as if nothing happened
+    db.transaction(() => {
+      plRevert(db, u, plUsn(db), rbNow());
+      for (const x of u.inserted) if (db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(x.id)) throw bad();
+      for (const x of u.deleted) if (!db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(String(x.row.ID))) throw bad();
+      const q = db.prepare("PRAGMA quick_check").all() as Row[];
+      if (q.length !== 1 || Object.values(q[0])[0] !== "ok" || testVerifyFails()) throw bad();
+    })();
+  } catch (err) {
+    if (putFile) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } }
+    throw err;
   } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }
