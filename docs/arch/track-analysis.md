@@ -121,9 +121,13 @@ are judged on rekordbox's own beats, which a hand grid does not change.
 has: a line at a point and at both ends of a loop, hatching inside a loop, a named bar or flag above the beat tags of the
 close-up and a bar or flag above the track on the overview. The one last moved or listened to (`SUG.cur.sel`) has thicker
 lines, a light fill and a filled name. Earlier and Later (`ksugMove`) move by the beat jump's length (`KC.jump`) and
-their tooltips say how far. `ksugPlan` says what each row would add: the pads are fixed (`KSUG_PAD`: intro A, in B, out C),
-a pad another cue has is never used or overwritten (the row says `taken`, Add stays off; the end loop still adds its
-memory loop, auto only while the track has no auto loop, below `KC_MEM_MAX`); a row whose cues are set is left out. A place
+their tooltips say how far. `ksugPlan` says what each row would add, by its rule (`s.rule`: pad `hot`, `memory`, `auto`,
+`loop`, `color`, `name`; the card's rows and misses follow `cur.template.rules`, the answer's `template`; the header
+hint names a non-default template and its playlist, `ksugTplNote`): a pad another cue has is never used or overwritten
+(the row says `taken`, Add stays off; a rule's memory cue is still added, auto only while the track has no auto loop,
+below `KC_MEM_MAX`); a rule with no pad adds a memory cue only; the cue's comment is the rule's name, else the text for
+its place (`ksugNote`; a rule of a built-in rule's shape keeps the built-in row and miss texts, `ksugBuilt`; others use
+`ksugWhere`, "2 bars after the 1st Chorus"), its colour the rule's own when set; a row whose cues are set is left out. A place
 the search returned none for (`SUG.cur.got`) is a faint `.ksug-miss` line where its row would be (not a `.ksug-row`); none
 at all keeps the plain "no good places" text. The second cue's `alt` makes an After / Before switch in its row
 (`ksugAlt`, `data-sa` after / before, `aria-pressed`): the shown and the other place trade (`s.ms`, `s.alt`, `s.early`),

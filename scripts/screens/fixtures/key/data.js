@@ -141,19 +141,33 @@ function track(p, o = {}) {
   return { path: p, cues: o.draft ? o.draft(rb.cues || []) : null, grid: o.hand || null, rb };
 }
 
-/** the answer of POST /api/track/suggest: a loop of 4 bars, a point and a loop of 32 bars (shorter in a short file),
- *  on whole beats inside the track and clear of the cues rekordbox has. o: { alt: the point has an earlier place too,
- *  omit: ids the search found none for } */
+/** a cue rule (src/cuesuggest.ts CueRule) with the fields a state does not care about filled in */
+const rule = (id, place, extra = {}) => ({ id, place, bars: 0, loop: 0, hot: null, memory: false, auto: false, color: null, name: "", ...extra });
+/** the built-in template's rules */
+const DEFAULT_RULES = [rule("intro", { at: "intro_loop" }, { loop: 16, hot: 0 }), rule("in", { at: "entry" }, { hot: 1 }),
+  rule("out", { at: "end_loop" }, { loop: 128, hot: 2, memory: true, auto: true })];
+
+/** the answer of POST /api/track/suggest: with the built-in template a loop of 4 bars, a point and a loop of 32 bars
+ *  (shorter in a short file), on whole beats inside the track and clear of the cues rekordbox has. o: { alt: the point has an
+ *  earlier place too, omit: ids the search found none for, template: { id, name, rules } another template, where: { rule
+ *  id: how far into the track (0 to 1) its place is; a rule with none has no place }, lib: { uid, name } the playlist whose
+ *  template it is } */
 function suggestions(p, o = {}) {
   const total = Math.max(8, Math.floor((lengthOf(p) * 1000 - OFFSET_MS) / BEAT_MS));
   const at = (b) => Math.round(OFFSET_MS + Math.min(total, b) * BEAT_MS);
-  const [a, b, c] = [0.16, 0.26, 0.74].map((f) => Math.round(f * total));
-  const list = [{ id: "intro", ms: at(a), out: at(a + 16) }, { id: "in", ms: at(b), out: null, ...(o.alt ? { alt: at(Math.max(0, a - 24)) } : {}) }, { id: "out", ms: at(c), out: at(c + 128) }];
-  return { suggestions: list.filter((s) => !(o.omit || []).includes(s.id)), fixes: [] };
+  const template = { id: "default", name: "", rules: DEFAULT_RULES, ...(o.template || {}), lib: o.lib || null };
+  const a = Math.round(0.16 * total);
+  const where = o.where || { intro: 0.16, in: 0.26, out: 0.74 };
+  const list = template.rules.filter((r) => where[r.id] != null && !(o.omit || []).includes(r.id)).map((r) => {
+    const from = Math.round(where[r.id] * total);
+    return { id: r.id, ms: at(from), out: r.loop ? at(from + r.loop) : null, rule: r,
+             ...(o.alt && r.id === "in" && !o.template ? { alt: at(Math.max(0, a - 24)) } : {}) };
+  });
+  return { suggestions: list, fixes: [], template };
 }
 
 /** the answer of POST /api/rekordbox (op status) of a computer that has rekordbox: a copy of its database every 15 minutes */
 const rbStatus = (sync) => ({ on: false, driver: true, db_found: true, running: false, pending: 0, renames: 0, backup: null, last: null,
   sync: { min: 0, at: null, n: 0, error: null, copy: false, ...sync } });
 
-module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rbStatus };
+module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rule, rbStatus };

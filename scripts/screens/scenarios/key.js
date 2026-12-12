@@ -115,6 +115,13 @@ const LOOP_RENDER = `const sr = 44100, ctx = new OfflineAudioContext(1, 30 * sr,
   return { worst, at: where / sr, samples: out.length };`;
 /** what KEY-11b and KEY-11c read in the page, kept per window */
 const PHRASE_SEEN = new WeakMap(), LOOP_SEEN = new WeakMap();
+/** the user's template of KEY-10g: the first Chorus (D, own colour, 8 beats, memory too), a memory cue before the end loop, the last Outro */
+const CUSTOM = { id: "chorusmem", name: "Chorus and memory", rules: [
+  D.rule("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { loop: 8, hot: 3, memory: true, color: "#e0453a" }),
+  D.rule("mem", { at: "end_loop" }, { bars: -16, memory: true }),
+  D.rule("last", { at: "phrase", phrase: "outro", nth: -1 }, { hot: 4 })] };
+/** the template of KEY-10h */
+const OWN = { id: "warmup", name: "Warm-up", rules: [D.rule("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { hot: 3, name: "Drop" })] };
 /** what KEY-10c reads in the page, kept per window */
 const SUGGEST_SEEN = new WeakMap();
 
@@ -549,7 +556,7 @@ module.exports = {
       // (After A is shown, Before A is the other); nothing is set yet
       routes: L.routes({ track: { free: 4 }, suggest: { alt: true } }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
       assert: both(onPage("keys"), onCue, L.holds(`document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 0
-          && ksugPlan().every(r => r.slot === KSUG_PAD[r.s.id] && !r.taken) && !document.querySelector('.ksug [data-sa="add"]:disabled')
+          && ksugPlan().every(r => r.slot === r.s.rule.hot && !r.taken) && !document.querySelector('.ksug [data-sa="add"]:disabled')
           && document.querySelector('.ksug-alt [data-sa="after"]').getAttribute('aria-pressed') === 'true'
           && document.querySelector('.ksug-alt [data-sa="before"]').getAttribute('aria-pressed') === 'false'`), L.hasKey(".ksug", "keys.sug.title")) },
     { ...base, id: "KEY-10d", kind: "page", layers: FILES, covers: ["page:keys"],
@@ -594,6 +601,27 @@ module.exports = {
           if (focus !== "before in") return `the focus is on "${focus}", not on the Before button`;
           return (now[0] === at[1] && now[1] === at[0] && now[2]) || `the places did not trade: ${JSON.stringify(at)} became ${JSON.stringify(now)}`;
         }) },
+    { ...base, id: "KEY-10g", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // a template of the user's: a hot cue and a memory cue on the first Chorus (pad D, an own colour, a loop of 8 beats), a memory
+      // cue only 16 bars before the end loop, and a rule for the last Outro the track has no place for (a faint line says so)
+      routes: L.routes({ track: { free: 6 }, suggest: { template: CUSTOM, where: { drop: 0.3, mem: 0.6 } } }),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.hasKey(".ksug", "keys.sug.title"), L.holds(`(() => {
+          const say = s => String(s).replace(/[\u2060-\u2064]/g, ''), rows = [...document.querySelectorAll('.ksug-row')], plan = ksugPlan(), miss = [...document.querySelectorAll('.ksug .ksug-miss')];
+          return rows.length === 2 && plan[0].slot === 3 && plan[0].mem && plan[1].slot == null && plan[1].mem && !plan[1].auto
+            && say(rows[0].textContent).includes(say(t('keys.sug.to.both', { l: 'D' }))) && say(rows[1].textContent).includes(say(t('keys.sug.to.mem')))
+            && say(rows[1].textContent).includes(say(t('keys.sug.name.rule', { what: ksugWhere(plan[1].s.rule) }))) && rows[0].querySelector('.kc-sq').style.getPropertyValue('--c') === '#e0453a'
+            && miss.length === 1 && say(miss[0].textContent) === say(ksugMiss(SUG.cur.template.rules[2])) && say(miss[0].textContent).includes(say(t('keys.phr.kind.outro')))
+            && say(document.querySelector('.ksug .kc-hint').textContent).includes(say(t('keys.sug.tpl', { name: 'Chorus and memory' })));
+        })()`, "the card does not show the user's template: two rows, pad D, a miss and the template's name")) },
+    { ...base, id: "KEY-10h", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the file is in a playlist with its own template: the header names the template and the playlist
+      routes: L.routes({ track: { free: 6 }, suggest: { template: OWN, where: { drop: 0.3 }, lib: { uid: "a1b2c3d4e5f60718", name: "Warm-up set" } } }),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
+      assert: both(onPage("keys"), onCue, L.holds(`(() => {
+          const say = s => String(s).replace(/[\u2060-\u2064]/g, '');
+          return document.querySelectorAll('.ksug-row').length === 1 && say(document.querySelector('.ksug .kc-hint').textContent).includes(say(t('keys.sug.tplLib', { name: 'Warm-up', lib: 'Warm-up set' })));
+        })()`, "the header does not name the template and its playlist")) },
     { ...base, id: "KEY-10b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // no grid in the file: the card says so
       routes: L.routes({ extra: { "POST /api/track/suggest": () => ({ status: 500, json: { error: "suggest_no_grid" } }) } }),
