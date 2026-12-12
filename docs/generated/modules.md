@@ -52,7 +52,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (34 files)
+## web/ scripts (35 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -74,6 +74,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/config.js` | yes |  |
 | `web/pages/cues.js` | yes |  |
 | `web/pages/cuesuggest.js` | yes |  |
+| `web/pages/cuetpl.js` | yes |  |
 | `web/pages/deckloop.js` | yes |  |
 | `web/pages/discover.js` | yes | `discover` |
 | `web/pages/extras.js` | yes | `collection` |

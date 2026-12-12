@@ -212,6 +212,7 @@ I18N.add('en', 'sync', {
       originals: 'Originals after conversion by these rules', bandcamp: 'Search for links', bandcamp_days: 'Search for links again',
       key_format: 'Key format in tags', key_names: 'Note names', wave_style: 'Waveform', cue_view: 'Hot cue colours',
       cue_colors: 'Pad colours A–H', grid_round: 'Round the tempo to whole BPM',
+      cue_templates: 'Cue templates', cue_template: 'Cue template in use', cue_template_libs: 'Cue templates of playlists',
     },
     pref: { theme: 'Appearance', palette: 'Colour palette', lang: 'Language', updateEvery: 'Check for updates' },
   },

@@ -211,6 +211,7 @@ I18N.add('pl', 'sync', {
       originals: 'Oryginały po konwersji według tych reguł', bandcamp: 'Szukanie linków', bandcamp_days: 'Ponowne szukanie linków',
       key_format: 'Format klucza w tagach', key_names: 'Nazwy nut', wave_style: 'Waveform', cue_view: 'Kolory hot cue',
       cue_colors: 'Kolory padów A–H', grid_round: 'Zaokrąglaj tempo do pełnych BPM',
+      cue_templates: 'Szablony cue', cue_template: 'Używany szablon cue', cue_template_libs: 'Szablony cue playlist',
     },
     pref: { theme: 'Wygląd', palette: 'Paleta kolorów', lang: 'Język', updateEvery: 'Sprawdzaj aktualizacje' },
   },

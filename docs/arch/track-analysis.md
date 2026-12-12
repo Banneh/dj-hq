@@ -86,6 +86,15 @@ to template id: a playlist's own template); `getSettings` also answers `cue_temp
 invalid or duplicate list and drops, in the same save, an active id or a playlist entry naming a removed template.
 `core.cueTemplateFor(path)` picks the template: a playlist with its own whose `buildView` has the file (the active
 playlist first, else the sidebar order), else the active one; the answer's `template.lib` names that playlist.
+The editor is web/pages/cuetpl.js (`ctplHtml(S)` at the end of Settings' Cues card, handlers `ctpl*`, state `CTPL`): a select of
+the built-in template (read only, "Copy to change") and the user's, which is the template in use (`ctplPick` saves
+`cue_template` at once when the template is saved); New copies the one shown, Rename, Delete (`ctplDelete`, `uiConfirm`);
+the rules of the shown template, one row each (place, phrase and which one, offset in bars, point or loop, pad, memory,
+auto, own colour, comment, Up / Down / Remove, with a preview line from `ctplPreview`/`ksugWhere`). Edits are a draft
+(`CTPL.draft`; `ctplPaint` redraws the editor, `ctplSoft` the previews, problems and buttons while typing); problems
+(`ctplProblems`: a pad used twice, two auto rules, a rule with neither pad nor memory, over 16 rules, no name) show in a
+`role="alert"` line and keep Save off; Save sends `cue_templates` (and makes a template new in the draft the one in
+use), Discard drops the draft. Below, one select per playlist (`DATA.libraries`) saves `cue_template_libs`.
 `suggest`: `intro` is the last 4 bars before the intro's end (the first phrase after the Intro run), else, when that
 gives no loop (the phrase ends before 16 beats, or leaves no room), before the entry (the first phrase start from which
 bass and drums play together); earlier only when the low band is gone in at least 3 of them, never onto the first 4

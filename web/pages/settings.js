@@ -107,7 +107,8 @@ PAGES.settings = {
        <div class="st-path-row st-wide"><span>${esc(t('settings.keys.cueColors'))}</span>
          <span class="st-cuecols">${(S.cue_colors || ['#ff376f', '#45acdb', '#7dc13d', '#aa72ff', '#30d26e', '#e0641b', '#305aff', '#c3af04']).map((c, i) =>
            `<label title="${'ABCDEFGH'[i]}"><input type="color" value="${esc(c)}" data-i="${i}" onchange="stCueColor()"><b>${'ABCDEFGH'[i]}</b></label>`).join('')}
-           <button class="btn btn-sm btn-ghost" onclick="stCueColor(true)">${esc(t('settings.keys.cueColorsReset'))}</button></span></div>`);
+           <button class="btn btn-sm btn-ghost" onclick="stCueColor(true)">${esc(t('settings.keys.cueColorsReset'))}</button></span></div>
+       ${typeof ctplHtml === 'function' ? ctplHtml(S) : ''}`);
 
     const refresh = stCard('refresh', '', esc(t('settings.refresh.title')),
       th('settings.refresh.text'),

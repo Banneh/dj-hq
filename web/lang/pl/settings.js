@@ -482,3 +482,27 @@ I18N.add('pl', 'settings', {
     },
   },
 });
+
+/* szablony cue (pages/cuetpl.js, w Ustawieniach > Cue) */
+I18N.add('pl', 'keys', { tpl: {
+  title: 'Szablony cue',
+  hint: 'Proponowanie cue idzie za szablonem wybranym tutaj. Każda reguła stawia jedno cue albo jedną pętlę w miejscu utworu: pętla intra, miejsce, w którym gra wszystko, pętla na końcu albo fraza z rekordboxa.',
+  builtin: 'A, B, C (wbudowany)', myName: 'Mój szablon',
+  pick: 'Szablon używany przy proponowaniu cue', picked: 'Proponowanie cue idzie teraz za tym szablonem.',
+  new: 'Nowy', newTip: 'Nowy szablon, kopia pokazanego', rename: 'Zmień nazwę', delete: 'Usuń', copyToChange: 'Kopiuj, aby zmienić',
+  name: 'Nazwa szablonu', done: 'Gotowe',
+  readOnly: 'Wbudowanego szablonu nie można zmienić: daje pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce, w którym gra wszystko (hot cue B), i pętlę na 32 takty pod koniec utworu (hot cue C, także memory cue z AUTO).',
+  fresh: 'Ten szablon jest nowy. Zapisz, aby zaczął działać.',
+  deleteTitle: 'Usunąć ten szablon?', deleteAsk: 'Usunąć szablon „{name}”? Playlisty, które go używają, wrócą do aktywnego szablonu. Zapisze się przyciskiem Zapisz.', deleteOk: 'Usuń',
+  rule: 'Reguła {n}', place: 'Miejsce', phrase: 'Fraza', which: 'Która', bars: 'Przesunięcie w taktach', loop: 'Cue', pad: 'Hot cue', padNone: 'Brak',
+  memory: 'Memory cue', auto: 'Auto', color: 'Własny kolor', colorPad: 'Kolor padu', comment: 'Komentarz', commentPh: 'Domyślny tekst',
+  point: 'Punkt', loopN: { one: 'pętla na {n} beat', few: 'pętla na {n} beaty', many: 'pętla na {n} beatów', other: 'pętla na {n} beatu' },
+  at: { intro_loop: 'Pętla intra', entry: 'Miejsce, w którym gra wszystko', end_loop: 'Pętla na końcu', phrase: 'Fraza' },
+  up: 'Przesuń regułę w górę', down: 'Przesuń regułę w dół', remove: 'Usuń regułę', add: 'Dodaj regułę',
+  preview: '{to}: {kind}, {where}', previewAt: '{to}: {kind}, w miejscu: {where}',
+  p: { noName: 'Szablon potrzebuje nazwy.', noRules: 'Szablon potrzebuje co najmniej jednej reguły.', tooMany: 'Szablon ma najwyżej {n} reguł.', padTwice: 'Hot cue {l} jest użyty w więcej niż jednej regule.',
+    autoTwice: 'Tylko jedna reguła może być pętlą auto.', empty: 'Reguła {n} nie ma ani hot cue, ani memory cue.', other: '{name}: {why}' },
+  dirty: 'Niezapisane zmiany', clean: 'Zapisane', save: 'Zapisz', discard: 'Odrzuć', saved: 'Zapisano szablony cue.', activeSaved: 'Proponowanie cue idzie teraz za tym szablonem.',
+  libsTitle: 'Playlisty z własnym szablonem', libsHint: 'Plik z takiej playlisty dostaje cue według szablonu tej playlisty. Plik z kilku z nich idzie za aktywną playlistą, jeśli jest wśród nich, a inaczej za pierwszą na pasku bocznym.',
+  libActive: 'Aktywny szablon', libLabel: 'Szablon dla playlisty {name}', libSaved: 'Zapisano.',
+} });

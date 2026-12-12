@@ -456,3 +456,27 @@ I18N.add('en', 'settings', {
     },
   },
 });
+
+/* cue templates (pages/cuetpl.js, in Settings > Cues) */
+I18N.add('en', 'keys', { tpl: {
+  title: 'Cue templates',
+  hint: 'Suggest cues follows the template chosen here. Each rule puts one cue, or one loop, at a place of the track: the intro loop, where everything plays, the end loop or a phrase of rekordbox.',
+  builtin: 'A, B, C (built in)', myName: 'My template',
+  pick: 'Template used by Suggest cues', picked: 'Suggest cues now follows this template.',
+  new: 'New', newTip: 'A new template, a copy of the one shown', rename: 'Rename', delete: 'Delete', copyToChange: 'Copy to change',
+  name: 'Template name', done: 'Done',
+  readOnly: 'The built-in template can\'t be changed: it gives a 4-bar loop at the end of the intro (hot cue A), the first place where everything plays (hot cue B) and a 32-bar loop near the end (hot cue C, also a memory cue with AUTO).',
+  fresh: 'This template is new. Save to start using it.',
+  deleteTitle: 'Delete this template?', deleteAsk: 'Delete the template "{name}"? Playlists that use it go back to the active template. This is saved with Save.', deleteOk: 'Delete',
+  rule: 'Rule {n}', place: 'Place', phrase: 'Phrase', which: 'Which', bars: 'Offset in bars', loop: 'Cue', pad: 'Hot cue', padNone: 'None',
+  memory: 'Memory cue', auto: 'Auto', color: 'Own colour', colorPad: 'The pad\'s colour', comment: 'Comment', commentPh: 'Default text',
+  point: 'Point', loopN: { one: '{n}-beat loop', other: '{n}-beat loop' },
+  at: { intro_loop: 'Intro loop', entry: 'Where everything plays', end_loop: 'End loop', phrase: 'Phrase' },
+  up: 'Move rule up', down: 'Move rule down', remove: 'Remove rule', add: 'Add rule',
+  preview: '{to}: {kind}, {where}', previewAt: '{to}: {kind} at {where}',
+  p: { noName: 'The template needs a name.', noRules: 'The template needs at least one rule.', tooMany: 'A template has at most {n} rules.', padTwice: 'Hot cue {l} is used by more than one rule.',
+    autoTwice: 'Only one rule can be the auto loop.', empty: 'Rule {n} has neither a hot cue nor a memory cue.', other: '{name}: {why}' },
+  dirty: 'Unsaved changes', clean: 'Saved', save: 'Save', discard: 'Discard', saved: 'Cue templates saved.', activeSaved: 'Suggest cues now follows this template.',
+  libsTitle: 'Playlists with their own template', libsHint: 'A file in such a playlist gets its cues by that playlist\'s template. A file in several of them follows the active playlist if it is one of them, else the first in the sidebar.',
+  libActive: 'Active template', libLabel: 'Template for the playlist {name}', libSaved: 'Saved.',
+} });

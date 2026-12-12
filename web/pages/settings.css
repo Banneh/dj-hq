@@ -231,3 +231,26 @@
   opacity: 1; background: none; border-bottom: 1px solid var(--line); }
 .st-box > .card { padding: var(--sp-4); background: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; scroll-margin-top: 8px; }
 .st-box > .card + .card { border-top: 1px solid var(--line); }
+
+/* cue templates (pages/cuetpl.js, at the end of the Cues card) */
+.ctpl { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.ctpl-title { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ctpl-title .faint, .ctpl-note, .ctpl-libs .faint { font-size: var(--fs-control); line-height: var(--lh-control); max-width: 640px; }
+.ctpl-note { margin: 0; }
+.ctpl-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.ctpl-f { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); color: var(--text-2); }
+.ctpl-f > span:first-child { line-height: var(--lh-meta); }
+.ctpl-chk { flex-direction: row; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text); cursor: pointer; }
+.ctpl-grow { flex: 1 1 160px; }
+.ctpl-num { width: calc(var(--sp-6) * 2); }
+.ctpl-color { width: var(--sp-6); height: var(--sp-5); padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: none; cursor: pointer; }
+.ctpl-rule { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.ctpl-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.ctpl-n { align-self: center; font-size: var(--fs-control); }
+.ctpl-acts { display: flex; gap: var(--sp-1); margin-left: auto; }
+.ctpl-prev { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ctpl-problems { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--red); font-size: var(--fs-control); }
+.ctpl-problems:empty { display: none; }
+.ctpl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }
+.ctpl-libs { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.ctpl-lib { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-control); color: var(--text); }

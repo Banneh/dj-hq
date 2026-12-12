@@ -10,10 +10,10 @@ const clock = () => CLOCK[L.run().profile] || CLOCK.typical;
 const withApp = (extra) => ({ transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), ...extra } }) });
 
 /** a card state: `has` finds the card; `prep` is page code; `check` and `text` are for the assert */
-const card = (id, find, { has, text, prep = "", routes, boot, layers = ["core", "min"] } = {}) => ({
+const card = (id, find, { has, text, prep = "", routes, boot, layers = ["core", "min"], leave = L.cardEnd } = {}) => ({
   id, kind: "part", profile: "typical", layers, covers: [], crop: "[data-shot]", ...(boot ? { boot } : {}),
   enter: L.cardEnter(find, { prep, routes }),
-  assert: L.cardIs(has, text), leave: L.cardEnd,
+  assert: L.cardIs(has, text), leave,
 });
 
 // ---- SET-04: rekordbox ----
@@ -83,6 +83,21 @@ const settingsAnswer = () => {
   };
 };
 
+// ---- SET-09o to r: the cue templates at the end of the Cues card. The templates are set in the page for the state
+// (the card reads DATA.settings) and the editor's draft is dropped after it
+const CUE_RULE = (id, place, extra) => ({ id, place, bars: 0, loop: 0, hot: null, memory: false, auto: false, color: null, name: "", ...extra });
+/** a template of the user's: the first Chorus on pad D with a memory loop of 8 beats 2 bars on, an own-coloured point
+ *  at where everything plays, and the end loop as a memory loop with auto */
+const CUE_MINE = [CUE_RULE("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { bars: 2, loop: 8, hot: 3, memory: true, name: "Drop" }),
+  CUE_RULE("in", { at: "entry" }, { hot: 4, color: "#e0453a" }), CUE_RULE("out", { at: "end_loop" }, { loop: 128, memory: true, auto: true })];
+/** page code: `libs` is a page expression */
+const cueTemplates = (list, active, libs = "{}") => `DATA.settings.cue_templates = ${JSON.stringify(list)}; DATA.settings.cue_template = ${JSON.stringify(active)};
+  DATA.settings.cue_template_libs = ${libs}; CTPL.draft = null; CTPL.shown = null; CTPL.rename = false; CTPL.fresh.clear();`;
+const CUE_LEAVE = async (win) => { await win.js(`CTPL.draft = null; CTPL.shown = null; CTPL.rename = false; CTPL.fresh.clear(); ST_SAVES.clear(); return true;`); await L.cardEnd(win); };
+const CUE_OWN = [{ id: "mine", name: "Chorus drop", rules: CUE_MINE }];
+const CUE_CARD = { has: "#st-cueview" };
+const SAVED = new WeakMap(), SEEN = new WeakMap();
+
 const SIGNED_OUT = `SC = { available: true, signed_in: false, me: null, can: null, now: null, url: '', captcha: false }; render(); return true;`;
 
 const states = [
@@ -150,6 +165,78 @@ const states = [
     prep: "DATA.backup_bytes = 1.8e9; render(); return true;" }),
   card("SET-09e", { has: "#st-keyfmt" }, { has: "#st-keyfmt", text: "t('settings.keys.title')" }),
   card("SET-09f", { has: "#st-cueview" }, { has: "#st-cueview", text: "t('settings.keys.cuesTitle')" }),
+  // SET-09o: the built-in template (read only, "Copy to change"); SET-09p: a template of the user's with a phrase rule, given
+  // to the first playlist; SET-09q: an edit with a pad used twice and a rule with nothing to add, Save off; SET-09r: Delete asks first
+  card("SET-09o", CUE_CARD, { has: "#ctpl-sel", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
+  card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])",
+    prep: `${cueTemplates(CUE_OWN, "mine", "{ [DATA.libraries[0].uid]: 'mine' }")} render(); return true;`, leave: CUE_LEAVE }),
+  {
+    id: "SET-09q", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
+    async enter(win) {
+      await L.cardEnter(CUE_CARD, { prep: `${cueTemplates(CUE_OWN, "mine")} CTPL.draft = JSON.parse(JSON.stringify(DATA.settings.cue_templates)); CTPL.shown = 'mine';
+        CTPL.draft[0].rules[1].hot = 3; CTPL.draft[0].rules[2].hot = null; CTPL.draft[0].rules[2].memory = false; render(); return true;` })(win);
+      // the end of the editor: the problems and the disabled Save
+      await win.js(`document.getElementById('ctpl-foot').scrollIntoView({ block: 'end', behavior: 'instant' }); return true;`);
+      await win.idle();
+    },
+    assert: async (win) => (await win.js(`const c = document.querySelector('[data-shot]'); if (!c) return 'no card is marked';
+      if (!document.getElementById('ctpl-save').disabled) return 'Save is on although the template has problems';
+      const say = c.querySelector('#ctpl-problems[role=alert]'); if (!say) return 'the problems have no alert';
+      const text = say.textContent, want = [t('keys.tpl.p.padTwice', { l: 'D' }), t('keys.tpl.p.empty', { n: 3 })].map(x => x.replace(/[\u2060-\u2064]/g, ''));
+      return want.every(x => text.replace(/[\u2060-\u2064]/g, '').includes(x)) || 'the problems do not say: ' + want.join(' / ');`)),
+    leave: CUE_LEAVE,
+  },
+  {
+    id: "SET-09r", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["ctplDelete"],
+    async enter(win) {
+      await L.cardEnter(CUE_CARD, { prep: `${cueTemplates(CUE_OWN, "mine")} render(); return true;` })(win);
+      await win.js(`ctplDelete(); return true;`);
+      await win.idle();
+    },
+    assert: L.dialogSays(`t('keys.tpl.deleteAsk', { name: 'Chorus drop' })`),
+    leave: CUE_LEAVE,
+  },
+  // SET-09s: a template made and saved: New copies the built-in one, a rule is added and made a phrase rule, moved up (the focus
+  // stays on the Up button), then Save sends the templates and makes the new one the one in use
+  {
+    id: "SET-09s", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
+    async enter(win) {
+      const sent = [];
+      SAVED.set(win, sent);
+      await L.cardEnter(CUE_CARD, { prep: `${cueTemplates([], "default")} render(); return true;`, routes: { "POST /api/settings": async (req) => {
+        sent.push(req.body || {});
+        const v = await L.view();
+        return { json: { ...v, settings: { ...(v.settings || {}), ...(req.body || {}) } } };
+      } } })(win);
+      const change = (sel, value) => `const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true;`;
+      await win.js(`ctplNew(); return true;`);
+      await win.js(`ctplAdd(); return true;`);
+      await win.js(change("[data-f='r3-place']", "phrase"));
+      await win.js(change("[data-f='r3-phrase']", "chorus"));
+      await win.js(change("[data-f='r3-nth']", "last"));
+      await win.js(change("[data-f='r3-bars']", "-2"));
+      await win.js(`document.querySelector("[data-f='r3-up']").focus(); document.querySelector("[data-f='r3-up']").click(); return true;`);
+      SEEN.set(win, await win.js(`return { focus: document.activeElement.dataset.f, first: CTPL.draft[0].rules[2].id, prev: document.querySelector("[data-prev='2']").textContent,
+        problems: document.getElementById('ctpl-problems').textContent, save: document.getElementById('ctpl-save').disabled };`));
+      await win.js(`const b = document.getElementById('ctpl-save'); b.focus(); b.click(); return true;`);
+      await win.idle();
+      await win.js(L.showCard(CUE_CARD));
+      await win.idle();
+    },
+    assert: async (win) => {
+      const seen = SEEN.get(win), sent = SAVED.get(win);
+      if (seen.focus !== "r2-up") return `the focus is on ${seen.focus}, not on the Up button of the moved rule`;
+      if (seen.first !== "r4") return `the rule did not move up (${seen.first} is third)`;
+      if (seen.problems.trim() || seen.save) return `the new template has problems or Save is off (${JSON.stringify(seen.problems)})`;
+      if (sent.length !== 1) return `${sent.length} saves were sent`;
+      const body = sent[0], tpl = (body.cue_templates || [])[0];
+      if (!tpl || body.cue_templates.length !== 1 || tpl.rules.length !== 4 || body.cue_template !== tpl.id) return "Save did not send the template and make it the one in use: " + JSON.stringify(body).slice(0, 200);
+      const r = tpl.rules[2];
+      if (JSON.stringify(r.place) !== JSON.stringify({ at: "phrase", phrase: "chorus", nth: -1 }) || r.bars !== -2) return "the moved rule is not the phrase rule: " + JSON.stringify(r);
+      return (await win.js(`return !!CTPL.draft ? 'the draft is still there after Save' : document.getElementById('ctpl-sel').selectedOptions[0].textContent === ${JSON.stringify(tpl.name)} || 'the new template is not the one shown';`));
+    },
+    leave: CUE_LEAVE,
+  },
   card("SET-09g", { has: "[onclick^='stScOpen']" }, { boot: "sc", has: "[onclick^='stScOpen']", text: "t('settings.links.title')" }),
   card("SET-09h", { has: "#st-bandcamp" }, { has: "#st-bandcamp", text: "t('settings.bandcamp.title')" }),
   card("SET-09i", { has: "[onclick=\"stTheme('light')\"]" }, { has: ".seg", text: "t('common.theme.title')", layers: ["core", "min", "palettes"] }),
