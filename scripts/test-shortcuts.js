@@ -1998,6 +1998,93 @@ test("bar markers: rekordbox's grid numbers its bars as the deck does, also befo
   assert.strictEqual(r[r.length - 1][0] % 2000, 0);
 });
 
+// ---------------- the phrase start bar: where the highlighted bars begin (cues.js: kcPhraseBar, kcPhraseSet, kcPhraseMenu) ----------------
+/** barSetup with an open, loaded file (600 s), the page's api recorded, the play head at `sec` seconds */
+function phraseSetup(sec = 15) {
+  const s = barSetup(), asked = [];
+  s.pg.ctx.api = async (url, body) => { asked.push([url, body]); return {}; };
+  s.pg.ctx.toast = () => {};
+  s.pg.run(`KP.wavePath = KSEL; KP.wave = { dur: 600 }; KC.loading = false; KC.phr = 1; 0`);
+  const audio = s.pg.ctx.AUDIO; audio.currentTime = sec;
+  return { ...s, asked, audio };
+}
+test("phrase start bar: the highlighted bars count from it on both waveforms and none before it", () => {
+  const { pg, draw, phrase } = phraseSetup();
+  assert.strictEqual(pg.run("kcPhraseBar()"), 1);
+  pg.run("KC.phr = 3; 0");   // 120 BPM: a bar is 2 s, 5 px of 3000 a second
+  const over = draw().over.filter((r) => r[0] === phrase).map((r) => r[1]);
+  assert.deepStrictEqual(over.slice(0, 3), [20, 100, 180], "bars 3, 11, 19, none at bar 1");
+  assert.ok(!over.includes(0), "nothing at bar 1");
+  assert.strictEqual(over.length, 38, "bars 3 to 299");
+  assert.deepStrictEqual(pg.run("[1, 2, 3, 4, 10, 11].map((b) => kcBarIsPhrase(b, 8))"), [false, false, true, false, false, true]);
+  // the close-up: from bar 2 every 4th bar is 2, 6, 10: bar 10 starts at 18 s (x 800), bar 9 (x 600) is an ordinary one
+  pg.run("KC.phr = 2; DATA.settings.bar_phrase = 4; 0");
+  const { close } = draw(), at = (x) => close.find((r) => r[1] === x && r[2] === 0 && r[4] === 200);
+  assert.strictEqual(at(800)[0], phrase);
+  assert.notStrictEqual(at(600)[0], phrase);
+  // another file: the anchor starts again at bar 1
+  pg.run("KC.phr = 1; 0");
+  assert.strictEqual(at.call(null, 600) && draw().close.find((r) => r[1] === 600 && r[4] === 200)[0], phrase, "bar 9 again");
+});
+test("phrase start bar: Here takes the bar under the play head, + and - move a whole bar, Reset goes back to bar 1; each change is sent once", async () => {
+  const { pg, asked, audio } = phraseSetup(25);   // 25 s is in bar 13 (a bar is 2 s)
+  const run = (code) => vm.runInContext(code, pg.ctx);
+    await run("kcPhraseEdit('here')");
+  assert.deepStrictEqual(clone(asked), [["/api/track/phrase-bar", { path: pg.run("KSEL"), bar: 13 }]]);
+  assert.strictEqual(pg.run("kcPhraseBar()"), 13);
+  await run("kcPhraseEdit('here')");
+  assert.strictEqual(asked.length, 1, "the same bar again asks nothing");
+  await run("kcPhraseEdit('more')"); await run("kcPhraseEdit('less')"); await run("kcPhraseEdit('less')");
+  assert.deepStrictEqual(asked.slice(1).map((a) => a[1].bar), [14, 13, 12]);
+  audio.currentTime = 0.5;   // before the first bar's end: bar 1
+  await run("kcPhraseEdit('here')");
+  assert.strictEqual(pg.run("kcPhraseBar()"), 1);
+  await run("kcPhraseEdit('less')");
+  assert.strictEqual(asked.length, 5, "bar 1 is the first: nothing earlier");
+  await run("kcPhraseEdit('reset')");
+  assert.strictEqual(asked.length, 5, "already bar 1");
+  await run("kcPhraseSet(9)"); await run("kcPhraseEdit('reset')");
+  assert.deepStrictEqual(asked.slice(5).map((a) => a[1].bar), [9, 1]);
+});
+test("phrase start bar: a bar past the track's end stands at the last bar; the grid changing leaves the bar number as it is", async () => {
+  const { pg, asked, draw, phrase } = phraseSetup();
+  const run = (code) => vm.runInContext(code, pg.ctx);
+  await run("kcPhraseSet(99999)");
+  assert.deepStrictEqual(asked.map((a) => a[1].bar), [301], "600 s of 2 s bars: the last bar is 301");
+  pg.run("KC.phr = 500; 0");   // kept from a longer file
+  draw();
+  assert.strictEqual(pg.run("kcPhraseBar()"), 301);
+  pg.run("KC.phr = 5; 0");
+  const first = (x) => x.over.filter((r) => r[0] === phrase)[0][1];
+  assert.strictEqual(first(draw()), 40, "bar 5 starts at 8 s");
+  pg.run("KC.hand = { bpm: 120, ms: 500 }; 0");   // the grid moves by half a second: the same bar number
+  assert.strictEqual(first(draw()), 43, "bar 5 follows the grid (8.5 s)");
+  assert.strictEqual(pg.run("kcPhraseBar()"), 5);
+});
+test("phrase start bar: right-click on the close-up offers to start the phrases at the bar under the pointer; the control row shows the bar", async () => {
+  const { pg, asked } = phraseSetup(15);
+  const items = [];
+  pg.ctx.showMenu = (_a, list) => items.push(...list);
+  pg.run("KP.zoom = 10; 0");
+  pg.ctx.det = { getBoundingClientRect: () => ({ left: 0, width: 1000 }) };
+  assert.strictEqual(pg.run("kcPhraseMenu(det, 600, 50)"), true);   // 15 s + 1 s: bar 9
+  assert.strictEqual(items.length, 1);
+  assert.strictEqual(items[0].label, "Start phrases at bar 9");
+  assert.ok(!items[0].disabled);
+  await items[0].onclick();
+  assert.deepStrictEqual(asked.map((a) => a[1].bar), [9]);
+  items.length = 0; pg.run("kcPhraseMenu(det, 600, 50)");
+  assert.ok(items[0].disabled, "already the phrase start");
+  pg.run("DATA.settings.bar_phrase = 0; 0");
+  assert.strictEqual(pg.run("kcPhraseMenu(det, 600, 50)"), false, "no highlight, no menu");
+  pg.run("DATA.settings.bar_phrase = 8; KC.phr = 3; 0");
+  const html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes("Phrases start at bar") && html.includes(">3<") && html.includes("Bars 3") === false && html.includes("bars 3, 11, 19"), html);
+  assert.ok(/data-ph="here"/.test(html) && /data-ph="reset"(?! disabled)/.test(html));
+  pg.run("KC.phr = 1; 0");
+  assert.ok(/data-ph="reset" disabled/.test(pg.run("kcPhraseHtml()")) && /data-ph="less"[^>]*disabled/.test(pg.run("kcPhraseHtml()")));
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

@@ -386,6 +386,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-gridhead .btn .ic { width: 13px; height: 13px; margin: 0 -2px 0 2px; }
 .kc-ghint { margin: 0; font-size: var(--fs-meta); flex-basis: 100%; }
 .kc-gridrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-control); }
+.kc-phrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .kc-bpm { display: inline-flex; align-items: center; gap: var(--sp-1); font: 600 var(--fs-meta) var(--font); }
 .kc-bpm input { width: 6em; height: 28px; padding: 0 6px; }
 .kc-check { flex-basis: 100%; margin-top: 4px; }

@@ -98,6 +98,12 @@ I18N.add('pl', 'keys', {
     one: 'Tu jest „raz”', oneTip: 'Pierwszy beat taktu jest tam, gdzie teraz gra utwór', nudge: 'Przesuń grid o {ms} ms (przy dużym przybliżeniu drobniej)',
     reset: 'Przywróć wykryty', handHint: 'rekordbox jeszcze tego nie przeanalizował: ten grid trafi do XML.',
   },
+  // wyróżnione takty na waveformach zaczynają się od wybranego taktu (cues.js: kcPhraseHtml, kcPhraseMenu)
+  phrase: {
+    label: 'Frazy zaczynają się od taktu', tip: 'Wyróżnione takty (co {n} taktów) liczą się od tego taktu, więc utwór z długim lub dziwnym intrem może zaczynać frazy później. Tylko dla tego utworu, tylko w DJ HQ.',
+    less: 'O jeden takt wcześniej', more: 'O jeden takt później', here: 'Tutaj', hereTip: 'Takt pod znacznikiem odtwarzania', reset: 'Wróć do taktu 1',
+    hint: 'Wyróżnione: takty {a}, {b}, {c} i dalej.', menu: 'Zacznij frazy od taktu {bar}',
+  },
   tabs: { key: 'Klucz', cue: 'Grid i cue' },
   parts: { cue: 'Cue i pętle', grid: 'Grid' },
   other: { title: 'W rekordboxie pod inną ścieżką', hint: 'Ten sam utwór (tytuł, artysta, długość) jest w rekordboxie jako inny plik, więc jego cue nie należą do tego pliku.',

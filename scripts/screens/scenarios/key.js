@@ -239,6 +239,10 @@ module.exports = {
     { ...base, id: "KEY-04e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = false; return true;`)),
       assert: both(onPage("keys"), onCue, L.holds("!kcBarMarks() && kcBarPhrase() === 8")) },
+    // the phrase start bar: the highlighted bars start at bar 3 (3, 7, 11 for every 4th), and the control of the Beat grid tab
+    { ...base, id: "KEY-04f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ tab: "cue", part: "grid", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = true; DATA.settings.bar_phrase = 4; KC.phr = 3; kcRender(); kpDraw(); return true;`)),
+      assert: both(onPage("keys"), onCue, L.holds("kcPart() === 'grid' && kcPhraseBar() === 3 && kcBarIsPhrase(7, 4) && !kcBarIsPhrase(5, 4) && document.querySelector('#kc-phbar') && document.querySelector('#kc-phbar').textContent === '3'")) },
 
     // ---- the waveform: zoom and an active loop (KEY-05) ----
     ...[["a", 1, "1 s"], ["b", 3, "3 s"], ["c", 48, "48 s"]].map(([k, z, label]) => (
@@ -287,6 +291,12 @@ module.exports = {
       enter: opens({ tab: "cue", part: "phr", file: "same" }, (win) => win.js(`const r = kq('#kp-over').getBoundingClientRect();
         kphMenu(kq('#kp-over'), r.left + r.width * 0.5, r.bottom - 14); return true;`)),
       assert: both(L.holds("document.querySelectorAll('.menu .menu-item').length >= 5"), L.hasKey(".menu", "keys.phr.mergePrev")) },
+    { ...base, id: "KEY-07h", kind: "menu", layers: FILES, covers: ["kcPhraseMenu"],
+      routes: L.routes(),
+      // a right-click on the close-up: the one item starts the phrases at the bar under the pointer
+      enter: opens({ tab: "cue", part: "cue", file: "same", at: 0.45 }, (win) => win.js(`const r = kq('#kp-detail').getBoundingClientRect();
+        return kcPhraseMenu(kq('#kp-detail'), r.left + r.width * 0.5 + 40, r.top + r.height * 0.5);`)),
+      assert: both(L.holds("document.querySelectorAll('.menu .menu-item').length === 1 && /\\d/.test(document.querySelector('.menu .menu-item').textContent)")) },
     { ...base, id: "KEY-07g", kind: "toast", layers: FILES, covers: ["kpViewMenu#errText"],
       // choosing a waveform look when the setting can't be saved: the toast says why
       routes: L.routes({ extra: { "POST /api/settings": () => ({ status: 500, json: { error: "bad_request", vars: { text: "wave_style" } } }) } }),

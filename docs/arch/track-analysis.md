@@ -39,7 +39,7 @@ cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's aut
 (hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+S (`cue.suggest`: Suggest cues, `ksugKey`), Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
 so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`) or one set by hand
 (`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
-`/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
+`/api/track/phrase-bar` (`core.setTrackPhraseBar`, see Bar markers), `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
 (0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
@@ -62,10 +62,22 @@ The overview (`kcBarsDraw`) gets a short tick at the top for each bar start and 
 `kcBarList(durMs)`, every bar start of the grid in use with its number as `kcBarOf` counts it (rekordbox's beats with `n === 1`, extended past
 the last beat at its tempo; a flat grid from its first "one" at or after 0), kept in `KC.barList` until the grid or length changes, so a hand
 grid correction moves the markers at the next frame and a frame allocates nothing. A highlighted bar is bar 1, 1 + N, 1 + 2N …
-(`kcBarIsPhrase`: where 8-bar phrases start). Bars closer than `KC_BAR_MIN_PX` (3 CSS px) are not drawn; then only the highlighted
+(`kcBarIsPhrase`: where 8-bar phrases start; from the file's phrase start bar when one is set, below). Bars closer than `KC_BAR_MIN_PX` (3 CSS px) are not drawn; then only the highlighted
 ones, and none when even those are that close. The close-up keeps its beat and bar lines and colours a highlighted bar's line and number chip
 (only while the markers are on). Colours are the tokens `--wave-bar` and `--wave-phrase` in app.css `:root` (the waveform panel is dark in every
-mode, so one value), read once by `kcMarkCols`. Tests: test-shortcuts.js ("bar markers"), test-cues.js (the settings); screens KEY-04d, KEY-04e.
+mode, so one value), read once by `kcMarkCols`. **Phrase start bar** (where the highlighted bars begin, per file): `STATE.phrase_bar` (absolute path to a bar number, only
+a bar after the first is kept; this computer only, not synced, like `cue_suggest`; no Undo, like the hand grid, and nothing goes into
+rekordbox). POST /api/track/phrase-bar {path, bar} (`core.setTrackPhraseBar`; `bar` null or 1 = the default and drops the record; not a
+whole bar of 1 to 9999 is `bad_request`) answers `{phrase_bar}`, or `{phrase_bar, unchanged: true}` when it is already that: nothing saved.
+`trackOf` answers `phrase_bar` (1 when none). `moveRecords` carries it with the cues and the hand grid (rename, move, convert;
+`syncfiles` `keyed` for a moved folder). It does not ride with the hand grid: a grid reset keeps it, and a changed grid leaves it
+the same bar number (the markers follow the new grid). Page: `KC.phr`, `kcPhraseBar()` (clamped to the last bar of the grid in use once
+the overview has built `KC.barList`), `kcBarIsPhrase(barNo, n)` = anchor + k*N, k >= 0 (nothing before the anchor), `kcPhraseSet(bar)`
+(clamps to `kcBarLast()`, draws at once, then asks the server; the same bar asks nothing). The control is the row "Phrases start at bar"
+(`kcPhraseHtml`: - / + one bar, Here = the bar under the play head `kcBarHere()`, Back to bar 1) at the top of the Beat grid tab's card,
+shown while the markers and the highlight are on; a right-click on the close-up (`kcPhraseMenu`) offers "Start phrases at bar N" for the bar
+under the pointer (not reachable by keyboard; the row's buttons are). Tests: test-shortcuts.js ("bar markers", "phrase start bar"),
+test-cues.js (`setTrackPhraseBar`, the settings); screens KEY-04d, KEY-04e, KEY-04f.
 **Phrases** (web/pages/phrases.js, `kph*`, a third part of the `kcPart` switch, `'phr'`): rekordbox's phrase
 analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as a band on the overview and a tint
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via

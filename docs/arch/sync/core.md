@@ -97,7 +97,7 @@ and the music side takes the records along once the file moved here. The journal
 with the documents' (they don't count as files not here).
 
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
-`settings.rekordbox`, `cue_autosave`, `cue_suggest`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
+`settings.rekordbox`, `cue_autosave`, `cue_suggest`, `phrase_bar`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
 `dur_cache`, `zip_cache`, `client_id`, `acquired`, `active`, `last_target`, `files_pending`, `acq_init`,
 legacy library fields, prefs `newsSeen, setupDone, setupPending`, an extension's own files (its shared
 store is synced as `shared/addon-<id>`, `src/syncaddon.ts`).

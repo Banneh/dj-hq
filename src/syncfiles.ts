@@ -92,6 +92,7 @@ export interface RemapState {
   history?: Record<string, { at: number }[]>;
   cues?: Record<string, unknown>;
   grids?: Record<string, unknown>;
+  phrase_bar?: Record<string, unknown>;
   [k: string]: unknown;
 }
 
@@ -154,7 +155,7 @@ export function remapRecords(st: RemapState, pairs: RemapPair[], o: { ready?: (p
     for (const [k, v] of back) if (!(k in m)) m[k] = v;
   };
   keyed(st.found, "x:"); keyed(st.edits, "x:"); keyed(st.no_sc, "x:");
-  keyed(st.dl_origin, ""); keyed(st.cues, ""); keyed(st.grids, "");
+  keyed(st.dl_origin, ""); keyed(st.cues, ""); keyed(st.grids, ""); keyed(st.phrase_bar, "");
   keyed(st.dur_cache, "", converted);
   if (st.history && typeof st.history === "object") {
     const h = st.history, back: [string, { at: number }[]][] = [];

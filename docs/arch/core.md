@@ -301,7 +301,7 @@ file: tag key, rekordbox key/BPM, `differ`), `setFileKey` (POST /api/keys/set: `
 writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `undoKey`), `rbPathKey` (on macOS
 paths are compared in NFC).
 
-**track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `rbWriteCues`, `rbWritePhrases`,
+**track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `setTrackPhraseBar`, `rbWriteCues`, `rbWritePhrases`,
 `exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p)` (3-band waveform, ≤2400
 columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-analysis.md](track-analysis.md).
 

@@ -98,6 +98,12 @@ I18N.add('en', 'keys', {
     one: 'The “one” is here', oneTip: 'The first beat of a bar is where the track plays now', nudge: 'Move the grid by {ms} ms (finer at close zoom)',
     reset: 'Back to the found one', handHint: 'rekordbox has not analysed this yet: this grid goes into the XML.',
   },
+  // the highlighted bars of the waveforms start at a bar of your choice (cues.js: kcPhraseHtml, kcPhraseMenu)
+  phrase: {
+    label: 'Phrases start at bar', tip: 'The highlighted bars (every {n} bars) count from this bar, so a track with a long or odd intro can start its phrases later. Only for this track, only in DJ HQ.',
+    less: 'One bar earlier', more: 'One bar later', here: 'Here', hereTip: 'The bar under the play head', reset: 'Back to bar 1',
+    hint: 'Highlighted: bars {a}, {b}, {c} and on.', menu: 'Start phrases at bar {bar}',
+  },
   tabs: { key: 'Key', cue: 'Grid & cues' },
   parts: { cue: 'Cues & loops', grid: 'Beat grid' },
   other: { title: 'In rekordbox under another path', hint: 'The same track (title, artist, length) is in rekordbox as another file, so its cues are not this file’s.',

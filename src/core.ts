@@ -3726,8 +3726,8 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       const ok = "x:" + oldPath, nk = "x:" + newPath;
       if (map && ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
-    // Track analysis: the cues and a beat grid set by hand (the same audio, so the same times)
-    for (const map of [(STATE as any).cues, (STATE as any).grids] as (Record<string, unknown> | undefined)[])
+    // Track analysis: the cues, a beat grid set by hand and the phrase start bar (the same audio, so the same times)
+    for (const map of [(STATE as any).cues, (STATE as any).grids, (STATE as any).phrase_bar] as (Record<string, unknown> | undefined)[])
       if (map && oldPath in map) { if (!(newPath in map)) map[newPath] = map[oldPath]; delete map[oldPath]; changed = true; }
     const o = STATE.dl_origin;
     if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
@@ -7379,6 +7379,10 @@ export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
  *  ({bpm, ms}: the tempo and the time of a first beat of a bar), in STATE (kv rows) */
 const cueMap = (): Record<string, TrackCue[]> => (STATE as any).cues || ((STATE as any).cues = {});
 const gridMap = (): Record<string, { bpm: number; ms: number }> => (STATE as any).grids || ((STATE as any).grids = {});
+/** the bar each file's highlighted every-Nth-bar markers start at (`phrase_bar`, by absolute path; only a bar after the first is kept,
+ *  bar 1 is the default); this computer only, it does not ride with the grid so a grid reset leaves it */
+const phraseBarMap = (): Record<string, number> => (STATE as any).phrase_bar || ((STATE as any).phrase_bar = {});
+export const PHRASE_BAR_MAX = 9999;
 
 function trackFile(data: any): string {
   const p = path.resolve(String(data.path || data.file || ""));
@@ -7425,7 +7429,7 @@ export function trackOf(data: any): any {
   const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
   const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
   const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
-  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, rb };
+  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] || 1, rb };
 }
 /** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */
 export function setTrackCues(data: any): any {
@@ -7445,6 +7449,19 @@ export function setTrackGrid(data: any): any {
   }
   saveState();
   return { grid: gridMap()[p] || null };
+}
+/** The bar the highlighted every-Nth-bar markers of a file start at: a whole bar number 1 or more (1, or null, is the default and
+ *  keeps nothing). Like the hand grid it is not in the history: nothing of rekordbox's changes, and a value that is
+ *  already kept answers `unchanged: true` without saving. */
+export function setTrackPhraseBar(data: any): any {
+  const p = trackFile(data);
+  const raw = data.bar, bar = raw === null || raw === undefined ? 1 : Number(raw);
+  if (!Number.isInteger(bar) || bar < 1 || bar > PHRASE_BAR_MAX) throw appError("bad_request", `the phrase start must be a whole bar from 1 to ${PHRASE_BAR_MAX}`);
+  const m = phraseBarMap(), before = m[p] || 1;
+  if (bar === before) return { phrase_bar: before, unchanged: true };
+  if (bar === 1) delete m[p]; else m[p] = bar;
+  saveState();
+  return { phrase_bar: bar };
 }
 /** Where Suggest cues would put them (src/cuesuggest.ts), from the grid the page uses (the hand grid,
  *  rekordbox's, DJ HQ's guess), the waveform's bands, the audio's drums and bass and rekordbox's phrases;

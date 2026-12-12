@@ -524,6 +524,43 @@ if (runs()) {
     try { await assert.rejects(core.suggestCues({ path: short }), { code: "suggest_too_long" }); }
     finally { delete core.STATE.dur_cache[short]; }
   });
+
+  test("core.setTrackPhraseBar: a file's phrase start bar is kept, bar 1 is none, a no-op makes no Undo, a grid reset leaves it, a rename carries it", async () => {
+    const snap = () => JSON.stringify([core.STATE.history || {}, core.STATE.phrase_bar || {}]);
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 1);
+    const hist = JSON.stringify(core.STATE.history || {});
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 1 }), { phrase_bar: 1, unchanged: true }, "bar 1 is the default: nothing to keep");
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 3 }), { phrase_bar: 3 });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 3);
+    assert.deepStrictEqual(core.STATE.phrase_bar, { [long]: 3 });
+    const before = snap();
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 3 }), { phrase_bar: 3, unchanged: true }, "the same bar again changes nothing");
+    assert.strictEqual(snap(), before);
+    assert.strictEqual(JSON.stringify(core.STATE.history || {}), hist, "no Undo line for it, as for the hand grid");
+    // a hand grid and its reset do not touch it
+    core.setTrackGrid({ path: long, grid: { bpm: 128, ms: FIRST } });
+    core.setTrackGrid({ path: long, grid: null });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 3, "the grid reset keeps the phrase start");
+    // another file has its own
+    assert.strictEqual(core.trackOf({ path: short }).phrase_bar, 1);
+    // refused: not a whole bar of 1 or more
+    for (const bad of [0, -2, 2.5, "x", NaN, 100000]) assert.throws(() => core.setTrackPhraseBar({ path: long, bar: bad }), { code: "bad_request" });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 3);
+    // a rename carries it (never over the record the new name has)
+    const moved = path.join(music, "moved.wav");
+    fs.renameSync(long, moved);
+    try {
+      core.recordsFollow(long, moved);
+      assert.deepStrictEqual(core.STATE.phrase_bar, { [moved]: 3 });
+      assert.strictEqual(core.trackOf({ path: moved }).phrase_bar, 3);
+    } finally { fs.renameSync(moved, long); core.recordsFollow(moved, long); }
+    assert.deepStrictEqual(core.STATE.phrase_bar, { [long]: 3 });
+    // back to the first bar: the record goes
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: null }), { phrase_bar: 1 });
+    assert.deepStrictEqual(core.STATE.phrase_bar, {});
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 1);
+    await assert.rejects(async () => core.setTrackPhraseBar({ path: path.join(music, "gone.wav"), bar: 2 }), { code: "key_file_gone" });
+  });
 } else {
   console.log("skip core.suggestCues: ffmpeg does not run here");
 }

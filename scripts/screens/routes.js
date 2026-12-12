@@ -132,6 +132,7 @@ const TABLE = {
   "POST /api/track": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/track/cues": P(SANDBOX),
   "POST /api/track/grid": P(SANDBOX),
+  "POST /api/track/phrase-bar": P(SANDBOX),
   "POST /api/track/grid-detect": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/track/phrases": F(RB),
   "POST /api/track/rb-write": F(RB),
