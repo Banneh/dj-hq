@@ -7,9 +7,13 @@
    rekordbox, and POST /api/rblib answers). Read only: POST /api/rblib (src/rblibrary.ts, the same route as the
    rekordbox page): {op: 'tree'} lazily, when the menu opens or a playlist is the filter, kept until the page is shown
    again; {op: 'list', id} for the chosen playlist. The chosen playlist is kept in localStorage (the other filters are
-   not: they start at All); one that is gone from rekordbox falls back to All. */
+   not: they start at All); one that is gone from rekordbox falls back to All. The group's first entry is not a playlist:
+   `pl:*none` ("In no playlist"), the tracks of rekordbox's collection that are in none of its normal playlists
+   ({op: 'collection', only: 'orphans'}); it is chosen and remembered like a playlist. */
 
 const KRB_LS = 'djhq.keys.rbpl';
+/** the id of the entry "In no playlist" (not a playlist's id: rekordbox's are numbers) */
+const KRB_NONE = '*none';
 /** why a read means "no library to read here" (the page already says rekordbox is off): no group, no message */
 const KRB_ABSENT = ['rb_db_missing', 'rb_driver_missing'];
 const krbGet = () => { try { return localStorage.getItem(KRB_LS) || ''; } catch { return ''; } };
@@ -44,7 +48,9 @@ function krbPlaylists(nodes) {
 }
 /** a playlist as a path: "Sets / Warm up" */
 const krbPath = p => p.trail.concat(p.name).join(' / ');
-const krbFind = id => KRB.pls.find(p => p.id === id) || null;
+/** the entry "In no playlist", while the tree says how many tracks are in none ({ id, name, n, trail }) */
+const krbNone = () => KRB.tree && KRB.tree.collection ? { id: KRB_NONE, name: t('krb.orphans'), n: KRB.tree.collection.orphans, trail: [] } : null;
+const krbFind = id => id === KRB_NONE ? krbNone() : KRB.pls.find(p => p.id === id) || null;
 /** the filter's name for a playlist (the button and the screen reader) */
 const krbName = id => { const p = krbFind(id); return p ? krbPath(p) : ''; };
 
@@ -69,9 +75,9 @@ async function krbReadList(id, quiet) {
   const seq = ++KRB.lseq;
   if (!quiet || !KRB.list || KRB.list.id !== id) { KRB.list = { id, busy: true }; krbRepaint(); }
   let got;
-  try { got = await api('/api/rblib', { op: 'list', id }); } catch (e) { got = { id, error: e }; }
+  try { got = await api('/api/rblib', id === KRB_NONE ? { op: 'collection', only: 'orphans' } : { op: 'list', id }); } catch (e) { got = { id, error: e }; }
   if (seq !== KRB.lseq) return;   // another playlist was chosen meanwhile: only the newest answer is drawn
-  KRB.list = got.error ? { id, error: got.error } : { id, rows: got.rows };
+  KRB.list = got.error ? { id, error: got.error } : { id, rows: got.rows };   // a collection answer is named by its own id: the list is the one asked for
   krbRepaint();
 }
 /** whatever came (the tree, a list, a failure): the open filter menu and the page are drawn again */
@@ -110,8 +116,10 @@ function krbGroupHtml() {
   if (!krbOn()) return '';
   const head = n => `<div class="co-grp" role="presentation" title="${esc(t('krb.groupTip'))}"><span>${esc(t('krb.group'))}</span>${n == null ? '' : `<span class="n">${n}</span>`}<i></i></div>`;
   if (KRB.tree) {
-    if (!KRB.pls.length) return '';
-    return head(KRB.pls.length) + KRB.pls.map(p => {
+    const none = krbNone();
+    if (!KRB.pls.length && !none) return '';
+    const noneItem = !none ? '' : `<button class="menu-item co-opt krb-none${kPl() === KRB_NONE ? ' checked' : ''}" role="option" aria-selected="${kPl() === KRB_NONE}" data-k="pl:${KRB_NONE}" title="${esc(t('krb.orphansTip'))}"><i class="led"></i><span class="nm">${esc(none.name)}</span><span class="n">${none.n == null ? '' : I18N.num(none.n)}</span></button>`;
+    return head(KRB.pls.length) + noneItem + KRB.pls.map(p => {
       const on = kPl() === p.id, path = krbPath(p);
       return `<button class="menu-item co-opt krb-pl${on ? ' checked' : ''}" role="option" aria-selected="${on}" data-k="pl:${esc(p.id)}" title="${esc(t('krb.plTip', { path, n: I18N.num(p.n || 0) }))}"><i class="led"></i><span class="nm">${esc(path)}</span><span class="n">${p.n == null ? '' : I18N.num(p.n)}</span></button>`;
     }).join('');
@@ -179,6 +187,6 @@ function krbState() {
   if (L && L.id === id && L.error) return krbMsg(errText(L.error), 'krbReadList(' + JSON.stringify(id) + ')');
   if (krbBad() && !KRB.busy) return krbMsg(errText(KRB.err), 'krbRead(true)');
   if (!L || L.id !== id || L.busy || !KRB.tree) return `<div class="kp-state" role="status"><span class="spin"></span><span>${esc(t('krb.readingList'))}</span></div>`;
-  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t('krb.empty')), acts: `<button class="btn btn-sm" onclick="kSetState('all');render()">${esc(t('keys.st.showAll'))}</button>` });
+  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t(id === KRB_NONE ? 'krb.emptyNone' : 'krb.empty')), acts: `<button class="btn btn-sm" onclick="kSetState('all');render()">${esc(t('keys.st.showAll'))}</button>` });
   return '';
 }

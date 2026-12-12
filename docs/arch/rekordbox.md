@@ -82,11 +82,17 @@ has data or either file changed during the copy); every read (`analysis`, `track
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
 
-**Library read.** `readLibrary()` and `readPlaylist(id)` (the rekordbox page, `src/rblibrary.ts`, POST
+**Library read.** `readLibrary()`, `readPlaylist(id)` and `readCollection(only?)` (the rekordbox page, `src/rblibrary.ts`, POST
 /api/rblib) read djmdPlaylist, djmdSongPlaylist, djmdMyTag, djmdSongMyTag, djmdColor and, for a playlist's
 tracks, djmdContent with djmdArtist and djmdKey. Read only, through `openDb(true, readPath())`: never
 `assertClosed`, never `backupMaster`, so it works while rekordbox runs. Each table's columns are checked with
 `PRAGMA table_info`; a table or column this rekordbox lacks goes into `missing` and its part is empty. The cache
 (`LIB`) is named by the read file's size+mtime and, when master.db itself is read, its `-wal` size+mtime too
 (unlike `analysis()`, which would miss a change that is only in the WAL). `cloud` is true when any of the five
-tables has a row with `usn` set or `rb_local_synced = 1` (traces of Cloud Library Sync; the page only notes it).
+tables has a row with `usn` set or `rb_local_synced = 1` (traces of Cloud Library Sync; `cloudTraces(db)`; the page only notes it).
+`readPlaylist` rows carry `sid` (the `djmdSongPlaylist.ID`) and the answer a `ver` (sha1 of the sid order); `readLibrary` has `ver`
+(sha1 of every node's ID, ParentID, Seq, Name, Attribute), `collection: {n, orphans}` and `schema` (the write columns of
+`PL_NEEDED`/`SONGPL_NEEDED` and the update counter are all there). `readCollection` is every non-deleted `djmdContent` row
+with `in_pl`, the number of playlists it is in; only normal playlists count (`Attribute` 0, not deleted, not `100000`/`200000`;
+intelligent playlists and rekordbox's own lists don't), and "In no playlist" is `in_pl` 0 (`orphans: null` when the playlist
+tables can't say).

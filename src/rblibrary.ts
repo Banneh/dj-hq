@@ -65,7 +65,19 @@ const TEXT: Record<string, string> = {
 };
 const fail = (code: string) => core.appError(code, TEXT[code] || "the rekordbox library could not be read");
 
-/** POST /api/rblib {op: "tree"} or {op: "list", id}: read only, answers while rekordbox runs */
+/** the rows with the DJ HQ collection file each one is, its key in the user's notation and whether the file is on the disk */
+async function withFiles(rows: rekordbox.RbRowRead[]): Promise<any[]> {
+  const files = new Map<string, any>();
+  for (const f of await core.collectionFiles()) files.set(core.rbPathKey(f.path), f);
+  const fmt = core.keyFormat();
+  return rows.map((r) => {
+    const f = r.path ? files.get(core.rbPathKey(r.path)) : null;
+    const k = parseKey(r.key);
+    return { ...r, key_show: k ? formatKey(k, fmt) : r.key, file: f ? { path: f.path, disp: core.collDisplay(f.path) } : null, exists: !!r.path && fs.existsSync(r.path) };
+  });
+}
+
+/** POST /api/rblib {op: "tree"}, {op: "list", id} or {op: "collection", only?: "orphans"}: read only, answers while rekordbox runs */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "");
   if (what === "tree") {
@@ -80,7 +92,9 @@ export async function op(data: any): Promise<any> {
       return r;
     };
     return {
-      source: lib.source, at: lib.at, cloud: lib.cloud, missing: lib.missing, tags: lib.tags,
+      source: lib.source, at: lib.at, cloud: lib.cloud, missing: lib.missing, tags: lib.tags, ver: lib.ver, collection: lib.collection,
+      // what an edit needs: the connection switch, no trace of Cloud Library Sync, the write schema (whether rekordbox is closed is asked at the edit)
+      edit: { on: rekordbox.isOn(), cloud: lib.cloud, schema: lib.schema },
       nodes: lib.nodes.map(({ smart, ...n }) => {
         if (n.kind !== "smart") return n;
         const d = decodeSmart(smart ?? null);
@@ -91,16 +105,16 @@ export async function op(data: any): Promise<any> {
   if (what === "list") {
     const id = String(data.id ?? "");
     if (!id) throw core.appError("bad_request", "a playlist id is needed");
-    const { rows, error } = rekordbox.readPlaylist(id);
+    const { rows, ver, error } = rekordbox.readPlaylist(id);
     if (!rows) throw fail(error || "rb_db_unreadable");
-    const files = new Map<string, any>();
-    for (const f of await core.collectionFiles()) files.set(core.rbPathKey(f.path), f);
-    const fmt = core.keyFormat();
-    return { id, rows: rows.map((r) => {
-      const f = r.path ? files.get(core.rbPathKey(r.path)) : null;
-      const k = parseKey(r.key);
-      return { ...r, key_show: k ? formatKey(k, fmt) : r.key, file: f ? { path: f.path, disp: core.collDisplay(f.path) } : null, exists: !!r.path && fs.existsSync(r.path) };
-    }) };
+    return { id, ver, rows: await withFiles(rows) };
+  }
+  // the whole collection ("*all") or the tracks that are in no playlist ("*none")
+  if (what === "collection") {
+    const only = data.only === "orphans" ? "orphans" : undefined;
+    const { rows, error } = rekordbox.readCollection(only);
+    if (!rows) throw fail(error || "rb_db_unreadable");
+    return { id: only ? "*none" : "*all", rows: await withFiles(rows) };
   }
   throw core.appError("bad_request", "unknown rekordbox library operation");
 }

@@ -33,7 +33,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/phrases.ts` | `editPhrases`, `KINDS`, `PhraseEdit`, `PhraseEntry`, `PhraseInfo`, `readPhrases`, `shaOf` |
 | `src/rblibrary.ts` | `decodeSmart`, `op`, `SmartRule` |
 | `src/rbxml.ts` | `El`, `locationKey`, `parse`, `readXmlText`, `rewriteXmlFile`, `unescapeXml` |
-| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `applyKey`, `Confirm`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `PlanItem`, `queueAdd`, `queueBack`, `queueChanged`, `queueRename`, `RbLibraryRead`, `RbNode`, `RbRowRead`, `RbTagCat`, `RbTagValue`, `readLibrary`, `readPlaylist`, `RefreshResult`, `refreshRows`, `Rename`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `SweepResult`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
+| `src/rekordbox.ts` | `addPaths`, `AddResult`, `analysis`, `applyKey`, `Confirm`, `Cue`, `CueUndo`, `init`, `isOn`, `isRunning`, `latestBackup`, `masterDbPath`, `op`, `PlanItem`, `queueAdd`, `queueBack`, `queueChanged`, `queueRename`, `RbLibraryRead`, `RbNode`, `RbRowRead`, `RbTagCat`, `RbTagValue`, `readCollection`, `readLibrary`, `readPlaylist`, `RefreshResult`, `refreshRows`, `Rename`, `renamePaths`, `RenameResult`, `restoreBackup`, `runningState`, `status`, `sweep`, `SweepResult`, `syncNow`, `trackInfo`, `undoCues`, `undoPhrases`, `writeCues`, `writePhrases` |
 | `src/scfind.ts` | `find`, `forget`, `hints`, `ScResult`, `setGap` |
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |

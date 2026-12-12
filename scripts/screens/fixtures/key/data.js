@@ -45,7 +45,8 @@ const emptyList = (res) => ({ ...res, json: { ...res.json, rb: { on: false, erro
 // ---------------- the rekordbox playlists (the filter menu's group) ----------------
 
 /** the tree POST /api/rblib answers: a folder with two playlists, an intelligent one (the filter leaves it out), a loose playlist */
-const rbTree = (o = {}) => ({ source: "live", at: 0, cloud: false, missing: [], tags: [], nodes: o.nodes || [
+const rbTree = (o = {}) => ({ source: "live", at: 0, cloud: false, missing: [], tags: [], ver: "0".repeat(40),
+  collection: o.collection || { n: 40, orphans: 6 }, edit: { on: true, cloud: false, schema: true }, nodes: o.nodes || [
   { id: "f1", parent: "root", seq: 1, name: "Sets", kind: "folder", n: null },
   { id: "p-warm", parent: "f1", seq: 1, name: "Warm up", kind: "playlist", n: 8 },
   { id: "p-peak", parent: "f1", seq: 2, name: "Peak time", kind: "playlist", n: 7 },
@@ -70,7 +71,9 @@ function rbRows(from = 0, n = 8) {
 const rbLib = (o = {}) => (req) => {
   const b = req.body || {};
   if (b.op === "tree") return { json: o.tree || rbTree() };
-  if (b.op === "list") return { json: { id: b.id, rows: o.lists && b.id in o.lists ? o.lists[b.id] : rbRows(b.id === "p-peak" ? 3 : b.id === "p-fav" ? 6 : 0, b.id === "p-peak" ? 7 : b.id === "p-fav" ? 6 : 8) } };
+  // the collection's tracks that are in no playlist: six of the list's files from the 10th on (one is not in the collection, one is missing)
+  if (b.op === "collection") return { json: { id: b.only === "orphans" ? "*none" : "*all", rows: o.orphans || rbRows(9, 6).map((r) => ({ ...r, in_pl: 0 })) } };
+  if (b.op === "list") return { json: { id: b.id, ver: "1".repeat(40), rows: o.lists && b.id in o.lists ? o.lists[b.id] : rbRows(b.id === "p-peak" ? 3 : b.id === "p-fav" ? 6 : 0, b.id === "p-peak" ? 7 : b.id === "p-fav" ? 6 : 8) } };
   return { status: 400, json: { error: "bad_request", code: "bad_request" } };
 };
 /** the answer when the library can't be read: the code the server gives and its English words */

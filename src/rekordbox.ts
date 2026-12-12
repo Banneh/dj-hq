@@ -1058,8 +1058,13 @@ export interface RbNode { id: string; parent: string; seq: number; name: string;
 export interface RbTagValue { id: string; name: string; seq: number; n: number }
 export interface RbTagCat { id: string; name: string; seq: number; values: RbTagValue[] }
 export interface RbLibraryRead { source: "copy" | "live"; at: number; cloud: boolean; missing: string[];
-  nodes: RbNode[]; tags: RbTagCat[]; colors: Record<string, string> }
-export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string }
+  nodes: RbNode[]; tags: RbTagCat[]; colors: Record<string, string>;
+  /** sha1 of every node's ID, ParentID, Seq, Name and Attribute: what an edit of the tree checks the page's view against */ ver: string;
+  /** the collection's size and how many of its tracks are in no playlist (null: the playlists can't be read, so it isn't known) */
+  collection: { n: number; orphans: number | null };
+  /** the write schema of playlists is all there (what PL_NEEDED, SONGPL_NEEDED and the update counter ask for) */ schema: boolean }
+/** `sid`: the djmdSongPlaylist.ID of a playlist row ("" for a collection row); `in_pl`: in how many playlists (a collection row only) */
+export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string; sid?: string; in_pl?: number }
 
 /** the columns of a table, or null when the table is not there */
 function columnsOf(db: any, table: string): Set<string> | null {
@@ -1079,6 +1084,55 @@ function readStamp(src: string): string {
   return src + "|" + st(src) + (src === masterDbPath() ? "|" + st(src + "-wal") : "");
 }
 let LIB: { stamp: string; lib: RbLibraryRead } | null = null;
+
+/** whether any row of the tables the page shows is a trace of Cloud Library Sync (`usn` set or `rb_local_synced` 1) */
+function cloudTraces(db: any): boolean {
+  for (const table of CLOUD_TABLES) {
+    const have = columnsOf(db, table);
+    if (!have) continue;
+    const tests = [have.has("usn") ? "usn IS NOT NULL" : "", have.has("rb_local_synced") ? "rb_local_synced = 1" : ""].filter(Boolean);
+    if (tests.length && db.prepare(`SELECT 1 FROM ${table} WHERE ${tests.join(" OR ")} LIMIT 1`).get()) return true;
+  }
+  return false;
+}
+/** a name for the state of the tree: the same hash for the same nodes, in any order they were read */
+function nodesVer(rows: any[]): string {
+  const h = (require("crypto") as typeof import("crypto")).createHash("sha1");
+  for (const r of [...rows].sort((a, b) => String(a.ID) < String(b.ID) ? -1 : String(a.ID) > String(b.ID) ? 1 : 0))
+    h.update([r.ID, r.ParentID, r.Seq, r.Name, r.Attribute].map((x) => x == null ? "" : String(x)).join("\u0001") + "\u0002");
+  return h.digest("hex");
+}
+/** a name for the order of a playlist's song rows */
+const listVer = (sids: string[]): string => (require("crypto") as typeof import("crypto")).createHash("sha1").update(sids.join("\u0001")).digest("hex");
+/** the song rows that count as "in a playlist" (D1: a normal playlist, not deleted, not one of rekordbox's own lists),
+ *  as SQL over `s` (djmdSongPlaylist) and `p` (djmdPlaylist); null when the tables can't tell */
+function memberFrom(db: any): string | null {
+  const song = columnsOf(db, "djmdSongPlaylist"), pl = columnsOf(db, "djmdPlaylist");
+  if (!song || !pl || !song.has("PlaylistID") || !song.has("ContentID") || !pl.has("ID") || !pl.has("Attribute")) return null;
+  return `FROM djmdSongPlaylist s JOIN djmdPlaylist p ON p.ID = s.PlaylistID WHERE CAST(p.Attribute AS INTEGER) = 0
+    AND p.ID NOT IN (${SPECIAL_PLAYLISTS.map((x) => `'${x}'`).join(", ")})${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}${pl.has("rb_local_deleted") ? " AND p.rb_local_deleted = 0" : ""}`;
+}
+const notDeleted = (db: any, alias: string): string => columnsOf(db, "djmdContent")?.has("rb_local_deleted") ? ` AND ${alias}.rb_local_deleted = 0` : "";
+/** how many tracks the collection holds and how many of them are in no playlist */
+function collectionCount(db: any): { n: number; orphans: number | null } {
+  if (!columnsOf(db, "djmdContent")) return { n: 0, orphans: null };
+  const n = Number((db.prepare(`SELECT count(*) AS n FROM djmdContent c WHERE 1 = 1${notDeleted(db, "c")}`).get() as any).n);
+  const from = memberFrom(db);
+  if (!from) return { n, orphans: null };
+  const orphans = Number((db.prepare(`SELECT count(*) AS n FROM djmdContent c WHERE c.ID NOT IN (SELECT s.ContentID ${from} AND s.ContentID IS NOT NULL)${notDeleted(db, "c")}`).get() as any).n);
+  return { n, orphans };
+}
+/** every column an edit of playlists writes must exist (and the update counter's row), else the page only shows them */
+const PL_NEEDED = ["ID", "Seq", "Name", "ImagePath", "Attribute", "ParentID", "SmartList", "UUID", "rb_data_status", "rb_local_data_status",
+  "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
+const SONGPL_NEEDED = ["ID", "PlaylistID", "ContentID", "TrackNo", "UUID", "rb_data_status", "rb_local_data_status", "rb_local_deleted",
+  "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
+function playlistSchemaOk(db: any): boolean {
+  const pl = columnsOf(db, "djmdPlaylist"), song = columnsOf(db, "djmdSongPlaylist"), reg = columnsOf(db, "agentRegistry");
+  if (!pl || !song || !reg || !reg.has("registry_id") || !reg.has("int_1")) return false;
+  if (PL_NEEDED.some((c) => !pl.has(c)) || SONGPL_NEEDED.some((c) => !song.has(c))) return false;
+  return !!db.prepare("SELECT 1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get();
+}
 
 /** The folders, playlists and My Tag of rekordbox's library, from where reads go (readPath). Never
  *  writes, never needs rekordbox closed. A table or column this rekordbox doesn't have goes into
@@ -1116,11 +1170,13 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
 
     // the tree
     const nodes: RbNode[] = [];
+    const verRows: any[] = [];
     if (need("djmdPlaylist", ["ID", "Seq", "Name", "Attribute", "ParentID"])) {
       const haveSmart = cols.get("djmdPlaylist")!.has("SmartList");
       if (!haveSmart) missing.push("djmdPlaylist.SmartList");
       const rows = db.prepare(`SELECT ID, Seq, Name, Attribute, ParentID${haveSmart ? ", SmartList" : ""} FROM djmdPlaylist${live("djmdPlaylist")} ORDER BY Seq, ID`).all() as any[];
       for (const r of rows) {
+        verRows.push(r);
         const attr = Number(r.Attribute);
         const kind: RbNode["kind"] = attr === 0 ? "playlist" : attr === 1 ? "folder" : attr === 4 ? "smart" : "other";
         const id = String(r.ID);
@@ -1165,15 +1221,11 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
       for (const r of db.prepare(`SELECT ID, ColorName FROM djmdColor`).all() as any[]) colors[String(r.ID)] = String(r.ColorName ?? "");
 
     // traces of Cloud Library Sync, in any of the tables the page shows
-    let cloud = false;
-    for (const table of CLOUD_TABLES) {
-      if (!cols.has(table)) cols.set(table, columnsOf(db, table));
-      const have = cols.get(table);
-      if (!have) continue;
-      const tests = [have.has("usn") ? "usn IS NOT NULL" : "", have.has("rb_local_synced") ? "rb_local_synced = 1" : ""].filter(Boolean);
-      if (tests.length && db.prepare(`SELECT 1 FROM ${table} WHERE ${tests.join(" OR ")} LIMIT 1`).get()) { cloud = true; break; }
-    }
-    const lib: RbLibraryRead = { ...from(), cloud, missing, nodes, tags, colors };
+    const cloud = cloudTraces(db);
+    // the collection and who is in no playlist
+    const collection = collectionCount(db);
+    const schema = playlistSchemaOk(db);
+    const lib: RbLibraryRead = { ...from(), cloud, missing, nodes, tags, colors, ver: nodesVer(verRows), collection, schema };
     LIB = { stamp, lib };
     return { lib, error: null };
   } catch (e: any) {
@@ -1181,31 +1233,67 @@ export function readLibrary(): { lib: RbLibraryRead | null; error: string | null
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 
-/** The tracks of one playlist in rekordbox's order (TrackNo), with what rekordbox knows of each file.
- *  A rekordbox without the artist or key tables gives "" for those. */
-export function readPlaylist(id: string): { rows: RbRowRead[] | null; error: string | null } {
+/** a row of a read the way the page lists it (bpm in rekordbox's hundredths) */
+const readRow = (r: any, no: number): RbRowRead => ({ no, content_id: String(r.cid), path: r.p == null ? "" : String(r.p), title: r.title == null ? "" : String(r.title),
+  artist: r.artist == null ? "" : String(r.artist), bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, key: r.key == null ? "" : String(r.key) });
+/** the SELECT list and joins that give a track its title, artist, BPM and key (`c`: djmdContent), as far as this rekordbox has them */
+function trackParts(db: any): { sel: string[]; joins: string; has: (c: string) => boolean } | null {
+  const content = columnsOf(db, "djmdContent");
+  if (!content) return null;
+  const artists = columnsOf(db, "djmdArtist"), keys = columnsOf(db, "djmdKey");
+  const withArtist = content.has("ArtistID") && !!artists && artists.has("ID") && artists.has("Name");
+  const withKey = content.has("KeyID") && !!keys && keys.has("ID") && keys.has("ScaleName");
+  const has = (c: string) => content.has(c);
+  return {
+    sel: [has("FolderPath") ? "c.FolderPath AS p" : "NULL AS p", has("Title") ? "c.Title AS title" : "NULL AS title", has("BPM") ? "c.BPM AS bpm" : "NULL AS bpm",
+      withArtist ? "a.Name AS artist" : "NULL AS artist", withKey ? "k.ScaleName AS key" : "NULL AS key"],
+    joins: `${withArtist ? "LEFT JOIN djmdArtist a ON a.ID = c.ArtistID" : ""} ${withKey ? "LEFT JOIN djmdKey k ON k.ID = c.KeyID" : ""}`,
+    has,
+  };
+}
+
+/** The tracks of one playlist in rekordbox's order (TrackNo), with what rekordbox knows of each file and the ID of its
+ *  song row (`sid`); `ver` names that order for an edit to check. A rekordbox without the artist or key tables gives "" for those. */
+export function readPlaylist(id: string): { rows: RbRowRead[] | null; ver: string; error: string | null } {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, ver: "", error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const song = columnsOf(db, "djmdSongPlaylist");
+    if (!song || !song.has("PlaylistID") || !song.has("ContentID")) return { rows: [], ver: listVer([]), error: null };
+    const parts = trackParts(db);
+    const sel = ["s.ContentID AS cid", song.has("TrackNo") ? "s.TrackNo AS no" : "NULL AS no", song.has("ID") ? "s.ID AS sid" : "NULL AS sid", ...(parts ? parts.sel : ["NULL AS p", "NULL AS title", "NULL AS bpm", "NULL AS artist", "NULL AS key"])];
+    const sql = `SELECT ${sel.join(", ")} FROM djmdSongPlaylist s
+      ${parts ? `LEFT JOIN djmdContent c ON c.ID = s.ContentID${parts.has("rb_local_deleted") ? " AND c.rb_local_deleted = 0" : ""}` : ""}
+      ${parts ? parts.joins : ""}
+      WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
+      ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}${song.has("ID") ? "s.ID" : "s.ContentID"}`;
+    const rows = db.prepare(sql).all(String(id)) as any[];
+    return { rows: rows.map((r, i) => ({ ...readRow(r, i + 1), sid: r.sid == null ? "" : String(r.sid) })), ver: listVer(rows.map((r) => r.sid == null ? "" : String(r.sid))), error: null };
+  } catch {
+    return { rows: null, ver: "", error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
+/** Every track of rekordbox's collection (not deleted), each with the number of playlists it is in (D1: normal playlists
+ *  only); `only: "orphans"` keeps those in none. Rows are in title order. */
+export function readCollection(only?: "orphans"): { rows: RbRowRead[] | null; error: string | null } {
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
-    const song = columnsOf(db, "djmdSongPlaylist");
-    if (!song || !song.has("PlaylistID") || !song.has("ContentID")) return { rows: [], error: null };
-    const content = columnsOf(db, "djmdContent");
-    const artists = columnsOf(db, "djmdArtist"), keys = columnsOf(db, "djmdKey");
-    const withArtist = !!content && content.has("ArtistID") && !!artists && artists.has("ID") && artists.has("Name");
-    const withKey = !!content && content.has("KeyID") && !!keys && keys.has("ID") && keys.has("ScaleName");
-    const has = (c: string) => !!content && content.has(c);
-    const sel = ["s.ContentID AS cid", song.has("TrackNo") ? "s.TrackNo AS no" : "NULL AS no",
-      has("FolderPath") ? "c.FolderPath AS p" : "NULL AS p", has("Title") ? "c.Title AS title" : "NULL AS title", has("BPM") ? "c.BPM AS bpm" : "NULL AS bpm",
-      withArtist ? "a.Name AS artist" : "NULL AS artist", withKey ? "k.ScaleName AS key" : "NULL AS key"];
-    const sql = `SELECT ${sel.join(", ")} FROM djmdSongPlaylist s
-      ${content ? `LEFT JOIN djmdContent c ON c.ID = s.ContentID${has("rb_local_deleted") ? " AND c.rb_local_deleted = 0" : ""}` : ""}
-      ${withArtist ? "LEFT JOIN djmdArtist a ON a.ID = c.ArtistID" : ""}
-      ${withKey ? "LEFT JOIN djmdKey k ON k.ID = c.KeyID" : ""}
-      WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
-      ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}s.ContentID`;
-    const rows = db.prepare(sql).all(String(id)) as any[];
-    return { rows: rows.map((r, i) => ({ no: i + 1, content_id: String(r.cid), path: r.p == null ? "" : String(r.p), title: r.title == null ? "" : String(r.title),
-      artist: r.artist == null ? "" : String(r.artist), bpm: Number(r.bpm) > 0 ? Math.round(Number(r.bpm)) / 100 : 0, key: r.key == null ? "" : String(r.key) })), error: null };
+    const parts = trackParts(db);
+    if (!parts) return { rows: [], error: null };
+    const inPl = new Map<string, number>();
+    const from = memberFrom(db);
+    if (from) for (const r of db.prepare(`SELECT s.ContentID AS cid, count(DISTINCT s.PlaylistID) AS n ${from} AND s.ContentID IS NOT NULL GROUP BY s.ContentID`).all() as any[]) inPl.set(String(r.cid), Number(r.n));
+    const rows = db.prepare(`SELECT c.ID AS cid, ${parts.sel.join(", ")} FROM djmdContent c ${parts.joins}
+      WHERE 1 = 1${notDeleted(db, "c")} ORDER BY ${parts.has("Title") ? "c.Title COLLATE NOCASE, " : ""}c.ID`).all() as any[];
+    const out: RbRowRead[] = [];
+    for (const r of rows) {
+      const n = inPl.get(String(r.cid)) ?? 0;
+      if (only === "orphans" && (n > 0 || !from)) continue;
+      out.push({ ...readRow(r, out.length + 1), in_pl: n });
+    }
+    return { rows: out, error: null };
   } catch {
     return { rows: null, error: "rb_db_unreadable" };
   } finally { try { db.close(); } catch { /* ignore */ } }

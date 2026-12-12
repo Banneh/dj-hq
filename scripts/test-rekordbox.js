@@ -2134,6 +2134,71 @@ rbTest("a change only in master.db-wal shows at the next read, and a read from D
   assert.strictEqual((await tree()).source, "live");
 });
 
+rbTest("tracks in no playlist: a normal playlist is a membership, an intelligent one, rekordbox's own lists and deleted rows are not", async () => {
+  const w = await rbWorld("rbl-orphans");
+  const f = ["a", "b", "c", "d", "e", "f"].map((n) => { const p = w.file(n + ".wav"); wav24(p); return p; });
+  libraryDb([...f, path.join(w.music, "gone.wav")]);   // IDs 1000 to 1006
+  addPl("p0", 1, "Normal", 0); addPl("s1", 2, "Smart", 4, "root", SMART.tempo); addPl("200000", 3, "Own list", 0); addPl("dead", 4, "Deleted list", 0, "root", null, 1);
+  addSong("p0", "1000", 1);            // 1000: in a normal playlist
+  addSong("s1", "1001", 1);            // 1001: only in an intelligent one
+  addSong("200000", "1002", 1);        // 1002: only in rekordbox's own list
+  addSong("dead", "1005", 1);          // 1005: only in a deleted playlist
+  sql("INSERT INTO djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, rb_local_deleted) VALUES ('gone', 'p0', '1004', 2, 1)");   // 1004: its song row is deleted
+  sql("UPDATE djmdContent SET rb_local_deleted = 1 WHERE ID = '1006'");   // 1006: deleted from the collection
+  // 1003 is in none
+  assert.strictEqual(process.env.DJHQ_TEST_RB_RUNNING, "yes", "reads work while rekordbox runs");
+  const before = sha1(dbFile);
+  const v = await tree();
+  assert.deepStrictEqual(v.collection, { n: 6, orphans: 5 });
+  const none = await rbl().op({ op: "collection", only: "orphans" });
+  assert.strictEqual(none.id, "*none");
+  assert.deepStrictEqual(none.rows.map((r) => [r.content_id, r.in_pl]), [["1001", 0], ["1002", 0], ["1003", 0], ["1004", 0], ["1005", 0]]);
+  const all = await rbl().op({ op: "collection" });
+  assert.strictEqual(all.id, "*all");
+  assert.deepStrictEqual(all.rows.map((r) => [r.content_id, r.in_pl]), [["1000", 1], ["1001", 0], ["1002", 0], ["1003", 0], ["1004", 0], ["1005", 0]]);
+  assert.deepStrictEqual(all.rows.map((r) => r.no), [1, 2, 3, 4, 5, 6]);
+  assert.deepStrictEqual(all.rows.map((r) => !!r.file), [true, true, true, true, true, true]);
+  assert.strictEqual(sha1(dbFile), before);
+  // a track in two playlists counts two; one more normal playlist takes a track out of "in no playlist"
+  addPl("p1", 5, "Second", 0); addSong("p1", "1000", 1); addSong("p1", "1003", 2);
+  assert.strictEqual((await rbl().op({ op: "collection" })).rows.find((r) => r.content_id === "1000").in_pl, 2);
+  assert.deepStrictEqual((await tree()).collection, { n: 6, orphans: 4 });
+  assert.ok(!(await rbl().op({ op: "collection", only: "orphans" })).rows.some((r) => r.content_id === "1003"));
+  // the tables that say who is where are not there: the count is not known, and nobody is called an orphan
+  withDb((db) => db.exec("DROP TABLE djmdSongPlaylist"));
+  assert.deepStrictEqual((await tree()).collection, { n: 6, orphans: null });
+  assert.deepStrictEqual((await rbl().op({ op: "collection", only: "orphans" })).rows, []);
+  assert.strictEqual((await rbl().op({ op: "collection" })).rows.length, 6);
+});
+
+rbTest("the list answer names the song rows and their order, the tree names its nodes, and the tree says whether editing could work", async () => {
+  const w = await rbWorld("rbl-ver");
+  const a = w.file("a.wav");
+  wav24(a);
+  libraryDb([a]);
+  addPl("p0", 1, "List", 0);
+  addSong("p0", "1000", 2, "s-b"); addSong("p0", "1001", 1, "s-a");
+  const one = await rbl().op({ op: "list", id: "p0" });
+  assert.deepStrictEqual(one.rows.map((r) => r.sid), ["s-a", "s-b"]);
+  assert.match(one.ver, /^[0-9a-f]{40}$/);
+  assert.strictEqual((await rbl().op({ op: "list", id: "p0" })).ver, one.ver, "the same rows, the same name");
+  sql("UPDATE djmdSongPlaylist SET TrackNo = 3 WHERE ID = 's-a'");
+  const two = await rbl().op({ op: "list", id: "p0" });
+  assert.deepStrictEqual(two.rows.map((r) => r.sid), ["s-b", "s-a"]);
+  assert.notStrictEqual(two.ver, one.ver);
+  assert.strictEqual((await rbl().op({ op: "list", id: "none" })).rows.length, 0);
+  const t1 = await tree();
+  assert.match(t1.ver, /^[0-9a-f]{40}$/);
+  assert.deepStrictEqual(t1.edit, { on: true, cloud: false, schema: false }, "the made-up playlist tables lack columns the write needs");
+  sql("UPDATE djmdPlaylist SET Name = 'Renamed'");
+  const t2 = await tree();
+  assert.notStrictEqual(t2.ver, t1.ver);
+  sql("UPDATE djmdPlaylist SET Name = 'List'");
+  assert.strictEqual((await tree()).ver, t1.ver, "the name is of the content, not of when it was read");
+  await rb.op({ op: "set", on: false });
+  assert.strictEqual((await tree()).edit.on, false);
+});
+
 test("the rekordbox page has the same strings in English and Polish", () => {
   const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !("other" in v) ? flat(v, pre + k + ".") : [pre + k]);
   const en = flat(dict("en", "rblib")).sort(), pl = flat(dict("pl", "rblib")).sort();
