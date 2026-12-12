@@ -115,6 +115,14 @@ const median = (l: number[]) => { const s = sorted(l), m = s.length >> 1; return
 /** the mean of the 4 beats of the bar at i */
 const barMean = (l: number[], i: number) => (l[i] + l[i + 1] + l[i + 2] + l[i + 3]) / BAR;
 
+/** The ends of a loop of `n` beats that starts on beat `i`, in whole ms: each end is its own beat's time rounded, so the
+ *  loop is n beats of the grid to the millisecond (each end at most half a ms off its beat) and nothing adds up, however
+ *  long the loop or uneven the beats (rekordbox's grid has whole-ms times, a beat of 128 BPM is 468 or 469 ms). `out` is
+ *  null for a point (n 0). Never `ms + n * beat length`. */
+export function loopEnds(beats: number[], i: number, n: number): { ms: number; out: number | null } {
+  return { ms: Math.round(beats[i]), out: n > 0 ? Math.round(beats[i + n]) : null };
+}
+
 /** the index of the beat nearest `ms` */
 export function nearestBeat(beats: number[], ms: number): number {
   let lo = 0, hi = beats.length - 1;
@@ -334,12 +342,12 @@ function search(input: SuggestInput): Places | null {
 export function suggest(input: SuggestInput): Suggestion[] {
   const found = search(input), T = input.beats, out: Suggestion[] = [];
   if (!found) return out;
-  if (found.intro >= 0) out.push({ id: "intro", ms: Math.round(T[found.intro]), out: Math.round(T[found.intro + INTRO_LOOP]) });
+  if (found.intro >= 0) out.push({ id: "intro", ...loopEnds(T, found.intro, INTRO_LOOP) });
   if (found.entry >= 0) {
-    out.push({ id: "in", ms: Math.round(T[found.entry]), out: null });
+    out.push({ id: "in", ...loopEnds(T, found.entry, 0) });
     if (found.alt >= 0) out[out.length - 1].alt = Math.round(T[found.alt]);
   }
-  if (found.end >= 0) out.push({ id: "out", ms: Math.round(T[found.end]), out: Math.round(T[found.end + OUT_LOOP]) });
+  if (found.end >= 0) out.push({ id: "out", ...loopEnds(T, found.end, OUT_LOOP) });
   return out;
 }
 
@@ -516,7 +524,7 @@ export function applyTemplate(input: SuggestInput, t: CueTemplate): RuleSuggesti
     if (at < 0) continue;
     const i = at + rule.bars * BAR;
     if (!(i >= 0 && i < N) || (rule.loop > 0 && i + rule.loop >= N)) continue;
-    const s: RuleSuggestion = { id: rule.id, ms: Math.round(T[i]), out: rule.loop > 0 ? Math.round(T[i + rule.loop]) : null, rule };
+    const s: RuleSuggestion = { id: rule.id, ...loopEnds(T, i, rule.loop), rule };
     if (alt >= 0) s.alt = Math.round(T[alt]);
     out.push(s);
   }

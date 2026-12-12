@@ -44,7 +44,7 @@ so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `c
 `/api/track/phrase-bar` (`core.setTrackPhraseBar`, see Bar markers), `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
-(0 not NULL, '' comment, InFrame = floor(ms*150/1000)), new hot cues get the pad colour; unmodelled Kinds untouched;
+(0 not NULL, '' comment, InFrame = floor(ms*150/1000), whole ms, CueMicrosec 0; `BeatLoopSize` = N*65536+1 for a new loop of exactly 8, 16, 32 or 64 beats of rekordbox's PQTZ grid, else 0: `beatLoopSize`), new hot cues get the pad colour; unmodelled Kinds untouched;
 Kind 0 = memory, 1,2,3,5,6,7,8,9 = A–H; a memory loop's `active` (one per track, the "auto" switch on its chip)
 = ActiveLoop 1, changed in place; DJ HQ's own player never arms it (rekordbox and the players turn it on, `kcLoad` leaves `KP.loop` alone). A cue's loop in KP.loop (`beats: -1`: that one, or one chosen from a cue) counts for beat jumps and the loop length only while the play head is in it (`kcLoopHere`); a new pad or + Memory cue takes a loop's start and length only from a loop of the Loop button (`kcMadeLoop`, not `beats: -1`), else it goes at the play head; either place is quantized (`kcCueAt`, `kcQ`, the resolution chosen now) only while Quantize is on, so a loop made while it was off still gives a snapped cue once it is on (`kcSetLoop` always sets `KC.loopBeats` but leaves a waiting loop as it is). The "loop = jump" link (`kcLinkSet`, `KC.link`) only makes `KC.loopBeats` the jump's size, on a jump size change (`kcJumpSize`) and when it is turned on: a loop in play is not resized and the play head stays; changing the loop size (`kcLoopSize`) with the link on halves or doubles the loop in play and sets the jump to its new length. A jump of the play head that lands outside the loop ends it (`kpLoop`), except a `beats: -1` loop still ahead when the jump stays before it; a click on the waveform outside any loop ends it (`kcLeaveLoop`). Cues show in two banks: Hot cue A–H and Memory cue 1–10
 (KC_MEM_MAX = 10 added from DJ HQ; more read from rekordbox are still shown and kept). Undo type `rbcues` with `rows` = rekordbox.undoCues: deleted rows back with
@@ -147,7 +147,19 @@ the sound changes most.
 `phraseFixes`: a phrase start of rekordbox's the sound clearly contradicts, because it changes a whole number of bars (up
 to 8) away; judged on rekordbox's own beats, also under a hand grid. `fixes` lists them (`from` the phrase, 1-based,
 `beat` its new start); the suggestions already use the corrected starts. The first phrase never moves.
-Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`).
+**A loop is exact**: a suggestion's ends are `loopEnds(beats, i, n)`: each end is its own beat's time rounded to the ms
+(beat i and beat i + n of the grid in use: the hand grid, rekordbox's PQTZ list with its whole-ms times, or the guess), never
+a start plus a length; so a loop is n beats to the ms (each end at most half a ms off its beat) and nothing adds up. The page
+does the same: `kcBeatPos` / `kcBeatMs` are the grid as a line of beats (rekordbox's own beat times, a hand grid's tempo), and
+`kcBeatsFrom(ms, n)` counts from the beat when `ms` is on one (`KC_ON_BEAT`, 1 ms) and ends on the beat n on, so the Loop
+button, halve / double, `kcSetLoop`, Earlier / Later and the correction of a grid (`ksugGridDone`) give the same ends; before,
+`kcBeatsFrom` was n times the length of the one beat there (468 or 469 ms), which is 8 ms off at 16 beats and wrong across a tempo
+change. The loop's length shown (`kcBeatsOf` -> `kcLoopBeats`) is counted along the grid and is the whole number (or a 32nd) when
+the end is that many beats on to within `KC_LOOP_TOL` (1.5 ms: what whole-ms ends can be); a loop that is not shows its true
+length (16.01 for 6 ms off). Before, it was the length over the one beat's length at the start, which for a whole-ms grid is 16.01
+or 15.97 at 126 BPM and 16.03 at 128 for a loop that was right. Stored loops are whole ms (rekordbox has no finer fields in use:
+`CueMicrosec` is 0 in every row it wrote). Refused with `suggest_no_grid`, or `suggest_too_long` past `FINE_MAX_S`. Tests: scripts/test-cues.js (`npm run test:cues`; loops exact at
+126, 128 and 174 BPM and on an uneven grid), scripts/test-shortcuts.js (the page's loop arithmetic and display), scripts/test-rekordbox.js (`writeCues`).
 Settings `cue_suggest` ("Suggest cues by itself", off by default, per computer like `cue_autosave`, not synced): `ksugAuto` asks once per file and
 page session (`SUG.auto`, so not again after the card was closed) when the open file is on Grid & cues, Cues & loops part, its cues
 are read and it has a grid; an ask nobody made leaves no card for an error, "nothing found" or "all set". The phrase

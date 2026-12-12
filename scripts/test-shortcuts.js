@@ -1467,6 +1467,84 @@ test("Earlier and Later move a suggestion by the beat jump's length and say how 
   assert.ok(card().includes('title="32 bars later"'), card());
 });
 
+// a loop's length is exact: its end is the beat n beats on, and the loop shows as n beats, not 16.01
+/** rekordbox's beat list for a constant tempo, in whole ms like the analysis file's: 'bpm' x 100 and the number in the bar */
+const rbBeats = (bpm, count = 600, first = 130) => Array.from({ length: count }, (_, i) => ({ ms: Math.round(first + i * 60000 / bpm), n: i % 4 + 1, bpm }));
+/** Track analysis on rekordbox's grid (no hand grid), with this tempo */
+const rbDeck = (bpm) => {
+  const d = deckSetup(), beats = rbBeats(bpm);
+  d.pg.run(`KC.hand = null; KC.rb = { in_rb: true, cues: [], grid: ${JSON.stringify(beats)} }; KP.wavePath = KSEL; KP.wave = { dur: 600 }; KC.loading = false; 0`);
+  return { ...d, beats };
+};
+
+for (const bpm of [126, 128, 174]) {
+  test(`a 16-beat loop on rekordbox's grid at ${bpm} BPM shows as 16 and halves and doubles to whole beats`, () => {
+    const { pg, beats } = rbDeck(bpm);
+    for (const k of [40, 41, 42, 43, 44, 100, 101]) {
+      const ms = beats[k].ms, out = beats[k + 16].ms, L = { from: ms / 1000, len: (out - ms) / 1000, beats: -1 };
+      const show = (loop) => pg.run(`kcLenShow(kcBeatsOf(${JSON.stringify(loop)}))`);
+      assert.strictEqual(show(L), "16", `beat ${k}: ${out - ms} ms`);
+      // halve and double: the end is the beat 8 / 32 beats on, not 8 / 32 times the length of one beat
+      const half = pg.run(`kcLoopScaled(${JSON.stringify(L)}, .5)`), twice = pg.run(`kcLoopScaled(${JSON.stringify(L)}, 2)`);
+      assert.strictEqual(Math.round(ms + half.len * 1000), beats[k + 8].ms, `beat ${k}: halved`);
+      assert.strictEqual(Math.round(ms + twice.len * 1000), beats[k + 32].ms, `beat ${k}: doubled`);
+      assert.deepStrictEqual([half.shown, twice.shown], [8, 32]);
+      assert.strictEqual(show({ from: half.len, len: 0, beats: 8 }), "8", "a loop made with the Loop button says its beats");
+    }
+  });
+}
+
+test("a loop that is not whole beats still shows its length: 3 ms or more off is not rounded away", () => {
+  const { pg, beats } = rbDeck(126), ms = beats[40].ms;
+  const show = (out) => pg.run(`kcLenShow(kcBeatsOf({ from: ${ms / 1000}, len: ${(out - ms) / 1000}, beats: -1 }))`);
+  assert.strictEqual(show(beats[56].ms + 1), "16", "a ms off is the ms the cue was stored in");
+  assert.strictEqual(show(beats[56].ms + 2), "16", "and two (both ends rounded the other way)");
+  assert.strictEqual(show(beats[56].ms + 6), "16.01", "6 ms is a wrong loop");
+  assert.strictEqual(show(beats[56].ms - 40), "15.92");
+  assert.strictEqual(show(beats[44].ms), "4");
+  assert.strictEqual(show(beats[41].ms), "1");
+  assert.strictEqual(show(Math.round(ms + 238.1)), "1/2", "half a beat");
+});
+
+test("a loop on a grid whose tempo changes: its length is the beats' own, however far the tempo moved", () => {
+  const { pg } = deckSetup();
+  // 120 BPM (500 ms) for 20 beats, then 100 BPM (600 ms): a loop over the change is 16 beats of this grid
+  const beats = Array.from({ length: 80 }, (_, i) => ({ ms: i <= 20 ? 1000 + i * 500 : 11000 + (i - 20) * 600, n: i % 4 + 1, bpm: i < 20 ? 120 : 100 }));
+  pg.run(`KC.hand = null; KC.rb = { in_rb: true, cues: [], grid: ${JSON.stringify(beats)} }; 0`);
+  const ms = beats[12].ms, out = beats[28].ms;
+  assert.strictEqual(pg.run(`kcLenShow(kcBeatsOf({ from: ${ms / 1000}, len: ${(out - ms) / 1000}, beats: -1 }))`), "16");
+  assert.strictEqual(pg.run(`kcBeatsFrom(${ms}, 16)`), out);
+  assert.strictEqual(pg.run(`kcBeatsFrom(${out}, -16)`), ms);
+});
+
+for (const [name, setup] of [["a hand grid", (pg) => pg.run("KC.hand = { bpm: 126, ms: 130 }; 0")], ["rekordbox's grid", null]]) {
+  test(`Add stores the suggested loop's out as it is, ${name}: 16 beats of the grid, shown as 16`, () => {
+    const { pg, beats } = rbDeck(126);
+    if (setup) setup(pg);
+    const T = (k) => setup ? Math.round(130 + k * 60000 / 126) : beats[k].ms;
+    const list = [sug("intro", T(48), T(64)), sug("out", T(200), T(232))];
+    pg.run(`${cardOf(list)} ksugAdd(['intro', 'out']); 0`);
+    const cues = clone(pg.run("KC.cues.map(c => [c.kind, c.slot ?? null, c.ms, c.out])"));
+    assert.deepStrictEqual(cues, [["hot", 0, T(48), T(64)], ["hot", 2, T(200), T(232)], ["memory", null, T(200), T(232)]]);
+    for (const [, , ms, out] of cues) {
+      const n = ms === T(48) ? 16 : 32;
+      assert.strictEqual(pg.run(`kcLenShow(kcBeatsOf({ from: ${ms / 1000}, len: ${(out - ms) / 1000}, beats: -1 }))`), String(n));
+    }
+  });
+}
+
+testAsync("a corrected grid keeps a suggested loop at its beats: the end is the beat 16 on, not 16 times one beat's length", async () => {
+  const { pg } = deckSetup(), asked = gridApi(pg);
+  pg.run(`${GRID_CARD} ksugAdd(['intro']); 0`);
+  // 126.02 BPM from 130 ms: a beat is 476.1 ms, 16 beats 7617.5 ms
+  await later(pg, "kcSetGrid({ bpm: 126.02, ms: 130 })");
+  const beat = 60000 / 126.02, [kind, , ms, out] = cueRows(pg)[0], k = Math.round((ms - 130) / beat);
+  assert.strictEqual(kind, "hot");
+  assert.ok(Math.abs(130 + k * beat - ms) <= 0.5, "it starts on a beat");
+  assert.strictEqual(out, Math.round(130 + (k + 16) * beat), "and ends the beat 16 on");
+  assert.ok(asked.includes("/api/track/suggest"));
+});
+
 /** a card with all three places (intro loop 8 s to 16 s at 120 BPM, entry at 60 s, end loop 200 s to 264 s), 120 BPM grid */
 const GRID_CARD = `KP.wavePath = KSEL; KP.wave = { dur: 600 }; KC.loading = false; KC.hand = { bpm: 120, ms: 0 };
   ${cardOf([sug("intro", 8000, 16000), sug("in", 60000, null), sug("out", 200000, 264000)])}`;

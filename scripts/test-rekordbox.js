@@ -1886,6 +1886,86 @@ rbTest("a move of a download rekordbox doesn't know takes no copy of its databas
   opened();
 });
 
+// ======================= cues: what a loop is written as =======================
+
+/** rekordbox's analysis file (.DAT) with only what DJ HQ reads: the audio file's name (PPTH) and the beat grid (PQTZ: the
+ *  beat's number in the bar, the tempo x 100 and the time in whole ms, each 8 bytes, big-endian) */
+function anlzDat(name, beats) {
+  const nameBytes = Buffer.from(name + "\0", "utf16le").swap16();
+  const ppth = Buffer.alloc(16 + nameBytes.length);
+  ppth.write("PPTH", 0, "latin1"); ppth.writeUInt32BE(16, 4); ppth.writeUInt32BE(ppth.length, 8); ppth.writeUInt32BE(nameBytes.length, 12); nameBytes.copy(ppth, 16);
+  const pqtz = Buffer.alloc(24 + beats.length * 8);
+  pqtz.write("PQTZ", 0, "latin1"); pqtz.writeUInt32BE(24, 4); pqtz.writeUInt32BE(pqtz.length, 8); pqtz.writeUInt32BE(beats.length, 20);
+  beats.forEach((b, i) => { const o = 24 + i * 8; pqtz.writeUInt16BE(b.n, o); pqtz.writeUInt16BE(Math.round(b.bpm * 100), o + 2); pqtz.writeUInt32BE(b.ms, o + 4); });
+  const head = Buffer.alloc(28); head.write("PMAI", 0, "latin1"); head.writeUInt32BE(28, 4);
+  return Buffer.concat([head, ppth, pqtz]);
+}
+const CUE_COLS = ["ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpegAbs", "OutMsec", "OutFrame", "OutMpegFrame", "OutMpegAbs", "Kind",
+  "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize", "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID", "UUID",
+  "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
+
+rbTest("beatLoopSize: rekordbox's own number for a loop of 8, 16, 32 or 64 beats of its grid, 0 for any other loop", () => {
+  const grid = Array.from({ length: 300 }, (_, i) => ({ ms: Math.round(130 + i * 60000 / 126), n: i % 4 + 1, bpm: 126 }));
+  const T = (i) => grid[i].ms;
+  // the sizes rekordbox wrote in its own rows: N * 65536 + 1
+  assert.deepStrictEqual([8, 16, 32, 64].map((n) => rb.beatLoopSize(T(40), T(40 + n), grid)), [524289, 1048577, 2097153, 4194305]);
+  assert.strictEqual(rb.beatLoopSize(T(40) + 1, T(56) - 1, grid), 1048577, "a ms off is the rounding of a cue stored in whole ms");
+  assert.strictEqual(rb.beatLoopSize(T(40), T(56) + 3, grid), 0, "3 ms off the beat: not a beat loop");
+  for (const n of [1, 2, 4, 12, 128]) assert.strictEqual(rb.beatLoopSize(T(40), T(40 + n), grid), 0, n + " beats: no size seen in rekordbox's rows");
+  assert.strictEqual(rb.beatLoopSize(T(40), null, grid), 0, "a point");
+  assert.strictEqual(rb.beatLoopSize(T(40), T(56), null), 0, "no grid");
+  assert.strictEqual(rb.beatLoopSize(T(40), T(56), grid.slice(0, 1)), 0, "a grid of one beat");
+  assert.strictEqual(rb.beatLoopSize(T(40) + 100, T(56) + 100, grid), 0, "between beats");
+});
+
+rbTest("writeCues: a loop is written as whole ms, frames of 1/150 s as rekordbox floors them, no microseconds, and BeatLoopSize for a beat loop; read back it is the same", async () => {
+  const w = await world("rb-loop");
+  const file = w.file("loop.wav");
+  tone(file);
+  masterDb([file]);
+  // 128 BPM in whole ms (a beat is 468 or 469 ms), from 130 ms, 600 beats
+  const grid = Array.from({ length: 600 }, (_, i) => ({ ms: Math.round(130 + i * 60000 / 128), n: i % 4 + 1, bpm: 128 }));
+  const rel = "PIONEER/USBANLZ/abc/ANLZ0000.DAT", dat = path.join(path.dirname(dbFile), "share", rel);
+  fs.mkdirSync(path.dirname(dat), { recursive: true });
+  fs.writeFileSync(dat, anlzDat("loop.wav", grid));
+  withDb((db) => {
+    db.exec(`ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`);
+    db.prepare("UPDATE djmdContent SET AnalysisDataPath = ?").run(rel);
+  });
+  const T = (i) => grid[i].ms;
+  const cues = [
+    { kind: "hot", slot: 0, ms: T(48), out: T(64), comment: "16" },
+    { kind: "memory", ms: T(200), out: T(232), comment: "32" },
+    { kind: "hot", slot: 1, ms: T(96), out: T(104), comment: "8" },
+    { kind: "hot", slot: 2, ms: T(120), out: T(124), comment: "4" },
+    { kind: "hot", slot: 3, ms: T(140), out: T(152), comment: "12" },
+    { kind: "hot", slot: 4, ms: T(160), out: T(176) + 9, comment: "16 + 9 ms" },
+    { kind: "memory", ms: T(300), out: null, comment: "point" },
+  ];
+  closed();
+  try { await rb.writeCues(file, cues, []); } finally { opened(); }
+  const stored = withDb((db) => db.prepare("SELECT * FROM djmdCue ORDER BY InMsec").all());
+  assert.strictEqual(stored.length, cues.length);
+  const by = (c) => stored.find((r) => r.Comment === c);
+  for (const c of cues) {
+    const r = by(c.comment);
+    assert.strictEqual(r.InMsec, c.ms, c.comment);
+    assert.strictEqual(r.InFrame, Math.floor(c.ms * 150 / 1000), c.comment + ": in frame");
+    assert.strictEqual(r.OutMsec, c.out ?? -1, c.comment + ": out");
+    assert.strictEqual(r.OutFrame, c.out ? Math.floor(c.out * 150 / 1000) : 0, c.comment + ": out frame");
+    assert.strictEqual(r.CueMicrosec, 0, c.comment + ": rekordbox keeps no microseconds");
+    assert.ok(Number.isInteger(r.InMsec) && Number.isInteger(r.OutMsec), "whole ms");
+  }
+  // the length of a 16 beat loop is 16 beats of 128 BPM, 7500 ms, to the ms
+  assert.ok(Math.abs(by("16").OutMsec - by("16").InMsec - 7500) <= 1, "16 beats: " + (by("16").OutMsec - by("16").InMsec));
+  assert.ok(Math.abs(by("32").OutMsec - by("32").InMsec - 15000) <= 1);
+  // BeatLoopSize: N * 65536 + 1 for 8, 16, 32 and 64 beats along the grid; 0 for the others, a point and a loop off the beats
+  assert.deepStrictEqual(["16", "32", "8", "4", "12", "16 + 9 ms", "point"].map((c) => by(c).BeatLoopSize), [1048577, 2097153, 524289, 0, 0, 0, 0]);
+  // read back: the same cues, loops to the ms
+  const back = rb.trackInfo(file).cues.map((c) => [c.kind, c.slot ?? null, c.ms, c.out, c.comment]).sort((a, b) => a[2] - b[2]);
+  assert.deepStrictEqual(back, cues.map((c) => [c.kind, c.slot ?? null, c.ms, c.out ?? null, c.comment]).sort((a, b) => a[2] - b[2]));
+});
+
 // ======================= the rekordbox page: the library, read only =======================
 
 const rbl = () => { delete require.cache[require.resolve("../dist/rblibrary")]; return require("../dist/rblibrary"); };

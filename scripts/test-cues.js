@@ -49,17 +49,18 @@ function soundAt(sections, bar) {
 
 /** a made-up track: its first section starts at `first`, one second of nothing follows the last one;
  *  the beats start at `from` */
-function track(sections, { first = FIRST, from = first, sound = SOUND } = {}) {
-  const durMs = at(barKinds(sections).length, first) + 1000;
+function track(sections, { first = FIRST, from = first, sound = SOUND, beat = BEAT, whole = false } = {}) {
+  const bar = 4 * beat, durMs = first + barKinds(sections).length * bar + 1000;
   const bands = new Uint8Array(COLS * 3);
   for (let c = 0; c < COLS; c++) {
-    const x = soundAt(sections, ((c + 0.5) / COLS * durMs - first) / BAR);
+    const x = soundAt(sections, ((c + 0.5) / COLS * durMs - first) / bar);
     if (x) bands.set(sound[x.kind].map((v) => Math.round(v * Math.sqrt(x.gain))), c * 3);
   }
   const beats = [], drums = [], bass = [];
-  for (let t = from; t <= durMs; t += BEAT) {
-    const x = soundAt(sections, (t - first) / BAR + 1e-6);
-    beats.push(t);
+  // `whole`: the times of the beats are whole ms, as rekordbox's grid has them (a beat of 128 BPM is 468 or 469 ms)
+  for (let k = 0, t = from; t <= durMs; k++, t = from + k * beat) {
+    const x = soundAt(sections, (t - first) / bar + 1e-6);
+    beats.push(whole ? Math.round(t) : t);
     drums.push(x ? LEVELS[x.kind][0] * x.gain : 0);
     bass.push(x ? LEVELS[x.kind][1] * x.gain : 0);
   }
@@ -81,6 +82,13 @@ function same(got, want, { first = FIRST, within = 2 } = {}) {
     else assert.strictEqual(s.alt, undefined, s.id + " has an alternative: " + say);
   }
 }
+
+/** a loop of `n` beats of the grid `beats` from `ms` (a beat's time as it is in the grid, rounded) to `out` */
+const beatsOf = (beats, ms, out) => {
+  const at = (t) => beats.findIndex((b) => Math.abs(b - t) <= 0.5);
+  assert.ok(at(ms) >= 0 && at(out) >= 0, `${ms} and ${out} are each on a beat of the grid`);
+  return at(out) - at(ms);
+};
 
 /** the end loop is 32 beats (8 bars): the latest steady 8 bars that start and end on a phrase place */
 const WANT1 = { intro: [28, 32], in: [32], out: [136, 144] };
@@ -141,6 +149,37 @@ test("7. the end loop is 32 beats: out is start + 32 beats", () => {
 
 /** the suggestions of `sections`, without phrases and with them starting at `bars` */
 const bothWays = (sections, bars) => [suggest(track(sections)), suggest({ ...track(sections), phrases: phrasesAt(bars) })];
+
+for (const [bpm, whole] of [[126, false], [128, false], [174, false], [126, true], [128, true], [174, true], [130.03, true]]) {
+  test(`9. every loop is exactly its beats of the grid: ${bpm} BPM, ${whole ? "whole-ms beats like rekordbox's" : "a hand grid's beats"}`, () => {
+    const beat = 60000 / bpm, t = track(CASE1, { beat, whole });
+    const got = suggest(t).filter((x) => x.out != null);
+    assert.deepStrictEqual(got.map((x) => x.id), ["intro", "out"], "the intro loop and the end loop");
+    for (const x of got) {
+      const n = x.id === "intro" ? 16 : 32;
+      // both ends are their beats' times rounded to the ms, not a start plus a length: the loop is n beats to a ms
+      assert.strictEqual(beatsOf(t.beats, x.ms, x.out), n, `${x.id}: ${n} beats`);
+      assert.ok(Math.abs(x.out - x.ms - n * beat) <= 1.01, `${x.id}: ${x.out - x.ms} ms for ${n} beats of ${beat}`);
+      assert.ok(Math.abs(x.ms - t.beats[t.beats.findIndex((b) => Math.abs(b - x.ms) <= 0.5)]) <= 0.5, `${x.id} starts on a beat`);
+    }
+  });
+}
+
+test("9. a grid with uneven beats (a tempo that drifts, as rekordbox's can): a loop is n beats of it, not n times the first beat's length", () => {
+  // 128 BPM that slows to 120 at the half: the beats are whole ms and their lengths differ by 20 ms between the ends
+  const t = track(CASE1), n = t.beats.length;
+  const uneven = t.beats.map((b, i) => Math.round(b + 20 * Math.min(i, n / 2) * Math.min(i, n / 2) / n * 0.5 + Math.max(0, i - n / 2) * 1.5));
+  assert.ok(uneven.every((b, i) => i === 0 || b > uneven[i - 1]), "the beats rise");
+  const lens = new Set(uneven.slice(1).map((b, i) => b - uneven[i]));
+  assert.ok(lens.size >= 4, "the beats' lengths differ: " + [...lens].join());
+  const loops = suggest({ ...t, beats: uneven }).filter((y) => y.out != null);
+  assert.deepStrictEqual(loops.map((y) => y.id), ["intro", "out"]);
+  for (const x of loops) {
+    const n = x.id === "intro" ? 16 : 32;
+    assert.strictEqual(beatsOf(uneven, x.ms, x.out), n, x.id);
+    assert.notStrictEqual(x.out - x.ms, Math.round(n * (uneven[uneven.indexOf(x.ms) + 1] - x.ms)), "not n times one beat: " + x.id + " " + (x.out - x.ms));
+  }
+});
 
 test("8. a full 8-bar intro with a fill: the loop is its last 4 bars, not its first", () => {
   const sections = [["KICK", 7], ["HATS", 1], ["FULL", 32], ["BREAK", 16], ["FULL", 40], ["KICK", 32]];
