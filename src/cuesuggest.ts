@@ -7,8 +7,9 @@
 /** one suggestion in whole ms; `out` is the end of a loop, null for a point. `alt` (the `in` cue only): the
  *  earlier place where everything plays, before the intro loop's end, when `ms` is the first one after it */
 export interface Suggestion { id: "intro" | "in" | "out"; ms: number; out: number | null; alt?: number }
-/** a phrase of the track: where it starts and whether it is an Intro */
-export interface SuggestPhrase { ms: number; intro: boolean }
+/** a phrase of the track: where it starts, whether it is an Intro and, for a template's phrase places,
+ *  rekordbox's kind number (read with the track's `mood`, see `phraseName`) */
+export interface SuggestPhrase { ms: number; intro: boolean; kind?: number }
 /** what a search reads of a track */
 export interface SuggestTrack {
   /** the waveform: `n` columns over `durMs`, three bytes each (low, mid, high), as core.peaks gives them */
@@ -26,6 +27,8 @@ export interface SuggestInput extends SuggestTrack {
   phrases?: SuggestPhrase[] | null;
   /** where the last phrase ends */
   endMs?: number | null;
+  /** rekordbox's phrase mood (1 high, 2 mid, 3 low); names the phrases' kinds */
+  mood?: number | null;
 }
 
 /** beats in a bar */
@@ -180,10 +183,17 @@ function reader({ n, bands, durMs, beats: T, first }: SuggestTrack) {
   return { bar, at, ref, refT };
 }
 
-export function suggest(input: SuggestInput): Suggestion[] {
+/** the places the search finds, as indexes into `beats`; -1 = none. `entry`: the second cue, `alt` its earlier
+ *  place (or -1); `intro`: where the intro loop starts (INTRO_LOOP beats long), `end`: where the end loop starts
+ *  (OUT_LOOP beats long) */
+interface Places { intro: number; entry: number; alt: number; end: number }
+
+/** The one search behind `suggest` and the template's `intro_loop`, `entry` and `end_loop` places; null for a
+ *  track with no waveform or a silent one */
+function search(input: SuggestInput): Places | null {
   const { durMs, beats: T, first, by } = input, N = T.length;
   const wave = reader(input);
-  if (!wave || wave.refT < SILENT) return [];
+  if (!wave || wave.refT < SILENT) return null;
   const { bar, refT, ref } = wave;
   const quiet = (i: number) => sum(bar(i)) < QUIET * refT;
   const drums = (i: number) => barMean(input.drums, i), bass = (i: number) => barMean(input.bass, i);
@@ -225,9 +235,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
     return m / (ENTRY / BAR) >= FULL_BAND * ref[b];
   });
 
-  const out: Suggestion[] = [];
-  const add = (id: Suggestion["id"], s: number, len: number | null) =>
-    out.push({ id, ms: Math.round(T[s]), out: len == null ? null : Math.round(T[s + len]) });
+  const found: Places = { intro: -1, entry: -1, alt: -1, end: -1 };
 
   // the intro loop: the last 4 bars before the intro's end, earlier only when the low band is gone in them. The
   // end is where rekordbox's Intro phrase ends, else (or when that gives no loop) the entry. Quiet bars at the start
@@ -251,7 +259,7 @@ export function suggest(input: SuggestInput): Suggestion[] {
     for (const limit of [QUIET, QUIET_SOFT]) { loop = loopBefore(E, limit); if (loop >= 0) break; }
     if (loop >= 0) break;
   }
-  if (loop >= 0) add("intro", loop, INTRO_LOOP);
+  found.intro = loop;
 
   // the second cue: the first place where everything plays, after the intro loop. One before the loop's end (the
   // first of them) is the alternative; with none after it, the earlier one is the cue
@@ -259,14 +267,14 @@ export function suggest(input: SuggestInput): Suggestion[] {
   const second = fullAt.length ? fullAt : plainAt;
   if (second.length) {
     const first = second[0];
-    if (loop < 0) add("in", first, null);
+    if (loop < 0) found.entry = first;
     else {
       const to = loop + INTRO_LOOP;
       const after = second.find((c) => c >= to) ?? (second === fullAt ? plainAt.find((c) => c >= to) : undefined);
-      if (after === undefined) add("in", first, null);
+      if (after === undefined) found.entry = first;
       else {
-        add("in", after, null);
-        if (first < to) out[out.length - 1].alt = Math.round(T[first]);
+        found.entry = after;
+        if (first < to) found.alt = first;
       }
     }
   }
@@ -300,8 +308,22 @@ export function suggest(input: SuggestInput): Suggestion[] {
   const cands = [...places].filter((s) => places.has(s + OUT_LOOP) && s >= Math.max(0, entry) && s + OUT_LOOP < N).sort((a, b) => b - a);
   for (const keep of OUT_KEEP) {
     const s = cands.find((c) => fits(c, keep));
-    if (s !== undefined) { add("out", s, OUT_LOOP); break; }
+    if (s !== undefined) { found.end = s; break; }
   }
+  return found;
+}
+
+/** Where the three built-in suggestions go: a 4-bar loop at the end of the intro, the first place where everything
+ *  plays after it and a 32-bar loop near the end. The same as `applyTemplate(input, DEFAULT_TEMPLATE)`. */
+export function suggest(input: SuggestInput): Suggestion[] {
+  const found = search(input), T = input.beats, out: Suggestion[] = [];
+  if (!found) return out;
+  if (found.intro >= 0) out.push({ id: "intro", ms: Math.round(T[found.intro]), out: Math.round(T[found.intro + INTRO_LOOP]) });
+  if (found.entry >= 0) {
+    out.push({ id: "in", ms: Math.round(T[found.entry]), out: null });
+    if (found.alt >= 0) out[out.length - 1].alt = Math.round(T[found.alt]);
+  }
+  if (found.end >= 0) out.push({ id: "out", ms: Math.round(T[found.end]), out: Math.round(T[found.end + OUT_LOOP]) });
   return out;
 }
 
@@ -345,6 +367,142 @@ export function phraseFixes(track: SuggestTrack, starts: number[], end: number):
     if (best.bars && best.D >= FIX_MIN && own.D <= FIX_OLD * best.D && best.step >= FIX_SHARP * best.D
       && own.step <= FIX_OLD_STEP * best.step && regular(to - prev) + regular(next - to) >= regular(s - prev) + regular(next - s))
       out.push({ i: j, bars: best.bars });
+  }
+  return out;
+}
+
+// ---------------- cue templates ----------------
+
+export type PhraseName = "intro" | "up" | "down" | "chorus" | "outro" | "verse" | "bridge";
+export const PHRASE_NAMES: readonly PhraseName[] = ["intro", "up", "down", "chorus", "outro", "verse", "bridge"];
+/** where a rule's cue goes: the intro loop's start, the second cue's place (where everything plays), the end
+ *  loop's start, or the start of a section of one phrase name (`nth` 1..8 counts runs of consecutive phrases of
+ *  that name; -1 = the last one) */
+export type Place = { at: "intro_loop" } | { at: "entry" } | { at: "end_loop" }
+  | { at: "phrase"; phrase: PhraseName; nth: number };
+export interface CueRule {
+  /** /^[a-z0-9]{1,16}$/, unique in its template */
+  id: string;
+  place: Place;
+  /** offset from the place in bars, an integer -64..64 */
+  bars: number;
+  /** 0 = a point, else a loop of this many beats */
+  loop: number;
+  /** pad 0..7 (A..H), unique in the template; null = no hot cue */
+  hot: number | null;
+  memory: boolean;
+  /** only with `memory` and a loop; at most one rule of a template */
+  auto: boolean;
+  /** "#rrggbb"; null = the pad's colour (the cue colours setting) */
+  color: string | null;
+  /** the cue's comment, at most 40 characters; "" = the page's default text */
+  name: string;
+}
+export interface CueTemplate { id: string; name: string; rules: CueRule[] }
+/** exactly the three suggestions `suggest` gives */
+export const DEFAULT_TEMPLATE: CueTemplate = {
+  id: "default", name: "", rules: [
+    { id: "intro", place: { at: "intro_loop" }, bars: 0, loop: INTRO_LOOP, hot: 0, memory: false, auto: false, color: null, name: "" },
+    { id: "in", place: { at: "entry" }, bars: 0, loop: 0, hot: 1, memory: false, auto: false, color: null, name: "" },
+    { id: "out", place: { at: "end_loop" }, bars: 0, loop: OUT_LOOP, hot: 2, memory: true, auto: true, color: null, name: "" },
+  ],
+};
+/** a suggestion of one rule: `id` is the rule's */
+export interface RuleSuggestion { id: string; ms: number; out: number | null; alt?: number; rule: CueRule }
+
+export const TEMPLATE_LOOPS = [0, 1, 2, 4, 8, 16, 32, 64, 128] as const;
+export const TEMPLATE_RULES_MAX = 16;
+export const TEMPLATE_NAME_MAX = 40;
+export const TEMPLATES_MAX = 20;
+const RULE_ID = /^[a-z0-9]{1,16}$/;
+
+/** What a phrase is by rekordbox's mood (1 high, 2 mid, 3 low) and kind number; null = no name for it.
+ *  Mirrors kphKind in web/pages/phrases.js. */
+export function phraseName(mood: number, kind: number): PhraseName | null {
+  if (mood === 1) return ({ 1: "intro", 2: "up", 3: "down", 5: "chorus", 6: "outro" } as Record<number, PhraseName>)[kind] ?? null;
+  if (kind === 1) return "intro";
+  if (kind === 8) return "bridge";
+  if (kind === 9) return "chorus";
+  if (kind === 10) return "outro";
+  if (kind >= 2 && kind <= 7) return "verse";
+  return null;
+}
+
+/** Why a template can't be used (the first problem found), null when it is valid. */
+export function templateProblem(t: unknown): string | null {
+  const o = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!o(t)) return "a cue template must be an object";
+  if (typeof t.id !== "string" || !RULE_ID.test(t.id)) return "a cue template's id must be 1 to 16 lowercase letters or digits";
+  if (typeof t.name !== "string" || t.name.length > TEMPLATE_NAME_MAX || (t.name.length < 1 && t.id !== "default"))
+    return `a cue template's name must be 1 to ${TEMPLATE_NAME_MAX} characters`;
+  if (!Array.isArray(t.rules) || t.rules.length < 1 || t.rules.length > TEMPLATE_RULES_MAX)
+    return `a cue template must have 1 to ${TEMPLATE_RULES_MAX} rules`;
+  const ids = new Set<string>(), pads = new Set<number>();
+  let autos = 0;
+  for (const r of t.rules) {
+    if (!o(r)) return "a cue rule must be an object";
+    if (typeof r.id !== "string" || !RULE_ID.test(r.id)) return "a cue rule's id must be 1 to 16 lowercase letters or digits";
+    if (ids.has(r.id)) return "two cue rules have the id " + r.id;
+    ids.add(r.id);
+    const p = r.place;
+    if (!o(p)) return "a cue rule needs a place";
+    if (p.at === "phrase") {
+      if (!PHRASE_NAMES.includes(p.phrase)) return "a phrase place needs one of the phrase names " + PHRASE_NAMES.join(", ");
+      if (!Number.isInteger(p.nth) || !((p.nth >= 1 && p.nth <= 8) || p.nth === -1)) return "a phrase place counts from 1 to 8, or -1 for the last";
+    } else if (!["intro_loop", "entry", "end_loop"].includes(p.at)) return "a cue rule's place must be intro_loop, entry, end_loop or phrase";
+    if (!Number.isInteger(r.bars) || r.bars < -64 || r.bars > 64) return "a cue rule's offset must be a whole number of bars from -64 to 64";
+    if (!(TEMPLATE_LOOPS as readonly number[]).includes(r.loop)) return "a cue rule's loop must be 0 or " + TEMPLATE_LOOPS.slice(1).join(", ") + " beats";
+    if (r.hot !== null && (!Number.isInteger(r.hot) || r.hot < 0 || r.hot > 7)) return "a cue rule's pad must be none or A to H";
+    if (r.hot !== null) {
+      if (pads.has(r.hot)) return "two cue rules use the same pad";
+      pads.add(r.hot);
+    }
+    if (typeof r.memory !== "boolean" || typeof r.auto !== "boolean") return "a cue rule's memory and auto must be true or false";
+    if (r.hot === null && !r.memory) return "a cue rule needs a pad or a memory cue";
+    if (r.auto) {
+      if (!r.memory || r.loop <= 0) return "only a memory loop can be the auto loop";
+      if (++autos > 1) return "only one cue rule can be the auto loop";
+    }
+    if (r.color !== null && !(typeof r.color === "string" && /^#[0-9a-f]{6}$/i.test(r.color))) return "a cue rule's colour must be like #28d24a";
+    if (typeof r.name !== "string" || r.name.length > TEMPLATE_NAME_MAX) return `a cue rule's name can have at most ${TEMPLATE_NAME_MAX} characters`;
+  }
+  return null;
+}
+
+/** Where a template's rules put their cues: the rules in order, each its place's beat plus `bars` bars. A point
+ *  needs that beat inside the track; a loop needs its end inside too. A rule whose place isn't there (no such
+ *  phrase, no intro loop found, the cue outside the track) has no suggestion. */
+export function applyTemplate(input: SuggestInput, t: CueTemplate): RuleSuggestion[] {
+  const found = search(input), T = input.beats, N = T.length;
+  const out: RuleSuggestion[] = [];
+  if (!found) return out;
+  // the sections of one phrase name: runs of consecutive phrases, each at the beat its first phrase starts
+  const runs: { name: PhraseName; at: number }[] = [];
+  if (input.mood != null) {
+    let last: PhraseName | null = null;
+    for (const x of [...(input.phrases || [])].sort((a, b) => a.ms - b.ms)) {
+      const name = x.kind == null ? null : phraseName(input.mood, x.kind);
+      if (name && name !== last) runs.push({ name, at: nearestBeat(T, x.ms) });
+      last = name;
+    }
+  }
+  for (const rule of t.rules) {
+    const p = rule.place;
+    let at = -1, alt = -1;
+    if (p.at === "intro_loop") at = found.intro;
+    else if (p.at === "entry") { at = found.entry; alt = rule.bars === 0 ? found.alt : -1; }
+    else if (p.at === "end_loop") at = found.end;
+    else {
+      const same = runs.filter((r) => r.name === p.phrase);
+      const run = p.nth === -1 ? same[same.length - 1] : same[p.nth - 1];
+      if (run) at = run.at;
+    }
+    if (at < 0) continue;
+    const i = at + rule.bars * BAR;
+    if (!(i >= 0 && i < N) || (rule.loop > 0 && i + rule.loop >= N)) continue;
+    const s: RuleSuggestion = { id: rule.id, ms: Math.round(T[i]), out: rule.loop > 0 ? Math.round(T[i + rule.loop]) : null, rule };
+    if (alt >= 0) s.alt = Math.round(T[alt]);
+    out.push(s);
   }
   return out;
 }
