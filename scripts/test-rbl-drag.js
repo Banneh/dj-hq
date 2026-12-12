@@ -481,6 +481,226 @@ test("Remove has a key (rbl.remove) and Delete / Backspace on a row of the playl
   assert.ok(/title="Remove from playlist; also Delete or Backspace/.test(w.run("rblTools()")), w.run("rblTools()"));
 });
 
+/* ---------- the rows' keys: previous / next track, Home / End, Space plays ---------- */
+/** a world whose source rows c1, c2, c4 have a file (c3, c5, c6 have none) and a recording player */
+function playWorld(player) {
+  const played = [], queues = [], PLAYER = Object.assign({ path: "", audio: null }, player || {});
+  const w = world({ PLAYER, playFile: (p, label, sub) => { played.push({ p, label, sub }); PLAYER.path = p; PLAYER.audio = { paused: false }; }, plSetQueue: (q) => queues.push(q) });
+  w.run(`RBL_SLIST.rows.forEach((r, i) => { if (['c1', 'c2', 'c4'].includes(r.content_id)) r.file = { path: '/m/' + r.content_id + '.wav', disp: 'Coll/' + r.content_id }; })`);
+  Object.assign(w, { played, queues, PLAYER });
+  return w;
+}
+/** a keydown of the page: `at` is where the focus is ('row' of a pane, 'box' = a pane's rows' box, 'body', a tag, 'btn' = a button of the pane, 'menu' = a button that opens a menu) */
+function keyEv(key, o = {}) {
+  const pane = o.pane || "src", at = o.at || "row";
+  const stub = (tagName, extra = {}) => ({ tagName, getAttribute: () => null, closest(sel) { return (extra.on || {})[sel] || null; }, ...extra });
+  const paneEl = { dataset: { rblPane: pane } }, rowsEl = { dataset: { pane } };
+  const target = at === "body" ? stub("BODY") : at === "box" ? stub("DIV", { on: { "[data-rbl-pane]": paneEl, ".rbl-rows": rowsEl } })
+    : at === "row" ? stub("TR", { on: { "[data-rbl-pane]": paneEl, ".rbl-rows": rowsEl, "tr[data-key]": { dataset: { pane, key: o.key } } } })
+    : at === "btn" ? stub("BUTTON", { on: { "[data-rbl-pane]": paneEl, ".rbl-p": paneEl } })
+    : at === "menu" ? stub("BUTTON", { getAttribute: (a) => a === "aria-haspopup" ? "menu" : null, on: { ".rbl-p": paneEl, "[data-rbl-pane]": paneEl } })
+    : stub(at);
+  return { key, kb: o.kb || "", shiftKey: !!o.shift, altKey: !!o.alt, ctrlKey: false, metaKey: false, repeat: !!o.repeat, target, defaultPrevented: false, prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+}
+const pressed = (w, key, o) => { const e = keyEv(key, o); w.run("rblNavKey")(e); return e; };
+const space = (w, o) => pressed(w, " ", { kb: "player.toggle", ...o });
+const picked = (w, pane = "src") => [...w.run(`RBL_PICK.${pane}`)].join(",");
+const clickRow = (w, pane, key) => w.run("rblRowClick")({ currentTarget: el({ pane, key }), shiftKey: false, metaKey: false, ctrlKey: false }, pane);
+
+test("ArrowDown / ArrowUp move the selection to the next / previous track, Home and End to the first and last, and the browser does not scroll", () => {
+  const w = world();
+  let e = pressed(w, "ArrowDown", { at: "body" });
+  assert.ok(e.prevented && e.stopped, "no native scroll");
+  assert.strictEqual(picked(w), "c1", "from nothing the first");
+  pressed(w, "ArrowDown"); assert.strictEqual(picked(w), "c2");
+  pressed(w, "ArrowDown"); pressed(w, "ArrowDown"); assert.strictEqual(picked(w), "c4");
+  pressed(w, "ArrowUp"); assert.strictEqual(picked(w), "c3");
+  pressed(w, "End"); assert.strictEqual(picked(w), "c6");
+  e = pressed(w, "ArrowDown"); assert.strictEqual(picked(w), "c6", "the last stays"); assert.ok(e.prevented, "still no scroll at the edge");
+  pressed(w, "Home"); assert.strictEqual(picked(w), "c1");
+  e = pressed(w, "ArrowUp"); assert.strictEqual(picked(w), "c1"); assert.ok(e.prevented);
+  const w2 = world(); pressed(w2, "ArrowUp", { at: "body" }); assert.strictEqual(picked(w2), "c6", "from nothing, Up takes the last");
+  pressed(w, "ArrowDown");
+  assert.strictEqual(w.run("RBL_ANCHOR.src"), "c2", "the anchor follows, so Shift+click goes on from the row the keys reached");
+});
+
+test("Shift+Arrow extends the selection from the anchor (and back), Shift+Home / End to the ends", () => {
+  const w = world();
+  w.run("RBL_PICK.src.add('c2'); RBL_ANCHOR.src = 'c2'; RBL_CUR.src = 'c2'");
+  pressed(w, "ArrowDown", { shift: true }); pressed(w, "ArrowDown", { shift: true }); assert.strictEqual(picked(w), "c2,c3,c4");
+  pressed(w, "ArrowUp", { shift: true }); assert.strictEqual(picked(w), "c2,c3");
+  pressed(w, "ArrowUp", { shift: true }); pressed(w, "ArrowUp", { shift: true }); assert.strictEqual(picked(w), "c1,c2", "past the anchor the range turns round");
+  pressed(w, "End", { shift: true }); assert.strictEqual(picked(w), "c2,c3,c4,c5,c6");
+  pressed(w, "Home", { shift: true }); assert.strictEqual(picked(w), "c1,c2");
+});
+
+test("focus situations: a click, a row, the rows' box, a button of the pane, the page; the arrows move the selection each time and never scroll", () => {
+  const w = world();
+  // a click on a row of the playlist makes that pane the one, and the arrows go on from the row clicked
+  clickRow(w, "tgt", "x1");
+  assert.strictEqual(picked(w, "tgt"), "x1");
+  let e = pressed(w, "ArrowDown", { at: "body" });
+  assert.strictEqual(picked(w, "tgt"), "x2", "the page has the focus: the pane last used"); assert.ok(e.prevented);
+  assert.strictEqual(picked(w, "src"), "", "the other pane stays");
+  // click on a row of the source, then ArrowDown with the focus on that row
+  clickRow(w, "src", "c2");
+  e = pressed(w, "ArrowDown", { pane: "src", key: "c2" }); assert.strictEqual(picked(w, "src"), "c3"); assert.ok(e.prevented && e.stopped);
+  // the focus is in the target pane's rows' box while the last used was the source: the box's pane
+  pressed(w, "ArrowDown", { at: "box", pane: "tgt" }); assert.strictEqual(picked(w, "tgt"), "x3");
+  assert.strictEqual(w.run("RBL_ACT"), "tgt");
+  // a pane's own button (Add, Remove: it keeps the focus after a click) passes the arrows to the rows; Space stays the button's
+  e = pressed(w, "ArrowUp", { at: "btn", pane: "tgt" }); assert.ok(e.prevented); assert.strictEqual(picked(w, "tgt"), "x2");
+  assert.strictEqual(space(w, { at: "btn", pane: "tgt" }).prevented, false, "Space on a button presses it");
+  // an untouched pane, the box focused and no row: the first arrow takes the first row, Up the last
+  const w2 = world(); pressed(w2, "ArrowDown", { at: "box", pane: "tgt" }); assert.strictEqual(picked(w2, "tgt"), "x1");
+  const w3 = world(); pressed(w3, "ArrowUp", { at: "box", pane: "src" }); assert.strictEqual(picked(w3, "src"), "c6");
+});
+
+test("the arrows are left alone in a field, a menu button, outside the panes, on another page, in One list, with a dialog open or no rows", () => {
+  const w = world();
+  assert.strictEqual(pressed(w, "ArrowDown", { at: "INPUT" }).prevented, false, "typing in the search");
+  assert.strictEqual(pressed(w, "ArrowDown", { at: "SELECT" }).prevented, false);
+  assert.strictEqual(pressed(w, "ArrowDown", { at: "menu" }).prevented, false, "a button that opens a menu keeps its arrows");
+  assert.strictEqual(pressed(w, "ArrowDown", { at: "A" }).prevented, false);
+  assert.strictEqual(pressed(w, "ArrowDown", { at: "body", alt: true }).prevented, false, "Alt+arrow is the queue's key");
+  assert.strictEqual(pressed(w, "ArrowUp", { at: "body", alt: true, shift: true }).prevented, false, "Alt+Shift+arrow is rbl.up");
+  assert.strictEqual(picked(w), "");
+  w.run("RBL_SPLIT = false"); assert.strictEqual(pressed(w, "ArrowDown", { at: "body" }).prevented, false, "One list has no rows to select"); w.run("RBL_SPLIT = true");
+  w.run("PAGE = 'other'"); assert.strictEqual(pressed(w, "ArrowDown", { at: "body" }).prevented, false); w.run("PAGE = 'rblib'");
+  w.run("RBL_Q.src = 'zzz'"); assert.strictEqual(pressed(w, "ArrowDown", { at: "body" }).prevented, false, "a search that keeps nothing: nothing to move to");
+  w.run("RBL_Q.src = 'title c2'"); pressed(w, "ArrowDown", { at: "body" }); assert.strictEqual(picked(w), "c2", "the search narrows the rows the arrows go through");
+  w.run("RBL_Q.src = ''");
+  const d = keyEv("ArrowDown", { at: "body" }); d.defaultPrevented = true; w.run("rblNavKey")(d); assert.strictEqual(d.prevented, false);
+});
+
+test("Space plays the track on the cursor in DJ HQ's player, hands the same file back to it to pause, and never scrolls or picks", () => {
+  const w = playWorld();
+  clickRow(w, "src", "c1");
+  let e = space(w, { key: "c1" });
+  assert.ok(e.prevented && e.stopped, "no scroll, and the player's own Space does not run too");
+  assert.deepStrictEqual(clone(w.played), [{ p: "/m/c1.wav", label: "Title c1", sub: "Artist" }]);
+  // the bar's queue is the pane's tracks with a file, in order
+  assert.deepStrictEqual(clone(w.queues[0].paths), ["/m/c1.wav", "/m/c2.wav", "/m/c4.wav"]);
+  assert.deepStrictEqual(clone(w.queues[0].info("/m/c2.wav")), { label: "Title c2", sub: "Artist" });
+  // Space again: the player is asked for the same file (playFile of the loaded file pauses / resumes it)
+  space(w, { key: "c1" });
+  assert.strictEqual(w.played.length, 2); assert.strictEqual(w.played[1].p, "/m/c1.wav");
+  assert.strictEqual(picked(w), "c1", "the selection is not changed by Space");
+  // on the rows' box with a cursor: the cursor's row; a held key: once
+  w.played.length = 0;
+  w.run("RBL_CUR.src = 'c2'");
+  space(w, { at: "box" }); space(w, { at: "box", repeat: true });
+  assert.deepStrictEqual(w.played.map((x) => x.p), ["/m/c2.wav"]);
+  // the Space of a focused row is that row's, whatever the cursor says
+  space(w, { key: "c4" }); assert.strictEqual(w.played[1].p, "/m/c4.wav");
+  // nothing under the cursor, a field, the page, another key: left to others
+  const w2 = playWorld();
+  assert.strictEqual(space(w2, { at: "box" }).prevented, false, "no cursor and nothing selected: Space stays the player's");
+  assert.strictEqual(space(w2, { at: "INPUT" }).prevented, false);
+  assert.strictEqual(space(w2, { at: "body" }).prevented, false, "focus on the page, not on the rows: the player's Space");
+  assert.strictEqual(pressed(w2, " ", { kb: "", key: "c1" }).prevented, false, "a key that is not the player's toggle");
+  assert.deepStrictEqual(w2.played, []);
+});
+
+test("Space on a track with no file plays nothing and says so; it leaves what plays alone", () => {
+  const w = playWorld({ path: "/m/c1.wav", audio: { paused: false } });
+  w.run("RBL_CUR.src = 'c3'");
+  const e = space(w, { key: "c3" });
+  assert.ok(e.prevented, "still no scroll");
+  assert.deepStrictEqual(w.played, []);
+  assert.deepStrictEqual(w.toasts.map((x) => x.msg), ["Not in your collection"]);
+  assert.strictEqual(w.PLAYER.audio.paused, false);
+});
+
+test("while a file plays, the arrows switch to the track they land on (not while paused, not for a track with no file, not twice for the same file)", async () => {
+  const w = playWorld({ path: "/m/c1.wav", audio: { paused: false } });
+  w.run("RBL_PICK.src.add('c1'); RBL_ANCHOR.src = RBL_CUR.src = 'c1'");
+  pressed(w, "ArrowDown"); assert.deepStrictEqual(w.played.map((x) => x.p), ["/m/c2.wav"], "the next track plays");
+  pressed(w, "ArrowDown"); assert.strictEqual(w.played.length, 1, "c3 has no file: c2 plays on");
+  pressed(w, "ArrowDown"); assert.deepStrictEqual(w.played.map((x) => x.p), ["/m/c2.wav", "/m/c4.wav"]);
+  // landing on the file that plays does not toggle it
+  w.played.length = 0;
+  w.run("RBL_CUR.src = 'c3'"); pressed(w, "ArrowDown");
+  assert.strictEqual(w.played.length, 0);
+  // paused: the selection moves, nothing starts
+  w.PLAYER.audio.paused = true; w.run("RBL_CUR.src = 'c1'");
+  pressed(w, "ArrowDown"); pressed(w, "ArrowDown");
+  assert.strictEqual(w.played.length, 0);
+  // a held key does not start a file per row: the one it stops on does, after a moment
+  w.PLAYER.audio.paused = false; w.PLAYER.path = "/m/c4.wav"; w.run("RBL_CUR.src = 'c4'");
+  pressed(w, "ArrowUp", { repeat: true }); pressed(w, "ArrowUp", { repeat: true }); pressed(w, "ArrowUp", { repeat: true });
+  assert.strictEqual(w.played.length, 0);
+  await new Promise((r) => setTimeout(r, 260));
+  assert.strictEqual(picked(w), "c1");
+  assert.deepStrictEqual(w.played.map((x) => x.p), ["/m/c1.wav"]);
+  // Home lands on the first at once
+  w.run("RBL_CUR.src = 'c4'"); w.PLAYER.path = "/m/c4.wav"; pressed(w, "Home");
+  assert.strictEqual(w.played.length, 2); assert.strictEqual(w.played[1].p, "/m/c1.wav");
+});
+
+test("the row of the file in the bar is marked, with a play or a pause mark in place of its number", () => {
+  const w = playWorld({ path: "/m/c2.wav", audio: { paused: false } });
+  const row = (key) => { const r = w.run("RBL_SLIST").rows.find((x) => x.content_id === key); return w.run("rblPRow")("src", r, null); };
+  const h = row("c2");
+  assert.ok(/class="rbl-play"/.test(h) && h.includes('data-play="play"') && h.includes('data-path="/m/c2.wav"'), h);
+  assert.ok(!h.includes('<td class="rbl-no">2</td>'), "the play mark stands in for the number");
+  w.PLAYER.audio.paused = true;
+  assert.ok(row("c2").includes('data-play="pause"'));
+  const other = row("c1");
+  assert.ok(!other.includes("rbl-play") && other.includes('<td class="rbl-no">1</td>'), other);
+  assert.ok(!row("c3").includes("data-path"), "a row with no file is never marked");
+  w.run("RBL_PICK.src.add('c2')");
+  assert.ok(/class="rbl-sel rbl-play"/.test(row("c2")));
+});
+
+test("Space on a row no longer picks it; Enter picks only it, Mod+Enter toggles it", () => {
+  const w = world();
+  const row = (k, o = {}) => { const e = { key: k, metaKey: false, ctrlKey: false, prevented: false, currentTarget: { dataset: { key: "c2" } }, preventDefault() { this.prevented = true; }, ...o }; w.run("rblRowKey")(e, "src"); return e; };
+  assert.strictEqual(row(" ").prevented, false); assert.strictEqual(picked(w), "");
+  row("Enter"); assert.strictEqual(picked(w), "c2");
+  w.run("RBL_PICK.src.add('c4')"); row("Enter"); assert.strictEqual(picked(w), "c2", "plain Enter takes only that row");
+  row("Enter", { metaKey: true }); assert.strictEqual(picked(w), "", "Mod+Enter toggles it off");
+  assert.strictEqual(w.run("RBL_ACT"), "src");
+});
+
+test("Show tracks already in the playlist: off hides the source rows the playlist has (count, arrows, Space, selection follow), and an add hides the track at once", async () => {
+  const w = playWorld();
+  const shown = () => w.run("rblShown('src').all").map((r) => r.content_id).join(",");
+  assert.strictEqual(shown(), "c1,c2,c3,c4,c5,c6", "on is today's list");
+  assert.ok(/class="chip on"[^>]*aria-pressed="true"[^>]*>Show tracks already in the playlist/.test(w.run("rblHaveChip()")), w.run("rblHaveChip()"));
+  w.run("RBL_PICK.src.add('c2'); RBL_PICK.src.add('c5'); RBL_CUR.src = 'c2'");
+  w.run("rblSetHave(false)");
+  assert.strictEqual(shown(), "c4,c5,c6", "c1 to c3 are in Peak time");
+  assert.strictEqual(picked(w), "c5", "the hidden row is not selected any more");
+  assert.ok(/class="chip"[^>]*aria-pressed="false"/.test(w.run("rblHaveChip()")));
+  assert.ok(w.run("rblPaneCount('src')").startsWith("3 tracks"), w.run("rblPaneCount('src')"));
+  assert.ok(!w.run("rblPaneBody('src')").includes('data-key="c2"') && w.run("rblPaneBody('src')").includes('data-key="c4"'));
+  // the keys skip the hidden rows
+  w.run("RBL_PICK.src.clear(); RBL_CUR.src = null");
+  pressed(w, "ArrowDown", { at: "body" }); assert.strictEqual(picked(w), "c4"); pressed(w, "ArrowUp"); assert.strictEqual(picked(w), "c4");
+  pressed(w, "End"); assert.strictEqual(picked(w), "c6");
+  w.run("RBL_CUR.src = 'c4'"); space(w, { key: "c4" }); assert.strictEqual(w.played[0].p, "/m/c4.wav");
+  assert.deepStrictEqual(clone(w.queues[0].paths), ["/m/c4.wav"], "the queue is what is shown");
+  // an add: the track is in the playlist, the source hides it at once and the selection leaves it
+  w.state.answer = (b) => ({ nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"],
+    list: { id: "p1", ver: "lv2", rows: TGT().rows.concat([track(4, "c4", "x4")]) }, added: 1 });
+  w.run("RBL_PICK.src.clear(); RBL_PICK.src.add('c4'); RBL_PICK.src.add('c5')");
+  w.run("rblAddSel()"); await settle();
+  assert.deepStrictEqual(w.edits()[0].content_ids, ["c4", "c5"]);
+  assert.strictEqual(shown(), "c5,c6"); assert.strictEqual(picked(w), "c5");
+  // everything in: the pane says so; with a search it is the plain "no track matches"
+  w.run("RBL_SLIST.rows = RBL_SLIST.rows.filter(r => ['c1', 'c2'].includes(r.content_id))");
+  assert.strictEqual(w.run("rblPaneBody('src')"), "Every track here is already in Peak time.");
+  w.run("RBL_Q.src = 'zzz'"); assert.strictEqual(w.run("rblPaneBody('src')"), "No track matches"); w.run("RBL_Q.src = ''");
+  // on again: all back; no playlist to compare with (a folder, an intelligent list): no switch, nothing hidden
+  w.run("rblSetHave(true)"); assert.strictEqual(shown(), "c1,c2");
+  w.run("rblSetHave(false); RBL_SEL = 'f1'; RBL_LIST = null");
+  assert.strictEqual(w.run("rblHaveChip()"), ""); assert.strictEqual(shown(), "c1,c2");
+  // One list: nothing hidden
+  w.run("RBL_SEL = 'p1'; RBL_LIST = __o.tgt; RBL_SPLIT = false"); assert.strictEqual(shown(), "c1,c2");
+});
+
 test("answers: Undo on the toast, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {
   const w = world();
   w.run("RBL_PICK.src.add('c1')");

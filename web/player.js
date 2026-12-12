@@ -276,6 +276,7 @@ function plPaint(model) {
 /** keep the bar and every play button in step with what plays */
 function plSync() {
   plRender();
+  if (typeof rblPlayMark === 'function') rblPlayMark();   // the rekordbox page marks the row of the file in the bar (pages/rblib.js)
   const a = PLAYER.audio, playing = !!a && !!PLAYER.path && !a.paused;
   document.querySelectorAll('[data-play]').forEach(el => {
     const on = playing && el.dataset.play === PLAYER.path;

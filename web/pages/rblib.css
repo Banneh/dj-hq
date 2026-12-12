@@ -81,7 +81,10 @@
 .rbl-pc { flex: none; font-size: var(--fs-meta); }
 .rbl-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .rbl-bt { white-space: nowrap; }
-.rbl-rows { position: relative; min-width: 0; min-height: 160px; max-height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.rbl-rows { position: relative; min-width: 0; min-height: 160px; max-height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm);
+  scroll-padding-top: calc(var(--lh-meta) + var(--sp-4)); }   /* a row scrolled into view clears the sticky header */
+.rbl-rows:focus { outline: none; }
+.rbl-p:focus-within { border-color: var(--focus); }   /* the pane the keys of the rows act on */
 @media (max-width: 900px) { .rbl-rows { max-height: 50vh; } }
 .rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
 .rbl-rows .rbl-tbl table { min-width: 360px; }
@@ -92,6 +95,9 @@
 .rbl-rows tbody tr:hover { background: var(--surface-2); }
 .rbl-rows tbody tr.rbl-sel { background: var(--accent-soft); }
 .rbl-rows tbody tr[draggable="true"] { cursor: grab; }
+.rbl-rows tbody tr.rbl-play { color: var(--accent-text); }
+.rbl-rows tbody tr.rbl-play .rbl-no { color: var(--accent-text); }
+.rbl-pi { width: 14px; height: 14px; vertical-align: middle; }
 .rbl-rows tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .rbl-rows .rbl-tbl .c-have { width: 32px; }
 .rbl-have { text-align: center; padding-left: 0; padding-right: 0; }
@@ -108,3 +114,19 @@
 .rbl-z-before { box-shadow: inset 0 2px 0 var(--accent); }
 .rbl-z-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .rbl-dragimg { position: fixed; top: -100px; left: -100px; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-control); font-weight: 600; }
+
+/* the page fills the work area and each list scrolls inside its own pane (the tree and My Tag in the side column): the page
+   itself scrolls only below a height the lists can't be read in. Stacked (narrow window) the lists keep their own height. */
+body.pg-rblib .page-body { display: flex; flex-direction: column; }
+body.pg-rblib .page-body > .note { flex: none; }
+@media (min-width: 901px) {
+  body.pg-rblib .rbl { flex: 1 1 0; min-height: 360px; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .rbl-side { overflow-y: auto; }
+  .rbl-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .rbl-pane > .rbl-tbl { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .rbl-pane > .rbl-tbl th { position: sticky; top: 0; z-index: 1; }
+  .rbl-panes { grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; }
+  .rbl-p { min-height: 0; }
+  .rbl-ph, .rbl-pq, .rbl-tools { flex: none; }
+  .rbl-rows { flex: 1 1 auto; max-height: none; }
+}

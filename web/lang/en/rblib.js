@@ -50,6 +50,7 @@ I18N.add('en', 'rblib', {
   pick: 'Choose a playlist on the left to see its tracks.',
   list: {
     noMatch: 'No track matches',
+    allIn: 'Every track here is already in {name}.',
     reading: 'Reading the playlist…',
     empty: 'This playlist has no tracks',
     more: 'Showing the first {n} tracks',
@@ -61,6 +62,8 @@ I18N.add('en', 'rblib', {
     collection: 'rekordbox collection',
     orphans: 'In no playlist',
     orphansTip: 'Tracks of rekordbox’s collection that are in none of its playlists. Intelligent playlists and rekordbox’s own lists don’t count.',
+    have: 'Show tracks already in the playlist',
+    haveTip: 'Off hides the tracks that are already in {name}.',
     from: 'Take tracks from',
   },
   tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },

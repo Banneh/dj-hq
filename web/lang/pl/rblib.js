@@ -50,6 +50,7 @@ I18N.add('pl', 'rblib', {
   pick: 'Wybierz playlistę po lewej, żeby zobaczyć jej utwory.',
   list: {
     noMatch: 'Żaden utwór nie pasuje',
+    allIn: 'Wszystkie utwory są już w {name}.',
     reading: 'Wczytuję playlistę…',
     empty: 'Ta playlista nie ma utworów',
     more: 'Pokazuję pierwsze {n} utworów',
@@ -61,6 +62,8 @@ I18N.add('pl', 'rblib', {
     collection: 'Kolekcja rekordboxa',
     orphans: 'W żadnej playliście',
     orphansTip: 'Utwory z kolekcji rekordboxa, których nie ma w żadnej jego playliście. Inteligentne playlisty i własne listy rekordboxa się nie liczą.',
+    have: 'Pokazuj utwory, które już są w playliście',
+    haveTip: 'Wyłączone ukrywa utwory, które już są w {name}.',
     from: 'Bierz utwory z',
   },
   tgt: { pick: 'Wybierz w drzewie playlistę, do której chcesz dodać utwory.', title: 'Playlista do zmiany' },

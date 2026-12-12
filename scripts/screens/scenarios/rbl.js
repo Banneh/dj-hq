@@ -23,7 +23,8 @@ async function leave(win) {
   await closeAll(win);
   await win.js(`if (RBL_DRAG) rblDragEnd(); clearTimeout(RBL_TIMER);
     RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null; RBL_ORPH = false;
-    RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; return true;`);
+    RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; RBL_CUR.src = RBL_CUR.tgt = null; RBL_ACT = 'src';
+    RBL_HAVE = true; localStorage.removeItem('djhq.rblib.have'); return true;`);
 }
 /** open the page in the One list layout, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
 const opens = (pick, code) => async (win) => {
@@ -112,7 +113,36 @@ module.exports = {
         holds("document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 12", "the 12 tracks already in the playlist are not marked"),
         holds("document.querySelectorAll('.rbl-sel').length === 3", "three rows are not selected"),
         holds("[...document.querySelectorAll('#rbl-t-tgt button')].map(b => b.disabled).join() === 'false,false,false,false'", "the buttons are not on"),
-        holds("document.querySelector('.rbl-all .rbl-node') && document.querySelector('.rbl-all .rbl-node').getAttribute('aria-current') === 'true'", "the collection entry is not the chosen one")) }),
+        holds("document.querySelector('.rbl-all .rbl-node') && document.querySelector('.rbl-all .rbl-node').getAttribute('aria-current') === 'true'", "the collection entry is not the chosen one"),
+        // each list scrolls inside its pane: with room for the side by side layout, the panes end inside the window, the page itself does not scroll, and the last row can be reached
+        holds(`innerWidth <= 900 || (() => { const b = document.getElementById('rbl-b-src'), pb = document.getElementById('page-body'), r = b.getBoundingClientRect();
+          return r.bottom <= innerHeight && b.scrollHeight > b.clientHeight && pb.scrollHeight <= pb.clientHeight + 1 && b.clientHeight > 300; })()`, "the source list does not scroll inside a pane that fits the window"),
+        holds("!!document.getElementById('rbl-have') && document.getElementById('rbl-have').getAttribute('aria-pressed') === 'true'", "Show tracks already in the playlist is not on")) }),
+    // the keys of the rows: a click, then the arrows move the selection (and the pane scrolls, never the page), End and Home go to the ends, Shift extends
+    state("RBL-03l", CORE, { routes: R3(), enter: async (win) => {
+        await split("p-warm")(win);
+        await win.click('#rbl-b-src tr[data-key="1003"]');
+        await win.press("ArrowDown"); await win.press("ArrowDown");
+        await win.press("Shift+ArrowDown");
+        await win.press("End");
+      },
+      assert: both(onPage("rblib"),
+        holds("document.activeElement && document.activeElement.matches('#rbl-b-src tr[data-key=\"1039\"]')", "the focus is not on the last row of the source"),
+        holds("[...RBL_PICK.src].join() === '1039' && RBL_ACT === 'src'", "the last row is not the selection"),
+        holds(`(() => { const b = document.getElementById('rbl-b-src'), l = b.querySelector('tr[data-key="1039"]').getBoundingClientRect(), r = b.getBoundingClientRect();
+          return b.scrollTop > 0 && l.bottom <= r.bottom + 1 && (innerWidth <= 900 || document.getElementById('page-body').scrollTop === 0); })()`, "the pane did not scroll to its last row, or the page scrolled"),
+        async (win) => {
+          await win.press("Home"); await win.press("ArrowDown"); await win.press("Shift+ArrowDown");
+          const r = await win.js(`const b = document.getElementById('rbl-b-src'); return { sel: [...RBL_PICK.src].join(), top: b.scrollTop, page: innerWidth <= 900 ? 0 : document.getElementById('page-body').scrollTop };`);
+          await win.press("End");
+          return (r.sel === "1001,1002" && r.top <= 2 && r.page === 0) || "Home, Down, Shift+Down: " + JSON.stringify(r);
+        }) }),
+    // Show tracks already in the playlist off: the 12 tracks of Warm up leave the collection, the count follows, the chip is off
+    state("RBL-03m", CORE, { routes: R3(), enter: split("p-warm", `rblSetHave(false);`, "!RBL_HAVE"),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 28 && document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 0", "the source does not hold the 28 tracks that are not in the playlist"),
+        holds("document.getElementById('rbl-have').getAttribute('aria-pressed') === 'false' && !document.getElementById('rbl-have').classList.contains('on') && localStorage.getItem('djhq.rblib.have') === '0'", "the chip is not off, or not kept"),
+        holds("document.getElementById('rbl-c-src').textContent.startsWith(tn('rblib.list.tracks', 28))", "the count does not follow"),
+        says("#rbl-have", "rblib.src.have")) }),
     // a drag from the collection in progress: its row carried, the insertion line between two rows of the playlist
     state("RBL-03b", CORE, { routes: R3(), enter: split("p-warm", `rblPaint(); const row = document.querySelector('#rbl-b-src tr[data-key="1020"]');
         const ev = (el, y) => ({ currentTarget: el, clientY: y, preventDefault() {}, relatedTarget: null, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });
