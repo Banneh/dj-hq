@@ -284,14 +284,18 @@ function kcLoopHere() {
   const s = kcNow() / 1000;
   return L.beats === -1 && (s < L.from - .05 || s >= L.from + L.len + .05) ? null : L;
 }
+/** the loop a new cue takes its place and out point from: one made with the Loop button (or by hand), not a cue's own
+ *  loop (beats -1, a pad or Listen engaged it): that one is a cue already, and the play head inside it, or just before its
+ *  start, is where a new cue goes, quantized or not, never the start of the loop that happens to be playing */
+function kcMadeLoop() { const L = kcLoopHere(); return L && L.beats !== -1 ? L : null; }
 /** that loop's length as a cue's out point (ms), when there is one */
-const kcLoopOut = from => { const L = kcLoopHere(); return L ? Math.round(from + L.len * 1000) : null; };
+const kcLoopOut = from => { const L = kcMadeLoop(); return L ? Math.round(from + L.len * 1000) : null; };
 function kcHot(i) {
   if (!KSEL || !kpAudio()) { if (KSEL) kpToggle(); return; }
   if (!kcReady()) return;
   const c = KC.cues.find(x => x.kind === 'hot' && x.slot === i);
   if (c) { kcGo(c); return; }
-  const L = kcLoopHere(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
+  const L = kcMadeLoop(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
   KC.cues.push({ kind: 'hot', slot: i, ms, out: kcLoopOut(ms) });
   kcChanged();
 }
@@ -310,7 +314,7 @@ function kcGo(c) {
 const KC_MEM_MAX = 10;
 function kcMemory() {
   if (!KSEL || !kpAudio() || !kcReady()) return;
-  const L = kcLoopHere(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
+  const L = kcMadeLoop(), ms = Math.round(L ? L.from * 1000 : kcQ(kcNow()));
   if (KC.cues.some(c => c.kind === 'memory' && Math.abs(c.ms - ms) < 5)) return;
   if (KC.cues.filter(c => c.kind === 'memory').length >= KC_MEM_MAX) { toast(t('keys.cue.memFull', { n: KC_MEM_MAX }), true); return; }
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });

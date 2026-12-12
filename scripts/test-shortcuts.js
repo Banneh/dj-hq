@@ -1729,6 +1729,47 @@ test("a jump that stays before a waiting auto loop leaves it waiting; one out of
   assert.strictEqual(after(10, to(12), 16), null, "a loop of the Loop button");
 });
 
+/** the hot cue on pad 1 (A) with a loop from 200 s, engaged the way a pad press does; Quantize off or on */
+const padLoop = (pg, quant) => pg.run(`KC.quant = ${quant}; KC.cues = [{ kind: 'hot', slot: 0, ms: 200000, out: 207500, active: true }]; kcGo(KC.cues[0]); 0`);
+const cuesNow = (pg) => clone(pg.run("KC.cues.filter(c => c.slot !== 0 || c.kind !== 'hot').map(c => [c.kind, c.slot == null ? -1 : c.slot, c.ms, c.out == null ? null : c.out])"));
+
+test("Quantize off: a new cue goes exactly where the play head is, also in or just before a hot cue's loop", () => {
+  const { pg, audio } = deckSetup();
+  padLoop(pg, false);
+  assert.deepStrictEqual(loopNow(pg), WAITING, "the pad engaged the cue's loop");
+  for (const at of [201.3, 199.97, 207.51]) {
+    audio.currentTime = at;
+    pg.run("kcHot(1); kcMemory(); 0");
+    const [hot, mem] = cuesNow(pg);
+    assert.deepStrictEqual(hot, ["hot", 1, Math.round(at * 1000), null], `pad 2 at ${at} s`);
+    assert.deepStrictEqual(mem, ["memory", -1, Math.round(at * 1000), null], `memory cue at ${at} s`);
+    pg.run("KC.cues = KC.cues.filter(c => c.slot === 0); 0");
+  }
+  assert.deepStrictEqual(loopNow(pg), WAITING, "the cue's loop was left as it was");
+});
+
+test("Quantize on: a new cue in a hot cue's loop is quantized at the play head, not the loop's start", () => {
+  const { pg, audio } = deckSetup();
+  padLoop(pg, true);
+  audio.currentTime = 201.3;
+  pg.run("kcHot(1); 0");
+  assert.deepStrictEqual(cuesNow(pg)[0], ["hot", 1, 201094, null], "the beat nearest 201.3 s (128 BPM, 468.75 ms)");
+});
+
+test("Quantize off: Loop, a loop's cue and a jump keep the play head's own place; a loop of the Loop button gives its start and length to a new cue", () => {
+  const { pg, audio } = deckSetup();
+  pg.run("KC.quant = false; 0");
+  audio.currentTime = 10.123;
+  pg.run("kcLoop(); 0");
+  assert.strictEqual(Math.round(loopNow(pg).from * 1000), 10123, "the loop starts at the play head");
+  audio.currentTime = 10.5;
+  pg.run("kcHot(2); 0");
+  assert.deepStrictEqual(clone(pg.run("KC.cues.map(c => [c.ms, c.out])")), [[10123, 10123 + Math.round(loopNow(pg).len * 1000)]], "the made loop is the cue's");
+  // a click on the waveform and a beat jump land where they say
+  pg.run("KP.loop = null; kpSeek(33.333); 0");
+  assert.strictEqual(audio.currentTime, 33.333);
+});
+
 // ---------------- the gapless loop (pages/deckloop.js) over a made-up audio context ----------------
 
 /** a context as far as the loop uses one: its sources note how they were started and stopped */
