@@ -123,6 +123,11 @@ const CUSTOM = { id: "chorusmem", name: "Chorus and memory", rules: [
   D.rule("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { loop: 8, hot: 3, memory: true, color: "#e0453a" }),
   D.rule("mem", { at: "end_loop" }, { bars: -16, memory: true }),
   D.rule("last", { at: "phrase", phrase: "outro", nth: -1 }, { hot: 4 })] };
+/** the template of KEY-10i: a memory loop at the intro loop, a loop on a pad alone at where everything plays and the end loop as an auto memory loop */
+const LOOPS = { id: "loops", name: "Loops", rules: [
+  D.rule("start", { at: "intro_loop" }, { loop: 16, hot: 0, memory: true }),
+  D.rule("hotloop", { at: "entry" }, { loop: 8, hot: 1 }),
+  D.rule("end", { at: "end_loop" }, { loop: 128, hot: 2, memory: true, auto: true })] };
 /** the template of KEY-10h */
 const OWN = { id: "warmup", name: "Warm-up", rules: [D.rule("drop", { at: "phrase", phrase: "chorus", nth: 1 }, { hot: 3, name: "Drop" })] };
 /** what KEY-10c reads in the page, kept per window */
@@ -601,12 +606,14 @@ module.exports = {
     // ---- suggested cues (KEY-10) ----
     { ...base, id: "KEY-10a", kind: "page", layers: FILES, covers: ["page:keys"],
       // the usual case: no pad has a cue, so the three places go on A, B and C; the second cue has an earlier place too
-      // (After A is shown, Before A is the other); nothing is set yet
+      // (After A is shown, Before A is the other); nothing is set yet. The track has an auto loop already: the end loop's
+      // Auto loop switch is off and cannot be pressed
       routes: L.routes({ track: { free: 4 }, suggest: { alt: true } }), enter: opens({ tab: "cue", part: "cue", file: "same" }, suggest),
       assert: both(onPage("keys"), onCue, L.holds(`document.querySelectorAll('.ksug-row').length === 3 && document.querySelectorAll('.kc-pad.set').length === 0
           && ksugPlan().every(r => r.slot === r.s.rule.hot && !r.taken) && !document.querySelector('.ksug [data-sa="add"]:disabled')
           && document.querySelector('.ksug-alt [data-sa="after"]').getAttribute('aria-pressed') === 'true'
-          && document.querySelector('.ksug-alt [data-sa="before"]').getAttribute('aria-pressed') === 'false'`), L.hasKey(".ksug", "keys.sug.title")) },
+          && document.querySelector('.ksug-alt [data-sa="before"]').getAttribute('aria-pressed') === 'false'
+          && document.querySelector('.ksug [data-sa="auto"][data-sid="out"]').disabled`), L.hasKey(".ksug", "keys.sug.title")) },
     { ...base, id: "KEY-10d", kind: "page", layers: FILES, covers: ["page:keys"],
       // the pads A to D hold cues of rekordbox's: the suggestions never use another pad and never overwrite one. The
       // intro loop and the second cue can't be added (Pad A is taken, Pad B is taken); the end loop adds its memory loop only
@@ -670,6 +677,35 @@ module.exports = {
           const say = s => String(s).replace(/[\u2060-\u2064]/g, '');
           return document.querySelectorAll('.ksug-row').length === 1 && say(document.querySelector('.ksug .kc-hint').textContent).includes(say(t('keys.sug.tplLib', { name: 'Warm-up', lib: 'Warm-up set' })));
         })()`, "the header does not name the template and its playlist")) },
+    { ...base, id: "KEY-10i", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // memory loops have an Auto loop switch, on as their rule says (the end loop) and changeable before adding; pressing it on the
+      // first loop turns the end loop's off (one per track) and the keyboard's focus stays on the pressed switch. A loop on a pad
+      // alone and a point have none
+      routes: L.routes({ track: { free: 6, noAuto: true }, suggest: { template: LOOPS, where: { start: 0.16, hotloop: 0.3, end: 0.74 } } }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await suggest(win);
+        const seen = {}, on = () => win.js(`return [...document.querySelectorAll('.ksug [data-sa="auto"]')].map(b => b.dataset.sid + ':' + b.getAttribute('aria-pressed')).join(' ');`);
+        SUGGEST_SEEN.set(win, seen);
+        seen.before = await on();
+        await win.js(`document.querySelector('.ksug [data-sa="auto"][data-sid="start"]').focus(); ${click('.ksug [data-sa="auto"][data-sid="start"]')}`);
+        seen.after = await on();
+        seen.focus = await win.js(`const e = document.activeElement; return [e.dataset.sa, e.dataset.sid].join(' ');`);
+        await win.js(`document.activeElement.blur(); document.querySelector('.ksug').scrollIntoView({ block: 'center' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), onCue, L.holds(`(() => {
+          const say = s => String(s).replace(/[\u2060-\u2064]/g, ''), rows = [...document.querySelectorAll('.ksug-row')], plan = ksugPlan();
+          return rows.length === 3 && document.querySelectorAll('.ksug [data-sa="auto"]').length === 2 && !rows[1].querySelector('[data-sa="auto"]')
+            && plan[0].auto && !plan[2].auto && say(rows[0].textContent).includes(say(t('keys.sug.to.bothAuto', { l: 'A' })))
+            && say(rows[2].textContent).includes(say(t('keys.sug.to.both', { l: 'C' })));
+        })()`, "the Auto loop switch is not on the two memory loops, or the first one is not on"),
+        async (win) => {
+          const { before, after, focus } = SUGGEST_SEEN.get(win);
+          if (before !== "start:false end:true") return `the switches began as "${before}"`;
+          if (after !== "start:true end:false") return `after pressing the first one they are "${after}"`;
+          return focus === "auto start" || `the focus is on "${focus}", not on the pressed switch`;
+        }) },
     { ...base, id: "KEY-10b", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // no grid in the file: the card says so
       routes: L.routes({ extra: { "POST /api/track/suggest": () => ({ status: 500, json: { error: "suggest_no_grid" } }) } }),

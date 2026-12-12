@@ -80,7 +80,7 @@ function ctplRuleHtml(tp, r, i, ro) {
     ctplSel(`r${i}-hot`, t('keys.tpl.pad'), [['', t('keys.tpl.padNone')], ...[...CTPL_PADS].map((l, h) => [h, l])], r.hot == null ? '' : r.hot, `ctplSet(${i},'hot',this)`, ro),
   ].join('');
   const checks = `<label class="ctpl-f ctpl-chk"><input type="checkbox" data-f="r${i}-memory"${r.memory ? ' checked' : ''}${dis} onchange="ctplSet(${i},'memory',this)"><span>${esc(t('keys.tpl.memory'))}</span></label>
-    <label class="ctpl-f ctpl-chk"><input type="checkbox" data-f="r${i}-auto"${r.auto ? ' checked' : ''}${ro || !canAuto ? ' disabled' : ''} onchange="ctplSet(${i},'auto',this)"><span>${esc(t('keys.tpl.auto'))}</span></label>
+    <label class="ctpl-f ctpl-chk" title="${esc(t(canAuto ? 'keys.tpl.autoTip' : 'keys.tpl.autoNeeds'))}"><input type="checkbox" data-f="r${i}-auto"${r.auto ? ' checked' : ''}${ro || !canAuto ? ' disabled' : ''} onchange="ctplSet(${i},'auto',this)"><span>${esc(t('keys.tpl.auto'))}</span></label>
     <label class="ctpl-f ctpl-chk"><input type="checkbox" data-f="r${i}-color-on"${r.color ? ' checked' : ''}${dis} onchange="ctplSet(${i},'colorOn',this)"><span>${esc(t('keys.tpl.color'))}</span></label>
     ${r.color ? `<input class="ctpl-color" type="color" data-f="r${i}-color" value="${esc(r.color)}" aria-label="${esc(t('keys.tpl.color'))}"${dis} onchange="ctplSet(${i},'color',this)">` : ''}`;
   const name = `<label class="ctpl-f ctpl-grow"><span>${esc(t('keys.tpl.comment'))}</span><input class="input" type="text" maxlength="40" data-f="r${i}-name" value="${esc(r.name)}" placeholder="${esc(t('keys.tpl.commentPh'))}"${dis} oninput="ctplText(${i},this)"></label>`;

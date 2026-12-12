@@ -311,6 +311,7 @@ I18N.add('en', 'keys', { sug: {
   to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto',
     taken: 'Pad {l} is taken', takenMem: 'Pad {l} is taken, memory cue', takenMemAuto: 'Pad {l} is taken, memory cue, auto' },
   memFull: 'The track has the most memory cues already',
+  auto: 'Auto loop', autoTip: 'The memory loop turns on by itself when the track loads (Active Loop in rekordbox). One per track; press again to turn it off.', autoHave: 'The track has an auto loop already.',
   listen: 'Listen', earlier: '{len} earlier', later: '{len} later',
   moved: { one: 'Moved {n} suggested cue to the nearest bar start of the new grid.', other: 'Moved {n} suggested cues to the nearest bar start of the new grid.' },
   add: 'Add', all: 'Add all', skip: 'Skip this one', close: 'Close',

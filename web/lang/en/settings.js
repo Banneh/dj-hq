@@ -469,7 +469,7 @@ I18N.add('en', 'keys', { tpl: {
   fresh: 'This template is new. Save to start using it.',
   deleteTitle: 'Delete this template?', deleteAsk: 'Delete the template "{name}"? Playlists that use it go back to the active template. This is saved with Save.', deleteOk: 'Delete',
   rule: 'Rule {n}', place: 'Place', phrase: 'Phrase', which: 'Which', bars: 'Offset in bars', loop: 'Cue', pad: 'Hot cue', padNone: 'None',
-  memory: 'Memory cue', auto: 'Auto', color: 'Own colour', colorPad: 'The pad\'s colour', comment: 'Comment', commentPh: 'Default text',
+  memory: 'Memory cue', auto: 'Auto', autoTip: 'The memory loop turns on by itself when the track loads (Active Loop in rekordbox). Only one rule can have it.', autoNeeds: 'Auto needs a memory cue and a loop.', color: 'Own colour', colorPad: 'The pad\'s colour', comment: 'Comment', commentPh: 'Default text',
   point: 'Point', loopN: { one: '{n}-beat loop', other: '{n}-beat loop' },
   at: { intro_loop: 'Intro loop', entry: 'Where everything plays', end_loop: 'End loop', phrase: 'Phrase' },
   up: 'Move rule up', down: 'Move rule down', remove: 'Remove rule', add: 'Add rule',

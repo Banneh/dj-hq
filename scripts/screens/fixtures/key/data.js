@@ -169,12 +169,12 @@ function phrases(sec) {
 /** the cues without the hot cues of the first `n` pads (the suggestions go on pads A to C: a state that adds them needs those free) */
 const free = (list, n = 0) => list.filter((c) => !(c.kind === "hot" && c.slot < n));
 
-/** the answer of POST /api/track: what DJ HQ keeps (a draft of cues, a grid by hand) and what rekordbox has */
+/** the answer of POST /api/track: what DJ HQ keeps (a draft of cues, a grid by hand) and what rekordbox has; `noAuto`: its memory loop does not turn on by itself */
 function track(p, o = {}) {
   const sec = lengthOf(p);
   const rb = o.rb === "none" ? { in_rb: false, cues: [], grid: null }
     : o.rb === "error" ? { in_rb: false, cues: [], grid: null, error: o.error || "rb_db_missing" }
-    : { in_rb: true, cues: free(cues(sec), o.free), grid: beats(sec), phrases: o.phrases === false ? null : phrases(sec) };
+    : { in_rb: true, cues: free(cues(sec), o.free).map((c) => o.noAuto ? { ...c, active: undefined } : c), grid: beats(sec), phrases: o.phrases === false ? null : phrases(sec) };
   return { path: p, cues: o.draft ? o.draft(rb.cues || []) : null, grid: o.hand || null, rb };
 }
 

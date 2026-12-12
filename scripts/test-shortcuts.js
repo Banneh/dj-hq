@@ -1499,6 +1499,58 @@ testAsync("a corrected grid moves the cues added from suggestions to the nearest
   assert.deepStrictEqual(cueRows(pg)[0], ["hot", 0, 9000, 17000]);
 });
 
+/** a card of a template with two memory loops (the end loop's rule has auto), a loop on a pad only and a point with a memory cue */
+const AUTO_RULES = [
+  { id: "l1", place: { at: "intro_loop" }, bars: 0, loop: 16, hot: 0, memory: true, auto: false, color: null, name: "" },
+  { id: "l2", place: { at: "end_loop" }, bars: 0, loop: 128, hot: 2, memory: true, auto: true, color: null, name: "" },
+  { id: "l3", place: { at: "entry" }, bars: 8, loop: 8, hot: 3, memory: false, auto: false, color: null, name: "" },
+  { id: "p1", place: { at: "entry" }, bars: 0, loop: 0, hot: 1, memory: true, auto: false, color: null, name: "" },
+];
+const AUTO_LIST = [{ id: "l1", ms: 8000, out: 16000 }, { id: "l2", ms: 200000, out: 264000 }, { id: "l3", ms: 70000, out: 74000 }, { id: "p1", ms: 60000, out: null }]
+  .map((x, i) => ({ ...x, rule: AUTO_RULES[i] }));
+const AUTO_CARD = `KP.wavePath = KSEL; KP.wave = { dur: 600 }; KC.loading = false; KC.hand = { bpm: 120, ms: 0 };
+  SUG.cur = { path: KSEL, busy: false, err: '', got: new Set(${JSON.stringify(AUTO_LIST.map((x) => x.id))}), template: { id: 't', name: 'T', rules: ${JSON.stringify(AUTO_RULES)}, lib: null }, list: ${JSON.stringify(AUTO_LIST)} };`;
+
+test("a memory loop's row has an Auto loop switch that starts as its rule says and sets what Add adds", () => {
+  const { pg } = deckSetup();
+  pg.run(`${AUTO_CARD} 0`);
+  const sw = (id) => {
+    const tag = pg.run("ksugCard()").match(new RegExp(`<button[^>]*data-sa="auto" data-sid="${id}"[^>]*>`));
+    return tag && [/aria-pressed="(\w+)"/.exec(tag[0])[1], / disabled/.test(tag[0])];
+  };
+  // the switch is on memory loops only: not on the loop that is a pad's alone, not on a point
+  assert.deepStrictEqual(sw("l1"), ["false", false]);
+  assert.deepStrictEqual(sw("l2"), ["true", false], "the rule says auto");
+  assert.strictEqual(sw("l3"), null, "a loop with no memory cue cannot be active");
+  assert.strictEqual(sw("p1"), null, "a point has no switch");
+  const to = (id) => pg.run(`ksugTo(ksugPlan().find(r => r.s.id === '${id}')).replace(/[\\u2060-\\u2064]/g, '')`);
+  assert.deepStrictEqual([to("l1"), to("l2")], ["Hot cue A + memory cue", "Hot cue C + memory cue, auto"], "the row says what it adds");
+  // turning the intro loop on turns the end loop off: one per track
+  pg.run("ksugAutoSet('l1'); 0");
+  assert.deepStrictEqual([sw("l1"), sw("l2")], [["true", false], ["false", false]]);
+  pg.run("ksugAdd(['l1', 'l2']); 0");
+  const mems = clone(pg.run("KC.cues.filter(c => c.kind === 'memory').map(c => [c.ms, c.out ?? null, !!c.active])"));
+  assert.deepStrictEqual(mems, [[8000, 16000, true], [200000, 264000, false]]);
+  // the track has one now: the other rows' switches are off, and cannot be pressed
+  pg.run(`${AUTO_CARD} KC.cues = KC.cues.filter(c => c.kind === 'memory' && c.ms === 8000); 0`);
+  assert.deepStrictEqual(sw("l2"), ["false", true]);
+  assert.ok(pg.run("ksugCard().replace(/[\\u2060-\\u2064]/g, '')").includes("The track has an auto loop already."));
+  pg.run("ksugAutoSet('l2'); ksugAdd(['l2']); 0");
+  assert.strictEqual(pg.run("KC.cues.filter(c => c.active).length"), 1, "the track's own auto loop stays the only one");
+});
+
+test("the Auto loop switch turns a rule's auto off for that suggestion, and back on", () => {
+  const { pg } = deckSetup();
+  pg.run(`${AUTO_CARD} ksugAutoSet('l2'); 0`);
+  assert.strictEqual(pg.run("ksugPlan().filter(r => r.auto).length"), 0);
+  pg.run("ksugAdd(['l2']); 0");
+  assert.deepStrictEqual(clone(pg.run("KC.cues.filter(c => c.kind === 'memory').map(c => !!c.active)")), [false]);
+  pg.run(`${AUTO_CARD} KC.cues = []; ksugAutoSet('l2'); ksugAutoSet('l2'); ksugAutoSet('l2'); ksugAutoSet('l2'); 0`);
+  assert.strictEqual(pg.run("ksugPlan().find(r => r.s.id === 'l2').auto"), true);
+  pg.run("ksugAdd(['l2']); 0");
+  assert.deepStrictEqual(clone(pg.run("KC.cues.filter(c => c.kind === 'memory').map(c => !!c.active)")), [true]);
+});
+
 testAsync("a corrected grid keeps the loop length of a custom rule in beats and its own pad", async () => {
   const { pg } = deckSetup(); gridApi(pg);
   const rule = { id: "x1", place: { at: "entry" }, bars: 0, loop: 8, hot: 5, memory: false, auto: false, color: null, name: "" };

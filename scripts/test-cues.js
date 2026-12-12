@@ -349,6 +349,19 @@ test("T3. rules answer in order, a missing place only drops its own rule; alt on
   assert.deepStrictEqual([bar(got[2].ms), bar(got[2].out)], [28, 29]);
 });
 
+test("T3. a rule's auto (the memory loop turns on by itself) rides on its suggestion and is valid only on a memory loop", () => {
+  const input = track(CASE1);
+  const t = tpl(rule("a", { at: "intro_loop" }, { loop: 16, hot: 0, auto: true }), rule("b", { at: "end_loop" }, { loop: 128, hot: 1 }));
+  const got = applyTemplate(input, t);
+  assert.deepStrictEqual(got.map((x) => [x.id, x.rule.auto]), [["a", true], ["b", false]], "each suggestion carries its rule's auto");
+  assert.ok(DEFAULT_TEMPLATE.rules.filter((x) => x.auto).map((x) => x.id).join() === "out", "only the built-in end loop is auto");
+  assert.strictEqual(templateProblem(t), null);
+  const bad = (why, rules) => assert.match(String(templateProblem(tpl(...rules))), /auto loop/, why);
+  bad("a loop on a pad alone cannot be auto", [rule("a", { at: "intro_loop" }, { loop: 16, hot: 0, memory: false, auto: true })]);
+  bad("a point cannot be auto", [rule("a", { at: "entry" }, { hot: 0, auto: true })]);
+  bad("one auto per template", [rule("a", { at: "intro_loop" }, { loop: 16, auto: true }), rule("b", { at: "end_loop" }, { loop: 128, auto: true })]);
+});
+
 test("T4. templateProblem: the built-in is valid, every limit is checked", () => {
   assert.strictEqual(templateProblem(DEFAULT_TEMPLATE), null);
   const r = DEFAULT_TEMPLATE.rules, copy = (o) => JSON.parse(JSON.stringify({ ...DEFAULT_TEMPLATE, name: "Mine", id: "mine", ...o }));

@@ -4,12 +4,14 @@
    is set until it is added, and an added one is an ordinary cue of the draft; the cues the file has are never changed.
    The pad, loop length, memory cue, auto loop, colour and comment of each come from its rule (Settings › Cues, pages/
    cuetpl.js); the built-in template's pads are A, B and C. A pad another cue has is never used or overwritten: its row
-   says so. */
+   says so. A row that adds a memory loop has an Auto loop switch (the loop turns on by itself, Active Loop in rekordbox):
+   it starts as the rule says and can be changed per suggestion before adding; one per track. */
 
 /** cur: the last search, { path, busy, err, list: the suggestions not skipped (each with its `rule`), got: the rule ids
  *  the search returned, template: the template that ruled it ({ id, name, rules, lib }), sel: the id last moved or
  *  listened to }; null while the card is closed. A suggestion with `alt` (the second cue)
- *  has two places: `ms` is the one shown, `alt` the other, `early` whether the shown one is the earlier. */
+ *  has two places: `ms` is the one shown, `alt` the other, `early` whether the shown one is the earlier. A loop's `active`
+ *  (set by the row's Auto loop switch; unset = the rule's `auto`) says whether its memory loop turns on by itself. */
 const SUG = { cur: null, added: [], again: null, auto: new Set(), soon: false };
 /* added: the cues added from suggestions in this page session, as added ({ path, kind, slot, ms, out, comment, beats: a
  *  loop's length in beats }); one the user has not changed since moves to the nearest bar start when the grid is
@@ -146,12 +148,14 @@ async function ksugAsk(auto = false) {
 }
 /** what each suggestion would add, in list order: its rule's hot cue on its pad (`slot`; null when another cue has the pad
  *  (`taken`, `pad` is the pad then), the rule has none or nothing is needed) and, when the rule wants one, a memory cue
- *  (`mem`; `auto` while the track has no auto loop). One with nothing left to add is left out. A taken pad is never used:
- *  no other, no overwrite. */
+ *  (`mem`; `auto` while the track has no auto loop and the suggestion's `active`, else its rule's `auto`, says so; `canAuto`:
+ *  the row adds a memory loop, so it has the Auto loop switch, `free` whether the track has no auto loop yet). One with
+ *  nothing left to add is left out. A taken pad is never used: no other, no overwrite. */
 function ksugPlan() {
   const cur = ksugShown(); if (!cur) return [];
   let mems = KC.cues.filter(c => c.kind === 'memory').length;
-  const auto = !KC.cues.some(c => c.active && c.out);
+  const free = !KC.cues.some(c => c.active && c.out);
+  let claimed = false;   // one auto loop per track: the first row that wants it
   const rows = [];
   for (const s of cur.list) {
     const has = kind => KC.cues.some(c => c.kind === kind && !!c.out === (s.out != null) && Math.abs(c.ms - s.ms) <= KSUG_SAME
@@ -162,7 +166,9 @@ function ksugPlan() {
     const slot = wantHot && !taken ? pad : null;
     const mem = wantMem && mems < KC_MEM_MAX;
     if (mem) mems++;
-    rows.push({ s, slot, pad, taken, mem, auto: mem && auto && s.rule.auto });
+    const canAuto = mem && s.out != null, auto = canAuto && free && !claimed && !!(s.active ?? s.rule.auto);
+    if (auto) claimed = true;
+    rows.push({ s, slot, pad, taken, mem, auto, canAuto, free });
   }
   return rows;
 }
@@ -195,6 +201,17 @@ function ksugAlt(id, early) {
   if (!s || s.alt == null || !!s.early === early) return;
   const was = ksugFocused();
   [s.ms, s.alt] = [s.alt, s.ms]; s.early = early; cur.sel = id;
+  kcRender(); kpDraw();
+  ksugRefocus(was);
+}
+/** a row's Auto loop switch: its memory loop turns on by itself, or not. One per track, so turning one on turns the others
+ *  of the card off (a row's own choice then stays, off, even if its rule says auto) */
+function ksugAutoSet(id) {
+  const cur = ksugShown(), r = cur && ksugPlan().find(x => x.s.id === id);
+  if (!r || !r.canAuto || !r.free) return;
+  const was = ksugFocused(), on = !r.auto;
+  for (const s of cur.list) s.active = false;
+  r.s.active = on; cur.sel = id;
   kcRender(); kpDraw();
   ksugRefocus(was);
 }
@@ -271,9 +288,12 @@ function ksugRow(r) {
     + `${iconOnly ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ''}${off ? ' disabled' : ''}>${body}</button>`;
   const time = s.out == null ? kcTime(s.ms) : t('keys.sug.range', { from: kcTime(s.ms), to: kcTime(s.out) });
   const len = kcJumpText(KC.jump);
+  // Auto loop: a switch (pressed = on) on a row that adds a memory loop; off while the track has one already
+  const auto = r.canAuto ? `<button class="btn btn-sm${r.auto ? ' on' : ''}" data-sa="auto" data-sid="${id}" aria-pressed="${r.auto}"${r.free ? '' : ' disabled'}`
+    + ` title="${esc(t(r.free ? 'keys.sug.autoTip' : 'keys.sug.autoHave'))}">${esc(t('keys.sug.auto'))}</button>` : '';
   return `<div class="ksug-row">
     <span class="ksug-what"><i class="kc-sq" style="--c:${ksugColor(r)}"></i><b>${esc(ksugName(s))}</b><span class="tnum ksug-time">${esc(time)}</span><span class="faint">${esc(ksugTo(r))}</span></span>
-    <span class="ksug-acts">${s.alt != null ? ksugAltHtml(s) : ''}<span class="kc-seg">${btn('earlier', t('keys.sug.earlier', { len }), icon('arrowLeft'), !ksugMoved(s, -KC.jump), ' btn-icon', true)}${btn('later', t('keys.sug.later', { len }), icon('arrowRight'), !ksugMoved(s, KC.jump), ' btn-icon', true)}</span>
+    <span class="ksug-acts">${s.alt != null ? ksugAltHtml(s) : ''}${auto}<span class="kc-seg">${btn('earlier', t('keys.sug.earlier', { len }), icon('arrowLeft'), !ksugMoved(s, -KC.jump), ' btn-icon', true)}${btn('later', t('keys.sug.later', { len }), icon('arrowRight'), !ksugMoved(s, KC.jump), ' btn-icon', true)}</span>
       ${btn('listen', '', icon('play') + esc(t('keys.sug.listen')), false)}
       ${btn('add', '', icon('plus') + esc(t('keys.sug.add')), !ksugCan(r))}
       ${btn('skip', t('keys.sug.skip'), icon('x'), false, ' btn-icon btn-ghost', true)}</span>
@@ -314,6 +334,7 @@ function ksugBind(box) {
     else if (act === 'listen') ksugListen(id);
     else if (act === 'skip') ksugSkip(id);
     else if (act === 'after' || act === 'before') ksugAlt(id, act === 'before');
+    else if (act === 'auto') ksugAutoSet(id);
     else ksugMove(id, act === 'earlier' ? -KC.jump : KC.jump);
   }; });
 }

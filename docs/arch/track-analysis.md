@@ -121,7 +121,7 @@ The editor is web/pages/cuetpl.js (`ctplHtml(S)` at the end of Settings' Cues ca
 the built-in template (read only, "Copy to change") and the user's, which is the template in use (`ctplPick` saves
 `cue_template` at once when the template is saved); New copies the one shown, Rename, Delete (`ctplDelete`, `uiConfirm`);
 the rules of the shown template, one row each (place, phrase and which one, offset in bars, point or loop, pad, memory,
-auto, own colour, comment, Up / Down / Remove, with a preview line from `ctplPreview`/`ksugWhere`). Edits are a draft
+auto (a checkbox, off with a hint until the rule is a memory loop), own colour, comment, Up / Down / Remove, with a preview line from `ctplPreview`/`ksugWhere`). Edits are a draft
 (`CTPL.draft`; `ctplPaint` redraws the editor, `ctplSoft` the previews, problems and buttons while typing); problems
 (`ctplProblems`: a pad used twice, two auto rules, a rule with neither pad nor memory, over 16 rules, no name) show in a
 `role="alert"` line and keep Save off; Save sends `cue_templates` (and makes a template new in the draft the one in
@@ -165,7 +165,11 @@ their tooltips say how far. `ksugPlan` says what each row would add, by its rule
 `loop`, `color`, `name`; the card's rows and misses follow `cur.template.rules`, the answer's `template`; the header
 hint names a non-default template and its playlist, `ksugTplNote`): a pad another cue has is never used or overwritten
 (the row says `taken`, Add stays off; a rule's memory cue is still added, auto only while the track has no auto loop,
-below `KC_MEM_MAX`); a rule with no pad adds a memory cue only; the cue's comment is the rule's name, else the text for
+below `KC_MEM_MAX`); a row that adds a memory loop has an Auto loop switch (`ksugAutoSet`, `data-sa="auto"`, `aria-pressed`;
+the rule's `auto` is the rule's default, `s.active` the user's choice for that suggestion, which `ksugPlan` reads as `auto`;
+turning one on sets the others of the card off, as a track has one auto loop; disabled while the track has one already; none
+on a point or on a loop whose rule has no memory cue, since rekordbox's ActiveLoop exists on memory cues only, see `writeCues`'
+`activeOf`); Add then puts `active: true` on the memory loop; a rule with no pad adds a memory cue only; the cue's comment is the rule's name, else the text for
 its place (`ksugNote`; a rule of a built-in rule's shape keeps the built-in row and miss texts, `ksugBuilt`; others use
 `ksugWhere`, "2 bars after the 1st Chorus"), its colour the rule's own when set; a row whose cues are set is left out. A place
 the search returned none for (`SUG.cur.got`) is a faint `.ksug-miss` line where its row would be (not a `.ksug-row`); none

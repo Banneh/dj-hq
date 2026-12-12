@@ -312,6 +312,7 @@ I18N.add('pl', 'keys', { sug: {
   to: { hot: 'Hot cue {l}', mem: 'Memory cue', memAuto: 'Memory cue, auto', both: 'Hot cue {l} + memory cue', bothAuto: 'Hot cue {l} + memory cue, auto',
     taken: 'Pad {l} jest zajęty', takenMem: 'Pad {l} jest zajęty, memory cue', takenMemAuto: 'Pad {l} jest zajęty, memory cue, auto' },
   memFull: 'Utwór ma już najwięcej memory cue',
+  auto: 'Pętla auto', autoTip: 'Pętla memory włącza się sama po załadowaniu utworu (Active Loop w rekordboxie). Tylko jedna w utworze; naciśnij jeszcze raz, żeby wyłączyć.', autoHave: 'Utwór ma już pętlę auto.',
   listen: 'Posłuchaj', earlier: '{len} wcześniej', later: '{len} później',
   moved: { one: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', few: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', many: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.', other: 'Przesunięto {n} proponowane cue na najbliższy początek taktu nowego gridu.' },
   add: 'Dodaj', all: 'Dodaj wszystkie', skip: 'Pomiń', close: 'Zamknij',
