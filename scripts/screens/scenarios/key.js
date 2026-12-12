@@ -86,8 +86,11 @@ function overlapping(p) {
   const cues = D.cues(D.lengthOf(p));
   const memory = cues.find((c) => c.kind === "memory" && c.out), hot = cues.find((c) => c.kind === "hot" && c.slot === 2);
   const at = (ms, beats) => Math.round(ms + beats * D.BEAT_MS);
-  return { suggestions: [{ id: "intro", ms: at(memory.ms, -6), out: at(memory.ms, 10) }, { id: "in", ms: hot.ms + 40, out: null },
-    { id: "out", ms: at(hot.ms, 8), out: at(hot.ms, 136) }], fixes: [] };
+  // as the server answers: every suggestion carries its rule, and the answer the template (here the built-in one)
+  const rule = (id) => D.DEFAULT_RULES.find((r) => r.id === id);
+  return { suggestions: [{ id: "intro", ms: at(memory.ms, -6), out: at(memory.ms, 10), rule: rule("intro") }, { id: "in", ms: hot.ms + 40, out: null, rule: rule("in") },
+    { id: "out", ms: at(hot.ms, 8), out: at(hot.ms, 136), rule: rule("out") }], fixes: [],
+    template: { id: "default", name: "", rules: D.DEFAULT_RULES, lib: null } };
 }
 /** two corrections that fit the made-up phrases (KEY-11b): the second phrase a bar later, the fourth two bars earlier */
 function corrected(p) {

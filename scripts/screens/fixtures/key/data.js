@@ -170,4 +170,4 @@ function suggestions(p, o = {}) {
 const rbStatus = (sync) => ({ on: false, driver: true, db_found: true, running: false, pending: 0, renames: 0, backup: null, last: null,
   sync: { min: 0, at: null, n: 0, error: null, copy: false, ...sync } });
 
-module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rule, rbStatus };
+module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rule, DEFAULT_RULES, rbStatus };
