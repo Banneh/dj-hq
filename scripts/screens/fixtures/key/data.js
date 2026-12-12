@@ -12,6 +12,8 @@ const BEAT_MS = 60000 / BPM;
 /** the length in seconds of every file the list showed, by path (read from the list's own answer) */
 const LENGTHS = Object.create(null);
 const lengthOf = (p) => LENGTHS[p] || 240;
+/** the files the list showed, by path, in the order of the list (the rekordbox playlists' tracks are made from them) */
+const SEEN = new Map();
 
 // ---------------- the list ----------------
 
@@ -26,6 +28,7 @@ function listWithKeys(res, { rb = false, target = 0 } = {}) {
   if (!j || !Array.isArray(j.files)) return res;
   let files = j.files.map((f, i) => {
     LENGTHS[f.path] = f.dur || LENGTHS[f.path] || 240;
+    SEEN.set(f.path, f);
     const key = TAG_KEYS[i % TAG_KEYS.length];
     const r = rb && i % 5 !== 4 ? { key: RB_KEYS[i % RB_KEYS.length], cam: RB_KEYS[i % RB_KEYS.length], bpm: RB_BPM[i % RB_BPM.length] } : null;
     return { ...f, key, cam: key, rb: r, differ: !!key && !!r && key !== r.key };
@@ -38,6 +41,40 @@ function listWithKeys(res, { rb = false, target = 0 } = {}) {
   return { ...res, json: { ...j, rb: rb ? { on: true, n: files.filter((f) => f.rb).length } : { on: false, error: "rb_db_missing" }, files } };
 }
 const emptyList = (res) => ({ ...res, json: { ...res.json, rb: { on: false, error: "rb_db_missing" }, files: [] } });
+
+// ---------------- the rekordbox playlists panel ----------------
+
+/** the tree POST /api/rblib answers: a folder with two playlists, an intelligent one (the panel leaves it out), a loose playlist */
+const rbTree = (o = {}) => ({ source: "live", at: 0, cloud: false, missing: [], tags: [], nodes: o.nodes || [
+  { id: "f1", parent: "root", seq: 1, name: "Sets", kind: "folder", n: null },
+  { id: "p-warm", parent: "f1", seq: 1, name: "Warm up", kind: "playlist", n: 9 },
+  { id: "p-peak", parent: "f1", seq: 2, name: "Peak time", kind: "playlist", n: 7 },
+  { id: "s-fast", parent: "root", seq: 2, name: "Fast and green", kind: "smart", n: null, smart: null },
+  { id: "p-fav", parent: "root", seq: 3, name: "Favourites", kind: "playlist", n: 6 },
+] });
+/** the tracks of a playlist, made from the files the list showed: the files from `from` on (all but the ones at
+ *  `miss`, which rekordbox has but the collection has not: one row with no file, one whose file is gone) */
+function rbRows(from = 0, n = 9) {
+  const files = [...SEEN.values()].filter((f) => !String(f.path).includes("#"));
+  const rows = [];
+  for (let i = 0; i < n && files.length; i++) {
+    const f = files[(from + i) % files.length], k = f.base.replace(/\.[a-z0-9]{2,5}$/i, ""), m = /^(.+?) - (.+)$/.exec(k);
+    const kind = i === 2 ? "none" : i === 5 ? "gone" : "file";
+    rows.push({ no: i + 1, content_id: String(100 + i), path: f.path, title: f.title || (m ? m[2] : k), artist: f.artist || (m ? m[1] : ""),
+      bpm: RB_BPM[(from + i) % RB_BPM.length], key: RB_KEYS[(from + i) % RB_KEYS.length], key_show: RB_KEYS[(from + i) % RB_KEYS.length],
+      file: kind === "file" ? { path: f.path, disp: f.disp } : null, exists: kind !== "gone" });
+  }
+  return rows;
+}
+/** POST /api/rblib as a computer with rekordbox answers it: the tree and, by playlist, its tracks; `tree` and `lists` replace them */
+const rbLib = (o = {}) => (req) => {
+  const b = req.body || {};
+  if (b.op === "tree") return { json: o.tree || rbTree() };
+  if (b.op === "list") return { json: { id: b.id, rows: o.lists && b.id in o.lists ? o.lists[b.id] : rbRows(b.id === "p-peak" ? 3 : b.id === "p-fav" ? 6 : 0, b.id === "p-peak" ? 7 : b.id === "p-fav" ? 6 : 9) } };
+  return { status: 400, json: { error: "bad_request", code: "bad_request" } };
+};
+/** the answer when the library can't be read: the code the server gives and its English words */
+const rbFail = (code, text) => () => ({ status: 500, json: { error: text, code } });
 
 // ---------------- the waveform ----------------
 
@@ -170,4 +207,4 @@ function suggestions(p, o = {}) {
 const rbStatus = (sync) => ({ on: false, driver: true, db_found: true, running: false, pending: 0, renames: 0, backup: null, last: null,
   sync: { min: 0, at: null, n: 0, error: null, copy: false, ...sync } });
 
-module.exports = { BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rule, rbStatus };
+module.exports = { rbTree, rbRows, rbLib, rbFail, BPM, OFFSET_MS, BEAT_MS, lengthOf, listWithKeys, emptyList, peaks, peaksFine, beats, cues, phrases, track, suggestions, rule, rbStatus };

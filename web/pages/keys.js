@@ -142,7 +142,7 @@ function kTrack(f) {
 const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
-  onShow: () => { document.body.classList.add('pg-keys'); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
+  onShow: () => { document.body.classList.add('pg-keys'); if (typeof taShow === 'function') taShow(); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
   onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; if (typeof dlHide === 'function') dlHide(); kpDroneOff(); KP.chordKey = null; kpChordUp(); },
   place: () => K_BACK || { list: kTop('#kp-list'), main: kTop('#kp-mount') },
   placeBack: (place, top) => { K_BACK = place ? { body: top, ...place } : null; kBackApply(); },
@@ -184,14 +184,14 @@ PAGES.keys = {
         KSTATE !== 'all' ? `<button class="btn btn-sm" onclick="KSTATE='all';render()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') });
     const label = esc(t('keys.listLabel'));
     const fold = KP.listFolded && !!KSEL;
-    return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}" id="ka">
+    return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}${typeof taCls === 'function' ? taCls() : ''}" id="ka">
       <div class="kp-deck-slot" id="kp-mount-deck"></div>
       <aside class="ka-list" aria-label="${label}">
         <button class="btn btn-sm ka-unfold" onclick="kListFold(false)" aria-expanded="false" aria-controls="kp-list">${icon('chevronDown')}${esc(t('keys.st.unfold'))}</button>
         <div class="ka-list-h"><div class="ka-list-top">${chips}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
           <div id="ka-sync">${kSyncHtml()}</div>${note}</div>
         <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>${more}
-      </aside>
+      </aside>${typeof taHtml === 'function' ? taHtml() : ''}
       <div class="kp-main" id="kp-mount"></div>
     </div>`;
   },
@@ -206,6 +206,7 @@ PAGES.keys = {
     const list = $('#kp-list');
     if (list) { list.onkeydown = kListKey; list.onfocusin = e => { const r = e.target.closest && e.target.closest('.kp-row'); if (r) kRowEntry(r); }; }   // the row with the focus is the one Tab comes back to
     kKeepApply();
+    if (typeof taAfter === 'function') taAfter();   // the rekordbox playlists panel (pages/taplaylists.js)
   },
 };
 const kTop = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
@@ -352,6 +353,7 @@ function kpSelect(p) {
   }
   const tr = kTrack(f);
   playFile(p, tr.title, tr.artist || (f.disp || '').split('/').slice(0, -1).join('/'));
+  if (typeof taMark === 'function') taMark();
   // a key known from the file: step 2 (happy or sad?) is next; none: start with the home note
   if (changed && !KP.stepSet) KP.step = k0(f) ? '2' : '1';
   kpDeck(); kpPaint(); kpLoop();

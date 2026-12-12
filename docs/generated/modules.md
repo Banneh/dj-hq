@@ -53,7 +53,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (36 files)
+## web/ scripts (37 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -91,10 +91,11 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/rblib.js` | yes | `rblib` |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
+| `web/pages/taplaylists.js` | yes |  |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (32)
+## web/lang/ string areas (33)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -127,6 +128,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `shortcuts` | yes | yes |
 | `sync` | yes | yes |
 | `tags` | yes | yes |
+| `taplaylists` | yes | yes |
 | `tour` | yes | yes |
 | `welcome` | yes | yes |
 | `workthrough` | yes | yes |

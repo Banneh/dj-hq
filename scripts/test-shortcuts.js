@@ -1910,6 +1910,126 @@ testAsync("Your Likes offers Add or Remove only on a list read for the active pl
   assert.strictEqual(h.pg.run("LIKES.lib"), "a");
 });
 
+// ---------------- Track analysis: the rekordbox playlists panel (web/pages/taplaylists.js) ----------------
+/** the panel's script with its hooks' globals stubbed: `rbOn` rekordbox readable, `tree` / `lists` what POST /api/rblib answers
+ *  (an Error with a code to fail), the collection's files (`files`), the file in the deck (`ksel`) and the browser's storage */
+const TA_FILES = ["web/lang/en/common.js", "web/lang/en/err.js", "web/lang/en/taplaylists.js", "web/lang/pl/taplaylists.js", "web/pages/taplaylists.js"];
+function taPage(o = {}) {
+  const pg = page("linux"), asked = [], played = [], store = o.store || {};
+  const files = o.files || ["/m/a.wav", "/m/b.wav", "/m/c.wav"];
+  const answer = (url, body) => {
+    asked.push(body);
+    if (body.op === "tree") { if (o.tree instanceof Error) throw o.tree; return o.tree || TA_TREE; }
+    return { id: body.id, rows: (o.lists || TA_LISTS)[body.id] || [] };
+  };
+  Object.assign(pg.ctx, {
+    PAGE: "other", KSEL: o.ksel || "", played, toast: () => {}, render: () => {}, kpSelect: (p) => played.push(p),
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+    document: { getElementById: (id) => (id === "page-body" && o.width ? { clientWidth: o.width } : null) },
+    getComputedStyle: () => ({ paddingLeft: "0", paddingRight: "0" }),
+    api: async (url, body) => answer(url, body),
+  });
+  for (const f of TA_FILES) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+  pg.run(`KEYS = { rb: { on: ${o.rbOn !== false} }, files: ${JSON.stringify(files.map((p) => ({ path: p })))} }; 0`);
+  return { pg, asked, played, store, later: (code) => vm.runInContext(code, pg.ctx) };
+}
+const taNode = (id, parent, seq, name, kind, n) => ({ id, parent, seq, name, kind, n });
+const TA_TREE = { source: "live", at: 0, cloud: false, missing: [], tags: [], nodes: [
+  taNode("f", "root", 1, "Sets", "folder", null), taNode("p1", "f", 1, "Warm up", "playlist", 4), taNode("s1", "root", 2, "Fast", "smart", null), taNode("p2", "root", 3, "Favourites", "playlist", 1) ] };
+const taRow = (no, title, file, exists = true) => ({ no, title, artist: "Artist " + no, bpm: 128, key: "8A", key_show: "8A", file: file ? { path: file, disp: "Trance/" + title } : null, exists });
+const TA_LISTS = { p1: [taRow(1, "In the deck", "/m/a.wav"), taRow(2, "Other file", "/m/b.wav"), taRow(3, "Not mine", null), taRow(4, "Gone", null, false), taRow(5, "Outside the list", "/m/elsewhere.wav")], p2: [] };
+
+testAsync("the rekordbox panel is not there, and asks for nothing, where rekordbox's library can't be read", async () => {
+  const h = taPage({ rbOn: false });
+  assert.strictEqual(h.pg.run("taHtml()"), "");
+  assert.strictEqual(h.pg.run("taCls()"), "");
+  h.pg.run("taAfter(); 0");
+  await Promise.resolve();
+  assert.deepStrictEqual(clone(h.asked), [], "no request to /api/rblib");
+  // the analysis can be read but the library answers "no database": nothing drawn, not even the class that adds a column
+  const gone = taPage({ tree: Object.assign(new Error("no db"), { code: "rb_db_missing" }) });
+  await gone.later("taRead()");
+  assert.strictEqual(gone.pg.run("taHtml()"), "");
+  assert.strictEqual(gone.pg.run("taCls()"), "");
+  // a library that exists but fails to read: the panel says why and offers Try again
+  const bad = taPage({ tree: Object.assign(new Error("x"), { code: "rb_db_unreadable" }) });
+  await bad.later("taRead()");
+  const html = bad.pg.run("taHtml()");
+  assert.ok(html.includes("id=\"ka-rb\"") && html.includes("taRead(true)") && !html.includes("<select"), html);
+  assert.ok(bad.pg.run("taCls()").includes("has-rb"));
+});
+
+testAsync("the panel lists the playlists with their folders (not the intelligent ones) and a click on one loads its tracks", async () => {
+  const h = taPage({ width: 1000 });
+  await h.later("taRead()");
+  assert.deepStrictEqual(clone(h.asked), [{ op: "tree" }]);
+  const html = h.pg.run("taHtml()");
+  assert.ok(html.includes("Sets / Warm up (4)") && html.includes("Favourites (1)") && !html.includes("Fast"), html);
+  assert.ok(html.includes("Choose a playlist to see its tracks"), "nothing chosen yet: a hint, no tracks");
+  assert.ok(h.pg.run("taCls()").includes("rb-open"), "a wide work area starts open");
+  await h.later("taPick('p1')");
+  assert.deepStrictEqual(clone(h.asked.slice(1)), [{ op: "list", id: "p1" }]);
+  const after = h.pg.run("taHtml()");
+  assert.strictEqual((after.match(/class="ta-row/g) || []).length, 5, after);
+  assert.ok(after.includes("5 tracks, 2 in your collection"), after);
+});
+
+testAsync("a track of the playlist that is a collection file opens in the deck; one that is not is dimmed, says why and can't be clicked", async () => {
+  const h = taPage({ ksel: "/m/a.wav" });
+  await h.later("taRead()");
+  await h.later("taPick('p1')");
+  const html = h.pg.run("taHtml()");
+  const rows = html.split(/(?=<(?:button|div) class="ta-row)/).filter((r) => r.startsWith("<button") || r.startsWith("<div class=\"ta-row"));
+  assert.strictEqual(rows.length, 5);
+  const [inDeck, other, notMine, gone, outside] = rows;
+  assert.ok(inDeck.includes('onclick="taPlay(this.dataset.path)"') && inDeck.includes('data-path="/m/a.wav"') && inDeck.includes('aria-selected="true"') && inDeck.includes("ta-row on"), "the loaded track is marked");
+  assert.ok(other.startsWith("<button") && other.includes('aria-selected="false"') && !other.includes("ta-row on"), other);
+  for (const [row, why] of [[notMine, "Not in your collection"], [gone, "File missing"], [outside, "Not in your collection"]]) {
+    assert.ok(row.startsWith('<div class="ta-row off"') && row.includes('aria-disabled="true"') && !row.includes("onclick") && !row.includes("data-path") && !row.includes("tabindex"), row);
+    assert.ok(row.includes(why), row);
+  }
+  // only one stop for Tab: the loaded track
+  assert.strictEqual((html.match(/tabindex="0"/g) || []).length, 1);
+  assert.ok(inDeck.includes('tabindex="0"') && other.includes('tabindex="-1"'));
+  h.pg.run("taPlay('/m/b.wav'); taPlay('/m/elsewhere.wav'); 0");
+  assert.deepStrictEqual(clone(h.played), ["/m/b.wav"], "a click opens the file as the list's own rows do; a path the collection doesn't have opens nothing");
+});
+
+testAsync("the chosen playlist and the fold are remembered, and the playlist is read again when the page comes back", async () => {
+  const store = {}, h = taPage({ store, width: 500 });
+  await h.later("taRead()");
+  assert.ok(h.pg.run("taCls()").includes("rb-shut"), "a narrow work area starts folded");
+  await h.later("taPick('p1')");
+  assert.strictEqual(store["djhq.keys.rbpl"], "p1");
+  h.pg.run("taToggle(); 0");
+  assert.strictEqual(store["djhq.keys.rbpanel"], "open");
+  assert.ok(h.pg.run("taCls()").includes("rb-open"));
+  h.pg.run("taToggle(); 0");
+  assert.strictEqual(store["djhq.keys.rbpanel"], "shut");
+  assert.ok(h.pg.run("taHtml()").includes('aria-expanded="false"'));
+  // a new page with the same storage: the same playlist is read as soon as the library is
+  const again = taPage({ store });
+  assert.strictEqual(again.pg.run("TAP.sel"), "p1");
+  await again.later("taRead()");
+  assert.deepStrictEqual(clone(again.asked), [{ op: "tree" }, { op: "list", id: "p1" }]);
+  // a playlist that is gone from rekordbox is forgotten
+  const gone = taPage({ store: { "djhq.keys.rbpl": "nope" } });
+  await gone.later("taRead()");
+  assert.strictEqual(gone.store["djhq.keys.rbpl"], undefined);
+  assert.deepStrictEqual(clone(gone.asked), [{ op: "tree" }]);
+});
+
+test("the panel's strings are in English and Polish under the same keys, plain sentences", () => {
+  const dict = (f) => { let got; vm.runInNewContext(fs.readFileSync(path.join(ROOT, f), "utf8"), { I18N: { add: (_l, _a, d) => { got = d; } } }); return got; };
+  const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? flat(v, pre + k + ".") : [pre + k]).sort();
+  const en = dict("web/lang/en/taplaylists.js"), pl = dict("web/lang/pl/taplaylists.js");
+  const strings = (o) => Object.values(o).flatMap((v) => typeof v === "object" ? strings(v) : [v]);
+  assert.deepStrictEqual(flat(en).filter((k) => !k.startsWith("summary.")), flat(pl).filter((k) => !k.startsWith("summary.")));
+  assert.deepStrictEqual(Object.keys(en.summary), ["one", "other"]);
+  assert.deepStrictEqual(Object.keys(pl.summary), ["one", "few", "many", "other"]);
+  for (const v of [...strings(en), ...strings(pl)]) assert.ok(!/[–—→]/.test(v), "no long dash or arrow: " + v);
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

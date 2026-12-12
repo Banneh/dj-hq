@@ -6,7 +6,7 @@ const { closeAll, until } = require("../../scenario-lib");
 const D = require("./data");
 
 /** what the page keeps in localStorage for this page */
-const LS = ["djhq.keys.tab", "djhq.keys.part", "djhq.keys.keyCues", "djhq.keys.jump", "djhq.keys.loopjump"];
+const LS = ["djhq.keys.tab", "djhq.keys.part", "djhq.keys.keyCues", "djhq.keys.jump", "djhq.keys.loopjump", "djhq.keys.rbpanel", "djhq.keys.rbpl"];
 
 /** a file of the list that a state opens, by property (never by title or id): `kind` is `key` (a tag key and
  *  nothing else asked), `same` (rekordbox's key equals the tag's), `differ` (it does not), `rb` (a key only in
@@ -26,6 +26,8 @@ function routes(o = {}) {
     "POST /api/peaks/fine": D.peaksFine(),
     "POST /api/track": (req) => ({ json: D.track(req.body && req.body.path, o.track || {}) }),
     "POST /api/track/suggest": (req) => ({ json: D.suggestions(req.body && req.body.path, o.suggest || {}) }),
+    // the rekordbox playlists panel is there only where rekordbox's library answers: a state that shows it says so (o.rblib)
+    "POST /api/rblib": o.rblib || D.rbFail("rb_db_missing", "no rekordbox database on this computer"),
   };
   return { ...r, ...(o.extra || {}) };
 }

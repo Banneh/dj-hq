@@ -1,8 +1,8 @@
 # The Track analysis page (`keys`)
 
-Verified at 2b572b2, 2026-12-06.
+Verified at 2b572b2, 2026-12-06 (the rekordbox playlists panel section: 2026-12-12).
 
-web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js.
+web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js; the rekordbox playlists panel web/pages/taplaylists.js (+ .css, lang/*/taplaylists.js).
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
@@ -147,3 +147,32 @@ starts): a file the player does not hold is loaded first (`kpToggle`) and goes t
 button away, `ksugRefocus` puts the focus on the same button of the row now there, else of the last row, else on the
 card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
 search began and is on nothing else now.
+
+## Rekordbox playlists panel
+
+web/pages/taplaylists.js, taplaylists.css, lang/*/taplaylists.js (area `tapl`). A panel in the work area (`.ka`) that
+lists rekordbox's playlists and their tracks; a click on a track opens it in the deck. It reads through the rekordbox
+page's route, `POST /api/rblib` (`{op: 'tree'}` once per visit and on its refresh button, `{op: 'list', id}` for the
+chosen playlist; no SQL on the page side, see [rekordbox.md](rekordbox.md)). Read only.
+- **When it is there:** only where `KEYS.rb.on` (rekordbox's database can be read, the page's own sign of rekordbox) and the
+  tree answered (`taShown`). Without that `taHtml()` and `taCls()` answer `''`: no panel, no extra column, no request
+  (`taAfter` reads only when `taOn()`). `rb_db_missing` and `rb_driver_missing` from the route count as absent; any
+  other failure shows the panel with the error and Try again. The Settings switch of the rekordbox connection (writes) is
+  not asked: reading never needed it.
+- **Hooks in keys.js** (each `typeof`-guarded): `taCls()` adds `has-rb rb-open|rb-shut` to `.ka`; `taHtml()` is the panel
+  after the list aside; `taAfter()` (end of `after`) puts back scroll and focus and starts the read; `taShow()` (onShow)
+  marks the tree stale; `taMark()` (end of `kpSelect`) marks the loaded track, whatever chose it.
+- **Playlists:** one `<select>` of the playlists in tree order with the folders as a path (`Sets / Warm up (9)`); intelligent
+  playlists are left out (rekordbox works their tracks out). The choice is `TAP.sel`, kept in localStorage `djhq.keys.rbpl`
+  and dropped when the playlist is gone. Rows are in rekordbox's order.
+- **Tracks:** a row whose `file` is in `KEYS.files` is a button (`taPlay` → `kpSelect`: it plays and loads waveform and cues
+  as a row of the list does); the loaded one has `aria-selected` and the accent bar. Any other row (`file` null: not in the
+  collection, or its file is gone from disk; a file the page does not list) is a dimmed `div` with `aria-disabled`, no handler,
+  no tab stop, and the reason on the row and in its title. One tab stop (the loaded row, else the first openable one); up,
+  down, Home, End move, Enter and Space open (`taKey`); 600 rows at most.
+- **Layout** (taplaylists.css, container `kpage` as keys.css): under 836 px one column, the panel after the list (a bar when
+  folded); from 836 px in the right column under the list; from 1320 px a third column beside the list, folded it is a thin
+  rail with the button. The fold (`taToggle`) is in localStorage `djhq.keys.rbpanel` (`open`/`shut`); without a choice the
+  panel is open from 836 px of work area (`taOpen`, content width of `#page-body`) and folded under it.
+- **Tests:** `scripts/test-shortcuts.js` (panel absent without rekordbox, list, click, unmatched, memory, strings), screens
+  `KEY-12a` to `KEY-12g` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`).

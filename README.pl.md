@@ -539,6 +539,13 @@ Na liście strzałki, Home i End przesuwają zaznaczenie, a Enter albo Spacja
 odtwarza utwór. Jej filtry rekordboxa widać tylko wtedy, gdy analizę rekordboxa
 da się odczytać na tym komputerze.
 
+Na takim komputerze po prawej, pod listą (w szerokim oknie jako trzecia kolumna),
+stoi panel **Playlisty rekordboxa**: wybierz jedną ze swoich playlist
+rekordboxa i kliknij utwór, żeby otworzyć go w decku. Utwór, który nie jest
+plikiem z Twojej kolekcji, zostaje na liście przyciemniony, z powodem. Panel
+zwija się przyciskiem, a playlista i zwinięcie są zapamiętywane. Nic nie jest
+zapisywane w rekordboxie.
+
 Wybierz utwór: zagra w **decku** u góry (dolny pasek odtwarzacza na tej stronie
 się chowa). Deck pokazuje
 utwór, jego klucz i BPM, miejsce na liście (◀ 5 / 10 ▶), duży waveform (kliknij

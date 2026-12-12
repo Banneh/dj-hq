@@ -526,6 +526,13 @@ folds it and **Show track list** brings it back. In the list the arrow keys,
 Home and End move, Enter or Space plays the track. Its rekordbox filters show
 only when rekordbox's analysis can be read on this computer.
 
+On such a computer a **rekordbox playlists** panel stands on the right, under
+the list (a third column in a wide window): choose one of your rekordbox
+playlists and click a track to open it in the deck. A track that is not a file
+of your collection stays in the list, dimmed, with the reason. The panel folds
+with its button, and the playlist and the fold are remembered. Nothing is
+written to rekordbox.
+
 Choose a track: it plays in the **deck** at the top (the player bar at the
 bottom steps aside on this page). The deck
 shows the track, its key and BPM, its place in the list (◀ 5 / 10 ▶), a big
