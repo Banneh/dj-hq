@@ -284,6 +284,25 @@ module.exports = {
         KP.loop = { from: b.ms / 1000, len: 4 * b.len / 1000, beats: 4 }; kpDeck(); kcRender(); return true;`)),
       assert: both(onPage("keys"), onCue, L.holds("!!KP.loop && KP.loop.beats === 4 && document.getElementById('kc-loop').getAttribute('aria-pressed') === 'true'")) },
 
+    // a loop was left with Exit (Reloop is on again) and the cue point set elsewhere: the CUE button's marker on both waveforms
+    { ...base, id: "KEY-05e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`const a = PLAYER.audio, b = kcBeatAt(a.currentTime * 1000);
+        KC.last = { from: b.ms / 1000, len: 4 * b.len / 1000, beats: 4 }; KP.loop = null; KC.cuePoint = Math.round(b.ms + 8 * b.len); kpDeck(); kcRender(); kpDraw(); return true;`)),
+      assert: both(onPage("keys"), onCue, async (win) => {
+        const r = await win.js(`const b = document.getElementById('kc-reloop'); return { loop: !!KP.loop, last: !!KC.last, off: b.disabled, label: b.textContent, want: t('keys.cue.reloop'), cue: KC.cuePoint }`);
+        return (!r.loop && r.last && !r.off && r.label === r.want && r.cue > 0) || "Reloop is not on, or no cue point: " + JSON.stringify(r);
+      }) },
+    // CUE held (lit) over a loop of 64 beats in play, longer than the selector's steps: the selector shows 64 and Exit is lit
+    { ...base, id: "KEY-05f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`const a = PLAYER.audio, b = kcBeatAt(a.currentTime * 1000);
+        KC.last = KP.loop = { from: b.ms / 1000, len: 64 * b.len / 1000, beats: 64 }; KC.hold = { code: '', latched: false }; kpDeck(); kcRender(); kcCueUi(); kpDraw(); return true;`)),
+      assert: both(onPage("keys"), onCue, async (win) => {
+        const r = await win.js(`return { loop: !!KP.loop, len: document.getElementById('kc-lv').textContent, cue: document.getElementById('kp-cue').classList.contains('on'), label: document.getElementById('kc-reloop').textContent, want: t('keys.cue.exit') }`);
+        return (r.loop && r.len === "64" && r.cue && r.label === r.want) || "the loop's length, CUE or Exit are not shown: " + JSON.stringify(r);
+      }) },
+
     // ---- the list's filter, with and without rekordbox (KEY-06) ----
     { ...base, id: "KEY-06a", kind: "popover", layers: [...FILES, "focus"], covers: ["kStateOpen"],
       // rekordbox's analysis can be read but its library answers "no database": no playlists group, once the answer is in

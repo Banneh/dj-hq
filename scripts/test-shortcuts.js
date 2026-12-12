@@ -487,7 +487,7 @@ const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
   const pg = page(p, keys), heard = [], done = [], said = [];
   Object.assign(pg.ctx, {
     PAGES: {}, done, said, window: { addEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} }, setTimeout, clearTimeout,
-    document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: (s) => s === "#player" ? { getClientRects: () => (barSeen ? [{}] : []) } : null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); } },
+    document: { activeElement: inDeck ? { tagName: "DIV", closest: () => ({}) } : null, querySelector: (s) => s === "#player" ? { getClientRects: () => (barSeen ? [{}] : []) } : null, addEventListener: (type, fn, capture) => { if (type === "keydown") heard.push({ fn, capture: !!capture }); if (type === "keyup") (heard.up = heard.up || []).push(fn); } },
   });
   for (const [f, src] of KA_SOURCES) vm.runInContext(src, pg.ctx, { filename: f });
   pg.run(`var PAGE = ${JSON.stringify(where)}, MENU = null, DATA = { active: 'a', libraries: [{ id: 'a', url: 'link' }] };
@@ -1418,7 +1418,7 @@ const fakeAudio = () => {
 /** Track analysis with 'a.wav' (600 s, a hand grid of 128 BPM) open, loaded and paused; `frame` runs the deck's
  *  animation frame once */
 const deckSetup = () => {
-  const { pg } = kaSetup("linux", undefined, "keys", "cue", { el: false });
+  const { pg, heard } = kaSetup("linux", undefined, "keys", "cue", { el: false });
   for (const f of ["web/lang/en/keys.js", "web/player.js", "web/pages/cuesuggest.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
   const audio = fakeAudio(), frames = [];
   pg.ctx.document.querySelectorAll = () => [];
@@ -1428,7 +1428,7 @@ const deckSetup = () => {
     scYield = () => {}; plSync = () => {}; kcKeep = () => {}; kcAutoSoon = () => {}; 0`);
   audio.duration = 600;
   const frame = () => { assert.ok(frames.length, "the deck asked for no frame"); frames.shift()(); };
-  return { pg, audio, frame };
+  return { pg, audio, frame, heard };
 };
 /** what POST /api/track/suggest answers for one place of the built-in template: the suggestion carries its rule */
 const sug = (id, ms, out) => ({ id, ms, out, rule: DEFAULT_TEMPLATE.rules.find((r) => r.id === id) });
@@ -1679,11 +1679,10 @@ test("a waiting auto loop keeps its place and length when the loop or jump lengt
   pg.run("kcLinkSet(true); kcJumpSize(1); 0");
   assert.deepStrictEqual(loopNow(pg), WAITING);
   assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
-  // in the loop it takes the new length at once
+  // in the loop, a cue's loop too, − halves it from its start (the stored cue is not touched)
   audio.currentTime = 201;
   pg.run("kcLoopSize(-1); 0");
-  const beats = pg.run("KC.loopBeats");
-  assert.deepStrictEqual(loopNow(pg), { from: 200, len: beats * 60 / 128, beats });
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: WAITING.len / 2, beats: -1 });
 });
 
 test("loop = jump: a jump size change or turning the link on sets the next loop's length, never the loop in play", () => {
@@ -1700,11 +1699,11 @@ test("loop = jump: a jump size change or turning the link on sets the next loop'
   assert.strictEqual(pg.run("KC.loopBeats === KC.jump"), true);
   assert.deepStrictEqual(loopNow(pg), L, "a jump size change leaves the loop in play");
   assert.strictEqual(audio.currentTime, 201, "and the play head");
-  // the loop size still resizes the loop in play and sets the jump
+  // the loop size doubles the loop in play (8 to 16 beats) and sets the jump to its new length
   pg.run("kcLoopSize(1); 0");
-  const n = pg.run("KC.loopBeats");
-  assert.strictEqual(pg.run("KC.jump"), n);
-  assert.deepStrictEqual(loopNow(pg), { from: 200, len: n * 60 / 128, beats: n });
+  assert.strictEqual(pg.run("KC.jump"), 16);
+  assert.strictEqual(pg.run("KC.loopBeats"), 16);
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: 16 * 60 / 128, beats: 16 });
 });
 
 test("a jump that stays before a waiting auto loop leaves it waiting; one out of a loop still ends it", () => {
@@ -1733,19 +1732,24 @@ test("a jump that stays before a waiting auto loop leaves it waiting; one out of
 const padLoop = (pg, quant) => pg.run(`KC.quant = ${quant}; KC.cues = [{ kind: 'hot', slot: 0, ms: 200000, out: 207500, active: true }]; kcGo(KC.cues[0]); 0`);
 const cuesNow = (pg) => clone(pg.run("KC.cues.filter(c => c.slot !== 0 || c.kind !== 'hot').map(c => [c.kind, c.slot == null ? -1 : c.slot, c.ms, c.out == null ? null : c.out])"));
 
-test("Quantize off: a new cue goes exactly where the play head is, also in or just before a hot cue's loop", () => {
+test("Quantize off: a new pad goes exactly where the play head is, also in or just before a hot cue's loop; a memory cue takes the loop that is in play", () => {
   const { pg, audio } = deckSetup();
   padLoop(pg, false);
   assert.deepStrictEqual(loopNow(pg), WAITING, "the pad engaged the cue's loop");
   for (const at of [201.3, 199.97, 207.51]) {
     audio.currentTime = at;
     pg.run("kcHot(1); kcMemory(); 0");
-    const [hot, mem] = cuesNow(pg);
+    const rows = cuesNow(pg), hot = rows.find((r) => r[0] === "hot"), mem = rows.find((r) => r[0] === "memory");
     assert.deepStrictEqual(hot, ["hot", 1, Math.round(at * 1000), null], `pad 2 at ${at} s`);
-    assert.deepStrictEqual(mem, ["memory", -1, Math.round(at * 1000), null], `memory cue at ${at} s`);
+    // in the cue's loop (or within 50 ms before it) the memory cue is that loop, exactly
+    assert.deepStrictEqual(mem, ["memory", -1, 200000, 207500], `memory cue at ${at} s`);
     pg.run("KC.cues = KC.cues.filter(c => c.slot === 0); 0");
   }
   assert.deepStrictEqual(loopNow(pg), WAITING, "the cue's loop was left as it was");
+  // the loop still waiting far ahead is no loop in play: a point at the play head
+  audio.currentTime = 150.5;
+  pg.run("kcMemory(); 0");
+  assert.deepStrictEqual(cuesNow(pg), [["memory", -1, 150500, null]]);
 });
 
 test("Quantize on: a new cue in a hot cue's loop is quantized at the play head, not the loop's start", () => {
@@ -1773,16 +1777,16 @@ test("Quantize off: Loop, a loop's cue and a jump keep the play head's own place
 /** Track analysis' card drawn (kcRender) into a stand-in for its box: every control the card binds is an object whose
  *  `onclick` / `onchange` is the handler the page really attached in that render. `ctl(sel)` is the control of the LAST render. */
 const cardBox = (pg) => {
-  let els = new Map();
-  const mk = () => ({ classList: { remove() {}, add() {}, contains: () => false }, dataset: {}, style: {}, blur() {}, focus() {}, replaceChildren() {}, closest: () => null, matches: () => false, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({}) });
+  let els = new Map(), last = "";
+  const mk = () => ({ classList: { remove() {}, add() {}, toggle() {}, contains: () => false }, dataset: {}, style: {}, setAttribute() {}, blur() {}, focus() {}, replaceChildren() {}, closest: () => null, matches: () => false, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({}) });
   const box = {
-    set innerHTML(_html) { els = new Map(); }, get innerHTML() { return ""; },
+    set innerHTML(h) { els = new Map(); last = h; }, get innerHTML() { return ""; },
     querySelector(s) { if (!els.has(s)) els.set(s, mk()); return els.get(s); },
     dataset: {}, querySelectorAll: () => [], contains: () => false, replaceChildren() {},
   };
   pg.ctx.__box = box; pg.ctx.document.documentElement = { lang: "en" };
   pg.run("KP.cueEl = __box; 0");
-  return { render: () => pg.run("kcRender(); 0"), ctl: (s) => els.get(s), html: () => els };
+  return { render: () => pg.run("kcRender(); 0"), ctl: (s) => els.get(s), html: () => els, markup: () => last };
 };
 
 const QRES = [0.25, 0.5, 1, 4];
@@ -2538,6 +2542,392 @@ test("the playlists' strings are in English and Polish under the same keys, plai
   // every key the page asks for is there
   const src = fs.readFileSync(path.join(ROOT, "web/pages/keysrb.js"), "utf8");
   for (const m of src.matchAll(/t\('krb\.(\w+)'/g)) assert.ok(en[m[1]], "krb." + m[1]);
+});
+
+// ---------------- Reloop / Exit, − / + as halve / double, the CUE button and CALL ----------------
+
+/** the play head at `at` s, playing or paused */
+const headAt = (audio, at, playing = false) => { audio.currentTime = at; audio.paused = !playing; };
+const KEYS_CUE = { reloop: "Alt+KeyR", cue: "Alt+KeyC", prev: "Alt+Comma", next: "Alt+Period" };
+
+test("Reloop / Exit: in a loop it ends it and the track plays on; out of it goes back to the last loop's start", () => {
+  const { pg, audio } = deckSetup();
+  pg.run("KC.quant = false; 0");
+  headAt(audio, 10, true);
+  assert.deepStrictEqual(clone(pg.run("[kcLoopInfo().inLoop, kcLoopInfo().can]")), [false, false], "no loop on this track yet: Reloop is off");
+  pg.run("kcReloop(); 0");
+  assert.strictEqual(pg.run("KP.loop"), null, "and does nothing");
+  pg.run("kcLoop(); 0");   // 4 beats from 10 s
+  const made = loopNow(pg);
+  assert.deepStrictEqual(made, { from: 10, len: 4 * 60 / 128, beats: 4 });
+  headAt(audio, 10.5, true);
+  assert.deepStrictEqual(clone(pg.run("[kcLoopInfo().inLoop, kcLoopInfo().can]")), [true, true]);
+  pg.run("kcReloop(); 0");
+  assert.strictEqual(pg.run("KP.loop"), null, "Exit: the loop is gone");
+  assert.strictEqual(audio.currentTime, 10.5, "the play head is where it was");
+  assert.strictEqual(audio.paused, false);
+  headAt(audio, 100, true);
+  pg.run("kcReloop(); 0");
+  assert.deepStrictEqual(loopNow(pg), made, "Reloop: the same loop again");
+  assert.strictEqual(audio.currentTime, 10, "from its start");
+  assert.strictEqual(audio.paused, false, "still playing");
+  // the Loop button's own off also leaves the loop to Reloop
+  pg.run("kcLoop(); 0");
+  assert.strictEqual(pg.run("KP.loop"), null);
+  headAt(audio, 300);
+  pg.run("kcReloop(); 0");
+  assert.deepStrictEqual(loopNow(pg), made);
+  assert.strictEqual(audio.paused, true, "a paused deck stays paused");
+});
+
+test("Reloop after a cue's loop, and with a cue's loop waiting: it enters that loop at its start", () => {
+  const { pg, audio } = deckSetup();
+  padLoop(pg, false);
+  headAt(audio, 203, true);
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  pg.run("kcReloop(); 0");
+  assert.strictEqual(pg.run("KP.loop"), null, "inside the cue's loop it exits");
+  headAt(audio, 250, true);
+  pg.run("kcReloop(); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(audio.currentTime, 200);
+  // a cue's loop waiting ahead (not yet reached) is entered as well
+  pg.run("KP.loop = null; KC.last = null; 0");
+  armLoop(pg);
+  headAt(audio, 10, true);
+  assert.strictEqual(pg.run("kcLoopInfo().inLoop"), false);
+  pg.run("kcReloop(); 0");
+  assert.strictEqual(audio.currentTime, 200);
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  // another track forgets it
+  pg.run("KC.path = 'x'; KP.loop = null; api = () => Promise.resolve({ rb: { cues: [] }, grid: null, cues: [] }); kcRender = () => {}; kpDraw = () => {}; kcCompare = () => {}; 0");
+  later(pg, "kcLoad(KSEL)");
+  assert.strictEqual(pg.run("KC.last"), null);
+});
+
+test("− / + in a loop in play halve and double it from its start; without a loop they set the next loop's length", () => {
+  const { pg, audio } = deckSetup();
+  pg.run("KC.quant = false; KC.link = false; KC.loopBeats = 4; 0");
+  const len = (b) => b * 60 / 128;
+  pg.run(`KP.loop = { from: 200, len: ${len(8)}, beats: 8 }; 0`);
+  headAt(audio, 201, true);
+  pg.run("kcLoopSize(-1); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: len(4), beats: 4 }, "halved: the Loop button's loop keeps its beats field true");
+  assert.strictEqual(audio.currentTime, 201);
+  pg.run("kcLoopSize(1); kcLoopSize(1); kcLoopSize(1); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: len(32), beats: 32 });
+  assert.strictEqual(pg.run("KC.loopBeats"), 32, "the next loop follows while it is a step of the selector");
+  pg.run("kcLoopSize(1); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: len(64), beats: 64 }, "past the selector's steps too");
+  assert.strictEqual(pg.run("KC.loopBeats"), 32);
+  assert.strictEqual(pg.run("kcLoopInfo().shown"), 64, "the selector shows the loop that plays");
+  // the shortest is 1/32 of a beat, the longest 512 beats
+  pg.run(`KP.loop = { from: 200, len: ${len(1 / 16)}, beats: 1 / 16 }; kcLoopSize(-1); 0`);
+  assert.strictEqual(loopNow(pg).beats, 1 / 32);
+  assert.strictEqual(pg.run("kcLoopInfo().less"), false);
+  pg.run("kcLoopSize(-1); 0");
+  assert.strictEqual(loopNow(pg).beats, 1 / 32, "no shorter");
+  pg.run(`KP.loop = { from: 100, len: ${len(256)}, beats: 256 }; kcLoopSize(1); kcLoopSize(1); 0`);
+  assert.strictEqual(loopNow(pg).beats, 512, "no longer than 512 beats");
+  // not past the end of the track (600 s)
+  pg.run("KP.loop = { from: 599, len: 0.9, beats: -1 }; 0");
+  headAt(audio, 599.2, true);
+  pg.run("kcLoopSize(1); 0");
+  assert.strictEqual(loopNow(pg).len, 0.9);
+  assert.strictEqual(pg.run("kcLoopInfo().more"), false);
+  // the play head behind the end of a shorter loop goes to the same place in it
+  pg.run(`KP.loop = { from: 200, len: ${len(8)}, beats: 8 }; 0`);
+  headAt(audio, 203.5, true);
+  pg.run("kcLoopSize(-1); kcLoopSize(-1); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: len(2), beats: 2 });
+  assert.ok(audio.currentTime >= 200 && audio.currentTime < 200 + len(2), String(audio.currentTime));
+  // a loop of a cue: the cue itself is not changed
+  pg.run("KP.loop = null; KC.cues = [{ kind: 'memory', ms: 200000, out: 207500 }]; kcGo(KC.cues[0]); 0");
+  headAt(audio, 201, true);
+  pg.run("kcLoopSize(-1); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 200, len: 3.75, beats: -1 });
+  assert.deepStrictEqual(clone(pg.run("KC.cues.map(c => [c.ms, c.out])")), [[200000, 207500]]);
+  // no loop in play: the next loop's length, as before
+  pg.run("KP.loop = null; KC.loopBeats = 4; kcLoopSize(1); 0");
+  assert.strictEqual(pg.run("KC.loopBeats"), 8);
+  assert.strictEqual(pg.run("KP.loop"), null);
+  // the cue's loop waiting ahead is not "in play": it keeps its length, the selector the next one's
+  armLoop(pg); headAt(audio, 10, true);
+  pg.run("kcLoopSize(1); 0");
+  assert.deepStrictEqual(loopNow(pg), WAITING);
+  assert.strictEqual(pg.run("KC.loopBeats"), 16);
+});
+
+test("CUE: paused away from the cue point it sets it at the play head (on the grid with Quantize); playing it returns and pauses", () => {
+  const { pg, audio } = deckSetup();
+  assert.strictEqual(pg.run("kcCueInit(), KC.cuePoint"), 0, "no memory cue: the start of the track");
+  // Quantize on: the nearest beat (128 BPM, 468.75 ms), the play head goes there
+  headAt(audio, 10.3);
+  pg.run("kcCueDown(); kcCueUp(); 0");
+  assert.strictEqual(pg.run("KC.cuePoint"), 10313);
+  assert.strictEqual(audio.currentTime, 10.313, "the play head goes to the (millisecond) cue point");
+  assert.strictEqual(audio.paused, true);
+  assert.strictEqual(pg.run("KC.hold"), null, "setting it holds nothing");
+  // Quantize off: exactly there
+  pg.run("KC.quant = false; 0");
+  headAt(audio, 20.123);
+  pg.run("kcCueDown(); kcCueUp(); 0");
+  assert.strictEqual(pg.run("KC.cuePoint"), 20123);
+  assert.strictEqual(audio.currentTime, 20.123);
+  assert.deepStrictEqual(clone(pg.run("KC.cues")), [], "not a cue of the track");
+  // playing: back to the cue point, paused
+  headAt(audio, 77, true);
+  pg.run("kcCueDown(); kcCueUp(); 0");
+  assert.deepStrictEqual([audio.currentTime, audio.paused, pg.run("KC.cuePoint")], [20.123, true, 20123]);
+  // playing in a loop: back to the cue point outside it ends the loop
+  pg.run("kcLoop(); 0");
+  headAt(audio, 20.5, true);
+  pg.run("kcCueDown(); 0");
+  assert.deepStrictEqual([audio.paused, pg.run("KP.loop === null || KP.loop.from <= 20.123")], [true, true]);
+});
+
+test("CUE on the cue point plays while it is held and goes back when let go; Play while holding keeps it playing", () => {
+  const { pg, audio } = deckSetup();
+  pg.run("KC.cuePoint = 10000; 0");
+  headAt(audio, 10);
+  pg.run("kcCueDown('KeyC'); 0");
+  assert.strictEqual(audio.paused, false, "plays while held");
+  assert.ok(pg.run("!!KC.hold"));
+  audio.currentTime = 12.5;
+  pg.run("kcCueUp(); 0");
+  assert.deepStrictEqual([audio.paused, audio.currentTime, pg.run("KC.hold")], [true, 10, null], "let go: back to the cue point, paused");
+  // Play pressed while CUE is held: the track plays on after CUE is let go
+  pg.run("kcCueDown('KeyC'); 0");
+  audio.currentTime = 11;
+  pg.run("togglePlay(); 0");
+  assert.strictEqual(audio.paused, false, "Play does not pause it");
+  pg.run("kcCueUp(); 0");
+  assert.deepStrictEqual([audio.paused, audio.currentTime], [false, 11], "and it plays on");
+  // Play with no CUE held toggles as ever
+  pg.run("togglePlay(); 0");
+  assert.strictEqual(audio.paused, true);
+});
+
+test("CUE, Reloop and CALL have keys, and CUE held as a key plays until the key is let go", () => {
+  const { pg, audio, heard } = deckSetup();
+  const up = (code) => heard.up.forEach((fn) => fn({ code }));
+  pg.run("KC.cuePoint = 10000; KC.cues = [{ kind: 'memory', ms: 30000, out: null }]; 0");
+  headAt(audio, 10);
+  fireKey(heard, KEYS_CUE.cue);
+  assert.strictEqual(audio.paused, false);
+  fireKey(heard, KEYS_CUE.cue, true);   // the key repeating
+  audio.currentTime = 15;
+  up("KeyQ");   // another key's release changes nothing
+  assert.strictEqual(audio.paused, false);
+  up("KeyC");
+  assert.deepStrictEqual([audio.paused, audio.currentTime], [true, 10]);
+  // Alt let go first ends it too
+  fireKey(heard, KEYS_CUE.cue);
+  up("AltLeft");
+  assert.strictEqual(audio.paused, true);
+  fireKey(heard, KEYS_CUE.next);
+  assert.deepStrictEqual([audio.currentTime, pg.run("KC.cuePoint")], [30, 30000]);
+  fireKey(heard, KEYS_CUE.prev);
+  assert.strictEqual(audio.currentTime, 30, "no memory cue before it");
+  pg.run("KP.loop = null; kcLoop(); 0");
+  assert.ok(pg.run("!!KP.loop"));
+  headAt(audio, 31, true);
+  fireKey(heard, KEYS_CUE.reloop);
+  assert.strictEqual(pg.run("KP.loop"), null);
+});
+
+test("CALL goes to the previous / next memory cue, pauses there, makes it the cue point and arms its loop for Reloop", () => {
+  const { pg, audio } = deckSetup();
+  pg.run(`KC.quant = false; KC.cues = [{ kind: 'memory', ms: 30000, out: null }, { kind: 'hot', slot: 0, ms: 25000, out: null },
+    { kind: 'memory', ms: 20000, out: 25000, active: true }, { kind: 'memory', ms: 10000, out: null }]; 0`);
+  const at = () => [audio.currentTime, audio.paused, pg.run("KC.cuePoint")];
+  headAt(audio, 15, true);
+  pg.run("kcCall(1); 0");
+  assert.deepStrictEqual(at(), [20, true, 20000], "next one from the play head (a hot cue is not a memory cue)");
+  assert.strictEqual(pg.run("KP.loop"), null, "its loop is not engaged, though it is an auto loop");
+  assert.deepStrictEqual(clone(pg.run("(({ from, len, beats }) => ({ from, len, beats }))(KC.last)")), { from: 20, len: 5, beats: -1 });
+  assert.strictEqual(pg.run("kcLoopInfo().can"), true, "Reloop is on");
+  pg.run("kcCall(1); 0");
+  assert.deepStrictEqual(at(), [30, true, 30000]);
+  pg.run("kcCall(1); 0");
+  assert.deepStrictEqual(at(), [30, true, 30000], "nothing after the last");
+  pg.run("kcCall(-1); kcCall(-1); 0");
+  assert.deepStrictEqual(at(), [10, true, 10000]);
+  pg.run("kcCall(-1); 0");
+  assert.deepStrictEqual(at(), [10, true, 10000], "nothing before the first");
+  assert.strictEqual(pg.run("KP.loop"), null);
+  // Reloop enters the memory loop that CALL passed (the last one armed)
+  pg.run("kcReloop(); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 20, len: 5, beats: -1 });
+  assert.strictEqual(audio.currentTime, 20);
+  // a cue point set by CUE is a start for CALL too
+  pg.run("KP.loop = null; 0");
+  headAt(audio, 25);
+  pg.run("kcCall(-1); 0");
+  assert.strictEqual(audio.currentTime, 20);
+});
+
+test("a click on a memory cue's row jumps there and makes it the cue point; a paused deck stays paused, a loop is the cue's", () => {
+  const { pg, audio } = deckSetup(), card = cardBox(pg);
+  pg.run("KC.cues = [{ kind: 'memory', ms: 40000, out: null }, { kind: 'memory', ms: 50000, out: 56000 }]; KC.cuePoint = 0; 0");
+  headAt(audio, 5);
+  card.render();
+  const click = (go) => card.ctl(".kc-mlist").onclick({ target: { closest: (sel) => sel === "[data-go]" ? { dataset: { go: String(go) } } : null } });
+  click(0);
+  assert.deepStrictEqual([audio.currentTime, audio.paused, pg.run("KC.cuePoint")], [40, true, 40000]);
+  click(1);
+  assert.deepStrictEqual([audio.currentTime, audio.paused, pg.run("KC.cuePoint")], [50, true, 50000]);
+  assert.deepStrictEqual(loopNow(pg), { from: 50, len: 6, beats: -1 }, "as with a pad, the cue's loop");
+  headAt(audio, 70, true);
+  click(0);
+  assert.deepStrictEqual([audio.currentTime, audio.paused, pg.run("KC.cuePoint")], [40, false, 40000], "a playing deck plays on");
+  // CUE then returns to it
+  headAt(audio, 90, true);
+  pg.run("kcCueDown(); 0");
+  assert.deepStrictEqual([audio.currentTime, audio.paused], [40, true]);
+});
+
+test("a track's cue point starts at its first memory cue, else at 0; an auto loop is not engaged by loading", async () => {
+  const { pg } = deckSetup();
+  const load = async (cues) => {
+    pg.run(`api = () => Promise.resolve({ rb: { cues: [] }, grid: null, cues: ${JSON.stringify(cues)} });
+      kcRender = () => {}; kpDraw = () => {}; kcCompare = () => {}; KP.loop = null; KC.path = 'x'; 0`);
+    await later(pg, "kcLoad(KSEL)");
+    return [pg.run("KC.cuePoint"), pg.run("KP.loop"), pg.run("KC.last")];
+  };
+  assert.deepStrictEqual(await load([{ kind: "memory", ms: 50000 }, { kind: "memory", ms: 20000, out: 25000, active: true }, { kind: "hot", slot: 0, ms: 1000 }]), [20000, null, null]);
+  assert.deepStrictEqual(await load([{ kind: "hot", slot: 0, ms: 1000 }]), [0, null, null]);
+});
+
+test("the cue point and the loop buttons are drawn, and their strings and keys are in both languages", () => {
+  const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? flat(v, pre + k + ".") : [[pre + k, v]]);
+  // a file adds to its area more than once: the area's own parts, merged
+  const own = path.basename;
+  const dict = (f) => {
+    const got = {}, merge = (to, from) => { for (const [k, v] of Object.entries(from)) to[k] = v && typeof v === "object" ? merge(to[k] || {}, v) : v; return to; };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, f), "utf8"), { I18N: { add: (_l, area, d) => { if (area === own(f, ".js")) merge(got, d); } } });
+    return got;
+  };
+  for (const f of ["keys", "shortcuts"]) {
+    const names = (l) => [...new Set(flat(dict(`web/lang/${l}/${f}.js`)).map((x) => x[0].replace(/\.(one|few|many|other)$/, "")))];
+    assert.deepStrictEqual(names("en"), names("pl"), f);
+  }
+  for (const k of ["cueBtn", "cueTip", "reloop", "exit", "reloopTip", "exitTip", "reloopNone", "loopHalve", "loopDouble", "call", "callTip", "callPrev", "callNext"]) {
+    for (const l of ["en", "pl"]) {
+      const v = dict(`web/lang/${l}/keys.js`).cue[k];
+      assert.ok(v && !/[–—→]/.test(v), `${l} keys.cue.${k}: ${v}`);
+    }
+  }
+  const { pg } = deckSetup();
+  const drawn = [];
+  const cx = () => new Proxy({}, { get: (t, k) => k in t ? t[k] : k === "measureText" ? () => ({ width: 10 }) : (...a) => { if (k === "fillRect") drawn.push(a); }, set: (t, k, v) => { t[k] = v; return true; } });
+  pg.run("KC.cuePoint = 60000; 0");
+  pg.ctx.__c = [cx(), cx()];
+  pg.run("window.devicePixelRatio = 1; kcDraw(__c[0], 600, 40, __c[1], 800, 100, 60000, 12000, 600000); 0");
+  assert.ok(drawn.some((a) => a[0] === 400 && a[3] === 100), "a line on the close-up at the cue point (the play head's place)");
+  assert.ok(drawn.some((a) => a[0] === 60 && a[3] === 40), "and one on the overview");
+});
+
+test("a memory cue made while a loop is in play is a loop memory cue: the Loop button's (key and button), one entered again by Reloop, a cue's own, one that CALL armed", () => {
+  const { pg, audio, heard } = deckSetup(), card = cardBox(pg);
+  const mems = () => clone(pg.run("KC.cues.filter(c => c.kind === 'memory').map(c => [c.ms, c.out ?? null])"));
+  const clear = () => pg.run("KC.cues = []; 0");
+  pg.run("KC.quant = false; 0");
+  headAt(audio, 10.123, true);
+  pg.run("kcLoop(); 0");   // 4 beats of 128 BPM = 1875 ms
+  headAt(audio, 10.5, true);
+  fireKey(heard, "Alt+KeyM");   // the memory cue's key
+  assert.deepStrictEqual(mems(), [[10123, 11998]], "the key: the loop's start and length");
+  clear();
+  card.render();
+  card.ctl("[data-mnew]").onclick({ currentTarget: { blur() {} } });
+  assert.deepStrictEqual(mems(), [[10123, 11998]], "the + Memory cue button");
+  // a loop of the Loop button, left with Exit and entered again with Reloop
+  clear();
+  pg.run("kcReloop(); 0");
+  headAt(audio, 50, true);
+  pg.run("kcReloop(); 0");
+  assert.ok(pg.run("!!KP.loop") && audio.currentTime === 10.123);
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[10123, 11998]], "entered again by Reloop");
+  // a cue's own loop in play (a pad's), with Quantize on: its start and length as they are
+  clear();
+  pg.run("KC.quant = true; KP.loop = null; KC.cues = [{ kind: 'hot', slot: 0, ms: 200000, out: 207500 }]; kcGo(KC.cues[0]); 0");
+  headAt(audio, 203, true);
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[200000, 207500]], "a pad's loop");
+  // a memory loop called by CALL and entered by Reloop, the cue itself gone (or a point only: it becomes the loop)
+  pg.run("KP.loop = null; KC.cues = [{ kind: 'memory', ms: 300000, out: 312000 }]; 0");
+  headAt(audio, 100, true);
+  pg.run("kcCall(1); 0");
+  pg.run("kcReloop(); 0");
+  assert.deepStrictEqual(loopNow(pg), { from: 300, len: 12, beats: -1 });
+  headAt(audio, 305, true);
+  pg.run("KC.cues = []; 0");
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[300000, 312000]], "called by CALL, entered by Reloop");
+  pg.run("KC.cues = [{ kind: 'memory', ms: 300000, out: null }]; 0");
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[300000, 312000]], "a point at the loop's start becomes the loop, not a second cue");
+  // a halved cue loop is stored halved
+  pg.run("KC.cues = []; kcLoopSize(-1); 0");
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[300000, 306000]]);
+  // no loop in play: a point at the play head, as before; a pad's point too
+  pg.run("KP.loop = null; KC.cues = []; KC.quant = false; 0");
+  headAt(audio, 77.7, true);
+  fireKey(heard, "Alt+KeyM");
+  assert.deepStrictEqual(mems(), [[77700, null]]);
+});
+
+test("a pad pressed in a loop keeps its behaviour: a point at the play head in a cue's loop, the loop of the Loop button copied", () => {
+  const { pg, audio } = deckSetup();
+  padLoop(pg, false);
+  headAt(audio, 203, true);
+  pg.run("kcHot(1); 0");
+  assert.deepStrictEqual(cuesNow(pg), [["hot", 1, 203000, null]]);
+  pg.run("KC.cues = []; KP.loop = null; kcLoop(); kcHot(2); 0");
+  assert.strictEqual(cueRows(pg)[0][3] > cueRows(pg)[0][2], true, "the Loop button's loop is the pad's loop");
+});
+
+test("memory cue 1 to 10 have keys (Mod+E R T U I O P; Mod+Q W Y belong to the system, so Alt+Shift) that call them in time order", () => {
+  for (const p of OSES) {
+    const pg = page(p, undefined);
+    const keys = [...Array(10).keys()].map((i) => pg.run(`kbKey('cue.mem${i + 1}')`));
+    assert.ok(keys.every(Boolean), p + ": every one has a key " + keys);
+    assert.strictEqual(new Set(keys).size, 10, p);
+    assert.deepStrictEqual(keys.slice(0, 3), ["Alt+Shift+KeyQ", "Alt+Shift+KeyW", `${PRIM[p]}+KeyE`], p);
+    assert.strictEqual(keys[5], "Alt+Shift+KeyY", p);
+    assert.strictEqual(keys[9], `${PRIM[p]}+KeyP`, p);
+    assert.strictEqual(pg.run("kbConflict(KB.map)"), null, p + ": no clash");
+    assert.strictEqual(pg.run("kbLabel('cue.mem4')"), "Call memory cue 4");
+  }
+  assert.strictEqual(page("linux", undefined, "pl").run("kbLabel('cue.mem4')"), "Przywołaj memory cue 4");
+  // the app's own keys: quit and close are not taken
+  const pg = page("darwin", undefined);
+  assert.ok(pg.run("KB_DEF.filter(d => /^cue\\.mem\\d/.test(d.id)).every(d => !kbSystem(d.k))"));
+});
+
+test("a memory cue's key calls the n-th one in time order: there, paused, the cue point, its loop armed; none there: nothing", () => {
+  const { pg, audio, heard } = deckSetup(), card = cardBox(pg);
+  pg.run(`KC.quant = false; KC.cues = [{ kind: 'memory', ms: 30000, out: null }, { kind: 'memory', ms: 20000, out: 25000, active: true },
+    { kind: 'memory', ms: 10000, out: null }]; 0`);
+  const at = () => [audio.currentTime, audio.paused, pg.run("KC.cuePoint")];
+  headAt(audio, 50, true);
+  fireKey(heard, "Alt+Shift+KeyQ");   // 1
+  assert.deepStrictEqual(at(), [10, true, 10000]);
+  fireKey(heard, "Alt+Shift+KeyW");   // 2: the loop, armed not engaged
+  assert.deepStrictEqual(at(), [20, true, 20000]);
+  assert.strictEqual(pg.run("KP.loop"), null);
+  assert.deepStrictEqual(clone(pg.run("(({ from, len }) => ({ from, len }))(KC.last)")), { from: 20, len: 5 });
+  fireKey(heard, "Ctrl+KeyE");   // 3
+  assert.deepStrictEqual(at(), [30, true, 30000]);
+  fireKey(heard, "Ctrl+KeyR");   // 4: there is none
+  assert.deepStrictEqual(at(), [30, true, 30000]);
+  // the rows show their keys
+  card.render();
+  const html = card.markup();
+  assert.ok(html.includes(`title="Jump to this memory cue; it becomes the cue point (${pg.run("kbText('cue.mem1')")} calls it and stops there)"`), html.match(/data-go="\d"[^>]*>/g));
 });
 
 (async () => {

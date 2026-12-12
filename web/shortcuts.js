@@ -66,6 +66,17 @@ const KB_DEF = [
   { g: 'hot', id: 'mod.hotDel', k: 'Shift', ctx: 'cue', mod: true },
   { g: 'hot', id: 'cue.memory', k: 'Alt+KeyM', ctx: 'cue' },
   { g: 'hot', id: 'mod.memDel', k: 'Shift', ctx: 'cue', mod: true },
+  // memory cue 1 to 10 (in time order) called at once, like CALL; Mod+Q / W / Y are the system's (kbSystem), so those three sit on Alt+Shift
+  { g: 'hot', id: 'cue.mem1', k: 'Alt+Shift+KeyQ', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem2', k: 'Alt+Shift+KeyW', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem3', k: 'Mod+KeyE', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem4', k: 'Mod+KeyR', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem5', k: 'Mod+KeyT', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem6', k: 'Alt+Shift+KeyY', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem7', k: 'Mod+KeyU', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem8', k: 'Mod+KeyI', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem9', k: 'Mod+KeyO', ctx: 'cue', late: true },
+  { g: 'hot', id: 'cue.mem10', k: 'Mod+KeyP', ctx: 'cue', late: true },
   { g: 'cue', id: 'cue.jumpBack', k: 'Shift+ArrowLeft', ctx: 'cue' },
   { g: 'cue', id: 'cue.jumpFwd', k: 'Shift+ArrowRight', ctx: 'cue' },
   { g: 'cue', id: 'cue.jumpMore', k: 'Shift+ArrowUp', ctx: 'cue' },
@@ -73,6 +84,10 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.loop', k: 'Alt+KeyL', ctx: 'cue' },
   { g: 'cue', id: 'cue.loopLess', k: 'Alt+BracketLeft', ctx: 'cue' },
   { g: 'cue', id: 'cue.loopMore', k: 'Alt+BracketRight', ctx: 'cue' },
+  { g: 'cue', id: 'cue.reloop', k: 'Alt+KeyR', ctx: 'cue', late: true },
+  { g: 'cue', id: 'cue.cuePoint', k: 'Alt+KeyC', ctx: 'cue', late: true },
+  { g: 'cue', id: 'cue.callPrev', k: 'Alt+Comma', ctx: 'cue', late: true },
+  { g: 'cue', id: 'cue.callNext', k: 'Alt+Period', ctx: 'cue', late: true },
   { g: 'cue', id: 'cue.quant', k: 'Alt+KeyQ', ctx: 'cue' },
   { g: 'cue', id: 'cue.tap', k: 'Alt+KeyT', ctx: 'cue' },
   { g: 'cue', id: 'cue.metro', k: 'Alt+KeyK', ctx: 'cue' },
@@ -522,6 +537,7 @@ function kbLabel(id) {
   if (id.startsWith('hot.')) return t('shortcuts.act.hot', { l: KB_HOT[+id.slice(4)] });
   if (id.startsWith('hotDel.')) return t('shortcuts.act.hotDel', { l: KB_HOT[+id.slice(7)] });
   if (id === 'memDel') return t('shortcuts.act.memDel');
+  const mc = /^cue\.mem(\d+)$/.exec(id); if (mc) return t('shortcuts.act.memCall', { n: mc[1] });
   return t('shortcuts.act.' + id);
 }
 const kbIsChanged = id => kbGet(id) !== KB_BY_ID[id].k;

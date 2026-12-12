@@ -397,6 +397,7 @@ function kpBuild() {
     </div>
     <div class="kp-transport">
       <button class="btn btn-ghost btn-icon" id="kp-back" title="${esc(t('keys.back'))}" aria-label="${esc(t('keys.back'))}">${icon('skipBack')}</button>
+      <button class="btn kp-cuebtn" id="kp-cue" aria-pressed="false" title="${esc(t('keys.cue.cueTip'))}">${esc(t('keys.cue.cueBtn'))}</button>
       <button class="btn btn-primary btn-icon kp-play" id="kp-play"></button>
       <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}" aria-label="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
       <span class="kp-readout tnum" title="${esc(t('keys.readoutTip'))}"><b id="kp-bar"></b><span id="kp-time">0:00 / 0:00</span></span>
@@ -485,6 +486,11 @@ function kpBuild() {
   // the deck
   const d = s => deck.querySelector(s);
   d('#kp-play').onclick = e => { e.currentTarget.blur(); kpToggle(); };
+  // CUE: held on the pointer it plays as long as it is held (kcCueDown / kcCueUp); the keyboard's Enter / Space on it is a tap
+  const cb = d('#kp-cue');
+  cb.addEventListener('pointerdown', e => { if (e.button) return; try { cb.setPointerCapture(e.pointerId); } catch {} if (typeof kcCueDown === 'function') kcCueDown(); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) cb.addEventListener(ev, () => { if (typeof kcCueUp === 'function') kcCueUp(); });
+  cb.onclick = e => { if (e.detail === 0 && typeof kcCueDown === 'function') { kcCueDown(); kcCueUp(); } };
   d('#kp-view').onclick = e => kpViewMenu(e.currentTarget);
   d('#kp-zout').onclick = () => kpZoom(1); d('#kp-zin').onclick = () => kpZoom(-1);
   // the wheel zooms one step per notch; a trackpad's many small events add up to a step
@@ -560,8 +566,9 @@ function kpHelpHtml() {
     `<div class="kp-notes-row">${esc(t('shortcuts.help.hot'))}<span>${hots.map(i => `<span class="kp-hk"><em>${'ABCDEFGH'[i]}</em>${kbKbd('hot.' + i)}</span>`).join('')}</span></div>`,
     row(kbModKbd(kbGet('mod.hotDel')) + KB_PLUS + '<kbd>…</kbd>', esc(t('shortcuts.help.hotDel'))),
     act('cue.memory'),
+    `<div class="kp-notes-row">${esc(t('shortcuts.help.memCall'))}<span>${[...Array(10).keys()].map(i => `<span class="kp-hk"><em>${i + 1}</em>${kbKbd('cue.mem' + (i + 1))}</span>`).join('')}</span></div>`,
     row(kbComboKbd(kbDerived().find(x => x.id === 'memDel').c), esc(t('shortcuts.help.memDel'))),
-    ...['cue.loop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.suggest', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
+    ...['cue.cuePoint', 'cue.callPrev', 'cue.callNext', 'cue.loop', 'cue.reloop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.suggest', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
   return `<div class="kp-help-cols"><div>${piano}${player}</div><div>${cue}</div></div>`
     + `<button class="btn btn-sm kp-help-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`;
 }
@@ -683,6 +690,7 @@ function kpPlayBtn() {
   const on = !!a && !a.paused, v = on ? 'pause' : 'play';
   if (b.dataset.v !== v) { b.dataset.v = v; b.innerHTML = v === 'pause' ? plIcon('pause') : icon('play'); b.title = t(on ? 'common.pause' : 'player.preview') + ' (Space)'; }
   b.disabled = !KSEL;
+  const cb = kq('#kp-cue'); if (cb) cb.disabled = !KSEL;
 }
 async function kpWrite(key) {
   const f = kSel(); if (!f) return;

@@ -157,6 +157,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-transport > :not(.kp-thint):not(.spacer) { flex: none; }
 .kp-transport .kp-play { width: 40px; height: 40px; border-radius: 50%; }
 .kp-transport .kp-play .ic { width: 20px; height: 20px; }
+.kp-transport .kp-cuebtn { min-width: 52px; height: 32px; padding: 0 var(--sp-3); font: 700 var(--fs-control) var(--font); letter-spacing: .04em; text-transform: uppercase; touch-action: none; user-select: none; -webkit-user-select: none; }
+.kp-transport .kp-cuebtn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .kp-readout { display: inline-flex; align-items: baseline; gap: var(--sp-2); margin-left: 6px; font: 500 var(--fs-control) var(--mono); color: var(--text-2); }
 .kp-readout b { font-weight: 700; color: var(--text); letter-spacing: .02em; }
 .kp-readout b:empty { display: none; }
@@ -169,6 +171,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
   .kp-deck { gap: var(--sp-2); padding: 8px 12px; }
   .kp-art { display: none; }
   .kp-transport .kp-play { width: 32px; height: 32px; }
+  .kp-transport .kp-cuebtn { height: 28px; }
 }
 
 /* ---------- Key tab: the three keys ---------- */

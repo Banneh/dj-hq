@@ -247,6 +247,7 @@ function playFile(filePath, label, sub) {
 function togglePlay() {
   const a = PLAYER.audio;
   if (!a || !PLAYER.path) return;
+  if (typeof kcHoldPlay === 'function' && kcHoldPlay()) return;   // Play pressed while CUE is held: playing goes on after CUE is let go
   if (a.paused) a.play().catch(() => {}); else a.pause();
 }
 /** unload the file; the bar goes away unless SoundCloud has something to show in it */
