@@ -59,9 +59,12 @@ function deepNodes() {
   return out;
 }
 
-/** the answer of {op: "tree"}; `at`: the page clock's instant, so a copy's time is the same in every run */
+/** the answer of {op: "tree"}; `at`: the page clock's instant, so a copy's time is the same in every run.
+ *  `ver`: what an edit names to say which tree it was made on; `collection`: the tracks rekordbox has and those in no
+ *  playlist; `edit`: whether the page may change playlists (`on`: the connection switch; `schema`: the write tables are there) */
 function tree(o = {}) {
-  return { source: o.source || "live", at: o.at || 0, cloud: !!o.cloud, missing: o.missing || [], nodes: o.nodes || plainNodes(o), tags: o.tags || TAGS };
+  return { source: o.source || "live", at: o.at || 0, cloud: !!o.cloud, missing: o.missing || [], nodes: o.nodes || plainNodes(o), tags: o.tags || TAGS,
+    ver: o.ver || "t1", collection: o.collection || { n: 40, orphans: 6 }, edit: o.edit || { on: true, cloud: !!o.cloud, schema: true } };
 }
 
 const TITLES = ["Daybreak", "Night Drive", "Low Tide", "Glass Hours", "Afterglow", "Northern Lights", "Slow Fire", "Paper Moon", "Blue Hour", "Static"];
@@ -76,20 +79,30 @@ function rows(n, o = {}) {
     const kind = i === 3 ? "none" : i === 5 ? "gone" : "file";
     const disp = (o.long ? "Trance/Deep folder/Another long folder name/" : "Trance/") + `${ARTISTS[i % ARTISTS.length]} - ${TITLES[i % TITLES.length]}${i >= TITLES.length ? " " + (Math.floor(i / TITLES.length) + 1) : ""}.wav`;
     const key = KEYS[i % KEYS.length];
-    return { no: i + 1, content_id: String(1000 + i), path: "/Users/you/Music/" + disp, title, artist, bpm: i === 7 ? 0 : 120 + (i % 9) * 2 + (i % 2 ? 0.5 : 0),
+    return { no: i + 1, content_id: String(1000 + i), in_pl: i % 7 === 0 ? 0 : 1 + (i % 3), path: "/Users/you/Music/" + disp, title, artist, bpm: i === 7 ? 0 : 120 + (i % 9) * 2 + (i % 2 ? 0.5 : 0),
       key: i === 6 ? "" : key, key_show: i === 6 ? "" : key,
       file: kind === "file" ? { path: "/Users/you/Music/" + disp, disp } : null, exists: kind !== "gone" };
   });
 }
 
-/** a route handler that answers the tree and, by playlist, its rows */
+/** a route handler that answers the tree and, by playlist, its rows (each with the id of its row in the playlist and the
+ *  version of the list); {op: "collection"} answers the rows of the list "*all", or only those in no playlist */
 const route = (answer, lists = {}) => (req) => {
   const b = req.body || {};
   if (b.op === "tree") return typeof answer === "function" ? answer() : { json: answer };
-  if (b.op === "list") return { json: { id: b.id, rows: lists[b.id] || [] } };
+  if (b.op === "list") return { json: { id: b.id, ver: "v-" + b.id, rows: (lists[b.id] || []).map((r, i) => ({ ...r, sid: "s-" + b.id + "-" + i })) } };
+  if (b.op === "collection") {
+    const all = lists["*all"] || rows(40);
+    return { json: { id: b.only === "orphans" ? "*none" : "*all", rows: (b.only === "orphans" ? all.filter((r) => r.in_pl === 0) : all).map((r) => ({ ...r, sid: "" })) } };
+  }
   return { status: 400, json: { error: "bad_request", code: "bad_request", vars: { text: String(b.op) } } };
 };
+/** POST /api/rblib/edit: the change succeeds and the tree comes back as it was, with one Undo (a state that shows a change shows it before it is sent) */
+const edit = (answer, lists = {}) => (req) => ({ json: { ...(typeof answer === "function" ? answer() : answer), undo: ["u1"], added: (req.body.content_ids || []).length,
+  list: { id: req.body.id, ver: "v-" + req.body.id + "-2", rows: (lists[req.body.id] || []).map((r, i) => ({ ...r, sid: "s-" + req.body.id + "-" + i })) } } });
+/** POST /api/rekordbox {op: "status"}: only whether rekordbox is open matters to the page */
+const status = (running) => () => ({ json: { on: true, driver: true, db_found: true, running: !!running, pending: 0, renames: 0, backup: null, last: null, sync: { min: 0, at: null, n: 0, error: null, copy: false } } });
 /** the answer when the tree can't be read: the code the server gives and its English words */
 const failure = (code, text) => () => ({ status: 500, json: { error: text, code } });
 
-module.exports = { SMART_RULES, TAGS, plainNodes, deepNodes, tree, rows, route, failure };
+module.exports = { SMART_RULES, TAGS, plainNodes, deepNodes, tree, rows, route, edit, status, failure };

@@ -251,7 +251,7 @@ The app can load one signed extension module; the app's side names nothing about
 | rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `refreshRows`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster` |
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
 | rekordbox playlists, My Tag (read) | `src/rekordbox.ts` `readLibrary`, `readPlaylist`, `readCollection`; `src/rblibrary.ts` `op`, `decodeSmart`; `web/pages/rblib.js` |
-| rekordbox playlists (edit, Undo) | `src/rekordbox.ts` `editPlaylists`, `planEdit`, `undoPlaylists`; `src/rblibrary.ts` `edit`; [arch/rekordbox.md](arch/rekordbox.md) (Playlist edits) |
+| rekordbox playlists (edit, Undo) | `src/rekordbox.ts` `editPlaylists`, `planEdit`, `undoPlaylists`; `src/rblibrary.ts` `edit`; `web/pages/rblib.js` (`rblEdit`), `web/pages/rbldrag.js`; [arch/rekordbox.md](arch/rekordbox.md) (Playlist edits), [arch/web.md](arch/web.md) |
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |

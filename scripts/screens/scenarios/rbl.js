@@ -1,7 +1,9 @@
-/* The rekordbox page (group rbl): rekordbox's library as it is, read only. The tree of folders and playlists,
- * the tracks of a playlist matched to the collection, an intelligent playlist's rules as sentences, a folder,
- * My Tag, and every way the library can fail to be there. The screens tool refuses any rekordbox open, so
- * every state answers POST /api/rblib itself with made-up JSON (fixtures/rbl/data.js). Nothing writes. */
+/* The rekordbox page (group rbl): rekordbox's library as it is, and the place to change its playlists. The tree of
+ * folders and playlists, the tracks of a playlist matched to the collection, an intelligent playlist's rules as
+ * sentences, a folder, My Tag, and every way the library can fail to be there (RBL-01, RBL-02: the One list layout);
+ * then side by side, the collection next to the playlist to change, a drag, the tree's menus and the reasons editing
+ * is off (RBL-03). The screens tool refuses any rekordbox open, so every state answers POST /api/rblib itself with
+ * made-up JSON (fixtures/rbl/data.js); a change is never sent: a state shows the page before it. */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
 const { CLOCK } = require("../profiles");
@@ -19,12 +21,15 @@ const says = (sel, key, vars) => async (win) => {
 /** leave: nothing open, the page's memory gone (every state starts a document of its own, this keeps a reused one clean) */
 async function leave(win) {
   await closeAll(win);
-  await win.js(`RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); return true;`);
+  await win.js(`if (RBL_DRAG) rblDragEnd(); clearTimeout(RBL_TIMER);
+    RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null; RBL_ORPH = false;
+    RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; return true;`);
 }
-/** open the page, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
-const opens = (pick) => async (win) => {
-  await win.js(`go('rblib'); return true;`);
+/** open the page in the One list layout, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
+const opens = (pick, code) => async (win) => {
+  await win.js(`RBL_SPLIT = false; go('rblib'); return true;`);
   await until(win, "(RBL || RBL_ERR) && !RBL_BUSY");
+  if (code) { await win.js(code + " return true;"); await until(win, "RBL_LIST && !RBL_LIST.busy"); }
   if (pick) {
     await win.js(`rblPick(${JSON.stringify(pick)}); return true;`);
     await until(win, "!RBL_LIST || !RBL_LIST.busy");
@@ -38,6 +43,23 @@ const state = (id, layers, extra) => ({ ...base, id, kind: "page", layers, cover
 
 const warm = D.rows(12);
 const LISTS = { "p-warm": warm, "p-fav": D.rows(24), "p-peak": D.rows(8), "o-odd": D.rows(3), "100000": D.rows(5) };
+
+/** the routes of the side by side states: the library, its rows, the status of rekordbox (closed unless `more` says so), an edit that would succeed */
+function R3(treeOpts = {}, more = {}, lists = LISTS) {
+  const tree = D.tree(treeOpts);
+  return { "POST /api/rblib": D.route(tree, lists), "POST /api/rblib/edit": D.edit(tree, lists), "POST /api/rekordbox": D.status(false), ...more };
+}
+/** open the page side by side with `pick` as the playlist to change, run `code` in the page, wait until both panes hold their rows (or until `ready`) */
+const split = (pick, code, ready) => async (win) => {
+  await win.js(`go('rblib'); return true;`);
+  await until(win, "(RBL || RBL_ERR) && !RBL_BUSY");
+  await win.js(`rblPick(${JSON.stringify(pick)}); return true;`);
+  await until(win, "RBL_LIST && !RBL_LIST.busy && RBL_SLIST && !RBL_SLIST.busy && (typeof RBL_RUN !== 'undefined')");
+  if (ready === "RBL_RUN") await until(win, "RBL_RUN");
+  if (code) await win.js(code + " return true;");
+  if (ready && ready !== "RBL_RUN") await until(win, ready);
+  await win.idle();
+};
 
 module.exports = {
   contract: 1,
@@ -73,15 +95,64 @@ module.exports = {
       assert: both(onPage("rblib"), says(".empty", "err.rb_driver_missing"), holds("!!document.querySelector('.empty .btn')", "no Try again")) }),
     state("RBL-02c", CORE, { routes: { "POST /api/rblib": D.failure("rb_db_unreadable", "the rekordbox database could not be read") }, enter: opens(null),
       assert: both(onPage("rblib"), says(".empty", "err.rb_db_unreadable"), says(".empty .btn", "common.tryAgain")) }),
-    state("RBL-02d", CORE, { routes: { "POST /api/rblib": D.route(D.tree({ nodes: [], tags: [] })) }, enter: opens(null),
+    state("RBL-02d", CORE, { routes: { "POST /api/rblib": D.route(D.tree({ nodes: [], tags: [], collection: { n: 0, orphans: 0 } })) }, enter: opens(null),
       assert: both(onPage("rblib"), says(".empty", "rblib.state.none")) }),
     // Cloud Library Sync traces and a rekordbox that keeps part of its library differently, read from DJ HQ's copy
     state("RBL-02e", CORE, { routes: { "POST /api/rblib": (req) => D.route(() => ({ json: D.tree({ cloud: true, missing: ["djmdMyTag", "djmdSongMyTag"], source: "copy", at: CLOCK.typical - 3 * 60 * 60 * 1000, tags: [] }) }), LISTS)(req) }, enter: opens("p-fav"),
       assert: both(onPage("rblib"), says(".note", "rblib.note.cloud"), says(".note", "rblib.note.partial", { list: "djmdMyTag, djmdSongMyTag" }), holds("/copy|kopii/i.test(document.querySelector('#ph-title .sub').textContent)", "the sub line does not say it is a copy")) }),
     // the read is on its way
     state("RBL-02f", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, hold: ["POST /api/rblib"],
-      async enter(win) { await win.js(`go('rblib'); return true;`); await win.idle(); },
+      async enter(win) { await win.js(`RBL_SPLIT = false; go('rblib'); return true;`); await win.idle(); },
       assert: both(onPage("rblib"), holds("RBL === null && !!document.querySelector('#page-body .spin')", "the page is not waiting"), says(".empty", "rblib.loading")) }),
+
+    // ---- side by side: the collection next to the playlist to change ----
+    // the collection (40 tracks) on the left, Warm up (12) on the right: rows already in Warm up are marked, two source rows and one target row are selected
+    state("RBL-03a", CORE, { routes: R3(), enter: split("p-warm", `RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 40 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the panes do not hold 40 and 12 rows"),
+        holds("document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 12", "the 12 tracks already in the playlist are not marked"),
+        holds("document.querySelectorAll('.rbl-sel').length === 3", "three rows are not selected"),
+        holds("[...document.querySelectorAll('#rbl-t-tgt button')].map(b => b.disabled).join() === 'false,false,false,false'", "the buttons are not on"),
+        holds("document.querySelector('.rbl-all .rbl-node') && document.querySelector('.rbl-all .rbl-node').getAttribute('aria-current') === 'true'", "the collection entry is not the chosen one")) }),
+    // a drag from the collection in progress: its row carried, the insertion line between two rows of the playlist
+    state("RBL-03b", CORE, { routes: R3(), enter: split("p-warm", `rblPaint(); const row = document.querySelector('#rbl-b-src tr[data-key="1020"]');
+        const ev = (el, y) => ({ currentTarget: el, clientY: y, preventDefault() {}, relatedTarget: null, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });
+        rblDragStart(ev(row, 0));
+        const box = document.getElementById('rbl-b-tgt'), r4 = box.querySelectorAll('tbody tr')[3].getBoundingClientRect();
+        rblDragOver(ev(box, r4.top + 2));`),
+      async leave(win) { await win.js(`if (RBL_DRAG) rblDragEnd(); return true;`); await leave(win); },
+      assert: both(onPage("rblib"), holds("!!RBL_DRAG && RBL_DRAG.over && RBL_DRAG.over.index === 3", "the drag is not over the fourth gap"), holds("document.querySelectorAll('.rbl-ins-before').length === 1", "no insertion line"),
+        holds("document.querySelectorAll('.rbl-dragging').length === 1", "the carried row is not marked")) }),
+    // the collection narrowed to the tracks in no playlist: the chip is on and says how many
+    state("RBL-03c", CORE, { routes: R3(), enter: split("p-warm", `rblSetOrph(true);`, "RBL_ORPH && RBL_SLIST && !RBL_SLIST.busy"),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 6", "the source does not hold the 6 tracks in no playlist"), holds("!!document.querySelector('.chip.on')", "the chip is not on"),
+        says(".chip", "rblib.src.orphans")) }),
+    // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
+    state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
+      assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
+        holds("[...document.querySelectorAll('#rbl-t-tgt button, .rbl-bar button')].every(b => b.disabled)", "a button is on")) }),
+    // rekordbox is open: the same, with the other reason
+    state("RBL-03e", CORE, { routes: R3({}, { "POST /api/rekordbox": D.status(true) }), enter: split("p-warm", "", "RBL_RUN"),
+      assert: both(onPage("rblib"), says(".note", "rblib.edit.running"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged")) }),
+    // Delete on a folder: the confirm names what is inside it
+    state("RBL-03f", CORE, { covers: ["page:rblib", "rblDelete"], routes: R3(), enter: split("p-warm", `rblDelete('f1'); `),
+      async leave(win) { await closeAll(win); await leave(win); },
+      assert: both(onPage("rblib"), holds("!!document.querySelector('.dialog')", "no dialog"), says(".dialog", "rblib.del.folderTitle", { name: "Sets" }), says(".dialog", "rblib.del.inside", { n: "4" }),
+        says(".dialog .btn-danger, .dialog .btn-red, .dialog .danger", "rblib.act.delete")) }),
+    // Rename: the name is a field in the tree, all of it selected
+    state("RBL-03g", CORE, { routes: R3(), enter: split("p-warm", `rblRenameStart('p-peak');`),
+      assert: both(onPage("rblib"), holds("document.activeElement && document.activeElement.id === 'rbl-ren' && document.activeElement.value === 'Peak time'", "the name field has no focus")) }),
+    // the menu of a node, and its Move to: the top level and the folders it can go into
+    state("RBL-03h", CORE, { covers: ["page:rblib", "rblMoveMenu"], routes: R3(), enter: split("p-warm", `rblMoveMenu(document.querySelector('.rbl-row[data-node="p-peak"] .rbl-more'), 'p-peak');`),
+      assert: both(onPage("rblib"), holds("[...document.querySelectorAll('.menu .menu-item')].map(b => b.textContent.trim()).join('|') === t('rblib.act.top') + '|Sets'", "Move to does not list the top level and Sets")) }),
+    // the menu of a node: Rename, Move to, Delete
+    state("RBL-03k", CORE, { covers: ["page:rblib", "rblNodeMenu"], routes: R3(), enter: split("p-warm", `rblNodeMenu(document.querySelector('.rbl-row[data-node="p-peak"] .rbl-more'), 'p-peak');`),
+      assert: both(onPage("rblib"), holds("[...document.querySelectorAll('.menu .menu-item')].map(b => b.textContent.trim()).join('|') === [t('rblib.act.rename'), t('rblib.act.moveTo'), t('rblib.act.delete')].join('|')", "the menu does not hold Rename, Move to and Delete")) }),
+    // 400 tracks on each side, long names, three levels of folders
+    state("RBL-03i", ["stress", "stress-min"], { routes: R3({ nodes: D.deepNodes() }, {}, { big: D.rows(400, { long: true }), "*all": D.rows(400, { long: true }) }), enter: split("big", `RBL_PICK.src.add('1002'); RBL_PICK.src.add('1003'); rblPaint();`),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 400 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 400", "the panes do not hold 400 rows each")) }),
+    // One list, the collection chosen: the same chip, all tracks of rekordbox
+    state("RBL-03j", CORE, { routes: R3(), enter: opens(null, `rblPickAll();`),
+      assert: both(onPage("rblib"), tableOf(40), holds("!!document.querySelector('.rbl-head .chip') && !!document.querySelector('.rbl-all .rbl-node[aria-current=\"true\"]')", "the chip or the collection entry is not there")) }),
   ],
   missing: [],
 };

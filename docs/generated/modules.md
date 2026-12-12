@@ -53,7 +53,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (37 files)
+## web/ scripts (38 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/playlists.js` | yes | `playlists` |
 | `web/pages/prepare.js` | yes | `prepare` |
 | `web/pages/proposals.js` | yes | `proposals` |
+| `web/pages/rbldrag.js` | yes |  |
 | `web/pages/rblib.js` | yes | `rblib` |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
