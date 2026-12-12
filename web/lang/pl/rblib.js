@@ -69,7 +69,7 @@ I18N.add('pl', 'rblib', {
   already: 'Już jest w {name}',
   new: { playlist: 'Nowa playlista', folder: 'Nowy folder' },
   act: {
-    add: 'Dodaj do {name}', remove: 'Usuń z playlisty', up: 'W górę', down: 'W dół',
+    add: 'Dodaj do {name}', remove: 'Usuń z playlisty', removeKeys: 'także Delete albo Backspace na wierszu playlisty', up: 'W górę', down: 'W dół',
     newPl: 'Nowa playlista', newFolder: 'Nowy folder', rename: 'Zmień nazwę', moveTo: 'Przenieś do', top: 'Najwyższy poziom', delete: 'Usuń', more: 'Więcej',
   },
   done: {

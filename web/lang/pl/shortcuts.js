@@ -75,6 +75,6 @@ I18N.add('pl', 'shortcuts', {
     hot: 'Hot cue {l}', hotDel: 'Usuń hot cue {l}', memDel: 'Usuń memory cue', memCall: 'Przywołaj memory cue {n}',
     cue: { jumpBack: 'Beat jump wstecz', jumpFwd: 'Beat jump naprzód', jumpMore: 'Dłuższy skok', jumpLess: 'Krótszy skok', reloop: 'Reloop / wyjście z pętli', cuePoint: 'Cue (punkt cue)', callPrev: 'Poprzedni memory cue (call)', callNext: 'Następny memory cue (call)', memory: 'Memory cue', loop: 'Pętla',
       loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
-    rbl: { add: 'Dodaj zaznaczone do playlisty', up: 'Przesuń zaznaczone w górę', down: 'Przesuń zaznaczone w dół' },
+    rbl: { add: 'Dodaj zaznaczone do playlisty', remove: 'Usuń zaznaczone z playlisty', up: 'Przesuń zaznaczone w górę', down: 'Przesuń zaznaczone w dół' },
   },
 });

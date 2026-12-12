@@ -96,6 +96,7 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.zoomIn', k: 'Alt+Equal', ctx: 'cue' },
   // the rekordbox page's playlist tracks (pages/rblib.js): the selection into the chosen playlist, and up and down in it
   { g: 'rbl', id: 'rbl.add', k: 'Alt+Shift+ArrowRight', ctx: 'rbl', late: true },
+  { g: 'rbl', id: 'rbl.remove', k: 'Alt+Shift+ArrowLeft', ctx: 'rbl', late: true },
   { g: 'rbl', id: 'rbl.up', k: 'Alt+Shift+ArrowUp', ctx: 'rbl', late: true },
   { g: 'rbl', id: 'rbl.down', k: 'Alt+Shift+ArrowDown', ctx: 'rbl', late: true },
   // the piano's notes, C up to the F above it: a key alone, no modifiers

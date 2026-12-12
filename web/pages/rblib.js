@@ -6,7 +6,7 @@
    is inside it. The collection: every track rekordbox has, with the chip "In no playlist".
    SIDE BY SIDE (the default, kept in localStorage `djhq.rblib.split`): two panes right of the tree, the source (the
    collection or any playlist, picked in the pane) and the target (the playlist chosen in the tree). Tracks are added,
-   removed and reordered by drag and drop (pages/rbldrag.js), or with the buttons and keys (rbl.add, rbl.up, rbl.down)
+   removed and reordered by drag and drop (pages/rbldrag.js), or with the buttons and keys (rbl.add, rbl.remove, rbl.up, rbl.down; Delete or Backspace on a row of the target does Remove)
    that do the same. ONE LIST shows the chosen node alone, as before. A pane has its own search, and a selection: click,
    Mod+click toggles, Shift+click takes the range.
    The server is POST /api/rblib (src/rblibrary.ts: tree, list, collection) for reading, which works while rekordbox runs,
@@ -365,6 +365,8 @@ function rblRowClick(e, pane) {
 }
 /** Space on a focused row picks it like Mod+click */
 function rblRowKey(e, pane) {
+  // Delete / Backspace on a row of the playlist (a fixed key, not in the table): the selection leaves it, as with the button
+  if ((e.key === 'Delete' || e.key === 'Backspace') && pane === 'tgt') { if (RBL_PICK.tgt.size && rblCan()) { e.preventDefault(); rblRemoveSel(); } return; }
   if (e.key !== ' ' && e.key !== 'Enter') return;
   e.preventDefault();
   const key = e.currentTarget.dataset.key, S = RBL_PICK[pane];
@@ -418,9 +420,9 @@ function rblPaneCount(pane) {
 function rblTools() {
   const tg = rblTargetNode(), ok = !!rblTargetId(), off = !ok;
   const tip = id => kbText(id) ? ' (' + kbText(id) + ')' : '';
-  const btn = (cls, fn, ico, label, dis, key) => `<button class="btn btn-sm${cls}" type="button" onclick="${fn}"${dis ? ' disabled' : ''} title="${esc(label + tip(key))}">${icon(ico)}<span class="rbl-bt">${esc(label)}</span></button>`;
+  const btn = (cls, fn, ico, label, dis, key, extra) => `<button class="btn btn-sm${cls}" type="button" onclick="${fn}"${dis ? ' disabled' : ''} title="${esc(label + tip(key) + (extra ? '; ' + extra : ''))}">${icon(ico)}<span class="rbl-bt">${esc(label)}</span></button>`;
   return btn('', 'rblAddSel()', 'plus', t('rblib.act.add', { name: tg ? tg.name : '' }), off || !RBL_PICK.src.size, 'rbl.add')
-    + btn(' btn-ghost', 'rblRemoveSel()', 'x', t('rblib.act.remove'), off || !RBL_PICK.tgt.size)
+    + btn(' btn-ghost', 'rblRemoveSel()', 'x', t('rblib.act.remove'), off || !RBL_PICK.tgt.size, 'rbl.remove', t('rblib.act.removeKeys'))
     + btn(' btn-ghost', 'rblNudgeSel(-1)', 'arrowUp', t('rblib.act.up'), off || !RBL_PICK.tgt.size, 'rbl.up')
     + btn(' btn-ghost', 'rblNudgeSel(1)', 'arrowDown', t('rblib.act.down'), off || !RBL_PICK.tgt.size, 'rbl.down');
 }
@@ -556,12 +558,14 @@ function rblNudgeSel(dir) {
   if (next.join('\n') === order.join('\n')) return;
   return rblEdit({ op: 'reorder', id: tid, ver: L.ver, order: next }, { name: rblTargetNode().name });
 }
-/** the keys of the page (rbl.add, rbl.up, rbl.down): not while a field has the keyboard */
+/** Remove from the keyboard: what the button does, and only when it could (rekordbox closed, writes on) */
+function rblRemoveKey() { if (rblCan() && RBL_PICK.tgt.size) return rblRemoveSel(); }
+/** the keys of the page (rbl.add, rbl.remove, rbl.up, rbl.down): not while a field has the keyboard */
 function rblKeydown(e) {
   if (!rblPaged() || e.defaultPrevented) return;
   const el = e.target, tag = el && el.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
-  const fn = kbIs(e, 'rbl.add') ? rblAddSel : kbIs(e, 'rbl.up') ? () => rblNudgeSel(-1) : kbIs(e, 'rbl.down') ? () => rblNudgeSel(1) : null;
+  const fn = kbIs(e, 'rbl.add') ? rblAddSel : kbIs(e, 'rbl.remove') ? rblRemoveKey : kbIs(e, 'rbl.up') ? () => rblNudgeSel(-1) : kbIs(e, 'rbl.down') ? () => rblNudgeSel(1) : null;
   if (!fn) return;
   e.preventDefault();
   fn();

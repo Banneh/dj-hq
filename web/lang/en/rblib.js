@@ -69,7 +69,7 @@ I18N.add('en', 'rblib', {
   already: 'Already in {name}',
   new: { playlist: 'New playlist', folder: 'New folder' },
   act: {
-    add: 'Add to {name}', remove: 'Remove from playlist', up: 'Move up', down: 'Move down',
+    add: 'Add to {name}', remove: 'Remove from playlist', removeKeys: 'also Delete or Backspace on a row of the playlist', up: 'Move up', down: 'Move down',
     newPl: 'New playlist', newFolder: 'New folder', rename: 'Rename', moveTo: 'Move to', top: 'Top level', delete: 'Delete', more: 'More',
   },
   done: {

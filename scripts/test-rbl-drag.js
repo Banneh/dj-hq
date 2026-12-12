@@ -449,6 +449,38 @@ test("the page's keys: rbl.add, rbl.up, rbl.down act; a text field keeps its key
   assert.strictEqual(key("rbl.down").prevented, false, "only on its page");
 });
 
+test("Remove has a key (rbl.remove) and Delete / Backspace on a row of the playlist; not from the source pane or a text field", async () => {
+  const w = world();
+  w.run("RBL_PICK.tgt.add('x2'); RBL_PICK.tgt.add('x3'); RBL_PICK.src.add('c2')");
+  const key = (kb, tagName = "DIV") => { const e = { kb, target: { tagName }, defaultPrevented: false, prevented: false, preventDefault() { this.prevented = true; } }; w.run("rblKeydown")(e); return e; };
+  assert.strictEqual(key("rbl.remove", "INPUT").prevented, false, "typing");
+  assert.deepStrictEqual(w.edits(), []);
+  // Delete and Backspace on a row of the source pane: nothing
+  const row = (k, pane) => { const e = { key: k, prevented: false, currentTarget: { dataset: { key: "c2" } }, preventDefault() { this.prevented = true; } }; w.run("rblRowKey")(e, pane); return e; };
+  assert.strictEqual(row("Delete", "src").prevented, false);
+  assert.strictEqual(row("Backspace", "src").prevented, false);
+  await settle();
+  assert.deepStrictEqual(w.edits(), []);
+  // the playlist's row: the selection leaves the playlist, with the same request as the button
+  assert.strictEqual(row("Delete", "tgt").prevented, true);
+  await settle();
+  assert.deepStrictEqual(w.edits(), [{ op: "remove", id: "p1", ver: "lv1", sids: ["x2", "x3"] }]);
+  // the key does the same, and says nothing when nothing is selected or rekordbox can't be written
+  w.run("RBL_PICK.tgt.add('x1')");
+  assert.strictEqual(key("rbl.remove").prevented, true);
+  await settle();
+  assert.strictEqual(w.edits().length, 2);
+  assert.strictEqual(w.edits()[1].op, "remove");
+  assert.strictEqual(row("Backspace", "tgt").prevented, false, "nothing selected");
+  w.run("RBL_PICK.tgt.add('x1'); RBL.edit.on = false");
+  key("rbl.remove"); row("Delete", "tgt");
+  await settle();
+  assert.strictEqual(w.edits().length, 2, "writes off: nothing sent");
+  // the tooltip of the button names the keys
+  w.run("RBL.edit.on = true; RBL_PICK.tgt.add('x1')");
+  assert.ok(/title="Remove from playlist; also Delete or Backspace/.test(w.run("rblTools()")), w.run("rblTools()"));
+});
+
 test("answers: Undo on the toast, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {
   const w = world();
   w.run("RBL_PICK.src.add('c1')");
@@ -579,10 +611,10 @@ test("the strings of area rblib are the same keys in English and Polish, and eve
   for (const v of [...flatDeep(en), ...flatDeep(pl)]) assert.ok(!/[–—→]/.test(v), "no long dash or arrow: " + v);
   // the shortcut labels
   const ks = (l) => dict(l, "shortcuts");
-  for (const l of ["en", "pl"]) { const d = ks(l); assert.ok(d.group.rbl); for (const k of ["add", "up", "down"]) assert.ok(d.act.rbl[k], l + " " + k); }
+  for (const l of ["en", "pl"]) { const d = ks(l); assert.ok(d.group.rbl); for (const k of ["add", "remove", "up", "down"]) assert.ok(d.act.rbl[k], l + " " + k); }
   // the three keys are in the table and do not clash (test:shortcuts checks the whole table)
   const kb = read("web/shortcuts.js");
-  for (const [id, k] of [["rbl.add", "Alt+Shift+ArrowRight"], ["rbl.up", "Alt+Shift+ArrowUp"], ["rbl.down", "Alt+Shift+ArrowDown"]]) assert.ok(kb.includes(`id: '${id}', k: '${k}', ctx: 'rbl', late: true`), id);
+  for (const [id, k] of [["rbl.add", "Alt+Shift+ArrowRight"], ["rbl.up", "Alt+Shift+ArrowUp"], ["rbl.down", "Alt+Shift+ArrowDown"], ["rbl.remove", "Alt+Shift+ArrowLeft"]]) assert.ok(kb.includes(`id: '${id}', k: '${k}', ctx: 'rbl', late: true`), id);
 });
 
 (async () => {

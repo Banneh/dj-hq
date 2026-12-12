@@ -75,6 +75,6 @@ I18N.add('en', 'shortcuts', {
     hot: 'Hot cue {l}', hotDel: 'Delete hot cue {l}', memDel: 'Delete memory cue', memCall: 'Call memory cue {n}',
     cue: { jumpBack: 'Beat jump back', jumpFwd: 'Beat jump forward', jumpMore: 'Longer jump', jumpLess: 'Shorter jump', reloop: 'Reloop / exit the loop', cuePoint: 'Cue (the cue point)', callPrev: 'Previous memory cue (call)', callNext: 'Next memory cue (call)', memory: 'Memory cue', loop: 'Loop',
       loopLess: 'Shorter loop', loopMore: 'Longer loop', quant: 'Quantize on / off', tap: 'Tap tempo', metro: 'Metronome', suggest: 'Suggest cues', zoomOut: 'Zoom out', zoomIn: 'Zoom in' },
-    rbl: { add: 'Add the selection to the playlist', up: 'Move the selection up', down: 'Move the selection down' },
+    rbl: { add: 'Add the selection to the playlist', remove: 'Remove the selection from the playlist', up: 'Move the selection up', down: 'Move the selection down' },
   },
 });
