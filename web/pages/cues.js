@@ -146,7 +146,7 @@ async function kcLoad(p) {
   try {
     const r = await api('/api/track', { path: p });
     if (KC.path !== p || KC.loadSeq !== seq) return;   // another file, or a newer read of this one
-    // the list's "No cues" filter counts the cues rekordbox has: what this read found is the newest (the list is drawn again with its next redraw)
+    // the list's toggle "Only without cues" counts the cues rekordbox has: what this read found is the newest (the list is drawn again with its next redraw)
     const lf = typeof KEYS === 'object' && KEYS && KEYS.files ? KEYS.files.find(x => x.path === p) : null;
     if (lf && lf.rb && r.rb && r.rb.in_rb && Array.isArray(r.rb.cues)) lf.rb.cues = r.rb.cues.length;
     KC.rb = r.rb; KC.hand = r.grid; KC.cmp = null; KC.phr = Number.isInteger(r.phrase_bar) ? r.phrase_bar : 1; KC.plen = KC_BAR_PHRASES.includes(r.phrase_len) && r.phrase_len > 0 ? r.phrase_len : null;

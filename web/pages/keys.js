@@ -103,8 +103,19 @@ const kSel = () => KEYS && KEYS.files ? KEYS.files.find(f => f.path === KSEL) ||
 /** the key the list and the deck show for a file: its tag's, else the one rekordbox found (`rb`); null when neither has one */
 const kShown = f => f.key ? { key: f.cam || f.key, rb: false } : f.rb && f.rb.key ? { key: f.rb.cam || f.rb.key, rb: true } : null;
 const kState = (f, k) => k === 'all' || (k === 'nokey' && !kShown(f)) || (k === 'differ' && f.differ)
-  || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key))
-  || (k === 'nocue' && !(f.rb && f.rb.cues > 0));   // no hot cue and no memory cue in rekordbox (also a file rekordbox does not have)
+  || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key));
+/** the toggle "Only without cues" (beside the filter, remembered): on and rekordbox can be read, so there are cue counts to go by */
+const K_NOCUE_LS = 'djhq.keys.nocue';
+let K_NOCUE = (() => { try { return localStorage.getItem(K_NOCUE_LS) === '1'; } catch { return false; } })();
+const kNocue = () => K_NOCUE && !!(KEYS && KEYS.rb && KEYS.rb.on);
+/** a file passes the toggle: no hot cue and no memory cue in rekordbox (also a file rekordbox does not have); everything passes while it is off */
+const kCueOk = f => !kNocue() || !(f.rb && f.rb.cues > 0);
+function kSetNocue(on) {
+  K_NOCUE = !!on;
+  try { if (K_NOCUE) localStorage.setItem(K_NOCUE_LS, '1'); else localStorage.removeItem(K_NOCUE_LS); } catch { /* not kept */ }
+}
+/** back to every file: the filter All and the toggle off (the way out of a list that came up empty) */
+function kShowAll() { kSetState('all'); kSetNocue(false); render(); }
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
 /* ---------- the page ----------
@@ -126,10 +137,14 @@ let K_BACK = null;
  *  can be read) the group of its playlists (pages/keysrb.js) */
 function kStateMenuHtml() {
   const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
-  return kStates().map(opt).join('') + (typeof krbGroupHtml === 'function' ? krbGroupHtml() : '');
+  // the toggle: a section of its own with a check (not a radio), combined with whichever filter is chosen
+  const cue = !(KEYS && KEYS.rb && KEYS.rb.on) ? '' : `<div class="ka-sep" role="separator"></div>
+    <button class="menu-item co-opt co-chk${K_NOCUE ? ' checked' : ''}" role="menuitemcheckbox" aria-checked="${K_NOCUE}" data-nocue="${K_NOCUE ? '0' : '1'}" title="${esc(t('keys.state.nocueTip'))}"><span class="chk">${K_NOCUE ? icon('check') : ''}</span><span class="nm">${esc(t('keys.state.nocueOnly'))}</span></button>`;
+  return kStates().map(opt).join('') + cue + (typeof krbGroupHtml === 'function' ? krbGroupHtml() : '');
 }
 function kStateBind(m) {
   m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { closeMenu(); kSetState(b.dataset.k); render(); });
+  m.querySelectorAll('[data-nocue]').forEach(b => b.onclick = () => { closeMenu(); kSetNocue(b.dataset.nocue === '1'); render(); });
   m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => krbRead(true));
 }
 function kStateOpen(anchor) {
@@ -137,13 +152,13 @@ function kStateOpen(anchor) {
   if (!m) return;
   m.style.width = anchor.offsetWidth + 'px'; m.style.minWidth = '0'; m.style.left = anchor.getBoundingClientRect().left + 'px';   // as wide as the button, under it
   kStateBind(m);
-  const on = m.querySelector('.checked') || m.querySelector('[data-k]'); if (on) on.focus();
+  const on = m.querySelector('.checked:not(.co-chk)') || m.querySelector('[data-k]'); if (on) on.focus();
   if (typeof krbEnsure === 'function') krbEnsure();
 }
 /** the filter's name: a state's, or a rekordbox playlist's path */
 const kStateName = k => k.startsWith('pl:') ? (typeof krbName === 'function' && krbName(k.slice(3))) || t('keys.state.all') : t('keys.state.' + k);
 /** the filters the list offers: rekordbox's only when its analysis can be read */
-const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb', 'nocue'] : ['all', 'nokey'];
+const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
 /** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
 function kTrack(f) {
   if (f.title) return { title: f.title, artist: f.artist || '' };
@@ -174,7 +189,7 @@ PAGES.keys = {
     const fs = KEYS.files.filter(f => kMatches(f, q));
     // a rekordbox playlist as the filter: its tracks in its order, the files of the collection as rows and the others dimmed
     // in their place (not in the deck's order); any other filter: the files that pass it
-    const ents = pl ? krbEntries(q) : fs.filter(f => kState(f, KSTATE)).map(f => ({ f }));
+    const ents = pl ? krbEntries(q) : fs.filter(f => kState(f, KSTATE) && kCueOk(f)).map(f => ({ f }));
     const xs = ents.filter(e => e.f).map(e => e.f);
     KP.order = [...new Set(xs.map(f => f.path))];
     // the player goes through the same list: the deck's ◀ ▶, Alt+← / Alt+→ and the queue menu (Alt+↑)
@@ -186,10 +201,11 @@ PAGES.keys = {
     const entry = shown.some(e => e.f && e.f.path === KSEL) ? KSEL : ((shown.find(e => e.f) || {}).f || {}).path || '';
     const rows = shown.map(e => e.f ? kRow(e.f, e.f.path === entry) : krbRow(e.r)).join('');
     const more = ents.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(ents.length - 600) }))}</div>` : '';
-    const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
+    const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k) && kCueOk(f)).length]));
     if (pl) counts[KSTATE] = ents.length;
-    const name = kStateName(KSTATE);
-    const chips = `<button class="ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + ', ' + counts[KSTATE])}"${pl ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
+    // the button names the filter, and the toggle when it is on ("Warm up · no cues")
+    const name = kStateName(KSTATE) + (kNocue() ? ' · ' + t('keys.state.nocueShort') : '');
+    const chips = `<button class="ka-show${KSTATE === 'all' && !kNocue() ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + ', ' + counts[KSTATE])}"${pl || kNocue() ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
     K_COUNTS = counts;
     // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
     const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';
@@ -202,7 +218,7 @@ PAGES.keys = {
       ? emptyHtml({ ico: 'folder', title: esc(t('keys.st.noFiles')), acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('keys.st.openColl'))}</button>` })
       : emptyHtml({ ico: 'search', title: esc(t('keys.st.noMatch')), acts: [
         q ? `<button class="btn btn-sm" onclick="kClearSearch()">${icon('x')}${esc(t('keys.st.clearSearch'))}</button>` : '',
-        KSTATE !== 'all' ? `<button class="btn btn-sm" onclick="kSetState('all');render()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') }));
+        KSTATE !== 'all' || kNocue() ? `<button class="btn btn-sm" onclick="kShowAll()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') }));
     const label = esc(t('keys.listLabel'));
     const fold = KP.listFolded && !!KSEL;
     return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}" id="ka">

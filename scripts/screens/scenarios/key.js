@@ -905,16 +905,23 @@ module.exports = {
         await L.freeze(win);
       },
       assert: both(onPage("keys"), L.holds("KSTATE === 'all' && localStorage.getItem('djhq.keys.rbpl') === null && document.querySelectorAll('#kp-list .kp-row').length > 0 && document.getElementById('ka-show').textContent.includes(t('keys.state.all'))")) },
-    // the filter No cues: the files with neither hot cues nor memory cues in rekordbox (and the files rekordbox does not have), counted like the other filters
+    // a rekordbox playlist with the toggle Only without cues: the playlist's tracks in its order, the files with no hot cue and no memory cue only (the tracks that are not files of the collection are hidden), named on the button
     { ...base, id: "KEY-12h", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes({ rblib: D.rbLib() }),
       async enter(win) {
         await L.open(win, { file: false });
-        await win.js(`kSetState('nocue'); render(); return true;`);
+        await RB.choose(win, "p-warm");
+        await win.js(`kSetNocue(true); render(); return true;`);
         await L.freeze(win);
       },
-      assert: both(onPage("keys"), L.holds("KSTATE === 'nocue' && localStorage.getItem('djhq.keys.rbpl') === null && document.getElementById('ka-show').textContent.includes(t('keys.state.nocue')) && document.getElementById('ka-show').classList.contains('set')"),
-        L.holds("(() => { const n = KEYS.files.filter(f => !(f.rb && f.rb.cues > 0)).length; return n > 0 && n < KEYS.files.length && document.querySelectorAll('#kp-list .kp-row').length === n && document.querySelector('#ka-show .n').textContent === String(n); })()")) },
+      assert: both(onPage("keys"), L.holds("K_NOCUE && /^pl:/.test(KSTATE) && localStorage.getItem('djhq.keys.nocue') === '1' && document.getElementById('ka-show').classList.contains('set')"),
+        L.holds("document.getElementById('ka-show').textContent.includes(t('keys.state.nocueShort')) && document.getElementById('ka-show').textContent.includes(krbName(kPl()))"),
+        L.holds("(() => { const rows = [...document.querySelectorAll('#kp-list .kp-row')]; return rows.length > 0 && rows.every(r => !r.classList.contains('off')) && rows.length === KP.order.length && KP.order.every(p => !(KEYS.files.find(f => f.path === p).rb || {}).cues); })()")) },
+    // the toggle in the filter's menu: a section of its own under a rule, with a check (here on), after the filters and before the playlists
+    { ...base, id: "KEY-12i", kind: "popover", layers: ["core", "min", "focus"], covers: ["kStateOpen"],
+      routes: L.routes({ rblib: D.rbLib() }), enter: opens({ file: "same" }, async (win) => { await win.js(`kSetNocue(true); render(); return true;`); await RB.menu(win); }),
+      assert: both(popover("ka-showpop"), L.holds("(() => { const c = document.querySelector('.ka-showpop .co-chk'); return !!c && c.getAttribute('aria-checked') === 'true' && c.classList.contains('checked') && !!c.querySelector('.chk .ic') && !!document.querySelector('.ka-showpop .ka-sep') && document.querySelectorAll('.ka-showpop [data-k]').length === 9; })()"),
+        L.holds("document.querySelector('.ka-showpop .co-chk .nm').textContent === t('keys.state.nocueOnly')")) },
     // the library can't be read now: the menu's group is one entry that says so and tries again
     { ...base, id: "KEY-12e", kind: "popover", layers: ["core", "min"], covers: ["kStateOpen"],
       routes: L.routes({ rblib: D.rbFail("rb_db_unreadable", "the rekordbox database could not be read") }), enter: opens({ file: "same" }, (win) => RB.menu(win)),

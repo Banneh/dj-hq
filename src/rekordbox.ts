@@ -1035,6 +1035,16 @@ export function syncNow(force: boolean): void {
 /** after DJ HQ wrote to master.db: the copy follows at once, so reads see the write */
 function afterWrite(): void { if (syncMin()) syncNow(true); }
 
+/** how many cues each track has, by ContentID, in one grouped query: the kinds DJ HQ models (memory cue 0, hot cues A-H), none deleted.
+ *  A track with none is not in the map; a rekordbox with no cue table gives an empty map (every track counts as having none). */
+function cueCounts(db: any): Map<string, number> {
+  const cues = new Map<string, number>();
+  try {
+    for (const c of db.prepare(`SELECT ContentID AS id, count(*) AS n FROM djmdCue WHERE rb_local_deleted = 0 AND Kind IN (0, ${HOT_KIND.join(", ")}) GROUP BY ContentID`).all() as any[]) cues.set(String(c.id), Number(c.n));
+  } catch { /* no cue table in this rekordbox */ }
+  return cues;
+}
+
 /** rekordbox's own analysis of its tracks: key (as rekordbox shows it), BPM and how many cues it has (hot cues and memory cues,
  *  also loops; `cues` is 0 for a track with none), by core.rbPathKey of the file. Read only, and only again when master.db changed. Works whether or not the
  *  collection connection is switched on: nothing is written. */
@@ -1049,11 +1059,7 @@ export function analysis(): { map: Map<string, { key: string; bpm: number; cues:
   try {
     const rows = db.prepare(`SELECT c.ID AS id, c.FolderPath AS p, c.BPM AS bpm, k.ScaleName AS key FROM djmdContent c
       LEFT JOIN djmdKey k ON k.ID = c.KeyID WHERE c.rb_local_deleted = 0 AND c.FolderPath IS NOT NULL`).all() as any[];
-    // the cues of every track in one pass: the kinds DJ HQ models (memory cue 0, hot cues A-H), none deleted
-    const cues = new Map<string, number>();
-    try {
-      for (const c of db.prepare(`SELECT ContentID AS id, count(*) AS n FROM djmdCue WHERE rb_local_deleted = 0 AND Kind IN (0, ${HOT_KIND.join(", ")}) GROUP BY ContentID`).all() as any[]) cues.set(String(c.id), Number(c.n));
-    } catch { /* no cue table in this rekordbox: every track counts as having none */ }
+    const cues = cueCounts(db);
     const map = new Map<string, { key: string; bpm: number; cues: number }>();
     for (const r of rows) {
       const k = core.rbPathKey(String(r.p));
@@ -1080,8 +1086,8 @@ export interface RbLibraryRead { source: "copy" | "live"; at: number; cloud: boo
   /** the collection's size and how many of its tracks are in no playlist (null: the playlists can't be read, so it isn't known) */
   collection: { n: number; orphans: number | null };
   /** the write schema of playlists is all there (what PL_NEEDED, SONGPL_NEEDED and the update counter ask for) */ schema: boolean }
-/** `sid`: the djmdSongPlaylist.ID of a playlist row ("" for a collection row); `in_pl`: in how many playlists (a collection row only) */
-export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string; sid?: string; in_pl?: number }
+/** `sid`: the djmdSongPlaylist.ID of a playlist row ("" for a collection row); `in_pl`: in how many playlists (a collection row only); `cues`: how many hot and memory cues rekordbox has for the track (0 for none) */
+export interface RbRowRead { no: number; content_id: string; path: string; title: string; artist: string; bpm: number; key: string; sid?: string; in_pl?: number; cues?: number }
 
 /** the columns of a table, or null when the table is not there */
 function columnsOf(db: any, table: string): Set<string> | null {
@@ -1285,7 +1291,8 @@ export function readPlaylist(id: string): { rows: RbRowRead[] | null; ver: strin
       WHERE s.PlaylistID = ?${song.has("rb_local_deleted") ? " AND s.rb_local_deleted = 0" : ""}
       ORDER BY ${song.has("TrackNo") ? "s.TrackNo, " : ""}${song.has("ID") ? "s.ID" : "s.ContentID"}`;
     const rows = db.prepare(sql).all(String(id)) as any[];
-    return { rows: rows.map((r, i) => ({ ...readRow(r, i + 1), sid: r.sid == null ? "" : String(r.sid) })), ver: listVer(rows.map((r) => r.sid == null ? "" : String(r.sid))), error: null };
+    const cues = cueCounts(db);
+    return { rows: rows.map((r, i) => ({ ...readRow(r, i + 1), sid: r.sid == null ? "" : String(r.sid), cues: cues.get(String(r.cid)) ?? 0 })), ver: listVer(rows.map((r) => r.sid == null ? "" : String(r.sid))), error: null };
   } catch {
     return { rows: null, ver: "", error: "rb_db_unreadable" };
   } finally { try { db.close(); } catch { /* ignore */ } }
@@ -1300,6 +1307,7 @@ export function readCollection(only?: "orphans"): { rows: RbRowRead[] | null; er
     const parts = trackParts(db);
     if (!parts) return { rows: [], error: null };
     const inPl = new Map<string, number>();
+    const cues = cueCounts(db);
     const from = memberFrom(db);
     if (from) for (const r of db.prepare(`SELECT s.ContentID AS cid, count(DISTINCT s.PlaylistID) AS n ${from} AND s.ContentID IS NOT NULL GROUP BY s.ContentID`).all() as any[]) inPl.set(String(r.cid), Number(r.n));
     const rows = db.prepare(`SELECT c.ID AS cid, ${parts.sel.join(", ")} FROM djmdContent c ${parts.joins}
@@ -1308,7 +1316,7 @@ export function readCollection(only?: "orphans"): { rows: RbRowRead[] | null; er
     for (const r of rows) {
       const n = inPl.get(String(r.cid)) ?? 0;
       if (only === "orphans" && (n > 0 || !from)) continue;
-      out.push({ ...readRow(r, out.length + 1), in_pl: n });
+      out.push({ ...readRow(r, out.length + 1), in_pl: n, cues: cues.get(String(r.cid)) ?? 0 });
     }
     return { rows: out, error: null };
   } catch {

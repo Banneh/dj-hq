@@ -483,9 +483,9 @@ test("Remove has a key (rbl.remove) and Delete / Backspace on a row of the playl
 
 /* ---------- the rows' keys: previous / next track, Home / End, Space plays ---------- */
 /** a world whose source rows c1, c2, c4 have a file (c3, c5, c6 have none) and a recording player */
-function playWorld(player) {
+function playWorld(player, over) {
   const played = [], queues = [], PLAYER = Object.assign({ path: "", audio: null }, player || {});
-  const w = world({ PLAYER, playFile: (p, label, sub) => { played.push({ p, label, sub }); PLAYER.path = p; PLAYER.audio = { paused: false }; }, plSetQueue: (q) => queues.push(q) });
+  const w = world({ ...over, PLAYER, playFile: (p, label, sub) => { played.push({ p, label, sub }); PLAYER.path = p; PLAYER.audio = { paused: false }; }, plSetQueue: (q) => queues.push(q) });
   w.run(`RBL_SLIST.rows.forEach((r, i) => { if (['c1', 'c2', 'c4'].includes(r.content_id)) r.file = { path: '/m/' + r.content_id + '.wav', disp: 'Coll/' + r.content_id }; })`);
   Object.assign(w, { played, queues, PLAYER });
   return w;
@@ -699,6 +699,52 @@ test("Show tracks already in the playlist: off hides the source rows the playlis
   assert.strictEqual(w.run("rblHaveChip()"), ""); assert.strictEqual(shown(), "c1,c2");
   // One list: nothing hidden
   w.run("RBL_SEL = 'p1'; RBL_LIST = __o.tgt; RBL_SPLIT = false"); assert.strictEqual(shown(), "c1,c2");
+});
+
+test("Without cues: the chip keeps only the source rows with no hot cue and no memory cue, for any source, combined with the other chips; count, arrows and Space skip the hidden rows; remembered", async () => {
+  const store = {};
+  const W = playWorld(null, { localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, val) => { store[k] = String(val); }, removeItem: (k) => { delete store[k]; } } });
+  W.run(`RBL_SLIST.rows.forEach((r, i) => { r.cues = [2, 0, undefined, 1, 0, 3][i]; if (['c2', 'c4'].includes(r.content_id)) r.file = { path: '/m/' + r.content_id + '.wav', disp: 'Coll/' + r.content_id }; })`);
+  const shown = () => W.run("rblShown('src').all").map((r) => r.content_id).join(",");
+  assert.strictEqual(shown(), "c1,c2,c3,c4,c5,c6", "off is today's list");
+  assert.ok(/class="chip"[^>]*aria-pressed="false"[^>]*>Without cues/.test(W.run("rblCueChip()")), W.run("rblCueChip()"));
+  assert.ok(W.run("rblPaneHtml('src')").includes('id="rbl-cue"'), "the chip is in the source's head");
+  assert.ok(!W.run("rblPaneHtml('tgt')").includes("rbl-cue"), "not on the target");
+  W.run("RBL_PICK.src.add('c1'); RBL_PICK.src.add('c5'); RBL_CUR.src = 'c1'");
+  W.run("rblSetCue(true)");
+  assert.strictEqual(shown(), "c2,c3,c5", "no cue count counts as none");
+  assert.strictEqual(store["djhq.rblib.nocue"], "1", "remembered");
+  assert.strictEqual(picked(W), "c5", "a row that is hidden is not selected any more");
+  assert.ok(/class="chip on"[^>]*aria-pressed="true"/.test(W.run("rblCueChip()")));
+  assert.ok(W.run("rblPaneCount('src')").startsWith("3 tracks"), W.run("rblPaneCount('src')"));
+  assert.ok(!W.run("rblPaneBody('src')").includes('data-key="c1"') && W.run("rblPaneBody('src')").includes('data-key="c2"'));
+  assert.deepStrictEqual(clone(W.run("rblShown('tgt').all.map(r => r.content_id)")), ["c1", "c2", "c3"], "the target keeps its tracks");
+  // the arrows skip the hidden rows
+  W.run("RBL_PICK.src.clear(); RBL_CUR.src = null");
+  pressed(W, "ArrowDown", { at: "body" }); assert.strictEqual(picked(W), "c2"); pressed(W, "ArrowDown"); assert.strictEqual(picked(W), "c3"); pressed(W, "ArrowDown"); assert.strictEqual(picked(W), "c5");
+  pressed(W, "ArrowDown"); assert.strictEqual(picked(W), "c5"); pressed(W, "Home"); assert.strictEqual(picked(W), "c2"); pressed(W, "End"); assert.strictEqual(picked(W), "c5");
+  W.run("RBL_CUR.src = 'c2'"); space(W, { key: "c2" }); assert.strictEqual(W.played[0].p, "/m/c2.wav");
+  assert.deepStrictEqual(clone(W.queues[0].paths), ["/m/c2.wav"], "the queue is what is shown (c4 has cues, so it is hidden)");
+  // with the other chips: the playlist's tracks off (c1 to c3 are in Peak time) and the cue chip: c5 only; In no playlist asks the server for those and the cues stay on the page
+  W.run("rblSetHave(false)"); assert.strictEqual(shown(), "c5");
+  W.run("rblSetHave(true); RBL_ORPH = true");
+  assert.deepStrictEqual(clone(W.run("rblAsk('*all')")), { op: "collection", only: "orphans" }); assert.strictEqual(shown(), "c2,c3,c5");
+  W.run("RBL_ORPH = false");
+  // a playlist as the source: the same
+  W.run("RBL_SRC = 'p2'; RBL_SLIST = { id: 'p2', ver: 'x', rows: [Object.assign(__o.src.rows[0], {cues: 5}), Object.assign({}, __o.src.rows[1], {cues: 0})] }");
+  assert.strictEqual(shown(), "c2");
+  // nothing left: the pane says every track has cues
+  W.run("RBL_SLIST.rows.forEach(r => { r.cues = 1; })");
+  assert.strictEqual(W.run("rblPaneBody('src')"), "Every track here has cues.");
+  W.run("RBL_Q.src = 'zzz'"); assert.strictEqual(W.run("rblPaneBody('src')"), "No track matches"); W.run("RBL_Q.src = ''");
+  // off again: all back, and the storage is clean
+  W.run("rblSetCue(false)"); assert.strictEqual(shown(), "c1,c2"); assert.strictEqual(store["djhq.rblib.nocue"], undefined);
+  // a page opened with it remembered starts with it on
+  store["djhq.rblib.nocue"] = "1";
+  const again = world({ localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem() {}, removeItem() {} } });
+  assert.strictEqual(again.run("RBL_CUE"), true);
+  // Polish
+  again.run("I18N.init('pl')"); assert.ok(/Bez cue/.test(again.run("rblCueChip()")), again.run("rblCueChip()"));
 });
 
 test("answers: Undo on the toast, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {

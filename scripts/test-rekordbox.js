@@ -2186,6 +2186,36 @@ rbTest("Track analysis' list carries how many cues rekordbox has for each file (
   assert.deepStrictEqual([...rb.analysis().map.values()].map((r) => r.cues), [0, 0, 0]);
 });
 
+rbTest("the rekordbox page's rows (a playlist, the collection, In no playlist) carry how many cues rekordbox has for each track: hot and memory cues, none deleted or of another kind", async () => {
+  const w = await rbWorld("rbl-cues");
+  const a = w.file("a.wav"), b = w.file("b.wav"), c = w.file("c.wav");
+  [a, b, c].forEach((p, i) => wav24(p, 300 + i * 50));
+  libraryDb([a, b, c]);
+  addPl("p0", 1, "List", 0);
+  addSong("p0", "1000", 1); addSong("p0", "1001", 2);   // 1002 is in no playlist
+  withDb((db) => {
+    db.exec("CREATE TABLE djmdCue (ID, ContentID, Kind, InMsec, OutMsec, rb_local_deleted)");
+    const add = db.prepare("INSERT INTO djmdCue VALUES (?, ?, ?, 1000, -1, ?)");
+    add.run("q1", "1000", 0, 0); add.run("q2", "1000", 1, 0); add.run("q3", "1000", 9, 0);   // 1000: a memory cue and two hot cues
+    add.run("q4", "1001", 2, 1); add.run("q5", "1001", 4, 0);                                 // 1001: a deleted hot cue and a kind DJ HQ does not model
+    add.run("q6", "1002", 3, 0);                                                              // 1002: one hot cue
+  });
+  const before = sha1(dbFile);
+  const list = await rbl().op({ op: "list", id: "p0" });
+  assert.deepStrictEqual(list.rows.map((r) => [r.content_id, r.cues]), [["1000", 3], ["1001", 0]]);
+  const all = await rbl().op({ op: "collection" });
+  assert.deepStrictEqual(all.rows.map((r) => [r.content_id, r.cues]), [["1000", 3], ["1001", 0], ["1002", 1]]);
+  const none = await rbl().op({ op: "collection", only: "orphans" });
+  assert.deepStrictEqual(none.rows.map((r) => [r.content_id, r.cues]), [["1002", 1]]);
+  assert.strictEqual(sha1(dbFile), before, "read only");
+  // the Keys page's analysis counts the same way (one helper)
+  assert.deepStrictEqual([...rb.analysis().map.values()].map((r) => r.cues), [3, 0, 1]);
+  // a rekordbox with no cue table: every row says 0
+  withDb((db) => db.exec("DROP TABLE djmdCue"));
+  assert.deepStrictEqual((await rbl().op({ op: "collection" })).rows.map((r) => r.cues), [0, 0, 0]);
+  assert.deepStrictEqual((await rbl().op({ op: "list", id: "p0" })).rows.map((r) => r.cues), [0, 0]);
+});
+
 rbTest("a file named in NFD on disk is the file a rekordbox path in NFC names (macOS)", async () => {
   if (process.platform !== "darwin") return;
   const w = await rbWorld("rbl-nfd");

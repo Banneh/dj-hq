@@ -70,6 +70,8 @@ function tree(o = {}) {
 const TITLES = ["Daybreak", "Night Drive", "Low Tide", "Glass Hours", "Afterglow", "Northern Lights", "Slow Fire", "Paper Moon", "Blue Hour", "Static"];
 const ARTISTS = ["Nova Pulse", "Mara Vale", "The Quiet Engine", "Juno Reyes", "Kite & Wire"];
 const KEYS = ["8A", "9A", "3B", "11A", "5B", "12A"];
+/** how many hot and memory cues rekordbox has for each row in turn (the chip "Without cues" keeps the 0s) */
+const CUES = [0, 3, 0, 5, 2, 0, 1, 4];
 /** the rows of {op: "list"}: most are files in the collection, one is not, one is missing; `long` makes names long */
 function rows(n, o = {}) {
   const long = o.long ? " (extended mix of a track whose title goes on and on past the width of the column)" : "";
@@ -80,7 +82,7 @@ function rows(n, o = {}) {
     const disp = (o.long ? "Trance/Deep folder/Another long folder name/" : "Trance/") + `${ARTISTS[i % ARTISTS.length]} - ${TITLES[i % TITLES.length]}${i >= TITLES.length ? " " + (Math.floor(i / TITLES.length) + 1) : ""}.wav`;
     const key = KEYS[i % KEYS.length];
     return { no: i + 1, content_id: String(1000 + i), in_pl: i % 7 === 0 ? 0 : 1 + (i % 3), path: "/Users/you/Music/" + disp, title, artist, bpm: i === 7 ? 0 : 120 + (i % 9) * 2 + (i % 2 ? 0.5 : 0),
-      key: i === 6 ? "" : key, key_show: i === 6 ? "" : key,
+      key: i === 6 ? "" : key, key_show: i === 6 ? "" : key, cues: CUES[i % CUES.length],
       file: kind === "file" ? { path: "/Users/you/Music/" + disp, disp } : null, exists: kind !== "gone" };
   });
 }

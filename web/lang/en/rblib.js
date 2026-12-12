@@ -51,6 +51,7 @@ I18N.add('en', 'rblib', {
   list: {
     noMatch: 'No track matches',
     allIn: 'Every track here is already in {name}.',
+    allCued: 'Every track here has cues.',
     reading: 'Reading the playlist…',
     empty: 'This playlist has no tracks',
     more: 'Showing the first {n} tracks',
@@ -64,6 +65,8 @@ I18N.add('en', 'rblib', {
     orphansTip: 'Tracks of rekordbox’s collection that are in none of its playlists. Intelligent playlists and rekordbox’s own lists don’t count.',
     have: 'Show tracks already in the playlist',
     haveTip: 'Off hides the tracks that are already in {name}.',
+    cues: 'Without cues',
+    cuesTip: 'Only tracks with no hot cues and no memory cues in rekordbox.',
     from: 'Take tracks from',
   },
   tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },
