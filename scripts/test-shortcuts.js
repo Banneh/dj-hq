@@ -1652,6 +1652,16 @@ test("Listen on a file the player does not hold loads it and plays from the sugg
   assert.deepStrictEqual(now(), [0, null]);
 });
 
+test("a track with an auto loop loads with no loop armed in DJ HQ's player", async () => {
+  const { pg } = deckSetup();
+  pg.run(`api = () => Promise.resolve({ rb: { cues: [] }, grid: null, cues: [
+      { kind: 'memory', ms: 200000, out: 207500, active: true }, { kind: 'memory', ms: 50000 }] });
+    kcRender = () => {}; kpDraw = () => {}; kcCompare = () => {}; KP.loop = null; 0`);
+  await pg.run("kcLoad(KSEL)");
+  assert.strictEqual(pg.run("KC.cues.filter(c => c.active).length"), 1, "the flag is kept on the cue");
+  assert.strictEqual(pg.run("KP.loop"), null, "the auto loop is not armed on load");
+  assert.strictEqual(pg.run("typeof kcArmAuto"), "undefined");
+});
 const WAITING = { from: 200, len: 7.5, beats: -1 };
 /** the track's auto loop as it waits (16 beats at 200 s), or another loop in its place */
 const armLoop = (pg, beats = -1) => pg.run(`KP.loop = { from: 200, len: 7.5, beats: ${beats} }; 0`);

@@ -151,7 +151,7 @@ async function kcLoad(p) {
     KC.rb = { error: e.code || 'rb_db_unreadable', cues: [] };
     if (kcDirty(f)) KC.cues = f.cues.map(c => ({ ...c }));
   }
-  KC.loading = false; kcArmAuto(); kcCompare(); kcRender(); kpDraw();
+  KC.loading = false; kcCompare(); kcRender(); kpDraw();
 }
 /** rekordbox's grid against the one DJ HQ detected: how far apart they are (tempo, and where the
  *  beats fall in the middle of the track). Which is right is for the ear: no measure here settles it. */
@@ -278,8 +278,7 @@ const kcRbSame = () => !!(KC.rb && KC.rb.in_rb) && JSON.stringify(kcNorm(KC.cues
 const kcNorm = l => l.map(c => [c.kind, c.kind === 'hot' ? c.slot : -1, Math.round(c.ms), c.out ? Math.round(c.out) : 0, c.active && c.out ? 1 : 0, (c.comment || '').trim()]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
 
 /* ---------- actions ---------- */
-/** the loop new cues, beat jumps and the loop length go by. A cue's loop (beats -1: the auto loop armed when the file loaded, or one
- *  chosen from a cue) counts only while the play head is in it */
+/** the loop new cues, beat jumps and the loop length go by. A cue's loop (beats -1: one chosen from a cue) counts only while the play head is in it */
 function kcLoopHere() {
   const L = KP.loop; if (!L) return null;
   const s = kcNow() / 1000;
@@ -317,18 +316,13 @@ function kcMemory() {
   KC.cues.push({ kind: 'memory', ms, out: kcLoopOut(ms) });
   kcChanged();
 }
-/** a memory loop that turns on by itself when the track loads: one per track, a second click turns it off */
+/** a memory loop that turns on by itself in rekordbox and on the players (ActiveLoop), not in DJ HQ's player: one per track, a second click turns it off */
 function kcAuto(i) {
   const c = KC.cues[i]; if (!c || !c.out || !kcReady()) return;
   const on = !c.active;
   for (const x of KC.cues) delete x.active;
   if (on) c.active = true;
   kcChanged();
-}
-/** the track's auto loop, set (not jumped to) when it loads: it starts when playback reaches it */
-function kcArmAuto() {
-  const c = KC.cues.find(x => x.active && x.out);
-  if (c && !KP.loop && kpAudio()) { KP.loop = { from: c.ms / 1000, len: (c.out - c.ms) / 1000, beats: -1 }; kpDeck(); }
 }
 function kcDel(i) { if (!kcReady()) return; KC.cues.splice(i, 1); kcChanged(); }
 /** delete the memory cue at the play head, or the nearest one before it */

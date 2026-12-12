@@ -495,7 +495,7 @@ I18N.add('pl', 'keys', { tpl: {
   fresh: 'Ten szablon jest nowy. Zapisz, aby zaczął działać.',
   deleteTitle: 'Usunąć ten szablon?', deleteAsk: 'Usunąć szablon „{name}”? Playlisty, które go używają, wrócą do aktywnego szablonu. Zapisze się przyciskiem Zapisz.', deleteOk: 'Usuń',
   rule: 'Reguła {n}', place: 'Miejsce', phrase: 'Fraza', which: 'Która', bars: 'Przesunięcie w taktach', loop: 'Cue', pad: 'Hot cue', padNone: 'Brak',
-  memory: 'Memory cue', auto: 'Auto', autoTip: 'Pętla memory włącza się sama po załadowaniu utworu (Active Loop w rekordboxie). Tylko jedna reguła może ją mieć.', autoNeeds: 'Auto wymaga memory cue i pętli.', color: 'Własny kolor', colorPad: 'Kolor padu', comment: 'Komentarz', commentPh: 'Domyślny tekst',
+  memory: 'Memory cue', auto: 'Auto', autoTip: 'Pętla memory włącza się sama po załadowaniu utworu w rekordboxie i na odtwarzaczach (Active Loop), nie w odtwarzaczu DJ HQ. Tylko jedna reguła może ją mieć.', autoNeeds: 'Auto wymaga memory cue i pętli.', color: 'Własny kolor', colorPad: 'Kolor padu', comment: 'Komentarz', commentPh: 'Domyślny tekst',
   point: 'Punkt', loopN: { one: 'pętla na {n} beat', few: 'pętla na {n} beaty', many: 'pętla na {n} beatów', other: 'pętla na {n} beatu' },
   at: { intro_loop: 'Pętla intra', entry: 'Miejsce, w którym gra wszystko', end_loop: 'Pętla na końcu', phrase: 'Fraza' },
   up: 'Przesuń regułę w górę', down: 'Przesuń regułę w dół', remove: 'Usuń regułę', add: 'Dodaj regułę',
