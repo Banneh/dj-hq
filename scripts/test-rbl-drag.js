@@ -34,13 +34,14 @@ const SRC = () => ({ id: "*all", ver: "", rows: ["c1", "c2", "c3", "c4", "c5", "
 
 /** a fresh page: i18n, both languages of the page, the two scripts; every global the page expects is a stub that records */
 function world(over = {}) {
+  const real = !!over.real; delete over.real;   // real: the page's own shortcuts.js and player.js (and a document with real event phases), not stubs
   const calls = [], toasts = [], menus = [], confirms = [], state = { renders: 0, answer: null, undone: [] };
   const sandbox = {
     console, setTimeout, clearTimeout, PAGE: "rblib", PAGES: {}, PREFS: {}, APP: {}, navigator: { platform: "MacIntel" },
     esc: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
     icon: () => "", tag: (x) => x, noteHtml: (x) => x, emptyHtml: (o) => o.title || "", factsHtml: (a) => a.join(" "),
     render: () => { state.renders++; },
-    kbPrim: () => "Meta", kbText: () => "", kbIs: (e, id) => e.kb === id,
+    ...(real ? {} : { kbPrim: () => "Meta", kbText: () => "", kbIs: (e, id) => e.kb === id }),
     fetch: () => Promise.resolve({}), fmtDate: () => "", fmtTime: () => "",
     api: async (url, body) => {
       calls.push({ url, body: clone(body) });
@@ -61,7 +62,8 @@ function world(over = {}) {
     ...over,
   };
   const ctx = vm.createContext(sandbox);
-  for (const f of ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/pages/rbldrag.js", "web/pages/rblib.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  const files = ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/lang/en/shortcuts.js", ...(real ? ["web/shortcuts.js", "web/player.js"] : []), "web/pages/rbldrag.js", "web/pages/rblib.js"];
+  for (const f of files) vm.runInContext(read(f), ctx, { filename: f });
   const run = (code) => vm.runInContext(code, ctx);
   run("I18N.init('en')");
   const w = { ctx, run, calls, toasts, menus, confirms, state,
@@ -490,6 +492,67 @@ function playWorld(player, over) {
   Object.assign(w, { played, queues, PLAYER });
   return w;
 }
+/* ---------- the real keyboard path: shortcuts.js, player.js and the page's own listeners on a document with real event phases ---------- */
+/** a document: listeners by phase (capture first, then the element's own onkeydown, then bubble), stopPropagation / stopImmediatePropagation / preventDefault as the browser has them */
+function fakeDocument() {
+  const L = [], body = { tagName: "BODY", dataset: {}, classList: { add() {}, remove() {}, contains: () => false }, closest: () => null, getAttribute: () => null, blur() {} };
+  // scrollable boxes that keep their scrollTop until the page is drawn again (doc.redraw), and the playlist's rows, which record scrollIntoView
+  const els = {}, scrolled = [];
+  const box = (sel) => els[sel] || (els[sel] = { scrollTop: 0, innerHTML: "", classList: { toggle() {} }, focus() {} });
+  const lookup = (sel) => { if (["#rbl-b-src", "#rbl-b-tgt", ".rbl-treebox", "#page-body"].includes(sel)) return box(sel); const m = /^#rbl-b-tgt tr\[data-key="(.*)"\]$/.exec(sel); return m ? { focus() {}, scrollIntoView: (o) => scrolled.push({ key: m[1], ...o }) } : null; };
+  const doc = { body, documentElement: {}, activeElement: body, querySelector: lookup, querySelectorAll: () => [], getElementById: (id) => lookup("#" + id), els, scrolled, box,
+    redraw() { for (const k of Object.keys(els)) els[k].scrollTop = 0; },
+    addEventListener(type, fn, cap) { if (!L.some((l) => l.type === type && l.fn === fn && l.cap === !!cap)) L.push({ type, fn, cap: !!cap }); },
+    removeEventListener(type, fn, cap) { const i = L.findIndex((l) => l.type === type && l.fn === fn && l.cap === !!cap); if (i >= 0) L.splice(i, 1); },
+    listeners: (type) => L.filter((l) => l.type === type).length };
+  doc.fire = (e) => {
+    const phase = (cap) => { for (const l of [...L]) { if (l.type !== "keydown" || l.cap !== cap) continue; if (e.imm) break; l.fn(e); } };
+    phase(true);
+    if (!e.stopped && e.target && e.target.onkeydown) e.target.onkeydown(e);
+    if (!e.stopped) phase(false);
+    return e;
+  };
+  return doc;
+}
+const KEY_OF = { Space: " ", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", Enter: "Enter", Delete: "Delete" };
+/** a keydown as Chromium makes it: 'Alt+Shift+ArrowRight' → code, key and the modifier flags; the combo's modifiers are physical keys */
+function keydown(combo, target) {
+  const p = combo.split("+"), code = p.pop();
+  return { code, key: KEY_OF[code] || code, ctrlKey: p.includes("Ctrl"), altKey: p.includes("Alt"), shiftKey: p.includes("Shift"), metaKey: p.includes("Meta"), repeat: false, isComposing: false,
+    target, defaultPrevented: false, stopped: false, imm: false,
+    preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; this.imm = true; } };
+}
+/** the page with its real keys: the rekordbox page is shown (onShow), a player with a fake audio element, the files c1, c2, c4 playable.
+ *  `focus(where, key)` puts the focus on the body, a row ('src' / 'tgt'), a pane's rows' box, or a button; `press(combo)` is a keydown at the focus through the document */
+function realWorld(over = {}) {
+  const doc = fakeDocument(), PLAYER_BOX = { hidden: true };
+  const w = world({ real: true, __box: PLAYER_BOX, document: doc, render: () => doc.redraw(), CSS: { escape: (x) => x }, $: (s) => (s === "#player" ? PLAYER_BOX : null), ...over });
+  w.run(`plEnsure = () => PLAYER.audio || (PLAYER.audio = { paused: true, currentTime: 0, duration: 200, muted: false, play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; }, removeAttribute() {}, load() {} });
+    plRender = () => { __box.hidden = !PLAYER.path; }`);
+  // the lists the page reads on opening, with files on c1, c2, c4
+  w.files = () => w.run(`[RBL_SLIST, RBL_LIST].forEach(L => L && L.rows && L.rows.forEach(r => { if (['c1', 'c2', 'c4'].includes(r.content_id)) r.file = { path: '/m/' + r.content_id + '.wav', disp: 'Coll/' + r.content_id }; }))`);
+  w.run("PAGES.rblib.onShow = " + "PAGES.rblib.onShow");   // the page's own, as registered
+  w.doc = doc;
+  w.show = () => { w.ctx.PAGES.rblib.onShow(); };
+  const pane = (p) => ({ dataset: { rblPane: p } }), rows = (p) => ({ dataset: { pane: p } });
+  w.focus = (where, k) => {
+    const on = (p) => ({ "[data-rbl-pane]": pane(p), ".rbl-rows": rows(p), ".rbl-p": pane(p) });
+    let t;
+    if (where === "body") t = doc.body;
+    else if (where === "src" || where === "tgt") t = { tagName: "TR", dataset: { pane: where, key: k }, getAttribute: () => null, blur() {}, closest: (sel) => ({ ...on(where), "tr[data-key]": { dataset: { pane: where, key: k } } })[sel] || null,
+      onkeydown: (e) => { e.currentTarget = t; w.run("rblRowKey")(e, where); } };
+    else if (where === "box") t = { tagName: "DIV", dataset: {}, getAttribute: () => null, blur() {}, closest: (sel) => on(k)[sel] || null };
+    else if (where === "btn") t = { tagName: "BUTTON", dataset: {}, getAttribute: () => null, blur() {}, closest: (sel) => on(k)[sel] || null };
+    else if (where === "range") t = { tagName: "INPUT", type: "range", dataset: {}, getAttribute: () => null, blur() {}, closest: () => null };
+    else throw new Error("focus " + where);
+    doc.activeElement = t; return t;
+  };
+  w.press = (combo) => doc.fire(keydown(combo, doc.activeElement));
+  w.playing = () => w.run("rblPlaying()");
+  w.show();
+  return settle().then(() => { w.files(); return w; });
+}
+
 /** a keydown of the page: `at` is where the focus is ('row' of a pane, 'box' = a pane's rows' box, 'body', a tag, 'btn' = a button of the pane, 'menu' = a button that opens a menu) */
 function keyEv(key, o = {}) {
   const pane = o.pane || "src", at = o.at || "row";
@@ -643,10 +706,10 @@ test("the row of the file in the bar is marked, with a play or a pause mark in p
   const w = playWorld({ path: "/m/c2.wav", audio: { paused: false } });
   const row = (key) => { const r = w.run("RBL_SLIST").rows.find((x) => x.content_id === key); return w.run("rblPRow")("src", r, null); };
   const h = row("c2");
-  assert.ok(/class="rbl-play"/.test(h) && h.includes('data-play="play"') && h.includes('data-path="/m/c2.wav"'), h);
+  assert.ok(/class="rbl-play"/.test(h) && h.includes('data-rbl-st="play"') && h.includes('data-path="/m/c2.wav"'), h);
   assert.ok(!h.includes('<td class="rbl-no">2</td>'), "the play mark stands in for the number");
   w.PLAYER.audio.paused = true;
-  assert.ok(row("c2").includes('data-play="pause"'));
+  assert.ok(row("c2").includes('data-rbl-st="pause"'));
   const other = row("c1");
   assert.ok(!other.includes("rbl-play") && other.includes('<td class="rbl-no">1</td>'), other);
   assert.ok(!row("c3").includes("data-path"), "a row with no file is never marked");
@@ -881,6 +944,99 @@ test("the strings of area rblib are the same keys in English and Polish, and eve
   // the three keys are in the table and do not clash (test:shortcuts checks the whole table)
   const kb = read("web/shortcuts.js");
   for (const [id, k] of [["rbl.add", "Alt+Shift+ArrowRight"], ["rbl.up", "Alt+Shift+ArrowUp"], ["rbl.down", "Alt+Shift+ArrowDown"], ["rbl.remove", "Alt+Shift+ArrowLeft"]]) assert.ok(kb.includes(`id: '${id}', k: '${k}', ctx: 'rbl', late: true`), id);
+});
+
+/* ---------- the same keys through the real path (shortcuts.js, player.js, the page's listeners, real event phases) ---------- */
+test("real path: the page's keys work right after opening (nothing picked: the row the keys are on), from every focus", async () => {
+  for (const where of ["body", "src", "tgt", "box", "btn"]) {
+    const w = await realWorld();
+    assert.ok(w.doc.listeners("keydown") >= 4, "the page and the player listen");
+    w.focus(where, where === "src" ? "c2" : where === "tgt" ? "x1" : "src");
+    // nothing picked and no row the keys are on: nothing to add, and nothing breaks
+    let e = w.press("Alt+Shift+ArrowRight"); await settle();
+    assert.deepStrictEqual(w.edits(), [], where + ": no row, no add");
+    // the keys went through a row (a click, an arrow): Add takes it though it is not picked
+    w.run("RBL_CUR.src = 'c2'");
+    e = w.press("Alt+Shift+ArrowRight"); await settle();
+    assert.ok(e.defaultPrevented, where);
+    assert.deepStrictEqual(w.edits().map((x) => [x.op, x.content_ids]), [["add", ["c2"]]], where + ": the cursor row is added");
+    assert.strictEqual(picked(w), "c2", "and picked, so it shows what was added");
+    // with a selection it is the selection
+    w.run("RBL_PICK.src.clear(); RBL_PICK.src.add('c3'); RBL_PICK.src.add('c5')");
+    w.press("Alt+Shift+ArrowRight"); await settle();
+    assert.deepStrictEqual(w.edits().pop().content_ids, ["c3", "c5"], where);
+    // the playlist's keys
+    w.run("RBL_PICK.tgt.add('x2')");
+    w.press("Alt+Shift+ArrowUp"); await settle();
+    w.press("Alt+Shift+ArrowDown"); await settle();
+    w.press("Alt+Shift+ArrowLeft"); await settle();
+    assert.deepStrictEqual(w.edits().slice(-3).map((x) => x.op), ["reorder", "reorder", "remove"], where);
+  }
+});
+
+test("real path: the keys keep working while a file plays, paused or not, and Space still plays / pauses once", async () => {
+  const w = await realWorld();
+  const add = async (c) => { w.run(`RBL_PICK.src.clear(); RBL_PICK.src.add('${c}')`); const n = w.edits().length; const e = w.press("Alt+Shift+ArrowRight"); await settle(); assert.ok(e.defaultPrevented); assert.strictEqual(w.edits().length, n + 1, "one add"); return w.edits().pop(); };
+  w.focus("src", "c1");
+  let e = w.press("Space");
+  assert.ok(e.defaultPrevented && w.playing() && w.run("PLAYER.path") === "/m/c1.wav", "Space plays the row's file");
+  assert.strictEqual(w.run("PLAYER.audio.paused"), false, "and it plays (the bar's Space handler did not toggle it back)");
+  for (const where of ["src", "tgt", "box", "btn", "body"]) {
+    w.focus(where, where === "src" ? "c1" : where === "tgt" ? "x1" : "src");
+    assert.deepStrictEqual((await add("c4")).content_ids, ["c4"], "playing, focus " + where);
+    w.run("RBL_PICK.tgt.clear(); RBL_PICK.tgt.add('x2')");
+    const n = w.edits().length;
+    w.press("Alt+Shift+ArrowUp"); await settle(); w.press("Alt+Shift+ArrowDown"); await settle(); w.press("Alt+Shift+ArrowLeft"); await settle();
+    assert.deepStrictEqual(w.edits().slice(n).map((x) => x.op), ["reorder", "reorder", "remove"], "playing, focus " + where);
+    assert.strictEqual(w.run("PLAYER.audio.paused"), false, "the file plays on");
+  }
+  // Space on a row pauses (once) and plays again
+  w.focus("src", "c1");
+  w.press("Space"); assert.strictEqual(w.run("PLAYER.audio.paused"), true, "paused");
+  assert.strictEqual((await add("c2")).op, "add", "paused: the keys work");
+  w.focus("src", "c1"); w.press("Space"); assert.strictEqual(w.run("PLAYER.audio.paused"), false, "plays again");
+  // the page's focus on the body: the bar's Space handler plays / pauses, the keys of the playlist are not its
+  w.focus("body"); w.press("Space"); assert.strictEqual(w.run("PLAYER.audio.paused"), true);
+  assert.strictEqual((await add("c1")).op, "add");
+});
+
+test("real path: a playing row is not marked with the attribute the player's own buttons use (plSync would wipe its cells)", async () => {
+  const w = await realWorld();
+  w.run("RBL_PICK.src.add('c1')");
+  w.focus("src", "c1"); w.press("Space"); await settle();
+  const html = w.run("rblPRow('src', RBL_SLIST.rows.find(r => r.content_id === 'c1'), new Set())");
+  assert.ok(html.includes("rbl-play") && html.includes('data-rbl-st="play"'), html);
+  assert.ok(!/data-play=/.test(html), "player.js sets the inner HTML of every [data-play] element to a play icon");
+  // the same on the live rows: the mark rblPlayMark sets
+  const tr = { dataset: { path: "/m/c1.wav", no: "1" }, classList: { toggle() {} }, querySelector: () => null };
+  w.doc.querySelectorAll = (sel) => (sel.startsWith(".rbl-rows") ? [tr] : []);
+  w.run("plSync")();
+  assert.strictEqual(tr.dataset.rblSt, "play"); assert.strictEqual(tr.dataset.play, undefined);
+});
+
+test("real path: after an add (button, key, drop) and a remove the lists and the tree stay scrolled where they were; the new rows are brought into view only when they are out of it", async () => {
+  const more = { x4: track(4, "c2", "x4") };
+  for (const how of ["button", "key", "drop", "remove"]) {
+    const w = await realWorld();
+    w.state.answer = (body) => ({ nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"],
+      list: { id: "p1", ver: "lv2", rows: body.op === "add" ? [...TGT().rows, more.x4] : TGT().rows.slice(0, 1) }, added: 1 });
+    const { box, scrolled } = w.doc;
+    w.ctx.__t = TGT(); w.run("RBL_LIST = __t");
+    w.focus("body");
+    box("#rbl-b-src").scrollTop = 420; box("#rbl-b-tgt").scrollTop = 150; box(".rbl-treebox").scrollTop = 30;
+    w.run("RBL_PICK.src.clear(); RBL_PICK.src.add('c2'); RBL_PICK.tgt.clear(); RBL_PICK.tgt.add('x3'); RBL_CUR.src = 'c2'");
+    if (how === "button") w.run("rblAddSel()");
+    else if (how === "key") w.press("Alt+Shift+ArrowRight");
+    else if (how === "drop") w.run("rblDropTracks(['c2'], 'src')");
+    else w.press("Alt+Shift+ArrowLeft");
+    await settle();
+    assert.ok(w.edits().length, how + ": an edit was sent");
+    assert.deepStrictEqual([box("#rbl-b-src").scrollTop, box("#rbl-b-tgt").scrollTop, box(".rbl-treebox").scrollTop], [420, 150, 30], how + ": nobody jumped to the top");
+    assert.ok(w.run("RBL_PICK.src.has('c2')") || how === "remove", how + ": the source selection stays");
+    assert.strictEqual(w.run("RBL_CUR.src"), "c2", how + ": and its cursor");
+    if (how === "remove") assert.deepStrictEqual(scrolled, [], "a remove scrolls nothing");
+    else assert.deepStrictEqual(scrolled, [{ key: "x4", block: "nearest" }], how + ": the new row, the least that shows it");
+  }
 });
 
 (async () => {
