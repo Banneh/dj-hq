@@ -585,7 +585,7 @@ function kpHelpHtml() {
     act('cue.memory'),
     `<div class="kp-notes-row">${esc(t('shortcuts.help.memCall'))}<span>${[...Array(10).keys()].map(i => `<span class="kp-hk"><em>${i + 1}</em>${kbKbd('cue.mem' + (i + 1))}</span>`).join('')}</span></div>`,
     row(kbComboKbd(kbDerived().find(x => x.id === 'memDel').c), esc(t('shortcuts.help.memDel'))),
-    ...['cue.cuePoint', 'cue.callPrev', 'cue.callNext', 'cue.loop', 'cue.reloop', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.suggest', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
+    ...['cue.cuePoint', 'cue.callPrev', 'cue.callNext', 'cue.loop', 'cue.reloop', 'cue.loop4', 'cue.loop8', 'cue.loop16', 'cue.loop32', 'cue.loopLess', 'cue.loopMore', 'cue.jumpBack', 'cue.jumpFwd', 'cue.jumpLess', 'cue.jumpMore', 'cue.quant', 'cue.tap', 'cue.metro', 'cue.suggest', 'cue.zoomOut', 'cue.zoomIn'].map(act)]);
   return `<div class="kp-help-cols"><div>${piano}${player}</div><div>${cue}</div></div>`
     + `<button class="btn btn-sm kp-help-edit" onclick="closeMenu();openShortcuts()">${icon('keyboard')}${esc(t('shortcuts.open'))}</button>`;
 }
