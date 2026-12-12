@@ -86,6 +86,14 @@ PAGES.settings = {
          <div class="select-wrap st-select"><select id="st-wstyle" aria-label="${esc(t('keys.wstyle.label'))}" onchange="stSave({ wave_style: this.value }, t('settings.keys.saved')).then(() => { if (typeof KP !== 'undefined') KP.wstyle = this.value; })">${
            ['3band', 'rgb', 'blue'].map(v => `<option value="${v}"${(S.wave_style || '3band') === v ? ' selected' : ''}>${esc(t('keys.wstyle.' + v))}</option>`).join('')}</select></div></div>
        <label class="st-switch">
+         <input type="checkbox" id="st-barmarks" ${S.bar_marks !== false ? 'checked' : ''} onchange="stSave({ bar_marks: this.checked }, t('settings.keys.saved'))">
+         <span class="st-track" aria-hidden="true"></span>
+         <span class="st-lbl"><b>${esc(t('settings.keys.barMarks'))}</b><span>${esc(t('settings.keys.barMarksHint'))}</span></span>
+       </label>
+       <div class="st-path-row st-wide"><span>${esc(t('settings.keys.barPhrase'))}</span>
+         <div class="select-wrap st-select"><select id="st-barphrase" aria-label="${esc(t('settings.keys.barPhrase'))}"${S.bar_marks === false ? ' disabled' : ''} onchange="stSave({ bar_phrase: Number(this.value) }, t('settings.keys.saved'))">${
+           [0, 4, 8, 16, 32].map(v => `<option value="${v}"${(S.bar_phrase ?? 8) === v ? ' selected' : ''}>${esc(t('settings.keys.barPhraseOpts.' + v))}</option>`).join('')}</select></div></div>
+       <label class="st-switch">
          <input type="checkbox" id="st-ground" ${S.grid_round !== false ? 'checked' : ''} onchange="stToggleRound(this)">
          <span class="st-track" aria-hidden="true"></span>
          <span class="st-lbl"><b>${esc(t('settings.keys.round'))}</b><span>${esc(t('settings.keys.roundHint'))}</span></span>

@@ -1910,6 +1910,94 @@ testAsync("Your Likes offers Add or Remove only on a list read for the active pl
   assert.strictEqual(h.pg.run("LIKES.lib"), "a");
 });
 
+// ---------------- bar markers on the waveforms (cues.js: kcBarList, kcBarsDraw, kcDraw) ----------------
+/** a deck with a hand grid (120 BPM, a bar is 2 s) and the marker colours read from web/app.css's tokens; `draw` runs kcDraw on
+ *  two recording contexts and answers what each filled: [colour, x, y, w, h] in order */
+function barSetup() {
+  const { pg } = deckSetup();
+  const css = fs.readFileSync(path.join(ROOT, "web/app.css"), "utf8"), tok = {};
+  for (const n of ["--wave-bar", "--wave-phrase"]) tok[n] = (css.match(new RegExp(n + ":\\s*([^;]+);")) || [])[1];
+  assert.ok(tok["--wave-bar"] && tok["--wave-phrase"] && tok["--wave-bar"] !== tok["--wave-phrase"], "the tokens are in app.css");
+  pg.ctx.getComputedStyle = () => ({ getPropertyValue: (n) => tok[n] });
+  pg.ctx.document.documentElement = {};
+  pg.run("KC.cues = []; KC.hand = { bpm: 120, ms: 0 }; DATA.settings = {}; 0");
+  const rec = () => { const out = []; return { out, fillStyle: "", font: "", textBaseline: "", textAlign: "", fillRect(x, y, w, h) { out.push([this.fillStyle, x, y, w, h]); }, fillText() {}, measureText: () => ({ width: 10 }), beginPath() {}, moveTo() {}, lineTo() {}, fill() {}, save() {}, restore() {} }; };
+  const draw = ({ W = 3000, H = 40, DW = 1000, DH = 200, at = 15000, span = 10000, dur = 600000 } = {}) => {
+    const oc = rec(), dc = rec();
+    pg.ctx.__oc = oc; pg.ctx.__dc = dc;
+    pg.run(`kcDraw(__oc, ${W}, ${H}, __dc, ${DW}, ${DH}, ${at}, ${span}, ${dur}); 0`);
+    return { over: oc.out, close: dc.out };
+  };
+  return { pg, draw, bar: tok["--wave-bar"], phrase: tok["--wave-phrase"] };
+}
+test("bar markers: a tick per bar and a line for every 8th bar on the overview, where the grid puts them", () => {
+  const { pg, draw, bar, phrase } = barSetup();
+  const list = pg.run("(() => { const L = kcBarList(600000); return { n: L.ms.length, ms: L.ms.slice(0, 3), no: L.no.slice(0, 3) }; })()");
+  assert.deepStrictEqual(list, { n: 301, ms: [0, 2000, 4000], no: [1, 2, 3] });
+  const { over } = draw();
+  const lines = over.filter((r) => r[0] === phrase), ticks = over.filter((r) => r[0] === bar);
+  // bars 1, 9, 17 … (every 8th from the first): 16 s apart = 80 px of 3000
+  assert.deepStrictEqual(lines.slice(0, 3).map((r) => r[1]), [0, 80, 160]);
+  assert.strictEqual(lines.length, 38);
+  assert.ok(lines.every((r) => r[2] === 0 && r[3] >= 2 && r[4] === 40), "a highlighted bar is a line over the whole height");
+  assert.strictEqual(ticks.length, 301 - 38, "the other bars have a tick");
+  assert.ok(ticks.every((r) => r[2] === 0 && r[4] === 12 && r[3] === 1), "a bar tick is short and thin");
+  assert.deepStrictEqual(ticks.slice(0, 2).map((r) => r[1]), [10, 20]);
+  // every 16th, every 4th, none
+  pg.run("DATA.settings.bar_phrase = 16; 0");
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 3).map((r) => r[1]), [0, 160, 320]);
+  pg.run("DATA.settings.bar_phrase = 4; 0");
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 3).map((r) => r[1]), [0, 40, 80]);
+  pg.run("DATA.settings.bar_phrase = 0; 0");
+  const none = draw().over;
+  assert.strictEqual(none.filter((r) => r[0] === phrase).length, 0);
+  assert.strictEqual(none.filter((r) => r[0] === bar).length, 301);
+});
+test("bar markers: a corrected grid moves them at once; markers off draw none; a dense overview keeps only the highlighted bars", () => {
+  const { pg, draw, bar, phrase } = barSetup();
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 2).map((r) => r[1]), [0, 80]);
+  pg.run("KC.hand = { bpm: 120, ms: 500 }; 0");   // what kcSetGrid does before its request
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 2).map((r) => r[1]), [3, 83], "the first bar starts at 500 ms: 3 px");
+  pg.run("KC.hand = { bpm: 60, ms: 0 }; 0");      // a bar is 4 s: the list follows the tempo
+  assert.strictEqual(pg.run("kcBarList(600000).ms.length"), 151);
+  pg.run("KC.hand = { bpm: 120, ms: 0 }; 0");
+  // 300 px wide: a bar is 1 px, a highlighted one every 8 px
+  const dense = draw({ W: 300 }).over;
+  assert.strictEqual(dense.filter((r) => r[0] === bar).length, 0, "no tick for bars under 3 px apart");
+  assert.strictEqual(dense.filter((r) => r[0] === phrase).length, 38);
+  assert.strictEqual(draw({ W: 100 }).over.length, 0, "not even every 8th bar fits");
+  // off: nothing on either waveform but the grid's own lines
+  pg.run("DATA.settings.bar_marks = false; 0");
+  const off = draw();
+  assert.strictEqual(off.over.length, 0);
+  assert.ok(!off.close.some((r) => r[0] === phrase), "no highlighted bar on the close-up either");
+  pg.run("DATA.settings.bar_marks = true; delete DATA.settings.bar_phrase; 0");
+  assert.strictEqual(draw().over.filter((r) => r[0] === phrase).length, 38, "on and every 8th bars are the defaults");
+});
+test("bar markers: the close-up colours the highlighted bar's line and number, the other bars keep theirs", () => {
+  const { pg, draw, bar, phrase } = barSetup();
+  // 10 s around 15 s in 1000 px: 100 px a second; bar starts at 10, 12, 14, 16, 18, 20 s; bar 9 starts at 16 s (x = 600)
+  const { close } = draw();
+  const at = (x) => close.find((r) => r[1] === x && r[2] === 0 && r[4] === 200);
+  assert.deepStrictEqual(at(600), [phrase, 600, 0, 3, 200], "bar 9 is the highlighted one");
+  assert.deepStrictEqual(at(400), [bar, 400, 0, 2, 200], "bar 8's start is an ordinary bar line");
+  assert.ok(close.some((r) => r[0] === phrase && r[3] > 3 && r[2] === 2), "its number sits on the highlight colour");
+  pg.run("DATA.settings.bar_phrase = 0; 0");
+  assert.ok(!draw().close.some((r) => r[0] === phrase), "highlight off: only bar lines");
+  pg.run("DATA.settings.bar_phrase = 8; DATA.settings.bar_marks = false; 0");
+  const off = draw().close;
+  assert.deepStrictEqual(off.find((r) => r[1] === 600 && r[4] === 200), [bar, 600, 0, 2, 200]);
+});
+test("bar markers: rekordbox's grid numbers its bars as the deck does, also before its first bar and after its last beat", () => {
+  const { pg } = barSetup();
+  // 12 beats of 120 BPM from 1 s, the first of them the 3rd of its bar
+  pg.run(`KC.hand = null; KC.rb = { grid: Array.from({ length: 12 }, (_, i) => ({ ms: 1000 + i * 500, n: (i + 2) % 4 + 1, bpm: 120 })) }; 0`);
+  const r = pg.run("(() => { const L = kcBarList(20000); return L.ms.map((ms, i) => [ms, L.no[i], kcBarOf(kcBeatAt(ms + 1))]); })()");
+  assert.deepStrictEqual(r.slice(0, 3), [[2000, 1, 1], [4000, 2, 2], [6000, 3, 3]]);
+  assert.ok(r.length >= 9 && r.every(([, a, b]) => a === b), JSON.stringify(r));
+  assert.strictEqual(r[r.length - 1][0] % 2000, 0);
+});
+
 (async () => {
   for (const [name, fn] of LATER) {
     try { await fn(); passed++; console.log("ok   " + name); }

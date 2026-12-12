@@ -228,6 +228,15 @@ module.exports = {
       routes: L.routes(), enter: opens({ tab: "cue", part: "phr", file: "same" }),
       assert: both(onPage("keys"), onCue, L.holds("kcPart() === 'phr' && !!kphInfo() && document.querySelectorAll('.kph-row').length >= 2")) },
 
+    // bar markers on the waveforms (Settings: Bar markers, Highlight every N bars): on with every 4th bar in the second colour
+    // (the default is every 8th), and off. On is also what KEY-04a and KEY-04b show.
+    { ...base, id: "KEY-04d", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = true; DATA.settings.bar_phrase = 4; return true;`)),
+      assert: both(onPage("keys"), onCue, L.holds("kcBarMarks() && kcBarPhrase() === 4 && !!KC.barList && KC.barList.ms.length > 16")) },
+    { ...base, id: "KEY-04e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = false; return true;`)),
+      assert: both(onPage("keys"), onCue, L.holds("!kcBarMarks() && kcBarPhrase() === 8")) },
+
     // ---- the waveform: zoom and an active loop (KEY-05) ----
     ...[["a", 1, "1 s"], ["b", 3, "3 s"], ["c", 48, "48 s"]].map(([k, z, label]) => (
       { ...base, id: "KEY-05" + k, kind: "page", layers: PAGE, covers: ["page:keys"],

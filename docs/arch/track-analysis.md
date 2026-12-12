@@ -56,6 +56,16 @@ colours never go into the database. Settings `cue_view` color|classic, `cue_colo
 `FINE_MAX_S` = 20 min, else `fine_too_long`); `/api/track/grid-detect` {path, from} detects on a ~40 s window from
 the play head (so long files work too) (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
 Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap tempo; drag grid.
+**Bar markers** (cues.js, drawn by `kcDraw`): Settings `bar_marks` (default on) and `bar_phrase` (0 = off, 4, 8, 16, 32; default 8), in
+the Key and waveform card, shared between computers like `wave_style` (`SHARED_SETTINGS`; `core.BAR_PHRASES`; `kcBarMarks`, `kcBarPhrase`).
+The overview (`kcBarsDraw`) gets a short tick at the top for each bar start and a full-height line for each highlighted bar; both come from
+`kcBarList(durMs)`, every bar start of the grid in use with its number as `kcBarOf` counts it (rekordbox's beats with `n === 1`, extended past
+the last beat at its tempo; a flat grid from its first "one" at or after 0), kept in `KC.barList` until the grid or length changes, so a hand
+grid correction moves the markers at the next frame and a frame allocates nothing. A highlighted bar is bar 1, 1 + N, 1 + 2N …
+(`kcBarIsPhrase`: where 8-bar phrases start). Bars closer than `KC_BAR_MIN_PX` (3 CSS px) are not drawn; then only the highlighted
+ones, and none when even those are that close. The close-up keeps its beat and bar lines and colours a highlighted bar's line and number chip
+(only while the markers are on). Colours are the tokens `--wave-bar` and `--wave-phrase` in app.css `:root` (the waveform panel is dark in every
+mode, so one value), read once by `kcMarkCols`. Tests: test-shortcuts.js ("bar markers"), test-cues.js (the settings); screens KEY-04d, KEY-04e.
 **Phrases** (web/pages/phrases.js, `kph*`, a third part of the `kcPart` switch, `'phr'`): rekordbox's phrase
 analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as a band on the overview and a tint
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via

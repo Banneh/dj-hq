@@ -79,12 +79,14 @@ function kcBeatAt(ms) {
  *  "one" at or after the track's start. */
 /** a tempo for the page: 2 decimals, with the language's decimal mark */
 const kcNum = v => Number(v).toLocaleString(document.documentElement.lang || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** rekordbox's beats with the number of the bar each is in (`_bars`, counted once per list) */
+function kcBeatBars(bs) { if (!bs._bars) { let k = 0; bs._bars = bs.map(x => (x.n === 1 ? ++k : k)); } return bs._bars; }
 function kcBarOf(b) {
   const g = kcGrid(); if (!g || !b) return null;
   const one = b.ms - (b.n - 1) * b.len;
   if (g.beats) {
     const bs = g.beats, last = bs[bs.length - 1];
-    if (!bs._bars) { let k = 0; bs._bars = bs.map(x => (x.n === 1 ? ++k : k)); }
+    kcBeatBars(bs);
     if (b.ms > last.ms + 1) {
       // past rekordbox's last beat: bars of the last tempo, from the first "one" after it
       const nextOne = last.ms + ((5 - last.n) % 4) * b.len, base = bs._bars[bs.length - 1] + (last.n === 1 ? 0 : 1);
@@ -945,22 +947,81 @@ function kcCheckDraw(force) {
   }
   if (!f) { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText(t(none ? 'keys.grid.checkNone' : 'keys.grid.checkWait'), 10 * dpr, H / 2); }
 }
+/* ---------- bar markers (Settings: Bar markers, Highlight every N bars) ---------- */
+const KC_BAR_PHRASES = [0, 4, 8, 16, 32];
+/** a bar start is drawn on the overview only when the bars are at least this many CSS pixels apart (else only the highlighted ones) */
+const KC_BAR_MIN_PX = 3;
+/** the markers are on unless Settings turned them off */
+const kcBarMarks = () => !(DATA && DATA.settings && DATA.settings.bar_marks === false);
+/** every Nth bar is highlighted: 0 (none), 4, 8, 16 or 32; 8 until Settings says otherwise */
+const kcBarPhrase = () => { const v = DATA && DATA.settings && DATA.settings.bar_phrase; return KC_BAR_PHRASES.includes(v) ? v : 8; };
+/** the marker colours, from the tokens `--wave-bar` and `--wave-phrase` (read once: a canvas can't use a var()) */
+let KC_COLS = null;
+function kcMarkCols() {
+  if (KC_COLS) return KC_COLS;
+  let bar = '', phrase = '';
+  try { const cs = getComputedStyle(document.documentElement); bar = cs.getPropertyValue('--wave-bar').trim(); phrase = cs.getPropertyValue('--wave-phrase').trim(); } catch {}
+  if (!bar || !phrase) return { bar: bar || '#fff', phrase: phrase || '#fff' };   // tokens not there (yet): not kept
+  return (KC_COLS = { bar, phrase });
+}
+/** a highlighted bar: the Nth, 2Nth … counted from the track's first bar, so bar 1, 9, 17 for 8 (where rekordbox's phrases start) */
+const kcBarIsPhrase = (barNo, n) => !!n && barNo > 0 && (barNo - 1) % n === 0;
+/** the start of every bar of the grid in use up to `durMs`: `ms[i]` and the bar's number `no[i]` (as the deck counts them,
+ *  kcBarOf). Kept until the grid or the length changes, so the overview draws it each frame without making a list. */
+function kcBarList(durMs) {
+  const g = kcGrid(); if (!g || !(durMs > 0)) return null;
+  const L = KC.barList, beats = g.beats || null;
+  if (L && L.beats === beats && L.bpm === g.bpm && L.start === g.ms && L.dur === durMs) return L;
+  const ms = [], no = [], MAX = 6000;
+  if (beats) {
+    const bars = kcBeatBars(beats), last = beats[beats.length - 1], len = 60000 / last.bpm;
+    for (let i = 0; i < beats.length && ms.length < MAX; i++) if (beats[i].n === 1 && beats[i].ms <= durMs) { ms.push(beats[i].ms); no.push(bars[i]); }
+    // past rekordbox's last beat: bars of the last tempo, from the first "one" after it
+    let t = last.n === 1 ? last.ms + 4 * len : last.ms + (5 - last.n) * len, k = bars[beats.length - 1] + 1;
+    for (; t <= durMs && ms.length < MAX; t += 4 * len, k++) { ms.push(t); no.push(k); }
+  } else {
+    const bar = 240000 / g.bpm, first = g.ms - Math.floor(g.ms / bar) * bar;   // the first "one" at or after 0
+    for (let k = 0, t = first; t <= durMs && k < MAX; k++, t = first + k * bar) { ms.push(t); no.push(k + 1); }
+  }
+  return (KC.barList = { beats, bpm: g.bpm, start: g.ms, dur: durMs, ms, no });
+}
+/** the bar starts on the overview: a short tick at the top for each bar, a line over the whole height for each highlighted bar.
+ *  Bars closer than KC_BAR_MIN_PX are left out; so are the highlighted ones when even those are that close. */
+function kcBarsDraw(oc, W, H, durMs) {
+  if (!kcBarMarks()) return;
+  const L = kcBarList(durMs); if (!L) return;
+  const dpr = window.devicePixelRatio || 1, n = kcBarPhrase(), cols = kcMarkCols(), c = L.ms.length;
+  const gap = c > 1 ? W * (L.ms[c - 1] - L.ms[0]) / (c - 1) / durMs : W, min = KC_BAR_MIN_PX * dpr;
+  const bars = gap >= min, phr = n > 0 && gap * n >= min;
+  if (!bars && !phr) return;
+  const w = Math.max(1, Math.round(dpr)), tick = Math.round(H * .3);
+  for (let i = 0; i < c; i++) {
+    const hi = kcBarIsPhrase(L.no[i], n);
+    if (hi ? !phr : !bars) continue;
+    const x = Math.round(W * L.ms[i] / durMs);
+    if (hi) { oc.fillStyle = cols.phrase; oc.fillRect(x, 0, Math.max(2, Math.round(1.5 * dpr)), H); }
+    else { oc.fillStyle = cols.bar; oc.fillRect(x, 0, w, tick); }
+  }
+}
 function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   if (!KSEL || KC.path !== KSEL) return;
   if (KC.grid) kcCheckDraw(false);
   // rekordbox's phrases under everything else (Grid & cues tab)
   if (typeof kphDraw === 'function' && (typeof kpTabNow !== 'function' || kpTabNow() === 'cue')) kphDraw(oc, W, H, dc, DW, DH, atMs, span, durMs);
+  kcBarsDraw(oc, W, H, durMs);   // the overview's bar markers, under the cues
   const x = ms => DW / 2 + (ms - atMs) / span * DW;
-  // grid: a thin line each beat, a bright one each bar
+  // grid: a thin line each beat, a bright one each bar, a coloured one each Nth bar (Settings)
   if (kcGrid()) {
     let b = kcBeatAt(atMs - span / 2);
+    const cols = kcMarkCols(), N = kcBarMarks() ? kcBarPhrase() : 0;
     for (let i = 0; b && i < 400; i++) {
       const px = x(b.ms);
       if (px > DW) break;
       if (px >= 0) {
-        dc.fillStyle = b.n === 1 ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, b.n === 1 ? 2 : 1, DH);
-        // the bar's number at the top on the "one" (orange); at the bottom each beat's place in the bar, 1 2 3 4, the 1 red
-        const room = b.len / span * DW, one = b.n === 1;
+        const one = b.n === 1, barNo = one ? kcBarOf(b) : 0, hi = one && kcBarIsPhrase(barNo, N);
+        dc.fillStyle = hi ? cols.phrase : one ? cols.bar : 'rgba(255,255,255,.16)'; dc.fillRect(Math.round(px), 0, hi ? 3 : one ? 2 : 1, DH);
+        // the bar's number at the top on the "one" (orange, the highlighted bars' colour for those); at the bottom each beat's place in the bar, 1 2 3 4, the 1 red
+        const room = b.len / span * DW;
         const fs = Math.round(Math.max(11, Math.min(15, DH * .1))), bh = fs * 1.35, bx = Math.round(px);
         const chip = (label, by, bg, fg, weight) => {
           dc.font = `${weight} ${fs}px system-ui, sans-serif`; dc.textBaseline = 'middle';
@@ -968,8 +1029,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
           dc.fillStyle = bg; dc.fillRect(bx, by, bw, bh);
           dc.fillStyle = fg; dc.fillText(label, bx + fs * .35, by + bh / 2 + 1);
         };
-        const barNo = one ? kcBarOf(b) : 0;
-        if (barNo && room * 4 > 34) chip(String(barNo), 2, '#ff7314', '#000', 800);
+        if (barNo && room * 4 > 34) chip(String(barNo), 2, hi ? cols.phrase : '#ff7314', '#000', 800);
         if (b.n && room > 22) chip(String(b.n), DH - bh - 2, one ? '#e5262d' : 'rgba(255,255,255,.22)', one ? '#fff' : 'rgba(255,255,255,.92)', one ? 800 : 650);
       }
       b = kcBeatAt(b.ms + b.len + 1);

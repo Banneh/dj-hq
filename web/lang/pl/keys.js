@@ -135,6 +135,8 @@ I18N.add('pl', 'settings', {
     cuesTitle: 'Cue', cuesText: 'Jak Analiza utworu pokazuje hot cue i memory cue i czy sama zapisuje je w rekordboxie.',
     suggest: 'Proponuj cue samodzielnie', suggestHint: 'Po otwarciu utworu w Grid i cue DJ HQ raz szuka dobrych miejsc i pokazuje je w karcie. Nic się nie ustawi, dopóki tego nie dodasz.',
     autosave: 'Zapisuj cue w rekordboxie samo', autosaveHint: 'Zmiana w Analizie utworu trafia do rekordboxa chwilę później, bez przycisku Zapisz (rekordbox musi być zamknięty; gdy jest otwarty, zapis czeka). Każdy zapis ma swoje Cofnij.',
+    barMarks: 'Znaczniki taktów', barMarksHint: 'Znacznik na początku każdego taktu na waveformach: krótka kreska na przeglądzie, linia na zbliżeniu. Na przeglądzie takty leżące zbyt blisko siebie są pomijane.',
+    barPhrase: 'Wyróżniaj co N taktów', barPhraseOpts: { 0: 'Wyłączone', 4: 'Co 4 takty', 8: 'Co 8 taktów', 16: 'Co 16 taktów', 32: 'Co 32 takty' },
     round: 'Zaokrąglaj tempo do pełnych BPM', roundHint: 'Wykryte tempo bliżej niż pół BPM od pełnej wartości (np. 143,16) staje się pełne (143), a beaty są ustawiane na nowo. Wyłącz dla nagrań bez stałego tempa: starych, z winyla, granych na żywo.',
     cueView: 'Hot cue', cueColors: 'Kolory padów A–H', cueColorsReset: 'Domyślne',
     nameOpts: { pl: 'Polskie (H, Cis, Des)', us: 'Angielskie (B, C♯, D♭)', hybrid: 'Hybryda (B, Fis, Des, Bes)', both: 'Polskie i angielskie' },

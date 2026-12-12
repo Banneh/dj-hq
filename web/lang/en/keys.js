@@ -135,6 +135,8 @@ I18N.add('en', 'settings', {
     cuesTitle: 'Cues', cuesText: 'How Track analysis shows hot cues and memory cues, and whether it saves them into rekordbox by itself.',
     suggest: 'Suggest cues by itself', suggestHint: 'When you open a track on Grid & cues, DJ HQ looks for good places once and shows them in the card. Nothing is set until you add it.',
     autosave: 'Save cues into rekordbox by themselves', autosaveHint: 'A change on Track analysis goes into rekordbox a moment later, without the Save button (rekordbox must be closed; it waits while it is open). Every save keeps its Undo.',
+    barMarks: 'Bar markers', barMarksHint: 'A mark at the start of each bar on the waveforms: a short tick on the overview, a line on the close-up. On the overview, bars that lie too close are left out.',
+    barPhrase: 'Highlight every N bars', barPhraseOpts: { 0: 'Off', 4: 'Every 4 bars', 8: 'Every 8 bars', 16: 'Every 16 bars', 32: 'Every 32 bars' },
     round: 'Round the tempo to whole BPM', roundHint: 'A detected tempo within half a BPM of a whole one (e.g. 143.16) becomes whole (143), its beats placed anew. Turn off for recordings without a steady tempo: old, from vinyl, played live.',
     cueView: 'Hot cues', cueColors: 'Pad colours A–H', cueColorsReset: 'Defaults',
     nameOpts: { pl: 'Polish (H, Cis, Des)', us: 'English (B, C♯, D♭)', hybrid: 'Mixed (B, Fis, Des, Bes)', both: 'Polish and English' },

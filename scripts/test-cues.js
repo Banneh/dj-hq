@@ -528,6 +528,19 @@ if (runs()) {
   console.log("skip core.suggestCues: ffmpeg does not run here");
 }
 
+test("core.setSettings: the bar markers are on and every 8th bar highlighted until set; a bad highlight is refused", async () => {
+  const get = () => { const s = core.getSettings(); return [s.bar_marks, s.bar_phrase]; };
+  assert.deepStrictEqual(get(), [true, 8]);
+  await core.setSettings({ bar_marks: false, bar_phrase: 16 });
+  assert.deepStrictEqual(get(), [false, 16]);
+  await core.setSettings({ bar_phrase: 0 });
+  assert.deepStrictEqual(get(), [false, 0], "0 is a choice: no highlight");
+  for (const bad of [5, "8", -4, null]) await assert.rejects(core.setSettings({ bar_phrase: bad }), { code: "bad_request" });
+  assert.deepStrictEqual(get(), [false, 0], "refused saves changed nothing");
+  await core.setSettings({ bar_marks: true, bar_phrase: 8 });
+  assert.deepStrictEqual(get(), [true, 8]);
+});
+
 (async () => {
   for (const run of pending) await run();
   // the database stays open (and locked) until shutdown: Windows can't delete it before

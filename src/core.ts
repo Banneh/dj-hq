@@ -398,6 +398,9 @@ export interface AppState {
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                wave_style?: "3band" | "rgb" | "blue";
                cue_view?: "color" | "classic"; cue_colors?: string[]; grid_round?: boolean;
+               /** Track analysis, waveforms: a marker at each bar start (default on) and a second colour every Nth bar
+                *  (0 = none, 4, 8, 16 or 32; default 8); shared like the other waveform settings */
+               bar_marks?: boolean; bar_phrase?: number;
                /** Track analysis: cue changes go into rekordbox by themselves (rekordbox closed) */ cue_autosave?: boolean;
                /** Track analysis: suggested cues are asked for when a file is opened on Grid & cues (this computer only) */ cue_suggest?: boolean;
                /** Track analysis, Suggest cues: the user's cue templates, the active one's id (none or unknown: the built-in
@@ -712,6 +715,8 @@ export function cueTemplateLibs(): Record<string, string> {
 }
 const cueTemplateById = (id: string): CueTemplate => cueTemplates().find((t) => t.id === id) || DEFAULT_TEMPLATE;
 /** What the Settings page shows and edits. inbox_dir is kept top-level for older state files. */
+/** how often (in bars) the waveforms colour a bar marker differently: 0 = never */
+export const BAR_PHRASES = [0, 4, 8, 16, 32];
 export function getSettings(): any {
   const s = STATE.settings || (STATE.settings = {});
   return {
@@ -724,6 +729,7 @@ export function getSettings(): any {
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
     cue_view: s.cue_view === "classic" ? "classic" : "color", cue_colors: cueColors(), grid_round: s.grid_round !== false, cue_autosave: !!s.cue_autosave, cue_suggest: !!s.cue_suggest,
+    bar_marks: s.bar_marks !== false, bar_phrase: BAR_PHRASES.includes(s.bar_phrase as number) ? (s.bar_phrase as number) : 8,
     cue_templates: cueTemplates(), cue_template: cueTemplateId(), cue_template_libs: cueTemplateLibs(), cue_template_default: DEFAULT_TEMPLATE,
     bandcamp: s.bandcamp !== false,
     bandcamp_days: BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1) ? s.bandcamp_days : 14,
@@ -823,6 +829,11 @@ export async function setSettings(data: any): Promise<any> {
   if ("grid_round" in data) s.grid_round = !!data.grid_round;
   if ("cue_autosave" in data) s.cue_autosave = !!data.cue_autosave;
   if ("cue_suggest" in data) s.cue_suggest = !!data.cue_suggest;
+  if ("bar_marks" in data) s.bar_marks = !!data.bar_marks;
+  if ("bar_phrase" in data) {
+    if (!BAR_PHRASES.includes(data.bar_phrase)) throw appError("bad_request", "the bar highlight must be 0, 4, 8, 16 or 32");
+    s.bar_phrase = data.bar_phrase;
+  }
   if ("cue_colors" in data) {
     if (!Array.isArray(data.cue_colors) || data.cue_colors.length !== 8 || !data.cue_colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(String(c))))
       throw appError("bad_request", "cue colours must be 8 colours like #28d24a");

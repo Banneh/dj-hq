@@ -73,6 +73,9 @@
 
   /* the dim behind a dialog: one flat neutral layer, no blur */
   --scrim: rgba(10, 12, 18, .5);
+  /* bar markers on the waveforms (Track analysis): the waveform panel is dark in every palette and mode, so one value each:
+     a bar start, and every Nth bar (the phrase marker) */
+  --wave-bar: rgba(255, 255, 255, .55); --wave-phrase: #2fd5c4;
   --ctl: 34px;              /* control height */
   --ctl-sm: 28px;
   --sb-w: 236px;
