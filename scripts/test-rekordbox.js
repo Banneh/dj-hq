@@ -2199,6 +2199,481 @@ rbTest("the list answer names the song rows and their order, the tree names its 
   assert.strictEqual((await tree()).edit.on, false);
 });
 
+// ======================= the rekordbox page: editing the playlists =======================
+
+/* A made-up master.db with the full columns of the playlist tables, and a made-up masterPlaylists6.xml next to it: one
+   folder with two playlists, a loose playlist that has no node in the file, an intelligent one, one of rekordbox's own
+   lists, an empty folder, and a node of the other library type that DJ HQ must never touch. Every test asserts first
+   that the database is in the temp folder. */
+const TECH = "rb_data_status, rb_local_data_status, rb_local_deleted, rb_local_synced, usn, rb_local_usn, created_at, updated_at";
+const xmlFile = path.join(path.dirname(dbFile), "masterPlaylists6.xml");
+const XML0 = `<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0" Extra="kept">
+  <PRODUCT Name="rekordbox" Version="7.0.0" Company="made up"/>
+  <PLAYLISTS>
+    <NODE Id="65" ParentId="0" Attribute="1" Timestamp="1700000000001" Lib_Type="0" CheckType="0" Unknown="x"/>
+    <NODE Id="66" ParentId="65" Attribute="0" Timestamp="1700000000002" Lib_Type="0" CheckType="0"/>
+    <NODE Id="67" ParentId="65" Attribute="0" Timestamp="1700000000003" Lib_Type="0" CheckType="0"/>
+    <NODE Id="C8" ParentId="0" Attribute="0" Timestamp="1700000000009" Lib_Type="1" CheckType="0"/>
+    <NODE Id="6A" ParentId="0" Attribute="1" Timestamp="1700000000010" Lib_Type="0" CheckType="0"/>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>
+`;
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const RBTIME = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \+00:00$/;
+function playlistDb(w, xml = XML0) {
+  assert.ok(path.resolve(rb.masterDbPath()).startsWith(path.resolve(os.tmpdir()) + path.sep), "the made-up database is in the temp folder");
+  masterDb(["a", "b", "c", "d", "e", "f"].map((n) => path.join(w.music, n + ".wav")));   // contents 1000 to 1005; the files need not exist
+  withDb((db) => db.exec(`CREATE TABLE djmdPlaylist (ID, Seq, Name, ImagePath, Attribute, ParentID, SmartList, UUID, ${TECH});
+    CREATE TABLE djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, UUID, ${TECH});`));
+  if (xml == null) { try { fs.unlinkSync(xmlFile); } catch { /* none */ } } else fs.writeFileSync(xmlFile, xml);
+  const pl = (id, seq, name, attr, parent = "root", smart = null) => sql(`INSERT INTO djmdPlaylist VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')`, id, seq, name, attr, parent, smart, "pu-" + id);
+  const sg = (pid, cid, no) => sql(`INSERT INTO djmdSongPlaylist VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')`, `s-${pid}-${cid}`, pid, cid, no, `su-${pid}-${cid}`);
+  pl("101", 1, "Sets", 1); pl("102", 1, "Warm", 0, "101"); pl("103", 2, "Peak", 0, "101"); pl("104", 2, "Loose", 0); pl("105", 3, "Smart", 4, "root", SMART.tempo);
+  pl("100000", 4, "Trending", 0); pl("106", 5, "Empty", 1);
+  for (const [i, c] of ["1000", "1001", "1002"].entries()) sg("102", c, i + 1);
+  sg("103", "1003", 1); sg("104", "1000", 1); sg("100000", "1005", 1);
+}
+const tables = () => withDb((db) => ({ pl: db.prepare("SELECT * FROM djmdPlaylist ORDER BY ID").all(), sp: db.prepare("SELECT * FROM djmdSongPlaylist ORDER BY ID").all(), reg: Number(db.prepare("SELECT int_1 FROM agentRegistry").get().int_1) }));
+const xmlNow = () => fs.readFileSync(xmlFile, "utf8");
+const noTech = (rows) => rows.map(({ rb_local_usn, updated_at, ...x }) => x);   // what Undo gives back exactly
+const order = (pid) => withDb((db) => db.prepare("SELECT ContentID FROM djmdSongPlaylist WHERE PlaylistID = ? AND rb_local_deleted = 0 ORDER BY TrackNo").all(pid).map((r) => r.ContentID));
+const seqs = (parent) => withDb((db) => db.prepare("SELECT ID, Seq FROM djmdPlaylist WHERE ParentID = ? AND rb_local_deleted = 0 ORDER BY Seq").all(parent).map((r) => r.ID + ":" + r.Seq));
+const quickCheck = () => withDb((db) => db.prepare("PRAGMA quick_check").all().map((r) => r.quick_check));
+const listVer = async (id) => (await rbl().op({ op: "list", id })).ver;
+const sidsOf = async (id) => (await rbl().op({ op: "list", id })).rows.map((r) => r.sid);
+/** one edit with rekordbox closed for it */
+async function edit(body) { closed(); try { return await rbl().edit(body); } finally { opened(); } }
+const lines = () => (core.STATE.history && core.STATE.history["rb:lib"]) || [];
+/** the tree's `ver` for a tree edit and the list's for a list edit, read now */
+const withVer = async (body) => ({ ...body, ver: ["add", "remove", "reorder"].includes(body.op) ? await listVer(body.id) : (await tree()).ver });
+const doEdit = async (body) => edit(await withVer(body));
+async function undoLast() {
+  const e = lines()[lines().length - 1];
+  closed();
+  try { return await core.historyUndo({ refs: [{ key: "rb:lib", at: e.at }] }); } finally { opened(); }
+}
+/** a state of everything an edit may touch, for "nothing was changed" */
+const snapshot = () => ({ db: sha1(dbFile), xml: fs.existsSync(xmlFile) ? sha1(xmlFile) : null, lines: lines().length });
+const stampOf = (xml, hex) => new RegExp(`Id="${hex}"[^>]*Timestamp="(\\d+)"`).exec(xml)[1];
+const backups = (w) => { try { return fs.readdirSync(path.join(w.data, "rekordbox-backups")); } catch { return []; } };
+
+rbTest("adding tracks: at a place, the ones already there and unknown ones skipped, numbered 1 to n, one update number, the file's node stamped", async () => {
+  const w = await rbWorld("pl-add");
+  playlistDb(w);
+  const before = tables(), t0 = Date.now();
+  const r = await doEdit({ op: "add", id: "102", content_ids: ["1003", "1000", "1003", "9999", "1004"], at: 1 });
+  assert.deepStrictEqual([r.added, r.skipped, r.unchanged], [2, 3, undefined]);
+  assert.deepStrictEqual(order("102"), ["1000", "1003", "1004", "1001", "1002"]);
+  assert.deepStrictEqual(r.list.rows.map((x) => x.content_id), ["1000", "1003", "1004", "1001", "1002"]);
+  assert.strictEqual(r.list.ver, await listVer("102"));
+  assert.strictEqual(r.ver, (await tree()).ver);
+  assert.strictEqual(r.nodes.find((n) => n.id === "102").n, 5);
+  const now = tables();
+  assert.strictEqual(now.reg, before.reg + 1, "one update number for the whole action");
+  const fresh = now.sp.filter((x) => !before.sp.some((y) => y.ID === x.ID));
+  assert.strictEqual(fresh.length, 2);
+  for (const x of fresh) {
+    assert.match(x.ID, UUID4); assert.match(x.UUID, UUID4); assert.notStrictEqual(x.ID, x.UUID);
+    assert.deepStrictEqual([x.PlaylistID, x.rb_data_status, x.rb_local_data_status, x.rb_local_deleted, x.rb_local_synced, x.usn, x.rb_local_usn], ["102", 0, 0, 0, 0, null, before.reg + 1]);
+    assert.match(x.created_at, RBTIME); assert.strictEqual(x.created_at, x.updated_at);
+    assert.ok(Date.parse(x.created_at.replace(" +00:00", "Z").replace(" ", "T")) >= t0 - 1000);
+  }
+  const moved = now.sp.filter((x) => before.sp.some((y) => y.ID === x.ID && y.TrackNo !== x.TrackNo));
+  assert.deepStrictEqual(moved.map((x) => x.ContentID).sort(), ["1001", "1002"]);
+  for (const x of moved) { assert.strictEqual(x.rb_local_usn, before.reg + 1); assert.match(x.updated_at, RBTIME); assert.notStrictEqual(x.updated_at, "2026-01-01 00:00:00.000 +00:00"); }
+  const kept = now.sp.filter((x) => !fresh.includes(x) && !moved.includes(x));
+  assert.deepStrictEqual(kept, before.sp.filter((x) => kept.some((y) => y.ID === x.ID)), "the other song rows are identical in every column");
+  assert.deepStrictEqual(now.pl, before.pl, "the playlist row itself is not touched when only its tracks change");
+  // the file: only the playlist's node has a new stamp
+  const xml = xmlNow(), stamp = stampOf(xml, "66");
+  assert.ok(Number(stamp) >= t0 && Number(stamp) <= Date.now());
+  assert.strictEqual(xml, XML0.replace("1700000000002", stamp));
+  const line = lines();
+  assert.deepStrictEqual([line.length, line[0].kind, line[0].vars], [1, "rb_pl_add", { n: 2, name: "Warm" }]);
+  assert.deepStrictEqual(r.undo, [{ key: "rb:lib", at: line[0].at }]);
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+  // at the end, and into a playlist that has no node in the file (the file stays as it was)
+  const xml1 = xmlNow();
+  await doEdit({ op: "add", id: "104", content_ids: ["1002"] });
+  assert.deepStrictEqual(order("104"), ["1000", "1002"]);
+  assert.strictEqual(xmlNow(), xml1);
+  // only tracks already there: nothing to do, no line
+  const s = snapshot();
+  const none = await doEdit({ op: "add", id: "104", content_ids: ["1000", "1002"] });
+  assert.deepStrictEqual([none.unchanged, none.skipped, none.undo], [true, 2, undefined]);
+  assert.deepStrictEqual(snapshot(), s);
+  assert.strictEqual(tables().reg, now.reg + 1);
+});
+
+rbTest("removing tracks: their song rows are deleted, the rest numbered 1 to n, one line", async () => {
+  const w = await rbWorld("pl-remove");
+  playlistDb(w);
+  const before = tables();
+  const sids = await sidsOf("102");
+  const r = await doEdit({ op: "remove", id: "102", sids: [sids[0], sids[2], "not-a-row"] });
+  assert.deepStrictEqual(order("102"), ["1001"]);
+  assert.deepStrictEqual(tables().sp.filter((x) => x.PlaylistID === "102").map((x) => [x.ContentID, x.TrackNo, x.rb_local_usn]), [["1001", 1, before.reg + 1]]);
+  assert.strictEqual(tables().sp.length, before.sp.length - 2, "real DELETEs");
+  assert.deepStrictEqual(r.list.rows.map((x) => x.content_id), ["1001"]);
+  assert.deepStrictEqual([lines()[0].kind, lines()[0].vars], ["rb_pl_remove", { n: 2, name: "Warm" }]);
+  const s = snapshot();
+  const none = await doEdit({ op: "remove", id: "102", sids: ["not-a-row"] });
+  assert.strictEqual(none.unchanged, true);
+  assert.deepStrictEqual(snapshot(), s);
+  await assert.rejects(doEdit({ op: "remove", id: "102", sids: [] }), code("bad_request"));
+});
+
+rbTest("reordering: a permutation of the song rows, only the rows that moved are touched; the same order changes nothing", async () => {
+  const w = await rbWorld("pl-reorder");
+  playlistDb(w);
+  const before = tables(), sids = await sidsOf("102");
+  const r = await doEdit({ op: "reorder", id: "102", order: [sids[2], sids[0], sids[1]] });
+  assert.deepStrictEqual(order("102"), ["1002", "1000", "1001"]);
+  assert.deepStrictEqual(r.list.rows.map((x) => x.sid), [sids[2], sids[0], sids[1]]);
+  assert.strictEqual(tables().reg, before.reg + 1);
+  assert.deepStrictEqual(lines().map((l) => l.kind), ["rb_pl_reorder"]);
+  const s = snapshot();
+  const same = await doEdit({ op: "reorder", id: "102", order: [sids[2], sids[0], sids[1]] });
+  assert.strictEqual(same.unchanged, true);
+  assert.deepStrictEqual(snapshot(), s);
+  for (const bad of [[sids[0]], [sids[0], sids[0], sids[1]], [sids[0], sids[1], "x"], "no"])
+    await assert.rejects(doEdit({ op: "reorder", id: "102", order: bad }), code("bad_request"));
+  assert.deepStrictEqual(snapshot(), s);
+});
+
+rbTest("creating a playlist or a folder: its row, its place among the siblings (numbered 1 to n) and its node in the file", async () => {
+  const w = await rbWorld("pl-create");
+  playlistDb(w);
+  const before = tables(), t0 = Date.now();
+  const r = await doEdit({ op: "create", parent: "root", name: "  Fresh  ", folder: false, at: 1 });
+  const row = tables().pl.find((x) => x.Name === "Fresh");
+  assert.match(row.ID, /^\d+$/); assert.ok(Number(row.ID) >= 100);
+  assert.match(row.UUID, UUID4);
+  assert.deepStrictEqual([row.ImagePath, row.SmartList, row.Attribute, row.ParentID, row.Seq, row.rb_data_status, row.rb_local_data_status, row.rb_local_deleted, row.rb_local_synced, row.usn, row.rb_local_usn],
+    [null, null, 0, "root", 2, 0, 0, 0, 0, null, before.reg + 1]);
+  assert.match(row.created_at, RBTIME); assert.strictEqual(row.created_at, row.updated_at);
+  assert.deepStrictEqual(seqs("root"), ["101:1", row.ID + ":2", "104:3", "105:4", "100000:5", "106:6"]);
+  assert.strictEqual(tables().reg, before.reg + 1);
+  const moved = tables().pl.filter((x) => before.pl.some((y) => y.ID === x.ID && y.Seq !== x.Seq));
+  assert.deepStrictEqual(moved.map((x) => x.ID).sort(), ["100000", "104", "105", "106"]);
+  for (const x of moved) assert.strictEqual(x.rb_local_usn, before.reg + 1);
+  assert.deepStrictEqual(r.nodes.find((n) => n.id === row.ID).kind, "playlist");
+  const xml = xmlNow(), hex = Number(row.ID).toString(16).toUpperCase();
+  const m = new RegExp(`^\\s*(<NODE Id="${hex}" ParentId="0" Attribute="0" Timestamp="(\\d+)" Lib_Type="0" CheckType="0"/>)$`, "m").exec(xml);
+  assert.ok(m && Number(m[2]) >= t0, "the new node is in the file");
+  assert.strictEqual(xml.replace(/\n    <NODE Id="[0-9A-F]+" ParentId="0" Attribute="0" Timestamp="\d+" Lib_Type="0" CheckType="0"\/>(?=\n  <\/PLAYLISTS>)/, ""), XML0.replace("</PLAYLISTS>", "</PLAYLISTS>"), "every other byte is as it was, the node comes before the closing tag");
+  assert.ok(xml.indexOf(m[1]) < xml.indexOf("</PLAYLISTS>"));
+  // a folder inside a folder, at the end
+  await doEdit({ op: "create", parent: "101", name: "Inner", folder: true });
+  const inner = tables().pl.find((x) => x.Name === "Inner");
+  assert.deepStrictEqual([inner.Attribute, inner.ParentID, inner.Seq], [1, "101", 3]);
+  assert.match(xmlNow(), new RegExp(`Id="${Number(inner.ID).toString(16).toUpperCase()}" ParentId="65" Attribute="1"`));
+  // the name of a playlist may be a folder's, not another playlist's
+  await doEdit({ op: "create", parent: "root", name: "Loose", folder: true });
+  await assert.rejects(doEdit({ op: "create", parent: "root", name: "Loose", folder: false }), code("rb_pl_name_taken"));
+  assert.deepStrictEqual(lines().map((l) => [l.kind, l.vars.name]), [["rb_pl_create", "Fresh"], ["rb_pl_create", "Inner"], ["rb_pl_create", "Loose"]]);
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+rbTest("renaming: the name, the row's update number, the node's stamp; the same name changes nothing", async () => {
+  const w = await rbWorld("pl-rename");
+  playlistDb(w);
+  const before = tables();
+  const r = await doEdit({ op: "rename", id: "103", name: " Peak time " });
+  const row = tables().pl.find((x) => x.ID === "103");
+  assert.deepStrictEqual([row.Name, row.rb_local_usn, r.nodes.find((n) => n.id === "103").name], ["Peak time", before.reg + 1, "Peak time"]);
+  assert.notStrictEqual(row.updated_at, "2026-01-01 00:00:00.000 +00:00");
+  assert.strictEqual(xmlNow(), XML0.replace("1700000000003", stampOf(xmlNow(), "67")));
+  assert.deepStrictEqual([lines()[0].kind, lines()[0].vars], ["rb_pl_rename", { n: 1, name: "Peak time" }]);
+  const s = snapshot();
+  assert.strictEqual((await doEdit({ op: "rename", id: "103", name: "Peak time" })).unchanged, true);
+  assert.deepStrictEqual(snapshot(), s);
+  await assert.rejects(doEdit({ op: "rename", id: "103", name: "Warm" }), code("rb_pl_name_taken"));
+  await doEdit({ op: "rename", id: "103", name: "Sets" });   // a playlist may be named like a folder
+  assert.strictEqual(tables().pl.find((x) => x.ID === "103").Name, "Sets");
+});
+
+rbTest("moving a playlist or a folder: its parent and place, both levels numbered 1 to n, the node's parent in the file", async () => {
+  const w = await rbWorld("pl-move");
+  playlistDb(w);
+  const before = tables();
+  await doEdit({ op: "move", id: "104", parent: "101", at: 1 });
+  assert.deepStrictEqual(seqs("101"), ["102:1", "104:2", "103:3"]);
+  assert.deepStrictEqual(seqs("root"), ["101:1", "105:2", "100000:3", "106:4"], "the old level is closed up");
+  assert.strictEqual(tables().pl.find((x) => x.ID === "104").rb_local_usn, before.reg + 1);
+  assert.strictEqual(tables().reg, before.reg + 1);
+  assert.strictEqual(xmlNow(), XML0, "104 has no node in the file, so none is made (nothing else changed)");
+  await doEdit({ op: "move", id: "103", parent: "root", at: 0 });
+  assert.deepStrictEqual(seqs("root"), ["103:1", "101:2", "105:3", "100000:4", "106:5"]);
+  assert.match(xmlNow(), /Id="67" ParentId="0" Attribute="0"/);
+  assert.strictEqual(xmlNow().replace(/(Id="67"[^>]*Timestamp=")\d+/, "$11700000000003").replace('Id="67" ParentId="0"', 'Id="67" ParentId="65"'), XML0);
+  // a folder into another folder (it takes its playlists along), the same place changes nothing
+  await doEdit({ op: "move", id: "106", parent: "101" });
+  assert.deepStrictEqual(seqs("101"), ["102:1", "104:2", "106:3"]);
+  const s = snapshot();
+  assert.strictEqual((await doEdit({ op: "move", id: "106", parent: "101", at: 2 })).unchanged, true);
+  assert.deepStrictEqual(snapshot(), s);
+  // within a level: before the first
+  await doEdit({ op: "move", id: "106", parent: "101", at: 0 });
+  assert.deepStrictEqual(seqs("101"), ["106:1", "102:2", "104:3"]);
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+rbTest("deleting: a playlist with its song rows, a folder with everything below it, the siblings closed up, the file's nodes removed (another library's node stays)", async () => {
+  const w = await rbWorld("pl-delete");
+  playlistDb(w);
+  const before = tables();
+  await doEdit({ op: "delete", id: "104" });
+  assert.ok(!tables().pl.some((x) => x.ID === "104") && !tables().sp.some((x) => x.PlaylistID === "104"));
+  assert.deepStrictEqual(seqs("root"), ["101:1", "105:2", "100000:3", "106:4"]);
+  assert.deepStrictEqual([lines()[0].kind, lines()[0].vars], ["rb_pl_delete", { n: 0, name: "Loose" }]);
+  assert.strictEqual(xmlNow(), XML0);
+  const r = await doEdit({ op: "delete", id: "101" });
+  assert.deepStrictEqual(tables().pl.map((x) => x.ID), ["100000", "105", "106"]);
+  assert.ok(tables().sp.every((x) => x.PlaylistID === "100000"), "the song rows of the whole subtree went");
+  assert.deepStrictEqual(seqs("root"), ["105:1", "100000:2", "106:3"]);
+  assert.strictEqual(r.nodes.length, 3);
+  assert.deepStrictEqual(lines()[1].vars, { n: 2, name: "Sets" });
+  assert.strictEqual(xmlNow(), XML0.replace(/    <NODE Id="(65|66|67)"[^\n]*\n/g, ""), "the three nodes of the folder are gone, the node of the other library and the rest stay");
+  assert.ok(/Lib_Type="1"/.test(xmlNow()));
+  assert.strictEqual(tables().reg, before.reg + 2);
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+rbTest("Undo of each edit puts back every column but the update number and time, and the file byte for byte", async () => {
+  const w = await rbWorld("pl-undo");
+  playlistDb(w);
+  const sids = await sidsOf("102");
+  const edits = [
+    { op: "add", id: "102", content_ids: ["1003", "1004"], at: 0 },
+    { op: "remove", id: "102", sids: [sids[0], sids[1]] },
+    { op: "reorder", id: "102", order: [sids[2], sids[1], sids[0]] },
+    { op: "create", parent: "101", name: "Fresh", folder: false, at: 0 },
+    { op: "rename", id: "102", name: "Renamed" },
+    { op: "move", id: "104", parent: "101", at: 0 },
+    { op: "move", id: "103", parent: "root", at: 0 },
+    { op: "delete", id: "101" },
+    { op: "delete", id: "104" },
+  ];
+  for (const body of edits) {
+    const before = tables(), xml = xmlNow();
+    const r = await doEdit(body);
+    assert.ok(r.undo, body.op);
+    assert.notDeepStrictEqual(noTech(tables().pl).concat(noTech(tables().sp)), noTech(before.pl).concat(noTech(before.sp)), body.op + " changed something");
+    const v = await undoLast();
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [1, []], body.op);
+    assert.deepStrictEqual(noTech(tables().pl), noTech(before.pl), body.op + ": playlists");
+    assert.deepStrictEqual(noTech(tables().sp), noTech(before.sp), body.op + ": song rows");
+    assert.strictEqual(xmlNow(), xml, body.op + ": the file");
+    assert.ok(tables().reg > before.reg, "an undo is a change, under a new update number");
+    assert.ok(lines()[lines().length - 1].undone, "the line is marked");
+    assert.deepStrictEqual(quickCheck(), ["ok"]);
+    // the restored rows carry the new number and a new time, which is what rekordbox's sync would see
+    for (const x of tables().pl.concat(tables().sp)) assert.match(x.updated_at, /^\d{4}/);
+  }
+});
+
+rbTest("Undo is refused, and nothing changes, when rekordbox changed what the edit touched since", async () => {
+  const w = await rbWorld("pl-undo-changed");
+  playlistDb(w);
+  const undone = async () => { const v = await undoLast(); return [v.undo_report.done, v.undo_report.error_items.map((x) => x.code)]; };
+  // a track added in rekordbox to the same playlist
+  await doEdit({ op: "add", id: "102", content_ids: ["1003"] });
+  sql("INSERT INTO djmdSongPlaylist VALUES ('x1', '102', '1004', 5, 'xu', 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')");
+  let s = snapshot();
+  assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]]);
+  assert.deepStrictEqual(snapshot(), s);
+  sql("DELETE FROM djmdSongPlaylist WHERE ID = 'x1'");
+  // a row the edit inserted changed in rekordbox
+  sql("UPDATE djmdSongPlaylist SET ContentID = '1005' WHERE ContentID = '1003' AND PlaylistID = '102'");
+  assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]]);
+  sql("UPDATE djmdSongPlaylist SET ContentID = '1003' WHERE ContentID = '1005' AND PlaylistID = '102'");
+  assert.deepStrictEqual(await undone(), [1, []], "restored, it can be undone");
+  // a deleted playlist that is there again
+  await doEdit({ op: "delete", id: "104" });
+  sql("INSERT INTO djmdPlaylist VALUES ('104', 9, 'Again', NULL, 0, 'root', NULL, 'pu', 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')");
+  s = snapshot();
+  assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]]);
+  assert.deepStrictEqual(snapshot(), s);
+  sql("DELETE FROM djmdPlaylist WHERE ID = '104'");
+  // a rename undone after the name was changed in rekordbox; the file's node changed in rekordbox
+  await doEdit({ op: "rename", id: "103", name: "Mine" });
+  sql("UPDATE djmdPlaylist SET Name = 'Theirs' WHERE ID = '103'");
+  assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]]);
+  sql("UPDATE djmdPlaylist SET Name = 'Mine' WHERE ID = '103'");
+  fs.writeFileSync(xmlFile, xmlNow().replace(/(Id="67"[^>]*Timestamp=")\d+/, "$11"));
+  s = snapshot();
+  assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]]);
+  assert.deepStrictEqual(snapshot(), s);
+  // a later edit has to be undone first (the history's own rule)
+  fs.writeFileSync(xmlFile, XML0);
+});
+
+rbTest("every guard refuses before anything is written: master.db, the file and the history stay as they were, and no backup is taken", async () => {
+  const w = await rbWorld("pl-guards");
+  playlistDb(w);
+  const s = snapshot();
+  const refused = async (body, c, how = doEdit) => {
+    await assert.rejects(how(body), code(c), c + " for " + JSON.stringify(body));
+    assert.deepStrictEqual(snapshot(), s, c);
+    assert.deepStrictEqual(backups(w), [], c + ": no backup");
+  };
+  const ver = (await tree()).ver, lv = await listVer("102");
+  // the connection and rekordbox
+  await rb.op({ op: "set", on: false });
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_off");
+  await rb.op({ op: "set", on: true });
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_running", (b) => rbl().edit({ ...b, ver }));
+  process.env.DJHQ_TEST_RB_RUNNING = "unknown";
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_check_failed", (b) => rbl().edit({ ...b, ver }));
+  opened();
+  // the schema and the cloud
+  const mod = (text) => { sql(text); Object.assign(s, snapshot()); };
+  mod("ALTER TABLE djmdPlaylist RENAME COLUMN UUID TO Uuid");
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_schema_changed");
+  mod("ALTER TABLE djmdPlaylist RENAME COLUMN Uuid TO UUID");
+  mod("DELETE FROM agentRegistry");
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_schema_changed");
+  mod("INSERT INTO agentRegistry VALUES ('localUpdateCount', 100)");
+  mod("UPDATE djmdSongPlaylist SET usn = 7 WHERE ID = 's-103-1003'");
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_cloud_sync");
+  mod("UPDATE djmdSongPlaylist SET usn = NULL WHERE ID = 's-103-1003'");
+  // the view the page drew is not what rekordbox has
+  await refused({ op: "rename", id: "103", name: "X", ver: "0".repeat(40) }, "rb_pl_changed", (b) => edit(b));
+  await refused({ op: "add", id: "102", content_ids: ["1003"], ver: "0".repeat(40) }, "rb_pl_changed", (b) => edit(b));
+  await refused({ op: "rename", id: "103", name: "X" }, "bad_request", (b) => edit(b));
+  await refused({ op: "swirl", id: "103", ver }, "bad_request", (b) => edit(b));
+  // what may not be changed
+  await refused({ op: "add", id: "100000", content_ids: ["1003"] }, "rb_pl_special");
+  await refused({ op: "rename", id: "100000", name: "X" }, "rb_pl_special");
+  await refused({ op: "delete", id: "100000" }, "rb_pl_special");
+  await refused({ op: "add", id: "105", content_ids: ["1003"] }, "rb_pl_smart");
+  await refused({ op: "rename", id: "105", name: "X" }, "rb_pl_smart");
+  await refused({ op: "move", id: "105", parent: "101" }, "rb_pl_smart");
+  await refused({ op: "delete", id: "105" }, "rb_pl_smart");
+  await refused({ op: "add", id: "101", content_ids: ["1003"] }, "bad_request");
+  await refused({ op: "add", id: "999", content_ids: ["1003"] }, "rb_pl_gone");
+  await refused({ op: "rename", id: "999", name: "X" }, "rb_pl_gone");
+  await refused({ op: "create", parent: "999", name: "X" }, "rb_pl_gone");
+  await refused({ op: "move", id: "104", parent: "999" }, "rb_pl_gone");
+  await refused({ op: "create", parent: "102", name: "X" }, "bad_request");
+  await refused({ op: "move", id: "104", parent: "103" }, "bad_request");
+  await refused({ op: "create", parent: "100000", name: "X" }, "rb_pl_special");
+  // names
+  for (const name of ["", "   ", "x".repeat(256), "a\nb", "a\u0000b", null, 7])
+    await refused({ op: "rename", id: "103", name }, "rb_pl_name_bad");
+  await refused({ op: "create", parent: "root", name: "" }, "rb_pl_name_bad");
+  await refused({ op: "rename", id: "103", name: "Warm" }, "rb_pl_name_taken");
+  await refused({ op: "create", parent: "101", name: "Warm" }, "rb_pl_name_taken");
+  sql("UPDATE djmdPlaylist SET Name = 'Warm' WHERE ID = '104'"); Object.assign(s, snapshot());
+  await refused({ op: "move", id: "104", parent: "101" }, "rb_pl_name_taken");
+  sql("UPDATE djmdPlaylist SET Name = 'Loose' WHERE ID = '104'"); Object.assign(s, snapshot());
+  // a folder into itself or below it
+  await refused({ op: "move", id: "101", parent: "101" }, "rb_pl_bad_move");
+  sql("INSERT INTO djmdPlaylist VALUES ('107', 1, 'Deeper', NULL, 1, '101', NULL, 'pu-107', 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')"); Object.assign(s, snapshot());
+  await refused({ op: "move", id: "101", parent: "107" }, "rb_pl_bad_move");
+  // a folder that holds one of rekordbox's own lists, or a node of another kind, can't be deleted
+  sql("UPDATE djmdPlaylist SET ParentID = '106' WHERE ID = '100000'"); Object.assign(s, snapshot());
+  await refused({ op: "delete", id: "106" }, "rb_pl_special");
+  sql("UPDATE djmdPlaylist SET ParentID = 'root' WHERE ID = '100000'");
+  sql("UPDATE djmdPlaylist SET ParentID = '106', Attribute = 7 WHERE ID = '104'"); Object.assign(s, snapshot());
+  await refused({ op: "delete", id: "106" }, "rb_pl_special");
+  sql("UPDATE djmdPlaylist SET ParentID = 'root', Attribute = 0 WHERE ID = '104'");
+  // a file that is not rekordbox's list of playlists
+  fs.writeFileSync(xmlFile, "<DJ_PLAYLISTS><COLLECTION/></DJ_PLAYLISTS>"); Object.assign(s, snapshot());
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_pl_xml_unreadable");
+  fs.writeFileSync(xmlFile, XML0.replace("</PLAYLISTS>", "<NODE Id=\"1\">x</NODE></PLAYLISTS>")); Object.assign(s, snapshot());
+  await refused({ op: "rename", id: "103", name: "X" }, "rb_pl_xml_unreadable");
+  assert.ok(lv && ver);
+});
+
+rbTest("the first write of a session takes a backup of master.db and masterPlaylists6.xml together, and Restore brings both back", async () => {
+  const w = await rbWorld("pl-backup");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  assert.deepStrictEqual(backups(w), []);
+  const db0 = sha1(dbFile), xml0 = sha1(xmlFile);
+  await doEdit({ op: "rename", id: "103", name: "One" });
+  await doEdit({ op: "rename", id: "103", name: "Two" });
+  const files = backups(w);
+  assert.deepStrictEqual(files.map((f) => f.replace(/^[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-/, "")).sort(), ["master.db", "masterPlaylists6.xml"], "one backup, once a session");
+  const dir = path.join(w.data, "rekordbox-backups");
+  assert.strictEqual(sha1(path.join(dir, files.find((f) => f.endsWith("master.db")))), db0);
+  assert.strictEqual(sha1(path.join(dir, files.find((f) => f.endsWith("masterPlaylists6.xml")))), xml0);
+  assert.notStrictEqual(sha1(dbFile), db0);
+  closed();
+  try { await rb.restoreBackup(); } finally { opened(); }
+  assert.deepStrictEqual([sha1(dbFile), sha1(xmlFile)], [db0, xml0]);
+  // no playlist file: nothing of it is backed up, and nothing is made
+  playlistDb(w, null);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  fs.rmSync(dir, { recursive: true, force: true });
+  await doEdit({ op: "create", parent: "root", name: "No file" });
+  assert.deepStrictEqual(backups(w).map((f) => f.replace(/^.*-(master\.db|masterPlaylists6\.xml)$/, "$1")), ["master.db"]);
+  assert.ok(!fs.existsSync(xmlFile));
+});
+
+rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {
+  const w = await rbWorld("pl-verify");
+  playlistDb(w);
+  const rows = () => ({ pl: noTech(tables().pl), sp: noTech(tables().sp) });
+  const before = rows(), regBefore = tables().reg, xml = xmlNow();
+  process.env.DJHQ_TEST_RBPL_VERIFY_FAIL = "yes";
+  try {
+    for (const body of [{ op: "add", id: "102", content_ids: ["1003"] }, { op: "create", parent: "root", name: "X" }, { op: "delete", id: "101" }, { op: "move", id: "104", parent: "101" }]) {
+      await assert.rejects(doEdit(body), code("rb_pl_verify_failed"), body.op);
+      assert.deepStrictEqual(rows(), before, body.op);
+      assert.strictEqual(xmlNow(), xml, body.op);
+      assert.strictEqual(lines().length, 0);
+      assert.deepStrictEqual(quickCheck(), ["ok"]);
+    }
+  } finally { delete process.env.DJHQ_TEST_RBPL_VERIFY_FAIL; }
+  assert.ok(tables().reg > regBefore, "the put-back is a change under its own number");
+  // an Undo whose check fails is rolled back whole
+  await doEdit({ op: "rename", id: "103", name: "Kept" });
+  const kept = tables(), keptXml = xmlNow();
+  process.env.DJHQ_TEST_RBPL_VERIFY_FAIL = "yes";
+  try {
+    const v = await undoLast();
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.error_items.map((x) => x.code)], [0, ["rb_pl_verify_failed"]]);
+  } finally { delete process.env.DJHQ_TEST_RBPL_VERIFY_FAIL; }
+  assert.deepStrictEqual(tables(), kept);
+  assert.strictEqual(xmlNow(), keptXml);
+  assert.ok(!lines()[lines().length - 1].undone);
+});
+
+rbTest("edits wait for each other and for a running sweep; the second of two on one view is told the view is old", async () => {
+  const w = await rbWorld("pl-serial");
+  playlistDb(w);
+  const v = await withVer({ op: "rename", id: "103", name: "First" });
+  closed();
+  let a, b;
+  try {
+    [a, b] = await Promise.allSettled([rbl().edit(v), rbl().edit({ ...v, name: "Second" })]);
+  } finally { opened(); }
+  assert.strictEqual(a.status, "fulfilled");
+  assert.strictEqual(b.status, "rejected");
+  assert.strictEqual(b.reason.code, "rb_pl_changed");
+  assert.strictEqual(tables().pl.find((x) => x.ID === "103").Name, "First");
+  assert.strictEqual(lines().length, 1);
+});
+
+rbTest("a rekordbox with a copy (sync): an edit refreshes the copy, so the page reads the change at once", async () => {
+  const w = await rbWorld("pl-sync");
+  playlistDb(w);
+  await rb.op({ op: "sync_set", min: 30 });
+  try {
+    rb.syncNow(true);
+    assert.strictEqual((await tree()).source, "copy");
+    const r = await doEdit({ op: "rename", id: "103", name: "Seen" });
+    assert.strictEqual(r.source, "copy");
+    assert.strictEqual(r.nodes.find((n) => n.id === "103").name, "Seen");
+  } finally { await rb.op({ op: "sync_set", min: 0 }); }
+});
+
 test("the rekordbox page has the same strings in English and Polish", () => {
   const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !("other" in v) ? flat(v, pre + k + ".") : [pre + k]);
   const en = flat(dict("en", "rblib")).sort(), pl = flat(dict("pl", "rblib")).sort();

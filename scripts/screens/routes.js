@@ -103,6 +103,7 @@ const TABLE = {
   "POST /api/prefs": P(SANDBOX),
   "POST /api/proposals": P(SANDBOX),
   "POST /api/rblib": F(RB + " (a state answers with the library it shows)"),
+  "POST /api/rblib/edit": F(RB + " (a state answers with the change it shows, or refuses it)"),
   "POST /api/refresh": F(NET + " (a routine fixture answers with /api/rescan)"),
   "POST /api/rekordbox": F(RB + "; " + APPS),
   "POST /api/rename": P(SANDBOX),

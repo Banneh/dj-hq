@@ -1,7 +1,8 @@
-/** The rekordbox page's server side: the library as rekordbox keeps it, read only. The SQL lives in
- *  rekordbox.ts (readLibrary, readPlaylist); this module turns an intelligent playlist's rules into
- *  something readable and matches the tracks of a playlist to the collection's files. Nothing
- *  here writes to rekordbox, and none of it needs rekordbox closed. */
+/** The rekordbox page's server side: the library as rekordbox keeps it. The SQL lives in rekordbox.ts
+ *  (readLibrary, readPlaylist, readCollection, editPlaylists); this module turns an intelligent playlist's
+ *  rules into something readable, matches the tracks of a playlist to the collection's files, and logs
+ *  an edit of the playlists with its Undo. `op` only reads and works while rekordbox runs; `edit` writes
+ *  (rekordbox closed, see rekordbox.editPlaylists). */
 import * as fs from "fs";
 import * as core from "./core";
 import * as rekordbox from "./rekordbox";
@@ -117,4 +118,17 @@ export async function op(data: any): Promise<any> {
     return { id: only ? "*none" : "*all", rows: await withFiles(rows) };
   }
   throw core.appError("bad_request", "unknown rekordbox library operation");
+}
+
+/** POST /api/rblib/edit: one change of rekordbox's playlists, {op: "add" | "remove" | "reorder" | "create" | "rename" | "move" | "delete", ver, ...}
+ *  (the fields of each op: rekordbox.planEdit; `ver` is the tree's or the list's `ver` the page drew). One action is one write and one
+ *  Undo, logged under the key "rb:lib". Answers the tree as it is now, the target's list for an op on tracks, and `undo: [ref]`; a change
+ *  that changes nothing answers `unchanged: true` and logs nothing. */
+export async function edit(data: any): Promise<any> {
+  const r = await rekordbox.editPlaylists(data && typeof data === "object" ? data : {});
+  const list = async (): Promise<any> => ["add", "remove", "reorder"].includes(String(data.op)) ? { list: await op({ op: "list", id: String(data.id) }) } : {};
+  if (r.unchanged) return { ...(await op({ op: "tree" })), ...(await list()), unchanged: true, ...(r.skipped ? { skipped: r.skipped } : {}) };
+  const ref = core.historyLog("rb:lib", r.kind!, r.vars!, { type: "rbpl", ...r.undo });
+  core.saveState();
+  return { ...(await op({ op: "tree" })), ...(await list()), ...(r.added != null ? { added: r.added } : {}), ...(r.skipped != null ? { skipped: r.skipped } : {}), undo: [ref] };
 }

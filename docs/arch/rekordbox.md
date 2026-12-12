@@ -96,3 +96,40 @@ tables has a row with `usn` set or `rb_local_synced = 1` (traces of Cloud Librar
 with `in_pl`, the number of playlists it is in; only normal playlists count (`Attribute` 0, not deleted, not `100000`/`200000`;
 intelligent playlists and rekordbox's own lists don't), and "In no playlist" is `in_pl` 0 (`orphans: null` when the playlist
 tables can't say).
+
+**Playlist edits.** `editPlaylists(e)` (POST /api/rblib/edit through `rblibrary.edit`; Undo `undoPlaylists`, wired as
+`core.setRbLib`, history key `rb:lib`, type `rbpl`, kinds `rb_pl_add|remove|reorder|create|rename|move|delete`) writes
+djmdPlaylist, djmdSongPlaylist and `agentRegistry.localUpdateCount`, and edits `masterPlaylists6.xml` next to master.db.
+Ops: `add {id, content_ids, at, ver}`, `remove {id, sids, ver}`, `reorder {id, order, ver}` (a permutation of the sids),
+`create {parent, name, folder, at?, ver}`, `rename {id, name, ver}`, `move {id, parent, at, ver}` (`at` = the place in the new
+level without the moved node), `delete {id, ver}` (a folder takes its whole subtree and their song rows); `ver` is the
+tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and answers `rb_pl_changed`).
+- **Guards**, in this order, before anything is written: `rb_off` (the connection switch), `assertClosed` (`rb_running`,
+  `rb_check_failed`: refused, never queued, as cue writes are), `rb_schema_changed` (`PL_NEEDED`, `SONGPL_NEEDED`, the update
+  counter row), `rb_cloud_sync` (`cloudTraces`), the view's `ver`, then the plan's own: `rb_pl_gone`, `rb_pl_special` (`100000`,
+  `200000`, or a folder holding one or a node of another kind), `rb_pl_smart` (intelligent or unknown `Attribute`),
+  `rb_pl_name_bad`, `rb_pl_name_taken` (same name and same kind under one parent), `rb_pl_bad_move` (a folder into itself or below),
+  `rb_pl_xml_unreadable` (the file is there but is not a flat `<PLAYLISTS>` list of NODE tags), `bad_request`. Duplicates in the
+  target and unknown ContentIDs are skipped (`skipped`), not refused.
+- **Plan then write.** `planEdit(e, reader)` is pure (no SQL): it answers the row mutations (insert / update only the columns
+  that differ / delete), the XML changes and what must hold after. A plan with no mutation answers `unchanged: true`: no backup, no
+  usn, no line. Else `backupMaster()` once a session (`BACKED_UP_PL`; it copies masterPlaylists6.xml too as
+  `<stamp>-masterPlaylists6.xml`, `restoreBackup` puts both back), then ONE transaction with ONE new update number
+  (`localUpdateCount + 1` on every touched row and in the registry). New rows: playlist `ID` = a free random number as text,
+  `ImagePath` and `SmartList` NULL, `UUID` v4, statuses 0, `usn` NULL, `rb_local_usn` = the number, `created_at` = `updated_at` =
+  `rbNow()`; song rows `ID` and `UUID` two v4 UUIDs. `Seq` of every touched level and `TrackNo` of every touched playlist end as
+  1..n; only rows whose value changed get `rb_local_usn` and `updated_at`. A playlist's own row is not touched when only its
+  tracks change (its XML `Timestamp` is). `djmdCloudFilterPlaylist` and `contentCue` are never written.
+- **The file** is edited as text, every other byte kept: a new `<NODE Id="<hex>" ParentId="<hex or 0>" Attribute Timestamp
+  Lib_Type="0" CheckType="0"/>` after the last node, `ParentId` and `Timestamp` set in place, removed nodes cut out with the
+  whitespace before them. A playlist without a node gets none (except on create); `Lib_Type="1"` nodes are never edited. Written
+  after the commit through a temp file and a rename, then read back.
+- **Check and put back.** After the commit a new read-only connection checks the planned ContentID order and `TrackNo` /
+  `Seq` 1..n of every touched list and level, parents are folders, names unique, `PRAGMA quick_check`; the file read back equals
+  what was written. A failure (`rb_pl_verify_failed`, forced in tests by `DJHQ_TEST_RBPL_VERIFY_FAIL=yes`) applies the undo
+  record at once and the old file; no history line.
+- **Undo** (`PlUndo`: rows deleted whole, rows inserted as written, changed columns before and after, the lists' and levels'
+  order right after the write, the XML nodes before and after): refused with `undo_pl_changed` when a touched row, list or level
+  differs from the state the edit left, a deleted ID exists again or a node of the file changed; else one transaction under a new
+  number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
+
