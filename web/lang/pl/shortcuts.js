@@ -64,7 +64,7 @@ I18N.add('pl', 'shortcuts', {
       console: '{key} przełącza na konsolę tekstową',
     },
   },
-  group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue' },
+  group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue', rbl: 'Playlisty rekordboxa' },
   act: {
     player: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód' },
     queue: { prev: 'Poprzedni utwór w kolejce', next: 'Następny utwór w kolejce', menu: 'Pokaż kolejkę' },
@@ -75,5 +75,6 @@ I18N.add('pl', 'shortcuts', {
     hot: 'Hot cue {l}', hotDel: 'Usuń hot cue {l}', memDel: 'Usuń memory cue',
     cue: { jumpBack: 'Beat jump wstecz', jumpFwd: 'Beat jump naprzód', jumpMore: 'Dłuższy skok', jumpLess: 'Krótszy skok', memory: 'Memory cue', loop: 'Pętla',
       loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
+    rbl: { add: 'Dodaj zaznaczone do playlisty', up: 'Przesuń zaznaczone w górę', down: 'Przesuń zaznaczone w dół' },
   },
 });

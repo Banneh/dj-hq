@@ -3,6 +3,7 @@
 .rbl { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; margin-top: var(--sp-3); }
 /* stacked: the tree scrolls in its own box, so the chosen playlist is not pushed far down the page */
 @media (max-width: 900px) { .rbl { grid-template-columns: minmax(0, 1fr); } .rbl-treebox { max-height: 40vh; overflow-y: auto; } }
+.rbl-split { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--sp-4); }
 .rbl-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rbl-treebox, .rbl-tags, .rbl-pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
 .rbl-pane { padding: var(--sp-4); }
@@ -55,3 +56,55 @@
 .rbl-tbl th.rbl-num, .rbl-tbl td.rbl-num { text-align: right; }
 .rbl-no { color: var(--text-3); }
 .rbl-warn { color: var(--amber); }
+
+/* the tree: its buttons, a node's "More" and its inline name field */
+.rbl-treebox-w { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.rbl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rbl-split .rbl-treebox { max-height: 60vh; overflow-y: auto; }
+.rbl-all { margin-bottom: var(--sp-1); }
+.rbl-more { flex: none; opacity: 0; }
+.rbl-row:hover .rbl-more, .rbl-row:focus-within .rbl-more, .rbl-more[aria-expanded="true"] { opacity: 1; }
+.rbl-ren { flex: 1 1 auto; min-width: 0; height: var(--ctl-sm); }
+.rbl-row[draggable="true"] { cursor: grab; }
+
+/* side by side: two panes */
+.rbl-panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; min-width: 0; }
+@media (max-width: 900px) { .rbl-split { grid-template-columns: minmax(0, 1fr); } .rbl-panes { grid-template-columns: minmax(0, 1fr); } }
+.rbl-p { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
+.rbl-ph { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-sm); }
+.rbl-pt { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rbl-lab { font-size: var(--fs-control); color: var(--text-3); }
+.rbl-sel-w { flex: 1 1 200px; min-width: 0; }
+.rbl-sel-w select { width: 100%; }
+.rbl-pq { display: flex; align-items: center; gap: var(--sp-2); }
+.rbl-pq .input { flex: 1 1 auto; min-width: 0; }
+.rbl-pc { flex: none; font-size: var(--fs-meta); }
+.rbl-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rbl-bt { white-space: nowrap; }
+.rbl-rows { position: relative; min-width: 0; min-height: 160px; max-height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+@media (max-width: 900px) { .rbl-rows { max-height: 50vh; } }
+.rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
+.rbl-rows .rbl-tbl table { min-width: 360px; }
+.rbl-rows .rbl-tbl .c-title { width: 40%; } .rbl-rows .rbl-tbl .c-artist { width: 28%; }
+.rbl-rows .rbl-tbl th { position: sticky; top: 0; z-index: 1; }
+.rbl-rows .empty, .rbl-padd { padding: var(--sp-3); }
+.rbl-rows tbody tr { cursor: default; user-select: none; }
+.rbl-rows tbody tr:hover { background: var(--surface-2); }
+.rbl-rows tbody tr.rbl-sel { background: var(--accent-soft); }
+.rbl-rows tbody tr[draggable="true"] { cursor: grab; }
+.rbl-rows tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.rbl-rows .rbl-tbl .c-have { width: 32px; }
+.rbl-have { text-align: center; padding-left: 0; padding-right: 0; }
+.rbl-have-ic { display: inline-flex; color: var(--green); }
+.rbl-have-ic .ic { width: 14px; height: 14px; }
+.rbl-wait { opacity: .55; pointer-events: none; }
+
+/* a drag in progress: the line between rows, the node it would go into, the row being carried */
+.rbl-dragging { opacity: .5; }
+.rbl-ins-before > td { box-shadow: inset 0 2px 0 var(--accent); }
+.rbl-ins-after > td { box-shadow: inset 0 -2px 0 var(--accent); }
+.rbl-ins-empty { background: var(--accent-soft); }
+.rbl-z-into { background: var(--accent-soft); border-radius: var(--r-sm); }
+.rbl-z-before { box-shadow: inset 0 2px 0 var(--accent); }
+.rbl-z-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.rbl-dragimg { position: fixed; top: -100px; left: -100px; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-control); font-weight: 600; }

@@ -49,6 +49,7 @@ I18N.add('en', 'rblib', {
   },
   pick: 'Choose a playlist on the left to see its tracks.',
   list: {
+    noMatch: 'No track matches',
     reading: 'Reading the playlist…',
     empty: 'This playlist has no tracks',
     more: 'Showing the first {n} tracks',
@@ -56,6 +57,39 @@ I18N.add('en', 'rblib', {
   },
   col: { no: '#', title: 'Title', artist: 'Artist', bpm: 'BPM', key: 'Key', file: 'DJ HQ file' },
   file: { none: 'Not in your collection', gone: 'File missing' },
+  src: {
+    collection: 'rekordbox collection',
+    orphans: 'In no playlist',
+    orphansTip: 'Tracks of rekordbox’s collection that are in none of its playlists. Intelligent playlists and rekordbox’s own lists don’t count.',
+    from: 'Take tracks from',
+  },
+  tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },
+  split: { on: 'Side by side', off: 'One list', label: 'Layout' },
+  search: 'Search this list',
+  already: 'Already in {name}',
+  new: { playlist: 'New playlist', folder: 'New folder' },
+  act: {
+    add: 'Add to {name}', remove: 'Remove from playlist', up: 'Move up', down: 'Move down',
+    newPl: 'New playlist', newFolder: 'New folder', rename: 'Rename', moveTo: 'Move to', top: 'Top level', delete: 'Delete', more: 'More',
+  },
+  done: {
+    add: 'Added to {name}: {n}', skipped: 'Left out, already there: {n}', remove: 'Removed from {name}: {n}', reorder: 'Order of {name} saved',
+    create: 'Created {name}', rename: 'Renamed to {name}', move: 'Moved {name}', delete: 'Deleted {name}',
+  },
+  del: {
+    plTitle: 'Delete the playlist {name}?',
+    folderTitle: 'Delete the folder {name} and everything in it?',
+    inside: 'Items inside: {n}.',
+    text: 'The tracks stay in rekordbox’s collection. You can undo this.',
+  },
+  edit: {
+    off: 'Changing playlists is off. Switch on the rekordbox connection in Settings to change them here.',
+    running: 'rekordbox is open. Close it to change playlists here. DJ HQ checks again by itself.',
+    smart: 'Intelligent playlists can’t be changed here yet.',
+    special: 'rekordbox keeps this list itself, so DJ HQ leaves it alone.',
+  },
+  drag: { n: { one: '{n} track', other: '{n} tracks' } },
+  sel: { n: '{n} selected' },
   folder: {
     inside: 'Inside this folder',
     empty: 'This folder is empty',

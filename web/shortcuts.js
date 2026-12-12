@@ -26,7 +26,7 @@
 
    Where a key works (ctx): 'all' anywhere, 'dc' on Discover and while its bar is up, 'piano' on
    Track analysis' Key tab, 'cue' on Track analysis (both tabs; on the Key tab the piano's keys come
-   first). Two keys clash when their places overlap, unless both have the same `share` (Space plays /
+   first), 'rbl' on the rekordbox page. Two keys clash when their places overlap, unless both have the same `share` (Space plays /
    pauses whichever player has the track). A clash is never kept: a key another action has swaps
    with it, and what can't be swapped is refused. An action added after you could have taken its
    default key is marked `late`: where a key you saved is that default, yours stays and the new action
@@ -79,6 +79,10 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.suggest', k: 'Alt+KeyS', ctx: 'cue' },
   { g: 'cue', id: 'cue.zoomOut', k: 'Alt+Minus', ctx: 'cue' },
   { g: 'cue', id: 'cue.zoomIn', k: 'Alt+Equal', ctx: 'cue' },
+  // the rekordbox page's playlist tracks (pages/rblib.js): the selection into the chosen playlist, and up and down in it
+  { g: 'rbl', id: 'rbl.add', k: 'Alt+Shift+ArrowRight', ctx: 'rbl', late: true },
+  { g: 'rbl', id: 'rbl.up', k: 'Alt+Shift+ArrowUp', ctx: 'rbl', late: true },
+  { g: 'rbl', id: 'rbl.down', k: 'Alt+Shift+ArrowDown', ctx: 'rbl', late: true },
   // the piano's notes, C up to the F above it: a key alone, no modifiers
   ...['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon', 'Quote']
     .map((k, i) => ({ g: 'note', id: 'note.' + i, k, ctx: 'piano' })),
@@ -435,7 +439,7 @@ function kbWarnings(id, ix) {
 }
 
 /* ---------- the editor (Settings › Keyboard shortcuts) ---------- */
-const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue'];
+const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue', 'rbl'];
 let KBE = null;   // the open editor: { dlg, done, wait: the action waiting for its key, msg, note: a key's warnings }
 
 function kbSettingsCard() {

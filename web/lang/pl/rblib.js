@@ -49,6 +49,7 @@ I18N.add('pl', 'rblib', {
   },
   pick: 'Wybierz playlistę po lewej, żeby zobaczyć jej utwory.',
   list: {
+    noMatch: 'Żaden utwór nie pasuje',
     reading: 'Wczytuję playlistę…',
     empty: 'Ta playlista nie ma utworów',
     more: 'Pokazuję pierwsze {n} utworów',
@@ -56,6 +57,39 @@ I18N.add('pl', 'rblib', {
   },
   col: { no: '#', title: 'Tytuł', artist: 'Artysta', bpm: 'BPM', key: 'Tonacja', file: 'Plik w DJ HQ' },
   file: { none: 'Nie ma go w Twojej kolekcji', gone: 'Brak pliku' },
+  src: {
+    collection: 'Kolekcja rekordboxa',
+    orphans: 'W żadnej playliście',
+    orphansTip: 'Utwory z kolekcji rekordboxa, których nie ma w żadnej jego playliście. Inteligentne playlisty i własne listy rekordboxa się nie liczą.',
+    from: 'Bierz utwory z',
+  },
+  tgt: { pick: 'Wybierz w drzewie playlistę, do której chcesz dodać utwory.', title: 'Playlista do zmiany' },
+  split: { on: 'Obok siebie', off: 'Jedna lista', label: 'Układ' },
+  search: 'Szukaj na tej liście',
+  already: 'Już jest w {name}',
+  new: { playlist: 'Nowa playlista', folder: 'Nowy folder' },
+  act: {
+    add: 'Dodaj do {name}', remove: 'Usuń z playlisty', up: 'W górę', down: 'W dół',
+    newPl: 'Nowa playlista', newFolder: 'Nowy folder', rename: 'Zmień nazwę', moveTo: 'Przenieś do', top: 'Najwyższy poziom', delete: 'Usuń', more: 'Więcej',
+  },
+  done: {
+    add: 'Dodano do {name}: {n}', skipped: 'Pominięto, już tam były: {n}', remove: 'Usunięto z {name}: {n}', reorder: 'Zapisano kolejność w {name}',
+    create: 'Utworzono {name}', rename: 'Zmieniono nazwę na {name}', move: 'Przeniesiono {name}', delete: 'Usunięto {name}',
+  },
+  del: {
+    plTitle: 'Usunąć playlistę {name}?',
+    folderTitle: 'Usunąć folder {name} razem z zawartością?',
+    inside: 'Elementów w środku: {n}.',
+    text: 'Utwory zostają w kolekcji rekordboxa. Możesz to cofnąć.',
+  },
+  edit: {
+    off: 'Zmiany playlist są wyłączone. Włącz połączenie z rekordboxem w Ustawieniach, żeby zmieniać je tutaj.',
+    running: 'rekordbox jest otwarty. Zamknij go, żeby zmieniać tu playlisty. DJ HQ sprawdzi to sam.',
+    smart: 'Inteligentnych playlist nie da się tu jeszcze zmieniać.',
+    special: 'Tę listę prowadzi sam rekordbox, więc DJ HQ jej nie zmienia.',
+  },
+  drag: { n: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' } },
+  sel: { n: 'zaznaczone: {n}' },
   folder: {
     inside: 'W tym folderze',
     empty: 'Ten folder jest pusty',
