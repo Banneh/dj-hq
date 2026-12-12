@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (93)
+## POST (94)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/pick-folder` | inline |  |
 | `/api/prefs` | inline (not queued) |  |
 | `/api/proposals` | route | `lookups.answer`, `linksearch.refresh` |
+| `/api/rblib` | direct | `rblibrary.op` |
 | `/api/refresh` | route | `core.refresh` |
 | `/api/rekordbox` | direct | `rekordbox.op` |
 | `/api/rename` | route / idle | `core.renameFiles` |
