@@ -132,7 +132,7 @@ async function kcLoad(p) {
     clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = '';
     if (!f.writing && !f.autoBusy) f.say = null;   // a file opened anew starts with no old result in its bar
     // the waveform's request brings this file's detected grid; until then no grid of the last file
-    KC.cues = []; KC.rb = null; KC.hand = null; KC.cmp = null; KC.phr = 1;
+    KC.cues = []; KC.rb = null; KC.hand = null; KC.cmp = null; KC.phr = 1; KC.plen = null;
   }
   KC.path = p;
   if (KP.wavePath !== p || !KP.wave) KC.auto = null;
@@ -141,7 +141,7 @@ async function kcLoad(p) {
   try {
     const r = await api('/api/track', { path: p });
     if (KC.path !== p || KC.loadSeq !== seq) return;   // another file, or a newer read of this one
-    KC.rb = r.rb; KC.hand = r.grid; KC.cmp = null; KC.phr = r.phrase_bar > 1 ? r.phrase_bar : 1;
+    KC.rb = r.rb; KC.hand = r.grid; KC.cmp = null; KC.phr = Number.isInteger(r.phrase_bar) ? r.phrase_bar : 1; KC.plen = KC_BAR_PHRASES.includes(r.phrase_len) && r.phrase_len > 0 ? r.phrase_len : null;
     // an edit DJ HQ has not confirmed yet is newer than anything a read brings (the read may even come before the
     // draft request it overtook): the edit stays. Else the draft DJ HQ holds, or rekordbox's cues.
     if (kcDirty(f)) KC.cues = f.cues.map(c => ({ ...c }));
@@ -760,7 +760,7 @@ function kcRender() {
         <button class="btn btn-sm${KC.metro ? ' on' : ''}" id="kc-metro" aria-pressed="${!!KC.metro}" title="${esc(t('keys.grid.metroTip'))}">${esc(t('keys.grid.metro'))}</button>
         <button class="btn btn-sm${KC.grid ? ' on' : ''}" id="kc-gridb" aria-expanded="${!!KC.grid}" title="${esc(t('keys.grid.tip'))}">${esc(t('keys.grid.correct'))}${icon(KC.grid ? 'chevronDown' : 'chevronRight')}</button>
       </div>
-      ${g && kcBarMarks() && kcBarPhrase() ? kcPhraseHtml() : ''}
+      ${g && kcBarMarks() ? kcPhraseHtml() : ''}
       ${KC.grid ? '' : `<p class="faint kc-ghint">${esc(t('keys.grid.inside'))}</p>`}
       ${KC.grid ? `<div class="kc-gridrow">
       <button class="btn btn-sm" id="kc-detect" title="${esc(t('keys.grid.detectTip'))}"${KC.detecting ? ' disabled' : ''}>${esc(t(KC.detecting ? 'keys.grid.detecting' : 'keys.grid.detect'))}</button>
@@ -818,7 +818,10 @@ function kcRender() {
   q('#kc-q').onclick = () => { KC.quant = !KC.quant; kcRender(); };
   q('#kc-qres').onchange = e => { KC.qres = +e.target.value; e.target.blur(); };
   q('#kc-gridb').onclick = () => { KC.grid = !KC.grid; kcRender(); };
-  const ph = q('.kc-phrow'); if (ph) ph.onclick = e => { const b = e.target.closest('[data-ph]'); if (b) kcPhraseEdit(b.dataset.ph); };
+  const ph = q('.kc-phrow'); if (ph) {
+    ph.onclick = e => { const b = e.target.closest('button[data-ph]'); if (b) kcPhraseEdit(b.dataset.ph); };
+    const pl = q('#kc-phlen'); if (pl) pl.onchange = e => { const v = e.target.value; e.target.blur(); kcPhraseLenSet(v === '' ? null : +v); };
+  }
   q('#kc-metro').onclick = () => { KC.metro = !KC.metro; kcRender(); };
   const dg = q('#kc-drag'); if (dg) dg.onclick = () => { KC.drag = !KC.drag; kcRender(); };
   const tp = q('#kc-tap'); if (tp) tp.onclick = e => { e.currentTarget.blur(); kcTap(); };
@@ -969,15 +972,25 @@ function kcMarkCols() {
   if (!bar || !phrase) return { bar: bar || '#fff', phrase: phrase || '#fff' };   // tokens not there (yet): not kept
   return (KC_COLS = { bar, phrase });
 }
-/** the bar the highlighted bars start at (this file's "phrases start at bar", 1 until set; KC.phr) */
+/** how long a phrase is for this file: its own choice (`KC.plen`: 4, 8, 16 or 32), else Settings' (0 = no highlight) */
+const kcPhraseLen = () => (KC.plen > 0 ? KC.plen : kcBarPhrase());
+/** the earliest phrase start: 0 and below count back from a virtual start before the track, up to a phrase's length (-7 for 8 bars) */
+const kcPhraseMin = () => 1 - (kcPhraseLen() || 32);
+/** the bar the highlighted bars start at (this file's "phrases start at bar", 1 until set; KC.phr; 0 and below = before the track) */
 const kcPhraseBar = () => {
-  if (!(KC.phr > 1)) return 1;
+  const a = KC.phr == null ? 1 : Math.round(Number(KC.phr));
+  if (!Number.isFinite(a) || a === 1) return 1;
+  if (a < 1) { const m = kcPhraseMin(), n = 1 - m; return a < m ? a + n * Math.ceil((m - a) / n) : a;   // too early for this length: the same bars, one phrase or more later
+  }
   const L = KC.barList;   // the bars of the grid in use (kept by the overview): an anchor past the last one stands at the last
   return L && L.no.length ? Math.max(1, Math.min(KC.phr, L.no[L.no.length - 1])) : KC.phr;
 };
 /** a highlighted bar: the anchor and every Nth after it, so bar 1, 9, 17 for 8 (where rekordbox's phrases start), or 3, 11, 19 from
- *  bar 3; bars before the anchor are not highlighted */
-const kcBarIsPhrase = (barNo, n) => { const a = kcPhraseBar(); return !!n && barNo >= a && (barNo - a) % n === 0; };
+ *  bar 3; bars before an anchor after the first are not highlighted. An anchor of 1 or below counts on from a start before the
+ *  track: from 0 every 8th is bar 8, 16, 24 (bars start at 1, so nothing before it). */
+const kcBarIsPhrase = (barNo, n) => { const a = kcPhraseBar(); return !!n && barNo >= (a > 1 ? a : 1) && (barNo - a) % n === 0; };
+/** the first highlighted bar for an anchor (the anchor itself from bar 1 on, else the first bar the count back from it reaches) */
+const kcPhraseFirst = (a, n) => a >= 1 || !n ? a : a + n * Math.ceil((1 - a) / n);
 /** the number of the last bar that starts inside the track (the anchor can't go past it), 1 while no grid or length is known */
 function kcBarLast() {
   // the length the overview draws with (the audio's, else the waveform's), so the list is the one in use
@@ -989,29 +1002,46 @@ function kcBarHere() { const b = kcBeatAt(kcNow()); return (b && kcBarOf(b)) || 
 /** this file's phrase start bar: clamped to the track's bars, shown at once, kept by the server (none when it is the one kept) */
 async function kcPhraseSet(bar) {
   const p = KC.path; if (!p || !kcReady()) return false;
-  bar = Math.max(1, Math.min(kcBarLast(), Math.round(Number(bar)) || 1));
+  const v = Math.round(Number(bar));
+  bar = Math.max(kcPhraseMin(), Math.min(kcBarLast(), Number.isFinite(v) ? v : 1));
   if (bar === kcPhraseBar()) return false;
   KC.phr = bar; kcRender(); kpDraw();
   try { await api('/api/track/phrase-bar', { path: p, bar }); } catch (e) { toast(errText(e), true); return false; }
   return true;
 }
-/** the "Phrases start at bar" row of the grid card: − / + one bar, Here, and back to bar 1 */
+/** the "Phrases start at bar" row of the grid card: − / + one bar (below 1 to 0, -1 … : before the track), Here, and back to bar 1 */
 function kcPhraseHtml() {
-  const a = kcPhraseBar(), n = kcBarPhrase(), last = kcBarLast();
+  const a = kcPhraseBar(), n = kcPhraseLen(), last = kcBarLast(), f = kcPhraseFirst(a, n), g = kcBarPhrase();
   return `<div class="kc-phrow" title="${esc(t('keys.phrase.tip', { n }))}"><span class="kc-gl">${esc(t('keys.phrase.label'))}</span>
-    <span class="kc-seg"><button class="btn btn-sm btn-icon" data-ph="less" aria-label="${esc(t('keys.phrase.less'))}"${a <= 1 ? ' disabled' : ''}>−</button><span class="kc-v tnum" id="kc-phbar" role="status">${a}</span><button class="btn btn-sm btn-icon" data-ph="more" aria-label="${esc(t('keys.phrase.more'))}"${a >= last ? ' disabled' : ''}>+</button></span>
+    <span class="kc-seg"><button class="btn btn-sm btn-icon" data-ph="less" aria-label="${esc(t('keys.phrase.less'))}"${a <= kcPhraseMin() ? ' disabled' : ''}>−</button><span class="kc-v tnum" id="kc-phbar" role="status">${a}</span><button class="btn btn-sm btn-icon" data-ph="more" aria-label="${esc(t('keys.phrase.more'))}"${a >= last ? ' disabled' : ''}>+</button></span>
     <button class="btn btn-sm" data-ph="here" title="${esc(t('keys.phrase.hereTip'))}">${esc(t('keys.phrase.here'))}</button>
-    <button class="btn btn-sm btn-ghost" data-ph="reset"${a <= 1 ? ' disabled' : ''}>${esc(t('keys.phrase.reset'))}</button>
-    <span class="faint kc-ghint">${esc(t('keys.phrase.hint', { a, b: a + n, c: a + 2 * n }))}</span></div>`;
+    <button class="btn btn-sm btn-ghost" data-ph="reset"${a === 1 ? ' disabled' : ''}>${esc(t('keys.phrase.reset'))}</button>
+    <span class="kc-gl">${esc(t('keys.phrase.len'))}</span>
+    <div class="select-wrap kc-sel"><select id="kc-phlen" aria-label="${esc(t('keys.phrase.len'))}" title="${esc(t('keys.phrase.lenTip'))}"><option value=""${KC.plen > 0 ? '' : ' selected'}>${esc(g ? t('keys.phrase.lenDefault', { n: g }) : t('keys.phrase.lenOff'))}</option>${KC_BAR_PHRASES.filter(v => v > 0).map(v => `<option value="${v}"${KC.plen === v ? ' selected' : ''}>${esc(t('keys.phrase.lenBars', { n: v }))}</option>`).join('')}</select></div>
+    ${n ? `<span class="faint kc-ghint">${esc(t('keys.phrase.hint', { a: f, b: f + n, c: f + 2 * n }))}</span>` : ''}
+    ${n && a <= 0 ? `<span class="faint kc-ghint" id="kc-phpre">${esc(t('keys.phrase.before'))}</span>` : ''}</div>`;
 }
 /** right-click on the close-up: start the phrases at the bar under the pointer (the bar the pointer is in, as the grid counts them) */
 function kcPhraseMenu(det, x, y) {
-  if (!kcReady() || !kcGrid() || !kcBarMarks() || !kcBarPhrase()) return false;
+  if (!kcReady() || !kcGrid() || !kcBarMarks() || !kcPhraseLen()) return false;
   const r = det.getBoundingClientRect(), at = (KP.scrub != null ? KP.scrub : kpAt()) * 1000, Z = (KP.zoom || 12) * 1000;
   const b = kcBeatAt(at + (x - r.left - r.width / 2) / r.width * Z), bar = b && kcBarOf(b);
   if (!bar) return false;
   const anchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }), setAttribute() {}, removeAttribute() {} };
   showMenu(anchor, [{ label: t('keys.phrase.menu', { bar }), disabled: bar === kcPhraseBar(), onclick: () => kcPhraseSet(bar) }]);
+  return true;
+}
+/** this file's phrase length (4, 8, 16, 32; null = Settings'): shown at once and kept by the server. A start that is too early for
+ *  the new length moves by whole phrases (the same bars stay highlighted), and goes with it in the same request. */
+async function kcPhraseLenSet(len) {
+  const p = KC.path; if (!p || !kcReady()) return false;
+  len = KC_BAR_PHRASES.includes(len) && len > 0 ? len : null;
+  if (len === (KC.plen > 0 ? KC.plen : null)) return false;
+  const bar0 = kcPhraseBar(); KC.plen = len;
+  const bar = kcPhraseBar(), body = { path: p, len };   // the same bar number for a longer phrase, a later one when it was too early for a shorter
+  if (bar !== bar0 || KC.phr !== bar) { KC.phr = bar; body.bar = bar; }
+  kcRender(); kpDraw();
+  try { await api('/api/track/phrase-bar', body); } catch (e) { toast(errText(e), true); return false; }
   return true;
 }
 /** the controls' "Phrases start at bar": − / + one bar, Here (the bar under the play head), the first bar again */
@@ -1043,7 +1073,7 @@ function kcBarList(durMs) {
 function kcBarsDraw(oc, W, H, durMs) {
   if (!kcBarMarks()) return;
   const L = kcBarList(durMs); if (!L) return;
-  const dpr = window.devicePixelRatio || 1, n = kcBarPhrase(), cols = kcMarkCols(), c = L.ms.length;
+  const dpr = window.devicePixelRatio || 1, n = kcPhraseLen(), cols = kcMarkCols(), c = L.ms.length;
   const gap = c > 1 ? W * (L.ms[c - 1] - L.ms[0]) / (c - 1) / durMs : W, min = KC_BAR_MIN_PX * dpr;
   const bars = gap >= min, phr = n > 0 && gap * n >= min;
   if (!bars && !phr) return;
@@ -1066,7 +1096,7 @@ function kcDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
   // grid: a thin line each beat, a bright one each bar, a coloured one each Nth bar (Settings)
   if (kcGrid()) {
     let b = kcBeatAt(atMs - span / 2);
-    const cols = kcMarkCols(), N = kcBarMarks() ? kcBarPhrase() : 0;
+    const cols = kcMarkCols(), N = kcBarMarks() ? kcPhraseLen() : 0;
     for (let i = 0; b && i < 400; i++) {
       const px = x(b.ms);
       if (px > DW) break;

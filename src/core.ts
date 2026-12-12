@@ -3727,7 +3727,7 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       if (map && ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
     // Track analysis: the cues, a beat grid set by hand and the phrase start bar (the same audio, so the same times)
-    for (const map of [(STATE as any).cues, (STATE as any).grids, (STATE as any).phrase_bar] as (Record<string, unknown> | undefined)[])
+    for (const map of [(STATE as any).cues, (STATE as any).grids, (STATE as any).phrase_bar, (STATE as any).phrase_len] as (Record<string, unknown> | undefined)[])
       if (map && oldPath in map) { if (!(newPath in map)) map[newPath] = map[oldPath]; delete map[oldPath]; changed = true; }
     const o = STATE.dl_origin;
     if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
@@ -7379,10 +7379,15 @@ export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
  *  ({bpm, ms}: the tempo and the time of a first beat of a bar), in STATE (kv rows) */
 const cueMap = (): Record<string, TrackCue[]> => (STATE as any).cues || ((STATE as any).cues = {});
 const gridMap = (): Record<string, { bpm: number; ms: number }> => (STATE as any).grids || ((STATE as any).grids = {});
-/** the bar each file's highlighted every-Nth-bar markers start at (`phrase_bar`, by absolute path; only a bar after the first is kept,
- *  bar 1 is the default); this computer only, it does not ride with the grid so a grid reset leaves it */
+/** the bar each file's highlighted every-Nth-bar markers start at (`phrase_bar`, by absolute path; bar 1 is the default and keeps nothing; a bar after it, or 0 and below
+ *  for a phrase that began before the track's first bar, is kept); this computer only, it does not ride with the grid so a grid reset leaves it */
 const phraseBarMap = (): Record<string, number> => (STATE as any).phrase_bar || ((STATE as any).phrase_bar = {});
+/** the length of the highlighted phrase a file may be set to (`phrase_len`, by absolute path; none stored = the Settings' `bar_phrase`) */
+const phraseLenMap = (): Record<string, number> => (STATE as any).phrase_len || ((STATE as any).phrase_len = {});
+export const PHRASE_LENS = [4, 8, 16, 32];
 export const PHRASE_BAR_MAX = 9999;
+/** 0 and below: the phrases count back from a virtual start before the track; the longest highlight is every 32nd bar, so 31 bars back is all there is */
+export const PHRASE_BAR_MIN = -31;
 
 function trackFile(data: any): string {
   const p = path.resolve(String(data.path || data.file || ""));
@@ -7429,7 +7434,7 @@ export function trackOf(data: any): any {
   const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
   const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
   const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
-  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] || 1, rb };
+  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] ?? 1, phrase_len: phraseLenMap()[p] ?? null, rb };
 }
 /** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */
 export function setTrackCues(data: any): any {
@@ -7450,18 +7455,39 @@ export function setTrackGrid(data: any): any {
   saveState();
   return { grid: gridMap()[p] || null };
 }
-/** The bar the highlighted every-Nth-bar markers of a file start at: a whole bar number 1 or more (1, or null, is the default and
- *  keeps nothing). Like the hand grid it is not in the history: nothing of rekordbox's changes, and a value that is
- *  already kept answers `unchanged: true` without saving. */
+/** The bar the highlighted every-Nth-bar markers of a file start at (`bar`: a whole bar number, 1 or more or 0 down to -31, a start
+ *  before the track's first bar; 1, or null, is the default and keeps nothing) and/or how long a phrase is (`len`: 4, 8, 16 or 32 bars,
+ *  null = the Settings' choice, which keeps nothing). Whichever of the two is sent is checked first and set together; with neither,
+ *  `bar` is null. Like the hand grid it is not in the history: nothing of rekordbox's changes, and a value that is already kept answers
+ *  `unchanged: true` without saving. The answer holds `phrase_bar` and/or `phrase_len` as asked. */
 export function setTrackPhraseBar(data: any): any {
   const p = trackFile(data);
-  const raw = data.bar, bar = raw === null || raw === undefined ? 1 : Number(raw);
-  if (!Number.isInteger(bar) || bar < 1 || bar > PHRASE_BAR_MAX) throw appError("bad_request", `the phrase start must be a whole bar from 1 to ${PHRASE_BAR_MAX}`);
-  const m = phraseBarMap(), before = m[p] || 1;
-  if (bar === before) return { phrase_bar: before, unchanged: true };
-  if (bar === 1) delete m[p]; else m[p] = bar;
+  const hasLen = "len" in data, hasBar = "bar" in data || !hasLen;
+  let bar = 1, len: number | null = null;
+  if (hasBar) {
+    const raw = data.bar;
+    bar = raw === null || raw === undefined ? 1 : typeof raw === "number" ? raw : NaN;   // 0 is a bar now: "", false and [] must not pass as 0
+    if (!Number.isInteger(bar) || bar < PHRASE_BAR_MIN || bar > PHRASE_BAR_MAX) throw appError("bad_request", `the phrase start must be a whole bar from ${PHRASE_BAR_MIN} to ${PHRASE_BAR_MAX}`);
+  }
+  if (hasLen) {
+    const raw = data.len;
+    len = raw === null || raw === undefined ? null : typeof raw === "number" ? raw : NaN;
+    if (len !== null && !PHRASE_LENS.includes(len)) throw appError("bad_request", `the phrase length must be ${PHRASE_LENS.join(", ")} bars or none`);
+  }
+  const out: any = {}; let changed = false;
+  if (hasBar) {
+    const m = phraseBarMap(), before = m[p] ?? 1;
+    if (bar !== before) { if (bar === 1) delete m[p]; else m[p] = bar; changed = true; }
+    out.phrase_bar = bar;
+  }
+  if (hasLen) {
+    const m = phraseLenMap(), before = m[p] ?? null;
+    if (len !== before) { if (len === null) delete m[p]; else m[p] = len; changed = true; }
+    out.phrase_len = len;
+  }
+  if (!changed) return { ...out, unchanged: true };
   saveState();
-  return { phrase_bar: bar };
+  return out;
 }
 /** Where Suggest cues would put them (src/cuesuggest.ts), from the grid the page uses (the hand grid,
  *  rekordbox's, DJ HQ's guess), the waveform's bands, the audio's drums and bass and rekordbox's phrases;

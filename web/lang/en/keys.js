@@ -100,9 +100,12 @@ I18N.add('en', 'keys', {
   },
   // the highlighted bars of the waveforms start at a bar of your choice (cues.js: kcPhraseHtml, kcPhraseMenu)
   phrase: {
-    label: 'Phrases start at bar', tip: 'The highlighted bars (every {n} bars) count from this bar, so a track with a long or odd intro can start its phrases later. Only for this track, only in DJ HQ.',
+    label: 'Phrases start at bar', tip: 'The highlighted bars (every {n} bars) count from this bar, so a track with a long or odd intro can start its phrases later, or count them from before the track (bar 0, -1 …). Only for this track, only in DJ HQ.',
     less: 'One bar earlier', more: 'One bar later', here: 'Here', hereTip: 'The bar under the play head', reset: 'Back to bar 1',
     hint: 'Highlighted: bars {a}, {b}, {c} and on.', menu: 'Start phrases at bar {bar}',
+    before: 'Before the track starts',
+    len: 'Phrase length', lenTip: 'How many bars a phrase has in this track. The default is the choice in Settings (Key and waveform).',
+    lenDefault: 'Default ({n})', lenOff: 'Default (off)', lenBars: '{n} bars',
   },
   tabs: { key: 'Key', cue: 'Grid & cues' },
   parts: { cue: 'Cues & loops', grid: 'Beat grid' },

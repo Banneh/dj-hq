@@ -65,19 +65,28 @@ grid correction moves the markers at the next frame and a frame allocates nothin
 (`kcBarIsPhrase`: where 8-bar phrases start; from the file's phrase start bar when one is set, below). Bars closer than `KC_BAR_MIN_PX` (3 CSS px) are not drawn; then only the highlighted
 ones, and none when even those are that close. The close-up keeps its beat and bar lines and colours a highlighted bar's line and number chip
 (only while the markers are on). Colours are the tokens `--wave-bar` and `--wave-phrase` in app.css `:root` (the waveform panel is dark in every
-mode, so one value), read once by `kcMarkCols`. **Phrase start bar** (where the highlighted bars begin, per file): `STATE.phrase_bar` (absolute path to a bar number, only
-a bar after the first is kept; this computer only, not synced, like `cue_suggest`; no Undo, like the hand grid, and nothing goes into
-rekordbox). POST /api/track/phrase-bar {path, bar} (`core.setTrackPhraseBar`; `bar` null or 1 = the default and drops the record; not a
-whole bar of 1 to 9999 is `bad_request`) answers `{phrase_bar}`, or `{phrase_bar, unchanged: true}` when it is already that: nothing saved.
-`trackOf` answers `phrase_bar` (1 when none). `moveRecords` carries it with the cues and the hand grid (rename, move, convert;
-`syncfiles` `keyed` for a moved folder). It does not ride with the hand grid: a grid reset keeps it, and a changed grid leaves it
-the same bar number (the markers follow the new grid). Page: `KC.phr`, `kcPhraseBar()` (clamped to the last bar of the grid in use once
-the overview has built `KC.barList`), `kcBarIsPhrase(barNo, n)` = anchor + k*N, k >= 0 (nothing before the anchor), `kcPhraseSet(bar)`
-(clamps to `kcBarLast()`, draws at once, then asks the server; the same bar asks nothing). The control is the row "Phrases start at bar"
-(`kcPhraseHtml`: - / + one bar, Here = the bar under the play head `kcBarHere()`, Back to bar 1) at the top of the Beat grid tab's card,
-shown while the markers and the highlight are on; a right-click on the close-up (`kcPhraseMenu`) offers "Start phrases at bar N" for the bar
-under the pointer (not reachable by keyboard; the row's buttons are). Tests: test-shortcuts.js ("bar markers", "phrase start bar"),
-test-cues.js (`setTrackPhraseBar`, the settings); screens KEY-04d, KEY-04e, KEY-04f.
+mode, so one value), read once by `kcMarkCols`. **Phrase start bar and length** (where the highlighted bars begin and how long a phrase is, per file): `STATE.phrase_bar` (absolute path to a bar
+number; bar 1 is the default and is not kept; 0 and below are kept: a phrase that began before the track's first bar, counting back to -31) and
+`STATE.phrase_len` (absolute path to 4, 8, 16 or 32; none = Settings' `bar_phrase`, which may be off); this computer only, not synced, like `cue_suggest`;
+no Undo, like the hand grid, and nothing goes into rekordbox. POST /api/track/phrase-bar {path, bar?, len?} (`core.setTrackPhraseBar`; whichever of
+the two is sent is checked first and set together, neither = `bar` null; `bar` null or 1 and `len` null = the default and drop the record; a `bar`
+that is not a whole number of -31 to 9999 (`PHRASE_BAR_MIN`, `PHRASE_BAR_MAX`) or a `len` not in `PHRASE_LENS` is `bad_request`; a string is no number, "" or
+false never pass as 0) answers `{phrase_bar}` and/or `{phrase_len}` as sent, plus `unchanged: true` when nothing changed: nothing saved.
+`trackOf` answers `phrase_bar` (1 when none) and `phrase_len` (null when none). `moveRecords` carries both with the cues and the hand grid (rename,
+move, convert; `syncfiles` `keyed` for a moved folder, `syncmusic` `spellings`). They do not ride with the hand grid: a grid reset keeps them, and
+a changed grid leaves the bar number as it is (the markers follow the new grid). Page: `KC.phr`, `KC.plen`; `kcPhraseLen()` is the file's length, else
+the Settings' (`kcBarPhrase()`), 0 = no highlight, and what the overview, the close-up and the right-click use; `kcPhraseMin()` = 1 - length
+(-7 for 8): `kcPhraseBar()` is clamped to the last bar of the grid in use once the overview has built `KC.barList`, and an anchor below the
+minimum (a shorter phrase after a longer) stands the whole phrases later that fit (the same count); `kcBarIsPhrase(barNo, n)`: from an anchor
+after bar 1, anchor + k*N, k >= 0 (nothing before it); from bar 1 or below the count runs on from the virtual start, every bar b >= 1 with
+(b - anchor) % N = 0 (anchor 0, N = 8: bars 8, 16, 24; anchor -2, N = 4: 2, 6, 10), `kcPhraseFirst`; `kcPhraseSet(bar)` (clamps to
+`kcPhraseMin()`..`kcBarLast()`, draws at once, then asks the server; the same bar asks nothing), `kcPhraseLenSet(len)` (sends the length, and
+the moved start with it when there is one). The control is the row "Phrases start at bar" (`kcPhraseHtml`: - / + one bar, going on below 1 to 0, -1 …
+with the line "Before the track starts"; Here = the bar under the play head `kcBarHere()`, which is 1 before the first bar; Back to bar 1; the select
+"Phrase length": Default (n) or 4, 8, 16, 32 bars) at the top of the Beat grid tab's card, shown while the markers are on (a file's own length
+turns the highlight on for it also when Settings has it off); a right-click on the close-up (`kcPhraseMenu`) offers "Start phrases at bar N" for
+the real bar under the pointer (not reachable by keyboard; the row's controls are). Tests: test-shortcuts.js ("bar markers", "phrase start bar",
+"phrase length"), test-cues.js (`setTrackPhraseBar`, the settings); screens KEY-04d, KEY-04e, KEY-04f.
 **Phrases** (web/pages/phrases.js, `kph*`, a third part of the `kcPart` switch, `'phr'`): rekordbox's phrase
 analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as a band on the overview and a tint
 on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via

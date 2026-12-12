@@ -100,9 +100,12 @@ I18N.add('pl', 'keys', {
   },
   // wyróżnione takty na waveformach zaczynają się od wybranego taktu (cues.js: kcPhraseHtml, kcPhraseMenu)
   phrase: {
-    label: 'Frazy zaczynają się od taktu', tip: 'Wyróżnione takty (co {n} taktów) liczą się od tego taktu, więc utwór z długim lub dziwnym intrem może zaczynać frazy później. Tylko dla tego utworu, tylko w DJ HQ.',
+    label: 'Frazy zaczynają się od taktu', tip: 'Wyróżnione takty (co {n} taktów) liczą się od tego taktu, więc utwór z długim lub dziwnym intrem może zaczynać frazy później albo liczyć je sprzed początku utworu (takt 0, -1 …). Tylko dla tego utworu, tylko w DJ HQ.',
     less: 'O jeden takt wcześniej', more: 'O jeden takt później', here: 'Tutaj', hereTip: 'Takt pod znacznikiem odtwarzania', reset: 'Wróć do taktu 1',
     hint: 'Wyróżnione: takty {a}, {b}, {c} i dalej.', menu: 'Zacznij frazy od taktu {bar}',
+    before: 'Przed początkiem utworu',
+    len: 'Długość frazy', lenTip: 'Ile taktów ma fraza w tym utworze. Domyślnie wybór z Ustawień (Klucz i waveform).',
+    lenDefault: 'Domyślna ({n})', lenOff: 'Domyślnie (wyłączone)', lenBars: '{n} taktów',
   },
   tabs: { key: 'Klucz', cue: 'Grid i cue' },
   parts: { cue: 'Cue i pętle', grid: 'Grid' },

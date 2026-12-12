@@ -262,6 +262,10 @@ module.exports = {
     { ...base, id: "KEY-04f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes(), enter: opens({ tab: "cue", part: "grid", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = true; DATA.settings.bar_phrase = 4; KC.phr = 3; kcRender(); kpDraw(); return true;`)),
       assert: both(onPage("keys"), onCue, L.holds("kcPart() === 'grid' && kcPhraseBar() === 3 && kcBarIsPhrase(7, 4) && !kcBarIsPhrase(5, 4) && document.querySelector('#kc-phbar') && document.querySelector('#kc-phbar').textContent === '3'")) },
+    // the phrase start before the track (bar 0, every 16th: bars 16, 32 …) and the file's own phrase length, with the line saying so
+    { ...base, id: "KEY-04g", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes(), enter: opens({ tab: "cue", part: "grid", file: "same" }, (win) => win.js(`DATA.settings.bar_marks = true; DATA.settings.bar_phrase = 8; KC.phr = 0; KC.plen = 16; kcRender(); kpDraw(); return true;`)),
+      assert: both(onPage("keys"), onCue, L.holds("kcPart() === 'grid' && kcPhraseBar() === 0 && kcPhraseLen() === 16 && kcBarIsPhrase(16, 16) && !kcBarIsPhrase(8, 16) && !kcBarIsPhrase(1, 16) && document.querySelector('#kc-phbar').textContent === '0' && document.querySelector('#kc-phpre') && document.querySelector('#kc-phlen').value === '16'")) },
 
     // ---- the waveform: zoom and an active loop (KEY-05) ----
     ...[["a", 1, "1 s"], ["b", 3, "3 s"], ["c", 48, "48 s"]].map(([k, z, label]) => (

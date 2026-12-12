@@ -543,9 +543,19 @@ if (runs()) {
     assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 3, "the grid reset keeps the phrase start");
     // another file has its own
     assert.strictEqual(core.trackOf({ path: short }).phrase_bar, 1);
-    // refused: not a whole bar of 1 or more
-    for (const bad of [0, -2, 2.5, "x", NaN, 100000]) assert.throws(() => core.setTrackPhraseBar({ path: long, bar: bad }), { code: "bad_request" });
+    // refused: not a whole bar from -31 up (0 and below: a start before the track's first bar)
+    for (const bad of [-32, 2.5, "x", "", "0", false, [], NaN, 100000]) assert.throws(() => core.setTrackPhraseBar({ path: long, bar: bad }), { code: "bad_request" });
     assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 3);
+    // 0 and -31 are kept, bar 1 is none again
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 0 }), { phrase_bar: 0 });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 0, "0 is a bar, not 'none'");
+    assert.deepStrictEqual(core.STATE.phrase_bar, { [long]: 0 });
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 0 }), { phrase_bar: 0, unchanged: true });
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: -31 }), { phrase_bar: -31 });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, -31);
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 1 }), { phrase_bar: 1 });
+    assert.deepStrictEqual(core.STATE.phrase_bar, {}, "bar 1 stores none");
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: 3 }), { phrase_bar: 3 });
     // a rename carries it (never over the record the new name has)
     const moved = path.join(music, "moved.wav");
     fs.renameSync(long, moved);
@@ -560,6 +570,41 @@ if (runs()) {
     assert.deepStrictEqual(core.STATE.phrase_bar, {});
     assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 1);
     await assert.rejects(async () => core.setTrackPhraseBar({ path: path.join(music, "gone.wav"), bar: 2 }), { code: "key_file_gone" });
+  });
+
+  test("core.setTrackPhraseBar: a file's phrase length (4, 8, 16, 32) is kept beside the start bar, none is the Settings', a no-op makes no Undo, a rename carries it", async () => {
+    const hist = JSON.stringify(core.STATE.history || {});
+    assert.strictEqual(core.trackOf({ path: long }).phrase_len, null);
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, len: null }), { phrase_len: null, unchanged: true }, "none is the default");
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, len: 16 }), { phrase_len: 16 }, "only the length: the start bar is not touched or answered");
+    assert.strictEqual(core.trackOf({ path: long }).phrase_len, 16);
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 1);
+    assert.deepStrictEqual(core.STATE.phrase_len, { [long]: 16 });
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, len: 16 }), { phrase_len: 16, unchanged: true });
+    assert.strictEqual(JSON.stringify(core.STATE.history || {}), hist, "no Undo line");
+    assert.strictEqual(core.trackOf({ path: short }).phrase_len, null, "another file has its own");
+    for (const bad of [0, 2, 12, 64, -8, 8.5, "8", "", NaN, false]) assert.throws(() => core.setTrackPhraseBar({ path: long, len: bad }), { code: "bad_request" }, String(bad));
+    assert.strictEqual(core.trackOf({ path: long }).phrase_len, 16);
+    // both at once: checked first (nothing set when one is wrong), then both kept; one unchanged and one changed saves
+    assert.throws(() => core.setTrackPhraseBar({ path: long, bar: -3, len: 12 }), { code: "bad_request" });
+    assert.strictEqual(core.trackOf({ path: long }).phrase_bar, 1, "a bad length keeps the bar from being set");
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: -3, len: 4 }), { phrase_bar: -3, phrase_len: 4 });
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: -3, len: 4 }), { phrase_bar: -3, phrase_len: 4, unchanged: true });
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, bar: -3, len: 8 }), { phrase_bar: -3, phrase_len: 8 });
+    // a rename carries both
+    const moved = path.join(music, "moved.wav");
+    fs.renameSync(long, moved);
+    try {
+      core.recordsFollow(long, moved);
+      assert.deepStrictEqual(core.STATE.phrase_len, { [moved]: 8 });
+      assert.deepStrictEqual(core.STATE.phrase_bar, { [moved]: -3 });
+      assert.deepStrictEqual([core.trackOf({ path: moved }).phrase_len, core.trackOf({ path: moved }).phrase_bar], [8, -3]);
+    } finally { fs.renameSync(moved, long); core.recordsFollow(moved, long); }
+    assert.deepStrictEqual(core.STATE.phrase_len, { [long]: 8 });
+    // back to the Settings' length and the first bar: both records go
+    assert.deepStrictEqual(core.setTrackPhraseBar({ path: long, len: null, bar: null }), { phrase_len: null, phrase_bar: 1 });
+    assert.deepStrictEqual([core.STATE.phrase_len, core.STATE.phrase_bar], [{}, {}]);
+    assert.strictEqual(JSON.stringify(core.STATE.history || {}), hist);
   });
 } else {
   console.log("skip core.suggestCues: ffmpeg does not run here");

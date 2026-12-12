@@ -2039,12 +2039,106 @@ test("phrase start bar: Here takes the bar under the play head, + and - move a w
   audio.currentTime = 0.5;   // before the first bar's end: bar 1
   await run("kcPhraseEdit('here')");
   assert.strictEqual(pg.run("kcPhraseBar()"), 1);
-  await run("kcPhraseEdit('less')");
-  assert.strictEqual(asked.length, 5, "bar 1 is the first: nothing earlier");
   await run("kcPhraseEdit('reset')");
   assert.strictEqual(asked.length, 5, "already bar 1");
   await run("kcPhraseSet(9)"); await run("kcPhraseEdit('reset')");
   assert.deepStrictEqual(asked.slice(5).map((a) => a[1].bar), [9, 1]);
+});
+test("phrase start bar: - goes below bar 1 to 0, -1 … down to -31, + comes back, Reset is bar 1", async () => {
+  const { pg, asked } = phraseSetup(0.5);
+  const run = (code) => vm.runInContext(code, pg.ctx);
+  await run("kcPhraseEdit('less')"); await run("kcPhraseEdit('less')");
+  assert.deepStrictEqual(asked.map((a) => a[1].bar), [0, -1]);
+  assert.strictEqual(pg.run("kcPhraseBar()"), -1);
+  await run("kcPhraseEdit('more')");
+  assert.strictEqual(pg.run("kcPhraseBar()"), 0);
+  await run("kcPhraseEdit('more')");
+  assert.strictEqual(pg.run("kcPhraseBar()"), 1);
+  assert.deepStrictEqual(asked.map((a) => a[1].bar), [0, -1, 0, 1]);
+  await run("kcPhraseSet(-500)");   // the end of the way back is a phrase less one bar: -7 for every 8th
+  assert.strictEqual(pg.run("kcPhraseBar()"), -7);
+  assert.strictEqual(asked[asked.length - 1][1].bar, -7);
+  const n = asked.length;
+  await run("kcPhraseEdit('less')");
+  assert.strictEqual(asked.length, n, "nothing earlier than -7");
+  assert.ok(/data-ph="less"[^>]*disabled/.test(pg.run("kcPhraseHtml()")));
+  await run("kcPhraseEdit('reset')");
+  assert.strictEqual(asked[asked.length - 1][1].bar, 1);
+  pg.run("KC.phr = 0; 0");   // a file kept at 0 shows 0 and its "-" is open, its reset is too
+  const html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes('id="kc-phbar" role="status">0<') && !/data-ph="less"[^>]*disabled/.test(html) && /data-ph="reset"(?! disabled)/.test(html), html);
+  pg.run("KC.phr = 'x'; 0"); assert.strictEqual(pg.run("kcPhraseBar()"), 1);
+  pg.run("KC.phr = 1; DATA.settings.bar_phrase = 32; 0");
+  await run("kcPhraseSet(-500)");
+  assert.strictEqual(pg.run("kcPhraseBar()"), -31, "every 32nd bar: down to -31");
+});
+test("phrase length: a file's own length (4, 8, 16, 32) wins over the setting, Default follows it; the start moves by whole phrases when it is too early", async () => {
+  const { pg, asked, draw, phrase } = phraseSetup(0.5);
+  const run = (code) => vm.runInContext(code, pg.ctx);
+  assert.strictEqual(pg.run("kcPhraseLen()"), 8, "none set: Settings' 8");
+  let html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes("Phrase length") && html.includes('value="" selected>Default (8)<') && html.includes('<option value="16">16 bars<'), html);
+  await run("kcPhraseLenSet(16)");
+  assert.deepStrictEqual(clone(asked), [["/api/track/phrase-bar", { path: pg.run("KSEL"), len: 16 }]], "only the length is sent when the start stays");
+  assert.strictEqual(pg.run("kcPhraseLen()"), 16);
+  assert.deepStrictEqual(pg.run("[1, 8, 9, 16, 17, 33].map((b) => kcBarIsPhrase(b, kcPhraseLen()))"), [true, false, false, false, true, true]);
+  // the overview and the close-up use it: bars 1, 17, 33 (a bar is 2 s, 5 px of 3000 a second)
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 3).map((r) => r[1]), [0, 160, 320]);
+  assert.ok(pg.run("kcPhraseHtml()").includes('<option value="16" selected>'));
+  await run("kcPhraseLenSet(16)");
+  assert.strictEqual(asked.length, 1, "the same length again asks nothing");
+  // a start before the track: -15 fits every 16th, then a shorter phrase moves it by whole phrases to -7 (-15 + 8), the same count
+  await run("kcPhraseSet(-15)");
+  assert.deepStrictEqual(pg.run("[1, 2, 9, 17, 25].map((b) => kcBarIsPhrase(b, 16))"), [true, false, false, true, false], "-15 + 16 = bar 1");
+  assert.strictEqual(pg.run("kcPhraseBar()"), -15);
+  await run("kcPhraseLenSet(8)");
+  assert.strictEqual(pg.run("kcPhraseBar()"), -7);
+  assert.deepStrictEqual(clone(asked[asked.length - 1][1]), { path: pg.run("KSEL"), len: 8, bar: -7 });
+  assert.deepStrictEqual(pg.run("[1, 2, 9, 17, 25].map((b) => kcBarIsPhrase(b, 8))"), [true, false, true, true, true], "-7 + 8 = bar 1: the phase of the count (-15 mod 8) is kept");
+  // Default again, and Settings off: the row stays (the file's own length turns the highlight on for it), the first fits Default (off)
+  await run("kcPhraseLenSet(null)");
+  assert.strictEqual(asked[asked.length - 1][1].len, null);
+  assert.strictEqual(pg.run("kcPhraseLen()"), 8);
+  pg.run("DATA.settings.bar_phrase = 0; KC.phr = 1; 0");
+  assert.strictEqual(pg.run("kcPhraseLen()"), 0);
+  assert.strictEqual(draw().over.filter((r) => r[0] === phrase).length, 0, "no length at all: no highlight");
+  html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes("Default (off)") && !html.includes("Highlighted: bars"), html);
+  assert.strictEqual(pg.run("kcPhraseMenu({ getBoundingClientRect: () => ({ left: 0, width: 1000 }) }, 600, 50)"), false, "no highlight, no menu");
+  await run("kcPhraseLenSet(4)");
+  assert.deepStrictEqual(draw().over.filter((r) => r[0] === phrase).slice(0, 3).map((r) => r[1]), [0, 40, 80], "its own 4 bars: on for this file only");
+  assert.strictEqual(pg.run("kcPhraseMin()"), -3);
+  // another file starts with none
+  pg.run("KC.plen = null; 0");
+  assert.strictEqual(pg.run("kcPhraseLen()"), 0);
+});
+test("phrase start bar: an anchor of 0 or below counts on from before the track; bars start at 1, so bar 1 is not highlighted unless it counts", () => {
+  const { pg, draw, phrase } = phraseSetup();
+  pg.run("KC.phr = 0; 0");   // every 8th from bar 0: 8, 16, 24 (a bar is 2 s, 5 px of 3000 a second)
+  assert.deepStrictEqual(pg.run("[0, 1, 2, 7, 8, 9, 16, 24, 25].map((b) => kcBarIsPhrase(b, 8))"), [false, false, false, false, true, false, true, true, false]);
+  const over = draw().over.filter((r) => r[0] === phrase).map((r) => r[1]);
+  assert.deepStrictEqual(over.slice(0, 3), [70, 150, 230], "bars 8, 16, 24 start at 14, 30, 46 s");
+  assert.ok(!over.includes(0), "nothing at bar 1");
+  // -2 with every 4th: 2, 6, 10 (the bar after the anchor's own count: -2, 2, 6 …)
+  pg.run("KC.phr = -2; DATA.settings.bar_phrase = 4; 0");
+  assert.deepStrictEqual(pg.run("[1, 2, 3, 5, 6, 10, 11, 14].map((b) => kcBarIsPhrase(b, 4))"), [false, true, false, false, true, true, false, true]);
+  const { close } = draw(), at = (x) => close.find((r) => r[1] === x && r[2] === 0 && r[4] === 200);
+  assert.strictEqual(at(800)[0], phrase, "bar 10 starts at 18 s");
+  assert.notStrictEqual(at(600)[0], phrase, "bar 9 is an ordinary one");
+  // a count that reaches bar 1 highlights it: -3 with every 4th is 1, 5, 9
+  pg.run("KC.phr = -3; 0");
+  assert.deepStrictEqual(pg.run("[1, 2, 5, 9].map((b) => kcBarIsPhrase(b, 4))"), [true, false, true, true]);
+  // the row: the first highlighted bars and the line saying it is before the track
+  pg.run("KC.phr = 0; DATA.settings.bar_phrase = 8; 0");
+  let html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes("bars 8, 16, 24 and on") && html.includes("Before the track starts"), html);
+  pg.run("KC.phr = -2; DATA.settings.bar_phrase = 4; 0");
+  html = pg.run("kcPhraseHtml()");
+  assert.ok(html.includes(">-2<") && html.includes("bars 2, 6, 10 and on") && html.includes("Before the track starts"), html);
+  pg.run("KC.phr = 1; 0");
+  assert.ok(!pg.run("kcPhraseHtml()").includes("Before the track starts"));
+  pg.run("KC.phr = 3; 0");
+  assert.ok(!pg.run("kcPhraseHtml()").includes("Before the track starts"));
 });
 test("phrase start bar: a bar past the track's end stands at the last bar; the grid changing leaves the bar number as it is", async () => {
   const { pg, asked, draw, phrase } = phraseSetup();
@@ -2082,7 +2176,7 @@ test("phrase start bar: right-click on the close-up offers to start the phrases 
   assert.ok(html.includes("Phrases start at bar") && html.includes(">3<") && html.includes("Bars 3") === false && html.includes("bars 3, 11, 19"), html);
   assert.ok(/data-ph="here"/.test(html) && /data-ph="reset"(?! disabled)/.test(html));
   pg.run("KC.phr = 1; 0");
-  assert.ok(/data-ph="reset" disabled/.test(pg.run("kcPhraseHtml()")) && /data-ph="less"[^>]*disabled/.test(pg.run("kcPhraseHtml()")));
+  assert.ok(/data-ph="reset" disabled/.test(pg.run("kcPhraseHtml()")) && !/data-ph="less"[^>]*disabled/.test(pg.run("kcPhraseHtml()")), "at bar 1 only Back to bar 1 is closed: - goes on to 0");
 });
 
 // ---------------- Track analysis: the rekordbox playlists in the list's filter (web/pages/keysrb.js, keys.js) ----------------
