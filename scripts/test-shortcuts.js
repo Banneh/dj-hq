@@ -2085,124 +2085,189 @@ test("phrase start bar: right-click on the close-up offers to start the phrases 
   assert.ok(/data-ph="reset" disabled/.test(pg.run("kcPhraseHtml()")) && /data-ph="less"[^>]*disabled/.test(pg.run("kcPhraseHtml()")));
 });
 
-// ---------------- Track analysis: the rekordbox playlists panel (web/pages/taplaylists.js) ----------------
-/** the panel's script with its hooks' globals stubbed: `rbOn` rekordbox readable, `tree` / `lists` what POST /api/rblib answers
- *  (an Error with a code to fail), the collection's files (`files`), the file in the deck (`ksel`) and the browser's storage */
-const TA_FILES = ["web/lang/en/common.js", "web/lang/en/err.js", "web/lang/en/taplaylists.js", "web/lang/pl/taplaylists.js", "web/pages/taplaylists.js"];
+// ---------------- Track analysis: the rekordbox playlists in the list's filter (web/pages/keysrb.js, keys.js) ----------------
+/** keys.js and keysrb.js with the page's globals stubbed: `rbOn` rekordbox readable, `tree` / `lists` what POST /api/rblib answers
+ *  (an Error with a code to fail), the collection's files (`files`), the file in the deck (`ksel`), the browser's storage (`store`)
+ *  and `fail` (a playlist whose tracks can't be read). `queue`: what the player was handed, `played`: the files kpSelect opened */
+const TA_FILES = ["web/lang/en/common.js", "web/lang/en/err.js", "web/lang/en/keys.js", "web/lang/en/keysrb.js", "web/lang/pl/keys.js", "web/lang/pl/keysrb.js", "web/pages/keys.js", "web/pages/keysrb.js"];
+const TA_SRC = TA_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
 function taPage(o = {}) {
-  const pg = page("linux"), asked = [], played = [], store = o.store || {};
-  const files = o.files || ["/m/a.wav", "/m/b.wav", "/m/c.wav"];
+  const pg = page("linux"), asked = [], played = [], queue = [], store = o.store || {}, menu = { open: null };
+  const files = o.files || ["/m/a.wav", "/m/b.wav", "/m/c.wav", "/m/d.wav"];
   const answer = (url, body) => {
     asked.push(body);
     if (body.op === "tree") { if (o.tree instanceof Error) throw o.tree; return o.tree || TA_TREE; }
+    if (o.fail === body.id) throw Object.assign(new Error("x"), { code: "rb_db_unreadable" });
     return { id: body.id, rows: (o.lists || TA_LISTS)[body.id] || [] };
   };
   Object.assign(pg.ctx, {
-    PAGE: "other", KSEL: o.ksel || "", played, toast: () => {}, render: () => {}, kpSelect: (p) => played.push(p),
+    PAGE: "keys", PAGES: {}, played, queue, toast: () => {}, render: () => { pg.ctx.renders = (pg.ctx.renders || 0) + 1; }, renders: 0,
+    plSetQueue: (q) => queue.push(q), kSyncHtml: () => "",
+    emptyHtml: (e) => `<div class="empty">${e.title}${e.acts || ""}</div>`, errHtml: String, kpBuild: () => {}, MENU: null, setTimeout, clearTimeout, window: { addEventListener: () => {} },
+    Q: "", DATA: { settings: {} }, closeMenu: () => {}, go: () => {},
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
-    document: { getElementById: (id) => (id === "page-body" && o.width ? { clientWidth: o.width } : null) },
-    getComputedStyle: () => ({ paddingLeft: "0", paddingRight: "0" }),
+    document: { activeElement: null, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener: () => {} },
     api: async (url, body) => answer(url, body),
   });
-  for (const f of TA_FILES) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
-  pg.run(`KEYS = { rb: { on: ${o.rbOn !== false} }, files: ${JSON.stringify(files.map((p) => ({ path: p })))} }; 0`);
-  return { pg, asked, played, store, later: (code) => vm.runInContext(code, pg.ctx) };
+  for (const [f, src] of TA_SRC) vm.runInContext(src, pg.ctx, { filename: f });
+  Object.assign(pg.ctx, { kpSelect: (p) => played.push(p), kpRowInView: () => {} });   // the deck and the row's scroll: not under test
+  pg.run(`KEYS = { rb: { on: ${o.rbOn !== false} }, files: ${JSON.stringify(files.map((p, i) => ({ path: p, disp: "Trance/" + p.slice(3), base: p.slice(3), title: "File " + p.slice(3, 4), key: "8A", cam: "8A", rb: { bpm: 120 + i } })))} }; KSEL = ${JSON.stringify(o.ksel || "")}; 0`);
+  const body = (q = "") => pg.run(`PAGES.keys.body(${JSON.stringify(q)})`);
+  return { pg, asked, played, queue, store, body, menu: () => pg.run("kStateMenuHtml()"), later: (code) => vm.runInContext(code, pg.ctx), order: () => pg.run("KP.order") };
 }
 const taNode = (id, parent, seq, name, kind, n) => ({ id, parent, seq, name, kind, n });
 const TA_TREE = { source: "live", at: 0, cloud: false, missing: [], tags: [], nodes: [
-  taNode("f", "root", 1, "Sets", "folder", null), taNode("p1", "f", 1, "Warm up", "playlist", 4), taNode("s1", "root", 2, "Fast", "smart", null), taNode("p2", "root", 3, "Favourites", "playlist", 1) ] };
+  taNode("f", "root", 1, "Sets", "folder", null), taNode("p1", "f", 1, "Warm up", "playlist", 5), taNode("s1", "root", 2, "Fast", "smart", null), taNode("p2", "root", 3, "Favourites", "playlist", 1) ] };
 const taRow = (no, title, file, exists = true) => ({ no, title, artist: "Artist " + no, bpm: 128, key: "8A", key_show: "8A", file: file ? { path: file, disp: "Trance/" + title } : null, exists });
-const TA_LISTS = { p1: [taRow(1, "In the deck", "/m/a.wav"), taRow(2, "Other file", "/m/b.wav"), taRow(3, "Not mine", null), taRow(4, "Gone", null, false), taRow(5, "Outside the list", "/m/elsewhere.wav")], p2: [] };
+// rekordbox's order is not the collection's: c, then a file rekordbox has that is not listed, then a, a missing file, then b
+const TA_LISTS = { p1: [taRow(1, "Third", "/m/c.wav"), taRow(2, "Not mine", null), taRow(3, "First", "/m/a.wav"), taRow(4, "Gone", null, false), taRow(5, "Outside the list", "/m/elsewhere.wav")], p2: [taRow(1, "Second", "/m/b.wav")] };
+const settle = () => new Promise((r) => setImmediate(r));
+const rows = (html) => (html.match(/<(?:button|div) class="kp-row[^>]*>/g) || []);
 
-testAsync("the rekordbox panel is not there, and asks for nothing, where rekordbox's library can't be read", async () => {
+testAsync("the playlists group is not in the filter, and the library is never asked, where rekordbox can't be read", async () => {
   const h = taPage({ rbOn: false });
-  assert.strictEqual(h.pg.run("taHtml()"), "");
-  assert.strictEqual(h.pg.run("taCls()"), "");
-  h.pg.run("taAfter(); 0");
-  await Promise.resolve();
+  assert.ok(!h.menu().includes("co-grp") && !h.menu().includes("pl:"), h.menu());
+  h.body();
   assert.deepStrictEqual(clone(h.asked), [], "no request to /api/rblib");
-  // the analysis can be read but the library answers "no database": nothing drawn, not even the class that adds a column
+  // the analysis can be read but the library answers "no database": the group is gone once the answer is in, the filter stays as it was
   const gone = taPage({ tree: Object.assign(new Error("no db"), { code: "rb_db_missing" }) });
-  await gone.later("taRead()");
-  assert.strictEqual(gone.pg.run("taHtml()"), "");
-  assert.strictEqual(gone.pg.run("taCls()"), "");
-  // a library that exists but fails to read: the panel says why and offers Try again
+  await gone.later("krbEnsure()");
+  await gone.later("krbRead()");
+  assert.ok(!gone.menu().includes("co-grp"), gone.menu());
+  assert.ok(gone.menu().includes('data-k="norb"'));
+  // a library that exists but fails to read: the group is one entry that says so and tries again
   const bad = taPage({ tree: Object.assign(new Error("x"), { code: "rb_db_unreadable" }) });
-  await bad.later("taRead()");
-  const html = bad.pg.run("taHtml()");
-  assert.ok(html.includes("id=\"ka-rb\"") && html.includes("taRead(true)") && !html.includes("<select"), html);
-  assert.ok(bad.pg.run("taCls()").includes("has-rb"));
+  await bad.later("krbRead()");
+  const html = bad.menu();
+  assert.ok(html.includes("rekordbox playlists") && html.includes("data-retry") && html.includes("Could not read the playlists") && html.includes("Try again") && !html.includes("pl:"), html);
 });
 
-testAsync("the panel lists the playlists with their folders (not the intelligent ones) and a click on one loads its tracks", async () => {
-  const h = taPage({ width: 1000 });
-  await h.later("taRead()");
+testAsync("the menu reads the library when it opens, and lists the playlists as paths with their counts, after the filters (not the intelligent ones)", async () => {
+  const h = taPage();
+  assert.deepStrictEqual(clone(h.asked), [], "nothing is read before the menu or a chosen playlist needs it");
+  // before the answer: the heading and a line that it is reading
+  assert.ok(/co-wait" [^>]*disabled/.test(h.menu()) && h.menu().includes("Reading the playlists"), h.menu());
+  h.pg.run("krbEnsure(); 0");
+  await settle();
   assert.deepStrictEqual(clone(h.asked), [{ op: "tree" }]);
-  const html = h.pg.run("taHtml()");
-  assert.ok(html.includes("Sets / Warm up (4)") && html.includes("Favourites (1)") && !html.includes("Fast"), html);
-  assert.ok(html.includes("Choose a playlist to see its tracks"), "nothing chosen yet: a hint, no tracks");
-  assert.ok(h.pg.run("taCls()").includes("rb-open"), "a wide work area starts open");
-  await h.later("taPick('p1')");
-  assert.deepStrictEqual(clone(h.asked.slice(1)), [{ op: "list", id: "p1" }]);
-  const after = h.pg.run("taHtml()");
-  assert.strictEqual((after.match(/class="ta-row/g) || []).length, 5, after);
-  assert.ok(after.includes("5 tracks, 2 in your collection"), after);
+  const html = h.menu();
+  assert.ok(html.indexOf('data-k="norb"') < html.indexOf("co-grp") && html.indexOf("co-grp") < html.indexOf('data-k="pl:p1"'), "the group follows the filters");
+  assert.ok(html.includes("<span class=\"nm\">Sets / Warm up</span><span class=\"n\">5</span>") && html.includes("<span class=\"nm\">Favourites</span><span class=\"n\">1</span>") && !html.includes("Fast"), html);
+  assert.ok(html.indexOf("Sets / Warm up") < html.indexOf("Favourites"), "tree order");
+  assert.ok(/co-grp[^>]*>.*<span class="n">2<\/span>/.test(html), "the heading carries the number of playlists");
+  await h.later("krbEnsure()");
+  assert.strictEqual(h.asked.length, 1, "the tree is cached: opening the menu again asks nothing");
+  // the page shown again reads it again, the next time it is needed
+  h.pg.run("krbShow(); 0"); await h.later("krbEnsure()");
+  assert.strictEqual(h.asked.length, 2);
+  // the same menu in Polish
+  const pl = taPage(); pl.pg.run("I18N.init('pl'); 0");
+  await pl.later("krbRead()");
+  assert.ok(pl.menu().includes("Playlisty rekordboxa"), pl.menu());
 });
 
-testAsync("a track of the playlist that is a collection file opens in the deck; one that is not is dimmed, says why and can't be clicked", async () => {
+testAsync("choosing a playlist filters the same list to its tracks in its order: files as rows, the others dimmed in their place and not clickable", async () => {
   const h = taPage({ ksel: "/m/a.wav" });
-  await h.later("taRead()");
-  await h.later("taPick('p1')");
-  const html = h.pg.run("taHtml()");
-  const rows = html.split(/(?=<(?:button|div) class="ta-row)/).filter((r) => r.startsWith("<button") || r.startsWith("<div class=\"ta-row"));
-  assert.strictEqual(rows.length, 5);
-  const [inDeck, other, notMine, gone, outside] = rows;
-  assert.ok(inDeck.includes('onclick="taPlay(this.dataset.path)"') && inDeck.includes('data-path="/m/a.wav"') && inDeck.includes('aria-selected="true"') && inDeck.includes("ta-row on"), "the loaded track is marked");
-  assert.ok(other.startsWith("<button") && other.includes('aria-selected="false"') && !other.includes("ta-row on"), other);
-  for (const [row, why] of [[notMine, "Not in your collection"], [gone, "File missing"], [outside, "Not in your collection"]]) {
-    assert.ok(row.startsWith('<div class="ta-row off"') && row.includes('aria-disabled="true"') && !row.includes("onclick") && !row.includes("data-path") && !row.includes("tabindex"), row);
+  await h.later("krbRead()");
+  h.pg.run("kSetState('pl:p1'); 0");
+    await settle();
+  assert.deepStrictEqual(clone(h.asked), [{ op: "tree" }, { op: "list", id: "p1" }]);
+  const html = h.body();
+  const r = rows(html);
+  assert.strictEqual(r.length, 5, "every track of the playlist is a row of the list, in rekordbox's order");
+  const files = [...html.matchAll(/class="kp-row( on)?" role="option" aria-selected="(\w+)" tabindex="(-?\d)" data-path="([^"]+)"/g)].map((m) => m[4]);
+  assert.deepStrictEqual(files, ["/m/c.wav", "/m/a.wav"], "the collection's files, in the playlist's order (not the list's)");
+  assert.ok(html.indexOf('data-path="/m/c.wav"') < html.indexOf("Not mine") && html.indexOf("Not mine") < html.indexOf('data-path="/m/a.wav"') && html.indexOf('data-path="/m/a.wav"') < html.indexOf("Gone"), "dimmed rows stand in their place");
+  const off = html.match(/<div class="kp-row off"[\s\S]*?<\/div>/g);
+  assert.strictEqual(off.length, 3);
+  for (const [row, why] of [[off[0], "Not in your collection"], [off[1], "File missing"], [off[2], "Not in your collection"]]) {
+    assert.ok(row.includes('aria-disabled="true"') && !row.includes("onclick") && !row.includes("data-path") && !row.includes("tabindex"), row);
     assert.ok(row.includes(why), row);
   }
-  // only one stop for Tab: the loaded track
-  assert.strictEqual((html.match(/tabindex="0"/g) || []).length, 1);
-  assert.ok(inDeck.includes('tabindex="0"') && other.includes('tabindex="-1"'));
-  h.pg.run("taPlay('/m/b.wav'); taPlay('/m/elsewhere.wav'); 0");
-  assert.deepStrictEqual(clone(h.played), ["/m/b.wav"], "a click opens the file as the list's own rows do; a path the collection doesn't have opens nothing");
+  assert.ok(html.includes("kp-row on") && html.includes('data-path="/m/a.wav"'), "the file in the deck is marked as in any list");
+  assert.ok(/class="kp-k[^"]*"[^>]*>8A/.test(html) && html.includes("onclick=\"kpSelect(this.dataset.path)\""), "the normal row: key, click loads");
+  // the button names the playlist as a path and counts the rows it shows
+  assert.ok(html.includes('id="ka-show"') && html.includes("Sets / Warm up") && /<span class="n tnum">5<\/span>/.test(html), html.match(/<button class="ka-show[\s\S]*?<\/button>/)[0]);
+  assert.ok(html.includes("ka-show set"), "a filter other than All reads as set");
+  // the deck's ◀ ▶ and n / N, and the queue, follow the filtered list: the files only, in the playlist's order
+  assert.deepStrictEqual(h.order(), ["/m/c.wav", "/m/a.wav"]);
+  assert.deepStrictEqual(clone(h.queue[h.queue.length - 1].paths), ["/m/c.wav", "/m/a.wav"]);
+  h.pg.run("KSEL = '/m/c.wav'; kpStep(1); 0");
+  assert.deepStrictEqual(clone(h.played), ["/m/a.wav"], "next goes to the next file of the playlist, over the dimmed rows");
+  h.pg.run("KSEL = '/m/c.wav'; kpStep(-1); 0");
+  assert.strictEqual(h.played.length, 1, "nothing before the first");
+  // a search keeps the rows that match (a file by its name, another track by title or artist)
+  const found = h.body("not mine");
+  assert.strictEqual(rows(found).length, 1);
+  assert.ok(found.includes("Not mine"));
+  // another playlist: its own list; All again: the plain list
+  h.pg.run("kSetState('pl:p2'); 0"); await settle();
+  h.body();
+  assert.deepStrictEqual(h.order(), ["/m/b.wav"]);
+  h.pg.run("kSetState('all'); 0");
+  h.body();
+  assert.deepStrictEqual(h.order(), ["/m/a.wav", "/m/b.wav", "/m/c.wav", "/m/d.wav"]);
+  assert.strictEqual(h.store["djhq.keys.rbpl"], undefined, "another filter forgets the playlist");
 });
 
-testAsync("the chosen playlist and the fold are remembered, and the playlist is read again when the page comes back", async () => {
-  const store = {}, h = taPage({ store, width: 500 });
-  await h.later("taRead()");
-  assert.ok(h.pg.run("taCls()").includes("rb-shut"), "a narrow work area starts folded");
-  await h.later("taPick('p1')");
-  assert.strictEqual(store["djhq.keys.rbpl"], "p1");
-  h.pg.run("taToggle(); 0");
-  assert.strictEqual(store["djhq.keys.rbpanel"], "open");
-  assert.ok(h.pg.run("taCls()").includes("rb-open"));
-  h.pg.run("taToggle(); 0");
-  assert.strictEqual(store["djhq.keys.rbpanel"], "shut");
-  assert.ok(h.pg.run("taHtml()").includes('aria-expanded="false"'));
-  // a new page with the same storage: the same playlist is read as soon as the library is
+testAsync("the list says it is reading, or that it could not, while the chosen playlist has no rows (Try again reads again)", async () => {
+  const h = taPage({ fail: "p1" });
+  await h.later("krbRead()");
+  h.pg.run("kSetState('pl:p1'); 0");
+  assert.ok(h.body().includes("Reading the playlist"), "busy: the spinner line in the list");
+  await settle();
+  const html = h.body();
+  assert.ok(html.includes("kp-state-err") && html.includes("Try again") && html.includes("krbReadList(&quot;p1&quot;)") && rows(html).length === 0, html);
+  assert.deepStrictEqual(h.order(), [], "no files to step over");
+  // an empty playlist
+  const e = taPage({ lists: { p1: [] } });
+  await e.later("krbRead()"); e.pg.run("kSetState('pl:p1'); 0"); await settle();
+  assert.ok(e.body().includes("This playlist has no tracks"), e.body());
+});
+
+testAsync("the chosen playlist is remembered, and one that is gone from rekordbox, or can't be read here, falls back to All", async () => {
+  const store = {}, h = taPage({ store });
+  await h.later("krbRead()");
+  h.pg.run("kSetState('pl:p2'); 0");
+  assert.strictEqual(store["djhq.keys.rbpl"], "p2");
+  // a new page with the same storage starts on the playlist and reads the library and the playlist as soon as the page is drawn
   const again = taPage({ store });
-  assert.strictEqual(again.pg.run("TAP.sel"), "p1");
-  await again.later("taRead()");
-  assert.deepStrictEqual(clone(again.asked), [{ op: "tree" }, { op: "list", id: "p1" }]);
-  // a playlist that is gone from rekordbox is forgotten
+  assert.strictEqual(again.pg.run("KSTATE"), "pl:p2");
+  assert.ok(again.body().includes("Reading the playlist"));
+  again.pg.run("krbAfter(); 0");
+  await settle();
+  assert.deepStrictEqual(clone(again.asked), [{ op: "tree" }, { op: "list", id: "p2" }]);
+  assert.deepStrictEqual(again.order(), [], "(order is made by the next draw)");
+  again.body();
+  assert.deepStrictEqual(again.order(), ["/m/b.wav"]);
+  // a playlist that is gone: All, and forgotten
   const gone = taPage({ store: { "djhq.keys.rbpl": "nope" } });
-  await gone.later("taRead()");
+  assert.strictEqual(gone.pg.run("KSTATE"), "pl:nope");
+  await gone.later("krbRead()");
+  gone.body();
+  assert.strictEqual(gone.pg.run("KSTATE"), "all");
   assert.strictEqual(gone.store["djhq.keys.rbpl"], undefined);
-  assert.deepStrictEqual(clone(gone.asked), [{ op: "tree" }]);
+  assert.deepStrictEqual(clone(gone.asked), [{ op: "tree" }], "no tracks asked for a playlist that is not there");
+  // rekordbox that can't be read now (or never): the remembered playlist is not applied
+  const off = taPage({ store: { "djhq.keys.rbpl": "p1" }, rbOn: false });
+  off.body();
+  assert.strictEqual(off.pg.run("KSTATE"), "all");
+  assert.deepStrictEqual(clone(off.asked), []);
+  const nodb = taPage({ store: { "djhq.keys.rbpl": "p1" }, tree: Object.assign(new Error("no db"), { code: "rb_db_missing" }) });
+  await nodb.later("krbRead()"); nodb.body();
+  assert.strictEqual(nodb.pg.run("KSTATE"), "all");
 });
 
-test("the panel's strings are in English and Polish under the same keys, plain sentences", () => {
+test("the playlists' strings are in English and Polish under the same keys, plain sentences", () => {
   const dict = (f) => { let got; vm.runInNewContext(fs.readFileSync(path.join(ROOT, f), "utf8"), { I18N: { add: (_l, _a, d) => { got = d; } } }); return got; };
   const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? flat(v, pre + k + ".") : [pre + k]).sort();
-  const en = dict("web/lang/en/taplaylists.js"), pl = dict("web/lang/pl/taplaylists.js");
+  const en = dict("web/lang/en/keysrb.js"), pl = dict("web/lang/pl/keysrb.js");
   const strings = (o) => Object.values(o).flatMap((v) => typeof v === "object" ? strings(v) : [v]);
-  assert.deepStrictEqual(flat(en).filter((k) => !k.startsWith("summary.")), flat(pl).filter((k) => !k.startsWith("summary.")));
-  assert.deepStrictEqual(Object.keys(en.summary), ["one", "other"]);
-  assert.deepStrictEqual(Object.keys(pl.summary), ["one", "few", "many", "other"]);
+  assert.deepStrictEqual(flat(en), flat(pl));
   for (const v of [...strings(en), ...strings(pl)]) assert.ok(!/[–—→]/.test(v), "no long dash or arrow: " + v);
+  // every key the page asks for is there
+  const src = fs.readFileSync(path.join(ROOT, "web/pages/keysrb.js"), "utf8");
+  for (const m of src.matchAll(/t\('krb\.(\w+)'/g)) assert.ok(en[m[1]], "krb." + m[1]);
 });
 
 (async () => {

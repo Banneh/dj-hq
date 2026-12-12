@@ -63,6 +63,12 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-sync.bad span { color: var(--amber-text, #b45309); }
 .ka-showpop { width: 280px; }
 .ka-showpop .co-opt.checked .led { background: var(--accent); }
+/* the rekordbox playlists group of the filter (pages/keysrb.js): a path may be long, a failed read is an entry with its own Try again */
+.ka-showpop .co-grp { margin-top: var(--sp-1); }
+.ka-showpop .co-opt .ic { width: 14px; height: 14px; flex: none; color: var(--amber); }
+.ka-showpop .co-retry { flex: none; font-size: var(--fs-meta); font-weight: 600; color: var(--accent-text); }
+.ka-showpop .co-wait { color: var(--text-3); }
+.ka-showpop .co-wait .spin { flex: none; }
 .ka-note { display: flex; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); line-height: 1.4; }
 .ka-note .ic { width: 13px; height: 13px; flex: none; margin-top: 1px; }
 .ka-note-err { color: var(--text-2); flex-wrap: wrap; }
@@ -78,6 +84,14 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { --kp-bar: inset 3px 0 0 var(--accent); background: var(--accent-soft); box-shadow: var(--kp-bar); }
 .kp-row:focus { outline: none; }
+/* a track of a rekordbox playlist that is not a file of the collection: in its place, dimmed, nothing to click */
+.kp-row.off { cursor: default; }
+.kp-row.off:hover { background: none; }
+.kp-row.off .kp-rt { color: var(--text-3); font-weight: 500; }
+.kp-why { flex: none; font-size: var(--fs-meta); color: var(--text-3); }
+.kp-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.kp-state-err .ic { flex: none; color: var(--amber); }
+.kp-state-err span { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .kp-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .kp-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .kp-rt { font-weight: 600; font-size: var(--fs-control); line-height: 18px; min-width: 0; }

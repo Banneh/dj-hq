@@ -42,19 +42,19 @@ function listWithKeys(res, { rb = false, target = 0 } = {}) {
 }
 const emptyList = (res) => ({ ...res, json: { ...res.json, rb: { on: false, error: "rb_db_missing" }, files: [] } });
 
-// ---------------- the rekordbox playlists panel ----------------
+// ---------------- the rekordbox playlists (the filter menu's group) ----------------
 
-/** the tree POST /api/rblib answers: a folder with two playlists, an intelligent one (the panel leaves it out), a loose playlist */
+/** the tree POST /api/rblib answers: a folder with two playlists, an intelligent one (the filter leaves it out), a loose playlist */
 const rbTree = (o = {}) => ({ source: "live", at: 0, cloud: false, missing: [], tags: [], nodes: o.nodes || [
   { id: "f1", parent: "root", seq: 1, name: "Sets", kind: "folder", n: null },
-  { id: "p-warm", parent: "f1", seq: 1, name: "Warm up", kind: "playlist", n: 9 },
+  { id: "p-warm", parent: "f1", seq: 1, name: "Warm up", kind: "playlist", n: 8 },
   { id: "p-peak", parent: "f1", seq: 2, name: "Peak time", kind: "playlist", n: 7 },
   { id: "s-fast", parent: "root", seq: 2, name: "Fast and green", kind: "smart", n: null, smart: null },
   { id: "p-fav", parent: "root", seq: 3, name: "Favourites", kind: "playlist", n: 6 },
 ] });
 /** the tracks of a playlist, made from the files the list showed: the files from `from` on (all but the ones at
  *  `miss`, which rekordbox has but the collection has not: one row with no file, one whose file is gone) */
-function rbRows(from = 0, n = 9) {
+function rbRows(from = 0, n = 8) {
   const files = [...SEEN.values()].filter((f) => !String(f.path).includes("#"));
   const rows = [];
   for (let i = 0; i < n && files.length; i++) {
@@ -70,7 +70,7 @@ function rbRows(from = 0, n = 9) {
 const rbLib = (o = {}) => (req) => {
   const b = req.body || {};
   if (b.op === "tree") return { json: o.tree || rbTree() };
-  if (b.op === "list") return { json: { id: b.id, rows: o.lists && b.id in o.lists ? o.lists[b.id] : rbRows(b.id === "p-peak" ? 3 : b.id === "p-fav" ? 6 : 0, b.id === "p-peak" ? 7 : b.id === "p-fav" ? 6 : 9) } };
+  if (b.op === "list") return { json: { id: b.id, rows: o.lists && b.id in o.lists ? o.lists[b.id] : rbRows(b.id === "p-peak" ? 3 : b.id === "p-fav" ? 6 : 0, b.id === "p-peak" ? 7 : b.id === "p-fav" ? 6 : 8) } };
   return { status: 400, json: { error: "bad_request", code: "bad_request" } };
 };
 /** the answer when the library can't be read: the code the server gives and its English words */

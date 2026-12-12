@@ -539,11 +539,11 @@ Na liście strzałki, Home i End przesuwają zaznaczenie, a Enter albo Spacja
 odtwarza utwór. Jej filtry rekordboxa widać tylko wtedy, gdy analizę rekordboxa
 da się odczytać na tym komputerze.
 
-Na takim komputerze po prawej, pod listą (w szerokim oknie jako trzecia kolumna),
-stoi panel **Playlisty rekordboxa**: wybierz jedną ze swoich playlist
-rekordboxa i kliknij utwór, żeby otworzyć go w decku. Utwór, który nie jest
-plikiem z Twojej kolekcji, zostaje na liście przyciemniony, z powodem. Panel
-zwija się przyciskiem, a playlista i zwinięcie są zapamiętywane. Nic nie jest
+Na takim komputerze filtr listy (przycisk nad listą, "Wszystkie 8") ma też
+grupę **Playlisty rekordboxa**: wybierz jedną ze swoich playlist rekordboxa,
+a ta sama lista pokaże jej utwory w kolejności playlisty. Utwór, który nie jest
+plikiem z Twojej kolekcji, zostaje na swoim miejscu, przyciemniony, z powodem,
+a ◀ ▶ w decku go pomijają. Wybrana playlista jest zapamiętywana. Nic nie jest
 zapisywane w rekordboxie.
 
 Wybierz utwór: zagra w **decku** u góry (dolny pasek odtwarzacza na tej stronie

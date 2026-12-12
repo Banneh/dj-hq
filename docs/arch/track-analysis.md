@@ -1,8 +1,8 @@
 # The Track analysis page (`keys`)
 
-Verified at 2b572b2, 2026-12-06 (the rekordbox playlists panel section: 2026-12-12).
+Verified at 2b572b2, 2026-12-06 (the rekordbox playlists in the filter section: 2026-12-12).
 
-web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js; the rekordbox playlists panel web/pages/taplaylists.js (+ .css, lang/*/taplaylists.js).
+web/pages/keys.js, keys.css, lang/*/keys.js; cue part web/pages/cues.js (suggested cues web/pages/cuesuggest.js); phrase part web/pages/phrases.js; the gapless loop web/pages/deckloop.js; the rekordbox playlists in the list's filter web/pages/keysrb.js (lang/*/keysrb.js).
 Nav `keys` (Crate). Two tabs, Key (piano) and Grid & cues (`kpTab`, localStorage `djhq.keys.tab`), rendered as the
 page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bottom player bar: the deck plays.
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
@@ -170,31 +170,35 @@ button away, `ksugRefocus` puts the focus on the same button of the row now ther
 card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
 search began and is on nothing else now.
 
-## Rekordbox playlists panel
+## Rekordbox playlists in the list's filter
 
-web/pages/taplaylists.js, taplaylists.css, lang/*/taplaylists.js (area `tapl`). A panel in the work area (`.ka`) that
-lists rekordbox's playlists and their tracks; a click on a track opens it in the deck. It reads through the rekordbox
-page's route, `POST /api/rblib` (`{op: 'tree'}` once per visit and on its refresh button, `{op: 'list', id}` for the
-chosen playlist; no SQL on the page side, see [rekordbox.md](rekordbox.md)). Read only.
-- **When it is there:** only where `KEYS.rb.on` (rekordbox's database can be read, the page's own sign of rekordbox) and the
-  tree answered (`taShown`). Without that `taHtml()` and `taCls()` answer `''`: no panel, no extra column, no request
-  (`taAfter` reads only when `taOn()`). `rb_db_missing` and `rb_driver_missing` from the route count as absent; any
-  other failure shows the panel with the error and Try again. The Settings switch of the rekordbox connection (writes) is
-  not asked: reading never needed it.
-- **Hooks in keys.js** (each `typeof`-guarded): `taCls()` adds `has-rb rb-open|rb-shut` to `.ka`; `taHtml()` is the panel
-  after the list aside; `taAfter()` (end of `after`) puts back scroll and focus and starts the read; `taShow()` (onShow)
-  marks the tree stale; `taMark()` (end of `kpSelect`) marks the loaded track, whatever chose it.
-- **Playlists:** one `<select>` of the playlists in tree order with the folders as a path (`Sets / Warm up (9)`); intelligent
-  playlists are left out (rekordbox works their tracks out). The choice is `TAP.sel`, kept in localStorage `djhq.keys.rbpl`
-  and dropped when the playlist is gone. Rows are in rekordbox's order.
-- **Tracks:** a row whose `file` is in `KEYS.files` is a button (`taPlay` → `kpSelect`: it plays and loads waveform and cues
-  as a row of the list does); the loaded one has `aria-selected` and the accent bar. Any other row (`file` null: not in the
-  collection, or its file is gone from disk; a file the page does not list) is a dimmed `div` with `aria-disabled`, no handler,
-  no tab stop, and the reason on the row and in its title. One tab stop (the loaded row, else the first openable one); up,
-  down, Home, End move, Enter and Space open (`taKey`); 600 rows at most.
-- **Layout** (taplaylists.css, container `kpage` as keys.css): under 836 px one column, the panel after the list (a bar when
-  folded); from 836 px in the right column under the list; from 1320 px a third column beside the list, folded it is a thin
-  rail with the button. The fold (`taToggle`) is in localStorage `djhq.keys.rbpanel` (`open`/`shut`); without a choice the
-  panel is open from 836 px of work area (`taOpen`, content width of `#page-body`) and folded under it.
-- **Tests:** `scripts/test-shortcuts.js` (panel absent without rekordbox, list, click, unmatched, memory, strings), screens
-  `KEY-12a` to `KEY-12g` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`).
+web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The filter dropdown of the file list (`kStateOpen`,
+the `#ka-show` button) ends with a group "rekordbox playlists"; choosing one makes the SAME list show that playlist's tracks.
+There is one list, one deck counter and one queue. Reads go through the rekordbox page's route, `POST /api/rblib`
+(`{op: 'tree'}` for the menu, `{op: 'list', id}` for the chosen playlist; no SQL on the page side, see [rekordbox.md](rekordbox.md)).
+Read only.
+- **When the group is there:** only where `KEYS.rb.on` (the page's own sign of rekordbox) and the tree answered. `rb_db_missing`
+  and `rb_driver_missing` count as "no library": no group, no message. Any other failure gives the group one entry (alert,
+  "Could not read the playlists", Try again: `data-retry`) that reads again without closing the menu. A library without
+  playlists has no group. Nothing is read before the menu opens or a playlist is the filter (`krbEnsure`, `krbAfter`); the
+  tree is cached (`KRB`) and read again when the page is shown again (`krbShow`) and the menu next opens.
+- **The menu:** `kStateMenuHtml()` is the states, then `krbGroupHtml()`: a `.co-grp` heading (the same markup as Collection's
+  "In" picker) with the number of playlists, then one `.co-opt.krb-pl` button per playlist in tree order, named as the path
+  (`Sets / Warm up`) with rekordbox's track count; intelligent playlists are left out (rekordbox works their tracks out).
+  While the tree is read the group is its heading and a disabled "Reading" line; when the answer comes the open menu is
+  redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the filter's own (the checked
+  entry takes focus on open; the entries are buttons).
+- **The filter:** `KSTATE` is a state or `pl:<id>` (`kPl()`); every choice goes through `kSetState`. The button shows the path
+  and the number of rows the list draws. The choice is kept in localStorage `djhq.keys.rbpl` (the other filters are not kept:
+  they start at All, as before); a playlist that is gone from rekordbox, or when rekordbox can't be read, falls back to All
+  (`krbFix`, called by `body()`), and is forgotten.
+- **The list:** `body()` makes `ents` (`krbEntries(q)`): each track of the playlist in its order as `{ f }` (its file is in
+  `KEYS.files`: drawn by `kRow`, key badge, BPM, click loads with `kpSelect`) or `{ r }` (any other: `file` null, not in the
+  collection, or its file gone, or a file the page does not list; `krbRow`): a dimmed `div.kp-row.off` with `aria-disabled`,
+  no handler, no tab stop, and the reason ("Not in your collection" / "File missing") on the row and in its title. `KP.order`
+  and the player's queue hold only the files, so ◀ ▶, Alt+←/→ and "n / N" follow the filtered list and skip the dimmed
+  rows; the list's arrow keys skip them too (`.kp-row:not(.off)`). A search keeps files by name and other tracks by title or
+  artist. While the tracks are read, or when that failed (Try again), `krbState()` is the list's content.
+- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered"),
+  screens `KEY-12a` to `KEY-12f` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
+  `KEY-06a` and `KEY-06b` cover the menu without the group.

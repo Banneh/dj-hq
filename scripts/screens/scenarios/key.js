@@ -128,16 +128,17 @@ const OWN = { id: "warmup", name: "Warm-up", rules: [D.rule("drop", { at: "phras
 /** what KEY-10c reads in the page, kept per window */
 const SUGGEST_SEEN = new WeakMap();
 
-/** the rekordbox playlists panel (pages/taplaylists.js) as a state drives it */
+/** the rekordbox playlists in the list's filter (pages/keysrb.js) as a state drives it */
 const RB = {
-  /** the panel open, as the user left it (a narrow window starts with it folded; the frames of the open panel say so) */
-  open: (win) => win.js(`localStorage.setItem('djhq.keys.rbpanel', 'open'); return true;`),
-  shown: (win) => L.until(win, "!!document.querySelector('#ka-rb') && !TAP.busy"),
-  /** the playlist `id` picked in the panel's own list, its tracks drawn */
+  /** the filter's menu open, the library's answer in it (the playlists, or what stands in their place) */
+  async menu(win, until = "!KRB.busy && (!!KRB.tree || !!KRB.err)") {
+    await win.js(`kStateOpen(document.getElementById('ka-show')); return true;`);
+    await L.until(win, until);
+  },
+  /** the playlist `id` chosen as the filter, its tracks drawn in the list */
   async choose(win, id) {
-    await RB.shown(win);
-    await win.js(`const s = document.getElementById('ka-rb-sel'); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
-    await L.until(win, "TAP.list && TAP.list.rows && !!document.querySelector('#ka-rb-list .ta-row')");
+    await win.js(`kSetState('pl:' + ${JSON.stringify(id)}); render(); return true;`);
+    await L.until(win, "!!KRB.list && !!KRB.list.rows && !!document.querySelector('#kp-list .kp-row')");
   },
   /** the track a click opened is in the deck (waveform and cues read) */
   async loaded(win) {
@@ -276,11 +277,14 @@ module.exports = {
 
     // ---- the list's filter, with and without rekordbox (KEY-06) ----
     { ...base, id: "KEY-06a", kind: "popover", layers: [...FILES, "focus"], covers: ["kStateOpen"],
-      routes: L.routes(), enter: opens({ file: "same" }, (win) => win.js(`kStateOpen(document.getElementById('ka-show')); return true;`)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 5")) },
+      // rekordbox's analysis can be read but its library answers "no database": no playlists group, once the answer is in
+      routes: L.routes(), enter: opens({ file: "same" }, (win) => RB.menu(win)),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 5 && !document.querySelector('.ka-showpop .co-grp')")) },
     { ...base, id: "KEY-06b", kind: "popover", layers: FILES, covers: ["kStateOpen"],
       routes: L.routes({ rb: false }), enter: opens({ file: "key" }, (win) => win.js(`kStateOpen(document.getElementById('ka-show')); return true;`)),
-      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 2")) },
+      // no rekordbox on this computer: two filters, no group, and the library is never asked
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 2 && !document.querySelector('.ka-showpop .co-grp')"),
+        async (win) => { const n = win.requests().filter((r) => r.path === "/api/rblib").length; return n === 0 || `${n} requests to /api/rblib on a computer without rekordbox`; }) },
 
     // ---- what opens from the deck and the save bar (KEY-07) ----
     { ...base, id: "KEY-07a", kind: "menu", layers: [...FILES, "focus"], covers: ["kpViewMenu#showMenu"],
@@ -789,56 +793,65 @@ module.exports = {
         return (r.samples === 30 * 44100 && r.worst < 2e-6) || `the rendered loop is off by ${r.worst} at ${r.at} s`;
       }) },
 
-    // ---- the rekordbox playlists panel beside the deck (KEY-12): playlists to choose from, their tracks, a click opens one ----
-    // a playlist chosen, one of its tracks opened from the panel: the loaded track marked, the ones not in the collection dimmed with the reason
-    { ...base, id: "KEY-12a", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
-      routes: L.routes({ rblib: D.rbLib() }),
-      async enter(win) {
-        await RB.open(win);
-        await L.open(win, { file: false });
-        await RB.choose(win, "p-warm");
-        await win.js(click("#ka-rb-list button.ta-row:nth-of-type(2)"));
-        await RB.loaded(win);
-      },
-      assert: both(onPage("keys"), L.holds("!!document.querySelector('.ka.has-rb.rb-open #ka-rb') && document.querySelector('#ka-rb-sel').value === 'p-warm'"),
-        L.holds("document.querySelectorAll('#ka-rb-list .ta-row').length === 9 && document.querySelectorAll('#ka-rb-list .ta-row.off').length === 2 && document.querySelectorAll('#ka-rb-list button.ta-row').length === 7"),
-        L.holds("(() => { const on = document.querySelectorAll('#ka-rb-list .ta-row.on'); return on.length === 1 && on[0].dataset.path === KSEL && on[0].getAttribute('aria-selected') === 'true'; })()"),
-        L.holds("[...document.querySelectorAll('#ka-rb-list .ta-why')].map(e => e.textContent).join('|') === t('tapl.notIn') + '|' + t('tapl.gone')")) },
-    // the panel folded: the choice is kept (the page remembers it), the deck takes the room
+    // ---- the rekordbox playlists as a category of the list's filter (KEY-12) ----
+    // the filter's menu on a computer with rekordbox: its states, then the group "rekordbox playlists" (folders as a path, with the count; no intelligent playlist)
+    { ...base, id: "KEY-12a", kind: "popover", layers: ["core", "min", "focus"], covers: ["kStateOpen"],
+      routes: L.routes({ rblib: D.rbLib() }), enter: opens({ file: "same" }, (win) => RB.menu(win)),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 8 && document.querySelectorAll('.ka-showpop .krb-pl').length === 3"),
+        L.holds("document.querySelector('.ka-showpop .co-grp span').textContent === t('krb.group') && document.querySelector('.ka-showpop .co-grp .n').textContent === '3'"),
+        L.holds("[...document.querySelectorAll('.ka-showpop .krb-pl')].map(b => b.querySelector('.nm').textContent + '|' + b.querySelector('.n').textContent).join(';') === 'Sets / Warm up|8;Sets / Peak time|7;Favourites|6'")) },
+    // a playlist chosen: the same list shows its tracks in its order; the ones the collection has are rows, the others dimmed with the reason; the deck counts only the files
     { ...base, id: "KEY-12b", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
       routes: L.routes({ rblib: D.rbLib() }),
       async enter(win) {
-        await RB.open(win);
         await L.open(win, { file: false });
         await RB.choose(win, "p-warm");
-        await win.js(click("#ka-rb-tog"));
+        await win.js(click("#kp-list button.kp-row:nth-of-type(2)"));
+        await RB.loaded(win);
+      },
+      assert: both(onPage("keys"), L.holds("KSTATE === 'pl:p-warm' && document.getElementById('ka-show').textContent.includes('Sets / Warm up') && document.getElementById('ka-show').classList.contains('set')"),
+        L.holds("document.querySelectorAll('#kp-list .kp-row').length === 8 && document.querySelectorAll('#kp-list .kp-row.off').length === 2 && document.querySelectorAll('#kp-list button.kp-row').length === 6"),
+        L.holds("document.querySelectorAll('#kp-list .kp-row.on').length === 1 && document.querySelector('#kp-list .kp-row.on').dataset.path === KSEL"),
+        L.holds("[...document.querySelectorAll('#kp-list .kp-why')].map(e => e.textContent).join('|') === t('krb.notIn') + '|' + t('krb.gone')"),
+        async (win) => { const r = await win.js(`return { pos: document.querySelector('.kp-pos').textContent.trim(), n: KP.order.length, on: KSEL && KP.order.indexOf(KSEL) }`);
+          return (r.pos === "2 / 6" && r.n === 6) || `the deck says ${JSON.stringify(r)}, not 2 / 6 of 6 files`; }) },
+    // nothing chosen yet is the plain list; the choice is kept: the page comes back on the playlist
+    { ...base, id: "KEY-12c", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes({ rblib: D.rbLib() }),
+      async enter(win) {
+        await win.js(`localStorage.setItem('djhq.keys.rbpl', 'p-peak'); KSTATE = 'pl:p-peak'; return true;`);
+        await L.open(win, { file: false });
+        await L.until(win, "!!KRB.list && !!KRB.list.rows && !!document.querySelector('#kp-list .kp-row')");
         await L.freeze(win);
       },
-      assert: both(onPage("keys"), L.holds("!!document.querySelector('.ka.has-rb.rb-shut #ka-rb') && document.querySelector('#ka-rb-tog').getAttribute('aria-expanded') === 'false' && !document.querySelector('#ka-rb-body').getClientRects().length"),
-        L.holds("localStorage.getItem('djhq.keys.rbpanel') === 'shut' && localStorage.getItem('djhq.keys.rbpl') === 'p-warm'")) },
-    // nothing chosen yet (the panel as the window decides: open in a wide one, a bar in a narrow one)
-    { ...base, id: "KEY-12c", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      routes: L.routes({ rblib: D.rbLib() }), enter: opens({ file: false }, (win) => RB.shown(win)),
-      assert: both(onPage("keys"), L.holds("document.querySelector('#ka-rb-body .ta-hint').textContent === t('tapl.pick')"), L.holds("document.querySelector('#ka-rb-sel').value === '' && document.querySelectorAll('#ka-rb-sel option').length === 4")) },
-    // rekordbox is not set up (no library): no panel and no empty column, and the page never asked for the library
+      assert: both(onPage("keys"), L.holds("KSTATE === 'pl:p-peak' && document.getElementById('ka-show').textContent.includes('Sets / Peak time') && document.querySelectorAll('#kp-list .kp-row').length === 7")) },
+    // a remembered playlist that rekordbox does not have any more: back to All, and forgotten
     { ...base, id: "KEY-12d", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      routes: L.routes({ rb: false, rblib: D.rbLib() }), enter: opens({ file: false }),
-      assert: both(onPage("keys"), L.holds("!document.querySelector('#ka-rb') && !document.querySelector('.ka.has-rb') && getComputedStyle(document.getElementById('ka')).gridTemplateColumns.split(' ').length <= 2"),
-        async (win) => { const n = win.requests().filter((r) => r.path === "/api/rblib").length; return n === 0 || `${n} requests to /api/rblib on a computer without rekordbox`; }) },
-    // rekordbox's analysis can be read but the library answers "no database": the same, no panel
-    { ...base, id: "KEY-12e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      routes: L.routes(), enter: opens({ file: false }, (win) => L.until(win, "!TAP.busy && !!TAP.err")),
-      assert: both(onPage("keys"), L.holds("!document.querySelector('#ka-rb') && !document.querySelector('.ka.has-rb')")) },
-    // the library can't be read now: the panel says so and offers Try again
+      routes: L.routes({ rblib: D.rbLib() }),
+      async enter(win) {
+        await win.js(`localStorage.setItem('djhq.keys.rbpl', 'p-gone'); KSTATE = 'pl:p-gone'; return true;`);
+        await L.open(win, { file: false });
+        await L.until(win, "KSTATE === 'all' && !!KRB.tree");
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), L.holds("KSTATE === 'all' && localStorage.getItem('djhq.keys.rbpl') === null && document.querySelectorAll('#kp-list .kp-row').length > 0 && document.getElementById('ka-show').textContent.includes(t('keys.state.all'))")) },
+    // the library can't be read now: the menu's group is one entry that says so and tries again
+    { ...base, id: "KEY-12e", kind: "popover", layers: ["core", "min"], covers: ["kStateOpen"],
+      routes: L.routes({ rblib: D.rbFail("rb_db_unreadable", "the rekordbox database could not be read") }), enter: opens({ file: "same" }, (win) => RB.menu(win)),
+      assert: both(popover("ka-showpop"), L.holds("document.querySelectorAll('.ka-showpop .co-opt').length === 6 && document.querySelectorAll('.ka-showpop .co-err[data-retry]').length === 1"),
+        L.hasKey(".ka-showpop .co-err .co-retry", "common.tryAgain"), L.hasKey(".ka-showpop .co-err .nm", "krb.failed")) },
+    // the playlist chosen but its tracks can't be read: the list says so and offers Try again
     { ...base, id: "KEY-12f", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      routes: L.routes({ rblib: D.rbFail("rb_db_unreadable", "the rekordbox database could not be read") }),
-      async enter(win) { await RB.open(win); await opens({ file: false }, (w) => RB.shown(w))(win); },
-      assert: both(onPage("keys"), L.hasKey("#ka-rb-body", "err.rb_db_unreadable"), L.hasKey("#ka-rb-body .btn", "common.tryAgain"), L.holds("!document.querySelector('#ka-rb-sel')")) },
-    // a library without playlists
-    { ...base, id: "KEY-12g", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-      routes: L.routes({ rblib: D.rbLib({ tree: D.rbTree({ nodes: [{ id: "s1", parent: "root", seq: 1, name: "Fast", kind: "smart", n: null, smart: null }] }) }) }),
-      async enter(win) { await RB.open(win); await opens({ file: false }, (w) => RB.shown(w))(win); },
-      assert: both(onPage("keys"), L.hasKey("#ka-rb-body .ta-hint", "tapl.noPlaylists")) },
+      routes: L.routes({ rblib: (req) => req.body && req.body.op === "tree" ? D.rbLib()(req) : D.rbFail("rb_db_unreadable", "the rekordbox database could not be read")() }),
+      async enter(win) {
+        await L.open(win, { file: false });
+        await win.js(`kSetState('pl:p-warm'); return true;`);
+        await L.until(win, "!KRB.busy && !!KRB.tree");
+        await win.js(`render(); return true;`);
+        await L.until(win, "!!KRB.list && !!KRB.list.error && !!document.querySelector('#kp-list .kp-state-err')");
+        await L.freeze(win);
+      },
+      assert: both(onPage("keys"), L.hasKey("#kp-list .kp-state-err", "err.rb_db_unreadable"), L.hasKey("#kp-list .kp-state-err .btn", "common.tryAgain"), L.holds("document.querySelectorAll('#kp-list .kp-row').length === 0")) },
   ].map(deckVolatile),
   missing: [],
 };

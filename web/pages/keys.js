@@ -10,7 +10,7 @@
    Note names: Settings › Keys (pl: C D E F G A H, Cis/Des; us: B, C♯/D♭; hybrid: B, Cis/Des/Bes;
    both: Polish with the US names under them). The key goes into the tag in Settings' format. */
 
-let KEYS = null, KEYS_BUSY = false, KSTATE = 'all', KSEL = '';
+let KEYS = null, KEYS_BUSY = false, KSTATE = 'all', KSEL = '';   // KSTATE: the list's filter, a state or `pl:<id>` (a rekordbox playlist, pages/keysrb.js)
 const KP = { root: 9, mode: 'moll', oct: 3, sus: false, marks: new Set(), last: null, el: null,
   wave: null, wavePath: '', waveBusy: '', raf: 0, loop: null, vol: 0.7, scrub: null, step: '1', stepSet: false, deckEl: null, cueEl: null };
 
@@ -121,15 +121,26 @@ let K_COUNTS = {};
 let K_KEEP = { focus: '', list: null, main: null, body: null };
 /** the place to go back to on the direct return to this page (go() in app.js), until the list is drawn */
 let K_BACK = null;
-/** the list's filter as a picker (as Collection's "In"): each state with its count */
-function kStateOpen(anchor) {
+/** the list's filter as a picker (as Collection's "In"): each state with its count, then (where rekordbox's library
+ *  can be read) the group of its playlists (pages/keysrb.js) */
+function kStateMenuHtml() {
   const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
-  const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.show'))}">${kStates().map(opt).join('')}</div>`, { cls: 'co-inpop ka-showpop' });
+  return kStates().map(opt).join('') + (typeof krbGroupHtml === 'function' ? krbGroupHtml() : '');
+}
+function kStateBind(m) {
+  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { closeMenu(); kSetState(b.dataset.k); render(); });
+  m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => krbRead(true));
+}
+function kStateOpen(anchor) {
+  const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.show'))}">${kStateMenuHtml()}</div>`, { cls: 'co-inpop ka-showpop' });
   if (!m) return;
   m.style.width = anchor.offsetWidth + 'px'; m.style.minWidth = '0'; m.style.left = anchor.getBoundingClientRect().left + 'px';   // as wide as the button, under it
-  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { KSTATE = b.dataset.k; closeMenu(); render(); });
+  kStateBind(m);
   const on = m.querySelector('.checked') || m.querySelector('[data-k]'); if (on) on.focus();
+  if (typeof krbEnsure === 'function') krbEnsure();
 }
+/** the filter's name: a state's, or a rekordbox playlist's path */
+const kStateName = k => k.startsWith('pl:') ? (typeof krbName === 'function' && krbName(k.slice(3))) || t('keys.state.all') : t('keys.state.' + k);
 /** the filters the list offers: rekordbox's only when its analysis can be read */
 const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
 /** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
@@ -142,7 +153,7 @@ function kTrack(f) {
 const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
-  onShow: () => { document.body.classList.add('pg-keys'); if (typeof taShow === 'function') taShow(); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
+  onShow: () => { document.body.classList.add('pg-keys'); if (typeof krbShow === 'function') krbShow(); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
   onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; if (typeof dlHide === 'function') dlHide(); kpDroneOff(); KP.chordKey = null; kpChordUp(); },
   place: () => K_BACK || { list: kTop('#kp-list'), main: kTop('#kp-mount') },
   placeBack: (place, top) => { K_BACK = place ? { body: top, ...place } : null; kBackApply(); },
@@ -156,20 +167,28 @@ PAGES.keys = {
     if (!KEYS) return `<div class="table"><div class="empty" role="status"><span class="spin ib-spin"></span><p>${esc(t('keys.st.loading'))}</p></div></div>`;
     if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: esc(t('keys.st.failed')), text: errHtml(KEYS.err),
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
-    if (!kStates().includes(KSTATE)) KSTATE = 'all';
-    const fs = KEYS.files.filter(f => kMatches(f, q)), xs = fs.filter(f => kState(f, KSTATE));
-    KP.order = xs.map(f => f.path);
+    if (typeof krbFix === 'function') krbFix();   // a playlist that is gone is not a filter any more
+    const pl = typeof kPl === 'function' ? kPl() : '';
+    if (!pl && !kStates().includes(KSTATE)) KSTATE = 'all';
+    const fs = KEYS.files.filter(f => kMatches(f, q));
+    // a rekordbox playlist as the filter: its tracks in its order, the files of the collection as rows and the others dimmed
+    // in their place (not in the deck's order); any other filter: the files that pass it
+    const ents = pl ? krbEntries(q) : fs.filter(f => kState(f, KSTATE)).map(f => ({ f }));
+    const xs = ents.filter(e => e.f).map(e => e.f);
+    KP.order = [...new Set(xs.map(f => f.path))];
     // the player goes through the same list: the deck's ◀ ▶, Alt+← / Alt+→ and the queue menu (Alt+↑)
     const byPath = new Map(xs.map(f => [f.path, f]));
     plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); if (!f) return null; const k = kTrack(f); return { label: k.title, sub: k.artist }; },
       open: p => { kpSelect(p); kpRowInView(p); } });
-    const shown = xs.slice(0, 600);
-    // one stop for Tab: the current row when it is drawn, else the first
-    const entry = shown.some(f => f.path === KSEL) ? KSEL : (shown[0] ? shown[0].path : '');
-    const rows = shown.map(f => kRow(f, f.path === entry)).join('');
-    const more = xs.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(xs.length - 600) }))}</div>` : '';
+    const shown = ents.slice(0, 600);
+    // one stop for Tab: the current row when it is drawn, else the first one that can be chosen
+    const entry = shown.some(e => e.f && e.f.path === KSEL) ? KSEL : ((shown.find(e => e.f) || {}).f || {}).path || '';
+    const rows = shown.map(e => e.f ? kRow(e.f, e.f.path === entry) : krbRow(e.r)).join('');
+    const more = ents.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(ents.length - 600) }))}</div>` : '';
     const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k)).length]));
-    const chips = `<button class="ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + t('keys.state.' + KSTATE) + ', ' + counts[KSTATE])}"><i class="led"></i><span class="nm">${esc(t('keys.state.' + KSTATE))}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
+    if (pl) counts[KSTATE] = ents.length;
+    const name = kStateName(KSTATE);
+    const chips = `<button class="ka-show${KSTATE === 'all' ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + ', ' + counts[KSTATE])}"${pl ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
     K_COUNTS = counts;
     // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
     const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';
@@ -177,21 +196,22 @@ PAGES.keys = {
       ? `<p class="ka-note ka-note-err">${icon('alert')}<span>${esc(t('keys.st.rbFailed'))}</span><a href="#" onclick="loadKeys();return false">${esc(t('keys.st.readAgain'))}</a></p>`
       : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
     // no files at all, before any search or filter; then a search or a filter that leaves nothing, with the way back
-    const empty = !KEYS.files.length
+    const plState = pl && typeof krbState === 'function' ? krbState() : '';
+    const empty = plState || (!KEYS.files.length
       ? emptyHtml({ ico: 'folder', title: esc(t('keys.st.noFiles')), acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('keys.st.openColl'))}</button>` })
       : emptyHtml({ ico: 'search', title: esc(t('keys.st.noMatch')), acts: [
         q ? `<button class="btn btn-sm" onclick="kClearSearch()">${icon('x')}${esc(t('keys.st.clearSearch'))}</button>` : '',
-        KSTATE !== 'all' ? `<button class="btn btn-sm" onclick="KSTATE='all';render()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') });
+        KSTATE !== 'all' ? `<button class="btn btn-sm" onclick="kSetState('all');render()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') }));
     const label = esc(t('keys.listLabel'));
     const fold = KP.listFolded && !!KSEL;
-    return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}${typeof taCls === 'function' ? taCls() : ''}" id="ka">
+    return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}" id="ka">
       <div class="kp-deck-slot" id="kp-mount-deck"></div>
       <aside class="ka-list" aria-label="${label}">
         <button class="btn btn-sm ka-unfold" onclick="kListFold(false)" aria-expanded="false" aria-controls="kp-list">${icon('chevronDown')}${esc(t('keys.st.unfold'))}</button>
         <div class="ka-list-h"><div class="ka-list-top">${chips}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
           <div id="ka-sync">${kSyncHtml()}</div>${note}</div>
         <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>${more}
-      </aside>${typeof taHtml === 'function' ? taHtml() : ''}
+      </aside>
       <div class="kp-main" id="kp-mount"></div>
     </div>`;
   },
@@ -206,7 +226,7 @@ PAGES.keys = {
     const list = $('#kp-list');
     if (list) { list.onkeydown = kListKey; list.onfocusin = e => { const r = e.target.closest && e.target.closest('.kp-row'); if (r) kRowEntry(r); }; }   // the row with the focus is the one Tab comes back to
     kKeepApply();
-    if (typeof taAfter === 'function') taAfter();   // the rekordbox playlists panel (pages/taplaylists.js)
+    if (typeof krbAfter === 'function') krbAfter();   // the reads a rekordbox playlist as the filter waits for (pages/keysrb.js)
   },
 };
 const kTop = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
@@ -235,7 +255,7 @@ function kBackApply() {
 }
 const kRowEl = p => [...document.querySelectorAll('#kp-list .kp-row')].find(el => el.dataset.path === p) || null;
 /** the row is the list's one stop for Tab */
-function kRowEntry(row) { document.querySelectorAll('#kp-list .kp-row').forEach(el => el.tabIndex = el === row ? 0 : -1); }
+function kRowEntry(row) { document.querySelectorAll('#kp-list .kp-row:not(.off)').forEach(el => el.tabIndex = el === row ? 0 : -1); }
 /** a row into the list's view: only the list scrolls, never the page */
 function kpRowInView(p) {
   const row = kRowEl(p), list = row && row.closest('.kp-list');
@@ -248,7 +268,7 @@ function kpRowInView(p) {
 function kListKey(e) {
   const row = e.target.closest && e.target.closest('.kp-row');
   if (!row || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-  const rows = [...this.querySelectorAll('.kp-row')], i = rows.indexOf(row);
+  const rows = [...this.querySelectorAll('.kp-row:not(.off)')], i = rows.indexOf(row);
   let to = -1;
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault(); e.stopPropagation();
@@ -272,7 +292,7 @@ function kListFold(on) {
   KP.listFolded = !!on;
   const ka = $('#ka'); if (ka) ka.classList.toggle('folded', KP.listFolded && !!KSEL);
   if (on) { const b = document.querySelector('.ka-unfold'); if (b) b.focus(); return; }
-  const row = (KSEL && kRowEl(KSEL)) || document.querySelector('#kp-list .kp-row');
+  const row = (KSEL && kRowEl(KSEL)) || document.querySelector('#kp-list .kp-row:not(.off)');
   if (row) { kRowEntry(row); row.focus({ preventScroll: true }); kpRowInView(row.dataset.path); }
 }
 /** No matching tracks › Clear search */
@@ -353,7 +373,6 @@ function kpSelect(p) {
   }
   const tr = kTrack(f);
   playFile(p, tr.title, tr.artist || (f.disp || '').split('/').slice(0, -1).join('/'));
-  if (typeof taMark === 'function') taMark();
   // a key known from the file: step 2 (happy or sad?) is next; none: start with the home note
   if (changed && !KP.stepSet) KP.step = k0(f) ? '2' : '1';
   kpDeck(); kpPaint(); kpLoop();

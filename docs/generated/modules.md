@@ -81,6 +81,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/extras.js` | yes | `collection` |
 | `web/pages/inbox.js` | yes | `inbox` |
 | `web/pages/keys.js` | yes | `keys` |
+| `web/pages/keysrb.js` | yes |  |
 | `web/pages/likes.js` | yes | `likes` |
 | `web/pages/names.js` | yes |  |
 | `web/pages/phrases.js` | yes |  |
@@ -91,7 +92,6 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/rblib.js` | yes | `rblib` |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
-| `web/pages/taplaylists.js` | yes |  |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
@@ -112,6 +112,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `guide` | yes | yes |
 | `inbox` | yes | yes |
 | `keys` | yes | yes |
+| `keysrb` | yes | yes |
 | `likes` | yes | yes |
 | `names` | yes | yes |
 | `news` | yes | yes |
@@ -128,7 +129,6 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `shortcuts` | yes | yes |
 | `sync` | yes | yes |
 | `tags` | yes | yes |
-| `taplaylists` | yes | yes |
 | `tour` | yes | yes |
 | `welcome` | yes | yes |
 | `workthrough` | yes | yes |
