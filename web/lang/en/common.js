@@ -128,6 +128,14 @@ I18N.add('en', 'common', {
     menu: 'Rename file…',
     menuHint: 'Name it after the pattern from Prepare',
   },
+  convertOne: {
+    menu: 'Convert for the player',
+    hint: 'Keeps the original and makes a file {player} can play',
+    hintAny: 'Keeps the original and makes a file the player can play',
+    done: 'File converted. The original is kept.',
+    skipped: 'Your conversion rules leave this file as it is.',
+    nothing: 'Nothing to convert: the player can play this file as it is.',
+  },
   tagOne: {
     now: 'Write tags in this file',
     prepare: 'Open Prepare',

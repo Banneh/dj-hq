@@ -7,6 +7,7 @@ I18N.add('en', 'backups', {
   loading: 'Reading the backups…',
   failed: 'Couldn’t read the backups: {msg}',
   empty: 'No originals are kept yet.',
+  loose: 'Files in no playlist',
   gPlayer: 'Converted for {player}',
   gRules: 'Converted by the rules',
   gMove: 'Converted on the way into the collection',

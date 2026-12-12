@@ -330,6 +330,9 @@ export interface AppState {
    *  originals/ with "/" (backupId); Restore originals lists them by conversion. Of this computer
    *  only, never synced. Assigned whole, never changed in place */
   conversions?: Record<string, Conversion>;
+  /** the WAV-to-AIFF records (Library.aiff_from) of the files in no playlist, whose originals are kept under
+   *  originals/_loose/ (looseLib). Of this computer only. Assigned whole, never changed in place */
+  loose_aiff_from?: Record<string, string>;
   /** the music collection (see Collection); absent only in a pre-collection state, filled by migration */
   collection?: Collection;
   dur_cache: Record<string, any[]>;
@@ -651,6 +654,7 @@ export function replaceState(next: AppState): () => void {
   if (!("removed_libs" in next) && prev.removed_libs) next.removed_libs = prev.removed_libs;
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
+  if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   store.save(next);
   STATE = next;
@@ -3425,6 +3429,19 @@ function copyPreservingTimes(src: string, dst: string): void {
 // ---------------- view ----------------
 
 const backupDir = (lib: Library) => originalsDir(lib.id);
+/** The id the originals of the files in no playlist are kept under (originals/_loose/): a file in no
+ *  playlist belongs to no library, so Clean up and Restore of a playlist never touch them. */
+export const LOOSE_ID = "_loose";
+/** A stand-in "library" for those originals: the backup code only needs its id and its WAV-to-AIFF records
+ *  (kept in AppState.loose_aiff_from). A fresh one each time; it is never in STATE.libraries. */
+function looseLib(): Library {
+  return { id: LOOSE_ID, get aiff_from() { return STATE.loose_aiff_from; }, set aiff_from(v: Record<string, string> | undefined) { STATE.loose_aiff_from = v; } } as unknown as Library;
+}
+const isLooseLib = (lib: Library) => lib.id === LOOSE_ID;
+/** every library whose backups exist: the playlists, and the files in no playlist while they have some */
+function backupLibs(): Library[] {
+  return hasOriginals(LOOSE_ID) ? [...STATE.libraries, looseLib()] : STATE.libraries;
+}
 /** every folder with backups of a library: its own (where new ones go), then those of the
  *  libraries joined into it (former_ids) */
 const backupIds = (lib: Library) => [lib.id, ...(lib.former_ids || [])];
@@ -3671,7 +3688,7 @@ export async function backupsView(): Promise<any> {
   const ext = (p: string) => path.extname(p).slice(1).toLowerCase();
   const libs: any[] = [];
   let bytes = 0;
-  for (const lib of [...STATE.libraries].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))) {
+  for (const lib of [...backupLibs()].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId) || Number(isLooseLib(a)) - Number(isLooseLib(b)))) {
     const { items, other } = keptOriginals(lib);
     if (!items.length && !other.files) continue;
     const groups = new Map<string, any>();
@@ -3688,7 +3705,7 @@ export async function backupsView(): Promise<any> {
     }
     for (const g of groups.values()) g.files.sort((a: any, b: any) => a.name.localeCompare(b.name));
     bytes += other.bytes;
-    libs.push({ id: lib.id, name: libName(lib), active: lib.id === activeId, groups: [...groups.values()].sort((a, b) => b.at - a.at), other });
+    libs.push({ id: lib.id, name: isLooseLib(lib) ? "" : libName(lib), ...(isLooseLib(lib) ? { loose: true } : {}), active: lib.id === activeId, groups: [...groups.values()].sort((a, b) => b.at - a.at), other });
   }
   return { libs, bytes };
 }
@@ -4465,9 +4482,11 @@ function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boo
 }
 
 /** A collection file in no playlist, as Prepare and Collection show it: its names (extraName, a hand
- *  edit over it) and flags, what Write tags would write (never a genre) and what the player makes of
- *  it. `no_name`: nobody knows the artist, so it is neither tagged nor renamed until the user names it. */
-function looseRow(f: LocalFile, dev: string): any {
+ *  edit over it) and flags, what Write tags would write and what the player makes of it. `genre`: the open
+ *  playlist's, for a file that lies in a folder with files of that playlist (looseGenre), else "": no genre is
+ *  written into a file from anywhere else. `plans`: a tag_plan on tagged rows too (Write tags in every file).
+ *  `no_name`: nobody knows the artist, so it is neither tagged nor renamed until the user names it. */
+function looseRow(f: LocalFile, dev: string, genre = "", plans = false): any {
   const nm = extraName(f);
   const ed = STATE.edits["x:" + f.path];
   const hand = handEdit(ed);
@@ -4476,13 +4495,16 @@ function looseRow(f: LocalFile, dev: string): any {
   const differs = f.unprobed ? null : fileDiffers(f, artist, title);
   const look = nameLook(nm, ed, hand, confirmed, differs);
   const noName = !artist && !hand && !confirmed;
-  const tagged = f.unprobed || noName ? null : isTagged(f, artist, title, "", handFields(ed));
+  const tagged = f.unprobed || noName ? null : isTagged(f, artist, title, genre, handFields(ed));
   const disp = collDisplay(f.path);
   return { id: null, name: f.name, file: f.name, path: f.path, base: f.base, disp, file_disp: disp, dur: fmtDur(Math.round(f.dur)),
            artist, title, edited: hand, name_conf: nm.conf, name_why: look.why, name_ok: confirmed, check_name: noName || look.check,
            ...differs, ...(noName ? { no_name: true } : {}), tagged,
-           ...(tagged === false ? { tag_plan: tagPlan(f, artist, title, handFields(ed), keptOver(ed, confirmed, differs)) } : {}),
+           ...(tagged === false || (plans && tagged === true) ? { tag_plan: tagPlan(f, artist, title, handFields(ed), keptOver(ed, confirmed, differs)) } : {}),
+           ...(genre ? { genre } : {}),
            incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), lossy: LOSSY.test(f.fmt[0]), key: f.key ?? null,
+           // Convert would do something to it (not when a "keep" rule leaves it alone, nor while it is only in the cloud)
+           can_convert: !f.unprobed && !isOnline(f) && convertWould(f, dev),
            ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
            in: [] };
 }
@@ -4511,6 +4533,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     sync: syncViewFn ? syncViewFn() : null,
     rb: rbView(),
     backup_bytes: backupBytes(lib),
+    loose_backup_bytes: hasOriginals(LOOSE_ID) ? backupBytes(looseLib()) : 0,
     state_problem: STATE_PROBLEM,
     // the notification list's state: the page asks for the list itself when it opens (GET /api/notices)
     notices: notices.summary(),
@@ -4722,7 +4745,8 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   let loose: any[] | null = null;
   if (!libArg) {
     const used = matchedKeys(files, notAvailable.some((a) => a.why !== "waiting"), gone);
-    loose = files.filter((f) => !used.has(f.name)).map((f) => looseRow(f, dev));
+    const dirs = new Set(matchedFiles.map((f) => path.dirname(f.path)));
+    loose = files.filter((f) => !used.has(f.name)).map((f) => looseRow(f, dev, dirs.has(path.dirname(f.path)) ? genre : "", !!opts.plans));
   }
   const renames = renamePlanOf(loose ? [...rows, ...loose] : rows, renamePattern(), undefined, false).items;
   if (loose) {
@@ -4750,6 +4774,8 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     untagged: rows.filter((r) => r.tagged === false).length,
     renames: renames.filter((it) => !it.loose).length, rename_pattern: renamePattern(),
     incompatible: matchedFiles.filter((f) => !isOnline(f) && convertWould(f, dev)).length,
+    // the files in no playlist that Convert would convert too (their originals: loose_backup_dir)
+    ...(loose ? { incompatible_loose: loose.filter((r) => r.can_convert).length, loose_backup_dir: backupDir(looseLib()) } : {}),
     local_count: files.length,
     // this playlist's files that are only in the cloud (left out of every run until they are here)
     cloud_only: matchedFiles.filter(isOnline).length,
@@ -4813,11 +4839,17 @@ export async function collectionView(): Promise<any> {
   const rejectedBy = new Map<string, string[]>();
   for (const [tid, fs_] of Object.entries(STATE.rejected)) for (const f of fs_) rejectedBy.set(f, [...(rejectedBy.get(f) || []), tid]);
   const usedBy = new Map<string, { lib: string; name: string; track: string; row: any }[]>();
+  // the open playlist's genre goes into the files in no playlist that lie in a folder of its files (looseRow)
+  const fmapAll = new Map(files.map((f) => [f.name, f]));
+  const openDirs = new Set<string>();
+  let openGenre = "";
   for (const l of STATE.libraries) {
     if (!l.playlist) continue;
     const v = await buildView(l);
+    if (l.id === STATE.active) openGenre = v.genre || "";
     for (const r of v.tracks || []) {
       if (!r.file) continue;
+      if (l.id === STATE.active && fmapAll.has(r.file)) openDirs.add(path.dirname(fmapAll.get(r.file)!.path));
       const label = [r.artist, r.title].filter(Boolean).join(" - ");
       usedBy.set(r.file, [...(usedBy.get(r.file) || []), { lib: l.id, name: libName(l), track: label, row: r }]);
     }
@@ -4836,7 +4868,7 @@ export async function collectionView(): Promise<any> {
                 ...(first.file_artist !== undefined ? { file_artist: first.file_artist, file_title: first.file_title } : {}),
                 tagged: f.unprobed ? null : first.tagged !== false };
     } else {
-      const { artist, title, edited, name_conf, name_why, name_ok, check_name, file_artist, file_title, no_name, tagged, tag_plan } = looseRow(f, dev);
+      const { artist, title, edited, name_conf, name_why, name_ok, check_name, file_artist, file_title, no_name, tagged, tag_plan } = looseRow(f, dev, openDirs.has(path.dirname(f.path)) ? openGenre : "");
       named = { artist, title, edited, name_conf, name_why, name_ok, check_name, tagged,
                 ...(file_artist !== undefined ? { file_artist, file_title } : {}),
                 ...(no_name ? { no_name } : {}), ...(tag_plan ? { tag_plan } : {}) };
@@ -4844,6 +4876,7 @@ export async function collectionView(): Promise<any> {
     return { n: i + 1, name: f.name, last_undo: lastUndo(["f:" + f.name, ...used.map((u) => "t:" + u.row.id), ...(rejectedBy.get(f.name) || []).map((tid) => "t:" + tid)]), disp: collDisplay(f.path), base: f.base, path: f.path, root: rootOf(f.path)?.id || null,
              art: first?.art || null, pic: !!f.pic,
              incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
+             can_convert: !f.unprobed && !isOnline(f) && convertWould(f, dev),
              ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
              ...named,
              key: f.key ?? null,
@@ -4893,7 +4926,8 @@ export async function collectionView(): Promise<any> {
  *  tagged files too (a view built with plans), except one with no name at all: nothing to
  *  write, and nothing to keep. */
 interface TagTodo { key: string; edit: string; plan: TagPlan; file_artist: string; file_title: string; tagged: boolean; hand: [boolean, boolean]; genre: string; loose?: boolean; }
-/** `loose`: the files in no playlist too (never with `all`); no genre is written into those. */
+/** `loose`: the files in no playlist too, with `all` as well as without; the open playlist's genre goes into those
+ *  that lie in a folder of its files (looseRow `genre`), no genre into the others. */
 function tagTodo(view: any, all = false, loose = false): TagTodo[] {
   const out: TagTodo[] = [];
   const add = (key: string, edit: string, r: any, genre: string) => out.push({ key, edit, plan: r.tag_plan, tagged: r.tagged === true,
@@ -4901,7 +4935,7 @@ function tagTodo(view: any, all = false, loose = false): TagTodo[] {
     hand: handFields(STATE.edits[edit]), genre });
   const want = (r: any) => r.tag_plan && (all ? !!(r.tag_plan.artist || r.tag_plan.title) : r.tagged === false);
   for (const r of view.tracks || []) if (r.file && want(r)) add(r.file, String(r.id), r, view.genre || "Trance");
-  if (loose && !all) for (const r of view.loose || []) if (want(r)) { add(r.file, "x:" + r.path, r, ""); out[out.length - 1].loose = true; }
+  if (loose) for (const r of view.loose || []) if (want(r)) { add(r.file, "x:" + r.path, r, r.genre || ""); out[out.length - 1].loose = true; }
   return out;
 }
 
@@ -5226,14 +5260,38 @@ function plainWav(tmp: string): void {
  *  The untouched original always goes to the backups first, whatever Settings says about originals
  *  (that rules the "always" rules only); Restore originals brings it back. The run is claimed by
  *  the route (claimTagRun("convert")), so GET /api/tag/progress counts its files. */
-export async function convertAll(): Promise<any> {
+export async function convertAll(opts: { only?: string } = {}): Promise<any> {
   try {
-    const view = await convertRun();
+    const view = await convertRun(opts.only);
     TAG_RUN.report = view.convert_report;
     return view;
   } finally { TAG_RUN.running = false; }
 }
-async function convertRun(): Promise<any> {
+/** A file Convert works on, and the "library" whose originals folder gets its original: its playlist's, or for a
+ *  file in no playlist the stand-in of originals/_loose/ (looseLib). */
+interface ConvertFile { f: LocalFile; own: Library; loose: boolean; }
+/** The files Convert works on: the open playlist's matched files and the files in no playlist (`only`: the one
+ *  file with that key, which may also be another playlist's, whose originals then go under that playlist). */
+async function convertFilesOf(lib: Library, only?: string): Promise<ConvertFile[]> {
+  const view = await buildView();   // the page's own view: the open playlist and the files in no playlist
+  const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
+  const seen = new Set<string>(), out: ConvertFile[] = [];
+  const add = (r: any, own: Library, loose: boolean) => {
+    const f = r.file && fmap.get(r.file);
+    if (f && !seen.has(f.name)) { seen.add(f.name); out.push({ f, own, loose }); }
+  };
+  for (const r of view.tracks || []) add(r, lib, false);
+  for (const r of view.loose || []) add(r, looseLib(), true);
+  if (only === undefined) return out;
+  const hit = out.filter((x) => x.f.name === only);
+  if (hit.length) return hit;
+  for (const l of STATE.libraries) {
+    if (l === lib || !l.playlist) continue;
+    if (((await buildView(l)).tracks || []).some((r: any) => r.file === only)) { add({ file: only }, l, false); if (out.length) return out.filter((x) => x.f.name === only); }
+  }
+  throw appError("convert_file_unknown", "this file is not in the collection any more");
+}
+async function convertRun(only?: string): Promise<any> {
   const lib = requireLib();
   const devKey = DEVICES[STATE.device] ? STATE.device : "xdj-700";
   const dev = DEVICES[devKey];
@@ -5241,10 +5299,13 @@ async function convertRun(): Promise<any> {
   let done = 0, aiff = 0, wav = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
   const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
-  const matched = await matchedFilesOf(lib);
-  const cloud = matched.filter((f) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
-  const all = matched.filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
+  const matched = await convertFilesOf(lib, only);
+  const own = new Map(matched.map((x) => [x.f.name, x.own]));
+  const cloud = matched.filter(({ f }) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
+  const all = matched.map((x) => x.f).filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
   const todo = all.filter((f) => convertWould(f, devKey));
+  let loose = 0;
+  const undo: HistRef[] = [];
   const skipped = all.length - todo.length;   // left alone by a "skip" rule
   TAG_RUN.total = todo.length;
   let stopped: ReturnType<typeof leaseLost> = null;
@@ -5252,6 +5313,8 @@ async function convertRun(): Promise<any> {
   CONV = { run: TAG_RUN.run, kind: "player", device: devKey };
   try { for (const f of todo) {
     if ((stopped = leaseLost(lease))) break;
+    const lib = own.get(f.name)!;   // whose originals this file's go under
+    const isLoose = isLooseLib(lib);
     TAG_RUN.done++;   // counted as it starts: the ring shows the file being worked on
     const why = compatReason(f.fmt, devKey, f.wext)!;
     const [codec, sr, bits] = f.fmt;
@@ -5264,9 +5327,9 @@ async function convertRun(): Promise<any> {
       const target = ruleFor(codec);   // never "skip" here: convertWould filtered those out
       try {
         const nk = await toCopy(lib, f, newSr, /^(pcm|flac|alac)/.test(codec) ? newBits : 16, target === "wav" ? "wav" : "aiff", { keep: true });
-        target === "wav" ? wav++ : aiff++; done++;
+        target === "wav" ? wav++ : aiff++; done++; if (isLoose) loose++;
         const at = libPath(lib, nk);
-        logAction("f:" + nk, "convert", { to: target === "wav" ? "WAV" : "AIFF" }, { type: "original", file: nk, stamp: fileStamp(at), backup: backupOf(at) });
+        undo.push(logAction("f:" + nk, "convert", { to: target === "wav" ? "WAV" : "AIFF" }, { type: "original", file: nk, stamp: fileStamp(at), backup: backupOf(at) }));
       }
       catch (e: any) { fail(f.name, e); }
       continue;
@@ -5330,8 +5393,8 @@ async function convertRun(): Promise<any> {
       noteConversion(kept, f.path, f.path);
       await refreshCache(f.path);
       rbChanged(f.path, stamp);
-      logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name, stamp: fileStamp(f.path), backup: backupId(kept) });
-      done++;
+      undo.push(logAction("f:" + f.name, "convert", { to: path.extname(f.path).slice(1).toUpperCase() }, { type: "original", file: f.name, stamp: fileStamp(f.path), backup: backupId(kept) }));
+      done++; if (isLoose) loose++;
     } catch (e: any) {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       if (extra && !converted) try { fs.unlinkSync(extra); } catch { /* it stays: a spare copy */ }
@@ -5341,6 +5404,7 @@ async function convertRun(): Promise<any> {
   saveState();
   const view = await buildView();
   view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir, run: TAG_RUN.run,
+    ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined ? { undo } : {}),
     ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
   return view;
 }
@@ -5806,7 +5870,7 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
  *  backup holds: a file that is no longer the original the restore put there (edited since) is
  *  copied to replaced/ first. */
 function undoRestore(u: any): void {
-  const lib = STATE.libraries.find((l) => l.id === u.lib) || requireLib();
+  const lib = backupLibs().find((l) => l.id === u.lib) || requireLib();
   const dst = String(u.file), name = path.basename(dst), aiff = u.set ? String(u.aiff) : "";
   if (!fs.existsSync(dst)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
   if ([u.was, u.set].some((p) => p && !fs.existsSync(p))) throw appError("undo_no_backup", `${name}: there is no backup of it`, { name });
@@ -5851,7 +5915,7 @@ export async function restoreAll(ids?: unknown): Promise<any> {
     jobs = restorable(lib).map((e) => ({ lib, name: e[0], paths: [e[2], e[3] ? e[3][1] : null], entry: () => e }));
   } else {
     const all = new Map<string, { lib: Library; it: BackupItem }>();
-    for (const lib of STATE.libraries) for (const it of keptOriginals(lib).items) if (!all.has(it.id)) all.set(it.id, { lib, it });
+    for (const lib of backupLibs()) for (const it of keptOriginals(lib).items) if (!all.has(it.id)) all.set(it.id, { lib, it });
     jobs = [...new Set(ids as string[])].flatMap((id) => {
       const found = all.get(id);
       if (!found || found.it.state !== "can") return [];
@@ -5903,7 +5967,7 @@ function forgetBackups(lib: Library): void {
   const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f)) && deleted(p);
   dropConversions((id) => gone(backupPath(id)));
   for (const wav of Object.keys(lib.aiff_from || {})) if (backupDirs(lib).every((d) => deleted(path.join(d, ...backupKeyFor(wav).split("/")))) && !backupIds(lib).some((id) => backupsAt(id, wav).length)) delete lib.aiff_from![wav];
-  if (lib.aiff_from && !Object.keys(lib.aiff_from).length) delete lib.aiff_from;
+  if (lib.aiff_from && !Object.keys(lib.aiff_from).length) { if (isLooseLib(lib)) STATE.loose_aiff_from = undefined; else delete lib.aiff_from; }
   // no backup left that a record says what file it is of
   for (const id of backupIds(lib)) {
     const { files: stamps, ...rest } = STATE.backups_of?.[id] || {};
@@ -5912,7 +5976,7 @@ function forgetBackups(lib: Library): void {
   // what restoreOriginal would find for a file now, or might once it can look there again (a folder
   // it may not read, a music folder that is away)
   const kept = Object.entries(STATE.conversions || {}).filter(([id]) => !deleted(backupPath(id))).map(([, c]) => c);
-  const backed = STATE.libraries.map((l) => ({ l, found: restorable(l),
+  const backed = backupLibs().map((l) => ({ l, found: restorable(l),
     there: (p: string) => backupDirs(l).some((d) => !deleted(path.join(d, ...backupKeyFor(p).split("/")))) }));
   const served = (file: string): boolean => backed.some(({ l, found, there }) => {
     const p = libPath(l, file);
@@ -5932,9 +5996,10 @@ function forgetBackups(lib: Library): void {
   }
 }
 /** Delete every backup of the active library (originals/<lib>/, including replaced/, and the
- *  folders of the libraries joined into it), but for what Restore has no place for (unplaced). */
-export async function cleanBackups(): Promise<any> {
-  const lib = requireLib();
+ *  folders of the libraries joined into it), but for what Restore has no place for (unplaced).
+ *  `loose`: those of the files in no playlist instead (originals/_loose/), which no playlist's Clean up touches. */
+export async function cleanBackups(opts: { loose?: boolean } = {}): Promise<any> {
+  const lib = opts.loose ? looseLib() : requireLib();
   let files = 0, freed = 0;
   const stays = unplaced(lib);
   /** true: the folder is empty now, and gone */
@@ -6508,7 +6573,7 @@ function restoreOriginal(file: string, backup?: string): void {
     .sort((a, b) => b[1].at - a[1].at).map(([id, rec]) => kept(id, rec)).find((x) => fs.existsSync(x.src));
   if (backup !== undefined && !newest) throw gone();
   if (newest) {
-    const owner = STATE.libraries.find((l) => backupDirs(l).some((d) => newest.src.startsWith(d + path.sep))) || lib;
+    const owner = backupLibs().find((l) => backupDirs(l).some((d) => newest.src.startsWith(d + path.sep))) || lib;
     const { dst, aiff, state } = backupItem(owner, newest.src, null, newest.rec);
     if (state === "folder" || state === "twin") throw gone();
     restoreEntry(owner, ["", newest.src, dst!, aiff]);
@@ -6769,7 +6834,7 @@ function renameOne(from: string, to: string, others: OtherBackups): void {
   if (!fs.existsSync(from)) throw appError("download_gone", `${path.basename(from)}: no longer there`, { name: path.basename(from) });
   if (nameTaken(from, to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
   const caseOnly = from.normalize("NFC").toLowerCase() === to.normalize("NFC").toLowerCase();
-  const live = new Set(STATE.libraries.flatMap(backupIds));
+  const live = new Set(backupLibs().flatMap(backupIds));
   let parked: [key: string, entry: RemovedLib, some: boolean, own: boolean][] = [];
   // the backups first, the file last: when any of it fails, what was moved goes back and nothing has changed
   const moved: [string, string][] = [];
@@ -6804,7 +6869,7 @@ function renameOne(from: string, to: string, others: OtherBackups): void {
     if (from in af) { af[to] = af[from]; delete af[from]; }
     return af;
   };
-  for (const l of STATE.libraries) if (l.aiff_from) l.aiff_from = renameAiff(stillSo(l.aiff_from));
+  for (const l of backupLibs()) if (l.aiff_from) l.aiff_from = renameAiff(stillSo(l.aiff_from));
   if (STATE.removed_libs) STATE.removed_libs = Object.fromEntries(parked.map(([k, e, some, own]) => {
     if (!e.aiff_from) return [k, e];
     const had = stillSo(e.aiff_from);
@@ -6850,7 +6915,7 @@ function aiffRecordsAt(to: string): [wav: string, aiff: string, ids: string[]][]
       out.set(k, [wav, aiff, [...new Set([...(out.get(k)?.[2] || []), ...ids])]]);
     }
   };
-  for (const l of STATE.libraries) take(l.aiff_from, backupIds(l));
+  for (const l of backupLibs()) take(l.aiff_from, backupIds(l));
   for (const e of Object.values(STATE.removed_libs || {})) take(e.aiff_from, e.ids);
   return [...out.values()];
 }
@@ -6870,7 +6935,7 @@ interface OtherBackups {
  *  the file would pass for under the new name (aiffRecordsAt: Restore originals would take it out of
  *  the collection). Another recording can have had either name. */
 async function otherBackups(from: string, to: string): Promise<OtherBackups> {
-  const own = new Set(STATE.libraries.map((l) => l.id)), live = new Set(STATE.libraries.flatMap(backupIds));
+  const own = new Set(backupLibs().map((l) => l.id)), live = new Set(backupLibs().flatMap(backupIds));
   const at = (id: string, p: string): [string, string][] => backupsAt(id, p).map((b) => [id, b]);
   const old = [...live].flatMap((id) => at(id, from)).filter(([id, b]) => !/^@r\d+/.test(path.relative(originalsDir(id), b)));
   const free = from.toLowerCase() !== to.toLowerCase();

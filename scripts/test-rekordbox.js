@@ -60,7 +60,8 @@ async function world(name) {
     backup: (n, lib = "lib1") => path.join(data, "originals", lib, root, n),
     replaced: (n, lib = "lib1") => path.join(data, "originals", lib, "replaced", n),
     pin: (id, p) => { core.STATE.assigned[id] = p; core.saveState(); },
-    convert: async (run = "run-" + name) => { core.claimTagRun("convert", run); const v = await core.convertAll(); assert.deepStrictEqual(v.convert_report.errors, []); return v; },
+    /** `only`: that one file (the files in no playlist are converted by a run over the whole collection) */
+    convert: async (run = "run-" + name, only) => { core.claimTagRun("convert", run); const v = await core.convertAll(only ? { only } : {}); assert.deepStrictEqual(v.convert_report.errors, []); return v; },
     rules: async (run = "rules-" + name) => { core.claimTagRun("aiff", run); const v = await core.aiffAll(); assert.deepStrictEqual(v.aiff_report.errors, []); return v; },
     /** undo the newest line of a file's history that can be undone */
     undo: async (p) => {
@@ -474,7 +475,7 @@ test("after Clean up backups no older Undo takes another file's backup of the sa
   const origA = wav24(a), undoLine = (p, kind) => core.historyOf({ file: p }).entries.find((e) => e.kind === kind);
   const undo = async (e) => (await core.historyUndo({ refs: [{ key: e.key, at: e.at }] })).undo_report;
   wav24(c, 330);
-  const convert = async (id, p) => { core.STATE.assigned = { [id]: p }; await w.convert("run-" + path.basename(p) + id); };
+  const convert = async (id, p) => { core.STATE.assigned = { [id]: p }; await w.convert("run-" + path.basename(p) + id, p); };
   const restore = async (id) => core.restoreAll(filesOf(await core.backupsView(), id).map((x) => x.id));
   core.STATE.active = "lib10";
   await convert(11, c);
@@ -586,7 +587,7 @@ test("a clean up of the backups that fails half way takes the Undo from what it 
 
   wav24(b, 550);
   core.STATE.assigned = { 2: b };
-  await w.convert();
+  await w.convert("run-clean-half-b", b);
   const convB = fs.readFileSync(b);
   await core.restoreAll(filesOf(await core.backupsView()).filter((f) => f.name.includes("s2")).map((f) => f.id));
   same(w.replaced("x.wav"), convB, "the name is another file's now");
@@ -635,12 +636,12 @@ test("after Clean up backups an older Undo of a conversion or a tag write never 
   names.forEach((n, i) => wav24(file(n), 300 + 50 * i));
   core.STATE.active = "lib2";
   w.pin(11, file("theirs"));
-  await w.convert("lib2");   // its conversion
+  await w.convert("lib2", file("theirs"));   // its conversion
   fs.mkdirSync(path.dirname(w.backup("mirror.wav", "lib2")), { recursive: true });
   fs.copyFileSync(file("mirror"), w.backup("mirror.wav", "lib2"));   // an original kept without a record
   core.STATE.active = "lib1";
   core.STATE.assigned = { 1: file("left"), 2: file("gone") };
-  await w.convert("lib1");
+  await w.convert("lib1", file("left")); await w.convert("lib1b", file("gone"));
   for (const n of names) core.historyLog("f:" + file(n), "tags", {}, { type: "original", file: file(n) });
   const undoable = () => names.map((n) => core.historyOf({ file: file(n) }).entries.filter((e) => e.undoable).map((e) => e.kind).sort());
   const rmSync = fs.rmSync;
@@ -668,6 +669,137 @@ function dict(lang, area) {
   vm.runInNewContext(fs.readFileSync(path.join(WEB, "lang", lang, area + ".js"), "utf8"), { I18N: { add: (l, a, d) => { out = out || d; } } });
   return out;
 }
+
+// ======================= files in no playlist =======================
+
+/** the genre tag of a file, "" without one */
+const genreOf = (p) => {
+  const out = execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-i", p, "-f", "ffmetadata", "-"]).toString();
+  return (/^genre=(.*)$/im.exec(out) || [])[1] || "";
+};
+
+test("Convert also converts the files in no playlist, and keeps their originals apart from the playlists'", async () => {
+  const w = await world("loose-conv");
+  const a = w.file("a.wav"), l1 = w.file("Loose Artist - Loose Song.wav"), l2 = w.file("Other Artist - Flac Song.flac");
+  const origA = wav24(a), orig1 = wav24(l1, 330), orig2 = flac(l2, 550);
+  w.pin(1, a);
+  const v0 = await core.buildView();
+  assert.deepStrictEqual([v0.incompatible, v0.incompatible_loose], [1, 2]);
+  assert.deepStrictEqual(v0.loose.map((r) => r.can_convert), [true, true]);
+  const v = await w.convert("run-loose-conv");
+  const rep = v.convert_report;
+  assert.deepStrictEqual([rep.done, rep.loose, rep.backup_dir, rep.loose_backup_dir],
+    [3, 2, path.join(w.data, "originals", "lib1"), path.join(w.data, "originals", "_loose")]);
+  assert.deepStrictEqual([v.incompatible, v.incompatible_loose], [0, 0]);
+  const lb = (n) => w.backup(n, "_loose");
+  same(lb("Loose Artist - Loose Song.wav"), orig1);
+  same(lb("Other Artist - Flac Song.flac"), orig2);
+  same(w.backup("a.wav"), origA);
+  assert.ok(!fs.existsSync(w.backup("Loose Artist - Loose Song.wav")) && !fs.existsSync(w.backup("Other Artist - Flac Song.flac")), "no loose original under the playlist");
+  // the original is moved out of the collection first: the converted file is the only copy there
+  assert.ok(fs.existsSync(w.file("Other Artist - Flac Song.aif")) && !fs.existsSync(l2));
+  const names = (await core.buildView()).local_files.map((f) => f.name).map((n) => path.basename(n)).sort();
+  assert.deepStrictEqual(names, ["Loose Artist - Loose Song.wav", "Other Artist - Flac Song.aif", "a.wav"]);
+  // the records say whose they are
+  assert.ok(Object.keys(w.records()).filter((id) => id.startsWith("_loose/")).length === 2);
+  // the list of kept originals names them apart
+  const bv = await core.backupsView();
+  const lo = bv.libs.find((x) => x.loose);
+  assert.ok(lo && lo.groups.length === 1 && lo.groups[0].run === "run-loose-conv" && lo.groups[0].files.length === 2);
+  assert.ok(bv.libs.find((x) => x.id === "lib1" && !x.loose).groups[0].files.length === 1);
+  // a playlist's Clean up leaves them
+  const cl = await core.cleanBackups();
+  assert.strictEqual(cl.clean_report.files, 1);
+  same(lb("Loose Artist - Loose Song.wav"), orig1);
+  assert.ok(!fs.existsSync(w.backup("a.wav")));
+  // Undo from the file's history, for a copy and for one in place
+  await w.undo(w.file("Other Artist - Flac Song.aif"));
+  same(l2, orig2);
+  assert.ok(!fs.existsSync(w.file("Other Artist - Flac Song.aif")));
+  await w.undo(l1);
+  same(l1, orig1);
+});
+
+test("Restore originals brings back files in no playlist, and their own Clean up deletes only those", async () => {
+  const w = await world("loose-restore");
+  const l1 = w.file("L One - Song One.wav"), l2 = w.file("L Two - Song Two.flac");
+  const o1 = wav24(l1, 300), o2 = flac(l2, 400);
+  const a = w.file("a.wav"); wav24(a); w.pin(1, a);
+  await w.convert();
+  const view = await core.backupsView();
+  const lo = view.libs.find((x) => x.loose);
+  const ids = lo.groups.flatMap((g) => g.files.filter((f) => f.state === "can").map((f) => f.id));
+  assert.strictEqual(ids.length, 2);
+  const r = await core.restoreAll(ids);
+  assert.deepStrictEqual([r.restore_report.done, r.restore_report.errors], [2, []]);
+  same(l1, o1); same(l2, o2);
+  assert.ok(!fs.existsSync(w.file("L Two - Song Two.aif")));
+  // the playlist's own file stays converted
+  assert.notDeepStrictEqual(fs.readFileSync(a).length, 0);
+  assert.ok((await core.buildView()).loose_backup_bytes > 0);
+  const c = await core.cleanBackups({ loose: true });
+  assert.ok(c.clean_report.files >= 2 && !fs.existsSync(path.join(w.data, "originals", "_loose")));
+  assert.ok(fs.existsSync(w.backup("a.wav")), "the playlist's backup stays");
+  assert.strictEqual((await core.backupsView()).libs.filter((x) => x.loose).length, 0);
+});
+
+test("Convert of one file ({only}) works on a file in no playlist, with an Undo, and a file that needs nothing makes none", async () => {
+  const w = await world("loose-only");
+  const l1 = w.file("L One - Song One.wav"), l2 = w.file("L Two - Song Two.wav"), ok = w.file("L Ok - Fine Song.wav");
+  const o1 = wav24(l1, 300), o2 = wav24(l2, 400); tone(ok);
+  const a = w.file("a.wav"); const oa = wav24(a); w.pin(1, a);
+  core.claimTagRun("convert", "one");
+  const v = await core.convertAll({ only: l1 });
+  assert.deepStrictEqual([v.convert_report.done, v.convert_report.loose, v.convert_report.errors, v.convert_report.undo.length], [1, 1, [], 1]);
+  same(w.backup("L One - Song One.wav", "_loose"), o1);
+  same(a, oa, "the playlist's file is not touched by a one-file run");
+  same(l2, o2);
+  assert.notStrictEqual(fs.readFileSync(l1).length, o1.length);
+  // the Undo the report names
+  const u = await core.historyUndo({ refs: v.convert_report.undo });
+  assert.deepStrictEqual(u.undo_report.errors, []);
+  same(l1, o1);
+  // a file that plays as it is: no change, no history line
+  core.claimTagRun("convert", "two");
+  const n = await core.convertAll({ only: ok });
+  assert.deepStrictEqual([n.convert_report.done, n.convert_report.undo.length], [0, 0]);
+  assert.strictEqual(core.historyOf({ file: ok }).entries.length, 0);
+  // a file of the playlist, from its row
+  core.claimTagRun("convert", "three");
+  const m = await core.convertAll({ only: a });
+  assert.deepStrictEqual([m.convert_report.done, m.convert_report.loose || 0], [1, 0]);
+  same(w.backup("a.wav"), oa);
+  // unknown file
+  core.claimTagRun("convert", "four");
+  await assert.rejects(core.convertAll({ only: w.file("nothing.wav") }), (e) => e.code === "convert_file_unknown");
+});
+
+test("Write tags in every file takes the files in no playlist too, with the playlist's genre only in its folders", async () => {
+  const w = await world("loose-tags");
+  const a = w.file("a.wav"); tone(a); w.pin(1, a);
+  const near = w.file("Near Artist - Near Song.wav"), far = path.join(w.music, "other", "Far Artist - Far Song.wav"), noName = w.file("Plain.wav");
+  tone(near, ["-c:a", "pcm_s16le"], 300); tone(far, ["-c:a", "pcm_s16le"], 310); tone(noName, ["-c:a", "pcm_s16le"], 320);
+  const v0 = await core.buildView();
+  const rows = Object.fromEntries(v0.loose.map((r) => [path.basename(r.file), r]));
+  assert.strictEqual(rows["Near Artist - Near Song.wav"].genre, "List lib1");
+  assert.strictEqual(rows["Far Artist - Far Song.wav"].genre, undefined);
+  assert.strictEqual(rows["Plain.wav"].no_name, true);
+  // the usual run: untagged files, the genre in the one that lies with the playlist's files
+  const t1 = await core.tagAll({ loose: true });
+  assert.deepStrictEqual([t1.tag_report.done, t1.tag_report.errors], [3, []]);   // a.wav, near, far (Plain has no name)
+  assert.strictEqual(genreOf(near), "List lib1");
+  assert.strictEqual(genreOf(far), "");
+  assert.strictEqual(genreOf(noName), "");
+  // the every-file run: the loose files are in it, tagged or not (and the one with no name is not)
+  core.claimTagRun("tags", "all");
+  const t2 = await core.tagAll({ all: true, loose: true });
+  assert.deepStrictEqual([t2.tag_report.errors, t2.tag_report.total, t2.tag_report.done], [[], 3, 3]);
+  assert.strictEqual(genreOf(near), "List lib1");
+  // without `loose` the every-file run is the playlist's alone, as before
+  core.claimTagRun("tags", "all2");
+  const t3 = await core.tagAll({ all: true });
+  assert.strictEqual(t3.tag_report.total, 1);
+});
 
 test("Later holds only until the count of waiting changes moves, also through zero", async () => {
   const page = rbPage();
@@ -774,7 +906,7 @@ rbTest("a converted, renamed and restored file stays the same rekordbox track", 
   const w = await rbWorld("rb-follow");
   const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.wav");
   const origA = wav24(a), origB = flac(b);
-  wav24(c, 330);
+  tone(c, ["-c:a", "pcm_s16le"], 330);   // in no playlist, and the player reads it: Convert leaves it
   w.pin(1, a); w.pin(2, b);
   masterDb([a, b, c]);
   const untouched = row(1002);

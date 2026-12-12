@@ -142,7 +142,7 @@ I18N.add('pl', 'tags', {
       few: 'Zapisać tagi jeszcze raz w {n} plikach?',
       many: 'Zapisać tagi jeszcze raz w {n} plikach?',
     },
-    p1: 'Wykonawca, tytuł i gatunek zostaną zapisane jeszcze raz w każdym pliku z tej playlisty, także w tych, które już mają tagi. Przydaje się, gdy inna aplikacja uszkodziła albo usunęła tagi.',
+    p1: 'Wykonawca, tytuł i gatunek zostaną zapisane jeszcze raz w każdym pliku z tej playlisty i w plikach bez playlisty, także w tych, które już mają tagi. Plik bez playlisty dostaje gatunek tej playlisty tylko wtedy, gdy leży w folderze z jej plikami. Przydaje się, gdy inna aplikacja uszkodziła albo usunęła tagi.',
     p2: 'Dźwięk zostaje nietknięty, tak samo tonacja i inne oznaczenia w tagach.',
     keep: 'Nazwy, które pliki już mają, zostają bez zmian.',
     hand: {

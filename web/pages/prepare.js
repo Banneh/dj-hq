@@ -27,8 +27,8 @@ let PP_CONV_OUT = null;
 const ppConvRunId = () => `conv-${Date.now().toString(36)}-${++PP_CONV_SEQ}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** the files that still need something, one row each, sorted by the first step open on them: this playlist's
- *  files and the files in no playlist (Convert files takes only the playlist's, so a loose row never says
- *  Convert). The sidebar's Prepare count is this list's length. */
+ *  files and the files in no playlist (Convert files converts those too, and a loose row has its own Convert).
+ *  The sidebar's Prepare count is this list's length. */
 function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
   const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : -1;
@@ -36,7 +36,7 @@ function ppAttention() {
     check_name: !!r.check_name, name_why: r.name_why || '', lossy: r.lossy, cloud_only: !!r.cloud_only, unprobed: !!r.unprobed, ...more });
   return [
     ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url, gone: r.gone })),
-    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: null, dur: r.dur || '' })),
+    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: r.incompat, can_convert: !!r.can_convert, dur: r.dur || '' })),
   ].filter(r => step(r) >= 0).sort((a, b) => step(a) - step(b));
 }
 function ppIssueTags(r) {
@@ -57,7 +57,7 @@ function ppRow(r) {
       <div class="t-sub has-file">${who.map(w => `${w}<span class="t-dot">·</span>`).join('')}<span class="t-file">${
         playBtn(filePath(r, r.name), head, r.artist || '') || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(disp, { title: r.path || r.name })}</span></div>
     </div>
-    <div class="pp-issues" role="cell">${ppIssueTags(r)}</div>
+    <div class="pp-issues" role="cell">${ppIssueTags(r)}${r.loose && r.can_convert && !r.cloud_only ? `<button class="btn btn-sm btn-ghost" data-file="${esc(r.name)}" onclick="convertOne(this.dataset.file)" title="${esc(ppOn('prepare.list.convertTip', 'prepare.list.convertTipAny'))}">${icon('sliders')}${esc(t('prepare.list.convert'))}</button>` : ''}</div>
     <span class="dur tnum" role="cell">${esc(r.dur)}</span>
   </div>`;
 }
@@ -100,8 +100,12 @@ function ppRepSay(r) {
   if (r.cloud_only) parts.push(esc(t('prepare.rep.cloud', { n: I18N.num(r.cloud_only) })));
   // a new extension only when the report confirms it: then the rekordbox export needs updating
   const ext = [r.aiff ? esc(t('prepare.rep.aiff', { n: I18N.num(r.aiff) })) : '', r.wav ? esc(t('prepare.rep.wav', { n: I18N.num(r.wav) })) : ''].filter(Boolean).join(' ');
-  const bdir = r.backup_dir && r.done ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
-  return { parts, kind, ico, items, ext, bdir };
+  // the originals of files in no playlist are kept apart from the playlist's
+  const lone = r.loose ? ` ${esc(t('prepare.rep.loose', { n: I18N.num(r.loose) }))}` : '';
+  if (lone) parts.push(lone.trim());
+  const bdir = r.backup_dir && r.done > (r.loose || 0) ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
+  const ldir = r.loose && r.loose_backup_dir ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backupLoose'))}</span> <bdi title="${esc(r.loose_backup_dir)}">${esc(shortPath(r.loose_backup_dir))}</bdi></div>` : '';
+  return { parts, kind, ico, items, ext, bdir: bdir + ldir };
 }
 /** the conversion's report, under the steps. After a failed request only this attempt's own report counts;
  *  an earlier run's report is offered behind "Show the last report", inside a block that says whose it is */
@@ -147,17 +151,19 @@ function ppStepsHtml(rows, f) {
   const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
   const num = k => I18N.num(k);
   /** a step's state: count > 0 what is left; 0 done, or done as far as the files could be read */
-  const say = (count, todo, unread, done = 'prepare.step.done') => failed ? { text: t('prepare.step.unknown') }
-    : count ? { text: t(todo, { n: num(count) }) }
+  const say = (count, todo, unread, done = 'prepare.step.done', vars = { n: num(count) }) => failed ? { text: t('prepare.step.unknown') }
+    : count ? { text: t(todo, vars) }
     : unread ? { text: t('prepare.step.doneSome') } : { text: t(done), ok: true };
   const names = rows.filter(r => r.check_name).length;
   const tags = (DATA.untagged || 0) + (DATA.loose_untagged || 0);
   const renames = (DATA.renames || 0) + (DATA.loose_renames || 0);
-  const convert = DATA.incompatible || 0;
+  // the playlist's files, and the files in no playlist that Convert takes too (named apart)
+  const cMine = DATA.incompatible || 0, cLoose = DATA.incompatible_loose || 0, convert = cMine + cLoose;
   const kept = rows.filter(r => r.incompat && !r.cloud_only).length;   // listed, and your rules leave them as they are
-  const format = !failed && !f.mine.length ? { text: t('prepare.step.noFiles') }
+  const format = !failed && !f.mine.length && !cLoose ? { text: t('prepare.step.noFiles') }
     : !failed && !convert && kept ? { text: t('prepare.step.formatKept', { n: num(kept) }) }
-    : say(convert, 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone');
+    : say(convert, cLoose ? (cMine ? 'prepare.step.formatTodoPlus' : 'prepare.step.formatTodoLoose') : 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone',
+        { n: num(cMine), m: num(cLoose) });
   const steps = [
     { id: 'names', name: t('prepare.step.names'), ...say(names, 'prepare.step.namesTodo', f.unread),
       btn: names && { id: 'pp-names', icon: 'listMusic', label: t('names.title'), run: "ppNames()" } },
@@ -377,17 +383,19 @@ function ppAllResume() {
 
 /* ---------- Convert files: one confirmation that names what happens to the originals, then the run and its report ---------- */
 /** the confirmation: the files, the originals (always kept for a player), rekordbox */
-function ppConvertAsk(n) {
+function ppConvertAsk(n, loose = 0) {
   const dev = ppDevice().label;
   const bdir = DATA.backup_dir || '';
   const orig = `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
   const rb = t(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'prepare.conv.rb');
+  const ldir = DATA.loose_backup_dir || '';
+  const lo = loose ? `<p>${esc(t('prepare.conv.loose', { n: I18N.num(loose) }))}</p>${ldir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(ldir)}">${esc(shortPath(ldir))}</bdi></div>` : ''}` : '';
   return dialog({
     wide: true,
     title: `${esc(t('prepare.conv.title'))} <span class="pp-conv-n">· ${esc(t('prepare.conv.count', { n: I18N.num(n) }))}</span>`,
     sub: dev ? esc(dev) : '',
     body: `<section class="pp-conv-sec" aria-labelledby="pp-conv-h1"><h4 id="pp-conv-h1">${esc(t('prepare.conv.filesH'))}</h4><p>${esc(t('prepare.conv.files'))}</p></section>
-      <section class="pp-conv-sec" aria-labelledby="pp-conv-h2"><h4 id="pp-conv-h2">${esc(t('prepare.conv.origH'))}</h4>${orig}</section>
+      <section class="pp-conv-sec" aria-labelledby="pp-conv-h2"><h4 id="pp-conv-h2">${esc(t('prepare.conv.origH'))}</h4>${orig}${lo}</section>
       <section class="pp-conv-sec" aria-labelledby="pp-conv-h3"><h4 id="pp-conv-h3">${esc(t('prepare.conv.rbH'))}</h4><p>${esc(rb)}</p></section>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
            <button class="btn btn-primary" data-a="ok">${icon('sliders')}${esc(t('prepare.conv.ok'))}</button>`,
@@ -421,11 +429,11 @@ async function ppConvAfter(run) {
 }
 async function ppConvert() {
   if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING) return;   // a second click starts no second run
-  const c = DATA.incompatible || 0;
+  const cl = DATA.incompatible_loose || 0, c = (DATA.incompatible || 0) + cl;
   if (!c) return;
   PP_CONV_ASKING = true;
   let ok = false;
-  try { ok = await ppConvertAsk(c); } finally { PP_CONV_ASKING = false; }
+  try { ok = await ppConvertAsk(c, cl); } finally { PP_CONV_ASKING = false; }
   if (!ok) { const b = $('#pp-convert'); if (b) b.focus(); return; }
   const run = ppConvRunId();
   PP_CONV = { done: 0, total: c, run }; PP_CONV_OUT = null;
@@ -453,7 +461,7 @@ async function ppConvert() {
   toast(msg, err);
   // the last file converted: on to the next step, the report stays over the list. Else the report is read first
   const rep = $('#pp-conv-out');
-  if (!err && !DATA.incompatible) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
+  if (!err && !DATA.incompatible && !DATA.incompatible_loose) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
 }
 /* ---------- rekordbox XML export (also called from the sidebar menu) ---------- */
 async function exportXml() {

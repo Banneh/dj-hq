@@ -7,6 +7,7 @@ I18N.add('pl', 'backups', {
   loading: 'Odczytywanie kopii zapasowych…',
   failed: 'Nie udało się odczytać kopii zapasowych: {msg}',
   empty: 'Nie ma jeszcze zachowanych oryginałów.',
+  loose: 'Pliki bez playlisty',
   gPlayer: 'Konwersja dla {player}',
   gRules: 'Konwersja według reguł',
   gMove: 'Konwersja przy przenoszeniu do kolekcji',

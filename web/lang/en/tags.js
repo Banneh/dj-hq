@@ -137,7 +137,7 @@ I18N.add('en', 'tags', {
       one: 'Write tags again in {n} file?',
       other: 'Write tags again in {n} files?',
     },
-    p1: 'Artist, title and genre are written again into every file of this playlist, also into the ones that already count as tagged. Use it when another app has damaged or removed tags.',
+    p1: 'Artist, title and genre are written again into every file of this playlist and into the files in no playlist, also into the ones that already count as tagged. A file in no playlist gets this playlist’s genre only when it lies in a folder with the playlist’s files. Use it when another app has damaged or removed tags.',
     p2: 'The audio is not touched, nor the musical key and the other marks in the tags.',
     keep: 'Names already in the files stay as they are.',
     hand: {

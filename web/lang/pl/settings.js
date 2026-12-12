@@ -181,6 +181,8 @@ I18N.add('pl', 'settings', {
     cleanHint: 'Usuń wszystkie kopie zapasowe plików z tej playlisty',
     nothingHint: 'Nie ma nic do wyczyszczenia',
     clean: 'Wyczyść kopie zapasowe…',
+    cleanLoose: 'Wyczyść oryginały plików bez playlisty ({size})…',
+    looseHint: 'Usuń oryginały zachowane dla plików bez playlisty. Czyszczenie kopii playlisty ich nie rusza.',
   },
 
   // the About card
@@ -225,6 +227,12 @@ I18N.add('pl', 'settings', {
     title: 'Usunąć folder {dir} z kolekcji?',
     body: 'DJ HQ przestanie skanować ten folder. Pliki zostaną dokładnie tam, gdzie są. Utwór dopasowany do jednego z nich zachowa dopasowanie, gdy w kolekcji jest plik o tej samej nazwie w innym folderze, także z innym rozszerzeniem. Pozostałe utwory znów będą widoczne jako brakujące.',
     ok: 'Usuń folder',
+  },
+  cleanLoose: {
+    title: 'Usunąć oryginały plików bez playlisty?',
+    body1: 'Zwolni to <b>{size}</b>: usunięte zostaną oryginały zachowane przy konwersji plików bez playlisty dla odtwarzacza.',
+    body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
+    ok: 'Usuń oryginały',
   },
   cleanBackups: {
     title: 'Usunąć kopie zapasowe?',

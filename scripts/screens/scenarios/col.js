@@ -329,6 +329,15 @@ module.exports = {
     { id: "COL-06c", kind: "menu", profile: "typical", layers: OVER_LAYERS, covers: ["exMenu"],
       enter: openOn("exMenu", UNMATCHED),
       assert: both(shows(".menu .menu-item"), showsText(".menu", "t('extras.noSc.mark')"), showsText(".menu", "t('coll.del.menu')"), showsText(".menu", "t('extras.menu.searchSite')")), leave: reset },
+    // a file in no playlist that the player can't read: the row menu offers Convert for the player
+    { id: "COL-06e", kind: "menu", profile: "typical", layers: OVER_LAYERS, covers: ["exMenu"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const i = COLL.files.findIndex(f => ${UNMATCHED}); if (i < 0) throw new Error('no file in no playlist');
+          COLL.files[i].incompat = '24-bit'; COLL.files[i].can_convert = true; render();
+          const a = ${anchorJs("exMenu", "i")}; a.scrollIntoView({ block: 'center' }); exMenu(a, i); return true;`);
+      },
+      assert: both(shows(".menu .menu-item"), showsText(".menu", "t('common.convertOne.menu')")), leave: reset },
     // the unmatch targets of a file in two playlists that differ in their last word: the second has the focus and
     // shows whole (command, track, playlist) inside the menu, the menu inside the window, its name the full sentence
     { id: "COL-06d", kind: "menu", profile: "typical", layers: [...OVER_LAYERS, "focus"], covers: ["exMenu"],

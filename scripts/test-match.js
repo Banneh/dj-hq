@@ -562,7 +562,7 @@ testAsync("names kept from the files in Write tags can be undone, with the tag w
   st.libraries.find((l) => l.id === "lib1").playlist.tracks.push(track(91, "Old Pier", "Lark Veil", 44));
   st.assigned["91"] = t;
   // the files carry other names: in full (nothing left to write), and only the artist (the tags are still written)
-  await core.matchInternals.writeTags(p, "Tag Artist", "Tag Song", "");
+  await core.matchInternals.writeTags(p, "Tag Artist", "Tag Song", "DL test");   // (the playlist's genre: the file lies with its files)
   await core.matchInternals.writeTags(t, "Tag Lark", "Tag Pier", "Trance");
   core.collDirty();
   const kept = async (file, id) => {
@@ -819,7 +819,7 @@ testAsync("a run over more files than the history holds keeps every line its Und
   const other = fold("Uma Reed - Apart.wav", 49, 610);
   await looseSetup();
   const st = core.STATE, limit = core.matchInternals.HISTORY, full = limit.keys;
-  for (const p of ps) await core.matchInternals.writeTags(p, "Tag Reed", "Tag " + path.basename(p, ".wav"), "");
+  for (const p of ps) await core.matchInternals.writeTags(p, "Tag Reed", "Tag " + path.basename(p, ".wav"), "DL test");   // (the playlist's genre: they lie with its files)
   core.collDirty();
   const mine = () => Object.keys(st.history).filter((k) => ps.some((p) => k === "f:" + p));
   try {

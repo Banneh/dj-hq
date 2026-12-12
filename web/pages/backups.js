@@ -84,7 +84,7 @@ function bkPaint() {
   const other = l => l.other && l.other.files
     ? `<p class="bk-other">${esc(t('backups.other', { n: I18N.num(l.other.files), size: I18N.bytes(l.other.bytes) }))}</p>` : '';
   body.innerHTML = (n ? `<p>${esc(t('backups.lead'))}</p>` : `<p>${esc(t('backups.empty'))}</p>`)
-    + libs.map(l => `<section class="bk-lib"><h4>${esc(l.name)}</h4>${l.groups.map(g => bkGroupHtml(l, g)).join('')}${other(l)}</section>`).join('');
+    + libs.map(l => `<section class="bk-lib"><h4>${esc(l.loose ? t('backups.loose') : l.name)}</h4>${l.groups.map(g => bkGroupHtml(l, g)).join('')}${other(l)}</section>`).join('');
   if (bk.focus && !bk.busy) {
     // the button that was pressed, or (it has gone) its group's heading
     const stops = [...body.querySelectorAll('[data-k]')];

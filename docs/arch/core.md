@@ -122,7 +122,7 @@ gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag
 `carriedFrames` so MIK key, PN marker, GEOB, COMM, cover survive; flac/m4a/ogg native tags),
 `keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
-**view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; `originals/<lib>/replaced/` holds
+**view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; the originals of files in no playlist are under the id `LOOSE_ID` (`_loose`): `looseLib()` is a stand-in library (id and `aiff_from` = `AppState.loose_aiff_from`, never in `STATE.libraries`) and `backupLibs()` the playlists plus it while `originals/_loose/` exists, which `backupsView` (`loose: true`), `restoreAll`, `restoreOriginal`, `forgetBackups` and the rename code (`renameOne`, `otherBackups`, `aiffRecordsAt`) walk; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone, and the copies Write tags makes of files in no playlist. `backupDirs(lib)`: that folder (new backups go there), then
 those of `former_ids`; size, restore, clean up and rename cover them all, and a conversion asks all of
 them (`backupThere`) before it writes a backup. `backupsUnder(id)`, `backupKeyPath(id, key)` (where a backup goes
@@ -172,7 +172,7 @@ counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `
 `sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
 also carries `loose`, one `looseRow` per collection file matched to no track of any library
 (`matchedKeys`: `matchInput` per library, settled as that library's next view would: waiting pins
-(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`. That matches
+(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`, and `incompatible_loose` (the loose files Convert would convert, `can_convert` on a row) with `loose_backup_dir`; a loose row also has `genre` (the open playlist's, only for a file in a folder that holds files of that playlist, `looseRow`; it counts in `tagged`) and, with `plans`, a `tag_plan` on tagged rows. That matches
 every playlist again after any file change, so a step that only looks rows up, and runs once per file (`inboxMoveIn`),
 passes the library. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
@@ -189,12 +189,12 @@ the other libraries of the same SoundCloud playlist (`how: "link"`) or with exac
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
-playlist only with `loose` or `only`, never with `all`, and writes no genre into them; before writing one,
+playlist with `loose` or `only`, also in the `all` run (the page sends `all` with `loose`), and writes the playlist's genre into those in a folder of its files only; before writing one,
 or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
 removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
 the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
 `addArt`/`artRun`.
-**originals**: Convert `convertAll`/`convertRun` (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
+**originals**: Convert `convertAll({only?})`/`convertRun` works on `convertFilesOf`: the open playlist's matched files and the files in no playlist (`view.loose`), no longer `matchedFilesOf` alone (that stays for `aiffRun`, which takes the playlist's files only); `only` names one file, which may be another playlist's (its originals then go under that playlist), and the report then carries `undo` (the history refs); a loose file's original goes under `originals/_loose/` (`looseLib`, see storage). (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
 `settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
@@ -219,8 +219,8 @@ by the file's place.
 `restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
 made into paths; `restoreEntry` copies a different file in the way to `replaced/` first; each restore that
 changed something gets a `restore` line in the file's history, undone by `undoRestore`, which first copies a
-file edited since to `replaced/`), `cleanBackups` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
-folders, but for `unplaced`; `forgetBackups`
+file edited since to `replaced/`), `cleanBackups({loose?})` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
+folders, but for `unplaced`; with `loose` it empties `originals/_loose/` instead, which no playlist's clean up touches; `forgetBackups`
 then takes the Undo off history lines that need a deleted file (the copy of a `tags` line too), also when the clean up failed half way (one it only can't look
 at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens

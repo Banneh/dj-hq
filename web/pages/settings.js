@@ -181,7 +181,8 @@ PAGES.settings = {
       th('settings.backups.text'),
       `<div class="st-size">${stBytes(bytes)}</div>
        <button class="btn btn-sm" onclick="openBackups()">${icon('history')}${esc(t('backups.open'))}</button>
-       <button class="btn btn-sm" onclick="stCleanBackups()" ${bytes ? '' : 'disabled'} title="${esc(t(bytes ? 'settings.backups.cleanHint' : 'settings.backups.nothingHint'))}">${icon('trash')}${esc(t('settings.backups.clean'))}</button>`);
+       <button class="btn btn-sm" onclick="stCleanBackups()" ${bytes ? '' : 'disabled'} title="${esc(t(bytes ? 'settings.backups.cleanHint' : 'settings.backups.nothingHint'))}">${icon('trash')}${esc(t('settings.backups.clean'))}</button>
+       ${DATA.loose_backup_bytes ? `<button class="btn btn-sm" onclick="stCleanBackups(true)" title="${esc(t('settings.backups.looseHint'))}">${icon('trash')}${esc(t('settings.backups.cleanLoose', { size: stBytes(DATA.loose_backup_bytes) }))}</button>` : ''}`);
 
     const about = stCard('info', '', esc(t('settings.about.title')),
       th('settings.about.versionText', { v: APP.version || '' }) + ' ' + th('settings.about.text'),
@@ -849,17 +850,19 @@ function stBackupNag() {
   try { localStorage.setItem('djhq.backupNag', String(Date.now())); } catch { /* ignore */ }
   toast(t('settings.backups.nag', { size: stBytes(bytes) }), false, 15000, { label: t('settings.backups.clean'), icon: 'trash', onclick: () => stCleanBackups() });
 }
-async function stCleanBackups() {
-  const bytes = DATA.backup_bytes || 0;
+/** `loose`: the originals of the files in no playlist, kept apart from every playlist's backups */
+async function stCleanBackups(loose) {
+  const bytes = (loose ? DATA.loose_backup_bytes : DATA.backup_bytes) || 0;
+  const k = loose ? 'settings.cleanLoose' : 'settings.cleanBackups';
   const ok = await uiConfirm({
-    title: t('settings.cleanBackups.title'),
-    body: `<p>${th('settings.cleanBackups.body1', { size: stBytes(bytes) })}</p>
-           <p>${th('settings.cleanBackups.body2')}</p>`,
-    ok: t('settings.cleanBackups.ok'), danger: true, icon: 'trash',
+    title: t(k + '.title'),
+    body: `<p>${th(k + '.body1', { size: stBytes(bytes) })}</p>
+           <p>${th(k + '.body2')}</p>`,
+    ok: t(k + '.ok'), danger: true, icon: 'trash',
   });
   if (!ok) return;
   try {
-    DATA = await api('/api/clean-backups', {});
+    DATA = await api('/api/clean-backups', loose ? { loose: true } : {});
     const r = DATA.clean_report || {};
     render();
     toast(t('settings.toast.freed', { size: stBytes(r.freed_bytes || bytes) }));

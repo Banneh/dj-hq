@@ -180,6 +180,8 @@ I18N.add('en', 'settings', {
     cleanHint: 'Delete every backup of this playlist’s files',
     nothingHint: 'There is nothing to clean up',
     clean: 'Clean up backups…',
+    cleanLoose: 'Clean up originals of files in no playlist ({size})…',
+    looseHint: 'Delete the originals kept for files in no playlist. A playlist’s Clean up leaves them.',
   },
 
   // the About card
@@ -223,6 +225,12 @@ I18N.add('en', 'settings', {
     title: 'Remove {dir} from the collection?',
     body: 'DJ HQ stops scanning this folder. The files in it stay exactly where they are. A track matched to one of them keeps its match when the collection has a file of the same name in another folder, also with another extension. The other tracks show as missing again.',
     ok: 'Remove folder',
+  },
+  cleanLoose: {
+    title: 'Delete the originals of files in no playlist?',
+    body1: 'This frees <b>{size}</b> by deleting the originals kept when files in no playlist were converted for a player.',
+    body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back. The files in your music folder are not touched.',
+    ok: 'Delete originals',
   },
   cleanBackups: {
     title: 'Delete the backups?',

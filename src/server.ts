@@ -517,11 +517,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
             try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll());
+            return route(() => core.convertAll(data && data.only ? { only: String(data.only) } : {}));
           }
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
-          case "/api/clean-backups": return idle(() => core.cleanBackups());
+          case "/api/clean-backups": return idle(() => core.cleanBackups({ loose: !!(data && data.loose) }));
           case "/api/library": {   // set_dir: refused while a run works on the files (it would follow the old folder)
             if (data && data.op === "set_dir") {
               try { core.tagIdle(); }

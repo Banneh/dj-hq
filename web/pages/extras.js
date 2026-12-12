@@ -222,6 +222,7 @@ function exMenu(anchor, i) {
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
     { label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) },
     ...coTagItems(f),
+    ...(f.can_convert ? [{ label: t('common.convertOne.menu'), icon: 'sliders', hint: convertOneHint(), onclick: () => convertOne(f.name) }] : []),
     ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
   ];
   if (f.found) items.push('-',

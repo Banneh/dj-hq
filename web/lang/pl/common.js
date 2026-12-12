@@ -125,6 +125,14 @@ I18N.add('pl', 'common', {
     menu: 'Zmień nazwę pliku…',
     menuHint: 'Nazwij go według wzoru z Przygotowania',
   },
+  convertOne: {
+    menu: 'Konwertuj dla odtwarzacza',
+    hint: 'Zachowuje oryginał i tworzy plik, który odtworzy {player}',
+    hintAny: 'Zachowuje oryginał i tworzy plik, który odtworzy odtwarzacz',
+    done: 'Plik przekonwertowany. Oryginał zostaje zachowany.',
+    skipped: 'Twoje reguły konwersji zostawiają ten plik bez zmian.',
+    nothing: 'Nie ma czego konwertować: odtwarzacz odtworzy ten plik bez zmian.',
+  },
   tagOne: {
     now: 'Zapisz tagi w tym pliku',
     prepare: 'Otwórz Przygotowanie',

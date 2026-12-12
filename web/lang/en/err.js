@@ -118,6 +118,7 @@ I18N.add('en', 'err', {
   convert_manual: '{codec} needs converting by hand (the file extension would change and rekordbox would lose the cues)',
   convert_manual_unknown: 'this format can’t be read, so the file was left as it is',
   convert_header_failed: 'the WAV header could not be rewritten, so the file was left as it is',
+  convert_file_unknown: 'this file is no longer in the collection, so nothing was converted',
   ffmpeg_failed: 'ffmpeg failed: {error}',
 
   zip_not_zip: 'not a zip file',

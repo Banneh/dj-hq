@@ -117,6 +117,7 @@ I18N.add('pl', 'err', {
   convert_manual: '{codec} wymaga ręcznej konwersji (zmieniłoby się rozszerzenie pliku, a rekordbox straciłby punkty cue)',
   convert_manual_unknown: 'tego formatu nie da się odczytać, więc plik został bez zmian',
   convert_header_failed: 'nie udało się zapisać nagłówka WAV na nowo, więc plik został bez zmian',
+  convert_file_unknown: 'tego pliku nie ma już w kolekcji, więc nic nie przekonwertowano',
   ffmpeg_failed: 'błąd ffmpeg: {error}',
 
   zip_not_zip: 'to nie jest plik zip',

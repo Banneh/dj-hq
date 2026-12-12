@@ -27,6 +27,12 @@ const TWO_LOOSE = `${NOTHING_OPEN}
   DATA.loose = [row('test artist - test title (rip).wav', { artist: 'Test Artist', title: 'Test Title', tagged: false, check_name: false, rename: 'Test Artist - Test Title.wav' }),
     row('track 07.mp3', { artist: '', title: 'track 07', tagged: null, check_name: true, no_name: true, rename: '' })];
   DATA.loose_untagged = 1; DATA.loose_renames = 1; DATA.loose_names = 1; render(); return true;`;
+/** the playlist has one file to convert and two files in no playlist do too (a 24-bit WAV and a FLAC), each with its own Convert */
+const LOOSE_CONVERT = `${NOTHING_OPEN}
+  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '6:41', tagged: true, check_name: false, rename: '', lossy: false, in: [], can_convert: true, ...more });
+  DATA.loose = [row('test artist - long mix.wav', { artist: 'Test Artist', title: 'Long Mix', incompat: '24-bit' }),
+    row('test artist - lossless.flac', { artist: 'Test Artist', title: 'Lossless', incompat: 'FLAC unsupported' })];
+  DATA.tracks[0].incompat = '24-bit'; DATA.incompatible = 1; DATA.incompatible_loose = 2; DATA.loose_backup_dir = DATA.backup_dir.replace(/[^/\\\\]+$/, '_loose'); render(); return true;`;
 /** a conversion done once: Restore comes first on the Player compatibility card */
 const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
@@ -34,7 +40,7 @@ const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
 const ORIGINALS = (pol) => `${SAVE} DATA.settings = { ...DATA.settings, originals: '${pol}' }; render(); return true;`;
 
 /** Restore originals open over Prepare, with a made-up list of the page's own files (`empty`: nothing kept) */
-async function panel(win, { empty = false } = {}) {
+async function panel(win, { empty = false, loose = false } = {}) {
   await win.js(`go('prepare'); ${HAS_BACKUPS}`);
   const names = await fileNames(win, "true");
   const lib = await win.js(`const l = DATA.libraries.find(x => x.id === DATA.active); return { id: l.id, name: l.name }`);
@@ -44,7 +50,9 @@ async function panel(win, { empty = false } = {}) {
     { run: "run-1", at: CLOCK.typical - 3600000, kind: "player", device: "XDJ-700 / XDJ-1000 / CDJ-2000NXS", files: [file(0, "flac", "aif", "can"), file(1, "wav", "wav", "can"), file(2, "wav", "wav", "back")] },
     { run: "earlier", at: 0, kind: "earlier", device: null, files: [file(3, "wav", "aif", "twin"), file(4, "flac", "flac", "folder")] },
   ];
-  win.route("POST /api/backups", () => ({ json: empty ? { libs: [], bytes: 0 } : { libs: [{ ...lib, active: true, groups, other: { files: 3, bytes: 52e6 } }], bytes: 240e6 } }));
+  const own = loose ? [{ id: "_loose", name: "", loose: true, active: false, other: { files: 0, bytes: 0 },
+    groups: [{ run: "run-2", at: CLOCK.typical - 7200000, kind: "player", device: "XDJ-700 / XDJ-1000 / CDJ-2000NXS", files: [file(5, "wav", "wav", "can"), file(6, "flac", "aif", "can")].map((f) => ({ ...f, id: "_loose/" + f.id })) }] }] : [];
+  win.route("POST /api/backups", () => ({ json: empty ? { libs: [], bytes: 0 } : { libs: [{ ...lib, active: true, groups, other: { files: 3, bytes: 52e6 } }, ...own], bytes: 240e6 } }));
   await win.js(`openBackups('run-1'); return true;`);
   await win.waitFor(empty ? ".dialog.bk #bk-body > p:not(.bk-load)" : ".dialog.bk .bk-file");
 }
@@ -212,6 +220,13 @@ module.exports = {
         return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(4), n: I18N.num(9) })) && document.activeElement === b && b.isConnected
           || 'after the count changed the focus is on ' + (document.activeElement && (document.activeElement.id || document.activeElement.tagName))`))),
       async leave(win) { const h = win.held("POST /api/convert"); if (h) h.releaseAll(REFUSED); await leaveView(win); } },
+    // files in no playlist that won't play: the step counts them apart, and each row has its own Convert
+    { id: "PRE-01k", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${LOOSE_CONVERT}`); },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`const v = document.getElementById('pp-step-format');
+        return (!!v && v.textContent === t('prepare.step.formatTodoPlus', { n: I18N.num(1), m: I18N.num(2) }) && document.querySelectorAll('.pp-table [data-file]').length === 2)
+          || 'the format step says ' + (v && v.textContent)`))),
+      leave: leaveView },
     // the check after Change failed: the list is marked as the previous one, with Rescan
     { id: "PRE-01f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CHECK = { state: 'failed', err: { code: 'rb_write_full' } }; render(); return true;`); },
@@ -271,6 +286,10 @@ module.exports = {
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
       async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+    // the same confirmation with files in no playlist among them: it says where their originals go
+    { id: "PRE-04o", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${LOOSE_CONVERT}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.loose', { n: I18N.num(2) }))`)) || "the confirmation does not name the files in no playlist"), leave: leaveView },
     { id: "PRE-04n", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
@@ -279,6 +298,11 @@ module.exports = {
       async enter(win) { await panel(win); },
       assert: both(shows(".dialog.bk details[open] .bk-undo"), async (win) => (await win.js(`const x = ${TOP}.textContent;
         return [t('backups.gEarlier'), t('backups.lead')].every(w => x.includes(w)) && !!${TOP}.querySelector('.bk-other') || 'the panel misses a part: ' + x`))),
+      leave: leaveView },
+    // the originals of files in no playlist are listed apart, under their own heading
+    { id: "PRE-04p", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await panel(win, { loose: true }); },
+      assert: both(shows(".dialog.bk .bk-lib"), async (win) => (await win.js(`return [...${TOP}.querySelectorAll('.bk-lib h4')].some(h => h.textContent === t('backups.loose')) || 'no section for the files in no playlist'`))),
       leave: leaveView },
     { id: "PRE-04g", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
       async enter(win) { await panel(win, { empty: true }); },

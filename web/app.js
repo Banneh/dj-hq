@@ -588,6 +588,24 @@ async function tagOne(key) {
     else toast(t('common.tagOne.done'), false, 0, undoAction(rep.undo));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
+/** Convert one file for the target player (Collection's row menu, Prepare's rows for files in no playlist): the
+ *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
+async function convertOne(key) {
+  try {
+    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', { only: key }));
+    const rep = DATA.convert_report || {};
+    if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+    render();
+    if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
+    else if (rep.done) toast(t('common.convertOne.done'), false, 0, undoAction(rep.undo));
+    else toast(t(rep.skipped ? 'common.convertOne.skipped' : 'common.convertOne.nothing'));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+}
+/** the sentence under a file's Convert item: the target player's name when it is known */
+function convertOneHint() {
+  const p = ((DATA.devices || []).find(d => d.id === DATA.device) || {}).label;
+  return p ? t('common.convertOne.hint', { player: p }) : t('common.convertOne.hintAny');
+}
 /** Show in folder for a row's file (Finder, Explorer or the Linux file manager; the desktop app only): a menu item, or none */
 function revealItem(p) {
   if (!p || !DATA || !DATA.can_reveal) return null;
