@@ -4745,8 +4745,11 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   let loose: any[] | null = null;
   if (!libArg) {
     const used = matchedKeys(files, notAvailable.some((a) => a.why !== "waiting"), gone);
-    const dirs = new Set(matchedFiles.map((f) => path.dirname(f.path)));
-    loose = files.filter((f) => !used.has(f.name)).map((f) => looseRow(f, dev, dirs.has(path.dirname(f.path)) ? genre : "", !!opts.plans));
+    const dirs = dirsOfFiles(matchedFiles);
+    loose = files.filter((f) => !used.has(f.name)).map((f) => {
+      const near = dirs.has(path.dirname(f.path));
+      return { ...looseRow(f, dev, near ? genre : "", !!opts.plans), ...(near ? { near: true } : {}) };
+    });
   }
   const renames = renamePlanOf(loose ? [...rows, ...loose] : rows, renamePattern(), undefined, false).items;
   if (loose) {
@@ -4775,7 +4778,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
     renames: renames.filter((it) => !it.loose).length, rename_pattern: renamePattern(),
     incompatible: matchedFiles.filter((f) => !isOnline(f) && convertWould(f, dev)).length,
     // the files in no playlist that Convert would convert too (their originals: loose_backup_dir)
-    ...(loose ? { incompatible_loose: loose.filter((r) => r.can_convert).length, loose_backup_dir: backupDir(looseLib()) } : {}),
+    ...(loose ? { incompatible_loose: loose.filter((r) => r.near && r.can_convert).length, loose_backup_dir: backupDir(looseLib()) } : {}),
     local_count: files.length,
     // this playlist's files that are only in the cloud (left out of every run until they are here)
     cloud_only: matchedFiles.filter(isOnline).length,
@@ -4841,7 +4844,7 @@ export async function collectionView(): Promise<any> {
   const usedBy = new Map<string, { lib: string; name: string; track: string; row: any }[]>();
   // the open playlist's genre goes into the files in no playlist that lie in a folder of its files (looseRow)
   const fmapAll = new Map(files.map((f) => [f.name, f]));
-  const openDirs = new Set<string>();
+  const openFiles: LocalFile[] = [];
   let openGenre = "";
   for (const l of STATE.libraries) {
     if (!l.playlist) continue;
@@ -4849,11 +4852,12 @@ export async function collectionView(): Promise<any> {
     if (l.id === STATE.active) openGenre = v.genre || "";
     for (const r of v.tracks || []) {
       if (!r.file) continue;
-      if (l.id === STATE.active && fmapAll.has(r.file)) openDirs.add(path.dirname(fmapAll.get(r.file)!.path));
+      if (l.id === STATE.active && fmapAll.has(r.file)) openFiles.push(fmapAll.get(r.file)!);
       const label = [r.artist, r.title].filter(Boolean).join(" - ");
       usedBy.set(r.file, [...(usedBy.get(r.file) || []), { lib: l.id, name: libName(l), track: label, row: r }]);
     }
   }
+  const openDirs = dirsOfFiles(openFiles);
   const places = playlistPlaces(activeLib());
   const rows = files.map((f, i) => {
     // a file of several playlists reads as the active one has it, else the first: the row, its edit,
@@ -5267,10 +5271,16 @@ export async function convertAll(opts: { only?: string } = {}): Promise<any> {
     return view;
   } finally { TAG_RUN.running = false; }
 }
+/** The folders of some files: a file in no playlist lying in one of the open playlist's folders is "near" it, and gets
+ *  the playlist's genre and is converted with it (the one rule, in buildView, collectionView and convertFilesOf). */
+function dirsOfFiles(files: { path: string }[]): Set<string> {
+  return new Set(files.map((f) => path.dirname(f.path)));
+}
 /** A file Convert works on, and the "library" whose originals folder gets its original: its playlist's, or for a
  *  file in no playlist the stand-in of originals/_loose/ (looseLib). */
 interface ConvertFile { f: LocalFile; own: Library; loose: boolean; }
-/** The files Convert works on: the open playlist's matched files and the files in no playlist (`only`: the one
+/** The files Convert works on: the open playlist's matched files and the files in no playlist that lie in a folder
+ *  of the playlist's files (`near`; `only`: the one
  *  file with that key, which may also be another playlist's, whose originals then go under that playlist). */
 async function convertFilesOf(lib: Library, only?: string): Promise<ConvertFile[]> {
   const view = await buildView();   // the page's own view: the open playlist and the files in no playlist
@@ -5281,8 +5291,8 @@ async function convertFilesOf(lib: Library, only?: string): Promise<ConvertFile[
     if (f && !seen.has(f.name)) { seen.add(f.name); out.push({ f, own, loose }); }
   };
   for (const r of view.tracks || []) add(r, lib, false);
+  if (only === undefined) { for (const r of view.loose || []) if (r.near) add(r, looseLib(), true); return out; }
   for (const r of view.loose || []) add(r, looseLib(), true);
-  if (only === undefined) return out;
   const hit = out.filter((x) => x.f.name === only);
   if (hit.length) return hit;
   for (const l of STATE.libraries) {

@@ -774,6 +774,26 @@ test("Convert of one file ({only}) works on a file in no playlist, with an Undo,
   await assert.rejects(core.convertAll({ only: w.file("nothing.wav") }), (e) => e.code === "convert_file_unknown");
 });
 
+test("Convert files takes the files in no playlist only where the playlist's files are; one file of any folder by {only}", async () => {
+  const w = await world("loose-near");
+  const a = w.file("a.wav"), near = w.file("Near Artist - Near Song.wav"), far = path.join(w.music, "Elsewhere", "Far Artist - Far Song.wav");
+  const oa = wav24(a), on = wav24(near, 330), of = wav24(far, 550);
+  w.pin(1, a);
+  const v0 = await core.buildView();
+  assert.deepStrictEqual([v0.incompatible, v0.incompatible_loose], [1, 1]);
+  assert.deepStrictEqual(v0.loose.map((r) => [path.basename(r.file), !!r.near, r.can_convert]).sort(), [["Far Artist - Far Song.wav", false, true], ["Near Artist - Near Song.wav", true, true]]);
+  const v = await w.convert("run-loose-near");
+  assert.deepStrictEqual([v.convert_report.done, v.convert_report.loose], [2, 1]);
+  same(w.backup("Near Artist - Near Song.wav", "_loose"), on);
+  same(w.backup("a.wav"), oa);
+  same(far, of, "the file in another folder is not touched by the run");
+  assert.deepStrictEqual([v.incompatible, v.incompatible_loose], [0, 0]);
+  // its own Convert still reaches it
+  const o = await w.convert("run-loose-far", far);
+  assert.deepStrictEqual([o.convert_report.done, o.convert_report.loose], [1, 1]);
+  assert.notStrictEqual(fs.readFileSync(far).length, of.length);
+});
+
 test("Write tags in every file takes the files in no playlist too, with the playlist's genre only in its folders", async () => {
   const w = await world("loose-tags");
   const a = w.file("a.wav"); tone(a); w.pin(1, a);

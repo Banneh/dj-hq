@@ -131,7 +131,7 @@ I18N.add('en', 'guide', {
     },
     s2: {
       h: 'Good to know',
-      t1: 'A file can need tags or a conversion, and its row says so. <b>Write tags</b> and <b>Rename files</b> on Prepare for player cover files in no playlist too, and so does <b>Convert files</b>; the playlist’s genre goes only into files in a folder with the playlist’s files. A file whose artist DJ HQ doesn’t know waits until you name it.',
+      t1: 'A file can need tags or a conversion, and its row says so. <b>Write tags</b> and <b>Rename files</b> on Prepare for player cover files in no playlist too, and so does <b>Convert files</b> for files in a folder with the playlist’s files; the playlist’s genre goes only into those files too. A file whose artist DJ HQ doesn’t know waits until you name it.',
       t2: '<b>Forget this match</b> in the ⋯ menu drops a wrong pick so you can search again.',
       t3: 'Clicking a cover previews its file, handy when the file name tells you nothing.',
     },
@@ -139,7 +139,7 @@ I18N.add('en', 'guide', {
 
   prepare: {
     title: 'Prepare for player',
-    lead: 'Follow the steps from top to bottom. Each shows how many files it has left, and the highlighted button is the next one. Write tags, Rename files and Convert files also cover files in no playlist. The line under the title names your player, and <b>Change</b> picks another.',
+    lead: 'Follow the steps from top to bottom. Each shows how many files it has left, and the highlighted button is the next one. Write tags, Rename files and Convert files also cover files in no playlist that lie with the playlist’s files. The line under the title names your player, and <b>Change</b> picks another.',
     s1: {
       h: 'The steps',
       i1: { name: 'Target player', text: 'What each player reads, from Pioneer’s manuals. Every one plays MP3, AAC, WAV and AIFF. The XDJ-700, XDJ-1000 and CDJ-2000NXS take only 16-bit WAV and AIFF at up to 48 kHz and read no FLAC or ALAC; the others take 24 bits. The XDJ-XZ and XDJ-RX3 add FLAC, the XDJ-1000MK2 FLAC and ALAC, all at up to 48 kHz. The CDJ-2000NXS2, CDJ-3000 and OPUS-QUAD play all of them at up to 96 kHz, and the CDJ-3000X also takes 32-bit files. Not sure? Keep the strictest: what it accepts plays everywhere.' },
@@ -156,7 +156,7 @@ I18N.add('en', 'guide', {
     s2: {
       h: 'Good to know',
       t1: 'Converting works one file at a time and can take a while for big WAVs. The window stays usable.',
-      t2: 'Files in no playlist get tags from <b>Write tags</b> and a new name from <b>Rename files</b>. <b>Convert files</b> converts them too, keeping their originals in a folder of their own, and they join the rekordbox playlist only once they are matched to a track.',
+      t2: 'Files in no playlist get tags from <b>Write tags</b> and a new name from <b>Rename files</b>. <b>Convert files</b> converts those in a folder with the playlist’s files too, keeping their originals in a folder of their own, and they join the rekordbox playlist only once they are matched to a track.',
       t3: 'Converting backs up the originals first, and <b>Restore originals</b> (in <b>More actions</b>, whether anything is left to convert or not) brings them back. <b>Fix cues…</b> is in <b>More actions</b> too.',
     },
   },

@@ -131,7 +131,7 @@ I18N.add('pl', 'guide', {
     },
     s2: {
       h: 'Warto wiedzieć',
-      t1: 'Plik może wymagać tagów albo konwersji, a jego wiersz to pokazuje. <b>Zapisz tagi</b> i <b>Zmień nazwy plików</b> na stronie Przygotuj na odtwarzacz obejmują też pliki bez playlisty, podobnie jak <b>Konwertuj pliki</b>; gatunek playlisty trafia tylko do plików z folderu, w którym leżą pliki playlisty. Plik, którego wykonawcy DJ HQ nie zna, czeka, aż go nazwiesz.',
+      t1: 'Plik może wymagać tagów albo konwersji, a jego wiersz to pokazuje. <b>Zapisz tagi</b> i <b>Zmień nazwy plików</b> na stronie Przygotuj na odtwarzacz obejmują też pliki bez playlisty, podobnie jak <b>Konwertuj pliki</b> dla plików z folderu, w którym leżą pliki playlisty; gatunek playlisty trafia tylko do tych plików. Plik, którego wykonawcy DJ HQ nie zna, czeka, aż go nazwiesz.',
       t2: '<b>Usuń to dopasowanie</b> w menu ⋯ usuwa błędny wybór, żeby można było szukać jeszcze raz.',
       t3: 'Kliknięcie okładki włącza odsłuch pliku, co się przydaje, gdy jego nazwa nic nie mówi.',
     },
@@ -139,7 +139,7 @@ I18N.add('pl', 'guide', {
 
   prepare: {
     title: 'Przygotuj na odtwarzacz',
-    lead: 'Idź po krokach od góry do dołu. Każdy pokazuje, ile plików zostało, a podświetlony przycisk to następny krok. Zapisz tagi, Zmień nazwy plików i Konwertuj pliki obejmują też pliki bez playlisty. Linia pod tytułem podaje twój odtwarzacz, a <b>Zmień</b> wybiera inny.',
+    lead: 'Idź po krokach od góry do dołu. Każdy pokazuje, ile plików zostało, a podświetlony przycisk to następny krok. Zapisz tagi, Zmień nazwy plików i Konwertuj pliki obejmują też pliki bez playlisty, które leżą razem z plikami playlisty. Linia pod tytułem podaje twój odtwarzacz, a <b>Zmień</b> wybiera inny.',
     s1: {
       h: 'Kroki',
       i1: { name: 'Docelowy odtwarzacz', text: 'Co czyta każdy odtwarzacz, według instrukcji Pioneera. Każdy odtwarza MP3, AAC, WAV i AIFF. XDJ-700, XDJ-1000 i CDJ-2000NXS przyjmują tylko 16-bitowe WAV i AIFF do 48 kHz i nie czytają FLAC ani ALAC; pozostałe przyjmują 24 bity. XDJ-XZ i XDJ-RX3 dodają FLAC, a XDJ-1000MK2 FLAC i ALAC, wszystkie do 48 kHz. CDJ-2000NXS2, CDJ-3000 i OPUS-QUAD odtwarzają wszystkie te formaty do 96 kHz, a CDJ-3000X przyjmuje też pliki 32-bitowe. Nie masz pewności? Wybierz najbardziej wymagający: co on przyjmie, zagra wszędzie.' },
@@ -156,7 +156,7 @@ I18N.add('pl', 'guide', {
     s2: {
       h: 'Warto wiedzieć',
       t1: 'Konwersja idzie plik po pliku i przy dużych plikach WAV może chwilę potrwać. W tym czasie można normalnie korzystać z okna.',
-      t2: 'Pliki bez playlisty też dostają tagi (<b>Zapisz tagi</b>) i nowe nazwy (<b>Zmień nazwy plików</b>). <b>Konwertuj pliki</b> też je obejmuje i zachowuje ich oryginały w osobnym folderze, a na playlistę rekordbox trafiają dopiero po dopasowaniu do utworu.',
+      t2: 'Pliki bez playlisty też dostają tagi (<b>Zapisz tagi</b>) i nowe nazwy (<b>Zmień nazwy plików</b>). <b>Konwertuj pliki</b> obejmuje też te z folderów plików playlisty i zachowuje ich oryginały w osobnym folderze, a na playlistę rekordbox trafiają dopiero po dopasowaniu do utworu.',
       t3: 'Konwersja najpierw zapisuje kopię oryginałów, a <b>Przywróć oryginały</b> (w <b>Więcej działań</b>, niezależnie od tego, czy zostało coś do konwersji) przywraca je. <b>Popraw cue…</b> też jest w <b>Więcej działań</b>.',
     },
   },
