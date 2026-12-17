@@ -254,15 +254,38 @@ function sbGrooveAt(mix) {
 
 // ---------------- the close-up ----------------
 
+/** half of what a close-up of `beats` set beats shows: beats of the track with a grid, ms without one */
+function sbViewHalf(beats, setBpm, tempo, grid) {
+  return sbHasGrid(grid) ? beats / 2 / (tempo ? tempo.mult : 1) : beats / 2 * 60000 / (setBpm || 120) * (tempo ? tempo.rate : 1);
+}
+/** the middle a close-up takes when asked for `centerMs`: it may lie past an end of the track, with an empty margin
+ *  beside it, but no further than where the view still reaches the track */
+function sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs) {
+  const half = sbViewHalf(beats, setBpm, tempo, grid);
+  if (!sbHasGrid(grid)) return Math.max(-half, Math.min(durMs + half, centerMs));
+  const pos = sbBeatPos(grid.beats, centerMs), at = Math.max(sbBeatPos(grid.beats, 0) - half, Math.min(sbBeatPos(grid.beats, durMs) + half, pos));
+  return at === pos ? centerMs : sbBeatMs(grid.beats, at);
+}
 /** the part of the track a close-up shows, [from, to] in ms: what lasts `beats` set beats around `centerMs` */
 function sbViewSpan(centerMs, beats, setBpm, tempo, grid, durMs) {
-  const center = Math.max(0, Math.min(durMs, centerMs));
-  if (sbHasGrid(grid)) {
-    const pos = sbBeatPos(grid.beats, center), half = beats / 2 / (tempo ? tempo.mult : 1);
-    return [sbBeatMs(grid.beats, pos - half), sbBeatMs(grid.beats, pos + half)];
+  const center = sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs), half = sbViewHalf(beats, setBpm, tempo, grid);
+  if (!sbHasGrid(grid)) return [center - half, center + half];
+  const pos = sbBeatPos(grid.beats, center);
+  return [sbBeatMs(grid.beats, pos - half), sbBeatMs(grid.beats, pos + half)];
+}
+/** the middle of the close-up that has `ms` at the fraction `at` of its width. A close-up is drawn evenly in time
+ *  from one end to the other while its ends are counted in beats, so across a change of tempo the middle is searched
+ *  for: the place of `ms` in the view only moves one way as the view moves on */
+function sbViewAnchor(ms, at, beats, setBpm, tempo, grid) {
+  const half = sbViewHalf(beats, setBpm, tempo, grid);
+  if (!sbHasGrid(grid)) return ms + half * (1 - 2 * at);
+  const q = sbBeatPos(grid.beats, ms);
+  let lo = q - half, hi = q + half;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if ((1 - at) * sbBeatMs(grid.beats, mid - half) + at * sbBeatMs(grid.beats, mid + half) < ms) lo = mid; else hi = mid;
   }
-  const half = beats / 2 * 60000 / (setBpm || 120) * (tempo ? tempo.rate : 1);
-  return [center - half, center + half];
+  return sbBeatMs(grid.beats, (lo + hi) / 2);
 }
 /** a time of the track to a place across a picture `width` wide that shows `span`, and back */
 function sbViewX(ms, span, width) { return (ms - span[0]) / (span[1] - span[0]) * width; }

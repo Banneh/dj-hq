@@ -19,6 +19,7 @@ const SB = {
   energyHeld: false,   // it wants to write the energy facts, and waits for the press or the drag
   hintsHeld: false,    // it wants to redraw the hints, and waits for the same
   tempoHeld: false,    // a found grid changed the set tempo, and what shows it waits for the same
+  tempoStale: false,   // the header was not drawn with it, as the tempo field had the keyboard
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -186,7 +187,13 @@ function sbTempoRefresh() {
   if (SB.tempoHeld) return;
   const typing = !!document.activeElement && document.activeElement.id === 'sbl-tempo';
   sbPaint(typing ? ['bank', 'set', 'hints'] : ['head', 'bank', 'set', 'hints']);
+  if (typing) SB.tempoStale = true;
   sbDeckSelect();
+}
+/** the tempo field is left and the header waited for that. A number typed into it has been committed by now (change
+ *  comes before blur), and that answer draws the header. The focus is moving while blur runs, so only after it */
+function sbTempoBlur() {
+  setTimeout(() => { if (SB.tempoStale && SB.shown) sbTempoRefresh(); }, 0);
 }
 /** a native select keeps the release of its button to itself, and the hints hold no select */
 function sbPointerDown(e) { SB.down = !(e.target && e.target.tagName === 'SELECT'); }
@@ -443,12 +450,13 @@ function sbHintsHtml() {
 
 /* ---------- the set tempo ---------- */
 function sbTempoHtml(set) {
+  SB.tempoStale = false;   // the header is being drawn with the tempo there is
   const bpm = sbSetBpm(), stored = set.bpm > 0;
   const step = (dir, sign, key) => `<button class="btn btn-icon" data-sbk="tempo:${dir}" title="${esc(t(key))}" aria-label="${esc(t(key))}" onclick="sbTempoStep(${dir})"${bpm ? '' : ' disabled'}>${sign}</button>`;
   return `<span class="sbl-tempo">
     <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
     ${step(-1, '−', 'setbuilder.tempo.down')}
-    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="number" min="${SB_TEMPO.min}" max="${SB_TEMPO.max}" step="${SB_TEMPO.step}" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm || ''}" onchange="sbTempoSet(this.value)">
+    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="number" min="${SB_TEMPO.min}" max="${SB_TEMPO.max}" step="${SB_TEMPO.step}" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm || ''}" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
     ${step(1, '+', 'setbuilder.tempo.up')}
     ${stored ? `<button class="btn btn-ghost btn-sm" data-sbk="tempo:auto" onclick="sbTempoSet(null)">${esc(t('setbuilder.tempo.reset'))}</button>`
     : tag(t('setbuilder.tempo.auto'), '', '', t('setbuilder.tempo.autoTip'))}
@@ -457,6 +465,7 @@ function sbTempoHtml(set) {
 /** stores the set tempo (null: back to Auto); a number out of range keeps the old one */
 function sbTempoSet(value) {
   if (!sbSet()) return;
+  SB.tempoStale = false;   // what the field shows now is what was typed; the answer draws the header
   if (value === null) return sbOp('tempo_set', { bpm: null });
   const bpm = Number(String(value).replace(',', '.'));
   if (!String(value).trim() || !(bpm >= SB_TEMPO.min && bpm <= SB_TEMPO.max)) {

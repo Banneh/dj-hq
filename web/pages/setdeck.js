@@ -146,7 +146,7 @@ function sbDeckPick(a, b, slot) {
 /** the panel follows the set and the chosen slot: another pair is loaded and playback stops, the same one stays */
 function sbDeckSelect() {
   const want = sbPairNow(), set = sbSet(), d = SB.deck;
-  if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b) {
+  if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b && d.round === sbGridRound()) {
     const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note];
     // a transition saved for the pair from elsewhere takes the place of the default points nobody has touched
     if (d.b && !(SB.drafts && SB.drafts.has(sbDraftKey(d))) && sbDeckBase(d).saved) sbDeckFollow(d);
@@ -168,12 +168,13 @@ function sbWaveData(r) {
 }
 /** one deck's track: the grid and cues, the waveform and its close-zoom version (without one: the coarse) */
 async function sbDeckRead(d, dk) {
+  const key = sbGridKey(dk.path);   // of the setting the grid is asked under
   try {
     const [mix, peaks, fine] = await Promise.all([api('/api/sets/mix', { path: dk.path }), api('/api/peaks', { path: dk.path }),
       api('/api/peaks/fine', { path: dk.path }).catch(() => null)]);
     if (SB.deck !== d) return;
     dk.mix = mix; dk.wave = sbWaveData(peaks); dk.fine = fine ? sbWaveData(fine) : null;
-    if (sbFile(dk.path) && !sbFile(dk.path).bpm) SB.grids.set(sbGridKey(dk.path), mix.grid && mix.grid.bpm || null);
+    if (sbFile(dk.path) && !sbFile(dk.path).bpm) SB.grids.set(key, mix.grid && mix.grid.bpm || null);
   } catch (e) { dk.error = errText(e); }
 }
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
@@ -182,7 +183,7 @@ function sbDeckLoad(set, a, b) {
   const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note } : { out: null, inn: null, note: '' });
   const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, def: null,
     playing: false, loading: false, started: false, resume: '', settling: false, gated: false, pos: null, planId: 0, token: 0,
-    loop: 0, span: null, free: false, drag: null, dragged: false, since: 0, drawn: '', bpm: null, ready: null };
+    loop: 0, span: null, free: false, drag: null, dragged: false, since: 0, drawn: '', bpm: null, round: sbGridRound(), ready: null };
   if (b) {
     document.addEventListener('play', sbDeckOther, true);
     document.addEventListener('keydown', sbDeckKey, true);   // before the bottom player's Space
@@ -255,8 +256,11 @@ async function sbListen(a, b, slot) {
 }
 
 /* ---------- the tempo ---------- */
-/** what a found grid is remembered by: the file and its length, so a replaced one is asked about again */
-const sbGridKey = path => path + '\n' + sbFile(path)?.dur;
+/** Settings, "round the tempo": a found grid is at its whole BPM where one is near */
+const sbGridRound = () => DATA?.settings?.grid_round !== false;
+/** what a found grid is remembered by: the file and its length, so a replaced one is asked about again, and the
+ *  setting it was found under */
+const sbGridKey = path => path + '\n' + sbFile(path)?.dur + '\n' + sbGridRound();
 /** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it */
 const sbMainBpm = path => sbFile(path)?.bpm || SB.grids.get(sbGridKey(path)) || null;
 /** the chosen set's tempo, or null */
@@ -362,7 +366,7 @@ async function sbDeckStart(kind = 'tab') {
     return sbDeckPaintPlay();
   }
   if (SB.deck !== d || d.token !== token) return;
-  d.loading = false; d.free = false;
+  d.loading = false; sbDeckRecentre(d);
   const [a, b] = sbStartAt(d, run);
   sbSendPlan(d, a, b, trans && kind !== 'free');
   sbDeckPaintPlay();
@@ -379,7 +383,7 @@ function sbDeckPause() {
     d.loading = false; d.started = false;
   } else {
     [d.a.head, d.b.head] = sbDeckNow(d);
-    if (!d.free) { d.a.center = d.a.head; d.b.center = d.b.head; }
+    if (!d.free) for (const dk of [d.a, d.b]) dk.center = sbDeckFollowed(d, dk, dk.head);
     sbSend({ type: 'pause' });
     d.settling = true;
     d.resume = sbResumeKey(d);
@@ -404,13 +408,15 @@ function sbDeckToggle() {
   sbDeckYield();
   SB.snd.ac.resume();
   sbSend({ type: 'play' });
-  d.playing = true; d.free = false; d.settling = false; d.since = Date.now();
+  sbDeckRecentre(d);
+  d.playing = true; d.settling = false; d.since = Date.now();
   sbDeckPaintPlay();
 }
 /** any other sound that starts in the page stops the decks */
 function sbDeckOther() { sbDeckPause(); }
-/** whether the focused element uses Space itself: a button, a link, a field or a slider of its own */
-const sbTakesKey = el => !!el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.tagName) || !!el.isContentEditable || (!!el.getAttribute && el.getAttribute('role') === 'button'));
+/** whether the focused element uses Space itself: a button, a link, a field or a checkbox */
+const sbTakesKey = el => !!el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.tagName) && !(el.tagName === 'INPUT' && el.type === 'range')   // Space does nothing on a slider
+  || !!el.isContentEditable || (!!el.getAttribute && el.getAttribute('role') === 'button'));
 /** Space plays and pauses the decks while the focus is in the panel, or elsewhere while the bottom player has nothing;
  *  never when the focused element uses it itself */
 function sbDeckKey(e) {
@@ -480,7 +486,7 @@ function sbDeckHead(side, ms, dir) {
   const d = SB.deck, dk = d && d[side];
   if (!dk || !dk.mix) return;
   const to = Math.max(0, Math.min(dk.mix.dur * 1000, ms));
-  d.free = false; d.settling = false;
+  sbDeckRecentre(d); d.settling = false;
   if (side === 'a') d.span = null;   // the loop follows the play head that was put down
   if (d.playing && !d.loading) {
     const at = sbDeckNow(d), k = side === 'a' ? 0 : 1, other = side === 'a' ? d.b : d.a, was = at[k];
@@ -495,54 +501,85 @@ function sbDeckPart(dir) {
   const d = SB.deck;
   if (!d) return;
   const at = sbDeckNow(d), to = [d.a, d.b].map((dk, k) => dk && dk.mix ? sbPhraseStep(dk.mix.grid, sbTempoOf(d, dk), at[k], dir, dk.mix.dur * 1000) : null);
-  d.free = false; d.settling = false; d.span = null;
+  sbDeckRecentre(d); d.settling = false; d.span = null;
   if (d.playing && !d.loading) sbSendPlan(d, to[0], to[1], d.gated);
   else for (const [k, dk] of [d.a, d.b].entries()) if (dk && dk.mix) dk.head = dk.center = to[k];
   sbDeckPaint();
 }
 
 /* ---------- the close-ups ---------- */
-/** the middle of a close-up: the play head while the decks play and nobody has scrolled away */
-const sbDeckCenter = (d, side) => d.playing && !d.free ? sbDeckNow(d, true)[side === 'a' ? 0 : 1] : d[side].center;
+/** how far `to` lies after `from` in a deck's track, in set beats */
+function sbDeckBeats(d, dk, from, to) {
+  const g = dk.mix.grid, tempo = sbTempoOf(d, dk);
+  return sbHasGrid(g) ? (sbBeatPos(g.beats, to) - sbBeatPos(g.beats, from)) * (tempo ? tempo.mult : 1)
+    : (to - from) * (sbDeckSetBpm(d) || 120) / 60000;
+}
+/** `ms` of a deck moved by `beats` set beats */
+function sbDeckShift(d, dk, ms, beats) {
+  const g = dk.mix.grid, tempo = sbTempoOf(d, dk);
+  return sbHasGrid(g) ? sbBeatMs(g.beats, sbBeatPos(g.beats, ms) + beats / (tempo ? tempo.mult : 1))
+    : ms + beats * 60000 / (sbDeckSetBpm(d) || 120);
+}
+/** the middle of a close-up that follows the play head at `head`: the head itself, or `off` set beats from it where a
+ *  zoom at the pointer left the view */
+function sbDeckFollowed(d, dk, head) {
+  const at = Math.max(0, Math.min(dk.mix.dur * 1000, head));
+  return dk.off ? sbDeckShift(d, dk, at, dk.off) : at;
+}
+/** the middle of a close-up: following the play head while the decks play and nobody has scrolled away, else where it
+ *  was put; past an end of the track only as far as the view still reaches it (sbViewCentre) */
+function sbDeckCenter(d, side) {
+  const dk = d[side], mid = d.playing && !d.free ? sbDeckFollowed(d, dk, sbDeckNow(d, true)[side === 'a' ? 0 : 1]) : dk.center;
+  return sbViewCentre(mid, SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
+}
+/** the close-ups follow the play heads again, each head in its middle */
+function sbDeckRecentre(d) {
+  d.free = false;
+  d.a.off = 0;
+  if (d.b) d.b.off = 0;
+}
 /** the stretch of a track a canvas shows, ms */
 function sbDeckSpan(d, side, view) {
   const dk = d[side], end = dk.mix.dur * 1000;
   if (view === 'over') return [0, end];
   return sbViewSpan(sbDeckCenter(d, side), SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, end);
 }
-/** `ms` of a deck moved by `beats` set beats */
-function sbDeckShift(d, dk, ms, beats) {
-  const g = dk.mix.grid, tempo = sbTempoOf(d, dk);
-  const to = sbHasGrid(g) ? sbBeatMs(g.beats, sbBeatPos(g.beats, ms) + beats / (tempo ? tempo.mult : 1))
-    : ms + beats * 60000 / (sbDeckSetBpm(d) || 120);
-  return Math.max(0, Math.min(dk.mix.dur * 1000, to));
-}
-/** a close-up scrolled by `beats` set beats (with Scroll together both); it no longer follows the play head */
+/** a close-up scrolled by `beats` set beats (with Scroll together both); it no longer follows the play head. A view in
+ *  the margin past an end of the track is not snapped back and goes no further out */
 function sbDeckPan(side, beats) {
   const d = SB.deck;
   if (!d) return;
   for (const s of ['a', 'b']) {
     const dk = d[s];
     if (!dk || !dk.mix) continue;
-    dk.center = sbDeckCenter(d, s);
-    if (s === side || SB.together) dk.center = sbDeckShift(d, dk, dk.center, beats);
+    const from = dk.center = sbDeckCenter(d, s);
+    if (s === side || SB.together) dk.center = Math.max(Math.min(0, from), Math.min(Math.max(dk.mix.dur * 1000, from), sbDeckShift(d, dk, from, beats)));
   }
   d.free = true;
   sbDeckFrame();
 }
-/** `factor` times as many beats on a close-up; with a pointer at `at` (0 to 1) what is under it stays there */
+/** `factor` times as many beats on a close-up; with a pointer at `at` (0 to 1) what is under it stays there. Zooming
+ *  is not scrolling: close-ups that follow the play heads go on following, as far from the heads as the zoom left
+ *  them, and at the least or the most zoom nothing changes at all */
 function sbDeckZoom(factor, side, at) {
-  const d = SB.deck, was = SB.zoom;
-  SB.zoom = Math.max(SB_ZOOM.min, Math.min(SB_ZOOM.max, SB.zoom * factor));
+  const d = SB.deck, was = SB.zoom, zoom = Math.max(SB_ZOOM.min, Math.min(SB_ZOOM.max, was * factor));
+  if (zoom === was) return;
+  const decks = d ? ['a', 'b'].filter(s => d[s] && d[s].mix) : [];
+  // the times under the pointer, read before the zoom changes
+  const under = new Map(decks.filter(s => side && (s === side || SB.together)).map(s => [s, sbViewMs(at, sbDeckSpan(d, s, 'zoom'), 1)]));
+  SB.zoom = zoom;
   if (!d) return;
-  if (side) {
-    for (const s of ['a', 'b']) {
-      const dk = d[s];
-      if (!dk || !dk.mix) continue;
-      dk.center = sbDeckCenter(d, s);   // while they play that is the play head's place
-      if (s === side || SB.together) dk.center = sbDeckShift(d, dk, dk.center, (at - .5) * (was - SB.zoom));
+  const following = d.playing && !d.free;
+  for (const s of decks) {
+    const dk = d[s];
+    if (!under.has(s)) {   // zoomed about its middle; a followed head stays where it is on the screen
+      if (following && dk.off) dk.off *= zoom / was;
+      continue;
     }
-    if (d.playing) d.free = true;   // the view stays; the next Play follows the head again
+    const bpm = sbDeckSetBpm(d), tempo = sbTempoOf(d, dk), g = dk.mix.grid;
+    const mid = sbViewCentre(sbViewAnchor(under.get(s), at, zoom, bpm, tempo, g), zoom, bpm, tempo, g, dk.mix.dur * 1000);
+    if (following) dk.off = sbDeckBeats(d, dk, Math.max(0, Math.min(dk.mix.dur * 1000, sbDeckNow(d, true)[s === 'a' ? 0 : 1])), mid);
+    else dk.center = mid;
   }
   sbDeckFrame();
 }
@@ -569,11 +606,7 @@ function sbDeckTap(e) {
   const r = c.getBoundingClientRect();
   if (!r.width) return;
   const span = sbDeckSpan(d, side, c.dataset.view), ms = sbViewMs(e.clientX - r.left, span, r.width);
-  if (c.dataset.view === 'over') {
-    const from = sbDeckCenter(d, side), g = dk.mix.grid, tempo = sbTempoOf(d, dk);
-    return sbDeckPan(side, sbHasGrid(g) ? (sbBeatPos(g.beats, ms) - sbBeatPos(g.beats, from)) * (tempo ? tempo.mult : 1)
-      : (ms - from) * (sbDeckSetBpm(d) || 120) / 60000);
-  }
+  if (c.dataset.view === 'over') return sbDeckPan(side, sbDeckBeats(d, dk, sbDeckCenter(d, side), ms));
   if (e.altKey && SB.dtab === 'trans') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
   sbDeckHead(side, Math.round(sbSnapBeat(dk.mix.grid, ms, e.shiftKey)));
 }

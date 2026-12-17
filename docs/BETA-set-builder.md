@@ -20,18 +20,21 @@ utwory o różnym tempie, które znasz na pamięć.
    przez co najmniej 32 takty. Beaty nie powinny się rozjeżdżać, a obok suwaków głośności „Rozjazd” powinien
    pokazywać najwyżej kilka milisekund.
 2. **Spacja.** Kliknij w falę albo w puste miejsce panelu i naciśnij spację: odsłuch staje. Naciśnij jeszcze
-   raz: rusza dokładnie z tego samego miejsca. Gdy wybrany jest przycisk, suwak albo pole (np. „Zapisz
-   przejście”), spacja działa na nim, a nie na odsłuch.
+   raz: rusza dokładnie z tego samego miejsca. Gdy wybrany jest przycisk, pole albo pole wyboru (np. „Zapisz
+   przejście”), spacja działa na nim, a nie na odsłuch, także gdy na dole widać pasek SoundCloud. Po
+   przesunięciu crossfadera albo suwaka głośności spacja dalej zatrzymuje i wznawia odsłuch.
 3. **Fragmenty.** Kliknij „Następny fragment”, potem „Poprzedni fragment”. Oba decki przeskakują o 16 taktów
    i dalej grają równo.
 4. **Crossfader.** Przesuń suwak A i B pod falami w lewo (słychać tylko A), na środek (oba na pełnej głośności)
    i w prawo (tylko B). Dwuklik na suwaku wraca na środek.
 5. **Tempo seta.** U góry strony zmień „Tempo seta” przyciskami + i − albo wpisz liczbę. Odsłuch przechodzi na
    nowe tempo bez zatrzymywania, a przy utworach widać, o ile procent zmieniają tempo (wyróżnione kolorem, gdy ponad
-   8%). „Wróć do auto” przywraca medianę BPM głównych utworów.
+   8%). „Wróć do auto” przywraca medianę BPM głównych utworów. Jeśli kursor stał w polu tempa, gdy analiza się
+   kończyła, nowe tempo pojawi się po wyjściu z pola.
 6. **Zoom.** Przyciskami + i −, gestem na gładziku albo kółkiem z Cmd (Ctrl) przybliż i oddal fale. Beaty A i B
-   stoją nad sobą przy każdym przybliżeniu. Przeciągnij jedną falę: z zaznaczonym „Przewijaj razem” druga idzie
-   z nią.
+   stoją nad sobą przy każdym przybliżeniu. To, co jest pod kursorem, zostaje w miejscu, także na początku
+   i końcu utworu (obok widać wtedy puste miejsce). Przybliż w czasie grania: fale dalej idą za muzyką.
+   Przeciągnij jedną falę: z zaznaczonym „Przewijaj razem” druga idzie z nią.
 7. **Kliknięcie w falę podczas grania.** Kliknij w dolną falę decku B. Przeskakuje tylko B i trafia w to samo
    miejsce taktu co A.
 8. **Razem od głowic.** Przejdź na zakładkę „Przejście”. Kliknij falę A i falę B w dwóch miejscach, które chcesz
@@ -187,7 +190,8 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 - **D22. Oba decki grają w tempie seta.** To tempo wpisane ręcznie, a bez niego mediana BPM głównych utworów
   zaokrąglona do 0,5 („Auto”). BPM utworu to ten z rekordboxa albo z ręcznie ustawionej siatki, a bez niego ten
   z siatki wykrytej przez DJ HQ. Ta sama liczba stoi u góry strony i obowiązuje oba decki w każdej parze, a Play
-  czeka, aż zostanie policzona. Dopiero gdy żaden główny utwór nie ma BPM, liczy się siatka decku A. Zakres od
+  czeka, aż zostanie policzona. Po zmianie ustawienia „Zaokrąglaj tempo do pełnych BPM” wykryte tempa są liczone
+  od nowa. Dopiero gdy żaden główny utwór nie ma BPM, liczy się siatka decku A. Zakres od
   60 do 200. Utwór w połówkowym albo podwójnym tempie jest liczony tak jak w podpowiedziach.
 - **D23. Dźwięk obu decków liczy jeden zegar.** Własny silnik w aplikacji rozciąga tempo bez zmiany wysokości
   i nie pozwala deckom rozjechać się po starcie, przeskoku, pauzie ani w pętli.
@@ -207,7 +211,10 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 - **D29. Crossfader:** na środku oba utwory są na pełnej głośności, w bok cichnie tylko ten po drugiej stronie.
   Suwaki głośności zostały (80%).
 - **D30. Zoom jest wspólny i liczony w beatach seta,** więc beaty A i B stoją nad sobą. „Przewijaj razem” jest
-  włączone. W czasie grania fale idą za głowicami, a ręczne przewinięcie zatrzymuje to do następnego Play.
+  włączone. W czasie grania fale idą za głowicami, a ręczne przewinięcie zatrzymuje to do następnego Play albo
+  kliknięcia w falę. Zoom tego nie zatrzymuje: miejsce pod kursorem zostaje, a fale dalej idą za głowicami. Przy
+  największym i najmniejszym przybliżeniu kolejny zoom nic nie zmienia. Poza początkiem i końcem utworu widać
+  puste miejsce.
 - **D31. Siatka na fali:** beaty i takty tylko wtedy, gdy są od siebie o co najmniej 8 pikseli, frazy 16 taktów
   zawsze.
 - **D32. Eksport pyta, co wstawić na playlistę:** z alternatywami (domyślnie), tylko główne albo alternatywy na
