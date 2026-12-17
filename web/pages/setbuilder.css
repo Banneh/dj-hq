@@ -114,6 +114,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-dk-head .trunc { flex: 1 1 200px; font-weight: 600; }
 .sbl-wave-over canvas { height: 34px; }
 .sbl-wave-zoom canvas { height: 96px; touch-action: none; }
+.sbl-wave-zoom { position: relative; }
+.sbl-follow { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 1; }
+.sbl-follow[hidden] { display: none; }
 /* the close-up takes the keyboard: the canvas is rounded instead of its box clipping, so the focus ring shows */
 .sbl-deck .sbl-wave { overflow: visible; }
 .sbl-deck .sbl-wave canvas { border-radius: var(--r-sm); }

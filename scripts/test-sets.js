@@ -1454,6 +1454,217 @@ test("decks: a marker waits for 4 px of movement; a press and release within it 
   assert.strictEqual(p.run("sbDeckDirty(SB.deck)"), true);
 });
 
+test("decks: a Follow button shows while a close-up is not following its play head, and puts it back", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const shown = (side) => !p.by(`follow:${side}`).hidden;
+  const free = () => p.deck().free;
+  p.run("sbDeckFrame()");
+  assert.deepStrictEqual([shown("a"), shown("b")], [false, false], "following: no button");
+  p.run("sbDeckPan('a', 12)");
+  assert.strictEqual(free(), true);
+  assert.deepStrictEqual([shown("a"), shown("b")], [true, true], "scrolled: the button on each close-up");
+  assert.strictEqual(p.by("follow:a").textContent, "setbuilder.deck.follow");
+  p.run("sbDeckResume('a')");
+  assert.strictEqual(free(), false);
+  assert.deepStrictEqual([p.deck().a.off, p.deck().b.off], [0, 0]);
+  assert.deepStrictEqual([shown("a"), shown("b")], [false, false], "following again: the button goes");
+  // the button itself runs the same
+  p.run("sbDeckPan('b', -8)");
+  assert.ok(shown("b"));
+  await act(p, p.by("follow:b").attrs.onclick);
+  assert.deepStrictEqual([free(), shown("a"), shown("b")], [false, false, false]);
+  // a zoom at the pointer on a close-up that follows goes on following
+  p.run("sbDeckZoom(.5, 'a', .2)");
+  assert.deepStrictEqual([free(), shown("a")], [false, false]);
+
+  // a click on a waveform moves the play head and the close-up follows again
+  p.run("sbDeckPan('a', 12)");
+  assert.ok(shown("a"));
+  await click(p, "a", beatA(200));
+  assert.strictEqual(free(), false);
+  assert.ok(!shown("a"));
+
+  // paused: the middle is the head's; scrolling, a zoom at the pointer or the other deck's click shows the button, which goes back to the head
+  p.run("sbDeckStop()");
+  p.run("sbDeckFrame()");
+  assert.deepStrictEqual([shown("a"), shown("b")], [false, false], "a pause with the views on the heads");
+  p.run("sbDeckPan('a', 20)");
+  assert.deepStrictEqual([shown("a"), shown("b")], [true, true]);
+  p.run("sbDeckResume('a')");
+  for (const side of ["a", "b"]) near(p.deck()[side].center, p.deck()[side].head, `${side} is on its head`, 1);
+  assert.deepStrictEqual([shown("a"), shown("b")], [false, false]);
+  p.run("sbDeckZoom(.5, 'a', .2)");
+  assert.ok(shown("a"), "a zoom at the pointer moved the view off the head");
+  await click(p, "a", beatA(100));
+  near(p.deck().a.center, p.deck().a.head, "a click on a paused close-up puts the head in its middle", 1);
+  near(p.deck().a.head, beatA(100), "on the beat", 1);
+  assert.ok(!shown("a"));
+
+  // the Transition tab puts a paused view on the exit and the entry: that is not a scrolled view
+  p.run("sbDeckStop()");
+  p.run("sbDeckTab('trans')");
+  p.run("sbDeckFrame()");
+  assert.notStrictEqual(p.deck().a.center, p.deck().a.head, "the view is on the exit, not the head");
+  assert.deepStrictEqual([shown("a"), shown("b")], [false, false], "no button on a view the tab put there");
+  p.run("sbDeckPan('b', 6)");
+  assert.deepStrictEqual([shown("a"), shown("b")], [true, true]);
+});
+
+test("decks: turning Scroll together on lines the close-ups up, so they then scroll in step", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const phase = () => p.run(`(() => { const d = SB.deck, c = s => sbDeckCenter(d, s), g = s => sbSetBeat(d[s].mix.grid, sbTempoOf(d, d[s]), c(s));
+    return ((g('a') - g('b')) % 4 + 4) % 4; })()`);
+  const apart = (x) => Math.min(x, 4 - x);
+  // scrolled by hand one at a time: the views stand in some other place of the bar
+  p.run("sbDeckTogether(false)");
+  p.run("sbDeckPan('a', 13.3)");
+  p.run("sbDeckPan('b', -7.9)");
+  assert.ok(apart(phase()) > .2, "offset before");
+  const bBefore = p.run("sbDeckCenter(SB.deck, 'b')"), aBefore = p.run("sbDeckCenter(SB.deck, 'a')");
+  p.run("sbDeckTogether(true)");
+  near(apart(phase()), 0, "B's view is in A's place of the bar", 1e-6);
+  near(p.run("sbDeckCenter(SB.deck, 'a')"), aBefore, "A stays", 1e-6);
+  assert.ok(Math.abs(p.run("sbDeckCenter(SB.deck, 'b')") - bBefore) < 4 * 60000 / 132, "B moved by at most two beats");
+  assert.strictEqual(p.deck().free, true);
+  for (const beats of [3, -11.5, 40]) { p.run(`sbDeckPan('a', ${beats})`); near(apart(phase()), 0, `in step after ${beats}`, 1e-6); }
+  p.run("sbDeckTogether(false)");
+  assert.strictEqual(p.run("SB.together"), false);
+
+  // both following: they follow again, each head in its middle, with no offset left by a zoom
+  p.run("sbDeckResume()");
+  p.run("sbDeckZoom(.5, 'a', .2)");
+  assert.notStrictEqual(p.deck().a.off, 0, "a zoom at the pointer left an offset");
+  p.run("sbDeckTogether(true)");
+  assert.deepStrictEqual([p.deck().free, p.deck().a.off, p.deck().b.off], [false, 0, 0]);
+  p.run("sbDeckPan('a', 5)");
+  near(apart(phase()), 0, "and in step after a scroll", 1e-6);
+
+  // switching it off, or with no second deck, changes nothing
+  p.run("sbDeckTogether(false)");
+  const centre = p.run("sbDeckCenter(SB.deck, 'b')");
+  p.run("sbDeckTogether(false)");
+  assert.strictEqual(p.run("sbDeckCenter(SB.deck, 'b')"), centre);
+});
+
+test("decks: the play head is dragged by its line on the close-up and the whole track; a marker wins where they meet", async () => {
+  const { p, grab, px, ev, draft, out, sent } = await markerWorld();
+  p.run("sbDeckStop()");
+  const heads = () => [p.deck().a.head, p.deck().b.head];
+  const nearest = (ms) => p.run(`sbSnapBeat(SB.deck.a.mix.grid, ${ms}, false)`);
+  const start = p.deck().a.head;
+
+  // the cursor: a handle where the head is, the pointer (the page's own) elsewhere
+  let c = grab("a");
+  p.run(`sbDeckMove(${ev(c, px("a", start) + 5, { buttons: 0 })})`);
+  assert.strictEqual(c.style.cursor, "ew-resize");
+  p.run(`sbDeckMove(${ev(c, px("a", start) + 9, { buttons: 0 })})`);
+  assert.strictEqual(c.style.cursor, "");
+
+  // within 4 px nothing moves; beyond it the line follows and the sound waits for the release
+  const plansBefore = sent();
+  p.run(`sbDeckDown(${ev(c, px("a", start) + 2, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.head, "a");
+  assert.deepStrictEqual(c.captured, [7]);
+  p.run(`sbDeckMove(${ev(c, px("a", start) + 5)})`);
+  assert.ok(!p.deck().drag.moved, "3 px: not yet");
+  const to = beatA(4 * 50) + 120;   // 120 ms past a beat
+  p.run(`sbDeckMove(${ev(c, px("a", to) + 2)})`);
+  near(p.deck().drag.at, nearest(to), "on the nearest beat", 1);
+  assert.deepStrictEqual(heads()[0], start, "only drawn until the release");
+  assert.strictEqual(sent(), plansBefore);
+  assert.strictEqual(draft(), 0);
+  p.run(`sbDeckUp(${ev(c, px("a", to), { type: "pointerup" })})`);
+  await settle();
+  near(p.deck().a.head, nearest(to), "the play head is there", 1);
+  assert.strictEqual(p.deck().drag, null);
+  assert.strictEqual(p.deck().dragged, false);
+  assert.strictEqual(p.deck().free, false, "the close-up follows again");
+  near(p.deck().a.center, p.deck().a.head, "on its middle", 1);
+  assert.strictEqual(draft(), 0, "no change of the transition");
+
+  // Escape puts nothing anywhere; a cancelled pointer too; a press and release within 4 px is a click (no drag)
+  const was = p.deck().a.head;
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", was) - 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", beatA(150)))})`);
+  p.ctx.escKey = { key: "Escape", preventDefault() {}, stopPropagation() {} };
+  p.run("sbDeckKey(escKey)");
+  assert.deepStrictEqual([p.deck().drag, p.deck().a.head], [null, was]);
+  p.run(`sbDeckDown(${ev(c, px("a", was) - 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", beatA(150)))})`);
+  p.run(`sbDeckUp(${ev(c, 0, { type: "pointercancel" })})`);
+  assert.deepStrictEqual([p.deck().drag, p.deck().a.head, p.deck().dragged], [null, was, false]);
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", was) + 3)})`);
+  p.run(`sbDeckUp(${ev(c, 0, { type: "pointerup" })})`);
+  assert.strictEqual(p.deck().a.head, was);
+
+  // a pointer that is lost mid-drag lands the head where the line was last seen, once
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", beatA(150)))})`);
+  p.fire("lostpointercapture", { pointerId: 7 });
+  await settle();
+  near(p.deck().a.head, nearest(beatA(150)), "kept", 1);
+  assert.strictEqual(p.deck().drag, null);
+
+  // the whole-track view: its play head is taken the same way; elsewhere a press is no drag and the click scrolls the close-up
+  const o = grab("a", "over"), [, end] = p.run("sbDeckSpan(SB.deck, 'a', 'over')");
+  const ox = (ms) => 10 + ms / end * W_OVER;
+  const W_OVER = 640;
+  const here = p.deck().a.head;
+  p.run(`sbDeckMove(${ev(o, ox(here) + 3, { buttons: 0 })})`);
+  assert.strictEqual(o.style.cursor, "ew-resize");
+  p.run(`sbDeckDown(${ev(o, ox(here) + 80, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag, null, "a press elsewhere on the whole track takes nothing");
+  p.run(`sbDeckDown(${ev(o, ox(here) + 2, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.head, "a");
+  p.run(`sbDeckMove(${ev(o, ox(beatA(4 * 20)))})`);
+  p.run(`sbDeckUp(${ev(o, ox(beatA(4 * 20)), { type: "pointerup" })})`);
+  await settle();
+  assert.ok(Math.abs(p.deck().a.head - beatA(4 * 20)) < end / W_OVER * 2 + 500, "near where it was dropped");
+  assert.notStrictEqual(p.deck().a.head, here);
+
+  // the marker wins where it lies on the head
+  const head = p.deck().a.head;
+  p.run(`sbDeckPoint('a', ${head})`);
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", head) + 2, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, "a");
+  assert.strictEqual(p.deck().drag.head, undefined);
+  p.run("sbDeckUp()");
+  // and a little way off the marker, still within the head's reach, the head is taken
+  p.run(`sbDeckPoint('a', ${head + 10 * (p.run("sbDeckSpan(SB.deck, 'a', 'zoom')[1] - sbDeckSpan(SB.deck, 'a', 'zoom')[0]") / 640)})`);
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", head) - 5, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.head, "a");
+  p.run("sbDeckUp()");
+});
+
+test("decks: dragging the play head while the decks play stands the view still, then seeks once and follows", async () => {
+  const { p, grab, px, ev, sent } = await markerWorld();
+  const c = grab("a");
+  const now = () => p.run("sbDeckNow(SB.deck, true)[0]");
+  const at = now();
+  p.run(`sbDeckDown(${ev(c, px("a", at) + 1, { type: "pointerdown" })})`);
+  const mid = p.run("sbDeckCenter(SB.deck, 'a')");
+  p.run(`sbDeckMove(${ev(c, px("a", at) + 40)})`);
+  assert.ok(p.deck().drag.moved);
+  const held = p.run("sbDeckCenter(SB.deck, 'a')");
+  p.run(`sbDeckMove(${ev(c, px("a", at) + 90)})`);
+  assert.strictEqual(p.run("sbDeckCenter(SB.deck, 'a')"), held, "the view stands still");
+  near(held, mid, "where it was", 1);
+  const before = sent();
+  p.run(`sbDeckUp(${ev(c, px("a", at) + 90, { type: "pointerup" })})`);
+  await settle();
+  assert.strictEqual(sent(), before + 1, "one seek");
+  assert.strictEqual(p.deck().free, false);
+  assert.strictEqual(p.deck().drag, null);
+  assert.ok(p.deck().playing);
+});
+
 test("decks: the next slot's main or the candidate of Listen together; another slot clears it and pauses", async () => {
   const p = await decksWorld();
   await p.listen();
@@ -1598,6 +1809,8 @@ function fakeDom() {
     get value() { return this.attrs.value || ""; }
     get title() { return this.attrs.title || ""; }
     set title(v) { this.attrs.title = v; }
+    get hidden() { return "hidden" in this.attrs; }
+    set hidden(v) { if (v) this.attrs.hidden = ""; else delete this.attrs.hidden; }
     get disabled() { return "disabled" in this.attrs; }
     set disabled(v) { if (v) this.attrs.disabled = ""; else delete this.attrs.disabled; }
     get dataset() { return Object.fromEntries(Object.entries(this.attrs).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])); }
