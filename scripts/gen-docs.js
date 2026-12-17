@@ -30,6 +30,7 @@ const NOTES = {
   "test:access": "access key card: key parsing and signed-build verification in `src/access.ts`, with throw-away keys",
   "test:match": "the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state",
   "test:cues": "suggested cues (`src/cuesuggest.ts`): made-up tracks of kicks, breaks and quiet ends, and one synthetic WAV through `core.suggestCues`",
+  "test:sets": "Set builder: the sets (every operation, Undo, renames, `src/sets.ts`, `core.setsOp`) in a temp folder",
   "test:find": "Find all on the Collection page (`findAll`, `findTrack`, the row's `look` in `src/core.ts`) with a stand-in `fetch` and synthetic WAVs: a sure hit under a weak playlist candidate, pick / playlist / none, the order of a capped run, edited and renamed files, the saved answer",
   "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (the token provider `src/sctoken.ts` over a stand-in cookie store and clock, `core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:rekordbox": "originals kept by every conversion and their restore, and rekordbox following the files, on made-up audio and a made-up `master.db`",

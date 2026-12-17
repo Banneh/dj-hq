@@ -112,6 +112,7 @@ const TABLE = {
   "POST /api/reveal": F(DIALOG),
   "POST /api/sc/<action>": F(SC),
   "POST /api/seen": P(SANDBOX),
+  "POST /api/sets": P(SANDBOX),
   "POST /api/settings": P(SANDBOX),
   "POST /api/state/raw": F("a download of the saved data (the save form)"),
   "POST /api/sync/audio-conflicts/resolve": P(SANDBOX),

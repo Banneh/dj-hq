@@ -13,6 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
+import { applySetOp, remapSets, REMOVALS as SET_REMOVALS, SetRec } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -378,6 +379,9 @@ export interface AppState {
   sc_look?: Record<string, ScLook>;
   /** the last actions per track ("t:" + id) and per file ("f:" + key), with their Undo (logAction) */
   history?: Record<string, HistEntry[]>;
+  /** the sets of the Set builder page, by id (src/sets.ts), their tracks by absolute path: this computer only,
+   *  never synced or exported (replaceState keeps them, an import or a sync brings none) */
+  sets?: Record<string, SetRec>;
   /** SoundCloud track picked for a local file that isn't in the playlist, keyed "x:" + path */
   found: Record<string, Found>;
   /** "not available now": track id -> the links it had when marked; cleared when they change */
@@ -656,6 +660,7 @@ export function replaceState(next: AppState): () => void {
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
+  if (prev.sets) next.sets = prev.sets;   // neither an import nor a sync brings sets
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -3749,6 +3754,7 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
     const o = STATE.dl_origin;
     if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
     if (oldPath in STATE.dur_cache) { delete STATE.dur_cache[oldPath]; changed = true; }
+    if (STATE.sets && remapSets(STATE.sets, new Map([[oldPath, newPath]]))) changed = true;
   }
   return changed;
 }
@@ -6526,6 +6532,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "rbphrases") await undoRbPhrases(u);
   else if (u.type === "rbpl") await undoRbPl(u);
   else if (u.type === "gone") undoForget(u);
+  else if (u.type === "set") undoSet(u);
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
@@ -6539,6 +6546,51 @@ function undoForget(u: any): void {
   lib.playlist.tracks.splice(Math.min(u.at, lib.playlist.tracks.length), 0, { ...u.track });
   lib.snap_at = Date.now();
   for (const r of [{ tid: u.track.id, snap: u.snap }, ...(u.former || [])]) putRemoved(r);
+}
+
+// ---------------- sets (Set builder) ----------------
+
+const setList = (): SetRec[] => Object.values(STATE.sets || {}).sort((a, b) => a.at - b.at);
+/** POST /api/sets {op, …}: `list` answers the sets, oldest first; every other op changes one set
+ *  (applySetOp in src/sets.ts) and answers the sets too. A path to add that is not a file in a
+ *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
+export function setsOp(data: any): any {
+  const op = String(data?.op || "");
+  if (op === "list") return { sets: setList() };
+  let skipped = 0;
+  const there = (v: unknown): string | null => {
+    if (typeof v !== "string" || !v) return null;
+    const p = path.resolve(v);
+    let ok = false;
+    try { ok = !!rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone */ }
+    if (!ok) skipped++;
+    return ok ? p : null;
+  };
+  const d: any = { ...data };
+  if (op === "bank_add") d.paths = (Array.isArray(data.paths) ? data.paths : []).map(there).filter(Boolean);
+  else if (op === "slot_add" || op === "put") d.path = there(data.path);
+  else if (op === "trans_set") { d.a = there(data.a); d.b = there(data.b); }
+  const sets = STATE.sets || (STATE.sets = {});
+  const id = String(data?.id || "");
+  const before: SetRec | null = SET_REMOVALS.has(op) && Object.prototype.hasOwnProperty.call(sets, id) ? JSON.parse(JSON.stringify(sets[id])) : null;
+  const r = applySetOp(sets, d);
+  let ref: HistRef | null = null;
+  if (r.changed) {
+    // `rev`: the set's after the removal, null when the set itself went
+    if (before) ref = historyLog("set:" + id, "set_" + op, { name: before.name }, { type: "set", id, before, rev: sets[id]?.rev ?? null });
+    saveState();
+  }
+  return { sets: setList(), ...(r.id ? { id: r.id } : {}), ...(skipped ? { skipped } : {}),
+           ...(r.changed ? {} : { unchanged: true }), ...(ref ? { undo_ref: ref } : {}) };
+}
+/** Undo of a removal from a set (setsOp): the set as it was before, only while nothing changed it since
+ *  (putting a snapshot back would wipe the newer edits) */
+function undoSet(u: any): void {
+  const sets = STATE.sets || (STATE.sets = {});
+  const now = sets[u.id];
+  if (u.rev === null ? !!now : !now || now.rev !== u.rev)
+    throw appError("undo_set_changed", "this set was changed since, so it stays as it is");
+  sets[u.id] = { ...JSON.parse(JSON.stringify(u.before)), rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
 }
 
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a

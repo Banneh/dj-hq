@@ -64,6 +64,9 @@ jobs:
       # suggested cues: made-up tracks, and a synthetic WAV through the bundled ffmpeg
       - run: npm run test:cues
 
+      # Set builder: sets, hints and mix points, the decks on stand-in audio, its page strings (offline)
+      - run: npm run test:sets
+
       # Find all on the Collection page: what it keeps for each row, the order of a capped run (stand-in fetch, offline)
       - run: npm run test:find
 

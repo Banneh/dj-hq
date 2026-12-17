@@ -1,0 +1,194 @@
+/** The sets of the Set builder page (AppState.sets), pure: no file system, no core. A set has a Bank of
+ *  tracks, slots (a main track and alternatives) and the transitions saved for pairs of tracks. Every
+ *  track is an absolute path; times are ms inside that file. */
+import { randomUUID } from "crypto";
+
+export interface SetSlot { id: string; main: string | null; alts: string[]; }
+/** where to leave `a` and where to enter `b`; it belongs to the pair, not to slot numbers, so it
+ *  survives reordering and swaps */
+export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; }
+/** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it) */
+export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; }
+export type Sets = Record<string, SetRec>;
+
+export const NAME_MAX = 100;
+export const NOTE_MAX = 500;
+export const SETS_MAX = 200;
+export const BANK_MAX = 2000;
+export const SLOTS_MAX = 500;
+export const ALTS_MAX = 50;
+export const TRANS_MAX = 2000;
+
+/** the operations that take something away: each has an Undo (core.setsOp) */
+export const REMOVALS = new Set(["delete", "bank_remove", "slot_remove", "alt_remove", "trans_remove"]);
+
+export interface SetOpResult {
+  changed: boolean;
+  /** the set made (`create`), the slot made (`slot_add`) */
+  id?: string;
+  skipped?: number;
+  /** how many things a removal took away */
+  removed?: number;
+}
+
+const fail = (code: string, text: string) => Object.assign(new Error(text), { code });
+const gone = () => fail("set_gone", "this set is not there any more");
+const full = () => fail("set_full", "this set is full");
+
+const paths = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((p): p is string => typeof p === "string" && !!p);
+const path1 = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+const nameOf = (v: unknown): string => {
+  const name = typeof v === "string" ? v.trim() : "";
+  if (!name || name.length > NAME_MAX) throw fail("set_name_bad", `a name must have 1 to ${NAME_MAX} characters`);
+  return name;
+};
+const clampAt = (v: unknown, len: number): number => {
+  const n = Math.round(Number(v));
+  return v === undefined || v === null || !isFinite(n) ? len : Math.max(0, Math.min(len, n));
+};
+
+/** add to the Bank what is not there yet; all or nothing when it would not fit */
+function toBank(set: SetRec, add: string[]): number {
+  const have = new Set(set.bank), fresh: string[] = [];
+  for (const p of add) if (!have.has(p)) { have.add(p); fresh.push(p); }
+  if (set.bank.length + fresh.length > BANK_MAX) throw full();
+  set.bank.push(...fresh);
+  return fresh.length;
+}
+
+/** Change one set of `sets` (or make or delete one). Every real change adds 1 to the set's `rev`. */
+export function applySetOp(sets: Sets, data: any): SetOpResult {
+  const op = String(data?.op || "");
+  if (op === "create") {
+    const name = nameOf(data.name);
+    if (Object.keys(sets).length >= SETS_MAX) throw full();
+    const id = randomUUID();
+    sets[id] = { id, name, at: Date.now(), rev: 1, bank: [], slots: [], trans: [] };
+    return { changed: true, id };
+  }
+  const id = String(data?.id || "");
+  const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
+  if (!set) throw gone();
+  if (op === "delete") {
+    delete sets[id];
+    return { changed: true, removed: 1 };
+  }
+  // the change is made on a copy, so an operation that fails half way (the set is full) leaves the set as it was
+  const next: SetRec = JSON.parse(JSON.stringify(set));
+  const slot = () => next.slots.find((s) => s.id === data.slot) || null;
+  const out: SetOpResult = { changed: false };
+  if (op === "rename") {
+    const name = nameOf(data.name);
+    if (name !== next.name) { next.name = name; out.changed = true; }
+  } else if (op === "bank_add") {
+    out.changed = toBank(next, paths(data.paths)) > 0;
+  } else if (op === "bank_remove") {
+    const drop = new Set(paths(data.paths)), before = next.bank.length;
+    next.bank = next.bank.filter((p) => !drop.has(p));
+    out.removed = before - next.bank.length;
+    out.changed = out.removed > 0;
+  } else if (op === "slot_add") {
+    if (next.slots.length >= SLOTS_MAX) throw full();
+    const p = path1(data.path);
+    const made: SetSlot = { id: randomUUID(), main: p, alts: [] };
+    next.slots.splice(clampAt(data.at, next.slots.length), 0, made);
+    if (p) toBank(next, [p]);
+    out.id = made.id;
+    out.changed = true;
+  } else if (op === "slot_remove") {
+    const i = next.slots.findIndex((s) => s.id === data.slot);
+    if (i >= 0) { next.slots.splice(i, 1); out.removed = 1; out.changed = true; }
+  } else if (op === "slot_move") {
+    const i = next.slots.findIndex((s) => s.id === data.slot);
+    if (i >= 0) {
+      const [moved] = next.slots.splice(i, 1);
+      const at = clampAt(data.at, next.slots.length);
+      next.slots.splice(at, 0, moved);
+      out.changed = at !== i;
+    }
+  } else if (op === "put") {
+    const s = slot(), p = path1(data.path);
+    if (s && p) {
+      if (data.as === "alt") {
+        if (s.main !== p && !s.alts.includes(p)) {
+          if (s.alts.length >= ALTS_MAX) throw full();
+          s.alts.push(p);
+          toBank(next, [p]);
+          out.changed = true;
+        }
+      } else {
+        if (s.main !== p) {
+          const old = s.main, i = s.alts.indexOf(p);
+          // an alternative of this slot: a swap; else the old main becomes the first alternative
+          if (i >= 0) { if (old) s.alts[i] = old; else s.alts.splice(i, 1); }
+          else if (old) {
+            if (s.alts.length >= ALTS_MAX) throw full();
+            s.alts.unshift(old);
+          }
+          s.main = p;
+          out.changed = true;
+        }
+        if (toBank(next, [p])) out.changed = true;
+      }
+    }
+  } else if (op === "alt_remove") {
+    const s = slot(), i = s ? s.alts.indexOf(String(data.path)) : -1;
+    if (s && i >= 0) { s.alts.splice(i, 1); out.removed = 1; out.changed = true; }
+  } else if (op === "trans_set") {
+    const a = path1(data.a), b = path1(data.b);
+    const outMs = Math.round(Number(data.out_ms)), inMs = Math.round(Number(data.in_ms));
+    if (a && b) {
+      if (!isFinite(outMs) || !isFinite(inMs) || outMs < 0 || inMs < 0) throw fail("bad_request", "a transition needs the two times");
+      const rec: SetTrans = { a, b, out_ms: outMs, in_ms: inMs, note: String(data.note ?? "").slice(0, NOTE_MAX) };
+      const i = next.trans.findIndex((t) => t.a === a && t.b === b);
+      if (i < 0) {
+        if (next.trans.length >= TRANS_MAX) throw full();
+        next.trans.push(rec);
+        out.changed = true;
+      } else {
+        const was = next.trans[i];
+        if (was.out_ms !== rec.out_ms || was.in_ms !== rec.in_ms || was.note !== rec.note) { next.trans[i] = rec; out.changed = true; }
+      }
+    }
+  } else if (op === "trans_remove") {
+    const i = next.trans.findIndex((t) => t.a === data.a && t.b === data.b);
+    if (i >= 0) { next.trans.splice(i, 1); out.removed = 1; out.changed = true; }
+  } else {
+    throw fail("bad_request", `unknown set operation: ${op}`);
+  }
+  if (out.changed) { next.rev = set.rev + 1; sets[id] = next; }
+  return out;
+}
+
+/** Files that changed their path (`to`: old → new): the sets follow, in place. A repeat this creates
+ *  goes (in the Bank, inside a slot; of two transitions that become one pair the first stays), and
+ *  each set that changed gets its `rev` raised. */
+export function remapSets(sets: Sets, to: Map<string, string>): boolean {
+  const at = (p: string) => to.get(p) ?? p;
+  let any = false;
+  for (const set of Object.values(sets)) {
+    let changed = false;
+    if (set.bank.some((p) => to.has(p))) {
+      set.bank = [...new Set(set.bank.map(at))];
+      changed = true;
+    }
+    for (const s of set.slots) {
+      if (!(s.main && to.has(s.main)) && !s.alts.some((p) => to.has(p))) continue;
+      s.main = s.main ? at(s.main) : null;
+      s.alts = [...new Set(s.alts.map(at))].filter((p) => p !== s.main);
+      changed = true;
+    }
+    if (set.trans.some((t) => to.has(t.a) || to.has(t.b))) {
+      const seen = new Set<string>();
+      set.trans = set.trans.map((t) => ({ ...t, a: at(t.a), b: at(t.b) })).filter((t) => {
+        const pair = JSON.stringify([t.a, t.b]);
+        if (seen.has(pair)) return false;
+        seen.add(pair);
+        return true;
+      });
+      changed = true;
+    }
+    if (changed) { set.rev++; any = true; }
+  }
+  return any;
+}

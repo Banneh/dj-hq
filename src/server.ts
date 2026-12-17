@@ -571,6 +571,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/rblib/edit": return idle(() => rblibrary.edit(data));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
+          // Set builder: the sets (each edit is one synchronous change in memory, so it never waits behind a tag run)
+          case "/api/sets": return direct(async () => core.setsOp(data));
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));

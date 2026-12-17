@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (96)
+## POST (97)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/reveal` | inline | `core.rekordboxXmlPath`, `core.cuesXmlPath`, `core.rootOf` |
 | `/api/sc/<action>` | scRoute |  |
 | `/api/seen` | route | `core.markSeen` |
+| `/api/sets` | direct | `core.setsOp` |
 | `/api/settings` | route | `core.setSettings` |
 | `/api/state/raw` | inline |  |
 | `/api/sync/audio-conflicts/resolve` | idle | `syncmusic.resolveAudioConflicts` |

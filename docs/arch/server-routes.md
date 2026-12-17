@@ -64,6 +64,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `unavailable` with `session_error: "sc_slow"`, and a `core.scCanWrite` not done by then gives the last `can` read for
   that user, library and link, else `null`. The track lookup (`core.scNow`) is waited for at most 1 s (`track` is
   null meanwhile, the next poll has it) and tried again 3 s after a failure.
+- **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
+  waits behind a tag run. `{op: "list"}` answers `{sets}`; every other op answers `{sets, id?, skipped?, unchanged?, undo_ref?}`
+  (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer

@@ -66,6 +66,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `main.ts` | Electron entry (§1) | none (Electron runs it) |
 | `server.ts` | HTTP server, routes, queue, headless entry | `startServer` |
 | `core.ts` | state and every action: SoundCloud, scan, matching, links, tags, convert, AIFF, history/Undo, search, inbox, keys/cues, XML | [arch/core.md](arch/core.md) |
+| `sets.ts` | the Set builder's sets (Bank, slots, saved transitions): every edit and renames, pure | `applySetOp`, `remapSets` |
 | `store.ts` | `djhq.db` (node:sqlite): row-diff save, schema, legacy import, snapshots, machine id. **All SQL lives here** | `open`, `save`, `machineId` |
 | `id3.ts` | ID3v2.3/2.4 reader and writer, RIFF/AIFF chunks | `readKeyInfo`, `buildId3v23`, `carriedFrames` |
 | `keys.ts` | musical key parse/format (Camelot, Open Key, musical) | `parseKey`, `formatKey`, `sameKey` |

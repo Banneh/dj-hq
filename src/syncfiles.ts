@@ -12,6 +12,7 @@
  *  - Conflict copies: the names cloud clients give a second version of a file both computers
  *    changed ("X (Jan's conflicted copy).mp3", "X.sync-conflict-….mp3", "X 2.mp3" …). */
 import type { Provider } from "./cloudroots";
+import { remapSets, Sets } from "./sets";
 
 // ---------------- availability ----------------
 
@@ -94,6 +95,7 @@ export interface RemapState {
   grids?: Record<string, unknown>;
   phrase_bar?: Record<string, unknown>;
   phrase_len?: Record<string, unknown>;
+  sets?: Sets;
   [k: string]: unknown;
 }
 
@@ -158,6 +160,7 @@ export function remapRecords(st: RemapState, pairs: RemapPair[], o: { ready?: (p
   keyed(st.found, "x:"); keyed(st.edits, "x:"); keyed(st.no_sc, "x:");
   keyed(st.dl_origin, ""); keyed(st.cues, ""); keyed(st.grids, ""); keyed(st.phrase_bar, ""); keyed(st.phrase_len, "");
   keyed(st.dur_cache, "", converted);
+  if (st.sets && typeof st.sets === "object" && remapSets(st.sets, to)) changed = true;
   if (st.history && typeof st.history === "object") {
     const h = st.history, back: [string, { at: number }[]][] = [];
     for (const [from, dest] of to) {
