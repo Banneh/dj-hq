@@ -82,9 +82,10 @@ has data or either file changed during the copy); every read (`analysis`, `track
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
 
-**Library read.** `readLibrary()`, `readPlaylist(id)` and `readCollection(only?)` (the rekordbox page, `src/rblibrary.ts`, POST
+**Library read.** `readLibrary()`, `readPlaylist(id)` and `readCollection(only?, file?)` (the rekordbox page, `src/rblibrary.ts`, POST
 /api/rblib) read djmdPlaylist, djmdSongPlaylist, djmdMyTag, djmdSongMyTag, djmdColor and, for a playlist's
-tracks, djmdContent with djmdArtist and djmdKey. Read only, through `openDb(true, readPath())`: never
+tracks, djmdContent with djmdArtist and djmdKey. Read only, through `openDb(true, readPath())` (`readCollection`'s
+`file` names another database, see the Set builder's export below): never
 `assertClosed`, never `backupMaster`, so it works while rekordbox runs. Each table's columns are checked with
 `PRAGMA table_info`; a table or column this rekordbox lacks goes into `missing` and its part is empty. The cache
 (`LIB`) is named by the read file's size+mtime and, when master.db itself is read, its `-wal` size+mtime too
@@ -100,7 +101,8 @@ tables can't say).
 
 **A set of the Set builder** (`POST /api/sets/export` → `setbuilder.exportSet`) is written by the playlist edits below: a
 `create` on the top level (the set's name, else " 2", " 3"), then an `add` of its main tracks in slot order, mapped to
-ContentIDs through `readCollection` and `core.rbPathKey`. Repeats and unknown tracks are left out and named. When the add
+ContentIDs through `readCollection` and `core.rbPathKey`. That one read is of master.db itself (`masterDbPath()`), not
+`readPath()`: the ids are written there, and DJ HQ's periodic copy may be minutes old. Repeats and unknown tracks are left out and named. When the add
 fails, the empty playlist is taken back with the create's Undo (`set_export_left` when that fails too); the answer carries
 both refs, so one Undo removes the playlist.
 

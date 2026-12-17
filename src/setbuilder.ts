@@ -171,7 +171,8 @@ export async function exportSet(data: any): Promise<any> {
   const nothing = () => core.appError("set_export_none", "none of the main tracks is in rekordbox's collection, so nothing was written");
   if (!main.length) throw nothing();
   if (!rekordbox.isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
-  const { rows, error } = rekordbox.readCollection();
+  // the ids are written to master.db, so they are read from it: DJ HQ's periodic copy may be minutes old
+  const { rows, error } = rekordbox.readCollection(undefined, rekordbox.masterDbPath());
   if (!rows) throw core.appError(error || "rb_db_unreadable", "the rekordbox database could not be read");
   const ids = new Map(rows.filter((r) => r.path).map((r) => [core.rbPathKey(r.path), r.content_id]));
   const content: string[] = [], missing: string[] = [];

@@ -3049,6 +3049,30 @@ rbTest("when the tracks can't be added, the empty playlist is taken back; rekord
   assert.deepStrictEqual(order(node.id), [], "the empty playlist stayed");
 });
 
+rbTest("with DJ HQ reading from its copy, a set is matched against master.db as it is now: a track added, moved or removed since the copy", async () => {
+  const w = await setWorld("set-stale");
+  const id = makeSet(w, "Stale", ["a", "b", "z", "c"]);
+  await rb.op({ op: "sync_set", min: 30 });
+  try {
+    rb.syncNow(true);
+    // changed in rekordbox since the copy: a's entry now points at another recording, b is removed, z is added
+    sql("UPDATE djmdContent SET FolderPath = ? WHERE ID = '1000'", w.file("y.wav"));
+    sql("UPDATE djmdContent SET rb_local_deleted = 1 WHERE ID = '1001'");
+    sql("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', ?, 'z.wav', 0)", w.file("z.wav"));
+    assert.strictEqual((await tree()).source, "copy");
+    assert.ok(rb.readCollection().rows.some((r) => r.content_id === "1001"), "the copy is old");
+    const r = await exportSet(id);
+    assert.deepStrictEqual([r.added, r.missing], [2, ["a.wav", "b.wav"]]);
+    assert.deepStrictEqual(order((await rootList("Stale")).id), ["2000", "1002"]);
+    // no master.db to read: the copy does not stand in for it, and nothing is written
+    const before = snapshot();
+    fs.renameSync(dbFile, dbFile + ".away");
+    try { await assert.rejects(exportSet(id), (e) => e.code === "rb_db_missing"); }
+    finally { fs.renameSync(dbFile + ".away", dbFile); }
+    assert.deepStrictEqual(snapshot(), before);
+  } finally { await rb.op({ op: "sync_set", min: 0 }); }
+});
+
 test("the rekordbox page has the same strings in English and Polish", () => {
   const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !("other" in v) ? flat(v, pre + k + ".") : [pre + k]);
   const en = flat(dict("en", "rblib")).sort(), pl = flat(dict("pl", "rblib")).sort();

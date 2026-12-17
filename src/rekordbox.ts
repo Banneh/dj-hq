@@ -1299,10 +1299,11 @@ export function readPlaylist(id: string): { rows: RbRowRead[] | null; ver: strin
 }
 
 /** Every track of rekordbox's collection (not deleted), each with the number of playlists it is in (D1: normal playlists
- *  only); `only: "orphans"` keeps those in none. Rows are in title order. */
-export function readCollection(only?: "orphans"): { rows: RbRowRead[] | null; error: string | null } {
+ *  only); `only: "orphans"` keeps those in none. Rows are in title order. `file`: the database read, where
+ *  reads go (readPath) unless the caller writes by what it reads, which needs master.db as it is now. */
+export function readCollection(only?: "orphans", file: string = readPath()): { rows: RbRowRead[] | null; error: string | null } {
   let db: any;
-  try { db = openDb(true, readPath()); } catch (e: any) { return { rows: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try { db = openDb(true, file); } catch (e: any) { return { rows: null, error: String(e?.code || "rb_db_unreadable") }; }
   try {
     const parts = trackParts(db);
     if (!parts) return { rows: [], error: null };
