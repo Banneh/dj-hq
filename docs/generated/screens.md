@@ -485,7 +485,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | set | SET-08e | part | typical | core, min |  |
 | set | SET-08f | part | typical | core, min |  |
 | set | SET-08g | dialog | typical | core, min | `accessDeactivate#uiConfirm` |
-| set | SET-08k | dialog | typical | core, min | `accessRemove#uiConfirm` |
+| set | SET-08k | dialog | typical | core, min | `accessRemove` |
 | set | SET-08h | toast | typical | core, min | `accessDeactivate#deactivated` |
 | set | SET-08i | toast | typical | core, min | `accessDeactivate#offline` |
 | set | SET-08j | toast | typical | core, min | `accessDeactivate#refused` |
@@ -657,7 +657,7 @@ None.
 
 ## Scan of web/
 
-17 pages, 90 openers, 159 branches, 4 wrappers with 10 entry points: 182 items; 161 named by a state, 0 excluded, 0 missing, 20 answered by a sheet, 1 not named yet.
+17 pages, 90 openers, 159 branches, 4 wrappers with 10 entry points: 182 items; 162 named by a state, 0 excluded, 0 missing, 20 answered by a sheet, 0 not named yet.
 
 | Item | Kind | File | Named by |
 | --- | --- | --- | --- |
@@ -682,7 +682,7 @@ None.
 | `accessDeactivate#deactivated` | toast | `web/addons.js` | state |
 | `accessDeactivate#offline` | toast | `web/addons.js` | state |
 | `accessDeactivate#refused` | toast | `web/addons.js` | state |
-| `accessRemove` | opener | `web/addons.js` | **not named** |
+| `accessRemove` | opener | `web/addons.js` | state |
 | `undoRefs#undoFailed` | toast | `web/app.js` | sheet |
 | `undoRefs#uiConfirm` | branch | `web/app.js` | state |
 | `undoRefs#undone` | toast | `web/app.js` | sheet |

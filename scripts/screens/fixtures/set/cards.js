@@ -149,7 +149,7 @@ const states = [
   },
   // SET-08k: Remove from this computer asks first
   {
-    id: "SET-08k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["accessRemove#uiConfirm"], boot: "access",
+    id: "SET-08k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["accessRemove"], boot: "access",
     async enter(win) {
       await L.cardEnter(ACCESS, { routes: accessRoutes(UNLOCKED, two), prep: "await accessRefresh(); return true;" })(win);
       await win.js(`accessRemove(); return true;`);
