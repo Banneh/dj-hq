@@ -68,7 +68,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   waits behind a tag run. `{op: "list"}` answers `{sets}`; every other op answers `{sets, id?, skipped?, unchanged?, undo_ref?}`
   (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads.
-  `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's files;
+  `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
   `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition. Each path is
   checked like `trackOf` (inside a collection folder, an existing file).
 - **`/api/sets/export`** (`idle`) makes a rekordbox playlist of a set's main tracks (`setbuilder.exportSet`; rekordbox

@@ -1,0 +1,77 @@
+/* page-specific styles for pages/setbuilder.js, setbank.js and setdeck.js (tokens and components come from app.css) */
+
+body.pg-setbuilder .page-body { display: flex; flex-direction: column; }
+body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-notes { flex: none; }
+.sbl { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--sp-4); min-width: 0; }
+.sbl-pick select { max-width: 260px; }
+
+/* three columns, each scrolling on its own */
+.sbl-cols { display: grid; flex: 1 1 0; min-height: 420px; gap: var(--sp-3);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "bank set hints"; }
+.sbl-bank { grid-area: bank; } .sbl-set { grid-area: set; } .sbl-hints { grid-area: hints; }
+.sbl-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
+.sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+@media (max-width: 1179px) {
+  .sbl-cols { min-height: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); grid-template-areas: "bank set" "bank hints"; }
+}
+@media (max-width: 900px) {
+  .sbl-cols { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
+  .sbl-scroll { max-height: 60vh; }
+}
+
+.sbl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-sm); }
+.sbl-head h3 { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
+.sbl-line { padding: var(--sp-2) 0; font-size: var(--fs-control); line-height: var(--lh-control); }
+.sbl-lab { font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); }
+.sbl-src { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-3); }
+.sbl-src .select-wrap { flex: 1 1 auto; min-width: 0; }
+.sbl-src select { width: 100%; }
+.sbl-col > .input { flex: none; }
+
+/* a track */
+.sbl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--line); min-width: 0; }
+.sbl-scroll > .sbl-row:first-child, .sbl-main > .sbl-row { border-top: 0; }
+.sbl-row[draggable="true"] { cursor: grab; }
+.sbl-row.gone .sbl-title, .sbl-row.gone .sbl-artist { color: var(--text-3); }
+.sbl-play { flex: none; width: var(--ctl-sm); }
+.sbl-tx { flex: 1 1 0; min-width: 0; }
+.sbl-title { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
+.sbl-artist { font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.sbl-artist:empty { display: none; }
+.sbl-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.sbl-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
+
+/* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
+.sbl-wave { flex: 0 0 100%; background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; }
+.sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
+
+/* the slots */
+.sbl-slot { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); }
+.sbl-slot + .sbl-slot, .sbl-between + .sbl-slot { margin-top: var(--sp-2); }
+.sbl-slot.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sbl-slot-head { display: flex; align-items: center; gap: var(--sp-2); }
+.sbl-handle { display: inline-flex; color: var(--text-3); cursor: grab; }
+.sbl-slot-name { border: 0; background: transparent; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 600; }
+.sbl-slot-name:hover { background: var(--surface-2); }
+.sbl-main, .sbl-alts { border-radius: var(--r-sm); }
+.sbl-alts { margin-top: var(--sp-1); padding-left: var(--sp-4); }
+.sbl-drop { padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-3); }
+.sbl-drop-alt { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.sbl-between { display: flex; justify-content: center; margin-top: var(--sp-2); }
+
+/* where a drop would go */
+.sbl-drop-on { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.sbl-ins-before { box-shadow: 0 -4px 0 var(--accent); }
+.sbl-ins-after { box-shadow: 0 4px 0 var(--accent); }
+.sbl-ins-empty { outline: 2px dashed var(--accent); outline-offset: -2px; }
+
+/* the hints */
+.sbl-why { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
+.sbl-why-l { flex: 0 0 100%; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.sbl-hbtns { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+
+/* the export report */
+.sbl-names { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; max-height: 30vh; overflow-y: auto; }
+.sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }

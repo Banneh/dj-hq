@@ -56,7 +56,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (39 files)
+## web/ scripts (41 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -94,13 +94,15 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/proposals.js` | yes | `proposals` |
 | `web/pages/rbldrag.js` | yes |  |
 | `web/pages/rblib.js` | yes | `rblib` |
-| `web/pages/setmath.js` | **no** |  |
+| `web/pages/setbank.js` | yes |  |
+| `web/pages/setbuilder.js` | yes | `setbuilder` |
+| `web/pages/setmath.js` | yes |  |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes | `setup` |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (33)
+## web/lang/ string areas (34)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -129,6 +131,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `proposals` | yes | yes |
 | `rblib` | yes | yes |
 | `rekordbox` | yes | yes |
+| `setbuilder` | yes | yes |
 | `settings` | yes | yes |
 | `setup` | yes | yes |
 | `shortcuts` | yes | yes |

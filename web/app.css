@@ -470,6 +470,9 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .nav-item.on .led, .nav-item .led.lit { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .nav-item .badge { margin-left: auto; }
 .nav-item .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a page in beta: a small mark after its name, in the sidebar and under the page's title */
+.nav-item .lbl:has(+ .nav-beta) { flex: 0 1 auto; }
+.nav-beta { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 700; }
 
 .sb-foot { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: var(--sp-2); }
 /* ---- B: application state (status line, rail button, narrow strip, status popovers, loading line) ---- */
@@ -537,7 +540,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 @media (max-width: 1040px) {
   :root { --sb-w: 64px; }
   .sidebar { padding-left: 8px; padding-right: 8px; align-items: stretch; }
-  .sb-brand h1, .sb-brand .ver, .nav-item .lbl, .lib-row, .lib-name, .lib-progress, .lib-foot, .sb-status, .sb-row .seg, .sb-row .lbl, .sb-update, #btn-playlists { display: none; }
+  .sb-brand h1, .sb-brand .ver, .nav-item .lbl, .nav-item .nav-beta, .lib-row, .lib-name, .lib-progress, .lib-foot, .sb-status, .sb-row .seg, .sb-row .lbl, .sb-update, #btn-playlists { display: none; }
   /* the rail keeps the icons; section headers become thin dividers */
   .nav-item > .ic { display: block; }
   .nav-item .led { display: none; }

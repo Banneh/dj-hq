@@ -23,11 +23,12 @@ export async function library(data: any = {}): Promise<any> {
   return list;
 }
 /** the files of one SoundCloud playlist, in its order (a track without a file is left out) */
-export async function playlistFiles(data: any): Promise<{ files: string[] }> {
+export async function playlistFiles(data: any): Promise<{ files: string[]; away: number }> {
   const lib = core.STATE.libraries.find((l) => l.id === data?.lib);
   if (!lib) throw core.appError("library_not_found", "this playlist is no longer in DJ HQ");
   const view = await core.buildView(lib);
-  return { files: (view.tracks || []).map((r: any) => r.file).filter(Boolean) };
+  const rows: any[] = view.tracks || [], files: string[] = rows.map((r) => r.file).filter(Boolean);
+  return { files, away: rows.length - files.length };
 }
 
 // ---------------- energy ----------------

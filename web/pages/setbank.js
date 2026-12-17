@@ -1,0 +1,335 @@
+// Set builder: the tracks and everything that shows one. A track row (play button, title, facts, marks, the
+// waveform of the file in the bottom player), the Bank column with its two tabs (the Bank, and adding tracks from
+// the collection or a playlist) and the drag and drop of tracks and slots. The page's state is `SB`
+// (pages/setbuilder.js, loaded after this file); nothing here runs when the file loads.
+
+/** rows drawn in one list; a line says when there are more */
+const SB_ROWS = 300;
+/** the type our drags carry, so a file dragged from outside is never taken */
+const SB_DT = 'application/x-djhq-setbuilder';
+
+/** an argument of an inline handler: any text is safe in it */
+const sbArg = v => esc(JSON.stringify(v));
+const sbFile = p => SB.files.get(p) || null;
+const sbBase = p => String(p).split(/[\\/]/).pop();
+const sbBpm = v => I18N.num(Math.round(v * 10) / 10);
+/** a length in seconds: m:ss, h:mm:ss from an hour on */
+function sbLen(s) {
+  if (s < 3600) return fmtSecs(s);
+  const x = Math.round(s), two = n => String(n).padStart(2, '0');
+  return Math.floor(x / 3600) + ':' + two(Math.floor(x / 60) % 60) + ':' + two(x % 60);
+}
+
+/** every track of a set: the Bank and what the slots hold, each once */
+function sbSetPaths(set) {
+  if (!set) return [];
+  const all = [...set.bank];
+  for (const s of set.slots) { if (s.main) all.push(s.main); all.push(...s.alts); }
+  return [...new Set(all)];
+}
+/** energy 1 to 10 of every measured track of the set */
+function sbScale(set) {
+  return sbEnergyScale(sbSetPaths(set).filter(p => SB.energy[p]).map(p => ({ path: p, ...SB.energy[p] })));
+}
+/** one track as the page shows it. `scale` is sbScale()'s answer */
+function sbTrack(path, scale) {
+  const f = sbFile(path);
+  const named = f ? kTrack(f) : { title: sbBase(path).replace(/\.[a-z0-9]{2,5}$/i, ''), artist: '' };
+  const shown = f ? kShown(f) : null, k = shown ? kParse(shown.key) : null;
+  const cam = k ? kCam(k.pc, k.minor ? 'moll' : 'dur') : null;
+  return { path, file: f, gone: !f, title: named.title, artist: named.artist, key: cam, shown: shown ? shown.key : '',
+    bpm: f && f.bpm || 0, energy: scale && scale[path] || null, noAn: !!f && (!cam || !(f.bpm > 0)) };
+}
+
+/* ---------- a row ---------- */
+
+/** the facts under the title: BPM, key, length, energy, then the marks */
+function sbFactsHtml(tr, o) {
+  const f = tr.file, bits = [];
+  if (tr.bpm) bits.push(`<span class="tnum">${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}</span>`);
+  if (tr.shown) bits.push(`<span class="sbl-key">${kShow(tr.shown)}</span>`);
+  if (f) bits.push(`<span class="tnum">${fmtSecs(f.dur)}</span>`);
+  if (tr.energy) bits.push(`<span title="${esc(t('setbuilder.track.energyTip'))}">${esc(t('setbuilder.track.energy', { n: tr.energy }))}</span>`);
+  else if (o.energy && f && !f.cloud_only && !(tr.path in SB.energy)) bits.push(`<span class="faint" title="${esc(t('setbuilder.track.energyWait'))}">…</span>`);
+  if (tr.noAn) bits.push(tag(t('setbuilder.track.noAn'), 'warn', '', t('setbuilder.track.noAnTip')));
+  if (tr.gone) bits.push(tag(t('setbuilder.track.gone'), 'bad', '', t('setbuilder.track.goneTip')));
+  if (o.mark) bits.push(o.mark);
+  return `<div class="sbl-facts">${bits.join('')}</div>`;
+}
+/** o: { col (the column, for the focus), acts (buttons at the end), drag ({from, slot}), mark, energy, extra } */
+function sbRowHtml(tr, o) {
+  const drag = o.drag && !tr.gone ? ` draggable="true" data-path="${esc(tr.path)}" data-from="${o.drag.from}" data-slot="${esc(o.drag.slot || '')}" ondragstart="sbDragStart(event)" ondragend="sbDragEnd()"` : '';
+  const wave = PLAYER.path && PLAYER.path === tr.path
+    ? `<div class="sbl-wave"><canvas data-wave="${esc(tr.path)}" title="${esc(t('setbuilder.track.wave'))}" onclick="sbWaveClick(event)"></canvas></div>` : '';
+  return `<div class="sbl-row${tr.gone ? ' gone' : ''}"${drag}>
+    <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? '' : playBtn(tr.path, tr.title, tr.artist)}</div>
+    <div class="sbl-tx">
+      <div class="sbl-title trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</div>
+      <div class="sbl-artist trunc">${esc(tr.artist)}</div>
+      ${sbFactsHtml(tr, o)}${o.extra || ''}
+    </div>
+    <div class="sbl-acts">${o.acts || ''}</div>${wave}
+  </div>`;
+}
+/** an icon button of a row */
+const sbIconBtn = (ico, label, onclick, key, more) => `<button class="btn btn-ghost btn-sm btn-icon" title="${esc(label)}" aria-label="${esc(label)}" data-sbk="${esc(key)}" onclick="${onclick}"${more || ''}>${icon(ico)}</button>`;
+
+/* ---------- the Bank column ---------- */
+function sbBankHtml() {
+  const tabs = ['bank', 'add'].map(v => `<button role="tab" data-sbk="tab:${v}" class="${SB.tab === v ? 'on' : ''}" aria-selected="${SB.tab === v}" onclick="sbTab('${v}')">${esc(t(v === 'bank' ? 'setbuilder.bank.title' : 'setbuilder.bank.add'))}</button>`).join('');
+  return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div></div>${SB.tab === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}`;
+}
+const sbMatch = (tr, q) => !q || (tr.title + ' ' + tr.artist + ' ' + (tr.file ? tr.file.disp : tr.path)).toLowerCase().includes(q);
+const sbMoreLine = n => n > SB_ROWS ? `<p class="sbl-line faint">${esc(t('setbuilder.add.more', { n: SB_ROWS }))}</p>` : '';
+
+function sbBankTabHtml() {
+  return `<input type="search" class="input" id="sbl-q" data-sbk="q" value="${esc(SB.q)}" placeholder="${esc(t('setbuilder.bank.search'))}" aria-label="${esc(t('setbuilder.bank.search'))}" spellcheck="false" autocomplete="off" oninput="sbSearch('bank', this.value)">
+    <div class="sbl-scroll" data-sbscroll="bank" id="sbl-bank-list">${sbBankListHtml()}</div>`;
+}
+function sbBankListHtml() {
+  const set = sbSet();
+  if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.empty'))}</p>`;
+  const scale = sbScale(set), q = SB.q.trim().toLowerCase();
+  const used = new Set();
+  for (const s of set.slots) { if (s.main) used.add(s.main); s.alts.forEach(p => used.add(p)); }
+  const rows = set.bank.map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
+  if (!rows.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.noMatch'))}</p>`;
+  return rows.slice(0, SB_ROWS).map(tr => sbRowHtml(tr, {
+    col: 'bank', energy: true, drag: { from: 'bank' },
+    mark: used.has(tr.path) ? tag(t('setbuilder.bank.used'), 'info') : '',
+    acts: sbIconBtn('more', t('setbuilder.bank.more', { name: tr.title }), `sbBankMenu(this, ${sbArg(tr.path)})`, 'bank:more:' + tr.path, ' aria-haspopup="menu"'),
+  })).join('') + sbMoreLine(rows.length);
+}
+/** a drag has no keyboard, so a track's menu does what a drop does */
+function sbBankMenu(anchor, path) {
+  const set = sbSet();
+  if (!set) return;
+  const items = [];
+  if (sbFile(path)) {
+    items.push({ label: t('setbuilder.bank.newSlot'), icon: 'plus', onclick: () => sbNewSlot(path) });
+    set.slots.forEach((s, i) => {
+      items.push('-',
+        { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'main' }) },
+        { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'alt' }) });
+    });
+    items.push('-');
+  }
+  items.push({ label: t('setbuilder.bank.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('bank_remove', { paths: [path] }, tn('setbuilder.bank.removed', 1)) });
+  showMenu(anchor, items);
+}
+
+/* ---------- adding tracks ---------- */
+/** the rekordbox playlists with their folders in the name, by name */
+function sbRbLists() {
+  const nodes = SB.rbTree || [], by = new Map(nodes.map(n => [n.id, n]));
+  const name = n => { const out = []; for (let x = n, i = 0; x && i <= nodes.length; i++, x = by.get(x.parent)) out.unshift(x.name); return out.join(' / '); };
+  return nodes.filter(n => n.kind === 'playlist').map(n => ({ id: n.id, name: name(n) })).sort((a, b) => a.name.localeCompare(b.name));
+}
+function sbSourceOptions() {
+  const opt = (v, label) => `<option value="${esc(v)}"${SB.source === v ? ' selected' : ''}>${esc(label)}</option>`;
+  const group = (label, opts) => opts.length ? `<optgroup label="${esc(label)}">${opts.join('')}</optgroup>` : '';
+  return opt('all', t('setbuilder.add.all'))
+    + group(t('setbuilder.add.sc'), (DATA.libraries || []).map(l => opt('lib:' + l.id, l.name)))
+    + group(t('setbuilder.add.rb'), sbRbLists().map(n => opt('rb:' + n.id, n.name)));
+}
+function sbAddTabHtml() {
+  return `<label class="sbl-src"><span>${esc(t('setbuilder.add.source'))}</span><span class="select-wrap"><select id="sbl-src" data-sbk="src" onchange="sbSource(this.value)">${sbSourceOptions()}</select></span></label>
+    <input type="search" class="input" id="sbl-addq" data-sbk="addq" value="${esc(SB.addQ)}" placeholder="${esc(t('setbuilder.add.search'))}" aria-label="${esc(t('setbuilder.add.search'))}" spellcheck="false" autocomplete="off" oninput="sbSearch('add', this.value)">
+    <div class="sbl-scroll" data-sbscroll="add" id="sbl-add-list">${sbAddListHtml()}</div>`;
+}
+/** the source's tracks: { paths, away } or { busy } or { error } */
+function sbSourcePaths() {
+  if (SB.source === 'all') return { paths: [...SB.files.keys()], away: 0 };
+  const s = SB.src;
+  return s && s.key === SB.source ? s : { busy: true };
+}
+/** the tracks of the source that the search lets through */
+function sbAddRows() {
+  const s = sbSourcePaths(), q = SB.addQ.trim().toLowerCase(), scale = sbScale(sbSet());
+  return (s.paths || []).filter(p => SB.files.has(p)).map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
+}
+function sbAddListHtml() {
+  const s = sbSourcePaths();
+  if (s.error) return `<p class="sbl-line faint">${esc(errText(s.error, 'rblib'))}</p>`;
+  if (s.busy) return `<p class="sbl-line faint" role="status"><span class="spin"></span> ${esc(t('setbuilder.add.loading'))}</p>`;
+  const set = sbSet(), bank = new Set(set.bank), rows = sbAddRows(), shown = rows.slice(0, SB_ROWS);
+  const fresh = shown.filter(tr => !bank.has(tr.path)).length;
+  const away = s.away ? `<p class="sbl-line faint">${esc(tn('setbuilder.add.away', s.away))}</p>` : '';
+  if (!rows.length) return away + `<p class="sbl-line faint">${esc(t((s.paths || []).length ? 'setbuilder.bank.noMatch' : 'setbuilder.add.empty'))}</p>`;
+  return away + `<div class="sbl-line"><button class="btn btn-sm" data-sbk="addall" onclick="sbAddShown()"${fresh ? '' : ' disabled'}>${icon('plus')}${esc(t('setbuilder.add.shown', { n: shown.length }))}</button></div>`
+    + shown.map(tr => sbRowHtml(tr, {
+      col: 'add', drag: { from: 'add' },
+      acts: bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path),
+    })).join('') + sbMoreLine(rows.length);
+}
+async function sbAddShown() {
+  const set = sbSet(), before = set.bank.length;
+  const paths = sbAddRows().slice(0, SB_ROWS).map(tr => tr.path);
+  const r = await sbOp('bank_add', { paths });
+  const n = r && sbSet() ? sbSet().bank.length - before : 0;
+  if (n > 0) toast(tn('setbuilder.add.done', n));
+}
+function sbSearch(which, value) {
+  if (which === 'bank') SB.q = value; else SB.addQ = value;
+  const box = document.getElementById(which === 'bank' ? 'sbl-bank-list' : 'sbl-add-list');
+  if (!box) return;
+  box.innerHTML = which === 'bank' ? sbBankListHtml() : sbAddListHtml();
+  box.scrollTop = 0;
+  sbDraw();
+}
+function sbTab(v) {
+  SB.tab = v;
+  sbPaint(['bank']);
+  if (v === 'add') sbSourceRead();
+}
+function sbSource(v) {
+  SB.source = v; SB.src = null; SB.scroll.add = 0;
+  const list = document.getElementById('sbl-add-list');
+  if (list) list.scrollTop = 0;
+  sbPaint(['bank']);
+  sbSourceRead();
+}
+/** rekordbox's tree (once per visit) and the chosen playlist's tracks */
+async function sbSourceRead() {
+  if (SB.rbTree === null && !SB.rbBusy) {
+    SB.rbBusy = true;
+    api('/api/rblib', { op: 'tree' }).then(r => { SB.rbTree = r.nodes || []; }).catch(() => { SB.rbTree = []; })
+      .finally(() => { SB.rbBusy = false; if (SB.tab === 'add') sbPaint(['bank']); });
+  }
+  const key = SB.source;
+  if (key === 'all') return;
+  const seq = ++SB.srcSeq, i = key.indexOf(':'), id = key.slice(i + 1);
+  let got;
+  try {
+    if (key.startsWith('lib:')) {
+      const r = await api('/api/sets/library', { lib: id });
+      got = { key, paths: [...new Set(r.files)], away: r.away || 0 };
+    } else {
+      const r = await api('/api/rblib', { op: 'list', id });
+      got = { key, paths: [...new Set(r.rows.filter(x => x.file).map(x => x.file.path))], away: r.rows.filter(x => !x.file).length };
+    }
+  } catch (e) { got = { key, error: e }; }
+  if (seq !== SB.srcSeq || SB.source !== key) return;
+  SB.src = got;
+  if (SB.tab === 'add') sbPaint(['bank']);
+}
+
+/* ---------- the waveform of the file in the bottom player ---------- */
+function sbPeaks(path) {
+  let w = SB.peaks.get(path);
+  if (w) return w;
+  if (SB.peaks.size >= 12) SB.peaks.clear();
+  w = { busy: true };
+  SB.peaks.set(path, w);
+  api('/api/peaks', { path }).then(r => {
+    const b = atob(r.bands), u = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    SB.peaks.set(path, { n: r.n, dur: r.dur, d: u });
+    sbDraw();
+  }).catch(() => SB.peaks.set(path, { failed: true }));
+  return w;
+}
+function sbDraw() {
+  const all = document.querySelectorAll('#sbl-root canvas[data-wave]');
+  if (!all.length) return;
+  const a = PLAYER.audio, dpr = window.devicePixelRatio || 1;
+  for (const c of all) {
+    const w = sbPeaks(c.dataset.wave), r = c.getBoundingClientRect();
+    if (!w.n || !r.width) continue;
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const ctx = c.getContext('2d');
+    kpBars(ctx, w, 0, w.n, 0, c.width, c.height, false, true);
+    const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : w.dur;
+    if (a && PLAYER.path === c.dataset.wave && dur > 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(a.currentTime / dur * c.width), 0, Math.max(1, Math.round(dpr)), c.height);
+    }
+  }
+}
+function sbWaveClick(e) {
+  const c = e.currentTarget, w = SB.peaks.get(c.dataset.wave), r = c.getBoundingClientRect();
+  if (!w || !w.n || PLAYER.path !== c.dataset.wave || !r.width) return;
+  plSeekTo((e.clientX - r.left) / r.width * w.dur);
+}
+
+/* ---------- drag and drop ----------
+   A track from the Bank or the Add list: onto a slot's main place, its alternatives, or between slots (a new
+   slot). A slot by its handle: to another place. An alternative: onto its own slot's main place. */
+function sbDragStart(e) {
+  const d = e.currentTarget.dataset;
+  SB.drag = d.from === 'handle' ? { kind: 'slot', slot: d.slot } : { kind: 'track', path: d.path, from: d.from, slot: d.slot || '' };
+  if (e.dataTransfer) { e.dataTransfer.setData(SB_DT, '1'); e.dataTransfer.effectAllowed = 'copyMove'; }
+  e.stopPropagation();
+}
+const sbDragging = e => !!SB.drag && !!e.dataTransfer && [...e.dataTransfer.types].includes(SB_DT);
+const SB_MARKS = ['sbl-drop-on', 'sbl-ins-before', 'sbl-ins-after', 'sbl-ins-empty'];
+function sbDropMarks() {
+  document.querySelectorAll(SB_MARKS.map(c => '.' + c).join(',')).forEach(el => el.classList.remove(...SB_MARKS));
+}
+function sbDragEnd() { SB.drag = null; sbDropMarks(); }
+/** the slot list scrolls when the pointer is near its top or bottom */
+function sbDragScroll(y) {
+  const box = document.getElementById('sbl-slots');
+  if (!box) return;
+  const r = box.getBoundingClientRect();
+  if (y < r.top + 48) box.scrollTop -= 14;
+  else if (y > r.bottom - 48) box.scrollTop += 14;
+}
+/** whether a slot's place takes this drag */
+function sbZoneTakes(zone, slot) {
+  const D = SB.drag;
+  if (!D || D.kind !== 'track') return false;
+  return D.from !== 'alt' || (zone === 'main' && slot === D.slot);
+}
+function sbZoneOver(e) {
+  const d = e.currentTarget.dataset;
+  if (!sbDragging(e) || !sbZoneTakes(d.zone, d.slot)) return;
+  e.preventDefault(); e.stopPropagation();
+  sbDropMarks();
+  e.currentTarget.classList.add('sbl-drop-on');
+  sbDragScroll(e.clientY);
+}
+function sbZoneDrop(e) {
+  const d = e.currentTarget.dataset;
+  if (!sbDragging(e) || !sbZoneTakes(d.zone, d.slot)) return;
+  e.preventDefault(); e.stopPropagation();
+  const path = SB.drag.path;
+  sbDragEnd();
+  SB.slot = d.slot;
+  sbOp('put', { slot: d.slot, path, as: d.zone });
+}
+/** between the slots: where the pointer is among their middles */
+function sbGap(box, y) {
+  const els = [...box.querySelectorAll('.sbl-slot')];
+  return { els, at: rblDropIndex(els.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; }), y) };
+}
+const sbListTakes = () => !!SB.drag && SB.drag.from !== 'alt';
+function sbListOver(e) {
+  if (!sbDragging(e) || !sbListTakes()) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = SB.drag.kind === 'slot' ? 'move' : 'copy';
+  const g = sbGap(e.currentTarget, e.clientY);
+  sbDropMarks();
+  if (!g.els.length) e.currentTarget.classList.add('sbl-ins-empty');
+  else if (g.at >= g.els.length) g.els[g.els.length - 1].classList.add('sbl-ins-after');
+  else g.els[g.at].classList.add('sbl-ins-before');
+  sbDragScroll(e.clientY);
+}
+function sbListDrop(e) {
+  if (!sbDragging(e) || !sbListTakes()) return;
+  e.preventDefault();
+  const D = SB.drag, set = sbSet();
+  let at = sbGap(e.currentTarget, e.clientY).at;
+  sbDragEnd();
+  if (!set) return;
+  if (D.kind === 'track') return sbNewSlot(D.path, at);
+  const from = set.slots.findIndex(s => s.id === D.slot);
+  if (from < 0) return;
+  if (at > from) at--;   // the server counts the place in the list without the moved slot
+  if (at !== from) sbOp('slot_move', { slot: D.slot, at });
+}
+function sbDragLeave(e) {
+  const into = e.relatedTarget;
+  if (into && e.currentTarget.contains(into)) return;
+  sbDropMarks();
+}

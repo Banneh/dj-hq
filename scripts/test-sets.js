@@ -640,8 +640,41 @@ audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid 
   } finally { rekordbox.analysis = real; }
   core.STATE.assigned["2"] = b;
   core.STATE.assigned["1"] = a;
-  assert.deepStrictEqual(await setbuilder.library({ lib: "lib1" }), { files: [a, b] }, "in the playlist's order, without the track with no file");
+  assert.deepStrictEqual(await setbuilder.library({ lib: "lib1" }), { files: [a, b], away: 1 }, "in the playlist's order; the track with no file is only counted");
   await assert.rejects(setbuilder.library({ lib: "nope" }), (e) => e.code === "library_not_found");
+});
+
+// ---------------- the page's texts ----------------
+
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+/** the page's side of the Set builder */
+const PAGE_FILES = fs.readdirSync(path.join(__dirname, "..", "web", "pages")).filter((f) => /^set(bank|builder|deck)\.js$/.test(f)).map((f) => "web/pages/" + f);
+
+test("the strings: the same keys in English and Polish, every key the page asks for, no long dash or arrow", () => {
+  const dicts = (lang) => { const out = {}; vm.runInNewContext(read(`web/lang/${lang}/setbuilder.js`), { I18N: { add: (l, area, d) => { assert.strictEqual(l, lang); out[area] = d; } } }); return out; };
+  const plural = (v) => Object.keys(v).every((k) => ["one", "few", "many", "other"].includes(k));
+  const flat = (o, p = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !plural(v) ? flat(v, p + k + ".") : [p + k]).sort();
+  const en = dicts("en"), pl = dicts("pl");
+  assert.deepStrictEqual(flat(en), flat(pl));
+  const keys = new Set(flat(en.setbuilder));
+  const src = PAGE_FILES.map(read).join("\n");
+  let asked = 0;
+  for (const m of src.matchAll(/'setbuilder\.([\w.]+)'/g)) {
+    asked++;
+    // a key finished in code ('setbuilder.hints.key.' + kind) has to be the start of one
+    assert.ok(m[1].endsWith(".") ? [...keys].some((k) => k.startsWith(m[1])) : keys.has(m[1]), "setbuilder." + m[1]);
+  }
+  assert.ok(asked > 40, "the page's keys were found: " + asked);
+  for (const k of ["same", "near", "mode", "boost", "far"]) assert.ok(keys.has("hints.key." + k), k);
+  assert.ok(en.app.nav.setbuilder && pl.app.nav.setbuilder);
+  // every code the server answers for a set has its words
+  const code = read("src/sets.ts") + read("src/setbuilder.ts") + read("src/core.ts");
+  for (const c of ["set_gone", "set_name_bad", "set_full", "undo_set_changed", "set_export_none", "set_export_left"]) {
+    assert.ok(code.includes(`"${c}"`), c + " is thrown");
+    assert.ok(en.err[c] && pl.err[c], c);
+  }
+  const values = (o) => Object.values(o).flatMap((v) => typeof v === "string" ? [v] : values(v));
+  for (const v of [...values(en), ...values(pl)]) assert.ok(!/[–—→]|->/.test(v), "no long dash or arrow: " + v);
 });
 
 (async () => {

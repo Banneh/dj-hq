@@ -1548,6 +1548,7 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { id: 'collection', label: 'app.nav.collection', icon: 'folder', count: () => DATA.local_count || 0 },
   { id: 'keys', label: 'app.nav.keys', icon: 'key', count: () => '' },
   { id: 'rblib', label: 'app.nav.rblib', icon: 'disc', count: () => '' },
+  { id: 'setbuilder', label: 'app.nav.setbuilder', icon: 'sliders', beta: true, count: () => '' },
   { sec: 'app.nav.secReady', n: 4 },
   { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => prepareCount(), kind: () => prepareCount() ? 'accent' : '', hideZero: true },
 ];
@@ -1732,7 +1733,7 @@ function renderSidebar() {
     // the narrow rail keeps the icon (its label in the tooltip and the accessible name).
     const lit = PAGE === it.id || (it.kind && it.kind() === 'accent');
     return `<button class="nav-item${PAGE === it.id ? ' on' : ''}" data-page="${it.id}" onclick="go('${it.id}')" title="${esc(label)}${show ? ' · ' + c : ''}">${
-      icon(it.icon)}<span class="led${lit ? ' lit' : ''}"></span><span class="lbl">${esc(label)}</span>${
+      icon(it.icon)}<span class="led${lit ? ' lit' : ''}"></span><span class="lbl">${esc(label)}</span>${it.beta ? '<span class="nav-beta">BETA</span>' : ''}${
       show ? badge(c, it.kind ? it.kind() : '') : ''}</button>`;
   }).join('');
   renderSidebarFoot();

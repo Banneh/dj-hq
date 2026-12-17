@@ -1,0 +1,422 @@
+/* Page: Set builder (beta) — several sets, each a Bank of tracks and a list of slots with alternatives. Three
+   columns: the Bank (or adding tracks to it), the set, and hints for the chosen slot; a transition between two
+   tracks is previewed below them (pages/setdeck.js). The rows, the Bank column and the drag and drop are in
+   pages/setbank.js, the numbers in pages/setmath.js.
+   The server is POST /api/sets (the sets and their edits, src/sets.ts), /api/sets/library, /energy, /mix and
+   /export (src/setbuilder.ts). Everything the page holds is in `SB`, so render() may run at any time: scroll
+   places, the focus, the typed text and a running drag are kept, canvases are drawn again in `after`.
+   Sets stay on this computer. Nothing here writes an audio file; only Export writes to rekordbox. */
+
+const SB = {
+  sets: null,          // SetRec[] of /api/sets; null until the first answer
+  setId: '',           // the chosen set, kept as the preference setBuilderSet
+  err: null,           // why the first read failed
+  files: new Map(),    // the collection by path (/api/sets/library)
+  energy: {},          // path -> { rms, bass } | null (a file that could not be read)
+  slot: '',            // the chosen slot
+  tab: 'bank',         // the Bank column: 'bank' | 'add'
+  q: '', addQ: '',     // the two searches
+  source: 'all',       // the Add list's source: 'all' | 'lib:<id>' | 'rb:<id>'
+  src: null,           // the source's tracks: { key, paths, away } | { key, error }
+  srcSeq: 0,
+  rbTree: null, rbBusy: false,
+  peaks: new Map(),    // path -> { n, dur, d } | { busy } | { failed }
+  playing: '',         // the file in the bottom player when the lists were last painted
+  drawn: -1, raf: 0,
+  drag: null,
+  scroll: {}, focus: null,
+  seq: 0, applied: 0,  // the order of the requests that answer the sets
+  eSeq: 0,             // the energy loop that is current
+  shown: false, data: null, exporting: false,
+};
+
+/** the handle a slot is dragged by: six dots */
+const SB_GRIP = '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' + [5, 12, 19].map(y => `<circle cx="9" cy="${y}" r="1.6"/><circle cx="15" cy="${y}" r="1.6"/>`).join('') + '</svg>';
+
+const sbSet = () => (SB.sets || []).find(s => s.id === SB.setId) || null;
+const sbState = () => !SB.sets ? (SB.err ? 'error' : 'loading') : sbSet() ? 'cols' : 'none';
+
+/* ---------- reading and editing ---------- */
+function sbTakeSets(sets, seq) {
+  if (seq < SB.applied) return;   // a newer answer is already here
+  SB.applied = seq;
+  SB.sets = sets;
+}
+/** the chosen set and slot still exist */
+function sbFix() {
+  if (!sbSet() && SB.sets && SB.sets.length) SB.setId = (SB.sets.find(s => s.id === PREFS.setBuilderSet) || SB.sets[0]).id;
+  const set = sbSet();
+  if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
+}
+async function sbReload() {
+  const seq = ++SB.seq;
+  try {
+    const [s, lib] = await Promise.all([api('/api/sets', { op: 'list' }), api('/api/sets/library', {})]);
+    sbTakeSets(s.sets, seq);
+    SB.files = new Map(lib.files.map(f => [f.path, f]));
+    SB.err = null;
+  } catch (e) {
+    if (!SB.sets) SB.err = e; else toast(errText(e), true);
+  }
+  if (!SB.shown) return;
+  sbFix();
+  sbPaint();
+  sbEnergyRun();
+  if (SB.tab === 'add') sbSourceRead();
+}
+/** one edit of the chosen set; the answer's sets become the page's */
+async function sbOp(op, data) {
+  const set = sbSet(), seq = ++SB.seq;
+  try {
+    const r = await api('/api/sets', { op, ...(set && op !== 'create' ? { id: set.id } : {}), ...data });
+    sbTakeSets(r.sets, seq);
+    if (op === 'create') sbRemember(r.id);
+    sbFix();
+    sbPaint();
+    sbEnergyRun();
+    return r;
+  } catch (e) {
+    toast(errText(e), true);
+    if (e.code === 'set_gone') sbReload();
+    return null;
+  }
+}
+const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async () => { await undoRefs([ref]); if (back) sbRemember(back); await sbReload(); } } : null;
+/** a removal: no confirmation, a toast with Undo */
+async function sbRemove(op, data, message) {
+  const r = await sbOp(op, data);
+  if (r && r.undo_ref) toast(message, false, 0, sbUndoAct(r.undo_ref));
+}
+function sbRemember(id) { SB.setId = id; setPref('setBuilderSet', id); }
+/** measures the energy of the set's tracks, one file at a time, until none is left or the page or set changes */
+async function sbEnergyRun() {
+  const seq = ++SB.eSeq;
+  let paths = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only && !(p in SB.energy); });
+  while (SB.shown && paths.length) {
+    let r;
+    try { r = await api('/api/sets/energy', { paths }); } catch { return; }
+    Object.assign(SB.energy, r.energy);
+    if (seq !== SB.eSeq || !SB.shown) return;
+    const left = paths.filter(p => !(p in SB.energy));
+    if (left.length === paths.length) return;
+    paths = left;
+    sbPaint(['bank', 'set', 'hints']);
+  }
+}
+
+/* ---------- painting ---------- */
+/** what a redraw keeps: the scroll places and the focused control with its caret */
+function sbKeep() {
+  document.querySelectorAll('#sbl-root [data-sbscroll]').forEach(el => { SB.scroll[el.dataset.sbscroll] = el.scrollTop; });
+  const a = document.activeElement, k = a && a.closest ? a.closest('[data-sbk]') : null;
+  SB.focus = k ? { key: k.dataset.sbk, from: a.selectionStart, to: a.selectionEnd } : null;
+}
+function sbRestore() {
+  document.querySelectorAll('#sbl-root [data-sbscroll]').forEach(el => { el.scrollTop = SB.scroll[el.dataset.sbscroll] || 0; });
+  const f = SB.focus;
+  SB.focus = null;
+  if (!f) return;
+  let el = [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === f.key);
+  if (el && !el.matches('button, input, select, textarea, [tabindex]')) el = el.querySelector('button, input, select, [tabindex]');
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (typeof f.from === 'number' && el.setSelectionRange) try { el.setSelectionRange(f.from, f.to); } catch { /* a field without a caret */ }
+}
+const SB_PARTS = { bank: () => sbBankHtml(), set: () => sbSlotsHtml(), hints: () => sbHintsHtml() };
+/** the named parts drawn again, the rest (and an open menu) left alone */
+function sbPaint(parts = ['head', 'bank', 'set', 'hints']) {
+  if (PAGE !== 'setbuilder' || !SB.shown) return;
+  const root = document.getElementById('sbl-root');
+  if (!root || root.dataset.state !== sbState()) return render();
+  if (root.dataset.state !== 'cols') return;
+  sbKeep();
+  for (const p of parts) {
+    if (p === 'head') {
+      $('#ph-actions').innerHTML = PAGES.setbuilder.actions();
+      const sub = $('#ph-title .sub');
+      if (sub) sub.innerHTML = PAGES.setbuilder.sub();
+    } else document.getElementById('sbl-' + p).innerHTML = SB_PARTS[p]();
+  }
+  sbRestore();
+  sbDraw();
+}
+/** the play head and the waveform of the file in the bottom player */
+function sbLoop() {
+  cancelAnimationFrame(SB.raf);
+  const step = () => {
+    if (!SB.shown) return;
+    const path = PLAYER.path || '';
+    if (path !== SB.playing) { SB.playing = path; SB.drawn = -1; sbPaint(['bank', 'set']); }
+    const at = path && PLAYER.audio ? Math.round(PLAYER.audio.currentTime * 30) : 0;
+    if (at !== SB.drawn) { SB.drawn = at; sbDraw(); }
+    SB.raf = requestAnimationFrame(step);
+  };
+  step();
+}
+
+/* ---------- the sets ---------- */
+function sbAskName(title, ok, value) {
+  return dialog({
+    title: esc(title),
+    body: `<div class="field"><label for="sbl-name">${esc(t('setbuilder.set.name'))}</label><input id="sbl-name" type="text" maxlength="100" value="${esc(value)}" autocomplete="off"></div>`,
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${esc(ok)}</button>`,
+    open(dlg, done) {
+      const input = dlg.querySelector('#sbl-name');
+      const take = () => { const v = input.value.trim(); if (v) done(v); else input.focus(); };
+      dlg.querySelector('[data-a=ok]').onclick = take;
+      input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); take(); } };
+      input.focus(); input.select();
+    },
+  });
+}
+async function sbNewSet() {
+  const have = new Set((SB.sets || []).map(s => s.name)), base = t('setbuilder.set.defName');
+  let free = base;
+  for (let i = 2; have.has(free); i++) free = base + ' ' + i;
+  const name = await sbAskName(t('setbuilder.set.newTitle'), t('setbuilder.set.create'), free);
+  if (name) await sbOp('create', { name });
+}
+async function sbRenameSet() {
+  const set = sbSet();
+  if (!set) return;
+  const name = await sbAskName(t('setbuilder.set.renameTitle'), t('setbuilder.set.save'), set.name);
+  if (name) await sbOp('rename', { id: set.id, name });
+}
+async function sbDeleteSet() {
+  const set = sbSet();
+  if (!set) return;
+  sbDeckShut();
+  const r = await sbOp('delete', { id: set.id });
+  if (r && r.undo_ref) toast(t('setbuilder.set.deleted', { name: set.name }), false, 0, sbUndoAct(r.undo_ref, set.id));
+}
+function sbSetMenu(anchor) {
+  showMenu(anchor, [
+    { label: t('setbuilder.set.rename'), icon: 'sliders', onclick: sbRenameSet },
+    { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
+  ]);
+}
+function sbPick(id) {
+  if (id === SB.setId) return;
+  sbDeckShut();
+  sbRemember(id);
+  SB.slot = ''; SB.scroll = {};
+  sbFix();
+  sbPaint();
+  sbEnergyRun();
+}
+/** the transition preview closes with its set (pages/setdeck.js) */
+function sbDeckShut() { if (typeof sbDeckClose === 'function') sbDeckClose(); }
+function sbPreview(a, b) { if (typeof sbDeckOpen === 'function') sbDeckOpen(a, b); }
+
+/* ---------- the slots ---------- */
+const sbPair = (set, a, b) => set.trans.find(x => x.a === a && x.b === b) || null;
+/** the button that previews a to b, marked when that pair is saved */
+function sbPreviewBtn(set, a, b, key, text) {
+  const saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '', label = t('setbuilder.mix.preview');
+  const onclick = `sbPreview(${sbArg(a)}, ${sbArg(b)})`;
+  if (!text) return sbIconBtn(saved ? 'pin' : 'headphones', tip ? label + ': ' + tip : label, onclick, key);
+  return `<button class="btn btn-ghost btn-sm" data-sbk="${esc(key)}" onclick="${onclick}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'headphones')}${esc(label)}</button>`;
+}
+/** the main track of the nearest slot before `i` (dir -1) or after it (dir 1) that has one */
+function sbNeighbour(set, i, dir) {
+  for (let j = i + dir; j >= 0 && j < set.slots.length; j += dir) if (set.slots[j].main) return set.slots[j].main;
+  return null;
+}
+function sbSlotHtml(set, s, i, scale) {
+  const n = i + 1, key = 'slot:' + s.id, zone = z => `data-zone="${z}" data-slot="${esc(s.id)}" ondragover="sbZoneOver(event)" ondrop="sbZoneDrop(event)" ondragleave="sbDragLeave(event)"`;
+  const main = s.main
+    ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true })
+    : `<p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p>`;
+  const prev = sbNeighbour(set, i, -1);
+  const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
+    col: key + ':alt', energy: true, drag: { from: 'alt', slot: s.id },
+    acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p)
+      + (prev && sbFile(p) && sbFile(prev) ? sbPreviewBtn(set, prev, p, key + ':pre:' + p) : '')
+      + sbIconBtn('x', t('setbuilder.slots.removeAlt'), `sbRemove('alt_remove', { slot: ${sbArg(s.id)}, path: ${sbArg(p)} }, t('setbuilder.slots.altRemoved'))`, key + ':rm:' + p),
+  })).join('');
+  return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
+    <div class="sbl-slot-head">
+      <span class="sbl-handle" draggable="true" data-from="handle" data-slot="${esc(s.id)}" title="${esc(t('setbuilder.slots.drag', { n }))}" ondragstart="sbDragStart(event)" ondragend="sbDragEnd()" aria-hidden="true">${SB_GRIP}</span>
+      <button class="sbl-slot-name" data-sbk="${esc(key)}" aria-pressed="${SB.slot === s.id}" onclick="sbChoose(${sbArg(s.id)})">${esc(t('setbuilder.slots.slot', { n }))}</button>
+      <span class="spacer"></span>
+      ${sbIconBtn('more', t('setbuilder.slots.more', { n }), `sbSlotMenu(this, ${sbArg(s.id)})`, key + ':more', ' aria-haspopup="menu"')}
+    </div>
+    <div class="sbl-main" ${zone('main')}>${main}</div>
+    <div class="sbl-alts" ${zone('alt')}>
+      ${alts ? `<div class="sbl-lab">${esc(t('setbuilder.slots.alts'))}</div>${alts}` : ''}
+      <p class="sbl-drop sbl-drop-alt">${esc(t('setbuilder.slots.dropAlt'))}</p>
+    </div>
+  </div>`;
+}
+function sbSlotsHtml() {
+  const set = sbSet(), scale = sbScale(set);
+  const list = set.slots.map((s, i) => {
+    const next = set.slots[i + 1];
+    const between = s.main && next && next.main && sbFile(s.main) && sbFile(next.main)
+      ? `<div class="sbl-between">${sbPreviewBtn(set, s.main, next.main, 'between:' + s.id, true)}</div>` : '';
+    return sbSlotHtml(set, s, i, scale) + between;
+  }).join('');
+  return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3></div>
+    <div class="sbl-scroll" data-sbscroll="set" id="sbl-slots" ondragover="sbListOver(event)" ondrop="sbListDrop(event)" ondragleave="sbDragLeave(event)">
+      ${list || `<p class="sbl-line faint">${esc(t('setbuilder.slots.empty'))}</p>`}
+      <div class="sbl-line"><button class="btn btn-sm" data-sbk="newslot" onclick="sbNewSlot()">${icon('plus')}${esc(t('setbuilder.slots.new'))}</button></div>
+    </div>`;
+}
+function sbSlotClick(e, id) {
+  if (e.target.closest('button, [role=button], canvas, input, .sbl-handle')) return;
+  sbChoose(id);
+}
+function sbChoose(id) {
+  SB.slot = id;
+  sbPaint(['set', 'hints']);
+}
+/** a new slot, at `at` (the end without it), holding `path` when given; it becomes the chosen one */
+async function sbNewSlot(path, at) {
+  const r = await sbOp('slot_add', { ...(path ? { path } : {}), ...(at != null ? { at } : {}) });
+  if (r && r.id) sbChoose(r.id);
+}
+function sbSlotMenu(anchor, id) {
+  const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === id) : -1;
+  if (i < 0) return;
+  showMenu(anchor, [
+    { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbOp('slot_move', { slot: id, at: i - 1 }) },
+    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i === set.slots.length - 1, onclick: () => sbOp('slot_move', { slot: id, at: i + 1 }) },
+    '-',
+    { label: t('setbuilder.slots.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('slot_remove', { slot: id }, t('setbuilder.slots.removed')) },
+  ]);
+}
+
+/* ---------- the hints ---------- */
+const sbSigned = v => (v > 0 ? '+' : '') + I18N.num(v);
+/** the three marks of one step (from the neighbour to the candidate, or on to the next). `after`: the
+ *  candidate follows the neighbour, which decides whether a tempo match is the candidate's half or double */
+function sbWhyHtml(fit, after) {
+  const out = [];
+  if (fit.key) out.push(tag(t('setbuilder.hints.key.' + fit.key.kind, { n: fit.key.step }), ['same', 'near', 'mode'].includes(fit.key.kind) ? 'ok' : fit.key.kind === 'far' ? 'warn' : ''));
+  if (fit.bpm) {
+    const pct = sbSigned(Math.round(fit.bpm.pct * 10) / 10), half = fit.bpm.mult === (after ? 2 : .5);
+    out.push(tag(t(fit.bpm.mult === 1 ? 'setbuilder.hints.bpm' : half ? 'setbuilder.hints.bpmHalf' : 'setbuilder.hints.bpmDouble', { pct }),
+      fit.bpm.score >= SB_BPM.atGood ? 'ok' : fit.bpm.score > 0 ? '' : 'warn'));
+  }
+  if (fit.energy) out.push(tag(fit.energy.diff === 0 ? t('setbuilder.hints.energySame') : t('setbuilder.hints.energy', { diff: sbSigned(fit.energy.diff) }), fit.energy.score === 1 ? 'ok' : ''));
+  return out.join('');
+}
+function sbHintsBody() {
+  const set = sbSet(), i = set.slots.findIndex(s => s.id === SB.slot);
+  if (i < 0) return `<p class="sbl-line faint">${esc(t('setbuilder.hints.pick'))}</p>`;
+  const head = `<p class="sbl-line sbl-lab">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</p>`;
+  const before = sbNeighbour(set, i, -1), after = sbNeighbour(set, i, 1);
+  if (!before && !after) return head + `<p class="sbl-line faint">${esc(t('setbuilder.hints.noNeighbour'))}</p>`;
+  const scale = sbScale(set), slot = set.slots[i], here = new Set([slot.main, ...slot.alts]);
+  const prev = before ? sbTrack(before, scale) : null, next = after ? sbTrack(after, scale) : null;
+  const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
+  const ranked = sbRank(list, prev, next);
+  if (!ranked.length) return head + `<p class="sbl-line faint">${esc(t('setbuilder.hints.none'))}</p>`;
+  const why = (label, fit, isAfter) => fit ? `<div class="sbl-why"><span class="sbl-why-l trunc">${esc(label)}</span>${sbWhyHtml(fit, isAfter)}</div>` : '';
+  return head + ranked.slice(0, SB_ROWS).map(x => {
+    const tr = x.track, key = 'hint:' + tr.path;
+    const put = as => `sbOp('put', { slot: ${sbArg(slot.id)}, path: ${sbArg(tr.path)}, as: '${as}' })`;
+    const extra = why(prev ? t('setbuilder.hints.after', { name: prev.title }) : '', x.prev, true)
+      + why(next ? t('setbuilder.hints.before', { name: next.title }) : '', x.next, false)
+      + `<div class="sbl-hbtns">
+        <button class="btn btn-sm" data-sbk="${esc(key + ':main')}" onclick="${put('main')}">${esc(t('setbuilder.hints.main'))}</button>
+        <button class="btn btn-sm" data-sbk="${esc(key + ':alt')}" onclick="${put('alt')}">${esc(t('setbuilder.hints.alt'))}</button>
+        ${(before ? sbFile(before) : sbFile(after)) ? sbPreviewBtn(set, before || tr.path, before ? tr.path : after, key + ':pre') : ''}
+      </div>`;
+    return sbRowHtml(tr, { col: 'hint', energy: true, extra, acts: `<b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: x.score }))}" aria-label="${esc(t('setbuilder.hints.score', { n: x.score }))}">${x.score}</b>` });
+  }).join('');
+}
+function sbHintsHtml() {
+  return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3></div><div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
+}
+
+/* ---------- export ---------- */
+/** how many tracks an export would write: the main ones, each once */
+const sbMains = set => set ? new Set(set.slots.map(s => s.main).filter(Boolean)).size : 0;
+async function sbExport() {
+  const set = sbSet(), n = sbMains(set);
+  if (!n || SB.exporting) return;
+  const ok = await uiConfirm({ title: t('setbuilder.export.title'), ok: t('setbuilder.export.ok'),
+    body: `<p>${tnh('setbuilder.export.body', n, { name: set.name })}</p><p>${esc(t('setbuilder.export.safe'))}</p>` });
+  if (!ok) return;
+  SB.exporting = true;
+  sbPaint(['head']);
+  try { sbExported(await api('/api/sets/export', { id: set.id })); }
+  catch (e) {
+    toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? { label: t('setbuilder.export.settings'), icon: 'settings', onclick: kSyncSettings } : null);
+  } finally {
+    SB.exporting = false;
+    sbPaint(['head']);
+  }
+}
+/** all written: a toast with Undo; something left out: a dialog that names it */
+function sbExported(r) {
+  const done = tn('setbuilder.export.done', r.added, { name: r.name });
+  if (!r.missing.length && !r.repeated.length && !r.empty && !r.also_skipped) return toast(done, false, 0, undoAction(r.undo));
+  const names = (label, list) => list.length ? `<p>${esc(label)}</p><ul class="sbl-names">${list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  dialog({
+    title: esc(t('setbuilder.export.partTitle')),
+    body: `<p>${esc(done)}</p>${names(t('setbuilder.export.missing'), r.missing)}${names(t('setbuilder.export.repeated'), r.repeated)}`
+      + (r.empty ? `<p>${esc(tn('setbuilder.export.empty', r.empty))}</p>` : ''),
+    foot: `<button class="btn" data-a="undo">${icon('undo')}${esc(t('common.undo'))}</button><span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('setbuilder.export.close'))}</button>`,
+    open(dlg, close) {
+      dlg.querySelector('[data-a=undo]').onclick = () => { close(null); undoRefs(r.undo); };
+      dlg.querySelector('.dlg-foot [data-close]').focus();
+    },
+  });
+}
+
+/* ---------- the page ---------- */
+PAGES.setbuilder = {
+  title: () => t('app.nav.setbuilder'),
+  search: false,
+  noData: true,
+  sub: () => {
+    const set = sbState() === 'cols' ? sbSet() : null;
+    const len = set ? set.slots.reduce((s, x) => { const f = x.main && sbFile(x.main); return s + (f ? f.dur : 0); }, 0) : 0;
+    return '<span class="nav-beta">BETA</span> ' + (sbState() === 'loading' ? esc(t('setbuilder.loading'))
+      : set ? factsHtml([esc(tn('setbuilder.sub.slots', set.slots.length)), len ? esc(t('setbuilder.sub.len', { len: sbLen(len) })) : '']) : '');
+  },
+  actions: () => {
+    const set = sbState() === 'cols' ? sbSet() : null;
+    if (!set) return '';
+    const opts = SB.sets.map(s => `<option value="${esc(s.id)}"${s.id === set.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+    return `<span class="select-wrap sbl-pick"><select id="sbl-pick" data-sbk="pick" aria-label="${esc(t('setbuilder.set.pick'))}" onchange="sbPick(this.value)">${opts}</select></span>
+      <button class="btn" id="sbl-new" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>
+      <button class="btn" id="sbl-more" data-sbk="more" aria-haspopup="menu" onclick="sbSetMenu(this)">${icon('more')}${esc(t('setbuilder.set.more'))}</button>
+      <button class="btn btn-primary" id="sbl-export" data-sbk="export" onclick="sbExport()"${SB.exporting || !sbMains(set) ? ' disabled' : ''}>${SB.exporting ? '<span class="spin"></span>' : icon('disc')}${esc(t(SB.exporting ? 'setbuilder.export.busy' : 'setbuilder.export.btn'))}</button>`;
+  },
+  body: () => {
+    sbKeep();
+    const state = sbState();
+    const inner = state === 'loading' ? `<div class="empty" role="status"><p><span class="spin"></span> ${esc(t('setbuilder.loading'))}</p></div>`
+      : state === 'error' ? emptyHtml({ ico: 'alert', title: errHtml(SB.err), acts: `<button class="btn" onclick="sbReload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })
+      : state === 'none' ? emptyHtml({ title: esc(t('setbuilder.none.title')), text: esc(t('setbuilder.none.text')),
+        acts: `<button class="btn btn-primary" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>` })
+      : `<div class="sbl-cols">
+          <section class="sbl-col sbl-bank" id="sbl-bank" aria-label="${esc(t('setbuilder.bank.title'))}">${sbBankHtml()}</section>
+          <section class="sbl-col sbl-set" id="sbl-set" aria-label="${esc(t('setbuilder.slots.title'))}">${sbSlotsHtml()}</section>
+          <section class="sbl-col sbl-hints" id="sbl-hints" aria-label="${esc(t('setbuilder.hints.title'))}">${sbHintsHtml()}</section>
+        </div>${typeof sbDeckHtml === 'function' ? sbDeckHtml() : ''}`;
+    return `<div class="sbl" id="sbl-root" data-state="${state}">${inner}</div>`;
+  },
+  after: () => {
+    sbRestore();
+    sbDraw();
+    // the app's data changed (a rescan, an Undo made elsewhere): the sets and the collection are read again
+    if (SB.shown && SB.data !== DATA) { SB.data = DATA; sbReload(); }
+  },
+  onShow: () => {
+    document.body.classList.add('pg-setbuilder');
+    SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.src = null;
+    sbReload();
+    sbLoop();
+  },
+  onHide: () => {
+    if (SB.shown) sbKeep();
+    SB.shown = false; SB.eSeq++; SB.drag = null;
+    cancelAnimationFrame(SB.raf);
+    sbDeckShut();
+    document.body.classList.remove('pg-setbuilder');
+  },
+};
