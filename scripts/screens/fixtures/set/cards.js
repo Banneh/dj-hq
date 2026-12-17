@@ -147,6 +147,17 @@ const states = [
     assert: L.dialogSays(`t('settings.access.deactivateAsk', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`),
     leave: L.cardEnd,
   },
+  // SET-08k: Remove from this computer asks first
+  {
+    id: "SET-08k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["accessRemove#uiConfirm"], boot: "access",
+    async enter(win) {
+      await L.cardEnter(ACCESS, { routes: accessRoutes(UNLOCKED, two), prep: "await accessRefresh(); return true;" })(win);
+      await win.js(`accessRemove(); return true;`);
+      await win.idle();
+    },
+    assert: L.dialogSays("t('settings.access.removeText')"),
+    leave: L.cardEnd,
+  },
   // SET-08h to j: after yes, each answer's toast; after an ok the row is gone, the count is lower and the
   // keyboard is on Check now
   deactivateToast("SET-08h", "accessDeactivate#deactivated", { ok: true }, `t('settings.access.deactivated', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`,
