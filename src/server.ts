@@ -578,6 +578,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sets/library": return direct(() => setbuilder.library(data));
           case "/api/sets/energy": return direct(() => setbuilder.energy(data));
           case "/api/sets/mix": return direct(() => setbuilder.mix(data));
+          // a set's main tracks as a new rekordbox playlist (closed rekordbox only; the answer carries its Undo)
+          case "/api/sets/export": return idle(() => setbuilder.exportSet(data));
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));

@@ -2959,6 +2959,96 @@ rbTest("a rekordbox with a copy (sync): an edit refreshes the copy, so the page 
   } finally { await rb.op({ op: "sync_set", min: 0 }); }
 });
 
+// ---------------- a set of the Set builder, written to a playlist (setbuilder.exportSet) ----------------
+
+/** a rekordbox world with the made-up database, the files of its contents (a to f) and z.wav, which rekordbox doesn't have */
+async function setWorld(name) {
+  const w = await rbWorld(name);
+  for (const n of ["a", "b", "c", "d", "e", "f", "z"]) tone(w.file(n + ".wav"));
+  playlistDb(w);
+  return w;
+}
+/** a set with one slot per file, in order (null: a slot with no main track) */
+function makeSet(w, name, files) {
+  const id = core.setsOp({ op: "create", name }).id;
+  for (const f of files) core.setsOp({ op: "slot_add", id, ...(f ? { path: w.file(f + ".wav") } : {}) });
+  return id;
+}
+/** export with rekordbox closed for it; `lib`: the rblibrary the export uses, so that a test can stand in for it */
+async function exportSet(id, stub) {
+  const lib = rbl();
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const setbuilder = require("../dist/setbuilder");
+  const real = lib.op;
+  if (stub) lib.op = (data) => stub(data, real);
+  closed();
+  try { return await setbuilder.exportSet({ id }); }
+  finally { lib.op = real; opened(); }
+}
+const rootList = async (name) => (await tree()).nodes.find((n) => n.parent === "root" && n.name === name);
+
+rbTest("a set goes to a new playlist: slot order, a repeat once, unknown tracks named, a free name, one Undo for both", async () => {
+  const w = await setWorld("set-export");
+  const id = makeSet(w, "loose", ["c", "a", null, "z", "c", "b"]);   // "Loose" is on the top level already
+  const before = tables(), xml = xmlNow();
+  const r = await exportSet(id);
+  assert.deepStrictEqual([r.name, r.added, r.missing, r.repeated, r.empty, r.also_skipped], ["loose 2", 3, ["z.wav"], ["c.wav"], 1, undefined]);
+  assert.strictEqual(r.undo.length, 2);
+  const node = await rootList("loose 2");
+  assert.deepStrictEqual(order(node.id), ["1002", "1000", "1001"], "the main tracks in slot order");
+  assert.deepStrictEqual(tables().pl.filter((x) => x.ID !== node.id).map((x) => x.ID), before.pl.map((x) => x.ID));
+  closed();
+  let v;
+  try { v = await core.historyUndo({ refs: r.undo }); } finally { opened(); }
+  assert.deepStrictEqual(v.undo_report.errors, []);
+  assert.strictEqual(await rootList("loose 2"), undefined);
+  assert.strictEqual(xmlNow(), xml, "masterPlaylists6.xml is as before, byte for byte");
+  assert.deepStrictEqual(noTech(tables().pl), noTech(before.pl));
+  assert.deepStrictEqual(noTech(tables().sp), noTech(before.sp));
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+  // the name taken twice
+  await exportSet(id);
+  assert.strictEqual((await exportSet(id)).name, "loose 3");
+});
+
+rbTest("nothing is written: no main track, no track rekordbox knows, the connection off, rekordbox running", async () => {
+  const w = await setWorld("set-nothing");
+  const empty = makeSet(w, "Empty", [null]), unknown = makeSet(w, "Unknown", ["z"]), good = makeSet(w, "Good", ["a"]);
+  const before = snapshot(), tablesBefore = tables();
+  const refused = async (run, code) => {
+    await assert.rejects(run, (e) => e.code === code, code);
+    assert.deepStrictEqual(snapshot(), before, code + ": nothing was written");
+    assert.deepStrictEqual(tables(), tablesBefore);
+  };
+  await refused(exportSet(empty), "set_export_none");
+  await refused(exportSet(unknown), "set_export_none");
+  await refused(exportSet("nope"), "set_gone");
+  await rb.op({ op: "set", on: false });
+  await refused(exportSet(good), "rb_off");
+  await rb.op({ op: "set", on: true });
+  opened();
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  await refused(require("../dist/setbuilder").exportSet({ id: good }), "rb_running");
+});
+
+rbTest("when the tracks can't be added, the empty playlist is taken back; rekordbox opened in between: it is told", async () => {
+  const w = await setWorld("set-half");
+  const id = makeSet(w, "Half", ["a", "b"]);
+  const before = tables(), xml = xmlNow();
+  // the add is refused (the playlist "changed" meanwhile): the playlist goes again, the first error is told
+  await assert.rejects(exportSet(id, async (data, real) => data.op === "list" ? { ...(await real(data)), ver: "stale" } : real(data)),
+    (e) => e.code === "rb_pl_changed");
+  assert.strictEqual(await rootList("Half"), undefined);
+  assert.strictEqual(xmlNow(), xml);
+  assert.deepStrictEqual(noTech(tables().pl), noTech(before.pl));
+  assert.deepStrictEqual(noTech(tables().sp), noTech(before.sp));
+  // rekordbox opens between the two edits: neither the add nor its take-back can run
+  await assert.rejects(exportSet(id, async (data, real) => { const r = await real(data); if (data.op === "list") opened(); return r; }),
+    (e) => e.code === "set_export_left" && e.vars.name === "Half");
+  const node = await rootList("Half");
+  assert.deepStrictEqual(order(node.id), [], "the empty playlist stayed");
+});
+
 test("the rekordbox page has the same strings in English and Polish", () => {
   const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" && !("other" in v) ? flat(v, pre + k + ".") : [pre + k]);
   const en = flat(dict("en", "rblib")).sort(), pl = flat(dict("pl", "rblib")).sort();

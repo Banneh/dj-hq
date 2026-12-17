@@ -98,6 +98,12 @@ rekordbox has for the track (`cueCounts`, the one grouped query over djmdCue tha
 intelligent playlists and rekordbox's own lists don't), and "In no playlist" is `in_pl` 0 (`orphans: null` when the playlist
 tables can't say).
 
+**A set of the Set builder** (`POST /api/sets/export` → `setbuilder.exportSet`) is written by the playlist edits below: a
+`create` on the top level (the set's name, else " 2", " 3"), then an `add` of its main tracks in slot order, mapped to
+ContentIDs through `readCollection` and `core.rbPathKey`. Repeats and unknown tracks are left out and named. When the add
+fails, the empty playlist is taken back with the create's Undo (`set_export_left` when that fails too); the answer carries
+both refs, so one Undo removes the playlist.
+
 **Playlist edits.** `editPlaylists(e)` (POST /api/rblib/edit through `rblibrary.edit`; Undo `undoPlaylists`, wired as
 `core.setRbLib`, history key `rb:lib`, type `rbpl`, kinds `rb_pl_add|remove|reorder|create|rename|move|delete`) writes
 djmdPlaylist, djmdSongPlaylist and `agentRegistry.localUpdateCount`, and edits `masterPlaylists6.xml` next to master.db.

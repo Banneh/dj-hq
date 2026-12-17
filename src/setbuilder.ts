@@ -1,10 +1,12 @@
-/** The Set builder's reads of the collection: the tracks it can offer, the energy of the ones in a set and
- *  what the transition preview needs of one track. The sets themselves are sets.ts (core.setsOp). Nothing
- *  here writes an audio file. */
+/** The Set builder's reads of the collection (the tracks it can offer, the energy of the ones in a set, what
+ *  the transition preview needs of one track) and the export of a set to a rekordbox playlist. The sets
+ *  themselves are sets.ts (core.setsOp). Nothing here writes an audio file; only the export writes, into
+ *  rekordbox. */
 import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
 import * as rekordbox from "./rekordbox";
+import * as rblibrary from "./rblibrary";
 import { beatLevels } from "./cuesuggest";
 import { beatsOf, BeatGrid, firstKick, loudness, MixPoint, phrasePoints } from "./mixpoints";
 
@@ -117,4 +119,79 @@ export async function mix(data: any): Promise<MixTrack> {
   }
   return { path: p, dur, grid, phrase_bar: t.phrase_bar, cues: own ? t.cues : (rb && rb.cues) || [], cues_from: own ? "djhq" : "rb", points,
            ...(long ? { too_long: true as const } : {}) };
+}
+
+// ---------------- export to rekordbox ----------------
+
+/** the longest name rekordbox keeps */
+const RB_NAME_MAX = 255;
+/** `base`, or "base 2", "base 3" and so on, the first that no list on the top level has (case ignored, as
+ *  rblFreeName in web/pages/rbldrag.js); the base is cut so that the name stays within 255 characters */
+function freeName(nodes: { parent: string; name: string }[], base: string): string {
+  const have = new Set(nodes.filter((n) => n.parent === "root").map((n) => String(n.name).toLowerCase()));
+  for (let i = 1; ; i++) {
+    const tail = i === 1 ? "" : " " + i;
+    const name = base.slice(0, RB_NAME_MAX - tail.length).trim() + tail;
+    if (!have.has(name.toLowerCase())) return name;
+  }
+}
+/** the new empty playlist on the top level: its id and the Undo of making it */
+async function createList(base: string): Promise<{ id: string; name: string; undo: core.HistRef[] }> {
+  const make = async () => {
+    const tree = await rblibrary.op({ op: "tree" });
+    const name = freeName(tree.nodes, base);
+    const before = new Set(tree.nodes.map((n: any) => n.id));
+    const r = await rblibrary.edit({ op: "create", parent: "root", name, folder: false, ver: tree.ver });
+    return { id: String(r.nodes.find((n: any) => !before.has(n.id)).id), name, undo: r.undo as core.HistRef[] };
+  };
+  try { return await make(); }
+  catch (e: any) {
+    if (e?.code !== "rb_pl_changed") throw e;
+    return make();   // the playlists changed meanwhile: read again, once
+  }
+}
+
+/** POST /api/sets/export {id}: the main tracks of a set, in slot order, as a new rekordbox playlist on the top
+ *  level named as the set. A track used twice is there once, at its first place; tracks rekordbox doesn't have
+ *  are left out; both are named. Answers {name, added, missing, repeated, empty, undo, also_skipped?}; `undo`
+ *  takes the playlist away again. When the tracks can't be added, the empty playlist is taken back. */
+export async function exportSet(data: any): Promise<any> {
+  const sets = core.STATE.sets || {}, id = String(data?.id || "");
+  const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
+  if (!set) throw core.appError("set_gone", "this set is not there any more");
+  const main: string[] = [], seen = new Set<string>(), repeated = new Set<string>();
+  let empty = 0;
+  for (const s of set.slots) {
+    if (!s.main) { empty++; continue; }
+    const k = core.rbPathKey(s.main);
+    if (seen.has(k)) repeated.add(path.basename(s.main));
+    else { seen.add(k); main.push(s.main); }
+  }
+  const nothing = () => core.appError("set_export_none", "none of the main tracks is in rekordbox's collection, so nothing was written");
+  if (!main.length) throw nothing();
+  if (!rekordbox.isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  const { rows, error } = rekordbox.readCollection();
+  if (!rows) throw core.appError(error || "rb_db_unreadable", "the rekordbox database could not be read");
+  const ids = new Map(rows.filter((r) => r.path).map((r) => [core.rbPathKey(r.path), r.content_id]));
+  const content: string[] = [], missing: string[] = [];
+  for (const p of main) {
+    const cid = ids.get(core.rbPathKey(p));
+    if (cid === undefined) missing.push(path.basename(p)); else content.push(cid);
+  }
+  if (!content.length) throw nothing();
+  // (rekordbox takes no control characters in a name)
+  const list = await createList(set.name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() || "Set");
+  let added: any;
+  try {
+    const { ver } = await rblibrary.op({ op: "list", id: list.id });
+    added = await rblibrary.edit({ op: "add", id: list.id, ver, content_ids: content });
+  } catch (first) {
+    let undone = false;
+    try { undone = !(await core.historyUndo({ refs: list.undo })).undo_report.errors.length; }
+    catch { /* told below */ }
+    if (undone) throw first;
+    throw core.appError("set_export_left", `an empty playlist ${list.name} was left in rekordbox`, { name: list.name });
+  }
+  return { name: list.name, added: added.added || 0, missing, repeated: [...repeated], empty,
+           undo: [...list.undo, ...(added.undo || [])], ...(added.skipped ? { also_skipped: added.skipped } : {}) };
 }

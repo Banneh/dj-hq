@@ -71,6 +71,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's files;
   `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition. Each path is
   checked like `trackOf` (inside a collection folder, an existing file).
+- **`/api/sets/export`** (`idle`) makes a rekordbox playlist of a set's main tracks (`setbuilder.exportSet`; rekordbox
+  closed): `{name, added, missing, repeated, empty, undo}`, not a view.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer

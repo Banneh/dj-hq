@@ -113,6 +113,7 @@ const TABLE = {
   "POST /api/sc/<action>": F(SC),
   "POST /api/seen": P(SANDBOX),
   "POST /api/sets": P(SANDBOX),
+  "POST /api/sets/export": F(RB),
   "POST /api/sets/energy": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/sets/library": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/sets/mix": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
