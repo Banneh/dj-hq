@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (97)
+## POST (100)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -105,6 +105,9 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sc/<action>` | scRoute |  |
 | `/api/seen` | route | `core.markSeen` |
 | `/api/sets` | direct | `core.setsOp` |
+| `/api/sets/energy` | direct | `setbuilder.energy` |
+| `/api/sets/library` | direct | `setbuilder.library` |
+| `/api/sets/mix` | direct | `setbuilder.mix` |
 | `/api/settings` | route | `core.setSettings` |
 | `/api/state/raw` | inline |  |
 | `/api/sync/audio-conflicts/resolve` | idle | `syncmusic.resolveAudioConflicts` |

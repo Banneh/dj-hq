@@ -67,6 +67,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
   waits behind a tag run. `{op: "list"}` answers `{sets}`; every other op answers `{sets, id?, skipped?, unchanged?, undo_ref?}`
   (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
+- **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads.
+  `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's files;
+  `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition. Each path is
+  checked like `trackOf` (inside a collection folder, an existing file).
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer

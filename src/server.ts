@@ -18,6 +18,7 @@ import { aifAsWav } from "./aifplay";
 import * as watch from "./watch";
 import * as rekordbox from "./rekordbox";
 import * as rblibrary from "./rblibrary";
+import * as setbuilder from "./setbuilder";
 import * as addons from "./addons";
 import * as sync from "./sync";
 import * as syncmusic from "./syncmusic";
@@ -573,6 +574,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/keys/set": return idle(() => core.setFileKey(data));
           // Set builder: the sets (each edit is one synchronous change in memory, so it never waits behind a tag run)
           case "/api/sets": return direct(async () => core.setsOp(data));
+          // what it offers, the energy of a set's tracks (one file measured per call), one track of a transition
+          case "/api/sets/library": return direct(() => setbuilder.library(data));
+          case "/api/sets/energy": return direct(() => setbuilder.energy(data));
+          case "/api/sets/mix": return direct(() => setbuilder.mix(data));
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));

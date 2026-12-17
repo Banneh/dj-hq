@@ -3,13 +3,15 @@
  *   npm run test:sets
  *
  * The sets (src/sets.ts, core.setsOp): every operation, Undo of each removal, renames, a WAV to AIFF
- * conversion, a configuration import and the sync's moves. Everything lives in temp folders: the data folder
+ * conversion, a configuration import and the sync's moves. The hints and mix points (web/pages/setmath.js in a
+ * node vm, src/mixpoints.ts) and what the page reads of the collection (src/setbuilder.ts). Everything lives in temp folders: the data folder
  * (DJHQ_DATA_DIR), a rekordbox database path that names no file (DJHQ_RB_DB) and tone WAVs made with the
  * bundled ffmpeg (the checks that need audio are skipped when ffmpeg does not run). */
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const vm = require("vm");
 const { execFileSync } = require("child_process");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-sets-"));
@@ -19,6 +21,9 @@ fs.mkdirSync(path.join(tmp, "rekordbox", "share"), { recursive: true });
 
 const core = require("../dist/core");
 const { remapRecords } = require("../dist/syncfiles");
+const { beatsOf, firstKick, loudness, phrasePoints } = require("../dist/mixpoints");
+const setbuilder = require("../dist/setbuilder");
+const rekordbox = require("../dist/rekordbox");
 
 let failed = 0, passed = 0;
 const tests = [];
@@ -297,6 +302,346 @@ test("the sync's moves keep every mention; repeats go, and of two equal pairs th
   assert.deepStrictEqual(allPaths(core.STATE.sets[id]), [x, y, x, y, x, y]);
   remapRecords(core.STATE, [{ from: a, to: b }]);
   assert.strictEqual(core.STATE.sets[id].rev, rev + 2, "a move of another file leaves the set alone");
+});
+
+// ---------------- the hints and the mix points: web/pages/setmath.js ----------------
+
+/** setmath.js in a context of its own, with no DOM and no other global */
+function setmath() {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setmath.js"), "utf8") + "\nthis.W = SB_W;", ctx);
+  return ctx;
+}
+const M = setmath();
+const near = (got, want, msg, eps = 1e-9) => assert.ok(Math.abs(got - want) <= eps, `${msg || ""} ${got} is not ${want}`);
+/** a grid of `n` beats at `bpm` from `at` ms, `first` the index of a bar's first beat */
+const grid = (bpm, n = 400, at = 0, first = 0) => ({ beats: Array.from({ length: n }, (_, i) => at + i * 60000 / bpm), first });
+
+test("every key relation, from one Camelot key to another", () => {
+  const table = [
+    ["8A", "8A", "same", 0, 1], ["8A", "9A", "near", 1, .9], ["8A", "7A", "near", 11, .9], ["12A", "1A", "near", 1, .9],
+    ["1A", "12A", "near", 11, .9], ["8A", "10A", "boost", 2, .7], ["8A", "3A", "boost", 7, .7], ["8B", "8A", "mode", 0, .9],
+    ["8A", "8B", "mode", 0, .9], ["8A", "9B", "far", 1, .25], ["8A", "11A", "far", 3, .25], ["8A", "6A", "far", 10, .25],
+    ["08a", "8A", "same", 0, 1],
+  ];
+  for (const [a, b, kind, step, score] of table) {
+    const r = M.sbKeyRel(a, b);
+    assert.deepStrictEqual([r.kind, r.step, r.score], [kind, step, score], `${a} -> ${b}`);
+  }
+  for (const [a, b] of [["8A", ""], [null, "8A"], ["8A", "13A"], ["8A", "Am"]]) assert.strictEqual(M.sbKeyRel(a, b), null, `${a} -> ${b}`);
+});
+
+test("tempo: half and double, the 6 % and 16 % borders", () => {
+  const table = [[100, 100, 1, 0, 1], [100, 103, 1, 3, .9], [100, 106, 1, 6, .8], [100, 94, 1, -6, .8], [100, 111, 1, 11, .4],
+    [100, 116, 1, 16, 0], [100, 130, 1, 30, 0], [140, 70, 2, 0, 1], [87, 174, .5, 0, 1], [174, 87, 2, 0, 1], [128, 66, 2, 3.125, 1 - .2 * 3.125 / 6]];
+  for (const [a, b, mult, pct, score] of table) {
+    const r = M.sbBpmRel(a, b);
+    assert.strictEqual(r.mult, mult, `${a} -> ${b}`);
+    near(r.pct, pct, `${a} -> ${b} pct`);
+    near(r.score, score, `${a} -> ${b} score`);
+  }
+  assert.strictEqual(M.sbBpmRel(120, null), null);
+});
+
+test("energy: flat up to 1, gone at 7, unknown is null", () => {
+  for (const [a, b, diff, score] of [[5, 5, 0, 1], [5, 6, 1, 1], [5, 4, -1, 1], [5, 9, 4, .5], [2, 9, 7, 0], [1, 10, 9, 0]]) {
+    const r = M.sbEnergyRel(a, b);
+    assert.strictEqual(r.diff, diff, `${a} -> ${b}`);
+    near(r.score, score, `${a} -> ${b}`);
+  }
+  assert.strictEqual(M.sbEnergyRel(null, 5), null);
+  assert.strictEqual(M.sbEnergyRel(5, null), null);
+});
+
+test("a score is its parts with their weights, over the neighbours that exist", () => {
+  const prev = { key: "8A", bpm: 128, energy: 5 }, c = { key: "9A", bpm: 128, energy: 9 }, next = { key: "9B", bpm: 133, energy: null };
+  const r = M.sbScore(c, prev, next);
+  const fit = (p) => (.45 * p.key.score + .35 * p.bpm.score + .2 * p.energy.score) / 1;
+  near(r.prev.score, fit(r.prev), "prev");
+  near(r.prev.score, .45 * .9 + .35 + .2 * .5, "prev by hand");
+  near(r.next.score, (.45 * r.next.key.score + .35 * r.next.bpm.score) / .8, "the unknown energy is left out of the weights");
+  assert.strictEqual(r.next.energy, null);
+  assert.strictEqual(r.score, Math.round(100 * (r.prev.score + r.next.score) / 2));
+  assert.strictEqual(M.sbScore(c, prev, null).score, Math.round(100 * r.prev.score), "one neighbour");
+  assert.strictEqual(M.sbScore(c, null, null).score, null);
+});
+
+test("the ranking drops tracks without key or BPM and sorts by score, then title", () => {
+  const t = (title, key, bpm) => ({ title, path: "/" + title, key, bpm, energy: null });
+  const list = [t("zeta", "8A", 128), t("no key", null, 128), t("no bpm", "8A", null), t("far", "2B", 150), t("alpha", "8A", 128)];
+  assert.deepStrictEqual(copy(M.sbRank(list, { key: "8A", bpm: 128, energy: 5 }, null).map((x) => x.track.title)), ["alpha", "zeta", "far"]);
+  assert.deepStrictEqual(copy(M.sbRank(list, null, null)), []);
+});
+
+test("energy is ranked inside the set: 1 to 10, ties share, one track is 5", () => {
+  // twelve tracks within 2 dB of each other
+  const items = Array.from({ length: 12 }, (_, i) => ({ path: "p" + i, rms: -10 - i * .18, bass: -14 - i * .18 }));
+  const e = copy(M.sbEnergyScale(items));
+  assert.deepStrictEqual([e.p0, e.p11], [10, 1], "the loudest is 10, the quietest 1");
+  assert.ok(Object.values(e).every((v) => Number.isInteger(v) && v >= 1 && v <= 10), JSON.stringify(e));
+  assert.deepStrictEqual(Object.values(e), [...Object.values(e)].sort((a, b) => b - a));
+  assert.deepStrictEqual(copy(M.sbEnergyScale([{ path: "only", rms: -9, bass: -12 }])), { only: 5 });
+  const tied = copy(M.sbEnergyScale([{ path: "a", rms: -20, bass: -30 }, { path: "b", rms: -10, bass: -12 }, { path: "c", rms: -10, bass: -12 },
+    { path: "d", rms: -5, bass: -8 }]));
+  assert.deepStrictEqual([tied.a, tied.b === tied.c, tied.d, tied.b > 1 && tied.b < 10], [1, true, 10, true], JSON.stringify(tied));
+  assert.deepStrictEqual(copy(M.sbEnergyScale([{ path: "a", rms: -9, bass: -9 }, { path: "b", rms: -9, bass: -9 }])), { a: 5, b: 5 });
+  assert.deepStrictEqual(copy(M.sbEnergyScale([{ path: "a", rms: null, bass: null }])), {});
+});
+
+test("snapping to a bar and to a 16-bar phrase, clamped to the track", () => {
+  // 120 BPM: a beat is 500 ms, a bar 2000; the first bar starts at beat 2 (1000 ms), 64 bars
+  const g = grid(120, 2 + 64 * 4, 0, 2), bar = (n) => 1000 + (n - 1) * 2000;
+  const bars = M.sbBars(g);
+  assert.deepStrictEqual(copy([bars[0], bars[1], bars.length]), [{ ms: bar(1), n: 1 }, { ms: bar(2), n: 2 }, 64]);
+  assert.strictEqual(M.sbSnapBar(g, bar(5) + 900), bar(5));
+  assert.strictEqual(M.sbSnapBar(g, bar(5) + 1100), bar(6));
+  assert.strictEqual(M.sbSnapBar(g, -5000), bar(1), "before the first bar");
+  assert.strictEqual(M.sbSnapBar(g, 999999), bar(64), "after the last bar");
+  // phrases from bar 1: 1, 17, 33, 49
+  assert.strictEqual(M.sbSnapPhrase(g, bar(20), 1), bar(17));
+  assert.strictEqual(M.sbSnapPhrase(g, bar(27), 1), bar(33));
+  assert.strictEqual(M.sbSnapPhrase(g, -100, 1), bar(1));
+  assert.strictEqual(M.sbSnapPhrase(g, 999999, 1), bar(49));
+  // from bar 5: 5, 21, 37, 53
+  assert.strictEqual(M.sbSnapPhrase(g, bar(1), 5), bar(5));
+  assert.strictEqual(M.sbSnapPhrase(g, bar(20), 5), bar(21));
+  assert.strictEqual(M.sbSnapPhrase(g, 999999, 5), bar(53));
+  // from a virtual bar -3: 13, 29, 45, 61
+  assert.strictEqual(M.sbSnapPhrase(g, bar(1), -3), bar(13));
+  assert.strictEqual(M.sbSnapPhrase(g, bar(30), -3), bar(29));
+  assert.strictEqual(M.sbSnapPhrase(g, 999999, -3), bar(61));
+  // a track with no phrase start: the nearest bar
+  assert.strictEqual(M.sbSnapPhrase(grid(120, 16), 2100, 40), 2000);
+  assert.strictEqual(M.sbSnapBar(null, 1234), 1234);
+  assert.strictEqual(M.sbSnapPhrase(null, 1234, 1), 1234);
+});
+
+test("beats and times go both ways, outside the track too", () => {
+  const b = grid(120, 10, 1000).beats;
+  for (const ms of [0, 1000, 1250, 3000, 5500, 9000]) near(M.sbBeatMs(b, M.sbBeatPos(b, ms)), ms, String(ms), 1e-6);
+  near(M.sbBeatPos(b, 0), -2);
+  near(M.sbBeatPos(b, 7500), 13);
+});
+
+test("deck B follows A: 138 against 132, 174 against 87, and without a grid", () => {
+  const a = grid(138, 600, 120), b = grid(132, 600, 80);
+  const out = a.beats[64], inn = b.beats[32];
+  let r = M.sbFollow(a, b, out, inn, out);
+  assert.strictEqual(r.matched, true);
+  near(r.rate, 138 / 132, "rate", 1e-9);
+  near(r.t, inn, "at the exit B is at its entry", 1e-6);
+  r = M.sbFollow(a, b, out, inn, a.beats[80]);
+  near(r.t, b.beats[48], "16 beats of A, 16 of B", 1e-6);
+  r = M.sbFollow(a, b, out, inn, a.beats[0]);
+  near(r.t, b.beats[32] - 64 * 60000 / 132, "before the entry B is before its entry", 1e-6);
+  const fast = grid(174, 600), half = grid(87, 600);
+  r = M.sbFollow(fast, half, fast.beats[32], half.beats[16], fast.beats[96]);
+  near(r.rate, 1, "87 plays at its own speed", 1e-9);
+  assert.strictEqual(r.k, .5);
+  near(r.t, half.beats[16 + 32], "64 beats of A, 32 of B", 1e-6);
+  for (const [x, y] of [[null, b], [a, null], [null, null]]) {
+    r = M.sbFollow(x, y, 5000, 1000, 8000);
+    assert.deepStrictEqual(copy([r.matched, r.rate, r.t]), [false, 1, 4000]);
+  }
+});
+
+test("the correction: nothing under 5 ms, a slight rate up to 80, a seek past it", () => {
+  assert.strictEqual(M.sbNudge(0), null);
+  assert.strictEqual(M.sbNudge(-4.9), null);
+  near(M.sbNudge(10).factor, .99, "ahead: slower");
+  near(M.sbNudge(-10).factor, 1.01, "behind: faster");
+  near(M.sbNudge(80).factor, .98, "clamped at 2 %");
+  near(M.sbNudge(-60).factor, 1.02);
+  assert.strictEqual(M.sbNudge(81).seek, true);
+  assert.strictEqual(M.sbNudge(-500).seek, true);
+});
+
+const hot = (slot, ms, comment = "") => ({ kind: "hot", slot, ms, out: null, comment });
+const mem = (ms, comment = "") => ({ kind: "memory", ms, out: null, comment });
+
+test("the default exit, the first that exists, with missing and contradicting cue names", () => {
+  const g = grid(120, 4 * 150), dur = 300000;   // 150 bars of 2 s
+  const out = (cues, points = [], gr = g, d = dur) => M.sbDefaultOut(cues, gr, points, d);
+  assert.strictEqual(out([hot(0, 10000), hot(4, 200000), hot(2, 250000, "Outro"), mem(236000)]), 250000, "a hot cue named out");
+  assert.strictEqual(out([hot(3, 90000, "drum out"), hot(5, 120000, "OUT")]), 90000, "the earliest of them");
+  assert.strictEqual(out([hot(1, 90000, "about"), hot(4, 200000)]), 200000, "a name that only contains the letters is not it");
+  assert.strictEqual(out([hot(4, 200000, "bass")]), 200000, "hot cue E past the middle");
+  assert.strictEqual(out([hot(4, 100000), mem(236000)]), 236000, "E before the middle does not count");
+  for (const name of ["intro", "groove", "Break", "the drop", "return", "in"])
+    assert.strictEqual(out([hot(4, 200000, name), mem(236000)]), 236000, "E named " + name + " does not count");
+  assert.strictEqual(out([mem(210000), mem(240000), mem(262000)]), 240000, "the memory cue nearest to 32 bars before the end");
+  assert.strictEqual(out([mem(200000), mem(280000)]), 280000, "farther than 16 bars from there, the last cue past 60 %");
+  assert.strictEqual(out([mem(10000), mem(50000)], [{ kind: "outro", ms: 210000, bar: 105 }]), 210000, "the outro suggestion");
+  assert.strictEqual(out([], [{ kind: "break", ms: 100000, bar: 51 }]), 236000, "32 bars before the end, on a bar");
+  assert.strictEqual(out([], [], null), 240000, "without a grid 60 s before the end");
+  assert.strictEqual(out([], [], null, 30000), 0, "never below 0");
+  assert.strictEqual(out([mem(250000)], [], null), 250000, "without a grid the memory step is skipped, the late cue still counts");
+});
+
+test("the default entry, the first that exists, with missing and contradicting cue names", () => {
+  const g = grid(120, 4 * 150, 500), dur = 300000;
+  const inn = (cues, gr = g) => M.sbDefaultIn(cues, gr, [], dur);
+  assert.strictEqual(inn([hot(0, 5000), hot(3, 9000, "Start"), hot(2, 12000, "in")]), 9000, "a hot cue named in, intro or start");
+  assert.strictEqual(inn([hot(0, 5000, "bass")]), 5000, "hot cue A in the first half");
+  assert.strictEqual(inn([hot(0, 160000), mem(8000)]), 8000, "A in the second half does not count");
+  for (const name of ["out", "Outro", "break", "drop"])
+    assert.strictEqual(inn([hot(0, 30000, name), mem(40000)]), 30000, "A named " + name + " is not taken as A, but is the earliest cue");
+  assert.strictEqual(inn([hot(0, 100000, "out"), mem(20000)]), 20000, "A named out: the earliest cue in the first quarter");
+  assert.strictEqual(inn([hot(0, 100000, "out")]), 500, "none of those: the first bar");
+  assert.strictEqual(inn([mem(90000)]), 500, "a cue past the first quarter does not count");
+  assert.strictEqual(inn([], null), 0, "nothing: the start");
+});
+
+// ---------------- the sound: src/mixpoints.ts ----------------
+
+/** drums and bass per beat of `bars` bars; `quiet(bar)`: the bass is off there (bar numbers from 1) */
+function levels(bars, quiet, first = 0) {
+  const beats = grid(128, first + bars * 4).beats, drums = [], bass = [];
+  for (let i = 0; i < beats.length; i++) {
+    const bar = Math.floor((i - first) / 4) + 1;
+    drums.push(i < first ? 0 : 1);
+    bass.push(i < first || quiet(bar) ? 0 : 1);
+  }
+  return { beats, first, drums, bass };
+}
+const kinds = (points) => points.map((p) => [p.kind, p.bar]);
+
+test("phrase points: break and drop where the bass leaves and comes back, the outro", () => {
+  const track = levels(96, (b) => b >= 49 && b <= 64);
+  const found = phrasePoints(track);
+  assert.deepStrictEqual(kinds(found.filter((p) => p.kind !== "outro")), [["break", 49], ["drop", 65]]);
+  near(found[0].ms, track.beats[48 * 4], "the time of the bar", 1e-6);
+  assert.deepStrictEqual(kinds(found.filter((p) => p.kind === "outro")), [["outro", 65]], "no break without a drop: 32 bars before the end");
+  // the bass leaves and does not come back: the last break is the outro
+  assert.deepStrictEqual(kinds(phrasePoints(levels(96, (b) => b >= 65))), [["outro", 65]]);
+  // a phrase counted from another bar moves the borders
+  assert.deepStrictEqual(kinds(phrasePoints({ ...levels(96, (b) => b >= 53 && b <= 68), phraseBar: 5 })).filter((k) => k[0] !== "outro"),
+    [["break", 53], ["drop", 69]]);
+  // beats before the first bar are not counted
+  assert.deepStrictEqual(kinds(phrasePoints(levels(96, (b) => b >= 49 && b <= 64, 3))).filter((k) => k[0] !== "outro"), [["break", 49], ["drop", 65]]);
+  // nothing to find in a track too short for a border
+  assert.deepStrictEqual(phrasePoints(levels(12, () => false)), []);
+});
+
+test("beats: the hand grid, rekordbox's (continued), DJ HQ's guess; the first kick", () => {
+  const rb = Array.from({ length: 8 }, (_, i) => ({ ms: 100 + i * 500, n: ((i + 1) % 4) + 1, bpm: 120 }));
+  const hand = beatsOf({ hand: { bpm: 120, ms: 1100 }, rb, auto: { bpm: 90, ms: 0 }, durMs: 4000 });
+  assert.deepStrictEqual([hand.src, hand.by, hand.beats[0], hand.first], ["hand", 4, 100, 2]);
+  near(hand.beats[hand.first], 1100);
+  const own = beatsOf({ rb, auto: { bpm: 90, ms: 0 }, durMs: 6000 });
+  assert.deepStrictEqual([own.src, own.by, own.first, own.bpm, own.beats.length], ["rb", 4, 3, 120, 12]);
+  const guess = beatsOf({ rb: [rb[0]], auto: { bpm: 120, ms: 250 }, durMs: 2000 });
+  assert.deepStrictEqual([guess.src, guess.by, guess.first, guess.beats[0]], ["auto", 1, 0, 250]);
+  assert.strictEqual(beatsOf({ durMs: 4000 }), null);
+  assert.strictEqual(firstKick([0, .2, .7, 1]), 2);
+  assert.strictEqual(firstKick([0, .2]), -1);
+});
+
+/** `bars` bars of 128 BPM after `lead` beats of silence: a kick on every beat and bass between the kicks, off in
+ *  the bars `from` to `to` */
+function mixWav(file, bars = 80, from = 49, to = 64, lead = 0, level = .5) {
+  const beat = 60 / 128, bar = 4 * beat, secs = lead * beat + bars * bar;
+  const t = `(t-${lead * beat})`;
+  const kick = `sin(2*PI*55*t)*exp(-mod(${t}\\,${beat})*30)*gte(${t}\\,0)`;
+  const bass = `${level}*sin(2*PI*90*t)*gt(mod(${t}\\,${beat})\\,0.2)*gte(${t}\\,0)*not(between(${t}\\,${(from - 1) * bar}\\,${to * bar - .001}))`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `aevalsrc='0.8*(${kick}+${bass})':s=8000:d=${secs}`, "-c:a", "pcm_s16le", file]);
+  return file;
+}
+
+audioTest("a track without bass in bars 49 to 64: break at bar 49, drop at bar 65, on a real file", async () => {
+  const w = await world();
+  const p = mixWav(w.file("m.wav"));
+  core.setTrackGrid({ path: p, grid: { bpm: 128, ms: 0 } });
+  const r = await setbuilder.mix({ path: p });
+  assert.deepStrictEqual([r.grid.src, r.grid.first, r.cues, r.cues_from, r.phrase_bar, r.too_long], ["hand", 0, [], "rb", 1, undefined]);
+  near(r.dur, 150, "length", .05);
+  assert.deepStrictEqual(kinds(r.points).filter((k) => k[0] !== "outro"), [["break", 49], ["drop", 65]], JSON.stringify(r.points));
+  near(r.points.find((x) => x.kind === "drop").ms, 64 * 4 * 60000 / 128, "ms", 1);
+});
+
+audioTest("a guessed grid: the first beat with drums counts as beat 1 of a bar", async () => {
+  const w = await world();
+  // (the bass is quiet, so that the guess takes its beats from the kicks)
+  const p = mixWav(w.file("m.wav"), 40, 17, 24, 2, .05);
+  const r = await setbuilder.mix({ path: p });
+  assert.strictEqual(r.grid.src, "auto");
+  near(r.grid.bpm, 128, "bpm", .1);
+  near(r.grid.beats[r.grid.first], 2 * 60000 / 128, "beat 1 is on the first kick", 30);
+});
+
+test("cues: DJ HQ's own draft when there is one, else rekordbox's; over 20 minutes no suggestions", async () => {
+  const w = await world();
+  const p = stub(w.file("long.wav")), st = fs.statSync(p);
+  core.STATE.dur_cache[p] = [st.size, Math.floor(st.mtimeMs), 1500, ["pcm_s16le", 44100, 16], ["", "", ""]];
+  const rb = { in_rb: true, grid: [{ ms: 0, n: 1, bpm: 128 }, { ms: 468.75, n: 2, bpm: 128 }], cues: [mem(1000)] };
+  core.setRbTrack({ info: () => rb, write: null, undo: null });
+  try {
+    let r = await setbuilder.mix({ path: p });
+    assert.deepStrictEqual([r.too_long, r.points, r.cues, r.cues_from, r.grid.src], [true, [], [mem(1000)], "rb", "rb"]);
+    core.setTrackCues({ path: p, cues: [] });
+    r = await setbuilder.mix({ path: p });
+    assert.deepStrictEqual([r.cues, r.cues_from], [[], "djhq"], "an empty draft is still a draft");
+  } finally { core.setRbTrack(null); }
+  await assert.rejects(setbuilder.mix({ path: path.join(tmp, "outside.wav") }), (e) => e.code === "key_file_gone");
+});
+
+audioTest("loudness: a copy 12 dB quieter is 12 dB below, overall and in the bass", async () => {
+  const w = await world();
+  const a = mixWav(w.file("a.wav"), 8, 100, 100), b = w.file("b.wav");
+  execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-i", a, "-af", "volume=-12dB", "-c:a", "pcm_s16le", b]);
+  const read = async (p) => loudness(await core.runRaw(["-v", "error", "-nostdin", "-i", p, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000), 8000);
+  const x = await read(a), y = await read(b);
+  near(x.rms - y.rms, 12, "rms", .2);
+  near(x.bass - y.bass, 12, "bass", .2);
+  assert.deepStrictEqual(loudness(Buffer.alloc(16000), 8000), { rms: -120, bass: -120 });
+});
+
+// ---------------- what the page reads: src/setbuilder.ts ----------------
+
+audioTest("energy: one file measured per call, kept in set-energy.json, an unreadable one not tried again", async () => {
+  const w = await world();
+  const a = tone(w.file("a.wav")), b = tone(w.file("b.wav"), undefined, 880), junk = stub(w.file("junk.wav")), outside = stub(path.join(tmp, "out.wav"));
+  const paths = [a, b, junk, outside, w.file("missing.wav")];
+  const ask = () => setbuilder.energy({ paths });
+  let r = await ask();
+  assert.deepStrictEqual([r.left, r.energy[outside], r.energy[w.file("missing.wav")], Object.keys(r.energy).length], [2, null, null, 3]);
+  assert.ok(r.energy[a].rms < 0 && r.energy[a].bass < 0);
+  r = await ask();
+  assert.strictEqual(r.left, 1);
+  r = await ask();
+  assert.deepStrictEqual([r.left, r.energy[junk]], [0, null]);
+  r = await ask();
+  assert.deepStrictEqual([r.left, r.energy[junk], !!r.energy[b]], [0, null, true], "the unreadable one is not tried again");
+  const file = path.join(w.data, "set-energy.json");
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), [a, b]);
+});
+
+audioTest("energy: a damaged set-energy.json counts as empty", async () => {
+  const w = await world();
+  const a = tone(w.file("a.wav"));
+  fs.writeFileSync(path.join(w.data, "set-energy.json"), "{nope");
+  const r = await setbuilder.energy({ paths: [a] });
+  assert.ok(r.energy[a] && r.left === 0);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(w.data, "set-energy.json"), "utf8"))[a]);
+});
+
+audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid or of rekordbox; a playlist's files", async () => {
+  const w = await world();
+  const a = tone(w.file("a.wav")), b = tone(w.file("b.wav")), c = tone(w.file("c.wav"));
+  core.setTrackGrid({ path: a, grid: { bpm: 126, ms: 0 } });
+  const real = rekordbox.analysis;
+  rekordbox.analysis = () => ({ map: new Map([[core.rbPathKey(a), { key: "Am", bpm: 120, cues: 0 }], [core.rbPathKey(b), { key: "8B", bpm: 122, cues: 2 }]]), error: null });
+  try {
+    const lib = await setbuilder.library({});
+    const by = new Map(lib.files.map((f) => [f.path, f]));
+    assert.deepStrictEqual([by.get(a).bpm, by.get(b).bpm, by.get(c).bpm], [126, 122, null]);
+    assert.deepStrictEqual([by.get(a).rb.cam, by.get(b).rb.cam], ["8A", "8B"]);
+  } finally { rekordbox.analysis = real; }
+  core.STATE.assigned["2"] = b;
+  core.STATE.assigned["1"] = a;
+  assert.deepStrictEqual(await setbuilder.library({ lib: "lib1" }), { files: [a, b] }, "in the playlist's order, without the track with no file");
+  await assert.rejects(setbuilder.library({ lib: "nope" }), (e) => e.code === "library_not_found");
 });
 
 (async () => {

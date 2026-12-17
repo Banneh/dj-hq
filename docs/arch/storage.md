@@ -14,6 +14,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `notices.json` | notices.ts | the notification list `{rev, seq, items}`. Not in `STATE` (a save of `STATE` starts a sync): not synced, exported or imported, each computer lists its own. Missing or damaged: empty |
 | `link-lookups.json` | lookups.ts | the SoundCloud search's record per track (with the mark that Bandcamp has answered), the near misses of both searches and the pages the user took or refused; a file that does not parse counts as empty |
 | `fingerprints.json` | core.ts | duplicate-detection fingerprints (`fpLoad`/`fpSaveSoon`) |
+| `set-energy.json` | setbuilder.ts | the loudness of the files in the Set builder's sets, by absolute path with their size and time (the newest 5000). A file that does not parse counts as empty. Not synced |
 | `sc-buy-lookups.json`, `beatport-lookups.json` | core.ts, beatport.ts | caches of look-ups: which tracks were asked about and, for Beatport, the page found and the ones rejected. A file that does not parse counts as empty. Not synced |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |

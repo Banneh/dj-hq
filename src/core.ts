@@ -4075,7 +4075,7 @@ function fpOf(p: string): Fingerprint | null {
   return null;
 }
 /** ffmpeg's raw output (the decoded PCM) */
-function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
+export function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
   return new Promise((resolve) => {
     const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
       CHILDREN.delete(child);
@@ -7517,7 +7517,7 @@ export const PHRASE_BAR_MAX = 9999;
 /** 0 and below: the phrases count back from a virtual start before the track; the longest highlight is every 32nd bar, so 31 bars back is all there is */
 export const PHRASE_BAR_MIN = -31;
 
-function trackFile(data: any): string {
+export function trackFile(data: any): string {
   const p = path.resolve(String(data.path || data.file || ""));
   let ok = false;
   try { ok = !!rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone */ }
@@ -7976,7 +7976,7 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
 }
 
 /** files longer than this (a mix) get no close-zoom waveform and their audio is not kept */
-const FINE_MAX_S = 20 * 60;
+export const FINE_MAX_S = 20 * 60;
 /** the decoded audio (8 kHz mono) of the last few files, for the close zoom and grid detection */
 const RAW = new Map<string, { stamp: string; raw: Buffer }>();
 function keepRaw(p: string, stamp: string, raw: Buffer) {
@@ -7985,7 +7985,7 @@ function keepRaw(p: string, stamp: string, raw: Buffer) {
   RAW.set(p, { stamp, raw });
   while (RAW.size > 3) RAW.delete(RAW.keys().next().value!);
 }
-async function rawOf(p: string): Promise<Buffer> {
+export async function rawOf(p: string): Promise<Buffer> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = RAW.get(p);
   if (hit && hit.stamp === stamp) return hit.raw;
   const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000);
