@@ -76,7 +76,7 @@ const picked = async (win) => {
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
-const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("!SB.deck.playing && !SB.deck.started && !SB.snd", "something plays"),
+const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("(() => { const r = document.getElementById('sbl-dk-play').getBoundingClientRect(); return Math.abs(r.width - r.height) < 1; })()", "Play is not a circle"), holds("!SB.deck.playing && !SB.deck.started && !SB.snd", "something plays"),
   says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas')].filter((c) => c.getClientRects().length).every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
 
 /** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */

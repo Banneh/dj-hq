@@ -170,7 +170,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
    joined segment, and what is on is filled with the accent. Here it is no section under a rule, and what is on is also aria-pressed */
 .sbl-bar.kp-cuebar, .sbl-transport.kp-cuebar { padding: 0; border: 0; }
 .sbl-bar .kc-grp { flex: none; }
-.sbl-bar .btn.sbl-playbtn { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+/* a circle: written strong enough to win over the cue bar's 28 px icon buttons (keys.css), which made it an oval */
+.sbl-bar.kp-cuebar .btn.btn-icon.sbl-playbtn { flex: none; width: 40px; height: 40px; min-width: 40px; aspect-ratio: 1; padding: 0; border-radius: 50%; }
 .sbl-playbtn .ic, .sbl-playbtn .spin { width: 20px; height: 20px; }
 .sbl-sep { flex: none; align-self: stretch; width: 1px; margin: var(--sp-1); background: var(--line-2); }
 /* one accent fill per view (Export, and the panel's Play): what is on here is lit softly, as a chosen slot, not filled */
