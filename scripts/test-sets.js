@@ -2545,7 +2545,7 @@ test("decks U9: after the crossfader or a volume slider Space still pauses and r
 const foundMix = (bpm, round, at = 0) => deckMix(bpm, { grid: { src: "auto", bpm, round, first: 0, by: 1,
   beats: Array.from({ length: Math.floor((90000 - at) * bpm / 60000) }, (_, i) => at + i * 60000 / bpm) } });
 
-test("decks U3: the rounding setting changes the BPM shown, never the beats that play; turning it asks and loads nothing", async () => {
+test("decks U3: the rounding setting changes the BPM shown and the Auto tempo counts, never the beats that play; turning it asks and loads nothing", async () => {
   const p = await pageWorld({ names: ["a", "b", "c"], mixes: { a: foundMix(127.6, 128, 120), b: foundMix(126.3, 126, 310), c: foundMix(127.6, 128, 55) },
     bpms: { a: null, b: null, c: null } });
   op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
@@ -2555,13 +2555,13 @@ test("decks U3: the rounding setting changes the BPM shown, never the beats that
   await settle();
   await settle();
   const shown = (side) => p.run(`sbBpm(sbGridShown(SB.deck.${side}.mix.grid))`);
-  assert.strictEqual(p.$("#sbl-tempo").value, "127.5", "the header: the median of 127.6, 126.3 and 127.6 as found, to 0.5");
+  assert.strictEqual(p.$("#sbl-tempo").value, "128", "the header, rounding on: the median of 128, 126 and 128");
   assert.deepStrictEqual([await shown("a"), await shown("b")], ["128", "126"], "the text shows the whole BPM");
   for (const [x, y] of [["a", "b"], ["a", "c"]]) {
     await act(p, `sbListen(${[p[x], p[y], p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
     const plan = lastPlan(p), mixes = [x, y].map((n) => foundMix(n === "b" ? 126.3 : 127.6, 0, n === "a" ? 120 : n === "b" ? 310 : 55));
     for (const [k, deck] of plan.decks.entries()) {
-      near(deck.tbpf, 127.5 / 60 / SR, `${x} and ${y}: the set tempo`);
+      near(deck.tbpf, 128 / 60 / SR, `${x} and ${y}: the set tempo`);
       assert.strictEqual(deck.beats.length, mixes[k].grid.beats.length, "every beat of the analysis");
       for (const i of [0, 1, 16 * 4, 32 * 4, deck.beats.length - 1]) near(deck.beats[i] / SR * 1000, mixes[k].grid.beats[i], `${x} and ${y}: beat ${i} as found`, 1e-6);
     }
@@ -2569,7 +2569,7 @@ test("decks U3: the rounding setting changes the BPM shown, never the beats that
     const tempos = await p.run(`[SB.deck.a, SB.deck.b].map(dk => sbTempoOf(SB.deck, dk))`), grids = mixes.map((m) => m.grid);
     const at0 = plan.decks.map(startsAt), set = (k, ms) => M.sbSetBeat(grids[k], tempos[k], ms);
     for (const bars of [16, 32]) {
-      const dt = bars * 4 * 60000 / 127.5, off = [0, 1].map((k) => set(k, M.sbSrcAt(grids[k], tempos[k], at0[k], dt)) - set(k, at0[k]));
+      const dt = bars * 4 * 60000 / 128, off = [0, 1].map((k) => set(k, M.sbSrcAt(grids[k], tempos[k], at0[k], dt)) - set(k, at0[k]));
       near(off[0] - off[1], 0, `${bars} bars on: the decks went the same set beats`, 1e-6);
       near(off[0], bars * 4, `${bars} bars on: all of them`, 1e-6);
       for (const k of [0, 1]) {
@@ -2590,8 +2590,9 @@ test("decks U3: the rounding setting changes the BPM shown, never the beats that
   assert.strictEqual(p.run("SB.deck.mark"), 1, "the deck is the one that was open");
   assert.strictEqual(p.run("SB.deck.a.mix.grid.beats[64]"), deckMark, "the beats are the same");
   assert.deepStrictEqual([await shown("a"), await shown("b")], ["127.6", "127.6"], "the text shows the BPM as found (the pair is a and c now)");
-  assert.strictEqual(p.$("#sbl-tempo").value, "127.5", "the header is the same");
+  assert.strictEqual(p.$("#sbl-tempo").value, "127.5", "the header, rounding off: the median of 127.6, 126.3 and 127.6 to 0.5");
   await act(p, `sbListen(${[p.a, p.c, p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+  for (const deck of lastPlan(p).decks) near(deck.tbpf, 127.5 / 60 / SR, "played at the new Auto tempo");
   near(lastPlan(p).decks[0].beats[64] / SR * 1000, deckMark, "and the same beats play", 1e-6);
 });
 

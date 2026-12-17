@@ -213,7 +213,7 @@ async function sbDeckRead(d, dk) {
       api('/api/peaks/fine', { path: dk.path }).catch(() => null)]);
     if (SB.deck !== d) return;
     dk.mix = mix; dk.wave = sbWaveData(peaks); dk.fine = fine ? sbWaveData(fine) : null;
-    if (sbFile(dk.path) && !sbFile(dk.path).bpm) SB.grids.set(key, mix.grid && mix.grid.bpm || null);
+    if (sbFile(dk.path) && !sbFile(dk.path).bpm) SB.grids.set(key, sbGridFound(mix.grid));
   } catch (e) { dk.error = errText(e); }
 }
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
@@ -295,18 +295,24 @@ async function sbListen(a, b, slot) {
 }
 
 /* ---------- the tempo ---------- */
-/** Settings, "round the tempo": the BPM of a found grid is shown at its whole BPM where one is near. Only the text:
- *  what plays, snaps and is drawn (the beats, the set tempo's median, `sbTempoOf`) is the grid as found, since half
- *  a BPM off moves a beat ~94 ms in 16 bars and two decks would drift apart */
+/** Settings, "round the tempo": the BPM of a found grid is its whole BPM where one is near. That is the BPM shown and
+ *  the one the Auto set tempo counts (`sbMainBpm`, so the header is what it was); what plays, snaps and is drawn
+ *  (the beats, `sbTempoOf`) is the grid as found, since half a BPM off moves a beat ~94 ms in 16 bars and two decks
+ *  would drift apart */
 const sbGridRound = () => DATA?.settings?.grid_round !== false;
 /** the BPM of a grid to show: a found grid's whole BPM under the setting, else its own */
 const sbGridShown = g => sbGridRound() && g.round > 0 ? g.round : g.bpm;
 /** what a found grid is remembered by: the file and its length, so a replaced one is asked about again. The grid
- *  does not depend on the rounding setting, so turning it off or on asks nothing again */
+ *  does not depend on the rounding setting (it is read under it), so turning it off or on asks nothing again */
 const sbGridKey = path => path + '\n' + sbFile(path)?.dur;
-/** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it, as found (not
- *  rounded) */
-const sbMainBpm = path => sbFile(path)?.bpm || SB.grids.get(sbGridKey(path)) || null;
+/** what is kept of a found grid: its BPM as found and the whole BPM near it; null without a grid */
+const sbGridFound = g => g && g.bpm ? { bpm: g.bpm, round: g.round || 0 } : null;
+/** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it, at its whole BPM
+ *  under the setting (sbGridShown) */
+const sbMainBpm = path => {
+  const g = sbFile(path)?.bpm ? null : SB.grids.get(sbGridKey(path));
+  return sbFile(path)?.bpm || (g ? sbGridShown(g) : null) || null;
+};
 /** the chosen set's tempo, or null */
 function sbSetBpm() {
   const set = sbSet();
@@ -321,8 +327,8 @@ function sbGridTodo(set) {
 function sbGridAsk(path) {
   const key = sbGridKey(path);
   let ask = SB.gridAsks.get(key);
-  if (!ask) SB.gridAsks.set(key, ask = api('/api/sets/mix', { path }).then(m => m.grid && m.grid.bpm || null, () => null)
-    .then(bpm => { SB.gridAsks.delete(key); SB.grids.set(key, bpm); }));
+  if (!ask) SB.gridAsks.set(key, ask = api('/api/sets/mix', { path }).then(m => sbGridFound(m.grid), () => null)
+    .then(found => { SB.gridAsks.delete(key); SB.grids.set(key, found); }));
   return ask;
 }
 /** the grids an Auto set tempo needs, one file at a time */

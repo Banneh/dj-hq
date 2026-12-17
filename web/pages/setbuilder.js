@@ -37,7 +37,7 @@ const SB = {
   sound: null, snd: null,   // the engine: its promise, and { ac, node, gains } once it is there
   held: new Set(),     // the tracks decoded for the engine since the last reload
   asks: new Map(), askId: 0,   // what was asked of the engine and not answered yet
-  grids: new Map(),    // the BPM of the grid found in a file without one of its own (sbGridKey), null without a grid
+  grids: new Map(),    // {bpm, round} of the grid found in a file without one of its own (sbGridKey, sbGridFound), null without a grid
   gridAsks: new Map(), // the requests for them under way
   planId: 0,           // the last plan sent to it
   vol: [.8, .8], xfade: .5,   // the decks' volumes and the crossfader (0 A, 1 B)
