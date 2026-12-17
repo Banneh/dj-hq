@@ -13,8 +13,8 @@
 //   reader.at (optional)                       the frame of the track its output stands at now, when that is not
 //                                              where it was told (the drift is read from it)
 // Two readers: SbwVari, key lock off, plays the track faster or slower as a turntable does (the key follows the tempo)
-// through a windowed sinc interpolator; key lock on is the reader sbwKeyLockReader makes, today SbwWsola (overlapping
-// grains, WSOLA). A stretch engine with the same members takes its place there.
+// through a windowed sinc interpolator; key lock on is the reader sbwKeyLockReader makes,
+// SbPvReader (web/pages/setdeck-pv.js, a phase vocoder that keeps the key and reads every frame where the clock says).
 //
 // A new plan, a seek, a change of key lock, a resume and every turn of a loop never cut the sound: a second timeline
 // starts SBW.fade s early with readers of its own and the two cross with equal power, the new one at full level
@@ -36,12 +36,12 @@
 //   second: where the decks are heard at `time` (rate 0 until a new plan is heard), and how far B's beats sound after
 //   A's by the frames the readers read (null without both grids); {type: 'ended', id}.
 
-/** tracks kept; frames of a WSOLA grain up to 48 kHz (twice that above) and s it searches each way; s between
+/** tracks kept; s between
  *  positions told; s of every crossfade and fade; s of each of the levels' two glides (time constant); the headroom; the limiter's
  *  ceiling, lookahead s, hold s after a peak, release s (time constant); the sinc interpolator's taps, phases, cutoff
  *  (of Nyquist) and Kaiser beta */
 const SBW = {
-  tracks: 3, grain: 2048, search: .0025, post: 1 / 30, fade: .02, level: .005,
+  tracks: 3, post: 1 / 30, fade: .02, level: .005,
   headroom: .5, ceiling: Math.pow(10, -1 / 20), look: .005, hold: .1, release: .3,
   taps: 32, phases: 256, cutoff: .9, beta: 8,
 };
@@ -131,90 +131,8 @@ class SbwVari {
   }
 }
 
-/* ---------- key lock on: overlapping grains that keep the pitch (WSOLA) ---------- */
-// Grains (Hann windows, half a grain apart) read the track at its own speed from where they are told, and when the
-// speed differs a short search moves each one so that it joins the one before. A reset lays down the second half of
-// a grain before the start, so the first frame is at full level.
-class SbwWsola {
-  constructor(sr) {
-    this.size = sr <= 48000 ? SBW.grain : SBW.grain * 2;
-    this.hop = this.size / 2;
-    this.win = new Float64Array(this.size);
-    for (let i = 0; i < this.size; i++) this.win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / this.size);
-    this.search = Math.round(SBW.search * sr);
-    this.ref = new Float64Array(this.hop / 4);
-    this.ring = [new Float64Array(this.size), new Float64Array(this.size)];
-    this.ch = null; this.len = 0;
-    this.r = 0; this.phase = 0; this.start = 0; this.before = 0;
-  }
-  setTrack(ch) { this.ch = [ch[0], ch[1] || ch[0]]; this.len = ch[0].length; }
-  reset(srcPos) {
-    this.ring[0].fill(0); this.ring[1].fill(0);
-    this.r = 0; this.phase = 0;
-    this.start = Math.round(srcPos) - this.hop;
-    this.add(this.start, this.hop, -this.hop);
-    this.before = this.start;
-  }
-  /** the source frame it reads now, by the grain that weighs most (`phase` frames into the newest) */
-  get at() {
-    const ph = this.phase;
-    return ph < this.hop / 2 ? this.before + this.hop + ph : this.start + ph;
-  }
-  read(outL, outR, n, srcPos, rate) {
-    const ring0 = this.ring[0], ring1 = this.ring[1], size = this.size, hop = this.hop;
-    for (let j = 0; j < n; j++) {
-      if (this.phase === 0) this.grain(srcPos + j * rate, rate);
-      const r = this.r;
-      outL[j] = ring0[r]; outR[j] = ring1[r];
-      ring0[r] = 0; ring1[r] = 0;
-      this.r = r + 1 === size ? 0 : r + 1;
-      this.phase = this.phase + 1 === hop ? 0 : this.phase + 1;
-    }
-  }
-  /** the window's frames from `from` of a grain that starts at `start` of the track, into the ring `at` frames on */
-  add(start, from, at) {
-    const size = this.size, w = this.win, len = this.len;
-    for (let c = 0; c < 2; c++) {
-      const ring = this.ring[c], src = this.ch[c];
-      for (let j = from; j < size; j++) {
-        const i = start + j;
-        if (i < 0 || i >= len) continue;
-        let k = this.r + at + j;
-        k = k >= size ? k - size : k < 0 ? k + size : k;
-        ring[k] += src[i] * w[j];
-      }
-    }
-  }
-  /** the offset from `target` (up to `search` frames) whose grain goes on best from the one that started at `prev` */
-  best(prev, target) {
-    const L = this.ch[0], R = this.ch[1], len = this.len, n = this.ref.length, at = prev + this.hop, ref = this.ref;
-    for (let k = 0; k < n; k++) { const i = at + k * 4; ref[k] = i >= 0 && i < len ? L[i] + R[i] : 0; }
-    let best = 0, score = -Infinity;
-    for (let s = 0; s <= 2 * this.search; s++) {
-      const off = s % 2 ? (s + 1) / 2 : -s / 2;   // 0, 1, -1, 2, -2 … : of equal ones the nearest
-      let dot = 0, sq = 0;
-      for (let k = 0; k < n; k++) {
-        const i = target + off + k * 4;
-        if (i < 0 || i >= len) continue;
-        const v = L[i] + R[i];
-        dot += v * ref[k]; sq += v * v;
-      }
-      const got = sq > 0 ? dot / Math.sqrt(sq) : 0;
-      if (got > score + 1e-9) { score = got; best = off; }
-    }
-    return best;
-  }
-  /** a grain starts now, the track wanted at `want` */
-  grain(want, rate) {
-    let start = Math.round(want);
-    if (Math.abs(rate - 1) > 1e-4) start += this.best(this.start, start);
-    this.add(start, 0, 0);
-    this.before = this.start;
-    this.start = start;
-  }
-}
-/** the reader of key lock on */
-function sbwKeyLockReader(sr) { return new SbwWsola(sr); }
+/** the reader of key lock on: the phase vocoder of setdeck-pv.js (loaded first, it sets globalThis.SbPvReader) */
+function sbwKeyLockReader(sr) { return new SbPvReader(sr); }
 
 /* ---------- the master: a lookahead peak limiter ---------- */
 // The signal is delayed by the lookahead; the gain every sample needs (ceiling / peak, at most 1) is held at its

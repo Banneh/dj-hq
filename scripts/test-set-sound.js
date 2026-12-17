@@ -4,7 +4,7 @@
  * as the page does (one stereo output: both decks at their levels, the headroom, the limiter). Two click tracks of 124
  * and 130 BPM play at a set tempo of 131.4, rendered once with only deck A heard and once with only B: every click of
  * one must have its click on the other within 0.2 ms with key lock off (each deck read exactly where the clock says)
- * and within 10 ms with key lock on (the WSOLA reader moves its grains up to 2.5 ms each way). Then full-scale tracks
+ * and within 1.5 ms with key lock on (the phase vocoder keeps each onset where the clock says). Then full-scale tracks
  * on both decks, volumes at 1 and the crossfader in the middle: no sample past the limiter's ceiling (-1 dBFS); one deck
  * at a moderate level comes out as that level less the 6 dB of headroom, untouched. Nothing plays aloud, nothing goes
  * to the network. Exit 1 on a failure. */
@@ -16,7 +16,7 @@ const path = require("path");
 const { app, BrowserWindow } = require("electron");
 
 const WEB = path.resolve(__dirname, "..", "web");
-const LIMIT_MS = { off: .2, on: 10 };
+const LIMIT_MS = { off: .2, on: 1.5 };
 const CEILING = Math.pow(10, -1 / 20);
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-set-sound-"));
@@ -43,6 +43,7 @@ function serve() {
  *  arrive in order: once it has answered the `ask` sent last, everything before is there and rendering starts */
 async function render(seconds, sr, setup) {
   const ac = new OfflineAudioContext(2, Math.ceil(seconds * sr), sr);
+  await ac.audioWorklet.addModule("pages/setdeck-pv.js");
   await ac.audioWorklet.addModule("pages/setdeck-worklet.js");
   const node = new AudioWorkletNode(ac, "sb-decks", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
   node.connect(ac.destination);

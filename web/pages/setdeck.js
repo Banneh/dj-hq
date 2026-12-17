@@ -30,7 +30,8 @@ function sbSound() {
   if (SB.sound) return SB.sound;
   const ac = new AudioContext({ latencyHint: SB_LATENCY });
   ac.resume();
-  SB.sound = ac.audioWorklet.addModule('pages/setdeck-worklet.js').then(() => {
+  // the key-locked stretch (SbPvReader) first: both modules share the worklet's global scope
+  SB.sound = ac.audioWorklet.addModule('pages/setdeck-pv.js').then(() => ac.audioWorklet.addModule('pages/setdeck-worklet.js')).then(() => {
     const node = new AudioWorkletNode(ac, 'sb-decks', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
     node.connect(ac.destination);
     node.port.onmessage = e => sbDeckHeard(e.data);

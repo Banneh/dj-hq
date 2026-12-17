@@ -814,7 +814,7 @@ audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid 
  *  before its level (left) */
 function engine(sr = 44100, told = () => {}) {
   const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks; this.SBW = SBW;", ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-pv.js"), "utf8") + "\n" + fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks; this.SBW = SBW;", ctx);
   const msgs = [], rec = [[], [], []];
   const decks = new ctx.SbDecks(sr, (m) => { msgs.push(copy(m)); told(copy(m)); });
   const now = () => rec[0].length * 128 / sr;
@@ -903,9 +903,8 @@ function toneSnr(x, sr, freq) {
 }
 
 for (const lock of [false, true]) for (const setBpm of [131.4, 122.2]) {
-  // key lock off plays every deck exactly where the clock says; WSOLA (key lock on) moves its grains by up to its
-  // search each way, so its decks may stand that far apart until the stretch engine takes its place
-  const limit = lock ? 10 : .2;
+  // key lock off plays every deck exactly where the clock says; the phase vocoder (key lock on) keeps each onset there
+  const limit = lock ? 1.5 : .2;
   test(`the engine, key lock ${lock ? "on" : "off"}: clicks of 124 and 130 BPM stay within ${limit} ms of each other at ${setBpm}: start, seek, pause, a moved B, a loop`, () => {
     const sr = 44100, A = clickTrack(sr, 124, 500, 150), B = clickTrack(sr, 130, 300, 150);
     const tA = M.sbDeckTempo(124, setBpm), tB = M.sbDeckTempo(130, setBpm), bar = 240 / setBpm;
@@ -954,9 +953,9 @@ for (const lock of [false, true]) for (const setBpm of [131.4, 122.2]) {
       assert.ok(Math.max(...offs) <= limit, `${name}: ${Math.max(...offs).toFixed(3)} ms apart`);
       all.push(...offs);
     }
-    // the drift told is what the readers read: none without key lock, WSOLA's own offset with it
+    // the drift told is what the readers read: none without key lock, under a millisecond with it
     const drift = E.pos().filter((m) => m.playing && m.drift != null).map((m) => Math.abs(m.drift));
-    assert.ok(drift.length > 100 && Math.max(...drift) <= (lock ? 10 : .05), `the drift told: ${Math.max(...drift).toFixed(3)} ms`);
+    assert.ok(drift.length > 100 && Math.max(...drift) <= (lock ? 1.5 : .05), `the drift told: ${Math.max(...drift).toFixed(3)} ms`);
     console.log(`     clicks apart: max ${Math.max(...all).toFixed(3)} ms, mean ${(all.reduce((s, v) => s + v, 0) / all.length).toFixed(3)} ms; drift told up to ${Math.max(...drift).toFixed(2)} ms`);
   });
 }
@@ -1252,7 +1251,7 @@ test("decks: Listen together sends one plan: both at the set tempo from their gr
   assert.deepStrictEqual(copy(p.engine.sent.slice(0, 2)), [{ type: "lock", on: true }, { type: "levels", gains: [.8, .8] }], "key lock on, both decks at .8 (the crossfader in the middle)");
   assert.deepStrictEqual(copy(p.engine.sent.filter((m) => m.type === "track").map((m) => [m.path, m.keep])), [[p.a, [p.a, p.b]], [p.b, [p.a, p.b]]]);
   assert.deepStrictEqual(p.calls, ["stopPlayer", "scYield", "bcpClose"], "the rest of the sound stops");
-  assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], [.04, "running", ["pages/setdeck-worklet.js"]]);
+  assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], [.04, "running", ["pages/setdeck-pv.js", "pages/setdeck-worklet.js"]]);
   assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts, p.engine.node.to === ac.destination]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] }, true], "the engine mixes both decks into one stereo output, straight to the speakers");
   assert.deepStrictEqual([p.engine.gains.length, p.engine.buses.length], [0, 0], "levels, headroom and limiter are the engine's own");
   await p.listen();

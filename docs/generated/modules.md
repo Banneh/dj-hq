@@ -56,7 +56,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (43 files)
+## web/ scripts (44 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -96,6 +96,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/rblib.js` | yes | `rblib` |
 | `web/pages/setbank.js` | yes |  |
 | `web/pages/setbuilder.js` | yes | `setbuilder` |
+| `web/pages/setdeck-pv.js` | **no** |  |
 | `web/pages/setdeck-worklet.js` | **no** |  |
 | `web/pages/setdeck.js` | yes |  |
 | `web/pages/setmath.js` | yes |  |
