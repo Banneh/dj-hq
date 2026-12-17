@@ -377,7 +377,11 @@ async function sbDeckClear() {
   const d = SB.deck;
   if (!d) return;
   await sbRemove('trans_remove', { id: d.set, a: d.a.path, b: d.b.path }, t('setbuilder.mix.cleared'));
-  if (SB.drafts && !sbDeckBase(d).saved) SB.drafts.delete(sbDraftKey(d));
+  // nothing is saved for the pair now (a refused Clear leaves it): the panel goes back as Discard changes does
+  if (!sbDeckBase(d).saved) {
+    if (SB.deck === d) return sbDeckDiscard();
+    if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
+  }
   sbDeckPaint();
   sbDeckRefocus();
 }
@@ -391,6 +395,17 @@ function sbDeckDiscard() {
   if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
   sbDeckPaint();
   sbDeckRefocus();
+}
+
+/** an Undo gave the pair back to a panel that had nothing saved (after Clear): what it showed for want of a saved
+ *  transition, the default points and an empty note, gives way to the saved one; what was changed since stays */
+function sbDeckFollow(d) {
+  const base = sbDeckBase(d);
+  if (!base.saved || !d.def) return;
+  const out = d.out === d.def.out ? base.out : d.out, inn = d.inn === d.def.inn ? base.inn : d.inn;
+  if (!d.note) d.note = base.note;
+  if (out !== d.out || inn !== d.inn) { d.out = out; d.inn = inn; sbDeckMoved(d); }
+  sbDeckKeep(d);
 }
 
 /* ---------- the panel ---------- */

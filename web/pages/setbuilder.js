@@ -96,9 +96,11 @@ async function sbOp(op, data) {
   }
 }
 const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async () => {
+  const d = SB.deck, unsaved = !!d && !sbDeckBase(d).saved;
   await undoRefs([ref]);
   if (back) sbRemember(back);
   await sbReload();
+  if (unsaved && SB.deck === d) sbDeckFollow(d);
   sbDeckPaint();   // an open preview shows what is saved for its pair
 } } : null;
 /** a removal: no confirmation, a toast with Undo */

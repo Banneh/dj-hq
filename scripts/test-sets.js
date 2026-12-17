@@ -1531,6 +1531,38 @@ test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, 
   assert.strictEqual(p.by("note").value, "");
 });
 
+test("page SB4: after Clear the panel shows the default points as not saved, and Undo brings the saved ones back", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 2000, note: "go" });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  const def = [p.deck().def.out, p.deck().def.inn, ""], saved = [1000, 2000, "go"];
+  assert.ok(def[0] !== 1000 && def[1] !== 2000, "the saved points are not the default ones: " + def);
+  const shown = () => [p.deck().out, p.deck().inn, p.by("note").value];
+  const reopen = async () => { p.run("sbDeckClose()"); await p.open(p.a, p.b); };
+  const clear = async () => { await p.run("sbDeckClear()"); await settle(); };
+  const undo = async () => { await p.toasts.pop().action.onclick(); await settle(); };
+
+  p.run("sbDeckNote('not saved')");
+  await clear();
+  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [def, ["stNew", true, false], 0]);
+  await reopen();
+  assert.deepStrictEqual(shown(), def, "the same points after close and open");
+  await undo();
+  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0], "reopened, then Undo");
+
+  await clear();
+  await undo();
+  assert.deepStrictEqual([shown(), saveState(p)], [saved, ["stSaved", false, false]], "Undo with the panel as Clear left it");
+
+  // what was moved since Clear stays, as a draft against the restored transition
+  await clear();
+  waveKey(p.ctx, "b", "ArrowRight");
+  const moved = p.deck().inn;
+  await undo();
+  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [[1000, moved, "go"], ["stDirty", true, true], 1]);
+});
+
 test("decks SB6: an arrow on a waveform moves its point a bar, with Shift 16, kept inside the track; the player gets nothing", async () => {
   const w = await deckOpen();
   const d = () => w.ctx.SB.deck, key = (side, k, over) => waveKey(w.ctx, side, k, over);
