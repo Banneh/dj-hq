@@ -168,6 +168,12 @@ function coArt(f) {
   return `<button class="art co-art${src ? '' : ' none'}${on ? ' is-playing' : ''}" data-play="${esc(f.path)}" data-label="${esc(f.title || f.base)}" data-sub="${esc(f.artist || '')}" onclick="playFromBtn(this)" title="${esc(t(on ? 'common.pause' : 'player.preview'))}">${
     src ? `<img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}<span class="ov">${on ? plIcon('pause') : icon('play')}</span></button>`;
 }
+/** a cover that only shows: the file's own picture (`pic`), else a note; lists and deck heads, sized by their CSS */
+function artTile(path, pic) {
+  const src = pic ? '/api/cover?path=' + encodeURIComponent(path) : '';
+  return `<span class="art art-tile${src ? '' : ' none'}" aria-hidden="true">${
+    src ? `<img src="${esc(src)}" loading="lazy" alt="" draggable="false" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</span>`;
+}
 function exRow(f, i) {
   const going = CO_DELETING.has(f.name);   // a busy row that takes no click or key, never an edit form
   if (!going && 'x' + f.name === EDIT_ID) return `

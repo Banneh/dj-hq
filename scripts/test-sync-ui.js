@@ -623,6 +623,13 @@ test('Undo: a file changed since (maybe on another computer) is undone only afte
   }
 });
 
+test('a cover tile asks for a picture only of a file that has one', () => {
+  const P = withPages(page('en'));
+  const bare = P.run("artTile('/m/a b.wav', false)"), shown = P.run("artTile('/m/a b.wav', true)");
+  assert.ok(bare.includes('art art-tile none') && !bare.includes('<img'), bare);
+  assert.ok(shown.includes('src="/api/cover?path=%2Fm%2Fa%20b.wav"') && shown.includes('loading="lazy"') && !shown.includes(' none"'), shown);
+});
+
 /** a page with the page scripts the cloud-only labels and reports live in */
 function withPages(P) {
   for (const f of ['pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
@@ -691,7 +698,8 @@ test('Track analysis: a file with no key in its tag shows rekordbox’s; "No key
         const at = `${what}, ${where} (${lang})`;
         checkHtml(html, at, lang);
         assert.strictEqual(html.includes('kp-rbkey'), fromRb, `${at}: marked as rekordbox's: ${html}`);
-        assert.strictEqual(html.includes(' none"'), key === null, `${at}: shown as no key: ${html}`);
+        const keyed = html.replace(/<span class="art art-tile[\s\S]*?<\/span>/, '');   // the row's cover has a `none` of its own
+        assert.strictEqual(keyed.includes(' none"'), key === null, `${at}: shown as no key: ${html}`);
         const shown = key === null ? none : key;
         assert.ok([`>${shown}</span>`, `>${shown}<i class="kp-dot">`].some(x => html.includes(x)), `${at}: not ${shown}: ${html}`);
         assert.ok(!html.includes('<x>'), `${at}: not escaped: ${html}`);

@@ -85,7 +85,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-list > .empty { padding: 16px 12px; }
 /* a row: title on line 1, artist with key and BPM on line 2, 44 px; the current track (accent and
    aria-selected) and the focus (the ring) read apart */
-.kp-row { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 0; width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.kp-row { flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.kp-row > .art { grid-row: 1 / span 2; align-self: center; width: 36px; height: 36px; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { --kp-bar: inset 3px 0 0 var(--accent); background: var(--accent-soft); box-shadow: var(--kp-bar); }
 .kp-row:focus { outline: none; }
@@ -93,6 +94,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-row.off { cursor: default; }
 .kp-row.off:hover { background: none; }
 .kp-row.off .kp-rt { color: var(--text-3); font-weight: 500; }
+.kp-row.off .art { opacity: .6; }
 .kp-why { flex: none; font-size: var(--fs-meta); color: var(--text-3); }
 .kp-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .kp-state-err .ic { flex: none; color: var(--amber); }

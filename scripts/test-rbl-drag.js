@@ -59,6 +59,7 @@ function world(over = {}) {
     undoRefs: async (refs) => { state.undone.push(refs); },
     showMenu: (anchor, items) => { menus.push(items); return {}; },
     uiConfirm: async (o) => { confirms.push(o); return state.yes !== false; },
+    artTile: () => "",   // the row's cover (pages/extras.js): not under test
     ...over,
   };
   const ctx = vm.createContext(sandbox);

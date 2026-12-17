@@ -177,7 +177,7 @@ function krbRow(r) {
   const name = r.title || (r.file && r.file.disp) || '', sub = r.artist || '';
   const why = t(known ? 'krb.notIn' : 'krb.gone'), tip = t(known ? 'krb.notInTip' : 'krb.goneTip');
   return `<div class="kp-row off" role="option" aria-selected="false" aria-disabled="true" title="${esc(name + (sub ? ' - ' + sub : '') + '\n' + tip)}">
-    <b class="kp-rt trunc">${esc(name)}</b>
+    ${artTile('', false)}<b class="kp-rt trunc">${esc(name)}</b>
     <span class="kp-rs"><span class="trunc">${esc(sub)}</span><span class="kp-why">${esc(why)}</span></span></div>`;
 }
 const krbMsg = (text, retry) => `<div class="kp-state kp-state-err">${icon('alert')}<span>${esc(text)}</span><button class="btn btn-sm" onclick="${esc(retry)}">${icon('refresh')}${esc(t('common.tryAgain'))}</button></div>`;

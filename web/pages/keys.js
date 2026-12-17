@@ -368,7 +368,7 @@ function kRow(f, entry) {
   const cloud = f.cloud_only ? `<span class="kp-k kp-cloud" title="${esc(t('common.cloud.label') + ' · ' + t('common.cloud.tip'))}" aria-label="${esc(t('common.cloud.label'))}">${icon('cloud')}</span>` : '';
   const on = f.path === KSEL;
   return `<button class="kp-row${on ? ' on' : ''}" role="option" aria-selected="${on}" tabindex="${entry ? 0 : -1}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
-    <b class="kp-rt trunc">${esc(k.title)}</b>
+    ${artTile(f.path, f.pic)}<b class="kp-rt trunc">${esc(k.title)}</b>
     <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
 }
 

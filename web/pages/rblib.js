@@ -325,11 +325,12 @@ function rblSmart(n) {
 }
 
 /* ---------- the chosen node (One list) ---------- */
+const rblArt = r => artTile(r.file ? r.file.path : '', !!(r.file && r.file.pic));
 function rblRow(r) {
   const file = r.file ? `<td class="rbl-file" title="${esc(r.file.disp)}">${esc(r.file.disp)}</td>`
     : `<td class="rbl-file ${r.exists ? 'faint' : 'rbl-warn'}">${esc(t(r.exists ? 'rblib.file.none' : 'rblib.file.gone'))}</td>`;
   const key = r.key_show || r.key || '';
-  return `<tr><td class="rbl-no">${esc(I18N.num(r.no))}</td><td title="${esc(r.title)}">${esc(r.title)}</td><td title="${esc(r.artist)}">${esc(r.artist)}</td>
+  return `<tr><td class="rbl-no">${esc(I18N.num(r.no))}</td><td class="rbl-art">${rblArt(r)}</td><td title="${esc(r.title)}">${esc(r.title)}</td><td title="${esc(r.artist)}">${esc(r.artist)}</td>
     <td class="rbl-num">${r.bpm > 0 ? esc(I18N.num(r.bpm)) : ''}</td><td>${esc(key)}</td>${file}</tr>`;
 }
 function rblTracks(n) {
@@ -337,10 +338,10 @@ function rblTracks(n) {
   if (!L || L.busy) return `<div class="empty" role="status"><span class="spin"></span><p>${esc(t('rblib.list.reading'))}</p></div>`;
   if (L.error) return emptyHtml({ ico: 'alert', title: esc(errText(L.error)), acts: `<button class="btn btn-sm" onclick="rblPick(${rblArg(n.id)})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
   if (!L.rows.length) return emptyHtml({ title: esc(t(n.id === RBL_ALL && RBL_ORPH ? 'krb.emptyNone' : 'rblib.list.empty')) });
-  const cols = ['no', 'title', 'artist', 'bpm', 'key', 'file'];
+  const cols = ['no', 'art', 'title', 'artist', 'bpm', 'key', 'file'];
   const more = L.rows.length > RBL_CAP ? `<p class="faint rbl-foot">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
-  return `<div class="rbl-tbl"><table><colgroup><col class="c-no"><col class="c-title"><col class="c-artist"><col class="c-bpm"><col class="c-key"><col></colgroup>
-    <thead><tr>${cols.map(c => `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
+  return `<div class="rbl-tbl"><table><colgroup><col class="c-no"><col class="c-art"><col class="c-title"><col class="c-artist"><col class="c-bpm"><col class="c-key"><col></colgroup>
+    <thead><tr>${cols.map(c => c === 'art' ? '<th scope="col" class="rbl-art"></th>' : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
     <tbody>${L.rows.slice(0, RBL_CAP).map(rblRow).join('')}</tbody></table></div>${more}`;
 }
 function rblFolder(n) {
@@ -483,7 +484,7 @@ function rblPRow(pane, r, have, stop = rblStop(pane)) {
   const file = r.file ? r.file.disp : r.exists ? t('rblib.file.none') : t('rblib.file.gone');
   const st = rblPlaySt(r.file && r.file.path), cls = (on ? ['rbl-sel'] : []).concat(st ? ['rbl-play'] : []).join(' ');
   return `<tr data-pane="${pane}" data-key="${esc(key)}"${r.file ? ` data-path="${esc(r.file.path)}" data-no="${esc(I18N.num(r.no))}"${st ? ` data-rbl-st="${st}"` : ''}` : ''}${cls ? ` class="${cls}"` : ''} aria-selected="${on}" tabindex="${key === stop ? 0 : -1}" title="${esc(file)}"${drag ? ' draggable="true" ondragstart="rblDragStart(event)" ondragend="rblDragEnd()"' : ''} onclick="rblRowClick(event, '${pane}')" onkeydown="rblRowKey(event, '${pane}')">
-    <td class="rbl-no">${st ? rblPlayIcon(st) : esc(I18N.num(r.no))}</td>${pane === 'src' ? `<td class="rbl-have">${already ? `<span class="rbl-have-ic" role="img" title="${esc(t('rblib.already', { name: tg.name }))}" aria-label="${esc(t('rblib.already', { name: tg.name }))}">${icon('checkCircle')}</span>` : ''}</td>` : ''}<td title="${esc(name)}">${esc(name)}</td>
+    <td class="rbl-no">${st ? rblPlayIcon(st) : esc(I18N.num(r.no))}</td>${pane === 'src' ? `<td class="rbl-have">${already ? `<span class="rbl-have-ic" role="img" title="${esc(t('rblib.already', { name: tg.name }))}" aria-label="${esc(t('rblib.already', { name: tg.name }))}">${icon('checkCircle')}</span>` : ''}</td>` : ''}<td class="rbl-art">${rblArt(r)}</td><td title="${esc(name)}">${esc(name)}</td>
     <td title="${esc(r.artist)}">${esc(r.artist)}</td><td class="rbl-num">${r.bpm > 0 ? esc(I18N.num(r.bpm)) : ''}</td><td>${esc(k)}</td></tr>`;
 }
 /** what is inside a pane under its head: the rows, or why there are none */
@@ -502,10 +503,10 @@ function rblPaneBody(pane) {
   if (!all.length) return emptyHtml({ title: esc(!tgt && !RBL_Q.src && RBL_CUE ? t('rblib.list.allCued') : !tgt && !RBL_Q.src && rblHideSet() ? t('rblib.list.allIn', { name: rblTargetNode().name }) : t('rblib.list.noMatch')) });
   const L = rblListOf('tgt'), have = !tgt && L ? new Set(L.rows.map(r => r.content_id)) : null;
   const more = all.length > RBL_CAP ? `<p class="faint rbl-foot rbl-padd">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
-  const cols = tgt ? ['no', 'title', 'artist', 'bpm', 'key'] : ['no', 'have', 'title', 'artist', 'bpm', 'key'];
+  const cols = tgt ? ['no', 'art', 'title', 'artist', 'bpm', 'key'] : ['no', 'have', 'art', 'title', 'artist', 'bpm', 'key'];
   const stop = rblStop(pane);
   return `<div class="rbl-tbl"><table><colgroup>${cols.map(c => `<col class="c-${c}">`).join('')}</colgroup>
-    <thead><tr>${cols.map(c => c === 'have' ? `<th scope="col" class="rbl-have" aria-label="${esc(t('rblib.already', { name: rblTargetNode() ? rblTargetNode().name : '' }))}"></th>` : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
+    <thead><tr>${cols.map(c => c === 'have' ? `<th scope="col" class="rbl-have" aria-label="${esc(t('rblib.already', { name: rblTargetNode() ? rblTargetNode().name : '' }))}"></th>` : c === 'art' ? '<th scope="col" class="rbl-art"></th>' : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => rblPRow(pane, r, have, stop)).join('')}</tbody></table></div>${more}`;
 }
 /** the count line of a pane: its tracks (after the search) and how many are selected */

@@ -90,7 +90,8 @@ function sbRowHtml(tr, o) {
   const wave = PLAYER.path && PLAYER.path === tr.path
     ? `<div class="sbl-wave"><canvas data-wave="${esc(tr.path)}" title="${esc(t('setbuilder.track.wave'))}" onclick="sbWaveClick(event)"></canvas></div>` : '';
   return `<div class="sbl-row${tr.gone ? ' gone' : ''}"${drag}>
-    <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? '' : playBtn(tr.path, tr.title, tr.artist)}</div>
+    <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? ''
+      : coArt({ path: tr.path, pic: !!(tr.file && tr.file.pic), title: tr.title, artist: tr.artist, base: sbBase(tr.path) })}</div>
     <div class="sbl-tx">
       <div class="sbl-title trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</div>
       <div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>

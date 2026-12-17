@@ -2511,7 +2511,7 @@ function taPage(o = {}) {
   };
   Object.assign(pg.ctx, {
     PAGE: "keys", PAGES: {}, played, queue, toast: () => {}, render: () => { pg.ctx.renders = (pg.ctx.renders || 0) + 1; }, renders: 0,
-    plSetQueue: (q) => queue.push(q), kSyncHtml: () => "",
+    plSetQueue: (q) => queue.push(q), kSyncHtml: () => "", artTile: () => "",   // the row's cover (pages/extras.js): not under test
     emptyHtml: (e) => `<div class="empty">${e.title}${e.acts || ""}</div>`, errHtml: String, kpBuild: () => {}, MENU: null, setTimeout, clearTimeout, window: { addEventListener: () => {} },
     Q: "", DATA: { settings: {} }, closeMenu: () => {}, go: () => {},
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },

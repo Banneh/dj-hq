@@ -1424,7 +1424,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {} } =
     icon: () => "<svg></svg>", plIcon: () => "<svg></svg>", tag: (text) => `<span class="tag">${text}</span>`, factsHtml: (x) => x.join(""),
     fmtSecs: (s) => String(s), emptyHtml: (o) => `<div class="empty">${o.title}${o.acts || ""}</div>`, errText: (e) => e.message, errHtml: (e) => e.message,
     kTrack: (f) => ({ title: f.disp, artist: "" }), kShown: (f) => ({ key: f.key }), kParse: (k) => ({ pc: k }), kCam: (k) => k, kShow: (k) => k,
-    playBtn: () => '<button class="play"></button>', kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
+    playBtn: () => '<button class="play"></button>', coArt: (f) => `<button class="play" data-pic="${f.pic}"></button>`,
+    artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
     api,
@@ -1779,6 +1780,16 @@ test("page U5: Play and Pause are written into the same button, which keeps the 
   p.engine.node.port.onmessage({ data: { type: "ended", id: lastPlan(p).id } });
   // the panel is drawn again when both are over
   assert.deepStrictEqual([p.by("dk:play").textContent, p.ctx.document.activeElement], ["setbuilder.mix.play", p.by("dk:play")], "the preview ended by itself");
+});
+
+test("page: a row's cover button and a deck's cover tile ask for a picture only of a file that has one", async () => {
+  const p = await pageWorld();
+  const pics = () => [p.run(`sbRowHtml(sbTrack(${JSON.stringify(p.a)}, null), { col: 'bank' })`), p.run("sbDeckSideHtml(SB.deck, 'a')")]
+    .map((html) => html.match(/data-pic="(\w+)"/)[1]);
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(pics(), ["false", "false"]);
+  p.run(`sbFile(${JSON.stringify(p.a)}).pic = true`);
+  assert.deepStrictEqual(pics(), ["true", "true"]);
 });
 
 test("page U7: an alternative whose file is missing can't be made the main track", async () => {

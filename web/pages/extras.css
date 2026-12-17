@@ -12,6 +12,7 @@
 .co-art.none .ov { display: grid; }
 .co-art.none { background: var(--surface-3); }
 .co-art.is-playing .ov { opacity: 1; }
+.art-tile { cursor: inherit; }
 
 /* line 1: title, EDITED, check name; line 2: artist · file name (folder only when "In" is All) */
 .ex-row .t-meta { gap: var(--sp-1); }
