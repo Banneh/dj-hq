@@ -226,8 +226,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* narrow enough that the row, state and all, stays on one line in the smallest window */
 .sbl-save .input { flex: 1 1 160px; width: auto; }
 .sbl-state { font-size: var(--fs-control); color: var(--text-2); }
-/* a window lower than 760 px: the overviews go, the close-ups are shorter */
+/* a window lower than 760 px: the overviews go, the close-ups are shorter, and the columns under the decks may be
+   lower so that the page does not scroll */
 @media (max-height: 759px) {
+  .sbl-cols { min-height: 200px; }
   .sbl-wave-over { display: none; }
   .sbl-wave-zoom canvas { height: 44px; }
   .sbl-wg, .sbl-wnote { grid-row: span 1; }

@@ -1296,7 +1296,7 @@ function sbDeckInner() {
 function sbDeckHtml() {
   return `<section class="sbl-deck${SB.decksHidden ? ' min' : ''}" id="sbl-deck" aria-label="${esc(t('setbuilder.deck.title'))}">${sbDeckInner()}</section>`;
 }
-/** the panel drawn again in its place (added under the columns when it is not there yet) */
+/** the panel drawn again in its place (added above the columns when it is not there yet) */
 function sbDeckPaint() {
   if (SB.deck) sbDeckGrabSettle(SB.deck);   // the canvas that holds a dragged marker is about to go
   const root = document.getElementById('sbl-root');
@@ -1304,7 +1304,7 @@ function sbDeckPaint() {
   sbKeep();
   const el = document.getElementById('sbl-deck');
   if (el) { el.classList.toggle('min', SB.decksHidden); el.innerHTML = sbDeckInner(); }
-  else root.insertAdjacentHTML('beforeend', sbDeckHtml());
+  else root.insertAdjacentHTML('afterbegin', sbDeckHtml());
   sbRestore();
   sbDeckDraw();
   sbBadgesPaint();   // the letters of the tracks that are on the decks

@@ -230,7 +230,7 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
   60 do 200. Utwór w połówkowym albo podwójnym tempie jest liczony tak jak w podpowiedziach.
 - **D23. Dźwięk obu decków liczy jeden zegar.** Własny silnik w aplikacji rozciąga tempo bez zmiany wysokości
   i nie pozwala deckom rozjechać się po starcie, przeskoku, pauzie ani w pętli.
-- **D24. Panel „Odsłuch” jest zawsze pod kolumnami.** A to główny utwór wybranego slotu, B to ostatnio wybrany
+- **D24. Panel „Odsłuch” jest zawsze nad kolumnami, jak decki w programach DJ-skich.** A to główny utwór wybranego slotu, B to ostatnio wybrany
   przyciskiem „Posłuchaj razem”, a bez wyboru główny utwór następnego slotu. Wybranie innego slotu zatrzymuje
   odsłuch, a sam z siebie nic nie gra.
 - **D25. Dwie zakładki.** „Razem” do zwykłego słuchania i „Przejście” z punktami, cue, sugestiami, notatką,

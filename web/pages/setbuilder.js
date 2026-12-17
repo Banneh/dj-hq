@@ -705,7 +705,7 @@ PAGES.setbuilder = {
       : state === 'error' ? emptyHtml({ ico: 'alert', title: esc(t('setbuilder.loadFailed')), text: errHtml(SB.err), acts: `<button class="btn" onclick="sbReload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })
       : state === 'none' ? emptyHtml({ title: esc(t('setbuilder.none.title')), text: esc(t('setbuilder.none.text')),
         acts: `<button class="btn btn-primary" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>` })
-      : sbColsHtml() + sbDeckHtml();
+      : sbDeckHtml() + sbColsHtml();   // the decks on top, as in a DJ app; the set and its tracks under them
     return `<div class="sbl" id="sbl-root" data-state="${state}" data-cols="${sbColsKey()}">${inner}</div>`;
   },
   after: () => {
