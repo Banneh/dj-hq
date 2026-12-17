@@ -5,8 +5,9 @@ import { randomUUID } from "crypto";
 
 export interface SetSlot { id: string; main: string | null; alts: string[]; }
 /** where to leave `a` and where to enter `b`; it belongs to the pair, not to slot numbers, so it
- *  survives reordering and swaps */
-export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; }
+ *  survives reordering and swaps. `nudge_a` and `nudge_b`: how much later (ms, negative: earlier) each deck sounds
+ *  against the shared clock, found by ear on the decks; absent in a record saved before they existed, which reads as 0 */
+export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; nudge_a?: number; nudge_b?: number; }
 /** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
  *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
 export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; }
@@ -19,6 +20,9 @@ export const BANK_MAX = 2000;
 export const SLOTS_MAX = 500;
 export const ALTS_MAX = 50;
 export const TRANS_MAX = 2000;
+/** a deck's nudge: its limit (ms either way) and its step (web/pages/setdeck.js SB_NUDGE) */
+export const NUDGE_MAX = 250;
+const NUDGE_STEP = 0.1;
 /** the set tempo, BPM: its limits and step (web/pages/setmath.js SB_TEMPO) */
 const TEMPO_MIN = 60, TEMPO_MAX = 200, TEMPO_STEP = 0.5;
 
@@ -51,6 +55,14 @@ const nameOf = (v: unknown): string => {
   const name = typeof v === "string" ? v.trim() : "";
   if (!name || name.length > NAME_MAX) throw fail("set_name_bad", `a name must have 1 to ${NAME_MAX} characters`);
   return name;
+};
+/** a nudge as stored: ms rounded to a tenth and held to the limit; 0 when absent */
+const nudgeOf = (v: unknown): number => {
+  if (v === undefined || v === null) return 0;
+  const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+  if (!isFinite(n)) throw fail("bad_request", "a nudge is a number of ms");
+  const r = Math.round(Math.max(-NUDGE_MAX, Math.min(NUDGE_MAX, n)) / NUDGE_STEP) * NUDGE_STEP;
+  return Math.round(r * 10) / 10 + 0;   // + 0: no -0
 };
 const clampAt = (v: unknown, len: number): number => {
   const n = Math.round(Number(v));
@@ -152,7 +164,8 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
     const outMs = Math.round(Number(data.out_ms)), inMs = Math.round(Number(data.in_ms));
     if (a && b) {
       if (!isFinite(outMs) || !isFinite(inMs) || outMs < 0 || inMs < 0) throw fail("bad_request", "a transition needs the two times");
-      const rec: SetTrans = { a, b, out_ms: outMs, in_ms: inMs, note: String(data.note ?? "").slice(0, NOTE_MAX) };
+      const rec: SetTrans = { a, b, out_ms: outMs, in_ms: inMs, note: String(data.note ?? "").slice(0, NOTE_MAX),
+        nudge_a: nudgeOf(data.nudge_a), nudge_b: nudgeOf(data.nudge_b) };
       const i = next.trans.findIndex((t) => t.a === a && t.b === b);
       if (i < 0) {
         if (next.trans.length >= TRANS_MAX) throw full();
@@ -160,7 +173,8 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
         out.changed = true;
       } else {
         const was = next.trans[i];
-        if (was.out_ms !== rec.out_ms || was.in_ms !== rec.in_ms || was.note !== rec.note) { next.trans[i] = rec; out.changed = true; }
+        if (was.out_ms !== rec.out_ms || was.in_ms !== rec.in_ms || was.note !== rec.note
+          || (was.nudge_a ?? 0) !== rec.nudge_a || (was.nudge_b ?? 0) !== rec.nudge_b) { next.trans[i] = rec; out.changed = true; }
       }
     }
   } else if (op === "trans_remove") {

@@ -24,14 +24,25 @@
 // (SbwLimiter) that never lets a sample past SBW.ceiling and does nothing below it. process() allocates nothing:
 // every buffer is made up front.
 //
+// A deck's nudge shifts it against the clock: it is heard at where its plan says for the clock less the nudge (a nudge
+// of +10 ms is what the plan said 10 ms ago, so it sounds 10 ms later). A change is never a jump: while sounding the
+// shift moves toward its new value at no more than SBW.bend of the speed (a pitch bend, 4 % at most), starting and
+// ending without a kink (SBW.ramp s), through the deck's own reader, so key lock stays what it is, and no second
+// timeline or crossfade is made. The shift is a state of the engine, one per deck, which every timeline of the deck
+// follows; each deck of a plan remembers the shift its start already holds (`off0`).
+//
 // In: {type: 'track', path, ch: [Float32Array, Float32Array], keep} (at most 3 are kept, the one used longest ago goes
 //   first, never one of `keep`: the pair's; answered by {type: 'held', paths}), {type: 'ask', ask, paths} (which tracks
 //   are there now, those of `paths` counting as used; answered by {type: 'held', paths, ask}),
-//   {type: 'plan', id, decks: [{path, src0, beats | null, tbpf | rate} | null, …], gate: {deck: 1, from} | null,
+//   {type: 'plan', id, decks: [{path, src0, beats | null, tbpf | rate, nudge} | null, …], gate: {deck: 1, from} | null,
 //   loop: {from, len} | null, play}, {type: 'pause'}, {type: 'play'}, {type: 'drop'},
-//   {type: 'levels', gains: [a, b]} (each deck's volume times the crossfader), {type: 'lock', on} (key lock).
+//   {type: 'levels', gains: [a, b]} (each deck's volume times the crossfader), {type: 'lock', on} (key lock),
+//   {type: 'nudge', k: 0 | 1, ms} (the deck's new total nudge).
 //   Frames are those of the tracks (the context's sample rate); `tbpf` is beats of the track per output frame, `from`
-//   a frame of deck A, `len` output frames.
+//   a frame of deck A, `len` output frames. `nudge` (ms, 0 when absent): how much later the deck sounds than its
+//   plan's clock says; `src0` is where the deck is heard at the plan's first frame, the nudge already in it, so a plan
+//   never shifts a deck. A later `nudge` message moves the deck from there: while sounding the deck's place is bent
+//   to the new nudge (below), when nothing sounds it simply stands where it is.
 // Out: {type: 'pos', id, clock, time, src: [a, b] (ms), rate: [a, b], drift (ms) | null, playing} about 30 times a
 //   second: where the decks are heard at `time` (rate 0 until a new plan is heard), and how far B's beats sound after
 //   A's by the frames the readers read (null without both grids); {type: 'ended', id}.
@@ -39,11 +50,13 @@
 /** tracks kept; s between
  *  positions told; s of every crossfade and fade; s of each of the levels' two glides (time constant); the headroom; the limiter's
  *  ceiling, lookahead s, hold s after a peak, release s (time constant); the sinc interpolator's taps, phases, cutoff
- *  (of Nyquist) and Kaiser beta */
+ *  (of Nyquist) and Kaiser beta; a nudge's bend: the most it changes a deck's speed (a fraction), s it takes to reach
+ *  that and to come to rest, and the largest nudge, ms */
 const SBW = {
   tracks: 3, post: 1 / 30, fade: .02, level: .005,
   headroom: .5, ceiling: Math.pow(10, -1 / 20), look: .005, hold: .1, release: .3,
   taps: 32, phases: 256, cutoff: .9, beta: 8,
+  bend: .04, ramp: .01, nudge: 250,
 };
 
 /** the place of a source frame in beats from the first one; outside, the first and last beat length go on */
@@ -62,9 +75,10 @@ function sbwBeatAt(beats, pos) {
   const i = Math.floor(pos);
   return beats[i] + (pos - i) * (beats[i + 1] - beats[i]);
 }
-/** the source frame a deck plays at a frame of its clock, and the reverse */
-function sbwSrcAt(d, clock) {
-  return d.beats ? sbwBeatAt(d.beats, d.pos0 + clock * d.tbpf) : d.src0 + clock * d.rate;
+/** the source frame a deck plays at a frame of its clock, and the reverse; `shift`: how far (frames of the clock) the
+ *  deck is nudged beyond what its plan already holds */
+function sbwSrcAt(d, clock, shift = 0) {
+  return d.beats ? sbwBeatAt(d.beats, d.pos0 + (clock - shift) * d.tbpf) : d.src0 + (clock - shift) * d.rate;
 }
 function sbwClockAt(d, frame) {
   return d.beats ? (sbwBeatPos(d.beats, frame) - d.pos0) / d.tbpf : (frame - d.src0) / d.rate;
@@ -215,6 +229,10 @@ class SbDecks {
     this.gains = [1, 1]; this.levels = [1, 1]; this.toward = [1, 1];
     this.glide = 1 - Math.exp(-1 / (SBW.level * sr));
     this.lock = true;
+    // each deck's nudge: `off` frames now, moving at speed `v` (frames per frame) toward `want`
+    this.nz = [0, 1].map(() => ({ off: 0, want: 0, v: 0 }));
+    this.accel = SBW.bend / (SBW.ramp * sr);
+    this.sh = [new Float64Array(2), new Float64Array(2)];   // the shift of each deck at the start and the end of a run of frames
     this.pos = { type: 'pos', id: 0, clock: 0, time: 0, playing: false, drift: null, src: [null, null], rate: [null, null] };
     this.cur = this.next = null;
     this.reset();
@@ -223,6 +241,7 @@ class SbDecks {
     for (const line of this.lines) this.free(line);
     this.cur = null; this.next = null; this.queued = null; this.after = null;
     this.playing = false; this.fade = 0; this.id = 0; this.since = Infinity;
+    for (const z of this.nz) { z.off = z.want = z.v = 0; }
     this.limiter.reset();
   }
   /** the decks of the newest plan */
@@ -238,6 +257,20 @@ class SbDecks {
     else if (m.type === 'drop') { this.tracks.clear(); this.reset(); }
     else if (m.type === 'levels') for (let k = 0; k < 2; k++) this.gains[k] = Math.max(0, Number(m.gains[k]) || 0);
     else if (m.type === 'lock') this.relock(!!m.on);
+    else if (m.type === 'nudge') this.nudge(m.k === 1 ? 1 : 0, m.ms);
+  }
+  /** a deck's nudge, ms, as a number of frames of the clock (held to its limit) */
+  frames(ms) { return Math.max(-SBW.nudge, Math.min(SBW.nudge, Number(ms) || 0)) * this.sr / 1000; }
+  /** deck `k`'s new total nudge: while something sounds the deck is bent to it; else it is there at once and the
+   *  decks of the timelines are kept where they are (the page moves the play head by the change) */
+  nudge(k, ms) {
+    const z = this.nz[k], to = this.frames(ms);
+    z.want = to;
+    if (this.playing || this.fade > 0) return;
+    const delta = to - z.off;
+    z.off = to; z.v = 0;
+    const seen = new Set();
+    for (const line of this.lines) for (const d of line.used && line.decks ? [line.decks[k]] : []) if (d && !seen.has(d)) { seen.add(d); d.off0 += delta; }
   }
   take(path, ch, keep = []) {
     this.tracks.delete(path);
@@ -263,10 +296,12 @@ class SbDecks {
     const decks = [0, 1].map(i => {
       const p = m.decks[i];
       if (!p) return null;
-      const d = { track: this.touch(p.path), src0: p.src0, beats: p.beats || null, tbpf: p.tbpf, rate: p.rate == null ? 1 : p.rate, pos0: 0 };
+      const d = { track: this.touch(p.path), src0: p.src0, beats: p.beats || null, tbpf: p.tbpf, rate: p.rate == null ? 1 : p.rate, pos0: 0, off0: this.frames(p.nudge) };
       if (d.beats) d.pos0 = sbwBeatPos(d.beats, d.src0);
       return d;
     });
+    // the plan says what the deck's nudge is: with nothing sounding it is that at once, else the deck bends to it
+    decks.forEach((d, k) => { if (d) this.nudge(k, d.off0 * 1000 / this.sr); });
     const a = decks[0];
     let loop = null;
     if (m.loop && a && m.loop.len > 0) {
@@ -348,7 +383,7 @@ class SbDecks {
       const d = t.decks[k];
       t.readers[k] = null;
       if (!d) continue;
-      t.at[k] = sbwSrcAt(d, clock);
+      t.at[k] = sbwSrcAt(d, clock, this.nz[k].off - d.off0);
       if (!warm || !d.track) continue;
       const pool = this.pool[k], kind = t.lock ? pool.on : pool.off;
       const r = this.busy.get(kind[0]) ? kind[1] : kind[0];
@@ -459,12 +494,29 @@ class SbDecks {
   }
   /** `m` frames from `off` of both timelines */
   chunk(off, m) {
+    this.bend(m);
     this.render(this.cur, off, m, false);
     this.render(this.next, off, m, true);
     const fades = this.fades;
     for (let j = 0; j < m; j++) {
       this.fade = this.playing ? Math.min(1, this.fade + this.step) : Math.max(0, this.fade - this.step);
       fades[off + j] = .5 - .5 * Math.cos(Math.PI * this.fade);
+    }
+  }
+  /** the decks' shifts over the next `m` frames: where each is now (sh[k][0]) and where it is after them (sh[k][1]). A
+   *  deck that is not at its nudge speeds up at SBW.ramp s to SBW.bend of the speed and slows so as to come to rest on it */
+  bend(m) {
+    const acc = this.accel, top = SBW.bend;
+    for (let k = 0; k < 2; k++) {
+      const z = this.nz[k], sh = this.sh[k];
+      sh[0] = z.off;
+      for (let i = 0; i < m && (z.off !== z.want || z.v !== 0); i++) {
+        const r = z.want - z.off, goal = r > 0 ? Math.min(top, Math.sqrt(2 * acc * r)) : r < 0 ? -Math.min(top, Math.sqrt(-2 * acc * r)) : 0;
+        z.v += Math.max(-acc, Math.min(acc, goal - z.v));
+        z.off += z.v;
+        if ((r > 0 && z.off >= z.want) || (r < 0 && z.off <= z.want) || (r === 0 && Math.abs(z.v) < 1e-12)) { z.off = z.want; z.v = 0; }
+      }
+      sh[1] = z.off;
     }
   }
   render(t, off, m, coming) {
@@ -475,7 +527,7 @@ class SbDecks {
         const r = t.readers[k], d = t.decks[k];
         if (!r) continue;
         // the run of frames as a straight line through the deck's places, ending where the next run starts
-        const from = sbwSrcAt(d, t.clock), rate = (sbwSrcAt(d, t.clock + m) - from) / m;
+        const from = sbwSrcAt(d, t.clock, this.sh[k][0] - d.off0), rate = (sbwSrcAt(d, t.clock + m, this.sh[k][1] - d.off0) - from) / m;
         r.read(tl, tr, m, from, rate);
         t.at[k] = from + (m - 1) * rate;
         const ml = this.mix[k][0], mr = this.mix[k][1], gate = k === 1 ? t.gate : null;
@@ -495,7 +547,7 @@ class SbDecks {
     if (!t || this.next || t.loop) return false;
     for (let k = 0; k < 2; k++) {
       const d = t.decks[k];
-      if (d && d.track && sbwSrcAt(d, t.clock) < d.track.len + 4096) return false;
+      if (d && d.track && sbwSrcAt(d, t.clock, this.nz[k].off - d.off0) < d.track.len + 4096) return false;
     }
     return true;
   }
@@ -529,8 +581,9 @@ class SbDecks {
     m.id = t.id; m.clock = clock; m.time = time; m.playing = this.playing; m.drift = this.drift();
     for (let k = 0; k < 2; k++) {
       const d = t.decks[k];
-      m.src[k] = d ? sbwSrcAt(d, clock) / this.sr * 1000 : null;
-      m.rate[k] = d ? (moving ? sbwSrcAt(d, clock + 1) - sbwSrcAt(d, clock) : 0) : null;
+      const z = this.nz[k], shift = d ? z.off - d.off0 : 0;
+      m.src[k] = d ? sbwSrcAt(d, clock, shift) / this.sr * 1000 : null;
+      m.rate[k] = d ? (moving ? sbwSrcAt(d, clock + 1, shift + z.v) - sbwSrcAt(d, clock, shift) : 0) : null;
     }
     this.post(m);
   }

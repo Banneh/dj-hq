@@ -215,7 +215,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-mark[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
 .sbl-mark[aria-pressed="true"] .faint { color: inherit; }
 /* below: each deck's line, the mixer between them */
-.sbl-dkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
+.sbl-dkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-2) var(--sp-3); }
+.sbl-dkrow > .sbl-mixer { grid-column: 2; grid-row: 1; }
+.sbl-dkrow > .sbl-dkline.a { grid-column: 1; grid-row: 1; }
+.sbl-dkrow > .sbl-dkline.b { grid-column: 3; grid-row: 1; }
 .sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--ctl-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; }
 .sbl-dkline.b { justify-content: flex-end; }
 .sbl-dkline.b .sbl-badge { order: 1; }
@@ -247,6 +250,19 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-fader::-moz-range-thumb { box-sizing: content-box; width: 2px; height: 14px; border: solid var(--surface); border-width: 5px 6px; border-radius: 4px;
   background: var(--text); background-clip: content-box; box-shadow: 0 0 0 1px var(--text-3), var(--shadow-1); }
 .sbl-fader:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+/* the jog strips: a grooved trough under the mixer, in the deck row, A's under its end of the mixer and B's under its end,
+   each with its readout and a reset button, with thin ribs that move sideways with the finger (drawn on the canvas), the nudge in ms and a reset button */
+.sbl-jogs { grid-column: 2; grid-row: 2; display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); min-width: 0; }
+.sbl-jog { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sbl-jog-strip { position: relative; display: block; flex: 0 1 auto; box-sizing: border-box; width: 160px; min-width: 72px; height: 28px; background: var(--surface-3); border: 1px solid var(--line); border-radius: var(--r-sm); cursor: ew-resize; touch-action: none; user-select: none; overflow: hidden; }
+.sbl-jog-strip canvas { display: block; width: 100%; height: 100%; }
+.sbl-jog-strip.off { cursor: default; }
+.sbl-jog-strip.off canvas { opacity: .5; }
+.sbl-jog-strip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sbl-jog-ms { flex: none; min-width: 8ch; font: 400 var(--fs-meta) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+.sbl-jog.a .sbl-jog-ms { text-align: right; }
+.sbl-jog.b .sbl-jog-ms { text-align: left; }
+.sbl-jog .btn { flex: none; }
 /* hidden: one bar */
 .sbl-bar-min { min-height: 40px; }
 .sbl-mini { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); color: var(--text-2); }
@@ -283,4 +299,5 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-dkrow { gap: var(--sp-2); }
   .sbl-mixer { gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
   .sbl-drift { min-width: 0; }
+  .sbl-jog-strip { width: 120px; }
 }

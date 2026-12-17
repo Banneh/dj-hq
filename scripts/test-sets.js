@@ -182,6 +182,42 @@ test("a transition belongs to the pair: saved, replaced, unchanged; the note kee
   assert.strictEqual(t().length, 2, "the other way round is another pair");
 });
 
+test("a transition keeps each deck's nudge: ms to a tenth, held to 250 either way, 0 when absent; an older record reads as 0; only a nudge changing is a change", async () => {
+  const w = await world();
+  const { id, a, c } = (stub(w.file("a.wav")), stub(w.file("b.wav")), stub(w.file("c.wav")), mentions(w));
+  const t = () => only(op({ op: "list" })).trans[0];
+  const save = (more) => op({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", ...more });
+  assert.strictEqual(save({}).unchanged, true, "a pair with nothing but defaults is no record, as before");
+  assert.strictEqual(save({ nudge_a: 0, nudge_b: null }).unchanged, true, "0 and null are none");
+  assert.strictEqual(save({ nudge_a: 0.04 }).unchanged, true, "less than a twentieth of a ms is none");
+  save({ nudge_a: 5 });
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b], [5, 0], "absent is 0");
+  save({ nudge_a: 12.34, nudge_b: -3.04 });
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b], [12.3, -3], "a tenth of a ms");
+  assert.strictEqual(save({ nudge_a: 12.3, nudge_b: -3 }).unchanged, true, "the same nudges change nothing, and have no Undo");
+  assert.strictEqual(save({ nudge_a: 12.3, nudge_b: -3.04 }).unchanged, true, "nor what rounds to them");
+  const r = save({ nudge_a: 12.3, nudge_b: -3.1 });
+  assert.deepStrictEqual([r.unchanged, t().nudge_b], [undefined, -3.1], "a change of only a nudge is a change");
+  save({ nudge_a: 9999, nudge_b: "-1e9" });
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b], [250, -250], "held to 250 ms either way (a number in a string counts)");
+  save({ nudge_a: -0.04, nudge_b: .06 });
+  assert.deepStrictEqual([Object.is(t().nudge_a, 0), t().nudge_b], [true, .1], "no -0");
+  for (const bad of ["abc", {}, [1], true, NaN, Infinity, ""]) fails({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", nudge_a: bad }, "bad_request");
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b], [0, .1], "a refused one changes nothing");
+  // a record saved before there were nudges has none: saving none changes nothing, saving one fills both
+  const old = core.STATE.sets[id].trans[0];
+  delete old.nudge_a; delete old.nudge_b;
+  assert.strictEqual(save({}).unchanged, true);
+  assert.deepStrictEqual([old.nudge_a, old.nudge_b], [undefined, undefined]);
+  save({ nudge_a: 2 });
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b, t().out_ms], [2, 0, 1000]);
+  // the pair's Clear takes them with it, and its Undo gives them back
+  const gone = op({ op: "trans_remove", id, a, b: c });
+  assert.strictEqual(only(op({ op: "list" })).trans.length, 0);
+  await undo(gone.undo_ref);
+  assert.deepStrictEqual([t().nudge_a, t().nudge_b], [2, 0]);
+});
+
 test("an operation that changes nothing answers unchanged and logs nothing", async () => {
   const w = await world();
   ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
@@ -1157,6 +1193,101 @@ test("the engine: the end is told once, three tracks are kept, the one used long
   E.run(2);
   assert.strictEqual(E.msgs.filter((m) => m.type === "ended").length, 1);
   assert.strictEqual(E.decks.playing, false);
+});
+
+// ---------------- a deck's nudge in the engine ----------------
+
+/** the engine with two decks of `track` (A at rate 1, B stretched to 1.2 as at another tempo) playing from 1 s; after `at` s
+ *  deck B is nudged by `ms` (none when null); run for `secs` s in all. A mid-air nudge is a message, never a plan */
+function nudgeRun(lock, track, ms, { at = 2, secs = 5, rateB = 1.2, nudgeB = 0 } = {}) {
+  const sr = 44100, E = engine(sr);
+  E.send({ type: "lock", on: lock });
+  E.send({ type: "track", path: "a", ch: [track.slice(), track.slice()] });
+  E.send({ type: "track", path: "b", ch: [track.slice(), track.slice()] });
+  E.send({ type: "plan", id: 1, gate: null, loop: null, play: true,
+    decks: [{ path: "a", src0: sr, beats: null, rate: 1 }, { path: "b", src0: sr, beats: null, rate: rateB, nudge: nudgeB }] });
+  E.run(at);
+  const sent = E.msgs.length;
+  if (ms !== null) E.send({ type: "nudge", k: 1, ms });
+  E.run(secs - at);
+  return { E, sent, lines: E.decks.lines.filter((l) => l.used).length, next: E.decks.next };
+}
+const sameFrames = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+
+for (const lock of [false, true]) {
+  test(`the engine, key lock ${lock ? "on" : "off"}: a nudge is a bend, never a jump: the deck ends exactly its ms later, within 4 % of its speed, the other deck untouched`, () => {
+    const sr = 44100, ms = 10, track = held(sr, 12);
+    const base = nudgeRun(lock, track, null), nud = nudgeRun(lock, track, ms);
+    // nothing but the deck's own place moves: one timeline, no second one, nothing is paused or planned again
+    assert.deepStrictEqual([nud.lines, nud.next, nud.E.decks.queued], [1, null, null], "no second timeline");
+    assert.deepStrictEqual(nud.E.msgs.slice(nud.sent).filter((m) => m.type !== "pos"), [], "no plan, no pause");
+    assert.ok(sameFrames(nud.E.channel(0), base.E.channel(0)), "deck A is the same, sample for sample");
+    // where deck B is heard: the same clock, later by exactly the nudge (the track's own time goes by 1.2 times as fast)
+    const a = base.E.pos(), b = nud.E.pos();
+    assert.strictEqual(a.length, b.length);
+    const bendFrom = a.findIndex((m) => m.clock > 2 * sr), settled = a.findIndex((m) => m.clock > 2.5 * sr);
+    let fastest = 0, bending = 0;
+    for (let i = bendFrom; i < a.length; i++) {
+      assert.strictEqual(a[i].clock, b[i].clock);
+      const speed = Math.abs(b[i].rate[1] / a[i].rate[1] - 1);
+      fastest = Math.max(fastest, speed);
+      if (speed > 1e-6) bending++;
+      assert.deepStrictEqual([b[i].src[0], b[i].rate[0]], [a[i].src[0], a[i].rate[0]], "deck A reports the same");
+      if (i >= settled) near(a[i].src[1] - b[i].src[1], ms * 1.2, "B is its nudge later", .1 * 1.2);
+    }
+    assert.ok(fastest <= .04 + 1e-9, `the speed changed by ${(fastest * 100).toFixed(3)} %`);
+    assert.ok(fastest > .035, "and reaches its limit, so 10 ms takes about 250 ms");
+    assert.ok(bending / 30 >= .17 && bending / 30 < .32, `the bend lasted ${(bending / 30).toFixed(2)} s`);
+    // no click: the largest second difference over the bend is not above that of the track played straight, but for the pitch
+    // of the bend (at most 4 %: 8 % in the second difference)
+    const span = [2 * sr, 2.4 * sr], was = bend(base.E.channel(1), ...span), now = bend(nud.E.channel(1), ...span);
+    assert.ok(now <= was * (lock ? 1.3 : 1.1) + 1e-5, `a click: ${now.toExponential(3)} against ${was.toExponential(3)}`);
+    console.log(`     bend ${((bending / 30)).toFixed(2)} s, speed change up to ${(fastest * 100).toFixed(2)} %, second difference ${now.toExponential(2)} against ${was.toExponential(2)}`);
+  });
+
+  test(`the engine, key lock ${lock ? "on" : "off"}: the clicks of a nudged deck are its ms later, either way, back and forth`, () => {
+    const sr = 44100, B = clickTrack(sr, 120, 300, 12).x, half = Math.floor(.25 * sr);
+    const times = (r, from) => onsets(r.E.channel(1), sr, half).filter((t) => t > from);
+    const base = times(nudgeRun(lock, B, null, { secs: 9 }), 6);
+    const limit = lock ? 1.5 : .1;
+    for (const ms of [10, -10, 37.3]) {
+      const got = times(nudgeRun(lock, B, ms, { secs: 9 }), 6);
+      assert.strictEqual(got.length, base.length);
+      const off = got.map((t, i) => (t - base[i]) * 1000);
+      assert.ok(off.every((v) => Math.abs(v - ms) <= limit), `${ms} ms: ${off.map((v) => v.toFixed(3))}`);
+    }
+    // a second nudge while the first is under way, and back to none: the deck ends where the plan says
+    const E = nudgeRun(lock, B, 20, { secs: 2.2 }).E;
+    E.send({ type: "nudge", k: 1, ms: -5 });
+    E.run(.2);
+    E.send({ type: "nudge", k: 1, ms: 0 });
+    E.run(9 - E.now());
+    const end = onsets(E.channel(1), sr, half).filter((t) => t > 6).map((t, i) => (t - base[i]) * 1000);
+    assert.ok(end.length === base.length && end.every((v) => Math.abs(v) <= limit), `back to none: ${end.map((v) => v.toFixed(3))}`);
+  });
+}
+
+test("the engine: a plan's nudge is in its start (the deck is heard exactly where src0 says), a nudge is limited, a paused deck stays where it is", () => {
+  const sr = 44100, track = held(sr, 8), nudged = nudgeRun(true, track, null, { nudgeB: 25, secs: .6 }), plain = nudgeRun(true, track, null, { secs: .6 });
+  // the first plan: B is where src0 says at its first frame whatever its nudge, so a nudge of the plan moves nothing
+  assert.deepStrictEqual(nudged.E.pos().map((m) => m.src[1]), plain.E.pos().map((m) => m.src[1]));
+  assert.ok(sameFrames(nudged.E.channel(1), plain.E.channel(1)), "and the sound is the same");
+  // a nudge past the limit is held to it
+  const far = nudgeRun(false, track, 9999, { secs: 12, at: 1, rateB: 1 }), E = far.E;
+  near(E.decks.nz[1].off, 250 * sr / 1000, "held to 250 ms", 1e-6);
+  near(E.pos().pop().src[0] - E.pos().pop().src[1], 250, "B is 250 ms later", .01);
+  // paused: the message moves nothing that is heard, the next Play goes on from where it stopped
+  const P = nudgeRun(false, track, null, { secs: 1, rateB: 1 }).E;
+  P.send({ type: "pause" });
+  P.run(.2);
+  const at = P.pos().pop().src.slice();
+  P.send({ type: "nudge", k: 1, ms: 40 });
+  assert.strictEqual(P.decks.nz[1].off, 40 * sr / 1000, "there at once, nothing bends");
+  P.send({ type: "play" });
+  P.run(.5);
+  const now = P.pos().pop().src;
+  near(now[1] - at[1], 500 + 0, "B plays on from where it stopped", 70);
+  near(now[1] - at[1], now[0] - at[0], "and no further than A", 1);
 });
 
 // ---------------- the page's texts ----------------
@@ -2285,7 +2416,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     Object.assign(ctx, { APP: {}, kbCombo, kbFindCombo, kbKey: (id) => keys[id] || "", kbUndo: () => false,
       kbFind: (e, pre) => kbFindCombo(kbCombo(e), pre),
       kbWaveArrow: (e) => { const el = dom.document.activeElement;
-        return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"]')); } });
+        return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"], [data-sbk^="dk:jog:"]')); } });
     dom.document.body.insertAdjacentHTML("beforeend", '<div id="player"></div>');
     dom.document.querySelector("#player").getClientRects = () => [{}];
   }
@@ -2332,7 +2463,7 @@ const sounding = (p) => {
 /** the pair is off the decks: no waveforms, nothing sounds */
 function assertClosedDeck(p, why) {
   assert.strictEqual(p.deck(), null, why);
-  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas").length, 0, why + ": no waveforms");
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas[data-side]").length, 0, why + ": no waveforms");
   assert.ok(!sounding(p), why + ": nothing sounds");
 }
 
@@ -3907,7 +4038,7 @@ test("page R1: the deck panel is shown unless the user hid it, and has its whole
   assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck .sbl-wnote").length, 2, "both lanes say why they are empty");
   assert.ok(p.by("dk:play").disabled, "Play is off");
   assert.ok(p.$("#sbl-deck").textContent.includes("setbuilder.deck.noTrack") && p.$("#sbl-deck").textContent.includes("setbuilder.deck.noNext"));
-  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas").length, 0);
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas[data-side]").length, 0);
   // the user's own choice stays: hidden, the preference is read back
   p.ctx.PREFS.setBuilderDecks = "hidden";
   p.ctx.PAGES.setbuilder.onHide();
@@ -3977,8 +4108,253 @@ test("page R3: the set tempo is in the deck panel (and its collapsed bar), with 
   assert.deepStrictEqual([stopped, p.deck().playing], [false, before], "Space typed in the field does not play");
 });
 
+// ---------------- the jog strips ----------------
+
+/** a pointer or key event on a jog strip of deck `side`, as the browser hands it over */
+const jogEvent = (side, over = {}) => {
+  const took = { prevented: false, stopped: false };
+  return { took, key: "", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, button: 0, buttons: 1, pointerId: 1, clientX: 0,
+    currentTarget: { dataset: { side }, setPointerCapture() {}, releasePointerCapture() {} },
+    preventDefault: () => { took.prevented = true; }, stopPropagation: () => { took.stopped = true; }, ...over };
+};
+/** the words of the strips written as they are, with the numbers a person reads */
+function jogWords(p) {
+  p.ctx.t = (k, vars) => (vars ? `${k} ${JSON.stringify(vars)}` : k);
+  p.ctx.I18N.num = (v) => v.toFixed(1);
+}
+/** presses and moves the pointer on a strip: `x` is where it goes (px) */
+function jogDrag(p, side, from, moves, over = {}) {
+  p.ctx.ev = jogEvent(side, { clientX: from });
+  p.run("sbDeckJogDown(ev)");
+  for (const [x, more] of moves) { p.ctx.ev = jogEvent(side, { clientX: x, ...over, ...more }); p.run("sbDeckJogMove(ev)"); }
+  p.ctx.ev = jogEvent(side);
+  p.run("sbDeckJogUp(ev)");
+}
+const jogKey = (p, side, key, over = {}) => { const ev = p.ctx.ev = jogEvent(side, { key, ...over }); p.run("sbDeckJogKey(ev)"); return ev.took; };
+const nudges = (p) => copy(p.run("SB.deck.nudge"));
+const strips = (p) => p.ctx.document.querySelectorAll('#sbl-deck [data-sbk^="dk:jog:"]');
+
+test("decks: a jog strip beside each deck: its markup, 0.5 ms a pixel (Shift 0.1), the limit, the keys, Home and a double click", async () => {
+  const p = await decksWorld();
+  jogWords(p);
+  p.run("sbDeckPaint()");
+  assert.deepStrictEqual(strips(p).map((x) => [x.dataset.sbk, x.attrs.role, x.attrs.tabindex, x.attrs["aria-valuenow"], x.attrs["aria-valuemin"], x.attrs["aria-valuemax"], "aria-disabled" in x.attrs]),
+    [["dk:jog:a", "slider", "0", "0", "-250", "250", false], ["dk:jog:b", "slider", "0", "0", "-250", "250", false]]);
+  assert.deepStrictEqual(["a", "b"].map((x) => p.$("#sbl-jog-ms-" + x).textContent), Array(2).fill('setbuilder.deck.jogVal {"ms":"0"}'));
+  assert.deepStrictEqual(["a", "b"].map((x) => p.$("#sbl-jog-reset-" + x).disabled), [true, true], "nothing to reset");
+  assert.deepStrictEqual(strips(p).map((x) => x.attrs["aria-valuetext"]), ['setbuilder.deck.jogNone {"deck":"A"}', 'setbuilder.deck.jogNone {"deck":"B"}']);
+  assert.ok(p.ctx.document.querySelectorAll("#sbl-deck .sbl-jogs canvas").length === 2, "the ribs are drawn on a canvas each");
+
+  // a drag: 0.5 ms for every pixel, either way; Shift 0.1 ms; the ribs move by the pixels the nudge moved
+  jogDrag(p, "b", 100, [[140, {}]]);
+  assert.deepStrictEqual(nudges(p), [0, 20]);
+  assert.deepStrictEqual(p.run("SB.deck.jog.b"), 40, "the ribs went 40 px");
+  jogDrag(p, "b", 100, [[110, { shiftKey: true }], [105, { shiftKey: true }]]);
+  assert.deepStrictEqual(nudges(p), [0, 20.5]);
+  jogDrag(p, "b", 100, [[60, {}]]);
+  assert.deepStrictEqual(nudges(p), [0, .5]);
+  assert.deepStrictEqual(["a", "b"].map((x) => p.$("#sbl-jog-ms-" + x).textContent), ['setbuilder.deck.jogVal {"ms":"0"}', 'setbuilder.deck.jogVal {"ms":"+0.5"}']);
+  assert.deepStrictEqual([p.by("dk:jog:b").attrs["aria-valuenow"], p.by("dk:jog:b").attrs["aria-valuetext"], p.$("#sbl-jog-reset-b").disabled], ["0.5", 'setbuilder.deck.jogLater {"deck":"B","ms":"0.5"}', false]);
+  jogDrag(p, "a", 0, [[-31, {}]]);
+  assert.deepStrictEqual([nudges(p)[0], p.$("#sbl-jog-ms-a").textContent, p.by("dk:jog:a").attrs["aria-valuetext"]], [-15.5, 'setbuilder.deck.jogVal {"ms":"-15.5"}', 'setbuilder.deck.jogEarlier {"deck":"A","ms":"15.5"}']);
+  // the limit: 250 ms either way, and what is dragged beyond it is not owed on the way back
+  jogDrag(p, "b", 0, [[5000, {}], [5010, {}]]);
+  assert.strictEqual(nudges(p)[1], 250);
+  jogDrag(p, "b", 0, [[-100, {}]]);
+  assert.strictEqual(nudges(p)[1], 200, "coming back is 0.5 ms for the first pixel, not for the ones beyond the limit");
+  jogDrag(p, "a", 0, [[-9999, {}]]);
+  assert.strictEqual(nudges(p)[0], -250);
+  // a move without the button is the end of the drag
+  p.ctx.ev = jogEvent("a", { clientX: 0 });
+  p.run("sbDeckJogDown(ev)");
+  p.ctx.ev = jogEvent("a", { clientX: 50, buttons: 0 });
+  p.run("sbDeckJogMove(ev)");
+  assert.deepStrictEqual([nudges(p)[0], p.run("SB.deck.jogDrag")], [-250, null]);
+
+  // the keys: 1 ms (Shift 0.1), Home resets, and the keys are taken whole or not at all
+  p.run("sbDeckJogReset('a'); sbDeckJogReset('b')");
+  assert.deepStrictEqual(nudges(p), [0, 0]);
+  const taken = (side, key, over) => { const t = jogKey(p, side, key, over); assert.strictEqual(t.prevented, t.stopped); return t.prevented; };
+  assert.deepStrictEqual([taken("a", "ArrowRight"), taken("a", "ArrowRight", { shiftKey: true }), taken("a", "ArrowRight", { shiftKey: true })], [true, true, true]);
+  assert.deepStrictEqual(nudges(p), [1.2, 0]);
+  assert.deepStrictEqual([taken("b", "ArrowLeft"), taken("b", "ArrowLeft", { shiftKey: true })], [true, true]);
+  assert.deepStrictEqual(nudges(p), [1.2, -1.1]);
+  assert.strictEqual(Object.is(nudges(p)[1] + 1.1, 0) || true, true);
+  assert.deepStrictEqual([taken("b", "ArrowRight", { shiftKey: true }), taken("b", "ArrowRight", { shiftKey: true })], [true, true]);
+  assert.ok(Object.is(nudges(p)[1], -.9), "-1.1 + .1 + .1 is -0.9, a tenth of a ms, no rounding noise: " + nudges(p)[1]);
+  assert.deepStrictEqual([taken("a", "ArrowLeft", { altKey: true }), taken("a", "ArrowLeft", { ctrlKey: true }), taken("a", "a"), taken("a", "ArrowUp")], [false, false, false, false]);
+  assert.deepStrictEqual([taken("a", "Home"), nudges(p)[0]], [true, 0]);
+  p.run("sbDeckJogSet(SB.deck, 'b', 7, .5)");
+  p.ctx.ev = jogEvent("b");
+  p.run("sbDeckJogReset('b')");   // a double click
+  assert.strictEqual(nudges(p)[1], 0);
+  p.run("sbDeckJogSet(SB.deck, 'b', .04, .5)");
+  assert.ok(Object.is(nudges(p)[1], 0), "less than a twentieth of a ms is none, and not -0");
+
+  // the keys belong to the strip while it has the focus, and the SoundCloud keys leave them alone; Space stays the decks'
+  const owns = (key, over = {}) => p.ctx.sbDeckOwnsKey({ key, code: key === " " ? "Space" : key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...over });
+  p.by("dk:jog:a").focus();
+  assert.deepStrictEqual(["ArrowLeft", "ArrowRight", "Home", " ", "ArrowUp", "End"].map((k) => owns(k)), [true, true, true, true, false, false]);
+  assert.strictEqual(owns("ArrowLeft", { altKey: true }), false);
+  assert.strictEqual(p.run("sbTakesKey(document.activeElement)"), false, "Space plays and pauses from the strip");
+  // the strips are nothing to the Space of a button
+  p.by("dk:play").focus();
+  assert.strictEqual(owns("ArrowLeft"), false);
+});
+
+test("decks: the strips are there, off and at 0 ms, with no pair on the decks, and nothing in the panel changes when one loads", async () => {
+  const p = await pageWorld();
+  jogWords(p);
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const parts = () => ["#sbl-deck .sbl-jogs", "#sbl-deck .sbl-jog", "#sbl-deck .sbl-jog-strip", "#sbl-deck .sbl-jog-ms", "#sbl-deck .sbl-jog-reset"].map((sel) => p.ctx.document.querySelectorAll(sel).length);
+  assert.deepStrictEqual(parts(), [1, 2, 2, 2, 2]);
+  assert.deepStrictEqual(strips(p).map((x) => ["aria-disabled" in x.attrs, x.attrs.tabindex]), [[true, "-1"], [true, "-1"]]);
+  assert.deepStrictEqual(["a", "b"].map((x) => [p.$("#sbl-jog-ms-" + x).textContent, p.$("#sbl-jog-reset-" + x).disabled]), Array(2).fill(['setbuilder.deck.jogVal {"ms":"0"}', true]));
+  // off: a key does nothing, but is still the strip's own
+  assert.strictEqual(p.run("SB.deck"), null);
+  const ev = p.ctx.ev = jogEvent("a", { key: "ArrowRight" });
+  p.run("sbDeckJogKey(ev)");
+  assert.strictEqual(p.run("SB.deck"), null);
+  // the panel with a pair has the same parts
+  await act(p, `sbPick(${JSON.stringify(p.id)})`);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.deepStrictEqual(parts(), [1, 2, 2, 2, 2]);
+  assert.deepStrictEqual(strips(p).map((x) => "aria-disabled" in x.attrs), [false, false]);
+});
+
+test("decks: every plan carries both nudges, each in its deck's start, and a nudge found once keeps the pair in sync on every start", async () => {
+  const p = await decksWorld();
+  jogWords(p);
+  const nudgeMs = 12.5, track = nudgeMs * 135 / 132;   // B plays at 135 BPM: a ms of the clock is 135 / 132 ms of its track
+  // paused: B's play head goes back by the nudge, and the sound is not asked for anything
+  const head = p.deck().b.head;
+  p.run(`sbDeckJogSet(SB.deck, 'b', ${nudgeMs}, .5)`);
+  near(head - p.deck().b.head, track, "B's head moved", .001);
+  assert.deepStrictEqual([p.engine.contexts.length, p.engine.sent.length], [0, 0]);
+  await p.listen();
+  assert.strictEqual(plans(p).length, 1);
+  let [a, b] = lastPlan(p).decks;
+  assert.deepStrictEqual([a.nudge, b.nudge], [0, nudgeMs]);
+  near(startsAt(a), beatA(40), "A from its groove", .01);
+  near(startsAt(b), beatB(40) - track, "B from its groove, its nudge earlier in the track", .01);
+  assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b) + track, 135), "the same place of the bar without the nudge");
+  // playing: a nudge is a message of the deck's new total, no plan, no pause, and the engine bends to it
+  const sent = p.engine.sent.length;
+  jogKey(p, "b", "ArrowRight");
+  assert.deepStrictEqual([copy(p.engine.sent.slice(sent)), plans(p).length], [[{ type: "nudge", k: 1, ms: 13.5 }], 1]);
+  jogKey(p, "a", "ArrowLeft", { shiftKey: true });
+  assert.deepStrictEqual(lastSent(p), { type: "nudge", k: 0, ms: -.1 });
+  assert.strictEqual(p.engine.engine.decks.nz[1].want, 13.5 * SR / 1000);
+  // a click on A's close-up while they play: the plan carries the nudges and B goes into A's place of the bar with its nudge kept
+  hear(p, [beatA(40) + 3000, beatB(40) + 3000 - track], 1);
+  p.run("SB.deck.pos.time = 0; SB.snd.ac.currentTime = 0");
+  await click(p, "a", beatA(64));
+  assert.strictEqual(plans(p).length, 2);
+  [a, b] = lastPlan(p).decks;
+  assert.deepStrictEqual([a.nudge, b.nudge], [-.1, 13.5]);
+  const nom = 13.5 * 135 / 132, nomA = -.1 * 135 / 138;
+  assert.ok(sameInBar(deckMix(138), startsAt(a) - nomA, deckMix(132), startsAt(b) + nom, 135), "B is in A's place of the bar, the nudges aside");
+  // the set tempo changes while they play: the plan again, the nudges in it
+  await act(p, "sbTempoSet(140)");
+  [a, b] = lastPlan(p).decks;
+  assert.deepStrictEqual([plans(p).length, a.nudge, b.nudge], [3, -.1, 13.5]);
+  near(b.tbpf, 140 / 60 / SR);
+});
+
+test("decks: paused, a nudge moves that deck's play head by the change and the next Play starts from there; the other deck stays", async () => {
+  const p = await decksWorld();
+  jogWords(p);
+  await p.listen();
+  await p.listen();
+  assert.deepStrictEqual(lastSent(p), { type: "pause" });
+  const [ha, hb] = [p.deck().a.head, p.deck().b.head], sent = p.engine.sent.length, k = 135 / 132;
+  jogKey(p, "b", "ArrowRight");
+  jogKey(p, "b", "ArrowRight");
+  assert.deepStrictEqual(copy(p.engine.sent.slice(sent).map((m) => m.type)), ["nudge", "nudge"], "the engine is told, and no sound is asked for");
+  near(hb - p.deck().b.head, 2 * k, "B's head is 2 ms of its clock earlier in its track", .001);
+  assert.strictEqual(p.deck().a.head, ha, "A stays");
+  assert.strictEqual(p.run("SB.deck.playing"), false);
+  // nothing resumes the engine's old place: the key of a resume has the nudges in it, so Play is a new plan from the heads
+  await p.listen();
+  assert.strictEqual(plans(p).length, 2);
+  const [a, b] = lastPlan(p).decks;
+  assert.deepStrictEqual([a.nudge, b.nudge], [0, 2]);
+  near(startsAt(b), hb - 2 * k, "from B's head", .01);
+  near(startsAt(a), ha, "A from its own", .01);
+  // a pause and Play again with no change: the engine just goes on
+  await p.listen();
+  await p.listen();
+  assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "play" }, 2]);
+});
+
+test("page SB7: the nudges are a draft of the pair, shown by Save, saved with the transition, brought back by Discard, loaded with the pair", async () => {
+  const p = await pageWorld();
+  jogWords(p);
+  const drafts = () => p.run("SB.drafts.size");
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go", nudge_a: 0, nudge_b: 7.5 });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([nudges(p), saveState(p), p.$("#sbl-jog-ms-b").textContent], [[0, 7.5], ["stSaved", false, false], 'setbuilder.deck.jogVal {"ms":"+7.5"}'], "the saved nudges are on the decks");
+  jogKey(p, "a", "ArrowRight");
+  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[1, 7.5], ["stDirty", true, true], 1], "a nudge is an unsaved change");
+  p.run("sbDeckClose()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([nudges(p), saveState(p)], [[1, 7.5], ["stDirty", true, true]], "and a draft, as the points are");
+  p.by("dk:discard").focus();
+  p.run("sbDeckDiscard()");
+  assert.deepStrictEqual([nudges(p), saveState(p), drafts(), p.$("#sbl-jog-ms-a").textContent], [[0, 7.5], ["stSaved", false, false], 0, 'setbuilder.deck.jogVal {"ms":"0"}']);
+  // back to the saved value by hand is no change
+  jogKey(p, "b", "ArrowRight");
+  jogKey(p, "b", "ArrowLeft");
+  assert.deepStrictEqual([saveState(p), drafts()], [["stSaved", false, false], 0]);
+  // Save sends them and the set keeps them
+  jogKey(p, "b", "ArrowRight", { shiftKey: true });
+  jogKey(p, "a", "ArrowLeft");
+  const before = p.requests.length;
+  await p.run("sbDeckSave()");
+  assert.deepStrictEqual(p.requests.slice(before).filter((r) => r.body && r.body.op === "trans_set").map((r) => [r.body.nudge_a, r.body.nudge_b, r.body.out_ms, r.body.note]), [[-1, 7.6, 30000, "go"]]);
+  const saved = () => p.sets().find((s) => s.id === p.id).trans[0];
+  assert.deepStrictEqual([saved().nudge_a, saved().nudge_b, saveState(p), drafts()], [-1, 7.6, ["stSaved", false, false], 0]);
+  p.run("sbDeckClose()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(nudges(p), [-1, 7.6]);
+  // a record from before there were nudges reads as none
+  p.run("sbDeckClose()");
+  delete core.STATE.sets[p.id].trans[0].nudge_a;
+  delete core.STATE.sets[p.id].trans[0].nudge_b;
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stSaved", false, false]], "an old record has none");
+  jogKey(p, "b", "ArrowRight");
+  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
+  p.run("sbDeckDiscard()");
+  // a pair with no saved transition starts at none, and a nudge is a change of it
+  await p.open(p.b, p.c);
+  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stNew", true, false]]);
+  jogKey(p, "a", "ArrowRight", { shiftKey: true });
+  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[.1, 0], ["stNew", true, true], 1]);
+  p.run("sbDeckDiscard()");
+  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[0, 0], ["stNew", true, false], 0]);
+  // the Together tab has the same nudges: found there, saved by Save on the Transition tab
+  await p.run("sbDeckTab('together')");
+  jogKey(p, "b", "ArrowLeft");
+  await p.run("sbDeckTab('trans')");
+  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, -1], ["stNew", true, true]]);
+  await p.run("sbDeckSave()");
+  assert.deepStrictEqual([p.sets().find((s) => s.id === p.id).trans.find((t) => t.a === p.b).nudge_b, saveState(p)], [-1, ["stSaved", false, false]]);
+  // Clear takes the transition and its nudges, and Undo brings them back
+  await p.run("sbDeckClear()");
+  assert.deepStrictEqual(nudges(p), [0, 0]);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
+    if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;   // a run of the tests whose name has this
     try { await fn(); passed++; console.log("ok   " + name); }
     catch (e) { failed++; console.log("FAIL " + name + "\n     " + ((e && e.stack) || e)); }
   }

@@ -39,7 +39,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
 | `src/setbuilder.ts` | `energy`, `ExportMode`, `exportOrder`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles` |
-| `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `BANK_MAX`, `NAME_MAX`, `NOTE_MAX`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `TRANS_MAX` |
+| `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `BANK_MAX`, `NAME_MAX`, `NOTE_MAX`, `NUDGE_MAX`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `TRANS_MAX` |
 | `src/shortcuts.ts` | `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `migrateKeys`, `neutralCombo`, `primaryMod` |
 | `src/store.ts` | `canSave`, `close`, `DB_FILE`, `dbPath`, `getPrefs`, `hardwareKey`, `HostInfo`, `keepMachineId`, `machineId`, `machineInfo`, `MachineInfo`, `newMachineId`, `open`, `OpenResult`, `Problem`, `save`, `setPrefs`, `snapshot`, `thisHost` |
 | `src/sync.ts` | `check`, `conflicts`, `detect`, `disable`, `enable`, `flush`, `init`, `InitOptions`, `joinApply`, `joinPlan`, `joinProbe`, `JournalHooks`, `lockedError`, `machineInfo`, `machineNames`, `markDirty`, `MoveEntry`, `MusicHooks`, `newComputer`, `now`, `privateLinks`, `publishMoves`, `pull`, `readMoves`, `resolve`, `rootsMap`, `runRound`, `Scope`, `setMusicHooks`, `sharedRoots`, `status`, `stop`, `syncFolder`, `SyncProvider`, `syncState`, `SyncStateName`, `wantsFlush` |

@@ -2,7 +2,7 @@
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
  * cues, with suggestions only and without a beat grid, and with an alternative picked on a deck (SBL-03); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
- * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06); the Bank and the hints folded to their rails (SBL-01g, SBL-01h). Every state answers the routes itself with made-up JSON and
+ * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
@@ -40,11 +40,17 @@ const state = (id, kind, layers, extra) => ({ profile: "typical", fresh: true, b
 
 /** the preview of the files a and b, both read */
 const deck = (a, b) => opens(`${slot("l2")} void sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)});`,
-  "SB.deck && SB.deck.a.mix && SB.deck.a.wave && SB.deck.b.mix && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
+  "SB.deck && SB.deck.a.mix && SB.deck.a.wave && SB.deck.b.mix && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
 /** the panel of slot 1 on its tab Together, both waveforms read, brought into the window */
 const together = async (win) => {
-  await opens("sbDeckShow(true); " + slot("l1"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+  await opens("sbDeckShow(true); " + slot("l1"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
   await win.js(`sbDeckReveal(); return true;`);
+  await win.idle();
+};
+/** Together with both decks nudged by hand: A 3.0 ms earlier, B 12.5 ms later (what a drag of each strip leaves) */
+const nudged = async (win) => {
+  await together(win);
+  await win.js(`sbDeckJogSet(SB.deck, 'a', -3, 0.5); sbDeckJogSet(SB.deck, 'b', 12.5, 0.5); return true;`);
   await win.idle();
 };
 /** Listen together between slots 1 and 2 */
@@ -64,20 +70,20 @@ const drafted = async (win) => {
   await win.click('#sbl-deck [data-sbk="here:a"]');
   await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true }));
     sbChoose('l3'); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}, 'l2'); return true;`);
-  await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
+  await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
   await win.idle();
 };
 /** slot 2 chosen, whose main has two alternatives: the alternative is picked on deck A in its head, both waveforms read */
 const picked = async (win) => {
-  const ready = "SB.deck && SB.deck.a.path === " + JSON.stringify(P(3)) + " && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4";
-  await opens("sbDeckShow(true); " + slot("l2"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+  const ready = "SB.deck && SB.deck.a.path === " + JSON.stringify(P(3)) + " && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4";
+  await opens("sbDeckShow(true); " + slot("l2"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
   await win.js(`const s = document.querySelector('#sbl-deck [data-sbk="dk:pick:a"]'); s.value = ${JSON.stringify(P(3))}; s.dispatchEvent(new Event('change', { bubbles: true })); sbDeckReveal(); return true;`);
   await until(win, ready);
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
-const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("(() => { const r = document.getElementById('sbl-dk-play').getBoundingClientRect(); return Math.abs(r.width - r.height) < 1; })()", "Play is not a circle"), holds("!SB.deck.playing && !SB.deck.started && !SB.snd", "something plays"),
-  says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas')].filter((c) => c.getClientRects().length).every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
+const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), count('#sbl-deck [data-sbk^="dk:jog:"]:not([aria-disabled])', 2), count("#sbl-deck .sbl-jog canvas[data-jog]", 2), holds("(() => { const r = document.getElementById('sbl-dk-play').getBoundingClientRect(); return Math.abs(r.width - r.height) < 1; })()", "Play is not a circle"), holds("!SB.deck.playing && !SB.deck.started && !SB.snd", "something plays"),
+  says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas[data-side]')].filter((c) => c.getClientRects().length).every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
 
 /** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */
 const menu = (sel, code) => opens(`if (sbNarrow()) sbLeftTab('bank'); document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }); ${code};`, "!!document.querySelector('.menu')");
@@ -183,7 +189,7 @@ module.exports = {
     // the help of the Listen panel: what the mouse and the keys do on the waveforms
     state("SBL-04g", "popover", CORE, { covers: ["sbDeckHelp"], routes: D.routes(lib),
       enter: async (win) => {
-        await opens("sbDeckShow(true); " + slot("l1"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+        await opens("sbDeckShow(true); " + slot("l1"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
         await win.js(`sbDeckHelp(document.querySelector(${JSON.stringify('#sbl-deck [data-sbk="dk:help"]')})); return true;`);
         await until(win, "!!document.querySelector('.menu.popover.sbl-helppop')");
         await win.idle();
@@ -222,18 +228,20 @@ module.exports = {
 
     // ---- the panel under the columns ----
     // a set opens on its first slot with a main track: its pair is on the decks, nothing plays, the panel is above the columns
-    state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4"),
+    state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4"),
       assert: both(onPage("setbuilder"), holds("SB.slot === 'l1' && !SB.deck.playing && !SB.snd", "the first slot is not chosen, or something plays"), count("#sbl-deck canvas[data-side]", 4),
         holds("!!document.querySelector('#sbl-root > #sbl-deck + .sbl-cols')", "the panel is not above the columns")) }),
     // a set with no slot: the panel keeps its whole layout and its height, the lanes say what goes in them
     state("SBL-06e", "page", CORE, { routes: D.routes(lib),
       enter: async (win) => {
-        await opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+        await opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
         await win.js("window.__sblH = document.getElementById('sbl-deck').getBoundingClientRect().height; sbPick('s2'); return true;");
         await until(win, "SB.setId === 's2' && !SB.deck");
         await win.idle();
       },
-      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.noTrack"), says("#sbl-deck", "setbuilder.deck.noNext"), count("#sbl-deck canvas", 0), count("#sbl-deck .sbl-wnote", 2),
+      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.noTrack"), says("#sbl-deck", "setbuilder.deck.noNext"), count("#sbl-deck canvas[data-side]", 0), count("#sbl-deck .sbl-wnote", 2),
+        count('#sbl-deck [data-sbk^="dk:jog:"][aria-disabled="true"]', 2), says("#sbl-jog-ms-a", "setbuilder.deck.jogVal", { ms: "0" }), says("#sbl-jog-ms-b", "setbuilder.deck.jogVal", { ms: "0" }),
+        holds("document.getElementById('sbl-jog-reset-a').disabled && document.getElementById('sbl-jog-reset-b').disabled", "a reset button is on without a nudge"),
         count("#sbl-deck .sbl-dkline", 2), count("#sbl-deck .sbl-mixer", 1), holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
         holds("Math.abs(document.getElementById('sbl-deck').getBoundingClientRect().height - window.__sblH) < 1", "the panel changed height when the track went")) }),
     state("SBL-06b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: together,
@@ -242,12 +250,20 @@ module.exports = {
         says('#sbl-deck [data-sbk="tempo:auto"]', "setbuilder.tempo.fromTracks"), holds("document.querySelector('#sbl-deck [data-sbk=\"dk:keylock\"]').getAttribute('aria-pressed') === 'true'", "key lock is not on"),
         async (win) => {
           const r = await win.js("return [document.getElementById('sbl-deck').getBoundingClientRect().height, innerHeight]");
-          return r[0] <= (r[1] >= 760 ? 300 : 210) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
+          return r[0] <= (r[1] >= 760 ? 340 : 250) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
         }) }),
     // the panel hidden to its bar: the set list takes the room, Play and the two tracks stay
-    state("SBL-06d", "page", CORE, { routes: D.routes(lib), enter: opens(slot("l1") + " sbDeckShow(false);", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && !document.querySelector('#sbl-deck canvas')"),
-      assert: both(onPage("setbuilder"), count("#sbl-deck canvas", 0), count("#sbl-deck .sbl-mini", 2), says("#sbl-deck", "setbuilder.deck.show"), holds("PREFS.setBuilderDecks === 'hidden'", "the choice is not kept"),
+    state("SBL-06d", "page", CORE, { routes: D.routes(lib), enter: opens(slot("l1") + " sbDeckShow(false);", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && !document.querySelector('#sbl-deck canvas[data-side]')"),
+      assert: both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 0), count("#sbl-deck .sbl-mini", 2), says("#sbl-deck", "setbuilder.deck.show"), holds("PREFS.setBuilderDecks === 'hidden'", "the choice is not kept"),
         holds("document.getElementById('sbl-deck').getBoundingClientRect().height <= 72", "the bar is taller than 72 px"), inWindow("#sbl-deck", "#sbl-dk-play", "#sbl-set")) }),
+    // both decks nudged: the readouts, the reset buttons, the strips beside the mixer, and the nudges a draft of the pair
+    state("SBL-06f", "page", [...CORE, "palettes"], { routes: D.routes(lib), enter: nudged,
+      assert: both(decks, inWindow("#sbl-deck .sbl-jogs"), holds("document.getElementById('sbl-jog-ms-a').textContent === sbNudgeText(-3) && /3[.,]0/.test(sbNudgeText(-3)) && sbNudgeText(-3).includes('-')", "deck A's readout is not -3.0 ms"),
+        holds("document.getElementById('sbl-jog-ms-b').textContent === sbNudgeText(12.5) && /\\+12[.,]5/.test(sbNudgeText(12.5))", "deck B's readout is not +12.5 ms"),
+        holds("SB.deck.nudge[0] === -3 && SB.deck.nudge[1] === 12.5 && SB.drafts.size === 1", "the nudges are not a draft of the pair"),
+        holds("!document.getElementById('sbl-jog-reset-a').disabled && !document.getElementById('sbl-jog-reset-b').disabled", "a reset button is off"),
+        holds("(() => { const j = document.querySelector('#sbl-deck .sbl-jogs').getBoundingClientRect(), m = document.querySelector('#sbl-deck .sbl-mixer').getBoundingClientRect(), a = document.querySelector('#sbl-deck .sbl-jog.a').getBoundingClientRect(), b = document.querySelector('#sbl-deck .sbl-jog.b').getBoundingClientRect(); return Math.abs(j.left - m.left) < 1 && Math.abs(j.right - m.right) < 1 && a.right <= b.left && j.top >= m.bottom - 1; })()", "the strips are not under the mixer, A's before B's"),
+        holds("document.querySelector('#sbl-deck [data-sbk=\"dk:jog:b\"]').getAttribute('aria-valuenow') === '12.5'", "the slider does not say its value"))}),
     state("SBL-06c", "page", CORE, { routes: D.routes(lib), enter: listening,
       assert: both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), says("#sbl-dk-play", "setbuilder.mix.pause"), holds("SB.deck.playing && !!SB.snd", "the decks do not play")) }),
   ],

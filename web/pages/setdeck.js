@@ -6,7 +6,8 @@
 // waveforms, and one row with each deck's line and the mixer between them; it can be hidden to a bar (SB.decksHidden,
 // the preference setBuilderDecks); the state is SB.deck (the pair shown), null without one, SB.cand (the pair picked by hand),
 // SB.pick (the alternative a deck plays instead of its slot's main, by set and slot) and SB.drafts (what was changed
-// and not saved); nothing here runs when the file loads.
+// and not saved); nothing here runs when the file loads. Each deck has a nudge (d.nudge, ms): how much later it
+// sounds than the shared clock says, found by ear with the jog strip beside its line and saved with the transition.
 
 /** a track longer than this is not decoded here, s */
 const SB_LONG_S = 1200;
@@ -15,6 +16,9 @@ const SB_BAR_MS = 1875;
 /** the run-ups and the loops on offer, bars, with their words */
 const SB_BARS = { 4: 'setbuilder.deck.bars4', 8: 'setbuilder.deck.bars8', 16: 'setbuilder.deck.bars16', 32: 'setbuilder.deck.bars32' };
 const SB_LOOPS = [4, 8, 16];
+/** a deck's nudge: the most it can be either way, ms; the ms a drag moves it by for every pixel, and with Shift; the ms the
+ *  arrow keys move it by (with Shift the fine step); the ribs of the strip, px apart (web/pages/setbuilder.css .sbl-jog-strip) */
+const SB_NUDGE = { max: 250, px: .5, fine: .1, key: 1, rib: 6 };
 /** the lines of the grid on a close-up, dark in both modes as the waveform itself */
 const SB_BEAT_LINE = 'rgba(255,255,255,.16)';   // as Track analysis draws a beat; bars and phrases take the bar markers' tokens (kcMarkCols)
 
@@ -247,14 +251,14 @@ function sbDeckPick(a, b, slot) {
 function sbDeckSelect() {
   const want = sbPairNow(), set = sbSet(), d = SB.deck;
   if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b) {
-    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note], round = sbGridRound();
+    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note, ...d.nudge], round = sbGridRound();
     // a transition saved for the pair from elsewhere takes the place of the default points nobody has touched
     if (d.b && !(SB.drafts && SB.drafts.has(sbDraftKey(d))) && sbDeckBase(d).saved) sbDeckFollow(d);
     if (bpm !== d.bpm) {   // the set tempo changed: what plays goes on at the new one
       d.bpm = bpm;
       if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated); }
       sbDeckPaint();
-    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note][i]) || sbDeckPickSig(d) !== d.pickSig) sbDeckPaint();
+    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note, ...d.nudge][i]) || sbDeckPickSig(d) !== d.pickSig) sbDeckPaint();
     d.round = round;   // the setting only changes the BPM shown, never what plays: nothing is loaded again
     return d.ready;
   }
@@ -281,8 +285,8 @@ async function sbDeckRead(d, dk) {
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
 function sbDeckLoad(set, a, b) {
   const saved = b && sbPair(set, a, b), draft = b && SB.drafts && SB.drafts.get(JSON.stringify([set.id, a, b]));
-  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note } : { out: null, inn: null, note: '' });
-  const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, def: null,
+  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note, nudge: sbSavedNudge(saved) } : { out: null, inn: null, note: '', nudge: [0, 0] });
+  const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, nudge: [...from.nudge], jog: { a: 0, b: 0 }, def: null,
     playing: false, loading: false, started: false, resume: '', settling: false, gated: false, pos: null, planId: 0, token: 0,
     loop: 0, span: null, free: false, drag: null, dragged: false, since: 0, drawn: '', bpm: null, round: sbGridRound(), ready: null };
   if (b) {
@@ -435,9 +439,22 @@ function sbTempoOf(d, dk) {
 /* ---------- playing ---------- */
 const sbLong = dk => !!dk && !!dk.mix && dk.mix.dur > SB_LONG_S;
 const sbDeckPlayable = d => !!d && !!d.b && !!d.a.mix && !!d.b.mix && !d.a.error && !d.b.error && !sbLong(d.a) && !sbLong(d.b);
-/** where B goes when A is at `msA`: on Together into A's place of the bar, on Transition where it was put */
-const sbBesideA = (d, msA, msB) => SB.dtab === 'trans' ? msB : sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), msB, d.a.mix.grid, sbTempoOf(d, d.a), msA);
-/** where both decks start: with `run` a run-up before the transition, else the play heads (sbBesideA) */
+/** a deck's place in its track now (`ms`, where it is heard) as the place it would be at without its nudge, and back: a
+ *  deck nudged `n` ms later is where its plan said `n` ms ago */
+function sbDeckNom(d, k, ms) {
+  const dk = k ? d.b : d.a, n = d.nudge[k];
+  return n ? sbSrcAt(dk.mix.grid, sbTempoOf(d, dk), ms, n) : ms;
+}
+function sbDeckHeardAt(d, k, ms) {
+  const dk = k ? d.b : d.a, n = d.nudge[k];
+  return n ? sbSrcAt(dk.mix.grid, sbTempoOf(d, dk), ms, -n) : ms;
+}
+/** where B goes when A is at `msA` (both as heard): on Together into A's place of the bar, the nudges kept, on Transition
+ *  where it was put */
+const sbBesideA = (d, msA, msB) => SB.dtab === 'trans' ? msB
+  : sbDeckHeardAt(d, 1, sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), sbDeckNom(d, 1, msB), d.a.mix.grid, sbTempoOf(d, d.a), sbDeckNom(d, 0, msA)));
+/** where both decks start, as they are heard at the first frame (a nudged deck starts earlier in its track): with `run` a run-up
+ *  before the transition, else the play heads (sbBesideA) */
 function sbStartAt(d, run) {
   if (!run) return [d.a.head, sbBesideA(d, d.a.head, d.b.head)];
   const tA = sbTempoOf(d, d.a), ga = d.a.mix.grid, bpm = sbDeckSetBpm(d), grid = sbHasGrid(ga) && !!tA;
@@ -445,11 +462,12 @@ function sbStartAt(d, run) {
     : d.out - SB.lead * (bpm ? 240000 / bpm : SB_BAR_MS));
   // B runs as long before its entry as A does before its exit; before its beginning it is silent
   const dt = grid ? (sbBeatPos(ga.beats, d.out) - sbBeatPos(ga.beats, a0)) * 60000 / tA.to : d.out - a0;
-  return [a0, sbSrcAt(d.b.mix.grid, sbTempoOf(d, d.b), d.inn, -dt)];
+  return [sbDeckHeardAt(d, 0, a0), sbDeckHeardAt(d, 1, sbSrcAt(d.b.mix.grid, sbTempoOf(d, d.b), d.inn, -dt))];
 }
-/** a deck as the engine reads it, from `ms`: by its beats at the set tempo, without a grid as it is */
+/** a deck as the engine reads it, from `ms` (where it is heard first, its nudge in it): by its beats at the set tempo,
+ *  without a grid as it is */
 function sbPlanDeck(d, dk, ms) {
-  const sr = SB.snd.ac.sampleRate, tempo = sbTempoOf(d, dk), deck = { path: dk.path, src0: ms * sr / 1000 };
+  const sr = SB.snd.ac.sampleRate, tempo = sbTempoOf(d, dk), deck = { path: dk.path, src0: ms * sr / 1000, nudge: d.nudge[dk === d.a ? 0 : 1] };
   return tempo ? { ...deck, beats: Float64Array.from(dk.mix.grid.beats, v => v * sr / 1000), tbpf: tempo.to / 60 / sr }
     : { ...deck, beats: null, rate: 1 };
 }
@@ -500,7 +518,7 @@ async function sbDeckStart(kind = 'tab') {
 }
 /** what has to stay the same for Play after Pause to go on where it was */
 function sbResumeKey(d) {
-  return JSON.stringify([SB.dtab, Math.round(d.a.head), Math.round(d.b.head), d.out, d.inn, d.loop, sbDeckSetBpm(d), SB.held.has(d.a.path) && SB.held.has(d.b.path)]);
+  return JSON.stringify([SB.dtab, Math.round(d.a.head), Math.round(d.b.head), d.out, d.inn, d.loop, sbDeckSetBpm(d), SB.held.has(d.a.path) && SB.held.has(d.b.path), ...d.nudge]);
 }
 function sbDeckPause() {
   const d = SB.deck;
@@ -556,12 +574,14 @@ function sbDeckKey(e) {
   if (!e.repeat) sbDeckToggle();
 }
 /** whether a key pressed in the panel is the panel's own, so that SoundCloud's keys leave it (pages/discover.js):
- *  Space anywhere in it, and on a close-up Left, Right, + and - (sbDeckWaveKey). Every other key goes on as anywhere */
+ *  Space anywhere in it, on a close-up Left, Right, + and - (sbDeckWaveKey), on a jog strip Left, Right and Home
+ *  (sbDeckJogKey). Every other key goes on as anywhere */
 function sbDeckOwnsKey(e) {
   const el = document.activeElement;
   if (!el || !el.closest || !el.closest('#sbl-deck')) return false;
   if ((el.tagName === 'INPUT' && el.type !== 'range') || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return false;   // a field keeps its keys: the tempo and the note
   if (kbFind(e, 'player.') === 'player.toggle') return true;
+  if (el.closest('[data-sbk^="dk:jog:"]')) return !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key);   // the jog strip's own keys (sbDeckJogKey)
   return !!el.closest('[data-sbk^="wave:"]') && !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', '+', '=', '-'].includes(e.key);
 }
 
@@ -630,7 +650,7 @@ function sbDeckHead(side, ms, dir) {
   if (side === 'a') d.span = null;   // the loop follows the play head that was put down
   if (d.playing && !d.loading) {
     const at = sbDeckNow(d), k = side === 'a' ? 0 : 1, other = side === 'a' ? d.b : d.a, was = at[k];
-    at[k] = sbAlign(dk.mix.grid, sbTempoOf(d, dk), to, other.mix.grid, sbTempoOf(d, other), at[1 - k]);
+    at[k] = sbDeckHeardAt(d, k, sbAlign(dk.mix.grid, sbTempoOf(d, dk), sbDeckNom(d, k, to), other.mix.grid, sbTempoOf(d, other), sbDeckNom(d, 1 - k, at[1 - k])));
     if (dir && sbHasGrid(dk.mix.grid)) at[k] = sbPastBar(dk.mix.grid, sbTempoOf(d, dk), at[k], was, dir, dk.mix.dur * 1000);
     sbSendPlan(d, at[0], at[1], d.gated);
   } else dk.head = dk.center = to;   // paused: the close-up goes there too, as it follows a played head
@@ -1023,23 +1043,25 @@ function sbDeckSetHere(side) {
    What differs from the saved transition (or, without one, from the default points) is kept per set and pair in
    SB.drafts until the app is closed, so picking another pair loses nothing. */
 const sbDraftKey = d => JSON.stringify([d.set, d.a.path, d.b.path]);
+/** the nudges of a saved transition, [A, B] ms: a record saved before there were any reads as 0 */
+const sbSavedNudge = tr => [sbNudgeRound(Number(tr.nudge_a) || 0), sbNudgeRound(Number(tr.nudge_b) || 0)];
 /** what the panel is compared with */
 function sbDeckBase(d) {
   const set = sbDeckSet(d), pair = set && d.b && sbPair(set, d.a.path, d.b.path);
-  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '' };
-  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '' };
+  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '', nudge: sbSavedNudge(pair) };
+  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '', nudge: [0, 0] };
 }
 function sbDeckDirty(d) {
   const base = sbDeckBase(d);
   // a point not worked out yet is the base's own; one there is nothing to compare with yet is a change
   const moved = (v, was) => v != null && (was == null || Math.round(v) !== Math.round(was));
-  return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn);
+  return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn) || d.nudge.some((v, k) => v !== base.nudge[k]);
 }
 /** stores what differs as the pair's draft, or drops the draft when nothing does */
 function sbDeckKeep(d) {
   if (!d.b) return;
   const drafts = SB.drafts || (SB.drafts = new Map());
-  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note });
+  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge] });
   else drafts.delete(sbDraftKey(d));
   sbDeckPaintState();
 }
@@ -1074,7 +1096,7 @@ function sbDeckRefocus() {
 async function sbDeckSave() {
   const d = SB.deck;
   if (!sbDeckReady(d)) return;
-  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note });
+  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note, nudge_a: d.nudge[0], nudge_b: d.nudge[1] });
   if (!r) return;
   sbDeckKeep(d);   // what was typed while Save was on its way stays a draft
   sbDeckPaint();
@@ -1099,6 +1121,7 @@ function sbDeckDiscard() {
   if (!d || !d.b) return;
   const base = sbDeckBase(d), moved = d.out !== base.out || d.inn !== base.inn;
   d.out = base.out; d.inn = base.inn; d.note = base.note;
+  for (const k of [0, 1]) sbDeckNudgeTo(d, k, base.nudge[k]);
   if (moved) sbDeckMoved(d);
   if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
   sbDeckPaint();
@@ -1114,8 +1137,125 @@ function sbDeckFollow(d) {
   const def = d.def || { out: null, inn: null };
   const out = d.out === def.out ? base.out : d.out, inn = d.inn === def.inn ? base.inn : d.inn;
   if (!d.note) d.note = base.note;
+  for (const k of [0, 1]) if (!d.nudge[k]) sbDeckNudgeTo(d, k, base.nudge[k]);
   if (out !== d.out || inn !== d.inn) { d.out = out; d.inn = inn; sbDeckMoved(d); }
   sbDeckKeep(d);
+}
+
+/* ---------- the jog strips ----------
+   Beside each deck's line a strip nudges that deck against the other, very slowly: a drag moves it SB_NUDGE.px ms for every
+   pixel (Shift SB_NUDGE.fine), the arrow keys SB_NUDGE.key ms (Shift SB_NUDGE.fine), Home and a double click reset it. Right
+   makes the deck sound later. The nudge belongs to the pair and is saved with its transition (d.nudge, a draft until then). */
+/** a nudge as kept: ms, held to its limits, to a tenth of a ms */
+function sbNudgeRound(v) { return Math.round(Math.max(-SB_NUDGE.max, Math.min(SB_NUDGE.max, Number(v) || 0)) * 10) / 10 + 0; }
+const sbNudgeNum = v => I18N.num(Math.abs(v), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** what the readout says: the nudge with its sign and one decimal, or 0 */
+const sbNudgeText = ms => t('setbuilder.deck.jogVal', { ms: ms ? (ms > 0 ? '+' : '-') + sbNudgeNum(ms) : '0' });
+/** what a screen reader says */
+const sbNudgeSpoken = (side, ms) => { const deck = side.toUpperCase(); return ms ? t(ms > 0 ? 'setbuilder.deck.jogLater' : 'setbuilder.deck.jogEarlier', { deck, ms: sbNudgeNum(ms) }) : t('setbuilder.deck.jogNone', { deck }); };
+/** deck `k`'s nudge becomes `ms`. While the decks play the engine bends the deck to it, never a jump; otherwise the deck's play
+ *  head moves by the change (a deck that sounds later is earlier in its track), the engine is told all the same, and the next
+ *  start has it in it. Nothing is kept or drawn here. Whether it changed */
+function sbDeckNudgeTo(d, k, ms) {
+  ms = sbNudgeRound(ms);
+  const was = d.nudge[k];
+  if (ms === was) return false;
+  d.nudge[k] = ms;
+  sbSend({ type: 'nudge', k, ms });
+  const dk = k ? d.b : d.a;
+  if ((d.playing && !d.loading) || !dk || !dk.mix || dk.head == null) return true;
+  const from = dk.head, to = Math.max(0, Math.min(dk.mix.dur * 1000, sbSrcAt(dk.mix.grid, sbTempoOf(d, dk), from, was - ms)));
+  dk.head = to;
+  if (dk.center != null && Math.abs(dk.center - from) < 1) dk.center = to;   // a close-up on its play head stays on it
+  d.settling = false;   // where the pause left the head is no longer where it is
+  return true;
+}
+/** the strips' readouts, sliders and reset buttons written where they are (the focus stays), and the ribs drawn */
+function sbDeckJogPaint() {
+  const d = SB.deck;
+  if (!d) return;
+  for (const [k, side] of [[0, 'a'], [1, 'b']]) {
+    const ms = d.nudge[k], strip = document.querySelector(`#sbl-deck [data-sbk="dk:jog:${side}"]`), ro = document.getElementById('sbl-jog-ms-' + side), reset = document.getElementById('sbl-jog-reset-' + side);
+    if (strip) { strip.setAttribute('aria-valuenow', ms); strip.setAttribute('aria-valuetext', sbNudgeSpoken(side, ms)); }
+    if (ro) ro.textContent = sbNudgeText(ms);
+    if (reset) reset.disabled = !sbDeckPlayable(d) || !ms;
+  }
+  sbDeckJogDraw();
+}
+/** the ribs of the strips: thin vertical lines every SB_NUDGE.rib px that move with the finger (d.jog, px) */
+function sbDeckJogDraw() {
+  const d = SB.deck;
+  const line = getComputedStyle(document.documentElement).getPropertyValue('--line-2').trim() || '#808080';
+  for (const c of document.querySelectorAll('#sbl-deck canvas[data-jog]')) {
+    const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (!r.width || !r.height) continue;
+    const cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const ctx = c.getContext('2d'), gap = SB_NUDGE.rib * dpr, shift = (((d ? d.jog[c.dataset.jog] : 0) * dpr) % gap + gap) % gap, inset = Math.round(4 * dpr);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = line;
+    for (let x = shift; x < cw; x += gap) ctx.fillRect(Math.round(x), inset, Math.max(1, Math.round(dpr)), ch - 2 * inset);
+  }
+}
+/** the nudge changed by a person: kept as a draft, shown, heard. `px`: how far the ribs move for it */
+function sbDeckJogSet(d, side, ms, px) {
+  const k = side === 'a' ? 0 : 1, was = d.nudge[k];
+  if (!sbDeckNudgeTo(d, k, ms)) return;
+  if (px) d.jog[side] += (d.nudge[k] - was) / px;
+  sbDeckKeep(d);
+  sbDeckJogPaint();
+  sbDeckFrame();
+}
+function sbDeckJogDown(e) {
+  const d = SB.deck, c = e.currentTarget, side = c.dataset.side;
+  if (!sbDeckPlayable(d) || e.button) return;
+  d.jogDrag = { side, x: e.clientX, acc: d.nudge[side === 'a' ? 0 : 1], id: e.pointerId, el: c };
+  if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
+}
+function sbDeckJogMove(e) {
+  const d = SB.deck, g = d && d.jogDrag;
+  if (!g) return;
+  if (!e.buttons) return sbDeckJogUp(e);
+  const dx = e.clientX - g.x, step = e.shiftKey ? SB_NUDGE.fine : SB_NUDGE.px;
+  g.x = e.clientX;
+  if (!dx) return;
+  g.acc = Math.max(-SB_NUDGE.max, Math.min(SB_NUDGE.max, g.acc + dx * step));
+  sbDeckJogSet(d, g.side, g.acc, step);
+}
+function sbDeckJogUp() {
+  const d = SB.deck, g = d && d.jogDrag;
+  if (!g) return;
+  d.jogDrag = null;
+  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+}
+/** on a focused strip: Left and Right nudge by SB_NUDGE.key ms (Shift: SB_NUDGE.fine), Home resets */
+function sbDeckJogKey(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const d = SB.deck, side = e.currentTarget.dataset.side, dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+  if (!dir && e.key !== 'Home') return;
+  e.preventDefault(); e.stopPropagation();   // the arrows of the bottom player are not meant
+  if (!sbDeckPlayable(d)) return;
+  if (!dir) return sbDeckJogReset(side);
+  const step = e.shiftKey ? SB_NUDGE.fine : SB_NUDGE.key;
+  sbDeckJogSet(d, side, d.nudge[side === 'a' ? 0 : 1] + dir * step, SB_NUDGE.px);
+}
+/** the reset button, Home and a double click: no nudge on that deck */
+function sbDeckJogReset(side) {
+  const d = SB.deck;
+  if (!sbDeckPlayable(d)) return;
+  sbDeckJogSet(d, side, 0, 0);
+  sbDeckRefocus();
+}
+/** one deck's strip with its readout and reset button, in the deck row under the mixer: A's at its left end with the strip
+ *  toward the middle, B's at its right end. Without a pair it is there, off, at 0 ms, so that nothing moves when a track
+ *  loads */
+function sbDeckJogHtml(d, side) {
+  const k = side === 'a' ? 0 : 1, deck = side.toUpperCase(), on = sbDeckPlayable(d), ms = d ? d.nudge[k] : 0;
+  const reset = t('setbuilder.deck.jogReset', { deck });
+  const strip = `<span class="sbl-jog-strip${on ? '' : ' off'}" role="slider" tabindex="${on ? 0 : -1}" data-sbk="dk:jog:${side}" data-side="${side}" aria-label="${esc(t('setbuilder.deck.jog', { deck }))}" title="${esc(t('setbuilder.deck.jogTip', { deck }))}" aria-valuemin="${-SB_NUDGE.max}" aria-valuemax="${SB_NUDGE.max}" aria-valuenow="${ms}" aria-valuetext="${esc(sbNudgeSpoken(side, ms))}"${on ? '' : ' aria-disabled="true"'} onpointerdown="sbDeckJogDown(event)" onpointermove="sbDeckJogMove(event)" onpointerup="sbDeckJogUp(event)" onpointercancel="sbDeckJogUp(event)" onlostpointercapture="sbDeckJogUp(event)" onkeydown="sbDeckJogKey(event)" ondblclick="sbDeckJogReset('${side}')"><canvas data-jog="${side}" aria-hidden="true"></canvas></span>`;
+  const readout = `<span class="sbl-jog-ms tnum" id="sbl-jog-ms-${side}">${esc(sbNudgeText(ms))}</span>`;
+  const btn = `<button class="btn btn-sm btn-icon sbl-jog-reset" id="sbl-jog-reset-${side}" data-sbk="dk:jogreset:${side}" title="${esc(reset)}" aria-label="${esc(reset)}" onclick="sbDeckJogReset('${side}')"${on && ms ? '' : ' disabled'}>${icon('refresh')}</button>`;
+  return `<span class="sbl-jog ${side}">${side === 'a' ? btn + readout + strip : strip + readout + btn}</span>`;
 }
 
 /* ---------- the panel ---------- */
@@ -1220,7 +1360,7 @@ function sbDeckHideBtn() {
 /** the help: what the mouse and the keys do on the waveforms, in a popover (and on Transition how the points are set) */
 function sbDeckHelp(anchor) {
   if (typeof showPopover !== 'function') return;
-  showPopover(anchor, `<p>${esc(t('setbuilder.deck.waveHint'))}</p>${SB.dtab === 'trans' ? `<p>${esc(t('setbuilder.mix.hint'))}</p>` : ''}`, { cls: 'sbl-helppop' });
+  showPopover(anchor, `<p>${esc(t('setbuilder.deck.waveHint'))}</p><p>${esc(t('setbuilder.deck.jogHint'))}</p>${SB.dtab === 'trans' ? `<p>${esc(t('setbuilder.mix.hint'))}</p>` : ''}`, { cls: 'sbl-helppop' });
 }
 /** the set tempo's group for a bar (nothing while the page has no set: it is being drawn anew) */
 const sbTempoOnBar = () => { const set = sbSet(); return set ? sbTempoHtml(set) : ''; };
@@ -1298,7 +1438,7 @@ function sbDeckInner() {
     ${trans ? sbDeckTransHtml(d) : ''}
     ${sbDeckWavesHtml(d)}
     ${trans ? sbDeckMarksRowsHtml(d) : ''}
-    <div class="sbl-dkrow">${sbDeckLineHtml(d, 'a')}${sbDeckMixerHtml(d)}${sbDeckLineHtml(d, 'b')}</div>
+    <div class="sbl-dkrow">${sbDeckLineHtml(d, 'a')}${sbDeckMixerHtml(d)}${sbDeckLineHtml(d, 'b')}<div class="sbl-jogs">${sbDeckJogHtml(d, 'a')}${sbDeckJogHtml(d, 'b')}</div></div>
     ${trans ? sbDeckSaveHtml(d) : ''}`;
 }
 function sbDeckHtml() {
@@ -1383,6 +1523,7 @@ function sbDeckDraw() {
   if (!d) return;
   for (const c of document.querySelectorAll('#sbl-deck canvas[data-side]')) sbDeckDrawWave(c, d, c.dataset.side, c.dataset.view);
   for (const b of document.querySelectorAll('#sbl-deck .sbl-follow')) b.hidden = sbDeckFollows(d, b.dataset.side);
+  sbDeckJogDraw();
 }
 /** the drift and the sliders' places, written where they are */
 function sbDeckPaintLive(d, at) {

@@ -166,6 +166,10 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
    polu: pojawia się 60. Wpisz 130 i od razu naciśnij strzałkę w górę: pojawia się 130,5 (po angielsku 130.5).
 24. **Maksymalne oddalenie.** Na krótkim utworze (na przykład trzyminutowym) przybliż i oddalaj klawiszem „−” do
    końca, a potem przewiń na początek i na koniec. Utwór zawsze zajmuje co najmniej ćwierć fali.
+25. **Przesunięcie decku (jog).** Pod suwakami decków stoją dwa paski z prążkami. Odtwórz oba decki razem i przeciągnij pasek
+   decku B w prawo: B gra później (1 piksel to 0,5 ms, z Shiftem 0,1 ms), a odczyt obok pokazuje na przykład „+12,5 ms”.
+   Strzałki na zaznaczonym pasku zmieniają o 1 ms (z Shiftem 0,1 ms), Home i podwójne kliknięcie zerują. Przesunięcie jest
+   płynne i bez kliknięcia. „Zapisz przejście” je zapamiętuje, „Odrzuć zmiany” przywraca zapisane.
 
 ## Znane ograniczenia
 
@@ -444,3 +448,8 @@ Windows i Linux nie sprawdzaliśmy.
 - **D44. Zgodność z systemem projektowym aplikacji.** Pasek panelu i wybory przejścia mają wygląd paska cue z Analizy utworu
   (grupy rozdzielone cienką linią, włączone pola w kolorze akcentu), Play jest okrągłym przyciskiem jak tam, liczby czytane przez DJ-a są
   czcionką mono, a wiersze utworów mają co najmniej 60 px (alternatywy 44 px).
+- **D45. Przesunięcie decku (jog).** Każdy z dwóch decków ma pasek z prążkami (przeciągnięcie, strzałki, Home, podwójne
+  kliknięcie) i odczyt w ms, od -250 do 250 ms. Dodatnia wartość oznacza, że deck gra później. Podczas grania to płynna zmiana
+  prędkości (najwyżej 4 %, 10 ms trwa około 0,25 s) przez ten sam czytnik, więc blokada tonacji zostaje, a po zatrzymaniu
+  przesuwa się głowica. Przesunięcia należą do pary i są zapisywane z przejściem (jak punkty i notatka); eksport do rekordboxa
+  się nie zmienia.
