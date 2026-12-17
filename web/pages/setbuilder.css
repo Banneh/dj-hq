@@ -44,7 +44,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
 
 /* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
-.sbl-wave { flex: 0 0 100%; background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; }
+.sbl-wave { background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; }
+.sbl-row > .sbl-wave { flex: 0 0 100%; }
 .sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
 
 /* the slots */
@@ -75,3 +76,21 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* the export report */
 .sbl-names { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; max-height: 30vh; overflow-y: auto; }
 .sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
+
+/* the transition preview, under the columns */
+.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
+.sbl-transport, .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.sbl-vol { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
+.sbl-vol input { width: 120px; accent-color: var(--accent); }
+.sbl-decks { display: flex; flex-direction: column; gap: var(--sp-4); }
+.sbl-dk { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.sbl-dk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); }
+.sbl-dk-head .trunc { flex: 1 1 200px; font-weight: 600; }
+.sbl-wave-over canvas { height: 34px; }
+.sbl-wave-zoom canvas { height: 96px; }
+.sbl-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); }
+.sbl-mark { border-left-width: 3px; }
+.sbl-mark.sug { border-style: dashed; border-left-width: 1px; }
+.sbl-mark[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.sbl-save label { font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); }
+.sbl-save .input { flex: 1 1 240px; width: auto; }

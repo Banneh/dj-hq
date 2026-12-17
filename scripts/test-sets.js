@@ -677,6 +677,214 @@ test("the strings: the same keys in English and Polish, every key the page asks 
   for (const v of [...values(en), ...values(pl)]) assert.ok(!/[–—→]|->/.test(v), "no long dash or arrow: " + v);
 });
 
+// ---------------- the two decks ----------------
+
+/** setmath.js and setdeck.js in a vm, on fake audio elements, a fake AudioContext and a fake clock */
+function deckWorld({ saved, mixes = {}, holdMix = null } = {}) {
+  let now = 0, ids = 0;
+  const timers = new Map(), calls = [], listeners = new Map(), audios = [], gains = [];
+  const add = (every) => (fn, ms) => { timers.set(++ids, { fn, at: now + ms, every: every ? ms : 0 }); return ids; };
+  class FakeAudio {
+    constructor() { Object.assign(this, { paused: true, currentTime: 0, playbackRate: 1, volume: 1, seeking: false, src: "", loads: 0, on: {} }); audios.push(this); }
+    addEventListener(name, fn) { this.on[name] = fn; }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    load() { this.loads++; }
+    removeAttribute(name) { this[name] = ""; }
+    getAttribute(name) { return this[name] || null; }
+  }
+  class FakeContext {
+    constructor() { this.destination = {}; this.state = "suspended"; }
+    createGain() { const g = { gain: { value: 1 }, connect() {} }; gains.push(g); return g; }
+    createMediaElementSource() { return { connect() {} }; }
+    resume() { this.state = "running"; }
+    suspend() { this.state = "suspended"; }
+  }
+  const beats = (bpm) => Array.from({ length: Math.floor(90 * bpm / 60) }, (_, i) => i * 60000 / bpm);
+  const mix = (bpm) => ({ dur: 90, grid: { src: "hand", bpm, beats: beats(bpm), first: 0 }, cues: [], points: [], phrase_bar: 1 });
+  const answers = { "a.wav": mix(138), "b.wav": mix(132), ...mixes };
+  const bands = Buffer.from([1, 2, 3]).toString("base64");
+  const ctx = {
+    Audio: FakeAudio, AudioContext: FakeContext, Date: { now: () => now }, atob,
+    setInterval: add(true), setTimeout: add(false), clearInterval: (id) => timers.delete(id), clearTimeout: (id) => timers.delete(id),
+    SB: { deck: null, audio: null, ctx: null, gains: null, vol: [.8, .8], shown: false },
+    PLAYER: { path: "" },
+    document: {
+      activeElement: null,
+      addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name),
+      getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+    },
+    sbSet: () => ({ id: "s" }), sbPair: () => saved || null, errText: (e) => e.message,
+    stopPlayer: () => calls.push("stopPlayer"), scYield: () => calls.push("scYield"), bcpClose: () => calls.push("bcpClose"),
+    kbFind: (e) => e.code === "Space" ? "player.toggle" : "",
+    api: async (url, body) => {
+      if (holdMix && holdMix.path === body.path && url === "/api/sets/mix") await holdMix.wait;
+      if (url === "/api/sets/mix") return answers[body.path];
+      return { n: 1, dur: 90, bands, step: .5 };
+    },
+  };
+  vm.createContext(ctx);
+  for (const f of ["web/pages/setmath.js", "web/pages/setdeck.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  /** the clock goes on by `ms`: what plays moves at its rate, timers fire when due */
+  const advance = (ms) => {
+    const end = now + ms;
+    for (;;) {
+      let next = null;
+      for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+      const to = next ? next[1].at : end;
+      for (const a of audios) if (!a.paused) a.currentTime += (to - now) * a.playbackRate / 1000;
+      now = to;
+      if (!next) return;
+      const [id, t] = next;
+      if (t.every) t.at += t.every; else timers.delete(id);
+      t.fn();
+    }
+  };
+  return { ctx, run: (code) => vm.runInContext(code, ctx), advance, timers, calls, listeners, audios, level: () => gains.map((g) => g.gain.value) };
+}
+const beatA = (n) => n * 60000 / 138, beatB = (n) => n * 60000 / 132;
+/** a world with a to b open, the exit at beat 96 of A and the entry at beat `entry` of B */
+async function deckOpen(entry = 80) {
+  const w = deckWorld({ saved: { out_ms: beatA(96), in_ms: beatB(entry), note: "go" } });
+  await w.ctx.sbDeckOpen("a.wav", "b.wav");
+  return w;
+}
+
+test("decks: the start is 16 bars before the exit, B runs silently in step, the rest of the sound stops", async () => {
+  const w = await deckOpen();
+  const [A, B] = w.audios;
+  assert.deepStrictEqual([A.src, B.src, A.preservesPitch, B.preservesPitch], ["/api/file?path=a.wav", "/api/file?path=b.wav", true, true]);
+  assert.ok(A.paused && B.paused, "nothing plays before Play");
+  assert.strictEqual(w.ctx.SB.deck.note, "go");
+  w.ctx.sbDeckStart();
+  near(A.currentTime * 1000, beatA(32), "", .01);
+  near(B.currentTime * 1000, beatB(16), "", .01);
+  near(B.playbackRate, 138 / 132, "", 1e-9);
+  assert.deepStrictEqual([A.paused, B.paused, w.level()], [false, false, [.8, 0]]);
+  assert.deepStrictEqual(w.calls, ["stopPlayer", "scYield", "bcpClose"]);
+  w.advance(beatA(64) - 5);
+  assert.deepStrictEqual(w.level(), [.8, 0], "silent up to the entry");
+  w.advance(10);
+  assert.deepStrictEqual(w.level(), [.8, .8], "heard from the entry, not at the next sync");
+});
+
+test("decks: B waits when its track begins after the start, and starts when its place reaches 0", async () => {
+  const w = await deckOpen(16);
+  const B = w.audios[1];
+  w.ctx.sbDeckStart();
+  assert.deepStrictEqual([B.paused, w.level()[1]], [true, 0]);
+  w.advance(beatA(48) - 20);   // B's beat 0 comes at A's beat 80, 48 beats after the start
+  assert.ok(B.paused);
+  w.advance(40);
+  assert.ok(!B.paused && B.currentTime < .05, "B started at its beginning");
+  assert.strictEqual(w.level()[1], 0);
+  w.advance(beatA(16));
+  assert.strictEqual(w.level()[1], .8);
+});
+
+test("decks: B is nudged by at most 2 %, or moved when it is far off", async () => {
+  const w = await deckOpen();
+  const [A, B] = w.audios, rate = 138 / 132;
+  w.ctx.sbDeckStart();
+  w.advance(1000);
+  const place = () => w.run("sbFollowAt(SB.deck, SB.audio[0].currentTime * 1000).t");
+  const off = (ms) => { B.playbackRate = rate; B.currentTime = place() / 1000 + ms / 1000; w.run("sbDeckSync()"); };
+  off(3); near(B.playbackRate, rate, "", 1e-9);
+  off(10); near(B.playbackRate, rate * .99, "", 1e-4);
+  off(50); near(B.playbackRate, rate * .98, "", 1e-9);
+  off(-50); near(B.playbackRate, rate * 1.02, "", 1e-9);
+  off(200); near(B.currentTime * 1000, place(), "", .01); near(B.playbackRate, rate, "", 1e-9);
+  B.playbackRate = rate; B.currentTime = place() / 1000 + .03;
+  w.advance(3000);
+  near(B.currentTime * 1000, place(), "", 8);
+  assert.ok(!A.paused);
+});
+
+test("decks: when A ends B plays on alone; when B ends both stop and Play starts over", async () => {
+  const w = await deckOpen();
+  const [A, B] = w.audios;
+  w.ctx.sbDeckStart();
+  w.advance(beatA(70));
+  A.paused = true;
+  A.on.ended();
+  const rate = B.playbackRate, at = B.currentTime;
+  w.advance(2000);
+  assert.ok(!B.paused);
+  assert.strictEqual(B.playbackRate, rate, "no more corrections");
+  near(B.currentTime, at + 2 * rate, "", .001);
+  w.ctx.sbDeckToggle();
+  w.ctx.sbDeckToggle();
+  assert.ok(A.paused && !B.paused, "after a pause only B goes on");
+  B.on.ended();
+  assert.ok(A.paused && B.paused && !w.ctx.SB.deck.playing);
+  assert.strictEqual(w.timers.size, 0);
+  w.ctx.sbDeckToggle();
+  near(A.currentTime * 1000, beatA(32), "", .01);
+  assert.ok(!A.paused);
+});
+
+test("decks: a pause keeps the place, a new point starts the preview again", async () => {
+  const w = await deckOpen();
+  const [A, B] = w.audios;
+  w.ctx.sbDeckStart();
+  w.advance(5000);
+  w.ctx.sbDeckToggle();
+  assert.ok(A.paused && B.paused && w.timers.size === 0);
+  const at = A.currentTime;
+  w.ctx.sbDeckToggle();
+  assert.strictEqual(A.currentTime, at);
+  assert.ok(!A.paused && !B.paused);
+  w.ctx.sbDeckPoint("a", beatA(128));
+  near(A.currentTime * 1000, beatA(64), "", .01);
+  assert.ok(!A.paused && w.level()[1] === 0);
+});
+
+test("decks: closing stops and unloads both; a late answer of a closed pair is dropped", async () => {
+  const w = await deckOpen();
+  const [A, B] = w.audios;
+  w.ctx.sbDeckStart();
+  w.ctx.sbDeckClose();
+  assert.deepStrictEqual([A.paused, B.paused, A.src, B.src, A.loads, w.ctx.SB.deck], [true, true, "", "", 2, null]);
+  assert.deepStrictEqual([w.timers.size, w.listeners.size, w.ctx.SB.ctx.state], [0, 0, "suspended"]);
+  let release;
+  const slow = deckWorld({ holdMix: { path: "a.wav", wait: new Promise((r) => { release = r; }) }, mixes: { "c.wav": { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 } } });
+  const first = slow.ctx.sbDeckOpen("a.wav", "b.wav");
+  await slow.ctx.sbDeckOpen("b.wav", "c.wav");
+  release();
+  await first;
+  assert.deepStrictEqual([slow.ctx.SB.deck.a.path, slow.ctx.SB.deck.b.path], ["b.wav", "c.wav"]);
+  assert.strictEqual(slow.audios.length, 2, "the same two elements for every pair");
+});
+
+test("decks: one thing plays at a time, and Space is theirs only while the bar is empty", async () => {
+  const w = await deckOpen();
+  const [A] = w.audios;
+  w.ctx.sbDeckStart();
+  w.listeners.get("play")({ target: A });
+  assert.ok(!A.paused, "their own start does not stop them");
+  w.listeners.get("play")({ target: {} });
+  assert.ok(A.paused && !w.ctx.SB.deck.playing, "another player started");
+  const space = (over = {}) => { let taken = false; w.listeners.get("keydown")({ code: "Space", preventDefault: () => { taken = true; }, ...over }); return taken; };
+  assert.ok(space());
+  assert.ok(!A.paused);
+  w.ctx.PLAYER.path = "x.wav";
+  assert.ok(!space() && !A.paused);
+  w.ctx.PLAYER.path = "";
+  w.ctx.document.activeElement = { tagName: "BUTTON" };
+  assert.ok(!space() && !A.paused);
+  w.ctx.document.activeElement = null;
+  assert.ok(space() && A.paused);
+});
+
+test("decks: a click lands on a near cue or suggestion, else the bar, with Shift the phrase", () => {
+  const w = deckWorld();
+  const grid = { bpm: 120, beats: Array.from({ length: 400 }, (_, i) => i * 500), first: 0 };
+  const m = { dur: 200, grid, phrase_bar: 1, cues: [{ ms: 9100 }], points: [{ ms: 41000 }] };
+  const snap = (ms, shift, mix = m) => w.ctx.sbDeckSnap(mix, ms, 300, shift);
+  assert.deepStrictEqual([snap(9300), snap(40800), snap(12900), snap(20000, true)], [9100, 41000, 12000, 32000]);
+  assert.strictEqual(snap(12900, false, { ...m, grid: null }), 12900);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log("ok   " + name); }

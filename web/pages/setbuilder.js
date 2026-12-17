@@ -24,6 +24,10 @@ const SB = {
   playing: '',         // the file in the bottom player when the lists were last painted
   drawn: -1, raf: 0,
   drag: null,
+  deck: null,          // the open transition preview (pages/setdeck.js)
+  audio: null,         // its two <audio> elements
+  ctx: null, gains: null,   // the AudioContext they play into and each one's level
+  vol: [.8, .8],       // their volumes
   scroll: {}, focus: null,
   seq: 0, applied: 0,  // the order of the requests that answer the sets
   eSeq: 0,             // the energy loop that is current
@@ -149,6 +153,7 @@ function sbLoop() {
     if (path !== SB.playing) { SB.playing = path; SB.drawn = -1; sbPaint(['bank', 'set']); }
     const at = path && PLAYER.audio ? Math.round(PLAYER.audio.currentTime * 30) : 0;
     if (at !== SB.drawn) { SB.drawn = at; sbDraw(); }
+    sbDeckFrame();
     SB.raf = requestAnimationFrame(step);
   };
   step();
@@ -185,7 +190,7 @@ async function sbRenameSet() {
 async function sbDeleteSet() {
   const set = sbSet();
   if (!set) return;
-  sbDeckShut();
+  sbDeckClose();
   const r = await sbOp('delete', { id: set.id });
   if (r && r.undo_ref) toast(t('setbuilder.set.deleted', { name: set.name }), false, 0, sbUndoAct(r.undo_ref, set.id));
 }
@@ -197,23 +202,19 @@ function sbSetMenu(anchor) {
 }
 function sbPick(id) {
   if (id === SB.setId) return;
-  sbDeckShut();
+  sbDeckClose();
   sbRemember(id);
   SB.slot = ''; SB.scroll = {};
   sbFix();
   sbPaint();
   sbEnergyRun();
 }
-/** the transition preview closes with its set (pages/setdeck.js) */
-function sbDeckShut() { if (typeof sbDeckClose === 'function') sbDeckClose(); }
-function sbPreview(a, b) { if (typeof sbDeckOpen === 'function') sbDeckOpen(a, b); }
-
 /* ---------- the slots ---------- */
 const sbPair = (set, a, b) => set.trans.find(x => x.a === a && x.b === b) || null;
 /** the button that previews a to b, marked when that pair is saved */
 function sbPreviewBtn(set, a, b, key, text) {
   const saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '', label = t('setbuilder.mix.preview');
-  const onclick = `sbPreview(${sbArg(a)}, ${sbArg(b)})`;
+  const onclick = `sbDeckOpen(${sbArg(a)}, ${sbArg(b)})`;
   if (!text) return sbIconBtn(saved ? 'pin' : 'headphones', tip ? label + ': ' + tip : label, onclick, key);
   return `<button class="btn btn-ghost btn-sm" data-sbk="${esc(key)}" onclick="${onclick}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'headphones')}${esc(label)}</button>`;
 }
@@ -397,12 +398,13 @@ PAGES.setbuilder = {
           <section class="sbl-col sbl-bank" id="sbl-bank" aria-label="${esc(t('setbuilder.bank.title'))}">${sbBankHtml()}</section>
           <section class="sbl-col sbl-set" id="sbl-set" aria-label="${esc(t('setbuilder.slots.title'))}">${sbSlotsHtml()}</section>
           <section class="sbl-col sbl-hints" id="sbl-hints" aria-label="${esc(t('setbuilder.hints.title'))}">${sbHintsHtml()}</section>
-        </div>${typeof sbDeckHtml === 'function' ? sbDeckHtml() : ''}`;
+        </div>${sbDeckHtml()}`;
     return `<div class="sbl" id="sbl-root" data-state="${state}">${inner}</div>`;
   },
   after: () => {
     sbRestore();
     sbDraw();
+    sbDeckDraw();
     // the app's data changed (a rescan, an Undo made elsewhere): the sets and the collection are read again
     if (SB.shown && SB.data !== DATA) { SB.data = DATA; sbReload(); }
   },
@@ -416,7 +418,7 @@ PAGES.setbuilder = {
     if (SB.shown) sbKeep();
     SB.shown = false; SB.eSeq++; SB.drag = null;
     cancelAnimationFrame(SB.raf);
-    sbDeckShut();
+    sbDeckClose();
     document.body.classList.remove('pg-setbuilder');
   },
 };
