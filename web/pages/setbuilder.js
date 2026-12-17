@@ -116,15 +116,21 @@ function sbRemember(id) {
 const SB_HINTS_MS = 5000;
 /** measures the energy of the set's tracks, one file at a time, until none is left or the page or set changes.
  *  After a reload every track is asked about again, as a file may have been replaced; the server answers the
- *  unchanged ones at once, and the old numbers stay until then. Only the energy facts are written, in place; the
- *  hints, whose order and scores change with them, are redrawn at the end and now and then on the way */
+ *  unchanged ones at once, and the old numbers stay until then. An answer to a request from before the reload is
+ *  dropped whole: it may come last and hold the replaced file's numbers. Only the energy facts are written, in
+ *  place; the hints, whose order and scores change with them, are redrawn at the end and now and then on the way */
 async function sbEnergyRun() {
   const seq = ++SB.eSeq;
   let paths = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only && !SB.checked.has(p); });
   while (SB.shown && paths.length) {
     const checked = SB.checked;   // a reload while the server answers starts a new one, which this answer is not for
     let r;
-    try { r = await api('/api/sets/energy', { paths }); } catch { sbHintsRefresh(); return; }
+    try { r = await api('/api/sets/energy', { paths }); }
+    catch {
+      if (seq === SB.eSeq && checked === SB.checked && SB.shown) sbHintsRefresh();
+      return;
+    }
+    if (checked !== SB.checked) return;
     Object.assign(SB.energy, r.energy);
     const left = paths.filter(p => !(p in r.energy));
     for (const p of paths) if (p in r.energy) checked.add(p);

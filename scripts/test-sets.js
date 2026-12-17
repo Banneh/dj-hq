@@ -972,7 +972,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
- *  answer waits for step(). The set "Night": slot 1 holds a, slot 2 is empty and chosen */
+ *  answer waits for step(), and is worked out then unless freeze() did it before. The set "Night": slot 1 holds a, slot 2 is empty and chosen */
 async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
   const w = await world();
   const paths = Object.fromEntries(names.map((n) => [n, stub(w.file(n + ".wav"))]));
@@ -1004,8 +1004,10 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     if (url === "/api/sets/library") return { files: json(files) };
     if (url === "/api/sets/energy") {
       const asked = json(body.paths);
-      if (hold) await new Promise((r) => waiting.push(r));
-      return measure(asked);
+      if (!hold) return measure(asked);
+      const held = { asked, answer: () => measure(asked) };
+      await new Promise((release, refuse) => waiting.push(Object.assign(held, { release, refuse })));
+      return held.answer();
     }
     if (url === "/api/sets/mix") return { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
     if (url === "/api/rblib") return { nodes: [] };
@@ -1056,8 +1058,15 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     sets: () => op({ op: "list" }).sets,
     deck: () => run("SB.deck"),
     open: async (a, b) => { await run(`sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)})`); await settle(); },
-    /** the oldest energy request is answered */
-    step: async () => { assert.ok(waiting.length, "a request waits"); waiting.shift()(); await settle(); },
+    /** energy request `i` (the oldest without it) is answered, or refused with `error` */
+    step: async (i = 0, error) => {
+      assert.ok(waiting.length > i, "a request waits");
+      const [held] = waiting.splice(i, 1);
+      if (error) held.refuse(error); else held.release();
+      await settle();
+    },
+    /** the answer of waiting request `i` is worked out now, from the files as they sound now */
+    freeze: (i) => { const answer = waiting[i].answer(); waiting[i].answer = () => answer; return answer; },
     /** the clock goes on by `ms` and what was due runs */
     pass: async (ms) => { now += ms; for (const [t, x] of timers) if (x.at <= now) { timers.delete(t); x.fn(); } await settle(); },
     frame: () => frame && frame(),
@@ -1173,6 +1182,47 @@ test("page U2: the redraw of the hints waits while a button is down or something
   q.run("PAGES.setbuilder.onHide()");
   q.fire("pointerdown", { target: null });
   assert.strictEqual(q.run("SB.down"), false, "the page stops listening when it is left");
+});
+
+test("page U4: a late answer from before a reload does not bring back the old energy", async () => {
+  const p = await pageWorld({ hold: true });
+  const rms = () => p.run(`SB.energy[${JSON.stringify(p.a)}].rms`);
+  const shown = () => p.ctx.document.querySelectorAll("[data-en]").filter((el) => el.dataset.en === p.a).map((el) => el.textContent);
+  assert.strictEqual(p.freeze(0).energy[p.a].rms, -20);   // asked before the file was replaced
+  p.sound[p.a] = -5;
+  await p.run("sbReload()");
+  await settle();
+  assert.strictEqual(p.waiting.length, 2);
+  while (p.waiting.length > 1) await p.step(1);   // the reload's run, to its end
+  assert.strictEqual(rms(), -5);
+  const want = shown(), requests = p.asked().length;
+  assert.ok(want.length && want.every((x) => x === "setbuilder.track.energy 10"), JSON.stringify(want));
+  await p.step();   // the old answer, last
+  assert.strictEqual(rms(), -5);
+  assert.deepStrictEqual(shown(), want);
+  await p.run(`sbOp('rename', { name: 'Late' })`);
+  await settle();
+  assert.strictEqual(rms(), -5);
+  assert.deepStrictEqual(shown(), want, "drawn again from the new numbers");
+  assert.strictEqual(p.asked().length, requests, "nothing is asked again");
+});
+
+test("page U4: a late failure of a request that is no longer current repaints nothing", async () => {
+  const p = await pageWorld({ hold: true });
+  const hint = () => p.by(`hint:${p.b}:main`);
+  await p.run("sbReload()");
+  await settle();
+  const before = hint();
+  await p.step(0, new Error("gone"));   // from before the reload
+  assert.strictEqual(hint(), before, "after a reload");
+
+  await p.run(`sbOp('rename', { name: 'Newer' })`);   // a newer run, the same reload
+  await settle();
+  const renamed = hint();
+  await p.step(0, new Error("gone"));
+  assert.strictEqual(hint(), renamed, "after a newer run");
+  await p.step(0, new Error("gone"));
+  assert.notStrictEqual(hint(), renamed, "the current run's failure still draws the hints");
 });
 
 test("page U4: after a reload every track is asked about again, so a replaced file gets its new energy", async () => {
