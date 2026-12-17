@@ -20,6 +20,7 @@ const SB = {
   hintsHeld: false,    // it wants to redraw the hints, and waits for the same
   tempoHeld: false,    // a found grid changed the set tempo, and what shows it waits for the same
   tempoStale: false,   // the header was not drawn with it, as the tempo field had the keyboard
+  tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -94,8 +95,13 @@ async function sbReload() {
 /** one edit of the chosen set; the answer's sets become the page's */
 async function sbOp(op, data) {
   const set = sbSet(), seq = ++SB.seq;
+  const tempo = op === 'tempo_set' ? { bpm: data.bpm } : null;
+  if (tempo) SB.tempoSent.set(set.id, tempo);
+  // the answer to an older one leaves the newer tempo waiting
+  const answered = () => { if (tempo && SB.tempoSent.get(set.id) === tempo) SB.tempoSent.delete(set.id); };
   try {
     const r = await api('/api/sets', { op, ...(set && op !== 'create' ? { id: set.id } : {}), ...data });
+    answered();
     sbTakeSets(r.sets, seq);
     if (op === 'create') sbRemember(r.id);
     sbFix();
@@ -103,8 +109,10 @@ async function sbOp(op, data) {
     sbEnergyRun();
     return r;
   } catch (e) {
+    answered();
     toast(errText(e), true);
     if (e.code === 'set_gone') sbReload();
+    else if (tempo) sbPaint(['head']);   // the field goes back to the stored tempo
     return null;
   }
 }
@@ -460,9 +468,16 @@ function sbHintsHtml() {
 }
 
 /* ---------- the set tempo ---------- */
+/** the chosen set's tempo as the field shows it and as the next step goes on from it: the one sent last until its
+ *  answer is back (an answer to an earlier one still has an older tempo), else sbSetBpm() */
+function sbTempoNow() {
+  const set = sbSet(), sent = set && SB.tempoSent.get(set.id);
+  if (!sent) return sbSetBpm();
+  return sent.bpm ?? sbSetTempo({ ...set, bpm: null }, sbMainBpm);
+}
 function sbTempoHtml(set) {
   SB.tempoStale = false;   // the header is being drawn with the tempo there is
-  const bpm = sbSetBpm(), stored = set.bpm > 0;
+  const bpm = sbTempoNow(), stored = set.bpm > 0;
   const step = (dir, sign, key) => `<button class="btn btn-icon" data-sbk="tempo:${dir}" title="${esc(t(key))}" aria-label="${esc(t(key))}" onclick="sbTempoStep(${dir})"${bpm ? '' : ' disabled'}>${sign}</button>`;
   return `<span class="sbl-tempo">
     <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
@@ -485,9 +500,9 @@ function sbTempoSet(value) {
   }
   return sbOp('tempo_set', { bpm });
 }
-/** the set tempo `by` BPM away from `from`, within its range. The field shows it at once, so that the next step goes
+/** the set tempo `by` BPM away from `from`, within its range. The field shows it at once, and the next step goes
  *  on from there before the answer is back */
-function sbTempoStep(by, from = sbSetBpm()) {
+function sbTempoStep(by, from = sbTempoNow()) {
   if (!from) return;
   const bpm = Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, from + by)), field = document.getElementById('sbl-tempo');
   if (field) field.value = I18N.num(bpm);
@@ -500,7 +515,7 @@ function sbTempoKey(e) {
   if (!dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
   const typed = Number(String(e.target.value).replace(',', '.'));
-  const from = typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : sbSetBpm();
+  const from = typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : sbTempoNow();
   return from ? sbTempoStep(dir * SB_TEMPO.step, from) : sbTempoStep(0, SB_TEMPO.min);
 }
 

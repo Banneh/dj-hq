@@ -2820,6 +2820,89 @@ test("the tempo field, U2: in a set with no tempo Up and Down step from a typed 
   assert.deepStrictEqual([stored(), shown()], [140, "140"]);
 });
 
+/** decksWorld with a set tempo of 130 whose tempo_set answers wait: the server has taken each one already, in the order
+ *  they were sent, and release(i) lets the i-th one still waiting arrive, with `error` as a refusal */
+async function slowTempoWorld() {
+  const p = await decksWorld();
+  await act(p, "sbTempoSet('130')");
+  const api = p.ctx.api, held = [], sent = [];
+  p.ctx.api = (url, body) => {
+    if (!body || body.op !== "tempo_set") return api(url, body);
+    sent.push(body.bpm);
+    let answer = null;
+    return new Promise((release, refuse) => held.push({ release, refuse, go: () => { answer = api(url, body); } })).then(() => answer);
+  };
+  const release = async (i = 0, error) => {
+    const [h] = held.splice(i, 1);
+    if (error) h.refuse(error); else h.release();
+    await settle();
+    await settle();
+  };
+  /** the server takes what was just sent */
+  const taken = () => held[held.length - 1].go();
+  const press = async (key) => { await tempoKey(p, key); taken(); };
+  const run = async (code) => { await act(p, `void ${code}`); taken(); };
+  return { p, sent, release, press, run, stored: () => p.sets().find((s) => s.id === p.id).bpm, shown: () => p.$("#sbl-tempo").value };
+}
+
+test("the tempo field, U7: quick presses add up while earlier saves are still unanswered", async () => {
+  let { p, sent, release, press, stored, shown } = await slowTempoWorld();
+  await press("ArrowUp");
+  await press("ArrowUp");
+  await release();   // the answer to the first one, 130.5, arrives with the second still out
+  assert.strictEqual(shown(), "131", "an older answer does not put its tempo back");
+  assert.strictEqual(p.ctx.document.activeElement, p.$("#sbl-tempo"), "the field keeps the keyboard");
+  await press("ArrowUp");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent, stored(), shown()], [[130.5, 131, 131.5], 131.5, "131.5"]);
+  await press("ArrowDown");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+
+  // the answers out of order: the newest first, then an older one
+  ({ p, sent, release, press, stored, shown } = await slowTempoWorld());
+  await press("ArrowUp");
+  await press("ArrowUp");
+  await release(1);
+  await release(0);
+  await press("ArrowUp");
+  await release();
+  assert.deepStrictEqual([sent, stored(), shown()], [[130.5, 131, 131.5], 131.5, "131.5"]);
+  await press("ArrowDown");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+});
+
+test("the set tempo, U7: the buttons and Back to auto wait the same way, and a refused save gives the stored tempo back", async () => {
+  const { p, sent, release, press, run, stored, shown } = await slowTempoWorld();
+  await run("sbTempoStep(1)");
+  await run("sbTempoStep(1)");
+  await release();
+  await run("sbTempoStep(1)");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent.splice(0), stored(), shown()], [[131, 132, 133], 133, "133"], "+ clicked before the answers");
+
+  // Back to auto is out: an older answer shows the Auto tempo, not the one it was stored with, and + goes on from it
+  await run("sbTempoStep(1)");
+  await run("sbTempoSet(null)");
+  await release();
+  assert.strictEqual(shown(), "128", "the median of the main tracks");
+  await run("sbTempoStep(1)");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent.splice(0), stored(), shown()], [[134, null, 129], 129, "129"]);
+
+  await tempoKey(p, "ArrowUp");   // not taken by the server
+  assert.strictEqual(shown(), "129.5");
+  await release(0, new Error("refused"));
+  assert.deepStrictEqual([p.toasts.pop().msg, stored(), shown()], ["refused", 129, "129"]);
+  await run("sbTempoStep(1)");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [130, "130"]);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log("ok   " + name); }
