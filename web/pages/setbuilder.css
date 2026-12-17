@@ -173,9 +173,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-bar .btn.sbl-playbtn { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 .sbl-playbtn .ic, .sbl-playbtn .spin { width: 20px; height: 20px; }
 .sbl-sep { flex: none; align-self: stretch; width: 1px; margin: var(--sp-1); background: var(--line-2); }
-.sbl-deck .kc-seg > .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.sbl-deck .kc-seg > .btn[aria-pressed="true"]:focus-visible { outline-color: var(--on-accent); }
-.sbl-deck .kc-grp:has(.btn[aria-pressed="true"]) .kc-gl { color: var(--accent-text); }
+/* one accent fill per view (Export, and the panel's Play): what is on here is lit softly, as a chosen slot, not filled */
+.sbl-deck .kc-seg > .btn:is(.on, [aria-pressed="true"]) { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); }
+.sbl-deck .kc-seg > .btn:is(.on, [aria-pressed="true"]):focus-visible { outline-color: var(--focus); }
+.sbl-deck .kp-cuebar .kc-grp .kc-gl.kc-gl, .sbl-deck .kp-cuebar .kc-grp:has(.btn) .kc-gl.kc-gl { color: var(--text-2); }
 .sbl-transport .kc-ctl { row-gap: var(--sp-2); }
 .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* the help popover */
@@ -203,7 +204,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
    and suggestions in one line that scrolls sideways */
 .sbl-marks { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); }
 .sbl-marks > .btn { flex: none; }
-.sbl-at { flex: none; width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-meta)/var(--lh-meta) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.sbl-at { flex: none; width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; color: var(--text-2); }
 .sbl-chips { display: flex; flex: 1 1 0; align-items: center; gap: var(--sp-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .sbl-chips > * { flex: none; white-space: nowrap; }
 .sbl-chips .btn:focus-visible { outline-offset: -2px; }
