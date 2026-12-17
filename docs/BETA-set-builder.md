@@ -156,6 +156,13 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
    dolnej krawędzi, dopóki nie zapiszesz albo nie odrzucisz zmian.
 21. **Klucz dostępu (tylko jeśli go używasz).** Kliknij „Usuń z tego komputera”: aplikacja najpierw pyta. Wybierz
    „Anuluj”, żeby nic nie usuwać.
+22. **Memory cue z klawiatury.** W „Analizie utworu” kliknij „Memory cue”, żeby mieć co najmniej dwa, i naciskaj
+   Tab. Fokus idzie przez wiersz, „auto” (przy pętli), ołówek, krzyżyk i dopiero potem do następnego wiersza, a
+   Shift+Tab wraca tą samą drogą. Na krzyżyku naciśnij Enter: cue znika, a fokus zostaje na następnym wierszu.
+23. **Strzałki w polu tempa.** W Kreatorze setów kliknij pole „Tempo seta” i naciśnij strzałkę w górę, potem w dół.
+   Tempo zmienia się o pół BPM, a kursor zostaje w polu. Przyciski „−” i „+” nadal zmieniają o 1 BPM.
+24. **Maksymalne oddalenie.** Na krótkim utworze (na przykład trzyminutowym) przybliż i oddalaj klawiszem „−” do
+   końca, a potem przewiń na początek i na koniec. Utwór zawsze zajmuje co najmniej ćwierć fali.
 
 ## Znane ograniczenia
 
