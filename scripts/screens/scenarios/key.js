@@ -625,7 +625,7 @@ module.exports = {
         assert: both(onPage("keys"), onKey, L.hasKey("#ka-sync .ka-sync a", link)) })),
 
     // ---- suggested cues (KEY-10) ----
-    { ...base, id: "KEY-10a", kind: "page", layers: FILES, covers: ["page:keys"],
+    { ...base, id: "KEY-10a", kind: "page", layers: [...FILES, "palettes"], covers: ["page:keys"],
       // the usual case: no pad has a cue, so the three places go on A, B and C; the second cue has an earlier place too
       // (After A is shown, Before A is the other); nothing is set yet. The track has an auto loop already: the end loop's
       // Auto loop switch is off and cannot be pressed
@@ -873,7 +873,7 @@ module.exports = {
         L.holds("document.querySelectorAll('#kp-list .kp-row').length === 6 && document.querySelectorAll('#kp-list .kp-row.off').length === 2 && document.querySelectorAll('#kp-list button.kp-row').length === 4"),
         L.holds("[...document.querySelectorAll('#kp-list .kp-why')].map(e => e.textContent).join('|') === t('krb.notIn') + '|' + t('krb.gone')")) },
     // a playlist chosen: the same list shows its tracks in its order; the ones the collection has are rows, the others dimmed with the reason; the deck counts only the files
-    { ...base, id: "KEY-12b", kind: "page", layers: ["core", "min", "large"], covers: ["page:keys"],
+    { ...base, id: "KEY-12b", kind: "page", layers: ["core", "min", "large", "palettes"], covers: ["page:keys"],
       routes: L.routes({ rblib: D.rbLib() }),
       async enter(win) {
         await L.open(win, { file: false });
