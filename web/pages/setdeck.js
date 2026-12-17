@@ -14,7 +14,7 @@ const SB_BAR_MS = 1875;
 const SB_BARS = { 4: 'setbuilder.deck.bars4', 8: 'setbuilder.deck.bars8', 16: 'setbuilder.deck.bars16', 32: 'setbuilder.deck.bars32' };
 const SB_LOOPS = [4, 8, 16];
 /** the lines of the grid on a close-up, dark in both modes as the waveform itself */
-const SB_LINES = { beat: 'rgba(255,255,255,.18)', bar: 'rgba(255,255,255,.36)', phrase: 'rgba(255,255,255,.75)' };
+const SB_BEAT_LINE = 'rgba(255,255,255,.18)';   // bars and phrases take the bar markers' tokens, as in Track analysis (kcMarkCols)
 
 /* ---------- the sound ---------- */
 /** the context, the engine and a gain per deck, made at the first Play. Called from the press itself: a context may
@@ -838,9 +838,11 @@ function sbDeckDrawWave(c, d, side, view) {
   kpBars(ctx, w, from / per, to / per, 0, W, H, false, !zoom);
   const line = (ms, color, width) => { ctx.fillStyle = color; ctx.fillRect(Math.round(X(ms)), 0, Math.max(1, Math.round(width * dpr)), H); };
   const text = (s, x, y, color) => { ctx.fillStyle = 'rgba(13,13,16,.8)'; ctx.fillRect(x, y - 10 * dpr, ctx.measureText(s).width + 6 * dpr, 13 * dpr); ctx.fillStyle = color; ctx.fillText(s, x + 3 * dpr, y); };
-  ctx.font = `${Math.round(11 * dpr)}px sans-serif`;
-  if (zoom) for (const l of sbGridLines(dk.mix.grid, sbTempoOf(d, dk), span, r.width, dk.mix.phrase_bar)) line(l.ms, SB_LINES[l.kind], l.kind === 'phrase' ? 2 : 1);
-  else {   // the part the close-up shows
+  ctx.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`;
+  if (zoom) {
+    const cols = kcMarkCols();
+    for (const l of sbGridLines(dk.mix.grid, sbTempoOf(d, dk), span, r.width, dk.mix.phrase_bar)) line(l.ms, l.kind === 'beat' ? SB_BEAT_LINE : cols[l.kind], l.kind === 'phrase' ? 2 : 1);
+  } else {   // the part the close-up shows
     const [a, b] = sbDeckSpan(d, side, 'zoom');
     ctx.fillStyle = 'rgba(255,255,255,.16)';
     ctx.fillRect(Math.round(X(a)), 0, Math.max(2, Math.round(X(b) - X(a))), H);
