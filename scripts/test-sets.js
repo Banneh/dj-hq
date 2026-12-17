@@ -1163,6 +1163,111 @@ test("decks: on Transition Play starts a run-up before the exit, B comes in ther
   near(startsAt(lastPlan(p).decks[0]), beatA(64), "a point changed in a pause: the run-up again", .01);
 });
 
+test("decks: an exit or entry marker is taken within 6 px and dragged, snapped like Alt-click; elsewhere the drag scrolls", async () => {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(96), in_ms: beatB(80), note: "" });
+  await p.run("sbReload()");
+  await p.listen();
+  p.run("sbDeckTab('trans')");
+  const W = 640, cursor = { cursor: "" };
+  const canvas = (side) => ({ dataset: { side, view: "zoom" }, style: cursor, captured: [], getBoundingClientRect: () => ({ left: 10, width: W }),
+    setPointerCapture(id) { this.captured.push(id); }, releasePointerCapture(id) { this.captured.push(-id); } });
+  const px = (side, ms) => 10 + (ms - p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')[0]`)) / p.run(`(() => { const s = sbDeckSpan(SB.deck, '${side}', 'zoom'); return s[1] - s[0]; })()`) * W;
+  const ev = (c, x, over = {}) => { p.ctx.ev = { currentTarget: c, clientX: x, button: 0, buttons: 1, pointerId: 7, type: "pointermove", shiftKey: false, ...over }; return "ev"; };
+  const out = () => p.deck().out;
+  const sent = () => plans(p).length;
+  const drawn = () => p.run("document.querySelectorAll('#sbl-deck canvas').length");
+  assert.ok(drawn() > 0);
+  const point = out(), c = canvas("a");
+
+  // the cursor says where it can be taken
+  p.run(`sbDeckMove(${ev(c, px("a", point) + 5, { buttons: 0 })})`);
+  assert.strictEqual(cursor.cursor, "ew-resize", "within 6 px");
+  p.run(`sbDeckMove(${ev(c, px("a", point) + 7, { buttons: 0 })})`);
+  assert.strictEqual(cursor.cursor, "", "beyond 6 px");
+
+  // pressed elsewhere: the old scroll, the marker stays
+  const centre = p.deck().a.center, before = sent();
+  p.run(`sbDeckDown(${ev(c, px("a", point) + 40, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, undefined);
+  p.run(`sbDeckMove(${ev(c, px("a", point) + 140)})`);
+  p.run("sbDeckUp()");
+  assert.notStrictEqual(p.deck().a.center, centre, "scrolled");
+  assert.strictEqual(out(), point, "the marker did not move");
+  assert.strictEqual(sent(), before);
+
+  // pressed on it: it follows, snapped to the nearest bar, and nothing starts or is kept while it moves
+  const base = p.deck().a.center, draft = () => p.run("SB.drafts ? SB.drafts.size : 0");
+  const bar = (n) => beatA(n * 4), drafts = draft();
+  const at = px("a", point);
+  c.captured.length = 0;
+  p.run(`sbDeckDown(${ev(c, at + 2, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, "a");
+  assert.deepStrictEqual(c.captured, [7]);
+  const to = px("a", bar(25) + 100);   // 100 ms past a bar
+  p.run(`sbDeckMove(${ev(c, to + 2)})`);
+  near(out(), bar(25), "snapped to the bar", 1);
+  assert.strictEqual(sent(), before, "no new plan while dragging");
+  assert.strictEqual(draft(), drafts, "no draft while dragging");
+  // Shift: the nearest 16-bar phrase (phrase_bar 1: bars 1, 17, 33 ...)
+  p.run(`sbDeckMove(${ev(c, px("a", bar(33) - 3000) + 2, { shiftKey: true })})`);
+  near(out(), bar(32), "Shift: the phrase start of bar 33", 1);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(40)) + 2)})`);
+  near(out(), bar(40), "back to bars", 1);
+  assert.strictEqual(p.deck().a.center, base, "the view stays where it was");
+  assert.strictEqual(sent(), before);
+  p.run(`sbDeckUp(${ev(c, to, { type: "pointerup" })})`);
+  await settle();
+  assert.ok(sent() > before, "the transition starts again on the release");
+  assert.strictEqual(sent(), before + 1, "once");
+  assert.strictEqual(draft(), drafts + 1, "the draft is kept on the release");
+  assert.strictEqual(p.deck().drag, null);
+  near(lastPlan(p).gate.from / SR * 1000, bar(40), "the new exit plays", 1);
+
+  // Escape cancels: the old point, no new plan, and the click after the release is not a click
+  const was = out(), plansBefore = sent(), kept = draft();
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(45)) + 1)})`);
+  assert.notStrictEqual(out(), was);
+  p.ctx.escKey = { key: "Escape", preventDefault() {}, stopPropagation() {} };
+  p.run("sbDeckKey(escKey)");
+  assert.strictEqual(out(), was, "restored");
+  assert.strictEqual(p.deck().drag, null);
+  assert.strictEqual(p.deck().dragged, true, "the click that follows is swallowed");
+  p.run(`sbDeckMove(${ev(c, px("a", bar(46)))})`);
+  p.run("sbDeckUp()");
+  await settle();
+  assert.strictEqual(out(), was, "moves after Escape change nothing");
+  assert.strictEqual(sent(), plansBefore);
+  assert.strictEqual(draft(), kept);
+
+  // a cancelled pointer goes back too; and a release where it was changes nothing
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(45)) + 1)})`);
+  p.run(`sbDeckUp(${ev(c, 0, { type: "pointercancel" })})`);
+  assert.strictEqual(out(), was);
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckUp(${ev(c, 0, { type: "pointerup" })})`);
+  await settle();
+  assert.strictEqual(sent(), plansBefore, "nothing moved: nothing restarted");
+
+  // deck B's entry the same way; Alt-click still sets a point; not on the Together tab
+  const cb = canvas("b"), inn = p.deck().inn;
+  p.run(`sbDeckDown(${ev(cb, px("b", inn) - 4, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, "b");
+  p.run(`sbDeckMove(${ev(cb, px("b", beatB(4 * 30)) - 4)})`);
+  p.run("sbDeckUp()");
+  await settle();
+  near(p.deck().inn, beatB(120), "the entry", 1);
+  p.run("SB.deck.dragged = false");
+  await click(p, "a", beatA(4 * 50) + 30, { altKey: true });
+  near(out(), beatA(200), "Alt-click snaps to the bar", 1);
+  p.run("sbDeckTab('together')");
+  p.run(`sbDeckDown(${ev(c, px("a", out()), { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, undefined, "no marker to take on Together");
+  p.run("sbDeckUp()");
+});
+
 test("decks: the next slot's main or the candidate of Listen together; another slot clears it and pauses", async () => {
   const p = await decksWorld();
   await p.listen();
