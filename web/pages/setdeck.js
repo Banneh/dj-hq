@@ -1192,7 +1192,7 @@ function sbDeckLineHtml(d, side) {
   const name = pick || `<span class="sbl-dk-title trunc" title="${esc(tr.path)}"><b>${esc(tr.title)}</b>${tr.artist ? `<span class="sbl-dk-art"> · ${esc(tr.artist)}</span>` : ''}</span>`;
   const known = !!dk.mix && !dk.error;
   const guess = known && dk.mix.grid && dk.mix.grid.src === 'auto' ? tag(t('setbuilder.deck.guessTag'), 'warn', '', t('setbuilder.mix.guess')) : '';
-  return `<div class="sbl-dkline ${side}" data-side="${side}">${badge}${name}${known ? sbDeckFactsHtml(d, dk, tr) : ''}${guess}</div>`;
+  return `<div class="sbl-dkline ${side}${guess ? ' guess' : ''}" data-side="${side}">${badge}${name}${known ? sbDeckFactsHtml(d, dk, tr) : ''}${guess}</div>`;
 }
 const sbDeckPlayLabel = d => d.loading ? `<span class="spin"></span>${esc(t('setbuilder.listen.loading'))}`
   : (d.playing ? plIcon('pause') : icon('play')) + esc(t(d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play'));

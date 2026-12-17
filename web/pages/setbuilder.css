@@ -183,12 +183,12 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-mark[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
 /* below: each deck's line, the mixer between them */
 .sbl-dkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
-.sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; }
+.sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; }
 .sbl-dkline.b { justify-content: flex-end; }
 .sbl-dkline.b .sbl-badge { order: 1; }
 .sbl-dkline > * { flex: none; }
 .sbl-dkline > .sbl-dk-title { flex: 0 1 auto; min-width: 8ch; }
-.sbl-dkline > .sbl-dk-pick { flex: 0 1 auto; min-width: 104px; }
+.sbl-dkline > .sbl-dk-pick { flex: 0 1 auto; min-width: 88px; }
 .sbl-dk-pick select { width: 100%; max-width: 100%; }
 .sbl-dk-title b { color: var(--text); font-weight: 600; }
 .sbl-dkline .sbl-key { color: var(--text); font-weight: 600; }
@@ -198,10 +198,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-ml { font-size: var(--fs-control); font-weight: 700; color: var(--text-2); }
 .sbl-vv { min-width: 4ch; font-size: var(--fs-meta); color: var(--text-2); text-align: right; }
 .sbl-ml + .sbl-vv { text-align: left; }
-.sbl-drift { min-width: 10ch; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
+.sbl-drift { min-width: 8ch; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
 /* the faders: a groove and a cap, no fill (a position, not progress), a mark at the centre of the crossfader */
-.sbl-fader { -webkit-appearance: none; appearance: none; margin: 0; padding: 0; background: transparent; cursor: pointer; height: var(--ctl-sm); width: 64px; }
-.sbl-fader.xf { width: 150px; }
+.sbl-fader { -webkit-appearance: none; appearance: none; margin: 0; padding: 0; background: transparent; cursor: pointer; height: var(--ctl-sm); width: 56px; }
+.sbl-fader.xf { width: 112px; }
 .sbl-xf { position: relative; display: inline-flex; align-items: center; }
 .sbl-xf::before { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 14px; margin: -7px 0 0 -1px; background: var(--text-3); pointer-events: none; }
 .sbl-xf .sbl-fader { position: relative; }
@@ -233,8 +233,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-wg, .sbl-wnote { grid-row: span 1; }
   .sbl-deck { gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 }
-/* a deck's line that has less than 200 px drops the artist and the facts, and keeps the title and the key */
-@container (max-width: 199px) { .sbl-dkf, .sbl-dk-art { display: none; } }
+/* a deck's line that has less than 240 px drops the artist, the facts and the grid tag, and keeps the title and the key */
+@container (max-width: 239px) { .sbl-dkf, .sbl-dk-art, .sbl-dkline .tag { display: none; } }
+/* a line that also has the guessed-grid tag needs more for its facts */
+@container (max-width: 319px) { .sbl-dkline.guess .sbl-dkf, .sbl-dkline.guess .sbl-dk-art { display: none; } }
 /* narrower than 1180 px: icons for labels, shorter sliders, and the lines keep the title and the key */
 @media (max-width: 1179px) {
   .sbl-fader { width: 44px; }
