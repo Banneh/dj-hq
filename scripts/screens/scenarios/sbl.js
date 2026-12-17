@@ -76,6 +76,7 @@ module.exports = {
     state("SBL-01b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 5), count("#sbl-bank .sbl-row", 11), says("#sbl-bank", "setbuilder.track.noAn"), says("#sbl-bank", "setbuilder.track.gone"),
         says("#sbl-hints", "setbuilder.hints.forSlot", { n: 3 }), holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
+        holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         inWindow("#sbl-bank", "#sbl-set", "#sbl-hints")) }),
     state("SBL-01c", "page", ["stress"], { profile: "stress", routes: D.routes(D.big()), enter: opens(slot("l2"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 })) }),
@@ -92,7 +93,7 @@ module.exports = {
 
     // ---- adding tracks ----
     state("SBL-02a", "page", CORE, { routes: D.routes(lib), enter: opens("sbTab('add');", "document.querySelectorAll('#sbl-add-list .sbl-row').length === 24"),
-      assert: both(onPage("setbuilder"), says("#sbl-add-list", "setbuilder.add.inBank"), says("#sbl-add-list", "setbuilder.add.shown", { n: 24 })) }),
+      assert: both(onPage("setbuilder"), says("#sbl-add-list", "setbuilder.add.inBank"), says("#sbl-add-list", "setbuilder.add.shown", { n: 14 })) }),
     state("SBL-02b", "page", CORE, {
       routes: { ...D.routes(lib), "POST /api/rblib": (req) => req.body.op === "tree"
         ? { json: { nodes: [{ id: "f1", parent: "root", seq: 1, name: "Sets", kind: "folder" }, { id: "p1", parent: "f1", seq: 1, name: "Warm up", kind: "playlist" }] } }
@@ -100,6 +101,11 @@ module.exports = {
       enter: opens("sbTab('add'); sbSource('rb:p1');", "SB.src && SB.src.key === 'rb:p1' && SB.rbTree && document.querySelectorAll('#sbl-add-list .sbl-row').length === 5"),
       assert: both(onPage("setbuilder"), holds("document.querySelector('#sbl-src').value === 'rb:p1'", "the playlist is not chosen"), says("#sbl-src", "setbuilder.add.all"),
         holds("document.querySelector('#sbl-add-list').textContent.includes(tn('setbuilder.add.away', 2))", "the tracks that are not in the collection are not counted")) }),
+
+    // rekordbox's playlists can't be read: the source list says so where they would be
+    state("SBL-02c", "page", CORE, { routes: { ...D.routes(lib), "POST /api/rblib": failed("rb_db_unreadable", "the rekordbox database could not be read") },
+      enter: opens("sbTab('add');", "!!SB.rbErr && !SB.rbBusy && !!document.querySelector('#sbl-src option:disabled')"),
+      assert: both(onPage("setbuilder"), holds("document.querySelector('#sbl-src option:disabled').textContent.includes(t('setbuilder.add.rbFailed'))", "the failed read is not named")) }),
 
     // ---- the transition preview ----
     state("SBL-03a", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: deck(P(0), P(1)),
@@ -126,6 +132,11 @@ module.exports = {
       assert: both(says(".dialog", "setbuilder.set.newTitle"), holds("document.getElementById('sbl-name').value === t('setbuilder.set.defName')", "the default name is not there")) }),
     state("SBL-04e", "dialog", CORE, { covers: ["sbRenameSet"], routes: D.routes(lib), enter: opens("void sbRenameSet();", "!!document.querySelector('.dialog #sbl-name')"),
       assert: both(says(".dialog", "setbuilder.set.renameTitle"), holds("document.getElementById('sbl-name').value === 'Friday warm up'", "the set's name is not there")) }),
+
+    // 60 slots: the chosen slot's entries come first in a Bank track's menu, without scrolling to them
+    state("SBL-04f", "menu", ["stress"], { profile: "stress", covers: ["sbBankMenu"], routes: D.routes(D.big()),
+      enter: menu(".sbl-bank .sbl-row:nth-child(3) .sbl-acts button", `sbChoose('l40'); const p = sbSet().bank[2]; sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(p) + '"]'), p)`),
+      assert: both(onPage("setbuilder"), holds("(() => { const a = document.querySelector('.menu .menu-item'), r = a.getBoundingClientRect(); return a.textContent.includes(t('setbuilder.bank.asMain', { n: 40 })) && r.top >= 0 && r.bottom <= innerHeight; })()", "the chosen slot's entries are not first and on screen")) }),
 
     // ---- export ----
     state("SBL-05a", "dialog", CORE, { covers: ["sbExport#uiConfirm"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),

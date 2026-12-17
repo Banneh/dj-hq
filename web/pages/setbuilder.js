@@ -24,7 +24,7 @@ const SB = {
   source: 'all',       // the Add list's source: 'all' | 'lib:<id>' | 'rb:<id>'
   src: null,           // the source's tracks: { key, paths, away } | { key, error }
   srcSeq: 0,
-  rbTree: null, rbBusy: false,
+  rbTree: null, rbBusy: false, rbErr: null,   // rekordbox's playlists; rbErr: why they could not be read
   peaks: new Map(),    // path -> { n, dur, d } | { busy } | { failed }
   playing: '',         // the file in the bottom player when the lists were last painted
   drawn: -1, raf: 0,
@@ -281,7 +281,7 @@ function sbPreviewBtn(set, a, b, key, text) {
   const saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '', label = t('setbuilder.mix.preview');
   const onclick = `sbDeckOpen(${sbArg(a)}, ${sbArg(b)})`;
   if (!text) return sbIconBtn(saved ? 'pin' : 'headphones', tip ? label + ': ' + tip : label, onclick, key);
-  return `<button class="btn btn-ghost btn-sm" data-sbk="${esc(key)}" onclick="${onclick}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'headphones')}${esc(label)}</button>`;
+  return `<button class="btn btn-ghost btn-sm" data-sbk="${esc(key)}" onclick="${onclick}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'headphones')}${esc(label)}${saved ? tag(t('setbuilder.mix.stSaved'), 'ok') : ''}</button>`;
 }
 /** the main track of the nearest slot before `i` (dir -1) or after it (dir 1) that has one */
 function sbNeighbour(set, i, dir) {
@@ -373,7 +373,8 @@ function sbHintsBody() {
   const head = `<p class="sbl-line sbl-lab">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</p>`;
   const before = sbNeighbour(set, i, -1), after = sbNeighbour(set, i, 1);
   if (!before && !after) return head + `<p class="sbl-line faint">${esc(t('setbuilder.hints.noNeighbour'))}</p>`;
-  const scale = sbScale(set), slot = set.slots[i], here = new Set([slot.main, ...slot.alts]);
+  // not the slot's own tracks, nor the ones playing right before and after it
+  const scale = sbScale(set), slot = set.slots[i], here = new Set([slot.main, ...slot.alts, before, after]), used = sbUsed(set);
   const prev = before ? sbTrack(before, scale) : null, next = after ? sbTrack(after, scale) : null;
   const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
   const ranked = sbRank(list, prev, next);
@@ -389,7 +390,7 @@ function sbHintsBody() {
         <button class="btn btn-sm" data-sbk="${esc(key + ':alt')}" onclick="${put('alt')}">${esc(t('setbuilder.hints.alt'))}</button>
         ${(before ? sbFile(before) : sbFile(after)) ? sbPreviewBtn(set, before || tr.path, before ? tr.path : after, key + ':pre') : ''}
       </div>`;
-    return sbRowHtml(tr, { col: 'hint', energy: true, extra, acts: `<b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: x.score }))}" aria-label="${esc(t('setbuilder.hints.score', { n: x.score }))}">${x.score}</b>` });
+    return sbRowHtml(tr, { col: 'hint', energy: true, extra, mark: sbUsedTag(used, tr.path), acts: `<b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: x.score }))}" aria-label="${esc(t('setbuilder.hints.score', { n: x.score }))}">${x.score}</b>` });
   }).join('');
 }
 function sbHintsHtml() {
@@ -447,10 +448,14 @@ PAGES.setbuilder = {
     const set = sbState() === 'cols' ? sbSet() : null;
     if (!set) return '';
     const opts = SB.sets.map(s => `<option value="${esc(s.id)}"${s.id === set.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
-    return `<span class="select-wrap sbl-pick"><select id="sbl-pick" data-sbk="pick" aria-label="${esc(t('setbuilder.set.pick'))}" onchange="sbPick(this.value)">${opts}</select></span>
+    // without a main track there is nothing to export: the button says why, on the wrapper for the pointer
+    // (a disabled button takes none) and in its name for a screen reader
+    const why = sbMains(set) ? '' : t('setbuilder.export.noMain');
+    const exportBtn = `<button class="btn btn-primary" id="sbl-export" data-sbk="export" onclick="sbExport()"${SB.exporting || why ? ' disabled' : ''}${why ? ` aria-label="${esc(t('setbuilder.export.btn') + '. ' + why)}"` : ''}>${SB.exporting ? '<span class="spin"></span>' : icon('disc')}${esc(t(SB.exporting ? 'setbuilder.export.busy' : 'setbuilder.export.btn'))}</button>`;
+    return `<span class="select-wrap sbl-pick"><select id="sbl-pick" data-sbk="pick" aria-label="${esc(t('setbuilder.set.pick'))}" title="${esc(set.name)}" onchange="sbPick(this.value)">${opts}</select></span>
       <button class="btn" id="sbl-new" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>
       <button class="btn" id="sbl-more" data-sbk="more" aria-haspopup="menu" onclick="sbSetMenu(this)">${icon('more')}${esc(t('setbuilder.set.more'))}</button>
-      <button class="btn btn-primary" id="sbl-export" data-sbk="export" onclick="sbExport()"${SB.exporting || !sbMains(set) ? ' disabled' : ''}>${SB.exporting ? '<span class="spin"></span>' : icon('disc')}${esc(t(SB.exporting ? 'setbuilder.export.busy' : 'setbuilder.export.btn'))}</button>`;
+      ${why ? `<span class="sbl-why-off" title="${esc(why)}">${exportBtn}</span>` : exportBtn}`;
   },
   body: () => {
     sbKeep();
@@ -475,7 +480,7 @@ PAGES.setbuilder = {
   },
   onShow: () => {
     document.body.classList.add('pg-setbuilder');
-    SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.src = null; SB.down = false;
+    SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.rbErr = null; SB.src = null; SB.down = false;
     SB_PRESS.forEach(([name, fn]) => document.addEventListener(name, fn, true));
     window.addEventListener('blur', sbPointerUp);   // not captured: a control that loses the focus is no release
     sbReload();

@@ -107,32 +107,38 @@ function sbBankTabHtml() {
   return `<input type="search" class="input" id="sbl-q" data-sbk="q" value="${esc(SB.q)}" placeholder="${esc(t('setbuilder.bank.search'))}" aria-label="${esc(t('setbuilder.bank.search'))}" spellcheck="false" autocomplete="off" oninput="sbSearch('bank', this.value)">
     <div class="sbl-scroll" data-sbscroll="bank" id="sbl-bank-list">${sbBankListHtml()}</div>`;
 }
+/** the tracks some slot holds, as its main track or an alternative */
+function sbUsed(set) {
+  const used = new Set();
+  for (const s of set.slots) { if (s.main) used.add(s.main); s.alts.forEach(p => used.add(p)); }
+  return used;
+}
+const sbUsedTag = (used, path) => used.has(path) ? tag(t('setbuilder.bank.used'), 'info') : '';
 function sbBankListHtml() {
   const set = sbSet();
   if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.empty'))}</p>`;
-  const scale = sbScale(set), q = SB.q.trim().toLowerCase();
-  const used = new Set();
-  for (const s of set.slots) { if (s.main) used.add(s.main); s.alts.forEach(p => used.add(p)); }
+  const scale = sbScale(set), q = SB.q.trim().toLowerCase(), used = sbUsed(set);
   const rows = set.bank.map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
   if (!rows.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.noMatch'))}</p>`;
   return rows.slice(0, SB_ROWS).map(tr => sbRowHtml(tr, {
     col: 'bank', energy: true, drag: { from: 'bank' },
-    mark: used.has(tr.path) ? tag(t('setbuilder.bank.used'), 'info') : '',
+    mark: sbUsedTag(used, tr.path),
     acts: sbIconBtn('more', t('setbuilder.bank.more', { name: tr.title }), `sbBankMenu(this, ${sbArg(tr.path)})`, 'bank:more:' + tr.path, ' aria-haspopup="menu"'),
   })).join('') + sbMoreLine(rows.length);
 }
-/** a drag has no keyboard, so a track's menu does what a drop does */
+/** a drag has no keyboard, so a track's menu does what a drop does; the chosen slot's entries come first */
 function sbBankMenu(anchor, path) {
   const set = sbSet();
   if (!set) return;
   const items = [];
   if (sbFile(path)) {
+    const into = (s, i) => [
+      { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'main' }) },
+      { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'alt' }) }];
+    const chosen = set.slots.findIndex(s => s.id === SB.slot);
+    if (chosen >= 0) items.push(...into(set.slots[chosen], chosen), '-');
     items.push({ label: t('setbuilder.bank.newSlot'), icon: 'plus', onclick: () => sbNewSlot(path) });
-    set.slots.forEach((s, i) => {
-      items.push('-',
-        { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'main' }) },
-        { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'alt' }) });
-    });
+    set.slots.forEach((s, i) => { if (i !== chosen) items.push('-', ...into(s, i)); });
     items.push('-');
   }
   items.push({ label: t('setbuilder.bank.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('bank_remove', { paths: [path] }, tn('setbuilder.bank.removed', 1)) });
@@ -149,9 +155,11 @@ function sbRbLists() {
 function sbSourceOptions() {
   const opt = (v, label) => `<option value="${esc(v)}"${SB.source === v ? ' selected' : ''}>${esc(label)}</option>`;
   const group = (label, opts) => opts.length ? `<optgroup label="${esc(label)}">${opts.join('')}</optgroup>` : '';
+  // no rekordbox on this computer is nothing to say; a read that failed is named where its playlists would be
+  const failed = SB.rbErr && SB.rbErr.code !== 'rb_db_missing' ? [`<option disabled>${esc(t('setbuilder.add.rbFailed'))}</option>`] : [];
   return opt('all', t('setbuilder.add.all'))
     + group(t('setbuilder.add.sc'), (DATA.libraries || []).map(l => opt('lib:' + l.id, l.name)))
-    + group(t('setbuilder.add.rb'), sbRbLists().map(n => opt('rb:' + n.id, n.name)));
+    + group(t('setbuilder.add.rb'), sbRbLists().map(n => opt('rb:' + n.id, n.name)).concat(failed));
 }
 function sbAddTabHtml() {
   return `<label class="sbl-src"><span>${esc(t('setbuilder.add.source'))}</span><span class="select-wrap"><select id="sbl-src" data-sbk="src" onchange="sbSource(this.value)">${sbSourceOptions()}</select></span></label>
@@ -177,7 +185,7 @@ function sbAddListHtml() {
   const fresh = shown.filter(tr => !bank.has(tr.path)).length;
   const away = s.away ? `<p class="sbl-line faint">${esc(tn('setbuilder.add.away', s.away))}</p>` : '';
   if (!rows.length) return away + `<p class="sbl-line faint">${esc(t((s.paths || []).length ? 'setbuilder.bank.noMatch' : 'setbuilder.add.empty'))}</p>`;
-  return away + `<div class="sbl-line"><button class="btn btn-sm" data-sbk="addall" onclick="sbAddShown()"${fresh ? '' : ' disabled'}>${icon('plus')}${esc(t('setbuilder.add.shown', { n: shown.length }))}</button></div>`
+  return away + `<div class="sbl-line"><button class="btn btn-sm" data-sbk="addall" onclick="sbAddShown()"${fresh ? '' : ' disabled'}>${icon('plus')}${esc(t('setbuilder.add.shown', { n: fresh }))}</button></div>`
     + shown.map(tr => sbRowHtml(tr, {
       col: 'add', drag: { from: 'add' },
       acts: bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path),
@@ -210,11 +218,12 @@ function sbSource(v) {
   sbPaint(['bank']);
   sbSourceRead();
 }
-/** rekordbox's tree (once per visit) and the chosen playlist's tracks */
+/** rekordbox's tree (once per visit; a failed read is tried again at the next change of tab or source) and the
+ *  chosen playlist's tracks */
 async function sbSourceRead() {
   if (SB.rbTree === null && !SB.rbBusy) {
     SB.rbBusy = true;
-    api('/api/rblib', { op: 'tree' }).then(r => { SB.rbTree = r.nodes || []; }).catch(() => { SB.rbTree = []; })
+    api('/api/rblib', { op: 'tree' }).then(r => { SB.rbTree = r.nodes || []; SB.rbErr = null; }).catch(e => { SB.rbErr = e; })
       .finally(() => { SB.rbBusy = false; if (SB.tab === 'add') sbPaint(['bank']); });
   }
   const key = SB.source;

@@ -4,6 +4,7 @@ body.pg-setbuilder .page-body { display: flex; flex-direction: column; }
 body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-notes { flex: none; }
 .sbl { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--sp-4); min-width: 0; }
 .sbl-pick select { max-width: 260px; }
+.sbl-why-off { display: inline-flex; }
 
 /* three columns, each scrolling on its own */
 .sbl-cols { display: grid; flex: 1 1 0; min-height: 420px; gap: var(--sp-3);

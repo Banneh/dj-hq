@@ -1147,15 +1147,16 @@ test("page U2: a measurement writes the energy in place; the lists, the source a
   const before = keep(), first = hint();
   assert.ok(before.every(Boolean) && first, "the controls are there");
   const facts = (path) => p.ctx.document.querySelectorAll("[data-en]").filter((el) => el.dataset.en === path).map((el) => el.textContent);
-  assert.deepStrictEqual(facts(p.a), ["", "…", "…"], "the Add row expects none, the slot's row and the hint wait");
+  assert.deepStrictEqual(facts(p.a), ["", "…"], "the Add row expects none, the slot's row waits; a plays before the chosen slot, so no hint");
+  assert.deepStrictEqual(facts(p.b), ["", "…"], "the Add row and the hint");
 
   await p.step();   // a
-  assert.deepStrictEqual(facts(p.a), Array(3).fill("setbuilder.track.energy 5"));
+  assert.deepStrictEqual(facts(p.a), Array(2).fill("setbuilder.track.energy 5"));
   const second = hint();
   assert.notStrictEqual(second, first, "the first answer redraws the hints");
   await p.pass(1000);
   await p.step();   // b
-  assert.deepStrictEqual(facts(p.a), Array(3).fill("setbuilder.track.energy 1"), "the scale is the set's: an older number moves too");
+  assert.deepStrictEqual(facts(p.a), Array(2).fill("setbuilder.track.energy 1"), "the scale is the set's: an older number moves too");
   assert.strictEqual(hint(), second, "the hints are not redrawn again so soon");
   await p.pass(5000);
   await p.step();   // c
@@ -1566,6 +1567,78 @@ test("decks SB6: without a beat grid an arrow moves a second, with Shift ten, an
   assert.strictEqual(d().out, 0);
   waveKey(w.ctx, "b", "ArrowRight", { shiftKey: true });
   assert.strictEqual(d().inn, 90000);
+});
+
+test("page SB3: the hints leave out the slot's tracks and both neighbours, and mark what the set already uses", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const s3 = op({ op: "slot_add", id: p.id, path: p.c }).id;
+  op({ op: "put", id: p.id, slot: op({ op: "slot_add", id: p.id }).id, path: p.b, as: "main" });
+  await p.run("sbReload()");
+  p.run(`sbChoose(${JSON.stringify(p.s2)})`);
+  const hints = () => p.ctx.document.querySelectorAll("#sbl-hints [data-sbk]").map((x) => x.dataset.sbk).filter((k) => /^hint:.*:main$/.test(k)).sort();
+  assert.deepStrictEqual(hints(), [p.b, p.d].map((x) => `hint:${x}:main`).sort(), "a plays before and c after " + s3);
+  const tags = p.ctx.document.querySelectorAll("#sbl-hints .tag").map((x) => x.textContent).filter((x) => x === "setbuilder.bank.used");
+  assert.strictEqual(tags.length, 1, "b is used further on, d nowhere");
+});
+
+test("page SB7: a Bank track's menu starts with the chosen slot; without one the order is the slots'", async () => {
+  const p = await pageWorld();
+  let items = null;
+  p.ctx.showMenu = (_anchor, list) => { items = [...list].map((x) => x === "-" ? "-" : x.label.replace("setbuilder.bank.", "")); };
+  const open = () => { p.run(`sbBankMenu(null, ${JSON.stringify(p.b)})`); return items; };
+  p.run(`sbChoose(${JSON.stringify(p.s2)})`);
+  assert.deepStrictEqual(open(), ["asMain 2", "asAlt 2", "-", "newSlot", "-", "asMain 1", "asAlt 1", "-", "remove"]);
+  p.run("SB.slot = ''");
+  assert.deepStrictEqual(open(), ["newSlot", "-", "asMain 1", "asAlt 1", "-", "asMain 2", "asAlt 2", "-", "remove"]);
+});
+
+test("page SB9: Add all shown counts what will be added, and is off when that is nothing", async () => {
+  const p = await pageWorld();
+  p.run("sbTab('add')");
+  await settle();
+  const all = () => [p.by("addall").textContent, p.by("addall").disabled];
+  assert.deepStrictEqual(all(), ["setbuilder.add.shown 0", true]);
+  op({ op: "bank_remove", id: p.id, paths: [p.b] });
+  await p.run("sbReload()");
+  assert.deepStrictEqual(all(), ["setbuilder.add.shown 1", false]);
+});
+
+test("page SB8: rekordbox playlists that can't be read are named, and read again at the next change; none on this computer is silent", async () => {
+  const p = await pageWorld();
+  const api = p.ctx.api;
+  let code = "rb_db_unreadable";
+  p.ctx.api = async (url, body) => {
+    if (url === "/api/rblib" && code) { p.requests.push({ url, body }); throw Object.assign(new Error("no"), { code }); }
+    return url === "/api/rblib" ? { nodes: [{ id: "p1", parent: "root", name: "Warm up", kind: "playlist" }] } : api(url, body);
+  };
+  const off = () => p.ctx.document.querySelectorAll("#sbl-src option").filter((o) => o.disabled).map((o) => o.textContent);
+  const reads = () => p.requests.filter((r) => r.url === "/api/rblib").length;
+  const show = async () => { p.run("sbTab('bank'); sbTab('add')"); await settle(); };
+  await show();
+  assert.deepStrictEqual([off(), p.run("SB.rbTree"), reads()], [["setbuilder.add.rbFailed"], null, 1]);
+  await show();
+  assert.strictEqual(reads(), 2, "tried again");
+  code = "rb_db_missing";
+  await show();
+  assert.deepStrictEqual(off(), [], "no rekordbox here");
+  code = "";
+  await show();
+  assert.deepStrictEqual([off(), p.ctx.document.querySelectorAll("#sbl-src option").map((o) => o.textContent).includes("Warm up")], [[], true]);
+});
+
+test("page SB10 and SB11: Export without a main track says why; the picker names the set whole; a saved transition says so", async () => {
+  const p = await pageWorld();
+  const exportBtn = () => p.$("#sbl-export");
+  assert.deepStrictEqual([exportBtn().disabled, p.$("#sbl-pick").title], [false, "Night"]);
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 0, note: "go" });
+  await p.run("sbReload()");
+  const between = () => p.by(`between:${p.s1}`);
+  assert.ok(between().textContent.includes("setbuilder.mix.stSaved"), between().textContent);
+  op({ op: "slot_remove", id: p.id, slot: p.s2 });
+  op({ op: "slot_remove", id: p.id, slot: p.s1 });
+  await p.run("sbReload()");
+  assert.deepStrictEqual([exportBtn().disabled, exportBtn().attrs["aria-label"], exportBtn().parent.title], [true, "setbuilder.export.btn. setbuilder.export.noMain", "setbuilder.export.noMain"]);
 });
 
 (async () => {
