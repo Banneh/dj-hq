@@ -501,6 +501,33 @@ const kaSetup = (p, keys, where, tab = "cue", o = {}) => {
   return { pg, heard, done, said };
 };
 
+test("a focused transition waveform keeps its arrows while SoundCloud's bar is up", () => {
+  for (const p of OSES) {
+    const { pg, heard, done } = kaSetup(p, undefined, "setbuilder");
+    pg.run("dcPlayer = (action, n) => done.push(action + (n || '')); dcStep = (d) => done.push('step' + d); 0");
+    /** one key with the focus on `focus`; true when the SoundCloud listener took it */
+    const press = (focus, combo, name) => {
+      pg.ctx.document.activeElement = focus;
+      let prevented = false, stopped = false;
+      const e = Object.assign(key(combo), { key: name, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+      for (const l of heard.filter((l) => l.capture)) l.fn(e);
+      assert.strictEqual(prevented, stopped, `${p} ${combo}`);
+      return stopped;
+    };
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
+    const wave = el('[data-sbk^="wave:"]'), other = el("none");
+    for (const [combo, name] of [["ArrowLeft", "ArrowLeft"], ["ArrowRight", "ArrowRight"], ["Shift+ArrowLeft", "ArrowLeft"], ["Shift+ArrowRight", "ArrowRight"]]) {
+      assert.strictEqual(press(wave, combo, name), false, `${p} ${combo} on the waveform`);
+      assert.deepStrictEqual(done.splice(0), [], `${p} ${combo}: SoundCloud gets nothing`);
+      assert.strictEqual(press(other, combo, name), true, `${p} ${combo} elsewhere`);
+      assert.strictEqual(done.splice(0).length, 1, `${p} ${combo}: SoundCloud acts`);
+    }
+    // the other keys of the player act there as before
+    assert.strictEqual(press(wave, "Space", " "), true, p);
+    assert.deepStrictEqual(done.splice(0), ["toggle"], p);
+  }
+});
+
 test("on Track analysis Shift+A never removes (the bar is hidden there); its own Shift+A still acts", () => {
   /** what one Shift+A does there (o as kaSetup's, plus repeat: a held key's repeat) */
   const press = (p, keys, where, tab = "cue", o = {}) => {
