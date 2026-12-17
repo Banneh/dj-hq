@@ -1309,6 +1309,7 @@ function fakeDom() {
     set textContent(v) { this.empty(); this.nodes.push({ text: String(v), parent: this }); }
     get id() { return this.attrs.id || ""; }
     get value() { return this.attrs.value || ""; }
+    set value(v) { this.attrs.value = String(v); }
     get title() { return this.attrs.title || ""; }
     set title(v) { this.attrs.title = v; }
     get disabled() { return "disabled" in this.attrs; }
@@ -2690,6 +2691,64 @@ test("decks U10: the tempo field left after the analysis shows the new tempo, an
   await committed;
   await settle();
   assert.deepStrictEqual([p.$("#sbl-tempo").value, p.sets().find((s) => s.id === p.id).bpm], ["126", 126]);
+});
+
+test("the tempo field: Up and Down step half a BPM within the range, and the field keeps the keyboard", async () => {
+  const p = await decksWorld();
+  /** the key pressed in the field, through the handler its markup names; whether the field's own action was stopped */
+  const press = async (key, extra = {}) => {
+    const el = p.$("#sbl-tempo");
+    let taken = false;
+    el.focus();
+    p.ctx.__key = { key, target: el, preventDefault: () => { taken = true; }, ...extra };
+    p.run(`(function (event) { ${el.attrs.onkeydown || ""} })(__key)`);
+    await settle();
+    await settle();
+    return taken;
+  };
+  const stored = () => p.sets().find((s) => s.id === p.id).bpm, shown = () => p.$("#sbl-tempo").value;
+  await act(p, "sbTempoSet('130')");
+  assert.strictEqual(await press("ArrowUp"), true, "the key is the field's");
+  assert.deepStrictEqual([stored(), shown()], [130.5, "130.5"]);
+  assert.strictEqual(p.ctx.document.activeElement, p.$("#sbl-tempo"), "the field drawn anew has the keyboard");
+  await act(p, "sbTempoSet('130')");
+  await press("ArrowDown");
+  assert.deepStrictEqual([stored(), shown()], [129.5, "129.5"]);
+  // a number typed and not yet entered is what the step goes on from
+  p.$("#sbl-tempo").value = "140";
+  await press("ArrowUp");
+  assert.deepStrictEqual([stored(), shown()], [140.5, "140.5"]);
+  for (const [end, key] of [[200, "ArrowUp"], [60, "ArrowDown"]]) {
+    await act(p, `sbTempoSet('${end}')`);
+    await press(key);
+    assert.deepStrictEqual([stored(), shown()], [end, String(end)], `the end of the range, ${end}`);
+  }
+  // two presses before the first is answered: one step each
+  await act(p, "sbTempoSet('130')");
+  const el = p.$("#sbl-tempo");
+  p.ctx.__key = { key: "ArrowUp", target: el, preventDefault: () => {} };
+  p.run("sbTempoKey(__key); __key.target = document.getElementById('sbl-tempo'); sbTempoKey(__key)");
+  await settle();
+  await settle();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+  // other keys, and arrows with a modifier, are left to the field
+  assert.deepStrictEqual([await press("ArrowLeft"), await press("ArrowUp", { altKey: true }), stored()], [false, false, 131]);
+  p.ctx.I18N.num = (n) => String(n).replace(".", ",");
+  await press("ArrowUp");
+  assert.deepStrictEqual([stored(), shown()], [131.5, "131,5"], "with a decimal comma");
+});
+
+test("the tempo field: without a tempo Up and Down do nothing, as the buttons", async () => {
+  const p = await pageWorld({ bpms: { a: null, b: null, c: null } });
+  await settle();
+  const el = p.$("#sbl-tempo");
+  assert.strictEqual(el.value, "");
+  let taken = false;
+  p.ctx.__key = { key: "ArrowUp", target: el, preventDefault: () => { taken = true; } };
+  const requests = p.requests.length;
+  p.run(`(function (event) { ${el.attrs.onkeydown} })(__key)`);
+  await settle();
+  assert.deepStrictEqual([taken, p.requests.length, p.sets().find((s) => s.id === p.id).bpm, p.$("#sbl-tempo").value], [false, requests, null, ""]);
 });
 
 (async () => {

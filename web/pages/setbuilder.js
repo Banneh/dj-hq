@@ -467,7 +467,7 @@ function sbTempoHtml(set) {
   return `<span class="sbl-tempo">
     <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
     ${step(-1, '−', 'setbuilder.tempo.down')}
-    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="text" inputmode="decimal" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm ? I18N.num(bpm) : ''}" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
+    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="text" inputmode="decimal" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm ? I18N.num(bpm) : ''}" onkeydown="sbTempoKey(event)" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
     ${step(1, '+', 'setbuilder.tempo.up')}
     ${stored ? `<button class="btn btn-ghost btn-sm" data-sbk="tempo:auto" onclick="sbTempoSet(null)">${esc(t('setbuilder.tempo.reset'))}</button>`
     : tag(t('setbuilder.tempo.auto'), '', '', t('setbuilder.tempo.autoTip'))}
@@ -485,9 +485,22 @@ function sbTempoSet(value) {
   }
   return sbOp('tempo_set', { bpm });
 }
-function sbTempoStep(dir) {
-  const bpm = sbSetBpm();
-  if (bpm) return sbTempoSet(Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, bpm + dir)));
+/** the set tempo `by` BPM away from `from`, within its range. The field shows it at once, so that the next step goes
+ *  on from there before the answer is back */
+function sbTempoStep(by, from = sbSetBpm()) {
+  if (!from) return;
+  const bpm = Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, from + by)), field = document.getElementById('sbl-tempo');
+  if (field) field.value = I18N.num(bpm);
+  return sbTempoSet(bpm);
+}
+/** Up and Down in the tempo field (a text field, for the decimal comma): a step of SB_TEMPO.step from the number in
+ *  the field, else from the set tempo. Without a tempo they do nothing, as the buttons */
+function sbTempoKey(e) {
+  const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key], bpm = sbSetBpm();
+  if (!dir || !bpm || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  const typed = Number(String(e.target.value).replace(',', '.'));
+  return sbTempoStep(dir * SB_TEMPO.step, typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : bpm);
 }
 
 /* ---------- export ---------- */
