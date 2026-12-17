@@ -171,7 +171,7 @@ function accessSettingsCard() {
   } else {
     body = `<div class="fieldrow">
          <input class="input" id="st-access" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')accessUnlock()">
-         <button class="btn btn-sm" onclick="accessUnlock()">${icon('key')}${esc(t('settings.access.unlock'))}</button>
+         <button class="btn" onclick="accessUnlock()">${icon('key')}${esc(t('settings.access.unlock'))}</button>
        </div>
        <div class="faint" id="st-access-msg">${esc(note)}</div>`;
   }
@@ -182,6 +182,8 @@ function accessSettingsCard() {
 
 /** set before the reload of accessTurnedOff, read once by the start after it */
 const ACCESS_OFF_FLAG = 'djhq.accessOff';
+/** set by accessRemove before its reload: what its toast still has to say */
+const ACCESS_SAID = 'djhq.accessSaid';
 /** The key service turned the key off here, and what the key loaded is stopped by now. On Settings a
  *  reload drops its page side too and the start after it says why (accessOffShow). On any other page
  *  nothing jumps and a playing track goes on: what the key registered is forgotten, so nothing draws
@@ -194,12 +196,17 @@ async function accessTurnedOff() {
   try { sessionStorage.setItem(ACCESS_OFF_FLAG, '1'); } catch { /* no toast then; the card still says why */ }
   location.reload();
 }
-/** The start after that reload: Settings again, with the reason. */
+/** The start after that reload, or after Remove's: Settings again, with what happened. */
 function accessOffShow() {
+  let off, said;
   try {
-    if (!sessionStorage.getItem(ACCESS_OFF_FLAG)) return;
+    off = sessionStorage.getItem(ACCESS_OFF_FLAG);
+    said = JSON.parse(sessionStorage.getItem(ACCESS_SAID));
     sessionStorage.removeItem(ACCESS_OFF_FLAG);
+    sessionStorage.removeItem(ACCESS_SAID);
   } catch { return; }
+  if (said) { go('settings'); return toast(said.msg, said.err); }
+  if (!off) return;
   const a = APP.access;
   if (!a || a.on || !a.note) return;
   go('settings');
@@ -240,11 +247,14 @@ async function accessCheckNow(btn) {
   await accessRefresh();
 }
 async function accessRemove() {
+  if (!await uiConfirm({ title: t('settings.access.removeAsk'), body: `<p>${esc(t('settings.access.removeText'))}</p>`,
+    ok: t('settings.access.remove'), danger: 'solid', safe: true, icon: 'trash' })) return;
+  let said;
   try {
     const r = await api('/api/access/remove', {});
-    if (r.released) toast(t('settings.access.removed'));
-    else toast(t('settings.access.removedOffline'), true);
-  } catch (e) { toast(errText(e), true); }
+    said = r.released ? { msg: t('settings.access.removed') } : { msg: t('settings.access.removedOffline'), err: true };
+  } catch (e) { said = { msg: errText(e), err: true }; }
+  try { sessionStorage.setItem(ACCESS_SAID, JSON.stringify(said)); } catch { /* no toast after the reload */ }
   // the addon is gone: a reload drops its page side too
   location.reload();
 }

@@ -242,7 +242,7 @@ module.exports = {
       leave: leaveView },
 
     // files in no playlist are listed and counted when the playlist itself has nothing open: no word of readiness
-    { id: "PRE-01h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    { id: "PRE-01h", kind: "page", profile: "typical", layers: ["core", "min", "palettes"], covers: [],
       async enter(win) { await win.js(`go('prepare'); ${TWO_LOOSE}`); },
       assert: both(onPage("prepare"), shows("#pp-tag"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const rows = [...document.querySelectorAll('.pp-table .tr.pp-tr')];
         if (rows.length !== 2 || !rows.every(r => r.textContent.includes(t('prepare.list.noPl')))) return 'the two files in no playlist are not both listed: ' + rows.length;
@@ -294,7 +294,7 @@ module.exports = {
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
     // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
-    { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min"], covers: ["openBackups"],
+    { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min", "palettes"], covers: ["openBackups"],
       async enter(win) { await panel(win); },
       assert: both(shows(".dialog.bk details[open] .bk-undo"), async (win) => (await win.js(`const x = ${TOP}.textContent;
         return [t('backups.gEarlier'), t('backups.lead')].every(w => x.includes(w)) && !!${TOP}.querySelector('.bk-other') || 'the panel misses a part: ' + x`))),

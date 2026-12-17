@@ -3,12 +3,12 @@
    (wt-*). The list, check row and waiting line rules (da-*) are here too, for these dialogs
    and the sync ones. */
 
-.da-wait { display: flex; align-items: center; gap: var(--sp-2); padding: 14px 0; font-size: var(--fs-control); color: var(--text-3); }
-.da-check { display: flex; gap: var(--sp-2); align-items: flex-start; margin-top: 14px; font-size: var(--fs-control); color: var(--text); cursor: pointer; }
+.da-wait { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; font-size: var(--fs-control); color: var(--text-3); }
+.da-check { display: flex; gap: var(--sp-2); align-items: flex-start; margin-top: var(--sp-3); font-size: var(--fs-control); color: var(--text); cursor: pointer; }
 .da-check input { margin-top: 3px; flex-shrink: 0; }
-.da-ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); overflow-wrap: anywhere; }
-.da-small { margin-top: 12px; font-size: var(--fs-meta) !important; color: var(--text-3) !important; }
-.dlg-body .note + .note, .dlg-body .da-check + .note { margin-top: 12px; }
+.da-ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); overflow-wrap: anywhere; }
+.da-small { margin-top: var(--sp-3); font-size: var(--fs-meta) !important; color: var(--text-3) !important; }
+.dlg-body .note + .note, .dlg-body .da-check + .note { margin-top: var(--sp-3); }
 
 .cf-body .cf-p { font-size: var(--fs-control); color: var(--text-2); line-height: 1.5; }
 .cf-body .cf-p + .cf-p, .cf-body .cf-p + .cf-pick, .cf-body .cf-pick + .cf-p { margin-top: 10px; }

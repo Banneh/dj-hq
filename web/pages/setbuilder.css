@@ -3,7 +3,7 @@
 body.pg-setbuilder .page-body { display: flex; flex-direction: column; }
 body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-notes { flex: none; }
 .sbl { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--sp-4); min-width: 0; }
-.sbl-pick select { max-width: 260px; }
+.sbl-pick select { max-width: 220px; }
 .sbl-why-off { display: inline-flex; }
 
 /* three columns, each scrolling on its own */
@@ -11,7 +11,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "bank set hints"; }
 .sbl-bank { grid-area: bank; } .sbl-set { grid-area: set; } .sbl-hints { grid-area: hints; }
 .sbl-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
+/* a hint is a tall row: its cover and score stay beside the title */
+.sbl-hints .sbl-row { align-items: flex-start; }
 .sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 @media (max-width: 1179px) {
   .sbl-cols { min-height: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); grid-template-areas: "bank set" "bank hints"; }
@@ -51,7 +53,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
 
 /* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
-.sbl-wave { background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; }
+.sbl-wave { background: var(--wave-bg); border-radius: var(--r-sm); overflow: hidden; }
 .sbl-row > .sbl-wave { flex: 0 0 100%; }
 .sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
 
@@ -96,7 +98,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
 
 /* the two decks, under the columns */
-.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
+.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
 .sbl-transport, .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sbl-save { column-gap: var(--sp-2); }
 .sbl-vol { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }

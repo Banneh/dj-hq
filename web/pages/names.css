@@ -1,6 +1,6 @@
 /* Check names (pages/names.js): one name at a time; shares the work-through layout (wt-*) */
 .nc-headrow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
-.nc-headrow .seg .n { margin-left: 5px; font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.nc-headrow .seg .n { margin-left: 5px; font-size: var(--fs-meta); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .nc-src { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-control); color: var(--text-2); min-width: 0; }
 .nc-src + .nc-src { margin-top: 2px; }
 .nc-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

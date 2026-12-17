@@ -76,6 +76,7 @@
   /* bar markers on the waveforms (Track analysis): the waveform panel is dark in every palette and mode, so one value each:
      a bar start, and every Nth bar (the phrase marker) */
   --wave-bar: rgba(255, 255, 255, .55); --wave-phrase: #2fd5c4;
+  --wave-bg: #0d0d10;       /* what the waveforms are drawn on, in every palette and mode */
   --ctl: 34px;              /* control height */
   --ctl-sm: 28px;
   --sb-w: 236px;
@@ -577,7 +578,7 @@ html.mac-inset .page-head { padding-top: 30px; }
 .ph-title { display: contents; }
 .ph-title h2 { flex: 1 1 auto; min-width: 0; font-size: var(--fs-page); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; display: flex; align-items: center; gap: var(--sp-2); }
 /* the button back (Settings), before the title; a long page name wraps inside it */
-.ph-title #ph-back { flex: 0 1 auto; max-width: 45%; height: auto; min-height: 28px; white-space: normal; text-align: left; }
+.ph-title #ph-back { flex: 0 1 auto; max-width: 45%; height: auto; min-height: var(--ctl-sm); white-space: normal; text-align: left; }
 /* after the buttons (order 1), the whole width; -12px leaves 4 px of the row's 16 px gap above it */
 .ph-title .sub { order: 1; flex: 0 0 100%; margin-top: -12px; font-size: var(--fs-control); color: var(--text-2); }
 /* a fact (factsHtml) goes to the next line whole; one longer than the line wraps inside */
@@ -610,9 +611,9 @@ html.mac-inset .page-head { padding-top: 30px; }
 #welcome > .safety-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
 
 /* changes waiting for rekordbox (rbsave.js): the note's box, and the dialog's lists and choice */
-.rb-notes { margin-bottom: 14px; }
+.rb-notes { margin-bottom: var(--sp-3); }
 .rb-notes:empty { display: none; }
-#welcome > .rb-notes { max-width: 620px; margin: 24px auto 0; padding: 0 16px; }
+#welcome > .rb-notes { max-width: 620px; margin: var(--sp-5) auto 0; padding: 0 var(--sp-4); }
 .dialog.rb-save .dlg-body .note { margin-bottom: var(--sp-3); }
 .rb-list { margin-top: var(--sp-4); }
 .rb-list h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 600; color: var(--text); }
@@ -924,7 +925,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 /* a toast with a button (Undo) takes clicks while it shows */
 .toast.act.show { pointer-events: auto; padding-right: 8px; }
 .toast > span { min-width: 0; overflow-wrap: anywhere; }
-.toast-act { margin-left: 4px; flex-shrink: 0; color: var(--accent-text); }
+.toast-act { margin-left: var(--sp-1); flex-shrink: 0; color: var(--accent-text); }
 /* a row's own Undo of its last change, in the title line next to its labels */
 .row-undo { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: 8px; padding: 1px 7px; height: 20px; border-radius: var(--r-sm);
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font-size: var(--fs-meta); cursor: pointer; flex-shrink: 0; vertical-align: middle; }
@@ -952,6 +953,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .dlg-body { padding: 8px 24px 4px; overflow-y: auto; min-height: 0; }
 .dlg-body p { color: var(--text-2); font-size: var(--fs-control); overflow-wrap: anywhere; }
 .dlg-body p + p { margin-top: 10px; }
+.dlg-body p + .path, .dlg-body .path + p { margin-top: var(--sp-2); }
 .dlg-body .steps { margin: 10px 0 0 0; padding-left: 20px; color: var(--text-2); font-size: var(--fs-control); display: flex; flex-direction: column; gap: var(--sp-2); }
 .dlg-body .steps b { color: var(--text); }
 .dlg-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 16px 24px 22px; }

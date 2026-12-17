@@ -258,17 +258,42 @@ function sbGrooveAt(mix) {
 function sbViewHalf(beats, setBpm, tempo, grid) {
   return sbHasGrid(grid) ? beats / 2 / (tempo ? tempo.mult : 1) : beats / 2 * 60000 / (setBpm || 120) * (tempo ? tempo.rate : 1);
 }
-/** the middle a close-up takes when asked for `centerMs`: it may lie past an end of the track, with an empty margin
- *  beside it, but no further than where the view still reaches the track */
-function sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs) {
-  const half = sbViewHalf(beats, setBpm, tempo, grid);
-  if (!sbHasGrid(grid)) return Math.max(-half, Math.min(durMs + half, centerMs));
-  const pos = sbBeatPos(grid.beats, centerMs), at = Math.max(sbBeatPos(grid.beats, 0) - half, Math.min(sbBeatPos(grid.beats, durMs) + half, pos));
-  return at === pos ? centerMs : sbBeatMs(grid.beats, at);
+/** the share of a close-up that always shows the track */
+const SB_VIEW_KEEP = .25;
+/** the most set beats a close-up of a track `durMs` long shows: what it shows is no wider than durMs / SB_VIEW_KEEP,
+ *  also where the grid's beats are longest, so that the track can fill its share of it */
+function sbViewMost(setBpm, tempo, grid, durMs) {
+  const one = sbViewHalf(2, setBpm, tempo, grid);   // one set beat: beats of the track with a grid, ms without one
+  const longest = sbHasGrid(grid) ? grid.beats.reduce((most, ms, i) => i ? Math.max(most, ms - grid.beats[i - 1]) : 0, 0) : 1;
+  return durMs > 0 ? durMs / SB_VIEW_KEEP / (one * longest) : Infinity;
 }
-/** the part of the track a close-up shows, [from, to] in ms: what lasts `beats` set beats around `centerMs` */
+/** where `over` turns from false (at `lo`) to true (at `hi`): [the last false, the first true] */
+function sbTurn(lo, hi, over) {
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (over(mid)) hi = mid; else lo = mid; }
+  return [lo, hi];
+}
+/** the middle a close-up takes when asked for `centerMs`: it may lie past an end of the track, with an empty margin
+ *  beside it, but no further than where a share SB_VIEW_KEEP of the view still shows the track. The share is of what
+ *  is drawn, which is even in time: with a grid the view's ends are counted in beats, so across a change of tempo the
+ *  furthest middle is searched for */
+function sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs) {
+  const half = sbViewHalf(Math.min(beats, sbViewMost(setBpm, tempo, grid, durMs)), setBpm, tempo, grid);
+  if (!sbHasGrid(grid)) {
+    const out = half - 2 * half * SB_VIEW_KEEP;   // the middle's room past an end
+    return Math.max(-out, Math.min(durMs + out, centerMs));
+  }
+  const at = p => sbBeatMs(grid.beats, p), share = (p, k) => (1 - k) * at(p - half) + k * at(p + half);
+  const early = p => share(p, 1 - SB_VIEW_KEEP) < 0, late = p => share(p, SB_VIEW_KEEP) > durMs;
+  const pos = sbBeatPos(grid.beats, centerMs);
+  if (early(pos)) return at(sbTurn(pos, sbBeatPos(grid.beats, 0) + half, p => !early(p))[1]);
+  if (late(pos)) return at(sbTurn(sbBeatPos(grid.beats, durMs) - half, pos, late)[0]);
+  return centerMs;
+}
+/** the part of the track a close-up shows, [from, to] in ms: what lasts `beats` set beats around `centerMs`, at most
+ *  sbViewMost of them */
 function sbViewSpan(centerMs, beats, setBpm, tempo, grid, durMs) {
-  const center = sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs), half = sbViewHalf(beats, setBpm, tempo, grid);
+  const center = sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs);
+  const half = sbViewHalf(Math.min(beats, sbViewMost(setBpm, tempo, grid, durMs)), setBpm, tempo, grid);
   if (!sbHasGrid(grid)) return [center - half, center + half];
   const pos = sbBeatPos(grid.beats, center);
   return [sbBeatMs(grid.beats, pos - half), sbBeatMs(grid.beats, pos + half)];

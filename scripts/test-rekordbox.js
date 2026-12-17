@@ -2726,6 +2726,35 @@ rbTest("deleting: a playlist with its song rows, a folder with everything below 
   assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
+rbTest("another library type's node with the Id of a playlist is never touched: rename, delete and Undo", async () => {
+  const w = await rbWorld("pl-xml-lib");
+  // nodes of library type 1 with the Ids of Peak (67) and Warm (66), before their nodes; Peak's own node says no type
+  const others = [`<NODE Id="67" ParentId="0" Attribute="0" Timestamp="1700000000042" Lib_Type="1" CheckType="0"/>`,
+    `<NODE Id="66" ParentId="0" Attribute="0" Timestamp="1700000000043" Lib_Type="1" CheckType="0"/>`];
+  const xml0 = XML0.replace("<PLAYLISTS>", "<PLAYLISTS>" + others.map((x) => "\n    " + x).join(""))
+    .replace(`Timestamp="1700000000003" Lib_Type="0"`, `Timestamp="1700000000003"`);
+  playlistDb(w, xml0);
+  const kept = (why) => { for (const x of others) assert.ok(xmlNow().includes("\n    " + x + "\n"), why + ": " + x); };
+  const undone = async (why) => {
+    const v = await undoLast();
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [1, []], why);
+    assert.strictEqual(xmlNow(), xml0, why + ": the file is as before, byte for byte");
+  };
+  await doEdit({ op: "rename", id: "103", name: "Mine" });
+  kept("renamed");
+  const stamped = stampOf(xmlNow().replace(others[0], ""), "67");
+  assert.notStrictEqual(stamped, "1700000000003", "the collection's node is the one stamped");
+  assert.strictEqual(xmlNow(), xml0.replace("1700000000003", stamped));
+  await undone("the rename undone");
+  await doEdit({ op: "delete", id: "103" });
+  kept("deleted");
+  assert.strictEqual(xmlNow(), xml0.replace(/    <NODE Id="67" ParentId="65"[^\n]*\n/, ""), "the collection's node went");
+  await undone("the delete undone");
+  await doEdit({ op: "delete", id: "101" });
+  kept("the folder deleted");
+  await undone("the folder's delete undone");
+});
+
 rbTest("Undo of each edit puts back every column but the update number and time, and the file byte for byte", async () => {
   const w = await rbWorld("pl-undo");
   playlistDb(w);
@@ -2793,6 +2822,53 @@ rbTest("Undo is refused, and nothing changes, when rekordbox changed what the ed
   assert.deepStrictEqual(snapshot(), s);
   // a later edit has to be undone first (the history's own rule)
   fs.writeFileSync(xmlFile, XML0);
+});
+
+rbTest("Undo is refused while it would leave a folder or a playlist without what holds it", async () => {
+  const w = await rbWorld("pl-undo-orphan");
+  playlistDb(w);
+  const undone = async () => { const v = await undoLast(); return [v.undo_report.done, v.undo_report.error_items.map((x) => x.code)]; };
+  const refused = async (why) => {
+    const s = snapshot();
+    assert.deepStrictEqual(await undone(), [0, ["undo_pl_changed"]], why);
+    assert.deepStrictEqual(snapshot(), s, why + ": the database and the file stay");
+  };
+  const t = "0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00'";
+  const playlist = (id, parent, attr = 0) => sql(`INSERT INTO djmdPlaylist VALUES ('${id}', 1, 'In rekordbox ${id}', NULL, ${attr}, '${parent}', NULL, 'u-${id}', ${t})`);
+  const song = (id, pid) => sql(`INSERT INTO djmdSongPlaylist VALUES ('${id}', '${pid}', '1004', 1, 'u-${id}', ${t})`);
+  const drop = (table, id) => sql(`DELETE FROM ${table} WHERE ID = '${id}'`);
+  const made = (name) => tables().pl.find((x) => x.Name === name).ID;
+
+  // a folder made here, with a playlist added inside it in rekordbox since
+  await doEdit({ op: "create", parent: "root", name: "New folder", folder: true });
+  playlist("900", made("New folder"));
+  await refused("a folder that holds a playlist now");
+  drop("djmdPlaylist", "900");
+  assert.deepStrictEqual(await undone(), [1, []], "empty again, it can be undone");
+  // a playlist made here, with a track added to it in rekordbox since
+  await doEdit({ op: "create", parent: "101", name: "New list", folder: false });
+  song("x9", made("New list"));
+  await refused("a playlist that holds a track now");
+  drop("djmdSongPlaylist", "x9");
+  assert.deepStrictEqual(await undone(), [1, []]);
+  // the folder a deleted playlist was in, and its only one, is gone
+  playlist("901", "106");
+  await doEdit({ op: "delete", id: "901" });
+  sql("UPDATE djmdPlaylist SET rb_local_deleted = 1 WHERE ID = '106'");
+  await refused("the folder of a deleted playlist is gone");
+  sql("UPDATE djmdPlaylist SET rb_local_deleted = 0 WHERE ID = '106'");
+  assert.deepStrictEqual(await undone(), [1, []]);
+  // the folder a moved playlist came from, and left empty, is gone
+  await doEdit({ op: "move", id: "901", parent: "root" });
+  sql("UPDATE djmdPlaylist SET rb_local_deleted = 1 WHERE ID = '106'");
+  await refused("the folder a playlist was moved out of is gone");
+  sql("UPDATE djmdPlaylist SET rb_local_deleted = 0 WHERE ID = '106'");
+  assert.deepStrictEqual(await undone(), [1, []]);
+  // the playlist whose every track was removed is gone
+  await doEdit({ op: "remove", id: "103", sids: await sidsOf("103") });
+  sql("UPDATE djmdPlaylist SET rb_local_deleted = 1 WHERE ID = '103'");
+  await refused("the playlist of the removed tracks is gone");
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
 rbTest("every guard refuses before anything is written: master.db, the file and the history stay as they were, and no backup is taken", async () => {

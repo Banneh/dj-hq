@@ -19,6 +19,9 @@ const says = (sel, key, vars) => async (win) => {
     return { want, got: e.map((x) => x.textContent).join(' | ') }`);
   return r.got.includes(r.want) || `${sel} does not say "${r.want}" (it holds "${r.got.slice(0, 120)}")`;
 };
+/** assert: the heading is the error's words with a capital first, except the name rekordbox */
+const errHeading = (key) => holds(`(() => { const said = t(${JSON.stringify(key)}), h = document.querySelector('.empty h4');
+  return !!h && h.textContent.trim() === (said.startsWith('rekordbox') ? said : said.charAt(0).toUpperCase() + said.slice(1)); })()`, `the heading is not ${key} as a sentence`);
 /** assert: both lists lie inside the part of the page one sees, and nothing scrolls sideways */
 const listsSeen = holds(`(() => { const pb = document.getElementById('page-body').getBoundingClientRect();
   const inside = ['rbl-b-src', 'rbl-b-tgt'].every(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= pb.top - 1 && r.bottom <= Math.min(pb.bottom, innerHeight) + 1; });
@@ -88,7 +91,7 @@ module.exports = {
         holds("document.querySelectorAll('.rbl-rules li').length === 9 && [...document.querySelectorAll('.rbl-prop')].some(e => e.textContent === 'lastPlayedWeek')", "the nine rules or the raw property name are not shown")) }),
     // rules DJ HQ can't read
     state("RBL-01d", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, enter: opens("s-gone"),
-      assert: both(onPage("rblib"), says(".rbl-pane .note", "rblib.rules.unreadable"), holds("!document.querySelector('.rbl-rules')", "rules are drawn for an unreadable list")) }),
+      assert: both(onPage("rblib"), says(".rbl-pane .empty", "rblib.rules.unreadable"), holds("!document.querySelector('.rbl-rules')", "rules are drawn for an unreadable list")) }),
     // a folder: what is inside it
     state("RBL-01e", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, enter: opens("f1"),
       assert: both(onPage("rblib"), says(".rbl-pane", "rblib.folder.inside"), holds("document.querySelectorAll('.rbl-kids li').length === 2", "the folder does not list its two children")) }),
@@ -101,9 +104,9 @@ module.exports = {
     state("RBL-02a", CORE, { routes: { "POST /api/rblib": D.failure("rb_db_missing", "no rekordbox database on this computer") }, enter: opens(null),
       assert: both(onPage("rblib"), says(".empty", "rblib.state.missing"), holds("!!document.querySelector('.empty .btn')", "no Try again")) }),
     state("RBL-02b", CORE, { routes: { "POST /api/rblib": D.failure("rb_driver_missing", "the rekordbox database driver is not available in this build") }, enter: opens(null),
-      assert: both(onPage("rblib"), says(".empty", "err.rb_driver_missing"), holds("!!document.querySelector('.empty .btn')", "no Try again")) }),
+      assert: both(onPage("rblib"), errHeading("err.rb_driver_missing"), holds("!!document.querySelector('.empty .btn')", "no Try again")) }),
     state("RBL-02c", CORE, { routes: { "POST /api/rblib": D.failure("rb_db_unreadable", "the rekordbox database could not be read") }, enter: opens(null),
-      assert: both(onPage("rblib"), says(".empty", "err.rb_db_unreadable"), says(".empty .btn", "common.tryAgain")) }),
+      assert: both(onPage("rblib"), errHeading("err.rb_db_unreadable"), says(".empty .btn", "common.tryAgain")) }),
     state("RBL-02d", CORE, { routes: { "POST /api/rblib": D.route(D.tree({ nodes: [], tags: [], collection: { n: 0, orphans: 0 } })) }, enter: opens(null),
       assert: both(onPage("rblib"), says(".empty", "rblib.state.none"), says(".empty", "rblib.state.noneEdit"), holds("document.querySelectorAll('.rbl-bar button:not([disabled])').length === 2 && !document.querySelector('#ph-actions .seg')", "no New playlist and New folder, or a layout switch")) }),
     // Cloud Library Sync traces and a rekordbox that keeps part of its library differently, read from DJ HQ's copy

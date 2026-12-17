@@ -406,7 +406,7 @@ document.addEventListener('keydown', e => {
   if (e.isComposing || document.querySelector('.overlay')) return;
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-  if (el && el.closest && el.closest('#sbl-deck')) return;   // the Set builder's two decks keep their keys (pages/setdeck.js)
+  if (typeof sbDeckOwnsKey === 'function' && sbDeckOwnsKey(e)) return;   // the keys the Set builder's two decks use (pages/setdeck.js)
   if (kbWaveArrow(e)) return;   // a focused transition waveform's own arrows (shortcuts.js)
   let combo = kbCombo(e);   // this computer's keys, as kbKey makes an action's (shortcuts.js)
   // SoundCloud's own previous / next (Shift+← →, fixed), for the same hands

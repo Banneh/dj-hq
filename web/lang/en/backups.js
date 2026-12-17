@@ -2,7 +2,7 @@
 I18N.add('en', 'backups', {
   title: 'Restore originals',
   open: 'Restore originals…',
-  sub: '{n} kept, {size}',
+  sub: '{n} kept ({size})',
   lead: 'DJ HQ keeps the original of every file it converts for a player. Undo puts it back, and the converted file goes to the backups.',
   loading: 'Reading the backups…',
   failed: 'Couldn’t read the backups: {msg}',
@@ -20,5 +20,5 @@ I18N.add('en', 'backups', {
   stBack: 'The original is back',
   stFolder: 'Its folder is not there',
   stTwin: 'Another file has its place',
-  other: 'Replaced and deleted files kept too: {n}, {size}. You can undo them in the file’s history.',
+  other: 'Replaced and deleted files kept too: {n} ({size}). You can undo them in the file’s history.',
 });

@@ -48,7 +48,7 @@ function ppRow(r) {
   const disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // no title: the file's name
   // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js);
   // a file in no playlist says so after its artist
-  const who = [r.artist ? `<span class="t-artist">${esc(r.artist)}</span>` : '',
+  const who = [r.artist ? `<span class="t-artist" title="${esc(r.artist)}">${esc(r.artist)}</span>` : '',
     r.loose ? `<span class="t-artist"><span class="via">${esc(t('prepare.list.noPl'))}</span></span>` : ''].filter(Boolean);
   return `<div class="tr pp-tr" role="row">
     ${r.art ? artHtml({ art: r.art, url: r.url, gone: r.gone }) : `<span class="pp-fico">${icon('music')}</span>`}
@@ -222,7 +222,7 @@ PAGES.prepare = {
     // the list, or one sentence for what it would hold (none after a look that failed, ppStateHtml)
     const stale = ppUnchecked() && rows.length ? `<span class="pp-stale">${esc(t('prepare.list.stale'))}</span>` : '';
     const check = PP_CHECK.state === 'checking' ? `<div class="pp-check" role="status">${spin(t('prepare.st.checking'))}</div>`
-      : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(t('prepare.st.failed'))}${PP_CHECK.err ? ' ' + esc(errText(PP_CHECK.err)) : ''}</p>`,
+      : PP_CHECK.state === 'failed' ? noteHtml(`<p>${esc(PP_CHECK.err ? t('prepare.st.failedWhy', { msg: errText(PP_CHECK.err) }) : t('prepare.st.failed'))}</p>`,
         `<button class="btn btn-sm" onclick="ppRescan()">${icon('refresh')}${esc(t('prepare.st.rescan'))}</button>`, 'red', 'alert') : '';
     const lib = (DATA.libraries || []).find(l => l.id === DATA.active);
     const list = rows.length ? `

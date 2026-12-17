@@ -7851,9 +7851,10 @@ function guessGridOf(raw: Buffer, len: number, SR: number): GridGuess | null {
 }
 /** Settings › "round the tempo": a detected grid at its whole BPM when there is one near */
 const gridRound = () => STATE.settings?.grid_round !== false;
-function pickGuess(g: GridGuess | null): { bpm: number; ms: number } | null {
+/** the grid of a guess, rounded or exact: `round`, else the setting as it is when this runs */
+function pickGuess(g: GridGuess | null, round = gridRound()): { bpm: number; ms: number } | null {
   if (!g) return null;
-  return gridRound() && g.round ? { ...g.round } : { bpm: g.bpm, ms: g.ms };
+  return round && g.round ? { ...g.round } : { bpm: g.bpm, ms: g.ms };
 }
 /** DJ HQ's own beat grid for a file rekordbox has not analysed: the tempo and the time of a beat.
  *  An onset curve (rises of the bass+mid energy, 200 per second) is autocorrelated for the period
@@ -7945,13 +7946,13 @@ export function guessGrid(raw: Buffer, len: number, SR: number): GridGuess | nul
   return out;
 }
 
-/** `auto`: DJ HQ's guess as the Keys page draws and saves it (at its whole BPM under "round the tempo");
- *  `guess`: the same guess as found, with the whole-BPM alternative in `round` (the Set builder plays the
- *  found beats and only shows the rounded tempo) */
-export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null; guess: GridGuess | null }> {
+/** `auto`: DJ HQ's guess as the Keys page draws and saves it, rounded or exact as `round` asks (default the
+ *  setting "round the tempo", read when the answer is made); `guess`: the same guess as found, with the whole-BPM
+ *  alternative in `round` (the Set builder plays the found beats and only shows the rounded tempo) */
+export async function peaks(p: string, round?: boolean): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null; guess: GridGuess | null }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
   const hit = PEAKS.get(p);
-  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto), guess: hit.v.auto }; }
+  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto, round), guess: hit.v.auto }; }
   const SR = 8000;
   const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
   const len = Math.floor(raw.length / 2);
@@ -7975,7 +7976,7 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   PEAKS.set(p, { stamp, v });
   keepRaw(p, stamp, raw);
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
-  return { ...v, auto: pickGuess(v.auto), guess: v.auto };
+  return { ...v, auto: pickGuess(v.auto, round), guess: v.auto };
 }
 
 /** files longer than this (a mix) get no close-zoom waveform and their audio is not kept */

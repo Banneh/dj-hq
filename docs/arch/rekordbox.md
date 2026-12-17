@@ -133,7 +133,8 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   tracks change (its XML `Timestamp` is). `djmdCloudFilterPlaylist` and `contentCue` are never written.
 - **The file** is edited as text, every other byte kept: a new `<NODE Id="<hex>" ParentId="<hex or 0>" Attribute Timestamp
   Lib_Type="0" CheckType="0"/>` after the last node, `ParentId` and `Timestamp` set in place, removed nodes cut out with the
-  whitespace before them. A playlist without a node gets none (except on create); `Lib_Type="1"` nodes are never edited. Written
+  whitespace before them. A playlist without a node gets none (except on create); `Lib_Type="1"` nodes are never edited (`xmlFind`
+  takes a node by its Id only when its `Lib_Type` is 0 or missing, since another library type may use the same Id). Written
   after the commit through a temp file and a rename, then read back.
 - **Check and put back.** After the commit a new read-only connection checks the planned ContentID order and `TrackNo` /
   `Seq` 1..n of every touched list and level, parents are folders, names unique, `PRAGMA quick_check`; the file read back equals
@@ -141,6 +142,8 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   record at once and the old file; no history line.
 - **Undo** (`PlUndo`: rows deleted whole, rows inserted as written, changed columns before and after, the lists' and levels'
   order right after the write, the XML nodes before and after): refused with `undo_pl_changed` when a touched row, list or level
-  differs from the state the edit left, a deleted ID exists again or a node of the file changed; else one transaction under a new
+  differs from the state the edit left, a deleted ID exists again or a node of the file changed, or Undo would leave a row
+  without what holds it (`plOrphans`: a folder or playlist the edit made holds something put there since, or the folder or
+  playlist a row goes back into is gone); else one transaction under a new
   number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
 

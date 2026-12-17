@@ -230,7 +230,7 @@ function fileLine(r) {
 /** line 2 of a row: the artist (whole, up to half the line), then the file, which gives way */
 function subLine(r) {
   const file = fileLine(r);
-  return `<div class="t-sub${file ? ' has-file' : ''}"><span class="t-artist">${esc(r.artist)}${viaHtml(r)}</span>${file ? `<span class="t-dot">·</span>${file}` : ''}</div>`;
+  return `<div class="t-sub${file ? ' has-file' : ''}"><span class="t-artist" title="${esc(r.artist)}">${esc(r.artist)}${viaHtml(r)}</span>${file ? `<span class="t-dot">·</span>${file}` : ''}</div>`;
 }
 
 function statusPill(r) {

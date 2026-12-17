@@ -884,17 +884,21 @@ function kcActHtml(a, i) {
 /* the focus across a redraw: the panel is drawn anew on every change (an answer in the background too), so the
    control that had the focus is found again by what it is, not by its node */
 const KC_FOC = 'button, input, select, a[href], [tabindex]';
-/** the focused control of the panel or of the deck's loop / jump bar: a memory cue by its time (its place in the list
- *  when it is gone), the save bar's controls as such, anything else by its id or its data attributes; a text field
- *  with what is typed in it and the selection. null when the focus is elsewhere. */
+/** a memory cue as its row keeps it (data-cue): its time and loop end. The row's data-go is an index into KC.cues,
+ *  which an edit has already changed by the time the panel is drawn anew */
+const kcCueKey = c => Math.round(c.ms) + ':' + (c.out ? Math.round(c.out) : '');
+/** the focused control of the panel or of the deck's loop / jump bar: a memory cue's row, or an action on it, by the
+ *  cue's time (the row's place in the list when the cue is gone), the save bar's controls as such, anything else by its
+ *  id or its data attributes; a text field with what is typed in it and the selection. null when the focus is elsewhere. */
 function kcFocusGet(box, bar) {
   const el = document.activeElement;
   const root = !el || el === document.body ? null : box.contains(el) ? box : bar && bar.contains(el) ? bar : null;
   if (!root) return null;
   const k = { bar: root === bar, save: !!el.closest('.kc-save') };
-  if (el.matches('.kc-mrow')) {
-    const c = el.dataset.go != null ? KC.cues[+el.dataset.go] : null;
-    k.mem = c ? Math.round(c.ms) : null; k.pos = [...box.querySelectorAll('.kc-mrow')].indexOf(el);
+  const row = el.closest('.kc-mrow');
+  if (row) {
+    k.mem = row.dataset.cue || null; k.pos = [...box.querySelectorAll('.kc-mrow')].indexOf(row);
+    if (el !== row) k.act = [...el.attributes].map(a => a.name).find(n => n.startsWith('data-'));
   } else {
     const tag = el.tagName.toLowerCase(), data = [...el.attributes].filter(a => a.name.startsWith('data-'));
     k.sel = el.id ? `[id="${CSS.escape(el.id)}"]` : data.length ? tag + data.map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('')
@@ -913,7 +917,8 @@ function kcFocusSet(k, box, bar) {
   if (k.sel) { const all = root.querySelectorAll(k.sel); el = all[k.idx] || all[0] || null; }
   else {
     const rows = [...box.querySelectorAll('.kc-mrow')];
-    if (k.mem != null) el = rows.find(r => r.dataset.go != null && KC.cues[+r.dataset.go] && Math.round(KC.cues[+r.dataset.go].ms) === k.mem) || null;
+    if (k.mem != null) el = rows.find(r => r.dataset.cue === k.mem) || null;
+    if (el && k.act) el = el.querySelector(`[${k.act}]`) || el;   // an action that is gone: its row
     if (!el && rows.length) el = rows[Math.min(Math.max(0, k.pos), rows.length - 1)];
   }
   if (!ok(el) && k.save) el = box.querySelector('.kc-state');
@@ -936,12 +941,12 @@ function kcRender() {
   // memory cues: the ones set, in time order, and a button that adds one at the play head
   const memIdx = KC.cues.map((c, i) => c.kind === 'memory' ? i : -1).filter(i => i >= 0).sort((a, b) => KC.cues[a].ms - KC.cues[b].ms);
   const mems = memIdx.map((i, k) => { const c = KC.cues[i];
-    return `<div class="kc-mrow${c.active ? ' auto' : ''}" role="button" tabindex="0" data-go="${i}" style="--c:${kcColor(c)}" title="${esc(k < 10 ? t('keys.cue.memGo', { key: kbText('cue.mem' + (k + 1)) || '–' }) : t('keys.cue.memGoPlain'))}">
+    return `<div class="kc-mrow${c.active ? ' auto' : ''}" role="button" tabindex="0" data-go="${i}" data-cue="${kcCueKey(c)}" style="--c:${kcColor(c)}" title="${esc(k < 10 ? t('keys.cue.memGo', { key: kbText('cue.mem' + (k + 1)) || '–' }) : t('keys.cue.memGoPlain'))}">
       <i class="kc-sq"></i><b class="tnum">${k + 1}</b><span class="tnum kc-mt">${kcTime(c.ms)}${c.out ? ' → ' + kcTime(c.out) : ''}</span>
-      <span class="kc-mname${c.comment ? '' : ' faint'}">${esc(c.comment || (c.out ? t('keys.cue.loopCue') : ''))}</span>
-      ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
-      <em class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
-      <em class="kc-mdel" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('')
+      <span class="kc-mname"${c.comment ? ` title="${esc(c.comment)}"` : ''}>${esc(c.comment || '')}</span>
+      ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" tabindex="0" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
+      <em class="kc-noteb" role="button" tabindex="0" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
+      <em class="kc-mdel" role="button" tabindex="0" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('')
     // empty slots up to ten, so the list keeps its size; a click adds one at the play head
     + Array.from({ length: Math.max(0, KC_MEM_MAX - memIdx.length) }, (_, k) =>
       `<div class="kc-mrow kc-mempty" role="button" tabindex="0" data-mslot="1" title="${esc(t('keys.cue.memTip', { n: KC_MEM_MAX }))}"><b class="tnum">${memIdx.length + k + 1}</b><span class="kc-mname faint">—</span></div>`).join('');
@@ -1046,7 +1051,7 @@ function kcRender() {
     };
     mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
     mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
-    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mslot]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
+    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mslot],[data-auto],[data-note],[data-del]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
   }
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
   q('#kc-reloop').onclick = e => { e.currentTarget.blur(); kcReloop(); };
@@ -1211,7 +1216,7 @@ function kcMarkCols() {
   if (KC_COLS) return KC_COLS;
   let bar = '', phrase = '', cue = '';
   try { const cs = getComputedStyle(document.documentElement); bar = cs.getPropertyValue('--wave-bar').trim(); phrase = cs.getPropertyValue('--wave-phrase').trim(); cue = cs.getPropertyValue('--blue').trim(); } catch {}
-  if (!bar || !phrase || !cue) return { bar: bar || '#fff', phrase: phrase || '#fff', cue: cue || '#4db8ff' };   // tokens not there (yet): not kept
+  if (!bar || !phrase || !cue) return { bar: bar || 'rgba(255, 255, 255, .55)', phrase: phrase || '#2fd5c4', cue: cue || '#1863c4' };   // tokens not there (yet): not kept
   return (KC_COLS = { bar, phrase, cue });
 }
 /** how long a phrase is for this file: its own choice (`KC.plen`: 4, 8, 16 or 32), else Settings' (0 = no highlight) */

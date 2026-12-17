@@ -558,8 +558,35 @@ test("the close-up: the same width of set beats for both decks, and a place goes
   near(half[1] - half[0], 32 * 60000 / 64, "half tempo: 32 beats of the track", 1e-6);
   const bare = M.sbViewSpan(30000, 64, 128, null, null, 90000);
   near(bare[1] - bare[0], 64 * 60000 / 128, "without a grid", 1e-6);
-  near(M.sbViewSpan(-5000, 8, 128, ta, a, 300000)[1], 0, "past an end the view still reaches the track", 1e-6);
-  near(M.sbViewSpan(95000, 8, 128, null, null, 90000)[0], 90000, "without a grid too", 1e-6);
+  // however far past an end it is asked to go, a quarter of the close-up or more shows the track, at every zoom, with
+  // and without a grid: the share is of what is drawn, even in time, also where the tempo changes
+  /** a grid of the stretches [bpm, beats], one after the other */
+  const changing = (...parts) => {
+    const beats = [0];
+    for (const [bpm, n] of parts) for (let i = 0; i < n; i++) beats.push(beats[beats.length - 1] + 60000 / bpm);
+    return { bpm: parts[0][0], beats, first: 0 };
+  };
+  const cases = [
+    ["a steady grid", grid(120, 181), 90000],
+    ["a slow intro", changing([90, 8], [140, 200]), 90000],
+    ["a slow outro", changing([140, 200], [90, 8]), 90000],
+    ["a fast intro", changing([160, 16], [110, 150]), 90000],
+    ["a fast outro", changing([110, 150], [160, 16]), 90000],
+    ["a half tempo track", grid(64, 97), 90000],
+    ["without a grid", null, 90000],
+    ["a long track without a grid", null, 300000],
+  ];
+  for (const [name, g, dur] of cases) for (let zoom = 8; zoom <= 1024; zoom *= 2) for (const setBpm of [120, 135]) {
+    const t = g ? M.sbDeckTempo(g.bpm || 120, setBpm) : null;
+    for (const ms of [-1e9, -20000, -3000, 0, 1000, dur / 2, dur - 1000, dur, dur + 3000, 1e9]) {
+      const [from, to] = M.sbViewSpan(ms, zoom, setBpm, t, g, dur), shown = Math.min(to, dur) - Math.max(from, 0);
+      assert.ok(shown >= (to - from) / 4 - 1, `${name}, ${zoom} beats at ${setBpm}, asked for ${ms}: ${from} to ${to} shows ${shown / (to - from)}`);
+      assert.ok(to - from <= dur * 4 + 1, `${name}, ${zoom} beats: ${to - from} ms is wider than four tracks`);
+    }
+  }
+  // a track long enough for the zoom asked for keeps it
+  const wide = M.sbViewSpan(300000, 1024, 120, M.sbDeckTempo(120, 120), grid(120, 1201), 600000);
+  near(wide[1] - wide[0], 1024 * 500, "1024 beats of a ten minute track", 1e-6);
 });
 
 test("grid lines: beats and bars only with room, 16-bar phrases always", () => {
@@ -1314,7 +1341,8 @@ test("decks: a phrase on moves both by 16 bars; a loop is 4 bars from deck A's b
   p.run("sbDeckZoom(.5)");
   assert.strictEqual(p.run("SB.zoom"), 32);
   p.run("sbDeckZoom(100)");
-  assert.strictEqual(p.run("SB.zoom"), 1024);
+  // the most for two 90 s tracks: a view four tracks wide, in B's beats at its 132 BPM (a longer pair goes to 1024)
+  near(p.run("SB.zoom"), 4 * 90000 * 132 / 60000, "the most zoom out", 1e-6);
   p.run("sbDeckZoom(.001)");
   assert.strictEqual(p.run("SB.zoom"), 8);
   const centers = () => [p.deck().a.center, p.deck().b.center];
@@ -2054,8 +2082,9 @@ function fakeDom() {
   const simple = (el, sel) => {
     const tagName = /^[a-z0-9]*/i.exec(sel)[0];
     if (tagName && el.tagName !== tagName.toUpperCase()) return false;
-    return [...sel.slice(tagName.length).matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="?([^"\]]*)"?)?\]/g)].every(([, id, cls, attr, value]) =>
-      id ? el.attrs.id === id : cls ? el.classList.contains(cls) : attr in el.attrs && (value === undefined || el.attrs[attr] === value));
+    return [...sel.slice(tagName.length).matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?)="?([^"\]]*)"?)?\]/g)].every(([, id, cls, attr, starts, value]) =>
+      id ? el.attrs.id === id : cls ? el.classList.contains(cls)
+        : attr in el.attrs && (value === undefined || (starts ? el.attrs[attr].startsWith(value) : el.attrs[attr] === value)));
   };
   class El {
     constructor(tagName, attrs = {}) { Object.assign(this, { tagName: tagName.toUpperCase(), attrs, nodes: [], parent: null, scrollTop: 0 }); }
@@ -2067,6 +2096,7 @@ function fakeDom() {
     set textContent(v) { this.empty(); this.nodes.push({ text: String(v), parent: this }); }
     get id() { return this.attrs.id || ""; }
     get value() { return this.attrs.value || ""; }
+    set value(v) { this.attrs.value = String(v); }
     get title() { return this.attrs.title || ""; }
     set title(v) { this.attrs.title = v; }
     get hidden() { return "hidden" in this.attrs; }
@@ -2130,6 +2160,9 @@ function fakeDom() {
 
 /** lets every answered request be handled */
 const settle = () => new Promise((r) => setImmediate(r));
+
+/** the default keys of the SoundCloud actions and of Space, as web/shortcuts.js KB_DEF has them */
+const defaultKeys = () => Object.fromEntries([...read("web/shortcuts.js").matchAll(/id: '(dc\.\w+|player\.toggle)', k: '([^']+)'/g)].map((m) => [m[1], m[2]]));
 
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
@@ -2213,9 +2246,19 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     },
   };
   dom.document.body.innerHTML = '<div id="ph-title"><span class="sub"></span></div><div id="ph-actions"></div><div id="content"></div>';
-  // what pages/discover.js takes from shortcuts.js: Space is SoundCloud's play / pause
-  if (discover) Object.assign(ctx, { APP: {}, kbCombo: (e) => e.code, kbKey: () => "", kbUndo: () => false, kbWaveArrow: () => false,
-    kbFindCombo: (c, pre) => pre === "dc." && c === "Space" ? "dc.toggle" : "" });
+  // what pages/discover.js takes from shortcuts.js, with the default keys of SoundCloud's actions and of Space; the
+  // player bar is on screen, so that Remove has its key too
+  if (discover) {
+    const keys = defaultKeys();
+    const kbCombo = (e) => (e.shiftKey ? "Shift+" : "") + e.code;
+    const kbFindCombo = (c, pre) => Object.keys(keys).find((id) => id.startsWith(pre) && keys[id] === c) || "";
+    Object.assign(ctx, { APP: {}, kbCombo, kbFindCombo, kbKey: (id) => keys[id] || "", kbUndo: () => false,
+      kbFind: (e, pre) => kbFindCombo(kbCombo(e), pre),
+      kbWaveArrow: (e) => { const el = dom.document.activeElement;
+        return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"]')); } });
+    dom.document.body.insertAdjacentHTML("beforeend", '<div id="player"></div>');
+    dom.document.querySelector("#player").getClientRects = () => [{}];
+  }
   vm.createContext(ctx);
   if (discover) vm.runInContext(read("web/pages/discover.js"), ctx, { filename: "discover.js" });
   for (const f of ["setmath", "setbank", "setdeck", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
@@ -2336,6 +2379,30 @@ test("page U2: a measurement writes the energy in place; the lists, the source a
   assert.notStrictEqual(hint(), third, "and at the end of the run");
   assert.strictEqual(p.waiting.length, 0, "the run is over");
   assert.ok(keep().every((el, i) => el === before[i] && el.isConnected), "the same nodes all the way");
+});
+
+test("page: the keyboard stays in the list when the used button leaves with its row", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const ofKind = (from, to) => [...p.ctx.document.querySelectorAll("[data-sbk]")].map((x) => x.dataset.sbk).filter((k) => k.startsWith(from) && k.endsWith(to));
+  const focused = () => p.ctx.document.activeElement;
+  const press = async (key) => { p.by(key).focus(); await act(p, p.by(key).attrs.onclick); };
+
+  await act(p, `sbOp('bank_remove', { paths: ${JSON.stringify([p.c, p.d])} })`);
+  p.run("sbTab('add')");
+  await settle();
+  const add = ofKind("add:one:", "");
+  assert.strictEqual(add.length, 2, "the two that are not in the Bank");
+  await press(add[0]);
+  assert.strictEqual(focused().dataset.sbk, add[1], "the next one that can be added");
+  await press(add[1]);
+  assert.strictEqual(focused(), p.$("#sbl-addq"), "nothing left to add: the search field");
+
+  const hints = ofKind("hint:", ":main");
+  assert.ok(hints.length > 1, "there are hints to go between");
+  await press(hints[0]);
+  const after = ofKind("hint:", ":main");
+  assert.ok(!after.includes(hints[0]), "that hint is gone");
+  assert.strictEqual(focused().dataset.sbk, after[0], "the hint now in its place");
 });
 
 test("page U2: the redraw of the hints waits while a button is down or something is dragged", async () => {
@@ -3160,6 +3227,23 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
   p.ctx.document.body.focus();
   assert.ok(press(p));
   assert.deepStrictEqual([sc, p.deck().playing], [["Space"], true], "outside the panel SoundCloud's");
+  // the panel keeps only its own keys: SoundCloud's N, P, A, Shift+Right and Remove work from its buttons
+  const sent = (code, extra = {}) => {
+    sc.length = 0;
+    p.fire("keydown", { code, key: extra.key || code, shiftKey: !!extra.shift, preventDefault: () => {}, stopPropagation: () => {} });
+    return [...sc];
+  };
+  const theirs = [["KeyN", {}, "KeyN"], ["KeyP", {}, "KeyP"], ["KeyA", {}, "KeyA"], ["ArrowRight", { shift: true }, "KeyN"], ["KeyA", { shift: true }, "Shift+KeyA"]];
+  for (const key of ["dk:save", "dk:play", "dk:tab:trans"]) {
+    p.by(key).focus();
+    for (const [code, extra, got] of theirs) assert.deepStrictEqual(sent(code, extra), [got], `${key}: ${extra.shift ? "Shift+" : ""}${code} reaches SoundCloud`);
+  }
+  p.by("wave:a").focus();
+  assert.deepStrictEqual(sent("KeyN"), ["KeyN"], "a close-up has no N of its own");
+  for (const [code, extra] of [["ArrowLeft", {}], ["ArrowRight", { shift: true }], ["Equal", { key: "+", shift: true }], ["Minus", { key: "-" }]])
+    assert.deepStrictEqual(sent(code, extra), [], `the close-up keeps ${extra.shift ? "Shift+" : ""}${code}`);
+  p.by("note").focus();
+  for (const [code, extra] of [...theirs, ["Space", {}]]) assert.deepStrictEqual(sent(code, extra), [], `the note field: ${code} is typing`);
 });
 
 test("decks U9: after the crossfader or a volume slider Space still pauses and resumes; the checkbox keeps it", async () => {
@@ -3229,6 +3313,28 @@ test("decks U3: the rounding setting changes the BPM shown and the Auto tempo co
   near(lastPlan(p).decks[0].beats[64] / SR * 1000, deckMark, "and the same beats play", 1e-6);
 });
 
+audioTest("peaks: the grid follows the rounding asked for, not the setting", async () => {
+  const w = await world();
+  const p = w.file("click.wav"), was = core.STATE.settings?.grid_round;
+  execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+    "aevalsrc=0.5*(sin(2*PI*60*t)+sin(2*PI*3000*t))*lt(mod(t\\,60/129.6)\\,0.03):s=44100:d=40", "-c:a", "pcm_s16le", p]);
+  const got = {};
+  try {
+    for (const round of [true, false]) {
+      const answers = [];
+      for (const setting of [true, false]) {
+        core.STATE.settings.grid_round = setting;
+        answers.push((await core.peaks(p, round)).auto);
+      }
+      assert.ok(answers[0], "a grid is found");
+      assert.deepStrictEqual(answers[1], answers[0], `round ${round}: the setting changes nothing`);
+      got[round] = answers[0];
+    }
+  } finally { core.STATE.settings.grid_round = was; }
+  if (Number.isInteger(got.true.bpm) && !Number.isInteger(got.false.bpm)) assert.notDeepStrictEqual(got.true, got.false, "rounded and exact differ");
+  assert.ok(Number.isInteger(got.true.bpm) && !Number.isInteger(got.false.bpm), "the click is between two whole tempos: " + JSON.stringify(got));
+});
+
 /** a 90 s track whose tempo goes from `one` to `two` BPM at beat `turn` */
 function bentMix(one, two, turn) {
   const beats = [0];
@@ -3238,6 +3344,9 @@ function bentMix(one, two, turn) {
 /** the stretch a close-up shows, and the time at the fraction `at` of it */
 const spanOf = (p, side) => p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')`);
 const under = (p, side, at) => { const [from, to] = spanOf(p, side); return from + at * (to - from); };
+/** whether a quarter of the close-up of a 90 s track, or more, shows the track */
+const shownShare = (p, side) => { const [from, to] = spanOf(p, side); return (Math.min(to, 90000) - Math.max(from, 0)) / (to - from); };
+const quarter = (p, side, msg) => { const [from, to] = spanOf(p, side); assert.ok(shownShare(p, side) * (to - from) >= (to - from) / 4 - 1, `${msg}: ${side} shows the track from ${from} to ${to}`); };
 /** whether the time under the pointer is within a pixel of `want` on a close-up 640 wide */
 const stays = (p, side, at, want, msg) => { const [from, to] = spanOf(p, side); near(under(p, side, at), want, msg, (to - from) / 640); };
 
@@ -3255,19 +3364,55 @@ test("decks U7: a zoom keeps what is under the pointer at the intro, at the outr
     p.run(`sbDeckZoom(${factor}, 'a', ${at})`);
     for (const [k, side] of ["a", "b"].entries()) {
       const [from, to] = spanOf(p, side);
-      assert.ok(to >= -1e-6 && from <= 90000 + 1e-6, `${why}: ${side} still shows the track, ${from} to ${to}`);
+      quarter(p, side, why);
       if (from < 0 || to > 90000) margins++;
-      if (want[k] >= 0 && want[k] <= 90000) { stays(p, side, at, want[k], `${why}: ${side}`); checked++; }
+      // where the quarter rule held the view back, the place under the pointer has to give way
+      if (want[k] >= 0 && want[k] <= 90000 && shownShare(p, side) > .25 + 1e-6) { stays(p, side, at, want[k], `${why}: ${side}`); checked++; }
     }
   }
   assert.ok(margins > 0 && checked > 60, "margins " + margins + ", places " + checked);
-  p.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000");
-  for (let i = 0; i < 4; i++) p.run("sbDeckZoom(.5, 'a', 0)");
-  assert.ok(spanOf(p, "a")[1] >= -1e-6, "zoomed in on the empty margin: the track is still in view");
+  const zoomIntoMargin = (q) => {
+    q.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000");
+    for (let i = 0; i < 4; i++) { q.run("sbDeckZoom(.5, 'a', 0)"); quarter(q, "a", "zoomed in on the empty margin"); }
+  };
+  zoomIntoMargin(p);
   p.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000; sbDeckPan('a', 1)");
   near(p.deck().a.center, -3000 + 60000 / 138, "a pan from the margin goes on from there", 1e-6);
   p.run("sbDeckPan('a', -100)");
   near(p.deck().a.center, -3000 + 60000 / 138, "and no further out", 1e-6);
+
+  // zoomed all the way out, 90 s tracks still fill a quarter of each close-up, wherever it was put
+  const zoomAllOut = (q) => {
+    q.run("SB.zoom = 64; sbDeckZoom(1000)");
+    for (const center of [-1e9, 45000, 1e9]) {
+      q.run(`SB.deck.a.center = SB.deck.b.center = ${center}`);
+      for (const side of ["a", "b"]) quarter(q, side, `all the way out, middle ${center}`);
+    }
+  };
+  zoomAllOut(p);
+  // one zoom for both decks, so a set beat is as wide on A as on B
+  const setBeats = (side) => {
+    const [from, to] = spanOf(p, side), pos = (ms) => p.run(`sbBeatPos(SB.deck.${side}.mix.grid.beats, ${ms}) * sbTempoOf(SB.deck, SB.deck.${side}).mult`);
+    return pos(to) - pos(from);
+  };
+  p.run("SB.deck.a.center = SB.deck.b.center = 45000");
+  near(setBeats("a"), setBeats("b"), "the same set beats on both", 1e-6);
+  const most = setBeats("a");
+  assert.ok(most < 1024 - 1, "90 s tracks can not show 1024 beats: " + most);
+  // a scroll and the next zoom in go by what is shown, not by what was asked for
+  p.run("SB.zoom = 1024");
+  p.ctx.wheel = { currentTarget: { dataset: { side: "a" }, getBoundingClientRect: () => ({ left: 0, width: 640 }) }, clientX: 320, deltaY: 64, deltaX: 0, preventDefault: () => {} };
+  p.run("sbDeckWheel(wheel)");
+  near(p.deck().a.center, p.run(`sbDeckShift(SB.deck, SB.deck.a, 45000, ${most / 10})`), "a tenth of the view scrolls a tenth of what it shows", 1e-6);
+  p.run("sbDeckZoom(.5)");
+  near(setBeats("a"), most / 2, "one press in halves the view", 1e-6);
+
+  const bare = await pageWorld({ mixes: { a: deckMix(138, { grid: null }), b: deckMix(132, { grid: null }) } });
+  op({ op: "put", id: bare.id, slot: bare.s2, path: bare.b, as: "main" });
+  await bare.run("sbReload()");
+  await act(bare, `sbChoose(${JSON.stringify(bare.s1)})`);
+  zoomIntoMargin(bare);
+  zoomAllOut(bare);
 });
 
 test("decks U8: zooming while the decks play keeps them following, and changes nothing at the least or the most", async () => {
@@ -3517,6 +3662,164 @@ test("page A8: a hint's Listen together plays the transition into it, as an alte
   await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
   await act(p, hint().attrs.onclick);
   assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.c, p.e], "no other track before: the hint, then the main after");
+});
+
+/** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
+async function tempoKey(p, key, extra = {}) {
+  const el = p.$("#sbl-tempo");
+  let taken = false;
+  el.focus();
+  p.ctx.__key = { key, target: el, preventDefault: () => { taken = true; }, ...extra };
+  p.run(`(function (event) { ${el.attrs.onkeydown || ""} })(__key)`);
+  await settle();
+  await settle();
+  return taken;
+}
+
+test("the tempo field: Up and Down step half a BPM within the range, and the field keeps the keyboard", async () => {
+  const p = await decksWorld();
+  const press = (key, extra) => tempoKey(p, key, extra);
+  const stored = () => p.sets().find((s) => s.id === p.id).bpm, shown = () => p.$("#sbl-tempo").value;
+  await act(p, "sbTempoSet('130')");
+  assert.strictEqual(await press("ArrowUp"), true, "the key is the field's");
+  assert.deepStrictEqual([stored(), shown()], [130.5, "130.5"]);
+  assert.strictEqual(p.ctx.document.activeElement, p.$("#sbl-tempo"), "the field drawn anew has the keyboard");
+  await act(p, "sbTempoSet('130')");
+  await press("ArrowDown");
+  assert.deepStrictEqual([stored(), shown()], [129.5, "129.5"]);
+  // a number typed and not yet entered is what the step goes on from
+  p.$("#sbl-tempo").value = "140";
+  await press("ArrowUp");
+  assert.deepStrictEqual([stored(), shown()], [140.5, "140.5"]);
+  for (const [end, key] of [[200, "ArrowUp"], [60, "ArrowDown"]]) {
+    await act(p, `sbTempoSet('${end}')`);
+    await press(key);
+    assert.deepStrictEqual([stored(), shown()], [end, String(end)], `the end of the range, ${end}`);
+  }
+  // two presses before the first is answered: one step each
+  await act(p, "sbTempoSet('130')");
+  const el = p.$("#sbl-tempo");
+  p.ctx.__key = { key: "ArrowUp", target: el, preventDefault: () => {} };
+  p.run("sbTempoKey(__key); __key.target = document.getElementById('sbl-tempo'); sbTempoKey(__key)");
+  await settle();
+  await settle();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+  // other keys, and arrows with a modifier, are left to the field
+  assert.deepStrictEqual([await press("ArrowLeft"), await press("ArrowUp", { altKey: true }), stored()], [false, false, 131]);
+  p.ctx.I18N.num = (n) => String(n).replace(".", ",");
+  await press("ArrowUp");
+  assert.deepStrictEqual([stored(), shown()], [131.5, "131,5"], "with a decimal comma");
+});
+
+test("the tempo field, U2: in a set with no tempo Up and Down step from a typed number, else start at the least", async () => {
+  const p = await pageWorld();
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const stored = () => p.sets().find((s) => s.id === empty).bpm, shown = () => p.$("#sbl-tempo").value;
+  const saves = () => p.requests.filter((r) => r.body && r.body.op === "tempo_set").map((r) => r.body.bpm);
+  const toAuto = async () => { await act(p, "sbTempoSet(null)"); assert.strictEqual(shown(), "", "no tempo again"); };
+  const off = () => ["tempo:-1", "tempo:1"].map((k) => "disabled" in p.by(k).attrs);
+  assert.deepStrictEqual([shown(), off()], ["", [true, true]], "the buttons are off");
+
+  assert.strictEqual(await tempoKey(p, "ArrowUp"), true, "the key is the field's");
+  assert.deepStrictEqual([stored(), shown(), saves(), off()], [60, "60", [60], [false, false]]);
+  for (const [key, typed, want] of [["ArrowDown", "", 60], ["ArrowUp", "abc", 60], ["ArrowUp", "130", 130.5], ["ArrowDown", "130", 129.5], ["ArrowUp", "130,5", 131]]) {
+    await toAuto();
+    p.$("#sbl-tempo").value = typed;
+    await tempoKey(p, key);
+    assert.deepStrictEqual([stored(), shown(), saves().pop()], [want, String(want), want], `${key} on "${typed}"`);
+  }
+  // with a tempo: from the typed number, and from the set tempo when the field holds none
+  p.$("#sbl-tempo").value = "140";
+  await tempoKey(p, "ArrowUp");
+  assert.strictEqual(stored(), 140.5);
+  p.$("#sbl-tempo").value = "";
+  await tempoKey(p, "ArrowDown");
+  assert.deepStrictEqual([stored(), shown()], [140, "140"]);
+});
+
+/** decksWorld with a set tempo of 130 whose tempo_set answers wait: the server has taken each one already, in the order
+ *  they were sent, and release(i) lets the i-th one still waiting arrive, with `error` as a refusal */
+async function slowTempoWorld() {
+  const p = await decksWorld();
+  await act(p, "sbTempoSet('130')");
+  const api = p.ctx.api, held = [], sent = [];
+  p.ctx.api = (url, body) => {
+    if (!body || body.op !== "tempo_set") return api(url, body);
+    sent.push(body.bpm);
+    let answer = null;
+    return new Promise((release, refuse) => held.push({ release, refuse, go: () => { answer = api(url, body); } })).then(() => answer);
+  };
+  const release = async (i = 0, error) => {
+    const [h] = held.splice(i, 1);
+    if (error) h.refuse(error); else h.release();
+    await settle();
+    await settle();
+  };
+  /** the server takes what was just sent */
+  const taken = () => held[held.length - 1].go();
+  const press = async (key) => { await tempoKey(p, key); taken(); };
+  const run = async (code) => { await act(p, `void ${code}`); taken(); };
+  return { p, sent, release, press, run, stored: () => p.sets().find((s) => s.id === p.id).bpm, shown: () => p.$("#sbl-tempo").value };
+}
+
+test("the tempo field, U7: quick presses add up while earlier saves are still unanswered", async () => {
+  let { p, sent, release, press, stored, shown } = await slowTempoWorld();
+  await press("ArrowUp");
+  await press("ArrowUp");
+  await release();   // the answer to the first one, 130.5, arrives with the second still out
+  assert.strictEqual(shown(), "131", "an older answer does not put its tempo back");
+  assert.strictEqual(p.ctx.document.activeElement, p.$("#sbl-tempo"), "the field keeps the keyboard");
+  await press("ArrowUp");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent, stored(), shown()], [[130.5, 131, 131.5], 131.5, "131.5"]);
+  await press("ArrowDown");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+
+  // the answers out of order: the newest first, then an older one
+  ({ p, sent, release, press, stored, shown } = await slowTempoWorld());
+  await press("ArrowUp");
+  await press("ArrowUp");
+  await release(1);
+  await release(0);
+  await press("ArrowUp");
+  await release();
+  assert.deepStrictEqual([sent, stored(), shown()], [[130.5, 131, 131.5], 131.5, "131.5"]);
+  await press("ArrowDown");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [131, "131"]);
+});
+
+test("the set tempo, U7: the buttons and Back to auto wait the same way, and a refused save gives the stored tempo back", async () => {
+  const { p, sent, release, press, run, stored, shown } = await slowTempoWorld();
+  await run("sbTempoStep(1)");
+  await run("sbTempoStep(1)");
+  await release();
+  await run("sbTempoStep(1)");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent.splice(0), stored(), shown()], [[131, 132, 133], 133, "133"], "+ clicked before the answers");
+
+  // Back to auto is out: an older answer shows the Auto tempo, not the one it was stored with, and + goes on from it
+  await run("sbTempoStep(1)");
+  await run("sbTempoSet(null)");
+  await release();
+  assert.strictEqual(shown(), "128", "the median of the main tracks");
+  await run("sbTempoStep(1)");
+  await release();
+  await release();
+  assert.deepStrictEqual([sent.splice(0), stored(), shown()], [[134, null, 129], 129, "129"]);
+
+  await tempoKey(p, "ArrowUp");   // not taken by the server
+  assert.strictEqual(shown(), "129.5");
+  await release(0, new Error("refused"));
+  assert.deepStrictEqual([p.toasts.pop().msg, stored(), shown()], ["refused", 129, "129"]);
+  await run("sbTempoStep(1)");
+  await release();
+  assert.deepStrictEqual([stored(), shown()], [130, "130"]);
 });
 
 (async () => {

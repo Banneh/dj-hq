@@ -355,8 +355,8 @@ function ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     if (b <= a) return;
     ctx.save();
     ctx.beginPath(); ctx.rect(a, 0, b - a, h); ctx.clip();
-    if (sel) { ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(a, 0, b - a, h); }
-    ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = px(1);
+    if (sel) { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fillRect(a, 0, b - a, h); }
+    ctx.strokeStyle = kcMarkCols().bar; ctx.lineWidth = px(1);
     ctx.beginPath();
     // counted from the loop's start, so the lines move with the waveform
     for (let d = x0 + Math.floor((a - h - x0) / step) * step; d < b; d += step) { ctx.moveTo(d, h); ctx.lineTo(d + h, 0); }
@@ -385,7 +385,7 @@ function ksugDraw(oc, W, H, dc, DW, DH, atMs, span, durMs) {
     if (x0 + w < 0 || x0 > DW) continue;
     dc.fillStyle = DARK; dc.fillRect(x0 - px(1), sy - px(1), w + 2 * px(1), sh + 2 * px(1));
     dc.fillStyle = '#fff'; dc.fillRect(x0, sy, w, sh);
-    if (!sel) { dc.fillStyle = '#111'; dc.fillRect(x0 + px(1), sy + px(1), w - 2 * px(1), sh - 2 * px(1)); }
+    if (!sel) { dc.fillStyle = '#000'; dc.fillRect(x0 + px(1), sy + px(1), w - 2 * px(1), sh - 2 * px(1)); }
     dc.save();
     dc.beginPath(); dc.rect(x0, sy, w, sh); dc.clip();
     dc.fillStyle = sel ? '#000' : '#fff';

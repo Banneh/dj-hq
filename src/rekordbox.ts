@@ -1696,7 +1696,7 @@ export interface PlUndo {
   /** what the playlists looked like right after the write: the song rows of each touched playlist in order, the nodes of each touched level in order */
   lists: { id: string; sids: string[] }[]; levels: { parent: string; ids: string[] }[];
   /** the nodes of masterPlaylists6.xml: removed (with the node before them), added, changed (the tag before and after); null: the file was not touched */
-  xml: { removed: { id: string; text: string; after: string | null }[]; added: string[]; changed: { id: string; before: string; after: string }[] } | null;
+  xml: { removed: { id: string; text: string; after: string | null; lib?: string }[]; added: string[]; changed: { id: string; before: string; after: string }[] } | null;
 }
 export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: { n: number; name: string }; added?: number; target?: string }
 
@@ -1956,7 +1956,10 @@ function xmlRead(text: string): XmlDoc | null {
   if (body.slice(last).trim()) return null;
   return { text, open: op.index, openEnd: from, close, nodes };
 }
-const xmlFind = (doc: XmlDoc, id: string): XmlNode | undefined => /^\d+$/.test(id) ? doc.nodes.find((n) => n.num === Number(id)) : undefined;
+/** a node's library type; "0", the collection's own, when it says none */
+const xmlLib = (n: XmlNode): string => xmlAttr(n.text, "Lib_Type") ?? "0";
+/** the node of a playlist: only the collection's own (Lib_Type 0); a node of another library type may have the same Id */
+const xmlFind = (doc: XmlDoc, id: string): XmlNode | undefined => /^\d+$/.test(id) ? doc.nodes.find((n) => n.num === Number(id) && xmlLib(n) === "0") : undefined;
 const xmlSetAttr = (tag: string, name: string, value: string): string => {
   const re = new RegExp(`(\\b${name}\\s*=\\s*)(?:"[^"]*"|'[^']*')`);
   return re.test(tag) ? tag.replace(re, (_m, a) => `${a}"${value}"`) : tag.replace(/\s*\/>$/, ` ${name}="${value}"/>`);
@@ -1988,8 +1991,8 @@ function xmlApply(text: string, plan: XmlPlan, stamp: string): { text: string; r
   for (const id of plan.remove) {
     const doc = xmlRead(text)!, n = xmlFind(doc, id);
     if (!n) continue;
-    const i = doc.nodes.indexOf(n), before = i > 0 ? doc.nodes[i - 1].id : null;
-    rec.removed.push({ id, text: n.text, after: before });
+    const i = doc.nodes.indexOf(n), before = i > 0 ? doc.nodes[i - 1] : null;
+    rec.removed.push({ id, text: n.text, after: before && before.id, ...(before ? { lib: xmlLib(before) } : {}) });
     text = text.slice(0, n.start) + text.slice(n.end);
   }
   for (const [id, before] of first) {
@@ -2009,7 +2012,8 @@ function xmlTakeBack(text: string, rec: NonNullable<PlUndo["xml"]>): string | nu
   for (const id of rec.added) { doc = xmlRead(text)!; const n = xmlFind(doc, id)!; text = text.slice(0, n.start) + text.slice(n.end); }
   for (const r of [...rec.removed].reverse()) {
     doc = xmlRead(text)!;
-    const after = r.after == null ? undefined : doc.nodes.find((n) => n.id === r.after);
+    // the node before it, of its library type too (a record from before that type was kept has the Id alone)
+    const after = r.after == null ? undefined : doc.nodes.find((n) => n.id === r.after && (r.lib == null || xmlLib(n) === r.lib));
     const at = after ? after.end : doc.openEnd;
     text = text.slice(0, at) + r.text + text.slice(at);
   }
@@ -2174,6 +2178,26 @@ async function editNow(e: any): Promise<PlResult> {
   return { undo, kind: plan.kind, vars: plan.vars, ...(plan.added != null ? { added: plan.added } : {}), ...(plan.skipped != null ? { skipped: plan.skipped } : {}), target: String(e.id ?? "") };
 }
 
+/** whether Undo would leave a row without what holds it: a folder or playlist the edit made holds something by now
+ *  that the edit did not put there, or the folder or playlist a row goes back into is gone */
+function plOrphans(db: any, u: PlUndo): boolean {
+  const made = new Set(u.inserted.map((x) => x.table + ":" + x.id));
+  const holds = (table: PlTable, col: "ParentID" | "PlaylistID", id: string): boolean =>
+    (db.prepare(`SELECT ID FROM ${table} WHERE ${col} = ? AND rb_local_deleted = 0`).all(id) as Row[]).some((r) => !made.has(table + ":" + idOf(r)));
+  if (u.inserted.some((x) => x.table === "djmdPlaylist" && (holds("djmdPlaylist", "ParentID", x.id) || holds("djmdSongPlaylist", "PlaylistID", x.id)))) return true;
+  const back = new Set(u.deleted.filter((x) => x.table === "djmdPlaylist").map((x) => String(x.row.ID)));
+  const there = (id: string, folder: boolean): boolean => {
+    if (back.has(id)) return true;
+    const r = db.prepare("SELECT Attribute, rb_local_deleted FROM djmdPlaylist WHERE ID = ?").get(id) as Row | undefined;
+    return !!r && !Number(r.rb_local_deleted) && (!folder || Number(r.Attribute) === 1);
+  };
+  // the folders rows come or go back into: of the deleted folders and playlists, and of the moved ones
+  const parents = [...u.deleted.filter((x) => x.table === "djmdPlaylist").map((x) => parentOf(x.row)),
+    ...u.changed.filter((x) => x.table === "djmdPlaylist" && "ParentID" in x.before).map((x) => parentOf(x.before))];
+  if (parents.some((p) => p !== "root" && !there(p, true))) return true;
+  return u.deleted.some((x) => x.table === "djmdSongPlaylist" && !there(String(x.row.PlaylistID), false));
+}
+
 /** Undo one playlist edit exactly. Refused (undo_pl_changed) when anything it touched was changed in rekordbox since. */
 export async function undoPlaylists(u: PlUndo): Promise<void> {
   if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
@@ -2190,6 +2214,7 @@ export async function undoPlaylists(u: PlUndo): Promise<void> {
     for (const x of u.changed) if (!same(one(x.table, x.id), x.after)) throw changed();
     for (const l of u.lists) { const now = plSongs(probe, l.id).map(idOf); if (now.length !== l.sids.length || now.some((s, i) => s !== l.sids[i])) throw changed(); }
     for (const l of u.levels) { const now = plLevel(probe, l.parent).map(idOf); if (now.length !== l.ids.length || now.some((s, i) => s !== l.ids[i])) throw changed(); }
+    if (plOrphans(probe, u)) throw changed();
   } finally { try { probe.close(); } catch { /* ignore */ } }
   const xmlBefore = xmlLoad();
   let xmlNext: string | null = null;

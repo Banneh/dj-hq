@@ -194,7 +194,7 @@ const states = [
     toast(window.__shlLong, true);`, `window.__shlLong`, { layers: ST }),
 
   // SHL-19: notifications. 19a the list, 19b nothing yet, 19c the toast of a refresh that lost tracks
-  noticesState("SHL-19a", NOTICES, { layers: ST,
+  noticesState("SHL-19a", NOTICES, { layers: [...ST, "palettes"],
     assert: both(shows(".ntpanel .q-row.nt-warn .nt-new"), shows(".ntpanel .q-items .q-item button.q-iline"), shows(".ntpanel .q-row.nt-fail"), noBadge) }),
   noticesState("SHL-19b", "[]", { steps: closesBack, async assert(win) { return both(shows(".ntpanel .q-empty", await ask(win, `t('notices.empty')`)), noBadge)(win); } }),
   unreadState("SHL-19d", {

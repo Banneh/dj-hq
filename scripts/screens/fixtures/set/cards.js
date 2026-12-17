@@ -147,6 +147,17 @@ const states = [
     assert: L.dialogSays(`t('settings.access.deactivateAsk', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`),
     leave: L.cardEnd,
   },
+  // SET-08k: Remove from this computer asks first
+  {
+    id: "SET-08k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["accessRemove"], boot: "access",
+    async enter(win) {
+      await L.cardEnter(ACCESS, { routes: accessRoutes(UNLOCKED, two), prep: "await accessRefresh(); return true;" })(win);
+      await win.js(`accessRemove(); return true;`);
+      await win.idle();
+    },
+    assert: L.dialogSays("t('settings.access.removeText')"),
+    leave: L.cardEnd,
+  },
   // SET-08h to j: after yes, each answer's toast; after an ok the row is gone, the count is lower and the
   // keyboard is on Check now
   deactivateToast("SET-08h", "accessDeactivate#deactivated", { ok: true }, `t('settings.access.deactivated', { code: ${JSON.stringify(SECOND.slice(0, 6))} })`,
@@ -168,7 +179,7 @@ const states = [
   // SET-09o: the built-in template (read only, "Copy to change"); SET-09p: a template of the user's with a phrase rule, given
   // to the first playlist; SET-09q: an edit with a pad used twice and a rule with nothing to add, Save off; SET-09r: Delete asks first
   card("SET-09o", CUE_CARD, { has: "#ctpl [data-f='r0-loop']:disabled", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
-  card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])",
+  card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])", layers: ["core", "min", "palettes"],
     prep: `${cueTemplates(CUE_OWN, "mine", "{ [DATA.libraries[0].uid]: 'mine' }")} render(); return true;`, leave: CUE_LEAVE }),
   {
     id: "SET-09q", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",

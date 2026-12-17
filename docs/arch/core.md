@@ -302,8 +302,8 @@ writes only TKEY, verified; history kind `key`/`key_off`, undo type `key` → `u
 paths are compared in NFC).
 
 **track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `setTrackPhraseBar`, `rbWriteCues`, `rbWritePhrases`,
-`exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p)` (3-band waveform, ≤2400
-columns, base64, LRU 40), `peaksFine`, `detectGrid`, `guessGrid`. See [track-analysis.md](track-analysis.md).
+`exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p, round?)` (3-band waveform, ≤2400
+columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, default the setting), `peaksFine`, `detectGrid`, `guessGrid`. See [track-analysis.md](track-analysis.md).
 
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 

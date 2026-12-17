@@ -118,13 +118,13 @@ function ctplHtml(S) {
   const head = `<div class="ctpl-bar">
       <label class="ctpl-f"><span>${esc(t('keys.tpl.pick'))}</span><span class="select-wrap ctpl-pick"><select id="ctpl-sel" data-f="sel" onchange="ctplPick(this.value)">${
         [ctplBuiltin(S), ...list].map(x => ctplOpt(x.id, ctplName(S, x), x.id === tp.id)).join('')}</select></span></label>
-      <button class="btn btn-sm" type="button" data-f="new" title="${esc(t('keys.tpl.newTip'))}"${list.length >= CTPL_MAX_TEMPLATES ? ' disabled' : ''} onclick="ctplNew()">${icon('plus')}${esc(t('keys.tpl.new'))}</button>
-      ${ro ? `<button class="btn btn-sm" type="button" data-f="copy"${list.length >= CTPL_MAX_TEMPLATES ? ' disabled' : ''} onclick="ctplNew()">${icon('copy')}${esc(t('keys.tpl.copyToChange'))}</button>`
-        : `<button class="btn btn-sm" type="button" data-f="rename" onclick="ctplRename()">${icon('pencil')}${esc(t('keys.tpl.rename'))}</button>
-           <button class="btn btn-sm btn-ghost" type="button" data-f="delete" onclick="ctplDelete()">${icon('trash')}${esc(t('keys.tpl.delete'))}</button>`}
+      <button class="btn" type="button" data-f="new" title="${esc(t('keys.tpl.newTip'))}"${list.length >= CTPL_MAX_TEMPLATES ? ' disabled' : ''} onclick="ctplNew()">${icon('plus')}${esc(t('keys.tpl.new'))}</button>
+      ${ro ? `<button class="btn" type="button" data-f="copy"${list.length >= CTPL_MAX_TEMPLATES ? ' disabled' : ''} onclick="ctplNew()">${icon('copy')}${esc(t('keys.tpl.copyToChange'))}</button>`
+        : `<button class="btn" type="button" data-f="rename" onclick="ctplRename()">${icon('pencil')}${esc(t('keys.tpl.rename'))}</button>
+           <button class="btn btn-ghost" type="button" data-f="delete" onclick="ctplDelete()">${icon('trash')}${esc(t('keys.tpl.delete'))}</button>`}
     </div>
     ${!ro && CTPL.rename ? `<div class="ctpl-bar"><label class="ctpl-f ctpl-grow"><span>${esc(t('keys.tpl.name'))}</span><input class="input" type="text" id="ctpl-name" data-f="name" maxlength="40" value="${esc(tp.name)}" oninput="ctplNameText(this)" onkeydown="if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();ctplRenameDone();}"></label>
-      <button class="btn btn-sm" type="button" data-f="namedone" onclick="ctplRenameDone()">${icon('check')}${esc(t('keys.tpl.done'))}</button></div>` : ''}
+      <button class="btn" type="button" data-f="namedone" onclick="ctplRenameDone()">${icon('check')}${esc(t('keys.tpl.done'))}</button></div>` : ''}
     ${ro ? `<p class="faint ctpl-note">${esc(t('keys.tpl.readOnly'))}</p>` : CTPL.fresh.has(tp.id) ? `<p class="faint ctpl-note">${esc(t('keys.tpl.fresh'))}</p>` : ''}`;
   const rules = tp.rules.map((r, i) => ctplRuleHtml(tp, r, i, ro)).join('')
     + (ro ? '' : `<div class="ctpl-bar"><button class="btn btn-sm" type="button" data-f="add" onclick="ctplAdd()">${icon('plus')}${esc(t('keys.tpl.add'))}</button></div>`);

@@ -15,7 +15,7 @@ const SB_BAR_MS = 1875;
 const SB_BARS = { 4: 'setbuilder.deck.bars4', 8: 'setbuilder.deck.bars8', 16: 'setbuilder.deck.bars16', 32: 'setbuilder.deck.bars32' };
 const SB_LOOPS = [4, 8, 16];
 /** the lines of the grid on a close-up, dark in both modes as the waveform itself */
-const SB_BEAT_LINE = 'rgba(255,255,255,.18)';   // bars and phrases take the bar markers' tokens, as in Track analysis (kcMarkCols)
+const SB_BEAT_LINE = 'rgba(255,255,255,.16)';   // as Track analysis draws a beat; bars and phrases take the bar markers' tokens (kcMarkCols)
 
 /* ---------- the sound ---------- */
 /** the context's buffer, s: a little more than the smallest, so a busy page does not break the sound up; the play
@@ -515,6 +515,14 @@ function sbDeckKey(e) {
   e.preventDefault(); e.stopPropagation();
   if (!e.repeat) sbDeckToggle();
 }
+/** whether a key pressed in the panel is the panel's own, so that SoundCloud's keys leave it (pages/discover.js):
+ *  Space anywhere in it, and on a close-up Left, Right, + and - (sbDeckWaveKey). Every other key goes on as anywhere */
+function sbDeckOwnsKey(e) {
+  const el = document.activeElement;
+  if (!el || !el.closest || !el.closest('#sbl-deck')) return false;
+  if (kbFind(e, 'player.') === 'player.toggle') return true;
+  return !!el.closest('[data-sbk^="wave:"]') && !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', '+', '=', '-'].includes(e.key);
+}
 
 /* ---------- the controls ---------- */
 function sbDeckTab(tab) {
@@ -614,12 +622,18 @@ function sbDeckFollowed(d, dk, head) {
   const at = Math.max(0, Math.min(dk.mix.dur * 1000, head));
   return dk.off ? sbDeckShift(d, dk, at, dk.off) : at;
 }
+/** the most set beats the close-ups can show: no more than either deck's track can fill its share of (sbViewMost) */
+const sbDeckMost = d => Math.min(SB_ZOOM.max, ...['a', 'b'].filter(s => d && d[s] && d[s].mix)
+  .map(s => sbViewMost(sbDeckSetBpm(d), sbTempoOf(d, d[s]), d[s].mix.grid, d[s].mix.dur * 1000)));
+/** the set beats the close-ups show now: SB.zoom, held to sbDeckMost. One number for both decks, so that a beat is as
+ *  wide on A as on B */
+const sbDeckZoomNow = d => Math.min(SB.zoom, sbDeckMost(d));
 /** the middle of a close-up: following the play head while the decks play and nobody has scrolled away, else where it
  *  was put; past an end of the track only as far as the view still reaches it (sbViewCentre) */
 function sbDeckCenter(d, side) {
   const dk = d[side], held = !!(d.drag && d.drag.head && d.drag.moved);   // a play head being dragged: the view stands
   const mid = d.playing && !d.free && !held ? sbDeckFollowed(d, dk, sbDeckNow(d, true)[side === 'a' ? 0 : 1]) : dk.center;
-  return sbViewCentre(mid, SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
+  return sbViewCentre(mid, sbDeckZoomNow(d), sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
 }
 /** the close-ups follow the play heads again, each head in its middle */
 function sbDeckRecentre(d) {
@@ -631,7 +645,7 @@ function sbDeckRecentre(d) {
 function sbDeckSpan(d, side, view) {
   const dk = d[side], end = dk.mix.dur * 1000;
   if (view === 'over') return [0, end];
-  return sbViewSpan(sbDeckCenter(d, side), SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, end);
+  return sbViewSpan(sbDeckCenter(d, side), sbDeckZoomNow(d), sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, end);
 }
 /** a close-up scrolled by `beats` set beats (with Scroll together both); it no longer follows the play head. A view in
  *  the margin past an end of the track is not snapped back and goes no further out */
@@ -651,7 +665,7 @@ function sbDeckPan(side, beats) {
  *  is not scrolling: close-ups that follow the play heads go on following, as far from the heads as the zoom left
  *  them, and at the least or the most zoom nothing changes at all */
 function sbDeckZoom(factor, side, at) {
-  const d = SB.deck, was = SB.zoom, zoom = Math.max(SB_ZOOM.min, Math.min(SB_ZOOM.max, was * factor));
+  const d = SB.deck, was = sbDeckZoomNow(d), zoom = Math.max(SB_ZOOM.min, Math.min(sbDeckMost(d), was * factor));
   if (zoom === was) return;
   const decks = d ? ['a', 'b'].filter(s => d[s] && d[s].mix) : [];
   // the times under the pointer, read before the zoom changes
@@ -826,7 +840,7 @@ function sbDeckMove(e) {
   if (!width || (!d.dragged && Math.abs(dx) < 4)) return;
   d.dragged = true;
   d.drag.x = e.clientX;
-  sbDeckPan(e.currentTarget.dataset.side, -dx / width * SB.zoom);
+  sbDeckPan(e.currentTarget.dataset.side, -dx / width * sbDeckZoomNow(d));
 }
 /** the end of a press; a moved marker is set now: the sound starts again and the draft is kept, once; a moved play head
  *  seeks, once. `e` is the pointercancel event when the system took the pointer away: it goes back */
@@ -904,7 +918,7 @@ function sbDeckWheel(e) {
   if (!r.width) return;
   if (e.ctrlKey || e.metaKey) return sbDeckZoom(Math.exp(e.deltaY * .007), side, (e.clientX - r.left) / r.width);
   const px = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 16 : 1);
-  sbDeckPan(side, px / r.width * SB.zoom);
+  sbDeckPan(side, px / r.width * sbDeckZoomNow(SB.deck));
 }
 /** on a close-up that has the keyboard, Left and Right move its play head a bar (with Shift a 16-bar phrase), without a
  *  beat grid a second (with Shift ten); + and - zoom. The head never goes against the arrow: past the grid's ends the
@@ -1207,7 +1221,7 @@ function sbDeckDrawWave(c, d, side, view) {
   const w = zoom && dk.fine ? dk.fine : dk.wave, per = w === dk.fine ? w.step : dk.mix.dur * 1000 / w.n;
   kpBars(ctx, w, from / per, to / per, 0, W, H, false, !zoom);
   const line = (ms, color, width) => { ctx.fillStyle = color; ctx.fillRect(Math.round(X(ms)), 0, Math.max(1, Math.round(width * dpr)), H); };
-  const text = (s, x, y, color) => { ctx.fillStyle = 'rgba(13,13,16,.8)'; ctx.fillRect(x, y - 10 * dpr, ctx.measureText(s).width + 6 * dpr, 13 * dpr); ctx.fillStyle = color; ctx.fillText(s, x + 3 * dpr, y); };
+  const text = (s, x, y, color) => { ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(x, y - 10 * dpr, ctx.measureText(s).width + 6 * dpr, 13 * dpr); ctx.fillStyle = color; ctx.fillText(s, x + 3 * dpr, y); };
   ctx.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`;
   if (zoom) {
     const cols = kcMarkCols();
@@ -1227,14 +1241,14 @@ function sbDeckDrawWave(c, d, side, view) {
   }
   const point = side === 'a' ? d.out : d.inn;
   if (SB.dtab === 'trans' && d.b && point != null) {
-    ctx.strokeStyle = '#c8ccd4'; ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
     for (const p of dk.mix.points) {
       if (p.ms < from || p.ms > to) continue;
       ctx.beginPath(); ctx.moveTo(X(p.ms), 0); ctx.lineTo(X(p.ms), H); ctx.stroke();
-      if (zoom) text(t('setbuilder.mix.' + p.kind), Math.round(X(p.ms)) + 2 * dpr, H - 10 * dpr, '#c8ccd4');
+      if (zoom) text(t('setbuilder.mix.' + p.kind), Math.round(X(p.ms)) + 2 * dpr, H - 10 * dpr, 'rgba(255,255,255,.75)');
     }
     ctx.setLineDash([]);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7a1a';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7314';
     line(point, accent, 3);
     if (zoom) {   // the handle that says the marker can be dragged: a grip in the middle of the line
       const gw = 10 * dpr, gh = 24 * dpr, gx = Math.round(X(point) + 1.5 * dpr - gw / 2), gy = Math.round(H / 2 - gh / 2);

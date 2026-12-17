@@ -20,6 +20,7 @@ const SB = {
   hintsHeld: false,    // it wants to redraw the hints, and waits for the same
   tempoHeld: false,    // a found grid changed the set tempo, and what shows it waits for the same
   tempoStale: false,   // the header was not drawn with it, as the tempo field had the keyboard
+  tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -95,8 +96,13 @@ async function sbReload() {
 /** one edit of the chosen set; the answer's sets become the page's */
 async function sbOp(op, data) {
   const set = sbSet(), seq = ++SB.seq;
+  const tempo = op === 'tempo_set' ? { bpm: data.bpm } : null;
+  if (tempo) SB.tempoSent.set(set.id, tempo);
+  // the answer to an older one leaves the newer tempo waiting
+  const answered = () => { if (tempo && SB.tempoSent.get(set.id) === tempo) SB.tempoSent.delete(set.id); };
   try {
     const r = await api('/api/sets', { op, ...(set && op !== 'create' ? { id: set.id } : {}), ...data });
+    answered();
     sbTakeSets(r.sets, seq);
     if (op === 'create') sbRemember(r.id);
     sbFix();
@@ -104,8 +110,10 @@ async function sbOp(op, data) {
     sbEnergyRun();
     return r;
   } catch (e) {
+    answered();
     toast(errText(e), true);
     if (e.code === 'set_gone') sbReload();
+    else if (tempo) sbPaint(['head']);   // the field goes back to the stored tempo
     return null;
   }
 }
@@ -217,18 +225,29 @@ function sbKeyUp(e) { if (e.key === ' ') sbPointerUp(); }
 const SB_PRESS = [['pointerdown', sbPointerDown], ['pointerup', sbPointerUp], ['pointercancel', sbPointerUp], ['keydown', sbKeyDown], ['keyup', sbKeyUp]];
 
 /* ---------- painting ---------- */
+/** the controls that go with their row once used: "+" in Add tracks (the row says it is in the Bank then) and a
+ *  hint's buttons (the hint leaves the list). Answers all of the same kind, in page order; none for another key */
+function sbFocusPeers(key) {
+  const kind = key.startsWith('add:one:') ? ['add:one:', ''] : key.startsWith('hint:') ? ['hint:', key.slice(key.lastIndexOf(':'))] : null;
+  return kind ? [...document.querySelectorAll('[data-sbk]')].filter(x => x.dataset.sbk.startsWith(kind[0]) && x.dataset.sbk.endsWith(kind[1])) : [];
+}
 /** what a redraw keeps: the scroll places and the focused control with its caret */
 function sbKeep() {
   document.querySelectorAll('#sbl-root [data-sbscroll]').forEach(el => { SB.scroll[el.dataset.sbscroll] = el.scrollTop; });
   const a = document.activeElement, k = a && a.closest ? a.closest('[data-sbk]') : null;
-  SB.focus = k ? { key: k.dataset.sbk, from: a.selectionStart, to: a.selectionEnd } : null;
+  SB.focus = k ? { key: k.dataset.sbk, from: a.selectionStart, to: a.selectionEnd, at: sbFocusPeers(k.dataset.sbk).indexOf(k) } : null;
 }
 function sbRestore() {
   document.querySelectorAll('#sbl-root [data-sbscroll]').forEach(el => { el.scrollTop = SB.scroll[el.dataset.sbscroll] || 0; });
   const f = SB.focus;
   SB.focus = null;
   if (!f) return;
-  let el = [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === f.key);
+  const byKey = key => [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === key);
+  let el = byKey(f.key);
+  if (!el && f.at >= 0) {   // its row is gone: the one in its place, else where that list is worked from
+    const peers = sbFocusPeers(f.key);
+    el = peers[Math.min(f.at, peers.length - 1)] || byKey(f.key.startsWith('hint:') ? 'slot:' + SB.slot : 'addq');
+  }
   if (el && !el.matches('button, input, select, textarea, [tabindex]')) el = el.querySelector('button, input, select, [tabindex]');
   if (!el) return;
   el.focus({ preventScroll: true });
@@ -303,7 +322,7 @@ async function sbDeleteSet() {
 }
 function sbSetMenu(anchor) {
   showMenu(anchor, [
-    { label: t('setbuilder.set.rename'), icon: 'sliders', onclick: sbRenameSet },
+    { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);
 }
@@ -455,14 +474,21 @@ function sbHintsHtml() {
 }
 
 /* ---------- the set tempo ---------- */
+/** the chosen set's tempo as the field shows it and as the next step goes on from it: the one sent last until its
+ *  answer is back (an answer to an earlier one still has an older tempo), else sbSetBpm() */
+function sbTempoNow() {
+  const set = sbSet(), sent = set && SB.tempoSent.get(set.id);
+  if (!sent) return sbSetBpm();
+  return sent.bpm ?? sbSetTempo({ ...set, bpm: null }, sbMainBpm);
+}
 function sbTempoHtml(set) {
   SB.tempoStale = false;   // the header is being drawn with the tempo there is
-  const bpm = sbSetBpm(), stored = set.bpm > 0;
+  const bpm = sbTempoNow(), stored = set.bpm > 0;
   const step = (dir, sign, key) => `<button class="btn btn-icon" data-sbk="tempo:${dir}" title="${esc(t(key))}" aria-label="${esc(t(key))}" onclick="sbTempoStep(${dir})"${bpm ? '' : ' disabled'}>${sign}</button>`;
   return `<span class="sbl-tempo">
     <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
     ${step(-1, '−', 'setbuilder.tempo.down')}
-    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="number" min="${SB_TEMPO.min}" max="${SB_TEMPO.max}" step="${SB_TEMPO.step}" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm || ''}" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
+    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="text" inputmode="decimal" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm ? I18N.num(bpm) : ''}" onkeydown="sbTempoKey(event)" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
     ${step(1, '+', 'setbuilder.tempo.up')}
     ${stored ? `<button class="btn btn-ghost btn-sm" data-sbk="tempo:auto" onclick="sbTempoSet(null)">${esc(t('setbuilder.tempo.reset'))}</button>`
     : tag(t('setbuilder.tempo.auto'), '', '', t('setbuilder.tempo.autoTip'))}
@@ -480,9 +506,23 @@ function sbTempoSet(value) {
   }
   return sbOp('tempo_set', { bpm });
 }
-function sbTempoStep(dir) {
-  const bpm = sbSetBpm();
-  if (bpm) return sbTempoSet(Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, bpm + dir)));
+/** the set tempo `by` BPM away from `from`, within its range. The field shows it at once, and the next step goes
+ *  on from there before the answer is back */
+function sbTempoStep(by, from = sbTempoNow()) {
+  if (!from) return;
+  const bpm = Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, from + by)), field = document.getElementById('sbl-tempo');
+  if (field) field.value = I18N.num(bpm);
+  return sbTempoSet(bpm);
+}
+/** Up and Down in the tempo field (a text field, for the decimal comma): a step of SB_TEMPO.step from the number in
+ *  the field, else from the set tempo. With neither, both start at the least tempo (the buttons are off then) */
+function sbTempoKey(e) {
+  const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (!dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  const typed = Number(String(e.target.value).replace(',', '.'));
+  const from = typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : sbTempoNow();
+  return from ? sbTempoStep(dir * SB_TEMPO.step, from) : sbTempoStep(0, SB_TEMPO.min);
 }
 
 /* ---------- export ---------- */
@@ -577,7 +617,7 @@ PAGES.setbuilder = {
     sbKeep();
     const state = sbState();
     const inner = state === 'loading' ? `<div class="empty" role="status"><p><span class="spin"></span> ${esc(t('setbuilder.loading'))}</p></div>`
-      : state === 'error' ? emptyHtml({ ico: 'alert', title: errHtml(SB.err), acts: `<button class="btn" onclick="sbReload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })
+      : state === 'error' ? emptyHtml({ ico: 'alert', title: esc(t('setbuilder.loadFailed')), text: errHtml(SB.err), acts: `<button class="btn" onclick="sbReload()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })
       : state === 'none' ? emptyHtml({ title: esc(t('setbuilder.none.title')), text: esc(t('setbuilder.none.text')),
         acts: `<button class="btn btn-primary" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>` })
       : `<div class="sbl-cols">

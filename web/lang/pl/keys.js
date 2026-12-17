@@ -208,7 +208,7 @@ I18N.add('pl', 'keys', {
     hotHint: 'Pusty pad ustawia cue w miejscu głowicy (jego klawisz jest na padzie). Prawy klik: kolor, nazwa, pętla.',
     memNoneBefore: 'Nie ma memory cue w miejscu odtwarzania ani przed nim.',
     memNone: 'Nie ma jeszcze memory cue. Dodaj pierwsze tam, gdzie gra utwór.',
-    loopCue: 'pętla',
+    
     jfrac: '{n} beatu',
     link: 'Pętla = skok', linkTip: 'Jedna długość dla pętli i beat jumpu: zmiana jednej zmienia obie',
     gLoop: 'Pętla', gJump: 'Skok', gJumpSize: 'Długość skoku', gQuant: 'Kwantyzacja',

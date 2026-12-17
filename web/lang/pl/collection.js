@@ -32,7 +32,7 @@ I18N.add('pl', 'coll', {
     sparesTip: 'Usuń kopie, których nie używa żadna playlista; z każdego nagrania zostaje jedna (ta z playlisty, a jeśli żadnej, najlepszy plik)',
   },
   in: {
-    label: 'W', all: 'Wszystkie', allLong: 'Wszystkie playlisty i foldery', find: 'Znajdź playlistę lub folder…',
+    label: 'Zakres', all: 'Wszystkie', allLong: 'Wszystkie playlisty i foldery', find: 'Znajdź playlistę lub folder…',
     playlists: 'Playlisty', folders: 'Foldery', empty: 'pusty', clear: 'Pokaż wszystkie playlisty i foldery',
   },
   head: { track: 'Utwór · plik', key: 'Ton.', todo: 'Do zrobienia', playlists: 'Playlisty' },
