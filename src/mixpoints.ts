@@ -29,6 +29,9 @@ export interface BeatGrid {
   first: number;
   /** 4 when the grid knows the bar, 1 when it only has a beat (DJ HQ's guess) */
   by: 1 | 4;
+  /** DJ HQ's guess only: the whole BPM the guess has near, for the "round the tempo" setting. It is only shown;
+   *  `bpm` and `beats` are the guess as found, which is what plays */
+  round?: number;
 }
 export interface GridInput {
   /** the grid set by hand: `ms` is a bar's first beat */

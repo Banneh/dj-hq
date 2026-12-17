@@ -112,7 +112,12 @@ export async function mix(data: any): Promise<MixTrack> {
   if (!(dur > core.FINE_MAX_S)) { wave = await core.peaks(p); dur = wave.dur; }
   const long = dur > core.FINE_MAX_S, durMs = dur * 1000;
   const rb = t.rb && !t.rb.error ? t.rb : null;
-  const grid = beatsOf({ hand: t.grid, rb: rb ? rb.grid : null, auto: wave ? wave.auto : null, durMs });
+  // DJ HQ's guess as found, not at the whole BPM of "round the tempo": the rounded grid's beats drift off the
+  // audio (half a BPM is ~94 ms after 16 bars), so two decks would not stay together. The setting only changes
+  // the tempo shown (`grid.round`).
+  const guess = wave ? wave.guess : null;
+  const grid = beatsOf({ hand: t.grid, rb: rb ? rb.grid : null, auto: guess ? { bpm: guess.bpm, ms: guess.ms } : null, durMs });
+  if (grid && grid.src === "auto" && guess && guess.round) grid.round = guess.round.bpm;
   let points: MixPoint[] = [], groove: number | null = null;
   if (grid && !long) {
     const { drums, bass } = beatLevels(await core.rawOf(p), 8000, grid.beats, durMs);

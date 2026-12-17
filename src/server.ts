@@ -596,7 +596,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (!core.allowedDirs().some((d) => p.startsWith(d + path.sep)) || !fs.existsSync(p)) throw core.appError("key_file_gone", "that file is not in the collection any more", { name: path.basename(p) });
             if (req.url === "/api/peaks/fine") return core.peaksFine(p);
             if (req.url === "/api/track/grid-detect") return { grid: await core.detectGrid(p, Number(data.from) || 0) };
-            return core.peaks(p);
+            const { guess: _found, ...wave } = await core.peaks(p);   // `guess` is for the Set builder's grid (setbuilder.mix), not the page
+            return wave;
           });
           // delete files no playlist uses (to the backups, with Undo): {files: [name]}
           case "/api/collection/delete": return idle(() => core.deleteFiles(data));
