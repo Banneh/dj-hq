@@ -10,13 +10,15 @@ I18N.add('en', 'rblib', {
   },
   state: {
     missing: 'No rekordbox library on this computer',
-    missingText: 'This page shows the library of rekordbox 6 or 7 as rekordbox keeps it. DJ HQ only reads it.',
+    missingText: 'This page shows the library of rekordbox 6 or 7 as rekordbox keeps it and lets you change its playlists.',
     none: 'Your rekordbox library has no playlists yet',
     noneText: 'Playlists you make in rekordbox show up here.',
+    noneEdit: 'Make the first one here or in rekordbox.',
   },
   note: {
     cloud: 'This library uses Cloud Library Sync. DJ HQ will only show it.',
-    partial: 'This rekordbox keeps part of its library differently: {list}',
+    partial: 'DJ HQ can’t read a part of this rekordbox library: {list}. The rest is shown as usual.',
+    part: { tags: 'My Tag', smart: 'rules of intelligent playlists', tracks: 'tracks of playlists', lists: 'playlists' },
   },
   tree: {
     label: 'Folders and playlists',
@@ -47,7 +49,7 @@ I18N.add('en', 'rblib', {
     rb_pl_verify_failed: 'DJ HQ’s check after the change failed, so it put everything back',
     undo_pl_changed: 'the playlists were changed in rekordbox since, so they stay',
   },
-  pick: 'Choose a playlist on the left to see its tracks.',
+  pick: 'Choose a playlist to see its tracks.',
   list: {
     noMatch: 'No track matches',
     allIn: 'Every track here is already in {name}.',
@@ -68,6 +70,7 @@ I18N.add('en', 'rblib', {
     cues: 'Without cues',
     cuesTip: 'Only tracks with no hot cues and no memory cues in rekordbox.',
     from: 'Take tracks from',
+    mark: 'Take tracks from: {name}',
   },
   tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },
   split: { on: 'Side by side', off: 'One list', label: 'Layout' },
@@ -89,6 +92,7 @@ I18N.add('en', 'rblib', {
     text: 'The tracks stay in rekordbox’s collection. You can undo this.',
   },
   edit: {
+    settings: 'Open Settings',
     off: 'Changing playlists is off. Switch on the rekordbox connection in Settings to change them here.',
     running: 'rekordbox is open. Close it to change playlists here. DJ HQ checks again by itself.',
     smart: 'Intelligent playlists can’t be changed here yet.',

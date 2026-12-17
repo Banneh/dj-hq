@@ -345,7 +345,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | rbl | RBL-02d | page | typical | core, min | `page:rblib` |
 | rbl | RBL-02e | page | typical | core, min | `page:rblib` |
 | rbl | RBL-02f | page | typical | core, min | `page:rblib` |
-| rbl | RBL-03a | page | typical | core, min | `page:rblib` |
+| rbl | RBL-03a | page | typical | core, min, focus | `page:rblib` |
 | rbl | RBL-03l | page | typical | core, min | `page:rblib` |
 | rbl | RBL-03m | page | typical | core, min | `page:rblib` |
 | rbl | RBL-03n | page | typical | core, min | `page:rblib` |

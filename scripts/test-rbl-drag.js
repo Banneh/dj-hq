@@ -926,6 +926,65 @@ test("the node menu: Rename, Move to (no own subtree), Delete; Move to lists the
   assert.ok(w3.menus[0].filter((x) => x !== "-" && !x.header).every((x) => x.disabled));
 });
 
+test("one Tab stop per pane: the first row, then the row the keys are on", () => {
+  const w = world();
+  const stops = (pane) => [...w.run(`rblPaneBody('${pane}')`).matchAll(/data-key="([^"]+)"[^>]*tabindex="0"/g)].map((m) => m[1]).join(",");
+  const others = (pane) => (w.run(`rblPaneBody('${pane}')`).match(/tabindex="-1"/g) || []).length;
+  assert.strictEqual(stops("src"), "c1"); assert.strictEqual(others("src"), 5);
+  assert.strictEqual(stops("tgt"), "x1"); assert.strictEqual(others("tgt"), 2);
+  clickRow(w, "src", "c3"); clickRow(w, "tgt", "x2");
+  assert.strictEqual(stops("src"), "c3"); assert.strictEqual(stops("tgt"), "x2");
+  pressed(w, "ArrowDown", { at: "body" });
+  assert.strictEqual(stops("tgt"), "x3", "the arrows move the stop");
+  w.run("RBL_Q.src = 'title c5'");
+  assert.strictEqual(stops("src"), "c5", "the stop row is not drawn: the first drawn takes over");
+});
+
+test("a delete rekordbox turns down keeps the chosen playlist open", async () => {
+  const w = world();
+  w.set({ sel: "p2", tgt: { id: "p2", ver: "lv1", rows: TGT().rows } });
+  w.state.fail = Object.assign(new Error("changed"), { code: "rb_verify" });
+  await w.run("rblDelete('p2')"); await settle();
+  assert.strictEqual(w.edits().length, 1);
+  assert.strictEqual(w.run("RBL_SEL"), "p2");
+  assert.strictEqual(w.run("RBL_LIST.id"), "p2");
+});
+
+test("side by side only the playlist being changed is accented; the source has a quiet mark, an intelligent one says so in its name", () => {
+  const w = world(), tree = () => w.run("rblTree(RBL.nodes)"), button = (name) => tree().match(new RegExp(`<button class="rbl-node[^>]*>[^<]*<span class="rbl-nm">${name}</span>`))[0];
+  assert.ok(!w.run("rblAllEntry()").includes("aria-current") && w.run("rblAllEntry()").includes('class="rbl-node rbl-from"'));
+  assert.ok(w.run("rblAllEntry()").includes('aria-label="Take tracks from: rekordbox collection, 6 tracks"'), w.run("rblAllEntry()"));
+  w.run("RBL_SRC = 'p2'");
+  assert.ok(button("Closers").includes("rbl-from") && button("Closers").includes('title="Take tracks from: Closers"') && !button("Closers").includes("aria-current"));
+  assert.ok(button("Peak time").includes('aria-current="true"') && !button("Peak time").includes("rbl-from"));
+  w.run("RBL_SRC = 'p1'");
+  assert.ok(button("Peak time").includes('aria-current="true"') && !button("Peak time").includes("rbl-from"), "both: the accent wins");
+  assert.ok(button("Fast").includes('title="Fast (Intelligent)"') && button("Fast").includes('aria-label="Fast, Intelligent"'), button("Fast"));
+  assert.ok(!tree().includes('<span class="rbl-nm">Fast</span>Intelligent'), "no tag in the tree");
+  w.run("RBL_SPLIT = false; RBL_SEL = '*all'");
+  assert.ok(w.run("rblAllEntry()").includes('aria-current="true"') && !w.run("rblAllEntry()").includes("rbl-from"), "One list is as before");
+});
+
+test("what could not be read is named in the page's words", () => {
+  const w = world(), f = (m) => w.run(`rblParts(${JSON.stringify(m)})`);
+  assert.strictEqual(f(["djmdMyTag", "djmdSongMyTag.TrackNo"]), "My Tag");
+  assert.strictEqual(f(["djmdPlaylist.SmartList", "djmdSongPlaylist", "djmdPlaylist.Seq"]), "rules of intelligent playlists, tracks of playlists, and playlists");
+  assert.strictEqual(f(["djmdSomethingNew"]), "playlists");
+  w.run("RBL.missing = ['djmdMyTag']");
+  assert.ok(!w.run("rblHtml()").includes("rbl-tags"), "no My Tag section when it was not read");
+});
+
+test("an empty library has New playlist and New folder; a connection that is off offers Settings", () => {
+  const w = world({ emptyHtml: (o) => o.title + " " + (o.text || ""), noteHtml: (text, acts) => text + (acts || "") }), html = () => w.run("rblHtml()");
+  w.run("RBL.nodes = []; RBL.collection = { n: 0, orphans: 0 }");
+  assert.ok(html().includes("rblCreate(false)") && html().includes("Make the first one here or in rekordbox."));
+  assert.ok(!w.run("PAGES.rblib.actions()").includes("rblSetSplit"), "no layout switch with nothing to lay out");
+  w.run("RBL.edit.on = false");
+  assert.ok(html().includes("Playlists you make in rekordbox show up here.") && html().includes("kSyncSettings()"));
+  w.run("RBL.edit.on = true; RBL_RUN = true");
+  assert.ok(!html().includes("kSyncSettings()"), "rekordbox open: nothing to change in Settings");
+});
+
 /* ---------- the strings ---------- */
 test("the strings of area rblib are the same keys in English and Polish, and every key the page asks for is there", () => {
   const dict = (lang, file) => { let out = null; vm.runInNewContext(read(`web/lang/${lang}/${file}.js`), { I18N: { add: (l, a, d) => { if (a === file) out = d; } } }); return out; };

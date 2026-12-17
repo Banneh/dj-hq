@@ -10,13 +10,15 @@ I18N.add('pl', 'rblib', {
   },
   state: {
     missing: 'Na tym komputerze nie ma biblioteki rekordboxa',
-    missingText: 'Ta strona pokazuje bibliotekę rekordboxa 6 lub 7 tak, jak ją trzyma rekordbox. DJ HQ tylko ją czyta.',
+    missingText: 'Ta strona pokazuje bibliotekę rekordboxa 6 lub 7 tak, jak ją trzyma rekordbox, i pozwala zmieniać jej playlisty.',
     none: 'Twoja biblioteka rekordboxa nie ma jeszcze playlist',
     noneText: 'Playlisty, które zrobisz w rekordboxie, pojawią się tutaj.',
+    noneEdit: 'Zrób pierwszą tutaj albo w rekordboxie.',
   },
   note: {
     cloud: 'Ta biblioteka używa Cloud Library Sync. DJ HQ tylko ją pokazuje.',
-    partial: 'Ten rekordbox trzyma część biblioteki inaczej: {list}',
+    partial: 'DJ HQ nie może odczytać części tej biblioteki rekordboxa: {list}. Resztę widać normalnie.',
+    part: { tags: 'My Tag', smart: 'reguły inteligentnych playlist', tracks: 'utwory playlist', lists: 'playlisty' },
   },
   tree: {
     label: 'Foldery i playlisty',
@@ -47,7 +49,7 @@ I18N.add('pl', 'rblib', {
     rb_pl_verify_failed: 'sprawdzenie po zmianie się nie powiodło, więc DJ HQ przywrócił poprzedni stan',
     undo_pl_changed: 'playlisty zmieniły się od tego czasu w rekordboxie, więc zostają',
   },
-  pick: 'Wybierz playlistę po lewej, żeby zobaczyć jej utwory.',
+  pick: 'Wybierz playlistę, żeby zobaczyć jej utwory.',
   list: {
     noMatch: 'Żaden utwór nie pasuje',
     allIn: 'Wszystkie utwory są już w {name}.',
@@ -68,6 +70,7 @@ I18N.add('pl', 'rblib', {
     cues: 'Bez cue',
     cuesTip: 'Tylko utwory bez hot cue i bez memory cue w rekordboxie.',
     from: 'Bierz utwory z',
+    mark: 'Utwory są brane z: {name}',
   },
   tgt: { pick: 'Wybierz w drzewie playlistę, do której chcesz dodać utwory.', title: 'Playlista do zmiany' },
   split: { on: 'Obok siebie', off: 'Jedna lista', label: 'Układ' },
@@ -89,6 +92,7 @@ I18N.add('pl', 'rblib', {
     text: 'Utwory zostają w kolekcji rekordboxa. Możesz to cofnąć.',
   },
   edit: {
+    settings: 'Otwórz Ustawienia',
     off: 'Zmiany playlist są wyłączone. Włącz połączenie z rekordboxem w Ustawieniach, żeby zmieniać je tutaj.',
     running: 'rekordbox jest otwarty. Zamknij go, żeby zmieniać tu playlisty. DJ HQ sprawdzi to sam.',
     smart: 'Inteligentnych playlist nie da się tu jeszcze zmieniać.',

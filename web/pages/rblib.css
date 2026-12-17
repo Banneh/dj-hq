@@ -1,8 +1,6 @@
 /* page-specific styles for pages/rblib.js (tokens and components come from app.css) */
 
 .rbl { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; margin-top: var(--sp-3); }
-/* stacked: the tree scrolls in its own box, so the chosen playlist is not pushed far down the page */
-@media (max-width: 900px) { .rbl { grid-template-columns: minmax(0, 1fr); } .rbl-treebox { max-height: 40vh; overflow-y: auto; } }
 .rbl-split { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--sp-4); }
 .rbl-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rbl-treebox, .rbl-tags, .rbl-pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
@@ -21,6 +19,8 @@
 .rbl-node[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .rbl-node .ic { flex: none; color: var(--text-3); }
 .rbl-node[aria-current="true"] .ic { color: var(--accent-text); }
+/* side by side, the playlist the tracks are taken from: a quiet mark, the accent stays with the one being changed */
+.rbl-node.rbl-from { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--text-3); }
 .rbl-nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbl-n { flex: none; color: var(--text-3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .rbl-node .tag { flex: none; }
@@ -69,7 +69,6 @@
 
 /* side by side: two panes */
 .rbl-panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; min-width: 0; }
-@media (max-width: 900px) { .rbl-split { grid-template-columns: minmax(0, 1fr); } .rbl-panes { grid-template-columns: minmax(0, 1fr); } }
 .rbl-p { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
 .rbl-ph { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-sm); }
 .rbl-pt { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
@@ -80,12 +79,12 @@
 .rbl-pq .input { flex: 1 1 auto; min-width: 0; }
 .rbl-pc { flex: none; font-size: var(--fs-meta); }
 .rbl-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.rbl-bt { white-space: nowrap; }
+.rbl-tools .btn { max-width: 100%; min-width: 0; }
+.rbl-bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .rbl-rows { position: relative; min-width: 0; min-height: 160px; max-height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm);
   scroll-padding-top: calc(var(--lh-meta) + var(--sp-4)); }   /* a row scrolled into view clears the sticky header */
 .rbl-rows:focus { outline: none; }
 .rbl-p:focus-within { border-color: var(--focus); }   /* the pane the keys of the rows act on */
-@media (max-width: 900px) { .rbl-rows { max-height: 50vh; } }
 .rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
 .rbl-rows .rbl-tbl table { min-width: 360px; }
 .rbl-rows .rbl-tbl .c-title { width: 40%; } .rbl-rows .rbl-tbl .c-artist { width: 28%; }
@@ -130,3 +129,14 @@ body.pg-rblib .page-body > .note { flex: none; }
   .rbl-ph, .rbl-pq, .rbl-tools { flex: none; }
   .rbl-rows { flex: 1 1 auto; max-height: none; }
 }
+
+/* a narrow window: the tree above, then the lists, then My Tag; the tree and the lists are low enough to be seen
+ * together, and the two panes stay side by side while there is room for them */
+@media (max-width: 900px) {
+  .rbl { display: flex; flex-direction: column; align-items: stretch; }
+  .rbl-side { display: contents; }
+  .rbl-tags { order: 1; }
+  .rbl-treebox, .rbl-split .rbl-treebox { max-height: 20vh; overflow-y: auto; }
+  .rbl-rows { max-height: 40vh; }
+}
+@media (max-width: 760px) { .rbl-panes { grid-template-columns: minmax(0, 1fr); } }

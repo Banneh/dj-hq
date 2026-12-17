@@ -84,6 +84,12 @@ function rblHint() {
   if (!RBL.edit.schema) return errText({ code: 'rb_schema_changed' }, 'rblib');
   return t('rblib.edit.running');
 }
+/** what of the library could not be read, in the page's words (the server names tables and columns) */
+function rblParts(missing) {
+  const part = m => /^djmd(Song)?MyTag/.test(m) ? 'tags' : m === 'djmdPlaylist.SmartList' ? 'smart' : /^djmdSongPlaylist/.test(m) ? 'tracks' : /^djmdPlaylist/.test(m) ? 'lists' : '';
+  const parts = [...new Set(missing.map(part).filter(Boolean))];
+  return I18N.list((parts.length ? parts : ['lists']).map(p => t('rblib.note.part.' + p)));
+}
 /** the playlist tracks go into: the chosen node when it is one of the user's playlists (not intelligent, not rekordbox's own, not a folder) */
 function rblTargetNode() {
   const n = rblNode(RBL_SEL);
@@ -160,7 +166,15 @@ function rblPick(id) {
   RBL_PICK.tgt.clear(); RBL_ANCHOR.tgt = null;
   if (id !== RBL_ALL && !rblHasList(rblNode(id))) { RBL_LSEQ++; RBL_LIST = null; render(); return; }
   RBL_LIST = { id, busy: true }; RBL_LSEQ++; render();
-  rblReadList(id, true);
+  rblListView(id);
+  rblReadList(id, true).then(() => rblListView(id));   // again: the list has grown with its rows
+}
+/** stacked (a narrow window) the lists are under the tree: they are brought into view (side by side both panes, which may
+ *  differ in height above their lists) */
+function rblListView(id) {
+  if (RBL_SEL !== id || !rblPaged() || typeof matchMedia !== 'function' || !matchMedia('(max-width: 900px)').matches) return;
+  const el = typeof document === 'object' && document && document.querySelector && document.querySelector(RBL_SPLIT ? '.rbl-panes' : '.rbl-pane');
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
 /** the entry "rekordbox collection": the source pane's collection side by side, the whole page's list in One list */
 function rblPickAll() {
@@ -215,8 +229,15 @@ let RBL_REN = null;   // the id of the node being renamed inline
 
 /** the fixed first entry: rekordbox's whole collection (the source pane's, side by side) */
 function rblAllEntry() {
-  const on = RBL_SPLIT ? RBL_SRC === RBL_ALL : RBL_SEL === RBL_ALL, n = RBL.collection && RBL.collection.n;
-  return `<div class="rbl-row rbl-all"><span class="rbl-tog-pad"></span><button class="rbl-node" title="${esc(t('rblib.src.collection'))}"${on ? ' aria-current="true"' : ''} onclick="rblPickAll()">${icon('disc')}<span class="rbl-nm">${esc(t('rblib.src.collection'))}</span>${n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n))}</span>`}</button></div>`;
+  const on = !RBL_SPLIT && RBL_SEL === RBL_ALL, from = RBL_SPLIT && RBL_SRC === RBL_ALL, n = RBL.collection && RBL.collection.n;
+  const name = t('rblib.src.collection');
+  return `<div class="rbl-row rbl-all"><span class="rbl-tog-pad"></span><button class="rbl-node${from ? ' rbl-from' : ''}"${rblNames(name, from, n)}${on ? ' aria-current="true"' : ''} onclick="rblPickAll()">${icon('disc')}<span class="rbl-nm">${esc(name)}</span>${n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n))}</span>`}</button></div>`;
+}
+/** a tree button's title and, where the title says more than the text inside, its accessible name (with the track count) */
+function rblNames(title, from, n) {
+  if (!from) return ` title="${esc(title)}"`;
+  const full = t('rblib.src.mark', { name: title });
+  return ` title="${esc(full)}" aria-label="${esc(full + (n == null ? '' : ', ' + tn('rblib.list.tracks', n)))}"`;
 }
 /** New playlist / New folder, above the tree */
 function rblTreeBar() {
@@ -228,9 +249,17 @@ function rblTree(nodes) {
   const kids = new Map();
   for (const n of nodes) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
   for (const list of kids.values()) list.sort((a, b) => a.seq - b.seq);
-  const mark = n => (n.kind === 'smart' ? tag(t('rblib.tree.smart'), 'outline') : '') + (n.special ? tag(t('rblib.tree.special'), 'outline') : '')
-    + (n.kind === 'other' ? tag(t('rblib.tree.other'), 'outline') : '');
+  const mark = n => (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (n.kind === 'other' ? tag(t('rblib.tree.other'), 'outline') : '');
   const sel = n => RBL_SEL === n.id ? ' aria-current="true"' : '';
+  // side by side, the playlist the tracks are taken from has a quiet mark; the one being changed keeps the accent, also when it is both
+  const src = n => RBL_SPLIT && RBL_SRC === n.id && RBL_SEL !== n.id;
+  // an intelligent playlist has its own icon: what it is stands in its title and its accessible name, not in a tag
+  const names = n => {
+    const smart = n.kind === 'smart' ? t('rblib.tree.smart') : '';
+    const title = smart ? `${n.name} (${smart})` : n.name;
+    if (src(n)) return rblNames(title, true, n.n);
+    return smart ? ` title="${esc(title)}" aria-label="${esc(`${n.name}, ${smart}`)}"` : ` title="${esc(n.name)}"`;
+  };
   const level = parent => {
     const list = kids.get(parent) || [];
     return list.length ? `<ul class="rbl-ul">${list.map(item).join('')}</ul>` : '';
@@ -248,7 +277,7 @@ function rblTree(nodes) {
     }
     const count = n.n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n.n))}</span>`;
     return `<li><div ${row}><span class="rbl-tog-pad"></span>
-      ${body || `<button class="rbl-node" title="${esc(n.name)}"${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon(rblIcon(n))}<span class="rbl-nm">${esc(n.name)}</span>${mark(n)}${count}</button>`}${more(n)}</div></li>`;
+      ${body || `<button class="rbl-node${src(n) ? ' rbl-from' : ''}"${names(n)}${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon(rblIcon(n))}<span class="rbl-nm">${esc(n.name)}</span>${mark(n)}${count}</button>`}${more(n)}</div></li>`;
   };
   return level('root');
 }
@@ -437,13 +466,23 @@ function rblSearch(pane, v) {
   rblPaint();
 }
 
-function rblPRow(pane, r, have) {
+/** the one row of a pane Tab stops on: where the keys are (rblCursor), else the first drawn */
+function rblStop(pane) {
+  const c = rblCursor(pane), rows = rblShown(pane).rows;
+  return c ? c.key : rows.length ? rblKey(pane, rows[0]) : null;
+}
+/** the stop set again on the rows that are there */
+function rblStopPaint(pane, b) {
+  const stop = rblStop(pane);
+  b.querySelectorAll('tr[data-key]').forEach(tr => { tr.tabIndex = tr.dataset.key === stop ? 0 : -1; });
+}
+function rblPRow(pane, r, have, stop = rblStop(pane)) {
   const key = rblKey(pane, r), on = RBL_PICK[pane].has(key), drag = rblCan() && (pane === 'src' || !!rblTargetId());
   const tg = rblTargetNode(), already = pane === 'src' && tg && have && have.has(r.content_id);
   const name = r.title || '', k = r.key_show || r.key || '';
   const file = r.file ? r.file.disp : r.exists ? t('rblib.file.none') : t('rblib.file.gone');
   const st = rblPlaySt(r.file && r.file.path), cls = (on ? ['rbl-sel'] : []).concat(st ? ['rbl-play'] : []).join(' ');
-  return `<tr data-pane="${pane}" data-key="${esc(key)}"${r.file ? ` data-path="${esc(r.file.path)}" data-no="${esc(I18N.num(r.no))}"${st ? ` data-rbl-st="${st}"` : ''}` : ''}${cls ? ` class="${cls}"` : ''} aria-selected="${on}" tabindex="0" title="${esc(file)}"${drag ? ' draggable="true" ondragstart="rblDragStart(event)" ondragend="rblDragEnd()"' : ''} onclick="rblRowClick(event, '${pane}')" onkeydown="rblRowKey(event, '${pane}')">
+  return `<tr data-pane="${pane}" data-key="${esc(key)}"${r.file ? ` data-path="${esc(r.file.path)}" data-no="${esc(I18N.num(r.no))}"${st ? ` data-rbl-st="${st}"` : ''}` : ''}${cls ? ` class="${cls}"` : ''} aria-selected="${on}" tabindex="${key === stop ? 0 : -1}" title="${esc(file)}"${drag ? ' draggable="true" ondragstart="rblDragStart(event)" ondragend="rblDragEnd()"' : ''} onclick="rblRowClick(event, '${pane}')" onkeydown="rblRowKey(event, '${pane}')">
     <td class="rbl-no">${st ? rblPlayIcon(st) : esc(I18N.num(r.no))}</td>${pane === 'src' ? `<td class="rbl-have">${already ? `<span class="rbl-have-ic" role="img" title="${esc(t('rblib.already', { name: tg.name }))}" aria-label="${esc(t('rblib.already', { name: tg.name }))}">${icon('checkCircle')}</span>` : ''}</td>` : ''}<td title="${esc(name)}">${esc(name)}</td>
     <td title="${esc(r.artist)}">${esc(r.artist)}</td><td class="rbl-num">${r.bpm > 0 ? esc(I18N.num(r.bpm)) : ''}</td><td>${esc(k)}</td></tr>`;
 }
@@ -464,9 +503,10 @@ function rblPaneBody(pane) {
   const L = rblListOf('tgt'), have = !tgt && L ? new Set(L.rows.map(r => r.content_id)) : null;
   const more = all.length > RBL_CAP ? `<p class="faint rbl-foot rbl-padd">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
   const cols = tgt ? ['no', 'title', 'artist', 'bpm', 'key'] : ['no', 'have', 'title', 'artist', 'bpm', 'key'];
+  const stop = rblStop(pane);
   return `<div class="rbl-tbl"><table><colgroup>${cols.map(c => `<col class="c-${c}">`).join('')}</colgroup>
     <thead><tr>${cols.map(c => c === 'have' ? `<th scope="col" class="rbl-have" aria-label="${esc(t('rblib.already', { name: rblTargetNode() ? rblTargetNode().name : '' }))}"></th>` : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map(r => rblPRow(pane, r, have)).join('')}</tbody></table></div>${more}`;
+    <tbody>${rows.map(r => rblPRow(pane, r, have, stop)).join('')}</tbody></table></div>${more}`;
 }
 /** the count line of a pane: its tracks (after the search) and how many are selected */
 function rblPaneCount(pane) {
@@ -535,6 +575,7 @@ function rblSelPaint() {
     if (!b) continue;
     const S = RBL_PICK[pane];
     b.querySelectorAll('tr[data-key]').forEach(tr => { const on = S.has(tr.dataset.key); tr.classList.toggle('rbl-sel', on); tr.setAttribute('aria-selected', String(on)); });
+    rblStopPaint(pane, b);
     const c = document.getElementById('rbl-c-' + pane); if (c) c.innerHTML = rblPaneCount(pane);
   }
   const tb = document.getElementById('rbl-t-tgt'); if (tb) tb.innerHTML = rblTools();
@@ -573,6 +614,7 @@ function rblRowView(pane, key) {
   if (typeof document !== 'object' || !document) return;
   const d = document.querySelector(`#rbl-b-${pane} tr[data-key="${CSS.escape(key)}"]`);
   if (!d) return;
+  rblStopPaint(pane, d.closest('.rbl-rows'));
   d.focus({ preventScroll: true }); d.scrollIntoView({ block: 'nearest' });
 }
 /** the file of a row is loaded in the bar: 'play', 'pause' or '' */
@@ -833,7 +875,6 @@ async function rblDelete(id) {
     ok: t('rblib.act.delete'), danger: true, icon: 'trash',
   });
   if (!ok) return;
-  if (RBL_SEL === id) { RBL_SEL = ''; RBL_LIST = null; }
   return rblEdit({ op: 'delete', id, ver: RBL.ver }, { name: n.name });
 }
 /** the menu of a node: Rename, Move to, Delete; an intelligent or special one says why it has none */
@@ -866,12 +907,19 @@ function rblMenuAt(e, id) {
 }
 
 /* ---------- the page ---------- */
+/** rekordbox has something to show: a playlist, a folder or a track */
+const rblHasLibrary = () => !!RBL && (RBL.nodes.length > 0 || !!(RBL.collection && RBL.collection.n));
 function rblHtml() {
+  // the connection switch is the one reason the user can change from here
+  const off = RBL.edit && !RBL.edit.on && !RBL.edit.cloud;
+  const settings = off ? `<button class="btn btn-sm" type="button" onclick="kSyncSettings()">${esc(t('rblib.edit.settings'))}</button>` : '';
   const notes = (RBL.cloud ? noteHtml(esc(t('rblib.note.cloud')), '', 'plain') : '')
-    + (RBL.missing.length ? noteHtml(esc(t('rblib.note.partial', { list: RBL.missing.join(', ') })), '', 'amber', 'alert') : '')
-    + (rblHint() ? noteHtml(esc(rblHint()), '', 'plain') : '');
-  if (!RBL.nodes.length && !(RBL.collection && RBL.collection.n)) return notes + emptyHtml({ title: esc(t('rblib.state.none')), text: esc(t('rblib.state.noneText')) }) + (RBL.tags.length ? rblTags(RBL.tags) : '');
-  const side = `<div class="rbl-side"><div class="rbl-treebox-w">${rblTreeBar()}<nav class="rbl-treebox" aria-label="${esc(t('rblib.tree.label'))}" ondragover="rblTreeScroll(event)" ondragleave="rblDragLeave(event)">${rblAllEntry()}${rblTree(RBL.nodes)}</nav></div>${rblTags(RBL.tags)}</div>`;
+    + (RBL.missing.length ? noteHtml(esc(t('rblib.note.partial', { list: rblParts(RBL.missing) })), '', 'amber', 'alert') : '')
+    + (rblHint() ? noteHtml(esc(rblHint()), settings, 'plain') : '');
+  // My Tag that could not be read is named in the note above: no section that would say there are none
+  const tags = RBL.missing.some(m => m === 'djmdMyTag' || m.startsWith('djmdMyTag.')) ? '' : rblTags(RBL.tags);
+  if (!rblHasLibrary()) return notes + rblTreeBar() + emptyHtml({ title: esc(t('rblib.state.none')), text: esc(t(rblOn() ? 'rblib.state.noneEdit' : 'rblib.state.noneText')) }) + (RBL.tags.length ? tags : '');
+  const side = `<div class="rbl-side"><div class="rbl-treebox-w">${rblTreeBar()}<nav class="rbl-treebox" aria-label="${esc(t('rblib.tree.label'))}" ondragover="rblTreeScroll(event)" ondragleave="rblDragLeave(event)">${rblAllEntry()}${rblTree(RBL.nodes)}</nav></div>${tags}</div>`;
   return `${notes}<div class="rbl${RBL_SPLIT ? ' rbl-split' : ''}">${side}${RBL_SPLIT ? `<div class="rbl-panes">${rblPaneHtml('src')}${rblPaneHtml('tgt')}</div>` : rblDetail()}</div>`;
 }
 
@@ -881,9 +929,9 @@ PAGES.rblib = {
     RBL.source === 'copy' ? esc(t('rblib.sub.copy', { when: fmtDate(RBL.at) + ' ' + fmtTime(RBL.at) })) : esc(t('rblib.sub.live')),
     tnh('rblib.sub.playlists', RBL.nodes.filter(n => n.kind !== 'folder').length),
   ]) : '',
-  actions: () => `<div class="seg" role="radiogroup" aria-label="${esc(t('rblib.split.label'))}">
+  actions: () => `${rblHasLibrary() ? `<div class="seg" role="radiogroup" aria-label="${esc(t('rblib.split.label'))}">
       <button type="button" role="radio" aria-checked="${RBL_SPLIT}" class="${RBL_SPLIT ? 'on' : ''}" onclick="rblSetSplit(true)">${esc(t('rblib.split.on'))}</button>
-      <button type="button" role="radio" aria-checked="${!RBL_SPLIT}" class="${RBL_SPLIT ? '' : 'on'}" onclick="rblSetSplit(false)">${esc(t('rblib.split.off'))}</button></div>
+      <button type="button" role="radio" aria-checked="${!RBL_SPLIT}" class="${RBL_SPLIT ? '' : 'on'}" onclick="rblSetSplit(false)">${esc(t('rblib.split.off'))}</button></div>` : ''}
     <button class="btn" onclick="rblReload()" ${RBL_BUSY ? 'disabled' : ''} title="${esc(t('rblib.readAgainTip'))}">${RBL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('refresh')}${esc(t('rblib.readAgain'))}</button>`,
   search: false,
   noData: true,

@@ -18,6 +18,12 @@ const says = (sel, key, vars) => async (win) => {
     return { want, got: e.map((x) => x.textContent).join(' | ') }`);
   return r.got.includes(r.want) || `${sel} does not say "${r.want}" (it holds "${r.got.slice(0, 120)}")`;
 };
+/** assert: both lists lie inside the part of the page one sees, and nothing scrolls sideways */
+const listsSeen = holds(`(() => { const pb = document.getElementById('page-body').getBoundingClientRect();
+  const inside = ['rbl-b-src', 'rbl-b-tgt'].every(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= pb.top - 1 && r.bottom <= Math.min(pb.bottom, innerHeight) + 1; });
+  return inside && [...document.querySelectorAll('#page-body, .rbl, .rbl-panes, .rbl-rows')].every(e => e.scrollWidth <= e.clientWidth + 1); })()`, "a list is out of view, or something scrolls sideways");
+/** assert: each list has one row Tab stops on */
+const oneStop = holds("['rbl-b-src', 'rbl-b-tgt'].every(id => document.querySelectorAll('#' + id + ' tr[tabindex=\"0\"]').length === 1)", "a list has not exactly one Tab stop");
 /** leave: nothing open, the page's memory gone (every state starts a document of its own, this keeps a reused one clean) */
 async function leave(win) {
   await closeAll(win);
@@ -97,10 +103,10 @@ module.exports = {
     state("RBL-02c", CORE, { routes: { "POST /api/rblib": D.failure("rb_db_unreadable", "the rekordbox database could not be read") }, enter: opens(null),
       assert: both(onPage("rblib"), says(".empty", "err.rb_db_unreadable"), says(".empty .btn", "common.tryAgain")) }),
     state("RBL-02d", CORE, { routes: { "POST /api/rblib": D.route(D.tree({ nodes: [], tags: [], collection: { n: 0, orphans: 0 } })) }, enter: opens(null),
-      assert: both(onPage("rblib"), says(".empty", "rblib.state.none")) }),
+      assert: both(onPage("rblib"), says(".empty", "rblib.state.none"), says(".empty", "rblib.state.noneEdit"), holds("document.querySelectorAll('.rbl-bar button:not([disabled])').length === 2 && !document.querySelector('#ph-actions .seg')", "no New playlist and New folder, or a layout switch")) }),
     // Cloud Library Sync traces and a rekordbox that keeps part of its library differently, read from DJ HQ's copy
     state("RBL-02e", CORE, { routes: { "POST /api/rblib": (req) => D.route(() => ({ json: D.tree({ cloud: true, missing: ["djmdMyTag", "djmdSongMyTag"], source: "copy", at: CLOCK.typical - 3 * 60 * 60 * 1000, tags: [] }) }), LISTS)(req) }, enter: opens("p-fav"),
-      assert: both(onPage("rblib"), says(".note", "rblib.note.cloud"), says(".note", "rblib.note.partial", { list: "djmdMyTag, djmdSongMyTag" }), holds("/copy|kopii/i.test(document.querySelector('#ph-title .sub').textContent)", "the sub line does not say it is a copy")) }),
+      assert: both(onPage("rblib"), says(".note", "rblib.note.cloud"), says(".note", "rblib.note.partial", { list: "My Tag" }), holds("!document.querySelector('.rbl-tags')", "a My Tag section for tags that were not read"), holds("/copy|kopii/i.test(document.querySelector('#ph-title .sub').textContent)", "the sub line does not say it is a copy")) }),
     // the read is on its way
     state("RBL-02f", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, hold: ["POST /api/rblib"],
       async enter(win) { await win.js(`RBL_SPLIT = false; go('rblib'); return true;`); await win.idle(); },
@@ -108,12 +114,14 @@ module.exports = {
 
     // ---- side by side: the collection next to the playlist to change ----
     // the collection (40 tracks) on the left, Warm up (12) on the right: rows already in Warm up are marked, two source rows and one target row are selected
-    state("RBL-03a", CORE, { routes: R3(), enter: split("p-warm", `RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
+    state("RBL-03a", [...CORE, "focus"], { routes: R3(), enter: split("p-warm", `RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 40 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the panes do not hold 40 and 12 rows"),
         holds("document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 12", "the 12 tracks already in the playlist are not marked"),
         holds("document.querySelectorAll('.rbl-sel').length === 3", "three rows are not selected"),
         holds("[...document.querySelectorAll('#rbl-t-tgt button')].map(b => b.disabled).join() === 'false,false,false,false'", "the buttons are not on"),
-        holds("document.querySelector('.rbl-all .rbl-node') && document.querySelector('.rbl-all .rbl-node').getAttribute('aria-current') === 'true'", "the collection entry is not the chosen one"),
+        holds("!!document.querySelector('.rbl-all .rbl-node.rbl-from') && !document.querySelector('.rbl-all .rbl-node').hasAttribute('aria-current')", "the collection entry is not marked as the source, or is accented"),
+        holds("[...document.querySelectorAll('.rbl-node[aria-current=\"true\"]')].length === 1", "not exactly one playlist is accented"),
+        listsSeen, oneStop,
         // each list scrolls inside its pane: with room for the side by side layout, the panes end inside the window, the page itself does not scroll, and the last row can be reached
         holds(`innerWidth <= 900 || (() => { const b = document.getElementById('rbl-b-src'), pb = document.getElementById('page-body'), r = b.getBoundingClientRect();
           return r.bottom <= innerHeight && b.scrollHeight > b.clientHeight && pb.scrollHeight <= pb.clientHeight + 1 && b.clientHeight > 300; })()`, "the source list does not scroll inside a pane that fits the window"),
@@ -165,7 +173,7 @@ module.exports = {
         says(".chip", "rblib.src.orphans")) }),
     // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
     state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
-      assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
+      assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn", "rblib.edit.settings"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
         holds("[...document.querySelectorAll('#rbl-t-tgt button, .rbl-bar button')].every(b => b.disabled)", "a button is on")) }),
     // rekordbox is open: the same, with the other reason
     state("RBL-03e", CORE, { routes: R3({}, { "POST /api/rekordbox": D.status(true) }), enter: split("p-warm", "", "RBL_RUN"),
@@ -186,7 +194,7 @@ module.exports = {
       assert: both(onPage("rblib"), holds("[...document.querySelectorAll('.menu .menu-item')].map(b => b.textContent.trim()).join('|') === [t('rblib.act.rename'), t('rblib.act.moveTo'), t('rblib.act.delete')].join('|')", "the menu does not hold Rename, Move to and Delete")) }),
     // 400 tracks on each side, long names, three levels of folders
     state("RBL-03i", ["stress", "stress-min"], { routes: R3({ nodes: D.deepNodes() }, {}, { big: D.rows(400, { long: true }), "*all": D.rows(400, { long: true }) }), enter: split("big", `RBL_PICK.src.add('1002'); RBL_PICK.src.add('1003'); rblPaint();`),
-      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 400 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 400", "the panes do not hold 400 rows each")) }),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 400 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 400", "the panes do not hold 400 rows each"), listsSeen, oneStop) }),
     // One list, the collection chosen: the same chip, all tracks of rekordbox
     state("RBL-03j", CORE, { routes: R3(), enter: opens(null, `rblPickAll();`),
       assert: both(onPage("rblib"), tableOf(40), holds("!!document.querySelector('.rbl-head .chip') && !!document.querySelector('.rbl-all .rbl-node[aria-current=\"true\"]')", "the chip or the collection entry is not there")) }),
