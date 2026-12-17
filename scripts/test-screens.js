@@ -6,6 +6,7 @@
  *   guards     rows N1 to N11 and D1 to D4 of the runbook against observers that do not depend on the
  *              patched calls (an async_hooks handle counter, a decoy listener)
  *   routes     every route of docs/generated/routes.md is classified by scripts/screens/routes.js
+ *   fixtures   the made-up cue suggestions of Track analysis are free places at every file length
  *
  * Every path is synthetic: sandboxes of the tool, a server of dist/server.js on a built profile, a
  * rekordbox database that is bytes this test wrote. */
@@ -329,6 +330,27 @@ function testRoutes() {
   console.log(`  ${r.total} routes: ${r.counts.pass} pass, ${r.counts.fake} fake; routine fixtures ${routes.ROUTINE.length}, external fixtures ${routes.EXTERNAL.length}`);
 }
 
+/** the made-up cue suggestions of Track analysis (fixtures/key/data.js): in a file of any length each place is free
+ *  of a cue its rule would set, else the page draws no row for it and the states that count the rows fail */
+function testKeyPlaces() {
+  section("key fixtures: every suggested place is free, in short files too");
+  const D = require("./screens/fixtures/key/data");
+  const lengths = [2, 3, 4, 5, 6, 8, 12, 30, 300];
+  D.listWithKeys({ json: { files: lengths.map((dur) => ({ path: "/made-up/" + dur, dur })) } });
+  let n = 0;
+  for (const sec of lengths) {
+    const { suggestions } = D.suggestions("/made-up/" + sec);
+    ok(suggestions.length === D.DEFAULT_RULES.length, `${sec} s: ${suggestions.length} suggestions`);
+    for (const s of suggestions) {
+      n++;
+      const on = D.cues(sec).find((c) => (c.kind === "hot" ? s.rule.hot != null : s.rule.memory) && !!c.out === (s.out != null) && Math.abs(c.ms - s.ms) <= 30
+        && (s.out == null || Math.abs(c.out - s.out) <= 30));
+      ok(!on, `${sec} s: the place of "${s.id}" (${s.ms} ms) is already a ${on && on.kind} cue`);
+    }
+  }
+  console.log(`  ${lengths.length} lengths, ${n} places`);
+}
+
 async function main() {
   // the tracked files of the checkout (the retired-names check), listed before the guards refuse child processes
   const tracked = cp.execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
@@ -336,6 +358,7 @@ async function main() {
   const extra = [];
   try {
     if (fs.existsSync(path.join(__dirname, "screens", "routes.js"))) testRoutes();
+    testKeyPlaces();
     testToolPath();
     await testForward();
     await testShown();

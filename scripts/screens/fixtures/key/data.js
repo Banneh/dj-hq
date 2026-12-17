@@ -191,7 +191,8 @@ const DEFAULT_RULES = [rule("intro", { at: "intro_loop" }, { loop: 16, hot: 0 })
   rule("out", { at: "end_loop" }, { loop: 32, hot: 2, memory: true, auto: true })];
 
 /** the answer of POST /api/track/suggest: with the built-in template a loop of 4 bars, a point and a loop of 8 bars
- *  (shorter in a short file), on whole beats inside the track and clear of the cues rekordbox has. o: { alt: the point has an
+ *  (shorter in a short file), on whole beats inside the track and clear of the cues rekordbox has (a place on a
+ *  cue its rule would set moves on by a beat: the page takes it for set already and draws no row). o: { alt: the point has an
  *  earlier place too, omit: ids the search found none for, template: { id, name, rules } another template, where: { rule
  *  id: how far into the track (0 to 1) its place is; a rule with none has no place }, lib: { uid, name } the playlist whose
  *  template it is } */
@@ -201,9 +202,14 @@ function suggestions(p, o = {}) {
   const template = { id: "default", name: "", rules: DEFAULT_RULES, ...(o.template || {}), lib: o.lib || null };
   const a = Math.round(0.16 * total);
   const where = o.where || { intro: 0.16, in: 0.26, out: 0.74 };
+  // as the page's ksugPlan tells a cue that is set already (KSUG_SAME, 30 ms): the same kind, pad or memory, and shape
+  const rb = cues(lengthOf(p)), near = (a, b) => Math.abs(a - b) <= 30;
+  const isSet = (r, ms, out) => rb.some((c) => (c.kind === "hot" ? r.hot != null : r.memory) && !!c.out === (out != null) && near(c.ms, ms) && (out == null || near(c.out, out)));
   const list = template.rules.filter((r) => where[r.id] != null && !(o.omit || []).includes(r.id)).map((r) => {
-    const from = Math.round(where[r.id] * total);
-    return { id: r.id, ms: at(from), out: r.loop ? at(from + r.loop) : null, rule: r,
+    const end = (b) => r.loop ? at(b + r.loop) : null;
+    let from = Math.round(where[r.id] * total);
+    while (from < total - 1 && isSet(r, at(from), end(from))) from++;
+    return { id: r.id, ms: at(from), out: end(from), rule: r,
              ...(o.alt && r.id === "in" && !o.template ? { alt: at(Math.max(0, a - 24)) } : {}) };
   });
   return { suggestions: list, fixes: [], template };
