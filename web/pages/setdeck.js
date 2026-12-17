@@ -181,30 +181,24 @@ function sbPairNow() {
   const next = sbSlotTrack(set, set.slots[i + 1]);
   return { a, b: next && next !== a && sbFile(next) ? next : null };
 }
-/** the pair a Listen together next to track `p` of a slot (a hint for it) plays: the slot's main
- *  and p; for a slot without one the main track before it and p, or p and the one after it; null when there is none */
-function sbPairWith(set, slot, p) {
-  const i = set.slots.indexOf(slot), main = slot.main && slot.main !== p ? slot.main : null;
-  const before = sbNeighbour(set, i, -1), after = sbNeighbour(set, i, 1);
-  const pair = main ? [main, p] : before && before !== p ? [before, p] : after && after !== p ? [p, after] : null;
-  return pair && sbFile(pair[0]) && sbFile(pair[1]) ? { a: pair[0], b: pair[1] } : null;
-}
-/** the pair a Listen together next to alternative `p` of a slot plays: the transition INTO it, the main track of the
- *  nearest slot before (its slot is the chosen one) as deck A and p as deck B; with none before, p as deck A (its own
- *  slot is the chosen one) and the nearest main after it; null when there is none */
+/** the pair a Listen together next to track `p` of a slot (one of its alternatives, or a hint for it) plays: the
+ *  transition INTO it, the track the decks play for the nearest slot before with a main (its pick, else its main; its
+ *  slot is the chosen one) as deck A and p as deck B; with none before, p as deck A (the slot of p is the chosen one)
+ *  and the one of the nearest slot after it; null when there is none */
 function sbPairInto(set, slot, p) {
   const i = set.slots.indexOf(slot), j = sbNeighbourAt(set, i, -1), k = sbNeighbourAt(set, i, 1);
+  const before = j >= 0 ? sbSlotTrack(set, set.slots[j]) : null, after = k >= 0 ? sbSlotTrack(set, set.slots[k]) : null;
   const ok = (a, b) => sbFile(a) && sbFile(b);
-  if (j >= 0 && set.slots[j].main !== p && ok(set.slots[j].main, p)) return { a: set.slots[j].main, b: p, slot: set.slots[j].id };
-  if (k >= 0 && set.slots[k].main !== p && ok(p, set.slots[k].main)) return { a: p, b: set.slots[k].main, slot: slot.id };
+  if (before && before !== p && ok(before, p)) return { a: before, b: p, slot: set.slots[j].id };
+  if (after && after !== p && ok(p, after)) return { a: p, b: after, slot: slot.id };
   return null;
 }
-/** Listen together next to an alternative: it is picked for its slot, so the deck shows it, and the transition into
- *  it plays */
+/** Listen together next to an alternative or a hint: an alternative is picked for its slot, so the deck shows it, and
+ *  the transition into it plays */
 function sbListenInto(slotId, p) {
   const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId), pair = slot && sbPairInto(set, slot, p);
   if (!pair) return;
-  sbPickSet(set, slot, p);
+  if (slot.alts.includes(p)) sbPickSet(set, slot, p);
   return sbListen(pair.a, pair.b, pair.slot);
 }
 /** the slot a deck's track belongs to for the picker: the chosen slot for deck A, the next one for deck B, else the
@@ -228,6 +222,7 @@ function sbDeckTrack(side, p) {
   const c = SB.cand, other = d[side === 'a' ? 'b' : 'a'];
   if (c) { if (other && other.path === p) SB.cand = null; else c[side] = p; }
   sbDeckSelect();
+  sbPaint(['set']);   // the rows between slots follow the picks
 }
 /** the picked alternative becomes the slot's main (the same edit as in the slot's list); the pick goes */
 async function sbDeckMakeMain(side) {

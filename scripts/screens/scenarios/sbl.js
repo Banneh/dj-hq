@@ -152,6 +152,7 @@ module.exports = {
       assert: both(decks, count('#sbl-deck [data-sbk^="dk:pick:"]', 1), count('#sbl-deck [data-sbk^="dk:main:"]', 1), says('#sbl-deck [data-sbk="dk:main:a"]', "setbuilder.deck.makeMain"),
         holds("document.querySelectorAll('#sbl-deck [data-sbk=\"dk:pick:a\"] option').length === 3 && document.querySelector('#sbl-deck [data-sbk=\"dk:pick:a\"]').value === " + JSON.stringify(P(3)), "the picker does not list the main and both alternatives with the alternative chosen"),
         holds("SB.deck.a.path === " + JSON.stringify(P(3)) + " && sbSet().slots.find((s) => s.id === 'l2').main === " + JSON.stringify(P(1)), "the deck does not play the alternative, or the set changed"),
+        holds("document.querySelector('.sbl-between button').getAttribute('onclick').includes(" + JSON.stringify(JSON.stringify(P(3))) + ")", "the row between slots 1 and 2 does not follow the pick"),
         inWindow("#sbl-deck [data-sbk=\"dk:pick:a\"]", "#sbl-deck [data-sbk=\"dk:main:a\"]")) }),
 
     // ---- menus and name dialogs ----

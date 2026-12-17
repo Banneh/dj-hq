@@ -319,21 +319,20 @@ function sbPick(id) {
 const sbPair = (set, a, b) => set.trans.find(x => x.a === a && x.b === b) || null;
 /** between two slots: "Preview transition" (marked when the pair is saved) and "Listen together" */
 function sbBetweenHtml(set, s, next) {
-  const a = s.main, b = next.main, saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '';
+  const a = sbSlotTrack(set, s), b = sbSlotTrack(set, next), saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '';
   const args = `${sbArg(a)}, ${sbArg(b)}, ${sbArg(s.id)}`;
   return `<div class="sbl-between">
     <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.stSaved'), 'ok') : ''}</button>
     <button class="btn btn-sm" data-sbk="${esc('listen:' + s.id)}" onclick="sbListen(${args})">${icon('headphones')}${esc(t('setbuilder.listen.btn'))}</button>
   </div>`;
 }
-/** the "Listen together" of an alternative or a hint `p` of a slot, marked when that pair is saved. A hint plays with
- *  the slot's main; an alternative (`into`) plays as the transition into it from the track before */
-function sbListenBtn(set, slot, p, key, into) {
-  const pair = into ? sbPairInto(set, slot, p) : sbPairWith(set, slot, p);
+/** the "Listen together" of an alternative or a hint `p` of a slot: the transition into it, marked when that pair is saved */
+function sbListenBtn(set, slot, p, key) {
+  const pair = sbPairInto(set, slot, p);
   if (!pair) return '';
   const saved = sbPair(set, pair.a, pair.b);
   const label = saved ? t('setbuilder.listen.saved') + (saved.note ? ': ' + saved.note : '') : t('setbuilder.listen.btn');
-  return sbIconBtn(saved ? 'pin' : 'headphones', label, into ? `sbListenInto(${sbArg(slot.id)}, ${sbArg(p)})` : `sbListen(${sbArg(pair.a)}, ${sbArg(pair.b)}, ${sbArg(slot.id)})`, key);
+  return sbIconBtn(saved ? 'pin' : 'headphones', label, `sbListenInto(${sbArg(slot.id)}, ${sbArg(p)})`, key);
 }
 /** the index of the nearest slot before `i` (dir -1) or after it (dir 1) that has a main track, -1 when none */
 function sbNeighbourAt(set, i, dir) {
@@ -353,7 +352,7 @@ function sbSlotHtml(set, s, i, scale) {
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
     col: key + ':alt', energy: true, drag: { from: 'alt', slot: s.id },
     acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p, sbFile(p) ? '' : ' disabled')
-      + sbListenBtn(set, s, p, key + ':pre:' + p, true)
+      + sbListenBtn(set, s, p, key + ':pre:' + p)
       + sbIconBtn('x', t('setbuilder.slots.removeAlt'), `sbRemove('alt_remove', { slot: ${sbArg(s.id)}, path: ${sbArg(p)} }, t('setbuilder.slots.altRemoved'))`, key + ':rm:' + p),
   })).join('');
   return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
@@ -374,7 +373,7 @@ function sbSlotsHtml() {
   const set = sbSet(), scale = sbScale(set);
   const list = set.slots.map((s, i) => {
     const next = set.slots[i + 1];
-    const between = s.main && next && next.main && sbFile(s.main) && sbFile(next.main) ? sbBetweenHtml(set, s, next) : '';
+    const between = s.main && next && next.main && sbFile(sbSlotTrack(set, s)) && sbFile(sbSlotTrack(set, next)) ? sbBetweenHtml(set, s, next) : '';
     return sbSlotHtml(set, s, i, scale) + between;
   }).join('');
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3></div>
