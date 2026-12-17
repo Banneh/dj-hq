@@ -455,7 +455,8 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .lib-progress b { font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .lib-foot { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--fs-meta); color: var(--text-3); }
 
-.nav { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
+/* 16 px under the card: the 8 px gap of the old flex column plus its own 8 px */
+.nav { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-4); }
 /* section headers: the label in small caps, a hairline to the right */
 .nav-sec { display: flex; align-items: center; gap: var(--sp-2); padding: 12px 10px 4px;
   font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
