@@ -100,7 +100,9 @@ intelligent playlists and rekordbox's own lists don't), and "In no playlist" is 
 tables can't say).
 
 **A set of the Set builder** (`POST /api/sets/export` → `setbuilder.exportSet`) is written by the playlist edits below: a
-`create` on the top level (the set's name, else " 2", " 3"), then an `add` of its main tracks in slot order, mapped to
+`create` on the top level (the set's name, else " 2", " 3"), then an `add` of its tracks in the order of the chosen mode
+(`setbuilder.exportOrder`: main tracks alone, with each slot's alternatives under its main track, or with all
+alternatives at the end; only the order differs, no track property is written), mapped to
 ContentIDs through `readCollection` and `core.rbPathKey`. That one read is of master.db itself (`masterDbPath()`), not
 `readPath()`: the ids are written there, and DJ HQ's periodic copy may be minutes old. Repeats and unknown tracks are left out and named. When the add
 fails, the empty playlist is taken back with the create's Undo (`set_export_left` when that fails too); the answer carries

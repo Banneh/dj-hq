@@ -66,9 +66,9 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `main.ts` | Electron entry (§1) | none (Electron runs it) |
 | `server.ts` | HTTP server, routes, queue, headless entry | `startServer` |
 | `core.ts` | state and every action: SoundCloud, scan, matching, links, tags, convert, AIFF, history/Undo, search, inbox, keys/cues, XML | [arch/core.md](arch/core.md) |
-| `sets.ts` | the Set builder's sets (Bank, slots, saved transitions): every edit and renames, pure | `applySetOp`, `remapSets` |
+| `sets.ts` | the Set builder's sets (Bank, slots, saved transitions, set tempo): every edit and renames, pure | `applySetOp`, `remapSets` |
 | `setbuilder.ts` | what the Set builder reads of the collection: the tracks it offers (key, BPM), the energy of a set's tracks (`set-energy.json`), one track of a transition (grid, cues, places to mix) | `library`, `energy`, `mix` |
-| `mixpoints.ts` | a track's beat grid, loudness and the break, drop and outro places (pure) | `beatsOf`, `loudness`, `phrasePoints` |
+| `mixpoints.ts` | a track's beat grid, loudness, the break, drop and outro places and the first full phrase (pure) | `beatsOf`, `loudness`, `phrasePoints`, `grooveBar` |
 | `store.ts` | `djhq.db` (node:sqlite): row-diff save, schema, legacy import, snapshots, machine id. **All SQL lives here** | `open`, `save`, `machineId` |
 | `id3.ts` | ID3v2.3/2.4 reader and writer, RIFF/AIFF chunks | `readKeyInfo`, `buildId3v23`, `carriedFrames` |
 | `keys.ts` | musical key parse/format (Camelot, Open Key, musical) | `parseKey`, `formatKey`, `sameKey` |
@@ -255,7 +255,7 @@ The app can load one signed extension module; the app's side names nothing about
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
 | rekordbox playlists, My Tag (read) | `src/rekordbox.ts` `readLibrary`, `readPlaylist`, `readCollection`; `src/rblibrary.ts` `op`, `decodeSmart`; `web/pages/rblib.js` |
 | rekordbox playlists (edit, Undo) | `src/rekordbox.ts` `editPlaylists`, `planEdit`, `undoPlaylists`; `src/rblibrary.ts` `edit`; `web/pages/rblib.js` (`rblEdit`), `web/pages/rbldrag.js`; [arch/rekordbox.md](arch/rekordbox.md) (Playlist edits), [arch/web.md](arch/web.md) |
-| Set builder (sets, hints, export) | `src/sets.ts` `applySetOp`; `src/core.ts` `setsOp`, `undoSet`; `src/setbuilder.ts` `library`, `energy`, `mix`, `exportSet`; `src/mixpoints.ts`; `web/pages/setbuilder.js`, `web/pages/setbank.js`, `web/pages/setmath.js`, `web/pages/setdeck.js`; `scripts/test-sets.js`; [arch/web.md](arch/web.md) |
+| Set builder (sets, hints, export) | `src/sets.ts` `applySetOp`; `src/core.ts` `setsOp`, `undoSet`; `src/setbuilder.ts` `library`, `energy`, `mix`, `exportSet`, `exportOrder`; `src/mixpoints.ts`; `web/pages/setbuilder.js`, `web/pages/setbank.js`, `web/pages/setmath.js`, `web/pages/setdeck.js`; `scripts/test-sets.js`; [arch/web.md](arch/web.md) |
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |

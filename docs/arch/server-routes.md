@@ -67,12 +67,17 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
   waits behind a tag run. `{op: "list"}` answers `{sets}`; every other op answers `{sets, id?, skipped?, unchanged?, undo_ref?}`
   (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
+  `{op: "tempo_set", id, bpm}` stores the set tempo (60 to 200, rounded to 0.5) or, with `null`, goes back to the median
+  of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
-  `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition. Each path is
+  `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition, with `groove`
+  (ms, the first 16-bar phrase heard in full, `mixpoints.grooveBar`, or null). Each path is
   checked like `trackOf` (inside a collection folder, an existing file).
-- **`/api/sets/export`** (`idle`) makes a rekordbox playlist of a set's main tracks (`setbuilder.exportSet`; rekordbox
-  closed): `{name, added, missing, repeated, empty, undo}`, not a view.
+- **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
+  closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
+  alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,
+  undo}`, not a view.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer

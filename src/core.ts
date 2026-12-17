@@ -7453,7 +7453,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number; cues?
         artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
         rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm, cues: r.cues ?? 0 } : null,
-        differ: !!k && !!rk && !sameKey(k, rk), ...(isOnline(f) ? { cloud_only: true } : {}) };
+        differ: !!k && !!rk && !sameKey(k, rk), pic: !!f.pic, ...(isOnline(f) ? { cloud_only: true } : {}) };
     }),
   };
 }

@@ -8,7 +8,8 @@ import * as core from "./core";
 import * as rekordbox from "./rekordbox";
 import * as rblibrary from "./rblibrary";
 import { beatLevels } from "./cuesuggest";
-import { beatsOf, BeatGrid, firstKick, loudness, MixPoint, phrasePoints } from "./mixpoints";
+import { beatsOf, BeatGrid, firstKick, grooveBar, loudness, MixPoint, phrasePoints } from "./mixpoints";
+import type { SetRec } from "./sets";
 
 const gridsByHand = (): Record<string, { bpm: number; ms: number }> => (core.STATE as any).grids || {};
 
@@ -94,6 +95,8 @@ export async function energy(data: any): Promise<{ energy: Record<string, Loudne
 export interface MixTrack {
   path: string; dur: number; grid: BeatGrid | null; phrase_bar: number;
   cues: core.TrackCue[]; cues_from: "djhq" | "rb"; points: MixPoint[];
+  /** the first 16-bar phrase heard in full, ms (mixpoints.grooveBar); null without one, a grid or for a long file */
+  groove: number | null;
   /** longer than 20 minutes: no places to mix are looked for */
   too_long?: true;
 }
@@ -110,15 +113,17 @@ export async function mix(data: any): Promise<MixTrack> {
   const long = dur > core.FINE_MAX_S, durMs = dur * 1000;
   const rb = t.rb && !t.rb.error ? t.rb : null;
   const grid = beatsOf({ hand: t.grid, rb: rb ? rb.grid : null, auto: wave ? wave.auto : null, durMs });
-  let points: MixPoint[] = [];
+  let points: MixPoint[] = [], groove: number | null = null;
   if (grid && !long) {
     const { drums, bass } = beatLevels(await core.rawOf(p), 8000, grid.beats, durMs);
     // a guessed grid knows no bar: the first beat with drums counts as beat 1 of one
     const kick = firstKick(drums);
     if (grid.by === 1 && kick >= 0) grid.first = kick % 4;
-    points = phrasePoints({ beats: grid.beats, first: grid.first, drums, bass, phraseBar: t.phrase_bar });
+    const levels = { beats: grid.beats, first: grid.first, drums, bass, phraseBar: t.phrase_bar };
+    points = phrasePoints(levels);
+    groove = grooveBar(levels);
   }
-  return { path: p, dur, grid, phrase_bar: t.phrase_bar, cues: own ? t.cues : (rb && rb.cues) || [], cues_from: own ? "djhq" : "rb", points,
+  return { path: p, dur, grid, phrase_bar: t.phrase_bar, cues: own ? t.cues : (rb && rb.cues) || [], cues_from: own ? "djhq" : "rb", points, groove,
            ...(long ? { too_long: true as const } : {}) };
 }
 
@@ -152,31 +157,48 @@ async function createList(base: string): Promise<{ id: string; name: string; und
   }
 }
 
-/** POST /api/sets/export {id}: the main tracks of a set, in slot order, as a new rekordbox playlist on the top
- *  level named as the set. A track used twice is there once, at its first place; tracks rekordbox doesn't have
- *  are left out; both are named. Answers {name, added, missing, repeated, empty, undo, also_skipped?}; `undo`
- *  takes the playlist away again. When the tracks can't be added, the empty playlist is taken back. */
+/** what goes on the playlist: the main tracks alone, each followed by its slot's alternatives, or all of them first
+ *  and the alternatives after, slot by slot */
+export type ExportMode = "main" | "alts" | "end";
+/** The files of an export in order, each once at its first place; a file left out for having one is named in
+ *  `repeated`, as is an alternative that is the main track of any slot (it keeps its place as one). `empty`: the
+ *  slots with no main track. */
+export function exportOrder(set: SetRec, mode: ExportMode): { paths: string[]; repeated: string[]; empty: number } {
+  const paths: string[] = [], seen = new Set<string>(), repeated = new Set<string>();
+  const mains = new Set(set.slots.filter((s) => s.main).map((s) => core.rbPathKey(s.main!)));
+  const put = (p: string, alt = false) => {
+    const k = core.rbPathKey(p);
+    if (seen.has(k) || (alt && mains.has(k))) repeated.add(path.basename(p));
+    else { seen.add(k); paths.push(p); }
+  };
+  for (const s of set.slots) {
+    if (s.main) put(s.main);
+    if (mode === "alts") for (const p of s.alts) put(p, true);
+  }
+  if (mode === "end") for (const s of set.slots) for (const p of s.alts) put(p, true);
+  return { paths, repeated: [...repeated], empty: set.slots.filter((s) => !s.main).length };
+}
+
+/** POST /api/sets/export {id, mode}: the tracks of a set (exportOrder; `mode` "alts", "end", else the main ones
+ *  only) as a new rekordbox playlist on the top level named as the set. Only their order says which is which:
+ *  nothing about a track is changed. Tracks rekordbox doesn't have are left out and named, as are the repeats.
+ *  Answers {name, added, missing, repeated, empty, undo, also_skipped?}; `undo` takes the playlist away again.
+ *  When the tracks can't be added, the empty playlist is taken back. */
 export async function exportSet(data: any): Promise<any> {
   const sets = core.STATE.sets || {}, id = String(data?.id || "");
   const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
   if (!set) throw core.appError("set_gone", "this set is not there any more");
-  const main: string[] = [], seen = new Set<string>(), repeated = new Set<string>();
-  let empty = 0;
-  for (const s of set.slots) {
-    if (!s.main) { empty++; continue; }
-    const k = core.rbPathKey(s.main);
-    if (seen.has(k)) repeated.add(path.basename(s.main));
-    else { seen.add(k); main.push(s.main); }
-  }
+  const mode: ExportMode = data?.mode === "alts" || data?.mode === "end" ? data.mode : "main";
+  const { paths: wanted, repeated, empty } = exportOrder(set, mode);
   const nothing = () => core.appError("set_export_none", "none of the main tracks is in rekordbox's collection, so nothing was written");
-  if (!main.length) throw nothing();
+  if (!wanted.length) throw nothing();
   if (!rekordbox.isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
   // the ids are written to master.db, so they are read from it: DJ HQ's periodic copy may be minutes old
   const { rows, error } = rekordbox.readCollection(undefined, rekordbox.masterDbPath());
   if (!rows) throw core.appError(error || "rb_db_unreadable", "the rekordbox database could not be read");
   const ids = new Map(rows.filter((r) => r.path).map((r) => [core.rbPathKey(r.path), r.content_id]));
   const content: string[] = [], missing: string[] = [];
-  for (const p of main) {
+  for (const p of wanted) {
     const cid = ids.get(core.rbPathKey(p));
     if (cid === undefined) missing.push(path.basename(p)); else content.push(cid);
   }
@@ -194,6 +216,6 @@ export async function exportSet(data: any): Promise<any> {
     if (undone) throw first;
     throw core.appError("set_export_left", `an empty playlist ${list.name} was left in rekordbox`, { name: list.name });
   }
-  return { name: list.name, added: added.added || 0, missing, repeated: [...repeated], empty,
+  return { name: list.name, added: added.added || 0, missing, repeated, empty,
            undo: [...list.undo, ...(added.undo || [])], ...(added.skipped ? { also_skipped: added.skipped } : {}) };
 }

@@ -28,7 +28,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/linksearch.ts` | `bcDue`, `findOne`, `refresh`, `RUN`, `scDue`, `start` |
 | `src/lookups.ts` | `answer`, `Answer`, `FoundAt`, `links`, `looked`, `Looked`, `Proposal`, `proposals`, `said`, `say`, `setLooked`, `setSeen`, `Source` |
 | `src/main.ts` | none |
-| `src/mixpoints.ts` | `BeatGrid`, `beatsOf`, `firstKick`, `GridInput`, `GridSource`, `loudness`, `MixPoint`, `PhraseInput`, `phrasePoints` |
+| `src/mixpoints.ts` | `BeatGrid`, `beatsOf`, `firstKick`, `GridInput`, `GridSource`, `grooveBar`, `loudness`, `MixPoint`, `PhraseInput`, `phrasePoints` |
 | `src/notices.ts` | `add`, `init`, `list`, `NewNotice`, `Notice`, `NoticeItem`, `op`, `summary` |
 | `src/partitions.ts` | `SC_PARTITION` |
 | `src/phrases.ts` | `editPhrases`, `KINDS`, `PhraseEdit`, `PhraseEntry`, `PhraseInfo`, `readPhrases`, `shaOf` |
@@ -38,7 +38,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/scfind.ts` | `find`, `forget`, `hints`, `ScResult`, `setGap` |
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
-| `src/setbuilder.ts` | `energy`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles` |
+| `src/setbuilder.ts` | `energy`, `ExportMode`, `exportOrder`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles` |
 | `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `BANK_MAX`, `NAME_MAX`, `NOTE_MAX`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `TRANS_MAX` |
 | `src/shortcuts.ts` | `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `migrateKeys`, `neutralCombo`, `primaryMod` |
 | `src/store.ts` | `canSave`, `close`, `DB_FILE`, `dbPath`, `getPrefs`, `hardwareKey`, `HostInfo`, `keepMachineId`, `machineId`, `machineInfo`, `MachineInfo`, `newMachineId`, `open`, `OpenResult`, `Problem`, `save`, `setPrefs`, `snapshot`, `thisHost` |

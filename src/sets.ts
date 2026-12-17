@@ -7,8 +7,9 @@ export interface SetSlot { id: string; main: string | null; alts: string[]; }
 /** where to leave `a` and where to enter `b`; it belongs to the pair, not to slot numbers, so it
  *  survives reordering and swaps */
 export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; }
-/** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it) */
-export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; }
+/** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
+ *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
+export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; }
 export type Sets = Record<string, SetRec>;
 
 export const NAME_MAX = 100;
@@ -18,6 +19,8 @@ export const BANK_MAX = 2000;
 export const SLOTS_MAX = 500;
 export const ALTS_MAX = 50;
 export const TRANS_MAX = 2000;
+/** the set tempo, BPM: its limits and step (web/pages/setmath.js SB_TEMPO) */
+const TEMPO_MIN = 60, TEMPO_MAX = 200, TEMPO_STEP = 0.5;
 
 /** the operations that take something away: each has an Undo (core.setsOp) */
 export const REMOVALS = new Set(["delete", "bank_remove", "slot_remove", "alt_remove", "trans_remove"]);
@@ -37,6 +40,13 @@ const full = () => fail("set_full", "this set is full");
 
 const paths = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((p): p is string => typeof p === "string" && !!p);
 const path1 = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+/** a set tempo as stored: the number rounded to the step, or null for the median */
+const tempoOf = (v: unknown): number | null => {
+  if (v === null) return null;
+  if (typeof v !== "number" || !isFinite(v) || v < TEMPO_MIN || v > TEMPO_MAX)
+    throw fail("bad_request", `a set tempo is ${TEMPO_MIN} to ${TEMPO_MAX} BPM, or null`);
+  return Math.round(v / TEMPO_STEP) * TEMPO_STEP;
+};
 const nameOf = (v: unknown): string => {
   const name = typeof v === "string" ? v.trim() : "";
   if (!name || name.length > NAME_MAX) throw fail("set_name_bad", `a name must have 1 to ${NAME_MAX} characters`);
@@ -63,7 +73,7 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
     const name = nameOf(data.name);
     if (Object.keys(sets).length >= SETS_MAX) throw full();
     const id = randomUUID();
-    sets[id] = { id, name, at: Date.now(), rev: 1, bank: [], slots: [], trans: [] };
+    sets[id] = { id, name, at: Date.now(), rev: 1, bank: [], slots: [], trans: [], bpm: null };
     return { changed: true, id };
   }
   const id = String(data?.id || "");
@@ -80,6 +90,9 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
   if (op === "rename") {
     const name = nameOf(data.name);
     if (name !== next.name) { next.name = name; out.changed = true; }
+  } else if (op === "tempo_set") {
+    const bpm = tempoOf(data.bpm);
+    if (bpm !== (next.bpm ?? null)) { next.bpm = bpm; out.changed = true; }
   } else if (op === "bank_add") {
     out.changed = toBank(next, paths(data.paths)) > 0;
   } else if (op === "bank_remove") {

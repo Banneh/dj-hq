@@ -2219,7 +2219,7 @@ rbTest("a playlist's tracks come in rekordbox's order, each matched to its colle
   assert.strictEqual(v.id, "p0");
   assert.deepStrictEqual(v.rows.map((r) => [r.no, r.content_id, r.title]), [[1, "1000", "title 0"], [2, "1002", "title 2"], [3, "1001", "title 1"], [4, "1003", "title 3"], [5, "1004", "title 4"]]);
   assert.deepStrictEqual(v.rows.map((r) => [!!r.file, r.exists]), [[true, true], [false, true], [true, true], [false, false], [true, true]]);
-  assert.deepStrictEqual(v.rows[0].file, { path: a, disp: core.collDisplay(a) });
+  assert.deepStrictEqual(v.rows[0].file, { path: a, disp: core.collDisplay(a), pic: false });
   assert.deepStrictEqual([v.rows[0].bpm, v.rows[0].key, v.rows[0].key_show, v.rows[0].artist], [128.5, "Am", "8A", ""]);
   assert.deepStrictEqual([v.rows[1].bpm, v.rows[1].key, v.rows[1].key_show], [0, "", ""]);
   core.STATE.settings.key_format = "musical";
@@ -2975,14 +2975,14 @@ function makeSet(w, name, files) {
   return id;
 }
 /** export with rekordbox closed for it; `lib`: the rblibrary the export uses, so that a test can stand in for it */
-async function exportSet(id, stub) {
+async function exportSet(id, stub, mode) {
   const lib = rbl();
   delete require.cache[require.resolve("../dist/setbuilder")];
   const setbuilder = require("../dist/setbuilder");
   const real = lib.op;
   if (stub) lib.op = (data) => stub(data, real);
   closed();
-  try { return await setbuilder.exportSet({ id }); }
+  try { return await setbuilder.exportSet({ id, mode }); }
   finally { lib.op = real; opened(); }
 }
 const rootList = async (name) => (await tree()).nodes.find((n) => n.parent === "root" && n.name === name);
@@ -3009,6 +3009,51 @@ rbTest("a set goes to a new playlist: slot order, a repeat once, unknown tracks 
   // the name taken twice
   await exportSet(id);
   assert.strictEqual((await exportSet(id)).name, "loose 3");
+});
+
+/** a set whose slots hold alternatives: a repeat, one that is another slot's main, one rekordbox doesn't have and a
+ *  slot without a main track */
+function makeAltSet(w) {
+  const file = (n) => w.file(n + ".wav"), id = makeSet(w, "Alts", ["a", "b", null, "c"]);
+  const slots = core.setsOp({ op: "list" }).sets.find((s) => s.id === id).slots.map((s) => s.id);
+  const alts = (i, names) => names.forEach((n) => core.setsOp({ op: "put", id, slot: slots[i], path: file(n), as: "alt" }));
+  alts(0, ["d", "c"]);   // c is the main track of slot 4
+  alts(1, ["e", "d", "z"]);   // d is above already
+  alts(2, ["f"]);
+  return id;
+}
+
+rbTest("an export's order: main tracks alone, each with its alternatives under it, or the alternatives at the end", async () => {
+  const w = await setWorld("set-order");
+  const id = makeAltSet(w), set = core.setsOp({ op: "list" }).sets.find((s) => s.id === id);
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const { exportOrder } = require("../dist/setbuilder");
+  const names = (mode) => { const r = exportOrder(set, mode); return [r.paths.map((p) => path.basename(p, ".wav")).join(" "), r.repeated, r.empty]; };
+  assert.deepStrictEqual(names("main"), ["a b c", [], 1]);
+  assert.deepStrictEqual(names("alts"), ["a d b e z f c", ["c.wav", "d.wav"], 1]);
+  assert.deepStrictEqual(names("end"), ["a b c d e z f", ["c.wav", "d.wav"], 1]);
+  const twice = { ...set, slots: [...set.slots, { id: "x", main: set.slots[0].main, alts: [] }] };
+  assert.deepStrictEqual(exportOrder(twice, "main").repeated, ["a.wav"], "a main used twice is there once");
+});
+
+rbTest("each export mode writes its order, leaves out what rekordbox doesn't have, and Undo removes the playlist", async () => {
+  const w = await setWorld("set-modes");
+  const id = makeAltSet(w);
+  // contents 1000 to 1005 are a to f
+  const want = { main: ["1000", "1001", "1002"], alts: ["1000", "1003", "1001", "1004", "1005", "1002"], end: ["1000", "1001", "1002", "1003", "1004", "1005"] };
+  for (const mode of ["main", "alts", "end"]) {
+    const r = await exportSet(id, null, mode);
+    assert.deepStrictEqual([r.added, r.missing, r.empty], [want[mode].length, mode === "main" ? [] : ["z.wav"], 1], mode);
+    const node = await rootList(r.name);
+    assert.deepStrictEqual(order(node.id), want[mode], mode);
+    closed();
+    let v;
+    try { v = await core.historyUndo({ refs: r.undo }); } finally { opened(); }
+    assert.deepStrictEqual(v.undo_report.errors, [], mode);
+    assert.strictEqual(await rootList(r.name), undefined, mode);
+  }
+  const r = await exportSet(id, null, "whatever");
+  assert.deepStrictEqual(order((await rootList(r.name)).id), want.main, "any other mode is the main tracks");
 });
 
 rbTest("nothing is written: no main track, no track rekordbox knows, the connection off, rekordbox running", async () => {

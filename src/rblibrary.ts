@@ -74,7 +74,7 @@ async function withFiles(rows: rekordbox.RbRowRead[]): Promise<any[]> {
   return rows.map((r) => {
     const f = r.path ? files.get(core.rbPathKey(r.path)) : null;
     const k = parseKey(r.key);
-    return { ...r, key_show: k ? formatKey(k, fmt) : r.key, file: f ? { path: f.path, disp: core.collDisplay(f.path) } : null, exists: !!r.path && fs.existsSync(r.path) };
+    return { ...r, key_show: k ? formatKey(k, fmt) : r.key, file: f ? { path: f.path, disp: core.collDisplay(f.path), pic: !!f.pic } : null, exists: !!r.path && fs.existsSync(r.path) };
   });
 }
 

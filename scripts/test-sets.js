@@ -21,7 +21,7 @@ fs.mkdirSync(path.join(tmp, "rekordbox", "share"), { recursive: true });
 
 const core = require("../dist/core");
 const { remapRecords } = require("../dist/syncfiles");
-const { beatsOf, firstKick, loudness, phrasePoints } = require("../dist/mixpoints");
+const { beatsOf, firstKick, grooveBar, loudness, phrasePoints } = require("../dist/mixpoints");
 const setbuilder = require("../dist/setbuilder");
 const rekordbox = require("../dist/rekordbox");
 
@@ -225,6 +225,40 @@ test("Undo of each removal gives the same set back, and is refused after a later
     assert.deepStrictEqual(set(), after, "nothing changed");
     op({ op: "bank_remove", id, paths: [d] });   // (its own line is the newest now)
   }
+});
+
+test("the set tempo: stored rounded to 0.5, 60 to 200 or null; the same value changes nothing and has no Undo", async () => {
+  await world();
+  const made = op({ op: "create", name: "N" }), id = made.id;
+  assert.strictEqual(only(made).bpm, null, "Auto");
+  const bpm = () => only(op({ op: "list" })).bpm;
+  const r = op({ op: "tempo_set", id, bpm: 128.3 });
+  assert.deepStrictEqual([bpm(), only(r).rev, r.unchanged, r.undo_ref], [128.5, 2, undefined, undefined]);
+  const again = op({ op: "tempo_set", id, bpm: 128.5 });
+  assert.deepStrictEqual([again.unchanged, again.undo_ref, only(again).rev], [true, undefined, 2]);
+  op({ op: "tempo_set", id, bpm: 60 });
+  op({ op: "tempo_set", id, bpm: 200 });
+  assert.strictEqual(bpm(), 200);
+  for (const v of [59.9, 200.1, NaN, Infinity, "128", undefined, {}]) fails({ op: "tempo_set", id, bpm: v }, "bad_request");
+  assert.strictEqual(bpm(), 200, "a bad value changes nothing");
+  op({ op: "tempo_set", id, bpm: null });
+  assert.strictEqual(bpm(), null);
+  assert.strictEqual(op({ op: "tempo_set", id, bpm: null }).unchanged, true);
+});
+
+test("a set saved before there was a set tempo loads unchanged, reads as Auto and takes a tempo", async () => {
+  const w = await world();
+  ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
+  const { id } = mentions(w);
+  delete core.STATE.sets[id].bpm;
+  core.saveState();
+  core.shutdown();
+  core.init(w.data, false);
+  const set = () => only(op({ op: "list" }));
+  assert.deepStrictEqual(["bpm" in set(), set().trans.length, set().slots.length], [false, 1, 2]);
+  assert.strictEqual(op({ op: "tempo_set", id, bpm: null }).unchanged, true, "absent is Auto already");
+  op({ op: "tempo_set", id, bpm: 131 });
+  assert.deepStrictEqual([set().bpm, set().trans.length, set().slots.length], [131, 1, 2]);
 });
 
 test("a set is there after the store is reopened", async () => {
@@ -648,6 +682,22 @@ test("phrase points: break and drop where the bass leaves and comes back, the ou
   assert.deepStrictEqual(phrasePoints(levels(12, () => false)), []);
 });
 
+test("the first full phrase: the first 16-bar phrase whose next 8 bars are loud", () => {
+  const quiet = (from, to) => (b) => b >= from && b <= to;
+  const at = (track) => track.beats[0] === undefined ? null : grooveBar(track);
+  const bar = (track, n) => track.beats[track.first + (n - 1) * 4];
+  let track = levels(96, quiet(1, 16));
+  near(at(track), bar(track, 17), "after a quiet intro", 1e-6);
+  track = levels(96, () => false, 3);
+  near(at(track), bar(track, 1), "from the first bar", 1e-6);
+  track = levels(96, quiet(1, 20));
+  near(at(track), bar(track, 17), "half of the next 8 bars loud is enough on average", 1e-6);
+  track = { ...levels(96, quiet(1, 36)), phraseBar: 5 };
+  near(at(track), bar(track, 37), "phrases from bar 5", 1e-6);
+  assert.strictEqual(at(levels(96, () => true)), null, "never loud");
+  assert.strictEqual(at(levels(6, () => false)), null, "too short");
+});
+
 test("beats: the hand grid, rekordbox's (continued), DJ HQ's guess; the first kick", () => {
   const rb = Array.from({ length: 8 }, (_, i) => ({ ms: 100 + i * 500, n: ((i + 1) % 4) + 1, bpm: 120 }));
   const hand = beatsOf({ hand: { bpm: 120, ms: 1100 }, rb, auto: { bpm: 90, ms: 0 }, durMs: 4000 });
@@ -682,6 +732,7 @@ audioTest("a track without bass in bars 49 to 64: break at bar 49, drop at bar 6
   assert.deepStrictEqual([r.grid.src, r.grid.first, r.cues, r.cues_from, r.phrase_bar, r.too_long], ["hand", 0, [], "rb", 1, undefined]);
   near(r.dur, 150, "length", .05);
   assert.deepStrictEqual(kinds(r.points).filter((k) => k[0] !== "outro"), [["break", 49], ["drop", 65]], JSON.stringify(r.points));
+  near(r.groove, 0, "full from the first bar", 1);
   near(r.points.find((x) => x.kind === "drop").ms, 64 * 4 * 60000 / 128, "ms", 1);
 });
 

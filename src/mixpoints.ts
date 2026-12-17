@@ -85,17 +85,35 @@ export interface PhraseInput {
   phraseBar?: number;
 }
 
-/** Where the bass leaves (break), comes back (drop) and the track starts to end (outro), at 16-bar phrase
- *  borders, by time. */
-export function phrasePoints({ beats, first, drums, bass, phraseBar = 1 }: PhraseInput): MixPoint[] {
+/** how loud each whole bar is (its bass and drums, 0 to 1), from the bar at `first` on */
+function barLevels({ beats, first, drums, bass }: PhraseInput): number[] {
   const levels: number[] = [];
   for (let i = first; i + 4 <= beats.length; i += 4) {
     let sum = 0;
     for (let k = i; k < i + 4; k++) sum += BASS_PART * Math.min(1, bass[k] || 0) + DRUMS_PART * Math.min(1, drums[k] || 0);
     levels.push(sum / 4);
   }
-  const mean = (from: number) => levels.slice(from, from + AROUND).reduce((s, v) => s + v, 0) / AROUND;
-  const border = (bar: number) => (((bar - phraseBar) % PHRASE) + PHRASE) % PHRASE === 0;
+  return levels;
+}
+/** the mean level of the AROUND bars from index `from` */
+const meanLevel = (levels: number[], from: number): number => levels.slice(from, from + AROUND).reduce((s, v) => s + v, 0) / AROUND;
+/** a 16-bar phrase starts at this bar number */
+const isPhraseBar = (bar: number, phraseBar: number): boolean => (((bar - phraseBar) % PHRASE) + PHRASE) % PHRASE === 0;
+
+/** where a track is heard in full: the start of the first 16-bar phrase whose next 8 bars are loud; null without one */
+export function grooveBar(input: PhraseInput): number | null {
+  const levels = barLevels(input), phraseBar = input.phraseBar ?? 1;
+  for (let bar = 1; bar + AROUND - 1 <= levels.length; bar++)
+    if (isPhraseBar(bar, phraseBar) && meanLevel(levels, bar - 1) >= LOUD) return input.beats[input.first + (bar - 1) * 4];
+  return null;
+}
+
+/** Where the bass leaves (break), comes back (drop) and the track starts to end (outro), at 16-bar phrase
+ *  borders, by time. */
+export function phrasePoints(input: PhraseInput): MixPoint[] {
+  const { beats, first, phraseBar = 1 } = input, levels = barLevels(input);
+  const mean = (from: number) => meanLevel(levels, from);
+  const border = (bar: number) => isPhraseBar(bar, phraseBar);
   const found: MixPoint[] = [];
   const point = (kind: MixPoint["kind"], bar: number): MixPoint => ({ kind, bar, ms: beats[first + (bar - 1) * 4] });
   // bar numbers count from 1; `at` bars before a border and AROUND after it must be in the track
