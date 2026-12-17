@@ -53,6 +53,7 @@ async function main(cfgPath) {
   if (process.platform === "darwin") { app.setActivationPolicy("prohibited"); if (app.dock) app.dock.hide(); }
   app.commandLine.appendSwitch("force-device-scale-factor", String(cfg.scale || 2));
   app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+  app.commandLine.appendSwitch("mute-audio");
   // hidden windows are not "occluded" (Windows computes that natively and then stops their frames)
   app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
   app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");

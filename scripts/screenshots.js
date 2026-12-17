@@ -13,6 +13,7 @@ const path = require("path");
 
 app.commandLine.appendSwitch("force-device-scale-factor", "2");   // README images are 2x
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("mute-audio");
 
 const { ROOT, DATA, naId, cleanup } = require("./sample-home");
 const OUT = path.join(ROOT, "docs", "screens");

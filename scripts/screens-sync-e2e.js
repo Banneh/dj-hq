@@ -18,6 +18,7 @@ const path = require("path");
 
 const SCALE = Number(process.env.DJHQ_SCREENS_SCALE) || 1;
 app.commandLine.appendSwitch("force-device-scale-factor", String(SCALE));
+app.commandLine.appendSwitch("mute-audio");
 
 const { createWorld, wav, waitFor, same, sleep, WIN } = require("./lib/sync-world");
 const ROOT = path.resolve(__dirname, "..");
@@ -55,6 +56,7 @@ app.whenReady().then(async () => {
     });
     const dir = path.join(OUT, `${lang}-${theme}`);
     fs.mkdirSync(dir, { recursive: true });
+    win.webContents.setAudioMuted(true);
     win.webContents.on("console-message", (e, level, message) => { if (level >= 2) console.log(`  page ${lang}-${theme}: ${message}`); });
     return { win, wc: win.webContents, lang, theme, dir };
   });

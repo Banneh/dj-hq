@@ -15,6 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-index-check-"));
 app.setPath("userData", path.join(tmp, "u"));
 app.setPath("sessionData", path.join(tmp, "s"));
 app.commandLine.appendSwitch("force-device-scale-factor", "1");
+app.commandLine.appendSwitch("mute-audio");
 const [runDir, sub] = process.argv.slice(2).map((x) => x && path.resolve(x));
 const dir = sub ? path.join(runDir, path.basename(sub)) : runDir;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +29,7 @@ app.whenReady().then(async () => {
     cb({ cancel: !local });
   });
   const win = new BrowserWindow({ show: false, width: 1440, height: 900, useContentSize: true, paintWhenInitiallyHidden: true, webPreferences: { session: ses, backgroundThrottling: false } });
+  win.webContents.setAudioMuted(true);
   const errors = [];
   win.webContents.on("console-message", (e) => { const lvl = e.level != null ? e.level : e; if (lvl === "error" || lvl === 3) errors.push(e.message || String(e)); });
   await win.loadFile(path.join(dir, "index.html"));
