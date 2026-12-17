@@ -558,11 +558,35 @@ test("the close-up: the same width of set beats for both decks, and a place goes
   near(half[1] - half[0], 32 * 60000 / 64, "half tempo: 32 beats of the track", 1e-6);
   const bare = M.sbViewSpan(30000, 64, 128, null, null, 90000);
   near(bare[1] - bare[0], 64 * 60000 / 128, "without a grid", 1e-6);
-  // however far past an end it is asked to go, a quarter of the close-up shows the track, with and without a grid
-  for (const [g, t, dur] of [[a, ta, 300000], [null, null, 90000]]) for (const ms of [-1e9, 1e9]) {
-    const [from, to] = M.sbViewSpan(ms, 8, 128, t, g, dur);
-    assert.ok(Math.min(to, dur) - Math.max(from, 0) >= (to - from) / 4 - 1, `asked for ${ms}${g ? "" : " without a grid"}: ${from} to ${to}`);
+  // however far past an end it is asked to go, a quarter of the close-up or more shows the track, at every zoom, with
+  // and without a grid: the share is of what is drawn, even in time, also where the tempo changes
+  /** a grid of the stretches [bpm, beats], one after the other */
+  const changing = (...parts) => {
+    const beats = [0];
+    for (const [bpm, n] of parts) for (let i = 0; i < n; i++) beats.push(beats[beats.length - 1] + 60000 / bpm);
+    return { bpm: parts[0][0], beats, first: 0 };
+  };
+  const cases = [
+    ["a steady grid", grid(120, 181), 90000],
+    ["a slow intro", changing([90, 8], [140, 200]), 90000],
+    ["a slow outro", changing([140, 200], [90, 8]), 90000],
+    ["a fast intro", changing([160, 16], [110, 150]), 90000],
+    ["a fast outro", changing([110, 150], [160, 16]), 90000],
+    ["a half tempo track", grid(64, 97), 90000],
+    ["without a grid", null, 90000],
+    ["a long track without a grid", null, 300000],
+  ];
+  for (const [name, g, dur] of cases) for (let zoom = 8; zoom <= 1024; zoom *= 2) for (const setBpm of [120, 135]) {
+    const t = g ? M.sbDeckTempo(g.bpm || 120, setBpm) : null;
+    for (const ms of [-1e9, -20000, -3000, 0, 1000, dur / 2, dur - 1000, dur, dur + 3000, 1e9]) {
+      const [from, to] = M.sbViewSpan(ms, zoom, setBpm, t, g, dur), shown = Math.min(to, dur) - Math.max(from, 0);
+      assert.ok(shown >= (to - from) / 4 - 1, `${name}, ${zoom} beats at ${setBpm}, asked for ${ms}: ${from} to ${to} shows ${shown / (to - from)}`);
+      assert.ok(to - from <= dur * 4 + 1, `${name}, ${zoom} beats: ${to - from} ms is wider than four tracks`);
+    }
   }
+  // a track long enough for the zoom asked for keeps it
+  const wide = M.sbViewSpan(300000, 1024, 120, M.sbDeckTempo(120, 120), grid(120, 1201), 600000);
+  near(wide[1] - wide[0], 1024 * 500, "1024 beats of a ten minute track", 1e-6);
 });
 
 test("grid lines: beats and bars only with room, 16-bar phrases always", () => {
@@ -1107,7 +1131,8 @@ test("decks: a phrase on moves both by 16 bars; a loop is 4 bars from deck A's b
   p.run("sbDeckZoom(.5)");
   assert.strictEqual(p.run("SB.zoom"), 32);
   p.run("sbDeckZoom(100)");
-  assert.strictEqual(p.run("SB.zoom"), 1024);
+  // the most for two 90 s tracks: a view four tracks wide, in B's beats at its 132 BPM (a longer pair goes to 1024)
+  near(p.run("SB.zoom"), 4 * 90000 * 132 / 60000, "the most zoom out", 1e-6);
   p.run("sbDeckZoom(.001)");
   assert.strictEqual(p.run("SB.zoom"), 8);
   const centers = () => [p.deck().a.center, p.deck().b.center];
@@ -2607,11 +2632,38 @@ test("decks U7: a zoom keeps what is under the pointer at the intro, at the outr
   p.run("sbDeckPan('a', -100)");
   near(p.deck().a.center, -3000 + 60000 / 138, "and no further out", 1e-6);
 
+  // zoomed all the way out, 90 s tracks still fill a quarter of each close-up, wherever it was put
+  const zoomAllOut = (q) => {
+    q.run("SB.zoom = 64; sbDeckZoom(1000)");
+    for (const center of [-1e9, 45000, 1e9]) {
+      q.run(`SB.deck.a.center = SB.deck.b.center = ${center}`);
+      for (const side of ["a", "b"]) quarter(q, side, `all the way out, middle ${center}`);
+    }
+  };
+  zoomAllOut(p);
+  // one zoom for both decks, so a set beat is as wide on A as on B
+  const setBeats = (side) => {
+    const [from, to] = spanOf(p, side), pos = (ms) => p.run(`sbBeatPos(SB.deck.${side}.mix.grid.beats, ${ms}) * sbTempoOf(SB.deck, SB.deck.${side}).mult`);
+    return pos(to) - pos(from);
+  };
+  p.run("SB.deck.a.center = SB.deck.b.center = 45000");
+  near(setBeats("a"), setBeats("b"), "the same set beats on both", 1e-6);
+  const most = setBeats("a");
+  assert.ok(most < 1024 - 1, "90 s tracks can not show 1024 beats: " + most);
+  // a scroll and the next zoom in go by what is shown, not by what was asked for
+  p.run("SB.zoom = 1024");
+  p.ctx.wheel = { currentTarget: { dataset: { side: "a" }, getBoundingClientRect: () => ({ left: 0, width: 640 }) }, clientX: 320, deltaY: 64, deltaX: 0, preventDefault: () => {} };
+  p.run("sbDeckWheel(wheel)");
+  near(p.deck().a.center, p.run(`sbDeckShift(SB.deck, SB.deck.a, 45000, ${most / 10})`), "a tenth of the view scrolls a tenth of what it shows", 1e-6);
+  p.run("sbDeckZoom(.5)");
+  near(setBeats("a"), most / 2, "one press in halves the view", 1e-6);
+
   const bare = await pageWorld({ mixes: { a: deckMix(138, { grid: null }), b: deckMix(132, { grid: null }) } });
   op({ op: "put", id: bare.id, slot: bare.s2, path: bare.b, as: "main" });
   await bare.run("sbReload()");
   await act(bare, `sbChoose(${JSON.stringify(bare.s1)})`);
   zoomIntoMargin(bare);
+  zoomAllOut(bare);
 });
 
 test("decks U8: zooming while the decks play keeps them following, and changes nothing at the least or the most", async () => {

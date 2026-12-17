@@ -534,11 +534,17 @@ function sbDeckFollowed(d, dk, head) {
   const at = Math.max(0, Math.min(dk.mix.dur * 1000, head));
   return dk.off ? sbDeckShift(d, dk, at, dk.off) : at;
 }
+/** the most set beats the close-ups can show: no more than either deck's track can fill its share of (sbViewMost) */
+const sbDeckMost = d => Math.min(SB_ZOOM.max, ...['a', 'b'].filter(s => d && d[s] && d[s].mix)
+  .map(s => sbViewMost(sbDeckSetBpm(d), sbTempoOf(d, d[s]), d[s].mix.grid, d[s].mix.dur * 1000)));
+/** the set beats the close-ups show now: SB.zoom, held to sbDeckMost. One number for both decks, so that a beat is as
+ *  wide on A as on B */
+const sbDeckZoomNow = d => Math.min(SB.zoom, sbDeckMost(d));
 /** the middle of a close-up: following the play head while the decks play and nobody has scrolled away, else where it
  *  was put; past an end of the track only as far as the view still reaches it (sbViewCentre) */
 function sbDeckCenter(d, side) {
   const dk = d[side], mid = d.playing && !d.free ? sbDeckFollowed(d, dk, sbDeckNow(d, true)[side === 'a' ? 0 : 1]) : dk.center;
-  return sbViewCentre(mid, SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
+  return sbViewCentre(mid, sbDeckZoomNow(d), sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
 }
 /** the close-ups follow the play heads again, each head in its middle */
 function sbDeckRecentre(d) {
@@ -550,7 +556,7 @@ function sbDeckRecentre(d) {
 function sbDeckSpan(d, side, view) {
   const dk = d[side], end = dk.mix.dur * 1000;
   if (view === 'over') return [0, end];
-  return sbViewSpan(sbDeckCenter(d, side), SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, end);
+  return sbViewSpan(sbDeckCenter(d, side), sbDeckZoomNow(d), sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, end);
 }
 /** a close-up scrolled by `beats` set beats (with Scroll together both); it no longer follows the play head. A view in
  *  the margin past an end of the track is not snapped back and goes no further out */
@@ -570,7 +576,7 @@ function sbDeckPan(side, beats) {
  *  is not scrolling: close-ups that follow the play heads go on following, as far from the heads as the zoom left
  *  them, and at the least or the most zoom nothing changes at all */
 function sbDeckZoom(factor, side, at) {
-  const d = SB.deck, was = SB.zoom, zoom = Math.max(SB_ZOOM.min, Math.min(SB_ZOOM.max, was * factor));
+  const d = SB.deck, was = sbDeckZoomNow(d), zoom = Math.max(SB_ZOOM.min, Math.min(sbDeckMost(d), was * factor));
   if (zoom === was) return;
   const decks = d ? ['a', 'b'].filter(s => d[s] && d[s].mix) : [];
   // the times under the pointer, read before the zoom changes
@@ -634,7 +640,7 @@ function sbDeckMove(e) {
   if (!width || (!d.dragged && Math.abs(dx) < 4)) return;
   d.dragged = true;
   d.drag.x = e.clientX;
-  sbDeckPan(e.currentTarget.dataset.side, -dx / width * SB.zoom);
+  sbDeckPan(e.currentTarget.dataset.side, -dx / width * sbDeckZoomNow(d));
 }
 function sbDeckUp() { if (SB.deck) SB.deck.drag = null; }
 /** the wheel scrolls; with Cmd or Ctrl (a pinch arrives as Ctrl) it zooms at the pointer */
@@ -646,7 +652,7 @@ function sbDeckWheel(e) {
   if (!r.width) return;
   if (e.ctrlKey || e.metaKey) return sbDeckZoom(Math.exp(e.deltaY * .007), side, (e.clientX - r.left) / r.width);
   const px = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 16 : 1);
-  sbDeckPan(side, px / r.width * SB.zoom);
+  sbDeckPan(side, px / r.width * sbDeckZoomNow(SB.deck));
 }
 /** on a close-up that has the keyboard, Left and Right move its play head a bar (with Shift a 16-bar phrase), without a
  *  beat grid a second (with Shift ten); + and - zoom. The head never goes against the arrow: past the grid's ends the
