@@ -2,7 +2,7 @@
 I18N.add('pl', 'backups', {
   title: 'Przywróć oryginały',
   open: 'Przywróć oryginały…',
-  sub: 'Zachowane: {n}, {size}',
+  sub: 'Zachowane: {n} ({size})',
   lead: 'DJ HQ zachowuje oryginał każdego pliku konwertowanego dla odtwarzacza. Cofnij przywraca go, a przekonwertowany plik trafia do kopii zapasowych.',
   loading: 'Odczytywanie kopii zapasowych…',
   failed: 'Nie udało się odczytać kopii zapasowych: {msg}',
@@ -20,5 +20,5 @@ I18N.add('pl', 'backups', {
   stBack: 'Oryginał przywrócony',
   stFolder: 'Nie ma jego folderu',
   stTwin: 'Jego miejsce zajmuje inny plik',
-  other: 'Zachowane są też pliki zastąpione i usunięte: {n}, {size}. Cofniesz je w historii pliku.',
+  other: 'Zachowane są też pliki zastąpione i usunięte: {n} ({size}). Cofniesz je w historii pliku.',
 });
