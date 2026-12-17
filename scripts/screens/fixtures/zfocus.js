@@ -32,12 +32,37 @@ const area = (id, enter, o = {}) => ({
   },
 });
 
+/** a switch that sits at the bottom edge of Settings takes the focus: the scroll must bring its drawn track and the
+ *  ring around it (2 px off, 2 px wide) into view whole, not only the hidden checkbox */
+const EDGE = {
+  id: "FOC-edge", kind: "page", profile: "typical", layers: ["core"], covers: ["zf:FOC-edge"],
+  async enter(win) { await win.js(`go('settings'); return true;`); await win.idle(); },
+  async assert(win) {
+    const r = await win.js(`const box = document.getElementById('page-body'), cut = []; let n = 0;
+      for (const input of box.querySelectorAll('.st-switch input:not(:disabled)')) {
+        if (document.activeElement) document.activeElement.blur();
+        box.scrollTop += input.getBoundingClientRect().top - (box.getBoundingClientRect().bottom - 2);
+        // a switch near the top of the page can't be scrolled down to the edge: it is in view as it is
+        if (Math.abs(input.getBoundingClientRect().top - box.getBoundingClientRect().bottom + 2) > 2) continue;
+        n++;
+        input.focus();
+        const t = input.nextElementSibling.getBoundingClientRect(), b = box.getBoundingClientRect();
+        if (t.top - 4 < b.top || t.bottom + 4 > b.bottom) cut.push(input.id);
+      }
+      return { n, cut };`);
+    const good = r.n >= 3 && !r.cut.length;
+    row(`FOC-edge ${win.palette}-${win.mode}`, good, good ? `${r.n} switches taken at the bottom edge` : r);
+    return good || `focus ring of a switch at the bottom edge: ${r.n} tried, cut off: ${r.cut.join(", ")}`;
+  },
+};
+
 module.exports = {
   contract: 1,
   group: { id: "zfocus", title: "Focus indicator fixtures" },
   prelude: "fixtures/key/prelude.js",   // nothing sounds on Track analysis (harmless elsewhere)
   setupDocument: settled,
   states: [
+    EDGE,
     area("FOC-settings", async (win) => {
       await syn.fixture(win, "synced", "settings");
       await win.js(`const d = document.querySelector('.sync-what'); if (!d) throw new Error('no What is synced'); d.open = true; SYNC.whatOpen = true; return true;`);

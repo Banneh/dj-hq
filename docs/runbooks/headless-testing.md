@@ -305,8 +305,9 @@ The trust rule above applies first: run only a file you would run as a script.
   ten areas (Settings, the shortcut editor, Track analysis, the differences dialog, a menu, a confirmation and
   four pages) in the layers `core` and `palettes`; every control the keyboard reaches takes the focus in turn
   (DevTools focus emulation, since a hidden window is never focused) and its computed outline, ring or border,
-  where it is not clipped, must reach 3:1 against what it touches. It also runs `SYN-review-many` (Tab over
-  1000 differences).
+  where it is not clipped, must reach 3:1 against what it touches. State `FOC-edge` (Cue light and dark) takes
+  the focus on each Settings switch that sits at the bottom edge and checks that its ring comes into view whole.
+  It also runs `SYN-review-many` (Tab over 1000 differences).
 - **Scope of strings** (`scripts/screens/reach.js`): every key of each language is in scope.
 - **Exclusions** (`scripts/screens/exclusions.js`), each with the owner's decision: native elements
   (D7). **Missing**: the

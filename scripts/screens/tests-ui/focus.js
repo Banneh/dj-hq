@@ -19,6 +19,11 @@ function run({ ok, section, runner, OUT }) {
   }
   const low = r.rows.filter((x) => x.ok).map((x) => [x.id, Number((/lowest ([\d.]+):1/.exec(x.detail) || [])[1])]).filter((x) => x[1]).sort((a, b) => a[1] - b[1])[0];
   console.log(`  ${rows}/${AREAS.length * BLOCKS.length} rows ok${low ? `; lowest ${low[1]}:1 in ${low[0]}` : ""}`);
+  // where a control sits doesn't depend on the palette: the two Cue blocks
+  for (const b of BLOCKS.slice(0, 2)) {
+    const x = r.rows.find((y) => y.id === `FOC-edge ${b}`);
+    ok(x && x.ok, `FOC-edge ${b}: ${x ? x.detail : "not reported"}`);
+  }
 
   section("Tab over 1000 differences: SYN-review-many");
   const m = runner(["--out", OUT, "--state", "SYN-review-many", "--layer", "core", "--lang", "en", "--mode", "light"]);

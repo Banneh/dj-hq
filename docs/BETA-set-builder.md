@@ -175,6 +175,8 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
 - Gdy powiadomień nie udało się wczytać, aplikacja pisała, że nic nie ma. Teraz mówi o błędzie i pozwala spróbować
   ponownie.
 - Znaczek stanu przy powiadomieniu i zadaniu był jednocześnie przyciskiem usuwania. Teraz usuwa osobny krzyżyk.
+- Przy chodzeniu klawiszem Tab po Ustawieniach obwódka przełącznika przy dolnej krawędzi okna zostawała poza
+  widokiem. Teraz strona przewija się tak, że widać cały przełącznik.
 
 **Analiza utworu, Kolekcja, playlisty, Przygotuj i Ustawienia**
 
