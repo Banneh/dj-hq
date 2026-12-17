@@ -19,8 +19,6 @@ const SB_EN_W = { rms: .6, bass: .4 };
 const SB_PHRASE = 16;
 /** bars of A heard before the exit */
 const SB_LEAD = 16;
-/** beats of deck B per beat of A that are tried */
-const SB_RATIOS = [1, .5, 2];
 /** the set tempo: its limits and step, BPM; past `far` percent of change a deck is marked */
 const SB_TEMPO = { min: 60, max: 200, step: .5, far: 8 };
 /** how many set beats a close-up shows: the least, the most and at first */
@@ -29,8 +27,6 @@ const SB_ZOOM = { min: 8, max: 1024, def: 64 };
 const SB_LINE_PX = 8;
 /** the tempo around a point is the mean of this many beats */
 const SB_TEMPO_BEATS = 32;
-/** deck B against where it should be: nothing under `none` ms, a rate change up to `seek` ms, then a seek */
-const SB_NUDGE = { none: 5, seek: 80, max: .02 };
 /** the default exit: bars before the end, how far a memory cue may be from there, the part of the track a last
  *  cue has to be past, and the seconds before the end without a grid */
 const SB_OUT = { bars: 32, near: 16, last: .6, noGridMs: 60000 };
@@ -174,25 +170,6 @@ function sbBeatLen(beats, ms) {
   const a = Math.max(0, Math.min(n - 1 - SB_TEMPO_BEATS, at - SB_TEMPO_BEATS / 2)), z = Math.min(n - 1, a + SB_TEMPO_BEATS);
   return (beats[z] - beats[a]) / (z - a);
 }
-/** Where deck B has to be, and how fast it plays, while A is at `tA` (`out`: A's exit, `inn`: B's entry).
- *  B advances k of its beats per beat of A, k being 0.5, 1 or 2, whichever gives the rate nearest to 1.
- *  Without both grids: rate 1, as much after the entry as A is after the exit, and `matched` false. */
-function sbFollow(gridA, gridB, out, inn, tA) {
-  if (!sbHasGrid(gridA) || !sbHasGrid(gridB)) return { t: inn + (tA - out), rate: 1, matched: false };
-  const la = sbBeatLen(gridA.beats, out), lb = sbBeatLen(gridB.beats, inn);
-  let k = SB_RATIOS[0];
-  for (const m of SB_RATIOS) if (Math.abs(m * lb / la - 1) < Math.abs(k * lb / la - 1)) k = m;
-  const pos = sbBeatPos(gridB.beats, inn) + k * (sbBeatPos(gridA.beats, tA) - sbBeatPos(gridA.beats, out));
-  return { t: sbBeatMs(gridB.beats, pos), rate: k * lb / la, matched: true, k };
-}
-/** what to do about B being `errMs` ahead of its place: nothing, a slight rate factor, or a seek */
-function sbNudge(errMs) {
-  const d = Math.abs(errMs);
-  if (d < SB_NUDGE.none) return null;
-  if (d > SB_NUDGE.seek) return { seek: true };
-  return { factor: 1 - Math.max(-SB_NUDGE.max, Math.min(SB_NUDGE.max, errMs / 1000)) };
-}
-
 // ---------------- the set tempo and the two decks ----------------
 
 /** the median of the BPMs that are known; null without one */

@@ -64,7 +64,12 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-alts { margin-top: var(--sp-1); padding-left: var(--sp-4); }
 .sbl-drop { padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-3); }
 .sbl-drop-alt { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.sbl-between { display: flex; justify-content: center; margin-top: var(--sp-2); }
+.sbl-between { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+
+/* the set tempo in the page's head */
+.sbl-tempo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); }
+.sbl-tempo input { width: 84px; text-align: right; }
+.sbl-pct.warn { color: var(--amber); font-weight: 600; }
 
 /* where a drop would go */
 .sbl-drop-on { outline: 2px dashed var(--accent); outline-offset: 2px; }
@@ -77,22 +82,35 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-why-l { flex: 0 0 100%; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
 .sbl-hbtns { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
 
+/* the export dialog: what goes on the playlist */
+.sbl-modes { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-3) 0; padding: 0; border: 0; }
+.sbl-modes legend { margin-bottom: var(--sp-2); padding: 0; font-weight: 600; }
+.sbl-mode { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.sbl-mode input { flex: none; margin-top: var(--sp-1); accent-color: var(--accent); }
+
 /* the export report */
 .sbl-names { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; max-height: 30vh; overflow-y: auto; }
 .sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
 
-/* the transition preview, under the columns */
+/* the two decks, under the columns */
 .sbl-deck { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); }
 .sbl-transport, .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sbl-save { column-gap: var(--sp-2); }
 .sbl-vol { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
-.sbl-vol input { width: 120px; accent-color: var(--accent); }
+.sbl-vol input[type="range"] { width: 96px; }
+.sbl-vol input { accent-color: var(--accent); }
+.sbl-zoom { display: inline-flex; gap: var(--sp-1); }
+.sbl-vols { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.sbl-loop[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.sbl-drift { font-size: var(--fs-meta); color: var(--text-3); }
+.sbl-xfade { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-label); }
+.sbl-xfade input { flex: 1 1 auto; min-width: 0; height: var(--ctl); accent-color: var(--accent); }
 .sbl-decks { display: flex; flex-direction: column; gap: var(--sp-4); }
 .sbl-dk { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sbl-dk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); }
 .sbl-dk-head .trunc { flex: 1 1 200px; font-weight: 600; }
 .sbl-wave-over canvas { height: 34px; }
-.sbl-wave-zoom canvas { height: 96px; }
+.sbl-wave-zoom canvas { height: 96px; touch-action: none; }
 /* the close-up takes the keyboard: the canvas is rounded instead of its box clipping, so the focus ring shows */
 .sbl-deck .sbl-wave { overflow: visible; }
 .sbl-deck .sbl-wave canvas { border-radius: var(--r-sm); }

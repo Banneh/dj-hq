@@ -377,11 +377,11 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | sbl | SBL-04d | dialog | typical | core, min | `sbNewSet` |
 | sbl | SBL-04e | dialog | typical | core, min | `sbRenameSet` |
 | sbl | SBL-04f | menu | stress | stress | `sbBankMenu` |
-| sbl | SBL-05a | dialog | typical | core, min | `sbExport#uiConfirm` |
+| sbl | SBL-05a | dialog | typical | core, min | `sbExportAsk` |
 | sbl | SBL-05b | toast | typical | core, min | `sbExported#toast` |
 | sbl | SBL-05c | dialog | typical | core, min | `sbExported#dialog` |
-| sbl | SBL-05d | toast | typical | core, min | `sbExport#settings` |
-| sbl | SBL-05e | toast | typical | core, min | `sbExport#settings` |
+| sbl | SBL-05d | toast | typical | core, min | `page:setbuilder` |
+| sbl | SBL-05e | toast | typical | core, min | `page:setbuilder` |
 | set | SET-01a | page | typical | core, min, large, focus, plain-titlebar, palettes, stress, stress-min | `page:settings` |
 | set | SET-01b | part | typical | core, min, stress, stress-min |  |
 | set | SET-01c | part | typical | core, min |  |
@@ -652,7 +652,7 @@ None.
 
 ## Scan of web/
 
-17 pages, 89 openers, 159 branches, 4 wrappers with 10 entry points: 182 items; 162 named by a state, 0 excluded, 0 missing, 20 answered by a sheet, 0 not named yet.
+17 pages, 89 openers, 158 branches, 4 wrappers with 10 entry points: 181 items; 161 named by a state, 0 excluded, 0 missing, 20 answered by a sheet, 0 not named yet.
 
 | Item | Kind | File | Named by |
 | --- | --- | --- | --- |
@@ -782,8 +782,7 @@ None.
 | `sbRenameSet` | entry of `sbAskName` | `web/pages/setbuilder.js` | state |
 | `sbSetMenu` | opener | `web/pages/setbuilder.js` | state |
 | `sbSlotMenu` | opener | `web/pages/setbuilder.js` | state |
-| `sbExport#uiConfirm` | branch | `web/pages/setbuilder.js` | state |
-| `sbExport#settings` | toast | `web/pages/setbuilder.js` | state |
+| `sbExportAsk` | opener | `web/pages/setbuilder.js` | state |
 | `sbExported#toast` | toast | `web/pages/setbuilder.js` | state |
 | `sbExported#dialog` | branch | `web/pages/setbuilder.js` | state |
 | `stRbxRestore#uiConfirm` | branch | `web/pages/settings.js` | state |

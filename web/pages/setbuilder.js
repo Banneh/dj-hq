@@ -1,6 +1,6 @@
 /* Page: Set builder (beta) — several sets, each a Bank of tracks and a list of slots with alternatives. Three
-   columns: the Bank (or adding tracks to it), the set, and hints for the chosen slot; a transition between two
-   tracks is previewed below them (pages/setdeck.js). The rows, the Bank column and the drag and drop are in
+   columns: the Bank (or adding tracks to it), the set, and hints for the chosen slot; below them two decks to hear
+   two tracks together and set the transition (pages/setdeck.js). The rows, the Bank column and the drag and drop are in
    pages/setbank.js, the numbers in pages/setmath.js.
    The server is POST /api/sets (the sets and their edits, src/sets.ts), /api/sets/library, /energy, /mix and
    /export (src/setbuilder.ts). Everything the page holds is in `SB`, so render() may run at any time: scroll
@@ -29,11 +29,16 @@ const SB = {
   playing: '',         // the file in the bottom player when the lists were last painted
   drawn: -1, raf: 0,
   drag: null,
-  deck: null,          // the open transition preview (pages/setdeck.js)
-  drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed (setdeck.js)
-  audio: null,         // its two <audio> elements
-  ctx: null, gains: null,   // the AudioContext they play into and each one's level
-  vol: [.8, .8],       // their volumes
+  deck: null,          // the pair on the two decks (pages/setdeck.js, as everything down to `planId`)
+  cand: null,          // the pair picked by hand: { set, main (the chosen slot's main then), a, b }
+  drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed
+  sound: null, snd: null,   // the engine: its promise, and { ac, node, gains } once it is there
+  held: new Set(),     // the tracks the engine has decoded
+  planId: 0,           // the last plan sent to it
+  vol: [.8, .8], xfade: .5,   // the decks' volumes and the crossfader (0 A, 1 B)
+  dtab: 'together',    // the panel's tab: 'together' | 'trans'
+  from: 'lead', lead: SB_LEAD,   // on Transition: Play from a run-up or the play heads, and its bars
+  zoom: SB_ZOOM.def, together: true,   // set beats on a close-up; both close-ups scroll together
   scroll: {}, focus: null,
   seq: 0, applied: 0,  // the order of the requests that answer the sets
   eSeq: 0,             // the energy loop that is current
@@ -56,14 +61,15 @@ function sbTakeSets(sets, seq) {
 function sbFix() {
   if (!sbSet() && SB.sets && SB.sets.length) SB.setId = (SB.sets.find(s => s.id === PREFS.setBuilderSet) || SB.sets[0]).id;
   const set = sbSet();
-  if (SB.deck && (!set || SB.deck.set !== set.id)) sbDeckClose();
   if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
+  if (SB.shown) sbDeckSelect();   // the decks follow the set and the chosen slot
 }
 async function sbReload() {
   const seq = ++SB.seq;
   // a file may have been replaced under the same name: its energy is asked about again, its waveform read again
   SB.checked = new Set();
   SB.peaks = new Map();
+  SB.held.clear();
   try {
     const [s, lib] = await Promise.all([api('/api/sets', { op: 'list' }), api('/api/sets/library', {})]);
     sbTakeSets(s.sets, seq);
@@ -96,7 +102,7 @@ async function sbOp(op, data) {
   }
 }
 const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async () => {
-  const d = SB.deck, unsaved = !!d && !sbDeckBase(d).saved;
+  const d = SB.deck, unsaved = !!d && !!d.b && !sbDeckBase(d).saved;
   await undoRefs([ref]);
   if (back) sbRemember(back);
   await sbReload();
@@ -108,9 +114,10 @@ async function sbRemove(op, data, message) {
   const r = await sbOp(op, data);
   if (r && r.undo_ref) toast(message, false, 0, sbUndoAct(r.undo_ref));
 }
-/** another set is chosen: the preview of the one before goes with it */
+/** another set is chosen: the pair of the one before goes off the decks */
 function sbRemember(id) {
   if (SB.deck && SB.deck.set !== id) sbDeckClose();
+  if (SB.setId !== id) SB.cand = null;
   SB.setId = id;
   setPref('setBuilderSet', id);
 }
@@ -278,12 +285,22 @@ function sbPick(id) {
 }
 /* ---------- the slots ---------- */
 const sbPair = (set, a, b) => set.trans.find(x => x.a === a && x.b === b) || null;
-/** the button that previews a to b, marked when that pair is saved */
-function sbPreviewBtn(set, a, b, key, text) {
-  const saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '', label = t('setbuilder.mix.preview');
-  const onclick = `sbDeckOpen(${sbArg(a)}, ${sbArg(b)})`;
-  if (!text) return sbIconBtn(saved ? 'pin' : 'headphones', tip ? label + ': ' + tip : label, onclick, key);
-  return `<button class="btn btn-ghost btn-sm" data-sbk="${esc(key)}" onclick="${onclick}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'headphones')}${esc(label)}${saved ? tag(t('setbuilder.mix.stSaved'), 'ok') : ''}</button>`;
+/** between two slots: "Preview transition" (marked when the pair is saved) and "Listen together" */
+function sbBetweenHtml(set, s, next) {
+  const a = s.main, b = next.main, saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '';
+  const args = `${sbArg(a)}, ${sbArg(b)}, ${sbArg(s.id)}`;
+  return `<div class="sbl-between">
+    <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.stSaved'), 'ok') : ''}</button>
+    <button class="btn btn-sm" data-sbk="${esc('listen:' + s.id)}" onclick="sbListen(${args})">${icon('headphones')}${esc(t('setbuilder.listen.btn'))}</button>
+  </div>`;
+}
+/** the "Listen together" of an alternative or a hint `p` of a slot, marked when that pair is saved */
+function sbListenBtn(set, slot, p, key) {
+  const pair = sbPairWith(set, slot, p);
+  if (!pair) return '';
+  const saved = sbPair(set, pair.a, pair.b);
+  const label = saved ? t('setbuilder.listen.saved') + (saved.note ? ': ' + saved.note : '') : t('setbuilder.listen.btn');
+  return sbIconBtn(saved ? 'pin' : 'headphones', label, `sbListen(${sbArg(pair.a)}, ${sbArg(pair.b)}, ${sbArg(slot.id)})`, key);
 }
 /** the main track of the nearest slot before `i` (dir -1) or after it (dir 1) that has one */
 function sbNeighbour(set, i, dir) {
@@ -295,11 +312,10 @@ function sbSlotHtml(set, s, i, scale) {
   const main = s.main
     ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true })
     : `<p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p>`;
-  const prev = sbNeighbour(set, i, -1);
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
     col: key + ':alt', energy: true, drag: { from: 'alt', slot: s.id },
     acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p, sbFile(p) ? '' : ' disabled')
-      + (prev && sbFile(p) && sbFile(prev) ? sbPreviewBtn(set, prev, p, key + ':pre:' + p) : '')
+      + sbListenBtn(set, s, p, key + ':pre:' + p)
       + sbIconBtn('x', t('setbuilder.slots.removeAlt'), `sbRemove('alt_remove', { slot: ${sbArg(s.id)}, path: ${sbArg(p)} }, t('setbuilder.slots.altRemoved'))`, key + ':rm:' + p),
   })).join('');
   return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
@@ -320,8 +336,7 @@ function sbSlotsHtml() {
   const set = sbSet(), scale = sbScale(set);
   const list = set.slots.map((s, i) => {
     const next = set.slots[i + 1];
-    const between = s.main && next && next.main && sbFile(s.main) && sbFile(next.main)
-      ? `<div class="sbl-between">${sbPreviewBtn(set, s.main, next.main, 'between:' + s.id, true)}</div>` : '';
+    const between = s.main && next && next.main && sbFile(s.main) && sbFile(next.main) ? sbBetweenHtml(set, s, next) : '';
     return sbSlotHtml(set, s, i, scale) + between;
   }).join('');
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3></div>
@@ -334,9 +349,12 @@ function sbSlotClick(e, id) {
   if (e.target.closest('button, [role=button], canvas, input, .sbl-handle')) return;
   sbChoose(id);
 }
+/** another slot: the pair picked by hand goes, and playback stops; only Listen together starts sound */
 function sbChoose(id) {
+  if (id !== SB.slot) { SB.cand = null; sbDeckPause(); }
   SB.slot = id;
   sbPaint(['set', 'hints']);
+  sbDeckSelect();
 }
 /** a new slot, at `at` (the end without it), holding `path` when given; it becomes the chosen one */
 async function sbNewSlot(path, at) {
@@ -390,7 +408,7 @@ function sbHintsBody() {
       + `<div class="sbl-hbtns">
         <button class="btn btn-sm" data-sbk="${esc(key + ':main')}" onclick="${put('main')}">${esc(t('setbuilder.hints.main'))}</button>
         <button class="btn btn-sm" data-sbk="${esc(key + ':alt')}" onclick="${put('alt')}">${esc(t('setbuilder.hints.alt'))}</button>
-        ${(before ? sbFile(before) : sbFile(after)) ? sbPreviewBtn(set, before || tr.path, before ? tr.path : after, key + ':pre') : ''}
+        ${sbListenBtn(set, slot, tr.path, key + ':pre')}
       </div>`;
     return sbRowHtml(tr, { col: 'hint', energy: true, extra, mark: sbUsedTag(used, tr.path), acts: `<b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: x.score }))}" aria-label="${esc(t('setbuilder.hints.score', { n: x.score }))}">${x.score}</b>` });
   }).join('');
@@ -399,18 +417,74 @@ function sbHintsHtml() {
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3></div><div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
 
+/* ---------- the set tempo ---------- */
+function sbTempoHtml(set) {
+  const bpm = sbSetBpm(), stored = set.bpm > 0;
+  const step = (dir, sign, key) => `<button class="btn btn-icon" data-sbk="tempo:${dir}" title="${esc(t(key))}" aria-label="${esc(t(key))}" onclick="sbTempoStep(${dir})"${bpm ? '' : ' disabled'}>${sign}</button>`;
+  return `<span class="sbl-tempo">
+    <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
+    ${step(-1, '−', 'setbuilder.tempo.down')}
+    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="number" min="${SB_TEMPO.min}" max="${SB_TEMPO.max}" step="${SB_TEMPO.step}" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm || ''}" onchange="sbTempoSet(this.value)">
+    ${step(1, '+', 'setbuilder.tempo.up')}
+    ${stored ? `<button class="btn btn-ghost btn-sm" data-sbk="tempo:auto" onclick="sbTempoSet(null)">${esc(t('setbuilder.tempo.reset'))}</button>`
+    : tag(t('setbuilder.tempo.auto'), '', '', t('setbuilder.tempo.autoTip'))}
+  </span>`;
+}
+/** stores the set tempo (null: back to Auto); a number out of range keeps the old one */
+function sbTempoSet(value) {
+  if (!sbSet()) return;
+  if (value === null) return sbOp('tempo_set', { bpm: null });
+  const bpm = Number(String(value).replace(',', '.'));
+  if (!String(value).trim() || !(bpm >= SB_TEMPO.min && bpm <= SB_TEMPO.max)) {
+    toast(t('setbuilder.tempo.bad'), true);
+    return sbPaint(['head']);
+  }
+  return sbOp('tempo_set', { bpm });
+}
+function sbTempoStep(dir) {
+  const bpm = sbSetBpm();
+  if (bpm) return sbTempoSet(Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, bpm + dir)));
+}
+
 /* ---------- export ---------- */
 /** how many tracks an export would write: the main ones, each once */
 const sbMains = set => set ? new Set(set.slots.map(s => s.main).filter(Boolean)).size : 0;
+/** how many alternatives an export puts on the playlist besides the main tracks (core's exportOrder) */
+function sbAltCount(set, mode) {
+  if (mode === 'main') return 0;
+  const mains = new Set(set.slots.map(s => s.main).filter(Boolean));
+  return new Set(set.slots.flatMap(s => s.alts).filter(p => !mains.has(p))).size;
+}
+/** the export dialog: what goes on the playlist; answers the mode, or nothing when cancelled */
+function sbExportAsk(set, n) {
+  let mode = ['alts', 'main', 'end'].includes(PREFS.setBuilderExport) ? PREFS.setBuilderExport : 'alts';
+  const radio = (v, key) => `<label class="sbl-mode"><input type="radio" name="sbl-mode" value="${v}"${mode === v ? ' checked' : ''}><span>${esc(t(key))}</span></label>`;
+  return dialog({
+    title: esc(t('setbuilder.export.title')),
+    body: `<p>${tnh('setbuilder.export.body', n, { name: set.name })}</p>
+      <fieldset class="sbl-modes"><legend>${esc(t('setbuilder.export.mode'))}</legend>${radio('alts', 'setbuilder.export.modeAlts')}${radio('main', 'setbuilder.export.modeMain')}${radio('end', 'setbuilder.export.modeEnd')}</fieldset>
+      <p class="tnum" id="sbl-alt-n">${esc(t('setbuilder.export.alts', { n: sbAltCount(set, mode) }))}</p>
+      <p>${esc(t('setbuilder.export.altsSafe'))}</p><p>${esc(t('setbuilder.export.safe'))}</p>`,
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${esc(t('setbuilder.export.ok'))}</button>`,
+    open(dlg, done) {
+      dlg.querySelectorAll('input[name=sbl-mode]').forEach(input => {
+        input.onchange = () => { mode = input.value; dlg.querySelector('#sbl-alt-n').textContent = t('setbuilder.export.alts', { n: sbAltCount(set, mode) }); };
+      });
+      const ok = dlg.querySelector('[data-a=ok]');
+      ok.onclick = () => done(mode);
+      ok.focus();
+    },
+  });
+}
 async function sbExport() {
   const set = sbSet(), n = sbMains(set);
   if (!n || SB.exporting) return;
-  const ok = await uiConfirm({ title: t('setbuilder.export.title'), ok: t('setbuilder.export.ok'),
-    body: `<p>${tnh('setbuilder.export.body', n, { name: set.name })}</p><p>${esc(t('setbuilder.export.safe'))}</p>` });
-  if (!ok) return;
+  const mode = await sbExportAsk(set, n);
+  if (!mode) return;
+  setPref('setBuilderExport', mode);
   SB.exporting = true;
   sbPaint(['head']);
-  try { sbExported(await api('/api/sets/export', { id: set.id })); }
+  try { sbExported(await api('/api/sets/export', { id: set.id, mode })); }
   catch (e) {
     toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? { label: t('setbuilder.export.settings'), icon: 'settings', onclick: kSyncSettings } : null);
   } finally {
@@ -457,6 +531,7 @@ PAGES.setbuilder = {
     return `<span class="select-wrap sbl-pick"><select id="sbl-pick" data-sbk="pick" aria-label="${esc(t('setbuilder.set.pick'))}" title="${esc(set.name)}" onchange="sbPick(this.value)">${opts}</select></span>
       <button class="btn" id="sbl-new" data-sbk="new" onclick="sbNewSet()">${icon('plus')}${esc(t('setbuilder.set.new'))}</button>
       <button class="btn" id="sbl-more" data-sbk="more" aria-haspopup="menu" onclick="sbSetMenu(this)">${icon('more')}${esc(t('setbuilder.set.more'))}</button>
+      ${sbTempoHtml(set)}
       ${why ? `<span class="sbl-why-off" title="${esc(why)}">${exportBtn}</span>` : exportBtn}`;
   },
   body: () => {
@@ -494,7 +569,7 @@ PAGES.setbuilder = {
     SB_PRESS.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
     window.removeEventListener('blur', sbPointerUp);
     cancelAnimationFrame(SB.raf);
-    sbDeckClose();
+    sbDeckOff();
     document.body.classList.remove('pg-setbuilder');
   },
 };

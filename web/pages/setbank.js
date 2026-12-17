@@ -65,10 +65,17 @@ function sbPaintEnergy() {
     el.classList.toggle('faint', x.wait);
   });
 }
-/** the facts under the title: BPM, key, length, energy, then the marks */
+/** how far a track's tempo is from the set's: the change in percent, marked when it is more than 8 % */
+function sbPctHtml(bpm) {
+  const to = sbSetBpm(), tempo = to && sbDeckTempo(bpm, to);
+  if (!tempo) return '';
+  return `<span class="sbl-pct tnum${tempo.far ? ' warn' : ''}" title="${esc(tempo.far ? t('setbuilder.track.pctFar') : t('setbuilder.track.pct', { bpm: sbBpm(to) }))}">${esc(sbPct(tempo.pct))}%</span>`;
+}
+/** the facts under the title: BPM and its change to the set tempo, key, length, energy, then the marks */
 function sbFactsHtml(tr, o) {
   const f = tr.file, bits = [];
   if (tr.bpm) bits.push(`<span class="tnum">${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}</span>`);
+  if (tr.bpm) bits.push(sbPctHtml(tr.bpm));
   if (tr.shown) bits.push(`<span class="sbl-key">${kShow(tr.shown)}</span>`);
   if (f) bits.push(`<span class="tnum">${fmtSecs(f.dur)}</span>`);
   bits.push(sbEnergyHtml(tr, o));

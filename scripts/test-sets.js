@@ -460,39 +460,6 @@ test("beats and times go both ways, outside the track too", () => {
   near(M.sbBeatPos(b, 7500), 13);
 });
 
-test("deck B follows A: 138 against 132, 174 against 87, and without a grid", () => {
-  const a = grid(138, 600, 120), b = grid(132, 600, 80);
-  const out = a.beats[64], inn = b.beats[32];
-  let r = M.sbFollow(a, b, out, inn, out);
-  assert.strictEqual(r.matched, true);
-  near(r.rate, 138 / 132, "rate", 1e-9);
-  near(r.t, inn, "at the exit B is at its entry", 1e-6);
-  r = M.sbFollow(a, b, out, inn, a.beats[80]);
-  near(r.t, b.beats[48], "16 beats of A, 16 of B", 1e-6);
-  r = M.sbFollow(a, b, out, inn, a.beats[0]);
-  near(r.t, b.beats[32] - 64 * 60000 / 132, "before the entry B is before its entry", 1e-6);
-  const fast = grid(174, 600), half = grid(87, 600);
-  r = M.sbFollow(fast, half, fast.beats[32], half.beats[16], fast.beats[96]);
-  near(r.rate, 1, "87 plays at its own speed", 1e-9);
-  assert.strictEqual(r.k, .5);
-  near(r.t, half.beats[16 + 32], "64 beats of A, 32 of B", 1e-6);
-  for (const [x, y] of [[null, b], [a, null], [null, null]]) {
-    r = M.sbFollow(x, y, 5000, 1000, 8000);
-    assert.deepStrictEqual(copy([r.matched, r.rate, r.t]), [false, 1, 4000]);
-  }
-});
-
-test("the correction: nothing under 5 ms, a slight rate up to 80, a seek past it", () => {
-  assert.strictEqual(M.sbNudge(0), null);
-  assert.strictEqual(M.sbNudge(-4.9), null);
-  near(M.sbNudge(10).factor, .99, "ahead: slower");
-  near(M.sbNudge(-10).factor, 1.01, "behind: faster");
-  near(M.sbNudge(80).factor, .98, "clamped at 2 %");
-  near(M.sbNudge(-60).factor, 1.02);
-  assert.strictEqual(M.sbNudge(81).seek, true);
-  assert.strictEqual(M.sbNudge(-500).seek, true);
-});
-
 test("the set tempo: the stored one, else the median of the main tracks rounded to 0.5", () => {
   const bpm = { a: 124, b: 130, c: 127.9, d: 0, e: 250 };
   const set = (mains, stored) => ({ bpm: stored, slots: mains.map((main) => ({ main })) });
@@ -992,217 +959,318 @@ test("the strings: the same keys in English and Polish, every key the page asks 
 
 // ---------------- the two decks ----------------
 
-/** fake audio elements and their AudioContext, which keep what was made of them */
+const SR = 44100;
+/** an AudioContext and its worklet node that record what the page sends the engine */
 function fakeSound() {
-  const audios = [], gains = [];
-  class FakeAudio {
-    constructor() { Object.assign(this, { paused: true, currentTime: 0, playbackRate: 1, volume: 1, seeking: false, src: "", loads: 0, on: {} }); audios.push(this); }
-    addEventListener(name, fn) { this.on[name] = fn; }
-    play() { this.paused = false; return Promise.resolve(); }
-    pause() { this.paused = true; }
-    load() { this.loads++; }
-    removeAttribute(name) { this[name] = ""; }
-    getAttribute(name) { return this[name] || null; }
-  }
-  class FakeContext {
-    constructor() { this.destination = {}; this.state = "suspended"; }
-    createGain() { const g = { gain: { value: 1 }, connect() {} }; gains.push(g); return g; }
-    createMediaElementSource() { return { connect() {} }; }
-    resume() { this.state = "running"; }
-    suspend() { this.state = "suspended"; }
-  }
-  return { FakeAudio, FakeContext, audios, gains };
-}
-
-/** setmath.js and setdeck.js in a vm, on fake audio elements, a fake AudioContext and a fake clock */
-function deckWorld({ saved, mixes = {}, holdMix = null } = {}) {
-  let now = 0, ids = 0;
-  const timers = new Map(), calls = [], listeners = new Map();
-  const { FakeAudio, FakeContext, audios, gains } = fakeSound();
-  const add = (every) => (fn, ms) => { timers.set(++ids, { fn, at: now + ms, every: every ? ms : 0 }); return ids; };
-  const beats = (bpm) => Array.from({ length: Math.floor(90 * bpm / 60) }, (_, i) => i * 60000 / bpm);
-  const mix = (bpm) => ({ dur: 90, grid: { src: "hand", bpm, beats: beats(bpm), first: 0 }, cues: [], points: [], phrase_bar: 1 });
-  const answers = { "a.wav": mix(138), "b.wav": mix(132), ...mixes };
-  const bands = Buffer.from([1, 2, 3]).toString("base64");
-  const ctx = {
-    Audio: FakeAudio, AudioContext: FakeContext, Date: { now: () => now }, atob,
-    setInterval: add(true), setTimeout: add(false), clearInterval: (id) => timers.delete(id), clearTimeout: (id) => timers.delete(id),
-    SB: { deck: null, audio: null, ctx: null, gains: null, vol: [.8, .8], shown: false },
-    PLAYER: { path: "" },
-    document: {
-      activeElement: null,
-      addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name),
-      getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
-    },
-    sbSet: () => ({ id: "s" }), sbPair: () => saved || null, errText: (e) => e.message,
-    stopPlayer: () => calls.push("stopPlayer"), scYield: () => calls.push("scYield"), bcpClose: () => calls.push("bcpClose"),
-    kbFind: (e) => e.code === "Space" ? "player.toggle" : "",
-    api: async (url, body) => {
-      if (holdMix && holdMix.path === body.path && url === "/api/sets/mix") await holdMix.wait;
-      if (url === "/api/sets/mix") return answers[body.path];
-      return { n: 1, dur: 90, bands, step: .5 };
-    },
-  };
-  vm.createContext(ctx);
-  for (const f of ["web/pages/setmath.js", "web/pages/setdeck.js"]) vm.runInContext(read(f), ctx, { filename: f });
-  /** the clock goes on by `ms`: what plays moves at its rate, timers fire when due */
-  const advance = (ms) => {
-    const end = now + ms;
-    for (;;) {
-      let next = null;
-      for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
-      const to = next ? next[1].at : end;
-      for (const a of audios) if (!a.paused) a.currentTime += (to - now) * a.playbackRate / 1000;
-      now = to;
-      if (!next) return;
-      const [id, t] = next;
-      if (t.every) t.at += t.every; else timers.delete(id);
-      t.fn();
+  const sound = { contexts: [], gains: [], sent: [], node: null };
+  class AudioContext {
+    constructor(opts) {
+      Object.assign(this, { opts, sampleRate: SR, currentTime: 0, outputLatency: 0, destination: {}, state: "suspended", modules: [] });
+      this.audioWorklet = { addModule: async (m) => { this.modules.push(m); } };
+      sound.contexts.push(this);
     }
-  };
-  return { ctx, run: (code) => vm.runInContext(code, ctx), advance, timers, calls, listeners, audios, level: () => gains.map((g) => g.gain.value) };
+    createGain() { const g = { gain: { value: 1 }, connect() {} }; sound.gains.push(g); return g; }
+    decodeAudioData() { return Promise.resolve({ numberOfChannels: 2, getChannelData: () => new Float32Array(8) }); }
+    resume() { this.state = "running"; return Promise.resolve(); }
+    suspend() { this.state = "suspended"; return Promise.resolve(); }
+    close() {}
+  }
+  class AudioWorkletNode {
+    constructor(_ac, name, opts) { sound.node = this; this.name = name; this.opts = opts; this.port = { postMessage: (m) => sound.sent.push(m), onmessage: null }; }
+    connect() {}
+  }
+  const fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+  return { sound, AudioContext, AudioWorkletNode, fetch };
 }
+/** a 90 s track with a beat grid of `bpm`; its groove at beat 40 */
+const deckMix = (bpm, over = {}) => ({ dur: 90, grid: { src: "hand", bpm, beats: Array.from({ length: Math.floor(90 * bpm / 60) }, (_, i) => i * 60000 / bpm), first: 0 }, cues: [], points: [], phrase_bar: 1, groove: 40 * 60000 / bpm, ...over });
 const beatA = (n) => n * 60000 / 138, beatB = (n) => n * 60000 / 132;
-/** a world with a to b open, the exit at beat 96 of A and the entry at beat `entry` of B */
-async function deckOpen(entry = 80) {
-  const w = deckWorld({ saved: { out_ms: beatA(96), in_ms: beatB(entry), note: "go" } });
-  await w.ctx.sbDeckOpen("a.wav", "b.wav");
-  return w;
+/** the plans the engine got */
+const plans = (p) => p.engine.sent.filter((m) => m.type === "plan");
+const lastPlan = (p) => plans(p)[plans(p).length - 1];
+const lastSent = (p) => copy(p.engine.sent[p.engine.sent.length - 1]);
+/** where a deck of a plan starts, ms */
+const startsAt = (deck) => deck.src0 / SR * 1000;
+/** whether two places of two tracks are the same place of the bar at the set tempo */
+function sameInBar(mixA, msA, mixB, msB, setBpm) {
+  const at = (mix, ms) => M.sbSetBeat(mix.grid, M.sbDeckTempo(mix.grid.bpm, setBpm), ms);
+  const off = (((at(mixA, msA) - at(mixB, msB)) % 4) + 4) % 4;
+  return Math.min(off, 4 - off) < 1e-3;
+}
+/** the engine tells where the newest plan is */
+const hear = (p, src, time, over = {}) => p.engine.node.port.onmessage({ data: { type: "pos", id: lastPlan(p).id, clock: 0, time, src, rate: [135 / 138, 135 / 132], drift: .4, playing: true, ...over } });
+/** a click on a close-up, at a time of its track */
+async function click(p, side, ms, over = {}) {
+  const [from, to] = p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')`);
+  p.ctx.ev = { currentTarget: { dataset: { side, view: "zoom" }, getBoundingClientRect: () => ({ left: 0, width: 640 }) }, clientX: (ms - from) / (to - from) * 640, ...over };
+  p.run("sbDeckTap(ev)");
+  await settle();
+}
+/** runs a call of the page and lets what it asked for arrive */
+const act = async (p, code) => { await p.run(code); await settle(); };
+/** the page with beat grids: slot 1 holds a (138 BPM) and is chosen, slot 2 holds b (132); the set tempo is 135 */
+async function decksWorld() {
+  const p = await pageWorld({ mixes: { a: deckMix(138), b: deckMix(132), c: deckMix(126) } });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "tempo_set", id: p.id, bpm: 135 });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  p.listen = () => act(p, `sbListen(${[p.a, p.b, p.s1].map((x) => JSON.stringify(x)).join(", ")})`);
+  return p;
 }
 
-test("decks: the start is 16 bars before the exit, B runs silently in step, the rest of the sound stops", async () => {
-  const w = await deckOpen();
-  const [A, B] = w.audios;
-  assert.deepStrictEqual([A.src, B.src, A.preservesPitch, B.preservesPitch], ["/api/file?path=a.wav", "/api/file?path=b.wav", true, true]);
-  assert.ok(A.paused && B.paused, "nothing plays before Play");
-  assert.strictEqual(w.ctx.SB.deck.note, "go");
-  w.ctx.sbDeckStart();
-  near(A.currentTime * 1000, beatA(32), "", .01);
-  near(B.currentTime * 1000, beatB(16), "", .01);
-  near(B.playbackRate, 138 / 132, "", 1e-9);
-  assert.deepStrictEqual([A.paused, B.paused, w.level()], [false, false, [.8, 0]]);
-  assert.deepStrictEqual(w.calls, ["stopPlayer", "scYield", "bcpClose"]);
-  w.advance(beatA(64) - 5);
-  assert.deepStrictEqual(w.level(), [.8, 0], "silent up to the entry");
-  w.advance(10);
-  assert.deepStrictEqual(w.level(), [.8, .8], "heard from the entry, not at the next sync");
+test("decks: Listen together sends one plan: both at the set tempo from their grooves, B in A's place of the bar", async () => {
+  const p = await decksWorld();
+  assert.deepStrictEqual([p.engine.contexts.length, p.deck().a.path, p.deck().b.path], [0, p.a, p.b], "the waveforms are there, no sound before a press");
+  await p.listen();
+  assert.strictEqual(plans(p).length, 1);
+  const [plan] = plans(p), [a, b] = plan.decks, [ac] = p.engine.contexts;
+  assert.deepStrictEqual([plan.gate, plan.loop, plan.play, a.path, b.path], [null, null, true, p.a, p.b]);
+  near(a.tbpf, 135 / 60 / SR, "A at the set tempo");
+  near(b.tbpf, 135 / 60 / SR, "B at the set tempo");
+  near(startsAt(a), beatA(40), "A from its groove", .01);
+  near(startsAt(b), beatB(40), "B from its groove", .01);
+  assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 135));
+  assert.deepStrictEqual(p.engine.sent.map((m) => m.type), ["track", "track", "plan"]);
+  assert.deepStrictEqual(p.calls, ["stopPlayer", "scYield", "bcpClose"], "the rest of the sound stops");
+  assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], ["interactive", "running", ["pages/setdeck-worklet.js"]]);
+  assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] }]);
+  assert.deepStrictEqual(p.engine.gains.map((g) => g.gain.value), [.8, .8], "the crossfader in the middle");
+  await p.listen();
+  assert.deepStrictEqual(lastSent(p), { type: "pause" }, "pressed again it pauses");
+  await p.listen();
+  assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "play" }, 1], "and goes on where it was");
 });
 
-test("decks: B waits when its track begins after the start, and starts when its place reaches 0", async () => {
-  const w = await deckOpen(16);
-  const B = w.audios[1];
-  w.ctx.sbDeckStart();
-  assert.deepStrictEqual([B.paused, w.level()[1]], [true, 0]);
-  w.advance(beatA(48) - 20);   // B's beat 0 comes at A's beat 80, 48 beats after the start
-  assert.ok(B.paused);
-  w.advance(40);
-  assert.ok(!B.paused && B.currentTime < .05, "B started at its beginning");
-  assert.strictEqual(w.level()[1], 0);
-  w.advance(beatA(16));
-  assert.strictEqual(w.level()[1], .8);
+test("decks: a click while playing moves only that deck, into the other's place of the bar; paused, Play starts from the heads", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  hear(p, [20000, 30000], 1);
+  p.engine.contexts[0].currentTime = 1.5;
+  await click(p, "b", beatB(65));
+  let [a, b] = lastPlan(p).decks;
+  near(startsAt(a), 20000 + 500 * 135 / 138, "A goes on from where it is", .01);
+  assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 135), "B is in A's place of the bar");
+  assert.ok(Math.abs(startsAt(b) - beatB(65)) <= 2 * 60000 / 132 + 1, "near the click: " + startsAt(b));
+
+  p.run("sbDeckToggle()");
+  assert.deepStrictEqual(lastSent(p), { type: "pause" });
+  hear(p, [21000, 31000], 2, { playing: false });
+  assert.deepStrictEqual([p.deck().a.head, p.deck().b.head], [21000, 31000], "where the engine says it stopped");
+  p.run("sbDeckToggle()");
+  assert.deepStrictEqual(lastSent(p), { type: "play" }, "nothing changed: it goes on");
+  p.run("sbDeckToggle()");
+  const sent = p.engine.sent.length;
+  await click(p, "a", beatA(81));
+  assert.strictEqual(p.engine.sent.length, sent, "a click on a still deck says nothing");
+  near(p.deck().a.head, beatA(81), "", 1);
+  await act(p, "sbDeckToggle()");
+  [a, b] = lastPlan(p).decks;
+  near(startsAt(a), beatA(81), "A from its head", 1);
+  assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 135));
 });
 
-test("decks: B is nudged by at most 2 %, or moved when it is far off", async () => {
-  const w = await deckOpen();
-  const [A, B] = w.audios, rate = 138 / 132;
-  w.ctx.sbDeckStart();
-  w.advance(1000);
-  const place = () => w.run("sbFollowAt(SB.deck, SB.audio[0].currentTime * 1000).t");
-  const off = (ms) => { B.playbackRate = rate; B.currentTime = place() / 1000 + ms / 1000; w.run("sbDeckSync()"); };
-  off(3); near(B.playbackRate, rate, "", 1e-9);
-  off(10); near(B.playbackRate, rate * .99, "", 1e-4);
-  off(50); near(B.playbackRate, rate * .98, "", 1e-9);
-  off(-50); near(B.playbackRate, rate * 1.02, "", 1e-9);
-  off(200); near(B.currentTime * 1000, place(), "", .01); near(B.playbackRate, rate, "", 1e-9);
-  B.playbackRate = rate; B.currentTime = place() / 1000 + .03;
-  w.advance(3000);
-  near(B.currentTime * 1000, place(), "", 8);
-  assert.ok(!A.paused);
+test("decks: a phrase on moves both by 16 bars; a loop is 4 bars from deck A's bar; the close-ups zoom and scroll together", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const first = lastPlan(p);
+  p.run("sbDeckPart(1)");
+  let [a, b] = lastPlan(p).decks;
+  near(startsAt(a) - startsAt(first.decks[0]), beatA(64), "A", .01);
+  near(startsAt(b) - startsAt(first.decks[1]), beatB(64), "B", .01);
+  p.run("sbDeckPart(-1)");
+  near(startsAt(lastPlan(p).decks[0]), startsAt(first.decks[0]), "and back", .01);
+
+  p.run("sbDeckTab('trans')");
+  p.run("sbDeckLoop(4)");
+  near(lastPlan(p).loop.len / SR * 1000, 16 * 60000 / 135, "4 bars of the set tempo", .01);
+  near(lastPlan(p).loop.from / SR * 1000, startsAt(first.decks[0]), "from the bar A is in", .01);
+  assert.strictEqual(p.by("dk:loop:4").attrs["aria-pressed"], "true");
+  p.run("sbDeckLoop(4)");
+  assert.strictEqual(lastPlan(p).loop, null);
+  p.run("sbDeckLoop(8)");
+  p.run("sbDeckTab('together')");
+  assert.deepStrictEqual([lastPlan(p).loop, lastPlan(p).gate, p.deck().loop], [null, null, 0], "Together has no loop");
+
+  p.run("sbDeckToggle()");
+  p.run("sbDeckZoom(.5)");
+  assert.strictEqual(p.run("SB.zoom"), 32);
+  p.run("sbDeckZoom(100)");
+  assert.strictEqual(p.run("SB.zoom"), 1024);
+  p.run("sbDeckZoom(.001)");
+  assert.strictEqual(p.run("SB.zoom"), 8);
+  const centers = () => [p.deck().a.center, p.deck().b.center];
+  let was = centers();
+  p.run("sbDeckPan('a', 8)");
+  near(centers()[0] - was[0], beatA(8), "A", .01);
+  near(centers()[1] - was[1], beatB(8), "B with it", .01);
+  p.run("sbDeckTogether(false)");
+  was = centers();
+  p.run("sbDeckPan('b', -4)");
+  assert.strictEqual(centers()[0], was[0], "only B");
+  near(centers()[1] - was[1], -beatB(4), "", .01);
 });
 
-test("decks: when A ends B plays on alone; when B ends both stop and Play starts over", async () => {
-  const w = await deckOpen();
-  const [A, B] = w.audios;
-  w.ctx.sbDeckStart();
-  w.advance(beatA(70));
-  A.paused = true;
-  A.on.ended();
-  const rate = B.playbackRate, at = B.currentTime;
-  w.advance(2000);
-  assert.ok(!B.paused);
-  assert.strictEqual(B.playbackRate, rate, "no more corrections");
-  near(B.currentTime, at + 2 * rate, "", .001);
-  w.ctx.sbDeckToggle();
-  w.ctx.sbDeckToggle();
-  assert.ok(A.paused && !B.paused, "after a pause only B goes on");
-  B.on.ended();
-  assert.ok(A.paused && B.paused && !w.ctx.SB.deck.playing);
-  assert.strictEqual(w.timers.size, 0);
-  w.ctx.sbDeckToggle();
-  near(A.currentTime * 1000, beatA(32), "", .01);
-  assert.ok(!A.paused);
+test("decks: on Transition Play starts a run-up before the exit, B comes in there; from the play heads and Together too", async () => {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(96), in_ms: beatB(80), note: "go" });
+  await p.run("sbReload()");
+  await act(p, `sbDeckOpen(${[p.a, p.b, p.s1].map((x) => JSON.stringify(x)).join(", ")})`);
+  await act(p, "sbDeckToggle()");
+  let plan = lastPlan(p);
+  near(plan.gate.from / SR * 1000, beatA(96), "B is heard from the exit", 1);
+  near(startsAt(plan.decks[0]), beatA(32), "16 bars before it", 1);
+  near(startsAt(plan.decks[1]), beatB(16), "B as long before its entry", 1);
+  p.run("sbDeckLead(8)");
+  await act(p, "sbDeckStart('run')");
+  plan = lastPlan(p);
+  near(startsAt(plan.decks[0]), beatA(64), "8 bars", 1);
+  near(startsAt(plan.decks[1]), beatB(48), "", 1);
+
+  p.run("sbDeckStartFrom('heads')");
+  await click(p, "a", beatA(100));
+  await act(p, "sbDeckStart()");
+  plan = lastPlan(p);
+  near(startsAt(plan.decks[0]), beatA(100), "from the head", 1);
+  assert.ok(plan.gate, "B still comes in at the exit");
+  await act(p, "sbDeckStart('free')");
+  assert.strictEqual(lastPlan(p).gate, null, "Together from the play heads: both heard");
+
+  p.run("sbDeckStartFrom('lead')");
+  await act(p, "sbDeckStart()");
+  p.run(`sbDeckPoint('a', ${beatA(128)})`);
+  await settle();
+  plan = lastPlan(p);
+  near(plan.gate.from / SR * 1000, beatA(128), "a new point starts the run-up again", .01);
+  near(startsAt(plan.decks[0]), beatA(96), "", .01);
+  hear(p, [50000, 40000], 3);
+  p.engine.contexts[0].currentTime = 3;
+  p.run("sbDeckSetHere('b')");
+  await settle();
+  assert.strictEqual(p.deck().inn, 40000, "Set entry here: where deck B is");
+
+  p.run("sbDeckToggle()");
+  p.run(`sbDeckPoint('a', ${beatA(96)})`);
+  await act(p, "sbDeckToggle()");
+  near(startsAt(lastPlan(p).decks[0]), beatA(64), "a point changed in a pause: the run-up again", .01);
 });
 
-test("decks: a pause keeps the place, a new point starts the preview again", async () => {
-  const w = await deckOpen();
-  const [A, B] = w.audios;
-  w.ctx.sbDeckStart();
-  w.advance(5000);
-  w.ctx.sbDeckToggle();
-  assert.ok(A.paused && B.paused && w.timers.size === 0);
-  const at = A.currentTime;
-  w.ctx.sbDeckToggle();
-  assert.strictEqual(A.currentTime, at);
-  assert.ok(!A.paused && !B.paused);
-  w.ctx.sbDeckPoint("a", beatA(128));
-  near(A.currentTime * 1000, beatA(64), "", .01);
-  assert.ok(!A.paused && w.level()[1] === 0);
+test("decks: the next slot's main or the candidate of Listen together; another slot clears it and pauses", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const press = (key) => act(p, p.by(key).attrs.onclick);
+  p.run("sbDeckXfade(10)");
+  await press(`hint:${p.c}:pre`);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path, ...lastPlan(p).decks.map((d) => d.path)], [p.a, p.c, p.a, p.c], "the chosen slot's main and the hint");
+  assert.strictEqual(p.run("SB.xfade"), .5, "another pair: the crossfader is centred");
+  const sent = plans(p).length;
+  await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
+  assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "pause" }, sent], "playback stops and nothing starts");
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b, p.run("SB.cand")], [p.b, null, null]);
+  assert.ok(p.$("#sbl-deck").textContent.includes("setbuilder.deck.noNext"));
+  assert.strictEqual(p.by("dk:play").disabled, true);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.b], "the candidate is forgotten");
+
+  op({ op: "put", id: p.id, slot: p.s2, path: p.c, as: "alt" });
+  await p.run("sbReload()");
+  await press(`slot:${p.s2}:pre:${p.c}`);
+  assert.deepStrictEqual([p.run("SB.slot"), ...lastPlan(p).decks.map((d) => d.path)], [p.s2, p.b, p.c], "an alternative belongs to its slot, which is chosen");
 });
 
-test("decks: closing stops and unloads both; a late answer of a closed pair is dropped", async () => {
-  const w = await deckOpen();
-  const [A, B] = w.audios;
-  w.ctx.sbDeckStart();
-  w.ctx.sbDeckClose();
-  assert.deepStrictEqual([A.paused, B.paused, A.src, B.src, A.loads, w.ctx.SB.deck], [true, true, "", "", 2, null]);
-  assert.deepStrictEqual([w.timers.size, w.listeners.size, w.ctx.SB.ctx.state], [0, 0, "suspended"]);
+test("decks: the crossfader and the volumes set the two levels", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const levels = () => p.engine.gains.map((g) => g.gain.value);
+  p.run("sbDeckXfade(0)");
+  assert.deepStrictEqual(levels(), [.8, 0]);
+  p.run("sbDeckXfade(100)");
+  assert.deepStrictEqual(levels(), [0, .8]);
+  p.run("sbDeckXfade(25)");
+  assert.deepStrictEqual(levels(), [.8, .4]);
+  p.run("sbDeckVol(0, 50)");
+  assert.deepStrictEqual(levels(), [.5, .4]);
+});
+
+test("decks: the set tempo can change while they play; a number out of range keeps the old one", async () => {
+  const p = await decksWorld();
+  assert.strictEqual(p.$("#sbl-tempo").value, "135");
+  await p.listen();
+  const at = lastPlan(p).decks.map(startsAt);
+  await act(p, "sbTempoSet('140')");
+  near(lastPlan(p).decks[0].tbpf, 140 / 60 / SR);
+  near(lastPlan(p).decks[1].tbpf, 140 / 60 / SR);
+  near(startsAt(lastPlan(p).decks[0]), at[0], "from the same place", .01);
+  const requests = p.requests.length;
+  await act(p, "sbTempoSet('500')");
+  assert.deepStrictEqual([p.requests.length, p.toasts.pop().msg, p.$("#sbl-tempo").value], [requests, "setbuilder.tempo.bad", "140"]);
+  await act(p, "sbTempoStep(-1)");
+  assert.strictEqual(p.sets().find((s) => s.id === p.id).bpm, 139);
+  await act(p, "sbTempoSet(null)");
+  assert.deepStrictEqual([p.sets().find((s) => s.id === p.id).bpm, p.$("#sbl-tempo").value], [null, "128"], "Auto: the median of the main tracks");
+});
+
+test("decks: closing lets the pair go; a late answer is dropped; leaving the page lets the tracks go", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  p.run("sbDeckClose()");
+  assert.deepStrictEqual([lastSent(p), p.deck()], [{ type: "pause" }, null]);
   let release;
-  const slow = deckWorld({ holdMix: { path: "a.wav", wait: new Promise((r) => { release = r; }) }, mixes: { "c.wav": { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 } } });
-  const first = slow.ctx.sbDeckOpen("a.wav", "b.wav");
-  await slow.ctx.sbDeckOpen("b.wav", "c.wav");
+  const held = new Promise((r) => { release = r; }), api = p.ctx.api;
+  p.ctx.api = async (url, body) => { if (url === "/api/sets/mix" && body.path === p.a) await held; return api(url, body); };
+  p.run(`sbDeckOpen(${JSON.stringify(p.a)}, ${JSON.stringify(p.b)})`);
+  await act(p, `sbDeckOpen(${JSON.stringify(p.b)}, ${JSON.stringify(p.c)})`);
   release();
-  await first;
-  assert.deepStrictEqual([slow.ctx.SB.deck.a.path, slow.ctx.SB.deck.b.path], ["b.wav", "c.wav"]);
-  assert.strictEqual(slow.audios.length, 2, "the same two elements for every pair");
+  await settle();
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.b, p.c]);
+  p.ctx.api = api;
+  await act(p, "sbDeckToggle()");
+  p.run("PAGES.setbuilder.onHide()");
+  assert.deepStrictEqual([lastSent(p), p.engine.contexts[0].state, p.deck(), p.run("SB.held.size")], [{ type: "drop" }, "suspended", null, 0]);
+  assert.deepStrictEqual(p.listening(), { document: {}, window: {} });
+  assert.strictEqual(p.engine.contexts.length, 1, "one context for every pair");
 });
 
-test("decks: one thing plays at a time, and Space is theirs only while the bar is empty", async () => {
-  const w = await deckOpen();
-  const [A] = w.audios;
-  w.ctx.sbDeckStart();
-  w.listeners.get("play")({ target: A });
-  assert.ok(!A.paused, "their own start does not stop them");
-  w.listeners.get("play")({ target: {} });
-  assert.ok(A.paused && !w.ctx.SB.deck.playing, "another player started");
-  const space = (over = {}) => { let taken = false; w.listeners.get("keydown")({ code: "Space", preventDefault: () => { taken = true; }, ...over }); return taken; };
-  assert.ok(space());
-  assert.ok(!A.paused);
-  w.ctx.PLAYER.path = "x.wav";
-  assert.ok(!space() && !A.paused);
-  w.ctx.PLAYER.path = "";
-  w.ctx.document.activeElement = { tagName: "BUTTON" };
-  assert.ok(!space() && !A.paused);
-  w.ctx.document.activeElement = null;
-  assert.ok(space() && A.paused);
+test("decks: one thing plays at a time; Space is theirs in the panel, and elsewhere while the bar is empty", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const space = () => { let taken = false; p.fire("keydown", { code: "Space", preventDefault: () => { taken = true; }, stopPropagation: () => {} }); return taken; };
+  p.fire("play", { target: {} });
+  assert.ok(!p.deck().playing, "another player started");
+  assert.deepStrictEqual(lastSent(p), { type: "pause" });
+  assert.ok(space() && p.deck().playing);
+  p.ctx.PLAYER.path = "x.wav";
+  assert.ok(!space() && p.deck().playing, "the bottom player's");
+  p.by("dk:xfade").focus();
+  assert.ok(space() && !p.deck().playing, "in the panel");
+  p.run("sbDeckTab('trans')");
+  p.by("note").focus();
+  assert.ok(!space(), "the note takes a space");
+  p.ctx.PLAYER.path = "";
+  p.by("pick").focus();
+  assert.ok(!space());
+  p.ctx.document.body.focus();
+  await act(p, "sbDeckToggle()");
+  p.ctx.SC = { now: { playing: true } };
+  await p.pass(3000);
+  hear(p, [1000, 1000], 1);
+  assert.ok(!p.deck().playing, "SoundCloud was started from the player bar");
+  delete p.ctx.SC;
+  await act(p, "sbDeckToggle()");
+  p.engine.node.port.onmessage({ data: { type: "ended", id: lastPlan(p).id } });
+  assert.deepStrictEqual([p.deck().playing, p.deck().started, p.by("dk:play").textContent], [false, false, "setbuilder.mix.play"]);
+  near(p.deck().a.head, beatA(40), "Play starts over from the groove", .01);
 });
 
-test("decks: a click lands on a near cue or suggestion, else the bar, with Shift the phrase", () => {
-  const w = deckWorld();
+test("decks: a point lands on a near cue or suggestion, else the bar, with Shift the phrase; a play head on a beat", () => {
+  const ctx = vm.createContext({});
+  for (const f of ["web/pages/setmath.js", "web/pages/setdeck.js"]) vm.runInContext(read(f), ctx, { filename: f });
   const grid = { bpm: 120, beats: Array.from({ length: 400 }, (_, i) => i * 500), first: 0 };
   const m = { dur: 200, grid, phrase_bar: 1, cues: [{ ms: 9100 }], points: [{ ms: 41000 }] };
-  const snap = (ms, shift, mix = m) => w.ctx.sbDeckSnap(mix, ms, 300, shift);
+  const snap = (ms, shift, mix = m) => ctx.sbDeckSnap(mix, ms, 300, shift);
   assert.deepStrictEqual([snap(9300), snap(40800), snap(12900), snap(20000, true)], [9100, 41000, 12000, 32000]);
   assert.strictEqual(snap(12900, false, { ...m, grid: null }), 12900);
+  assert.deepStrictEqual([ctx.sbSnapBeat(grid, 9300, false), ctx.sbSnapBeat(grid, 9300, true), ctx.sbSnapBeat(null, 9300, false)], [9500, 10000, 9300]);
 });
 
 // ---------------- the whole page ----------------
@@ -1253,6 +1321,8 @@ function fakeDom() {
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
     contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
     focus() { active = this; }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    get type() { return this.attrs.type || ""; }
     remove() { if (this.parent) this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; }
     getBoundingClientRect() { return { left: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
   }
@@ -1290,7 +1360,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
  *  answer waits for step(), and is worked out then unless freeze() did it before. The set "Night": slot 1 holds a, slot 2 is empty and chosen */
-async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
+async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {} } = {}) {
   const w = await world();
   const paths = Object.fromEntries(names.map((n) => [n, stub(w.file(n + ".wav"))]));
   const id = op({ op: "create", name: "Night" }).id;
@@ -1298,12 +1368,13 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
   const s1 = op({ op: "slot_add", id, path: paths.a }).id;
   const s2 = op({ op: "slot_add", id }).id;
 
-  const dom = fakeDom(), { FakeAudio, FakeContext, audios } = fakeSound();
+  const dom = fakeDom(), { sound: engineOf, AudioContext, AudioWorkletNode, fetch } = fakeSound(), calls = [];
   const files = Object.values(paths).map((p, i) => ({ path: p, disp: path.basename(p), dur: 100 + i, bpm: 128, key: "8A" }));
   /** what each file sounds like now (null: it can't be read, which shows only on its turn) and what the server has
    *  measured of it */
   const sound = Object.fromEntries(Object.values(paths).map((p, i) => [p, -20 + i])), measured = {};
   const requests = [], waiting = [], toasts = [], answers = [];
+  const mixOf = (p) => mixes[path.basename(p, ".wav")] || { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
   const measure = (asked) => {
     const out = {};
     let one = false, left = 0;
@@ -1326,7 +1397,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
       await new Promise((release, refuse) => waiting.push(Object.assign(held, { release, refuse })));
       return held.answer();
     }
-    if (url === "/api/sets/mix") return { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
+    if (url === "/api/sets/mix") return json(mixOf(body.path));
     if (url === "/api/rblib") return { nodes: [] };
     return { n: 1, dur: 90, bands: Buffer.from([1, 2, 3]).toString("base64"), step: .5 };
   };
@@ -1340,7 +1411,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     removeEventListener: (name, fn) => windowOn.get(name)?.delete(fn),
   };
   const ctx = {
-    document: dom.document, window: win, Audio: FakeAudio, AudioContext: FakeContext, atob,
+    document: dom.document, window: win, AudioContext, AudioWorkletNode, fetch, atob,
+    stopPlayer: () => calls.push("stopPlayer"), scYield: () => calls.push("scYield"), bcpClose: () => calls.push("bcpClose"),
     Date: { now: () => now }, setTimeout: later, clearTimeout: (t) => timers.delete(t), setInterval: () => ++ids, clearInterval: () => {},
     requestAnimationFrame: (fn) => { frame = fn; return 1; }, cancelAnimationFrame: () => { frame = null; },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
@@ -1352,7 +1424,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     icon: () => "<svg></svg>", plIcon: () => "<svg></svg>", tag: (text) => `<span class="tag">${text}</span>`, factsHtml: (x) => x.join(""),
     fmtSecs: (s) => String(s), emptyHtml: (o) => `<div class="empty">${o.title}${o.acts || ""}</div>`, errText: (e) => e.message, errHtml: (e) => e.message,
     kTrack: (f) => ({ title: f.disp, artist: "" }), kShown: (f) => ({ key: f.key }), kParse: (k) => ({ pc: k }), kCam: (k) => k, kShow: (k) => k,
-    playBtn: () => '<button class="play"></button>', kpBars: () => {}, kbFind: () => "", rblDropIndex: () => 0,
+    playBtn: () => '<button class="play"></button>', kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
     api,
@@ -1377,8 +1449,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
   const $ = (s) => dom.document.querySelector(s);
   const by = (key) => dom.document.querySelectorAll("[data-sbk]").find((x) => x.dataset.sbk === key) || null;
   return {
-    ...paths, id, s1, s2, ctx, run, $, by, sound, requests, waiting, toasts, answers, audios, fire: dom.fire,
-    sets: () => op({ op: "list" }).sets,
+    ...paths, id, s1, s2, ctx, run, $, by, sound, engine: engineOf, requests, waiting, toasts, answers, fire: dom.fire,
+    sets: () => op({ op: "list" }).sets, calls,
     deck: () => run("SB.deck"),
     open: async (a, b) => { await run(`sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)})`); await settle(); },
     /** energy request `i` (the oldest without it) is answered, or refused with `error` */
@@ -1400,19 +1472,24 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     asked: () => requests.filter((r) => r.url === "/api/sets/energy").map((r) => r.body.paths),
   };
 }
-/** the preview is gone: no panel, both decks stopped and unloaded */
+/** whether the engine was last told to play */
+const sounding = (p) => {
+  const last = p.engine.sent.filter((m) => m.type !== "track").pop();
+  return !!last && (last.type === "plan" || last.type === "play");
+};
+/** the pair is off the decks: no waveforms, nothing sounds */
 function assertClosedDeck(p, why) {
   assert.strictEqual(p.deck(), null, why);
-  assert.strictEqual(p.$("#sbl-deck"), null, why + ": no panel");
-  assert.deepStrictEqual(p.audios.map((a) => [a.paused, a.src]), [[true, ""], [true, ""]], why + ": both unloaded");
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas").length, 0, why + ": no waveforms");
+  assert.ok(!sounding(p), why + ": nothing sounds");
 }
 
 test("page U1: a new set, another set, an Undo of a deleted one and deleting all close the preview of the set before", async () => {
   const p = await pageWorld();
-  const playing = async () => { await p.open(p.a, p.b); p.run("sbDeckStart()"); assert.ok(!p.audios[0].paused); };
+  const playing = async () => { await p.open(p.a, p.b); await act(p, "sbDeckStart()"); assert.ok(sounding(p)); };
   await playing();
   await p.run("sbNewSet()");   // cancelled
-  assert.ok(p.deck() && !p.audios[0].paused, "a cancelled New set leaves the preview");
+  assert.ok(p.deck() && sounding(p), "a cancelled New set leaves the preview");
 
   p.answers.push("Other");
   await p.run("sbNewSet()");
@@ -1693,14 +1770,15 @@ test("page U5: Play and Pause are written into the same button, which keeps the 
     assert.strictEqual(p.ctx.document.activeElement, button, why + ": focused");
     assert.deepStrictEqual([button.textContent, button.disabled], [label, false], why);
   };
-  p.run("sbDeckToggle()");
+  await act(p, "sbDeckToggle()");
   check("setbuilder.mix.pause", "Play");
   p.run("sbDeckToggle()");
   check("setbuilder.mix.play", "Pause");
   p.run("sbDeckToggle()");
   check("setbuilder.mix.pause", "Resume");
-  p.audios[1].on.ended();
-  check("setbuilder.mix.play", "the preview ended by itself");
+  p.engine.node.port.onmessage({ data: { type: "ended", id: lastPlan(p).id } });
+  // the panel is drawn again when both are over
+  assert.deepStrictEqual([p.by("dk:play").textContent, p.ctx.document.activeElement], ["setbuilder.mix.play", p.by("dk:play")], "the preview ended by itself");
 });
 
 test("page U7: an alternative whose file is missing can't be made the main track", async () => {
@@ -1758,7 +1836,7 @@ test("page SB4: a draft stays after the panel closes and after another pair open
   assert.deepStrictEqual(saveState(p), ["stNew", true, false]);
   const def = [p.deck().out, p.deck().inn];
   p.run("sbDeckNote('cut the bass')");
-  waveKey(p.ctx, "b", "ArrowRight");
+  p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
   assert.deepStrictEqual(saveState(p), ["stNew", true, true]);
   const want = [def[0], def[1] + 1000, "cut the bass"];
   const shown = () => [p.deck().out, p.deck().inn, p.by("note").value];
@@ -1815,7 +1893,7 @@ test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, 
   assert.strictEqual(p.by("note").value, "one");
 
   p.run("sbDeckNote('two')");
-  waveKey(p.ctx, "a", "ArrowLeft");
+  p.run("sbDeckPoint('a', SB.deck.out - 1000)");
   const saved = p.sets().find((s) => s.id === p.id).trans[0];
   assert.strictEqual(p.deck().out, saved.out_ms - 1000);
   p.by("dk:discard").focus();
@@ -1829,7 +1907,7 @@ test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, 
   await p.open(p.b, p.c);
   const def = p.deck().out;
   p.run("sbDeckNote('three')");
-  waveKey(p.ctx, "a", "ArrowLeft", { shiftKey: true });
+  p.run("sbDeckPoint('a', SB.deck.out - 10000)");
   p.run("sbDeckDiscard()");
   assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, def, "", ["stNew", true, false]]);
 
@@ -1870,7 +1948,7 @@ test("page SB4: after Clear the panel shows the default points as not saved, and
 
   // what was moved since Clear stays, as a draft against the restored transition
   await clear();
-  waveKey(p.ctx, "b", "ArrowRight");
+  p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
   const moved = p.deck().inn;
   await undo();
   assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [[1000, moved, "go"], ["stDirty", true, true], 1]);
@@ -1942,43 +2020,50 @@ test("page SB4: Undo of Clear in a panel opened after it, still loading, gives t
   assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
 });
 
-test("decks SB6: an arrow on a waveform moves its point a bar, with Shift 16, kept inside the track; the player gets nothing", async () => {
-  const w = await deckOpen();
-  const d = () => w.ctx.SB.deck, key = (side, k, over) => waveKey(w.ctx, side, k, over);
+/** a and b on the decks, both with the mix given for them */
+async function headWorld(a, b) {
+  const p = await pageWorld({ mixes: { a, b } });
+  await p.open(p.a, p.b);
+  return p;
+}
+
+test("decks SB6: an arrow on a waveform moves its play head a bar, with Shift 16, kept inside the track; the player gets nothing", async () => {
+  const p = await headWorld(deckMix(138), deckMix(132));
+  const d = () => p.deck(), key = (side, k, over) => waveKey(p.ctx, side, k, over);
   const bar = (n) => Math.round(beatA(n * 4));
   assert.ok(key("a", "ArrowRight"));
-  assert.strictEqual(d().out, bar(25));
+  assert.strictEqual(d().a.head, bar(11), "from the groove");
   assert.ok(key("a", "ArrowLeft"));
-  assert.strictEqual(d().out, bar(24));
+  assert.strictEqual(d().a.head, bar(10));
   // the phrases start at bars 1, 17, 33 (beats 0, 64, 128)
-  w.ctx.sbDeckPoint("a", bar(32));
+  d().a.head = bar(32);
   key("a", "ArrowLeft", { shiftKey: true });
-  assert.strictEqual(d().out, bar(16), "16 bars back, on the phrase");
+  assert.strictEqual(d().a.head, bar(16), "16 bars back, on the phrase");
   for (let i = 0; i < 5; i++) key("a", "ArrowLeft", { shiftKey: true });
-  assert.strictEqual(d().out, 0, "the start of the track");
+  assert.strictEqual(d().a.head, 0, "the start of the track");
   key("a", "ArrowLeft");
-  assert.strictEqual(d().out, 0);
+  assert.strictEqual(d().a.head, 0);
   for (let i = 0; i < 9; i++) key("a", "ArrowRight", { shiftKey: true });
   for (let i = 0; i < 20; i++) key("a", "ArrowRight");
-  assert.strictEqual(d().out, 90000, "past the last bar: the end of the track");
-  const at = d().inn;
+  assert.strictEqual(d().a.head, 90000, "past the last bar: the end of the track");
+  const at = d().b.head, points = [d().out, d().inn];
   for (const over of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) assert.ok(!key("b", "ArrowRight", over));
   assert.ok(!key("b", "Tab") && !key("b", " "));
-  assert.strictEqual(d().inn, at);
+  assert.ok(key("b", "+") && key("b", "-"), "+ and - zoom");
+  assert.deepStrictEqual([d().b.head, d().out, d().inn], [at, ...points], "the arrows leave the points alone");
 });
 
-test("decks SB6: before the first bar and past the last one an arrow never moves the point against its direction", async () => {
+test("decks SB6: before the first bar and past the last one an arrow never moves the head against its direction", async () => {
   // bars at 500, 2500 … 78500; the phrases at 500, 32500, 64500; the track goes on to 90000
   const beats = Array.from({ length: 160 }, (_, i) => 500 + i * 500);
   const short = { dur: 90, grid: { src: "hand", bpm: 120, beats, first: 0 }, cues: [], points: [], phrase_bar: 1 };
-  const w = deckWorld({ saved: { out_ms: 300, in_ms: 85000, note: "" }, mixes: { "a.wav": short, "b.wav": short } });
-  await w.ctx.sbDeckOpen("a.wav", "b.wav");
-  const d = () => w.ctx.SB.deck;
-  /** where one press moves deck `side`'s point from `from` */
+  const p = await headWorld(short, short);
+  const d = () => p.deck();
+  /** where one press moves deck `side`'s head from `from` */
   const move = (side, from, k, shiftKey = false) => {
-    d()[side === "a" ? "out" : "inn"] = from;
-    waveKey(w.ctx, side, k, { shiftKey });
-    return d()[side === "a" ? "out" : "inn"];
+    d()[side].head = from;
+    waveKey(p.ctx, side, k, { shiftKey });
+    return d()[side].head;
   };
   for (const shift of [false, true]) {
     assert.strictEqual(move("a", 300, "ArrowLeft", shift), 0, "before the first bar, back: the start");
@@ -1990,35 +2075,32 @@ test("decks SB6: before the first bar and past the last one an arrow never moves
   assert.strictEqual(move("b", 70000, "ArrowRight", true), 90000, "past the last phrase, on: not back to it");
   assert.strictEqual(move("b", 70000, "ArrowLeft", true), 32500);
   assert.strictEqual(move("b", 400, "ArrowRight"), 2500);
-  // at an end the key changes nothing: no draft of its own, and a playing preview is not started again
-  w.ctx.sbDeckDiscard();
-  assert.deepStrictEqual([d().out, d().inn], [300, 85000]);
-  d().out = 0; d().inn = 90000;
-  w.ctx.sbDeckKeep(d());
-  w.ctx.sbDeckStart();
-  w.advance(1000);
-  const [A] = w.audios, at = A.currentTime;
-  assert.ok(waveKey(w.ctx, "a", "ArrowLeft") && waveKey(w.ctx, "a", "ArrowLeft", { shiftKey: true }) && waveKey(w.ctx, "b", "ArrowRight"), "the key is still the waveform's");
-  assert.deepStrictEqual([d().out, d().inn, A.currentTime], [0, 90000, at]);
+  // while they play an arrow is a new plan; at an end it changes nothing
+  d().a.head = 0; d().b.head = 0;
+  await act(p, "sbDeckToggle()");
+  const sent = plans(p).length;
+  assert.ok(waveKey(p.ctx, "a", "ArrowLeft") && waveKey(p.ctx, "a", "ArrowLeft", { shiftKey: true }), "the key is still the waveform's");
+  assert.strictEqual(plans(p).length, sent, "at an end nothing is sent");
+  waveKey(p.ctx, "a", "ArrowRight");
+  near(startsAt(lastPlan(p).decks[0]), 2000, "a bar on, still in deck B's place of the bar", .01);
 });
 
 test("decks SB6: without a beat grid an arrow moves a second, with Shift ten, and stops at both ends", async () => {
   const bare = { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
-  const w = deckWorld({ saved: { out_ms: 5000, in_ms: 88500, note: "" }, mixes: { "a.wav": bare, "b.wav": bare } });
-  await w.ctx.sbDeckOpen("a.wav", "b.wav");
-  const d = () => w.ctx.SB.deck;
-  waveKey(w.ctx, "a", "ArrowRight");
-  assert.strictEqual(d().out, 6000);
-  waveKey(w.ctx, "a", "ArrowLeft", { shiftKey: true });
-  assert.strictEqual(d().out, 0);
-  waveKey(w.ctx, "b", "ArrowRight", { shiftKey: true });
-  assert.strictEqual(d().inn, 90000);
-  w.ctx.sbDeckStart();
-  w.advance(1000);
-  const [A] = w.audios, at = A.currentTime;
-  waveKey(w.ctx, "a", "ArrowLeft");
-  waveKey(w.ctx, "b", "ArrowRight");
-  assert.deepStrictEqual([d().out, d().inn, A.currentTime], [0, 90000, at], "at an end nothing starts again");
+  const p = await headWorld(bare, bare);
+  const d = () => p.deck(), key = (side, k, over) => waveKey(p.ctx, side, k, over);
+  d().a.head = 5000; d().b.head = 88500;
+  key("a", "ArrowRight");
+  assert.strictEqual(d().a.head, 6000);
+  key("a", "ArrowLeft", { shiftKey: true });
+  assert.strictEqual(d().a.head, 0);
+  key("b", "ArrowRight", { shiftKey: true });
+  assert.strictEqual(d().b.head, 90000);
+  key("a", "ArrowLeft");
+  key("b", "ArrowRight");
+  assert.deepStrictEqual([d().a.head, d().b.head], [0, 90000]);
+  await act(p, "sbDeckToggle()");
+  assert.deepStrictEqual(copy(lastPlan(p).decks.map((x) => [x.beats, x.rate])), [[null, 1], [null, 1]], "without a grid a deck plays as it is");
 });
 
 test("page SB3: the hints leave out the slot's tracks and both neighbours, and mark what the set already uses", async () => {
