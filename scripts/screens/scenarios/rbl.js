@@ -19,9 +19,9 @@ const says = (sel, key, vars) => async (win) => {
     return { want, got: e.map((x) => x.textContent).join(' | ') }`);
   return r.got.includes(r.want) || `${sel} does not say "${r.want}" (it holds "${r.got.slice(0, 120)}")`;
 };
-/** assert: the heading is the error's words with a capital first */
+/** assert: the heading is the error's words with a capital first, except the name rekordbox */
 const errHeading = (key) => holds(`(() => { const said = t(${JSON.stringify(key)}), h = document.querySelector('.empty h4');
-  return !!h && h.textContent.trim() === said.charAt(0).toUpperCase() + said.slice(1); })()`, `the heading is not ${key} as a sentence`);
+  return !!h && h.textContent.trim() === (said.startsWith('rekordbox') ? said : said.charAt(0).toUpperCase() + said.slice(1)); })()`, `the heading is not ${key} as a sentence`);
 /** assert: both lists lie inside the part of the page one sees, and nothing scrolls sideways */
 const listsSeen = holds(`(() => { const pb = document.getElementById('page-body').getBoundingClientRect();
   const inside = ['rbl-b-src', 'rbl-b-tgt'].every(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= pb.top - 1 && r.bottom <= Math.min(pb.bottom, innerHeight) + 1; });
