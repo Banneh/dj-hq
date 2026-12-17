@@ -528,6 +528,35 @@ test("a focused transition waveform keeps its arrows while SoundCloud's bar is u
   }
 });
 
+test("a focused transition waveform keeps its arrows when previous / next track are remapped to them", () => {
+  const player = fs.readFileSync(path.join(ROOT, "web/player.js"), "utf8");
+  const remaps = [["ArrowLeft", "ArrowRight"], ["Shift+ArrowLeft", "Shift+ArrowRight"]];
+  for (const p of OSES) for (const [prev, next] of remaps) for (const file of ["", "/m/b.wav"]) {
+    const { pg, heard, done } = kaSetup(p, { $v: 2, "queue.prev": prev, "queue.next": next }, "setbuilder");
+    vm.runInContext(player, pg.ctx, { filename: "web/player.js" });
+    pg.ctx.$ = (s) => (s === "#player" ? { hidden: false } : null);
+    // the bar is SoundCloud's, or a file of a queue of three
+    pg.run(`dcPlayer = (action, n) => done.push(action + (n || '')); dcStep = (d) => done.push('step' + d);
+      PLAYER.path = ${JSON.stringify(file)};
+      PLAYER.queue = ${file ? "{ paths: ['/m/a.wav', '/m/b.wav', '/m/c.wav'], open: (x) => done.push(x) }" : "null"}; 0`);
+    /** one key with the focus on `focus`, heard by every capturing listener; what it did */
+    const press = (focus, combo) => {
+      pg.ctx.document.activeElement = focus;
+      let prevented = false, stopped = false;
+      const e = Object.assign(key(combo), { key: combo.split("+").pop(), preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+      for (const l of heard.filter((l) => l.capture)) l.fn(e);
+      return { prevented, stopped, done: done.splice(0) };
+    };
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
+    for (const [combo, d] of [[prev, -1], [next, 1]]) {
+      const what = `${p} ${combo}, ${file ? "a file" : "SoundCloud"} in the bar`;
+      assert.deepStrictEqual(press(el('[data-sbk^="wave:"]'), combo), { prevented: false, stopped: false, done: [] }, what + ", on the waveform");
+      const other = press(el("none"), combo), step = file ? (d < 0 ? "/m/a.wav" : "/m/c.wav") : "step" + d;
+      assert.ok(other.stopped && other.done.includes(step), what + ", elsewhere: " + JSON.stringify(other));
+    }
+  }
+});
+
 test("on Track analysis Shift+A never removes (the bar is hidden there); its own Shift+A still acts", () => {
   /** what one Shift+A does there (o as kaSetup's, plus repeat: a held key's repeat) */
   const press = (p, keys, where, tab = "cue", o = {}) => {

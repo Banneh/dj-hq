@@ -275,6 +275,12 @@ function kbMem(e) {
   return kbLive(kbDerived().find(x => x.id === 'memDel').c) === c ? 'del' : '';
 }
 const kbIs = (e, id) => { const c = kbCombo(e); return !!c && c === kbKey(id); };
+/** Left, Right or their Shift forms while a Set builder transition waveform has the focus: they move its point
+ *  (pages/setdeck.js sbDeckWaveKey), so a capturing listener of a player leaves them to it */
+function kbWaveArrow(e) {
+  const el = document.activeElement;
+  return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"]'));
+}
 /** the action of a keydown among those whose id starts with `pre` ('dc.', 'cue.', …), or '' */
 function kbFind(e, pre) { return kbFindCombo(kbCombo(e), pre); }
 /** the same for a keydown's combo (kbCombo; the SoundCloud page sends one) */

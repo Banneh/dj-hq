@@ -406,8 +406,7 @@ document.addEventListener('keydown', e => {
   if (e.isComposing || document.querySelector('.overlay')) return;
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-  // a Set builder transition waveform that has the keyboard moves its point with ← → and Shift+← → (setdeck.js sbDeckWaveKey)
-  if (/^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && el && el.closest && el.closest('[data-sbk^="wave:"]')) return;
+  if (kbWaveArrow(e)) return;   // a focused transition waveform's own arrows (shortcuts.js)
   let combo = kbCombo(e);   // this computer's keys, as kbKey makes an action's (shortcuts.js)
   // SoundCloud's own previous / next (Shift+← →, fixed), for the same hands
   if (!dcKeyAction(combo) && (combo === 'Shift+ArrowLeft' || combo === 'Shift+ArrowRight')) combo = kbKey(combo === 'Shift+ArrowLeft' ? 'dc.prev' : 'dc.next');

@@ -154,7 +154,7 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
   oznaczone.
 - Punkt na fali dało się ustawić tylko myszą. Teraz działają też strzałki.
 - Gdy na dole był pasek SoundCloud, strzałki na fali sterowały SoundCloud, a punkt stał w miejscu. Teraz
-  przesuwają punkt.
+  przesuwają punkt, także gdy te same strzałki są w Ustawieniach przypisane do poprzedniego i następnego utworu.
 - Na początku i końcu utworu strzałka potrafiła przesunąć punkt w przeciwną stronę. Teraz idzie tylko tam, gdzie
   strzałka, a na samym brzegu nic się nie zmienia.
 - Po „Wyczyść” panel dalej pokazywał stare punkty i gubił je po zamknięciu. Teraz od razu pokazuje punkty
