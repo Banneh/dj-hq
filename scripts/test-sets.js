@@ -1610,7 +1610,7 @@ test("decks: the play head is dragged by its line on the close-up and the whole 
   near(p.deck().a.head, nearest(beatA(150)), "kept", 1);
   assert.strictEqual(p.deck().drag, null);
 
-  // the whole-track view: its play head is taken the same way; elsewhere a press is no drag and the click scrolls the close-up
+  // the whole-track view: its play head is taken the same way; elsewhere a press is no drag and the click moves the play head
   const o = grab("a", "over"), [, end] = p.run("sbDeckSpan(SB.deck, 'a', 'over')");
   const ox = (ms) => 10 + ms / end * W_OVER;
   const W_OVER = 640;
@@ -1641,6 +1641,36 @@ test("decks: the play head is dragged by its line on the close-up and the whole 
   p.run(`sbDeckDown(${ev(c, px("a", head) - 5, { type: "pointerdown" })})`);
   assert.strictEqual(p.deck().drag.head, "a");
   p.run("sbDeckUp()");
+});
+
+test("decks: a click on the whole track moves the play head to the nearest beat (Shift the bar) and the close-up follows", async () => {
+  const { p, grab, sent } = await markerWorld();
+  p.run("sbDeckStop()");
+  p.run("sbDeckPan('a', 30)");
+  const o = grab("a", "over");
+  const tap = (x, over = {}) => { p.ctx.ev = { currentTarget: o, clientX: x, altKey: false, shiftKey: false, ...over }; p.run("sbDeckTap(ev)"); };
+  const ms = (x) => (x - 10) / 640 * p.run("SB.deck.a.mix.dur * 1000");
+  const grid = () => p.run("SB.deck.a.mix.grid");
+  const x = 10 + 640 * .4;
+  tap(x);
+  near(p.deck().a.head, p.run(`sbSnapBeat(SB.deck.a.mix.grid, ${ms(x)}, false)`), "on the nearest beat", 1);
+  assert.strictEqual(p.deck().free, false);
+  near(p.deck().a.center, p.deck().a.head, "the close-up is on it", 1);
+  assert.ok(p.by("follow:a").hidden, "no Follow button");
+  const bar = p.run(`sbSnapBeat(SB.deck.a.mix.grid, ${ms(x + 90)}, true)`);
+  tap(x + 90, { shiftKey: true });
+  near(p.deck().a.head, bar, "Shift: the nearest bar", 1);
+  // Alt on the whole track is no point setting
+  const out = p.deck().out;
+  tap(x + 200, { altKey: true });
+  assert.strictEqual(p.deck().out, out);
+  // while playing: one seek
+  await act(p, "sbDeckToggle()");
+  const before = sent();
+  tap(x - 120);
+  await settle();
+  assert.strictEqual(sent(), before + 1, "one seek");
+  assert.strictEqual(p.deck().free, false);
 });
 
 test("decks: dragging the play head while the decks play stands the view still, then seeks once and follows", async () => {

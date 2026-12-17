@@ -680,8 +680,8 @@ function sbDeckSnap(mix, ms, reach, shift) {
   const at = shift ? sbSnapPhrase(mix.grid, ms, mix.phrase_bar) : sbSnapBar(mix.grid, ms);
   return Math.max(0, Math.min(mix.dur * 1000, at));
 }
-/** a click on a waveform: on the whole track the close-up goes there, on the close-up the play head (with Alt, on
- *  Transition, the exit or the entry) */
+/** a click on a waveform moves the play head there, on the nearest beat (with Shift the nearest bar), and the close-up
+ *  follows it; on the close-up with Alt, on Transition, it sets the exit or the entry */
 function sbDeckTap(e) {
   const d = SB.deck, c = e.currentTarget, side = c.dataset.side, dk = d && d[side];
   if (!dk || !dk.mix) return;
@@ -689,8 +689,7 @@ function sbDeckTap(e) {
   const r = c.getBoundingClientRect();
   if (!r.width) return;
   const span = sbDeckSpan(d, side, c.dataset.view), ms = sbViewMs(e.clientX - r.left, span, r.width);
-  if (c.dataset.view === 'over') return sbDeckPan(side, sbDeckBeats(d, dk, sbDeckCenter(d, side), ms));
-  if (e.altKey && SB.dtab === 'trans') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
+  if (e.altKey && SB.dtab === 'trans' && c.dataset.view !== 'over') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
   sbDeckHead(side, Math.round(sbSnapBeat(dk.mix.grid, ms, e.shiftKey)));
 }
 /** how near (CSS px) a press has to be to an exit or entry marker to take it */
