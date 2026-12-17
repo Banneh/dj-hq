@@ -306,6 +306,9 @@ test("the sync's moves keep every mention; repeats go, and of two equal pairs th
 
 // ---------------- the hints and the mix points: web/pages/setmath.js ----------------
 
+const hot = (slot, ms, comment = "") => ({ kind: "hot", slot, ms, out: null, comment });
+const mem = (ms, comment = "") => ({ kind: "memory", ms, out: null, comment });
+
 /** setmath.js in a context of its own, with no DOM and no other global */
 function setmath() {
   const ctx = vm.createContext({});
@@ -456,8 +459,130 @@ test("the correction: nothing under 5 ms, a slight rate up to 80, a seek past it
   assert.strictEqual(M.sbNudge(-500).seek, true);
 });
 
-const hot = (slot, ms, comment = "") => ({ kind: "hot", slot, ms, out: null, comment });
-const mem = (ms, comment = "") => ({ kind: "memory", ms, out: null, comment });
+test("the set tempo: the stored one, else the median of the main tracks rounded to 0.5", () => {
+  const bpm = { a: 124, b: 130, c: 127.9, d: 0, e: 250 };
+  const set = (mains, stored) => ({ bpm: stored, slots: mains.map((main) => ({ main })) });
+  const of = (p) => bpm[p];
+  assert.strictEqual(M.sbMedianBpm([130, 0, null, 124, 127.9]), 127.9);
+  assert.strictEqual(M.sbMedianBpm([124, 130]), 127);
+  assert.strictEqual(M.sbMedianBpm([0, undefined]), null);
+  assert.strictEqual(M.sbSetTempo(set(["a", "b", "c"]), of), 128, "127.9 is rounded to 128");
+  assert.strictEqual(M.sbSetTempo(set(["a", "c", null, "d"]), of), 126, "the empty slot and the track without BPM are left out");
+  assert.strictEqual(M.sbSetTempo(set(["a", "b"], 131.5), of), 131.5, "a stored value wins");
+  assert.strictEqual(M.sbSetTempo(set(["a", "b"], null), of), 127, "null is Auto");
+  assert.strictEqual(M.sbSetTempo(set(["d", null]), of), null);
+  assert.strictEqual(M.sbSetTempo(set(["e"]), of), 200, "kept inside the limits");
+});
+
+test("a deck at the set tempo: half and double as in the hints, the change in percent and the 8 % mark", () => {
+  const t = (track, set) => M.sbDeckTempo(track, set);
+  for (const [track, mult, to] of [[128, 1, 128], [64, 2, 64], [256, .5, 256]]) {
+    const r = t(track, 128);
+    assert.deepStrictEqual([r.mult, r.to, r.rate, r.pct, r.far], [mult, to, 1, 0, false], String(track));
+  }
+  near(t(124, 128).pct, (128 / 124 - 1) * 100, "sped up is plus", 1e-6);
+  near(t(130, 128).pct, (128 / 130 - 1) * 100, "slowed down is minus", 1e-6);
+  near(t(65, 128).rate, 64 / 65, "half tempo", 1e-12);
+  assert.strictEqual(t(100, 108).far, false, "8 % is not far");
+  assert.strictEqual(t(100, 108.5).far, true);
+  assert.strictEqual(t(100, 91.5).far, true);
+  assert.strictEqual(t(0, 128), null);
+  assert.strictEqual(t(128, null), null);
+});
+
+test("a deck moves by its beats: exact on a grid, by its rate without one, as it is without a tempo", () => {
+  const g = { ...grid(124, 400, 100), bpm: 124 }, tempo = M.sbDeckTempo(124, 128);
+  near(M.sbSrcAt(g, tempo, g.beats[8], 16 * 60000 / 128), g.beats[24], "16 set beats on are 16 beats of the track", 1e-6);
+  near(M.sbSrcAt(g, tempo, g.beats[8], -4 * 60000 / 128), g.beats[4], "and back", 1e-6);
+  const half = M.sbDeckTempo(64, 128), h = grid(64, 200);
+  near(M.sbSrcAt(h, half, 0, 8 * 60000 / 128), h.beats[4], "8 set beats are 4 of a half-tempo track", 1e-6);
+  near(M.sbSetBeat(h, half, h.beats[6]), 12, "set beats from the first bar", 1e-9);
+  near(M.sbSetBeat(grid(124, 40, 0, 2), tempo, grid(124, 40).beats[7]), 5, "from the first bar, not the first beat", 1e-9);
+  near(M.sbSrcAt(null, tempo, 1000, 2000), 1000 + 2000 * 128 / 124, "without a grid", 1e-6);
+  near(M.sbSrcAt(g, null, 1000, 2000), 3000, "without a tempo");
+});
+
+test("B lines up with A's place in the bar, moving at most 2 set beats, A stays", () => {
+  const a = grid(124, 400, 130), b = grid(130, 400, 40, 1), ta = M.sbDeckTempo(124, 128), tb = M.sbDeckTempo(130, 128);
+  const phase = (g, t, ms) => ((M.sbSetBeat(g, t, ms) % 4) + 4) % 4;
+  for (const msA of [a.beats[0], a.beats[5], a.beats[10] + 100, a.beats[19]])
+    for (const msB of [b.beats[32], b.beats[33], b.beats[34] + 77, b.beats[35]]) {
+      const got = M.sbAlign(b, tb, msB, a, ta, msA);
+      near(phase(b, tb, got), phase(a, ta, msA), "the same place in the bar", 1e-6);
+      assert.ok(Math.abs(M.sbSetBeat(b, tb, got) - M.sbSetBeat(b, tb, msB)) <= 2 + 1e-9, "at most 2 set beats");
+    }
+  assert.strictEqual(M.sbAlign(b, tb, 5000, null, null, 100), 5000, "without a grid B stays");
+  assert.strictEqual(M.sbAlign(null, null, 5000, a, ta, 100), 5000);
+});
+
+test("a phrase on or back keeps the place in the bar, near an end by whole bars", () => {
+  const g = grid(120, 4 * 100), t = M.sbDeckTempo(120, 120), dur = g.beats[g.beats.length - 1] + 500, bar = (n) => n * 2000;
+  near(M.sbPhraseStep(g, t, bar(20) + 500, 1, dur), bar(36) + 500, "16 bars on", 1e-6);
+  near(M.sbPhraseStep(g, t, bar(20) + 500, -1, dur), bar(4) + 500, "16 bars back", 1e-6);
+  near(M.sbPhraseStep(g, t, bar(5) + 500, -1, dur), 500, "as many whole bars as there are", 1e-6);
+  near(M.sbPhraseStep(g, t, 500, -1, dur), 500, "at the start nothing moves", 1e-6);
+  near(M.sbPhraseStep(g, t, bar(90) + 500, 1, dur), bar(99) + 500, "near the end", 1e-6);
+  const half = M.sbDeckTempo(60, 120), h = grid(60, 200);
+  near(M.sbPhraseStep(h, half, 0, 1, 200000), h.beats[32], "64 set beats are 32 of a half-tempo track", 1e-6);
+  assert.strictEqual(M.sbPhraseStep(null, null, 40000, 1, 90000), 70000, "without a grid 30 s");
+  assert.strictEqual(M.sbPhraseStep(null, null, 10000, -1, 90000), 0);
+});
+
+test("a loop starts on a bar at or before the place and lasts that many bars of the set", () => {
+  const g = grid(124, 400, 200, 2), t = M.sbDeckTempo(124, 128);
+  for (const bars of [4, 8, 16]) {
+    const l = M.sbLoopSpan(g, t, g.beats[13] + 20, bars, 128);
+    near(l.from, g.beats[10], "the bar at or before", 1e-6);
+    near(l.len, bars * 4 * 60000 / 128, "length", 1e-9);
+  }
+  near(M.sbLoopSpan(g, t, g.beats[14], 4, 128).from, g.beats[14], "on a bar", 1e-6);
+  near(M.sbLoopSpan(g, t, 0, 4, 128).from, g.beats[2], "before the first bar of the file: the first one", 1e-6);
+  assert.deepStrictEqual(copy(M.sbLoopSpan(null, null, 1234, 4, 120)), { from: 1234, len: 8000 });
+});
+
+test("the crossfader: both full in the middle, one gone at each end", () => {
+  assert.deepStrictEqual([0, .25, .5, .75, 1].map((x) => copy(M.sbXfade(x))), [[1, 0], [1, .5], [1, 1], [.5, 1], [0, 1]]);
+});
+
+test("the close-up: the same width of set beats for both decks, and a place goes to a pixel and back", () => {
+  const a = grid(124, 600, 100), b = grid(130, 600, 50), ta = M.sbDeckTempo(124, 128), tb = M.sbDeckTempo(130, 128);
+  const sa = M.sbViewSpan(a.beats[200], 64, 128, ta, a, 300000), sb = M.sbViewSpan(b.beats[200], 64, 128, tb, b, 300000);
+  near(sa[0], a.beats[168], "from", 1e-6);
+  near(sa[1], a.beats[232], "to", 1e-6);
+  const px = (span, g, t, i) => M.sbViewX(g.beats[i + 1], span, 800) - M.sbViewX(g.beats[i], span, 800);
+  near(px(sa, a, ta, 200), 800 / 64, "A's beat", 1e-6);
+  near(px(sb, b, tb, 200), 800 / 64, "B's beat, as wide", 1e-6);
+  for (const ms of [sa[0], sa[0] + 1234.5, a.beats[201], sa[1]]) near(M.sbViewMs(M.sbViewX(ms, sa, 800), sa, 800), ms, "round trip", 1e-6);
+  const half = M.sbViewSpan(30000, 64, 128, M.sbDeckTempo(64, 128), grid(64, 200), 200000);
+  near(half[1] - half[0], 32 * 60000 / 64, "half tempo: 32 beats of the track", 1e-6);
+  const bare = M.sbViewSpan(30000, 64, 128, null, null, 90000);
+  near(bare[1] - bare[0], 64 * 60000 / 128, "without a grid", 1e-6);
+  near(M.sbViewSpan(-5000, 8, 128, ta, a, 300000)[0] + M.sbViewSpan(-5000, 8, 128, ta, a, 300000)[1], 0, "the middle stays inside the track", 1e-6);
+});
+
+test("grid lines: beats and bars only with room, 16-bar phrases always", () => {
+  const g = grid(120, 4 * 80), t = M.sbDeckTempo(120, 120);
+  const kinds = (beats, width, phraseBar = 1) => {
+    const lines = M.sbGridLines(g, t, [0, g.beats[beats]], width, phraseBar);
+    return lines.reduce((n, l) => ({ ...n, [l.kind]: (n[l.kind] || 0) + 1 }), {});
+  };
+  assert.deepStrictEqual(kinds(16, 800), { phrase: 1, beat: 12, bar: 4 });
+  assert.deepStrictEqual(kinds(128, 800), { phrase: 3, bar: 30 }, "beats 6 px apart are gone");
+  assert.deepStrictEqual(kinds(319, 400), { phrase: 5 }, "bars 5 px apart are gone too");
+  assert.strictEqual(M.sbGridLines(g, t, [0, g.beats[128]], 100, 5)[0].ms, g.beats[16], "phrases from bar 5");
+  assert.deepStrictEqual(copy(M.sbGridLines(null, t, [0, 1000], 800, 1)), []);
+});
+
+test("the start of Listen together: a hot cue named groove, else hot cue B, else the first full phrase, else a third", () => {
+  const g = grid(120, 4 * 90), mix = (cues, groove = null, gr = g) => ({ dur: 180, grid: gr, cues, groove });
+  const at = (m) => M.sbGrooveAt(m);
+  assert.strictEqual(at(mix([hot(1, 20000), hot(5, 40000, "GROOVE"), hot(2, 50000, "groove 2")], 60000)), 40000, "the earliest groove");
+  assert.strictEqual(at(mix([hot(0, 8000, "grooveless"), hot(1, 20100)], 60000)), 20000, "hot cue B, on a bar");
+  assert.strictEqual(at(mix([hot(0, 8000), mem(20000, "groove")], 32000)), 32000, "a memory cue does not count");
+  assert.strictEqual(at(mix([], null)), 60000, "a third");
+  assert.strictEqual(at(mix([], null, null)), 60000);
+  assert.strictEqual(at(mix([hot(1, 20100)], null, null)), 20100, "without a grid the cue itself");
+});
 
 test("the default exit, the first that exists, with missing and contradicting cue names", () => {
   const g = grid(120, 4 * 150), dur = 300000;   // 150 bars of 2 s

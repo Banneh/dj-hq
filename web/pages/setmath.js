@@ -1,7 +1,9 @@
-// Set builder: the numbers. Scores for the hints, energy ranks, snapping to bars and phrases, where the second
-// deck has to be, and the default mix points. Pure: no DOM and no other global at the top level, so the tests
-// run this file in a node vm. Times are ms; a grid is {beats, first}: the time of every beat and the index of
-// a bar's first one. A track here is {key: Camelot "8A" | null, bpm, energy 1 to 10 | null, title, path}.
+// Set builder: the numbers. Scores for the hints, energy ranks, snapping to bars and phrases, the set tempo and
+// the two decks on it (where each one is, how they line up, the loop, the crossfader, the zoom and the grid
+// lines), and the default mix points. Pure: no DOM and no other global at the top level, so the tests run this
+// file in a node vm. Times are ms; a grid is {beats, first}: the time of every beat and the index of a bar's
+// first one. A deck's tempo (sbDeckTempo) is what the set tempo makes of the track: a set beat is one of the
+// set's tempo, `mult` of them make one beat of the track (half and double as in the hints). A track here is {key: Camelot "8A" | null, bpm, energy 1 to 10 | null, title, path}.
 
 /** the weights of a match */
 const SB_W = { key: .45, bpm: .35, energy: .2 };
@@ -19,6 +21,12 @@ const SB_PHRASE = 16;
 const SB_LEAD = 16;
 /** beats of deck B per beat of A that are tried */
 const SB_RATIOS = [1, .5, 2];
+/** the set tempo: its limits and step, BPM; past `far` percent of change a deck is marked */
+const SB_TEMPO = { min: 60, max: 200, step: .5, far: 8 };
+/** how many set beats a close-up shows: the least, the most and at first */
+const SB_ZOOM = { min: 8, max: 1024, def: 64 };
+/** beat and bar lines are drawn when they are at least this many pixels apart */
+const SB_LINE_PX = 8;
 /** the tempo around a point is the mean of this many beats */
 const SB_TEMPO_BEATS = 32;
 /** deck B against where it should be: nothing under `none` ms, a rate change up to `seek` ms, then a seek */
@@ -183,6 +191,111 @@ function sbNudge(errMs) {
   if (d < SB_NUDGE.none) return null;
   if (d > SB_NUDGE.seek) return { seek: true };
   return { factor: 1 - Math.max(-SB_NUDGE.max, Math.min(SB_NUDGE.max, errMs / 1000)) };
+}
+
+// ---------------- the set tempo and the two decks ----------------
+
+/** the median of the BPMs that are known; null without one */
+function sbMedianBpm(bpms) {
+  const v = bpms.filter(b => b > 0).sort((a, b) => a - b), n = v.length;
+  return n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null;
+}
+/** the set's tempo: the stored one, else the median BPM of its main tracks rounded to the step and kept inside the
+ *  limits; null when neither is there. `bpmOf(path)`: the BPM of a track, or nothing */
+function sbSetTempo(set, bpmOf) {
+  if (set.bpm > 0) return set.bpm;
+  const m = sbMedianBpm(set.slots.map(s => s.main ? bpmOf(s.main) : 0));
+  return m == null ? null : Math.max(SB_TEMPO.min, Math.min(SB_TEMPO.max, Math.round(m / SB_TEMPO.step) * SB_TEMPO.step));
+}
+/** how a track of `trackBpm` plays in a set of `setBpm`: `to` the BPM it plays at (the set's, its half or its
+ *  double), `rate` the change of speed, `pct` the same in percent; null when either tempo is unknown */
+function sbDeckTempo(trackBpm, setBpm) {
+  const rel = sbBpmRel(setBpm, trackBpm);
+  if (!rel) return null;
+  const to = setBpm / rel.mult, rate = to / trackBpm, pct = Math.round((rate - 1) * 1e8) / 1e6;
+  return { mult: rel.mult, rate, pct, far: Math.abs(pct) > SB_TEMPO.far, to };
+}
+/** the place of a time of the track in set beats from the first bar */
+function sbSetBeat(grid, tempo, ms) {
+  return (sbBeatPos(grid.beats, ms) - grid.first) * (tempo ? tempo.mult : 1);
+}
+/** where a deck that was at `src0` is after `dtMs` of the clock: with a grid its beats go by at the tempo it plays
+ *  at, without one the time goes by at its rate; without a tempo it plays as it is */
+function sbSrcAt(grid, tempo, src0, dtMs) {
+  if (!tempo) return src0 + dtMs;
+  if (!sbHasGrid(grid)) return src0 + dtMs * tempo.rate;
+  return sbBeatMs(grid.beats, sbBeatPos(grid.beats, src0) + dtMs * tempo.to / 60000);
+}
+/** where B goes so that it is in A's place of the bar (in set beats): the nearest such place to `msB`, at most two
+ *  set beats away; without both grids B stays */
+function sbAlign(gridB, tempoB, msB, gridA, tempoA, msA) {
+  if (!sbHasGrid(gridA) || !sbHasGrid(gridB)) return msB;
+  const at = sbSetBeat(gridB, tempoB, msB);
+  let d = (((sbSetBeat(gridA, tempoA, msA) - at) % 4) + 4) % 4;
+  if (d > 2) d -= 4;
+  return sbBeatMs(gridB.beats, (at + d) / (tempoB ? tempoB.mult : 1) + gridB.first);
+}
+/** a 16-bar phrase of set beats on (`dir` 1) or back (-1), without a grid 30 s; near an end of the track by as
+ *  many whole bars as there are, so that the deck keeps its place in the bar */
+function sbPhraseStep(grid, tempo, ms, dir, durMs) {
+  if (!sbHasGrid(grid)) return Math.max(0, Math.min(durMs, ms + dir * 30000));
+  const mult = tempo ? tempo.mult : 1, pos = sbBeatPos(grid.beats, ms);
+  for (let beats = SB_PHRASE * 4; beats > 0; beats -= 4) {
+    const to = sbBeatMs(grid.beats, pos + dir * beats / mult);
+    if (to >= -.5 && to <= durMs + .5) return Math.max(0, Math.min(durMs, to));
+  }
+  return ms;
+}
+/** a loop of `bars` bars: it starts at the bar of the track at or before `ms` (`from`, a time of the track) and lasts
+ *  that many bars of the set's tempo (`len`, ms of the clock) */
+function sbLoopSpan(grid, tempo, ms, bars, setBpm) {
+  const len = bars * 4 * 60000 / (setBpm || (tempo && tempo.to) || (grid && grid.bpm) || 120);
+  if (!sbHasGrid(grid)) return { from: Math.max(0, ms), len };
+  let pos = grid.first + Math.floor((sbBeatPos(grid.beats, ms) - grid.first) / 4 + 1e-6) * 4;
+  if (sbBeatMs(grid.beats, pos) < -.5) pos += 4;
+  return { from: Math.max(0, sbBeatMs(grid.beats, pos)), len };
+}
+/** the levels of A and B with the crossfader at `x` (0 left to 1 right): both full in the middle */
+function sbXfade(x) {
+  return [Math.max(0, Math.min(1, 2 * (1 - x))), Math.max(0, Math.min(1, 2 * x))];
+}
+/** where a track starts to be heard with another one: a hot cue named groove, else hot cue B, else the first full
+ *  phrase (mix.groove), else a third of the track; on a bar. `mix` is the answer of /api/sets/mix */
+function sbGrooveAt(mix) {
+  const hot = (mix.cues || []).filter(c => c.kind === 'hot'), durMs = mix.dur * 1000;
+  const cue = sbEarliest(hot.filter(c => /\bgroove\b/i.test(sbName(c)))) || hot.find(c => c.slot === 1);
+  const at = cue ? cue.ms : mix.groove != null ? mix.groove : durMs / 3;
+  return Math.max(0, Math.min(durMs, sbSnapBar(mix.grid, at)));
+}
+
+// ---------------- the close-up ----------------
+
+/** the part of the track a close-up shows, [from, to] in ms: what lasts `beats` set beats around `centerMs` */
+function sbViewSpan(centerMs, beats, setBpm, tempo, grid, durMs) {
+  const center = Math.max(0, Math.min(durMs, centerMs));
+  if (sbHasGrid(grid)) {
+    const pos = sbBeatPos(grid.beats, center), half = beats / 2 / (tempo ? tempo.mult : 1);
+    return [sbBeatMs(grid.beats, pos - half), sbBeatMs(grid.beats, pos + half)];
+  }
+  const half = beats / 2 * 60000 / (setBpm || 120) * (tempo ? tempo.rate : 1);
+  return [center - half, center + half];
+}
+/** a time of the track to a place across a picture `width` wide that shows `span`, and back */
+function sbViewX(ms, span, width) { return (ms - span[0]) / (span[1] - span[0]) * width; }
+function sbViewMs(x, span, width) { return span[0] + x / width * (span[1] - span[0]); }
+/** the lines of the grid inside `span` on a picture `widthPx` wide: {ms, kind: 'beat' | 'bar' | 'phrase'}. A phrase
+ *  of 16 bars counted from the bar `phraseBar` is always drawn, bars and beats only when they have room */
+function sbGridLines(grid, tempo, span, widthPx, phraseBar) {
+  if (!sbHasGrid(grid) || !(span[1] > span[0])) return [];
+  const from = sbBeatPos(grid.beats, span[0]), to = sbBeatPos(grid.beats, span[1]), px = widthPx / (to - from);
+  const bar0 = phraseBar == null ? 1 : phraseBar, out = [];
+  for (let i = Math.max(0, Math.ceil(from - 1e-6)); i < grid.beats.length && i <= to + 1e-6; i++) {
+    const k = i - grid.first, isBar = ((k % 4) + 4) % 4 === 0;
+    const phrase = isBar && (((k / 4 + 1 - bar0) % SB_PHRASE) + SB_PHRASE) % SB_PHRASE === 0;
+    const kind = phrase ? 'phrase' : isBar && px * 4 >= SB_LINE_PX ? 'bar' : px >= SB_LINE_PX ? 'beat' : null;
+    if (kind) out.push({ ms: grid.beats[i], kind });
+  }
+  return out;
 }
 
 // ---------------- the default mix points ----------------
