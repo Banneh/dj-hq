@@ -2726,6 +2726,35 @@ rbTest("deleting: a playlist with its song rows, a folder with everything below 
   assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
+rbTest("another library type's node with the Id of a playlist is never touched: rename, delete and Undo", async () => {
+  const w = await rbWorld("pl-xml-lib");
+  // nodes of library type 1 with the Ids of Peak (67) and Warm (66), before their nodes; Peak's own node says no type
+  const others = [`<NODE Id="67" ParentId="0" Attribute="0" Timestamp="1700000000042" Lib_Type="1" CheckType="0"/>`,
+    `<NODE Id="66" ParentId="0" Attribute="0" Timestamp="1700000000043" Lib_Type="1" CheckType="0"/>`];
+  const xml0 = XML0.replace("<PLAYLISTS>", "<PLAYLISTS>" + others.map((x) => "\n    " + x).join(""))
+    .replace(`Timestamp="1700000000003" Lib_Type="0"`, `Timestamp="1700000000003"`);
+  playlistDb(w, xml0);
+  const kept = (why) => { for (const x of others) assert.ok(xmlNow().includes("\n    " + x + "\n"), why + ": " + x); };
+  const undone = async (why) => {
+    const v = await undoLast();
+    assert.deepStrictEqual([v.undo_report.done, v.undo_report.errors], [1, []], why);
+    assert.strictEqual(xmlNow(), xml0, why + ": the file is as before, byte for byte");
+  };
+  await doEdit({ op: "rename", id: "103", name: "Mine" });
+  kept("renamed");
+  const stamped = stampOf(xmlNow().replace(others[0], ""), "67");
+  assert.notStrictEqual(stamped, "1700000000003", "the collection's node is the one stamped");
+  assert.strictEqual(xmlNow(), xml0.replace("1700000000003", stamped));
+  await undone("the rename undone");
+  await doEdit({ op: "delete", id: "103" });
+  kept("deleted");
+  assert.strictEqual(xmlNow(), xml0.replace(/    <NODE Id="67" ParentId="65"[^\n]*\n/, ""), "the collection's node went");
+  await undone("the delete undone");
+  await doEdit({ op: "delete", id: "101" });
+  kept("the folder deleted");
+  await undone("the folder's delete undone");
+});
+
 rbTest("Undo of each edit puts back every column but the update number and time, and the file byte for byte", async () => {
   const w = await rbWorld("pl-undo");
   playlistDb(w);
