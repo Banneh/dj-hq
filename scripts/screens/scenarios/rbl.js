@@ -8,6 +8,7 @@
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
 const { CLOCK } = require("../profiles");
 const D = require("../fixtures/rbl/data");
+const { cover } = require("../fixtures/covers");
 
 const base = { profile: "typical", fresh: true };
 const CORE = ["core", "min"];
@@ -71,6 +72,7 @@ const split = (pick, code, ready) => async (win) => {
 module.exports = {
   contract: 1,
   group: { id: "rbl", title: "rekordbox library" },
+  routes: { "GET /api/cover": cover },
   setupDocument: settled,
   states: [
     // a playlist chosen: matched, not in the collection, file missing, no BPM, no key

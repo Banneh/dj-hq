@@ -1,8 +1,9 @@
 /* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
  * cues, with suggestions only and without a beat grid (SBL-03); its menus and name dialogs (SBL-04); the export
- * to rekordbox, its report and its errors (SBL-05). Every state answers the routes itself with made-up JSON
- * (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
+ * to rekordbox, its report and its errors (SBL-05); the panel under the columns without a pair, on its tab
+ * Together and after Listen together (SBL-06). Every state answers the routes itself with made-up JSON and
+ * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
 const D = require("../fixtures/sbl/data");
@@ -39,18 +40,34 @@ const state = (id, kind, layers, extra) => ({ profile: "typical", fresh: true, b
 /** the preview of the files a and b, both read */
 const deck = (a, b) => opens(`${slot("l2")} void sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)});`,
   "SB.deck && SB.deck.a.mix && SB.deck.a.wave && SB.deck.b.mix && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
-/** a point of deck A moved with the arrow, a note typed, the panel closed and the pair opened again */
+/** the panel of slot 1 on its tab Together, both waveforms read, brought into the window */
+const together = async (win) => {
+  await opens(slot("l1"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+  await win.js(`sbDeckShow(); return true;`);
+  await win.idle();
+};
+/** Listen together between slots 1 and 2 */
+const listening = async (win) => {
+  await together(win);
+  await win.click('[data-sbk="listen:l1"]');
+  await until(win, "SB.deck.playing && !SB.deck.loading");
+  await win.js(`sbDeckShow(); return true;`);
+  await win.idle();
+};
+/** the exit of deck A set where its play head was moved with the arrow, a note typed, another slot chosen and
+ *  the pair opened again */
 const drafted = async (win) => {
   await deck(P(0), P(1))(win);
   await win.js(`document.querySelector('#sbl-deck [data-sbk="wave:a"]').focus(); return true;`);
   await win.press("ArrowRight");
+  await win.click('#sbl-deck [data-sbk="here:a"]');
   await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true }));
-    sbDeckClose(); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}); return true;`);
+    sbChoose('l3'); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}, 'l2'); return true;`);
   await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
-const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("!SB.deck.playing && !SB.deck.started && SB.audio.every((x) => x.currentTime >= 0)", "something plays"),
+const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("!SB.deck.playing && !SB.deck.started && !SB.snd", "something plays"),
   says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas')].every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
 
 /** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */
@@ -77,9 +94,10 @@ module.exports = {
       assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 5), count("#sbl-bank .sbl-row", 11), says("#sbl-bank", "setbuilder.track.noAn"), says("#sbl-bank", "setbuilder.track.gone"),
         says("#sbl-hints", "setbuilder.hints.forSlot", { n: 3 }), holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
+        holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0 && !!document.querySelector('#sbl-bank .sbl-play .co-art.none')", "no cover, or no file without one, in the Bank"),
         inWindow("#sbl-bank", "#sbl-set", "#sbl-hints")) }),
     state("SBL-01c", "page", ["stress"], { profile: "stress", routes: D.routes(D.big()), enter: opens(slot("l2"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 })) }),
+      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 }), holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0", "no cover in the Bank")) }),
     // a track of the Bank is in the bottom player: its row shows the waveform
     state("SBL-01d", "page", CORE, { covers: ["page:setbuilder", "playFile"], routes: D.routes(lib),
       enter: async (win) => {
@@ -140,7 +158,8 @@ module.exports = {
 
     // ---- export ----
     state("SBL-05a", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),
-      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.safe")) }),
+      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.modeAlts"), says(".dialog", "setbuilder.export.safe"),
+        holds("document.querySelector('.dialog input[name=sbl-mode]:checked').value === 'alts'", "alternatives are not the choice at first")) }),
     state("SBL-05b", "toast", CORE, { covers: ["sbExported#toast"], routes: D.routes(lib, { export: written() }), enter: exports_,
       assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(tn('setbuilder.export.done', 4, { name: 'Friday warm up' }))", "no toast that the playlist is written")) }),
     state("SBL-05c", "dialog", CORE, { covers: ["sbExported#dialog"], enter: exports_,
@@ -150,6 +169,22 @@ module.exports = {
       assert: both(onPage("setbuilder"), says(".toast", "setbuilder.export.settings"), says(".toast", "rblib.code.rb_off")) }),
     state("SBL-05e", "toast", CORE, { routes: D.routes(lib, { export: failed("set_export_none", "none of the main tracks is in rekordbox's collection") }), enter: exports_,
       assert: both(onPage("setbuilder"), says(".toast", "err.set_export_none")) }),
+    state("SBL-05f", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib),
+      enter: async (win) => {
+        await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
+        await win.click('.dialog input[value="main"]');
+        await win.idle();
+      },
+      assert: both(says(".dialog", "setbuilder.export.modeMain"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+
+    // ---- the panel under the columns ----
+    state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens(),
+      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.pickSlot"), count("#sbl-deck canvas", 0)) }),
+    state("SBL-06b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: together,
+      assert: both(decks, inWindow("#sbl-xfade"), holds("SB.dtab === 'together' && !document.getElementById('sbl-note')", "not the tab Together"),
+        holds("document.querySelectorAll('#sbl-deck .sbl-dk-head .art img').length === 2", "the decks have no covers")) }),
+    state("SBL-06c", "page", CORE, { routes: D.routes(lib), enter: listening,
+      assert: both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), says("#sbl-dk-play", "setbuilder.mix.pause"), holds("SB.deck.playing && !!SB.snd", "the decks do not play")) }),
   ],
   missing: [],
 };

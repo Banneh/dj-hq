@@ -4,6 +4,7 @@
  * (cues, grid, phrases). Nothing here reads the sandbox: a state asks for what it needs by the file's
  * length, which the list answer carries. */
 "use strict";
+const { hasPic } = require("../covers");
 
 const BPM = 128;
 const OFFSET_MS = 230;
@@ -33,7 +34,7 @@ function listWithKeys(res, { rb = false, target = 0 } = {}) {
     SEEN.set(f.path, f);
     const key = TAG_KEYS[i % TAG_KEYS.length];
     const r = rb && i % 5 !== 4 ? { key: RB_KEYS[i % RB_KEYS.length], cam: RB_KEYS[i % RB_KEYS.length], bpm: RB_BPM[i % RB_BPM.length], cues: RB_CUES[i % RB_CUES.length] } : null;
-    return { ...f, key, cam: key, rb: r, differ: !!key && !!r && key !== r.key };
+    return { ...f, pic: hasPic(i), key, cam: key, rb: r, differ: !!key && !!r && key !== r.key };
   });
   if (target > files.length && files.length) {   // a collection longer than the list draws: the same files again
     const base = files, copies = Math.ceil(target / base.length);

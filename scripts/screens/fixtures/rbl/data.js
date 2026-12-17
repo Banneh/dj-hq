@@ -3,6 +3,7 @@
  * `typical` library is small and plain; the `deep` one (layers stress) has three folder levels, long names
  * and a playlist of 400 tracks. */
 "use strict";
+const { hasPic } = require("../covers");
 
 const SMART_RULES = {
   match: "all",
@@ -83,7 +84,7 @@ function rows(n, o = {}) {
     const key = KEYS[i % KEYS.length];
     return { no: i + 1, content_id: String(1000 + i), in_pl: i % 7 === 0 ? 0 : 1 + (i % 3), path: "/Users/you/Music/" + disp, title, artist, bpm: i === 7 ? 0 : 120 + (i % 9) * 2 + (i % 2 ? 0.5 : 0),
       key: i === 6 ? "" : key, key_show: i === 6 ? "" : key, cues: CUES[i % CUES.length],
-      file: kind === "file" ? { path: "/Users/you/Music/" + disp, disp } : null, exists: kind !== "gone" };
+      file: kind === "file" ? { path: "/Users/you/Music/" + disp, disp, pic: hasPic(i) } : null, exists: kind !== "gone" };
   });
 }
 

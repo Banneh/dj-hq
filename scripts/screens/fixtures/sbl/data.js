@@ -3,6 +3,7 @@
  * of the transition preview. The `typical` set is small; the `big` one (layer stress) has 400 tracks in its
  * Bank, 60 slots and long names. */
 "use strict";
+const { cover, hasPic } = require("../covers");
 
 const TITLES = ["Daybreak", "Night Drive", "Low Tide", "Glass Hours", "Afterglow", "Northern Lights", "Slow Fire", "Paper Moon", "Blue Hour", "Static", "Harbour Lights", "Second Sun"];
 const ARTISTS = ["Nova Pulse", "Mara Vale", "The Quiet Engine", "Juno Reyes", "Kite & Wire"];
@@ -20,7 +21,7 @@ function files(n, o = {}) {
     const base = `${ARTISTS[i % ARTISTS.length]} - ${TITLES[i % TITLES.length]}${num}.wav`;
     const none = i === 5 && !o.plain;
     return { path: DIR + base, base, disp: (o.long ? "Trance/Deep folder/Another long folder name/" : "Trance/") + base, title, artist,
-      key: none ? "" : KEYS[i % KEYS.length], cam: none ? "" : KEYS[i % KEYS.length], bpm: none ? null : BPMS[i % BPMS.length], dur: 300 + (i * 37) % 160 };
+      key: none ? "" : KEYS[i % KEYS.length], cam: none ? "" : KEYS[i % KEYS.length], bpm: none ? null : BPMS[i % BPMS.length], dur: 300 + (i * 37) % 160, pic: hasPic(i) };
   });
 }
 /** the energy of each asked file, the same every time */
@@ -30,7 +31,7 @@ const loudness = (p) => { let h = 7; for (const c of p) h = (h * 31 + c.charCode
  *  file that is not in the collection any more */
 function typical() {
   const all = files(24), p = (i) => all[i].path, gone = DIR + "Mara Vale - Lost Signal.wav";
-  const set = { id: "s1", name: "Friday warm up", at: 1, rev: 9,
+  const set = { id: "s1", name: "Friday warm up", at: 1, rev: 9, bpm: null,
     bank: [p(0), p(1), p(2), p(3), p(4), p(5), p(6), p(7), p(9), p(11), gone],
     slots: [
       { id: "l1", main: p(0), alts: [] },
@@ -40,13 +41,13 @@ function typical() {
       { id: "l5", main: p(4), alts: [gone] },
     ],
     trans: [{ a: p(0), b: p(1), out_ms: 222608, in_ms: 27826, note: "Cut the bass at the break" }] };
-  const other = { id: "s2", name: "Open air sunrise", at: 2, rev: 1, bank: [], slots: [], trans: [] };
+  const other = { id: "s2", name: "Open air sunrise", at: 2, rev: 1, bpm: 128, bank: [], slots: [], trans: [] };
   return { files: all, sets: [set, other] };
 }
 /** 400 tracks in the Bank, 60 slots, long names */
 function big() {
   const all = files(420, { long: true }), p = (i) => all[i].path;
-  const set = { id: "s1", name: "A very long set name that goes on past the width of the picker and of the page, all night", at: 1, rev: 200,
+  const set = { id: "s1", name: "A very long set name that goes on past the width of the picker and of the page, all night", at: 1, rev: 200, bpm: 138,
     bank: all.slice(0, 400).map((f) => f.path),
     slots: Array.from({ length: 60 }, (_, i) => ({ id: "l" + (i + 1), main: i === 2 ? null : p(i), alts: i % 3 === 1 ? [p(100 + i), p(200 + i), p(300 + i)] : [] })),
     trans: [{ a: p(0), b: p(1), out_ms: 222608, in_ms: 27826, note: "A note about this transition that is long ".repeat(8) }] };
@@ -69,7 +70,7 @@ function mix(file, o = {}) {
     { kind: "hot", slot: 5, ms: bar(96), out: bar(100), color: "#7dc13d" },
   ] : [];
   const points = o.points ? [{ kind: "break", ms: bar(48), bar: 49 }, { kind: "drop", ms: bar(64), bar: 65 }, { kind: "outro", ms: bar(128), bar: 129 }] : [];
-  return { path: file.path, dur: sec, grid, phrase_bar: 1, cues, cues_from: "djhq", points };
+  return { path: file.path, dur: sec, grid, phrase_bar: 1, cues, cues_from: "djhq", points, groove: grid ? bar(32) : null };
 }
 
 /** the loudness along a made-up track (0 to 1): intro, build, drop, break, drop, outro */
@@ -114,6 +115,9 @@ function routes(lib, o = {}) {
     "POST /api/sets/mix": (req) => ({ json: mix(file(req), mixes.get(named(req.body.path)) || { cues: true, points: true }) }),
     "POST /api/peaks": (req) => ({ json: peaks(file(req)) }),
     "POST /api/peaks/fine": (req) => ({ json: peaksFine(file(req)) }),
+    "GET /api/cover": cover,
+    // what Play fetches: the decoder is a stub (prelude.js), so a few bytes are enough
+    "GET /api/file": () => ({ body: Buffer.alloc(64), headers: { "content-type": "audio/wav" } }),
     // no rekordbox playlists unless a state gives its own
     "POST /api/rblib": () => ({ json: { nodes: [] } }),
     ...(o.export ? { "POST /api/sets/export": o.export } : {}),

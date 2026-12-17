@@ -9,6 +9,7 @@
 const { onPage, shows, both, settled } = require("../scenario-lib");
 const { CLOCK } = require("../profiles");
 const L = require("../fixtures/key/lib");
+const { cover } = require("../fixtures/covers");
 const { D } = L;
 
 const base = { profile: "typical", fresh: true, leave: L.leave };
@@ -179,6 +180,7 @@ const syncRoute = (win, sync) => win.route("POST /api/rekordbox", (req) => {
 module.exports = {
   contract: 1,
   group: { id: "key", title: "Track analysis" },
+  routes: { "GET /api/cover": cover },
   prelude: "fixtures/key/prelude.js",
   setupDocument: settled,
   states: [
