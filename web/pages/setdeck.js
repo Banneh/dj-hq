@@ -398,11 +398,13 @@ function sbDeckDiscard() {
 }
 
 /** an Undo gave the pair back to a panel that had nothing saved (after Clear): what it showed for want of a saved
- *  transition, the default points and an empty note, gives way to the saved one; what was changed since stays */
+ *  transition, the default points (none while a waveform is not there) and an empty note, gives way to the saved
+ *  one; what was changed since stays */
 function sbDeckFollow(d) {
   const base = sbDeckBase(d);
-  if (!base.saved || !d.def) return;
-  const out = d.out === d.def.out ? base.out : d.out, inn = d.inn === d.def.inn ? base.inn : d.inn;
+  if (!base.saved) return;
+  const def = d.def || { out: null, inn: null };
+  const out = d.out === def.out ? base.out : d.out, inn = d.inn === def.inn ? base.inn : d.inn;
   if (!d.note) d.note = base.note;
   if (out !== d.out || inn !== d.inn) { d.out = out; d.inn = inn; sbDeckMoved(d); }
   sbDeckKeep(d);

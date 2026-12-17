@@ -1563,6 +1563,72 @@ test("page SB4: after Clear the panel shows the default points as not saved, and
   assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [[1000, moved, "go"], ["stDirty", true, true], 1]);
 });
 
+/** a world with a saved transition a to b, whose deck B waveform answers as `waveB` says: it fails, or it waits
+ *  until `release` is called */
+async function savedPair(waveB) {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 2000, note: "go" });
+  await p.run("sbReload()");
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const api = p.ctx.api;
+  p.ctx.api = async (url, body) => {
+    if (url === "/api/sets/mix" && body.path === p.b) {
+      if (waveB === "fails") throw new Error("the waveform can't be read");
+      await held;
+    }
+    return api(url, body);
+  };
+  return Object.assign(p, {
+    start: async () => { p.run(`sbDeckOpen(${JSON.stringify(p.a)}, ${JSON.stringify(p.b)})`); await settle(); },
+    loaded: async () => { release(); await settle(); },
+    clear: async () => { await p.run("sbDeckClear()"); await settle(); },
+    undo: async () => { await p.toasts.pop().action.onclick(); await settle(); },
+    shown: () => [p.deck().out, p.deck().inn, p.by("note").value],
+  });
+}
+
+test("page SB4: Undo of Clear gives the saved points back when a waveform failed to load", async () => {
+  const p = await savedPair("fails");
+  await p.start();
+  assert.ok(p.deck().b.error && !p.deck().def, "no default points");
+  await p.clear();
+  assert.deepStrictEqual(p.shown(), [null, null, ""]);
+  await p.undo();
+  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "go"], ["stSaved", false, false], 0]);
+  // a note typed since Clear stays, as a draft against the restored transition
+  await p.clear();
+  p.run("sbDeckNote('typed since')");
+  await p.undo();
+  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "typed since"], ["stDirty", false, true], 1]);
+});
+
+test("page SB4: Undo of Clear while a waveform still loads gives the saved points back, and loading keeps them", async () => {
+  const p = await savedPair("waits");
+  await p.start();
+  await p.clear();
+  await p.undo();
+  const saved = [1000, 2000, "go"];
+  assert.deepStrictEqual([p.deck().def, p.shown(), saveState(p)], [null, saved, ["stSaved", false, false]]);
+  await p.loaded();
+  assert.ok(p.deck().def.out !== 1000 && p.deck().def.inn !== 2000, "the default points are others");
+  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+});
+
+test("page SB4: Undo of Clear in a panel opened after it, still loading, gives the saved points back", async () => {
+  const p = await savedPair("waits");
+  await p.start();
+  await p.clear();
+  p.run("sbDeckClose()");
+  await p.start();
+  assert.deepStrictEqual(p.shown(), [null, null, ""], "opened with nothing saved");
+  await p.undo();
+  const saved = [1000, 2000, "go"];
+  assert.deepStrictEqual([p.shown(), saveState(p)], [saved, ["stSaved", false, false]]);
+  await p.loaded();
+  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+});
+
 test("decks SB6: an arrow on a waveform moves its point a bar, with Shift 16, kept inside the track; the player gets nothing", async () => {
   const w = await deckOpen();
   const d = () => w.ctx.SB.deck, key = (side, k, over) => waveKey(w.ctx, side, k, over);

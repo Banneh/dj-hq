@@ -158,7 +158,7 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
 - Na początku i końcu utworu strzałka potrafiła przesunąć punkt w przeciwną stronę. Teraz idzie tylko tam, gdzie
   strzałka, a na samym brzegu nic się nie zmienia.
 - Po „Wyczyść” panel dalej pokazywał stare punkty i gubił je po zamknięciu. Teraz od razu pokazuje punkty
-  domyślne, a „Cofnij” przywraca zapisane.
+  domyślne, a „Cofnij” przywraca zapisane, także gdy fala utworu jeszcze się wczytuje albo się nie wczytała.
 - Menu utworu w Banku zaczynało się od slotu 1, nawet gdy pracujesz na innym. Teraz wybrany slot jest na górze.
 - Gdy nie udało się wczytać playlist rekordboxa, po prostu ich nie było. Teraz lista „Źródło” to mówi.
 - „Dodaj wszystkie widoczne” liczyło także utwory, które już były w Banku. Teraz liczy tylko nowe.
