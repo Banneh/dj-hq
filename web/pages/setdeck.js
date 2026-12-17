@@ -458,6 +458,7 @@ const sbTakesKey = el => !!el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.t
 /** Space plays and pauses the decks while the focus is in the panel, or elsewhere while the bottom player has nothing;
  *  never when the focused element uses it itself */
 function sbDeckKey(e) {
+  if (e.key === 'Escape' && SB.deck && sbDeckMarkCancel(SB.deck)) { e.preventDefault(); e.stopPropagation(); return; }
   if (!SB.deck || !SB.deck.b || e.defaultPrevented || e.isComposing || kbFind(e, 'player.') !== 'player.toggle') return;
   const el = document.activeElement, inPanel = !!(el && el.closest && el.closest('#sbl-deck'));
   if (!inPanel && (PLAYER.path || (typeof scBarModel === 'function' && scBarModel()))) return;
@@ -648,25 +649,79 @@ function sbDeckTap(e) {
   if (e.altKey && SB.dtab === 'trans') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
   sbDeckHead(side, Math.round(sbSnapBeat(dk.mix.grid, ms, e.shiftKey)));
 }
+/** how near (CSS px) a press has to be to an exit or entry marker to take it */
+const SB_GRAB = 6;
+/** the marker of a close-up (the exit of A, the entry of B) when the Transition tab shows it and `x` (CSS px in the
+ *  canvas) is within SB_GRAB of it: {point, off} (the point's ms and how far to its right the press is); else null */
+function sbDeckMarkAt(d, c, x) {
+  const side = c.dataset.side, dk = d && d[side], point = side === 'a' ? d && d.out : d && d.inn;
+  if (!dk || !dk.mix || !d.b || c.dataset.view !== 'zoom' || SB.dtab !== 'trans' || point == null) return null;
+  const width = c.getBoundingClientRect().width;
+  if (!width) return null;
+  const at = sbViewX(point, sbDeckSpan(d, side, 'zoom'), width);
+  return Math.abs(x - at) <= SB_GRAB ? { point, off: x - at } : null;
+}
 function sbDeckDown(e) {
   const d = SB.deck;
   if (!d || e.button) return;
+  const c = e.currentTarget, mark = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left);
   d.drag = { x: e.clientX };
+  if (mark) Object.assign(d.drag, { mark: c.dataset.side, was: mark.point, off: mark.off, el: c, id: e.pointerId });
   d.dragged = false;
-  const c = e.currentTarget;
   if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
+}
+/** a grabbed marker follows the pointer, snapped like Alt-click (Shift: to the 16-bar phrase); only drawn, the sound
+ *  and the draft wait for the release */
+function sbDeckMarkMove(d, e) {
+  const g = d.drag, c = e.currentTarget, side = g.mark, dk = d[side], r = c.getBoundingClientRect();
+  if (!r.width || !dk.mix) return;
+  const span = sbDeckSpan(d, side, 'zoom'), ms = sbViewMs(e.clientX - r.left - g.off, span, r.width);
+  const at = Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * SB_GRAB, e.shiftKey));
+  d.dragged = true;
+  if ((side === 'a' ? d.out : d.inn) === at) return;
+  if (side === 'a') d.out = at; else d.inn = at;
+  sbDeckDraw();
 }
 function sbDeckMove(e) {
   const d = SB.deck;
-  if (!d || !d.drag) return;
-  if (!e.buttons) { d.drag = null; return; }
+  if (!d) return;
+  if (!d.drag) {   // the cursor says where a marker can be taken
+    const c = e.currentTarget;
+    c.style.cursor = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left) ? 'ew-resize' : '';
+    return;
+  }
+  if (!e.buttons) return sbDeckUp();
+  if (d.drag.mark) return sbDeckMarkMove(d, e);
   const dx = e.clientX - d.drag.x, width = e.currentTarget.getBoundingClientRect().width;
   if (!width || (!d.dragged && Math.abs(dx) < 4)) return;
   d.dragged = true;
   d.drag.x = e.clientX;
   sbDeckPan(e.currentTarget.dataset.side, -dx / width * SB.zoom);
 }
-function sbDeckUp() { if (SB.deck) SB.deck.drag = null; }
+/** the end of a press; a moved marker is set now: the sound starts again and the draft is kept, once. `e` is the
+ *  pointercancel event when the system took the pointer away: the marker goes back */
+function sbDeckUp(e) {
+  const d = SB.deck, g = d && d.drag;
+  if (!g) return;
+  if (!g.mark) { d.drag = null; return; }
+  if (e && e.type === 'pointercancel') return sbDeckMarkCancel(d);
+  d.drag = null;
+  const now = g.mark === 'a' ? d.out : d.inn;
+  if (now === g.was) return;
+  sbDeckMoved(d);
+  sbDeckKeep(d);
+  sbDeckPaint();
+}
+/** Escape or a cancelled pointer: the marker goes back to where it was, and the click that follows is not one */
+function sbDeckMarkCancel(d) {
+  const g = d.drag;
+  if (!g || !g.mark) return false;
+  if (g.mark === 'a') d.out = g.was; else d.inn = g.was;
+  d.drag = null; d.dragged = true;
+  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+  sbDeckDraw();
+  return true;
+}
 /** the wheel scrolls; with Cmd or Ctrl (a pinch arrives as Ctrl) it zooms at the pointer */
 function sbDeckWheel(e) {
   const d = SB.deck, c = e.currentTarget, side = c.dataset.side;
@@ -864,7 +919,7 @@ function sbDeckSideHtml(d, side) {
   const at = trans ? `<span class="tnum">${esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(point) }) + sbBarText(dk.mix.grid, point))}</span>` : '';
   const over = `<div class="sbl-wave sbl-wave-over"><canvas data-side="${side}" data-view="over" role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck }))}" onclick="sbDeckTap(event)"></canvas></div>`;
   // the close-up is the play head's slider
-  const zoom = `<div class="sbl-wave sbl-wave-zoom"><canvas data-side="${side}" data-view="zoom" role="slider" tabindex="0" data-sbk="wave:${side}" aria-label="${esc(t('setbuilder.deck.head', { deck }))}" aria-valuemin="0" aria-valuemax="${Math.floor(dk.mix.dur)}" aria-valuenow="${Math.floor(Math.max(0, dk.head) / 1000)}" aria-valuetext="${esc(sbAt(dk.head) + sbBarText(dk.mix.grid, dk.head))}" onkeydown="sbDeckWaveKey(event)" onclick="sbDeckTap(event)" onpointerdown="sbDeckDown(event)" onpointermove="sbDeckMove(event)" onpointerup="sbDeckUp()" onpointercancel="sbDeckUp()" onwheel="sbDeckWheel(event)"></canvas></div>`;
+  const zoom = `<div class="sbl-wave sbl-wave-zoom"><canvas data-side="${side}" data-view="zoom" role="slider" tabindex="0" data-sbk="wave:${side}" aria-label="${esc(t('setbuilder.deck.head', { deck }))}" aria-valuemin="0" aria-valuemax="${Math.floor(dk.mix.dur)}" aria-valuenow="${Math.floor(Math.max(0, dk.head) / 1000)}" aria-valuetext="${esc(sbAt(dk.head) + sbBarText(dk.mix.grid, dk.head))}" onkeydown="sbDeckWaveKey(event)" onclick="sbDeckTap(event)" onpointerdown="sbDeckDown(event)" onpointermove="sbDeckMove(event)" onpointerup="sbDeckUp(event)" onpointercancel="sbDeckUp(event)" onwheel="sbDeckWheel(event)"></canvas></div>`;
   return `<div class="sbl-dk">${head(sbDeckTempoHtml(d, dk) + at)}${sbLong(dk) ? `<p class="sbl-line faint">${esc(t('setbuilder.deck.long'))}</p>` : ''}${over}${zoom}${trans ? sbDeckMarksHtml(d, side) : ''}</div>`;
 }
 const sbDeckPlayLabel = d => d.loading ? `<span class="spin"></span>${esc(t('setbuilder.listen.loading'))}`
@@ -991,6 +1046,12 @@ function sbDeckDrawWave(c, d, side, view) {
     ctx.setLineDash([]);
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7a1a';
     line(point, accent, 3);
+    if (zoom) {   // the handle that says the marker can be dragged: a grip in the middle of the line
+      const gw = 10 * dpr, gh = 24 * dpr, gx = Math.round(X(point) + 1.5 * dpr - gw / 2), gy = Math.round(H / 2 - gh / 2);
+      ctx.fillStyle = accent; ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillStyle = 'rgba(13,13,16,.8)';
+      for (const k of [-2, 1]) ctx.fillRect(gx + Math.round(gw / 2 + k * dpr), gy + Math.round(5 * dpr), Math.max(1, Math.round(dpr)), Math.round(gh - 10 * dpr));
+    }
     text(t(side === 'a' ? 'setbuilder.mix.out' : 'setbuilder.mix.in'), Math.round(X(point)) + 4 * dpr, (zoom ? 27 : 13) * dpr, accent);
   }
   const head = sbDeckNow(d, true)[side === 'a' ? 0 : 1];
