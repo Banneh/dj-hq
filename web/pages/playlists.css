@@ -15,6 +15,7 @@
 .plm-same { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--amber); overflow-wrap: anywhere; }
 .plm-same .ic { flex-shrink: 0; margin-top: 2px; }
 .plm-acts { display: flex; gap: var(--sp-2); margin-left: auto; }
+.plm-rm:hover, .plm-rm:focus-visible { background: var(--red-soft); border-color: var(--red-line); color: var(--red); }
 .plm-more { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); font-size: var(--fs-control); }
 .plm-more dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); }
 .plm-more dt { color: var(--text-3); }

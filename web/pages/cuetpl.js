@@ -36,32 +36,42 @@ function ctplEdit(S) {
   return ctplTpl(S);
 }
 
+/** a loop's length in words; from a bar (4 beats) with its bars too, as the offset is counted in bars */
+const ctplLoopLabel = n => n < 4 ? tn('keys.tpl.loopN', n) : tn('keys.tpl.loopBars', n / 4, { beats: tn('keys.tpl.loopN', n) });
 /** a rule in words: "Hot cue D + memory cue: 8-beat loop, 2 bars after the 1st Chorus" */
 function ctplPreview(r) {
   const l = r.hot != null ? CTPL_PADS[r.hot] : '';
   const to = r.hot != null ? t(r.memory ? (r.auto ? 'keys.sug.to.bothAuto' : 'keys.sug.to.both') : 'keys.sug.to.hot', { l })
     : t(r.auto ? 'keys.sug.to.memAuto' : 'keys.sug.to.mem');
-  const kind = r.loop ? tn('keys.tpl.loopN', r.loop) : t('keys.tpl.point');
+  const kind = r.loop ? ctplLoopLabel(r.loop) : t('keys.tpl.point');
   return t(r.bars ? 'keys.tpl.preview' : 'keys.tpl.previewAt', { to, kind, where: ksugWhere(r) });
 }
-/** what is wrong with a template, as texts */
+/** what is wrong with a template: each problem's text and the indexes of the rules at fault */
 function ctplProblems(tp) {
-  const out = [];
-  if (!tp.name.trim() && tp.id !== 'default') out.push(t('keys.tpl.p.noName'));
-  if (!tp.rules.length) out.push(t('keys.tpl.p.noRules'));
-  if (tp.rules.length > CTPL_MAX_RULES) out.push(t('keys.tpl.p.tooMany', { n: CTPL_MAX_RULES }));
+  const out = [], add = (why, rules = []) => out.push({ why, rules });
+  const where = fits => tp.rules.map((r, i) => fits(r) ? i : -1).filter(i => i >= 0);
+  const named = rules => I18N.list(rules.map(i => I18N.num(i + 1)));
+  if (!tp.name.trim() && tp.id !== 'default') add(t('keys.tpl.p.noName'));
+  if (!tp.rules.length) add(t('keys.tpl.p.noRules'));
+  if (tp.rules.length > CTPL_MAX_RULES) add(t('keys.tpl.p.tooMany', { n: CTPL_MAX_RULES }));
   const pads = tp.rules.map(r => r.hot).filter(h => h != null);
-  [...new Set(pads.filter((h, i) => pads.indexOf(h) !== i))].forEach(h => out.push(t('keys.tpl.p.padTwice', { l: CTPL_PADS[h] })));
-  if (tp.rules.filter(r => r.auto).length > 1) out.push(t('keys.tpl.p.autoTwice'));
-  tp.rules.forEach((r, i) => { if (r.hot == null && !r.memory) out.push(t('keys.tpl.p.empty', { n: i + 1 })); });
+  [...new Set(pads.filter((h, i) => pads.indexOf(h) !== i))].forEach(h => {
+    const rules = where(r => r.hot === h);
+    add(t('keys.tpl.p.padTwice', { rules: named(rules), l: CTPL_PADS[h] }), rules);
+  });
+  const autos = where(r => r.auto);
+  if (autos.length > 1) add(t('keys.tpl.p.autoTwice', { rules: named(autos) }), autos);
+  tp.rules.forEach((r, i) => { if (r.hot == null && !r.memory) add(t('keys.tpl.p.empty', { n: i + 1 }), [i]); });
   return out;
 }
 /** every problem of the draft: the shown template's as they are, another one's with its name */
 function ctplAllProblems(S) {
   if (!CTPL.draft) return [];
   const shown = ctplShownId(S);
-  return CTPL.draft.flatMap(tp => ctplProblems(tp).map(why => tp.id === shown ? why : t('keys.tpl.p.other', { name: tp.name.trim() || tp.id, why })));
+  return CTPL.draft.flatMap(tp => ctplProblems(tp).map(({ why }) => tp.id === shown ? why : t('keys.tpl.p.other', { name: tp.name.trim() || tp.id, why })));
 }
+/** the rules of the template on screen that a problem names (only a draft can have one) */
+const ctplBadRules = tp => new Set(CTPL.draft && tp.id !== 'default' ? ctplProblems(tp).flatMap(p => p.rules) : []);
 
 const ctplOpt = (v, label, on) => `<option value="${esc(String(v))}"${on ? ' selected' : ''}>${esc(label)}</option>`;
 const ctplSel = (f, label, opts, on, handler, off) => `<label class="ctpl-f"><span>${esc(label)}</span><span class="select-wrap"><select data-f="${f}"${off ? ' disabled' : ''} onchange="${handler}">${
@@ -76,7 +86,7 @@ function ctplRuleHtml(tp, r, i, ro) {
     p.at === 'phrase' ? ctplSel(`r${i}-phrase`, t('keys.tpl.phrase'), CTPL_PHRASES.map(a => [a, t('keys.phr.kind.' + a)]), p.phrase, `ctplSet(${i},'phrase',this)`, ro) : '',
     p.at === 'phrase' ? ctplSel(`r${i}-nth`, t('keys.tpl.which'), [1, 2, 3, 4, 5, 6, 7, 8, 'last'].map(n => [n, t('keys.sug.nth.' + n)]), ctplNth(p.nth), `ctplSet(${i},'nth',this)`, ro) : '',
     `<label class="ctpl-f"><span>${esc(t('keys.tpl.bars'))}</span><input class="input ctpl-num" type="number" min="-64" max="64" step="1" data-f="r${i}-bars" value="${r.bars}"${dis} onchange="ctplSet(${i},'bars',this)"></label>`,
-    ctplSel(`r${i}-loop`, t('keys.tpl.loop'), CTPL_LOOPS.map(n => [n, n ? tn('keys.tpl.loopN', n) : t('keys.tpl.point')]), r.loop, `ctplSet(${i},'loop',this)`, ro),
+    ctplSel(`r${i}-loop`, t('keys.tpl.loop'), CTPL_LOOPS.map(n => [n, n ? ctplLoopLabel(n) : t('keys.tpl.point')]), r.loop, `ctplSet(${i},'loop',this)`, ro),
     ctplSel(`r${i}-hot`, t('keys.tpl.pad'), [['', t('keys.tpl.padNone')], ...[...CTPL_PADS].map((l, h) => [h, l])], r.hot == null ? '' : r.hot, `ctplSet(${i},'hot',this)`, ro),
   ].join('');
   const checks = `<label class="ctpl-f ctpl-chk"><input type="checkbox" data-f="r${i}-memory"${r.memory ? ' checked' : ''}${dis} onchange="ctplSet(${i},'memory',this)"><span>${esc(t('keys.tpl.memory'))}</span></label>
@@ -85,7 +95,7 @@ function ctplRuleHtml(tp, r, i, ro) {
     ${r.color ? `<input class="ctpl-color" type="color" data-f="r${i}-color" value="${esc(r.color)}" aria-label="${esc(t('keys.tpl.color'))}"${dis} onchange="ctplSet(${i},'color',this)">` : ''}`;
   const name = `<label class="ctpl-f ctpl-grow"><span>${esc(t('keys.tpl.comment'))}</span><input class="input" type="text" maxlength="40" data-f="r${i}-name" value="${esc(r.name)}" placeholder="${esc(t('keys.tpl.commentPh'))}"${dis} oninput="ctplText(${i},this)"></label>`;
   const btn = (act, ico, label, off) => `<button class="btn btn-sm btn-icon btn-ghost" type="button" data-f="r${i}-${act}" title="${esc(label)}" aria-label="${esc(label)}"${off ? ' disabled' : ''} onclick="ctpl${act[0].toUpperCase() + act.slice(1)}(${i})">${icon(ico)}</button>`;
-  return `<div class="ctpl-rule" role="group" aria-label="${esc(t('keys.tpl.rule', { n: i + 1 }))}">
+  return `<div class="ctpl-rule${ctplBadRules(tp).has(i) ? ' ctpl-bad' : ''}" role="group" aria-label="${esc(t('keys.tpl.rule', { n: i + 1 }))}">
     <div class="ctpl-fields"><b class="ctpl-n">${esc(t('keys.tpl.rule', { n: i + 1 }))}</b>${fields}${checks}${name}
       ${ro ? '' : `<span class="ctpl-acts">${btn('up', 'arrowUp', t('keys.tpl.up'), i === 0)}${btn('down', 'arrowDown', t('keys.tpl.down'), i === tp.rules.length - 1)}${btn('remove', 'trash', t('keys.tpl.remove'), false)}</span>`}</div>
     <div class="ctpl-prev faint" data-prev="${i}">${esc(ctplPreview(r))}</div>
@@ -149,6 +159,8 @@ function ctplSoft() {
   const pr = document.getElementById('ctpl-problems'), ft = document.getElementById('ctpl-foot');
   if (pr) pr.innerHTML = ctplProblemsHtml(S);
   if (ft) ft.innerHTML = ctplFootHtml(S);
+  const bad = ctplBadRules(tp);
+  document.querySelectorAll('#ctpl .ctpl-rule').forEach((e, i) => e.classList.toggle('ctpl-bad', bad.has(i)));
   document.querySelectorAll('#ctpl [data-prev]').forEach(e => { const r = tp.rules[+e.dataset.prev]; if (r) e.textContent = ctplPreview(r); });
   const sel = document.getElementById('ctpl-sel');
   if (sel && sel.selectedOptions[0]) sel.selectedOptions[0].textContent = ctplName(S, tp);

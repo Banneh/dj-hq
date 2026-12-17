@@ -245,6 +245,8 @@
 .ctpl-num { width: calc(var(--sp-6) * 2); }
 .ctpl-color { width: var(--sp-6); height: var(--sp-5); padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: none; cursor: pointer; }
 .ctpl-rule { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.ctpl-rule.ctpl-bad { border-color: var(--red-line); }   /* a rule a problem under the list names */
+.ctpl .input:disabled, .ctpl select:disabled { background: var(--surface-2); color: var(--text-3); }
 .ctpl-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
 .ctpl-n { align-self: center; font-size: var(--fs-control); }
 .ctpl-acts { display: flex; gap: var(--sp-1); margin-left: auto; }

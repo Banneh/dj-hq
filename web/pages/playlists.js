@@ -61,7 +61,8 @@ function plmCard(l) {
     const other = plmLib(s.id);
     return other ? `<div class="plm-same">${icon('alert')}<span>${esc(t(s.how === 'link' ? 'playlists.sameLink' : 'playlists.sameTracks', { name: other.name }))}</span></div>` : '';
   }).join('');
-  const remove = `<button class="btn btn-sm btn-danger" onclick="removeLibrary('${esc(l.id)}')"${only ? ` disabled title="${esc(t('playlists.lastTip'))}"` : ''}>${icon('trash')}${esc(t('common.remove'))}</button>`;
+  // quiet at rest, red when pointed at or focused; the question it asks has the red button
+  const remove = `<button class="btn btn-sm btn-ghost plm-rm" onclick="removeLibrary('${esc(l.id)}')"${only ? ` disabled title="${esc(t('playlists.lastTip'))}"` : ''}>${icon('trash')}${esc(t('common.remove'))}</button>`;
   return `<div class="card plm-card" data-id="${esc(l.id)}">
       <div class="plm-head">
         <div class="plm-main">

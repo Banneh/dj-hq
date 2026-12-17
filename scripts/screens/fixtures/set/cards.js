@@ -167,7 +167,7 @@ const states = [
   card("SET-09f", { has: "#st-cueview" }, { has: "#st-cueview", text: "t('settings.keys.cuesTitle')" }),
   // SET-09o: the built-in template (read only, "Copy to change"); SET-09p: a template of the user's with a phrase rule, given
   // to the first playlist; SET-09q: an edit with a pad used twice and a rule with nothing to add, Save off; SET-09r: Delete asks first
-  card("SET-09o", CUE_CARD, { has: "#ctpl-sel", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
+  card("SET-09o", CUE_CARD, { has: "#ctpl [data-f='r0-loop']:disabled", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
   card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])",
     prep: `${cueTemplates(CUE_OWN, "mine", "{ [DATA.libraries[0].uid]: 'mine' }")} render(); return true;`, leave: CUE_LEAVE }),
   {
@@ -182,8 +182,10 @@ const states = [
     assert: async (win) => (await win.js(`const c = document.querySelector('[data-shot]'); if (!c) return 'no card is marked';
       if (!document.getElementById('ctpl-save').disabled) return 'Save is on although the template has problems';
       const say = c.querySelector('#ctpl-problems[role=alert]'); if (!say) return 'the problems have no alert';
-      const text = say.textContent, want = [t('keys.tpl.p.padTwice', { l: 'D' }), t('keys.tpl.p.empty', { n: 3 })].map(x => x.replace(/[\u2060-\u2064]/g, ''));
-      return want.every(x => text.replace(/[\u2060-\u2064]/g, '').includes(x)) || 'the problems do not say: ' + want.join(' / ');`)),
+      const text = say.textContent, want = [t('keys.tpl.p.padTwice', { rules: I18N.list(['1', '2']), l: 'D' }), t('keys.tpl.p.empty', { n: 3 })].map(x => x.replace(/[\u2060-\u2064]/g, ''));
+      if (!want.every(x => text.replace(/[\u2060-\u2064]/g, '').includes(x))) return 'the problems do not say: ' + want.join(' / ');
+      const bad = [...c.querySelectorAll('.ctpl-rule')].map(e => e.classList.contains('ctpl-bad'));
+      return String(bad) === 'true,true,true' || 'the rules at fault are not the outlined ones: ' + bad;`)),
     leave: CUE_LEAVE,
   },
   {
