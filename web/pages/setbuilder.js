@@ -494,13 +494,14 @@ function sbTempoStep(by, from = sbSetBpm()) {
   return sbTempoSet(bpm);
 }
 /** Up and Down in the tempo field (a text field, for the decimal comma): a step of SB_TEMPO.step from the number in
- *  the field, else from the set tempo. Without a tempo they do nothing, as the buttons */
+ *  the field, else from the set tempo. With neither, both start at the least tempo (the buttons are off then) */
 function sbTempoKey(e) {
-  const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key], bpm = sbSetBpm();
-  if (!dir || !bpm || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (!dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
   const typed = Number(String(e.target.value).replace(',', '.'));
-  return sbTempoStep(dir * SB_TEMPO.step, typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : bpm);
+  const from = typed >= SB_TEMPO.min && typed <= SB_TEMPO.max ? typed : sbSetBpm();
+  return from ? sbTempoStep(dir * SB_TEMPO.step, from) : sbTempoStep(0, SB_TEMPO.min);
 }
 
 /* ---------- export ---------- */

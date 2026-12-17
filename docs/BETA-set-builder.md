@@ -160,7 +160,9 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
    Tab. Fokus idzie przez wiersz, „auto” (przy pętli), ołówek, krzyżyk i dopiero potem do następnego wiersza, a
    Shift+Tab wraca tą samą drogą. Na krzyżyku naciśnij Enter: cue znika, a fokus zostaje na następnym wierszu.
 23. **Strzałki w polu tempa.** W Kreatorze setów kliknij pole „Tempo seta” i naciśnij strzałkę w górę, potem w dół.
-   Tempo zmienia się o pół BPM, a kursor zostaje w polu. Przyciski „−” i „+” nadal zmieniają o 1 BPM.
+   Tempo zmienia się o pół BPM, a kursor zostaje w polu. Przyciski „−” i „+” nadal zmieniają o 1 BPM. Potem
+   zrób nowy, pusty set i naciśnij strzałkę w górę w pustym polu: pojawia się 60. Wpisz 130 i od razu naciśnij
+   strzałkę w górę: pojawia się 130,5 (po angielsku 130.5).
 24. **Maksymalne oddalenie.** Na krótkim utworze (na przykład trzyminutowym) przybliż i oddalaj klawiszem „−” do
    końca, a potem przewiń na początek i na koniec. Utwór zawsze zajmuje co najmniej ćwierć fali.
 

@@ -2745,19 +2745,21 @@ test("decks U10: the tempo field left after the analysis shows the new tempo, an
   assert.deepStrictEqual([p.$("#sbl-tempo").value, p.sets().find((s) => s.id === p.id).bpm], ["126", 126]);
 });
 
+/** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
+async function tempoKey(p, key, extra = {}) {
+  const el = p.$("#sbl-tempo");
+  let taken = false;
+  el.focus();
+  p.ctx.__key = { key, target: el, preventDefault: () => { taken = true; }, ...extra };
+  p.run(`(function (event) { ${el.attrs.onkeydown || ""} })(__key)`);
+  await settle();
+  await settle();
+  return taken;
+}
+
 test("the tempo field: Up and Down step half a BPM within the range, and the field keeps the keyboard", async () => {
   const p = await decksWorld();
-  /** the key pressed in the field, through the handler its markup names; whether the field's own action was stopped */
-  const press = async (key, extra = {}) => {
-    const el = p.$("#sbl-tempo");
-    let taken = false;
-    el.focus();
-    p.ctx.__key = { key, target: el, preventDefault: () => { taken = true; }, ...extra };
-    p.run(`(function (event) { ${el.attrs.onkeydown || ""} })(__key)`);
-    await settle();
-    await settle();
-    return taken;
-  };
+  const press = (key, extra) => tempoKey(p, key, extra);
   const stored = () => p.sets().find((s) => s.id === p.id).bpm, shown = () => p.$("#sbl-tempo").value;
   await act(p, "sbTempoSet('130')");
   assert.strictEqual(await press("ArrowUp"), true, "the key is the field's");
@@ -2790,17 +2792,32 @@ test("the tempo field: Up and Down step half a BPM within the range, and the fie
   assert.deepStrictEqual([stored(), shown()], [131.5, "131,5"], "with a decimal comma");
 });
 
-test("the tempo field: without a tempo Up and Down do nothing, as the buttons", async () => {
-  const p = await pageWorld({ bpms: { a: null, b: null, c: null } });
-  await settle();
-  const el = p.$("#sbl-tempo");
-  assert.strictEqual(el.value, "");
-  let taken = false;
-  p.ctx.__key = { key: "ArrowUp", target: el, preventDefault: () => { taken = true; } };
-  const requests = p.requests.length;
-  p.run(`(function (event) { ${el.attrs.onkeydown} })(__key)`);
-  await settle();
-  assert.deepStrictEqual([taken, p.requests.length, p.sets().find((s) => s.id === p.id).bpm, p.$("#sbl-tempo").value], [false, requests, null, ""]);
+test("the tempo field, U2: in a set with no tempo Up and Down step from a typed number, else start at the least", async () => {
+  const p = await pageWorld();
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const stored = () => p.sets().find((s) => s.id === empty).bpm, shown = () => p.$("#sbl-tempo").value;
+  const saves = () => p.requests.filter((r) => r.body && r.body.op === "tempo_set").map((r) => r.body.bpm);
+  const toAuto = async () => { await act(p, "sbTempoSet(null)"); assert.strictEqual(shown(), "", "no tempo again"); };
+  const off = () => ["tempo:-1", "tempo:1"].map((k) => "disabled" in p.by(k).attrs);
+  assert.deepStrictEqual([shown(), off()], ["", [true, true]], "the buttons are off");
+
+  assert.strictEqual(await tempoKey(p, "ArrowUp"), true, "the key is the field's");
+  assert.deepStrictEqual([stored(), shown(), saves(), off()], [60, "60", [60], [false, false]]);
+  for (const [key, typed, want] of [["ArrowDown", "", 60], ["ArrowUp", "abc", 60], ["ArrowUp", "130", 130.5], ["ArrowDown", "130", 129.5], ["ArrowUp", "130,5", 131]]) {
+    await toAuto();
+    p.$("#sbl-tempo").value = typed;
+    await tempoKey(p, key);
+    assert.deepStrictEqual([stored(), shown(), saves().pop()], [want, String(want), want], `${key} on "${typed}"`);
+  }
+  // with a tempo: from the typed number, and from the set tempo when the field holds none
+  p.$("#sbl-tempo").value = "140";
+  await tempoKey(p, "ArrowUp");
+  assert.strictEqual(stored(), 140.5);
+  p.$("#sbl-tempo").value = "";
+  await tempoKey(p, "ArrowDown");
+  assert.deepStrictEqual([stored(), shown()], [140, "140"]);
 });
 
 (async () => {
