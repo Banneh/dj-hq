@@ -60,17 +60,28 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
    punkty domyślne i pusta notatka. Przycisk „Odrzuć zmiany” gaśnie.
 4. **Punkt strzałkami.** Zaznacz falę klawiszem Tab i naciśnij strzałkę w prawo, potem w lewo. Punkt powinien
    przesunąć się o takt w przód i wrócić. Dolny odtwarzacz nie powinien przy tym przewijać utworu.
-5. **Małe okno na stronie rekordbox.** Przy najmniejszym oknie wybierz w drzewie playlistę. Strona sama pokaże
+5. **Strzałki przy pasku SoundCloud.** Włącz utwór w zakładce „Discover” i wróć do Kreatora setów, tak żeby na
+   dole był pasek SoundCloud. Zaznacz falę klawiszem Tab. Strzałka w prawo przesuwa punkt o takt, a z Shift
+   o 16 taktów. Utwór na SoundCloud nie przewija się i nie zmienia na następny.
+6. **Strzałki na początku i końcu utworu.** Kliknij górną falę (cały utwór) przy lewej krawędzi. Potem zaznacz
+   klawiszem Tab dolną, przybliżoną falę i naciskaj strzałkę w lewo, aż punkt stanie na początku utworu. To samo
+   zrób przy prawej krawędzi ze strzałką w prawo, aż punkt stanie na końcu. Punkt nigdy nie powinien skoczyć
+   w przeciwną stronę niż strzałka.
+7. **Wyczyszczenie przejścia.** Otwórz zapisane przejście i kliknij „Wyczyść”. Wracają punkty domyślne i pusta
+   notatka, obok widać „Jeszcze niezapisane”, a „Odrzuć zmiany” jest wyłączone. Po zamknięciu i otwarciu panelu
+   punkty są te same. Kliknij „Cofnij” w komunikacie na dole (znika po kilku sekundach): wracają zapisane punkty
+   i notatka.
+8. **Małe okno na stronie rekordbox.** Przy najmniejszym oknie wybierz w drzewie playlistę. Strona sama pokaże
    listy utworów: przy układzie „Obok siebie” obie obok siebie, przy „Jedna lista” wybraną. Nic nie powinno
    wychodzić poza okno w poziomie, także przy bardzo długiej nazwie playlisty.
-6. **Zmiana playlisty obok siebie.** Zamknij rekordbox. Utwórz playlistę „Test DJ HQ” przyciskiem „Nowa playlista”
+9. **Zmiana playlisty obok siebie.** Zamknij rekordbox. Utwórz playlistę „Test DJ HQ” przyciskiem „Nowa playlista”
    i wybierz ją. W drzewie kolorem ma być wyróżniona tylko ona, a lista, z której bierzesz utwory, ma spokojny szary
    znacznik. Zaznacz utwór po lewej i kliknij „Dodaj do Test DJ HQ”. Utwór pojawia się po prawej. Kliknij „Cofnij”
    w komunikacie na dole: utwór znika. Potem usuń playlistę testową.
-7. **Usunięcie powiadomienia.** Kliknij dzwonek i najedź na powiadomienie. Na końcu wiersza pojawi się krzyżyk
+10. **Usunięcie powiadomienia.** Kliknij dzwonek i najedź na powiadomienie. Na końcu wiersza pojawi się krzyżyk
    „Usuń z listy”. Znaczek z przodu pokazuje tylko stan i klikany niczego nie usuwa. Kliknij krzyżyk: wiersz znika.
    Tego nie da się cofnąć. Tak samo działa lista zadań.
-8. **Ten sam hot cue dwa razy.** Wejdź w Ustawienia, kartę „Cue”, „Szablony cue”. Kliknij „Nowy” i ustaw w dwóch
+11. **Ten sam hot cue dwa razy.** Wejdź w Ustawienia, kartę „Cue”, „Szablony cue”. Kliknij „Nowy” i ustaw w dwóch
    regułach ten sam hot cue. Pod regułami pojawi się komunikat z numerami obu reguł, a obie dostaną czerwone
    obramowanie. Zmień literę w jednej z nich: komunikat i obramowanie znikają. Na koniec kliknij „Odrzuć”.
 
@@ -142,6 +153,12 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
 - Podpowiedzi polecały utwór grający w sąsiednim slocie. Teraz go pomijają, a utwory użyte gdzie indziej są
   oznaczone.
 - Punkt na fali dało się ustawić tylko myszą. Teraz działają też strzałki.
+- Gdy na dole był pasek SoundCloud, strzałki na fali sterowały SoundCloud, a punkt stał w miejscu. Teraz
+  przesuwają punkt.
+- Na początku i końcu utworu strzałka potrafiła przesunąć punkt w przeciwną stronę. Teraz idzie tylko tam, gdzie
+  strzałka, a na samym brzegu nic się nie zmienia.
+- Po „Wyczyść” panel dalej pokazywał stare punkty i gubił je po zamknięciu. Teraz od razu pokazuje punkty
+  domyślne, a „Cofnij” przywraca zapisane.
 - Menu utworu w Banku zaczynało się od slotu 1, nawet gdy pracujesz na innym. Teraz wybrany slot jest na górze.
 - Gdy nie udało się wczytać playlist rekordboxa, po prostu ich nie było. Teraz lista „Źródło” to mówi.
 - „Dodaj wszystkie widoczne” liczyło także utwory, które już były w Banku. Teraz liczy tylko nowe.
@@ -193,6 +210,8 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
 
 ### Czego nie zmieniamy i dlaczego
 
+- **„Następny” w Analizie utworu przy utworze odfiltrowanym z listy.** Przycisk zostaje czynny i otwiera pierwszy
+  wynik wyszukiwania, tak jak było przed betą. To przydatne.
 - **„Klucz” i „tonacja”.** Starsze określenie jest w dziesiątkach miejsc, to osobna decyzja o słowach.
 - **„Energy boost” w polskich podpowiedziach.** To żargon DJ-ski, jak „cue” i „drop”.
 - **Wyszarzone nuty spoza tonacji na klawiaturze pianina.** Szarość właśnie to znaczy, a klawisze dalej działają.
