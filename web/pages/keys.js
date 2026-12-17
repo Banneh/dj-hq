@@ -152,6 +152,13 @@ function kStateOpen(anchor) {
   if (!m) return;
   m.style.width = anchor.offsetWidth + 'px'; m.style.minWidth = '0'; m.style.left = anchor.getBoundingClientRect().left + 'px';   // as wide as the button, under it
   kStateBind(m);
+  m.onkeydown = e => {   // a listbox: Up, Down, Home and End go through its options
+    const opts = [...m.querySelectorAll('.co-opt:not(:disabled)')], at = opts.indexOf(document.activeElement);
+    const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : null;
+    if (to === null || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !opts.length) return;
+    e.preventDefault(); e.stopPropagation();
+    opts[(to + opts.length) % opts.length].focus();
+  };
   const on = m.querySelector('.checked:not(.co-chk)') || m.querySelector('[data-k]'); if (on) on.focus();
   if (typeof krbEnsure === 'function') krbEnsure();
 }
@@ -202,10 +209,10 @@ PAGES.keys = {
     const rows = shown.map(e => e.f ? kRow(e.f, e.f.path === entry) : krbRow(e.r)).join('');
     const more = ents.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(ents.length - 600) }))}</div>` : '';
     const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k) && kCueOk(f)).length]));
-    if (pl) counts[KSTATE] = ents.length;
+    if (pl) counts[KSTATE] = KRB.list && KRB.list.id === pl && KRB.list.rows ? ents.length : '';   // '': not read, so no number
     // the button names the filter, and the toggle when it is on ("Warm up · no cues")
     const name = kStateName(KSTATE) + (kNocue() ? ' · ' + t('keys.state.nocueShort') : '');
-    const chips = `<button class="ka-show${KSTATE === 'all' && !kNocue() ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + ', ' + counts[KSTATE])}"${pl || kNocue() ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
+    const chips = `<button class="ka-show${KSTATE === 'all' && !kNocue() ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + (counts[KSTATE] === '' ? '' : ', ' + counts[KSTATE]))}"${pl || kNocue() ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
     K_COUNTS = counts;
     // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
     const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';

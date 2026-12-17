@@ -208,7 +208,7 @@ I18N.add('en', 'keys', {
     hotHint: 'An empty pad sets a cue at the play head (its key is on the pad). Right-click: colour, name, loop.',
     memNoneBefore: 'No memory cue at the play head or before it.',
     memNone: 'No memory cues yet. Add one where the track plays.',
-    loopCue: 'loop',
+    
     jfrac: '{n} beat',
     link: 'Loop = jump', linkTip: 'One length for the loop and the beat jump: changing either changes both',
     gLoop: 'Loop', gJump: 'Jump', gJumpSize: 'Jump size', gQuant: 'Quantize',

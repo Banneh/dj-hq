@@ -54,6 +54,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-show.set { border-color: var(--accent); background: var(--accent-soft); }
 .ka-show.set .nm { color: var(--accent-text); }
 .ka-show.set .n { background: var(--accent-soft-2); color: var(--accent-text); }
+.ka-show .n:empty { display: none; }
 .ka-sync { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); line-height: 1.4; }
 .ka-sync .ic { width: 13px; height: 13px; flex: none; }
 .ka-sync span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -62,12 +63,15 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-sync a.busy { opacity: .5; pointer-events: none; }
 .ka-sync.bad span { color: var(--amber-text, #b45309); }
 .ka-showpop { width: 280px; }
+/* a failed read is a sentence: it wraps, it is never cut */
+.ka-showpop .co-err { height: auto; padding-block: var(--sp-1); }
+.ka-showpop .co-err .nm { white-space: normal; }
 .ka-showpop .co-opt.checked .led { background: var(--accent); }
 /* the rekordbox playlists group of the filter (pages/keysrb.js): a path may be long, a failed read is an entry with its own Try again */
 .ka-showpop .co-grp { margin-top: var(--sp-1); }
 /* the toggle "Only without cues": a section of its own under a rule, with a check box, not a radio */
 .ka-showpop .ka-sep { flex: none; height: 1px; margin: var(--sp-1) 0; background: var(--line); }
-.ka-showpop .co-chk .chk { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; margin: 0 var(--sp-1); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.ka-showpop .co-chk .chk { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; margin: 0 var(--sp-1); border: 1px solid var(--line-2); border-radius: calc(var(--r-sm) / 2); }
 .ka-showpop .co-chk.checked .chk { border-color: var(--accent); background: var(--accent); }
 .ka-showpop .co-chk .chk .ic { width: 10px; height: 10px; color: var(--on-accent); }
 .ka-showpop .co-opt .ic { width: 14px; height: 14px; flex: none; color: var(--amber); }
@@ -221,11 +225,11 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-kbs { overflow-x: auto; border-radius: var(--r-sm); padding-bottom: 10px; }
 .kp-kb { position: relative; height: clamp(112px, 14vh, 170px); min-width: 760px; display: flex; user-select: none; -webkit-user-select: none; touch-action: none; border-top: 4px solid var(--surface-3); }
 .kp-kb .w { flex: 1 1 0; background: #fbfaf6; border: 1px solid #cfccc4; border-top: 0; border-radius: 0 0 6px 6px; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 9px; gap: var(--sp-1); color: #2a2622; cursor: pointer; }
-.kp-kb .w:not(.in) { background: #e2e0da; color: #9b978f; }
+.kp-kb .w:not(.in) { background: #e2e0da; color: #656159; }
 .kp-kb .w.root { background: #ffd9bd; box-shadow: inset 0 -6px 0 var(--accent); color: #2a2622; }
 .kp-kb .w.tri { box-shadow: inset 0 -6px 0 #3a6fd8; }
 .kp-kb .k { font: 700 var(--fs-control) var(--font); line-height: 1.15; text-align: center; }
-.kp-kb .k small { display: block; font: 500 var(--fs-meta) var(--font); color: #8a8278; }
+.kp-kb .k small { display: block; font: 500 var(--fs-meta) var(--font); color: #665f55; }
 .kp-kb .b { position: absolute; top: 0; height: 62%; background: linear-gradient(#34312f, #121110); border-radius: 0 0 5px 5px; z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--sp-1); padding-bottom: 6px; color: #eee; cursor: pointer; box-shadow: 0 3px 0 #000; }
 .kp-kb .b:not(.in) { background: linear-gradient(#77736d, #5c5954); color: #c9c5bd; box-shadow: 0 3px 0 #3d3b38; }
 .kp-kb .b .k { font: 600 var(--fs-meta)/1.2 var(--font); }
@@ -332,7 +336,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kph-row.now b::after { content: ' ▸'; color: var(--accent, #ff7314); }
 .kph-sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 .kph-tools { flex-wrap: wrap; }
-.kph-fixes { display: flex; flex-direction: column; gap: var(--sp-2); flex: none; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); }
+.kph-fixes { display: flex; flex-direction: column; gap: var(--sp-2); flex: none; padding: var(--sp-2) 0 0; border-top: 1px solid var(--line); font-size: var(--fs-control); }
 .kph-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .kph-fix-what { flex: 1 1 18em; }
 .kph-fix-acts { display: inline-flex; gap: var(--sp-1); }
@@ -385,7 +389,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-auto:hover { color: var(--text); }
 .kc-auto.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .kc-noteb, .kc-mdel { display: none; color: var(--text-3); font-size: var(--fs-label); flex: none; }
-.kc-mrow:hover .kc-noteb, .kc-mrow:hover .kc-mdel, .kc-mrow:focus-visible .kc-noteb { display: inline-flex; }
+.kc-mrow:hover :is(.kc-noteb, .kc-mdel), .kc-mrow:focus-visible :is(.kc-noteb, .kc-mdel), .kc-mrow:has(:focus-visible) :is(.kc-noteb, .kc-mdel) { display: inline-flex; }
 .kc-mdel:hover { color: var(--red); }
 .kc-noteb .ic { width: 12px; height: 12px; }
 .kc-mnone { margin: 0; font-size: var(--fs-control); }
@@ -487,7 +491,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-keytab > section { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .kp-keytab > section + section { border-top: 1px solid var(--line); }
 .kp-keytab > .kp-compare { gap: 0; }
-.kp-keytab .kp-cell { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 8px 14px; }
+.kp-keytab .kp-cell { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 8px 14px; flex-wrap: wrap; }
+/* the key stays on one line: a button that doesn't fit beside it goes under it */
+.kp-keytab .kp-cbody { flex: 1 0 auto; max-width: 100%; }
 .kp-keytab .kp-cell + .kp-cell { border-left: 1px solid var(--line); }
 .kp-keytab .kp-cell.warn { background: var(--amber-soft); }
 .kp-keytab .kp-cell.kp-c-ear { background: var(--accent-soft); }

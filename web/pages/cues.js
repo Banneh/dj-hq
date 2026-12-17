@@ -938,10 +938,10 @@ function kcRender() {
   const mems = memIdx.map((i, k) => { const c = KC.cues[i];
     return `<div class="kc-mrow${c.active ? ' auto' : ''}" role="button" tabindex="0" data-go="${i}" style="--c:${kcColor(c)}" title="${esc(k < 10 ? t('keys.cue.memGo', { key: kbText('cue.mem' + (k + 1)) || '–' }) : t('keys.cue.memGoPlain'))}">
       <i class="kc-sq"></i><b class="tnum">${k + 1}</b><span class="tnum kc-mt">${kcTime(c.ms)}${c.out ? ' → ' + kcTime(c.out) : ''}</span>
-      <span class="kc-mname${c.comment ? '' : ' faint'}">${esc(c.comment || (c.out ? t('keys.cue.loopCue') : ''))}</span>
-      ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
-      <em class="kc-noteb" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
-      <em class="kc-mdel" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('')
+      <span class="kc-mname"${c.comment ? ` title="${esc(c.comment)}"` : ''}>${esc(c.comment || '')}</span>
+      ${c.out ? `<em class="kc-auto${c.active ? ' on' : ''}" data-auto="${i}" role="switch" tabindex="0" aria-checked="${!!c.active}" title="${esc(t('keys.cue.autoTip'))}">${esc(t('keys.cue.auto'))}</em>` : ''}
+      <em class="kc-noteb" role="button" tabindex="0" data-note="${i}" title="${esc(t('keys.cue.noteTip'))}" aria-label="${esc(t('keys.cue.note'))}">${icon('pencil')}</em>
+      <em class="kc-mdel" role="button" tabindex="0" data-del="${i}" title="${esc(t('keys.cue.del'))}" aria-label="${esc(t('keys.cue.del'))}">×</em></div>`; }).join('')
     // empty slots up to ten, so the list keeps its size; a click adds one at the play head
     + Array.from({ length: Math.max(0, KC_MEM_MAX - memIdx.length) }, (_, k) =>
       `<div class="kc-mrow kc-mempty" role="button" tabindex="0" data-mslot="1" title="${esc(t('keys.cue.memTip', { n: KC_MEM_MAX }))}"><b class="tnum">${memIdx.length + k + 1}</b><span class="kc-mname faint">—</span></div>`).join('');
@@ -1046,7 +1046,7 @@ function kcRender() {
     };
     mm.ondblclick = e => { const g2 = e.target.closest('[data-go]'); if (g2 && !e.target.closest('[data-del],[data-auto]')) kcCueMenu(g2, KC.cues[+g2.dataset.go], true); };
     mm.oncontextmenu = e => { const g2 = e.target.closest('[data-go]'); if (g2) { e.preventDefault(); kcCueMenu(g2, KC.cues[+g2.dataset.go]); } };
-    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mslot]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
+    mm.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-go],[data-mslot],[data-auto],[data-note],[data-del]')) { e.preventDefault(); e.stopPropagation(); e.target.click(); } };
   }
   q('#kc-loop').onclick = e => { e.currentTarget.blur(); kcLoop(); };
   q('#kc-reloop').onclick = e => { e.currentTarget.blur(); kcReloop(); };
