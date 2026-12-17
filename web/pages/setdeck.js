@@ -116,8 +116,28 @@ function sbDeckHeard(m) {
 function sbDeckNow(d, heard) {
   const m = d.pos;
   if (!d.playing || !m || m.id !== d.planId || m.src[0] == null) return [d.a.head, d.b ? d.b.head : null];
-  const ac = SB.snd.ac, t = ac.currentTime - (heard ? ac.outputLatency || 0 : 0);
+  const ac = SB.snd.ac, t = heard ? sbHeardTime(ac) : ac.currentTime;
   return m.src.map((ms, k) => ms + (t - m.time) * 1000 * m.rate[k]);
+}
+/** the context's time, s, of what is in the ears now: currentTime less the output latency, as before, but moving
+ *  with every frame. currentTime moves once per audio buffer (10 to 40 ms), so a view drawn from it alone stands
+ *  still for a few frames and then jumps a whole buffer. The output timestamp carried on by the page's clock moves
+ *  smoothly but runs some tens of ms off currentTime's place, so it is held to it: `off` is the largest
+ *  (currentTime - latency) - timestamp time seen, that is the one right after currentTime moved, let down by 1 ms a
+ *  second so that it follows a slow change; a jump of more than 50 ms (another device) starts it again. The answer
+ *  never goes back by less than 50 ms. Without a running timestamp: currentTime less the output latency */
+function sbHeardTime(ac) {
+  const old = ac.currentTime - (ac.outputLatency || 0);
+  const ts = typeof ac.getOutputTimestamp === 'function' ? ac.getOutputTimestamp() : null;
+  if (!ts || !(ts.performanceTime > 0) || ac.state !== 'running') return old;
+  const now = performance.now(), raw = ts.contextTime + (now - ts.performanceTime) / 1000;
+  const h = SB.heard && SB.heard.ac === ac ? SB.heard : (SB.heard = { ac, off: old - raw, at: now, t: -Infinity });
+  const off = Math.max(old - raw, h.off - (now - h.at) / 1e6);
+  h.off = Math.abs(off - h.off) > .05 ? old - raw : off;
+  h.at = now;
+  let t = raw + h.off;
+  if (t < h.t && h.t - t < .05) t = h.t;
+  return (h.t = t);
 }
 
 /* ---------- the pair ---------- */
@@ -1215,7 +1235,9 @@ function sbDeckPaint() {
 function sbDeckDrawWave(c, d, side, view) {
   const dk = d[side], r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   if (!r.width || !dk || !dk.wave) return;
-  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  // a new size clears the canvas and makes it anew: only when the element's size changed, else it is cleared
+  const cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } else c.getContext('2d').clearRect(0, 0, cw, ch);
   const ctx = c.getContext('2d'), W = c.width, H = c.height, zoom = view === 'zoom';
   const span = sbDeckSpan(d, side, view), [from, to] = span, X = ms => sbViewX(ms, span, W);
   const w = zoom && dk.fine ? dk.fine : dk.wave, per = w === dk.fine ? w.step : dk.mix.dur * 1000 / w.n;
@@ -1285,12 +1307,13 @@ function sbDeckPaintLive(d, at) {
     c.setAttribute('aria-valuetext', sbAt(ms) + sbBarText(dk.mix.grid, ms));
   }
 }
-/** called on every frame of the page: draws only when a play head, a view or the width has moved */
+/** called on every frame of the page: draws only when a play head (to a quarter of a ms, so that no frame of a 120 Hz
+ *  screen is left out), a view or the width has moved */
 function sbDeckFrame() {
   const d = SB.deck;
   if (!d || !d.a.mix) return;
   const el = document.getElementById('sbl-deck'), at = sbDeckNow(d, true);
-  const key = [el ? el.clientWidth : 0, ...at.map(v => v == null ? '' : Math.round(v / 10)), SB.zoom, d.a.center, d.b && d.b.center, d.free].join(':');
+  const key = [el ? el.clientWidth : 0, ...at.map(v => v == null ? '' : Math.round(v * 4)), SB.zoom, d.a.center, d.b && d.b.center, d.free].join(':');
   if (key === d.drawn) return;
   d.drawn = key;
   sbDeckDraw();

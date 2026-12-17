@@ -1287,6 +1287,35 @@ test("decks: Listen together sends one plan: both at the set tempo from their gr
   assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "play" }, 1], "and goes on where it was");
 });
 
+test("decks: the heard place moves with the page's clock between audio buffers, held to currentTime's place, and falls back without a timestamp", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  const [ac] = p.engine.contexts;
+  let now = 1000, stamp = { contextTime: 1.97, performanceTime: 1000 };   // the timestamp runs 30 ms off currentTime
+  p.ctx.performance = { now: () => now };
+  ac.getOutputTimestamp = () => stamp;
+  ac.currentTime = 2;
+  hear(p, [20000, 30000], 2);
+  const heard = () => p.run("sbDeckNow(SB.deck, true)")[0], at = (ms) => 20000 + ms * 135 / 138;
+  near(heard(), at(0), "at currentTime's place", .05);
+  now = 1008;
+  near(heard(), at(8), "8 ms of the page's clock later, while currentTime stands", .05);
+  now = 1016;
+  near(heard(), at(16), "and on", .05);
+  ac.currentTime = 2.0155;   // the next buffer: currentTime lands half a ms behind
+  stamp = { contextTime: 1.9855, performanceTime: 1016 };
+  near(heard(), at(16), "never back by a hair", .05);
+  now = 1032;
+  near(heard(), at(31.5), "then on from the new place", .05);
+  ac.currentTime = 2.0475;   // a buffer seen late: currentTime is half a ms ahead of the page's clock
+  stamp = { contextTime: 2.0170, performanceTime: 1047 };
+  now = 1047;
+  near(heard(), at(47.5), "a fresher currentTime moves the place up", .05);
+  ac.getOutputTimestamp = undefined;
+  ac.currentTime = 2.1;
+  near(heard(), at(100), "without a timestamp: currentTime less the output latency", .05);
+});
+
 test("decks: a click while playing moves only that deck, into the other's place of the bar; paused, Play starts from the heads", async () => {
   const p = await decksWorld();
   await p.listen();
