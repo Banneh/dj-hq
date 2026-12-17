@@ -244,7 +244,7 @@ module.exports = {
     plm("PLM-01a", [...DLG, "palettes"], {}, both(onPage("playlists"), shows("#page-body .plm-card .plm-same"),
       async (win) => (await win.js(`const x = document.getElementById('page-body').textContent; return x.includes('/s-…') && !x.includes('SyNtH3t1c')`)) || "the share link's secret is shown")),
     plm("PLM-01b", DLG_EMPTY, { open: true }, both(onPage("playlists"), shows("#page-body .plm-more dl dd"), shows("#page-body .plm-btns .btn"))),
-    plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .btn-danger:disabled"))),
+    plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .plm-rm:disabled"))),
     // ---- New ----
     page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),
     st("NEW-01b", "page", LIST_EMPTY, ["page:new"],
