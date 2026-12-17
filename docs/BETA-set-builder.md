@@ -82,9 +82,8 @@ tamten. Wybranie innego slotu też zatrzymuje odsłuch.
 To działa jak w poprzedniej becie.
 
 1. **Nowy set.** Otwórz „Kreator setów”, wybierz „Nowy set” i wpisz nazwę. Pojawią się trzy kolumny: Bank, Set
-   i Podpowiedzi, a pod nimi panel „Odsłuch”. W menu „Więcej” możesz wybrać układ „Dwie kolumny”: po lewej
-   zakładki Podpowiedzi, Bank i Dodaj utwory, po prawej Set. W oknie węższym niż 1180 px po lewej są zawsze
-   zakładki.
+   i Podpowiedzi, a nad nimi panel „Odsłuch”. Bank i Podpowiedzi możesz zwinąć do paska z boku. W oknie węższym
+   niż 1180 px po lewej są zakładki Podpowiedzi, Bank i Dodaj utwory.
 2. **Utwory do Banku.** Na zakładce „Dodaj utwory” dodaj utwory przyciskiem „+” albo całą playlistę przyciskiem
    „Dodaj wszystkie widoczne”. Liczy on tylko utwory, których jeszcze nie ma w Banku. Utwory z playlisty, których
    nie masz w kolekcji, są tylko policzone.
@@ -428,5 +427,20 @@ Windows i Linux nie sprawdzaliśmy.
   i klawiatury jest pod znakiem zapytania.
 - **D37. „Ukryj decki”.** Panel zwija się do paska z Play, dwoma utworami i przyciskiem „Pokaż decki”. Granie
   trwa dalej, a „Posłuchaj razem”, „Posłuchaj przejścia” i wybór utworu na decku B pokazują panel z powrotem.
-  W oknie niższym niż 760 px panel startuje ukryty.
-- **D38. Dwa układy do wyboru:** trzy kolumny (domyślnie) albo dwie, w menu „Więcej”. Wybór jest zapamiętany.
+  Panel jest domyślnie pokazany w każdym oknie (D39).
+- **D38. Jeden układ.** Dawny wybór „Trzy kolumny” albo „Dwie kolumny” zniknął z menu „Więcej”. Zostają trzy kolumny od
+  1180 px i zakładki po lewej w węższym oknie; zwijanie kolumn jest w D40.
+- **D39. Panel „Odsłuch” jest zawsze na miejscu i domyślnie otwarty**, w oknie każdej wielkości. Bez utworu na decku zachowuje
+  pełny układ i wysokość: puste pasy fal z jednym zdaniem, linie decków z kreską, Play wyłączony. „Ukryj decki” zostaje wyborem użytkownika.
+- **D40. Zwijane kolumny.** Bank i Podpowiedzi (a w wąskim oknie lewa kolumna z zakładkami) mają przycisk zwijania. Zwinięta
+  kolumna to pasek 40 px z przyciskiem „Pokaż” i nazwą napisaną pionowo; Set zajmuje wolne miejsce. Wybór jest zapamiętany osobno dla każdej kolumny.
+- **D41. Tempo seta jest w panelu „Odsłuch”**, w pasku narzędzi i w pasku zwiniętego panelu, a nie w nagłówku strony. „Auto” to
+  teraz przełącznik „Z utworów”: wciśnięty, gdy decki grają w tempie policzonym z utworów; wciśnięcie go przy stałym tempie wraca do liczonego.
+- **D42. Set otwiera się na pierwszym slocie z głównym utworem.** Deck A ładuje ten utwór, deck B następny slot, nic nie gra.
+  Slot wybrany przez użytkownika zostaje wybrany. Pusty set niczego nie wybiera.
+- **D43. Czytelniejsze sloty, litery decków i przejście.** W slocie widać tylko numer, a uchwyt zajmuje jego miejsce po najechaniu;
+  wybrany slot to jedno tło. Litery A i B to neutralna etykieta aplikacji. Na zakładce „Przejście” każdy deck ma jeden wiersz bez
+  zawijania: tekst wyjścia lub wejścia, przycisk ustawiający punkt i punkty w jednej linii przewijanej w bok.
+- **D44. Zgodność z systemem projektowym aplikacji.** Pasek panelu i wybory przejścia mają wygląd paska cue z Analizy utworu
+  (grupy rozdzielone cienką linią, włączone pola w kolorze akcentu), Play jest okrągłym przyciskiem jak tam, liczby czytane przez DJ-a są
+  czcionką mono, a wiersze utworów mają co najmniej 60 px (alternatywy 44 px).

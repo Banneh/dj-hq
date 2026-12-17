@@ -1,6 +1,6 @@
 /* Page: Set builder (beta) — several sets, each a Bank of tracks and a list of slots with alternatives. Three
    columns: the Bank (or adding tracks to it), the set, and hints for the chosen slot (two columns, with tabs on the left, in
-   a narrow window or by choice); below them two decks to hear two tracks together and set the transition (pages/setdeck.js). The rows, the Bank column and the drag and drop are in
+   a narrow window); the Bank and the hints fold to a rail; the two decks sit above them to hear two tracks together and set the transition (pages/setdeck.js). The rows, the Bank column and the drag and drop are in
    pages/setbank.js, the numbers in pages/setmath.js.
    The server is POST /api/sets (the sets and their edits, src/sets.ts), /api/sets/library, /energy, /mix and
    /export (src/setbuilder.ts). Everything the page holds is in `SB`, so render() may run at any time: scroll
@@ -19,14 +19,14 @@ const SB = {
   energyHeld: false,   // it wants to write the energy facts, and waits for the press or the drag
   hintsHeld: false,    // it wants to redraw the hints, and waits for the same
   tempoHeld: false,    // a found grid changed the set tempo, and what shows it waits for the same
-  tempoStale: false,   // the header was not drawn with it, as the tempo field had the keyboard
+  tempoStale: false,   // the tempo group was not drawn with it, as the tempo field had the keyboard
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   leftTab: null,       // the left column's tab where Hints, Bank and Add tracks share it: 'hints' | 'bank' | 'add'; null: Hints once a slot is chosen
-  layout: 'three',     // the page's columns, the preference setBuilderLayout: 'three' | 'two'
+  fold: { bank: false, hints: false, left: false },   // a column folded to its rail, the preferences setBuilderBank, setBuilderHints and setBuilderLeft ('hidden')
   mq: null,            // the width the three columns need (sbNarrow)
-  decksHidden: false,  // the panel is the bar only, the preference setBuilderDecks (setdeck.js)
+  decksHidden: false,  // the panel is the bar only, the preference setBuilderDecks (setdeck.js); shown unless the user hid it
   q: '', addQ: '',     // the two searches
   source: 'all',       // the Add list's source: 'all' | 'lib:<id>' | 'rb:<id>'
   src: null,           // the source's tracks: { key, paths, away } | { key, error }
@@ -73,6 +73,8 @@ function sbFix() {
   if (!sbSet() && SB.sets && SB.sets.length) SB.setId = (SB.sets.find(s => s.id === PREFS.setBuilderSet) || SB.sets[0]).id;
   const set = sbSet();
   if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
+  // a set is opened on its first track: deck A loads it and deck B the next slot's, nothing plays. An empty set chooses nothing
+  if (set && !SB.slot) { const first = set.slots.find(s => s.main); if (first) SB.slot = first.id; }
   if (SB.shown) sbDeckSelect();   // the decks follow the set and the chosen slot
   if (SB.shown) sbGridRun();
 }
@@ -117,7 +119,7 @@ async function sbOp(op, data) {
     answered();
     toast(errText(e), true);
     if (e.code === 'set_gone') sbReload();
-    else if (tempo) sbPaint(['head']);   // the field goes back to the stored tempo
+    else if (tempo) sbPaint(['tempo']);   // the field goes back to the stored tempo
     return null;
   }
 }
@@ -185,7 +187,7 @@ function sbHintsRefresh() {
   SB.hintsAt = Date.now();
   sbPaint(['hints']);
 }
-/** the grids the chosen set's Auto tempo lacks are asked for, after the decks' own; what shows the tempo is drawn
+/** the grids the chosen set's tempo from its tracks lacks are asked for, after the decks' own; what shows the tempo is drawn
  *  again with them */
 async function sbGridRun() {
   const set = sbSet();
@@ -199,12 +201,12 @@ function sbTempoRefresh() {
   SB.tempoHeld = SB.down || !!SB.drag;
   if (SB.tempoHeld) return;
   const typing = !!document.activeElement && document.activeElement.id === 'sbl-tempo';
-  sbPaint(typing ? ['bank', 'set', 'hints'] : ['head', 'bank', 'set', 'hints']);
+  sbPaint(typing ? ['bank', 'set', 'hints'] : ['tempo', 'bank', 'set', 'hints']);
   if (typing) SB.tempoStale = true;
   sbDeckSelect();
 }
-/** the tempo field is left and the header waited for that. A number typed into it has been committed by now (change
- *  comes before blur), and that answer draws the header. The focus is moving while blur runs, so only after it */
+/** the tempo field is left and its group waited for that. A number typed into it has been committed by now (change
+ *  comes before blur), and that answer draws the group. The focus is moving while blur runs, so only after it */
 function sbTempoBlur() {
   setTimeout(() => { if (SB.tempoStale && SB.shown) sbTempoRefresh(); }, 0);
 }
@@ -260,21 +262,44 @@ function sbRestore() {
 /** the width below which the three columns do not fit: the Bank and the hints share a column then (from 1180 px up) */
 const SB_NARROW = '(max-width: 1179px)';
 const sbNarrow = () => !!SB.mq && SB.mq.matches;
-/** the left column holds Hints, Bank and Add tracks as tabs, with the set beside it: in a narrow window, or by choice */
-const sbTabbed = () => SB.layout === 'two' || sbNarrow();
+/** the left column holds Hints, Bank and Add tracks as tabs, with the set beside it: in a narrow window */
+const sbTabbed = () => sbNarrow();
 /** the tab of the left column (tabbed): the one chosen, else Hints once a slot is chosen, else the Bank's own tab */
 const sbLeft = () => SB.leftTab || (SB.slot ? 'hints' : SB.tab);
 /** a drop or a menu that puts a track into the set keeps the tab it was started from, whatever the chosen slot does to the default */
 const sbLeftPin = () => { if (!SB.leftTab) SB.leftTab = sbLeft(); };
-const SB_PARTS = { bank: () => sbBankHtml(), set: () => sbSlotsHtml(), hints: () => sbHintsHtml() };
+const SB_PARTS = { bank: () => SB.fold.bank ? sbRailHtml('bank') : sbBankHtml(), set: () => sbSlotsHtml(), hints: () => SB.fold.hints ? sbRailHtml('hints') : sbHintsHtml() };
+/** a column folds to its rail and opens again; kept as the preference of that column. The columns are laid out again */
+const SB_FOLD = { bank: ['setBuilderBank', 'setbuilder.bank.title', 'setbuilder.fold.hideBank', 'setbuilder.fold.showBank'],
+  hints: ['setBuilderHints', 'setbuilder.hints.title', 'setbuilder.fold.hideHints', 'setbuilder.fold.showHints'],
+  left: ['setBuilderLeft', 'setbuilder.fold.left', 'setbuilder.fold.hideLeft', 'setbuilder.fold.showLeft'] };
+function sbFold(which) {
+  if (!SB_FOLD[which]) return;
+  SB.fold[which] = !SB.fold[which];
+  setPref(SB_FOLD[which][0], SB.fold[which] ? 'hidden' : 'shown');
+  if (SB.shown) render();
+  const el = [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === 'fold:' + which);
+  if (el) el.focus({ preventScroll: true });
+}
+/** the button in a column's head that folds it, and the one on its rail that opens it again. Left and right chevrons point
+ *  where the column goes (the Bank and the left column fold to the left, the hints to the right) */
+function sbFoldBtn(which, folded) {
+  const [, , hide, show] = SB_FOLD[which], label = t(folded ? show : hide), toRight = (which === 'hints') !== folded;
+  const id = which === 'left' ? 'sbl-left' : 'sbl-' + which;
+  return `<button class="btn btn-ghost btn-icon btn-sm sbl-fold" data-sbk="fold:${which}" title="${esc(label)}" aria-label="${esc(label)}" aria-expanded="${!folded}" aria-controls="${id}" onclick="sbFold('${which}')">${icon(toRight ? 'chevronRight' : 'chevronLeft')}</button>`;
+}
+/** a folded column: its button at the top and its name written along the rail */
+function sbRailHtml(which) {
+  return `${sbFoldBtn(which, true)}<span class="sbl-rail-name">${esc(t(SB_FOLD[which][1]))}</span>`;
+}
 /** one part drawn again. In tabbed columns the Bank and the hints are one column, drawn when the tab shown is theirs */
 function sbPaintPart(p) {
   if (p === 'set' || !sbTabbed()) { const el = document.getElementById('sbl-' + p); if (el) el.innerHTML = SB_PARTS[p](); return; }
   const el = document.getElementById('sbl-left');
-  if (el && (p === 'hints') === (sbLeft() === 'hints')) el.innerHTML = sbLeftHtml();
+  if (el && (p === 'hints') === (sbLeft() === 'hints')) el.innerHTML = SB.fold.left ? sbRailHtml('left') : sbLeftHtml();
 }
 /** the named parts drawn again, the rest (and an open menu) left alone */
-function sbPaint(parts = ['head', 'bank', 'set', 'hints']) {
+function sbPaint(parts = ['head', 'tempo', 'bank', 'set', 'hints']) {
   if (PAGE !== 'setbuilder' || !SB.shown) return;
   const root = document.getElementById('sbl-root');
   if (!root || root.dataset.state !== sbState() || (root.dataset.state === 'cols' && root.dataset.cols !== sbColsKey())) return render();
@@ -285,7 +310,8 @@ function sbPaint(parts = ['head', 'bank', 'set', 'hints']) {
       $('#ph-actions').innerHTML = PAGES.setbuilder.actions();
       const sub = $('#ph-title .sub');
       if (sub) sub.innerHTML = PAGES.setbuilder.sub();
-    } else sbPaintPart(p);
+    } else if (p === 'tempo') sbTempoPaint();
+    else sbPaintPart(p);
   }
   sbRestore();
   sbDraw();
@@ -348,20 +374,7 @@ function sbSetMenu(anchor) {
   showMenu(anchor, [
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
-    '-',
-    { label: t('setbuilder.layout.title'), header: true },
-    { label: t('setbuilder.layout.three'), checked: SB.layout !== 'two', onclick: () => sbLayoutSet('three') },
-    { label: t('setbuilder.layout.two'), checked: SB.layout === 'two', onclick: () => sbLayoutSet('two') },
   ]);
-}
-/** the columns of the page: 'three' (the Bank, the set and the hints, as wide as the window allows) or 'two' (Hints, Bank and
- *  Add tracks as tabs of the left column, the set on the right); kept as the preference setBuilderLayout */
-function sbLayoutSet(v) {
-  v = v === 'two' ? 'two' : 'three';
-  if (v === SB.layout) return;
-  SB.layout = v;
-  setPref('setBuilderLayout', v);
-  if (SB.shown) render();
 }
 function sbPick(id) {
   if (id === SB.setId) return;
@@ -444,7 +457,7 @@ function sbSlotsHtml() {
     </div>`;
 }
 function sbSlotClick(e, id) {
-  if (e.target.closest('button, [role=button], canvas, input, .sbl-handle')) return;
+  if (e.target.closest('button, [role=button], canvas, input')) return;
   sbChoose(id);
 }
 /** another slot: the pair picked by hand goes, and playback stops; only Listen together starts sound. The slot is
@@ -521,7 +534,7 @@ function sbHintsBody() {
 /** the hints column: its title, which slot they are for, the rows */
 function sbHintsHtml() {
   const i = sbSet().slots.findIndex(s => s.id === SB.slot);
-  return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}</div>
+  return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
     <div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
 /** the left column of tabbed columns: Hints for the chosen slot, the Bank and Add tracks as tabs, and the one shown */
@@ -531,7 +544,7 @@ function sbLeftHtml() {
   const tabs = tab('hints', i >= 0 ? t('setbuilder.hints.tab', { n: i + 1 }) : t('setbuilder.hints.title')) + tab('bank', t('setbuilder.bank.title')) + tab('add', t('setbuilder.bank.add'));
   const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints"><div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
     : `<div class="sbl-pane" id="sbl-bank">${left === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}</div>`;
-  return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div></div>${body}`;
+  return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('left', false)}</div>${body}`;
 }
 /** a tab of the left column; Bank and Add tracks are also the Bank column's own tab */
 function sbLeftTab(v) {
@@ -552,28 +565,38 @@ function sbTempoNow() {
   if (!sent) return sbSetBpm();
   return sent.bpm ?? sbSetTempo({ ...set, bpm: null }, sbMainBpm);
 }
+/** the set tempo in the deck panel's toolbar: its label, minus, the field, plus, and "From tracks" (pressed while the decks play at
+ *  the tempo counted from the tracks; pressed while a number is fixed, it goes back to that) */
 function sbTempoHtml(set) {
-  SB.tempoStale = false;   // the header is being drawn with the tempo there is
+  return `<div class="kc-grp sbl-tempo" id="sbl-tempo-grp">${sbTempoInner(set)}</div>`;
+}
+function sbTempoInner(set) {
+  SB.tempoStale = false;   // the group is being drawn with the tempo there is
   const bpm = sbTempoNow(), stored = set.bpm > 0;
   const step = (dir, sign, key) => `<button class="btn btn-icon" data-sbk="tempo:${dir}" title="${esc(t(key))}" aria-label="${esc(t(key))}" onclick="sbTempoStep(${dir})"${bpm ? '' : ' disabled'}>${sign}</button>`;
-  return `<span class="sbl-tempo">
-    <label for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
-    ${step(-1, '−', 'setbuilder.tempo.down')}
-    <input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="text" inputmode="decimal" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm ? I18N.num(bpm) : ''}" onkeydown="sbTempoKey(event)" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">
-    ${step(1, '+', 'setbuilder.tempo.up')}
-    ${stored ? `<button class="btn btn-ghost btn-sm" data-sbk="tempo:auto" onclick="sbTempoSet(null)">${esc(t('setbuilder.tempo.reset'))}</button>`
-    : tag(t('setbuilder.tempo.auto'), '', '', t('setbuilder.tempo.autoTip'))}
-  </span>`;
+  return `<label class="kc-gl" for="sbl-tempo">${esc(t('setbuilder.tempo.label'))}</label>
+    <span class="kc-seg">${step(-1, '−', 'setbuilder.tempo.down')}<input class="input tnum" id="sbl-tempo" data-sbk="tempo" type="text" inputmode="decimal" placeholder="${esc(t('setbuilder.tempo.ph'))}" value="${bpm ? I18N.num(bpm) : ''}" onkeydown="sbTempoKey(event)" onchange="sbTempoSet(this.value)" onblur="sbTempoBlur()">${step(1, '+', 'setbuilder.tempo.up')}</span>
+    <span class="kc-seg"><button class="btn btn-sm" data-sbk="tempo:auto" aria-pressed="${!stored}" title="${esc(t('setbuilder.tempo.fromTracksTip'))}" onclick="sbTempoAuto()">${esc(t('setbuilder.tempo.fromTracks'))}</button></span>`;
 }
-/** stores the set tempo (null: back to Auto); a number out of range keeps the old one */
+/** the tempo group drawn again where it is (the panel's bar or its collapsed bar); sbPaint keeps the focus around it */
+function sbTempoPaint() {
+  const el = document.getElementById('sbl-tempo-grp'), set = sbSet();
+  if (el && set) el.innerHTML = sbTempoInner(set);
+}
+/** "From tracks": back to the tempo counted from the tracks; nothing happens while that is the tempo already */
+function sbTempoAuto() {
+  const set = sbSet(), sent = set && SB.tempoSent.get(set.id);
+  if (set && (sent ? sent.bpm != null : set.bpm > 0)) return sbTempoSet(null);
+}
+/** stores the set tempo (null: back to the tempo from the tracks); a number out of range keeps the old one */
 function sbTempoSet(value) {
   if (!sbSet()) return;
-  SB.tempoStale = false;   // what the field shows now is what was typed; the answer draws the header
+  SB.tempoStale = false;   // what the field shows now is what was typed; the answer draws the group
   if (value === null) return sbOp('tempo_set', { bpm: null });
   const bpm = Number(String(value).replace(',', '.'));
   if (!String(value).trim() || !(bpm >= SB_TEMPO.min && bpm <= SB_TEMPO.max)) {
     toast(t('setbuilder.tempo.bad'), true);
-    return sbPaint(['head']);
+    return sbPaint(['tempo']);
   }
   return sbOp('tempo_set', { bpm });
 }
@@ -660,15 +683,16 @@ function sbExported(r) {
 }
 
 /* ---------- the page ---------- */
-/** which columns are drawn: 'tabs' (the left column with tabs, the set) or 'cols' (the Bank, the set, the hints) */
-const sbColsKey = () => sbTabbed() ? 'tabs' : 'cols';
+/** which columns are drawn: 'tabs' (the left column with tabs, the set) or 'cols' (the Bank, the set, the hints), with which of them are folded */
+const sbColsKey = () => sbTabbed() ? 'tabs' + (SB.fold.left ? ':fold' : '') : 'cols' + (SB.fold.bank ? ':bank' : '') + (SB.fold.hints ? ':hints' : '');
 function sbColsHtml() {
   const set = `<section class="sbl-col sbl-set" id="sbl-set" aria-label="${esc(t('setbuilder.slots.title'))}">${sbSlotsHtml()}</section>`;
-  if (sbTabbed()) return `<div class="sbl-cols sbl-tabs" data-layout="${SB.layout}"><section class="sbl-col sbl-left" id="sbl-left" aria-label="${esc(t('setbuilder.hints.title') + ', ' + t('setbuilder.bank.title'))}">${sbLeftHtml()}</section>${set}</div>`;
-  return `<div class="sbl-cols" data-layout="${SB.layout}">
-    <section class="sbl-col sbl-bank" id="sbl-bank" aria-label="${esc(t('setbuilder.bank.title'))}">${sbBankHtml()}</section>
+  const f = SB.fold, fold = on => on ? ' sbl-folded' : '';
+  if (sbTabbed()) return `<div class="sbl-cols sbl-tabs${f.left ? ' sbl-lfold' : ''}"><section class="sbl-col sbl-left${fold(f.left)}" id="sbl-left" aria-label="${esc(t('setbuilder.hints.title') + ', ' + t('setbuilder.bank.title'))}">${f.left ? sbRailHtml('left') : sbLeftHtml()}</section>${set}</div>`;
+  return `<div class="sbl-cols${f.bank ? ' fb' : ''}${f.hints ? ' fh' : ''}">
+    <section class="sbl-col sbl-bank${fold(f.bank)}" id="sbl-bank" aria-label="${esc(t('setbuilder.bank.title'))}">${SB_PARTS.bank()}</section>
     ${set}
-    <section class="sbl-col sbl-hints" id="sbl-hints" aria-label="${esc(t('setbuilder.hints.title'))}">${sbHintsHtml()}</section>
+    <section class="sbl-col sbl-hints${fold(f.hints)}" id="sbl-hints" aria-label="${esc(t('setbuilder.hints.title'))}">${SB_PARTS.hints()}</section>
   </div>`;
 }
 PAGES.setbuilder = {
@@ -695,7 +719,6 @@ PAGES.setbuilder = {
     return `<span class="select-wrap sbl-pick"><select id="sbl-pick" data-sbk="pick" aria-label="${esc(t('setbuilder.set.pick'))}" title="${esc(set.name)}" onchange="sbPick(this.value)">${opts}</select></span>
       ${ib('sbl-new', 'new', 'plus', t('setbuilder.set.new'), ' onclick="sbNewSet()"')}
       ${ib('sbl-more', 'more', 'more', t('setbuilder.set.more'), ' aria-haspopup="menu" onclick="sbSetMenu(this)"')}
-      ${sbTempoHtml(set)}
       ${why ? `<span class="sbl-why-off" title="${esc(why)}">${exportBtn}</span>` : exportBtn}`;
   },
   body: () => {
@@ -718,8 +741,8 @@ PAGES.setbuilder = {
   onShow: () => {
     document.body.classList.add('pg-setbuilder');
     SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.rbErr = null; SB.src = null; SB.down = false;
-    SB.layout = PREFS.setBuilderLayout === 'two' ? 'two' : 'three';
-    SB.decksHidden = PREFS.setBuilderDecks === 'hidden' || (PREFS.setBuilderDecks !== 'shown' && (window.innerHeight || Infinity) < 760);   // unset: hidden in a window too low for both
+    SB.fold = { bank: PREFS.setBuilderBank === 'hidden', hints: PREFS.setBuilderHints === 'hidden', left: PREFS.setBuilderLeft === 'hidden' };
+    SB.decksHidden = PREFS.setBuilderDecks === 'hidden';
     SB.mq = typeof matchMedia === 'function' ? matchMedia(SB_NARROW) : null;
     if (SB.mq) SB.mq.addEventListener('change', sbNarrowChange);
     SB_PRESS.forEach(([name, fn]) => document.addEventListener(name, fn, true));

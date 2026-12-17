@@ -86,7 +86,7 @@ function sbFactsHtml(tr, o, cols) {
 }
 /** which deck a file is on, A or B; the empty text of the badges that are painted in place when the decks change */
 const sbDeckLetter = path => SB.deck ? (SB.deck.a && SB.deck.a.path === path ? 'A' : SB.deck.b && SB.deck.b.path === path ? 'B' : '') : '';
-const sbBadgeHtml = path => `<span class="sbl-badge" data-badge="${esc(path)}" title="${esc(t('setbuilder.deck.onDeck'))}">${sbDeckLetter(path)}</span>`;
+const sbBadgeHtml = path => `<span class="tag tag-outline sbl-badge" data-badge="${esc(path)}" title="${esc(t('setbuilder.deck.onDeck'))}">${sbDeckLetter(path)}</span>`;
 /** the letters on the tracks that are on the decks, written where they are */
 function sbBadgesPaint() {
   document.querySelectorAll('#sbl-root [data-badge]').forEach(el => { const l = sbDeckLetter(el.dataset.badge); if (el.textContent !== l) el.textContent = l; });
@@ -119,7 +119,7 @@ const sbIconBtn = (ico, label, onclick, key, more) => `<button class="btn btn-gh
 /* ---------- the Bank column ---------- */
 function sbBankHtml() {
   const tabs = ['bank', 'add'].map(v => `<button role="tab" data-sbk="tab:${v}" class="${SB.tab === v ? 'on' : ''}" aria-selected="${SB.tab === v}" onclick="sbTab('${v}')">${esc(t(v === 'bank' ? 'setbuilder.bank.title' : 'setbuilder.bank.add'))}</button>`).join('');
-  return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div></div>${SB.tab === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}`;
+  return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('bank', false)}</div>${SB.tab === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}`;
 }
 const sbMatch = (tr, q) => !q || (tr.title + ' ' + tr.artist + ' ' + (tr.file ? tr.file.disp : tr.path)).toLowerCase().includes(q);
 const sbMoreLine = n => n > SB_ROWS ? `<p class="sbl-line faint">${esc(t('setbuilder.add.more', { n: SB_ROWS }))}</p>` : '';

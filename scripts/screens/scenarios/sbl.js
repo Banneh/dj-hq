@@ -2,7 +2,7 @@
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
  * cues, with suggestions only and without a beat grid, and with an alternative picked on a deck (SBL-03); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
- * columns without a pair, on its tab Together and after Listen together (SBL-06). Every state answers the routes itself with made-up JSON and
+ * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06); the Bank and the hints folded to their rails (SBL-01g, SBL-01h). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
@@ -24,7 +24,8 @@ const count = (sel, n) => holds(`document.querySelectorAll(${JSON.stringify(sel)
 
 /** the page with its set read and the energy of its tracks in; then `code` */
 const opens = (code, ready) => async (win) => {
-  await win.js(`go('setbuilder'); return true;`);
+  // what an earlier frame kept as a preference (a folded column, hidden decks, another set) is not this frame's
+  await win.js(`for (const k of ['setBuilderDecks', 'setBuilderBank', 'setBuilderHints', 'setBuilderLeft', 'setBuilderSet']) delete PREFS[k]; go('setbuilder'); return true;`);
   await until(win, "SB.sets !== null || !!SB.err");
   await until(win, "sbState() !== 'cols' || sbSetPaths(sbSet()).every((p) => !sbFile(p) || p in SB.energy)");
   if (code) await win.js(code + " return true;");
@@ -79,7 +80,7 @@ const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4)
   says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas')].filter((c) => c.getClientRects().length).every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
 
 /** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */
-const menu = (sel, code) => opens(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }); ${code};`, "!!document.querySelector('.menu')");
+const menu = (sel, code) => opens(`if (sbNarrow()) sbLeftTab('bank'); document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }); ${code};`, "!!document.querySelector('.menu')");
 /** press Export, then the confirm */
 const exports_ = async (win) => {
   await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
@@ -110,17 +111,23 @@ module.exports = {
             holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0 && !!document.querySelector('#sbl-bank .sbl-play .co-art.none')", "no cover, or no file without one, in the Bank"),
             inWindow("#sbl-bank", "#sbl-set", "#sbl-hints"))(win)
           : both(says("#sbl-left [role=tab]", "setbuilder.hints.tab", { n: 3 }), count("#sbl-bank", 0), inWindow("#sbl-left", "#sbl-set"))(win)) }),
-    // the left column's tabs: the Bank (also with three columns, a track of the Bank is dragged to a slot)
-    state("SBL-01f", "page", CORE, { routes: D.routes(lib), enter: opens("sbLayoutSet('two'); " + slot("l3") + " sbLeftTab('bank');", "!!document.getElementById('sbl-left') && document.querySelectorAll('#sbl-bank .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), holds("PREFS.setBuilderLayout === 'two' && SB.layout === 'two'", "the layout is not kept"), count(".sbl-cols > section", 2), count("#sbl-left [role=tab]", 3),
-        holds("document.querySelector('#sbl-left [role=tab][aria-selected=true]').dataset.sbk === 'left:tab:bank'", "the Bank is not the tab shown"), count("#sbl-bank .sbl-row", 11), count("#sbl-set .sbl-slot", 5),
-        says("#sbl-bank", "setbuilder.track.noAn"), says("#sbl-bank", "setbuilder.track.gone"), inWindow("#sbl-left", "#sbl-set")) }),
+    // the Bank folded to its rail (below 1180 px: the tabbed left column), and then the hints too; the set takes the room
+    state("SBL-01g", "page", CORE, { routes: D.routes(lib), enter: opens("sbFold(innerWidth >= 1180 ? 'bank' : 'left');", "!!document.querySelector('.sbl-folded')"),
+      assert: both(onPage("setbuilder"), count(".sbl-folded", 1), count(".sbl-folded .sbl-rail-name", 1), count("#sbl-set .sbl-slot", 5), inWindow("#sbl-set"),
+        holds("document.querySelector('.sbl-folded').getBoundingClientRect().width === 40", "the rail is not 40 px wide"),
+        holds("(() => { const b = document.querySelector('.sbl-folded [data-sbk^=\"fold:\"]'); return !!b && b.getAttribute('aria-expanded') === 'false'; })()", "the rail's button does not say the column is folded"),
+        holds("PREFS.setBuilderBank === 'hidden' || PREFS.setBuilderLeft === 'hidden'", "the fold is not kept")) }),
+    state("SBL-01h", "page", CORE, { routes: D.routes(lib), enter: opens("if (innerWidth >= 1180) { sbFold('bank'); sbFold('hints'); } else sbFold('left');", "!!document.querySelector('.sbl-folded')"),
+      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 5), inWindow("#sbl-set"),
+        holds("document.querySelectorAll('.sbl-folded').length === (innerWidth >= 1180 ? 2 : 1)", "not the columns that fold at this width"),
+        holds("[...document.querySelectorAll('.sbl-folded')].every((c) => c.getBoundingClientRect().width === 40)", "a rail is not 40 px wide"),
+        holds("document.getElementById('sbl-set').getBoundingClientRect().width > 400", "the set did not take the room")) }),
     state("SBL-01c", "page", ["stress"], { profile: "stress", routes: D.routes(D.big()), enter: opens(slot("l2"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 }), holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0", "no cover in the Bank")) }),
     // a track of the Bank is in the bottom player: its row shows the waveform
     state("SBL-01d", "page", CORE, { covers: ["page:setbuilder", "playFile"], routes: D.routes(lib),
       enter: async (win) => {
-        await opens(`playFile(${JSON.stringify(P(1))}, 'Night Drive', 'Mara Vale');`, "[...document.querySelectorAll('#sbl-root canvas[data-wave]')].some((c) => c.width > 100)")(win);
+        await opens(`playFile(${JSON.stringify(P(1))}, 'Night Drive', 'Mara Vale'); sbLeftTab('bank');`, "[...document.querySelectorAll('#sbl-root canvas[data-wave]')].some((c) => c.width > 100)")(win);
         await win.js(`PLAYER.audio.currentTime = 92; SB.drawn = -1; sbDraw(); return true;`);
         await win.idle();
       },
@@ -214,14 +221,28 @@ module.exports = {
       assert: both(says(".dialog", "setbuilder.export.modeMain"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
 
     // ---- the panel under the columns ----
-    state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("sbDeckShow(true);"),
-      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.pickSlot"), count("#sbl-deck canvas", 0)) }),
+    // a set opens on its first slot with a main track: its pair is on the decks, nothing plays, the panel is above the columns
+    state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4"),
+      assert: both(onPage("setbuilder"), holds("SB.slot === 'l1' && !SB.deck.playing && !SB.snd", "the first slot is not chosen, or something plays"), count("#sbl-deck canvas[data-side]", 4),
+        holds("!!document.querySelector('#sbl-root > #sbl-deck + .sbl-cols')", "the panel is not above the columns")) }),
+    // a set with no slot: the panel keeps its whole layout and its height, the lanes say what goes in them
+    state("SBL-06e", "page", CORE, { routes: D.routes(lib),
+      enter: async (win) => {
+        await opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+        await win.js("window.__sblH = document.getElementById('sbl-deck').getBoundingClientRect().height; sbPick('s2'); return true;");
+        await until(win, "SB.setId === 's2' && !SB.deck");
+        await win.idle();
+      },
+      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.noTrack"), says("#sbl-deck", "setbuilder.deck.noNext"), count("#sbl-deck canvas", 0), count("#sbl-deck .sbl-wnote", 2),
+        count("#sbl-deck .sbl-dkline", 2), count("#sbl-deck .sbl-mixer", 1), holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
+        holds("Math.abs(document.getElementById('sbl-deck').getBoundingClientRect().height - window.__sblH) < 1", "the panel changed height when the track went")) }),
     state("SBL-06b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: together,
       assert: both(decks, inWindow("#sbl-xfade"), holds("SB.dtab === 'together' && !document.getElementById('sbl-note')", "not the tab Together"),
-        count("#sbl-deck .sbl-dkline", 2), count('#sbl-deck [role=group] input[type=range]', 3), holds("document.querySelector('#sbl-deck [data-sbk=\"dk:keylock\"]').getAttribute('aria-pressed') === 'true'", "key lock is not on"),
+        count("#sbl-deck .sbl-dkline", 2), count('#sbl-deck [role=group] input[type=range]', 3), count("#sbl-deck .sbl-bar #sbl-tempo", 1), count("#ph-actions #sbl-tempo", 0),
+        says('#sbl-deck [data-sbk="tempo:auto"]', "setbuilder.tempo.fromTracks"), holds("document.querySelector('#sbl-deck [data-sbk=\"dk:keylock\"]').getAttribute('aria-pressed') === 'true'", "key lock is not on"),
         async (win) => {
           const r = await win.js("return [document.getElementById('sbl-deck').getBoundingClientRect().height, innerHeight]");
-          return r[0] <= (r[1] >= 760 ? 300 : 200) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
+          return r[0] <= (r[1] >= 760 ? 300 : 210) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
         }) }),
     // the panel hidden to its bar: the set list takes the room, Play and the two tracks stay
     state("SBL-06d", "page", CORE, { routes: D.routes(lib), enter: opens(slot("l1") + " sbDeckShow(false);", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && !document.querySelector('#sbl-deck canvas')"),

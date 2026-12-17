@@ -2196,8 +2196,8 @@ const defaultKeys = () => Object.fromEntries([...read("web/shortcuts.js").matchA
 
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
- *  answer waits for step(), and is worked out then unless freeze() did it before. The set "Night": slot 1 holds a, slot 2 is empty and chosen */
-async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bpms = {}, seconds = 0, discover = false } = {}) {
+ *  answer waits for step(), and is worked out then unless freeze() did it before. The set "Night": slot 1 holds a, slot 2 is empty and chosen (unless `choose` is false: the page's own choice stays) */
+async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bpms = {}, seconds = 0, discover = false, choose = true } = {}) {
   const w = await world();
   const paths = Object.fromEntries(names.map((n) => [n, stub(w.file(n + ".wav"))]));
   const id = op({ op: "create", name: "Night" }).id;
@@ -2296,7 +2296,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
   ctx.PAGES.setbuilder.onShow();
   ctx.render();
   await settle();
-  run(`sbChoose(${JSON.stringify(s2)})`);
+  if (choose) run(`sbChoose(${JSON.stringify(s2)})`);
 
   const $ = (s) => dom.document.querySelector(s);
   const by = (key) => dom.document.querySelectorAll("[data-sbk]").find((x) => x.dataset.sbk === key) || null;
@@ -2353,14 +2353,15 @@ test("page U1: a new set, another set, an Undo of a deleted one and deleting all
 
   await playing();
   p.run(`sbPick(${JSON.stringify(p.id)})`);
-  assertClosedDeck(p, "another set chosen");
+  // the set opens on its first track (R4): the deck holds that one, and the old pair is gone
+  assert.ok(!sounding(p) && (!p.deck() || (p.deck().a.path === p.a && p.deck().b === null)), "another set chosen: the old pair is gone and nothing sounds");
 
   await p.run("sbDeleteSet()");   // Night goes, Other is shown
   await playing();
   await p.toasts.pop().action.onclick();
   await settle();
   assert.strictEqual(p.run("SB.setId"), p.id, "the set that came back is shown");
-  assertClosedDeck(p, "Undo of a deleted set");
+  assert.ok(!sounding(p) && (!p.deck() || (p.deck().a.path === p.a && p.deck().b === null)), "Undo of a deleted set: the old pair is gone and nothing sounds");
 
   await p.run("sbDeleteSet()");
   await playing();
@@ -3850,6 +3851,130 @@ test("the set tempo, U7: the buttons and Back to auto wait the same way, and a r
   await run("sbTempoStep(1)");
   await release();
   assert.deepStrictEqual([stored(), shown()], [130, "130"]);
+});
+
+
+// ---------------- the Set builder page, round 2: R1 to R4 ----------------
+
+/** the engine was never told to play: no plan, no play message */
+const silent = (p) => p.engine.sent.every((m) => m.type !== "plan" && m.type !== "play");
+
+test("page R4: a set opens on its first slot with a main track; nothing plays; switching sets does the same; an empty set chooses none", async () => {
+  const p = await pageWorld({ choose: false });
+  // slot 1 holds a: it is the one chosen, deck A loads it and deck B has no next track (slot 2 is empty)
+  assert.strictEqual(p.run("SB.slot"), p.s1, "the first slot with a main");
+  assert.strictEqual(p.deck().a.path, p.a, "deck A loads it");
+  assert.ok(silent(p), "no play message");
+  // slot 1 empty, slot 2 holds b: the second is the first with a main track, and deck B takes the next one
+  const second = op({ op: "create", name: "Second" }).id;
+  op({ op: "bank_add", id: second, paths: [p.b, p.c] });
+  const e1 = op({ op: "slot_add", id: second }).id, e2 = op({ op: "slot_add", id: second, path: p.b }).id;
+  op({ op: "slot_add", id: second, path: p.c });
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(second)})`);
+  assert.deepStrictEqual([p.run("SB.slot") === e2, p.run("SB.slot") !== e1, p.deck().a.path, p.deck().b.path], [true, true, p.b, p.c]);
+  assert.ok(silent(p), "no play message after switching");
+  // a slot the user chose stays chosen across a reload and an edit
+  await act(p, `sbChoose(${JSON.stringify(e1)})`);
+  await act(p, "sbReload()");
+  assert.strictEqual(p.run("SB.slot"), e1, "the user's slot");
+  // an empty set chooses nothing, and the panel is there with its lanes empty
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  assert.deepStrictEqual([p.run("SB.slot"), p.deck()], ["", null]);
+  assert.ok(silent(p));
+});
+
+test("page R1: the deck panel is shown unless the user hid it, and has its whole layout with no track on a deck", async () => {
+  const p = await pageWorld({ choose: false });
+  p.run("window.innerHeight = 500");
+  p.ctx.PAGES.setbuilder.onHide();
+  p.ctx.PAGES.setbuilder.onShow();
+  p.ctx.render();
+  await settle();
+  assert.strictEqual(p.run("SB.decksHidden"), false, "unset: shown, in a low window too");
+  const parts = () => ["#sbl-deck .sbl-bar", "#sbl-deck .sbl-waves", "#sbl-deck .sbl-wg", "#sbl-deck .sbl-wnote", "#sbl-deck .sbl-dkrow", "#sbl-deck .sbl-dkline", "#sbl-deck .sbl-mixer", "#sbl-deck [data-sbk=\"dk:play\"]"]
+    .map((sel) => p.ctx.document.querySelectorAll(sel).length);
+  await settle();
+  const loaded = parts();
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const bare = parts();
+  assert.deepStrictEqual(bare.map((n) => n > 0), loaded.map((n) => n > 0), "the same parts without a track");
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck .sbl-wg").length, 2, "both letters");
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck .sbl-wnote").length, 2, "both lanes say why they are empty");
+  assert.ok(p.by("dk:play").disabled, "Play is off");
+  assert.ok(p.$("#sbl-deck").textContent.includes("setbuilder.deck.noTrack") && p.$("#sbl-deck").textContent.includes("setbuilder.deck.noNext"));
+  assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas").length, 0);
+  // the user's own choice stays: hidden, the preference is read back
+  p.ctx.PREFS.setBuilderDecks = "hidden";
+  p.ctx.PAGES.setbuilder.onHide();
+  p.ctx.PAGES.setbuilder.onShow();
+  assert.strictEqual(p.run("SB.decksHidden"), true);
+});
+
+test("page R2: the Bank and the hints fold to a rail, each kept as its own preference; both can be folded; the layout choice is gone", async () => {
+  const p = await pageWorld({ choose: false });
+  const cols = () => p.$(".sbl-cols").attrs.class;
+  const folded = (id) => p.$("#" + id).classList.contains("sbl-folded");
+  assert.deepStrictEqual([folded("sbl-bank"), folded("sbl-hints"), p.by("fold:bank").attrs["aria-expanded"], p.by("fold:hints").attrs["aria-controls"]], [false, false, "true", "sbl-hints"]);
+  await act(p, "sbFold('bank')");
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderBank, folded("sbl-bank"), cols().includes("fb"), p.by("fold:bank").attrs["aria-expanded"]], ["hidden", true, true, "false"]);
+  assert.ok(p.$("#sbl-bank .sbl-rail-name").textContent === "setbuilder.bank.title", "the name stands on the rail");
+  await act(p, "sbFold('hints')");
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderHints, cols().includes("fb") && cols().includes("fh")], ["hidden", true], "both folded");
+  assert.ok(p.$("#sbl-set .sbl-slot"), "the set stays");
+  await act(p, "sbFold('bank'); sbFold('hints')");
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderBank, p.ctx.PREFS.setBuilderHints, folded("sbl-bank"), folded("sbl-hints")], ["shown", "shown", false, false]);
+  // read back when the page is shown
+  p.ctx.PREFS.setBuilderHints = "hidden";
+  p.ctx.PAGES.setbuilder.onHide();
+  p.ctx.PAGES.setbuilder.onShow();
+  p.ctx.render();
+  await settle();
+  assert.deepStrictEqual([folded("sbl-bank"), folded("sbl-hints")], [false, true]);
+  // one column group, a fold for the tabbed left column below 1180 px
+  p.run("SB.mq = { matches: true }");
+  p.ctx.render();
+  await settle();
+  assert.ok(p.$("#sbl-left") && p.by("fold:left"), "the tabbed column has its fold");
+  await act(p, "sbFold('left')");
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderLeft, p.$("#sbl-left").classList.contains("sbl-folded"), p.by("fold:left").attrs["aria-expanded"]], ["hidden", true, "false"]);
+  assert.ok(!/setBuilderLayout/.test(p.run("String(sbFold)")) && p.run("typeof sbLayoutSet") === "undefined", "no layout choice");
+});
+
+test("page R3: the set tempo is in the deck panel (and its collapsed bar), with From tracks as a toggle; the field keeps its keys", async () => {
+  const p = await decksWorld();
+  assert.ok(!p.$("#ph-actions").querySelector("#sbl-tempo"), "no tempo in the page head");
+  assert.ok(p.$("#sbl-deck #sbl-tempo") && p.$("#sbl-deck [data-sbk=\"tempo:-1\"]") && p.$("#sbl-deck [data-sbk=\"tempo:1\"]"), "the field and its steps are in the panel");
+  const auto = () => p.by("tempo:auto").attrs["aria-pressed"], sent = () => p.requests.filter((r) => r.body && r.body.op === "tempo_set").map((r) => r.body.bpm);
+  // the set holds 135 in this world: fixed, so From tracks is not pressed; pressing it goes back to the counted tempo
+  assert.strictEqual(auto(), "false");
+  await act(p, "sbTempoAuto()");
+  assert.deepStrictEqual([sent(), auto()], [[null], "true"]);
+  await act(p, "sbTempoAuto()");
+  assert.deepStrictEqual(sent(), [null], "pressed while pressed does nothing");
+  await act(p, "sbTempoSet('130')");
+  assert.deepStrictEqual([auto(), p.$("#sbl-tempo").value], ["false", "130"]);
+  // the collapsed bar: Play, then the tempo
+  await act(p, "sbDeckShow(false)");
+  const kids = p.$("#sbl-deck .sbl-bar").children.map((c) => c.attrs["data-sbk"] || c.attrs.id || "");
+  assert.deepStrictEqual([kids[0], kids[1]], ["dk:play", "sbl-tempo-grp"], "the tempo is the second item of the bar");
+  assert.ok(p.$("#sbl-tempo"));
+  await act(p, "sbDeckShow(true)");
+  // the field keeps Space and the arrows: the panel's key rules leave it alone
+  const field = p.$("#sbl-tempo");
+  field.focus();
+  const seen = [];
+  for (const key of [{ key: " ", code: "Space" }, { key: "ArrowLeft", code: "ArrowLeft" }, { key: "ArrowRight", code: "ArrowRight" }, { key: "ArrowUp", code: "ArrowUp" }, { key: "+", code: "Equal" }, { key: "-", code: "Minus" }])
+    seen.push(p.ctx.sbDeckOwnsKey({ ...key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }));
+  assert.deepStrictEqual(seen, Array(6).fill(false), "sbDeckOwnsKey");
+  const before = p.deck().playing;
+  let stopped = false;
+  p.ctx.sbDeckKey({ key: " ", code: "Space", target: field, preventDefault: () => { stopped = true; }, stopPropagation: () => { stopped = true; }, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual([stopped, p.deck().playing], [false, before], "Space typed in the field does not play");
 });
 
 (async () => {

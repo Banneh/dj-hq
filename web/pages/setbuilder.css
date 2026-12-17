@@ -7,9 +7,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-pick select { max-width: 220px; }
 .sbl-why-off { display: inline-flex; }
 .sbl-sm { display: none; }
-/* under 1180 px the page's head is one row at 900 px: New set and More are icons, the set tempo has no visible label, Export is short */
+/* under 1180 px the page's head is one row at 900 px: New set and More are icons, Export is short; the set tempo in the deck bar has no visible label */
 @media (max-width: 1179px) {
   .sbl-ib { width: var(--ctl); padding: 0; }
+  .sbl-bar .sbl-ib { width: var(--ctl-sm); }
   .sbl-ib .sbl-lbl, .sbl-lg { display: none; }
   .sbl-sm { display: inline; }
   .sbl-tempo label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -17,12 +18,17 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 }
 
 /* the columns, each scrolling on its own. Three from 1180 px up (the Bank, the set, the hints); two where the Bank and the hints
-   share the left column as tabs (a narrower window, or the choice "Two columns"). They take the height the Listen panel leaves,
-   down to 240 px; the page scrolls only when the window is lower than the head, that and the panel */
+   share the left column as tabs (a narrower window). The Bank and the hints (or the left column) fold to a rail of 40 px and the
+   set takes the room. They take the height the Listen panel leaves, down to 240 px; the page scrolls only when the window is lower
+   than the head, that and the panel */
 .sbl-cols { display: grid; flex: 1 1 0; min-height: 240px; gap: var(--sp-3); grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "bank set hints"; }
 .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "left set"; }
 @media (min-width: 1180px) { .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } }
+.sbl-cols.fb { grid-template-columns: 40px minmax(0, 1.35fr) minmax(0, 1fr); }
+.sbl-cols.fh { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 40px; }
+.sbl-cols.fb.fh { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+.sbl-cols.sbl-tabs.sbl-lfold { grid-template-columns: 40px minmax(0, 1fr); }
 .sbl-bank { grid-area: bank; } .sbl-set { grid-area: set; } .sbl-hints { grid-area: hints; } .sbl-left { grid-area: left; }
 .sbl-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
@@ -30,10 +36,16 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* one column only below the smallest window (900 px, and its content is a little narrower on Windows) */
 @media (max-width: 760px) {
-  .sbl-cols { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
-  .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "set"; }
+  .sbl-cols, .sbl-cols.fb, .sbl-cols.fh, .sbl-cols.fb.fh, .sbl-cols.sbl-tabs, .sbl-cols.sbl-tabs.sbl-lfold { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
+  .sbl-cols.sbl-tabs, .sbl-cols.sbl-tabs.sbl-lfold { grid-template-areas: "left" "set"; }
   .sbl-scroll { max-height: 60vh; }
+  .sbl-col.sbl-folded { flex-direction: row; padding: var(--sp-2) var(--sp-3); }
+  .sbl-rail-name { writing-mode: horizontal-tb; }
 }
+/* a folded column: its button at the top and its name written along it */
+.sbl-col.sbl-folded { align-items: center; padding: var(--sp-2) 0; }
+.sbl-rail-name { writing-mode: vertical-rl; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.sbl-fold { flex: none; }
 
 .sbl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-sm); }
 .sbl-head h3 { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
@@ -51,7 +63,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* a track: the same row in the Bank, the set, the alternatives and the hints. Cover, the title with its tags and a second
    line, and the buttons; in the set the facts stand in columns of their own on the right, so that they read down the set,
    elsewhere they follow the artist */
-.sbl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; border-top: 1px solid var(--line); min-width: 0; }
+.sbl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; min-height: 60px; border-top: 1px solid var(--line); min-width: 0; }
 .sbl-scroll > .sbl-row:first-child, .sbl-main > .sbl-row { border-top: 0; }
 .sbl-row[draggable="true"] { cursor: grab; }
 .sbl-row.gone .sbl-title, .sbl-row.gone .sbl-artist { color: var(--text-3); }
@@ -65,43 +77,46 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-sub { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .sbl-sub .sbl-artist { flex: 0 1 auto; }
 .sbl-sub .sbl-artist:not(:empty)::after { content: " \00b7"; }
-.sbl-facts { display: flex; align-items: center; gap: var(--sp-2); flex: none; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sbl-facts { display: flex; align-items: center; gap: var(--sp-2); flex: none; font: 400 var(--fs-meta)/var(--lh-meta) var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sbl-facts .sbl-key { font-weight: 600; color: var(--text); }
 .sbl-key > span { display: none; }   /* the key's name: the code says it, the rows have no room for both */
 .sbl-facts.cols { display: grid; grid-template-columns: 30px 44px 30px 34px 26px; gap: var(--sp-1); text-align: right; }
 .sbl-facts.cols .sbl-key { text-align: left; }
-.sbl-en { font-variant-numeric: tabular-nums; }
+.sbl-en { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .sbl-en:empty { display: none; }
 .sbl-facts.cols .sbl-en:empty { display: block; }
 .sbl-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .sbl-acts:empty { display: none; }
-.sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
-/* the letter of the deck a track is on */
-.sbl-badge { flex: none; display: inline-grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-sm);
-  background: var(--text); color: var(--surface); font-size: var(--fs-meta); font-weight: 700; line-height: 1; }
+.sbl-score { font: 600 var(--fs-section)/var(--lh-section) var(--mono); }
+/* the letter of the deck a track is on: the app's neutral tag (tag-outline) */
+.sbl-badge { flex: none; font-weight: 700; }
 .sbl-badge:empty { display: none; }
-.sbl-title > .sbl-badge { width: 18px; height: 18px; }
 
 /* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
 .sbl-wave { background: var(--wave-bg); border-radius: var(--r-sm); overflow: hidden; }
 .sbl-row > .sbl-wave { flex: 0 0 100%; }
 .sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
 
-/* the slots: a number and a handle in a gutter, then the track. The chosen slot has a soft background, not a border */
-.sbl-slot { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); column-gap: var(--sp-1); padding-right: var(--sp-1); border-radius: var(--r-md); }
+/* the slots: the number in a gutter, then the track. The grip takes the place of the number while the pointer is over the slot (or the
+   focus is in it). The chosen slot is one soft box, gutter and all, and its number reads in the accent's text colour */
+.sbl-slot { --sbl-main: 60px; display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); column-gap: var(--sp-1); padding-right: var(--sp-1); border-radius: var(--r-md); }
 .sbl-slot.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-soft-2); }
-.sbl-gut { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding-top: var(--sp-3); }
-.sbl-handle { display: inline-flex; color: var(--text-3); cursor: grab; }
+.sbl-gut { display: grid; place-items: center; align-self: start; height: var(--sbl-main); }
+.sbl-gut > * { grid-area: 1 / 1; }
+.sbl-handle { display: none; color: var(--text-3); cursor: grab; }
 .sbl-slot-name { width: var(--sp-5); height: var(--sp-5); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3);
-  font-size: var(--fs-meta); line-height: 1; font-weight: 600; }
-.sbl-slot-name:hover { background: var(--surface-2); color: var(--text); }
+  font: 600 var(--fs-meta)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.sbl-slot:is(:hover, :focus-within):not(:has(.sbl-slot-name:focus-visible)) .sbl-handle { display: inline-flex; }
+.sbl-slot:is(:hover, :focus-within):not(:has(.sbl-slot-name:focus-visible)) .sbl-slot-name { visibility: hidden; }
 .sbl-slot-name[aria-pressed="true"] { color: var(--accent-text); }
+/* text-3 does not stand on the soft box */
+.sbl-slot.on :is(.sbl-drop, .sbl-lab, .sbl-handle) { color: var(--text-2); }
 .sbl-slot-body { min-width: 0; }
 .sbl-main, .sbl-alts { border-radius: var(--r-sm); }
 .sbl-slot .sbl-row { padding-right: var(--sp-1); }
 .sbl-alts { margin: 0 0 var(--sp-1) var(--sp-5); }
 .sbl-alts .sbl-lab { padding: var(--sp-1) 0; }
-.sbl-row.alt { padding: var(--sp-1) 0; gap: var(--sp-2); }
+.sbl-row.alt { padding: var(--sp-1) 0; gap: var(--sp-2); min-height: 44px; }
 .sbl-row.alt .sbl-play { width: var(--sp-5); height: var(--sp-5); }
 .sbl-row.alt .sbl-tx { display: flex; align-items: center; gap: var(--sp-2); }
 .sbl-row.alt .sbl-title { flex: 0 1 auto; overflow: hidden; font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 500; }
@@ -112,15 +127,16 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* a place for an alternative shows only while a track is dragged (an empty slot's own place is always there) */
 .sbl-drop-alt { display: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .sbl-dragging .sbl-drop-alt { display: block; }
-/* between two slots, one line under the gutter's rule: Listen together, Preview transition, the Saved tag */
-.sbl-between { position: relative; display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding-left: calc(var(--sp-5) + var(--sp-1)); }
-.sbl-between::before { content: ""; position: absolute; left: calc(var(--sp-5) / 2); top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+/* between two slots, one line that starts where the track's title does: Listen together, Preview transition, the Saved tag */
+.sbl-between { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding-left: calc(var(--sp-5) + var(--sp-1) + var(--sp-6) + var(--sp-2)); }
 .sbl-between .btn { height: var(--sp-5); padding: 0 var(--sp-2); font-size: var(--fs-meta); }
 
-/* the set tempo in the page's head */
-.sbl-tempo { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); }
-.sbl-tempo input { width: 84px; text-align: right; }
+/* the set tempo in the deck's bar: its label, a joined minus, field and plus, and the From tracks toggle. The field sits in the joined
+   segment, so it is flat and the focus is drawn inside it */
+.sbl-tempo input { width: 72px; height: 26px; padding: 0 var(--sp-1); border: 0; border-radius: 0; box-shadow: none; background: transparent; text-align: center; font: 600 var(--fs-meta) var(--mono); }
+.sbl-tempo .kc-seg > input:focus { border: 0; box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; }
 .sbl-pct.warn { color: var(--amber); font-weight: 600; }
+.sbl-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* where a drop would go */
 .sbl-drop-on { outline: 2px dashed var(--accent); outline-offset: 2px; }
@@ -144,29 +160,36 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-names { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; max-height: 30vh; overflow-y: auto; }
 .sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
 
-/* the Listen panel under the columns: a toolbar, the waveforms (A's overview over its close-up, B's close-up over its overview,
+/* the Listen panel above the columns: a toolbar, the waveforms (A's overview over its close-up, B's close-up over its overview,
    the close-ups touching), and one row with deck A's line, the mixer and deck B's line. It can be hidden to a bar */
 .sbl-deck { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
 .sbl-deck.min { padding: var(--sp-2) var(--sp-3); }
 .sbl-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .sbl-bar .spacer { flex: 1 1 0; }
-.sbl-grp { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* the toolbar and the transition's choices are the Track analysis deck's cue bar (keys.css): groups divided by thin lines, each a
+   joined segment, and what is on is filled with the accent. Here it is no section under a rule, and what is on is also aria-pressed */
+.sbl-bar.kp-cuebar, .sbl-transport.kp-cuebar { padding: 0; border: 0; }
+.sbl-bar .kc-grp { flex: none; }
+.sbl-bar .btn.sbl-playbtn { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+.sbl-playbtn .ic, .sbl-playbtn .spin { width: 20px; height: 20px; }
 .sbl-sep { flex: none; align-self: stretch; width: 1px; margin: var(--sp-1); background: var(--line-2); }
-.sbl-tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); box-shadow: none; }
-.sbl-transport, .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
-.sbl-save { column-gap: var(--sp-2); }
-.sbl-vol { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
-.sbl-vol input { accent-color: var(--accent); }
-.sbl-loop[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.sbl-deck .kc-seg > .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sbl-deck .kc-seg > .btn[aria-pressed="true"]:focus-visible { outline-color: var(--on-accent); }
+.sbl-deck .kc-grp:has(.btn[aria-pressed="true"]) .kc-gl { color: var(--accent-text); }
+.sbl-transport .kc-ctl { row-gap: var(--sp-2); }
+.sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* the help popover */
 .sbl-helppop p { font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .sbl-helppop p + p { margin-top: var(--sp-2); }
 /* the waveforms: a letter beside each deck's two */
 .sbl-waves { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .sbl-wg { grid-row: span 2; display: grid; place-items: center; }
-.sbl-wnote { grid-row: span 2; align-self: center; margin: 0; }
+.sbl-wg .sbl-badge { grid-area: 1 / 1; }
+/* an empty lane is as high as a loaded one (an overview, a gap and a close-up): the panel does not change height with a track */
+.sbl-wnote { grid-row: span 2; display: flex; align-items: center; align-self: stretch; margin: 0; padding: 0 var(--sp-3); min-height: calc(var(--sp-5) + var(--sp-1) + 56px);
+  background: var(--surface-2); border-radius: var(--r-sm); }
 .sbl-waves.sbl-mk { gap: var(--sp-1) var(--sp-2); }
-.sbl-mk .sbl-wg { grid-row: span 1; align-self: start; padding-top: var(--sp-1); }
+.sbl-mk .sbl-wg { grid-row: span 1; align-self: center; }
 .sbl-mk:not(:has(*)) { display: none; }
 .sbl-wave-over canvas { height: var(--sp-5); }
 .sbl-wave-zoom canvas { height: 56px; touch-action: none; }
@@ -176,14 +199,22 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* the close-up takes the keyboard: the canvas is rounded instead of its box clipping, so the focus ring shows */
 .sbl-deck .sbl-wave { overflow: visible; }
 .sbl-deck .sbl-wave canvas { border-radius: var(--r-sm); }
-.sbl-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); }
-.sbl-at { margin-left: auto; color: var(--accent-text); font-weight: 600; }
+/* one row per deck that does not wrap: the exit or entry text in a cell of its own width, the button that sets it, then the cues
+   and suggestions in one line that scrolls sideways */
+.sbl-marks { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); }
+.sbl-marks > .btn { flex: none; }
+.sbl-at { flex: none; width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-meta)/var(--lh-meta) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.sbl-chips { display: flex; flex: 1 1 0; align-items: center; gap: var(--sp-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.sbl-chips > * { flex: none; white-space: nowrap; }
+.sbl-chips .btn:focus-visible { outline-offset: -2px; }
 .sbl-mark { border-left-width: 3px; }
+.sbl-mark .tnum { font-family: var(--mono); }
 .sbl-mark.sug { border-style: dashed; border-left-width: 1px; }
 .sbl-mark[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.sbl-mark[aria-pressed="true"] .faint { color: inherit; }
 /* below: each deck's line, the mixer between them */
 .sbl-dkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
-.sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; }
+.sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--ctl-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; }
 .sbl-dkline.b { justify-content: flex-end; }
 .sbl-dkline.b .sbl-badge { order: 1; }
 .sbl-dkline > * { flex: none; }
@@ -191,14 +222,15 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-dkline > .sbl-dk-pick { flex: 0 1 auto; min-width: 88px; }
 .sbl-dk-pick select { width: 100%; max-width: 100%; }
 .sbl-dk-title b { color: var(--text); font-weight: 600; }
+.sbl-dkline .sbl-key, .sbl-dkf { font-family: var(--mono); }
 .sbl-dkline .sbl-key { color: var(--text); font-weight: 600; }
 .sbl-dkline .select-wrap select { height: var(--ctl-sm); text-overflow: ellipsis; font-weight: 600; }
 .sbl-dkline .tag { flex: none; }
 .sbl-mixer { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
 .sbl-ml { font-size: var(--fs-control); font-weight: 700; color: var(--text-2); }
-.sbl-vv { min-width: 4ch; font-size: var(--fs-meta); color: var(--text-2); text-align: right; }
+.sbl-vv { min-width: 4ch; font: 400 var(--fs-meta) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); text-align: right; }
 .sbl-ml + .sbl-vv { text-align: left; }
-.sbl-drift { min-width: 8ch; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
+.sbl-drift { min-width: 8ch; font: 400 var(--fs-meta) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
 /* the faders: a groove and a cap, no fill (a position, not progress), a mark at the centre of the crossfader */
 .sbl-fader { -webkit-appearance: none; appearance: none; margin: 0; padding: 0; background: transparent; cursor: pointer; height: var(--ctl-sm); width: 56px; }
 .sbl-fader.xf { width: 112px; }
@@ -207,16 +239,17 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-xf .sbl-fader { position: relative; }
 .sbl-fader::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: 2px; background: var(--line-2); }
 .sbl-fader::-moz-range-track { height: var(--sp-1); border-radius: 2px; background: var(--line-2); }
-.sbl-fader::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 24px; margin-top: -10px; border: 1px solid var(--text-3); border-radius: 4px; box-shadow: var(--shadow-1);
-  background: linear-gradient(var(--text), var(--text)) center / 2px 14px no-repeat var(--surface); }
-.sbl-fader::-moz-range-thumb { width: 12px; height: 22px; box-sizing: content-box; border: 1px solid var(--text-3); border-radius: 4px; box-shadow: var(--shadow-1);
-  background: linear-gradient(var(--text), var(--text)) center / 2px 14px no-repeat var(--surface); }
+/* the cap: a 2 px line (its content) inside a frame of the ground's colour, 14 by 24 px in all, with a thin outline */
+.sbl-fader::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: content-box; width: 2px; height: 14px; margin-top: -10px; border: solid var(--surface); border-width: 5px 6px; border-radius: 4px;
+  background: var(--text); background-clip: content-box; box-shadow: 0 0 0 1px var(--text-3), var(--shadow-1); }
+.sbl-fader::-moz-range-thumb { box-sizing: content-box; width: 2px; height: 14px; border: solid var(--surface); border-width: 5px 6px; border-radius: 4px;
+  background: var(--text); background-clip: content-box; box-shadow: 0 0 0 1px var(--text-3), var(--shadow-1); }
 .sbl-fader:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 /* hidden: one bar */
-.sbl-bar-min { min-height: var(--ctl); }
+.sbl-bar-min { min-height: 40px; }
 .sbl-mini { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); color: var(--text-2); }
 .sbl-mini b { color: var(--text); font-weight: 600; }
-.sbl-mini-f { flex: none; }
+.sbl-mini-f { flex: none; font-family: var(--mono); font-size: var(--fs-meta); }
 /* the note and Save stay at the window's bottom edge (16 px is .page-body's bottom padding here); what the keyboard goes to
    above them is scrolled clear of them */
 .sbl-save { position: sticky; bottom: calc(-1 * var(--sp-4)); z-index: 1; margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) var(--sp-3);
@@ -233,10 +266,11 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-wave-over { display: none; }
   .sbl-wave-zoom canvas { height: 44px; }
   .sbl-wg, .sbl-wnote { grid-row: span 1; }
+  .sbl-wnote { min-height: 44px; }
   .sbl-deck { gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 }
 /* a deck's line that has less than 240 px drops the artist, the facts and the grid tag, and keeps the title and the key */
-@container (max-width: 239px) { .sbl-dkf, .sbl-dk-art, .sbl-dkline .tag { display: none; } }
+@container (max-width: 239px) { .sbl-dkf, .sbl-dk-art, .sbl-dkline .tag:not(.sbl-badge) { display: none; } }
 /* a line that also has the guessed-grid tag needs more for its facts */
 @container (max-width: 319px) { .sbl-dkline.guess .sbl-dkf, .sbl-dkline.guess .sbl-dk-art { display: none; } }
 /* narrower than 1180 px: icons for labels, shorter sliders, and the lines keep the title and the key */

@@ -1,4 +1,4 @@
-// Set builder: the two decks under the columns. Deck A is the chosen slot's main track, deck B the next slot's or the
+// Set builder: the two decks above the columns. Deck A is the chosen slot's main track, deck B the next slot's or the
 // candidate picked with Listen together. Both sound out of one AudioWorklet (pages/setdeck-worklet.js), which reads the
 // decoded tracks from one clock, so they stay together; this file decides what it plays (one message for every start,
 // seek, pause and loop), draws the waveforms and keeps the saved transition of a pair. The bottom player is never
@@ -560,6 +560,7 @@ function sbDeckKey(e) {
 function sbDeckOwnsKey(e) {
   const el = document.activeElement;
   if (!el || !el.closest || !el.closest('#sbl-deck')) return false;
+  if ((el.tagName === 'INPUT' && el.type !== 'range') || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return false;   // a field keeps its keys: the tempo and the note
   if (kbFind(e, 'player.') === 'player.toggle') return true;
   return !!el.closest('[data-sbk^="wave:"]') && !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', '+', '=', '-'].includes(e.key);
 }
@@ -1144,8 +1145,9 @@ function sbDeckMarksHtml(d, side) {
   const here = `<button class="btn btn-sm" data-sbk="here:${side}" onclick="sbDeckSetHere('${side}')">${icon('pin')}${esc(t(side === 'a' ? 'setbuilder.trans.setOut' : 'setbuilder.trans.setIn'))}</button>`;
   const notes = (m.cues.length ? '' : `<span class="faint">${esc(t('setbuilder.mix.noCues'))}</span>`)
     + (m.too_long ? `<span class="faint">${esc(t('setbuilder.mix.tooLong'))}</span>` : '');
-  const at = d.b && cur != null ? `<span class="tnum sbl-at">${esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(cur) }) + sbBarText(m.grid, cur))}</span>` : '';
-  return `<div class="sbl-marks">${here}${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>`).join('')}${notes}${at}</div>`;
+  // the text of the exit or entry stands first in a cell of its own width, so that the chips begin in the same place on both rows
+  const at = `<span class="tnum sbl-at">${d.b && cur != null ? esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(cur) }) + sbBarText(m.grid, cur)) : ''}</span>`;
+  return `<div class="sbl-marks">${at}${here}<div class="sbl-chips">${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>`).join('')}${notes}</div></div>`;
 }
 /** a track's name for a list: artist, title */
 const sbTrackName = tr => tr.artist ? tr.artist + ', ' + tr.title : tr.title;
@@ -1160,14 +1162,14 @@ function sbDeckPickHtml(d, side) {
   return `<span class="select-wrap sbl-dk-pick"><select data-sbk="dk:pick:${side}" aria-label="${esc(t('setbuilder.deck.pick', { deck }))}" onchange="sbDeckTrack('${side}', this.value)">${opts}</select></span>${make}`;
 }
 /** a deck's letter */
-const sbDkBadge = side => `<span class="sbl-badge">${side.toUpperCase()}</span>`;
+const sbDkBadge = side => `<span class="tag tag-outline sbl-badge">${side.toUpperCase()}</span>`;
 /** one deck's cells of the waveform grid: its letter, then A's overview over its close-up, B's close-up over its overview, so that
  *  the close-ups touch. A deck without a track, one that could not be read or is not read yet, and one too long to be
  *  previewed say so in the place of both */
 function sbDeckWaveCells(d, side) {
-  const dk = d[side], deck = side.toUpperCase(), gut = `<div class="sbl-wg">${sbDkBadge(side)}</div>`;
+  const dk = d && d[side], deck = side.toUpperCase(), gut = `<div class="sbl-wg">${sbDkBadge(side)}</div>`;
   const note = (text, cls, role) => `${gut}<p class="sbl-line sbl-wnote${cls || ''}"${role ? ' role="status"' : ''}>${text}</p>`;
-  if (!dk) return note(esc(t('setbuilder.deck.noNext')), ' faint');
+  if (!dk) return note(esc(t(!d && side === 'a' ? 'setbuilder.deck.noTrack' : 'setbuilder.deck.noNext')), ' faint');
   if (dk.error) return note(esc(t('setbuilder.mix.failed', { msg: dk.error })));
   if (!dk.mix) return note(`<span class="spin"></span> ${esc(t('setbuilder.mix.loading'))}`, ' faint', true);
   if (sbLong(dk)) return note(esc(t('setbuilder.deck.long')), ' faint');
@@ -1186,24 +1188,27 @@ function sbDeckMarksRowsHtml(d) {
 /** a deck's line: its letter, the track (the picker when its slot has alternatives; the artist after a dot when there is room),
  *  its tempo and change and key, and a mark when the grid is a guess. Deck B's is set from the right */
 function sbDeckLineHtml(d, side) {
-  const dk = d[side], badge = sbDkBadge(side);
-  if (!dk) return `<div class="sbl-dkline ${side}">${badge}</div>`;
+  const dk = d && d[side], badge = sbDkBadge(side);
+  if (!dk) return `<div class="sbl-dkline ${side}" data-side="${side}">${badge}<span class="sbl-dk-title faint">–</span></div>`;
   const tr = sbTrack(dk.path, null), pick = sbDeckPickHtml(d, side);
   const name = pick || `<span class="sbl-dk-title trunc" title="${esc(tr.path)}"><b>${esc(tr.title)}</b>${tr.artist ? `<span class="sbl-dk-art"> · ${esc(tr.artist)}</span>` : ''}</span>`;
   const known = !!dk.mix && !dk.error;
   const guess = known && dk.mix.grid && dk.mix.grid.src === 'auto' ? tag(t('setbuilder.deck.guessTag'), 'warn', '', t('setbuilder.mix.guess')) : '';
   return `<div class="sbl-dkline ${side}${guess ? ' guess' : ''}" data-side="${side}">${badge}${name}${known ? sbDeckFactsHtml(d, dk, tr) : ''}${guess}</div>`;
 }
-const sbDeckPlayLabel = d => d.loading ? `<span class="spin"></span>${esc(t('setbuilder.listen.loading'))}`
-  : (d.playing ? plIcon('pause') : icon('play')) + esc(t(d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play'));
+/** the play button's name: Play both decks, Pause, or the sound loading */
+const sbDeckPlayText = d => d && d.loading ? t('setbuilder.listen.loading') : t(d && d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play');
+/** a round icon button, as the Track analysis deck's Play; its name is written for a screen reader and the tooltip */
+const sbDeckPlayLabel = d => (d && d.loading ? '<span class="spin"></span>' : d && d.playing ? plIcon('pause') : icon('play')) + `<span class="sbl-vh">${esc(sbDeckPlayText(d))}</span>`;
 function sbDeckPlayHtml(d) {
-  return `<button class="btn btn-primary" id="sbl-dk-play" data-sbk="dk:play" onclick="sbDeckToggle()"${sbDeckPlayable(d) ? '' : ' disabled'}>${sbDeckPlayLabel(d)}</button>`;
+  return `<button class="btn btn-primary btn-icon sbl-playbtn" id="sbl-dk-play" data-sbk="dk:play" title="${esc(sbDeckPlayText(d))}" onclick="sbDeckToggle()"${sbDeckPlayable(d) ? '' : ' disabled'}>${sbDeckPlayLabel(d)}</button>`;
 }
 /** Play or Pause written into the button that is there: a new one would lose the focus */
 function sbDeckPaintPlay() {
   const el = document.getElementById('sbl-dk-play');
   if (!el || !SB.deck) return;
   el.innerHTML = sbDeckPlayLabel(SB.deck);
+  el.title = sbDeckPlayText(SB.deck);
   el.disabled = !sbDeckPlayable(SB.deck);
   sbDeckPaintLive(SB.deck, sbDeckNow(SB.deck, true));
 }
@@ -1217,21 +1222,25 @@ function sbDeckHelp(anchor) {
   if (typeof showPopover !== 'function') return;
   showPopover(anchor, `<p>${esc(t('setbuilder.deck.waveHint'))}</p>${SB.dtab === 'trans' ? `<p>${esc(t('setbuilder.mix.hint'))}</p>` : ''}`, { cls: 'sbl-helppop' });
 }
-/** the toolbar: the tabs, Play, the parts, the zoom, Scroll together; then the help and Hide decks */
+/** the set tempo's group for a bar (nothing while the page has no set: it is being drawn anew) */
+const sbTempoOnBar = () => { const set = sbSet(); return set ? sbTempoHtml(set) : ''; };
+/** the toolbar, built as the Track analysis deck's cue bar: the tabs, Play, then groups divided by thin lines, each a joined
+ *  segment (what is on is filled with the accent): the parts, the zoom and Scroll together, the set tempo; then the help and Hide decks */
 function sbDeckBarHtml(d) {
   const trans = SB.dtab === 'trans', off = d && d.a.mix ? '' : ' disabled';
   const tabs = [['together', 'setbuilder.deck.tabTogether'], ['trans', 'setbuilder.mix.title']].map(([v, key]) => `<button role="tab" data-sbk="dk:tab:${v}" class="${SB.dtab === v ? 'on' : ''}" aria-selected="${SB.dtab === v}" onclick="sbDeckTab('${v}')">${esc(t(key))}</button>`).join('');
   const ib = (key, inner, label, onclick, extra) => `<button class="btn btn-icon" data-sbk="${key}" title="${esc(label)}" aria-label="${esc(extra && extra.aria || label)}" onclick="${onclick}"${extra && extra.off || ''}>${inner}</button>`;
   const part = (dir, ico, key) => ib('dk:part:' + dir, icon(ico), t(key) + '. ' + t('setbuilder.deck.partTip'), `sbDeckPart(${dir})`, { aria: t(key), off });
   const zoom = (factor, sign, key) => ib('dk:zoom:' + sign, sign, t(key), `sbDeckZoom(${factor})`);
-  const sep = '<span class="sbl-sep"></span>';
-  const mid = !d ? '' : sbDeckPlayHtml(d)
-    + (trans ? `<button class="btn sbl-ib" data-sbk="dk:restart" title="${esc(t('setbuilder.mix.restart'))}" aria-label="${esc(t('setbuilder.mix.restart'))}" onclick="sbDeckStart('run')"${sbDeckPlayable(d) ? '' : ' disabled'}>${icon('skipBack')}<span class="sbl-lbl">${esc(t('setbuilder.mix.restart'))}</span></button>` : '')
-    + sep + `<span class="sbl-grp">${part(-1, 'arrowLeft', 'setbuilder.deck.prev')}${part(1, 'arrowRight', 'setbuilder.deck.next')}</span>`
-    + sep + `<span class="sbl-grp">${zoom(2, '−', 'setbuilder.deck.zoomOut')}${zoom(.5, '+', 'setbuilder.deck.zoomIn')}`
-    + `<button class="btn sbl-tog sbl-ib" data-sbk="dk:together" aria-pressed="${SB.together}" title="${esc(t('setbuilder.deck.together'))}" aria-label="${esc(t('setbuilder.deck.together'))}" onclick="sbDeckTogetherToggle()">${icon('link')}<span class="sbl-lbl">${esc(t('setbuilder.deck.together'))}</span></button></span>`;
+  const grp = inner => `<span class="kc-grp"><span class="kc-seg">${inner}</span></span>`;
+  const mid = sbDeckPlayHtml(d)
+    + (trans && d ? `<button class="btn btn-icon" data-sbk="dk:restart" title="${esc(t('setbuilder.mix.restart'))}" aria-label="${esc(t('setbuilder.mix.restart'))}" onclick="sbDeckStart('run')"${sbDeckPlayable(d) ? '' : ' disabled'}>${icon('skipBack')}</button>` : '')
+    + grp(part(-1, 'arrowLeft', 'setbuilder.deck.prev') + part(1, 'arrowRight', 'setbuilder.deck.next'))
+    + grp(zoom(2, '−', 'setbuilder.deck.zoomOut') + zoom(.5, '+', 'setbuilder.deck.zoomIn')
+      + `<button class="btn sbl-tog sbl-ib" data-sbk="dk:together" aria-pressed="${SB.together}" title="${esc(t('setbuilder.deck.together'))}" aria-label="${esc(t('setbuilder.deck.together'))}" onclick="sbDeckTogetherToggle()">${icon('link')}<span class="sbl-lbl">${esc(t('setbuilder.deck.together'))}</span></button>`)
+    + sbTempoOnBar();
   const help = `<button class="btn btn-ghost btn-icon" data-sbk="dk:help" title="${esc(t('setbuilder.deck.help'))}" aria-label="${esc(t('setbuilder.deck.help'))}" aria-haspopup="dialog" onclick="sbDeckHelp(this)">${icon('help')}</button>`;
-  return `<div class="sbl-bar"><div class="seg" role="tablist">${tabs}</div>${mid}<span class="spacer"></span>${help}${sbDeckHideBtn()}</div>`;
+  return `<div class="sbl-bar kp-cuebar"><div class="seg" role="tablist">${tabs}</div>${mid}<span class="spacer"></span>${help}${sbDeckHideBtn()}</div>`;
 }
 /** the mixer, in one row: A's volume with its value, the crossfader with a mark at its centre, B's volume with its value,
  *  Key lock, and the drift (its place is kept, so that nothing moves when it shows) */
@@ -1240,23 +1249,23 @@ function sbDeckMixerHtml(d) {
   const vol = k => `<span class="sbl-ml">${k ? 'B' : 'A'}</span>`;
   const val = k => `<span class="sbl-vv tnum" id="sbl-vol-${k}">${esc(sbVolText(k))}</span>`;
   const fader = k => `<input type="range" class="sbl-fader h vol" min="0" max="100" value="${Math.round(SB.vol[k] * 100)}" data-sbk="vol:${k}" aria-label="${esc(t('setbuilder.mix.volume', { deck: k ? 'B' : 'A' }))}" oninput="sbDeckVol(${k}, this.value)">`;
-  const xfade = d.b ? `<span class="sbl-sep"></span><span class="sbl-xf"><input type="range" class="sbl-fader h xf" min="0" max="100" value="${x}" id="sbl-xfade" data-sbk="dk:xfade" aria-label="${esc(t('setbuilder.deck.xfade'))}" aria-valuetext="${esc(sbXfadeText())}" title="${esc(t('setbuilder.deck.xfadeTip'))}" oninput="sbDeckXfade(this.value)" ondblclick="sbDeckXfade(50)"></span>` : '';
+  const xfade = d && d.b ? `<span class="sbl-sep"></span><span class="sbl-xf"><input type="range" class="sbl-fader h xf" min="0" max="100" value="${x}" id="sbl-xfade" data-sbk="dk:xfade" aria-label="${esc(t('setbuilder.deck.xfade'))}" aria-valuetext="${esc(sbXfadeText())}" title="${esc(t('setbuilder.deck.xfadeTip'))}" oninput="sbDeckXfade(this.value)" ondblclick="sbDeckXfade(50)"></span>` : '';
   return `<div class="sbl-mixer" role="group" aria-label="${esc(t('setbuilder.deck.mixer'))}">${vol(0)}${val(0)}${fader(0)}${xfade}<span class="sbl-sep"></span>${fader(1)}${val(1)}${vol(1)}<span class="sbl-sep"></span>`
-    + `<button class="btn btn-sm sbl-tog sbl-ib" data-sbk="dk:keylock" aria-pressed="${sbKeyLock()}" title="${esc(t('setbuilder.deck.keyLockTip'))}" aria-label="${esc(t('setbuilder.deck.keyLock'))}" onclick="sbDeckKeyLockToggle()">${icon('lock')}<span class="sbl-lbl">${esc(t('setbuilder.deck.keyLock'))}</span></button>`
+    + `<span class="kc-seg"><button class="btn btn-sm sbl-tog sbl-ib" data-sbk="dk:keylock" aria-pressed="${sbKeyLock()}" title="${esc(t('setbuilder.deck.keyLockTip'))}" aria-label="${esc(t('setbuilder.deck.keyLock'))}" onclick="sbDeckKeyLockToggle()">${icon('lock')}<span class="sbl-lbl">${esc(t('setbuilder.deck.keyLock'))}</span></button></span>`
     + `<span class="sbl-drift tnum" id="sbl-drift" title="${esc(t('setbuilder.deck.driftTip'))}"></span></div>`;
 }
-/** what only the Transition tab has: where Play starts, the run-up, the loop */
+/** what only the Transition tab has: where Play starts, the run-up, the loop; groups of the cue bar's kind */
 function sbDeckTransHtml(d) {
   const off = sbDeckPlayable(d) ? '' : ' disabled';
-  const from = (v, key) => `<button data-sbk="dk:from:${v}" class="${SB.from === v ? 'on' : ''}" aria-pressed="${SB.from === v}" onclick="sbDeckStartFrom('${v}')">${esc(t(key))}</button>`;
+  const from = (v, key) => `<button class="btn btn-sm${SB.from === v ? ' on' : ''}" data-sbk="dk:from:${v}" aria-pressed="${SB.from === v}" onclick="sbDeckStartFrom('${v}')">${esc(t(key))}</button>`;
   const leads = Object.entries(SB_BARS).map(([n, key]) => `<option value="${n}"${SB.lead === Number(n) ? ' selected' : ''}>${esc(t(key))}</option>`).join('');
   const loops = SB_LOOPS.map(n => `<button class="btn btn-sm sbl-loop" data-sbk="dk:loop:${n}" aria-pressed="${d.loop === n}" onclick="sbDeckLoop(${n})"${off}>${esc(t(SB_BARS[n]))}</button>`).join('');
-  return `<div class="sbl-transport">
-    <span class="sbl-vol"><span>${esc(t('setbuilder.trans.startFrom'))}</span><span class="seg">${from('lead', 'setbuilder.trans.fromLead')}${from('heads', 'setbuilder.trans.fromHead')}</span></span>
-    <label class="sbl-vol"><span>${esc(t('setbuilder.trans.lead'))}</span><span class="select-wrap"><select data-sbk="dk:lead" onchange="sbDeckLead(this.value)">${leads}</select></span></label>
-    <span class="sbl-vol"><span>${esc(t('setbuilder.deck.loop'))}</span>${loops}</span>
-    <button class="btn" data-sbk="dk:free" onclick="sbDeckStart('free')"${off}>${icon('play')}${esc(t('setbuilder.trans.together'))}</button>
-  </div>`;
+  return `<div class="sbl-transport kp-cuebar"><div class="kc-ctl">
+    <div class="kc-grp"><span class="kc-gl">${esc(t('setbuilder.trans.startFrom'))}</span><span class="kc-seg">${from('lead', 'setbuilder.trans.fromLead')}${from('heads', 'setbuilder.trans.fromHead')}</span></div>
+    <div class="kc-grp"><label class="kc-gl" for="sbl-lead">${esc(t('setbuilder.trans.lead'))}</label><span class="kc-seg"><div class="select-wrap kc-sel"><select id="sbl-lead" data-sbk="dk:lead" onchange="sbDeckLead(this.value)">${leads}</select></div></span></div>
+    <div class="kc-grp"><span class="kc-gl">${esc(t('setbuilder.deck.loop'))}</span><span class="kc-seg">${loops}</span></div>
+    <div class="kc-grp"><button class="btn btn-sm" data-sbk="dk:free" onclick="sbDeckStart('free')"${off}>${icon('play')}${esc(t('setbuilder.trans.together'))}</button></div>
+  </div></div>`;
 }
 /** the note and Save of the transition */
 function sbDeckSaveHtml(d) {
@@ -1270,7 +1279,7 @@ function sbDeckSaveHtml(d) {
       <button class="btn btn-ghost" data-sbk="dk:clear" onclick="sbDeckClear()"${set && sbPair(set, d.a.path, d.b.path) ? '' : ' disabled'}>${esc(t('setbuilder.mix.clear'))}</button>
     </div>`;
 }
-/** hidden: one bar with Play, the two tracks (title, key, BPM) and Show decks. Playing goes on, and Play there still works */
+/** hidden: one bar with Play, the set tempo, the two tracks (title, key, BPM) and Show decks. Playing goes on, and Play there still works */
 function sbDeckMiniHtml(d) {
   const one = side => {
     const dk = d && d[side];
@@ -1278,15 +1287,14 @@ function sbDeckMiniHtml(d) {
     const tr = sbTrack(dk.path, null), bpm = tr.bpm ? sbBpm(tr.bpm) : '';
     return `<span class="sbl-mini">${sbDkBadge(side)}<b class="trunc" title="${esc(sbTrackName(tr))}">${esc(tr.title)}</b><span class="sbl-mini-f tnum">${[tr.shown ? kShow(tr.shown) : '', esc(bpm)].filter(Boolean).join(' · ')}</span></span>`;
   };
-  return `<div class="sbl-bar sbl-bar-min">${d ? sbDeckPlayHtml(d) : `<b>${esc(t('setbuilder.deck.title'))}</b>`}${one('a')}${one('b')}<span class="spacer"></span>${sbDeckHideBtn()}</div>`;
+  return `<div class="sbl-bar sbl-bar-min kp-cuebar">${sbDeckPlayHtml(d)}${sbTempoOnBar()}${one('a')}${one('b')}<span class="spacer"></span>${sbDeckHideBtn()}</div>`;
 }
+/** the panel always has its whole layout: without a track on a deck the lanes are empty and say so, the lines hold a dash */
 function sbDeckInner() {
   const d = SB.deck, trans = SB.dtab === 'trans' && !!d && !!d.b;
   if (d) d.pickSig = sbDeckPickSig(d);
   if (SB.decksHidden) return sbDeckMiniHtml(d);
-  const bar = sbDeckBarHtml(d);
-  if (!d) return bar + `<p class="sbl-line faint">${esc(t('setbuilder.deck.pickSlot'))}</p>`;
-  return `${bar}
+  return `${sbDeckBarHtml(d)}
     ${trans ? sbDeckTransHtml(d) : ''}
     ${sbDeckWavesHtml(d)}
     ${trans ? sbDeckMarksRowsHtml(d) : ''}
@@ -1302,10 +1310,12 @@ function sbDeckPaint() {
   const root = document.getElementById('sbl-root');
   if (!SB.shown || !root || root.dataset.state !== 'cols') return;
   sbKeep();
+  const field = document.activeElement && document.activeElement.id === 'sbl-tempo' ? document.activeElement : null, typed = field && field.value;
   const el = document.getElementById('sbl-deck');
   if (el) { el.classList.toggle('min', SB.decksHidden); el.innerHTML = sbDeckInner(); }
   else root.insertAdjacentHTML('afterbegin', sbDeckHtml());
   sbRestore();
+  if (field) { const now = document.getElementById('sbl-tempo'); if (now) now.value = typed; }   // a number being typed stays
   sbDeckDraw();
   sbBadgesPaint();   // the letters of the tracks that are on the decks
 }
