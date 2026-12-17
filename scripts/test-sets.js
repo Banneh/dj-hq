@@ -1274,6 +1274,186 @@ test("decks: an exit or entry marker is taken within 6 px and dragged, snapped l
   p.run("sbDeckUp()");
 });
 
+/** the page with the Transition tab open and the exit set; `grab(side)` gives the close-up that is in the page now, with a size and a pointer */
+async function markerWorld() {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(96), in_ms: beatB(80), note: "" });
+  await p.run("sbReload()");
+  await p.listen();
+  p.run("sbDeckTab('trans')");
+  const W = 640;
+  p.run("sbDeckDrawWave = () => {}");   // the canvases get a size here, and drawing them is not looked at
+  const grab = (side, view = "zoom") => {
+    const c = p.ctx.document.querySelectorAll("#sbl-deck canvas").find((x) => x.dataset.side === side && x.dataset.view === view);
+    assert.ok(c, "a canvas of the panel");
+    c.captured = [];
+    c.style = {};
+    c.getBoundingClientRect = () => ({ left: 10, top: 0, width: W, height: 80 });
+    c.setPointerCapture = function (id) { this.captured.push(id); };
+    c.releasePointerCapture = function (id) { this.captured.push(-id); };
+    return c;
+  };
+  const span = (side) => p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')`);
+  const px = (side, ms) => { const [from, to] = span(side); return 10 + (ms - from) / (to - from) * W; };
+  const ev = (c, x, over = {}) => { p.ctx.ev = { currentTarget: c, clientX: x, button: 0, buttons: 1, pointerId: 7, type: "pointermove", shiftKey: false, ...over }; return "ev"; };
+  // how often the draft was kept, and the exit it holds
+  p.run("globalThis.keeps = 0; { const keep = sbDeckKeep; sbDeckKeep = (d) => { keeps++; return keep(d); }; }");
+  const draft = () => p.run("keeps");
+  const held = () => p.run("(() => { const x = SB.drafts && SB.drafts.get(sbDraftKey(SB.deck)); return x ? x.out : null; })()");
+  return { p, grab, px, ev, draft, held, out: () => p.deck().out, sent: () => plans(p).length };
+}
+
+test("decks: a marker drag that loses its pointer or is drawn over ends as a release at the last place, once, leaving no drag", async () => {
+  const { p, grab, px, ev, draft, held, out, sent } = await markerWorld();
+  const bar = (n) => beatA(n * 4);
+  const start = out();
+
+  // the capture is lost while the exit plays: it is set where it was last seen, once
+  let c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", start) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(40)) + 1)})`);
+  near(out(), bar(40), "drawn at the new place", 1);
+  const plansBefore = sent(), drafts = draft();
+  p.fire("lostpointercapture", { pointerId: 99 });   // another pointer: nothing
+  assert.strictEqual(p.deck().drag.mark, "a");
+  assert.strictEqual(sent(), plansBefore);
+  p.fire("lostpointercapture", { pointerId: 7 });
+  await settle();
+  near(out(), bar(40), "the point stays", 1);
+  assert.strictEqual(p.deck().drag, null, "no drag state is left");
+  assert.strictEqual(p.deck().dragged, false);
+  assert.strictEqual(sent(), plansBefore + 1, "the transition starts again, once");
+  assert.strictEqual(draft(), drafts + 1, "the draft is kept, once");
+  near(held(), bar(40), "it holds the point", 1);
+  assert.ok(!c.isConnected, "the panel was drawn again");
+  p.fire("lostpointercapture", { pointerId: 7 });   // events that follow find nothing
+  p.run(`sbDeckUp(${ev(c, px("a", bar(40)), { type: "pointerup" })})`);
+  p.run(`sbDeckMove(${ev(grab("a"), px("a", bar(50)))})`);
+  await settle();
+  assert.strictEqual(sent(), plansBefore + 1);
+  assert.strictEqual(draft(), drafts + 1);
+  near(out(), bar(40), "later moves change nothing", 1);
+
+  // the playback ends while the marker is held: the redraw takes the canvas, the point is kept and the next Play starts afresh
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", out()) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(45)) + 1)})`);
+  const moved = out();
+  assert.notStrictEqual(moved, bar(40));
+  const before = sent(), kept = draft();
+  p.run("sbDeckStop()");   // paints the panel
+  await settle();
+  assert.strictEqual(out(), moved, "the point the person saw stays");
+  assert.strictEqual(p.deck().drag, null);
+  assert.strictEqual(p.deck().dragged, false);
+  assert.strictEqual(p.deck().started, false, "the transition starts again at the next Play");
+  assert.strictEqual(draft(), kept + 1, "a draft was kept");
+  assert.strictEqual(sent(), before, "nothing plays, so nothing is started");
+  assert.ok(!c.isConnected);
+  p.fire("lostpointercapture", { pointerId: 7 });   // what the browser sends for the removed canvas
+  assert.strictEqual(draft(), kept + 1, "once");
+  await act(p, "sbDeckToggle()");
+  near(startsAt(lastPlan(p).decks[0]), startsAt(lastPlan(p).decks[0]), "plays", 1);
+  near(lastPlan(p).gate.from / SR * 1000, moved, "the new exit plays", 1);
+
+  // a press elsewhere after it works as a press: no drag state of the earlier one
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", out()) + 80, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, undefined);
+  p.run("sbDeckUp()");
+  assert.strictEqual(p.deck().drag, null);
+
+  // a drag that never got its release ends at the next press, where it was left
+  p.run("sbDeckStop()");
+  c = grab("a");
+  const at = out();
+  p.run(`sbDeckDown(${ev(c, px("a", at) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(60)) + 1)})`);
+  const lost = out(), k = draft();
+  const c2 = grab("a");
+  p.run(`sbDeckDown(${ev(c2, px("a", at) + 80, { type: "pointerdown" })})`);
+  assert.strictEqual(out(), lost);
+  assert.strictEqual(draft(), k + 1);
+  assert.strictEqual(p.deck().drag.mark, undefined, "the new press is a press of its own");
+  p.run("sbDeckUp()");
+  assert.strictEqual(p.deck().drag, null);
+});
+
+test("decks: after a marker drag that changed the point, the next click on the overview works", async () => {
+  const { p, grab, px, ev, out } = await markerWorld();
+  p.run("sbDeckStop()");
+  const bar = (n) => beatA(n * 4);
+  const tap = (x) => { p.ctx.ev = { currentTarget: grab("a", "over"), clientX: x }; p.run("sbDeckTap(ev)"); };
+  const c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", out()) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", bar(40)) + 1)})`);
+  assert.strictEqual(p.deck().dragged, true);
+  p.run(`sbDeckUp(${ev(c, px("a", bar(40)), { type: "pointerup" })})`);   // the panel is drawn again: no click follows
+  const centre = p.deck().a.center;
+  tap(100);
+  assert.notStrictEqual(p.deck().a.center, centre, "the overview took the click");
+
+  // a scroll drag still swallows the click that ends it
+  const z = grab("a");
+  p.run(`sbDeckDown(${ev(z, px("a", out()) + 120, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(z, px("a", out()) + 220)})`);
+  p.run("sbDeckUp()");
+  const scrolled = p.deck().a.center;
+  assert.strictEqual(p.deck().dragged, true);
+  p.ctx.ev = { currentTarget: z, clientX: 300 };
+  p.run("sbDeckTap(ev)");
+  assert.strictEqual(p.deck().a.center, scrolled, "the click that ended the scroll is not one");
+  assert.strictEqual(p.deck().dragged, false);
+
+  // a cancelled pointer has no click after it either
+  const c3 = grab("a");
+  p.run(`sbDeckDown(${ev(c3, px("a", out()) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c3, px("a", bar(45)) + 1)})`);
+  p.run(`sbDeckUp(${ev(c3, 0, { type: "pointercancel" })})`);
+  const centre2 = p.deck().a.center;
+  tap(500);
+  assert.notStrictEqual(p.deck().a.center, centre2, "the click after a cancelled pointer works");
+});
+
+test("decks: a marker waits for 4 px of movement; a press and release within it changes nothing", async () => {
+  const { p, grab, px, ev, draft, held, out, sent } = await markerWorld();
+  p.run("sbDeckStop()");
+  const bar = (n) => beatA(n * 4);
+  const was = out(), plansBefore = sent(), drafts = draft(), head = p.deck().a.head;
+  let c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 4, { type: "pointerdown" })})`);
+  assert.strictEqual(p.deck().drag.mark, "a");
+  // within 4 px either way: not moved, not marked as a drag
+  for (const dx of [3, -3, 1]) p.run(`sbDeckMove(${ev(c, px("a", was) + 4 + dx)})`);
+  assert.strictEqual(out(), was);
+  assert.ok(!p.deck().drag.moved);
+  assert.strictEqual(p.deck().dragged, false);
+  p.run(`sbDeckUp(${ev(c, px("a", was) + 5, { type: "pointerup" })})`);
+  await settle();
+  assert.strictEqual(out(), was, "the point did not move");
+  assert.strictEqual(sent(), plansBefore);
+  assert.strictEqual(draft(), drafts, "no change to keep");
+  assert.strictEqual(p.run("sbDeckDirty(SB.deck)"), false, "the transition is not changed");
+  // the click that follows is still a click: the play head moves
+  p.ctx.ev = { currentTarget: c, clientX: px("a", bar(30)), altKey: false, shiftKey: false };
+  p.run("sbDeckTap(ev)");
+  assert.notStrictEqual(p.deck().a.head, head, "a click moves the play head, as before");
+  assert.strictEqual(out(), was);
+
+  // beyond 4 px it drags, from the press (the 3 px before count)
+  c = grab("a");
+  p.run(`sbDeckDown(${ev(c, px("a", was) + 1, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(c, px("a", was) + 4)})`);
+  assert.strictEqual(out(), was, "3 px: nothing yet");
+  p.run(`sbDeckMove(${ev(c, px("a", bar(40)) + 1)})`);
+  assert.ok(p.deck().drag.moved);
+  near(out(), bar(40), "beyond 4 px it follows", 1);
+  p.run(`sbDeckUp(${ev(c, px("a", bar(40)), { type: "pointerup" })})`);
+  await settle();
+  assert.strictEqual(draft(), drafts + 1);
+  assert.strictEqual(p.run("sbDeckDirty(SB.deck)"), true);
+});
+
 test("decks: the next slot's main or the candidate of Listen together; another slot clears it and pauses", async () => {
   const p = await decksWorld();
   await p.listen();

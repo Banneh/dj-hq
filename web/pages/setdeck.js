@@ -225,6 +225,7 @@ function sbDeckLoad(set, a, b) {
   if (b) {
     document.addEventListener('play', sbDeckOther, true);
     document.addEventListener('keydown', sbDeckKey, true);   // before the bottom player's Space
+    document.addEventListener('lostpointercapture', sbDeckMarkLost, true);   // also when the canvas is gone: the event then comes to the document
   }
   sbDeckPaint();
   d.ready = (async () => {
@@ -248,11 +249,13 @@ function sbDeckLoad(set, a, b) {
 function sbDeckClose() {
   const d = SB.deck;
   if (!d) return;
+  if (sbDeckMarkDrop(d)) sbDeckKeep(d);   // a marker still held: the point stays as a draft, the pair is going anyway
   d.token++;
   if (d.started) sbSend({ type: 'pause' });
   SB.deck = null;
   document.removeEventListener('play', sbDeckOther, true);
   document.removeEventListener('keydown', sbDeckKey, true);
+  document.removeEventListener('lostpointercapture', sbDeckMarkLost, true);
 }
 /** the page is left: the engine lets the tracks go and the context rests */
 function sbDeckOff() {
@@ -664,17 +667,25 @@ function sbDeckMarkAt(d, c, x) {
 function sbDeckDown(e) {
   const d = SB.deck;
   if (!d || e.button) return;
-  const c = e.currentTarget, mark = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left);
+  const c = e.currentTarget;
+  if (d.drag && d.drag.mark) {   // a drag that never ended (no release came): it ends first, where it was left
+    sbDeckMarkSettle(d);
+    if (c.isConnected === false) return;   // ending it drew the panel again: this press was on a canvas that is gone
+  }
+  const mark = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left);
   d.drag = { x: e.clientX };
   if (mark) Object.assign(d.drag, { mark: c.dataset.side, was: mark.point, off: mark.off, el: c, id: e.pointerId });
   d.dragged = false;
   if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
 }
 /** a grabbed marker follows the pointer, snapped like Alt-click (Shift: to the 16-bar phrase); only drawn, the sound
- *  and the draft wait for the release */
+ *  and the draft wait for the release. Like the scroll, it starts only after 4 px, so a press with a shaking hand
+ *  moves nothing */
 function sbDeckMarkMove(d, e) {
   const g = d.drag, c = e.currentTarget, side = g.mark, dk = d[side], r = c.getBoundingClientRect();
-  if (!r.width || !dk.mix) return;
+  if (!r.width || !dk || !dk.mix) return;
+  if (!g.moved && Math.abs(e.clientX - g.x) < 4) return;
+  g.moved = true;
   const span = sbDeckSpan(d, side, 'zoom'), ms = sbViewMs(e.clientX - r.left - g.off, span, r.width);
   const at = Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * SB_GRAB, e.shiftKey));
   d.dragged = true;
@@ -704,21 +715,56 @@ function sbDeckUp(e) {
   const d = SB.deck, g = d && d.drag;
   if (!g) return;
   if (!g.mark) { d.drag = null; return; }
-  if (e && e.type === 'pointercancel') return sbDeckMarkCancel(d);
+  if (e && e.type === 'pointercancel') return sbDeckMarkCancel(d, false);
+  sbDeckMarkDrop(d);
+  if (sbDeckMarkCommit(d, g)) sbDeckPaint();
+}
+/** takes a marker drag apart: `d.drag` is empty and the pointer capture let go (its lostpointercapture finds nothing
+ *  to do). Returns the drag, or null when no marker was held */
+function sbDeckMarkDrop(d) {
+  const g = d && d.drag;
+  if (!g || !g.mark) return null;
   d.drag = null;
-  const now = g.mark === 'a' ? d.out : d.inn;
-  if (now === g.was) return;
+  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+  return g;
+}
+/** the marker stays where the drag left it: when that is not where it was, the transition starts again and the draft
+ *  is kept, once. The caller draws the panel; a drawn-again canvas gets no click, so none is waited for. Returns
+ *  whether the point changed */
+function sbDeckMarkCommit(d, g) {
+  if ((g.mark === 'a' ? d.out : d.inn) === g.was) return false;
+  d.dragged = false;
   sbDeckMoved(d);
   sbDeckKeep(d);
+  return true;
+}
+/** a drag that ends without its release, because the panel is about to be drawn again (its canvases go, and the one
+ *  holding the pointer with them) or no release came: it ends like one. The last place the person saw the marker
+ *  wins, since it is already drawn there; going back would undo what was on the screen, and this is no cancel (a
+ *  cancel is Escape or a cancelled pointer). Nothing is waited for after it: no click comes to a canvas that is gone */
+function sbDeckMarkSettle(d) {
+  const g = sbDeckMarkDrop(d);
+  if (!g) return false;
+  sbDeckMarkCommit(d, g);
+  d.dragged = false;
+  return true;
+}
+/** the canvas lost the pointer without a release or a cancel (it was taken out of the page, or the system took the
+ *  capture): the drag ends as a release at the last place */
+function sbDeckMarkLost(e) {
+  const d = SB.deck, g = d && d.drag;
+  if (!g || !g.mark || (e && e.pointerId != null && g.id != null && e.pointerId !== g.id)) return;
+  sbDeckMarkSettle(d);
   sbDeckPaint();
 }
-/** Escape or a cancelled pointer: the marker goes back to where it was, and the click that follows is not one */
-function sbDeckMarkCancel(d) {
+/** Escape or a cancelled pointer: the marker goes back to where it was. After Escape the release is still to come
+ *  and its click is not one (`clickFollows`); a cancelled pointer has no release, so no click follows */
+function sbDeckMarkCancel(d, clickFollows = true) {
   const g = d.drag;
   if (!g || !g.mark) return false;
   if (g.mark === 'a') d.out = g.was; else d.inn = g.was;
-  d.drag = null; d.dragged = true;
-  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+  sbDeckMarkDrop(d);
+  d.dragged = clickFollows;
   sbDeckDraw();
   return true;
 }
@@ -997,6 +1043,7 @@ function sbDeckHtml() {
 }
 /** the panel drawn again in its place (added under the columns when it is not there yet) */
 function sbDeckPaint() {
+  if (SB.deck) sbDeckMarkSettle(SB.deck);   // the canvas that holds a dragged marker is about to go
   const root = document.getElementById('sbl-root');
   if (!SB.shown || !root || root.dataset.state !== 'cols') return;
   sbKeep();
