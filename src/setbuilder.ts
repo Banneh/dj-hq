@@ -100,8 +100,9 @@ export interface MixTrack {
   /** longer than 20 minutes: no places to mix are looked for */
   too_long?: true;
 }
-/** POST /api/sets/mix {path}: the length, the beat grid (hand, rekordbox, DJ HQ's guess), the cues (DJ HQ's
- *  own draft when there is one, else rekordbox's) and the places where a mix could start or end */
+/** POST /api/sets/mix {path, round?}: the length, the beat grid (hand, rekordbox, DJ HQ's guess), the cues (DJ HQ's
+ *  own draft when there is one, else rekordbox's) and the places where a mix could start or end. `round` (true or
+ *  false) asks for a guessed grid with or without the BPM rounding; without it the setting decides */
 export async function mix(data: any): Promise<MixTrack> {
   const t = core.trackOf(data), p: string = t.path;
   const own = t.cues !== null;
@@ -109,7 +110,7 @@ export async function mix(data: any): Promise<MixTrack> {
   let dur = known && known[0] === st.size ? Number(known[2]) || 0 : 0;
   let wave: Awaited<ReturnType<typeof core.peaks>> | null = null;
   // a long file (a mix) is not decoded just to learn that it is long
-  if (!(dur > core.FINE_MAX_S)) { wave = await core.peaks(p); dur = wave.dur; }
+  if (!(dur > core.FINE_MAX_S)) { wave = await core.peaks(p, typeof data.round === "boolean" ? data.round : undefined); dur = wave.dur; }
   const long = dur > core.FINE_MAX_S, durMs = dur * 1000;
   const rb = t.rb && !t.rb.error ? t.rb : null;
   const grid = beatsOf({ hand: t.grid, rb: rb ? rb.grid : null, auto: wave ? wave.auto : null, durMs });

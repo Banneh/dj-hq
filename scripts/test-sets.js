@@ -2416,12 +2416,13 @@ test("decks U3: turning the BPM rounding off asks every found grid again, and a 
   op({ op: "slot_add", id: p.id, path: p.c });
   let release, hold = true;
   const held = new Promise((r) => { release = r; }), api = p.ctx.api;
-  // the server's detected grid follows the setting at the time of the request
+  // the server's detected grid is rounded as the request asks, else as the setting says once the file is read
   p.ctx.api = async (url, body) => {
     const off = p.ctx.DATA.settings?.grid_round === false, r = await api(url, body);
     if (url !== "/api/sets/mix") return r;
     if (hold && !off && body.path === p.c) await held;
-    return off ? { ...r, grid: deckMix(129.5).grid } : r;
+    const rounded = typeof body.round === "boolean" ? body.round : p.ctx.DATA.settings?.grid_round !== false;
+    return rounded ? r : { ...r, grid: deckMix(129.5).grid };
   };
   await p.run("sbReload()");
   await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
@@ -2440,6 +2441,65 @@ test("decks U3: turning the BPM rounding off asks every found grid again, and a 
     await act(p, `sbListen(${[p[x], p[y], p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
     for (const deck of lastPlan(p).decks) near(deck.tbpf, 129.5 / 60 / SR, `${x} and ${y}: the same Auto tempo`);
   }
+});
+
+test("decks U3: rounding switched while a grid is found keeps one Auto tempo", async () => {
+  // a has a BPM of its own, b and c only the grid DJ HQ finds: the Auto tempo is the middle of the three
+  const p = await pageWorld({ names: ["a", "b", "c"], mixes: { a: deckMix(130), b: deckMix(130), c: deckMix(130) }, bpms: { a: 124, b: null, c: null } });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  let release, first = true;
+  const held = new Promise((r) => { release = r; }), api = p.ctx.api;
+  // the server's detected grid is rounded as the request asks, else as the setting says once the file is read
+  p.ctx.api = async (url, body) => {
+    const r = await api(url, body);
+    if (url !== "/api/sets/mix") return r;
+    if (first && body.path === p.c) { first = false; await held; }
+    const rounded = typeof body.round === "boolean" ? body.round : p.ctx.DATA.settings?.grid_round !== false;
+    return rounded ? r : { ...r, grid: deckMix(129.5).grid };
+  };
+  const rounding = async (on) => { p.ctx.DATA = { libraries: [], settings: { grid_round: on } }; p.ctx.render(); await settle(); await settle(); };
+  // slot 1 first: the panel then holds a and b, and c is asked about only for the Auto tempo
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  await p.run("sbReload()");
+  await settle();
+  await settle();
+  assert.ok(!first, "c's grid is being found");
+  assert.ok(![p.deck().a.path, p.deck().b.path].includes(p.c), "by the set tempo, not by the panel");
+  await rounding(false);
+  release();
+  await settle();
+  await settle();
+  await rounding(true);
+  assert.strictEqual(p.$("#sbl-tempo").value, "130", "the header");
+  for (const [x, y] of [["a", "b"], ["a", "c"]]) {
+    await act(p, `sbListen(${[p[x], p[y], p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+    for (const deck of lastPlan(p).decks) near(deck.tbpf, 130 / 60 / SR, `${x} and ${y}: the same Auto tempo`);
+  }
+  const asked = p.requests.filter((r) => r.url === "/api/sets/mix").map((r) => r.body);
+  assert.ok(asked.length > 3 && asked.every((b) => typeof b.round === "boolean"), "every grid is asked for with its rounding");
+});
+
+audioTest("peaks: the grid follows the rounding asked for, not the setting", async () => {
+  const w = await world();
+  const p = w.file("click.wav"), was = core.STATE.settings?.grid_round;
+  execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+    "aevalsrc=0.5*(sin(2*PI*60*t)+sin(2*PI*3000*t))*lt(mod(t\\,60/129.6)\\,0.03):s=44100:d=40", "-c:a", "pcm_s16le", p]);
+  const got = {};
+  try {
+    for (const round of [true, false]) {
+      const answers = [];
+      for (const setting of [true, false]) {
+        core.STATE.settings.grid_round = setting;
+        answers.push((await core.peaks(p, round)).auto);
+      }
+      assert.ok(answers[0], "a grid is found");
+      assert.deepStrictEqual(answers[1], answers[0], `round ${round}: the setting changes nothing`);
+      got[round] = answers[0];
+    }
+  } finally { core.STATE.settings.grid_round = was; }
+  if (Number.isInteger(got.true.bpm) && !Number.isInteger(got.false.bpm)) assert.notDeepStrictEqual(got.true, got.false, "rounded and exact differ");
+  assert.ok(Number.isInteger(got.true.bpm) && !Number.isInteger(got.false.bpm), "the click is between two whole tempos: " + JSON.stringify(got));
 });
 
 /** a 90 s track whose tempo goes from `one` to `two` BPM at beat `turn` */

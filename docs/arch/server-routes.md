@@ -71,7 +71,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
-  `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition, with `groove`
+  `energy` measures at most one file per call and answers `left`; `mix` is one track of a transition (`{path, round?}`: with
+  `round` true or false a guessed grid is rounded or exact whatever the setting says), with `groove`
   (ms, the first 16-bar phrase heard in full, `mixpoints.grooveBar`, or null). Each path is
   checked like `trackOf` (inside a collection folder, an existing file).
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox

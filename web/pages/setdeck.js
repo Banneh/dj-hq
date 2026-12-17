@@ -168,9 +168,9 @@ function sbWaveData(r) {
 }
 /** one deck's track: the grid and cues, the waveform and its close-zoom version (without one: the coarse) */
 async function sbDeckRead(d, dk) {
-  const key = sbGridKey(dk.path);   // of the setting the grid is asked under
+  const round = sbGridRound(), key = sbGridKey(dk.path, round);   // the grid is asked for and kept under one rounding
   try {
-    const [mix, peaks, fine] = await Promise.all([api('/api/sets/mix', { path: dk.path }), api('/api/peaks', { path: dk.path }),
+    const [mix, peaks, fine] = await Promise.all([api('/api/sets/mix', { path: dk.path, round }), api('/api/peaks', { path: dk.path }),
       api('/api/peaks/fine', { path: dk.path }).catch(() => null)]);
     if (SB.deck !== d) return;
     dk.mix = mix; dk.wave = sbWaveData(peaks); dk.fine = fine ? sbWaveData(fine) : null;
@@ -259,8 +259,8 @@ async function sbListen(a, b, slot) {
 /** Settings, "round the tempo": a found grid is at its whole BPM where one is near */
 const sbGridRound = () => DATA?.settings?.grid_round !== false;
 /** what a found grid is remembered by: the file and its length, so a replaced one is asked about again, and the
- *  setting it was found under */
-const sbGridKey = path => path + '\n' + sbFile(path)?.dur + '\n' + sbGridRound();
+ *  rounding it was asked for */
+const sbGridKey = (path, round = sbGridRound()) => path + '\n' + sbFile(path)?.dur + '\n' + round;
 /** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it */
 const sbMainBpm = path => sbFile(path)?.bpm || SB.grids.get(sbGridKey(path)) || null;
 /** the chosen set's tempo, or null */
@@ -275,9 +275,9 @@ function sbGridTodo(set) {
 }
 /** one request per file, whoever waits for it */
 function sbGridAsk(path) {
-  const key = sbGridKey(path);
+  const round = sbGridRound(), key = sbGridKey(path, round);
   let ask = SB.gridAsks.get(key);
-  if (!ask) SB.gridAsks.set(key, ask = api('/api/sets/mix', { path }).then(m => m.grid && m.grid.bpm || null, () => null)
+  if (!ask) SB.gridAsks.set(key, ask = api('/api/sets/mix', { path, round }).then(m => m.grid && m.grid.bpm || null, () => null)
     .then(bpm => { SB.gridAsks.delete(key); SB.grids.set(key, bpm); }));
   return ask;
 }
