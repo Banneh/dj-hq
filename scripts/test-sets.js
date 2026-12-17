@@ -964,7 +964,7 @@ const SR = 44100;
 /** an AudioContext and its worklet node that record what the page sends the engine; a real engine (engine()) takes
  *  it and answers, a turn later as across the threads. A decoded track is `seconds` of a steady level */
 function fakeSound(seconds = 0) {
-  const sound = { contexts: [], gains: [], sent: [], node: null, engine: null };
+  const sound = { contexts: [], gains: [], buses: [], sent: [], node: null, engine: null };
   const decoded = seconds ? new Float32Array(seconds * SR).fill(.5) : new Float32Array(8);
   class AudioContext {
     constructor(opts) {
@@ -973,6 +973,8 @@ function fakeSound(seconds = 0) {
       sound.contexts.push(this);
     }
     createGain() { const g = { gain: { value: 1 }, connect() {} }; sound.gains.push(g); return g; }
+    createDynamicsCompressor() { const p = () => ({ value: 0 }); const c = { threshold: p(), knee: p(), ratio: p(), attack: p(), release: p(), connect() {} }; sound.buses.push(c); return c; }
+    createWaveShaper() { const w = { curve: null, oversample: "", connect() {} }; sound.buses.push(w); return w; }
     decodeAudioData() { return Promise.resolve({ numberOfChannels: 2, getChannelData: () => decoded }); }
     resume() { this.state = "running"; return Promise.resolve(); }
     suspend() { this.state = "suspended"; return Promise.resolve(); }
@@ -1043,7 +1045,11 @@ test("decks: Listen together sends one plan: both at the set tempo from their gr
   assert.deepStrictEqual(p.calls, ["stopPlayer", "scYield", "bcpClose"], "the rest of the sound stops");
   assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], ["interactive", "running", ["pages/setdeck-worklet.js"]]);
   assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] }]);
-  assert.deepStrictEqual(p.engine.gains.map((g) => g.gain.value), [.8, .8], "the crossfader in the middle");
+  assert.deepStrictEqual(p.engine.gains.slice(0, 2).map((g) => g.gain.value), [.8, .8], "the crossfader in the middle");
+  const [master, makeup] = p.engine.gains.slice(2), [limiter, clip] = p.engine.buses;
+  assert.deepStrictEqual([p.engine.gains.length, master.gain.value, limiter.threshold.value, limiter.knee.value, limiter.ratio.value, clip.curve.length], [4, .5, -1, 0, 20, 4097], "the decks sound through the master bus: headroom, limiter, soft clip");
+  near(makeup.gain.value * 1.0678, 1, "the limiter's own makeup gain is taken off", .001);
+  assert.ok(Math.max(...clip.curve) < 1 && Math.min(...clip.curve) > -1, "the clip never reaches full scale");
   await p.listen();
   assert.deepStrictEqual(lastSent(p), { type: "pause" }, "pressed again it pauses");
   await p.listen();
@@ -1189,7 +1195,7 @@ test("decks: the next slot's main or the candidate of Listen together; another s
 test("decks: the crossfader and the volumes set the two levels", async () => {
   const p = await decksWorld();
   await p.listen();
-  const levels = () => p.engine.gains.map((g) => g.gain.value);
+  const levels = () => p.engine.gains.slice(0, 2).map((g) => g.gain.value);
   p.run("sbDeckXfade(0)");
   assert.deepStrictEqual(levels(), [.8, 0]);
   p.run("sbDeckXfade(100)");
