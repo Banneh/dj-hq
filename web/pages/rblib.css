@@ -53,8 +53,8 @@
 .rbl-tbl th { padding: var(--sp-2); text-align: left; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); background: var(--surface-2); }
 .rbl-tbl td { padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbl-tbl .rbl-no, .rbl-tbl .rbl-num { font-variant-numeric: tabular-nums; }
-.rbl-tbl .c-art { width: 44px; }
-.rbl-tbl td.rbl-art { text-overflow: clip; line-height: 0; }
+.rbl-tbl .c-art { width: 28px; }
+.rbl-tbl .rbl-art { padding-inline: 0; text-overflow: clip; line-height: 0; }
 .rbl-tbl .art { width: 28px; height: 28px; vertical-align: middle; }
 .rbl-tbl th.rbl-num, .rbl-tbl td.rbl-num { text-align: right; }
 .rbl-no { color: var(--text-3); }
@@ -91,6 +91,8 @@
 .rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
 .rbl-rows .rbl-tbl table { min-width: 360px; }
 .rbl-rows .rbl-tbl .c-title { width: 40%; } .rbl-rows .rbl-tbl .c-artist { width: 28%; }
+/* narrow number columns in the two panes, so that the cover's column takes nothing from the title and the artist */
+.rbl-rows .rbl-tbl .c-no { width: 40px; } .rbl-rows .rbl-tbl .c-bpm, .rbl-rows .rbl-tbl .c-key { width: 56px; }
 .rbl-rows .rbl-tbl th { position: sticky; top: 0; z-index: 1; }
 .rbl-rows .empty, .rbl-padd { padding: var(--sp-3); }
 .rbl-rows tbody tr { cursor: default; user-select: none; }

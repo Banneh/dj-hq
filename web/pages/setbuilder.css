@@ -17,6 +17,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-cols { min-height: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); grid-template-areas: "bank set" "bank hints"; }
 }
 @media (max-width: 1179px) and (max-height: 760px) { .sbl-cols { min-height: 440px; } }
+/* the smallest window, where the set tempo puts the page's head on two lines: the columns stay whole */
+@media (max-width: 1179px) and (max-height: 640px) { .sbl-cols { min-height: 400px; } }
 /* one column only below the smallest window (900 px, and its content is a little narrower on Windows) */
 @media (max-width: 760px) {
   .sbl-cols { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
@@ -132,4 +134,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-decks { gap: var(--sp-2); }
   .sbl-wave-over canvas { height: 28px; }
   .sbl-wave-zoom canvas { height: 64px; }
+}
+/* the smallest window: the crossfader under both decks is in view with them */
+@media (max-height: 640px) {
+  .sbl-deck { gap: var(--sp-1); }
+  .sbl-wave-zoom canvas { height: 48px; }
 }
