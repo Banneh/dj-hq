@@ -9,7 +9,8 @@
 'use strict';
 
 let NT = { rev: -1, unread: 0 };   // what the badge says
-let NT_LIST = null;                // the panel's entries; null while they load
+let NT_LIST = null;                // the panel's entries; null until a read worked
+let NT_FAILED = false;             // the panel's first read failed
 let NT_NEW = new Set();            // ids that were unread when the panel opened
 const NT_OPEN = new Set();         // ids of the rows whose items are shown
 const NT_ACTS = {};                // kind -> the button its rows carry
@@ -35,7 +36,7 @@ async function ntSend(body) {
     const j = await ntFetch(body);
     ntKnow(j);
     const m = ntPanel();
-    if (m && NT_LIST) { NT_LIST = j.items; ntPaint(m); }
+    if (m && (NT_LIST || NT_FAILED)) { NT_LIST = j.items; NT_FAILED = false; ntPaint(m); }
   } catch { /* a notification never breaks the action it belongs to */ }
 }
 
@@ -89,7 +90,7 @@ function ntRowHtml(n) {
   const act = Object.prototype.hasOwnProperty.call(NT_ACTS, n.kind) ? NT_ACTS[n.kind] : null;
   const remove = t('notices.drop');
   return `<div class="q-row nt-${tone}" data-nt="${n.id}">
-    <button type="button" class="q-ic q-drop" data-f="drop-${n.id}" onclick="ntDrop(${n.id})" title="${esc(remove)}" aria-label="${esc(remove + ': ' + title)}">${icon(NT_TONE[tone])}</button>
+    <span class="q-ic">${icon(NT_TONE[tone])}</span>
     <div class="q-main">
       <div class="q-label">${esc(title)}${NT_NEW.has(n.id) ? ` <span class="tag tag-accent nt-new">${esc(t('notices.isNew'))}</span>` : ''}</div>
       <div class="q-st"><span>${esc(text)}</span><span class="q-when">${esc(ntWhen(n.at))}</span></div>
@@ -99,13 +100,21 @@ function ntRowHtml(n) {
       ${open ? `<div class="q-items" data-nt="${n.id}">${items.map((item, k) => ntItemHtml(n, item, k, marks)).join('')}${
         n.more ? `<div class="q-item nt-rest">${esc(t('notices.more', { n: I18N.num(n.more) }))}</div>` : ''}</div>` : ''}
     </div>
+    <button type="button" class="q-drop" data-f="drop-${n.id}" onclick="ntDrop(${n.id})" title="${esc(remove)}" aria-label="${esc(remove + ': ' + title)}">${icon('x')}</button>
   </div>`;
 }
+/** the list, or what stands in its place: nothing here yet (only after a read that worked), a failed
+ *  read with Try again, or the first read still running */
+function ntListHtml() {
+  if (NT_LIST) return NT_LIST.length ? NT_LIST.map(ntRowHtml).join('') : `<div class="q-empty">${esc(t('notices.empty'))}</div>`;
+  return NT_FAILED
+    ? `<div class="q-empty">${esc(t('notices.failed'))}<button type="button" class="btn btn-sm" data-f="retry" onclick="ntRetry()">${esc(t('common.tryAgain'))}</button></div>`
+    : `<div class="q-empty" role="status">${spin(t('notices.loading'))}</div>`;
+}
 function ntPanelHtml() {
-  const list = NT_LIST || [];
   return `<div class="q-head"><b>${esc(t('notices.title'))}</b><span class="spacer"></span>${
-    list.length ? `<button type="button" class="btn btn-ghost btn-sm" data-f="clear" onclick="ntClear()">${esc(t('notices.clear'))}</button>` : ''}</div>
-    <div class="q-list">${list.length ? list.map(ntRowHtml).join('') : NT_LIST ? `<div class="q-empty">${esc(t('notices.empty'))}</div>` : ''}</div>`;
+    NT_LIST && NT_LIST.length ? `<button type="button" class="btn btn-ghost btn-sm" data-f="clear" onclick="ntClear()">${esc(t('notices.clear'))}</button>` : ''}</div>
+    <div class="q-list">${ntListHtml()}</div>`;
 }
 /** draw the panel again where it is: the lists' scroll and the keyboard's place stay */
 function ntPaint(m) {
@@ -123,13 +132,19 @@ function ntPaint(m) {
   if (had) ((at && m.querySelector(`[data-f="${at}"]`)) || m).focus({ preventScroll: true });
 }
 async function ntLoad(m) {
+  NT_FAILED = false;
+  ntPaint(m);
   let j = null;
-  try { j = await ntFetch(); } catch { /* the empty text */ }
+  try { j = await ntFetch(); } catch { /* the panel says it */ }
   if (ntPanel() !== m) return;   // closed meanwhile: nothing was seen
-  NT_LIST = j ? j.items : [];
+  if (!j) {   // rows already shown stay
+    NT_FAILED = !NT_LIST;
+    ntPaint(m);
+    return;
+  }
+  NT_LIST = j.items;
   NT_NEW = new Set(NT_LIST.filter(n => !n.read).map(n => n.id));
   ntPaint(m);
-  if (!j) return;
   ntKnow(j);
   if (NT_NEW.size) await ntSend({ op: 'read' });
 }
@@ -138,7 +153,7 @@ function ntToggle(anchor) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ntpanel'; m._anchor = anchor; m._loc = layerLoc(anchor);
   m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', t('notices.title')); m.tabIndex = -1;
-  NT_LIST = null; NT_NEW = new Set();
+  NT_LIST = null; NT_FAILED = false; NT_NEW = new Set();
   m.innerHTML = m._html = ntPanelHtml();
   document.body.appendChild(m);
   placeLayer(m, anchor, { align: 'right' });
@@ -167,7 +182,19 @@ function ntOpen(id) {
   if (NT_OPEN.has(id)) NT_OPEN.delete(id); else NT_OPEN.add(id);
   const m = ntPanel(); if (m) ntPaint(m);
 }
-function ntDrop(id) { NT_OPEN.delete(id); ntSend({ op: 'drop', id }); }
+/** removed with the keyboard on its X: the focus goes to the X of the row that takes its place (ntPaint puts
+ *  it on the panel, where it stays when the list is empty) */
+async function ntDrop(id) {
+  const m = ntPanel(), list = NT_LIST || [], i = list.findIndex(n => n.id === id);
+  const next = list[i + 1] || list[i - 1];
+  const keyed = m && document.activeElement && document.activeElement.getAttribute('data-f') === 'drop-' + id;
+  NT_OPEN.delete(id);
+  await ntSend({ op: 'drop', id });
+  if (!keyed || !next || ntPanel() !== m || document.activeElement !== m) return;
+  const b = m.querySelector(`[data-f="drop-${next.id}"]`);
+  if (b) b.focus();
+}
+function ntRetry() { const m = ntPanel(); if (m) ntLoad(m); }
 function ntClear() { NT_OPEN.clear(); ntSend({ op: 'clear' }); }
 function ntAct(id) {
   const n = (NT_LIST || []).find(x => x.id === id), act = n && NT_ACTS[n.kind];

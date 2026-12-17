@@ -917,6 +917,38 @@ test("the cover of a gone track opens nothing on Prepare either", () => {
   assert.ok(gone.includes('<span class="art">') && !gone.includes("scOpenArt") && !gone.includes("soundcloud.com"), gone);
 });
 
+test("a row's mark says how it went and removes nothing: the X at the end of the row does", () => {
+  const run = noticesPage();
+  const row = run(`ntRowHtml({ id: 7, at: 1, kind: 'task', tone: 'fail', vars: { label: 'Convert' } })`);
+  assert.ok(/<span class="q-ic">/.test(row) && !/class="q-ic[^"]*q-drop/.test(row), row);
+  assert.ok(/<button type="button" class="q-drop" data-f="drop-7" onclick="ntDrop\(7\)" title="Remove from the list" aria-label="Remove from the list: Convert">[\s\S]*<\/button>\s*<\/div>$/.test(row), row);
+  const task = (status) => run(`qRowHtml({ id: 9, label: 'Convert', status: '${status}', started: 1, done: 0, total: 0, msg: '' })`);
+  for (const status of ["done", "failed"]) {
+    assert.ok(/<span class="q-ic">/.test(task(status)) && !/class="q-ic[^"]*q-drop/.test(task(status)), task(status));
+    assert.ok(/<button type="button" class="q-drop" onclick="qDrop\(9\)" title="Remove from the list" aria-label="Remove from the list: Convert">[\s\S]*<\/button><\/div>$/.test(task(status)), task(status));
+  }
+  assert.ok(!task("running").includes("q-drop"), task("running"));
+});
+
+test("a failed read says so and Try again reads again; nothing here yet only after a read that worked", async () => {
+  const run = noticesPage();
+  const shown = () => run("M.innerHTML");
+  run(`placeLayer = () => {};
+    var M = { classList: { contains: (c) => c === 'ntpanel' }, innerHTML: '', querySelector: () => null, querySelectorAll: () => [], contains: () => false, focus() {} };
+    var OK = false;
+    fetch = async () => OK ? { ok: true, json: async () => ({ rev: 1, unread: 0, items: [] }) } : { ok: false, json: async () => ({ error: 'boom' }) };
+    MENU = M; NT_LIST = null; var READ = ntLoad(M);`);
+  assert.ok(shown().includes('role="status"') && shown().includes("Reading the list…") && !shown().includes("Nothing here yet"), shown());
+  await run("READ");
+  assert.ok(shown().includes("The list could not be read.") && shown().includes('onclick="ntRetry()">Try again'), shown());
+  assert.ok(!shown().includes("Nothing here yet"), shown());
+  await run("OK = true; ntLoad(M)");
+  assert.ok(shown().includes("Nothing here yet") && !shown().includes("could not be read"), shown());
+  // a read that fails later keeps the rows already shown
+  await run("OK = false; NT_LIST = [{ id: 3, at: 1, kind: 'task', tone: 'ok', vars: { label: 'Convert' } }]; ntLoad(M)");
+  assert.ok(shown().includes('data-nt="3"') && !shown().includes("could not be read"), shown());
+});
+
 // ---------------- the server ----------------
 
 async function serverChecks() {

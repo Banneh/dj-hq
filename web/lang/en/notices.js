@@ -3,6 +3,8 @@ I18N.add('en', 'notices', {
   title: 'Notifications',
   btnNew: { one: 'Notifications, {n} new', other: 'Notifications, {n} new' },
   empty: 'Nothing here yet. What DJ HQ notices and does shows up in this list.',
+  failed: 'The list could not be read.',
+  loading: 'Reading the list…',
   clear: 'Clear all',
   drop: 'Remove from the list',
   show: 'Show',

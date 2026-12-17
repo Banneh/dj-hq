@@ -822,8 +822,14 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .q-badge.on { display: block; }
 .q-badge.dot { display: block; min-width: 8px; width: 8px; height: 8px; padding: 0; top: 2px; right: 2px; background: var(--green); }
 /* the indicator next to the Tasks button (qIndicator): a progress ring, then a check */
-.q-drop { border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: var(--r-sm); }
-.q-drop:hover { background: var(--surface-2); }
+/* a row's X, at its end, in Tasks and Notifications. It keeps its place and only shows when the row is pointed
+   at or holds the keyboard: hidden by opacity, so Tab still reaches it */
+.q-drop { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  margin: calc(-1 * var(--sp-1)) 0 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); cursor: pointer; opacity: 0; }
+.q-drop .ic { width: 14px; height: 14px; }
+.q-drop:hover { background: var(--surface-2); color: var(--text); }
+.q-row:hover > .q-drop, .q-row:focus-within > .q-drop, .q-drop:focus-visible { opacity: 1; }
+@media (hover: none) { .q-drop { opacity: 1; } }
 .q-ind { display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 4px; cursor: pointer; color: var(--accent);
   font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; transition: opacity .35s; }
 .q-ind[hidden] { display: none; }
@@ -911,7 +917,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 /* a toast with a button (Undo) takes clicks while it shows */
 .toast.act.show { pointer-events: auto; padding-right: 8px; }
 .toast > span { min-width: 0; overflow-wrap: anywhere; }
-.toast-act { margin-left: 4px; flex-shrink: 0; color: var(--accent, var(--text)); }
+.toast-act { margin-left: 4px; flex-shrink: 0; color: var(--accent-text); }
 /* a row's own Undo of its last change, in the title line next to its labels */
 .row-undo { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: 8px; padding: 1px 7px; height: 20px; border-radius: var(--r-sm);
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font-size: var(--fs-meta); cursor: pointer; flex-shrink: 0; vertical-align: middle; }

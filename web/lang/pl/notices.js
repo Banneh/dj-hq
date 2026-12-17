@@ -3,6 +3,8 @@ I18N.add('pl', 'notices', {
   title: 'Powiadomienia',
   btnNew: { one: 'Powiadomienia, {n} nowe', few: 'Powiadomienia, {n} nowe', many: 'Powiadomienia, {n} nowych', other: 'Powiadomienia, {n} nowego' },
   empty: 'Jeszcze nic tu nie ma. Na tej liście pojawi się to, co DJ HQ zauważy i zrobi.',
+  failed: 'Nie udało się wczytać listy.',
+  loading: 'Wczytywanie listy…',
   clear: 'Wyczyść wszystko',
   drop: 'Usuń z listy',
   show: 'Pokaż',

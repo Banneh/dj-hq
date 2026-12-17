@@ -57,7 +57,10 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   (`ntSync` in every `render()` that shows the header, only a newer `rev`; `refreshRun` also hands its answer to
   `ntKnow`, for a refresh that redraws nothing). A row's words are `notices.kind.<kind>.title` /
   `.text` (`ntWords`), else the entry's own `vars.label` / `vars.result` (a finished task, posted by `qTask`
-  through `ntTask`). An item with `lib` (the playlist's uid, found in `DATA.libraries`) and `find` opens that playlist and searches
+  through `ntTask`). Until a read worked the panel says it is reading, or that it could not (`ntListHtml`; Try again
+  is `ntRetry`); the empty text comes only after a read that worked, and a later failed read keeps the rows. A row's
+  mark is only its state; the X at its end (`.q-drop`, app.css, shown on hover and focus, also in Tasks) removes it,
+  and after a removal by keyboard the focus goes to the next row's X (`ntDrop`, `qDrop`). An item with `lib` (the playlist's uid, found in `DATA.libraries`) and `find` opens that playlist and searches
   All tracks (`ntGo`) for the current title of the row with the item's `track` id, for `find` without one;
   `noticeAct(kind, {label, run})` gives a kind's rows a button. The top of the file says how to add a source.
 - **A track gone from SoundCloud** (a row with `gone`, pages/playlist.js): a tag in `trackRow`, a cover that

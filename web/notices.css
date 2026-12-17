@@ -5,12 +5,14 @@
 .ntpanel > * { flex: none; }
 .ntpanel > .q-list { flex: 0 1 auto; min-height: 0; overscroll-behavior: contain; }   /* gives way to the room placeLayer leaves */
 
-/* a row. Its icon says the tone and removes it: a 24 px target in the 16 px column, level with the title */
-.ntpanel .q-row > .q-drop { align-self: flex-start; align-items: center; width: 24px; height: 24px; padding: 0;
-  margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0; color: var(--text-2); }
-.ntpanel .q-row.nt-ok > .q-drop { color: var(--green); }
-.ntpanel .q-row.nt-warn > .q-drop { color: var(--amber); }
-.ntpanel .q-row.nt-fail > .q-drop { color: var(--red); }
+/* the first read: still running, or failed with its Try again */
+.ntpanel .q-empty .spin { vertical-align: middle; }
+.ntpanel .q-empty .btn { display: flex; width: max-content; margin: var(--sp-2) auto 0; }
+/* a row. Its icon says the tone; the X at its end removes it (.q-drop in app.css) */
+.ntpanel .q-row > .q-ic { color: var(--text-2); }
+.ntpanel .q-row.nt-ok > .q-ic { color: var(--green); }
+.ntpanel .q-row.nt-warn > .q-ic { color: var(--amber); }
+.ntpanel .q-row.nt-fail > .q-ic { color: var(--red); }
 /* title and explanation are read whole: they wrap */
 .ntpanel .q-label { white-space: normal; overflow-wrap: anywhere; }
 .ntpanel .q-st span:first-child { white-space: normal; overflow-wrap: anywhere; color: var(--text-2); }

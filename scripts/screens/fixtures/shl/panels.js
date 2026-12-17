@@ -119,6 +119,10 @@ const noticesState = (id, items, o) => ({ id, kind: "popover", profile: "typical
   },
   async leave(win) { await closeAll(win); await win.js(`NT_OPEN.clear(); NT = { rev: -1, unread: 0 }; ntSync(); return true;`); await home(win); },
   ...o });
+/** the panel opened by the bell while its read brings no list: SHL-19d the read failed, SHL-19e it still runs */
+const unreadState = (id, o) => ({ id, kind: "popover", profile: "typical", layers: CM, covers: ["ntToggle"],
+  async leave(win) { await closeAll(win); await home(win); },
+  ...o });
 /** Esc and a real mouse click outside close the panel and give the focus back to the bell; then it is open again */
 async function closesBack(win) {
   const step = async (what, expr) => { if (!(await win.js(`return !!(${expr});`))) throw new Error(what); };
@@ -193,6 +197,18 @@ const states = [
   noticesState("SHL-19a", NOTICES, { layers: ST,
     assert: both(shows(".ntpanel .q-row.nt-warn .nt-new"), shows(".ntpanel .q-items .q-item button.q-iline"), shows(".ntpanel .q-row.nt-fail"), noBadge) }),
   noticesState("SHL-19b", "[]", { steps: closesBack, async assert(win) { return both(shows(".ntpanel .q-empty", await ask(win, `t('notices.empty')`)), noBadge)(win); } }),
+  unreadState("SHL-19d", {
+    async enter(win) {
+      win.route("GET /api/notices", () => ({ status: 500, json: { error: "sample failure" } }));
+      await win.js(`go('missing'); ${clickJs("#btn-notices")} return true;`);
+    },
+    async assert(win) {
+      const [failed, again] = await ask(win, `[t('notices.failed'), t('common.tryAgain')]`);
+      return both(shows(".ntpanel .q-empty", failed), shows(".ntpanel .q-empty button", again))(win);
+    } }),
+  unreadState("SHL-19e", { hold: ["GET /api/notices"],
+    async enter(win) { await win.js(`go('missing'); ${clickJs("#btn-notices")} return true;`); },
+    async assert(win) { return both(shows(".ntpanel .q-empty[role=status] .spin"), shows(".ntpanel .q-empty", await ask(win, `t('notices.loading')`)))(win); } }),
   { id: "SHL-19c", kind: "toast", profile: "typical", layers: CM, covers: ["toast", "ntSync"],
     async enter(win) {
       const view = await win.js(`go('missing'); return ${VIEW};`);

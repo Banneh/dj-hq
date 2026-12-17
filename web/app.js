@@ -320,10 +320,12 @@ function qRowHtml(q) {
     ? t('app.queue.running') + (q.total ? ` · ${q.done} / ${q.total}` : '')
     : q.status === 'failed' ? t('app.queue.failed', { msg: q.msg }) : t('app.queue.done') + (q.msg ? ' · ' + q.msg : '');
   const bar = q.status === 'running' && q.total ? `<div class="q-bar"><i style="width:${Math.round(100 * q.done / q.total)}%"></i></div>` : '';
-  // a finished task's mark is a button: the tick (or the red mark) takes the row off the list
-  const ic = q.status === 'running'
-    ? `<span class="q-ic">${q.total ? qRing(Math.min(1, q.done / q.total)) : qRing(null)}</span>`
-    : `<button class="q-ic q-drop" onclick="qDrop(${q.id})" title="${esc(t('app.queue.dismiss'))}">${icon(q.status === 'failed' ? 'xCircle' : 'checkCircle')}</button>`;
+  // the mark says how the task went; a finished task has an X at the end of its row that takes it off the list
+  const ic = `<span class="q-ic">${q.status === 'running'
+    ? (q.total ? qRing(Math.min(1, q.done / q.total)) : qRing(null))
+    : icon(q.status === 'failed' ? 'xCircle' : 'checkCircle')}</span>`;
+  const drop = q.status === 'running' ? ''
+    : `<button type="button" class="q-drop" onclick="qDrop(${q.id})" title="${esc(t('app.queue.dismiss'))}" aria-label="${esc(t('app.queue.dismiss') + ': ' + q.label)}">${icon('x')}</button>`;
   const items = q.items || [];
   const open = items.length && Q_OPEN.has(q.id);
   const arrow = items.length
@@ -335,7 +337,7 @@ function qRowHtml(q) {
     : '';
   return `<div class="q-row ${q.status}" data-q="${q.id}">${ic}<div class="q-main"><div class="q-label" title="${esc(q.label)}">${esc(q.label)}</div>
     <div class="q-st"><span>${esc(st)}</span><span class="q-when">${esc(when)}</span></div>${bar}${qDlActs(q)}${arrow}${again}${
-    open ? `<div class="q-items" data-q="${q.id}">${items.slice().reverse().map(qItemHtml).join('')}</div>` : ''}</div></div>`;
+    open ? `<div class="q-items" data-q="${q.id}">${items.slice().reverse().map(qItemHtml).join('')}</div>` : ''}</div>${drop}</div>`;
 }
 /** "3 done · 1 failed" for the arrow of a bulk action */
 function qCounts(items) {
@@ -406,7 +408,17 @@ function qBulkResult(p) {
   qRender();
 }
 function qOpen(id) { if (Q_OPEN.has(id)) Q_OPEN.delete(id); else Q_OPEN.add(id); qRender(); }
-function qDrop(id) { QUEUE = QUEUE.filter(q => q.id !== id); Q_OPEN.delete(id); qRender(); }
+/** removed with the keyboard on its X: the focus goes to the X of the row that takes its place, else to the panel */
+function qDrop(id) {
+  const m = qPanel(), at = document.activeElement;
+  const marks = m && m.contains(at) && at.classList.contains('q-drop') ? [...m.querySelectorAll('.q-drop')] : [];
+  const i = marks.indexOf(at), next = marks[i + 1] || marks[i - 1];
+  const nextId = next && next.closest('.q-row').dataset.q;
+  QUEUE = QUEUE.filter(q => q.id !== id); Q_OPEN.delete(id); qRender();
+  if (i < 0) return;
+  qPaint(m);   // at once, so the focus has somewhere to go
+  (m.querySelector(`.q-row[data-q="${nextId}"] > .q-drop`) || m).focus();
+}
 function qPanelHtml() {
   const fin = QUEUE.some(q => q.status !== 'running');
   // running tasks on top, the newest first among each
@@ -465,6 +477,7 @@ function qToggle(anchor) {
   if (qPanel()) return closeMenu();
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu qpanel'; m._anchor = anchor; m._loc = layerLoc(anchor);
+  m.tabIndex = -1;   // takes the focus when the last row is removed with the keyboard
   m.innerHTML = qPanelHtml();
   document.body.appendChild(m);
   placeLayer(m, anchor, { align: 'right' });   // its own list scrolls; the head and the actions stay
