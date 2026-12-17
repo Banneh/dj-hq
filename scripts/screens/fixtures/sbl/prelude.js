@@ -14,8 +14,13 @@
     get audioWorklet() { return { addModule: () => Promise.resolve() }; }
     decodeAudioData() { return Promise.resolve(this.createBuffer(2, 1024, 44100)); }
   };
+  // the engine holds whatever a start asks it about, so a pressed Play gets to its plan
   window.AudioWorkletNode = class {
-    constructor() { this.port = { onmessage: null, postMessage() {} }; }
+    constructor() {
+      const port = this.port = { onmessage: null, postMessage(m) {
+        if (m.type === "ask") queueMicrotask(() => port.onmessage && port.onmessage({ data: { type: "held", paths: m.paths, ask: m.ask } }));
+      } };
+    }
     connect() {}
     disconnect() {}
   };

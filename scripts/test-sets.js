@@ -790,11 +790,11 @@ audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid 
 // ---------------- the two decks' sound: web/pages/setdeck-worklet.js ----------------
 
 /** the engine in a context of its own, run in blocks of 128 frames; what both decks give is kept (left channel) */
-function engine(sr = 44100) {
+function engine(sr = 44100, told = () => {}) {
   const ctx = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks;", ctx);
   const msgs = [], rec = [[], []];
-  const decks = new ctx.SbDecks(sr, (m) => msgs.push(m));
+  const decks = new ctx.SbDecks(sr, (m) => { msgs.push(m); told(m); });
   const now = () => rec[0].length * 128 / sr;
   const run = (seconds) => {
     for (let i = Math.ceil(seconds * sr / 128); i > 0; i--) {
@@ -960,9 +960,11 @@ test("the strings: the same keys in English and Polish, every key the page asks 
 // ---------------- the two decks ----------------
 
 const SR = 44100;
-/** an AudioContext and its worklet node that record what the page sends the engine */
-function fakeSound() {
-  const sound = { contexts: [], gains: [], sent: [], node: null };
+/** an AudioContext and its worklet node that record what the page sends the engine; a real engine (engine()) takes
+ *  it and answers, a turn later as across the threads. A decoded track is `seconds` of a steady level */
+function fakeSound(seconds = 0) {
+  const sound = { contexts: [], gains: [], sent: [], node: null, engine: null };
+  const decoded = seconds ? new Float32Array(seconds * SR).fill(.5) : new Float32Array(8);
   class AudioContext {
     constructor(opts) {
       Object.assign(this, { opts, sampleRate: SR, currentTime: 0, outputLatency: 0, destination: {}, state: "suspended", modules: [] });
@@ -970,13 +972,17 @@ function fakeSound() {
       sound.contexts.push(this);
     }
     createGain() { const g = { gain: { value: 1 }, connect() {} }; sound.gains.push(g); return g; }
-    decodeAudioData() { return Promise.resolve({ numberOfChannels: 2, getChannelData: () => new Float32Array(8) }); }
+    decodeAudioData() { return Promise.resolve({ numberOfChannels: 2, getChannelData: () => decoded }); }
     resume() { this.state = "running"; return Promise.resolve(); }
     suspend() { this.state = "suspended"; return Promise.resolve(); }
     close() {}
   }
   class AudioWorkletNode {
-    constructor(_ac, name, opts) { sound.node = this; this.name = name; this.opts = opts; this.port = { postMessage: (m) => sound.sent.push(m), onmessage: null }; }
+    constructor(_ac, name, opts) {
+      sound.node = this; this.name = name; this.opts = opts;
+      this.port = { onmessage: null, postMessage: (m) => { sound.sent.push(m); sound.engine.send(m); } };
+      sound.engine = engine(SR, (m) => queueMicrotask(() => this.port.onmessage && this.port.onmessage({ data: m })));
+    }
     connect() {}
   }
   const fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
@@ -1031,7 +1037,8 @@ test("decks: Listen together sends one plan: both at the set tempo from their gr
   near(startsAt(a), beatA(40), "A from its groove", .01);
   near(startsAt(b), beatB(40), "B from its groove", .01);
   assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 135));
-  assert.deepStrictEqual(p.engine.sent.map((m) => m.type), ["track", "track", "plan"]);
+  assert.deepStrictEqual(p.engine.sent.map((m) => m.type), ["track", "track", "ask", "plan"]);
+  assert.deepStrictEqual(copy(p.engine.sent.filter((m) => m.type === "track").map((m) => [m.path, m.keep])), [[p.a, [p.a, p.b]], [p.b, [p.a, p.b]]]);
   assert.deepStrictEqual(p.calls, ["stopPlayer", "scYield", "bcpClose"], "the rest of the sound stops");
   assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], ["interactive", "running", ["pages/setdeck-worklet.js"]]);
   assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] }]);
@@ -1241,7 +1248,7 @@ test("decks: one thing plays at a time; Space is theirs in the panel, and elsewh
   assert.ok(space() && p.deck().playing);
   p.ctx.PLAYER.path = "x.wav";
   assert.ok(!space() && p.deck().playing, "the bottom player's");
-  p.by("dk:xfade").focus();
+  p.by("wave:a").focus();
   assert.ok(space() && !p.deck().playing, "in the panel");
   p.run("sbDeckTab('trans')");
   p.by("note").focus();
@@ -1323,6 +1330,8 @@ function fakeDom() {
     focus() { active = this; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
     get type() { return this.attrs.type || ""; }
+    get isContentEditable() { return "contenteditable" in this.attrs; }
+    getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
     remove() { if (this.parent) this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; }
     getBoundingClientRect() { return { left: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
   }
@@ -1360,7 +1369,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
  *  answer waits for step(), and is worked out then unless freeze() did it before. The set "Night": slot 1 holds a, slot 2 is empty and chosen */
-async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {} } = {}) {
+async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bpms = {}, seconds = 0 } = {}) {
   const w = await world();
   const paths = Object.fromEntries(names.map((n) => [n, stub(w.file(n + ".wav"))]));
   const id = op({ op: "create", name: "Night" }).id;
@@ -1368,8 +1377,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {} } =
   const s1 = op({ op: "slot_add", id, path: paths.a }).id;
   const s2 = op({ op: "slot_add", id }).id;
 
-  const dom = fakeDom(), { sound: engineOf, AudioContext, AudioWorkletNode, fetch } = fakeSound(), calls = [];
-  const files = Object.values(paths).map((p, i) => ({ path: p, disp: path.basename(p), dur: 100 + i, bpm: 128, key: "8A" }));
+  const dom = fakeDom(), { sound: engineOf, AudioContext, AudioWorkletNode, fetch } = fakeSound(seconds), calls = [];
+  const files = Object.values(paths).map((p, i) => ({ path: p, disp: path.basename(p), dur: 100 + i, bpm: names[i] in bpms ? bpms[names[i]] : 128, key: "8A" }));
   /** what each file sounds like now (null: it can't be read, which shows only on its turn) and what the server has
    *  measured of it */
   const sound = Object.fromEntries(Object.values(paths).map((p, i) => [p, -20 + i])), measured = {};
@@ -1475,7 +1484,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {} } =
 }
 /** whether the engine was last told to play */
 const sounding = (p) => {
-  const last = p.engine.sent.filter((m) => m.type !== "track").pop();
+  const last = p.engine.sent.filter((m) => m.type !== "track" && m.type !== "ask").pop();
   return !!last && (last.type === "plan" || last.type === "play");
 };
 /** the pair is off the decks: no waveforms, nothing sounds */
@@ -2184,6 +2193,193 @@ test("page SB10 and SB11: Export without a main track says why; the picker names
   op({ op: "slot_remove", id: p.id, slot: p.s1 });
   await p.run("sbReload()");
   assert.deepStrictEqual([exportBtn().disabled, exportBtn().attrs["aria-label"], exportBtn().parent.title], [true, "setbuilder.export.btn. setbuilder.export.noMain", "setbuilder.export.noMain"]);
+});
+
+// ---------------- the fixes of the second review ----------------
+
+/** four tracks with grids, one a slot each (a, b), c and d in the Bank */
+const fourWorld = async (o = {}) => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"], mixes: { a: deckMix(138), b: deckMix(132), c: deckMix(126), d: deckMix(130) }, ...o });
+  p.listenTo = (x, y) => act(p, `sbListen(${[x, y, p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  return p;
+};
+
+test("the engine: a track of the pair being started is not the one let go (keep)", () => {
+  const E = engine(), x = noise(100);
+  const take = (p, keep) => E.send({ type: "track", path: p, ch: [x, x], keep });
+  take("a", ["a", "b"]); take("b", ["a", "b"]); take("c", ["b", "c"]); take("d", ["a", "d"]);
+  assert.deepStrictEqual([...E.decks.tracks.keys()], ["a", "c", "d"], "b went, not a, the oldest but of the pair");
+  E.send({ type: "ask", ask: 7, paths: ["a", "b"] });
+  assert.deepStrictEqual(copy(E.msgs[E.msgs.length - 1]), { type: "held", paths: ["c", "d", "a"], ask: 7 });
+});
+
+test("decks U1: A and B, then B and C, then A and D: the engine has both decks of the last pair and both sound", async () => {
+  const p = await fourWorld({ seconds: 30 });
+  for (const [x, y] of [["a", "b"], ["b", "c"], ["a", "d"]]) await p.listenTo(p[x], p[y]);
+  const E = p.engine.engine;
+  assert.deepStrictEqual(copy(E.decks.decks.map((d) => !!d.track)), [true, true], "neither deck is without its track");
+  E.run(.5);
+  for (const k of [0, 1]) assert.ok(E.channel(k).some((v) => Math.abs(v) > .1), "deck " + k + " is heard");
+});
+
+test("decks U1: a track the engine let go without the page knowing is sent again before the start", async () => {
+  const p = await fourWorld();
+  await p.listenTo(p.a, p.b);
+  await p.listenTo(p.a, p.b);   // pause
+  p.engine.engine.decks.tracks.delete(p.a);
+  await act(p, "sbDeckStart('heads')");
+  assert.deepStrictEqual(copy(p.engine.engine.decks.decks.map((d) => !!d.track)), [true, true]);
+  assert.deepStrictEqual(p.engine.sent.filter((m) => m.type === "track").map((m) => m.path), [p.a, p.b, p.a], "only the missing one");
+});
+
+test("decks U2: Space on a control of the panel is the control's; on a waveform or a plain part it plays and pauses", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  p.run("sbDeckTab('trans')");
+  p.run("sbDeckPoint('a', 1000)");
+  await settle();
+  const space = () => { let taken = false; p.fire("keydown", { code: "Space", preventDefault: () => { taken = true; }, stopPropagation: () => {} }); return taken; };
+  const playing = p.deck().playing;
+  const keys = ["dk:save", "dk:discard", "dk:play", "dk:restart", "dk:tab:trans", "dk:loop:4", "dk:free", "dk:lead", "dk:together", "vol:0", "dk:xfade", "note", "here:a", "mark:b:0"].filter((k) => p.by(k));
+  assert.ok(keys.length >= 13, keys.join(" "));
+  for (const key of keys) {
+    p.by(key).focus();
+    assert.ok(!space(), key + " keeps its Space");
+  }
+  p.$("#sbl-deck").insertAdjacentHTML("beforeend", '<a href="#" data-sbk="x:a">a</a><span role="button" tabindex="0" data-sbk="x:role">b</span><div contenteditable="true" data-sbk="x:edit">c</div>');
+  for (const key of ["x:a", "x:role", "x:edit"]) {
+    p.by(key).focus();
+    assert.ok(!space(), key + " keeps its Space");
+  }
+  assert.strictEqual(p.deck().playing, playing, "none of them touched the sound");
+  p.by("wave:b").focus();
+  assert.ok(space() && p.deck().playing !== playing, "a waveform");
+  p.$("#sbl-deck").focus();
+  assert.ok(space() && p.deck().playing === playing, "the panel itself");
+});
+
+test("decks U3: the Auto tempo counts the grids DJ HQ found, and is one for the header and every pair", async () => {
+  const p = await fourWorld({ mixes: { a: deckMix(124), b: deckMix(130), c: deckMix(140), d: deckMix(150) }, bpms: { a: null, b: null, c: null, d: null } });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  await p.run("sbReload()");
+  await settle();
+  await settle();
+  assert.strictEqual(p.$("#sbl-tempo").value, "130", "the header: the median of 124, 130 and 140");
+  for (const [x, y] of [["a", "b"], ["b", "c"], ["a", "d"]]) {
+    await p.listenTo(p[x], p[y]);
+    for (const deck of lastPlan(p).decks) near(deck.tbpf, 130 / 60 / SR, `${x} and ${y}: both at the set tempo`);
+  }
+  assert.strictEqual(p.requests.filter((r) => r.url === "/api/sets/mix" && r.body.path === p.c).length, 2, "asked once for the median, once by the deck");
+});
+
+test("decks U3: a start before the grids are there waits for them; no main with a BPM leaves deck A's grid", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"], mixes: { a: deckMix(124), b: deckMix(130), c: deckMix(140) }, bpms: { a: null, b: null, c: null } });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  let release;
+  const held = new Promise((r) => { release = r; }), api = p.ctx.api;
+  p.ctx.api = async (url, body) => { if (url === "/api/sets/mix" && body.path === p.c) await held; return api(url, body); };
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  const listening = p.run(`sbListen(${[p.a, p.b, p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+  await settle();
+  assert.strictEqual(plans(p).length, 0, "not before c's grid");
+  release();
+  await listening;
+  await settle();
+  near(lastPlan(p).decks[0].tbpf, 130 / 60 / SR, "the median of all three");
+  assert.strictEqual(p.run(`sbDeckSetBpm({ set: ${JSON.stringify(p.id)}, a: SB.deck.a, b: SB.deck.b })`), 130);
+  p.run("SB.grids.clear(); for (const f of SB.files.values()) f.cloud_only = true");
+  assert.strictEqual(p.run("sbDeckSetBpm(SB.deck)"), 124, "deck A's grid");
+});
+
+test("decks U4: Set entry here in the silence before B and Set exit here past A's end stay inside the tracks, and save", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  p.run("sbDeckTab('trans')");
+  p.run("sbDeckPoint('b', 0)");
+  await settle();
+  hear(p, [50000, -3000], 3);
+  p.engine.contexts[0].currentTime = 3;
+  p.run("sbDeckSetHere('b')");
+  await settle();
+  assert.strictEqual(p.deck().inn, 0, "not before the track");
+  hear(p, [95000, 1000], 4);
+  p.engine.contexts[0].currentTime = 4;
+  p.run("sbDeckSetHere('a')");
+  await settle();
+  assert.strictEqual(p.deck().out, 90000, "not past it");
+  await act(p, "sbDeckSave()");
+  const saved = p.sets().find((s) => s.id === p.id).trans;
+  assert.deepStrictEqual(saved.map((x) => [x.out_ms, x.in_ms]), [[90000, 0]]);
+});
+
+test("decks U5: on Transition both decks start from their own play heads, also after a tempo change; Together lines B up", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  await p.listen();   // pause
+  p.run("sbDeckTab('trans'); sbDeckStartFrom('heads')");
+  await click(p, "a", beatA(40));
+  await click(p, "b", beatB(65));
+  await act(p, "sbDeckStart()");
+  let [a, b] = lastPlan(p).decks;
+  near(startsAt(a), beatA(40), "A", 1);
+  near(startsAt(b), beatB(65), "B from the chosen beat", 1);
+  assert.ok(lastPlan(p).gate);
+  await act(p, "sbDeckStart('free')");
+  near(startsAt(lastPlan(p).decks[1]), beatB(65), "Together from the play heads too", 1);
+  p.engine.contexts[0].currentTime = 0;
+  hear(p, [20000, 30000], 0);
+  await act(p, "sbTempoSet('140')");
+  near(startsAt(lastPlan(p).decks[1]), 30000, "a new tempo goes on from where B is", .01);
+  p.run("sbDeckToggle()");
+  hear(p, [beatA(40), beatB(65)], 0, { playing: false });
+  p.run("sbDeckTab('together')");
+  await act(p, "sbDeckToggle()");
+  [a, b] = lastPlan(p).decks;
+  assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 140), "on Together B is in A's place of the bar");
+});
+
+test("decks U6: an arrow on a half or double tempo deck never moves it against the arrow while it plays", async () => {
+  const p = await headWorld(deckMix(256), deckMix(128));
+  op({ op: "tempo_set", id: p.id, bpm: 128 });
+  await p.run("sbReload()");
+  await act(p, "sbDeckToggle()");
+  const back = [];
+  for (let at = 9000; at < 14000; at += 117) for (const [side, k] of [["a", 0], ["b", 1]]) for (const key of ["ArrowRight", "ArrowLeft"]) {
+    const src = [9820.31, 11000];
+    src[k] = at + .31;
+    p.engine.contexts[0].currentTime = 1;
+    hear(p, src, 1);
+    waveKey(p.ctx, side, key);
+    const to = startsAt(lastPlan(p).decks[k]), dir = key === "ArrowRight" ? 1 : -1;
+    if ((to - src[k]) * dir <= 0) back.push(`${side} ${key} from ${src[k]} to ${to}`);
+    assert.ok(Math.abs(to - src[k]) < 4000, "and only a bar or so: " + (to - src[k]));
+  }
+  assert.deepStrictEqual(back, []);
+});
+
+test("decks U7: a zoom at the pointer keeps what is under it also while the decks play; the next Play follows again", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  p.engine.contexts[0].currentTime = 1;
+  hear(p, [30000, 40000], 1);
+  const under = (side, at) => { const [from, to] = p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')`); return from + at * (to - from); };
+  p.run("sbDeckZoom(.5)");
+  assert.strictEqual(p.deck().free, false, "a zoom without a pointer keeps following");
+  const was = [under("a", .9), under("b", .9)];
+  p.run("sbDeckZoom(.5, 'a', .9)");
+  near(under("a", .9), was[0], "A under the pointer", .01);
+  near(under("b", .9), was[1], "B with it, as they scroll together", .01);
+  assert.strictEqual(p.deck().free, true);
+  hear(p, [35000, 45000], 2);
+  p.engine.contexts[0].currentTime = 2;
+  near(under("a", .9), was[0], "the view stays while the head goes on", .01);
+  p.run("sbDeckToggle()");
+  await act(p, "sbDeckToggle()");
+  assert.strictEqual(p.deck().free, false, "Play follows the head again");
 });
 
 (async () => {

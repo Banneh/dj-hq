@@ -6,7 +6,9 @@
 // says they are, and when the speed differs a short search (WSOLA) moves each one so that it joins the one before.
 // The logic is the class SbDecks, which a test runs in node; the processor at the end only hands it the frames.
 //
-// In: {type: 'track', path, ch: [Float32Array, Float32Array]} (at most 3 are kept, answered by {type: 'held', paths}),
+// In: {type: 'track', path, ch: [Float32Array, Float32Array], keep} (at most 3 are kept, the one used longest ago goes
+//   first, never one of `keep`: the pair's; answered by {type: 'held', paths}), {type: 'ask', ask, paths} (which tracks
+//   are there now, those of `paths` counting as used; answered by {type: 'held', paths, ask}),
 //   {type: 'plan', id, decks: [{path, src0, beats | null, tbpf | rate} | null, …], gate: {deck: 1, from} | null,
 //   loop: {from, len} | null, play}, {type: 'pause'}, {type: 'play'}, {type: 'drop'}. Frames are those of the tracks
 //   (the context's sample rate); `tbpf` is beats of the track per output frame, `from` a frame of deck A, `len`
@@ -57,17 +59,31 @@ class SbDecks {
 
   /* ---------- the messages ---------- */
   message(m) {
-    if (m.type === 'track') this.take(m.path, m.ch);
+    if (m.type === 'track') this.take(m.path, m.ch, m.keep);
+    else if (m.type === 'ask') this.ask(m.paths, m.ask);
     else if (m.type === 'plan') this.plan(m);
     else if (m.type === 'pause') this.playing = false;
     else if (m.type === 'play') { if (this.decks[0] || this.decks[1]) this.playing = true; }
     else if (m.type === 'drop') { this.tracks.clear(); this.reset(); }
   }
-  take(path, ch) {
+  take(path, ch, keep = []) {
     this.tracks.delete(path);
     this.tracks.set(path, { ch: [ch[0], ch[1] || ch[0]], len: ch[0].length });
-    while (this.tracks.size > SBW.tracks) this.tracks.delete(this.tracks.keys().next().value);
+    for (const old of [...this.tracks.keys()]) {
+      if (this.tracks.size <= SBW.tracks) break;
+      if (old !== path && !keep.includes(old)) this.tracks.delete(old);
+    }
     this.post({ type: 'held', paths: [...this.tracks.keys()] });
+  }
+  /** the track as the one used last */
+  touch(path) {
+    const track = this.tracks.get(path) || null;
+    if (track) { this.tracks.delete(path); this.tracks.set(path, track); }
+    return track;
+  }
+  ask(paths, ask) {
+    for (const path of paths) this.touch(path);
+    this.post({ type: 'held', paths: [...this.tracks.keys()], ask });
   }
   /** both decks from a new place, at the next frame: what sounded fades out under the new grains */
   plan(m) {
@@ -75,8 +91,7 @@ class SbDecks {
     this.decks = [0, 1].map(i => {
       const p = m.decks[i], old = this.decks[i];
       if (!p) return null;
-      const track = this.tracks.get(p.path) || null;
-      if (track) { this.tracks.delete(p.path); this.tracks.set(p.path, track); }
+      const track = this.touch(p.path);
       const d = { track, src0: p.src0, beats: p.beats || null, tbpf: p.tbpf, rate: p.rate == null ? 1 : p.rate,
         ring: [new Float64Array(this.size), new Float64Array(this.size)], r: 0, phase: 0, join: 'plan',
         start: null, before: null, tail: null };

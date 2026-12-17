@@ -46,16 +46,36 @@ function sbLevels() {
   const x = sbXfade(SB.xfade);
   SB.snd.gains.forEach((g, k) => { g.gain.value = SB.vol[k] * x[k]; });
 }
-/** the track decoded and handed to the engine, unless it has it already */
-async function sbLoadSound(snd, d, dk, token) {
+/** the track decoded and handed to the engine, unless that was done already; `keep`: the pair's tracks, which the
+ *  engine holds on to */
+async function sbLoadSound(snd, d, dk, token, keep) {
   if (SB.held.has(dk.path)) return;
   const r = await fetch('/api/file?path=' + encodeURIComponent(dk.path));
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const buf = await snd.ac.decodeAudioData(await r.arrayBuffer());
   if (SB.deck !== d || d.token !== token) return;   // another pair meanwhile, or Pause
   const ch = [0, Math.min(1, buf.numberOfChannels - 1)].map(c => buf.getChannelData(c).slice());
-  snd.node.port.postMessage({ type: 'track', path: dk.path, ch }, ch.map(x => x.buffer));
+  snd.node.port.postMessage({ type: 'track', path: dk.path, ch, keep }, ch.map(x => x.buffer));
   SB.held.add(dk.path);
+}
+/** the tracks the engine has now */
+function sbAskHeld(snd, paths) {
+  return new Promise(resolve => {
+    const ask = ++SB.askId;
+    SB.asks.set(ask, resolve);
+    snd.node.port.postMessage({ type: 'ask', ask, paths });
+  });
+}
+/** both tracks of the pair in the engine. It lets old tracks go, so before a start it is asked what it has, and what
+ *  it has not got is decoded and sent again */
+async function sbLoadPair(snd, d, token) {
+  const decks = [d.a, d.b], keep = decks.map(dk => dk.path);
+  const load = () => Promise.all(decks.map(dk => sbLoadSound(snd, d, dk, token, keep)));
+  await load();
+  if (SB.deck !== d || d.token !== token) return;
+  const held = await sbAskHeld(snd, keep);
+  for (const path of keep) if (!held.includes(path)) SB.held.delete(path);
+  await load();
 }
 /** one thing plays at a time */
 function sbDeckYield() {
@@ -65,7 +85,11 @@ function sbDeckYield() {
 }
 /** what the engine says: the tracks it has, where the decks are, that both are over */
 function sbDeckHeard(m) {
-  if (m.type === 'held') { SB.held = new Set(m.paths); return; }
+  if (m.type === 'held') {   // only an answer to sbAskHeld is waited for
+    const resolve = SB.asks.get(m.ask);
+    if (resolve) { SB.asks.delete(m.ask); resolve(m.paths); }
+    return;
+  }
   const d = SB.deck;
   if (!d || !d.b || m.id !== d.planId) return;
   if (m.type === 'ended') return sbDeckStop();
@@ -128,7 +152,7 @@ function sbDeckSelect() {
     if (d.b && !(SB.drafts && SB.drafts.has(sbDraftKey(d))) && sbDeckBase(d).saved) sbDeckFollow(d);
     if (bpm !== d.bpm) {   // the set tempo changed: what plays goes on at the new one
       d.bpm = bpm;
-      if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbAlignB(d, at[0], at[1]), d.gated); }
+      if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated); }
       sbDeckPaint();
     } else if (points.some((v, i) => v !== [d.out, d.inn, d.note][i])) sbDeckPaint();
     return d.ready;
@@ -149,6 +173,7 @@ async function sbDeckRead(d, dk) {
       api('/api/peaks/fine', { path: dk.path }).catch(() => null)]);
     if (SB.deck !== d) return;
     dk.mix = mix; dk.wave = sbWaveData(peaks); dk.fine = fine ? sbWaveData(fine) : null;
+    if (sbFile(dk.path) && !sbFile(dk.path).bpm) SB.grids.set(sbGridKey(dk.path), mix.grid && mix.grid.bpm || null);
   } catch (e) { dk.error = errText(e); }
 }
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
@@ -230,20 +255,45 @@ async function sbListen(a, b, slot) {
 }
 
 /* ---------- the tempo ---------- */
+/** what a found grid is remembered by: the file and its length, so a replaced one is asked about again */
+const sbGridKey = path => path + '\n' + sbFile(path)?.dur;
+/** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it */
+const sbMainBpm = path => sbFile(path)?.bpm || SB.grids.get(sbGridKey(path)) || null;
 /** the chosen set's tempo, or null */
 function sbSetBpm() {
   const set = sbSet();
-  return set ? sbSetTempo(set, p => sbFile(p)?.bpm) : null;
+  return set ? sbSetTempo(set, sbMainBpm) : null;
+}
+/** the main tracks of a set whose grid is still to be asked for (a file only in the cloud is not downloaded) */
+function sbGridTodo(set) {
+  const mains = new Set(set.slots.map(s => s.main).filter(Boolean));
+  return [...mains].filter(p => { const f = sbFile(p); return !!f && !f.bpm && !f.cloud_only && !SB.grids.has(sbGridKey(p)); });
+}
+/** one request per file, whoever waits for it */
+function sbGridAsk(path) {
+  const key = sbGridKey(path);
+  let ask = SB.gridAsks.get(key);
+  if (!ask) SB.gridAsks.set(key, ask = api('/api/sets/mix', { path }).then(m => m.grid && m.grid.bpm || null, () => null)
+    .then(bpm => { SB.gridAsks.delete(key); SB.grids.set(key, bpm); }));
+  return ask;
+}
+/** the grids an Auto set tempo needs, one file at a time */
+async function sbGrids(set) {
+  if (!set || set.bpm > 0) return;
+  for (const path of sbGridTodo(set)) {
+    if (!SB.shown) return;
+    await sbGridAsk(path);
+  }
 }
 /** the set the panel was opened from, whichever is chosen now */
 function sbDeckSet(d) {
   const chosen = sbSet();
   return (SB.sets || []).find(s => s.id === d.set) || (chosen && chosen.id === d.set ? chosen : null);
 }
-/** the tempo both decks play at: the set's, else that of deck A's grid */
+/** the tempo both decks play at: the set's; only when no main track has a BPM, that of deck A's grid */
 function sbDeckSetBpm(d) {
   const set = sbDeckSet(d);
-  return (set && sbSetTempo(set, p => sbFile(p)?.bpm)) || d.a.mix?.grid?.bpm || d.b?.mix?.grid?.bpm || null;
+  return (set && sbSetTempo(set, sbMainBpm)) || d.a.mix?.grid?.bpm || d.b?.mix?.grid?.bpm || null;
 }
 /** how a deck's track plays (sbDeckTempo); null without a beat grid: it then plays as it is */
 function sbTempoOf(d, dk) {
@@ -254,11 +304,11 @@ function sbTempoOf(d, dk) {
 /* ---------- playing ---------- */
 const sbLong = dk => !!dk && !!dk.mix && dk.mix.dur > SB_LONG_S;
 const sbDeckPlayable = d => !!d && !!d.b && !!d.a.mix && !!d.b.mix && !d.a.error && !d.b.error && !sbLong(d.a) && !sbLong(d.b);
-/** where B has to be to sit in A's place of the bar */
-const sbAlignB = (d, msA, msB) => sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), msB, d.a.mix.grid, sbTempoOf(d, d.a), msA);
-/** where both decks start: with `run` a run-up before the transition, else the play heads, B in A's place of the bar */
+/** where B goes when A is at `msA`: on Together into A's place of the bar, on Transition where it was put */
+const sbBesideA = (d, msA, msB) => SB.dtab === 'trans' ? msB : sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), msB, d.a.mix.grid, sbTempoOf(d, d.a), msA);
+/** where both decks start: with `run` a run-up before the transition, else the play heads (sbBesideA) */
 function sbStartAt(d, run) {
-  if (!run) return [d.a.head, sbAlignB(d, d.a.head, d.b.head)];
+  if (!run) return [d.a.head, sbBesideA(d, d.a.head, d.b.head)];
   const tA = sbTempoOf(d, d.a), ga = d.a.mix.grid, bpm = sbDeckSetBpm(d), grid = sbHasGrid(ga) && !!tA;
   const a0 = Math.max(0, grid ? sbBeatMs(ga.beats, sbBeatPos(ga.beats, d.out) - SB.lead * 4 / tA.mult)
     : d.out - SB.lead * (bpm ? 240000 / bpm : SB_BAR_MS));
@@ -303,7 +353,8 @@ async function sbDeckStart(kind = 'tab') {
   try {
     const snd = await sound;
     snd.ac.resume();
-    await Promise.all([d.a, d.b].map(dk => sbLoadSound(snd, d, dk, token)));
+    await sbLoadPair(snd, d, token);
+    if (SB.deck === d && d.token === token) await sbGrids(sbDeckSet(d));   // the set tempo is final before the start
   } catch (e) {
     if (SB.deck !== d || d.token !== token) return;
     d.playing = false; d.loading = false;
@@ -358,18 +409,15 @@ function sbDeckToggle() {
 }
 /** any other sound that starts in the page stops the decks */
 function sbDeckOther() { sbDeckPause(); }
-/** Space while the focus is in the panel (the note and what Space operates itself keep it); elsewhere while the bottom
- *  player has nothing and nothing that takes Space has the focus */
+/** whether the focused element uses Space itself: a button, a link, a field or a slider of its own */
+const sbTakesKey = el => !!el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.tagName) || !!el.isContentEditable || (!!el.getAttribute && el.getAttribute('role') === 'button'));
+/** Space plays and pauses the decks while the focus is in the panel, or elsewhere while the bottom player has nothing;
+ *  never when the focused element uses it itself */
 function sbDeckKey(e) {
   if (!SB.deck || !SB.deck.b || e.defaultPrevented || e.isComposing || kbFind(e, 'player.') !== 'player.toggle') return;
-  const el = document.activeElement;
-  if (el && el.closest && el.closest('#sbl-deck')) {
-    if (el.id === 'sbl-note' || el.tagName === 'SELECT' || el.type === 'checkbox') return;
-  } else {
-    if (PLAYER.path || (typeof scBarModel === 'function' && scBarModel())) return;
-    if (el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.tagName) || el.isContentEditable || (el.getAttribute && el.getAttribute('role') === 'button'))) return;
-  }
-  if (document.querySelector('.overlay, .menu')) return;
+  const el = document.activeElement, inPanel = !!(el && el.closest && el.closest('#sbl-deck'));
+  if (!inPanel && (PLAYER.path || (typeof scBarModel === 'function' && scBarModel()))) return;
+  if (sbTakesKey(el) || document.querySelector('.overlay, .menu')) return;
   e.preventDefault(); e.stopPropagation();
   if (!e.repeat) sbDeckToggle();
 }
@@ -426,16 +474,18 @@ function sbDeckLoop(bars) {
   } else if (d.loop) sbLoopAt(d, d.a.head);
   sbDeckPaint();
 }
-/** a deck's play head; while the decks play only this one moves, into the other's place of the bar */
-function sbDeckHead(side, ms) {
+/** a deck's play head; while the decks play only this one moves, into the other's place of the bar, and with `dir`
+ *  (an arrow: 1 on, -1 back) never the other way */
+function sbDeckHead(side, ms, dir) {
   const d = SB.deck, dk = d && d[side];
   if (!dk || !dk.mix) return;
   const to = Math.max(0, Math.min(dk.mix.dur * 1000, ms));
   d.free = false; d.settling = false;
   if (side === 'a') d.span = null;   // the loop follows the play head that was put down
   if (d.playing && !d.loading) {
-    const at = sbDeckNow(d), k = side === 'a' ? 0 : 1, other = side === 'a' ? d.b : d.a;
+    const at = sbDeckNow(d), k = side === 'a' ? 0 : 1, other = side === 'a' ? d.b : d.a, was = at[k];
     at[k] = sbAlign(dk.mix.grid, sbTempoOf(d, dk), to, other.mix.grid, sbTempoOf(d, other), at[1 - k]);
+    if (dir && sbHasGrid(dk.mix.grid)) at[k] = sbPastBar(dk.mix.grid, sbTempoOf(d, dk), at[k], was, dir, dk.mix.dur * 1000);
     sbSendPlan(d, at[0], at[1], d.gated);
   } else dk.head = to;
   sbDeckPaint();
@@ -485,11 +535,14 @@ function sbDeckZoom(factor, side, at) {
   const d = SB.deck, was = SB.zoom;
   SB.zoom = Math.max(SB_ZOOM.min, Math.min(SB_ZOOM.max, SB.zoom * factor));
   if (!d) return;
-  if (side && !d.playing) {
+  if (side) {
     for (const s of ['a', 'b']) {
       const dk = d[s];
-      if (dk && dk.mix && (s === side || SB.together)) dk.center = sbDeckShift(d, dk, dk.center, (at - .5) * (was - SB.zoom));
+      if (!dk || !dk.mix) continue;
+      dk.center = sbDeckCenter(d, s);   // while they play that is the play head's place
+      if (s === side || SB.together) dk.center = sbDeckShift(d, dk, dk.center, (at - .5) * (was - SB.zoom));
     }
+    if (d.playing) d.free = true;   // the view stays; the next Play follows the head again
   }
   sbDeckFrame();
 }
@@ -577,7 +630,7 @@ function sbDeckWaveKey(e) {
   to = Math.max(0, Math.min(end, to));
   if ((Math.round(to) - at) * dir <= 0) return;   // at the end already: nothing is drawn or started again
   if (!d.playing) dk.center = to;
-  sbDeckHead(side, to);
+  sbDeckHead(side, to, dir);
 }
 
 /* ---------- the points ---------- */
@@ -586,12 +639,13 @@ function sbDeckMoved(d) {
   if (d.playing && SB.dtab === 'trans') sbDeckStart('tab');
   else if (!d.playing) d.started = false;
 }
-/** a new exit (side 'a') or entry ('b') */
+/** a new exit (side 'a') or entry ('b'), kept inside the track: a deck in the silence of a run-up is before its start */
 function sbDeckPoint(side, ms) {
   const d = SB.deck;
   if (!d || !d.b || !d.a.mix || !d.b.mix) return;
-  if (side === 'a') d.out = ms; else d.inn = ms;
-  if (!d.playing) d[side].center = ms;
+  const at = Math.max(0, Math.min(d[side].mix.dur * 1000, ms));
+  if (side === 'a') d.out = at; else d.inn = at;
+  if (!d.playing) d[side].center = at;
   sbDeckMoved(d);
   sbDeckKeep(d);
   sbDeckPaint();

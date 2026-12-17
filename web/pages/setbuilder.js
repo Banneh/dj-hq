@@ -18,6 +18,7 @@ const SB = {
   hintsAt: 0,          // when the measurement last redrew the hints
   energyHeld: false,   // it wants to write the energy facts, and waits for the press or the drag
   hintsHeld: false,    // it wants to redraw the hints, and waits for the same
+  tempoHeld: false,    // a found grid changed the set tempo, and what shows it waits for the same
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -33,7 +34,10 @@ const SB = {
   cand: null,          // the pair picked by hand: { set, main (the chosen slot's main then), a, b }
   drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed
   sound: null, snd: null,   // the engine: its promise, and { ac, node, gains } once it is there
-  held: new Set(),     // the tracks the engine has decoded
+  held: new Set(),     // the tracks decoded for the engine since the last reload
+  asks: new Map(), askId: 0,   // what was asked of the engine and not answered yet
+  grids: new Map(),    // the BPM of the grid found in a file without one of its own (sbGridKey), null without a grid
+  gridAsks: new Map(), // the requests for them under way
   planId: 0,           // the last plan sent to it
   vol: [.8, .8], xfade: .5,   // the decks' volumes and the crossfader (0 A, 1 B)
   dtab: 'together',    // the panel's tab: 'together' | 'trans'
@@ -63,6 +67,7 @@ function sbFix() {
   const set = sbSet();
   if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
   if (SB.shown) sbDeckSelect();   // the decks follow the set and the chosen slot
+  if (SB.shown) sbGridRun();
 }
 async function sbReload() {
   const seq = ++SB.seq;
@@ -70,6 +75,7 @@ async function sbReload() {
   SB.checked = new Set();
   SB.peaks = new Map();
   SB.held.clear();
+  for (const [key, bpm] of SB.grids) if (bpm == null) SB.grids.delete(key);   // a file that gave none is asked again
   try {
     const [s, lib] = await Promise.all([api('/api/sets', { op: 'list' }), api('/api/sets/library', {})]);
     sbTakeSets(s.sets, seq);
@@ -165,6 +171,23 @@ function sbHintsRefresh() {
   SB.hintsAt = Date.now();
   sbPaint(['hints']);
 }
+/** the grids the chosen set's Auto tempo lacks are asked for, after the decks' own; what shows the tempo is drawn
+ *  again with them */
+async function sbGridRun() {
+  const set = sbSet();
+  if (!set || set.bpm > 0 || !sbGridTodo(set).length) return;
+  if (SB.deck) await SB.deck.ready;
+  await sbGrids(set);
+  if (SB.shown) sbTempoRefresh();
+}
+/** held back as the two paints of the energy are; a tempo being typed keeps its field */
+function sbTempoRefresh() {
+  SB.tempoHeld = SB.down || !!SB.drag;
+  if (SB.tempoHeld) return;
+  const typing = !!document.activeElement && document.activeElement.id === 'sbl-tempo';
+  sbPaint(typing ? ['bank', 'set', 'hints'] : ['head', 'bank', 'set', 'hints']);
+  sbDeckSelect();
+}
 /** a native select keeps the release of its button to itself, and the hints hold no select */
 function sbPointerDown(e) { SB.down = !(e.target && e.target.tagName === 'SELECT'); }
 /** the end of a press (a release, a cancelled press, Space let go, the window left) or of a drag. The click comes
@@ -174,6 +197,7 @@ function sbPointerUp() {
     SB.down = false;
     if (SB.energyHeld) sbEnergyRefresh();
     if (SB.hintsHeld) sbHintsRefresh();
+    if (SB.tempoHeld) sbTempoRefresh();
   }, 0);
 }
 /** Space presses a button when it is let go, so until then it is a press like the pointer's. Enter clicks at once,
@@ -565,7 +589,7 @@ PAGES.setbuilder = {
   },
   onHide: () => {
     if (SB.shown) sbKeep();
-    SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false;
+    SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false; SB.tempoHeld = false;
     SB_PRESS.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
     window.removeEventListener('blur', sbPointerUp);
     cancelAnimationFrame(SB.raf);

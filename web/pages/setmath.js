@@ -212,6 +212,13 @@ function sbAlign(gridB, tempoB, msB, gridA, tempoA, msA) {
   if (d > 2) d -= 4;
   return sbBeatMs(gridB.beats, (at + d) / (tempoB ? tempoB.mult : 1) + gridB.first);
 }
+/** `ms`, moved on by whole bars of the set until it lies past `from` the way `dir` goes (1 later, -1 earlier), kept
+ *  inside the track: lining a deck up with the other one never takes it against an arrow */
+function sbPastBar(grid, tempo, ms, from, dir, durMs) {
+  let pos = sbBeatPos(grid.beats, ms), at = ms;
+  while ((Math.round(at) - Math.round(from)) * dir <= 0) at = sbBeatMs(grid.beats, pos += dir * 4 / (tempo ? tempo.mult : 1));
+  return Math.max(0, Math.min(durMs, at));
+}
 /** a 16-bar phrase of set beats on (`dir` 1) or back (-1), without a grid 30 s; near an end of the track by as
  *  many whole bars as there are, so that the deck keeps its place in the bar */
 function sbPhraseStep(grid, tempo, ms, dir, durMs) {
