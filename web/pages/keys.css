@@ -381,15 +381,17 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ksug-state.err { color: var(--red); }
 .kc-mrow b { font: 600 var(--fs-meta) var(--mono); color: var(--text-3); min-width: 1.4em; }
 .kc-mt { font: 500 var(--fs-meta) var(--mono); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.kc-mrow { overflow: hidden; }
+.kc-mrow { overflow: hidden; position: relative; }
 .kc-mrow > .kc-sq, .kc-mrow > b, .kc-auto { flex: none; }
 .kc-mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kc-mrow em { font-style: normal; }
 .kc-auto { font: 700 var(--fs-meta) var(--font); padding: 1px 5px; border-radius: var(--r-sm); border: 1px solid var(--line-2); color: var(--text-3); }
 .kc-auto:hover { color: var(--text); }
 .kc-auto.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.kc-noteb, .kc-mdel { display: none; color: var(--text-3); font-size: var(--fs-label); flex: none; }
-.kc-mrow:hover :is(.kc-noteb, .kc-mdel), .kc-mrow:focus-visible :is(.kc-noteb, .kc-mdel), .kc-mrow:has(:focus-visible) :is(.kc-noteb, .kc-mdel) { display: inline-flex; }
+/* the note and delete actions show on the row under the pointer or with the focus in it; elsewhere they are out of sight
+   but still laid out (no display: none), so Tab reaches them and a redraw can put the focus back on them */
+.kc-noteb, .kc-mdel { display: inline-flex; color: var(--text-3); font-size: var(--fs-label); flex: none; }
+.kc-mrow:not(:hover, :focus-within) :is(.kc-noteb, .kc-mdel) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .kc-mdel:hover { color: var(--red); }
 .kc-noteb .ic { width: 12px; height: 12px; }
 .kc-mnone { margin: 0; font-size: var(--fs-control); }

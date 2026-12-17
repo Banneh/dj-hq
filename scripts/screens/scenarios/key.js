@@ -73,6 +73,11 @@ async function openOther(win) {
 const hasMs = (cues, ms) => (cues || []).some((c) => c.ms === ms);
 /** the two cues the states set: one in the first file, one in the second (or a second one in the same file) */
 const MS_A = 61111, MS_B = 62222;
+/** a memory cue's row in the page as its time and loop end; where the focus is among the memory cues, as
+ *  "<cue>:row" or "<cue>:<the action's data attribute>" */
+const CUE_OF = `(r => { const c = KC.cues[+r.dataset.go]; return Math.round(c.ms) + '-' + (c.out ? Math.round(c.out) : ''); })`;
+const CUE_AT = `const a = document.activeElement, r = a && a.closest('.kc-mrow[data-go]');
+  return r ? ${CUE_OF}(r) + ':' + (a === r ? 'row' : [...a.attributes].map(x => x.name).find(n => n.startsWith('data-'))) : (a ? a.tagName + '.' + a.className : 'none');`;
 
 /** Suggest cues pressed on the open file, its card brought on screen */
 async function suggest(win) {
@@ -611,6 +616,62 @@ module.exports = {
       }, L.hasKey(".kc-save .kc-state", "keys.save.saved"),
       L.holds("KC.path === window.__kcOther && kcF().say && kcF().say.kind === 'done' && !kcF().autoBusy && !kcF(window.__kcA).autoBusy && !kcF(window.__kcA).say && kcF(window.__kcA).okRev === kcF(window.__kcA).rev && !KC.autoT",
         "B has no result of its own, A has one or is still on its way, A's draft is not confirmed, or a save is pending")) },
+    { ...base, id: "KEY-08n", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the keyboard on the memory cues: Tab goes row, its actions, the next row, and Shift+Tab the same way back;
+      // Delete leaves the focus on the row that took the cue's place; a redraw with the focus on an action (a cue added
+      // before it, so every place in the list moves) keeps it on the same action of the same cue
+      routes: L.routes(),
+      async enter(win) {
+        const S = cueServer(win);
+        S.A = await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        // a hidden window's page is never focused, so neither :focus nor :focus-visible would hold in it and the styles
+        // that answer to them would not be the ones a user sees: the focus is emulated while the keys are pressed
+        const dbg = win.wc.debugger, mine = !dbg.isAttached();
+        if (mine) dbg.attach("1.3");
+        await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+        const at = () => win.js(CUE_AT);
+        // the order the keyboard should take, from what is drawn
+        const want = await win.js(`return [...document.querySelectorAll('.kc-mrow[data-go]')].flatMap(r => ['row',
+          ...['data-auto', 'data-note', 'data-del'].filter(n => r.querySelector('[' + n + ']'))].map(n => ${CUE_OF}(r) + ':' + n));`);
+        const walk = async (key, n) => { const got = []; for (let i = 0; i < n; i++) { await win.press(key); got.push(await at()); } return got; };
+        await win.js(`document.querySelector('[data-mnew]').focus(); return true;`);
+        S.want = want;
+        S.on = await walk("Tab", want.length);
+        S.back = await walk("Shift+Tab", want.length - 1);
+        // Delete by the keyboard: the second cue goes, the third takes its place
+        const second = want.findIndex((w) => w.endsWith(":row") && w !== want[0]), del = want.indexOf(want[second].replace(/row$/, "data-del"));
+        await walk("Tab", del);
+        S.onDel = await at();
+        await win.press("Enter");
+        S.afterDel = await at();
+        S.wantAfterDel = want[del + 1];
+        // drawn anew with the focus on the delete action of that row
+        await win.press("Tab");
+        if (!(await at()).endsWith(":data-note")) await win.press("Tab");
+        await win.press("Tab");
+        S.before = await at();
+        S.redrawn = await win.js(`const old = document.activeElement; KC.cues.push({ kind: 'memory', ms: 1000, out: null }); kcSort(); kcRender(); return old !== document.activeElement;`);
+        S.after = await at();
+        // the rows without the focus or the pointer: the actions take no room, the row is as high as ever
+        S.tall = await win.js(`return [...document.querySelectorAll('.kc-mrow[data-go]')].filter(r => !r.matches(':hover, :focus-within'))
+          .filter(r => r.offsetHeight !== 32 || [...r.querySelectorAll('[data-note], [data-del]')].some(e => e.getBoundingClientRect().width > 1)).length;`);
+        S.ring = await win.js(`return document.activeElement.matches(':focus-visible');`);
+        await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+        if (mine) dbg.detach();
+        await win.js(`document.activeElement.scrollIntoView({ block: 'center' }); return true;`);
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const S = SRV.get(win), j = JSON.stringify;
+        if (S.want.length < 10 || !S.want.some((w) => w.endsWith(":data-auto"))) return `the file's memory cues are not as this state needs them: ${j(S.want)}`;
+        if (j(S.on) !== j(S.want)) return `Tab went ${j(S.on)}, not ${j(S.want)}`;
+        const back = S.want.slice(0, -1).reverse();
+        if (j(S.back) !== j(back)) return `Shift+Tab went ${j(S.back)}, not ${j(back)}`;
+        if (!S.onDel.endsWith(":data-del") || S.afterDel !== S.wantAfterDel) return `Enter on ${S.onDel} left the focus on ${S.afterDel}, not on ${S.wantAfterDel}`;
+        if (!S.before.endsWith(":data-del") || !S.redrawn || S.after !== S.before) return `a redraw (${S.redrawn}) moved the focus from ${S.before} to ${S.after}`;
+        if (!S.ring) return "the action the focus is on has no :focus-visible after the redraw";
+        return !S.tall || `${S.tall} rows without the focus show their actions or changed height`;
+      }) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],
