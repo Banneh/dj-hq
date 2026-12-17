@@ -1294,7 +1294,7 @@ test("decks: the next slot's main or the candidate of Listen together; another s
   op({ op: "put", id: p.id, slot: p.s2, path: p.c, as: "alt" });
   await p.run("sbReload()");
   await press(`slot:${p.s2}:pre:${p.c}`);
-  assert.deepStrictEqual([p.run("SB.slot"), ...lastPlan(p).decks.map((d) => d.path)], [p.s2, p.b, p.c], "an alternative belongs to its slot, which is chosen");
+  assert.deepStrictEqual([p.run("SB.slot"), ...lastPlan(p).decks.map((d) => d.path)], [p.s1, p.a, p.c], "an alternative plays as the transition into it: the slot before is chosen");
 });
 
 test("decks: the crossfader and the volumes set the two levels", async () => {
@@ -2671,6 +2671,135 @@ test("decks U10: the tempo field left after the analysis shows the new tempo, an
   await committed;
   await settle();
   assert.deepStrictEqual([p.$("#sbl-tempo").value, p.sets().find((s) => s.id === p.id).bpm], ["126", 126]);
+});
+
+/** the page with slots that have alternatives: slot 1 holds a with the alternative c, slot 2 holds b with d, slot 3 holds e;
+ *  slot 1 is chosen, so deck A is a and deck B is b */
+async function altWorld() {
+  const p = await pageWorld({ names: ["a", "b", "c", "d", "e"] });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "put", id: p.id, slot: p.s1, path: p.c, as: "alt" });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.d, as: "alt" });
+  p.s3 = op({ op: "slot_add", id: p.id, path: p.e }).id;
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  p.slots = () => p.sets().find((x) => x.id === p.id).slots;
+  p.picker = (side) => p.by("dk:pick:" + side);
+  p.options = (side) => p.picker(side).querySelectorAll("option").map((o) => [o.attrs.value, o.textContent, "selected" in o.attrs]);
+  p.pick = (side, path) => act(p, `sbDeckTrack(${JSON.stringify(side)}, ${JSON.stringify(path)})`);
+  await p.deck().ready;
+  return p;
+}
+
+test("page A1: a deck's picker lists the slot's main track, marked, and its alternatives", async () => {
+  const p = await altWorld();
+  assert.deepStrictEqual(p.options("a"), [[p.a, "setbuilder.deck.pickMain", true], [p.c, "c.wav", false]]);
+  assert.deepStrictEqual(p.options("b"), [[p.b, "setbuilder.deck.pickMain", true], [p.d, "d.wav", false]]);
+  assert.strictEqual(p.picker("a").attrs["aria-label"], "setbuilder.deck.pick");
+  assert.strictEqual(p.by("dk:main:a"), null, "no Make main while the main is on the deck");
+  await act(p, `sbChoose(${JSON.stringify(p.s3)})`);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b], [p.e, null], "the last slot, without alternatives: one deck, no picker");
+  assert.strictEqual(p.picker("a"), null);
+  await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
+  assert.ok(p.picker("a") && !p.picker("b"), "deck B (slot 3) has no alternatives, so no picker");
+});
+
+test("page A2: picking an alternative changes the pair and nothing in the set; a pick on the next slot changes deck B", async () => {
+  const p = await altWorld(), before = JSON.stringify(p.sets());
+  await act(p, "sbDeckStart()");
+  assert.ok(sounding(p));
+  await p.pick("a", p.c);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.c, p.b]);
+  assert.ok(!sounding(p), "another pair loaded: playback stopped, as with any pair change");
+  assert.ok(p.by("dk:main:a"), "Make main is offered");
+  assert.deepStrictEqual(p.options("a").map((o) => o[2]), [false, true]);
+  await p.pick("b", p.d);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.c, p.d]);
+  assert.strictEqual(JSON.stringify(p.sets()), before, "the set is untouched");
+  assert.ok(!p.requests.some((r) => r.url === "/api/sets" && !["list"].includes(r.body.op)), "no edit was sent");
+  await p.pick("a", p.a);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.d]);
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s1) + "]"), undefined, "the main is no pick");
+  await act(p, `sbChoose(${JSON.stringify(p.s2)}); sbChoose(${JSON.stringify(p.s1)})`);
+  assert.strictEqual(p.deck().b.path, p.d, "the pick on slot 2 stays for slot 2");
+});
+
+test("page A3: a pair with an alternative shows the transition saved for exactly that pair, else default points, and keeps its own draft", async () => {
+  const p = await altWorld();
+  op({ op: "trans_set", id: p.id, a: p.c, b: p.b, out_ms: 12345, in_ms: 6789, note: "alt in" });
+  await p.run("sbReload()");
+  await settle();
+  const state = () => { const d = p.deck(); return [d.out, d.inn, d.note, p.run("sbDeckBase(SB.deck).saved")]; };
+  await p.pick("a", p.c);
+  await p.deck().ready;
+  assert.deepStrictEqual(state(), [12345, 6789, "alt in", true]);
+  await p.pick("a", p.a);
+  await p.deck().ready;
+  assert.strictEqual(state()[3], false, "the main pair has none saved");
+  assert.notStrictEqual(state()[2], "alt in");
+  await act(p, "sbDeckNote('draft for a')");
+  await p.pick("a", p.c);
+  await p.deck().ready;
+  assert.strictEqual(state()[2], "alt in", "the saved pair is not touched by the other pair's draft");
+  await p.pick("a", p.a);
+  await p.deck().ready;
+  assert.strictEqual(state()[2], "draft for a", "the draft of the main pair is back");
+});
+
+test("page A4: Make main puts the track as the slot's main and clears the pick", async () => {
+  const p = await altWorld();
+  await p.pick("a", p.c);
+  await p.run("sbDeckMakeMain('a')");
+  await settle();
+  const put = p.requests.filter((r) => r.url === "/api/sets" && r.body.op === "put").pop().body;
+  assert.deepStrictEqual([put.slot, put.path, put.as], [p.s1, p.c, "main"]);
+  const slot = p.slots()[0];
+  assert.deepStrictEqual([slot.main, slot.alts], [p.c, [p.a]]);
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s1) + "]"), undefined, "the pick is cleared");
+  assert.strictEqual(p.deck().a.path, p.c);
+  assert.strictEqual(p.by("dk:main:a"), null, "the button is gone");
+  assert.deepStrictEqual(p.options("a"), [[p.c, "setbuilder.deck.pickMain", true], [p.a, "a.wav", false]]);
+  assert.strictEqual(p.ctx.document.activeElement.dataset.sbk, "dk:pick:a", "the focus goes to the picker");
+});
+
+test("page A5: a pick whose track left the slot is dropped", async () => {
+  const p = await altWorld();
+  await p.pick("a", p.c);
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s1) + "]"), p.c);
+  op({ op: "alt_remove", id: p.id, slot: p.s1, path: p.c });
+  await p.run("sbReload()");
+  await settle();
+  assert.strictEqual(p.deck().a.path, p.a, "back to the main");
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s1) + "]"), undefined);
+  assert.strictEqual(p.picker("a"), null, "the slot has no alternative now");
+  // the alternative became the main by another way: no pick either
+  await p.pick("b", p.d);
+  op({ op: "put", id: p.id, slot: p.s2, path: p.d, as: "main" });
+  await p.run("sbReload()");
+  await settle();
+  assert.strictEqual(p.deck().b.path, p.d);
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s2) + "]"), undefined);
+  assert.deepStrictEqual(p.options("b").map((o) => o[0]), [p.d, p.b]);
+});
+
+test("page A6: Listen together next to an alternative plays the transition into it", async () => {
+  const p = await altWorld();
+  assert.ok(p.by(`slot:${p.s2}:pre:${p.d}`).attrs.onclick.includes("sbListenInto"), "the alternative's button");
+  assert.ok(p.by(`slot:${p.s1}:pre:${p.c}`).attrs.onclick.includes("sbListenInto"));
+  await act(p, `sbListenInto(${JSON.stringify(p.s2)}, ${JSON.stringify(p.d)})`);
+  assert.strictEqual(p.run("SB.slot"), p.s1, "the slot before is chosen");
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.d], "the main before, then the alternative");
+  assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s2) + "]"), p.d);
+  assert.deepStrictEqual(p.options("b").map((o) => o[2]), [false, true], "deck B's picker shows it");
+  assert.ok(p.by("dk:main:b"));
+  assert.ok(sounding(p), "it plays");
+  assert.strictEqual(JSON.stringify(p.slots()[1].main), JSON.stringify(p.b), "the slot's main is untouched");
+
+  // the first slot has none before it: the alternative is deck A, the main after it deck B
+  await act(p, `sbListenInto(${JSON.stringify(p.s1)}, ${JSON.stringify(p.c)})`);
+  assert.strictEqual(p.run("SB.slot"), p.s1);
+  assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.c, p.b], "the alternative, then the main after it");
+  assert.deepStrictEqual(p.options("a").map((o) => o[2]), [false, true]);
 });
 
 (async () => {
