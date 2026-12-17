@@ -258,12 +258,14 @@ function sbGrooveAt(mix) {
 function sbViewHalf(beats, setBpm, tempo, grid) {
   return sbHasGrid(grid) ? beats / 2 / (tempo ? tempo.mult : 1) : beats / 2 * 60000 / (setBpm || 120) * (tempo ? tempo.rate : 1);
 }
+/** the share of a close-up that always shows the track */
+const SB_VIEW_KEEP = .25;
 /** the middle a close-up takes when asked for `centerMs`: it may lie past an end of the track, with an empty margin
- *  beside it, but no further than where the view still reaches the track */
+ *  beside it, but no further than where a share SB_VIEW_KEEP of the view still shows the track */
 function sbViewCentre(centerMs, beats, setBpm, tempo, grid, durMs) {
-  const half = sbViewHalf(beats, setBpm, tempo, grid);
-  if (!sbHasGrid(grid)) return Math.max(-half, Math.min(durMs + half, centerMs));
-  const pos = sbBeatPos(grid.beats, centerMs), at = Math.max(sbBeatPos(grid.beats, 0) - half, Math.min(sbBeatPos(grid.beats, durMs) + half, pos));
+  const half = sbViewHalf(beats, setBpm, tempo, grid), out = half - 2 * half * SB_VIEW_KEEP;   // the middle's room past an end
+  if (!sbHasGrid(grid)) return Math.max(-out, Math.min(durMs + out, centerMs));
+  const pos = sbBeatPos(grid.beats, centerMs), at = Math.max(sbBeatPos(grid.beats, 0) - out, Math.min(sbBeatPos(grid.beats, durMs) + out, pos));
   return at === pos ? centerMs : sbBeatMs(grid.beats, at);
 }
 /** the part of the track a close-up shows, [from, to] in ms: what lasts `beats` set beats around `centerMs` */

@@ -558,8 +558,11 @@ test("the close-up: the same width of set beats for both decks, and a place goes
   near(half[1] - half[0], 32 * 60000 / 64, "half tempo: 32 beats of the track", 1e-6);
   const bare = M.sbViewSpan(30000, 64, 128, null, null, 90000);
   near(bare[1] - bare[0], 64 * 60000 / 128, "without a grid", 1e-6);
-  near(M.sbViewSpan(-5000, 8, 128, ta, a, 300000)[1], 0, "past an end the view still reaches the track", 1e-6);
-  near(M.sbViewSpan(95000, 8, 128, null, null, 90000)[0], 90000, "without a grid too", 1e-6);
+  // however far past an end it is asked to go, a quarter of the close-up shows the track, with and without a grid
+  for (const [g, t, dur] of [[a, ta, 300000], [null, null, 90000]]) for (const ms of [-1e9, 1e9]) {
+    const [from, to] = M.sbViewSpan(ms, 8, 128, t, g, dur);
+    assert.ok(Math.min(to, dur) - Math.max(from, 0) >= (to - from) / 4 - 1, `asked for ${ms}${g ? "" : " without a grid"}: ${from} to ${to}`);
+  }
 });
 
 test("grid lines: beats and bars only with room, 16-bar phrases always", () => {
@@ -2542,6 +2545,9 @@ function bentMix(one, two, turn) {
 /** the stretch a close-up shows, and the time at the fraction `at` of it */
 const spanOf = (p, side) => p.run(`sbDeckSpan(SB.deck, '${side}', 'zoom')`);
 const under = (p, side, at) => { const [from, to] = spanOf(p, side); return from + at * (to - from); };
+/** whether a quarter of the close-up of a 90 s track, or more, shows the track */
+const shownShare = (p, side) => { const [from, to] = spanOf(p, side); return (Math.min(to, 90000) - Math.max(from, 0)) / (to - from); };
+const quarter = (p, side, msg) => { const [from, to] = spanOf(p, side); assert.ok(shownShare(p, side) * (to - from) >= (to - from) / 4 - 1, `${msg}: ${side} shows the track from ${from} to ${to}`); };
 /** whether the time under the pointer is within a pixel of `want` on a close-up 640 wide */
 const stays = (p, side, at, want, msg) => { const [from, to] = spanOf(p, side); near(under(p, side, at), want, msg, (to - from) / 640); };
 
@@ -2559,19 +2565,28 @@ test("decks U7: a zoom keeps what is under the pointer at the intro, at the outr
     p.run(`sbDeckZoom(${factor}, 'a', ${at})`);
     for (const [k, side] of ["a", "b"].entries()) {
       const [from, to] = spanOf(p, side);
-      assert.ok(to >= -1e-6 && from <= 90000 + 1e-6, `${why}: ${side} still shows the track, ${from} to ${to}`);
+      quarter(p, side, why);
       if (from < 0 || to > 90000) margins++;
-      if (want[k] >= 0 && want[k] <= 90000) { stays(p, side, at, want[k], `${why}: ${side}`); checked++; }
+      // where the quarter rule held the view back, the place under the pointer has to give way
+      if (want[k] >= 0 && want[k] <= 90000 && shownShare(p, side) > .25 + 1e-6) { stays(p, side, at, want[k], `${why}: ${side}`); checked++; }
     }
   }
   assert.ok(margins > 0 && checked > 60, "margins " + margins + ", places " + checked);
-  p.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000");
-  for (let i = 0; i < 4; i++) p.run("sbDeckZoom(.5, 'a', 0)");
-  assert.ok(spanOf(p, "a")[1] >= -1e-6, "zoomed in on the empty margin: the track is still in view");
+  const zoomIntoMargin = (q) => {
+    q.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000");
+    for (let i = 0; i < 4; i++) { q.run("sbDeckZoom(.5, 'a', 0)"); quarter(q, "a", "zoomed in on the empty margin"); }
+  };
+  zoomIntoMargin(p);
   p.run("SB.zoom = 64; SB.deck.a.center = SB.deck.b.center = -3000; sbDeckPan('a', 1)");
   near(p.deck().a.center, -3000 + 60000 / 138, "a pan from the margin goes on from there", 1e-6);
   p.run("sbDeckPan('a', -100)");
   near(p.deck().a.center, -3000 + 60000 / 138, "and no further out", 1e-6);
+
+  const bare = await pageWorld({ mixes: { a: deckMix(138, { grid: null }), b: deckMix(132, { grid: null }) } });
+  op({ op: "put", id: bare.id, slot: bare.s2, path: bare.b, as: "main" });
+  await bare.run("sbReload()");
+  await act(bare, `sbChoose(${JSON.stringify(bare.s1)})`);
+  zoomIntoMargin(bare);
 });
 
 test("decks U8: zooming while the decks play keeps them following, and changes nothing at the least or the most", async () => {
