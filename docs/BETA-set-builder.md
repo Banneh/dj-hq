@@ -130,8 +130,32 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
    „Usuń z listy”. Znaczek z przodu pokazuje tylko stan i klikany niczego nie usuwa. Kliknij krzyżyk: wiersz znika.
    Tego nie da się cofnąć. Tak samo działa lista zadań.
 11. **Ten sam hot cue dwa razy.** Wejdź w Ustawienia, kartę „Cue”, „Szablony cue”. Kliknij „Nowy” i ustaw w dwóch
-   regułach ten sam hot cue. Pod regułami pojawi się komunikat z numerami obu reguł, a obie dostaną czerwone
-   obramowanie. Zmień literę w jednej z nich: komunikat i obramowanie znikają. Na koniec kliknij „Odrzuć”.
+   regułach ten sam hot cue. Pod regułami pojawi się komunikat z numerami obu reguł, a obie dostaną czerwoną
+   kreskę z lewej. Zmień literę w jednej z nich: komunikat i kreski znikają. Na koniec kliknij „Odrzuć”.
+12. **Zaokrąglanie tempa w trakcie analizy.** Zrób nowy set z utworów, których DJ HQ jeszcze nie analizował. Gdy
+   ich tempo jest jeszcze czytane, wyłącz i po chwili włącz w Ustawieniach „Zaokrąglaj tempo do pełnych BPM”, po
+   czym wróć do setu. „Tempo seta” ma być jedno, a każde przejście ma grać w tym samym tempie.
+13. **Skróty SoundCloud po zapisie przejścia.** Z paskiem SoundCloud na dole kliknij „Zapisz przejście”, a potem
+   naciśnij N. SoundCloud przechodzi do następnego utworu. Spacja przy panelu nadal włącza i zatrzymuje decki.
+14. **Zbliżenie na samym brzegu utworu.** Na fali przewiń na sam początek utworu, ustaw wskaźnik myszy po lewej od
+   początku i kilka razy przybliż. Kawałek fali (co najmniej ćwierć widoku) zostaje na ekranie.
+15. **Kreator setów.** W angielskiej wersji „Set tempo” pokazuje liczbę z kropką, tak jak wiersze pod spodem. W
+   podpowiedziach okładka stoi przy tytule. W „Dodaj utwory” przejdź klawiszem Tab do „+” i naciśnij Enter: fokus
+   przechodzi na następny „+”. Pod falami zdanie „Kliknij falę, żeby przestawić głowicę” pojawia się raz.
+16. **Strona rekordbox.** W układzie „Obok siebie”, zanim wybierzesz playlistę po prawej, nie ma przycisków
+   dodawania i usuwania. Wykonawcy po lewej są czytelni, a filtry nad listą stoją na wspólnym pasku. Otwórz
+   inteligentną playlistę z regułami z ostatnich miesięcy: „z ostatnich 2 miesięcy”.
+17. **Playlisty.** Najedź na nazwę playlisty na karcie: zmienia kolor, bo kliknięcie ją rozwija.
+18. **Analiza utworu.** Ustaw memory cue z pętlą i dopisz opis: widać go w wierszu. Klawiszem Tab przejdź po
+   wierszu do „auto” i naciśnij Enter. Otwórz filtr listy i chodź po nim strzałkami. Na klawiaturze pianina litery
+   poza tonacją są czytelne, a w polu „rekordbox” tonacja stoi w jednym wierszu.
+19. **Kolekcja i Przygotuj.** Filtr mówi „Zakres Wszystkie”. Najedź na uciętego wykonawcę: widać całą nazwę. W
+   oknie „Sprawdź nazwy” liczba przy „Wszystkie nazwy” jest czytelna w ciemnym motywie. W „Przygotuj” zdanie o
+   konwersji mówi osobno o plikach spoza playlist.
+20. **Ustawienia, szablony cue.** Pola wyboru stoją w linii z listami. Zmień coś w szablonie: „Zapisz” zostaje przy
+   dolnej krawędzi, dopóki nie zapiszesz albo nie odrzucisz zmian.
+21. **Klucz dostępu (tylko jeśli go używasz).** Kliknij „Usuń z tego komputera”: aplikacja najpierw pyta. Wybierz
+   „Anuluj”, żeby nic nie usuwać.
 
 ## Znane ograniczenia
 
@@ -312,3 +336,76 @@ i kontrast napisów). Nie sprawdziliśmy prawdziwego dźwięku, czytnika ekranu 
   „Zwiń listę”, a nowy układ byłby nową funkcją.
 - **Ucięty napis „NAGŁ…” w „Przygotuj”.** W aplikacji napis „nagłówek WAV” jest cały. Ucięcie powstawało tylko
   w narzędziu do zrzutów.
+
+## Audyt UX i UI 2 (design system)
+
+Porównaliśmy zrzuty nowych i zmienionych ekranów bety (wymyślone dane, wszystkie palety, jasny i ciemny motyw, małe
+okno) z resztą aplikacji i sprawdziliśmy przyczyny w kodzie; prawdziwego dźwięku, czytnika ekranu ani okien na
+Windows i Linux nie sprawdzaliśmy.
+
+### Co znaleźliśmy i poprawiliśmy
+
+**Kreator setów**
+
+- Tempo było analizowane różnie, gdy w trakcie przełączyło się zaokrąglanie. Teraz cały set ma jedno tempo.
+- Gdy kliknęło się coś w panelu przejścia, skróty SoundCloud przestawały działać. Teraz działają, a panel zatrzymuje
+  dla siebie tylko spację i klawisze fali.
+- Przybliżenie na brzegu utworu potrafiło pokazać puste pole. Teraz zawsze widać kawałek fali.
+- Tempo seta w wersji angielskiej miało przecinek. Teraz liczba jest zapisana w języku aplikacji.
+- Okładka w podpowiedziach uciekała daleko pod tytuł. Teraz stoi przy nim.
+- Po „+” klawiatura gubiła miejsce. Teraz przechodzi na sąsiedni przycisk.
+- Błąd wczytywania setów nie miał własnego nagłówka, jedno zdanie pomocy powtarzało się dwa razy, nazwa playlisty
+  po eksporcie zlewała się ze zdaniem, „Zmień nazwę” miało inną ikonę, długa nazwa seta łamała nagłówek, a kolumny
+  nie miały cienia jak inne karty. Poprawione.
+
+**Strona rekordbox, playlisty i powiadomienia**
+
+- Bez wybranej playlisty widniał przycisk „Dodaj do” bez nazwy. Teraz przycisków wtedy nie ma.
+- Wykonawcy po lewej byli ucięci prawie w każdym wierszu. Teraz mieszczą się lepiej.
+- Filtry wyglądały jak zwykły tekst albo luźne karty. Teraz stoją na pasku, jak w reszcie aplikacji.
+- Reguła po polsku brzmiała „z ostatnich 2 miesiące”, nagłówki błędów zaczynały się małą literą, nieczytelne reguły
+  były kartą w karcie, a nazwa playlisty na karcie nie reagowała na najechanie. Poprawione.
+- Zbędny odstęp nad listami i przesunięty znacznik „nowe” w powiadomieniach. Poprawione.
+
+**Analiza utworu**
+
+- Błędu w filtrze listy nie dało się przeczytać, bo był ucięty. Teraz łamie się na kilka wierszy.
+- Litery i numery oktaw na klawiaturze pianina były za blade. Teraz są czytelne; klawisze poza tonacją dalej są szare.
+- Nazwa memory pętli była ucięta do jednej litery. Teraz widać własny opis w całości.
+- Przełącznika „auto”, opisu i usuwania memory cue nie dało się obsłużyć klawiaturą, a filtr nie reagował na
+  strzałki. Teraz działają.
+- Pole wyboru wyglądało jak przełącznik jednej z opcji, tonacja łamała się na dwa wiersze, poprawki fraz były ramką
+  w karcie, a playlista, której nie udało się odczytać, pokazywała „0”. Poprawione.
+
+**Kolekcja, playlisty i Przygotuj**
+
+- Liczba przy „Wszystkie nazwy” była za blada w ciemnym motywie. Teraz jest czytelna.
+- Ucięty wykonawca nie miał podglądu, a komunikaty „Usuwanie plików” i „Ten plik jest na innej playliście” miały
+  zielony znaczek sukcesu. Teraz jest podgląd i neutralny znaczek.
+- „W Wszystkie”, „Otwórz Przygotowanie” i zdanie o plikach do konwersji brzmiały źle albo niejasno. Poprawione.
+- Liczba i rozmiar kopii zapasowych czytały się jak jedna liczba z przecinkiem. Rozmiar jest w nawiasie.
+- Ramki folderów dotykały tekstu, błąd sprawdzania plików miał małą literę po kropce, a przycisk w wąskim oknie
+  spadał pod znacznik. Poprawione.
+
+**Ustawienia**
+
+- Usunięcie klucza dostępu działało jednym kliknięciem, a komunikat po nim znikał. Teraz aplikacja pyta i mówi, co
+  się stało.
+- Po usunięciu szablonu cue przycisk „Zapisz” był poza ekranem. Teraz zostaje w widoku, dopóki jest co zapisać.
+- Reguły szablonu były ramkami w karcie, pola wyboru stały krzywo, przyciski obok pól były niższe od pól, a dwa
+  zdania brzmiały niezgrabnie. Poprawione.
+
+### Czego nie zmieniamy i dlaczego
+
+- **Zmiana kolejności playlist i folderów w drzewie rekordboxa z klawiatury.** Dziś działa tylko przeciąganie.
+  Trzeba by dodać do menu „Przenieś wyżej” i „Przenieś niżej”, a to nowa funkcja i Twoja decyzja.
+- **Pusty kwadrat zamiast okładki, której nie da się wczytać.** Drobiazg; poprawka dotyka też Kolekcji.
+- **Suwaki głośności opisane tylko „A” i „B”.** Drobiazg wymagający nowego napisu i układu.
+- **Raport eksportu bez liczby utworów, które rekordbox sam pominął.** Może się zdarzyć tylko, gdy dwa pliki są
+  w rekordboxie jednym utworem.
+- **Zdanie o sugerowanych cue widoczne także, gdy nie ma czego dodać.** Drobiazg.
+- **Blade komunikaty o aktualizacji i ponownym uruchomieniu na karcie klucza dostępu.** Drobiazg wymagający innego
+  układu karty.
+- **„Klucz” i „tonacja”.** Jak w pierwszym audycie: to osobna decyzja o słowach.
+- **Szare klawisze pianina.** Pierwszy audyt zostawił je z bladymi literami; litery są teraz ciemniejsze, bo nie dało
+  się ich czytać, a szarość klawisza dalej znaczy „poza tonacją”.
