@@ -39,7 +39,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | col | COL-08f | toast | typical | core, min, stress, stress-min | `openFind#matched` |
 | col | COL-08g | toast | typical | core, min, stress, stress-min | `openFind#matched` |
 | col | COL-08h | dialog | typical | core, min, stress, stress-min | `openFind` |
-| col | COL-08i | toast | typical | core, min, stress, stress-min | `findAll#toast` |
+| col | COL-08i | toast | typical | core, min, stress, stress-min, palettes | `findAll#toast` |
 | col | COL-09a | dialog | typical | core, min, stress, stress-min | `coDelete#dialog` |
 | col | COL-09b | dialog | typical | core, min, stress, stress-min | `coDelete#dialog` |
 | col | COL-09c | toast | typical | core, min, stress, stress-min | `coDelete#done` |
@@ -345,7 +345,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | rbl | RBL-02d | page | typical | core, min | `page:rblib` |
 | rbl | RBL-02e | page | typical | core, min | `page:rblib` |
 | rbl | RBL-02f | page | typical | core, min | `page:rblib` |
-| rbl | RBL-03a | page | typical | core, min, focus | `page:rblib` |
+| rbl | RBL-03a | page | typical | core, min, palettes, focus | `page:rblib` |
 | rbl | RBL-03l | page | typical | core, min | `page:rblib` |
 | rbl | RBL-03m | page | typical | core, min | `page:rblib` |
 | rbl | RBL-03n | page | typical | core, min | `page:rblib` |

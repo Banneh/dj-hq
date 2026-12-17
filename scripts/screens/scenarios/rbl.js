@@ -114,7 +114,7 @@ module.exports = {
 
     // ---- side by side: the collection next to the playlist to change ----
     // the collection (40 tracks) on the left, Warm up (12) on the right: rows already in Warm up are marked, two source rows and one target row are selected
-    state("RBL-03a", [...CORE, "focus"], { routes: R3(), enter: split("p-warm", `RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
+    state("RBL-03a", [...CORE, "palettes", "focus"], { routes: R3(), enter: split("p-warm", `RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 40 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the panes do not hold 40 and 12 rows"),
         holds("document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 12", "the 12 tracks already in the playlist are not marked"),
         holds("document.querySelectorAll('.rbl-sel').length === 3", "three rows are not selected"),

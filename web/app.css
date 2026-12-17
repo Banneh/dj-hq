@@ -297,7 +297,7 @@ b, strong { font-weight: 600; }
 .seg { display: inline-flex; padding: 3px; gap: var(--sp-1); border-radius: var(--r-md); background: var(--surface-3); }
 .seg button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: 26px; min-width: 30px; padding: 0 8px;
-  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-size: var(--fs-meta); font-weight: 500;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-meta); font-weight: 500;
 }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }

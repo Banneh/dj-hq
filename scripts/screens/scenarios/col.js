@@ -430,7 +430,7 @@ module.exports = {
       async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog .optlist .opt"), showsText(".dialog .ex-more", "t('extras.find.saved')")), leave: reset },
     // Find all done: the toast counts what it found and offers the files to decide
-    { id: "COL-08i", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["findAll#toast"],
+    { id: "COL-08i", kind: "toast", profile: "typical", layers: [...OVER_LAYERS, "palettes"], covers: ["findAll#toast"],
       routes: { "POST /api/find-all": findAllDone, "POST /api/collection/view": collectionView({ looks: true }) },
       async enter(win) {
         await collection(win);
