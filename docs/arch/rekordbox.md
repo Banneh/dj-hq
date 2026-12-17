@@ -141,6 +141,8 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   record at once and the old file; no history line.
 - **Undo** (`PlUndo`: rows deleted whole, rows inserted as written, changed columns before and after, the lists' and levels'
   order right after the write, the XML nodes before and after): refused with `undo_pl_changed` when a touched row, list or level
-  differs from the state the edit left, a deleted ID exists again or a node of the file changed; else one transaction under a new
+  differs from the state the edit left, a deleted ID exists again or a node of the file changed, or Undo would leave a row
+  without what holds it (`plOrphans`: a folder or playlist the edit made holds something put there since, or the folder or
+  playlist a row goes back into is gone); else one transaction under a new
   number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
 
