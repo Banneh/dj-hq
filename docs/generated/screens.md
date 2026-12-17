@@ -172,7 +172,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | key | KEY-09b | page | typical | core, min, stress, stress-min | `page:keys` |
 | key | KEY-09c | page | typical | core, min, stress, stress-min | `page:keys` |
 | key | KEY-09d | page | typical | core, min, stress, stress-min | `page:keys` |
-| key | KEY-10a | page | typical | core, min, stress, stress-min | `page:keys` |
+| key | KEY-10a | page | typical | core, min, stress, stress-min, palettes | `page:keys` |
 | key | KEY-10d | page | typical | core, min, stress, stress-min | `page:keys` |
 | key | KEY-10e | page | typical | core, min | `page:keys` |
 | key | KEY-10f | page | typical | core, min | `page:keys` |
@@ -186,7 +186,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | key | KEY-11c | page | typical | core | `page:keys` |
 | key | KEY-12a | popover | typical | core, min, focus | `kStateOpen` |
 | key | KEY-12g | page | typical | core, min | `page:keys` |
-| key | KEY-12b | page | typical | core, min, large | `page:keys` |
+| key | KEY-12b | page | typical | core, min, large, palettes | `page:keys` |
 | key | KEY-12c | page | typical | core, min | `page:keys` |
 | key | KEY-12d | page | typical | core, min | `page:keys` |
 | key | KEY-12h | page | typical | core, min | `page:keys` |
@@ -225,7 +225,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | onb | ONB-10a | dialog | typical | core, min, focus | `uiAddLibrary` |
 | onb | ONB-10b | dialog | typical | core, min | `uiAddLibrary` |
 | onb | ONB-11a | page | typical | core, min, large |  |
-| pls | PLM-01a | page | typical | core, min, stress, stress-min | `page:playlists` |
+| pls | PLM-01a | page | typical | core, min, stress, stress-min, palettes | `page:playlists` |
 | pls | PLM-01b | page | typical | core, min | `page:playlists` |
 | pls | PLM-01c | page | typical | core, min | `page:playlists` |
 | pls | NEW-01a | page | typical | core, min, stress, stress-min, large, plain-titlebar | `page:new` |
@@ -302,7 +302,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | pre | PRE-01k | page | typical | core, min |  |
 | pre | PRE-01f | page | typical | core, min |  |
 | pre | PRE-01j | page | typical | core, min |  |
-| pre | PRE-01h | page | typical | core, min |  |
+| pre | PRE-01h | page | typical | core, min, palettes |  |
 | pre | PRE-01i | page | typical | core, min |  |
 | pre | PRE-02a | popover | typical | core, min | `ppDevicePop` |
 | pre | PRE-03a | menu | typical | core, min, focus | `ppMore` |
@@ -311,7 +311,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | pre | PRE-04a | dialog | typical | core, min, stress, stress-min | `ppConvertAsk` |
 | pre | PRE-04o | dialog | typical | core, min |  |
 | pre | PRE-04n | dialog | typical | core, min |  |
-| pre | PRE-04b | dialog | typical | core, min, stress-min | `openBackups` |
+| pre | PRE-04b | dialog | typical | core, min, stress-min, palettes | `openBackups` |
 | pre | PRE-04p | dialog | typical | core, min |  |
 | pre | PRE-04g | dialog | typical | core, min |  |
 | pre | PRE-04h | dialog | typical | core, min | `bkUndoAll` |
@@ -413,7 +413,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | set | SET-09e | part | typical | core, min |  |
 | set | SET-09f | part | typical | core, min |  |
 | set | SET-09o | part | typical | core, min |  |
-| set | SET-09p | part | typical | core, min |  |
+| set | SET-09p | part | typical | core, min, palettes |  |
 | set | SET-09q | part | typical | core, min |  |
 | set | SET-09r | dialog | typical | core, min | `ctplDelete` |
 | set | SET-09s | part | typical | core, min |  |
@@ -526,7 +526,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | shl | SHL-11b | toast | typical | core, min | `toast` |
 | shl | SHL-11c | toast | typical | core, min | `toast` |
 | shl | SHL-11d | toast | typical | core, min, stress, stress-min | `toast` |
-| shl | SHL-19a | popover | typical | core, min, stress, stress-min | `ntToggle` |
+| shl | SHL-19a | popover | typical | core, min, stress, stress-min, palettes | `ntToggle` |
 | shl | SHL-19b | popover | typical | core, min | `ntToggle` |
 | shl | SHL-19d | popover | typical | core, min | `ntToggle` |
 | shl | SHL-19e | popover | typical | core, min | `ntToggle` |
