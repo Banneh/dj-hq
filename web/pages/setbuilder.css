@@ -51,7 +51,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
 
 /* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
-.sbl-wave { background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; }
+.sbl-wave { background: var(--wave-bg); border-radius: var(--r-sm); overflow: hidden; }
 .sbl-row > .sbl-wave { flex: 0 0 100%; }
 .sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
 

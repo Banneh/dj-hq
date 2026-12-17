@@ -85,7 +85,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-list > .empty { padding: 16px 12px; }
 /* a row: title on line 1, artist with key and BPM on line 2, 44 px; the current track (accent and
    aria-selected) and the focus (the ring) read apart */
-.kp-row { flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.kp-row { flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); width: 100%; min-height: 44px; padding: var(--sp-1) var(--sp-3); border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .kp-row > .art { grid-row: 1 / span 2; align-self: center; width: 36px; height: 36px; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { --kp-bar: inset 3px 0 0 var(--accent); background: var(--accent-soft); box-shadow: var(--kp-bar); }
@@ -144,7 +144,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-nav { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
 .kp-pos { font: 500 var(--fs-meta) var(--mono); color: var(--text-2); min-width: 4.2em; text-align: center; }
 
-.kp-wave { position: relative; background: #0d0d10; border-radius: var(--r-sm); overflow: hidden; display: flex; flex-direction: column; }
+.kp-wave { position: relative; background: var(--wave-bg); border-radius: var(--r-sm); overflow: hidden; display: flex; flex-direction: column; }
 .kp-dwrap { position: relative; }
 .kp-detail { width: 100%; height: clamp(120px, 18vh, 240px); display: block; cursor: grab; border-bottom: 1px solid rgba(255, 255, 255, .2); }
 .kp-detail:active { cursor: grabbing; }
@@ -178,7 +178,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
   .kp-deck { gap: var(--sp-2); padding: 8px 12px; }
   .kp-art { display: none; }
   .kp-transport .kp-play { width: 32px; height: 32px; }
-  .kp-transport .kp-cuebtn { height: 28px; }
+  .kp-transport .kp-cuebtn { height: var(--ctl-sm); }
 }
 
 /* ---------- Key tab: the three keys ---------- */

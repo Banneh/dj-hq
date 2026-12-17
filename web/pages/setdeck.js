@@ -14,7 +14,7 @@ const SB_BAR_MS = 1875;
 const SB_BARS = { 4: 'setbuilder.deck.bars4', 8: 'setbuilder.deck.bars8', 16: 'setbuilder.deck.bars16', 32: 'setbuilder.deck.bars32' };
 const SB_LOOPS = [4, 8, 16];
 /** the lines of the grid on a close-up, dark in both modes as the waveform itself */
-const SB_BEAT_LINE = 'rgba(255,255,255,.18)';   // bars and phrases take the bar markers' tokens, as in Track analysis (kcMarkCols)
+const SB_BEAT_LINE = 'rgba(255,255,255,.16)';   // as Track analysis draws a beat; bars and phrases take the bar markers' tokens (kcMarkCols)
 
 /* ---------- the sound ---------- */
 /** the context, the engine and a gain per deck, made at the first Play. Called from the press itself: a context may
@@ -932,7 +932,7 @@ function sbDeckDrawWave(c, d, side, view) {
   const w = zoom && dk.fine ? dk.fine : dk.wave, per = w === dk.fine ? w.step : dk.mix.dur * 1000 / w.n;
   kpBars(ctx, w, from / per, to / per, 0, W, H, false, !zoom);
   const line = (ms, color, width) => { ctx.fillStyle = color; ctx.fillRect(Math.round(X(ms)), 0, Math.max(1, Math.round(width * dpr)), H); };
-  const text = (s, x, y, color) => { ctx.fillStyle = 'rgba(13,13,16,.8)'; ctx.fillRect(x, y - 10 * dpr, ctx.measureText(s).width + 6 * dpr, 13 * dpr); ctx.fillStyle = color; ctx.fillText(s, x + 3 * dpr, y); };
+  const text = (s, x, y, color) => { ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(x, y - 10 * dpr, ctx.measureText(s).width + 6 * dpr, 13 * dpr); ctx.fillStyle = color; ctx.fillText(s, x + 3 * dpr, y); };
   ctx.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`;
   if (zoom) {
     const cols = kcMarkCols();
@@ -952,14 +952,14 @@ function sbDeckDrawWave(c, d, side, view) {
   }
   const point = side === 'a' ? d.out : d.inn;
   if (SB.dtab === 'trans' && d.b && point != null) {
-    ctx.strokeStyle = '#c8ccd4'; ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
     for (const p of dk.mix.points) {
       if (p.ms < from || p.ms > to) continue;
       ctx.beginPath(); ctx.moveTo(X(p.ms), 0); ctx.lineTo(X(p.ms), H); ctx.stroke();
-      if (zoom) text(t('setbuilder.mix.' + p.kind), Math.round(X(p.ms)) + 2 * dpr, H - 10 * dpr, '#c8ccd4');
+      if (zoom) text(t('setbuilder.mix.' + p.kind), Math.round(X(p.ms)) + 2 * dpr, H - 10 * dpr, 'rgba(255,255,255,.75)');
     }
     ctx.setLineDash([]);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7a1a';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7314';
     line(point, accent, 3);
     text(t(side === 'a' ? 'setbuilder.mix.out' : 'setbuilder.mix.in'), Math.round(X(point)) + 4 * dpr, (zoom ? 27 : 13) * dpr, accent);
   }

@@ -1211,7 +1211,7 @@ function kcMarkCols() {
   if (KC_COLS) return KC_COLS;
   let bar = '', phrase = '', cue = '';
   try { const cs = getComputedStyle(document.documentElement); bar = cs.getPropertyValue('--wave-bar').trim(); phrase = cs.getPropertyValue('--wave-phrase').trim(); cue = cs.getPropertyValue('--blue').trim(); } catch {}
-  if (!bar || !phrase || !cue) return { bar: bar || '#fff', phrase: phrase || '#fff', cue: cue || '#4db8ff' };   // tokens not there (yet): not kept
+  if (!bar || !phrase || !cue) return { bar: bar || 'rgba(255, 255, 255, .55)', phrase: phrase || '#2fd5c4', cue: cue || '#1863c4' };   // tokens not there (yet): not kept
   return (KC_COLS = { bar, phrase, cue });
 }
 /** how long a phrase is for this file: its own choice (`KC.plen`: 4, 8, 16 or 32), else Settings' (0 = no highlight) */
