@@ -1996,12 +1996,13 @@ test("decks: the crossfader and the volumes set the two levels", async () => {
 test("decks: key lock is on by default; the toggle tells the engine, is kept as a preference and starts so next time", async () => {
   const p = await decksWorld();
   await p.listen();
-  assert.ok("checked" in p.by("dk:keylock").attrs, "on by default");
-  await act(p, p.by("dk:keylock").attrs.onchange.replace("this.checked", "false"));
+  assert.strictEqual(p.by("dk:keylock").attrs["aria-pressed"], "true", "on by default");
+  await act(p, p.by("dk:keylock").attrs.onclick);
   assert.deepStrictEqual([lastSent(p), p.ctx.PREFS.setBuilderKeyLock], [{ type: "lock", on: false }, false]);
   assert.strictEqual(p.engine.engine.decks.lock, false, "the engine plays on without it");
+  assert.strictEqual(p.by("dk:keylock").attrs["aria-pressed"], "false", "the button says so, as it is");
   p.run("sbDeckPaint()");
-  assert.ok(!("checked" in p.by("dk:keylock").attrs), "the box says so");
+  assert.strictEqual(p.by("dk:keylock").attrs["aria-pressed"], "false", "and when the panel is drawn again");
   const q = await decksWorld();
   q.ctx.PREFS.setBuilderKeyLock = false;
   await q.listen();
@@ -2656,14 +2657,14 @@ test("page U5: Play and Pause are written into the same button, which keeps the 
   assert.deepStrictEqual([p.by("dk:play").textContent, p.ctx.document.activeElement], ["setbuilder.mix.play", p.by("dk:play")], "the preview ended by itself");
 });
 
-test("page: a row's cover button and a deck's cover tile ask for a picture only of a file that has one", async () => {
+test("page: a row's cover button asks for a picture only of a file that has one; a deck's line has no cover", async () => {
   const p = await pageWorld();
-  const pics = () => [p.run(`sbRowHtml(sbTrack(${JSON.stringify(p.a)}, null), { col: 'bank' })`), p.run("sbDeckSideHtml(SB.deck, 'a')")]
-    .map((html) => html.match(/data-pic="(\w+)"/)[1]);
+  const pic = () => p.run(`sbRowHtml(sbTrack(${JSON.stringify(p.a)}, null), { col: 'bank' })`).match(/data-pic="(\w+)"/)[1];
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(pics(), ["false", "false"]);
+  assert.strictEqual(pic(), "false");
   p.run(`sbFile(${JSON.stringify(p.a)}).pic = true`);
-  assert.deepStrictEqual(pics(), ["true", "true"]);
+  assert.strictEqual(pic(), "true");
+  assert.ok(!/data-pic|class="art/.test(p.run("sbDeckLineHtml(SB.deck, 'a')")), "the slot's row has the cover, the deck's line none");
 });
 
 test("page U7: an alternative whose file is missing can't be made the main track", async () => {

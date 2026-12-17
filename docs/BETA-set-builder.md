@@ -82,7 +82,9 @@ tamten. Wybranie innego slotu też zatrzymuje odsłuch.
 To działa jak w poprzedniej becie.
 
 1. **Nowy set.** Otwórz „Kreator setów”, wybierz „Nowy set” i wpisz nazwę. Pojawią się trzy kolumny: Bank, Set
-   i Podpowiedzi, a pod nimi panel „Odsłuch”.
+   i Podpowiedzi, a pod nimi panel „Odsłuch”. W menu „Więcej” możesz wybrać układ „Dwie kolumny”: po lewej
+   zakładki Podpowiedzi, Bank i Dodaj utwory, po prawej Set. W oknie węższym niż 1180 px po lewej są zawsze
+   zakładki.
 2. **Utwory do Banku.** Na zakładce „Dodaj utwory” dodaj utwory przyciskiem „+” albo całą playlistę przyciskiem
    „Dodaj wszystkie widoczne”. Liczy on tylko utwory, których jeszcze nie ma w Banku. Utwory z playlisty, których
    nie masz w kolekcji, są tylko policzone.
@@ -418,3 +420,13 @@ Windows i Linux nie sprawdzaliśmy.
 - **„Klucz” i „tonacja”.** Jak w pierwszym audycie: to osobna decyzja o słowach.
 - **Szare klawisze pianina.** Pierwszy audyt zostawił je z bladymi literami; litery są teraz ciemniejsze, bo nie dało
   się ich czytać, a szarość klawisza dalej znaczy „poza tonacją”.
+- **D35. Strona układa się od listy setu.** Kolumny zajmują tyle wysokości, ile zostawia panel „Odsłuch”. Slot to
+  jeden wiersz z numerem i uchwytem z lewej, wybrany slot jest podświetlony i przewija się do widoku.
+  Utwory na deckach mają w wierszach literę A albo B.
+- **D36. Panel „Odsłuch” jest niższy.** Pasek narzędzi, fale, a pod nimi jeden rząd: deck A, mikser (suwaki
+  głośności, crossfader, blokada tonacji) i deck B. „Przewijaj razem” jest przyciskiem, a opis myszy
+  i klawiatury jest pod znakiem zapytania.
+- **D37. „Ukryj decki”.** Panel zwija się do paska z Play, dwoma utworami i przyciskiem „Pokaż decki”. Granie
+  trwa dalej, a „Posłuchaj razem”, „Posłuchaj przejścia” i wybór utworu na decku B pokazują panel z powrotem.
+  W oknie niższym niż 760 px panel startuje ukryty.
+- **D38. Dwa układy do wyboru:** trzy kolumny (domyślnie) albo dwie, w menu „Więcej”. Wybór jest zapamiętany.

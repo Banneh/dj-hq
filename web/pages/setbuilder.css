@@ -1,78 +1,124 @@
 /* page-specific styles for pages/setbuilder.js, setbank.js and setdeck.js (tokens and components come from app.css) */
 
-body.pg-setbuilder .page-body { display: flex; flex-direction: column; }
+/* the page keeps the room to the set list: the body's bottom padding is 16 px here, not 48 */
+body.pg-setbuilder .page-body { display: flex; flex-direction: column; padding-bottom: var(--sp-4); }
 body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-notes { flex: none; }
-.sbl { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--sp-4); min-width: 0; }
+.sbl { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--sp-3); min-width: 0; }
 .sbl-pick select { max-width: 220px; }
 .sbl-why-off { display: inline-flex; }
+.sbl-sm { display: none; }
+/* under 1180 px the page's head is one row at 900 px: New set and More are icons, the set tempo has no visible label, Export is short */
+@media (max-width: 1179px) {
+  .sbl-ib { width: var(--ctl); padding: 0; }
+  .sbl-ib .sbl-lbl, .sbl-lg { display: none; }
+  .sbl-sm { display: inline; }
+  .sbl-tempo label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sbl-pick select { max-width: 160px; }
+}
 
-/* three columns, each scrolling on its own */
-.sbl-cols { display: grid; flex: 1 1 0; min-height: 420px; gap: var(--sp-3);
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "bank set hints"; }
-.sbl-bank { grid-area: bank; } .sbl-set { grid-area: set; } .sbl-hints { grid-area: hints; }
+/* the columns, each scrolling on its own. Three from 1180 px up (the Bank, the set, the hints); two where the Bank and the hints
+   share the left column as tabs (a narrower window, or the choice "Two columns"). They take the height the Listen panel leaves,
+   down to 240 px; the page scrolls only when the window is lower than the head, that and the panel */
+.sbl-cols { display: grid; flex: 1 1 0; min-height: 240px; gap: var(--sp-3); grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "bank set hints"; }
+.sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "left set"; }
+@media (min-width: 1180px) { .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } }
+.sbl-bank { grid-area: bank; } .sbl-set { grid-area: set; } .sbl-hints { grid-area: hints; } .sbl-left { grid-area: left; }
 .sbl-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
-/* a hint is a tall row: its cover and score stay beside the title */
-.sbl-hints .sbl-row { align-items: flex-start; }
+.sbl-pane { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1 1 auto; min-height: 0; }
 .sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-@media (max-width: 1179px) {
-  .sbl-cols { min-height: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); grid-template-areas: "bank set" "bank hints"; }
-}
-@media (max-width: 1179px) and (max-height: 760px) { .sbl-cols { min-height: 440px; } }
-/* the smallest window, where the set tempo puts the page's head on two lines: the columns stay whole */
-@media (max-width: 1179px) and (max-height: 640px) { .sbl-cols { min-height: 400px; } }
 /* one column only below the smallest window (900 px, and its content is a little narrower on Windows) */
 @media (max-width: 760px) {
   .sbl-cols { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
+  .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "set"; }
   .sbl-scroll { max-height: 60vh; }
 }
 
 .sbl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--ctl-sm); }
 .sbl-head h3 { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
+.sbl-head .spacer { flex: 1 1 0; }
+.sbl-head .seg { min-width: 0; max-width: 100%; }
+.sbl-head .seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbl-meta { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
 .sbl-line { padding: var(--sp-2) 0; font-size: var(--fs-control); line-height: var(--lh-control); }
 .sbl-lab { font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); }
 .sbl-src { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-3); }
 .sbl-src .select-wrap { flex: 1 1 auto; min-width: 0; }
 .sbl-src select { width: 100%; }
-.sbl-col > .input { flex: none; }
+.sbl-col > .input, .sbl-pane > .input { flex: none; }
 
-/* a track */
-.sbl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--line); min-width: 0; }
+/* a track: the same row in the Bank, the set, the alternatives and the hints. Cover, the title with its tags and a second
+   line, and the buttons; in the set the facts stand in columns of their own on the right, so that they read down the set,
+   elsewhere they follow the artist */
+.sbl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; border-top: 1px solid var(--line); min-width: 0; }
 .sbl-scroll > .sbl-row:first-child, .sbl-main > .sbl-row { border-top: 0; }
 .sbl-row[draggable="true"] { cursor: grab; }
 .sbl-row.gone .sbl-title, .sbl-row.gone .sbl-artist { color: var(--text-3); }
-.sbl-play { flex: none; width: 40px; }   /* the cover button (.art) */
+.sbl-play { flex: none; width: var(--sp-6); height: var(--sp-6); }   /* the cover button (.art) */
+.sbl-play .art { width: 100%; height: 100%; }
 .sbl-tx { flex: 1 1 0; min-width: 0; }
-.sbl-title { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
+.sbl-title { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
+.sbl-title > .tag { flex: none; }
 .sbl-artist { font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .sbl-artist:empty { display: none; }
-.sbl-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.sbl-sub { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sbl-sub .sbl-artist { flex: 0 1 auto; }
+.sbl-sub .sbl-artist:not(:empty)::after { content: " \00b7"; }
+.sbl-facts { display: flex; align-items: center; gap: var(--sp-2); flex: none; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sbl-facts .sbl-key { font-weight: 600; color: var(--text); }
+.sbl-key > span { display: none; }   /* the key's name: the code says it, the rows have no room for both */
+.sbl-facts.cols { display: grid; grid-template-columns: 30px 44px 30px 34px 26px; gap: var(--sp-1); text-align: right; }
+.sbl-facts.cols .sbl-key { text-align: left; }
 .sbl-en { font-variant-numeric: tabular-nums; }
 .sbl-en:empty { display: none; }
+.sbl-facts.cols .sbl-en:empty { display: block; }
 .sbl-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.sbl-acts:empty { display: none; }
 .sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
+/* the letter of the deck a track is on */
+.sbl-badge { flex: none; display: inline-grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-sm);
+  background: var(--text); color: var(--surface); font-size: var(--fs-meta); font-weight: 700; line-height: 1; }
+.sbl-badge:empty { display: none; }
+.sbl-title > .sbl-badge { width: 18px; height: 18px; }
 
 /* the waveform of the file in the bottom player: dark in both modes, as .kp-wave */
 .sbl-wave { background: var(--wave-bg); border-radius: var(--r-sm); overflow: hidden; }
 .sbl-row > .sbl-wave { flex: 0 0 100%; }
 .sbl-wave canvas { display: block; width: 100%; height: 40px; cursor: pointer; }
 
-/* the slots */
-.sbl-slot { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); }
-.sbl-slot + .sbl-slot, .sbl-between + .sbl-slot { margin-top: var(--sp-2); }
-.sbl-slot.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.sbl-slot-head { display: flex; align-items: center; gap: var(--sp-2); }
+/* the slots: a number and a handle in a gutter, then the track. The chosen slot has a soft background, not a border */
+.sbl-slot { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); column-gap: var(--sp-1); padding-right: var(--sp-1); border-radius: var(--r-md); }
+.sbl-slot.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-soft-2); }
+.sbl-gut { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding-top: var(--sp-3); }
 .sbl-handle { display: inline-flex; color: var(--text-3); cursor: grab; }
-.sbl-slot-name { border: 0; background: transparent; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 600; }
-.sbl-slot-name:hover { background: var(--surface-2); }
+.sbl-slot-name { width: var(--sp-5); height: var(--sp-5); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3);
+  font-size: var(--fs-meta); line-height: 1; font-weight: 600; }
+.sbl-slot-name:hover { background: var(--surface-2); color: var(--text); }
+.sbl-slot-name[aria-pressed="true"] { color: var(--accent-text); }
+.sbl-slot-body { min-width: 0; }
 .sbl-main, .sbl-alts { border-radius: var(--r-sm); }
-.sbl-alts { margin-top: var(--sp-1); padding-left: var(--sp-4); }
-.sbl-drop { padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-3); }
-.sbl-drop-alt { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.sbl-between { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.sbl-slot .sbl-row { padding-right: var(--sp-1); }
+.sbl-alts { margin: 0 0 var(--sp-1) var(--sp-5); }
+.sbl-alts .sbl-lab { padding: var(--sp-1) 0; }
+.sbl-row.alt { padding: var(--sp-1) 0; gap: var(--sp-2); }
+.sbl-row.alt .sbl-play { width: var(--sp-5); height: var(--sp-5); }
+.sbl-row.alt .sbl-tx { display: flex; align-items: center; gap: var(--sp-2); }
+.sbl-row.alt .sbl-title { flex: 0 1 auto; overflow: hidden; font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 500; }
+.sbl-row.alt .sbl-artist { flex: 1 1 0; }
+.sbl-drop { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-3); }
+.sbl-row-empty { padding: var(--sp-2) 0; }
+.sbl-row-empty .sbl-drop { flex: 1 1 0; }
+/* a place for an alternative shows only while a track is dragged (an empty slot's own place is always there) */
+.sbl-drop-alt { display: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.sbl-dragging .sbl-drop-alt { display: block; }
+/* between two slots, one line under the gutter's rule: Listen together, Preview transition, the Saved tag */
+.sbl-between { position: relative; display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding-left: calc(var(--sp-5) + var(--sp-1)); }
+.sbl-between::before { content: ""; position: absolute; left: calc(var(--sp-5) / 2); top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.sbl-between .btn { height: var(--sp-5); padding: 0 var(--sp-2); font-size: var(--fs-meta); }
 
 /* the set tempo in the page's head */
-.sbl-tempo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); }
+.sbl-tempo { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--text-2); }
 .sbl-tempo input { width: 84px; text-align: right; }
 .sbl-pct.warn { color: var(--amber); font-weight: 600; }
 
@@ -82,9 +128,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-ins-after { box-shadow: 0 4px 0 var(--accent); }
 .sbl-ins-empty { outline: 2px dashed var(--accent); outline-offset: -2px; }
 
-/* the hints */
+/* the hints: a track, then why it fits and what to do with it. The cover and the score stay beside the title */
+.sbl-hints .sbl-row, .sbl-pane .sbl-row { align-items: flex-start; }
 .sbl-why { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
-.sbl-why-l { flex: 0 0 100%; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.sbl-why-l { flex: 0 1 auto; max-width: 100%; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
 .sbl-hbtns { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
 
 /* the export dialog: what goes on the playlist */
@@ -97,27 +144,32 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-names { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; max-height: 30vh; overflow-y: auto; }
 .sbl-names li { padding: var(--sp-1) 0; border-top: 1px solid var(--line); font-size: var(--fs-control); line-height: var(--lh-control); overflow-wrap: anywhere; }
 
-/* the two decks, under the columns */
-.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
+/* the Listen panel under the columns: a toolbar, the waveforms (A's overview over its close-up, B's close-up over its overview,
+   the close-ups touching), and one row with deck A's line, the mixer and deck B's line. It can be hidden to a bar */
+.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
+.sbl-deck.min { padding: var(--sp-2) var(--sp-3); }
+.sbl-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sbl-bar .spacer { flex: 1 1 0; }
+.sbl-grp { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.sbl-sep { flex: none; align-self: stretch; width: 1px; margin: var(--sp-1); background: var(--line-2); }
+.sbl-tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-text); box-shadow: none; }
 .sbl-transport, .sbl-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sbl-save { column-gap: var(--sp-2); }
 .sbl-vol { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-2); }
-.sbl-vol input[type="range"] { width: 96px; }
 .sbl-vol input { accent-color: var(--accent); }
-.sbl-zoom { display: inline-flex; gap: var(--sp-1); }
-.sbl-vols { display: inline-flex; align-items: center; gap: var(--sp-3); }
 .sbl-loop[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
-.sbl-drift { font-size: var(--fs-meta); color: var(--text-3); }
-.sbl-xfade { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-label); }
-.sbl-xfade input { flex: 1 1 auto; min-width: 0; height: var(--ctl); accent-color: var(--accent); }
-.sbl-decks { display: flex; flex-direction: column; gap: var(--sp-4); }
-.sbl-dk { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.sbl-dk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); }
-.sbl-dk-head .trunc { flex: 1 1 200px; font-weight: 600; }
-.sbl-dk-head .sbl-dk-pick { flex: 1 1 200px; min-width: 0; }
-.sbl-dk-pick select { text-overflow: ellipsis; font-weight: 600; }
-.sbl-wave-over canvas { height: 34px; }
-.sbl-wave-zoom canvas { height: 96px; touch-action: none; }
+/* the help popover */
+.sbl-helppop p { font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
+.sbl-helppop p + p { margin-top: var(--sp-2); }
+/* the waveforms: a letter beside each deck's two */
+.sbl-waves { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.sbl-wg { grid-row: span 2; display: grid; place-items: center; }
+.sbl-wnote { grid-row: span 2; align-self: center; margin: 0; }
+.sbl-waves.sbl-mk { gap: var(--sp-1) var(--sp-2); }
+.sbl-mk .sbl-wg { grid-row: span 1; align-self: start; padding-top: var(--sp-1); }
+.sbl-mk:not(:has(*)) { display: none; }
+.sbl-wave-over canvas { height: var(--sp-5); }
+.sbl-wave-zoom canvas { height: 56px; touch-action: none; }
 .sbl-wave-zoom { position: relative; }
 .sbl-follow { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 1; }
 .sbl-follow[hidden] { display: none; }
@@ -125,25 +177,70 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-deck .sbl-wave { overflow: visible; }
 .sbl-deck .sbl-wave canvas { border-radius: var(--r-sm); }
 .sbl-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); }
+.sbl-at { margin-left: auto; color: var(--accent-text); font-weight: 600; }
 .sbl-mark { border-left-width: 3px; }
 .sbl-mark.sug { border-style: dashed; border-left-width: 1px; }
 .sbl-mark[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
-/* the note and Save stay at the window's bottom edge (48 px is .page-body's padding); what the keyboard goes to
+/* below: each deck's line, the mixer between them */
+.sbl-dkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
+.sbl-dkline { container-type: inline-size; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); white-space: nowrap; }
+.sbl-dkline.b { justify-content: flex-end; }
+.sbl-dkline.b .sbl-badge { order: 1; }
+.sbl-dkline > * { flex: none; }
+.sbl-dkline > .sbl-dk-title { flex: 0 1 auto; min-width: 8ch; }
+.sbl-dkline > .sbl-dk-pick { flex: 0 1 auto; min-width: 104px; }
+.sbl-dk-pick select { width: 100%; max-width: 100%; }
+.sbl-dk-title b { color: var(--text); font-weight: 600; }
+.sbl-dkline .sbl-key { color: var(--text); font-weight: 600; }
+.sbl-dkline .select-wrap select { height: var(--ctl-sm); text-overflow: ellipsis; font-weight: 600; }
+.sbl-dkline .tag { flex: none; }
+.sbl-mixer { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+.sbl-ml { font-size: var(--fs-control); font-weight: 700; color: var(--text-2); }
+.sbl-vv { min-width: 4ch; font-size: var(--fs-meta); color: var(--text-2); text-align: right; }
+.sbl-ml + .sbl-vv { text-align: left; }
+.sbl-drift { min-width: 10ch; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
+/* the faders: a groove and a cap, no fill (a position, not progress), a mark at the centre of the crossfader */
+.sbl-fader { -webkit-appearance: none; appearance: none; margin: 0; padding: 0; background: transparent; cursor: pointer; height: var(--ctl-sm); width: 64px; }
+.sbl-fader.xf { width: 150px; }
+.sbl-xf { position: relative; display: inline-flex; align-items: center; }
+.sbl-xf::before { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 14px; margin: -7px 0 0 -1px; background: var(--text-3); pointer-events: none; }
+.sbl-xf .sbl-fader { position: relative; }
+.sbl-fader::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: 2px; background: var(--line-2); }
+.sbl-fader::-moz-range-track { height: var(--sp-1); border-radius: 2px; background: var(--line-2); }
+.sbl-fader::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 24px; margin-top: -10px; border: 1px solid var(--text-3); border-radius: 4px; box-shadow: var(--shadow-1);
+  background: linear-gradient(var(--text), var(--text)) center / 2px 14px no-repeat var(--surface); }
+.sbl-fader::-moz-range-thumb { width: 12px; height: 22px; box-sizing: content-box; border: 1px solid var(--text-3); border-radius: 4px; box-shadow: var(--shadow-1);
+  background: linear-gradient(var(--text), var(--text)) center / 2px 14px no-repeat var(--surface); }
+.sbl-fader:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+/* hidden: one bar */
+.sbl-bar-min { min-height: var(--ctl); }
+.sbl-mini { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); color: var(--text-2); }
+.sbl-mini b { color: var(--text); font-weight: 600; }
+.sbl-mini-f { flex: none; }
+/* the note and Save stay at the window's bottom edge (16 px is .page-body's bottom padding here); what the keyboard goes to
    above them is scrolled clear of them */
-.sbl-save { position: sticky; bottom: -48px; z-index: 1; margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) var(--sp-3);
+.sbl-save { position: sticky; bottom: calc(-1 * var(--sp-4)); z-index: 1; margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) var(--sp-3);
   background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-md) var(--r-md); }
 .sbl-deck > :not(.sbl-save) :is(button, canvas, input) { scroll-margin-bottom: 96px; }
 .sbl-save label { font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); }
 /* narrow enough that the row, state and all, stays on one line in the smallest window */
 .sbl-save .input { flex: 1 1 160px; width: auto; }
 .sbl-state { font-size: var(--fs-control); color: var(--text-2); }
-@media (max-height: 760px) {
-  .sbl-decks { gap: var(--sp-2); }
-  .sbl-wave-over canvas { height: 28px; }
-  .sbl-wave-zoom canvas { height: 64px; }
+/* a window lower than 760 px: the overviews go, the close-ups are shorter */
+@media (max-height: 759px) {
+  .sbl-wave-over { display: none; }
+  .sbl-wave-zoom canvas { height: 44px; }
+  .sbl-wg, .sbl-wnote { grid-row: span 1; }
+  .sbl-deck { gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 }
-/* the smallest window: the crossfader under both decks is in view with them */
-@media (max-height: 640px) {
-  .sbl-deck { gap: var(--sp-1); }
-  .sbl-wave-zoom canvas { height: 48px; }
+/* a deck's line that has less than 200 px drops the artist and the facts, and keeps the title and the key */
+@container (max-width: 199px) { .sbl-dkf, .sbl-dk-art { display: none; } }
+/* narrower than 1180 px: icons for labels, shorter sliders, and the lines keep the title and the key */
+@media (max-width: 1179px) {
+  .sbl-fader { width: 44px; }
+  .sbl-fader.xf { width: 96px; }
+  .sbl-ib.btn-sm { width: var(--ctl-sm); }
+  .sbl-dkrow { gap: var(--sp-2); }
+  .sbl-mixer { gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
+  .sbl-drift { min-width: 0; }
 }

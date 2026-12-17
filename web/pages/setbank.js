@@ -71,33 +71,46 @@ function sbPctHtml(bpm) {
   if (!tempo) return '';
   return `<span class="sbl-pct tnum${tempo.far ? ' warn' : ''}" title="${esc(tempo.far ? t('setbuilder.track.pctFar') : t('setbuilder.track.pct', { bpm: sbBpm(to) }))}">${esc(sbPct(tempo.pct))}%</span>`;
 }
-/** the facts under the title: BPM and its change to the set tempo, key, length, energy, then the marks */
-function sbFactsHtml(tr, o) {
-  const f = tr.file, bits = [];
-  if (tr.bpm) bits.push(`<span class="tnum">${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}</span>`);
-  if (tr.bpm) bits.push(sbPctHtml(tr.bpm));
-  if (tr.shown) bits.push(`<span class="sbl-key">${kShow(tr.shown)}</span>`);
-  if (f) bits.push(`<span class="tnum">${fmtSecs(f.dur)}</span>`);
-  bits.push(sbEnergyHtml(tr, o));
-  if (tr.noAn) bits.push(tag(t('setbuilder.track.noAn'), 'warn', '', t('setbuilder.track.noAnTip')));
-  if (tr.gone) bits.push(tag(t('setbuilder.track.gone'), 'bad', '', t('setbuilder.track.goneTip')));
-  if (o.mark) bits.push(o.mark);
-  return `<div class="sbl-facts">${bits.join('')}</div>`;
+/** the facts of a track: BPM and its change to the set tempo, key, length, energy. In a set's row (`cols`) each is a cell of
+ *  a column of its own, so they read down the set; elsewhere they follow the artist on the second line */
+function sbFactsHtml(tr, o, cols) {
+  const f = tr.file;
+  const bits = [
+    tr.bpm ? `<span class="tnum" title="${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}">${esc(sbBpm(tr.bpm))}</span>` : cols ? '<span></span>' : '',
+    tr.bpm ? sbPctHtml(tr.bpm) || (cols ? '<span></span>' : '') : cols ? '<span></span>' : '',
+    tr.shown ? `<span class="sbl-key">${kShow(tr.shown)}</span>` : cols ? '<span></span>' : '',
+    f ? `<span class="tnum">${fmtSecs(f.dur)}</span>` : cols ? '<span></span>' : '',
+    sbEnergyHtml(tr, o),
+  ];
+  return `<div class="sbl-facts${cols ? ' cols' : ''}">${bits.join('')}</div>`;
 }
-/** o: { col (the column, for the focus), acts (buttons at the end), drag ({from, slot}), mark, energy, extra } */
+/** which deck a file is on, A or B; the empty text of the badges that are painted in place when the decks change */
+const sbDeckLetter = path => SB.deck ? (SB.deck.a && SB.deck.a.path === path ? 'A' : SB.deck.b && SB.deck.b.path === path ? 'B' : '') : '';
+const sbBadgeHtml = path => `<span class="sbl-badge" data-badge="${esc(path)}" title="${esc(t('setbuilder.deck.onDeck'))}">${sbDeckLetter(path)}</span>`;
+/** the letters on the tracks that are on the decks, written where they are */
+function sbBadgesPaint() {
+  document.querySelectorAll('#sbl-root [data-badge]').forEach(el => { const l = sbDeckLetter(el.dataset.badge); if (el.textContent !== l) el.textContent = l; });
+}
+/** o: { col (the column, for the focus), acts (buttons at the end), drag ({from, slot}), mark, energy, extra,
+ *  layout ('set': the facts in columns on the right; else on the second line), badge (the deck's letter), alt } */
 function sbRowHtml(tr, o) {
   const drag = o.drag && !tr.gone ? ` draggable="true" data-path="${esc(tr.path)}" data-from="${o.drag.from}" data-slot="${esc(o.drag.slot || '')}" ondragstart="sbDragStart(event)" ondragend="sbDragEnd()"` : '';
   const wave = PLAYER.path && PLAYER.path === tr.path
     ? `<div class="sbl-wave"><canvas data-wave="${esc(tr.path)}" title="${esc(t('setbuilder.track.wave'))}" onclick="sbWaveClick(event)"></canvas></div>` : '';
-  return `<div class="sbl-row${tr.gone ? ' gone' : ''}"${drag}>
+  const cols = o.layout === 'set';
+  const tags = (o.badge ? sbBadgeHtml(tr.path) : '') + (o.mark || '')
+    + (tr.noAn ? tag(t('setbuilder.track.noAn'), 'warn', '', t('setbuilder.track.noAnTip')) : '')
+    + (tr.gone ? tag(t('setbuilder.track.gone'), 'bad', '', t('setbuilder.track.goneTip')) : '');
+  const facts = sbFactsHtml(tr, o, cols);
+  return `<div class="sbl-row${tr.gone ? ' gone' : ''}${o.alt ? ' alt' : ''}"${drag}>
     <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? ''
       : coArt({ path: tr.path, pic: !!(tr.file && tr.file.pic), title: tr.title, artist: tr.artist, base: sbBase(tr.path) })}</div>
     <div class="sbl-tx">
-      <div class="sbl-title trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</div>
-      <div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>
-      ${sbFactsHtml(tr, o)}${o.extra || ''}
+      <div class="sbl-title"><span class="trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</span>${tags}</div>
+      ${cols ? `<div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>`
+        : `<div class="sbl-sub"><span class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</span>${facts}</div>`}${o.extra || ''}
     </div>
-    <div class="sbl-acts">${o.acts || ''}</div>${wave}
+    ${cols ? facts : ''}<div class="sbl-acts">${o.acts || ''}</div>${wave}
   </div>`;
 }
 /** an icon button of a row */
@@ -216,6 +229,7 @@ function sbSearch(which, value) {
 }
 function sbTab(v) {
   SB.tab = v;
+  if (sbTabbed()) SB.leftTab = v;
   sbPaint(['bank']);
   if (v === 'add') sbSourceRead();
 }
@@ -299,13 +313,18 @@ function sbDragStart(e) {
   SB.drag = d.from === 'handle' ? { kind: 'slot', slot: d.slot } : { kind: 'track', path: d.path, from: d.from, slot: d.slot || '' };
   if (e.dataTransfer) { e.dataTransfer.setData(SB_DT, '1'); e.dataTransfer.effectAllowed = 'copyMove'; }
   e.stopPropagation();
+  // the places a drop may go to show once the drag has begun (a change of the page in dragstart itself may end the drag)
+  setTimeout(() => { if (SB.drag) document.getElementById('sbl-root')?.classList.add('sbl-dragging'); }, 0);
 }
 const sbDragging = e => !!SB.drag && !!e.dataTransfer && [...e.dataTransfer.types].includes(SB_DT);
 const SB_MARKS = ['sbl-drop-on', 'sbl-ins-before', 'sbl-ins-after', 'sbl-ins-empty'];
 function sbDropMarks() {
   document.querySelectorAll(SB_MARKS.map(c => '.' + c).join(',')).forEach(el => el.classList.remove(...SB_MARKS));
 }
-function sbDragEnd() { SB.drag = null; sbDropMarks(); sbPointerUp(); }
+function sbDragEnd() {
+  SB.drag = null; sbDropMarks(); sbPointerUp();
+  document.getElementById('sbl-root')?.classList.remove('sbl-dragging');
+}
 /** the slot list scrolls when the pointer is near its top or bottom */
 function sbDragScroll(y) {
   const box = document.getElementById('sbl-slots');
@@ -334,6 +353,7 @@ function sbZoneDrop(e) {
   e.preventDefault(); e.stopPropagation();
   const path = SB.drag.path;
   sbDragEnd();
+  sbLeftPin();
   SB.slot = d.slot;
   sbOp('put', { slot: d.slot, path, as: d.zone });
 }
@@ -358,6 +378,7 @@ function sbListDrop(e) {
   if (!sbDragging(e) || !sbListTakes()) return;
   e.preventDefault();
   const D = SB.drag, set = sbSet();
+  sbLeftPin();
   let at = sbGap(e.currentTarget, e.clientY).at;
   sbDragEnd();
   if (!set) return;
