@@ -1591,6 +1591,30 @@ test("page U2: a measurement writes the energy in place; the lists, the source a
   assert.ok(keep().every((el, i) => el === before[i] && el.isConnected), "the same nodes all the way");
 });
 
+test("page: the keyboard stays in the list when the used button leaves with its row", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const ofKind = (from, to) => [...p.ctx.document.querySelectorAll("[data-sbk]")].map((x) => x.dataset.sbk).filter((k) => k.startsWith(from) && k.endsWith(to));
+  const focused = () => p.ctx.document.activeElement;
+  const press = async (key) => { p.by(key).focus(); await act(p, p.by(key).attrs.onclick); };
+
+  await act(p, `sbOp('bank_remove', { paths: ${JSON.stringify([p.c, p.d])} })`);
+  p.run("sbTab('add')");
+  await settle();
+  const add = ofKind("add:one:", "");
+  assert.strictEqual(add.length, 2, "the two that are not in the Bank");
+  await press(add[0]);
+  assert.strictEqual(focused().dataset.sbk, add[1], "the next one that can be added");
+  await press(add[1]);
+  assert.strictEqual(focused(), p.$("#sbl-addq"), "nothing left to add: the search field");
+
+  const hints = ofKind("hint:", ":main");
+  assert.ok(hints.length > 1, "there are hints to go between");
+  await press(hints[0]);
+  const after = ofKind("hint:", ":main");
+  assert.ok(!after.includes(hints[0]), "that hint is gone");
+  assert.strictEqual(focused().dataset.sbk, after[0], "the hint now in its place");
+});
+
 test("page U2: the redraw of the hints waits while a button is down or something is dragged", async () => {
   const p = await pageWorld({ hold: true });
   const hint = () => p.by(`hint:${p.b}:main`);
