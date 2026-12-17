@@ -7945,10 +7945,13 @@ export function guessGrid(raw: Buffer, len: number, SR: number): GridGuess | nul
   return out;
 }
 
-export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null }> {
+/** `auto`: DJ HQ's guess as the Keys page draws and saves it (at its whole BPM under "round the tempo");
+ *  `guess`: the same guess as found, with the whole-BPM alternative in `round` (the Set builder plays the
+ *  found beats and only shows the rounded tempo) */
+export async function peaks(p: string): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null; guess: GridGuess | null }> {
   const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
   const hit = PEAKS.get(p);
-  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto) }; }
+  if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto), guess: hit.v.auto }; }
   const SR = 8000;
   const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
   const len = Math.floor(raw.length / 2);
@@ -7972,7 +7975,7 @@ export async function peaks(p: string): Promise<{ n: number; dur: number; bands:
   PEAKS.set(p, { stamp, v });
   keepRaw(p, stamp, raw);
   while (PEAKS.size > 40) PEAKS.delete(PEAKS.keys().next().value!);
-  return { ...v, auto: pickGuess(v.auto) };
+  return { ...v, auto: pickGuess(v.auto), guess: v.auto };
 }
 
 /** files longer than this (a mix) get no close-zoom waveform and their audio is not kept */

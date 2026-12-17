@@ -184,15 +184,16 @@ function sbDeckPick(a, b, slot) {
 /** the panel follows the set and the chosen slot: another pair is loaded and playback stops, the same one stays */
 function sbDeckSelect() {
   const want = sbPairNow(), set = sbSet(), d = SB.deck;
-  if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b && d.round === sbGridRound()) {
-    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note];
+  if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b) {
+    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note], round = sbGridRound();
     // a transition saved for the pair from elsewhere takes the place of the default points nobody has touched
     if (d.b && !(SB.drafts && SB.drafts.has(sbDraftKey(d))) && sbDeckBase(d).saved) sbDeckFollow(d);
     if (bpm !== d.bpm) {   // the set tempo changed: what plays goes on at the new one
       d.bpm = bpm;
       if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated); }
       sbDeckPaint();
-    } else if (points.some((v, i) => v !== [d.out, d.inn, d.note][i])) sbDeckPaint();
+    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note][i])) sbDeckPaint();
+    d.round = round;   // the setting only changes the BPM shown, never what plays: nothing is loaded again
     return d.ready;
   }
   sbDeckClose();
@@ -206,7 +207,7 @@ function sbWaveData(r) {
 }
 /** one deck's track: the grid and cues, the waveform and its close-zoom version (without one: the coarse) */
 async function sbDeckRead(d, dk) {
-  const key = sbGridKey(dk.path);   // of the setting the grid is asked under
+  const key = sbGridKey(dk.path);
   try {
     const [mix, peaks, fine] = await Promise.all([api('/api/sets/mix', { path: dk.path }), api('/api/peaks', { path: dk.path }),
       api('/api/peaks/fine', { path: dk.path }).catch(() => null)]);
@@ -294,12 +295,17 @@ async function sbListen(a, b, slot) {
 }
 
 /* ---------- the tempo ---------- */
-/** Settings, "round the tempo": a found grid is at its whole BPM where one is near */
+/** Settings, "round the tempo": the BPM of a found grid is shown at its whole BPM where one is near. Only the text:
+ *  what plays, snaps and is drawn (the beats, the set tempo's median, `sbTempoOf`) is the grid as found, since half
+ *  a BPM off moves a beat ~94 ms in 16 bars and two decks would drift apart */
 const sbGridRound = () => DATA?.settings?.grid_round !== false;
-/** what a found grid is remembered by: the file and its length, so a replaced one is asked about again, and the
- *  setting it was found under */
-const sbGridKey = path => path + '\n' + sbFile(path)?.dur + '\n' + sbGridRound();
-/** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it */
+/** the BPM of a grid to show: a found grid's whole BPM under the setting, else its own */
+const sbGridShown = g => sbGridRound() && g.round > 0 ? g.round : g.bpm;
+/** what a found grid is remembered by: the file and its length, so a replaced one is asked about again. The grid
+ *  does not depend on the rounding setting, so turning it off or on asks nothing again */
+const sbGridKey = path => path + '\n' + sbFile(path)?.dur;
+/** a main track's BPM: the grid set by hand or rekordbox's, else that of the grid DJ HQ found in it, as found (not
+ *  rounded) */
 const sbMainBpm = path => sbFile(path)?.bpm || SB.grids.get(sbGridKey(path)) || null;
 /** the chosen set's tempo, or null */
 function sbSetBpm() {
@@ -896,7 +902,7 @@ function sbDeckTempoHtml(d, dk) {
     const bpm = sbFile(dk.path)?.bpm;
     return `<span class="tnum">${bpm ? esc(t('setbuilder.mix.bpm', { bpm: sbBpm(bpm) })) + ' · ' : ''}${esc(t('setbuilder.mix.noGrid'))}</span>`;
   }
-  return `<span class="tnum">${esc(t('setbuilder.mix.tempo', { from: sbBpm(g.bpm), to: sbBpm(tempo.to), pct: sbPct(tempo.pct) }))}</span>`
+  return `<span class="tnum">${esc(t('setbuilder.mix.tempo', { from: sbBpm(sbGridShown(g)), to: sbBpm(tempo.to), pct: sbPct(tempo.pct) }))}</span>`
     + (tempo.far ? tag(t('setbuilder.deck.far'), 'warn') : '');
 }
 /** the cues and suggestions of a track as buttons: the names are readable and the keyboard reaches them */

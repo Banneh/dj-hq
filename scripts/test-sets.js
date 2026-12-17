@@ -682,8 +682,8 @@ test("beats: the hand grid, rekordbox's (continued), DJ HQ's guess; the first ki
 
 /** `bars` bars of 128 BPM after `lead` beats of silence: a kick on every beat and bass between the kicks, off in
  *  the bars `from` to `to` */
-function mixWav(file, bars = 80, from = 49, to = 64, lead = 0, level = .5) {
-  const beat = 60 / 128, bar = 4 * beat, secs = lead * beat + bars * bar;
+function mixWav(file, bars = 80, from = 49, to = 64, lead = 0, level = .5, bpm = 128) {
+  const beat = 60 / bpm, bar = 4 * beat, secs = lead * beat + bars * bar;
   const t = `(t-${lead * beat})`;
   const kick = `sin(2*PI*55*t)*exp(-mod(${t}\\,${beat})*30)*gte(${t}\\,0)`;
   const bass = `${level}*sin(2*PI*90*t)*gt(mod(${t}\\,${beat})\\,0.2)*gte(${t}\\,0)*not(between(${t}\\,${(from - 1) * bar}\\,${to * bar - .001}))`;
@@ -712,6 +712,26 @@ audioTest("a guessed grid: the first beat with drums counts as beat 1 of a bar",
   assert.strictEqual(r.grid.src, "auto");
   near(r.grid.bpm, 128, "bpm", .1);
   near(r.grid.beats[r.grid.first], 2 * 60000 / 128, "beat 1 is on the first kick", 30);
+});
+
+audioTest("a guessed grid is the one found: \"round the tempo\" only names the whole BPM, the beats and the Keys page's grid follow it", async () => {
+  const w = await world();
+  const p = mixWav(w.file("m.wav"), 40, 17, 24, 2, .05, 127.6), was = core.STATE.settings.grid_round;
+  try {
+    core.STATE.settings.grid_round = true;
+    const on = await setbuilder.mix({ path: p }), keys = await core.peaks(p);
+    core.STATE.settings.grid_round = false;
+    const off = await setbuilder.mix({ path: p });
+    assert.strictEqual(on.grid.src, "auto");
+    near(on.grid.bpm, 127.6, "as found, not 128", .05);
+    assert.strictEqual(on.grid.round, 128, "the whole BPM near it, to show");
+    assert.deepStrictEqual(off.grid, on.grid, "the setting does not change the grid the Set builder gets");
+    const n = on.grid.beats.length - 1, span = on.grid.beats[n] - on.grid.beats[0];
+    near(span / n, 60000 / on.grid.bpm, "every beat is a beat of the found tempo", 1e-6);
+    assert.ok(Math.abs(span / n - 60000 / 128) * 64 > 90, "64 beats of the found tempo are 90 ms away from those of 128");
+    // the Keys page (what a hand grid is made from) still gets the rounded guess: nothing written changes
+    assert.deepStrictEqual([keys.auto.bpm, keys.guess.bpm, keys.guess.round.bpm], [128, on.grid.bpm, 128]);
+  } finally { core.STATE.settings.grid_round = was; }
 });
 
 test("cues: DJ HQ's own draft when there is one, else rekordbox's; over 20 minutes no suggestions", async () => {
@@ -2521,36 +2541,58 @@ test("decks U9: after the crossfader or a volume slider Space still pauses and r
   assert.ok(!press(p) && p.deck().playing);
 });
 
-test("decks U3: turning the BPM rounding off asks every found grid again, and a late answer of before stays out", async () => {
-  const p = await pageWorld({ names: ["a", "b", "c"], mixes: { a: deckMix(130), b: deckMix(130), c: deckMix(130) }, bpms: { a: null, b: null, c: null } });
+/** a found (guessed) grid: `bpm` and the beats as found, `round` the whole BPM near it that "round the tempo" shows */
+const foundMix = (bpm, round, at = 0) => deckMix(bpm, { grid: { src: "auto", bpm, round, first: 0, by: 1,
+  beats: Array.from({ length: Math.floor((90000 - at) * bpm / 60000) }, (_, i) => at + i * 60000 / bpm) } });
+
+test("decks U3: the rounding setting changes the BPM shown, never the beats that play; turning it asks and loads nothing", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"], mixes: { a: foundMix(127.6, 128, 120), b: foundMix(126.3, 126, 310), c: foundMix(127.6, 128, 55) },
+    bpms: { a: null, b: null, c: null } });
   op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
   op({ op: "slot_add", id: p.id, path: p.c });
-  let release, hold = true;
-  const held = new Promise((r) => { release = r; }), api = p.ctx.api;
-  // the server's detected grid follows the setting at the time of the request
-  p.ctx.api = async (url, body) => {
-    const off = p.ctx.DATA.settings?.grid_round === false, r = await api(url, body);
-    if (url !== "/api/sets/mix") return r;
-    if (hold && !off && body.path === p.c) await held;
-    return off ? { ...r, grid: deckMix(129.5).grid } : r;
-  };
   await p.run("sbReload()");
   await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
-  assert.strictEqual(p.deck().a.mix.grid.bpm, 130);
+  await settle();
+  await settle();
+  const shown = (side) => p.run(`sbBpm(sbGridShown(SB.deck.${side}.mix.grid))`);
+  assert.strictEqual(p.$("#sbl-tempo").value, "127.5", "the header: the median of 127.6, 126.3 and 127.6 as found, to 0.5");
+  assert.deepStrictEqual([await shown("a"), await shown("b")], ["128", "126"], "the text shows the whole BPM");
+  for (const [x, y] of [["a", "b"], ["a", "c"]]) {
+    await act(p, `sbListen(${[p[x], p[y], p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+    const plan = lastPlan(p), mixes = [x, y].map((n) => foundMix(n === "b" ? 126.3 : 127.6, 0, n === "a" ? 120 : n === "b" ? 310 : 55));
+    for (const [k, deck] of plan.decks.entries()) {
+      near(deck.tbpf, 127.5 / 60 / SR, `${x} and ${y}: the set tempo`);
+      assert.strictEqual(deck.beats.length, mixes[k].grid.beats.length, "every beat of the analysis");
+      for (const i of [0, 1, 16 * 4, 32 * 4, deck.beats.length - 1]) near(deck.beats[i] / SR * 1000, mixes[k].grid.beats[i], `${x} and ${y}: beat ${i} as found`, 1e-6);
+    }
+    // 16 and 32 bars on, both decks are at the same set beat they were: the same place of the bar, to under a ms
+    const tempos = await p.run(`[SB.deck.a, SB.deck.b].map(dk => sbTempoOf(SB.deck, dk))`), grids = mixes.map((m) => m.grid);
+    const at0 = plan.decks.map(startsAt), set = (k, ms) => M.sbSetBeat(grids[k], tempos[k], ms);
+    for (const bars of [16, 32]) {
+      const dt = bars * 4 * 60000 / 127.5, off = [0, 1].map((k) => set(k, M.sbSrcAt(grids[k], tempos[k], at0[k], dt)) - set(k, at0[k]));
+      near(off[0] - off[1], 0, `${bars} bars on: the decks went the same set beats`, 1e-6);
+      near(off[0], bars * 4, `${bars} bars on: all of them`, 1e-6);
+      for (const k of [0, 1]) {
+        const ms = M.sbSrcAt(grids[k], tempos[k], at0[k], dt), onset = (i) => grids[k].beats[i], i = Math.round(M.sbBeatPos(grids[k].beats, ms));
+        near(ms, onset(i), `${bars} bars on: deck ${k} is on a beat of the analysis`, 1);
+      }
+    }
+    assert.ok(Math.abs(plan.decks[0].beats[64] / SR * 1000 - (120 + 64 * 60000 / 128)) > 90, "the beats are not those of a grid at 128");
+  }
+  const was = p.requests.filter((r) => r.url === "/api/sets/mix").length;
+  // the setting off: the grid is the same one, nothing is asked again, the deck stays, only the text changes
+  const deckMark = p.run("SB.deck.mark = 1; SB.deck.a.mix.grid.beats[64]");
   p.ctx.DATA = { libraries: [], settings: { grid_round: false } };
   p.ctx.render();
   await settle();
   await settle();
-  release();
-  hold = false;
-  await settle();
-  await settle();
-  assert.strictEqual(p.deck().a.mix.grid.bpm, 129.5, "the open deck has the new grid");
-  assert.strictEqual(p.$("#sbl-tempo").value, "129.5", "the header");
-  for (const [x, y] of [["a", "b"], ["a", "c"]]) {
-    await act(p, `sbListen(${[p[x], p[y], p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
-    for (const deck of lastPlan(p).decks) near(deck.tbpf, 129.5 / 60 / SR, `${x} and ${y}: the same Auto tempo`);
-  }
+  assert.strictEqual(p.requests.filter((r) => r.url === "/api/sets/mix").length, was, "no grid asked again");
+  assert.strictEqual(p.run("SB.deck.mark"), 1, "the deck is the one that was open");
+  assert.strictEqual(p.run("SB.deck.a.mix.grid.beats[64]"), deckMark, "the beats are the same");
+  assert.deepStrictEqual([await shown("a"), await shown("b")], ["127.6", "127.6"], "the text shows the BPM as found (the pair is a and c now)");
+  assert.strictEqual(p.$("#sbl-tempo").value, "127.5", "the header is the same");
+  await act(p, `sbListen(${[p.a, p.c, p.s1].map((v) => JSON.stringify(v)).join(", ")})`);
+  near(lastPlan(p).decks[0].beats[64] / SR * 1000, deckMark, "and the same beats play", 1e-6);
 });
 
 /** a 90 s track whose tempo goes from `one` to `two` BPM at beat `turn` */
