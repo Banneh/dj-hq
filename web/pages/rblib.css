@@ -90,7 +90,7 @@
 .rbl-p:focus-within { border-color: var(--focus); }   /* the pane the keys of the rows act on */
 .rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
 .rbl-rows .rbl-tbl table { min-width: 360px; }
-.rbl-rows .rbl-tbl .c-title { width: 40%; } .rbl-rows .rbl-tbl .c-artist { width: 28%; }
+.rbl-rows .rbl-tbl .c-title, .rbl-rows .rbl-tbl .c-artist { width: 34%; }   /* what the fixed columns leave, in halves */
 /* narrow number columns in the two panes, so that the cover's column takes nothing from the title and the artist */
 .rbl-rows .rbl-tbl .c-no { width: 36px; } .rbl-rows .rbl-tbl .c-bpm { width: 48px; } .rbl-rows .rbl-tbl .c-key { width: 56px; }
 /* two lists side by side are narrow: less room around the cells leaves it to the names */
