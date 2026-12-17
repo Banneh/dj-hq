@@ -34,7 +34,7 @@ const SB = {
   deck: null,          // the pair on the two decks (pages/setdeck.js, as everything down to `planId`)
   cand: null,          // the pair picked by hand: { set, main (the chosen slot's main then), a, b }
   drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed
-  sound: null, snd: null,   // the engine: its promise, and { ac, node, gains } once it is there
+  sound: null, snd: null,   // the engine: its promise, and { ac, node } once it is there
   held: new Set(),     // the tracks decoded for the engine since the last reload
   asks: new Map(), askId: 0,   // what was asked of the engine and not answered yet
   grids: new Map(),    // the BPM of the grid found in a file without one of its own (sbGridKey), null without a grid

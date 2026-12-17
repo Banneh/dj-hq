@@ -17,60 +17,24 @@ const SB_LOOPS = [4, 8, 16];
 const SB_BEAT_LINE = 'rgba(255,255,255,.18)';   // bars and phrases take the bar markers' tokens, as in Track analysis (kcMarkCols)
 
 /* ---------- the sound ---------- */
-/** the master bus: fixed headroom (two mastered tracks near full scale sum to twice that on the crossfader's middle),
- *  then a limiter. The limiter is a DynamicsCompressorNode (threshold dB, knee dB, ratio, attack s, release s); the
- *  last stage is a soft clip that starts at `soft` and never reaches 1 */
-const SB_MASTER = { headroom: .5, threshold: -1, knee: 0, ratio: 20, attack: .002, release: .1, soft: .95 };
-/** the gain the Web Audio spec has a compressor add after it, whatever the input: 1 / the gain its curve gives at full
- *  scale, to the power .6 (spec, "DynamicsCompressorNode", makeup gain; measured in Chromium by test:set-sound). A
- *  limiter must never raise the level, so sbMasterBus takes it off again */
-function sbMakeup() {
-  const lin = Math.pow(10, SB_MASTER.threshold / 20), full = lin * Math.pow(1 / lin, 1 / SB_MASTER.ratio);
-  return Math.pow(1 / full, .6);
-}
-/** the soft clip's curve over -1 to 1: the input itself up to `soft`, then a bend that stays under 1 (the node holds
- *  its first and last value for an input outside the curve, so nothing past 1 gets through) */
-function sbSoftClip() {
-  const n = 4097, c = new Float32Array(n), s = SB_MASTER.soft;
-  for (let i = 0; i < n; i++) {
-    const x = 2 * i / (n - 1) - 1, a = Math.abs(x);
-    c[i] = a <= s ? x : Math.sign(x) * (s + (1 - s) * Math.tanh((a - s) / (1 - s)));
-  }
-  return c;
-}
-/** deck gains -> master gain (headroom) -> compressor as limiter -> makeup off -> soft clip -> `to`. Returns the
- *  nodes; `in` is where the decks go */
-function sbMasterBus(ac, to) {
-  const m = SB_MASTER, master = ac.createGain(), limiter = ac.createDynamicsCompressor();
-  master.gain.value = m.headroom;
-  limiter.threshold.value = m.threshold;
-  limiter.knee.value = m.knee;
-  limiter.ratio.value = m.ratio;
-  limiter.attack.value = m.attack;
-  limiter.release.value = m.release;
-  const makeup = ac.createGain(), clip = ac.createWaveShaper();
-  makeup.gain.value = 1 / sbMakeup();
-  clip.curve = sbSoftClip();
-  clip.oversample = 'none';
-  master.connect(limiter);
-  limiter.connect(makeup);
-  makeup.connect(clip);
-  clip.connect(to);
-  return { in: master, master, limiter, makeup, clip };
-}
-/** the context, the engine and a gain per deck, made at the first Play. Called from the press itself: a context may
- *  only start on one */
+/** the context's buffer, s: a little more than the smallest, so a busy page does not break the sound up; the play
+ *  heads take the output's latency off (sbDeckNow) */
+const SB_LATENCY = .04;
+/** Settings of the decks, kept as preferences: key lock (on: a track keeps its key at any tempo; off: as a
+ *  turntable, the key follows the tempo) */
+const sbKeyLock = () => !(typeof PREFS === 'object' && PREFS && PREFS.setBuilderKeyLock === false);
+/** the context and the engine, made at the first Play: the engine mixes both decks, with their levels, the headroom
+ *  and the limiter, into one stereo output. Called from the press itself: a context may only start on one */
 function sbSound() {
   if (SB.sound) return SB.sound;
-  const ac = new AudioContext({ latencyHint: 'interactive' });
+  const ac = new AudioContext({ latencyHint: SB_LATENCY });
   ac.resume();
   SB.sound = ac.audioWorklet.addModule('pages/setdeck-worklet.js').then(() => {
-    const node = new AudioWorkletNode(ac, 'sb-decks', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] });
-    const gains = [0, 1].map(() => ac.createGain());
-    const bus = sbMasterBus(ac, ac.destination);
-    gains.forEach((gain, k) => { node.connect(gain, k); gain.connect(bus.in); });
+    const node = new AudioWorkletNode(ac, 'sb-decks', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    node.connect(ac.destination);
     node.port.onmessage = e => sbDeckHeard(e.data);
-    SB.snd = { ac, node, gains, bus };
+    SB.snd = { ac, node };
+    node.port.postMessage({ type: 'lock', on: sbKeyLock() });
     sbLevels();
     return SB.snd;
   });
@@ -78,11 +42,15 @@ function sbSound() {
   return SB.sound;
 }
 const sbSend = m => { if (SB.snd) SB.snd.node.port.postMessage(m); };
-/** each deck's level: its volume times the crossfader */
+/** each deck's level: its volume times the crossfader (the engine glides to it) */
 function sbLevels() {
-  if (!SB.snd) return;
   const x = sbXfade(SB.xfade);
-  SB.snd.gains.forEach((g, k) => { g.gain.value = SB.vol[k] * x[k]; });
+  sbSend({ type: 'levels', gains: [SB.vol[0] * x[0], SB.vol[1] * x[1]] });
+}
+/** key lock on or off; what plays goes on with it at once */
+function sbDeckKeyLock(on) {
+  setPref('setBuilderKeyLock', !!on);
+  sbSend({ type: 'lock', on: !!on });
 }
 /** the track decoded and handed to the engine, unless that was done already; `keep`: the pair's tracks, which the
  *  engine holds on to */
@@ -947,6 +915,7 @@ function sbDeckTransportHtml(d) {
     ${part(-1, 'arrowLeft', 'setbuilder.deck.prev')}${part(1, 'arrowRight', 'setbuilder.deck.next')}
     <span class="sbl-zoom">${zoom(2, '−', 'setbuilder.deck.zoomOut')}${zoom(.5, '+', 'setbuilder.deck.zoomIn')}</span>
     <label class="sbl-vol"><input type="checkbox" data-sbk="dk:together"${SB.together ? ' checked' : ''} onchange="sbDeckTogether(this.checked)"><span>${esc(t('setbuilder.deck.together'))}</span></label>
+    <label class="sbl-vol" title="${esc(t('setbuilder.deck.keyLockTip'))}"><input type="checkbox" data-sbk="dk:keylock"${sbKeyLock() ? ' checked' : ''} onchange="sbDeckKeyLock(this.checked)"><span>${esc(t('setbuilder.deck.keyLock'))}</span></label>
     <span class="sbl-vols">${vol(0, 'A')}${vol(1, 'B')}</span>
     <span class="sbl-drift tnum" id="sbl-drift" title="${esc(t('setbuilder.deck.driftTip'))}"></span>
   </div>`;
@@ -1065,7 +1034,8 @@ function sbDeckDraw() {
 /** the drift and the sliders' places, written where they are */
 function sbDeckPaintLive(d, at) {
   const el = document.getElementById('sbl-drift');
-  if (el) el.textContent = d.playing && d.pos ? t('setbuilder.deck.drift', { ms: Math.round(Math.abs(d.pos.drift)) }) : '';
+  const drift = d.playing && d.pos ? d.pos.drift : null;
+  if (el) el.textContent = drift == null ? '' : t('setbuilder.deck.drift', { ms: I18N.num(Math.abs(drift), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
   for (const c of document.querySelectorAll('#sbl-deck canvas[role=slider]')) {
     const side = c.dataset.side, ms = at[side === 'a' ? 0 : 1], dk = d[side];
     if (ms == null || !dk.mix) continue;

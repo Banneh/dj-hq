@@ -31,7 +31,7 @@ const NOTES = {
   "test:match": "the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state",
   "test:cues": "suggested cues (`src/cuesuggest.ts`): made-up tracks of kicks, breaks and quiet ends, and one synthetic WAV through `core.suggestCues`",
   "test:sets": "Set builder: the sets (every operation, Undo, renames, `src/sets.ts`, `core.setsOp`) in a temp folder",
-  "test:set-sound": "the two decks of the Set builder in Chromium's audio engine (hidden, muted Electron): click tracks stay within 10 ms (`web/pages/setdeck-worklet.js`), and the master bus (`sbMasterBus` in `web/pages/setdeck.js`) lets nothing past full scale",
+  "test:set-sound": "the two decks of the Set builder in Chromium's audio engine (hidden, muted Electron, `web/pages/setdeck-worklet.js`): click tracks stay within 0.2 ms with key lock off and 10 ms with it on, the master never passes the limiter's ceiling and one deck passes at the headroom's level",
   "test:find": "Find all on the Collection page (`findAll`, `findTrack`, the row's `look` in `src/core.ts`) with a stand-in `fetch` and synthetic WAVs: a sure hit under a weak playlist candidate, pick / playlist / none, the order of a capped run, edited and renamed files, the saved answer",
   "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (the token provider `src/sctoken.ts` over a stand-in cookie store and clock, `core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:rekordbox": "originals kept by every conversion and their restore, and rekordbox following the files, on made-up audio and a made-up `master.db`",
