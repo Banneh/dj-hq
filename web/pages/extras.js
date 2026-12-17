@@ -194,7 +194,7 @@ function exRow(f, i) {
             t(f.dup.keep ? 'coll.dup.tipKeep' : 'coll.dup.tip', { list: f.dup.others.join(' · ') })) : ''}${
           f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `coCheckName(${i})` }) : ''}${
           undoChip(f.last_undo)}</div>
-        <div class="t-sub co-sub">${f.artist ? `<span class="co-artist">${esc(f.artist)}</span>`
+        <div class="t-sub co-sub">${f.artist ? `<span class="co-artist" title="${esc(f.artist)}">${esc(f.artist)}</span>`
           : `<span class="ex-noartist" onclick="exEdit(${i})" title="${esc(t('extras.noArtistTip'))}">${icon('pencil')}${esc(t('extras.noArtist'))}</span>`}<span class="co-sep">·</span>${
           fileNameHtml(shown, { cls: 'co-fn', title: f.path })}${narrow ? `<span class="co-narrow">${narrow}</span>` : ''}</div>
       </div>
@@ -377,7 +377,7 @@ async function coDelete(fs) {
   for (const n of names) CO_DELETING.add(n);
   if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
   render();
-  toast(t('coll.del.deleting'), false, 20000);
+  toast(t('coll.del.deleting'), false, 20000, null, 'info');
   let rep = null, failed = null;
   try {
     const v = await api('/api/collection/delete', { files: names });

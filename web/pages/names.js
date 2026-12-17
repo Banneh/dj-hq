@@ -40,7 +40,7 @@ function openCheckNames(scope, start, opts = {}) {
     i = at();
     // not among the names to check: among all of them. Not there either: another playlist's file (never another name instead)
     if (i < 0) { scope = 'all'; keys = ncList(scope, files); i = at(); }
-    if (i < 0) return void toast(t('names.elsewhere'));
+    if (i < 0) return void toast(t('names.elsewhere'), false, 0, null, 'info');
   }
   return modal((dlg, done) => {
     NC = { scope, files, keys, i, dlg, done, editing: false, busy: false, full: false, focusTo: '' };

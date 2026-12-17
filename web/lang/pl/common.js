@@ -135,7 +135,7 @@ I18N.add('pl', 'common', {
   },
   tagOne: {
     now: 'Zapisz tagi w tym pliku',
-    prepare: 'Otwórz Przygotowanie',
+    prepare: 'Otwórz stronę Przygotuj',
     prepareHint: 'Tagi, okładki i konwersja dla wszystkich plików playlisty',
     openLib: 'Otwórz {name}, żeby zapisać tagi',
     done: 'Zapisano tagi w pliku',

@@ -946,6 +946,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .dlg-body { padding: 8px 24px 4px; overflow-y: auto; min-height: 0; }
 .dlg-body p { color: var(--text-2); font-size: var(--fs-control); overflow-wrap: anywhere; }
 .dlg-body p + p { margin-top: 10px; }
+.dlg-body p + .path, .dlg-body .path + p { margin-top: var(--sp-2); }
 .dlg-body .steps { margin: 10px 0 0 0; padding-left: 20px; color: var(--text-2); font-size: var(--fs-control); display: flex; flex-direction: column; gap: var(--sp-2); }
 .dlg-body .steps b { color: var(--text); }
 .dlg-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 16px 24px 22px; }
