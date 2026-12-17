@@ -964,7 +964,11 @@ function fakeDom() {
     addEventListener: (name, fn) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); },
     removeEventListener: (name, fn) => listeners.get(name)?.delete(fn),
   };
-  return { document, fire: (name, e = {}) => [...(listeners.get(name) || [])].forEach((fn) => fn(e)) };
+  return {
+    document, fire: (name, e = {}) => [...(listeners.get(name) || [])].forEach((fn) => fn(e)),
+    /** the names that have a listener now, with how many */
+    listening: () => Object.fromEntries([...listeners].filter(([, fns]) => fns.size).map(([name, fns]) => [name, fns.size])),
+  };
 }
 
 /** lets every answered request be handled */
@@ -1016,8 +1020,14 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
   let now = 100000, ids = 0, frame = null;
   const timers = new Map();
   const later = (fn, ms) => { timers.set(++ids, { fn, at: now + (ms || 0) }); return ids; };
+  const windowOn = new Map();
+  const win = {
+    devicePixelRatio: 1,
+    addEventListener: (name, fn) => { if (!windowOn.has(name)) windowOn.set(name, new Set()); windowOn.get(name).add(fn); },
+    removeEventListener: (name, fn) => windowOn.get(name)?.delete(fn),
+  };
   const ctx = {
-    document: dom.document, window: { devicePixelRatio: 1 }, Audio: FakeAudio, AudioContext: FakeContext, atob,
+    document: dom.document, window: win, Audio: FakeAudio, AudioContext: FakeContext, atob,
     Date: { now: () => now }, setTimeout: later, clearTimeout: (t) => timers.delete(t), setInterval: () => ++ids, clearInterval: () => {},
     requestAnimationFrame: (fn) => { frame = fn; return 1; }, cancelAnimationFrame: () => { frame = null; },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
@@ -1067,6 +1077,10 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
     },
     /** the answer of waiting request `i` is worked out now, from the files as they sound now */
     freeze: (i) => { const answer = waiting[i].answer(); waiting[i].answer = () => answer; return answer; },
+    fireWindow: (name) => [...(windowOn.get(name) || [])].forEach((fn) => fn({})),
+    listening: () => ({ document: dom.listening(), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
+    /** the energy facts on the page, in its order */
+    energyTexts: () => dom.document.querySelectorAll("[data-en]").map((el) => el.textContent),
     /** the clock goes on by `ms` and what was due runs */
     pass: async (ms) => { now += ms; for (const [t, x] of timers) if (x.at <= now) { timers.delete(t); x.fn(); } await settle(); },
     frame: () => frame && frame(),
@@ -1182,6 +1196,106 @@ test("page U2: the redraw of the hints waits while a button is down or something
   q.run("PAGES.setbuilder.onHide()");
   q.fire("pointerdown", { target: null });
   assert.strictEqual(q.run("SB.down"), false, "the page stops listening when it is left");
+});
+
+const space = (target) => ({ key: " ", target });
+
+test("page U2: the energy facts wait for a pointer press, and do not force a redraw of the hints that is not due", async () => {
+  const p = await pageWorld({ hold: true });
+  const button = p.by("bank:more:" + p.a), was = p.energyTexts();
+  assert.ok(button && was.includes("…"), "the Bank's button, and rows that wait");
+  p.fire("pointerdown", { target: button });
+  while (p.waiting.length) await p.step();
+  assert.strictEqual(p.run("Object.keys(SB.energy).length"), 3, "the numbers are taken at once");
+  assert.deepStrictEqual(p.energyTexts(), was, "held while the button is down");
+  p.fire("pointerup");
+  assert.deepStrictEqual(p.energyTexts(), was, "not inside pointerup: the click comes after it");
+  await p.pass(0);
+  assert.ok(p.energyTexts().every((x) => /^setbuilder\.track\.energy \d+$/.test(x)), JSON.stringify(p.energyTexts()));
+
+  const q = await pageWorld({ hold: true });
+  const hint = () => q.by(`hint:${q.b}:main`);
+  await q.step();   // draws the hints
+  const drawn = hint(), facts = q.energyTexts();
+  await q.pass(1000);
+  q.fire("pointerdown", { target: q.by("bank:more:" + q.a) });
+  await q.step();   // too soon for the hints
+  assert.deepStrictEqual(q.energyTexts(), facts);
+  q.fire("pointerup");
+  await q.pass(0);
+  assert.notDeepStrictEqual(q.energyTexts(), facts, "the facts are written");
+  assert.strictEqual(hint(), drawn, "the hints were not due");
+});
+
+test("page U2: Space on a button holds both paints until it is let go", async () => {
+  const p = await pageWorld({ hold: true });
+  const hint = () => p.by(`hint:${p.b}:main`);
+  const before = hint(), was = p.energyTexts();
+  p.fire("keydown", space(before));
+  while (p.waiting.length) await p.step();
+  assert.strictEqual(hint(), before, "held while Space is down");
+  assert.deepStrictEqual(p.energyTexts(), was);
+  p.fire("keyup", space(before));
+  assert.strictEqual(hint(), before, "not inside keyup: the click comes after it");
+  await p.pass(0);
+  assert.notStrictEqual(hint(), before, "drawn after the click");
+  assert.notDeepStrictEqual(p.energyTexts(), was);
+});
+
+test("page U2: a space typed into a search field holds nothing", async () => {
+  const p = await pageWorld({ hold: true });
+  const before = p.by(`hint:${p.b}:main`), was = p.energyTexts();
+  p.fire("keydown", space(p.$("#sbl-q")));
+  assert.strictEqual(p.run("SB.down"), false);
+  await p.step();
+  assert.notStrictEqual(p.by(`hint:${p.b}:main`), before);
+  assert.notDeepStrictEqual(p.energyTexts(), was);
+});
+
+test("page U2: leaving the window during a press draws what waited", async () => {
+  for (const press of [(p, el) => p.fire("pointerdown", { target: el }), (p, el) => p.fire("keydown", space(el))]) {
+    const p = await pageWorld({ hold: true });
+    const hint = () => p.by(`hint:${p.b}:main`);
+    const before = hint(), was = p.energyTexts();
+    press(p, before);
+    while (p.waiting.length) await p.step();
+    assert.strictEqual(hint(), before);
+    p.fireWindow("blur");   // the release never comes
+    await p.pass(0);
+    assert.strictEqual(p.run("SB.down"), false);
+    assert.notStrictEqual(hint(), before);
+    assert.notDeepStrictEqual(p.energyTexts(), was);
+  }
+});
+
+test("page U2: a drag holds the energy facts and the hints, also past a release, until it ends", async () => {
+  const p = await pageWorld({ hold: true });
+  const hint = () => p.by(`hint:${p.b}:main`);
+  const before = hint(), was = p.energyTexts();
+  p.ctx.ev = { currentTarget: { dataset: { from: "bank", path: p.b } }, stopPropagation: () => {} };
+  p.fire("pointerdown", { target: before });
+  p.run("sbDragStart(ev)");
+  p.fire("pointercancel");
+  await p.pass(0);
+  while (p.waiting.length) await p.step();
+  p.fireWindow("blur");
+  await p.pass(0);
+  assert.strictEqual(hint(), before, "held while the drag runs");
+  assert.deepStrictEqual(p.energyTexts(), was);
+  p.run("sbDragEnd()");
+  await p.pass(0);
+  assert.notStrictEqual(hint(), before);
+  assert.ok(!p.energyTexts().includes("…"), JSON.stringify(p.energyTexts()));
+});
+
+test("page U2: leaving the page removes every listener and holds nothing", async () => {
+  const p = await pageWorld({ hold: true });
+  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 1, keyup: 1 }, window: { blur: 1 } });
+  p.fire("pointerdown", { target: p.by("bank:more:" + p.a) });
+  while (p.waiting.length) await p.step();
+  p.run("PAGES.setbuilder.onHide()");
+  assert.deepStrictEqual(p.listening(), { document: {}, window: {} });
+  assert.deepStrictEqual(p.run("[SB.down, SB.energyHeld, SB.hintsHeld]"), p.run("[false, false, false]"));
 });
 
 test("page U4: a late answer from before a reload does not bring back the old energy", async () => {

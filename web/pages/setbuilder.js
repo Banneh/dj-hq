@@ -14,9 +14,10 @@ const SB = {
   files: new Map(),    // the collection by path (/api/sets/library)
   energy: {},          // path -> { rms, bass } | null (a file that could not be read)
   checked: new Set(),  // the paths the server has answered for since the last reload
-  down: false,         // a pointer button is down
+  down: false,         // a press is on: a pointer button, or Space on a button
   hintsAt: 0,          // when the measurement last redrew the hints
-  hintsHeld: false,    // it wants to, and waits for the button or the drag
+  energyHeld: false,   // it wants to write the energy facts, and waits for the press or the drag
+  hintsHeld: false,    // it wants to redraw the hints, and waits for the same
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -137,12 +138,17 @@ async function sbEnergyRun() {
     if (seq !== SB.eSeq || !SB.shown) return;
     const last = !left.length || left.length === paths.length;
     paths = last ? [] : left;
-    sbPaintEnergy();
+    sbEnergyRefresh();
     if (last || Date.now() - SB.hintsAt >= SB_HINTS_MS) sbHintsRefresh();
   }
 }
-/** the hints redrawn by the measurement: never while a pointer button is down or something is dragged, which
- *  would lose the click or the drop. Held back, they are drawn when that is over (sbPointerUp) */
+/** the two paints of the measurement. Neither happens while a press is on or something is dragged: a node that
+ *  is replaced or moves then would lose the click or the drop. Held back, they are done when that is over
+ *  (sbPointerUp); the numbers are in SB.energy already */
+function sbEnergyRefresh() {
+  SB.energyHeld = SB.down || !!SB.drag;
+  if (!SB.energyHeld) sbPaintEnergy();
+}
 function sbHintsRefresh() {
   SB.hintsHeld = SB.down || !!SB.drag;
   if (SB.hintsHeld) return;
@@ -151,12 +157,22 @@ function sbHintsRefresh() {
 }
 /** a native select keeps the release of its button to itself, and the hints hold no select */
 function sbPointerDown(e) { SB.down = !(e.target && e.target.tagName === 'SELECT'); }
-/** a release, a cancelled press or the end of a drag. The click comes after the release, so only once it has
- *  been dispatched */
+/** the end of a press (a release, a cancelled press, Space let go, the window left) or of a drag. The click comes
+ *  after the release, so only once it has been dispatched. While a drag still runs, both paints stay held */
 function sbPointerUp() {
-  setTimeout(() => { SB.down = false; if (SB.hintsHeld) sbHintsRefresh(); }, 0);
+  setTimeout(() => {
+    SB.down = false;
+    if (SB.energyHeld) sbEnergyRefresh();
+    if (SB.hintsHeld) sbHintsRefresh();
+  }, 0);
 }
-const SB_POINTER = [['pointerdown', sbPointerDown], ['pointerup', sbPointerUp], ['pointercancel', sbPointerUp]];
+/** Space presses a button when it is let go, so until then it is a press like the pointer's. Enter clicks at once,
+ *  and a space typed into a field presses nothing */
+function sbKeyDown(e) { if (e.key === ' ' && e.target && e.target.closest && e.target.closest('button, [role=button]')) SB.down = true; }
+function sbKeyUp(e) { if (e.key === ' ') sbPointerUp(); }
+/** what the page watches on the document while it is shown; the window's blur too, as after it the release may
+ *  never come */
+const SB_PRESS = [['pointerdown', sbPointerDown], ['pointerup', sbPointerUp], ['pointercancel', sbPointerUp], ['keydown', sbKeyDown], ['keyup', sbKeyUp]];
 
 /* ---------- painting ---------- */
 /** what a redraw keeps: the scroll places and the focused control with its caret */
@@ -459,14 +475,16 @@ PAGES.setbuilder = {
   onShow: () => {
     document.body.classList.add('pg-setbuilder');
     SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.src = null; SB.down = false;
-    SB_POINTER.forEach(([name, fn]) => document.addEventListener(name, fn, true));
+    SB_PRESS.forEach(([name, fn]) => document.addEventListener(name, fn, true));
+    window.addEventListener('blur', sbPointerUp);   // not captured: a control that loses the focus is no release
     sbReload();
     sbLoop();
   },
   onHide: () => {
     if (SB.shown) sbKeep();
-    SB.shown = false; SB.eSeq++; SB.drag = null; SB.hintsHeld = false;
-    SB_POINTER.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
+    SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false;
+    SB_PRESS.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
+    window.removeEventListener('blur', sbPointerUp);
     cancelAnimationFrame(SB.raf);
     sbDeckClose();
     document.body.classList.remove('pg-setbuilder');
