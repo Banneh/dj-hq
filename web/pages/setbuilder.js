@@ -35,7 +35,7 @@ const SB = {
   cand: null,          // the pair picked by hand: { set, main (the chosen slot's main then), a, b }
   pick: {},            // the alternative a deck plays instead of its slot's main, not saved: { setId: { slotId: path } }
   drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed
-  sound: null, snd: null,   // the engine: its promise, and { ac, node, gains } once it is there
+  sound: null, snd: null,   // the engine: its promise, and { ac, node } once it is there
   held: new Set(),     // the tracks decoded for the engine since the last reload
   asks: new Map(), askId: 0,   // what was asked of the engine and not answered yet
   grids: new Map(),    // {bpm, round} of the grid found in a file without one of its own (sbGridKey, sbGridFound), null without a grid

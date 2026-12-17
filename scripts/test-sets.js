@@ -810,23 +810,28 @@ audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid 
 
 // ---------------- the two decks' sound: web/pages/setdeck-worklet.js ----------------
 
-/** the engine in a context of its own, run in blocks of 128 frames; what both decks give is kept (left channel) */
+/** the engine in a context of its own, run in blocks of 128 frames; kept: the master (left) and what each deck gives
+ *  before its level (left) */
 function engine(sr = 44100, told = () => {}) {
   const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks;", ctx);
-  const msgs = [], rec = [[], []];
-  const decks = new ctx.SbDecks(sr, (m) => { msgs.push(m); told(m); });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks; this.SBW = SBW;", ctx);
+  const msgs = [], rec = [[], [], []];
+  const decks = new ctx.SbDecks(sr, (m) => { msgs.push(copy(m)); told(copy(m)); });
   const now = () => rec[0].length * 128 / sr;
   const run = (seconds) => {
     for (let i = Math.ceil(seconds * sr / 128); i > 0; i--) {
-      const out = [0, 1].map(() => [new Float32Array(128), new Float32Array(128)]);
+      const out = [new Float32Array(128), new Float32Array(128)];
       decks.process(out, now() + 128 / sr);
-      rec[0].push(out[0][0]);
-      rec[1].push(out[1][0]);
+      rec[0].push(Float32Array.from(decks.mix[0][0]));
+      rec[1].push(Float32Array.from(decks.mix[1][0]));
+      rec[2].push(out[0]);
     }
   };
-  const channel = (k) => { const all = new Float32Array(rec[k].length * 128); rec[k].forEach((b, i) => all.set(b, i * 128)); return all; };
-  return { sr, decks, msgs, send: (m) => decks.message(m), run, now, channel };
+  const all = (r) => { const out = new Float32Array(r.length * 128); r.forEach((b, i) => out.set(b, i * 128)); return out; };
+  /** deck 0 or 1 before its level, or 'master' */
+  const channel = (k) => all(rec[k === "master" ? 2 : k]);
+  const pos = () => msgs.filter((m) => m.type === "pos");
+  return { sr, decks, SBW: ctx.SBW, msgs, send: (m) => decks.message(m), run, now, channel, pos };
 }
 /** a track with a 4 ms click of 3 kHz on every beat, and its grid */
 function clickTrack(sr, bpm, at, secs) {
@@ -839,7 +844,7 @@ function clickTrack(sr, bpm, at, secs) {
   }
   return { x, grid: { beats, first: 0, bpm } };
 }
-/** the times (s) at which a sound starts: above .25 after at least `gap` frames below .05 */
+/** the times (s) at which a sound starts: above .25 after at least `gap` frames below .05, to a fraction of a frame */
 function onsets(x, sr, gap) {
   const out = [];
   let last = -Infinity, armed = false;
@@ -848,7 +853,7 @@ function onsets(x, sr, gap) {
     if (v < .05) continue;
     if (i - last >= gap) armed = true;
     last = i;
-    if (armed && v > .25) { out.push(i / sr); armed = false; }
+    if (armed && v > .25) { const p = Math.abs(x[i - 1]); out.push((i - 1 + (.25 - p) / (v - p)) / sr); armed = false; }
   }
   return out;
 }
@@ -856,23 +861,63 @@ function onsets(x, sr, gap) {
 function apart(a, b, from, to) {
   const offs = [];
   for (const [one, other] of [[a, b], [b, a]]) {
-    for (const t of one.filter((v) => v >= from && v < to - .02)) offs.push(Math.min(...other.map((u) => Math.abs(u - t))) * 1000);
+    for (const t of one.filter((v) => v >= from && v < to - .02)) {
+      let best = Infinity;
+      for (const u of other) best = Math.min(best, Math.abs(u - t));
+      offs.push(best * 1000);
+    }
   }
   return offs;
 }
+/** the largest second difference of `y` between two frames: a click or a step stands out of it */
+function bend(y, from, to) {
+  let m = 0;
+  for (let i = Math.max(2, Math.round(from)); i < Math.min(y.length, Math.round(to)); i++) m = Math.max(m, Math.abs(y[i] - 2 * y[i - 1] + y[i - 2]));
+  return m;
+}
+const dB = (x) => 20 * Math.log10(x);
+/** a held bass (55 and 110 Hz) under a 440 Hz tone: where a click or a cut is easiest to see */
+function held(sr, secs) {
+  const x = new Float32Array(secs * sr);
+  for (let i = 0; i < x.length; i++) x[i] = .4 * Math.sin(2 * Math.PI * 55 * i / sr) + .15 * Math.sin(2 * Math.PI * 110 * i / sr) + .1 * Math.sin(2 * Math.PI * 440 * i / sr);
+  return x;
+}
+/** power at `freq` (± 3 Hz) against all the rest, dB, over a Blackman-Harris window */
+function toneSnr(x, sr, freq) {
+  let n = 1;
+  while (n * 2 <= x.length) n *= 2;
+  const re = new Float64Array(n), im = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const a = 2 * Math.PI * i / (n - 1); re[i] = x[i] * (.35875 - .48829 * Math.cos(a) + .14128 * Math.cos(2 * a) - .01168 * Math.cos(3 * a)); }
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    for (let i = 0; i < n; i += len) for (let j = 0; j < len / 2; j++) {
+      const c = Math.cos(ang * j), s = Math.sin(ang * j), a = i + j, b = a + len / 2;
+      const xr = re[b] * c - im[b] * s, xi = re[b] * s + im[b] * c;
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+    }
+  }
+  let sig = 0, rest = 0;
+  for (let i = 1; i < n / 2; i++) { const p = re[i] * re[i] + im[i] * im[i]; if (Math.abs(i * sr / n - freq) <= 3) sig += p; else rest += p; }
+  return 10 * Math.log10(sig / rest);
+}
 
-for (const setBpm of [131.4, 122.2]) {
-  test(`the engine: clicks of 124 and 130 BPM stay within 10 ms of each other at ${setBpm}: start, seek, pause, a moved B, a loop`, () => {
+for (const lock of [false, true]) for (const setBpm of [131.4, 122.2]) {
+  // key lock off plays every deck exactly where the clock says; WSOLA (key lock on) moves its grains by up to its
+  // search each way, so its decks may stand that far apart until the stretch engine takes its place
+  const limit = lock ? 10 : .2;
+  test(`the engine, key lock ${lock ? "on" : "off"}: clicks of 124 and 130 BPM stay within ${limit} ms of each other at ${setBpm}: start, seek, pause, a moved B, a loop`, () => {
     const sr = 44100, A = clickTrack(sr, 124, 500, 150), B = clickTrack(sr, 130, 300, 150);
     const tA = M.sbDeckTempo(124, setBpm), tB = M.sbDeckTempo(130, setBpm), bar = 240 / setBpm;
     const E = engine(sr);
+    E.send({ type: "lock", on: lock });
     E.send({ type: "track", path: "a", ch: [A.x, A.x] });
     E.send({ type: "track", path: "b", ch: [B.x, B.x] });
     const deck = (t, p, tempo, ms) => ({ path: p, src0: ms * sr / 1000, beats: Float64Array.from(t.grid.beats, (v) => v * sr / 1000), tbpf: tempo.to / 60 / sr });
     let id = 0;
     const plan = (msA, msB, loop = null) => E.send({ type: "plan", id: ++id, gate: null, loop, play: true,
       decks: [deck(A, "a", tA, msA), deck(B, "b", tB, M.sbAlign(B.grid, tB, msB, A.grid, tA, msA))] });
-    const at = (k) => E.decks.srcAt(E.decks.decks[k], E.decks.clock) / sr * 1000;
+    const at = (k) => E.pos().pop().src[k];
     const spans = [];
     const play = (name, seconds) => { const from = E.now(); E.run(seconds); spans.push([name, from + .1, E.now(), seconds]); };
 
@@ -883,9 +928,9 @@ for (const setBpm of [131.4, 122.2]) {
     E.send({ type: "pause" });
     const paused = E.now();
     E.run(1);
-    for (const k of [0, 1]) {
-      const still = E.channel(k).subarray(Math.ceil((paused + .01) * sr));
-      assert.ok(still.every((v) => v === 0), "deck " + k + " is silent in a pause");
+    for (const k of [0, 1, "master"]) {
+      const still = E.channel(k).subarray(Math.ceil((paused + .03) * sr));
+      assert.ok(still.every((v) => v === 0), k + " is silent in a pause");
     }
     E.send({ type: "play" });
     play("resume", 8 * bar);
@@ -896,9 +941,9 @@ for (const setBpm of [131.4, 122.2]) {
     plan(span.from + 700, at(1), loop);
     const before = E.msgs.length;
     play("loop", 14 * bar);
-    const looped = E.msgs.slice(before).filter((m) => m.type === "pos");
-    const beats4 = 16 * 60000 / 124 / tA.mult;
-    assert.ok(looped.every((m) => m.src[0] >= span.from - 1 && m.src[0] <= span.from + beats4 + 1), "deck A stays in its 4 bars");
+    const looped = E.msgs.slice(before).filter((m) => m.type === "pos" && m.id === id);
+    const beats4 = 16 * 60000 / 124 / tA.mult, heard = E.decks.limiter.W / sr * 1000;
+    assert.ok(looped.every((m) => m.src[0] >= span.from - heard - 1 && m.src[0] <= span.from + beats4 + 1), "deck A stays in its 4 bars");
     assert.ok(looped.filter((m, i) => i && m.src[0] < looped[i - 1].src[0]).length >= 3, "and goes round them");
 
     const half = Math.floor(.5 * 60 / setBpm * sr), a = onsets(E.channel(0), sr, half), b = onsets(E.channel(1), sr, half);
@@ -906,31 +951,174 @@ for (const setBpm of [131.4, 122.2]) {
     for (const [name, from, to, seconds] of spans) {
       const offs = apart(a, b, from, to);
       assert.ok(offs.length >= 2 * Math.floor(seconds / (bar / 4)) - 6, `${name}: ${offs.length} clicks were compared`);
-      assert.ok(Math.max(...offs) <= 10, `${name}: ${Math.max(...offs).toFixed(2)} ms apart`);
+      assert.ok(Math.max(...offs) <= limit, `${name}: ${Math.max(...offs).toFixed(3)} ms apart`);
       all.push(...offs);
     }
-    const drift = E.msgs.filter((m) => m.type === "pos").map((m) => Math.abs(m.drift));
-    assert.ok(drift.length > 100 && Math.max(...drift) <= 10, `the drift told: ${Math.max(...drift).toFixed(2)} ms`);
-    console.log(`     clicks apart: max ${Math.max(...all).toFixed(2)} ms, mean ${(all.reduce((s, v) => s + v, 0) / all.length).toFixed(2)} ms`);
+    // the drift told is what the readers read: none without key lock, WSOLA's own offset with it
+    const drift = E.pos().filter((m) => m.playing && m.drift != null).map((m) => Math.abs(m.drift));
+    assert.ok(drift.length > 100 && Math.max(...drift) <= (lock ? 10 : .05), `the drift told: ${Math.max(...drift).toFixed(3)} ms`);
+    console.log(`     clicks apart: max ${Math.max(...all).toFixed(3)} ms, mean ${(all.reduce((s, v) => s + v, 0) / all.length).toFixed(3)} ms; drift told up to ${Math.max(...drift).toFixed(2)} ms`);
   });
 }
+
+test("the engine, key lock off: two decks on opposite sides of the set tempo stay within .2 ms for 3 minutes (grids in whole ms)", () => {
+  const sr = 44100, setBpm = 128, A = clickTrack(sr, 124, 312, 200), B = clickTrack(sr, 131, 207, 200);
+  const whole = (t) => Float64Array.from(t.grid.beats, (v) => Math.round(v) * sr / 1000);   // as rekordbox keeps a grid
+  const E = engine(sr);
+  E.send({ type: "lock", on: false });
+  E.send({ type: "track", path: "a", ch: [A.x, A.x] });
+  E.send({ type: "track", path: "b", ch: [B.x, B.x] });
+  const deck = (t, p) => { const beats = whole(t); return { path: p, src0: beats[4], beats, tbpf: setBpm / 60 / sr }; };
+  E.send({ type: "plan", id: 1, gate: null, loop: null, play: true, decks: [deck(A, "a"), deck(B, "b")] });
+  E.run(180);
+  const half = Math.floor(.5 * 60 / setBpm * sr), offs = apart(onsets(E.channel(0), sr, half), onsets(E.channel(1), sr, half), .1, 180);
+  assert.ok(offs.length > 2 * 180 * setBpm / 60 - 8, offs.length + " clicks");
+  // the clicks themselves are on the whole ms of their grids: what is left is that rounding, at most half a ms each
+  const exact = (t) => t.grid.beats.map((v) => v - Math.round(v));
+  const most = Math.max(...exact(A).map(Math.abs)) + Math.max(...exact(B).map(Math.abs));
+  assert.ok(Math.max(...offs) <= most + .2, `${Math.max(...offs).toFixed(3)} ms apart (the grids' rounding allows ${most.toFixed(3)})`);
+});
+
+test("the engine: at its own speed with key lock a deck is the track sample for sample once heard; B waits for the gate", () => {
+  const E = engine(), sr = 44100, x = noise(sr * 4), F = E.decks.F, deck = (src0) => ({ path: "x", src0, beats: null, rate: 1 });
+  E.send({ type: "lock", on: true });
+  E.send({ type: "track", path: "x", ch: [x, x] });
+  E.send({ type: "plan", id: 1, decks: [deck(1000), deck(5000)], gate: { deck: 1, from: 1000 + sr }, loop: null, play: true });
+  E.run(2);
+  // the plan's first frame is heard F frames on (it fades in before it); B is heard in full from the gate on
+  const a = E.channel(0), b = E.channel(1);
+  for (let i = F; i < a.length; i++) if (a[i] !== x[1000 + i - F]) assert.fail("deck A differs at frame " + i);
+  assert.ok(b.subarray(0, sr).every((v) => v === 0), "B is silent until its fade before the gate");
+  for (let i = F + sr; i < b.length; i++) if (b[i] !== x[5000 + i - F]) assert.fail("deck B differs at frame " + i);
+});
+
+test("the engine, key lock off: tones stay clean at the rates a set asks for, and their pitch follows the tempo", () => {
+  const sr = 44100;
+  for (const f of [45, 55, 110, 1000, 8000]) {
+    const x = new Float32Array(6 * sr);
+    for (let i = 0; i < x.length; i++) x[i] = .5 * Math.sin(2 * Math.PI * f * i / sr);
+    for (const rate of [.96, .977, 1.008, 1.032, 1.04]) {
+      const E = engine(sr);
+      E.send({ type: "lock", on: false });
+      E.send({ type: "track", path: "t", ch: [x, x] });
+      E.send({ type: "plan", id: 1, decks: [{ path: "t", src0: sr + .37, beats: null, rate }, null], gate: null, loop: null, play: true });
+      E.run(4);
+      const snr = toneSnr(E.channel(0).subarray(sr / 2, 3.5 * sr), sr, f * rate);
+      assert.ok(snr >= 85, `${f} Hz at ${rate}: ${snr.toFixed(1)} dB`);
+    }
+  }
+});
+
+for (const lock of [false, true]) {
+  test(`the engine, key lock ${lock ? "on" : "off"}: no click on a seek, a new plan, a loop's turn, B's gate, pause, resume or a change of key lock`, () => {
+    const sr = 44100, x = held(sr, 70), E = engine(sr), rate = 1.016;
+    const deck = (s) => ({ path: "t", src0: s * sr, beats: null, rate });
+    E.send({ type: "lock", on: lock });
+    E.send({ type: "track", path: "t", ch: [x, x] });
+    E.send({ type: "plan", id: 1, decks: [deck(1), deck(2)], gate: null, loop: null, play: true });
+    E.run(1);
+    for (let k = 0; k < 8; k++) {
+      E.send({ type: "plan", id: 2 + k, decks: [deck(20 + k * .37), deck(30 + k * .41)], gate: null, loop: null, play: true });
+      E.run(.3 + k * .0123);
+    }
+    // two seeks within one crossfade: the second waits for the first
+    E.send({ type: "plan", id: 20, decks: [deck(40), deck(41)], gate: null, loop: null, play: true });
+    E.run(.02);
+    E.send({ type: "plan", id: 21, decks: [deck(45.3), deck(46.1)], gate: null, loop: null, play: true });
+    E.run(.5);
+    E.send({ type: "plan", id: 22, decks: [deck(10), deck(11)], gate: { deck: 1, from: 10.7 * sr }, loop: { from: 10.2 * sr, len: 1.8752 * sr / rate }, play: true });
+    E.run(6);
+    E.send({ type: "pause" }); E.run(.3); E.send({ type: "play" }); E.run(.5);
+    E.send({ type: "pause" }); E.run(.007); E.send({ type: "play" }); E.run(.5);   // resumed while it fades out
+    E.send({ type: "lock", on: !lock }); E.run(.5);
+    E.send({ type: "lock", on: lock }); E.run(.5);
+    for (const k of [0, 1, "master"]) {
+      const y = E.channel(k), steady = bend(y, .3 * sr, .9 * sr), worst = bend(y, .1 * sr, y.length);
+      assert.ok(dB(worst / steady) <= 6, `${k}: the sharpest bend is ${dB(worst / steady).toFixed(1)} dB over steady play`);
+    }
+    // the loop went round, and both decks were heard the whole time but in the pauses
+    const looped = E.pos().filter((m) => m.id === 22 && m.playing);
+    assert.ok(looped.filter((m, i) => i && m.src[0] < looped[i - 1].src[0]).length >= 2, "the loop went round");
+  });
+}
+
+test("the engine: the levels glide (a crossfader drag on a 60 Hz sine has no steps)", () => {
+  const sr = 44100, x = new Float32Array(3 * sr), E = engine(sr);
+  for (let i = 0; i < x.length; i++) x[i] = .8 * Math.sin(2 * Math.PI * 60 * i / sr);
+  E.send({ type: "lock", on: false });
+  E.send({ type: "levels", gains: [1, 0] });
+  E.send({ type: "track", path: "t", ch: [x, x] });
+  E.send({ type: "plan", id: 1, decks: [{ path: "t", src0: 0, beats: null, rate: 1 }, null], gate: null, loop: null, play: true });
+  E.run(.5);
+  // a drag: 30 steps of 2 % every 16 ms, as the slider's events come; then a jump from .4 to 1
+  for (let k = 1; k <= 30; k++) { E.send({ type: "levels", gains: [1 - .02 * k, 0] }); E.run(.016); }
+  E.send({ type: "levels", gains: [1, 0] });
+  E.run(.3);
+  const y = E.channel("master"), steady = bend(y, .1 * sr, .45 * sr), worst = bend(y, .5 * sr, y.length);
+  assert.ok(dB(worst / steady) <= 10, `the sharpest bend is ${dB(worst / steady).toFixed(1)} dB over the sine alone`);
+  near(E.decks.levels[0], 1, "the level got there", 1e-3);
+});
+
+/** two loud mastered tracks (peaks at `top`) with kicks and bass in the same places, through both decks at `levels` */
+function loudPair(sr, levels, top, secs = 6) {
+  const loud = (seed) => {
+    const x = new Float32Array(secs * sr), r = (() => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647 - .5; })();
+    for (let i = 0; i < x.length; i++) {
+      const t = i / sr, beat = t % .46875, kick = Math.exp(-beat / .12) * Math.sin(2 * Math.PI * (45 * beat + 105 * .03 * (1 - Math.exp(-beat / .03))));
+      x[i] = Math.tanh(2.5 * (.9 * kick + .45 * Math.sin(2 * Math.PI * 55 * t) * (beat > .23 ? 1 : 0) + .1 * r()));
+    }
+    let pk = 0;
+    for (const v of x) pk = Math.max(pk, Math.abs(v));
+    for (let i = 0; i < x.length; i++) x[i] *= top / pk;
+    return x;
+  };
+  const a = loud(7), b = loud(11), E = engine(sr);
+  E.send({ type: "lock", on: false });
+  E.send({ type: "levels", gains: levels });
+  for (const k of [0, 1]) E.decks.levels[k] = E.decks.toward[k] = levels[k];   // there from the start, not gliding in
+  E.send({ type: "track", path: "a", ch: [a, a] });
+  E.send({ type: "track", path: "b", ch: [b, b] });
+  E.send({ type: "plan", id: 1, decks: [{ path: "a", src0: 0, beats: null, rate: 1 }, { path: "b", src0: 0, beats: null, rate: 1 }], gate: null, loop: null, play: true });
+  E.run(secs - .5);
+  // what the master would be without the limiter: the decks at their levels and the headroom, as late as it is
+  const o = E.channel("master"), da = E.channel(0), db = E.channel(1), W = E.decks.limiter.W;
+  const clean = (i) => E.SBW.headroom * (levels[0] * da[i - W] + levels[1] * db[i - W]);
+  let peak = 0, cleanPeak = 0, same = true;
+  for (let i = sr; i < o.length; i++) { peak = Math.max(peak, Math.abs(o[i])); cleanPeak = Math.max(cleanPeak, Math.abs(clean(i))); if (Math.abs(o[i] - clean(i)) > 1e-6) same = false; }
+  // what it does besides a slow change of level: per 20 ms the best gain is taken out, the rest is distortion
+  let err = 0, sig = 0;
+  const blk = Math.round(.02 * sr);
+  for (let s = sr; s + blk < o.length; s += blk) {
+    let xy = 0, xx = 0;
+    for (let i = s; i < s + blk; i++) { xy += o[i] * clean(i); xx += clean(i) * clean(i); }
+    const g = xx > 0 ? xy / xx : 1;
+    for (let i = s; i < s + blk; i++) { err += (o[i] - g * clean(i)) ** 2; sig += (g * clean(i)) ** 2; }
+  }
+  return { peak, cleanPeak, same, distortion: err ? 10 * Math.log10(sig / err) : Infinity, least: E.decks.limiter.least, ceiling: E.SBW.ceiling };
+}
+
+test("the engine's limiter: does nothing at the default levels, keeps every sample under its ceiling, and does not distort", () => {
+  const sr = 44100;
+  const quiet = loudPair(sr, [.8, .8], .98);
+  assert.ok(quiet.same && quiet.least === 1, `at .8 and .8 the master is the decks less the headroom (least gain ${quiet.least})`);
+  near(quiet.cleanPeak, .8 * .98, "and two mastered tracks on the beat peak at .78", .02);
+  for (const [levels, top] of [[[1, 1], .98], [[1, 1], 1.15]]) {
+    const r = loudPair(sr, levels, top);
+    assert.ok(r.cleanPeak > r.ceiling, `the limiter has work at ${levels} with peaks of ${top}: ${r.cleanPeak.toFixed(3)}`);
+    assert.ok(r.peak <= r.ceiling + 1e-6, `nothing passes ${r.ceiling.toFixed(4)}: ${r.peak.toFixed(4)}`);
+    assert.ok(r.distortion >= 40, `besides a slow gain it adds ${r.distortion.toFixed(1)} dB under the signal`);
+    console.log(`     levels ${levels}, peaks ${top}: in ${r.cleanPeak.toFixed(3)}, out ${r.peak.toFixed(4)}, least gain ${r.least.toFixed(3)}, distortion ${r.distortion.toFixed(1)} dB down`);
+  }
+  // one deck alone is the headroom's level, 6 dB down, untouched
+  const one = loudPair(sr, [1, 0], .98);
+  assert.ok(one.same && one.least === 1, "one deck at full volume passes as it is, less the headroom");
+});
 
 /** noise that is the same on every run */
 function noise(n) {
   let s = 1;
   return Float32Array.from({ length: n }, () => (s = (s * 16807) % 2147483647) / 2147483647 - .5);
 }
-
-test("the engine: at its own speed a deck is the track sample for sample; B waits for the gate", () => {
-  const E = engine(), x = noise(44100 * 4), deck = (src0) => ({ path: "x", src0, beats: null, rate: 1 });
-  E.send({ type: "track", path: "x", ch: [x, x] });
-  E.send({ type: "plan", id: 1, decks: [deck(1000), deck(5000)], gate: { deck: 1, from: 1000 + 44100 }, loop: null, play: true });
-  E.run(2);
-  const a = E.channel(0), b = E.channel(1), half = E.decks.hop;
-  for (let i = half; i < a.length; i++) if (a[i] !== x[1000 + i]) assert.fail("deck A differs at frame " + i);
-  assert.ok(b.subarray(0, 44100).every((v) => v === 0), "B is silent until A reaches the gate");
-  for (let i = 44100 + 300; i < b.length; i++) if (b[i] !== x[5000 + i]) assert.fail("deck B differs at frame " + i);
-});
 
 test("the engine: the end is told once, three tracks are kept, the one used longest ago goes first", () => {
   const E = engine(), x = noise(44100);
@@ -1006,7 +1194,7 @@ function fakeSound(seconds = 0) {
       this.port = { onmessage: null, postMessage: (m) => { sound.sent.push(m); sound.engine.send(m); } };
       sound.engine = engine(SR, (m) => queueMicrotask(() => this.port.onmessage && this.port.onmessage({ data: m })));
     }
-    connect() {}
+    connect(to) { this.to = to; }
   }
   const fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
   return { sound, AudioContext, AudioWorkletNode, fetch };
@@ -1060,16 +1248,13 @@ test("decks: Listen together sends one plan: both at the set tempo from their gr
   near(startsAt(a), beatA(40), "A from its groove", .01);
   near(startsAt(b), beatB(40), "B from its groove", .01);
   assert.ok(sameInBar(deckMix(138), startsAt(a), deckMix(132), startsAt(b), 135));
-  assert.deepStrictEqual(p.engine.sent.map((m) => m.type), ["track", "track", "ask", "plan"]);
+  assert.deepStrictEqual(p.engine.sent.map((m) => m.type), ["lock", "levels", "track", "track", "ask", "plan"]);
+  assert.deepStrictEqual(copy(p.engine.sent.slice(0, 2)), [{ type: "lock", on: true }, { type: "levels", gains: [.8, .8] }], "key lock on, both decks at .8 (the crossfader in the middle)");
   assert.deepStrictEqual(copy(p.engine.sent.filter((m) => m.type === "track").map((m) => [m.path, m.keep])), [[p.a, [p.a, p.b]], [p.b, [p.a, p.b]]]);
   assert.deepStrictEqual(p.calls, ["stopPlayer", "scYield", "bcpClose"], "the rest of the sound stops");
-  assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], ["interactive", "running", ["pages/setdeck-worklet.js"]]);
-  assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] }]);
-  assert.deepStrictEqual(p.engine.gains.slice(0, 2).map((g) => g.gain.value), [.8, .8], "the crossfader in the middle");
-  const [master, makeup] = p.engine.gains.slice(2), [limiter, clip] = p.engine.buses;
-  assert.deepStrictEqual([p.engine.gains.length, master.gain.value, limiter.threshold.value, limiter.knee.value, limiter.ratio.value, clip.curve.length], [4, .5, -1, 0, 20, 4097], "the decks sound through the master bus: headroom, limiter, soft clip");
-  near(makeup.gain.value * 1.0678, 1, "the limiter's own makeup gain is taken off", .001);
-  assert.ok(Math.max(...clip.curve) < 1 && Math.min(...clip.curve) > -1, "the clip never reaches full scale");
+  assert.deepStrictEqual([ac.opts.latencyHint, ac.state, [...ac.modules]], [.04, "running", ["pages/setdeck-worklet.js"]]);
+  assert.deepStrictEqual(copy([p.engine.node.name, p.engine.node.opts, p.engine.node.to === ac.destination]), ["sb-decks", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] }, true], "the engine mixes both decks into one stereo output, straight to the speakers");
+  assert.deepStrictEqual([p.engine.gains.length, p.engine.buses.length], [0, 0], "levels, headroom and limiter are the engine's own");
   await p.listen();
   assert.deepStrictEqual(lastSent(p), { type: "pause" }, "pressed again it pauses");
   await p.listen();
@@ -1741,7 +1926,7 @@ test("decks: the next slot's main or the candidate of Listen together; another s
 test("decks: the crossfader and the volumes set the two levels", async () => {
   const p = await decksWorld();
   await p.listen();
-  const levels = () => p.engine.gains.slice(0, 2).map((g) => g.gain.value);
+  const levels = () => copy(p.engine.sent.filter((m) => m.type === "levels").pop().gains);
   p.run("sbDeckXfade(0)");
   assert.deepStrictEqual(levels(), [.8, 0]);
   p.run("sbDeckXfade(100)");
@@ -1750,6 +1935,32 @@ test("decks: the crossfader and the volumes set the two levels", async () => {
   assert.deepStrictEqual(levels(), [.8, .4]);
   p.run("sbDeckVol(0, 50)");
   assert.deepStrictEqual(levels(), [.5, .4]);
+});
+
+test("decks: key lock is on by default; the toggle tells the engine, is kept as a preference and starts so next time", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  assert.ok("checked" in p.by("dk:keylock").attrs, "on by default");
+  await act(p, p.by("dk:keylock").attrs.onchange.replace("this.checked", "false"));
+  assert.deepStrictEqual([lastSent(p), p.ctx.PREFS.setBuilderKeyLock], [{ type: "lock", on: false }, false]);
+  assert.strictEqual(p.engine.engine.decks.lock, false, "the engine plays on without it");
+  p.run("sbDeckPaint()");
+  assert.ok(!("checked" in p.by("dk:keylock").attrs), "the box says so");
+  const q = await decksWorld();
+  q.ctx.PREFS.setBuilderKeyLock = false;
+  await q.listen();
+  assert.deepStrictEqual(copy(q.engine.sent[0]), { type: "lock", on: false }, "a new engine starts as the preference says");
+});
+
+test("decks: the drift is the engine's, to a tenth of a ms, and nothing without it", async () => {
+  const p = await decksWorld();
+  await p.listen();
+  p.ctx.t = (k, v) => v ? `${k} ${JSON.stringify(v)}` : k;
+  p.ctx.I18N = { num: (n, o) => n.toFixed(o.maximumFractionDigits) };
+  const shown = (over) => { hear(p, [beatA(40), beatB(40)], 0, over); p.run("sbDeckPaintLive(SB.deck, sbDeckNow(SB.deck, true))"); return p.$("#sbl-drift").textContent; };
+  assert.strictEqual(shown({ drift: -.44 }), 'setbuilder.deck.drift {"ms":"0.4"}');
+  assert.strictEqual(shown({ drift: 2.06 }), 'setbuilder.deck.drift {"ms":"2.1"}');
+  assert.strictEqual(shown({ drift: null }), "", "a deck without a grid: no drift");
 });
 
 test("decks: the set tempo can change while they play; a number out of range keeps the old one", async () => {
