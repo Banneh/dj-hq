@@ -3,8 +3,9 @@
 // decoded tracks from one clock, so they stay together; this file decides what it plays (one message for every start,
 // seek, pause and loop), draws the waveforms and keeps the saved transition of a pair. The bottom player is never
 // touched except to stop it. The numbers are in pages/setmath.js. The panel is drawn by sbDeckHtml
-// (pages/setbuilder.js); the state is SB.deck (the pair shown), null without one, SB.cand (the pair picked by hand) and
-// SB.drafts (what was changed and not saved); nothing here runs when the file loads.
+// (pages/setbuilder.js); the state is SB.deck (the pair shown), null without one, SB.cand (the pair picked by hand),
+// SB.pick (the alternative a deck plays instead of its slot's main, by set and slot) and SB.drafts (what was changed
+// and not saved); nothing here runs when the file loads.
 
 /** a track longer than this is not decoded here, s */
 const SB_LONG_S = 1200;
@@ -151,7 +152,23 @@ function sbDeckNow(d, heard) {
 }
 
 /* ---------- the pair ---------- */
-/** the pair the panel shows: the one picked by hand, else the chosen slot's main track and the next slot's */
+/** the track of a slot the decks may play instead of its main: the alternative picked for it in the deck panel, or
+ *  null. A pick is dropped when that path is no longer one of the slot's alternatives (it became the main, or left) */
+function sbPickOf(set, slot) {
+  const picks = SB.pick[set.id], p = picks && picks[slot.id];
+  if (!p) return null;
+  if (!slot.main || !slot.alts.includes(p)) { delete picks[slot.id]; return null; }
+  return sbFile(p) ? p : null;
+}
+/** picks track `p` of a slot for the decks (its main, or one of its alternatives; the main is no pick at all) */
+function sbPickSet(set, slot, p) {
+  const picks = SB.pick[set.id] || (SB.pick[set.id] = {});
+  if (p === slot.main || !slot.alts.includes(p)) delete picks[slot.id]; else picks[slot.id] = p;
+}
+/** the track the decks play for a slot: the pick, else its main; null for a slot without one */
+const sbSlotTrack = (set, slot) => slot && slot.main ? sbPickOf(set, slot) || slot.main : null;
+/** the pair the panel shows: the one picked by hand, else the chosen slot's track and the next slot's (each its main,
+ *  or the alternative picked for it) */
 function sbPairNow() {
   const set = sbSet();
   if (!set) return null;
@@ -159,17 +176,65 @@ function sbPairNow() {
   const c = SB.cand;
   if (c && (c.set !== set.id || c.main !== main || !sbFile(c.a) || !sbFile(c.b))) SB.cand = null;
   if (SB.cand) return { a: SB.cand.a, b: SB.cand.b };
-  if (!main || !sbFile(main)) return null;
-  const next = set.slots[i + 1];
-  return { a: main, b: next && next.main && next.main !== main && sbFile(next.main) ? next.main : null };
+  const a = sbSlotTrack(set, slot);
+  if (!a || !sbFile(a)) return null;
+  const next = sbSlotTrack(set, set.slots[i + 1]);
+  return { a, b: next && next !== a && sbFile(next) ? next : null };
 }
-/** the pair a Listen together next to track `p` of a slot (its alternative, or a hint for it) plays: the slot's main
- *  and p; for a slot without one the main track before it and p, or p and the one after it; null when there is none */
-function sbPairWith(set, slot, p) {
-  const i = set.slots.indexOf(slot), main = slot.main && slot.main !== p ? slot.main : null;
-  const before = sbNeighbour(set, i, -1), after = sbNeighbour(set, i, 1);
-  const pair = main ? [main, p] : before && before !== p ? [before, p] : after && after !== p ? [p, after] : null;
-  return pair && sbFile(pair[0]) && sbFile(pair[1]) ? { a: pair[0], b: pair[1] } : null;
+/** the pair a Listen together next to track `p` of a slot (one of its alternatives, or a hint for it) plays: the
+ *  transition INTO it, the track the decks play for the nearest slot before with a main (its pick, else its main; its
+ *  slot is the chosen one) as deck A and p as deck B; with none before, p as deck A (the slot of p is the chosen one)
+ *  and the one of the nearest slot after it; null when there is none */
+function sbPairInto(set, slot, p) {
+  const i = set.slots.indexOf(slot), j = sbNeighbourAt(set, i, -1), k = sbNeighbourAt(set, i, 1);
+  const before = j >= 0 ? sbSlotTrack(set, set.slots[j]) : null, after = k >= 0 ? sbSlotTrack(set, set.slots[k]) : null;
+  const ok = (a, b) => sbFile(a) && sbFile(b);
+  if (before && before !== p && ok(before, p)) return { a: before, b: p, slot: set.slots[j].id };
+  if (after && after !== p && ok(p, after)) return { a: p, b: after, slot: slot.id };
+  return null;
+}
+/** Listen together next to an alternative or a hint: an alternative is picked for its slot, so the deck shows it, and
+ *  the transition into it plays */
+function sbListenInto(slotId, p) {
+  const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId), pair = slot && sbPairInto(set, slot, p);
+  if (!pair) return;
+  if (slot.alts.includes(p)) sbPickSet(set, slot, p);
+  return sbListen(pair.a, pair.b, pair.slot);
+}
+/** the slot a deck's track belongs to for the picker: the chosen slot for deck A, the next one for deck B, else the
+ *  first slot whose main it is, else one that has it as an alternative */
+function sbDeckSlot(set, side, p) {
+  const i = set.slots.findIndex(s => s.id === SB.slot), mine = set.slots[side === 'a' ? i : i + 1];
+  const has = s => !!s && (s.main === p || s.alts.includes(p));
+  return has(mine) ? mine : set.slots.find(s => s.main === p && s.alts.length) || set.slots.find(s => s.alts.includes(p)) || null;
+}
+/** what the two pickers offer, to tell whether a panel that stays on the same pair has to be drawn again (a main
+ *  changed, an alternative came or went) */
+function sbDeckPickSig(d) {
+  const set = sbSet();
+  return JSON.stringify(['a', 'b'].map(side => { const dk = d[side], slot = dk && set && sbDeckSlot(set, side, dk.path); return slot ? [slot.main, slot.alts] : null; }));
+}
+/** a deck's picker: another track of its slot goes onto the deck, for now and not saved in the set */
+function sbDeckTrack(side, p) {
+  const set = sbSet(), d = SB.deck, dk = d && d[side], slot = dk && set && sbDeckSlot(set, side, dk.path);
+  if (!slot || p === dk.path || !(p === slot.main || slot.alts.includes(p)) || !sbFile(p)) return;
+  sbPickSet(set, slot, p);
+  const c = SB.cand, other = d[side === 'a' ? 'b' : 'a'];
+  if (c) { if (other && other.path === p) SB.cand = null; else c[side] = p; }
+  sbDeckSelect();
+  sbPaint(['set']);   // the rows between slots follow the picks
+}
+/** the picked alternative becomes the slot's main (the same edit as in the slot's list); the pick goes */
+async function sbDeckMakeMain(side) {
+  const set = sbSet(), d = SB.deck, dk = d && d[side], slot = dk && set && sbDeckSlot(set, side, dk.path);
+  if (!slot || dk.path === slot.main || !slot.alts.includes(dk.path)) return;
+  const id = set.id, slotId = slot.id, p = dk.path;
+  const r = await sbOp('put', { slot: slotId, path: p, as: 'main' });
+  if (!r) return;
+  if (SB.pick[id]) delete SB.pick[id][slotId];
+  sbDeckPaint();
+  const el = document.querySelector(`#sbl-deck [data-sbk="dk:pick:${side}"]`);
+  if (el) el.focus({ preventScroll: true });
 }
 /** picks a pair by hand, choosing the slot it belongs to; answers once its waveforms are there */
 function sbDeckPick(a, b, slot) {
@@ -192,7 +257,7 @@ function sbDeckSelect() {
       d.bpm = bpm;
       if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated); }
       sbDeckPaint();
-    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note][i])) sbDeckPaint();
+    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note][i]) || sbDeckPickSig(d) !== d.pickSig) sbDeckPaint();
     d.round = round;   // the setting only changes the BPM shown, never what plays: nothing is loaded again
     return d.ready;
   }
@@ -1048,9 +1113,22 @@ function sbDeckMarksHtml(d, side) {
     + (m.too_long ? `<span class="faint">${esc(t('setbuilder.mix.tooLong'))}</span>` : '');
   return `<div class="sbl-marks">${here}${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>`).join('')}${notes}</div>`;
 }
+/** a track's name for a list: artist, title */
+const sbTrackName = tr => tr.artist ? tr.artist + ', ' + tr.title : tr.title;
+/** the picker in a deck's head when its slot has alternatives: the slot's main (marked) and each alternative; with
+ *  an alternative on the deck, the button that makes it the main track */
+function sbDeckPickHtml(d, side) {
+  const set = sbSet(), dk = d[side], slot = set && sbDeckSlot(set, side, dk.path), deck = side.toUpperCase();
+  const paths = slot ? [slot.main, ...slot.alts].filter(p => p && sbFile(p)) : [];
+  if (!slot || paths.length < 2 || !paths.includes(dk.path)) return '';
+  const opts = paths.map(p => { const n = sbTrackName(sbTrack(p, null)); return `<option value="${esc(p)}"${p === dk.path ? ' selected' : ''}>${esc(p === slot.main ? t('setbuilder.deck.pickMain', { name: n }) : n)}</option>`; }).join('');
+  const make = dk.path !== slot.main ? `<button class="btn btn-sm" data-sbk="dk:main:${side}" onclick="sbDeckMakeMain('${side}')">${icon('swap')}${esc(t('setbuilder.deck.makeMain'))}</button>` : '';
+  return `<span class="select-wrap sbl-dk-pick"><select data-sbk="dk:pick:${side}" aria-label="${esc(t('setbuilder.deck.pick', { deck }))}" onchange="sbDeckTrack('${side}', this.value)">${opts}</select></span>${make}`;
+}
 function sbDeckSideHtml(d, side) {
   const dk = d[side], tr = sbTrack(dk.path, null), deck = side.toUpperCase(), name = t(side === 'a' ? 'setbuilder.mix.deckA' : 'setbuilder.mix.deckB');
-  const head = extra => `<div class="sbl-dk-head">${artTile(dk.path, !!(tr.file && tr.file.pic))}<b>${esc(name)}</b><span class="trunc" title="${esc(tr.path)}">${esc(tr.artist ? tr.artist + ', ' + tr.title : tr.title)}</span>${extra}</div>`;
+  const pick = sbDeckPickHtml(d, side);
+  const head = extra => `<div class="sbl-dk-head">${artTile(dk.path, !!(tr.file && tr.file.pic))}<b>${esc(name)}</b>${pick || `<span class="trunc" title="${esc(tr.path)}">${esc(sbTrackName(tr))}</span>`}${extra}</div>`;
   if (dk.error) return `<div class="sbl-dk">${head('')}<p class="sbl-line">${esc(t('setbuilder.mix.failed', { msg: dk.error }))}</p></div>`;
   if (!dk.mix) return `<div class="sbl-dk">${head('')}<p class="sbl-line faint" role="status"><span class="spin"></span> ${esc(t('setbuilder.mix.loading'))}</p></div>`;
   const trans = SB.dtab === 'trans' && !!d.b && d.out != null && d.inn != null;
@@ -1118,6 +1196,7 @@ function sbDeckSaveHtml(d) {
 }
 function sbDeckInner() {
   const d = SB.deck, trans = SB.dtab === 'trans';
+  if (d) d.pickSig = sbDeckPickSig(d);
   const tabs = [['together', 'setbuilder.deck.tabTogether'], ['trans', 'setbuilder.mix.title']].map(([v, key]) => `<button role="tab" data-sbk="dk:tab:${v}" class="${SB.dtab === v ? 'on' : ''}" aria-selected="${SB.dtab === v}" onclick="sbDeckTab('${v}')">${esc(t(key))}</button>`).join('');
   const head = `<div class="sbl-head"><h3>${esc(t('setbuilder.deck.title'))}</h3><div class="seg" role="tablist">${tabs}</div></div>`;
   if (!d) return head + `<p class="sbl-line faint">${esc(t('setbuilder.deck.pickSlot'))}</p>`;

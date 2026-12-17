@@ -1,8 +1,8 @@
 /* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
- * cues, with suggestions only and without a beat grid (SBL-03); its menus and name dialogs (SBL-04); the export
- * to rekordbox, its report and its errors (SBL-05); the panel under the columns without a pair, on its tab
- * Together and after Listen together (SBL-06). Every state answers the routes itself with made-up JSON and
+ * cues, with suggestions only and without a beat grid, and with an alternative picked on a deck (SBL-03); its menus
+ * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
+ * columns without a pair, on its tab Together and after Listen together (SBL-06). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
@@ -64,6 +64,14 @@ const drafted = async (win) => {
   await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true }));
     sbChoose('l3'); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}, 'l2'); return true;`);
   await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
+  await win.idle();
+};
+/** slot 2 chosen, whose main has two alternatives: the alternative is picked on deck A in its head, both waveforms read */
+const picked = async (win) => {
+  const ready = "SB.deck && SB.deck.a.path === " + JSON.stringify(P(3)) + " && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4";
+  await opens(slot("l2"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4")(win);
+  await win.js(`const s = document.querySelector('#sbl-deck [data-sbk="dk:pick:a"]'); s.value = ${JSON.stringify(P(3))}; s.dispatchEvent(new Event('change', { bubbles: true })); sbDeckShow(); return true;`);
+  await until(win, ready);
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
@@ -138,6 +146,14 @@ module.exports = {
     state("SBL-03d", "page", CORE, { routes: D.routes(lib), enter: drafted,
       assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"),
         holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the draft is not there")) }),
+
+    // a deck whose slot has alternatives: the picker in its head, and Make main once an alternative is on the deck
+    state("SBL-03e", "page", CORE, { routes: D.routes(lib), enter: picked,
+      assert: both(decks, count('#sbl-deck [data-sbk^="dk:pick:"]', 1), count('#sbl-deck [data-sbk^="dk:main:"]', 1), says('#sbl-deck [data-sbk="dk:main:a"]', "setbuilder.deck.makeMain"),
+        holds("document.querySelectorAll('#sbl-deck [data-sbk=\"dk:pick:a\"] option').length === 3 && document.querySelector('#sbl-deck [data-sbk=\"dk:pick:a\"]').value === " + JSON.stringify(P(3)), "the picker does not list the main and both alternatives with the alternative chosen"),
+        holds("SB.deck.a.path === " + JSON.stringify(P(3)) + " && sbSet().slots.find((s) => s.id === 'l2').main === " + JSON.stringify(P(1)), "the deck does not play the alternative, or the set changed"),
+        holds("document.querySelector('.sbl-between button').getAttribute('onclick').includes(" + JSON.stringify(JSON.stringify(P(3))) + ")", "the row between slots 1 and 2 does not follow the pick"),
+        inWindow("#sbl-deck [data-sbk=\"dk:pick:a\"]", "#sbl-deck [data-sbk=\"dk:main:a\"]")) }),
 
     // ---- menus and name dialogs ----
     state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu(".sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),

@@ -112,6 +112,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-dk { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sbl-dk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); }
 .sbl-dk-head .trunc { flex: 1 1 200px; font-weight: 600; }
+.sbl-dk-head .sbl-dk-pick { flex: 1 1 200px; min-width: 0; }
+.sbl-dk-pick select { text-overflow: ellipsis; font-weight: 600; }
 .sbl-wave-over canvas { height: 34px; }
 .sbl-wave-zoom canvas { height: 96px; touch-action: none; }
 .sbl-wave-zoom { position: relative; }
