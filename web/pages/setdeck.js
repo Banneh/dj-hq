@@ -225,6 +225,7 @@ function sbDeckLoad(set, a, b) {
   if (b) {
     document.addEventListener('play', sbDeckOther, true);
     document.addEventListener('keydown', sbDeckKey, true);   // before the bottom player's Space
+    document.addEventListener('lostpointercapture', sbDeckGrabLost, true);   // also when the canvas is gone: the event then comes to the document
   }
   sbDeckPaint();
   d.ready = (async () => {
@@ -248,11 +249,13 @@ function sbDeckLoad(set, a, b) {
 function sbDeckClose() {
   const d = SB.deck;
   if (!d) return;
+  if (sbDeckGrabDrop(d)) sbDeckKeep(d);   // a marker still held: the point stays as a draft, the pair is going anyway
   d.token++;
   if (d.started) sbSend({ type: 'pause' });
   SB.deck = null;
   document.removeEventListener('play', sbDeckOther, true);
   document.removeEventListener('keydown', sbDeckKey, true);
+  document.removeEventListener('lostpointercapture', sbDeckGrabLost, true);
 }
 /** the page is left: the engine lets the tracks go and the context rests */
 function sbDeckOff() {
@@ -458,7 +461,7 @@ const sbTakesKey = el => !!el && (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(el.t
 /** Space plays and pauses the decks while the focus is in the panel, or elsewhere while the bottom player has nothing;
  *  never when the focused element uses it itself */
 function sbDeckKey(e) {
-  if (e.key === 'Escape' && SB.deck && sbDeckMarkCancel(SB.deck)) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.key === 'Escape' && SB.deck && sbDeckGrabCancel(SB.deck)) { e.preventDefault(); e.stopPropagation(); return; }
   if (!SB.deck || !SB.deck.b || e.defaultPrevented || e.isComposing || kbFind(e, 'player.') !== 'player.toggle') return;
   const el = document.activeElement, inPanel = !!(el && el.closest && el.closest('#sbl-deck'));
   if (!inPanel && (PLAYER.path || (typeof scBarModel === 'function' && scBarModel()))) return;
@@ -532,7 +535,7 @@ function sbDeckHead(side, ms, dir) {
     at[k] = sbAlign(dk.mix.grid, sbTempoOf(d, dk), to, other.mix.grid, sbTempoOf(d, other), at[1 - k]);
     if (dir && sbHasGrid(dk.mix.grid)) at[k] = sbPastBar(dk.mix.grid, sbTempoOf(d, dk), at[k], was, dir, dk.mix.dur * 1000);
     sbSendPlan(d, at[0], at[1], d.gated);
-  } else dk.head = to;
+  } else dk.head = dk.center = to;   // paused: the close-up goes there too, as it follows a played head
   sbDeckPaint();
 }
 /** both decks a 16-bar phrase on or back */
@@ -568,7 +571,8 @@ function sbDeckFollowed(d, dk, head) {
 /** the middle of a close-up: following the play head while the decks play and nobody has scrolled away, else where it
  *  was put; past an end of the track only as far as the view still reaches it (sbViewCentre) */
 function sbDeckCenter(d, side) {
-  const dk = d[side], mid = d.playing && !d.free ? sbDeckFollowed(d, dk, sbDeckNow(d, true)[side === 'a' ? 0 : 1]) : dk.center;
+  const dk = d[side], held = !!(d.drag && d.drag.head && d.drag.moved);   // a play head being dragged: the view stands
+  const mid = d.playing && !d.free && !held ? sbDeckFollowed(d, dk, sbDeckNow(d, true)[side === 'a' ? 0 : 1]) : dk.center;
   return sbViewCentre(mid, SB.zoom, sbDeckSetBpm(d), sbTempoOf(d, dk), dk.mix.grid, dk.mix.dur * 1000);
 }
 /** the close-ups follow the play heads again, each head in its middle */
@@ -622,7 +626,47 @@ function sbDeckZoom(factor, side, at) {
   }
   sbDeckFrame();
 }
-const sbDeckTogether = on => { SB.together = !!on; };
+/** Scroll together on or off. Turning it on lines the close-ups up first, so they move in step from there: close-ups that
+ *  both follow their play heads follow them again, each head in its middle; else deck B's view goes to the place of
+ *  the bar that deck A's is at (sbAlign, as the heads are lined up on Together), and both stay where they are */
+function sbDeckTogether(on) {
+  SB.together = !!on;
+  const d = SB.deck;
+  if (!on || !d || !d.b || !d.a.mix || !d.b.mix) return;
+  if (sbDeckFollows(d, 'a') && sbDeckFollows(d, 'b')) return sbDeckResume();
+  for (const s of ['a', 'b']) d[s].center = sbDeckCenter(d, s);
+  d.free = true;
+  d.b.center = sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), d.b.center, d.a.mix.grid, sbTempoOf(d, d.a), d.a.center);
+  sbDeckFrame();
+}
+/** whether a close-up follows its play head: while the decks play, until somebody scrolls; paused, while its middle is
+ *  where the head is, or on Transition where the tab put it, at its exit or entry */
+function sbDeckFollows(d, side) {
+  const dk = d && d[side];
+  if (!dk || !dk.mix || (side === 'b' && !d.b)) return true;
+  if (d.free) return false;
+  if (d.playing) return true;
+  const head = sbDeckNow(d, true)[side === 'a' ? 0 : 1];
+  const point = SB.dtab === 'trans' && d.b ? (side === 'a' ? d.out : d.inn) : null;
+  return head == null || [sbDeckFollowed(d, dk, head), point].some(v => v != null && Math.abs(dk.center - v) < 1);
+}
+/** the Follow button: the close-ups go back to their play heads and follow them (both, as one scroll moves a view
+ *  that is not its own: a scrolled deck stops following with the other); paused, each is put on its head */
+function sbDeckResume(side) {
+  const d = SB.deck;
+  if (!d) return;
+  const el = document.activeElement, hadFocus = !!(el && el.closest && el.closest('.sbl-follow'));
+  sbDeckRecentre(d);
+  if (!d.playing) {
+    const at = sbDeckNow(d, true);
+    for (const [k, dk] of [d.a, d.b].entries()) if (dk && dk.mix && at[k] != null) dk.center = Math.max(0, Math.min(dk.mix.dur * 1000, at[k]));
+  }
+  sbDeckFrame();
+  if (hadFocus) {   // the button turns itself off: the focus goes to the close-up it sat on
+    const wave = document.querySelector(`[data-sbk="wave:${side || 'a'}"]`);
+    if (wave) wave.focus({ preventScroll: true });
+  }
+}
 /** the place a click means on a deck: the nearest beat, with Shift the nearest bar */
 function sbSnapBeat(grid, ms, bar) {
   if (!sbHasGrid(grid)) return ms;
@@ -636,8 +680,8 @@ function sbDeckSnap(mix, ms, reach, shift) {
   const at = shift ? sbSnapPhrase(mix.grid, ms, mix.phrase_bar) : sbSnapBar(mix.grid, ms);
   return Math.max(0, Math.min(mix.dur * 1000, at));
 }
-/** a click on a waveform: on the whole track the close-up goes there, on the close-up the play head (with Alt, on
- *  Transition, the exit or the entry) */
+/** a click on a waveform moves the play head there, on the nearest beat (with Shift the nearest bar), and the close-up
+ *  follows it; on the close-up with Alt, on Transition, it sets the exit or the entry */
 function sbDeckTap(e) {
   const d = SB.deck, c = e.currentTarget, side = c.dataset.side, dk = d && d[side];
   if (!dk || !dk.mix) return;
@@ -645,8 +689,7 @@ function sbDeckTap(e) {
   const r = c.getBoundingClientRect();
   if (!r.width) return;
   const span = sbDeckSpan(d, side, c.dataset.view), ms = sbViewMs(e.clientX - r.left, span, r.width);
-  if (c.dataset.view === 'over') return sbDeckPan(side, sbDeckBeats(d, dk, sbDeckCenter(d, side), ms));
-  if (e.altKey && SB.dtab === 'trans') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
+  if (e.altKey && SB.dtab === 'trans' && c.dataset.view !== 'over') return sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * 6, e.shiftKey)));
   sbDeckHead(side, Math.round(sbSnapBeat(dk.mix.grid, ms, e.shiftKey)));
 }
 /** how near (CSS px) a press has to be to an exit or entry marker to take it */
@@ -661,20 +704,43 @@ function sbDeckMarkAt(d, c, x) {
   const at = sbViewX(point, sbDeckSpan(d, side, 'zoom'), width);
   return Math.abs(x - at) <= SB_GRAB ? { point, off: x - at } : null;
 }
+/** a press that took a marker or the play head (not the scroll) */
+const sbGrabbed = g => !!g && !!(g.mark || g.head);
+/** the play head of a deck when `x` (CSS px in the canvas, close-up or whole track) is within SB_GRAB of it:
+ *  {at, off} (its ms and how far to its right the press is); else null */
+function sbDeckHeadAt(d, c, x) {
+  const side = c.dataset.side, dk = d && d[side], k = side === 'a' ? 0 : 1;
+  if (!dk || !dk.mix || (k && !d.b)) return null;
+  const at = sbDeckNow(d, true)[k], width = c.getBoundingClientRect().width;
+  if (at == null || !width) return null;
+  const px = sbViewX(at, sbDeckSpan(d, side, c.dataset.view), width);
+  return Math.abs(x - px) <= SB_GRAB ? { at, off: x - px } : null;
+}
 function sbDeckDown(e) {
   const d = SB.deck;
   if (!d || e.button) return;
-  const c = e.currentTarget, mark = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left);
+  const c = e.currentTarget;
+  if (sbGrabbed(d.drag)) {   // a drag that never ended (no release came): it ends first, where it was left
+    sbDeckGrabSettle(d);
+    if (c.isConnected === false) return;   // ending it drew the panel again: this press was on a canvas that is gone
+  }
+  const x = e.clientX - c.getBoundingClientRect().left;
+  const mark = sbDeckMarkAt(d, c, x), head = !mark && sbDeckHeadAt(d, c, x);   // a marker wins over the play head where they meet
+  if (c.dataset.view === 'over' && !head) return;   // on the whole track only the play head is taken; a click there is a click
   d.drag = { x: e.clientX };
   if (mark) Object.assign(d.drag, { mark: c.dataset.side, was: mark.point, off: mark.off, el: c, id: e.pointerId });
+  else if (head) Object.assign(d.drag, { head: c.dataset.side, was: head.at, at: head.at, off: head.off, el: c, id: e.pointerId });
   d.dragged = false;
   if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
 }
 /** a grabbed marker follows the pointer, snapped like Alt-click (Shift: to the 16-bar phrase); only drawn, the sound
- *  and the draft wait for the release */
+ *  and the draft wait for the release. Like the scroll, it starts only after 4 px, so a press with a shaking hand
+ *  moves nothing */
 function sbDeckMarkMove(d, e) {
   const g = d.drag, c = e.currentTarget, side = g.mark, dk = d[side], r = c.getBoundingClientRect();
-  if (!r.width || !dk.mix) return;
+  if (!r.width || !dk || !dk.mix) return;
+  if (!g.moved && Math.abs(e.clientX - g.x) < 4) return;
+  g.moved = true;
   const span = sbDeckSpan(d, side, 'zoom'), ms = sbViewMs(e.clientX - r.left - g.off, span, r.width);
   const at = Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * SB_GRAB, e.shiftKey));
   d.dragged = true;
@@ -682,43 +748,104 @@ function sbDeckMarkMove(d, e) {
   if (side === 'a') d.out = at; else d.inn = at;
   sbDeckDraw();
 }
+/** a grabbed play head follows the pointer, on the nearest beat (with Shift the nearest bar, as a click); only drawn,
+ *  the sound seeks once at the release. It starts after 4 px; from then on the close-ups stand still, so what is under
+ *  the pointer does not slide away while the decks play */
+function sbDeckHeadMove(d, e) {
+  const g = d.drag, c = e.currentTarget, side = g.head, dk = d[side], r = c.getBoundingClientRect();
+  if (!r.width || !dk || !dk.mix) return;
+  if (!g.moved) {
+    if (Math.abs(e.clientX - g.x) < 4) return;
+    for (const s of ['a', 'b']) if (d[s] && d[s].mix) d[s].center = sbDeckCenter(d, s);
+    g.moved = true;
+  }
+  const ms = sbViewMs(e.clientX - r.left - g.off, sbDeckSpan(d, side, c.dataset.view), r.width);
+  g.at = Math.max(0, Math.min(dk.mix.dur * 1000, sbSnapBeat(dk.mix.grid, ms, e.shiftKey)));
+  d.dragged = true;
+  sbDeckDraw();
+}
 function sbDeckMove(e) {
   const d = SB.deck;
   if (!d) return;
   if (!d.drag) {   // the cursor says where a marker can be taken
     const c = e.currentTarget;
-    c.style.cursor = sbDeckMarkAt(d, c, e.clientX - c.getBoundingClientRect().left) ? 'ew-resize' : '';
+    const x = e.clientX - c.getBoundingClientRect().left;
+    c.style.cursor = sbDeckMarkAt(d, c, x) || sbDeckHeadAt(d, c, x) ? 'ew-resize' : '';   // elsewhere the pointer: a click moves the play head
     return;
   }
   if (!e.buttons) return sbDeckUp();
   if (d.drag.mark) return sbDeckMarkMove(d, e);
+  if (d.drag.head) return sbDeckHeadMove(d, e);
   const dx = e.clientX - d.drag.x, width = e.currentTarget.getBoundingClientRect().width;
   if (!width || (!d.dragged && Math.abs(dx) < 4)) return;
   d.dragged = true;
   d.drag.x = e.clientX;
   sbDeckPan(e.currentTarget.dataset.side, -dx / width * SB.zoom);
 }
-/** the end of a press; a moved marker is set now: the sound starts again and the draft is kept, once. `e` is the
- *  pointercancel event when the system took the pointer away: the marker goes back */
+/** the end of a press; a moved marker is set now: the sound starts again and the draft is kept, once; a moved play head
+ *  seeks, once. `e` is the pointercancel event when the system took the pointer away: it goes back */
 function sbDeckUp(e) {
   const d = SB.deck, g = d && d.drag;
   if (!g) return;
-  if (!g.mark) { d.drag = null; return; }
-  if (e && e.type === 'pointercancel') return sbDeckMarkCancel(d);
+  if (!sbGrabbed(g)) { d.drag = null; return; }
+  if (e && e.type === 'pointercancel') return sbDeckGrabCancel(d, false);
+  sbDeckGrabDrop(d);
+  if (sbDeckGrabCommit(d, g)) sbDeckPaint();
+}
+/** takes a drag of a marker or the play head apart: `d.drag` is empty and the pointer capture let go (its
+ *  lostpointercapture finds nothing to do). Returns the drag, or null when none was held */
+function sbDeckGrabDrop(d) {
+  const g = d && d.drag;
+  if (!sbGrabbed(g)) return null;
   d.drag = null;
-  const now = g.mark === 'a' ? d.out : d.inn;
-  if (now === g.was) return;
+  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+  return g;
+}
+/** the grabbed thing stays where the drag left it. A marker that is not where it was: the transition starts again and
+ *  the draft is kept, once. A play head that moved: the decks seek there, once, and the close-ups follow again (which
+ *  draws the panel). A drawn-again canvas gets no click, so none is waited for. Returns whether the caller has to
+ *  draw the panel */
+function sbDeckGrabCommit(d, g) {
+  if (g.head) {
+    if (!g.moved) return false;
+    d.dragged = false;
+    sbDeckHead(g.head, g.at);
+    return false;
+  }
+  if ((g.mark === 'a' ? d.out : d.inn) === g.was) return false;
+  d.dragged = false;
   sbDeckMoved(d);
   sbDeckKeep(d);
+  return true;
+}
+/** a drag that ends without its release, because the panel is about to be drawn again (its canvases go, and the one
+ *  holding the pointer with them) or no release came: it ends like one. The last place the person saw the marker or
+ *  the head wins, since it is already drawn there; going back would undo what was on the screen, and this is no cancel
+ *  (a cancel is Escape or a cancelled pointer). Nothing is waited for after it: no click comes to a canvas that is gone */
+function sbDeckGrabSettle(d) {
+  const g = sbDeckGrabDrop(d);
+  if (!g) return false;
+  sbDeckGrabCommit(d, g);
+  d.dragged = false;
+  return true;
+}
+/** the canvas lost the pointer without a release or a cancel (it was taken out of the page, or the system took the
+ *  capture): the drag ends as a release at the last place */
+function sbDeckGrabLost(e) {
+  const d = SB.deck, g = d && d.drag;
+  if (!sbGrabbed(g) || (e && e.pointerId != null && g.id != null && e.pointerId !== g.id)) return;
+  sbDeckGrabSettle(d);
   sbDeckPaint();
 }
-/** Escape or a cancelled pointer: the marker goes back to where it was, and the click that follows is not one */
-function sbDeckMarkCancel(d) {
+/** Escape or a cancelled pointer: the marker goes back to where it was, the play head is not moved. After Escape the
+ *  release is still to come and its click is not one (`clickFollows`); a cancelled pointer has no release, so no click
+ *  follows */
+function sbDeckGrabCancel(d, clickFollows = true) {
   const g = d.drag;
-  if (!g || !g.mark) return false;
-  if (g.mark === 'a') d.out = g.was; else d.inn = g.was;
-  d.drag = null; d.dragged = true;
-  if (g.el && g.el.releasePointerCapture) try { g.el.releasePointerCapture(g.id); } catch (_) { /* already gone */ }
+  if (!sbGrabbed(g)) return false;
+  if (g.mark) { if (g.mark === 'a') d.out = g.was; else d.inn = g.was; }
+  sbDeckGrabDrop(d);
+  d.dragged = clickFollows;
   sbDeckDraw();
   return true;
 }
@@ -917,9 +1044,10 @@ function sbDeckSideHtml(d, side) {
   const trans = SB.dtab === 'trans' && !!d.b && d.out != null && d.inn != null;
   const point = side === 'a' ? d.out : d.inn;
   const at = trans ? `<span class="tnum">${esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(point) }) + sbBarText(dk.mix.grid, point))}</span>` : '';
-  const over = `<div class="sbl-wave sbl-wave-over"><canvas data-side="${side}" data-view="over" role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck }))}" onclick="sbDeckTap(event)"></canvas></div>`;
+  const over = `<div class="sbl-wave sbl-wave-over"><canvas data-side="${side}" data-view="over" role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck }))}" onclick="sbDeckTap(event)" onpointerdown="sbDeckDown(event)" onpointermove="sbDeckMove(event)" onpointerup="sbDeckUp(event)" onpointercancel="sbDeckUp(event)"></canvas></div>`;
   // the close-up is the play head's slider
-  const zoom = `<div class="sbl-wave sbl-wave-zoom"><canvas data-side="${side}" data-view="zoom" role="slider" tabindex="0" data-sbk="wave:${side}" aria-label="${esc(t('setbuilder.deck.head', { deck }))}" aria-valuemin="0" aria-valuemax="${Math.floor(dk.mix.dur)}" aria-valuenow="${Math.floor(Math.max(0, dk.head) / 1000)}" aria-valuetext="${esc(sbAt(dk.head) + sbBarText(dk.mix.grid, dk.head))}" onkeydown="sbDeckWaveKey(event)" onclick="sbDeckTap(event)" onpointerdown="sbDeckDown(event)" onpointermove="sbDeckMove(event)" onpointerup="sbDeckUp(event)" onpointercancel="sbDeckUp(event)" onwheel="sbDeckWheel(event)"></canvas></div>`;
+  const follow = `<button class="btn btn-sm sbl-follow" data-sbk="follow:${side}" data-side="${side}"${sbDeckFollows(d, side) ? ' hidden' : ''} onclick="sbDeckResume('${side}')">${esc(t('setbuilder.deck.follow'))}</button>`;
+  const zoom = `<div class="sbl-wave sbl-wave-zoom"><canvas data-side="${side}" data-view="zoom" role="slider" tabindex="0" data-sbk="wave:${side}" aria-label="${esc(t('setbuilder.deck.head', { deck }))}" aria-valuemin="0" aria-valuemax="${Math.floor(dk.mix.dur)}" aria-valuenow="${Math.floor(Math.max(0, dk.head) / 1000)}" aria-valuetext="${esc(sbAt(dk.head) + sbBarText(dk.mix.grid, dk.head))}" onkeydown="sbDeckWaveKey(event)" onclick="sbDeckTap(event)" onpointerdown="sbDeckDown(event)" onpointermove="sbDeckMove(event)" onpointerup="sbDeckUp(event)" onpointercancel="sbDeckUp(event)" onwheel="sbDeckWheel(event)"></canvas>${follow}</div>`;
   return `<div class="sbl-dk">${head(sbDeckTempoHtml(d, dk) + at)}${sbLong(dk) ? `<p class="sbl-line faint">${esc(t('setbuilder.deck.long'))}</p>` : ''}${over}${zoom}${trans ? sbDeckMarksHtml(d, side) : ''}</div>`;
 }
 const sbDeckPlayLabel = d => d.loading ? `<span class="spin"></span>${esc(t('setbuilder.listen.loading'))}`
@@ -997,6 +1125,7 @@ function sbDeckHtml() {
 }
 /** the panel drawn again in its place (added under the columns when it is not there yet) */
 function sbDeckPaint() {
+  if (SB.deck) sbDeckGrabSettle(SB.deck);   // the canvas that holds a dragged marker is about to go
   const root = document.getElementById('sbl-root');
   if (!SB.shown || !root || root.dataset.state !== 'cols') return;
   sbKeep();
@@ -1054,13 +1183,20 @@ function sbDeckDrawWave(c, d, side, view) {
     }
     text(t(side === 'a' ? 'setbuilder.mix.out' : 'setbuilder.mix.in'), Math.round(X(point)) + 4 * dpr, (zoom ? 27 : 13) * dpr, accent);
   }
-  const head = sbDeckNow(d, true)[side === 'a' ? 0 : 1];
-  if (head != null) line(head, '#ffffff', 1.5);
+  const g = d.drag, head = g && g.head === side && g.moved ? g.at : sbDeckNow(d, true)[side === 'a' ? 0 : 1];
+  if (head != null) {
+    line(head, '#ffffff', 1.5);
+    // the handle of the play head: a white flag at the top (the markers' is a grip in the accent colour in the middle)
+    const hx = Math.round(X(head) + .75 * dpr), hw = (zoom ? 6 : 5) * dpr, hh = (zoom ? 8 : 6) * dpr;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.moveTo(hx - hw, 0); ctx.lineTo(hx + hw, 0); ctx.lineTo(hx, hh); ctx.closePath(); ctx.fill();
+  }
 }
 function sbDeckDraw() {
   const d = SB.deck;
   if (!d) return;
   for (const c of document.querySelectorAll('#sbl-deck canvas[data-side]')) sbDeckDrawWave(c, d, c.dataset.side, c.dataset.view);
+  for (const b of document.querySelectorAll('#sbl-deck .sbl-follow')) b.hidden = sbDeckFollows(d, b.dataset.side);
 }
 /** the drift and the sliders' places, written where they are */
 function sbDeckPaintLive(d, at) {
@@ -1078,7 +1214,7 @@ function sbDeckFrame() {
   const d = SB.deck;
   if (!d || !d.a.mix) return;
   const el = document.getElementById('sbl-deck'), at = sbDeckNow(d, true);
-  const key = [el ? el.clientWidth : 0, ...at.map(v => v == null ? '' : Math.round(v / 10)), SB.zoom, d.a.center, d.b && d.b.center].join(':');
+  const key = [el ? el.clientWidth : 0, ...at.map(v => v == null ? '' : Math.round(v / 10)), SB.zoom, d.a.center, d.b && d.b.center, d.free].join(':');
   if (key === d.drawn) return;
   d.drawn = key;
   sbDeckDraw();
