@@ -10,67 +10,109 @@ Nowa strona w DJ HQ do układania setów. Jest w menu po lewej, w grupie Crate, 
 4. Przy pierwszym uruchomieniu system może nie chcieć otworzyć aplikacji, bo beta nie ma notaryzacji. Wejdź wtedy
    w Ustawienia systemowe, Prywatność i ochrona, i wybierz „Otwórz mimo to”.
 
-## Test w 10 krokach
+## Test odsłuchu (12 kroków)
 
-1. **Nowy set.** Otwórz „Kreator setów”, wybierz „Nowy set” i wpisz nazwę. Powinny pojawić się trzy kolumny:
-   Bank, Set i Podpowiedzi.
-2. **Utwory do Banku.** Przejdź na zakładkę „Dodaj utwory”. Dodaj kilka utworów z całej kolekcji przyciskiem „+”,
-   potem wybierz w polu „Źródło” playlistę i dodaj wszystkie widoczne. Liczba przy „Dodaj wszystkie widoczne” mówi,
-   ile utworów dojdzie: tych, które już są w Banku, nie liczy. Dodane utwory dostają znacznik „W Banku”.
-   Utwory z playlisty, których nie masz w kolekcji, są tylko policzone.
-3. **Szybki odsłuch.** Kliknij trójkąt przy utworze. Utwór gra w dolnym odtwarzaczu, a pod jego wierszem pojawia
-   się fala. Kliknięcie w falę przewija utwór.
-4. **Sloty.** Przeciągnij utwór z Banku na listę setu, żeby powstał slot. Przeciągnij drugi utwór na pole „Upuść tu
-   alternatywę”. Slot powinien mieć utwór główny i alternatywę. To samo zrobisz bez przeciągania, z menu przy
-   utworze w Banku.
-5. **Zamiana.** Przy alternatywie kliknij „Ustaw jako główny” (ikona dwóch strzałek). Utwory zamieniają się
-   miejscami. Potem przeciągnij cały slot za uchwyt z kropkami na inne miejsce.
-6. **Podpowiedzi.** Kliknij slot, który ma sąsiada z utworem. W „Podpowiedziach” utwory z Banku są ułożone od
-   najlepiej pasującego. Przy każdym jest wynik do 100 i krótkie opisy: tonacja, BPM i energia. Nie ma wśród nich
-   utworów z tego slotu ani ze slotu tuż przed nim i tuż po nim. Utwór użyty gdzie indziej ma znacznik „W secie”.
-7. **Przejście na cue.** Kliknij „Posłuchaj przejścia” między dwoma utworami, które mają cue. Na falach widać cue,
-   pętle oraz punkty OUT i IN. Domyślnie aplikacja traktuje hot cue A jako wejście, a hot cue E jako wyjście.
-   Kliknij „Odtwórz oba decki”. Odsłuch zaczyna się 16 taktów przed wyjściem z A. B słychać dopiero od jego punktu
-   wejścia i powinien grać równo z A.
-8. **Przejście bez cue.** Otwórz parę z utworem, który nie ma cue. Na fali widać przerywane linie z sugestiami
-   (break, drop, outro). Kliknij blisko sugestii: punkt ustawi się dokładnie na niej. Kliknij w innym miejscu:
-   punkt przyciągnie się do taktu. Z klawiszem Shift przyciągnie się do frazy 16 taktów. Z klawiatury: zaznacz
-   falę klawiszem Tab i naciskaj strzałki w lewo i w prawo. Punkt przesuwa się o takt, a z Shift o 16 taktów
-   (bez beatgridu o sekundę, z Shift o 10 sekund).
-9. **Zapis z notatką.** Wpisz notatkę. Obok „Zapisz przejście” pojawi się „Jeszcze niezapisane” albo
-   „Niezapisane zmiany”. Kliknij „Zapisz przejście”: napis zmieni się na „Zapisane”, a przycisk zapisu zgaśnie.
-   Zamknij panel. Między tymi utworami przycisk odsłuchu ma ikonę pinezki i znacznik „Zapisane”, a po najechaniu
-   zobaczysz notatkę. Otwórz przejście ponownie: punkty i notatka są takie jak przy zapisie.
-10. **Eksport i cofnięcie.** Zamknij rekordbox. Zrób osobny set testowy, kliknij „Eksportuj do rekordboxa”
-    i potwierdź. Od razu kliknij „Cofnij” w komunikacie na dole: znika on po kilku sekundach. Potem wyeksportuj
-    set jeszcze raz i otwórz rekordbox: powinna być nowa playlista o nazwie seta, z utworami w kolejności slotów.
-    Na koniec usuń ją w rekordboxie.
+Potrzebny jest set z trzema slotami i utworami w Banku (jak go ułożyć: „Układanie seta” niżej). Najlepiej weź dwa
+utwory o różnym tempie, które znasz na pamięć.
+
+1. **Posłuchaj razem.** Kliknij slot 1, a potem „Posłuchaj razem” między slotem 1 i 2. Jedno kliknięcie wystarcza:
+   po chwili „Wczytywanie dźwięku…” grają oba utwory, w tempie seta, z beatami w tym samym miejscu. Posłuchaj
+   przez co najmniej 32 takty. Beaty nie powinny się rozjeżdżać, a obok suwaków głośności „Rozjazd” powinien
+   pokazywać najwyżej kilka milisekund.
+2. **Spacja.** Naciśnij spację: odsłuch staje. Naciśnij jeszcze raz: rusza dokładnie z tego samego miejsca.
+3. **Fragmenty.** Kliknij „Następny fragment”, potem „Poprzedni fragment”. Oba decki przeskakują o 16 taktów
+   i dalej grają równo.
+4. **Crossfader.** Przesuń suwak A i B pod falami w lewo (słychać tylko A), na środek (oba na pełnej głośności)
+   i w prawo (tylko B). Dwuklik na suwaku wraca na środek.
+5. **Tempo seta.** U góry strony zmień „Tempo seta” przyciskami + i − albo wpisz liczbę. Odsłuch przechodzi na
+   nowe tempo bez zatrzymywania, a przy utworach widać, o ile procent zmieniają tempo (wyróżnione kolorem, gdy ponad
+   8%). „Wróć do auto” przywraca medianę BPM głównych utworów.
+6. **Zoom.** Przyciskami + i −, gestem na gładziku albo kółkiem z Cmd (Ctrl) przybliż i oddal fale. Beaty A i B
+   stoją nad sobą przy każdym przybliżeniu. Przeciągnij jedną falę: z zaznaczonym „Przewijaj razem” druga idzie
+   z nią.
+7. **Kliknięcie w falę podczas grania.** Kliknij w dolną falę decku B. Przeskakuje tylko B i trafia w to samo
+   miejsce taktu co A.
+8. **Razem od głowic.** Przejdź na zakładkę „Przejście”. Kliknij falę A i falę B w dwóch miejscach, które chcesz
+   porównać, i naciśnij „Razem od głowic”. Oba utwory słychać od razu, od tych miejsc.
+9. **Pętla.** Kliknij „4 takty” przy „Pętla”. Oba decki kręcą ten sam czterotaktowy kawałek i przy powtórce beaty
+   się nie przesuwają. Drugie kliknięcie wyłącza pętlę.
+10. **Przejście.** Ustaw wyjście i wejście: kliknięciem cue albo sugestii pod falą, kliknięciem fali z klawiszem
+    Alt (Option na Macu) albo przyciskiem „Ustaw wyjście tutaj” i „Ustaw wejście tutaj”. Wyłącz pętlę i naciśnij
+    „Od początku przejścia”: B wchodzi dopiero w punkcie wejścia, równo z A. Wpisz notatkę i kliknij „Zapisz
+    przejście”.
+11. **Okładki.** Utwory z okładką w pliku mają ją w Kreatorze setów (klikasz ją, żeby posłuchać w dolnym
+    odtwarzaczu), na deckach, na stronie rekordbox i w Analizie utworu. Bez okładki widać nutę.
+12. **Eksport z alternatywami.** Zamknij rekordbox. Na osobnym secie testowym z alternatywami kliknij „Eksportuj
+    do rekordboxa”, zostaw „Z alternatywami” i potwierdź. W rekordboxie pod każdym głównym utworem stoją jego
+    alternatywy. Usuń playlistę, a potem sprawdź też „Tylko główne” albo „Alternatywy na końcu” i przycisk
+    „Cofnij” w komunikacie na dole.
+
+## Co się dzieje po kliknięciu Play
+
+- **Razem.** „Posłuchaj razem” albo pierwsze „Odtwórz oba decki” wczytuje dźwięk obu plików i startuje je w tej
+  samej chwili, oba w tempie seta, bez zmiany wysokości dźwięku. Na początku każdy utwór stoi w swoim punkcie
+  startu: hot cue z komentarzem „groove”, bez niego hot cue B, potem pierwsza pełna fraza, a na końcu jedna
+  trzecia utworu. B jest dosuwany do tego samego miejsca taktu co A (najwyżej o dwa beaty). Po zmianie głowic
+  Play rusza od nich.
+- **Przejście od głowic** („Graj od: głowic”). Oba decki ruszają od swoich głowic, ale B słychać dopiero od
+  chwili, gdy A dojdzie do punktu wyjścia. „Razem od głowic” robi to samo bez wyciszania B.
+- **Rozbieg** („Graj od: rozbiegu przed przejściem”, ustawione na początku). A rusza tyle taktów przed wyjściem,
+  ile wybrano w „Rozbieg” (domyślnie 16), a B tyle samo przed wejściem. B słychać od punktu wejścia.
+- **Od początku przejścia.** Zawsze zaczyna od rozbiegu, także w trakcie grania. To samo dzieje się po zmianie
+  wyjścia albo wejścia w trakcie grania, gdy wybrany jest rozbieg.
+- **Pętla.** Obejmuje 4, 8 albo 16 taktów od taktu, w którym jest A, i zawraca oba decki w tej samej chwili.
+  Kliknięcie w falę A albo przeskok o fragment przenosi ją w nowe miejsce. Wyłącza ją drugie kliknięcie albo
+  przejście na zakładkę „Razem”.
+- **Pauza i wznowienie.** Pauza zatrzymuje oba decki w tym samym miejscu, Play rusza z niego dalej. Jeśli w czasie
+  pauzy zmienisz głowice, punkty, pętlę, tempo albo zakładkę, Play startuje od nowych głowic. Gdy oba utwory się
+  skończą, głowice wracają do punktów startu, a następne Play zaczyna od nowa (w „Przejściu” z rozbiegiem od
+  rozbiegu).
+
+Inny dźwięk w aplikacji (dolny odtwarzacz, SoundCloud, odsłuch) zatrzymuje decki, a start decków zatrzymuje
+tamten. Wybranie innego slotu też zatrzymuje odsłuch.
+
+## Układanie seta
+
+To działa jak w poprzedniej becie.
+
+1. **Nowy set.** Otwórz „Kreator setów”, wybierz „Nowy set” i wpisz nazwę. Pojawią się trzy kolumny: Bank, Set
+   i Podpowiedzi, a pod nimi panel „Odsłuch”.
+2. **Utwory do Banku.** Na zakładce „Dodaj utwory” dodaj utwory przyciskiem „+” albo całą playlistę przyciskiem
+   „Dodaj wszystkie widoczne”. Liczy on tylko utwory, których jeszcze nie ma w Banku. Utwory z playlisty, których
+   nie masz w kolekcji, są tylko policzone.
+3. **Sloty.** Przeciągnij utwór z Banku na listę setu, żeby powstał slot, a drugi na pole „Upuść tu alternatywę”.
+   To samo zrobisz z menu przy utworze w Banku. „Ustaw jako główny” zamienia alternatywę z głównym utworem,
+   a uchwyt z kropkami przestawia cały slot.
+4. **Podpowiedzi.** Kliknij slot, który ma sąsiada z utworem. Utwory z Banku są ułożone od najlepiej pasującego,
+   z wynikiem do 100. „Posłuchaj razem” przy podpowiedzi albo alternatywie gra ją z utworem tego slotu.
+5. **Zapisane przejście.** Między utworami z zapisanym przejściem przycisk „Posłuchaj przejścia” ma pinezkę
+   i znacznik „Zapisane”, a po najechaniu pokazuje notatkę. Po ponownym otwarciu punkty i notatka są takie jak
+   przy zapisie.
 
 ## Test poprawionych ekranów
 
 Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście testowej, na przykład „Test DJ HQ”.
 
 1. **Małe okno w Kreatorze setów.** Zmniejsz okno do najmniejszego rozmiaru. Bank i Set powinny stać obok siebie,
-   więc utwór nadal da się przeciągnąć z Banku do slotu. Otwórz przejście: deck B, notatka i „Zapisz przejście”
-   są w oknie bez szukania ich na dole strony.
-2. **Wyjście bez zapisu.** Otwórz przejście, przesuń punkt, dopisz coś w notatce i zamknij panel bez zapisu. Otwórz
-   tę samą parę jeszcze raz. Punkt i notatka powinny być takie jak przed zamknięciem, z napisem „Niezapisane zmiany”
+   więc utwór nadal da się przeciągnąć z Banku do slotu. Kliknij „Posłuchaj przejścia”: strona sama pokaże panel,
+   a notatka i „Zapisz przejście” trzymają się dolnej krawędzi okna.
+2. **Wybór innej pary bez zapisu.** Na zakładce „Przejście” zmień punkt i dopisz coś w notatce, a potem kliknij
+   inny slot i wróć. Punkt i notatka powinny być takie jak przed zmianą, z napisem „Niezapisane zmiany”
    (dla przejścia, którego nigdy nie zapisano, „Jeszcze niezapisane”).
 3. **Odrzucenie zmian.** Kliknij „Odrzuć zmiany”. Wracają zapisane punkty i notatka, a jeśli nic nie było zapisane,
    punkty domyślne i pusta notatka. Przycisk „Odrzuć zmiany” gaśnie.
-4. **Punkt strzałkami.** Zaznacz falę klawiszem Tab i naciśnij strzałkę w prawo, potem w lewo. Punkt powinien
-   przesunąć się o takt w przód i wrócić. Dolny odtwarzacz nie powinien przy tym przewijać utworu.
+4. **Głowica strzałkami.** Zaznacz dolną falę klawiszem Tab i naciśnij strzałkę w prawo, potem w lewo. Głowica
+   przesuwa się o takt w przód i wraca, a z Shift o 16 taktów (bez beatgridu o sekundę, z Shift o 10 sekund).
+   Dolny odtwarzacz nie przewija przy tym utworu.
 5. **Strzałki przy pasku SoundCloud.** Włącz utwór w zakładce „Discover” i wróć do Kreatora setów, tak żeby na
-   dole był pasek SoundCloud. Zaznacz falę klawiszem Tab. Strzałka w prawo przesuwa punkt o takt, a z Shift
-   o 16 taktów. Utwór na SoundCloud nie przewija się i nie zmienia na następny.
-6. **Strzałki na początku i końcu utworu.** Kliknij górną falę (cały utwór) przy lewej krawędzi. Potem zaznacz
-   klawiszem Tab dolną, przybliżoną falę i naciskaj strzałkę w lewo, aż punkt stanie na początku utworu. To samo
-   zrób przy prawej krawędzi ze strzałką w prawo, aż punkt stanie na końcu. Punkt nigdy nie powinien skoczyć
-   w przeciwną stronę niż strzałka.
-7. **Wyczyszczenie przejścia.** Otwórz zapisane przejście i kliknij „Wyczyść”. Wracają punkty domyślne i pusta
-   notatka, obok widać „Jeszcze niezapisane”, a „Odrzuć zmiany” jest wyłączone. Po zamknięciu i otwarciu panelu
-   punkty są te same. Kliknij „Cofnij” w komunikacie na dole (znika po kilku sekundach): wracają zapisane punkty
-   i notatka.
+   dole był pasek SoundCloud. Zaznacz falę klawiszem Tab. Strzałki przesuwają głowicę, a utwór na SoundCloud nie
+   przewija się i nie zmienia na następny.
+6. **Strzałki na początku i końcu utworu.** Zaznacz dolną falę i naciskaj strzałkę w lewo, aż głowica stanie na
+   początku utworu, potem w prawo, aż stanie na końcu. Nigdy nie powinna skoczyć w przeciwną stronę niż strzałka.
+7. **Wyczyszczenie przejścia.** Przy zapisanym przejściu kliknij „Wyczyść”. Wracają punkty domyślne i pusta
+   notatka, obok widać „Jeszcze niezapisane”, a „Odrzuć zmiany” jest wyłączone. Po wybraniu innego slotu
+   i powrocie punkty są te same. Kliknij „Cofnij” w komunikacie na dole (znika po kilku sekundach): wracają
+   zapisane punkty i notatka.
 8. **Małe okno na stronie rekordbox.** Przy najmniejszym oknie wybierz w drzewie playlistę. Strona sama pokaże
    listy utworów: przy układzie „Obok siebie” obie obok siebie, przy „Jedna lista” wybraną. Nic nie powinno
    wychodzić poza okno w poziomie, także przy bardzo długiej nazwie playlisty.
@@ -88,7 +130,10 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 ## Znane ograniczenia
 
 - Sety zostają na tym komputerze. Nie są synchronizowane ani przenoszone.
-- Na starcie B może rozjeżdżać się o kilka setnych sekundy. Aplikacja sama to poprawia.
+- Beaty A i B stoją równo tylko na tyle, na ile dokładne są beatgridy obu utworów.
+- Rozciąganie tempa brzmi tym gorzej, im dalej od tempa utworu.
+- Alternatywy na wyeksportowanej playliście od głównych utworów różnią się tylko kolejnością.
+- Plików dłuższych niż 20 minut nie da się odsłuchać w Kreatorze setów.
 - Oszacowany beatgrid może mieć źle wskazane pierwsze uderzenie taktu.
 - Sugestie punktów miksu potrzebują wyraźnej zmiany basu.
 - Utwory dłuższe niż 20 minut nie dostają sugestii.
@@ -112,9 +157,10 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
   z rekordboxa.** Gdy któregoś brakuje, utwór ma znacznik „Brak analizy” i nie trafia do podpowiedzi.
 - **D8. Energia jest liczona w porównaniu z utworami z Banku i slotów tego seta.** Pliki, które są tylko w chmurze,
   nie są w tym celu pobierane.
-- **D9. Deck B milczy przed punktem wejścia.** Są dwa suwaki głośności ustawione na 80% i nie ma crossfadera.
+- **D9. Deck B milczy przed punktem wejścia.** Są dwa suwaki głośności ustawione na 80% i nie ma crossfadera
+  (od D29 crossfader jest).
 - **D10. Przesunięcie punktu podczas grania zaczyna odsłuch od nowa,** od 16 taktów przed wyjściem z A, żeby od razu
-  usłyszeć poprawione przejście.
+  usłyszeć poprawione przejście (od D25 zależy to od „Graj od”).
 - **D11. Cue bierzemy z Twojego szkicu w DJ HQ, a bez niego z rekordboxa. Beatgrid: ręczny, potem z rekordboxa,
   potem oszacowany przez DJ HQ.** Najpierw to, co ustawiono ręcznie.
 - **D12. Oszacowany beatgrid nie wie, gdzie zaczyna się takt.** Przyjmujemy, że pierwsze uderzenie z bębnami to
@@ -126,14 +172,47 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 - **D15. Pliki dłuższe niż 20 minut nie dostają sugestii punktów miksu,** bo to zwykle całe miksy.
 - **D16. Strona nazywa się „Kreator setów” po polsku i „Set builder” po angielsku.**
 - **D17. Niezapisane punkty i notatka czekają w pamięci, osobno dla każdego seta i pary utworów, do zamknięcia
-  aplikacji.** Zamknięcie panelu niczego nie gubi i aplikacja o nic nie pyta.
-- **D18. Panel przejścia ma skromny przycisk „Odrzuć zmiany”.** Skoro szkic przeżywa zamknięcie panelu, samo
-  zamknięcie i otwarcie nie przywraca już zapisanych punktów.
+  aplikacji.** Wybranie innej pary niczego nie gubi i aplikacja o nic nie pyta.
+- **D18. Panel przejścia ma skromny przycisk „Odrzuć zmiany”.** Skoro szkic przeżywa wybór innej pary, sam powrót
+  do pary nie przywraca zapisanych punktów.
 - **D19. Na stronie rekordbox w układzie „Obok siebie” kolorem wyróżniona jest tylko zmieniana playlista.** Lista,
   z której bierzesz utwory, ma spokojny znacznik, żeby nie pomylić jednej z drugą.
 - **D20. W szablonach cue długość pętli jest podana w beatach, a w nawiasie w taktach.**
 - **D21. Powiadomienie i zadanie usuwa osobny krzyżyk na końcu wiersza,** widoczny po najechaniu myszą albo po
   wejściu klawiaturą. Znaczek stanu nie jest już przyciskiem.
+
+- **D22. Oba decki grają w tempie seta.** To tempo wpisane ręcznie, a bez niego mediana BPM głównych utworów
+  zaokrąglona do 0,5 („Auto”). Zakres od 60 do 200. Utwór w połówkowym albo podwójnym tempie jest liczony tak jak
+  w podpowiedziach.
+- **D23. Dźwięk obu decków liczy jeden zegar.** Własny silnik w aplikacji rozciąga tempo bez zmiany wysokości
+  i nie pozwala deckom rozjechać się po starcie, przeskoku, pauzie ani w pętli.
+- **D24. Panel „Odsłuch” jest zawsze pod kolumnami.** A to główny utwór wybranego slotu, B to ostatnio wybrany
+  przyciskiem „Posłuchaj razem”, a bez wyboru główny utwór następnego slotu. Wybranie innego slotu zatrzymuje
+  odsłuch, a sam z siebie nic nie gra.
+- **D25. Dwie zakładki.** „Razem” do zwykłego słuchania i „Przejście” z punktami, cue, sugestiami, notatką,
+  rozbiegiem, pętlą i „Razem od głowic”.
+- **D26. Zwykłe kliknięcie w falę przestawia głowicę** na najbliższy beat (z Shift na takt). Wyjście i wejście
+  ustawia się przyciskiem cue albo sugestii, kliknięciem z Alt albo „Ustaw tutaj”. Strzałki przesuwają głowicę
+  o takt, z Shift o 16 taktów.
+- **D27. Punkt startu dla „Posłuchaj razem”:** hot cue z komentarzem „groove”, potem hot cue B, potem pierwsza
+  pełna 16-taktowa fraza, na końcu jedna trzecia utworu. Zawsze na takcie.
+- **D28. Kliknięcie w falę podczas grania przestawia tylko ten deck,** w to samo miejsce taktu co drugi. Przy
+  wspólnym starcie przesuwa się B, najwyżej o dwa beaty.
+- **D29. Crossfader:** na środku oba utwory są na pełnej głośności, w bok cichnie tylko ten po drugiej stronie.
+  Suwaki głośności zostały (80%).
+- **D30. Zoom jest wspólny i liczony w beatach seta,** więc beaty A i B stoją nad sobą. „Przewijaj razem” jest
+  włączone. W czasie grania fale idą za głowicami, a ręczne przewinięcie zatrzymuje to do następnego Play.
+- **D31. Siatka na fali:** beaty i takty tylko wtedy, gdy są od siebie o co najmniej 8 pikseli, frazy 16 taktów
+  zawsze.
+- **D32. Eksport pyta, co wstawić na playlistę:** z alternatywami (domyślnie), tylko główne albo alternatywy na
+  końcu. Aplikacja pamięta wybór. Utwór, który stoi już wyżej, jest pominięty i wymieniony w podsumowaniu,
+  a alternatywa będąca gdzieś głównym utworem zostaje tylko na swoim głównym miejscu.
+- **D33. Okładki to obrazy zapisane w plikach.** W Kreatorze setów okładka jest przyciskiem odsłuchu, na deckach,
+  stronie rekordbox i w Analizie utworu tylko się pokazuje.
+- **D34. Linie taktów i fraz na falach decków.** Przed: białe o różnej jasności. Po: jak w Analizie utworu, jasna
+  linia taktu i turkusowa linia frazy.
+- **D34. Napisy na falach (cue, OUT, IN).** Przed: inna czcionka. Po: ta sama co na falach w Analizie utworu.
+- **D34. Energia przy utworze.** Przed: cyfry różnej szerokości. Po: równe, jak BPM i czas obok.
 
 ## Audyt UX i UI
 
