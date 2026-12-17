@@ -2,8 +2,11 @@
  *
  * A hidden, muted Electron serves web/ from 127.0.0.1, loads pages/setdeck-worklet.js into an OfflineAudioContext
  * and renders two click tracks of 124 and 130 BPM at a set tempo of 131.4, deck A into channel 0 and deck B into
- * channel 1. Every click of one must have its click on the other within 10 ms. Nothing plays aloud, nothing goes
- * to the network. Exit 1 on a failure. */
+ * channel 1. Every click of one must have its click on the other within 10 ms. Then the real master bus of
+ * pages/setdeck.js (sbMasterBus: headroom, limiter, soft clip) takes full-scale tracks on both decks, volumes at 1
+ * and the crossfader in the middle: the output must never pass full scale, and one deck at a moderate level must
+ * come out as that level less the 6 dB of headroom. Nothing plays aloud, nothing goes to the network. Exit 1 on a
+ * failure. */
 "use strict";
 const fs = require("fs");
 const http = require("http");
@@ -93,6 +96,47 @@ async function measure() {
   return { a: a.length, b: b.length, compared: offs.length, max: Math.max(...offs), mean: offs.reduce((s, v) => s + v, 0) / offs.length };
 }
 
+/** runs in the page: the real master bus (pages/setdeck.js) after the engine, two tracks of `kind` at `amps` (null:
+ *  no track on that deck), both decks' levels as the page makes them (volume 1 times the crossfader's middle); the
+ *  peak of the output and the level it has against the input's */
+async function bus(kind, amps, xfade) {
+  const sr = 44100, seconds = 3;
+  const code = (await Promise.all(["pages/setmath.js", "pages/setdeck.js"].map((f) => fetch(f).then((r) => r.text())))).join("\n");
+  const page = new Function(code + "\n;return { sbMasterBus, sbXfade };")();
+  let seed = 1;
+  const track = (amp) => {
+    const x = new Float32Array(seconds * sr);
+    for (let i = 0; i < x.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      x[i] = amp * (kind === "noise" ? (seed / 2147483648 - 1) : Math.sin(2 * Math.PI * 440 * i / sr));
+    }
+    return x;
+  };
+  const ac = new OfflineAudioContext(2, seconds * sr, sr);
+  await ac.audioWorklet.addModule("pages/setdeck-worklet.js");
+  const node = new AudioWorkletNode(ac, "sb-decks", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] });
+  const levels = page.sbXfade(xfade).map((x) => 1 * x);
+  const gains = [0, 1].map(() => ac.createGain());
+  const out = page.sbMasterBus(ac, ac.destination);
+  gains.forEach((g, k) => { g.gain.value = levels[k]; node.connect(g, k); g.connect(out.in); });
+  let held = 0, told = () => {};
+  node.port.onmessage = (e) => { if (e.data.type === "held") { held++; told(); } };
+  const inputs = amps.map((a) => (a == null ? null : track(a)));
+  inputs.forEach((x, k) => { if (x) node.port.postMessage({ type: "track", path: "t" + k, ch: [x.slice(), x.slice()] }); });
+  node.port.postMessage({ type: "plan", id: 1, decks: inputs.map((x, k) => (x ? { path: "t" + k, src0: 0, beats: null, rate: 1 } : null)), gate: null, loop: null, play: true });
+  node.port.postMessage({ type: "ask", ask: 1, paths: [] });
+  while (held < inputs.filter(Boolean).length + 1) await new Promise((done) => { told = done; });
+  const o = (await ac.startRendering()).getChannelData(0);
+  // the first and last 0.3 s hold the engine's fades; the level is read on the rest
+  let peak = 0, sum = 0, n = 0;
+  for (let i = 0; i < o.length; i++) peak = Math.max(peak, Math.abs(o[i]));
+  for (let i = Math.round(.3 * sr); i < o.length - Math.round(.3 * sr); i++) { sum += o[i] * o[i]; n++; }
+  const ref = inputs.find(Boolean), rms = Math.sqrt(sum / n);
+  let rsum = 0;
+  for (let i = Math.round(.3 * sr); i < ref.length - Math.round(.3 * sr); i++) rsum += ref[i] * ref[i];
+  return { peak, ratio: rms / Math.sqrt(rsum / n) };
+}
+
 app.whenReady().then(async () => {
   let code = 1, server = null;
   try {
@@ -104,7 +148,22 @@ app.whenReady().then(async () => {
     console.log(`${r.compared} clicks compared (deck A ${r.a}, deck B ${r.b}): max ${r.max.toFixed(2)} ms apart, mean ${r.mean.toFixed(2)} ms`);
     // 32 bars of two decks, less the few at the ends
     if (r.compared >= 2 * 4 * 32 - 8 && r.max <= LIMIT_MS) { code = 0; console.log("ok   the decks stay within " + LIMIT_MS + " ms"); }
-    else console.log("FAIL the decks are further apart than " + LIMIT_MS + " ms, or clicks are missing");
+    else { code = 1; console.log("FAIL the decks are further apart than " + LIMIT_MS + " ms, or clicks are missing"); }
+    if (code === 0) {
+      // both decks at full scale, and past it (a decoded file may have overs of its own), the crossfader in the middle
+      for (const [kind, amps] of [["sine", [1, 1]], ["noise", [1, 1]], ["sine", [1.5, 1.5]], ["noise", [2, 2]]]) {
+        const r = await win.webContents.executeJavaScript(`(${bus})(${JSON.stringify(kind)}, ${JSON.stringify(amps)}, .5)`);
+        console.log(`${kind} x ${amps.join(" + ")}: peak ${r.peak.toFixed(4)}`);
+        if (!(r.peak <= 1 && r.peak > .3)) { code = 1; console.log("FAIL the output passes full scale, or is silent"); }
+      }
+      // one deck at a moderate level: the headroom only, 6 dB (a ratio of .5)
+      for (const kind of ["sine", "noise"]) {
+        const r = await win.webContents.executeJavaScript(`(${bus})(${JSON.stringify(kind)}, [.3, null], 0)`);
+        console.log(`${kind} x one deck at .3: level ${r.ratio.toFixed(4)} of the input, peak ${r.peak.toFixed(4)}`);
+        if (!(Math.abs(r.ratio - .5) < .005)) { code = 1; console.log("FAIL one deck does not come out at the headroom's level alone"); }
+      }
+      if (code === 0) console.log("ok   no overs on the master bus, one deck passes at -6 dB");
+    }
   } catch (e) {
     console.log("FAIL " + ((e && e.stack) || e));
   }
