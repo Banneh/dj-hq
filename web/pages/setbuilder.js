@@ -30,6 +30,7 @@ const SB = {
   drawn: -1, raf: 0,
   drag: null,
   deck: null,          // the open transition preview (pages/setdeck.js)
+  drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed (setdeck.js)
   audio: null,         // its two <audio> elements
   ctx: null, gains: null,   // the AudioContext they play into and each one's level
   vol: [.8, .8],       // their volumes

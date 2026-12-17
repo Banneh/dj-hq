@@ -1428,6 +1428,146 @@ test("page U9: when another file plays, the hints move the waveform with it", as
   assert.deepStrictEqual(waves(), [p.c]);
 });
 
+/** what the panel says next to Save, and whether Save and Discard changes can be pressed */
+const saveState = (p) => [p.$("#sbl-dk-state").textContent.replace("setbuilder.mix.", ""), !p.$("#sbl-dk-save").disabled, !p.$("#sbl-dk-discard").disabled];
+/** a waveform's key, as the browser hands it over; true when the key was taken */
+function waveKey(run, side, key, over = {}) {
+  const took = { prevented: false, stopped: false };
+  run.sbDeckWaveKey({ key, currentTarget: { dataset: { side } }, preventDefault: () => { took.prevented = true; }, stopPropagation: () => { took.stopped = true; }, ...over });
+  assert.strictEqual(took.prevented, took.stopped, "taken whole or not at all");
+  return took.prevented;
+}
+
+test("page SB4: a draft stays after the panel closes and after another pair opens, and is not seen in another set", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(saveState(p), ["stNew", true, false]);
+  const def = [p.deck().out, p.deck().inn];
+  p.run("sbDeckNote('cut the bass')");
+  waveKey(p.ctx, "b", "ArrowRight");
+  assert.deepStrictEqual(saveState(p), ["stNew", true, true]);
+  const want = [def[0], def[1] + 1000, "cut the bass"];
+  const shown = () => [p.deck().out, p.deck().inn, p.by("note").value];
+  p.run("sbDeckClose()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(shown(), want, "after close");
+  await p.open(p.b, p.c);
+  assert.deepStrictEqual([p.deck().note, p.by("note").value], ["", ""], "another pair has its own");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(shown(), want, "after another pair");
+  const other = op({ op: "create", name: "Other" }).id;
+  op({ op: "bank_add", id: other, paths: [p.a, p.b] });
+  await p.run("sbReload()");
+  p.run(`sbPick(${JSON.stringify(other)})`);
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(shown(), [def[0], def[1], ""], "the same two tracks in another set");
+});
+
+test("page SB5: the state by Save follows what is saved; typing back to the saved note is Saved", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go" });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(saveState(p), ["stSaved", false, false]);
+  const field = p.by("note");
+  field.focus();
+  p.run("sbDeckNote('going')");
+  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
+  assert.strictEqual(p.by("note"), field, "typing redraws nothing");
+  p.run("sbDeckNote('go')");
+  assert.deepStrictEqual([saveState(p), p.run("SB.drafts.size")], [["stSaved", false, false], 0]);
+});
+
+test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, and Play takes the lost focus", async () => {
+  const p = await pageWorld();
+  const drafts = () => p.run("SB.drafts.size");
+  await p.open(p.a, p.b);
+  const reopen = async () => { p.run("sbDeckClose()"); await p.open(p.a, p.b); };
+  const focused = () => p.ctx.document.activeElement;
+
+  p.run("sbDeckNote('one')");
+  const api = p.ctx.api;
+  p.ctx.api = async (url, body) => { if (body && body.op === "trans_set") throw new Error("the disk is full"); return api(url, body); };
+  await p.run("sbDeckSave()");
+  await reopen();
+  assert.deepStrictEqual([drafts(), p.by("note").value], [1, "one"], "a failed Save keeps the draft");
+  p.ctx.api = api;
+
+  p.by("dk:save").focus();
+  await p.run("sbDeckSave()");
+  assert.deepStrictEqual([drafts(), saveState(p)], [0, ["stSaved", false, false]]);
+  assert.strictEqual(focused(), p.by("dk:play"), "Save turned itself off");
+  await reopen();
+  assert.strictEqual(p.by("note").value, "one");
+
+  p.run("sbDeckNote('two')");
+  waveKey(p.ctx, "a", "ArrowLeft");
+  const saved = p.sets().find((s) => s.id === p.id).trans[0];
+  assert.strictEqual(p.deck().out, saved.out_ms - 1000);
+  p.by("dk:discard").focus();
+  p.run("sbDeckDiscard()");
+  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, saved.out_ms, "one", ["stSaved", false, false]]);
+  assert.strictEqual(focused(), p.by("dk:play"), "Discard turned itself off");
+  await reopen();
+  assert.deepStrictEqual([p.deck().out, p.by("note").value], [saved.out_ms, "one"]);
+
+  // no saved pair: Discard goes back to the default points and an empty note
+  await p.open(p.b, p.c);
+  const def = p.deck().out;
+  p.run("sbDeckNote('three')");
+  waveKey(p.ctx, "a", "ArrowLeft", { shiftKey: true });
+  p.run("sbDeckDiscard()");
+  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, def, "", ["stNew", true, false]]);
+
+  await p.open(p.a, p.b);
+  p.run("sbDeckNote('four')");
+  assert.strictEqual(drafts(), 1);
+  p.by("dk:clear").focus();
+  await p.run("sbDeckClear()");
+  assert.strictEqual(drafts(), 0, "Clear drops the draft with the pair");
+  assert.strictEqual(focused(), p.by("dk:play"), "Clear turned itself off");
+  await reopen();
+  assert.strictEqual(p.by("note").value, "");
+});
+
+test("decks SB6: an arrow on a waveform moves its point a bar, with Shift 16, kept inside the track; the player gets nothing", async () => {
+  const w = await deckOpen();
+  const d = () => w.ctx.SB.deck, key = (side, k, over) => waveKey(w.ctx, side, k, over);
+  const bar = (n) => Math.round(beatA(n * 4));
+  assert.ok(key("a", "ArrowRight"));
+  assert.strictEqual(d().out, bar(25));
+  assert.ok(key("a", "ArrowLeft"));
+  assert.strictEqual(d().out, bar(24));
+  // the phrases start at bars 1, 17, 33 (beats 0, 64, 128)
+  w.ctx.sbDeckPoint("a", bar(32));
+  key("a", "ArrowLeft", { shiftKey: true });
+  assert.strictEqual(d().out, bar(16), "16 bars back, on the phrase");
+  for (let i = 0; i < 5; i++) key("a", "ArrowLeft", { shiftKey: true });
+  assert.strictEqual(d().out, 0, "the start of the track");
+  key("a", "ArrowLeft");
+  assert.strictEqual(d().out, 0);
+  for (let i = 0; i < 9; i++) key("a", "ArrowRight", { shiftKey: true });
+  for (let i = 0; i < 20; i++) key("a", "ArrowRight");
+  assert.ok(d().out <= 90000 && d().out > 88000, "the last bar of the track: " + d().out);
+  const at = d().inn;
+  for (const over of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) assert.ok(!key("b", "ArrowRight", over));
+  assert.ok(!key("b", "Tab") && !key("b", " "));
+  assert.strictEqual(d().inn, at);
+});
+
+test("decks SB6: without a beat grid an arrow moves a second, with Shift ten, and stops at both ends", async () => {
+  const bare = { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
+  const w = deckWorld({ saved: { out_ms: 5000, in_ms: 88500, note: "" }, mixes: { "a.wav": bare, "b.wav": bare } });
+  await w.ctx.sbDeckOpen("a.wav", "b.wav");
+  const d = () => w.ctx.SB.deck;
+  waveKey(w.ctx, "a", "ArrowRight");
+  assert.strictEqual(d().out, 6000);
+  waveKey(w.ctx, "a", "ArrowLeft", { shiftKey: true });
+  assert.strictEqual(d().out, 0);
+  waveKey(w.ctx, "b", "ArrowRight", { shiftKey: true });
+  assert.strictEqual(d().inn, 90000);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log("ok   " + name); }

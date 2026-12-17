@@ -4,7 +4,8 @@
 // they run on one clock, and a level is a gain node's: an element whose own volume goes to 0 and back is moved
 // to another output by the browser and jumps by tens of milliseconds. The panel lies under the page's columns
 // (pages/setbuilder.js draws it through sbDeckHtml); the numbers are in pages/setmath.js. The state is
-// SB.deck (the open pair), null when the panel is closed; nothing here runs when the file loads.
+// SB.deck (the open pair), null when the panel is closed, and SB.drafts (what was changed and not saved);
+// nothing here runs when the file loads.
 
 /** how often B is compared with where it should be, ms */
 const SB_SYNC_MS = 250;
@@ -63,9 +64,10 @@ async function sbDeckOpen(a, b) {
   if (!set) return;
   if (SB.deck && SB.deck.a.path === a && SB.deck.b.path === b) return sbDeckShow();
   sbDeckClose();
-  const saved = sbPair(set, a, b);
-  const d = SB.deck = { set: set.id, a: { path: a }, b: { path: b }, out: saved ? saved.out_ms : null, inn: saved ? saved.in_ms : null,
-    note: saved ? saved.note : '', playing: false, started: false, bOn: false, aDone: false, timer: 0, gate: 0, since: 0, drawn: '' };
+  const saved = sbPair(set, a, b), draft = SB.drafts && SB.drafts.get(JSON.stringify([set.id, a, b]));
+  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note } : { out: null, inn: null, note: '' });
+  const d = SB.deck = { set: set.id, a: { path: a }, b: { path: b }, out: from.out, inn: from.inn, note: from.note, def: null,
+    playing: false, started: false, bOn: false, aDone: false, timer: 0, gate: 0, since: 0, drawn: '' };
   sbAudios().forEach((el, i) => { el.src = '/api/file?path=' + encodeURIComponent(i ? b : a); el.load(); });
   document.addEventListener('play', sbDeckOther, true);
   document.addEventListener('keydown', sbDeckKey);
@@ -75,11 +77,13 @@ async function sbDeckOpen(a, b) {
   if (SB.deck !== d) return;   // closed, or another pair is open
   if (d.a.mix && d.b.mix) {
     const at = (m, fn) => fn(m.cues, m.grid, m.points, m.dur * 1000);
-    if (d.out == null) d.out = at(d.a.mix, sbDefaultOut);
-    if (d.inn == null) d.inn = at(d.b.mix, sbDefaultIn);
+    d.def = { out: at(d.a.mix, sbDefaultOut), inn: at(d.b.mix, sbDefaultIn) };
+    if (d.out == null) d.out = d.def.out;
+    if (d.inn == null) d.inn = d.def.inn;
     sbDeckSeek();
   }
   sbDeckPaint();
+  if (SB.deck === d) sbDeckShow();   // the panel has its full height only now
 }
 /** stops and unloads both decks and takes the panel away */
 function sbDeckClose() {
@@ -252,14 +256,32 @@ function sbDeckSnap(mix, ms, reach, shift) {
   const at = shift ? sbSnapPhrase(mix.grid, ms, mix.phrase_bar) : sbSnapBar(mix.grid, ms);
   return Math.max(0, Math.min(mix.dur * 1000, at));
 }
-/** a new exit (side 'a') or entry ('b'); while the decks play the preview starts again */
+/** the points changed: while the decks play the preview starts again */
+function sbDeckMoved(d) {
+  if (d.playing) sbDeckStart();
+  else { d.started = false; sbDeckSeek(); }
+}
+/** a new exit (side 'a') or entry ('b') */
 function sbDeckPoint(side, ms) {
   const d = SB.deck;
   if (!d || !d.a.mix || !d.b.mix) return;
   if (side === 'a') d.out = ms; else d.inn = ms;
-  if (d.playing) sbDeckStart();
-  else { d.started = false; sbDeckSeek(); }
+  sbDeckMoved(d);
+  sbDeckKeep(d);
   sbDeckPaint();
+}
+/** on a waveform that has the keyboard, Left and Right move its point a bar (with Shift a 16-bar phrase);
+ *  without a beat grid a second (with Shift ten) */
+function sbDeckWaveKey(e) {
+  const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+  if (!dir || e.altKey || e.ctrlKey || e.metaKey) return;
+  e.preventDefault(); e.stopPropagation();   // the arrows of the bottom player are not meant
+  const d = SB.deck, side = e.currentTarget.dataset.side, dk = d && (side === 'a' ? d.a : d.b);
+  if (!dk || !dk.mix || d.out == null || d.inn == null) return;
+  const point = side === 'a' ? d.out : d.inn, g = dk.mix.grid;
+  const ms = sbHasGrid(g) ? sbBeatMs(g.beats, sbBeatPos(g.beats, point) + dir * 4 * (e.shiftKey ? SB_PHRASE : 1))
+    : point + dir * (e.shiftKey ? 10000 : 1000);
+  sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, -1, e.shiftKey)));   // no cue pulls it: only bar or phrase
 }
 /** the stretch of a track a canvas shows, ms */
 function sbDeckSpan(d, side, view) {
@@ -278,20 +300,89 @@ function sbDeckTap(e) {
   sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, (to - from) / r.width * 6, e.shiftKey)));
 }
 
+/* ---------- drafts ----------
+   What differs from the saved transition (or, without one, from the default points) is kept per set and pair in
+   SB.drafts until the app is closed, so closing the panel loses nothing. */
+const sbDraftKey = d => JSON.stringify([d.set, d.a.path, d.b.path]);
+/** the set the panel was opened from, whichever is chosen now */
+function sbDeckSet(d) {
+  const chosen = sbSet();
+  return (SB.sets || []).find(s => s.id === d.set) || (chosen && chosen.id === d.set ? chosen : null);
+}
+/** what the panel is compared with */
+function sbDeckBase(d) {
+  const set = sbDeckSet(d), pair = set && sbPair(set, d.a.path, d.b.path);
+  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '' };
+  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '' };
+}
+function sbDeckDirty(d) {
+  const base = sbDeckBase(d);
+  // a point not worked out yet is the base's own; one there is nothing to compare with yet is a change
+  const moved = (v, was) => v != null && (was == null || Math.round(v) !== Math.round(was));
+  return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn);
+}
+/** stores what differs as the pair's draft, or drops the draft when nothing does */
+function sbDeckKeep(d) {
+  const drafts = SB.drafts || (SB.drafts = new Map());
+  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note });
+  else drafts.delete(sbDraftKey(d));
+  sbDeckPaintState();
+}
+function sbDeckNote(value) {
+  const d = SB.deck;
+  if (!d) return;
+  d.note = value;
+  sbDeckKeep(d);
+}
+/** the words next to Save, and which of Save and Discard changes can be pressed */
+function sbDeckState(d) {
+  const saved = sbDeckBase(d).saved, dirty = sbDeckDirty(d);
+  return { key: !saved ? 'stNew' : dirty ? 'stDirty' : 'stSaved', save: sbDeckReady(d) && (!saved || dirty), discard: dirty };
+}
+/** written where they are: redrawing would take the note field from under the keyboard */
+function sbDeckPaintState() {
+  const d = SB.deck, el = d && document.getElementById('sbl-dk-state');
+  if (!el) return;
+  const s = sbDeckState(d), save = document.getElementById('sbl-dk-save'), discard = document.getElementById('sbl-dk-discard');
+  el.textContent = t('setbuilder.mix.' + s.key);
+  if (save) save.disabled = !s.save;
+  if (discard) discard.disabled = !s.discard;
+}
+/** a button that turned itself off let the focus fall: it goes to Play */
+function sbDeckRefocus() {
+  const a = document.activeElement, play = document.getElementById('sbl-dk-play');
+  if (play && (!a || a === document.body || a.disabled)) play.focus({ preventScroll: true });
+}
+
 /* ---------- saving ---------- */
 async function sbDeckSave() {
   const d = SB.deck;
   if (!sbDeckReady(d)) return;
   const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note });
   if (!r) return;
+  sbDeckKeep(d);   // what was typed while Save was on its way stays a draft
   sbDeckPaint();
+  sbDeckRefocus();
   toast(t('setbuilder.mix.savedNow'));
 }
 async function sbDeckClear() {
   const d = SB.deck;
   if (!d) return;
   await sbRemove('trans_remove', { id: d.set, a: d.a.path, b: d.b.path }, t('setbuilder.mix.cleared'));
+  if (SB.drafts && !sbDeckBase(d).saved) SB.drafts.delete(sbDraftKey(d));
   sbDeckPaint();
+  sbDeckRefocus();
+}
+/** back to the saved transition, or to the default points and no note */
+function sbDeckDiscard() {
+  const d = SB.deck;
+  if (!d) return;
+  const base = sbDeckBase(d), moved = d.out !== base.out || d.inn !== base.inn;
+  d.out = base.out; d.inn = base.inn; d.note = base.note;
+  if (moved) sbDeckMoved(d);
+  if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
+  sbDeckPaint();
+  sbDeckRefocus();
 }
 
 /* ---------- the panel ---------- */
@@ -322,8 +413,12 @@ function sbDeckSideHtml(d, side) {
   if (!dk.mix || d.out == null || d.inn == null) return `<div class="sbl-dk">${head('')}<p class="sbl-line faint" role="status"><span class="spin"></span> ${esc(t('setbuilder.mix.loading'))}</p></div>`;
   const point = side === 'a' ? d.out : d.inn, g = dk.mix.grid;
   const bar = sbHasGrid(g) ? ', ' + t('setbuilder.mix.bar', { n: Math.round((sbBeatPos(g.beats, point) - g.first) / 4) + 1 }) : '';
-  const extra = `<span class="tnum">${sbDeckTempoHtml(d, side)}</span><span class="tnum">${esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(point) }) + bar)}</span>`;
-  const canvas = view => `<div class="sbl-wave sbl-wave-${view}"><canvas data-side="${side}" data-view="${view}" role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck: side.toUpperCase() }))}" onclick="sbDeckTap(event)"></canvas></div>`;
+  const at = t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(point) }) + bar;
+  const extra = `<span class="tnum">${sbDeckTempoHtml(d, side)}</span><span class="tnum">${esc(at)}</span>`;
+  // the close-up is the point's slider; the whole track stays a picture
+  const role = view => view !== 'zoom' ? `role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck: side.toUpperCase() }))}"`
+    : `role="slider" tabindex="0" data-sbk="wave:${side}" aria-label="${esc(t(side === 'a' ? 'setbuilder.mix.pointA' : 'setbuilder.mix.pointB'))}" aria-valuemin="0" aria-valuemax="${Math.floor(dk.mix.dur)}" aria-valuenow="${Math.floor(point / 1000)}" aria-valuetext="${esc(at)}" onkeydown="sbDeckWaveKey(event)"`;
+  const canvas = view => `<div class="sbl-wave sbl-wave-${view}"><canvas data-side="${side}" data-view="${view}" ${role(view)} onclick="sbDeckTap(event)"></canvas></div>`;
   return `<div class="sbl-dk">${head(extra)}${canvas('over')}${canvas('zoom')}${sbDeckMarksHtml(d, side)}</div>`;
 }
 const sbDeckPlayLabel = d => (d.playing ? plIcon('pause') : icon('play')) + esc(t(d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play'));
@@ -338,7 +433,7 @@ function sbDeckPaintPlay() {
   el.disabled = !sbDeckReady(SB.deck);
 }
 function sbDeckInner(d) {
-  const set = sbSet(), ready = sbDeckReady(d);
+  const set = sbSet(), ready = sbDeckReady(d), state = sbDeckState(d);
   const guess = ready && [d.a, d.b].some(dk => dk.mix.grid && dk.mix.grid.src === 'auto');
   const vol = (i, deck) => `<label class="sbl-vol"><span>${esc(deck)}</span><input type="range" min="0" max="100" value="${Math.round(SB.vol[i] * 100)}" data-sbk="vol:${i}" aria-label="${esc(t('setbuilder.mix.volume', { deck }))}" oninput="sbDeckVol(${i}, this.value)"></label>`;
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.mix.title'))}</h3><span class="spacer"></span>${sbIconBtn('x', t('setbuilder.mix.close'), 'sbDeckClose()', 'dk:close')}</div>
@@ -351,8 +446,10 @@ function sbDeckInner(d) {
     <p class="sbl-line faint">${esc(t('setbuilder.mix.hint'))}${guess ? ' ' + esc(t('setbuilder.mix.guess')) + '.' : ''}</p>
     <div class="sbl-save">
       <label for="sbl-note">${esc(t('setbuilder.mix.note'))}</label>
-      <input class="input" id="sbl-note" data-sbk="note" type="text" maxlength="500" value="${esc(d.note)}" placeholder="${esc(t('setbuilder.mix.notePh'))}" autocomplete="off" oninput="SB.deck.note = this.value">
-      <button class="btn" data-sbk="dk:save" onclick="sbDeckSave()"${ready ? '' : ' disabled'}>${icon('pin')}${esc(t('setbuilder.mix.save'))}</button>
+      <input class="input" id="sbl-note" data-sbk="note" type="text" maxlength="500" value="${esc(d.note)}" placeholder="${esc(t('setbuilder.mix.notePh'))}" autocomplete="off" oninput="sbDeckNote(this.value)">
+      <button class="btn" id="sbl-dk-save" data-sbk="dk:save" onclick="sbDeckSave()"${state.save ? '' : ' disabled'}>${icon('pin')}${esc(t('setbuilder.mix.save'))}</button>
+      <span class="sbl-state" id="sbl-dk-state" role="status">${esc(t('setbuilder.mix.' + state.key))}</span>
+      <button class="btn btn-ghost" id="sbl-dk-discard" data-sbk="dk:discard" onclick="sbDeckDiscard()"${state.discard ? '' : ' disabled'}>${esc(t('setbuilder.mix.discard'))}</button>
       <button class="btn btn-ghost" data-sbk="dk:clear" onclick="sbDeckClear()"${set && sbPair(set, d.a.path, d.b.path) ? '' : ' disabled'}>${esc(t('setbuilder.mix.clear'))}</button>
     </div>`;
 }
