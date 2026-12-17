@@ -43,14 +43,35 @@ function sbTrack(path, scale) {
 
 /* ---------- a row ---------- */
 
+/** the energy fact of a row: the number, the waiting mark (`waits`: the row expects one) or nothing */
+function sbEnergyFact(path, energy, waits) {
+  if (energy) return { text: t('setbuilder.track.energy', { n: energy }), tip: t('setbuilder.track.energyTip'), wait: false };
+  if (waits && !(path in SB.energy)) return { text: '…', tip: t('setbuilder.track.energyWait'), wait: true };
+  return { text: '', tip: '', wait: false };
+}
+/** its element, there even when empty, so that a measurement can be written into it */
+function sbEnergyHtml(tr, o) {
+  const waits = !!(o.energy && tr.file && !tr.file.cloud_only), x = sbEnergyFact(tr.path, tr.energy, waits);
+  return `<span class="sbl-en${x.wait ? ' faint' : ''}" data-en="${esc(tr.path)}"${waits ? ' data-waits="1"' : ''} title="${esc(x.tip)}">${esc(x.text)}</span>`;
+}
+/** after a measurement: the energy facts on the page are rewritten where they are, and nothing else is redrawn.
+ *  The scale is relative to the whole set, so all of them, not only the new one */
+function sbPaintEnergy() {
+  const scale = sbScale(sbSet());
+  document.querySelectorAll('#sbl-root [data-en]').forEach(el => {
+    const x = sbEnergyFact(el.dataset.en, scale[el.dataset.en], !!el.dataset.waits);
+    el.textContent = x.text;
+    el.title = x.tip;
+    el.classList.toggle('faint', x.wait);
+  });
+}
 /** the facts under the title: BPM, key, length, energy, then the marks */
 function sbFactsHtml(tr, o) {
   const f = tr.file, bits = [];
   if (tr.bpm) bits.push(`<span class="tnum">${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}</span>`);
   if (tr.shown) bits.push(`<span class="sbl-key">${kShow(tr.shown)}</span>`);
   if (f) bits.push(`<span class="tnum">${fmtSecs(f.dur)}</span>`);
-  if (tr.energy) bits.push(`<span title="${esc(t('setbuilder.track.energyTip'))}">${esc(t('setbuilder.track.energy', { n: tr.energy }))}</span>`);
-  else if (o.energy && f && !f.cloud_only && !(tr.path in SB.energy)) bits.push(`<span class="faint" title="${esc(t('setbuilder.track.energyWait'))}">…</span>`);
+  bits.push(sbEnergyHtml(tr, o));
   if (tr.noAn) bits.push(tag(t('setbuilder.track.noAn'), 'warn', '', t('setbuilder.track.noAnTip')));
   if (tr.gone) bits.push(tag(t('setbuilder.track.gone'), 'bad', '', t('setbuilder.track.goneTip')));
   if (o.mark) bits.push(o.mark);
@@ -220,13 +241,14 @@ function sbPeaks(path) {
   if (w) return w;
   if (SB.peaks.size >= 12) SB.peaks.clear();
   w = { busy: true };
-  SB.peaks.set(path, w);
+  const peaks = SB.peaks;   // an answer that comes after a reload stays with what was read before it
+  peaks.set(path, w);
   api('/api/peaks', { path }).then(r => {
     const b = atob(r.bands), u = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
-    SB.peaks.set(path, { n: r.n, dur: r.dur, d: u });
+    peaks.set(path, { n: r.n, dur: r.dur, d: u });
     sbDraw();
-  }).catch(() => SB.peaks.set(path, { failed: true }));
+  }).catch(() => peaks.set(path, { failed: true }));
   return w;
 }
 function sbDraw() {
@@ -266,7 +288,7 @@ const SB_MARKS = ['sbl-drop-on', 'sbl-ins-before', 'sbl-ins-after', 'sbl-ins-emp
 function sbDropMarks() {
   document.querySelectorAll(SB_MARKS.map(c => '.' + c).join(',')).forEach(el => el.classList.remove(...SB_MARKS));
 }
-function sbDragEnd() { SB.drag = null; sbDropMarks(); }
+function sbDragEnd() { SB.drag = null; sbDropMarks(); sbPointerUp(); }
 /** the slot list scrolls when the pointer is near its top or bottom */
 function sbDragScroll(y) {
   const box = document.getElementById('sbl-slots');

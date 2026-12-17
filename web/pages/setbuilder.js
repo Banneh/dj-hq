@@ -13,6 +13,10 @@ const SB = {
   err: null,           // why the first read failed
   files: new Map(),    // the collection by path (/api/sets/library)
   energy: {},          // path -> { rms, bass } | null (a file that could not be read)
+  checked: new Set(),  // the paths the server has answered for since the last reload
+  down: false,         // a pointer button is down
+  hintsAt: 0,          // when the measurement last redrew the hints
+  hintsHeld: false,    // it wants to, and waits for the button or the drag
   slot: '',            // the chosen slot
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   q: '', addQ: '',     // the two searches
@@ -46,14 +50,18 @@ function sbTakeSets(sets, seq) {
   SB.applied = seq;
   SB.sets = sets;
 }
-/** the chosen set and slot still exist */
+/** the chosen set and slot still exist, and the preview is of the chosen set */
 function sbFix() {
   if (!sbSet() && SB.sets && SB.sets.length) SB.setId = (SB.sets.find(s => s.id === PREFS.setBuilderSet) || SB.sets[0]).id;
   const set = sbSet();
+  if (SB.deck && (!set || SB.deck.set !== set.id)) sbDeckClose();
   if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
 }
 async function sbReload() {
   const seq = ++SB.seq;
+  // a file may have been replaced under the same name: its energy is asked about again, its waveform read again
+  SB.checked = new Set();
+  SB.peaks = new Map();
   try {
     const [s, lib] = await Promise.all([api('/api/sets', { op: 'list' }), api('/api/sets/library', {})]);
     sbTakeSets(s.sets, seq);
@@ -85,28 +93,64 @@ async function sbOp(op, data) {
     return null;
   }
 }
-const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async () => { await undoRefs([ref]); if (back) sbRemember(back); await sbReload(); } } : null;
+const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async () => {
+  await undoRefs([ref]);
+  if (back) sbRemember(back);
+  await sbReload();
+  sbDeckPaint();   // an open preview shows what is saved for its pair
+} } : null;
 /** a removal: no confirmation, a toast with Undo */
 async function sbRemove(op, data, message) {
   const r = await sbOp(op, data);
   if (r && r.undo_ref) toast(message, false, 0, sbUndoAct(r.undo_ref));
 }
-function sbRemember(id) { SB.setId = id; setPref('setBuilderSet', id); }
-/** measures the energy of the set's tracks, one file at a time, until none is left or the page or set changes */
+/** another set is chosen: the preview of the one before goes with it */
+function sbRemember(id) {
+  if (SB.deck && SB.deck.set !== id) sbDeckClose();
+  SB.setId = id;
+  setPref('setBuilderSet', id);
+}
+
+/* ---------- the energy ---------- */
+/** how often the running measurement may redraw the hints, ms */
+const SB_HINTS_MS = 5000;
+/** measures the energy of the set's tracks, one file at a time, until none is left or the page or set changes.
+ *  After a reload every track is asked about again, as a file may have been replaced; the server answers the
+ *  unchanged ones at once, and the old numbers stay until then. Only the energy facts are written, in place; the
+ *  hints, whose order and scores change with them, are redrawn at the end and now and then on the way */
 async function sbEnergyRun() {
   const seq = ++SB.eSeq;
-  let paths = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only && !(p in SB.energy); });
+  let paths = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only && !SB.checked.has(p); });
   while (SB.shown && paths.length) {
+    const checked = SB.checked;   // a reload while the server answers starts a new one, which this answer is not for
     let r;
-    try { r = await api('/api/sets/energy', { paths }); } catch { return; }
+    try { r = await api('/api/sets/energy', { paths }); } catch { sbHintsRefresh(); return; }
     Object.assign(SB.energy, r.energy);
+    const left = paths.filter(p => !(p in r.energy));
+    for (const p of paths) if (p in r.energy) checked.add(p);
     if (seq !== SB.eSeq || !SB.shown) return;
-    const left = paths.filter(p => !(p in SB.energy));
-    if (left.length === paths.length) return;
-    paths = left;
-    sbPaint(['bank', 'set', 'hints']);
+    const last = !left.length || left.length === paths.length;
+    paths = last ? [] : left;
+    sbPaintEnergy();
+    if (last || Date.now() - SB.hintsAt >= SB_HINTS_MS) sbHintsRefresh();
   }
 }
+/** the hints redrawn by the measurement: never while a pointer button is down or something is dragged, which
+ *  would lose the click or the drop. Held back, they are drawn when that is over (sbPointerUp) */
+function sbHintsRefresh() {
+  SB.hintsHeld = SB.down || !!SB.drag;
+  if (SB.hintsHeld) return;
+  SB.hintsAt = Date.now();
+  sbPaint(['hints']);
+}
+/** a native select keeps the release of its button to itself, and the hints hold no select */
+function sbPointerDown(e) { SB.down = !(e.target && e.target.tagName === 'SELECT'); }
+/** a release, a cancelled press or the end of a drag. The click comes after the release, so only once it has
+ *  been dispatched */
+function sbPointerUp() {
+  setTimeout(() => { SB.down = false; if (SB.hintsHeld) sbHintsRefresh(); }, 0);
+}
+const SB_POINTER = [['pointerdown', sbPointerDown], ['pointerup', sbPointerUp], ['pointercancel', sbPointerUp]];
 
 /* ---------- painting ---------- */
 /** what a redraw keeps: the scroll places and the focused control with its caret */
@@ -150,7 +194,7 @@ function sbLoop() {
   const step = () => {
     if (!SB.shown) return;
     const path = PLAYER.path || '';
-    if (path !== SB.playing) { SB.playing = path; SB.drawn = -1; sbPaint(['bank', 'set']); }
+    if (path !== SB.playing) { SB.playing = path; SB.drawn = -1; sbPaint(['bank', 'set', 'hints']); }
     const at = path && PLAYER.audio ? Math.round(PLAYER.audio.currentTime * 30) : 0;
     if (at !== SB.drawn) { SB.drawn = at; sbDraw(); }
     sbDeckFrame();
@@ -190,7 +234,6 @@ async function sbRenameSet() {
 async function sbDeleteSet() {
   const set = sbSet();
   if (!set) return;
-  sbDeckClose();
   const r = await sbOp('delete', { id: set.id });
   if (r && r.undo_ref) toast(t('setbuilder.set.deleted', { name: set.name }), false, 0, sbUndoAct(r.undo_ref, set.id));
 }
@@ -202,7 +245,6 @@ function sbSetMenu(anchor) {
 }
 function sbPick(id) {
   if (id === SB.setId) return;
-  sbDeckClose();
   sbRemember(id);
   SB.slot = ''; SB.scroll = {};
   sbFix();
@@ -231,7 +273,7 @@ function sbSlotHtml(set, s, i, scale) {
   const prev = sbNeighbour(set, i, -1);
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
     col: key + ':alt', energy: true, drag: { from: 'alt', slot: s.id },
-    acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p)
+    acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p, sbFile(p) ? '' : ' disabled')
       + (prev && sbFile(p) && sbFile(prev) ? sbPreviewBtn(set, prev, p, key + ':pre:' + p) : '')
       + sbIconBtn('x', t('setbuilder.slots.removeAlt'), `sbRemove('alt_remove', { slot: ${sbArg(s.id)}, path: ${sbArg(p)} }, t('setbuilder.slots.altRemoved'))`, key + ':rm:' + p),
   })).join('');
@@ -410,13 +452,15 @@ PAGES.setbuilder = {
   },
   onShow: () => {
     document.body.classList.add('pg-setbuilder');
-    SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.src = null;
+    SB.shown = true; SB.data = DATA; SB.rbTree = null; SB.src = null; SB.down = false;
+    SB_POINTER.forEach(([name, fn]) => document.addEventListener(name, fn, true));
     sbReload();
     sbLoop();
   },
   onHide: () => {
     if (SB.shown) sbKeep();
-    SB.shown = false; SB.eSeq++; SB.drag = null;
+    SB.shown = false; SB.eSeq++; SB.drag = null; SB.hintsHeld = false;
+    SB_POINTER.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
     cancelAnimationFrame(SB.raf);
     sbDeckClose();
     document.body.classList.remove('pg-setbuilder');

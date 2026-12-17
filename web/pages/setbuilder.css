@@ -40,6 +40,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-artist { font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .sbl-artist:empty { display: none; }
 .sbl-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.sbl-en:empty { display: none; }
 .sbl-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .sbl-score { font-size: var(--fs-section); line-height: var(--lh-section); }
 

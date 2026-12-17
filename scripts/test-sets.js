@@ -679,11 +679,9 @@ test("the strings: the same keys in English and Polish, every key the page asks 
 
 // ---------------- the two decks ----------------
 
-/** setmath.js and setdeck.js in a vm, on fake audio elements, a fake AudioContext and a fake clock */
-function deckWorld({ saved, mixes = {}, holdMix = null } = {}) {
-  let now = 0, ids = 0;
-  const timers = new Map(), calls = [], listeners = new Map(), audios = [], gains = [];
-  const add = (every) => (fn, ms) => { timers.set(++ids, { fn, at: now + ms, every: every ? ms : 0 }); return ids; };
+/** fake audio elements and their AudioContext, which keep what was made of them */
+function fakeSound() {
+  const audios = [], gains = [];
   class FakeAudio {
     constructor() { Object.assign(this, { paused: true, currentTime: 0, playbackRate: 1, volume: 1, seeking: false, src: "", loads: 0, on: {} }); audios.push(this); }
     addEventListener(name, fn) { this.on[name] = fn; }
@@ -700,6 +698,15 @@ function deckWorld({ saved, mixes = {}, holdMix = null } = {}) {
     resume() { this.state = "running"; }
     suspend() { this.state = "suspended"; }
   }
+  return { FakeAudio, FakeContext, audios, gains };
+}
+
+/** setmath.js and setdeck.js in a vm, on fake audio elements, a fake AudioContext and a fake clock */
+function deckWorld({ saved, mixes = {}, holdMix = null } = {}) {
+  let now = 0, ids = 0;
+  const timers = new Map(), calls = [], listeners = new Map();
+  const { FakeAudio, FakeContext, audios, gains } = fakeSound();
+  const add = (every) => (fn, ms) => { timers.set(++ids, { fn, at: now + ms, every: every ? ms : 0 }); return ids; };
   const beats = (bpm) => Array.from({ length: Math.floor(90 * bpm / 60) }, (_, i) => i * 60000 / bpm);
   const mix = (bpm) => ({ dur: 90, grid: { src: "hand", bpm, beats: beats(bpm), first: 0 }, cues: [], points: [], phrase_bar: 1 });
   const answers = { "a.wav": mix(138), "b.wav": mix(132), ...mixes };
@@ -883,6 +890,378 @@ test("decks: a click lands on a near cue or suggestion, else the bar, with Shift
   const snap = (ms, shift, mix = m) => w.ctx.sbDeckSnap(mix, ms, 300, shift);
   assert.deepStrictEqual([snap(9300), snap(40800), snap(12900), snap(20000, true)], [9100, 41000, 12000, 32000]);
   assert.strictEqual(snap(12900, false, { ...m, grid: null }), 12900);
+});
+
+// ---------------- the whole page ----------------
+
+/** as much of a document as the page's scripts use: the markup they write becomes nodes, so that a test can tell
+ *  whether a control is still the same node after something happened */
+function fakeDom() {
+  const unesc = (s) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e]);
+  const listeners = new Map();
+  let active = null, body;
+  const simple = (el, sel) => {
+    const tagName = /^[a-z0-9]*/i.exec(sel)[0];
+    if (tagName && el.tagName !== tagName.toUpperCase()) return false;
+    return [...sel.slice(tagName.length).matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="?([^"\]]*)"?)?\]/g)].every(([, id, cls, attr, value]) =>
+      id ? el.attrs.id === id : cls ? el.classList.contains(cls) : attr in el.attrs && (value === undefined || el.attrs[attr] === value));
+  };
+  class El {
+    constructor(tagName, attrs = {}) { Object.assign(this, { tagName: tagName.toUpperCase(), attrs, nodes: [], parent: null, scrollTop: 0 }); }
+    get children() { return this.nodes.filter((n) => n instanceof El); }
+    empty() { for (const n of this.nodes) n.parent = null; this.nodes = []; }
+    set innerHTML(html) { this.empty(); parse(this, html); }
+    insertAdjacentHTML(_where, html) { parse(this, html); }
+    get textContent() { return this.nodes.map((n) => n instanceof El ? n.textContent : n.text).join(""); }
+    set textContent(v) { this.empty(); this.nodes.push({ text: String(v), parent: this }); }
+    get id() { return this.attrs.id || ""; }
+    get value() { return this.attrs.value || ""; }
+    get title() { return this.attrs.title || ""; }
+    set title(v) { this.attrs.title = v; }
+    get disabled() { return "disabled" in this.attrs; }
+    set disabled(v) { if (v) this.attrs.disabled = ""; else delete this.attrs.disabled; }
+    get dataset() { return Object.fromEntries(Object.entries(this.attrs).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])); }
+    get classList() {
+      const list = () => (this.attrs.class || "").split(/\s+/).filter(Boolean);
+      const set = (name, on) => { this.attrs.class = [...list().filter((c) => c !== name), ...(on ? [name] : [])].join(" "); };
+      return { contains: (c) => list().includes(c), add: (...c) => c.forEach((x) => set(x, true)), remove: (...c) => c.forEach((x) => set(x, false)), toggle: (c, on) => set(c, on) };
+    }
+    get isConnected() { let n = this; while (n.parent) n = n.parent; return n === body; }
+    matches(sel) {
+      return sel.split(",").some((one) => {
+        const chain = one.trim().split(/\s+/);
+        if (!simple(this, chain.pop())) return false;
+        for (let up = this.parent; chain.length && up; up = up.parent) if (simple(up, chain[chain.length - 1])) chain.pop();
+        return !chain.length;
+      });
+    }
+    closest(sel) { for (let n = this; n; n = n.parent) if (n.matches(sel)) return n; return null; }
+    querySelectorAll(sel) { return this.children.flatMap((c) => [...(c.matches(sel) ? [c] : []), ...c.querySelectorAll(sel)]); }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
+    focus() { active = this; }
+    remove() { if (this.parent) this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; }
+    getBoundingClientRect() { return { left: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
+  }
+  function parse(parent, html) {
+    let at = parent;
+    for (const [, close, open, attrs, selfClosed, text] of String(html).matchAll(/<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
+      if (close) { if (at !== parent && at.tagName === close.toUpperCase()) at = at.parent; }
+      else if (open) {
+        const el = new El(open, Object.fromEntries([...attrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)].map((a) => [a[1], unesc(a[2] || "")])));
+        el.parent = at;
+        at.nodes.push(el);
+        if (!selfClosed && !["input", "br"].includes(open)) at = el;
+      } else at.nodes.push({ text: unesc(text), parent: at });
+    }
+  }
+  body = new El("body");
+  const document = {
+    body, documentElement: body,
+    get activeElement() { return active && active.isConnected ? active : body; },
+    getElementById: (id) => body.querySelector("#" + id),
+    querySelector: (s) => body.querySelector(s), querySelectorAll: (s) => body.querySelectorAll(s),
+    addEventListener: (name, fn) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); },
+    removeEventListener: (name, fn) => listeners.get(name)?.delete(fn),
+  };
+  return { document, fire: (name, e = {}) => [...(listeners.get(name) || [])].forEach((fn) => fn(e)) };
+}
+
+/** lets every answered request be handled */
+const settle = () => new Promise((r) => setImmediate(r));
+
+/** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
+ *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
+ *  answer waits for step(). The set "Night": slot 1 holds a, slot 2 is empty and chosen */
+async function pageWorld({ hold = false, names = ["a", "b", "c"] } = {}) {
+  const w = await world();
+  const paths = Object.fromEntries(names.map((n) => [n, stub(w.file(n + ".wav"))]));
+  const id = op({ op: "create", name: "Night" }).id;
+  op({ op: "bank_add", id, paths: Object.values(paths) });
+  const s1 = op({ op: "slot_add", id, path: paths.a }).id;
+  const s2 = op({ op: "slot_add", id }).id;
+
+  const dom = fakeDom(), { FakeAudio, FakeContext, audios } = fakeSound();
+  const files = Object.values(paths).map((p, i) => ({ path: p, disp: path.basename(p), dur: 100 + i, bpm: 128, key: "8A" }));
+  /** what each file sounds like now (null: it can't be read, which shows only on its turn) and what the server has
+   *  measured of it */
+  const sound = Object.fromEntries(Object.values(paths).map((p, i) => [p, -20 + i])), measured = {};
+  const requests = [], waiting = [], toasts = [], answers = [];
+  const measure = (asked) => {
+    const out = {};
+    let one = false, left = 0;
+    for (const p of asked) {
+      if (!(p in sound)) out[p] = null;
+      else if (measured[p] === sound[p] || !one) { one = one || measured[p] !== sound[p]; measured[p] = sound[p]; out[p] = sound[p] === null ? null : { rms: sound[p], bass: sound[p] }; }
+      else left++;
+    }
+    return { energy: out, left };
+  };
+  const json = (x) => JSON.parse(JSON.stringify(x));
+  const api = async (url, body) => {
+    requests.push({ url, body: body && json(body) });
+    if (url === "/api/sets") return json(core.setsOp(json(body)));
+    if (url === "/api/sets/library") return { files: json(files) };
+    if (url === "/api/sets/energy") {
+      const asked = json(body.paths);
+      if (hold) await new Promise((r) => waiting.push(r));
+      return measure(asked);
+    }
+    if (url === "/api/sets/mix") return { dur: 90, grid: null, cues: [], points: [], phrase_bar: 1 };
+    if (url === "/api/rblib") return { nodes: [] };
+    return { n: 1, dur: 90, bands: Buffer.from([1, 2, 3]).toString("base64"), step: .5 };
+  };
+  let now = 100000, ids = 0, frame = null;
+  const timers = new Map();
+  const later = (fn, ms) => { timers.set(++ids, { fn, at: now + (ms || 0) }); return ids; };
+  const ctx = {
+    document: dom.document, window: { devicePixelRatio: 1 }, Audio: FakeAudio, AudioContext: FakeContext, atob,
+    Date: { now: () => now }, setTimeout: later, clearTimeout: (t) => timers.delete(t), setInterval: () => ++ids, clearInterval: () => {},
+    requestAnimationFrame: (fn) => { frame = fn; return 1; }, cancelAnimationFrame: () => { frame = null; },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    PAGE: "setbuilder", PAGES: {}, DATA: { libraries: [] }, PREFS: {}, PLAYER: { path: "", audio: null }, KC_HOT: "ABCDEFGH",
+    setPref: (k, v) => { ctx.PREFS[k] = v; },
+    $: (s) => dom.document.querySelector(s),
+    esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]),
+    t: (k, vars) => vars && "n" in vars ? `${k} ${vars.n}` : k, tn: (k) => k, tnh: (k) => k, I18N: { num: String },
+    icon: () => "<svg></svg>", plIcon: () => "<svg></svg>", tag: (text) => `<span class="tag">${text}</span>`, factsHtml: (x) => x.join(""),
+    fmtSecs: (s) => String(s), emptyHtml: (o) => `<div class="empty">${o.title}${o.acts || ""}</div>`, errText: (e) => e.message, errHtml: (e) => e.message,
+    kTrack: (f) => ({ title: f.disp, artist: "" }), kShown: (f) => ({ key: f.key }), kParse: (k) => ({ pc: k }), kCam: (k) => k, kShow: (k) => k,
+    playBtn: () => '<button class="play"></button>', kpBars: () => {}, kbFind: () => "", rblDropIndex: () => 0,
+    toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
+    dialog: async () => answers.shift() ?? null, showMenu: () => {},
+    api,
+    /** as web/app.js: the answer is the new DATA and the page is drawn again */
+    undoRefs: async (refs) => { await core.historyUndo({ refs: json(refs) }); ctx.DATA = { libraries: [] }; ctx.render(); },
+    render: () => {
+      const page = ctx.PAGES.setbuilder;
+      ctx.$("#ph-actions").innerHTML = page.actions();
+      ctx.$("#content").innerHTML = page.body();
+      page.after();
+    },
+  };
+  dom.document.body.innerHTML = '<div id="ph-title"><span class="sub"></span></div><div id="ph-actions"></div><div id="content"></div>';
+  vm.createContext(ctx);
+  for (const f of ["setmath", "setbank", "setdeck", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
+  const run = (code) => vm.runInContext(code, ctx);
+  ctx.PAGES.setbuilder.onShow();
+  ctx.render();
+  await settle();
+  run(`sbChoose(${JSON.stringify(s2)})`);
+
+  const $ = (s) => dom.document.querySelector(s);
+  const by = (key) => dom.document.querySelectorAll("[data-sbk]").find((x) => x.dataset.sbk === key) || null;
+  return {
+    ...paths, id, s1, s2, ctx, run, $, by, sound, requests, waiting, toasts, answers, audios, fire: dom.fire,
+    sets: () => op({ op: "list" }).sets,
+    deck: () => run("SB.deck"),
+    open: async (a, b) => { await run(`sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)})`); await settle(); },
+    /** the oldest energy request is answered */
+    step: async () => { assert.ok(waiting.length, "a request waits"); waiting.shift()(); await settle(); },
+    /** the clock goes on by `ms` and what was due runs */
+    pass: async (ms) => { now += ms; for (const [t, x] of timers) if (x.at <= now) { timers.delete(t); x.fn(); } await settle(); },
+    frame: () => frame && frame(),
+    asked: () => requests.filter((r) => r.url === "/api/sets/energy").map((r) => r.body.paths),
+  };
+}
+/** the preview is gone: no panel, both decks stopped and unloaded */
+function assertClosedDeck(p, why) {
+  assert.strictEqual(p.deck(), null, why);
+  assert.strictEqual(p.$("#sbl-deck"), null, why + ": no panel");
+  assert.deepStrictEqual(p.audios.map((a) => [a.paused, a.src]), [[true, ""], [true, ""]], why + ": both unloaded");
+}
+
+test("page U1: a new set, another set, an Undo of a deleted one and deleting all close the preview of the set before", async () => {
+  const p = await pageWorld();
+  const playing = async () => { await p.open(p.a, p.b); p.run("sbDeckStart()"); assert.ok(!p.audios[0].paused); };
+  await playing();
+  await p.run("sbNewSet()");   // cancelled
+  assert.ok(p.deck() && !p.audios[0].paused, "a cancelled New set leaves the preview");
+
+  p.answers.push("Other");
+  await p.run("sbNewSet()");
+  const other = p.sets().find((s) => s.name === "Other").id;
+  assert.strictEqual(p.run("SB.setId"), other);
+  assertClosedDeck(p, "create");
+  await p.run("sbDeckSave()");
+  assert.deepStrictEqual(p.sets().map((s) => s.trans), [[], []], "nothing of the old pair can be saved");
+
+  await playing();
+  p.run(`sbPick(${JSON.stringify(p.id)})`);
+  assertClosedDeck(p, "another set chosen");
+
+  await p.run("sbDeleteSet()");   // Night goes, Other is shown
+  await playing();
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.strictEqual(p.run("SB.setId"), p.id, "the set that came back is shown");
+  assertClosedDeck(p, "Undo of a deleted set");
+
+  await p.run("sbDeleteSet()");
+  await playing();
+  await p.run("sbDeleteSet()");   // the last one: no set is chosen any more
+  assertClosedDeck(p, "the last set deleted");
+});
+
+test("page U1: Save and Clear name the set the preview was opened from", async () => {
+  const p = await pageWorld();
+  const other = op({ op: "create", name: "Other" }).id;
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  p.run(`SB.setId = ${JSON.stringify(other)}`);   // the chosen set changed without the page noticing
+  await p.run("sbDeckSave()");
+  const sent = () => p.requests.filter((r) => r.url === "/api/sets" && r.body.op.startsWith("trans_")).pop().body;
+  assert.deepStrictEqual([sent().op, sent().id], ["trans_set", p.id]);
+});
+
+test("page U2: a measurement writes the energy in place; the lists, the source and their buttons stay the same nodes", async () => {
+  const p = await pageWorld({ hold: true, names: ["a", "b", "c", "d"] });
+  p.sound[p.d] = null;   // it can't be read
+  p.run("sbTab('add')");
+  await settle();
+  const keep = () => [p.$("#sbl-src"), p.$("#sbl-addq"), p.by("add:play:" + p.a), p.by(`slot:${p.s1}:more`), p.by("pick"), p.by("add:play:" + p.d)];
+  const hint = () => p.by(`hint:${p.b}:main`);
+  const before = keep(), first = hint();
+  assert.ok(before.every(Boolean) && first, "the controls are there");
+  const facts = (path) => p.ctx.document.querySelectorAll("[data-en]").filter((el) => el.dataset.en === path).map((el) => el.textContent);
+  assert.deepStrictEqual(facts(p.a), ["", "…", "…"], "the Add row expects none, the slot's row and the hint wait");
+
+  await p.step();   // a
+  assert.deepStrictEqual(facts(p.a), Array(3).fill("setbuilder.track.energy 5"));
+  const second = hint();
+  assert.notStrictEqual(second, first, "the first answer redraws the hints");
+  await p.pass(1000);
+  await p.step();   // b
+  assert.deepStrictEqual(facts(p.a), Array(3).fill("setbuilder.track.energy 1"), "the scale is the set's: an older number moves too");
+  assert.strictEqual(hint(), second, "the hints are not redrawn again so soon");
+  await p.pass(5000);
+  await p.step();   // c
+  const third = hint();
+  assert.notStrictEqual(third, second, "5 seconds on they are");
+  await p.step();   // d, the last: it can't be read, and loses its waiting mark
+  assert.ok(facts(p.d).every((x) => x === ""), JSON.stringify(facts(p.d)));
+  assert.notStrictEqual(hint(), third, "and at the end of the run");
+  assert.strictEqual(p.waiting.length, 0, "the run is over");
+  assert.ok(keep().every((el, i) => el === before[i] && el.isConnected), "the same nodes all the way");
+});
+
+test("page U2: the redraw of the hints waits while a button is down or something is dragged", async () => {
+  const p = await pageWorld({ hold: true });
+  const hint = () => p.by(`hint:${p.b}:main`);
+  const before = hint();
+  p.fire("pointerdown", { target: before });
+  while (p.waiting.length) await p.step();
+  assert.strictEqual(hint(), before, "held while the button is down");
+  p.fire("pointerup");
+  assert.strictEqual(hint(), before, "not inside pointerup: the click comes after it");
+  await p.pass(0);
+  assert.notStrictEqual(hint(), before, "drawn after the click");
+
+  const q = await pageWorld({ hold: true });
+  const row = () => q.by(`hint:${q.b}:main`), was = row();
+  q.ctx.ev = { currentTarget: { dataset: { from: "bank", path: q.b } }, stopPropagation: () => {} };
+  q.fire("pointerdown", { target: was });
+  q.run("sbDragStart(ev)");
+  q.fire("pointercancel");   // a native drag takes the pointer over
+  await q.pass(0);
+  while (q.waiting.length) await q.step();
+  assert.strictEqual(row(), was, "held while the drag runs");
+  q.run("sbDragEnd()");
+  await q.pass(0);
+  assert.notStrictEqual(row(), was, "drawn after the drag");
+
+  q.run("PAGES.setbuilder.onHide()");
+  q.fire("pointerdown", { target: null });
+  assert.strictEqual(q.run("SB.down"), false, "the page stops listening when it is left");
+});
+
+test("page U4: after a reload every track is asked about again, so a replaced file gets its new energy", async () => {
+  const p = await pageWorld();
+  const energy = () => p.run(`SB.energy[${JSON.stringify(p.a)}].rms`);
+  assert.strictEqual(energy(), -20);
+  p.run(`sbPeaks(${JSON.stringify(p.a)})`);
+  await settle();
+  p.sound[p.a] = -5;   // another recording under the same name
+  const n = p.asked().length;
+  await p.run("sbReload()");
+  await settle();
+  assert.strictEqual(energy(), -5);
+  assert.ok(p.asked()[n].includes(p.a), "asked again");
+  assert.strictEqual(p.asked().length, n + 1, "the changed one is measured by the first answer, and the run ends");
+  assert.strictEqual(p.run(`SB.peaks.has(${JSON.stringify(p.a)})`), false, "its waveform is read again too");
+  const last = p.asked().length;
+  await p.run(`sbOp('rename', { name: 'Late' })`);
+  await settle();
+  assert.strictEqual(p.asked().length, last, "an edit asks only about what was not answered since the reload");
+});
+
+test("page U4: an answer to a request from before a reload does not count for the new one", async () => {
+  const p = await pageWorld({ hold: true });
+  await p.run("sbReload()");
+  assert.strictEqual(p.waiting.length, 2);
+  await p.step();   // the request from before the reload
+  assert.strictEqual(p.run("SB.checked.size"), 0);
+  while (p.waiting.length) await p.step();
+  assert.strictEqual(p.run("SB.checked.size"), 3);
+});
+
+test("page U5: Play and Pause are written into the same button, which keeps the focus", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const button = p.by("dk:play");
+  button.focus();
+  const check = (label, why) => {
+    assert.strictEqual(p.by("dk:play"), button, why + ": the same node");
+    assert.strictEqual(p.ctx.document.activeElement, button, why + ": focused");
+    assert.deepStrictEqual([button.textContent, button.disabled], [label, false], why);
+  };
+  p.run("sbDeckToggle()");
+  check("setbuilder.mix.pause", "Play");
+  p.run("sbDeckToggle()");
+  check("setbuilder.mix.play", "Pause");
+  p.run("sbDeckToggle()");
+  check("setbuilder.mix.pause", "Resume");
+  p.audios[1].on.ended();
+  check("setbuilder.mix.play", "the preview ended by itself");
+});
+
+test("page U7: an alternative whose file is missing can't be made the main track", async () => {
+  const p = await pageWorld();
+  op({ op: "put", id: p.id, slot: p.s1, path: p.b, as: "alt" });
+  op({ op: "put", id: p.id, slot: p.s1, path: p.c, as: "alt" });
+  await p.run("sbReload()");
+  const button = (path) => p.by(`slot:${p.s1}:main:${path}`);
+  assert.deepStrictEqual([button(p.b).disabled, button(p.c).disabled], [false, false]);
+  p.run(`SB.files.delete(${JSON.stringify(p.b)}); sbPaint()`);
+  assert.deepStrictEqual([button(p.b).disabled, button(p.c).disabled], [true, false]);
+});
+
+test("page U8: after the Undo of Clear the open preview can clear again, and the typed note stays", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 2000, note: "go" });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  await p.run("sbDeckClear()");
+  assert.strictEqual(p.by("dk:clear").disabled, true);
+  p.run("SB.deck.note = 'typed since'");
+  p.by("note").focus();
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.strictEqual(p.by("dk:clear").disabled, false);
+  assert.strictEqual(p.by("note").value, "typed since");
+  assert.strictEqual(p.ctx.document.activeElement, p.by("note"));
+});
+
+test("page U9: when another file plays, the hints move the waveform with it", async () => {
+  const p = await pageWorld();
+  const waves = () => p.ctx.document.querySelectorAll("#sbl-hints canvas[data-wave]").map((c) => c.dataset.wave);
+  assert.deepStrictEqual(waves(), []);
+  p.ctx.PLAYER.path = p.b;
+  p.frame();
+  assert.deepStrictEqual(waves(), [p.b]);
+  p.ctx.PLAYER.path = p.c;
+  p.frame();
+  assert.deepStrictEqual(waves(), [p.c]);
 });
 
 (async () => {

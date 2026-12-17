@@ -64,7 +64,7 @@ async function sbDeckOpen(a, b) {
   if (SB.deck && SB.deck.a.path === a && SB.deck.b.path === b) return sbDeckShow();
   sbDeckClose();
   const saved = sbPair(set, a, b);
-  const d = SB.deck = { a: { path: a }, b: { path: b }, out: saved ? saved.out_ms : null, inn: saved ? saved.in_ms : null,
+  const d = SB.deck = { set: set.id, a: { path: a }, b: { path: b }, out: saved ? saved.out_ms : null, inn: saved ? saved.in_ms : null,
     note: saved ? saved.note : '', playing: false, started: false, bOn: false, aDone: false, timer: 0, gate: 0, since: 0, drawn: '' };
   sbAudios().forEach((el, i) => { el.src = '/api/file?path=' + encodeURIComponent(i ? b : a); el.load(); });
   document.addEventListener('play', sbDeckOther, true);
@@ -282,7 +282,7 @@ function sbDeckTap(e) {
 async function sbDeckSave() {
   const d = SB.deck;
   if (!sbDeckReady(d)) return;
-  const r = await sbOp('trans_set', { a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note });
+  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note });
   if (!r) return;
   sbDeckPaint();
   toast(t('setbuilder.mix.savedNow'));
@@ -290,7 +290,7 @@ async function sbDeckSave() {
 async function sbDeckClear() {
   const d = SB.deck;
   if (!d) return;
-  await sbRemove('trans_remove', { a: d.a.path, b: d.b.path }, t('setbuilder.mix.cleared'));
+  await sbRemove('trans_remove', { id: d.set, a: d.a.path, b: d.b.path }, t('setbuilder.mix.cleared'));
   sbDeckPaint();
 }
 
@@ -326,12 +326,16 @@ function sbDeckSideHtml(d, side) {
   const canvas = view => `<div class="sbl-wave sbl-wave-${view}"><canvas data-side="${side}" data-view="${view}" role="img" aria-label="${esc(t('setbuilder.mix.wave', { deck: side.toUpperCase() }))}" onclick="sbDeckTap(event)"></canvas></div>`;
   return `<div class="sbl-dk">${head(extra)}${canvas('over')}${canvas('zoom')}${sbDeckMarksHtml(d, side)}</div>`;
 }
+const sbDeckPlayLabel = d => (d.playing ? plIcon('pause') : icon('play')) + esc(t(d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play'));
 function sbDeckPlayHtml(d) {
-  return `<button class="btn btn-primary" data-sbk="dk:play" onclick="sbDeckToggle()"${sbDeckReady(d) ? '' : ' disabled'}>${d.playing ? plIcon('pause') : icon('play')}${esc(t(d.playing ? 'setbuilder.mix.pause' : 'setbuilder.mix.play'))}</button>`;
+  return `<button class="btn btn-primary" id="sbl-dk-play" data-sbk="dk:play" onclick="sbDeckToggle()"${sbDeckReady(d) ? '' : ' disabled'}>${sbDeckPlayLabel(d)}</button>`;
 }
+/** Play or Pause written into the button that is there: a new one would lose the focus */
 function sbDeckPaintPlay() {
   const el = document.getElementById('sbl-dk-play');
-  if (el && SB.deck) el.innerHTML = sbDeckPlayHtml(SB.deck);
+  if (!el || !SB.deck) return;
+  el.innerHTML = sbDeckPlayLabel(SB.deck);
+  el.disabled = !sbDeckReady(SB.deck);
 }
 function sbDeckInner(d) {
   const set = sbSet(), ready = sbDeckReady(d);
@@ -339,7 +343,7 @@ function sbDeckInner(d) {
   const vol = (i, deck) => `<label class="sbl-vol"><span>${esc(deck)}</span><input type="range" min="0" max="100" value="${Math.round(SB.vol[i] * 100)}" data-sbk="vol:${i}" aria-label="${esc(t('setbuilder.mix.volume', { deck }))}" oninput="sbDeckVol(${i}, this.value)"></label>`;
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.mix.title'))}</h3><span class="spacer"></span>${sbIconBtn('x', t('setbuilder.mix.close'), 'sbDeckClose()', 'dk:close')}</div>
     <div class="sbl-transport">
-      <span id="sbl-dk-play">${sbDeckPlayHtml(d)}</span>
+      ${sbDeckPlayHtml(d)}
       <button class="btn" data-sbk="dk:restart" onclick="sbDeckStart()"${ready ? '' : ' disabled'}>${icon('skipBack')}${esc(t('setbuilder.mix.restart'))}</button>
       ${vol(0, 'A')}${vol(1, 'B')}
     </div>

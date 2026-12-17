@@ -50,6 +50,7 @@ Nowa strona w DJ HQ do układania setów. Jest w menu po lewej, w grupie Crate, 
 - Utwory dłuższe niż 20 minut nie dostają sugestii.
 - Utworów bez tonacji lub BPM nie ma w podpowiedziach.
 - Po dodaniu utworów energia pojawia się stopniowo.
+- Z klawiatury można wybrać cue i sugestie, a dowolne miejsce przejścia ustawia się myszą.
 - Po powrocie do starszej wersji aplikacji sety mogą się nie wyświetlać.
 
 ## Decyzje
