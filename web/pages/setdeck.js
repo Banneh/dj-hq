@@ -317,7 +317,7 @@ function sbDeckMarksHtml(d, side) {
 }
 function sbDeckSideHtml(d, side) {
   const dk = side === 'a' ? d.a : d.b, tr = sbTrack(dk.path, null), name = t(side === 'a' ? 'setbuilder.mix.deckA' : 'setbuilder.mix.deckB');
-  const head = extra => `<div class="sbl-dk-head"><b>${esc(name)}</b><span class="trunc">${esc(tr.artist ? tr.artist + ', ' + tr.title : tr.title)}</span>${extra}</div>`;
+  const head = extra => `<div class="sbl-dk-head"><b>${esc(name)}</b><span class="trunc" title="${esc(tr.path)}">${esc(tr.artist ? tr.artist + ', ' + tr.title : tr.title)}</span>${extra}</div>`;
   if (dk.error) return `<div class="sbl-dk">${head('')}<p class="sbl-line">${esc(t('setbuilder.mix.failed', { msg: dk.error }))}</p></div>`;
   if (!dk.mix || d.out == null || d.inn == null) return `<div class="sbl-dk">${head('')}<p class="sbl-line faint" role="status"><span class="spin"></span> ${esc(t('setbuilder.mix.loading'))}</p></div>`;
   const point = side === 'a' ? d.out : d.inn, g = dk.mix.grid;

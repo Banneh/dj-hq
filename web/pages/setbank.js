@@ -65,7 +65,7 @@ function sbRowHtml(tr, o) {
     <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? '' : playBtn(tr.path, tr.title, tr.artist)}</div>
     <div class="sbl-tx">
       <div class="sbl-title trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</div>
-      <div class="sbl-artist trunc">${esc(tr.artist)}</div>
+      <div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>
       ${sbFactsHtml(tr, o)}${o.extra || ''}
     </div>
     <div class="sbl-acts">${o.acts || ''}</div>${wave}

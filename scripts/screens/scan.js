@@ -26,6 +26,7 @@ const EXTRA_BRANCHES = [
 /** openers with parameters and two or more callers: a wrapper (its callers are the entry points) or not */
 const WRAPPERS = {
   newsDialog: { wrapper: true, why: "its list, title and sub come from its two callers, openNews and maybeShowNews" },
+  sbAskName: { wrapper: true, why: "its title, button and starting name come from its callers, sbNewSet and sbRenameSet" },
   ibPickDest: { wrapper: true, why: "its heading and row label are text keys its callers pass (Downloads, Settings)" },
   stTypePath: { wrapper: true, why: "its title, placeholder and next step come from its callers" },
   undoRefs: { wrapper: false, why: "the refs only choose what is undone; its confirmation and toasts are its own" },

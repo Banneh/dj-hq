@@ -313,7 +313,7 @@ function sbHintsBody() {
   const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
   const ranked = sbRank(list, prev, next);
   if (!ranked.length) return head + `<p class="sbl-line faint">${esc(t('setbuilder.hints.none'))}</p>`;
-  const why = (label, fit, isAfter) => fit ? `<div class="sbl-why"><span class="sbl-why-l trunc">${esc(label)}</span>${sbWhyHtml(fit, isAfter)}</div>` : '';
+  const why = (label, fit, isAfter) => fit ? `<div class="sbl-why"><span class="sbl-why-l trunc" title="${esc(label)}">${esc(label)}</span>${sbWhyHtml(fit, isAfter)}</div>` : '';
   return head + ranked.slice(0, SB_ROWS).map(x => {
     const tr = x.track, key = 'hint:' + tr.path;
     const put = as => `sbOp('put', { slot: ${sbArg(slot.id)}, path: ${sbArg(tr.path)}, as: '${as}' })`;

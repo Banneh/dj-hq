@@ -14,7 +14,7 @@ const SCEN_DIR = path.join(__dirname, "scenarios");
 const CONTRACT = 1;
 const KINDS = ["page", "dialog", "menu", "popover", "toast", "part"];
 const PROFILES = ["typical", "stress", "empty", "broken"];
-const REPO_GROUPS = ["onb", "shl", "pls", "inb", "col", "key", "pre", "dsc", "set", "syn", "txt", "control", "rbl"];
+const REPO_GROUPS = ["onb", "shl", "pls", "inb", "col", "key", "pre", "dsc", "set", "syn", "txt", "control", "rbl", "sbl"];
 const RESERVED = [...REPO_GROUPS, "ci", "native", "review", "thumbs", "compare"];
 
 /** every layer: its variants; `profile` overrides the state's own */
@@ -94,7 +94,7 @@ const list = (v) => (v == null || v === true ? null : String(v).split(",").map((
 /** the Windows CI capture of layer `core`, split by group into shards of about the same number of frames
  *  (one runner each, every shard well inside the job's time limit); together they are every repo group
  *  with a `core` state, each once (npm run test:screens checks that) */
-const CI_SHARDS = [["pls", "rbl"], ["set"], ["shl"], ["syn"], ["inb", "dsc"], ["key", "pre"], ["onb", "col"]];
+const CI_SHARDS = [["pls", "rbl"], ["set"], ["shl"], ["syn", "sbl"], ["inb", "dsc"], ["key", "pre"], ["onb", "col"]];
 
 /** the selection flags of one invocation, normalised (null = all). `--ci-shard <n>` is `--layer core`
  *  with the groups of shard n and nothing else */

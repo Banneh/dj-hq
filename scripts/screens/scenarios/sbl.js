@@ -1,0 +1,125 @@
+/* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
+ * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
+ * cues, with suggestions only and without a beat grid (SBL-03); its menus and name dialogs (SBL-04); the export
+ * to rekordbox, its report and its errors (SBL-05). Every state answers the routes itself with made-up JSON
+ * (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
+"use strict";
+const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
+const D = require("../fixtures/sbl/data");
+
+const CORE = ["core", "min"];
+const holds = (expr, why) => async (win) => (await win.js(`try { return !!(${expr}); } catch (e) { return false; }`)) || why;
+/** assert: a visible element matching `sel` holds the text of a dictionary key (the page's own `t`) */
+const says = (sel, key, vars) => async (win) => {
+  const r = await win.js(`const want = t(${JSON.stringify(key)}, ${JSON.stringify(vars || {})}); const e = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((x) => x.getClientRects().length);
+    return { want, got: e.map((x) => x.textContent).join(' | ') }`);
+  return r.got.includes(r.want) || `${sel} does not say "${r.want}" (it holds "${r.got.slice(0, 120)}")`;
+};
+const count = (sel, n) => holds(`document.querySelectorAll(${JSON.stringify(sel)}).length === ${n}`, `not ${n} of ${sel}`);
+
+/** the page with its set read and the energy of its tracks in; then `code` */
+const opens = (code, ready) => async (win) => {
+  await win.js(`go('setbuilder'); return true;`);
+  await until(win, "SB.sets !== null || !!SB.err");
+  await until(win, "sbState() !== 'cols' || sbSetPaths(sbSet()).every((p) => !sbFile(p) || p in SB.energy)");
+  if (code) await win.js(code + " return true;");
+  if (ready) await until(win, ready);
+  await win.idle();
+};
+const slot = (id) => `sbChoose('${id}');`;
+
+const lib = D.typical();
+const P = (i) => lib.files[i].path;
+const state = (id, kind, layers, extra) => ({ profile: "typical", fresh: true, boot: "default", id, kind, layers, covers: ["page:setbuilder"], leave: closeAll, ...extra });
+
+/** the preview of the files a and b, both read */
+const deck = (a, b) => opens(`${slot("l2")} void sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)});`,
+  "SB.deck && SB.deck.a.mix && SB.deck.a.wave && SB.deck.b.mix && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas').length === 4");
+/** what every preview state shows: both decks drawn, nothing playing */
+const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4), holds("!SB.deck.playing && !SB.deck.started && SB.audio.every((x) => x.currentTime >= 0)", "something plays"),
+  says("#sbl-deck", "setbuilder.mix.play"), holds("[...document.querySelectorAll('#sbl-deck canvas')].every((c) => c.width > 300 && c.height > 20)", "a waveform is not drawn"));
+
+/** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */
+const menu = (sel, code) => opens(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }); ${code};`, "!!document.querySelector('.menu')");
+/** press Export, then the confirm */
+const exports_ = async (win) => {
+  await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
+  await win.click(".dialog .btn-primary");
+  await win.idle();
+};
+const failed = (code, text) => () => ({ status: 500, json: { error: text, code } });
+const written = (more) => () => ({ json: { name: "Friday warm up", added: 4, missing: [], repeated: [], empty: 0, undo: ["u1"], ...more } });
+
+module.exports = {
+  contract: 1,
+  group: { id: "sbl", title: "Set builder" },
+  prelude: "fixtures/sbl/prelude.js",
+  setupDocument: settled,
+  states: [
+    state("SBL-01a", "page", CORE, { routes: D.routes({ files: lib.files, sets: [] }), enter: opens(),
+      assert: both(onPage("setbuilder"), says(".empty", "setbuilder.none.title"), says(".empty .btn", "setbuilder.set.new")) }),
+    // the set: a chosen slot with its hints, alternatives, a saved transition, a track without analysis, a missing file
+    state("SBL-01b", "page", [...CORE, "palettes"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 5), count("#sbl-bank .sbl-row", 11), says("#sbl-bank", "setbuilder.track.noAn"), says("#sbl-bank", "setbuilder.track.gone"),
+        says("#sbl-hints", "setbuilder.hints.forSlot", { n: 3 }), holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked")) }),
+    state("SBL-01c", "page", ["stress"], { profile: "stress", routes: D.routes(D.big()), enter: opens(slot("l2"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 })) }),
+    // a track of the Bank is in the bottom player: its row shows the waveform
+    state("SBL-01d", "page", CORE, { covers: ["page:setbuilder", "playFile"], routes: D.routes(lib),
+      enter: async (win) => {
+        await opens(`playFile(${JSON.stringify(P(1))}, 'Night Drive', 'Mara Vale');`, "[...document.querySelectorAll('#sbl-root canvas[data-wave]')].some((c) => c.width > 100)")(win);
+        await win.js(`PLAYER.audio.currentTime = 92; SB.drawn = -1; sbDraw(); return true;`);
+        await win.idle();
+      },
+      assert: both(onPage("setbuilder"), holds("document.querySelectorAll('#sbl-bank canvas[data-wave]').length === 1", "no waveform in the Bank"), holds("!document.getElementById('player').hidden", "no player bar")) }),
+    state("SBL-01e", "page", CORE, { routes: { ...D.routes(lib), "POST /api/sets": failed("internal", "the sets could not be read") }, enter: opens(),
+      assert: both(onPage("setbuilder"), says(".empty .btn", "common.tryAgain")) }),
+
+    // ---- adding tracks ----
+    state("SBL-02a", "page", CORE, { routes: D.routes(lib), enter: opens("sbTab('add');", "document.querySelectorAll('#sbl-add-list .sbl-row').length === 24"),
+      assert: both(onPage("setbuilder"), says("#sbl-add-list", "setbuilder.add.inBank"), says("#sbl-add-list", "setbuilder.add.shown", { n: 24 })) }),
+    state("SBL-02b", "page", CORE, {
+      routes: { ...D.routes(lib), "POST /api/rblib": (req) => req.body.op === "tree"
+        ? { json: { nodes: [{ id: "f1", parent: "root", seq: 1, name: "Sets", kind: "folder" }, { id: "p1", parent: "f1", seq: 1, name: "Warm up", kind: "playlist" }] } }
+        : { json: { id: "p1", rows: [8, 9, 10, 11, 12].map((i) => ({ file: { path: P(i) } })).concat([{ file: null }, { file: null }]) } } },
+      enter: opens("sbTab('add'); sbSource('rb:p1');", "SB.src && SB.src.key === 'rb:p1' && SB.rbTree && document.querySelectorAll('#sbl-add-list .sbl-row').length === 5"),
+      assert: both(onPage("setbuilder"), holds("document.querySelector('#sbl-src').value === 'rb:p1'", "the playlist is not chosen"), says("#sbl-src", "setbuilder.add.all"),
+        holds("document.querySelector('#sbl-add-list').textContent.includes(tn('setbuilder.add.away', 2))", "the tracks that are not in the collection are not counted")) }),
+
+    // ---- the transition preview ----
+    state("SBL-03a", "page", [...CORE, "palettes"], { routes: D.routes(lib), enter: deck(P(0), P(1)),
+      assert: both(decks, holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
+    // no cues: the suggested places, on a grid DJ HQ guessed
+    state("SBL-03b", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { points: true, src: "auto" }, [P(2)]: { points: true, src: "auto" } } }), enter: deck(P(1), P(2)),
+      assert: both(decks, says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.mix.guess")) }),
+    // no beat grid, no cues, no suggestions
+    state("SBL-03c", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { src: null }, [P(2)]: { src: null } } }), enter: deck(P(1), P(2)),
+      assert: both(decks, says("#sbl-deck", "setbuilder.mix.noGrid"), count("#sbl-deck .sbl-mark", 0)) }),
+
+    // ---- menus and name dialogs ----
+    state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu(".sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 5 }), says(".menu", "setbuilder.bank.remove")) }),
+    state("SBL-04b", "menu", CORE, { covers: ["sbSetMenu"], routes: D.routes(lib), enter: menu("#sbl-more", "sbSetMenu(document.getElementById('sbl-more'))"),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete")) }),
+    state("SBL-04c", "menu", CORE, { covers: ["sbSlotMenu"], routes: D.routes(lib), enter: menu('[data-sbk="slot:l2:more"]', `sbSlotMenu(document.querySelector('[data-sbk="slot:l2:more"]'), 'l2')`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.up"), says(".menu", "setbuilder.slots.remove")) }),
+    state("SBL-04d", "dialog", CORE, { covers: ["sbNewSet"], routes: D.routes(lib), enter: opens("void sbNewSet();", "!!document.querySelector('.dialog #sbl-name')"),
+      assert: both(says(".dialog", "setbuilder.set.newTitle"), holds("document.getElementById('sbl-name').value === t('setbuilder.set.defName')", "the default name is not there")) }),
+    state("SBL-04e", "dialog", CORE, { covers: ["sbRenameSet"], routes: D.routes(lib), enter: opens("void sbRenameSet();", "!!document.querySelector('.dialog #sbl-name')"),
+      assert: both(says(".dialog", "setbuilder.set.renameTitle"), holds("document.getElementById('sbl-name').value === 'Friday warm up'", "the set's name is not there")) }),
+
+    // ---- export ----
+    state("SBL-05a", "dialog", CORE, { covers: ["sbExport#uiConfirm"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),
+      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.safe")) }),
+    state("SBL-05b", "toast", CORE, { covers: ["sbExported#toast"], routes: D.routes(lib, { export: written() }), enter: exports_,
+      assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(tn('setbuilder.export.done', 4, { name: 'Friday warm up' }))", "no toast that the playlist is written")) }),
+    state("SBL-05c", "dialog", CORE, { covers: ["sbExported#dialog"], enter: exports_,
+      routes: D.routes(lib, { export: written({ added: 3, missing: ["Nova Pulse - Daybreak.wav", "Mara Vale - Night Drive.wav"], repeated: ["The Quiet Engine - Low Tide.wav"], empty: 1 }) }),
+      assert: both(says(".dialog", "setbuilder.export.partTitle"), says(".dialog", "setbuilder.export.missing"), says(".dialog", "setbuilder.export.repeated"), count(".dialog .sbl-names li", 3)) }),
+    state("SBL-05d", "toast", CORE, { covers: ["sbExport#settings"], routes: D.routes(lib, { export: failed("rb_off", "the rekordbox connection is off in Settings") }), enter: exports_,
+      assert: both(onPage("setbuilder"), says(".toast", "setbuilder.export.settings"), says(".toast", "rblib.code.rb_off")) }),
+    state("SBL-05e", "toast", CORE, { covers: ["sbExport#settings"], routes: D.routes(lib, { export: failed("set_export_none", "none of the main tracks is in rekordbox's collection") }), enter: exports_,
+      assert: both(onPage("setbuilder"), says(".toast", "err.set_export_none")) }),
+  ],
+  missing: [],
+};
