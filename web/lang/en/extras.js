@@ -62,8 +62,8 @@ I18N.add('en', 'extras', {
     },
     none: 'No sure matches',
     inPlaylist: {
-      one: '{n} seems to be in the playlist already (open Find to confirm)',
-      other: '{n} seem to be in the playlist already (open Find to confirm)',
+      one: '{n} seems to be in the playlist already (press Confirm in its row)',
+      other: '{n} seem to be in the playlist already (press Confirm in their rows)',
     },
     unsure: {
       one: '{n} needs you to pick',

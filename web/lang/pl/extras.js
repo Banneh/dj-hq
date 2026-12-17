@@ -64,9 +64,10 @@ I18N.add('pl', 'extras', {
     },
     none: 'Brak pewnych dopasowań',
     inPlaylist: {
-      one: '{n} chyba już jest na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
-      few: '{n} chyba już są na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
-      many: '{n} chyba już jest na playliście (otwórz „Znajdź na SoundCloud”, aby potwierdzić)',
+      one: '{n} chyba już jest na playliście (kliknij „Potwierdź” w jego wierszu)',
+      few: '{n} chyba już są na playliście (kliknij „Potwierdź” w ich wierszach)',
+      many: '{n} chyba już jest na playliście (kliknij „Potwierdź” w ich wierszach)',
+      other: '{n} chyba już jest na playliście (kliknij „Potwierdź” w ich wierszach)',
     },
     unsure: {
       one: '{n} wymaga twojego wyboru',

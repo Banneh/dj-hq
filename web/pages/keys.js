@@ -419,7 +419,7 @@ function kpBuild() {
       <button class="btn btn-ghost btn-icon" id="kp-fwd" title="${esc(t('keys.fwd'))}" aria-label="${esc(t('keys.fwd'))}">${icon('skipFwd')}</button>
       <span class="kp-readout tnum" title="${esc(t('keys.readoutTip'))}"><b id="kp-bar"></b><span id="kp-time">0:00 / 0:00</span></span>
       <span class="spacer"></span>
-      <span class="kp-thint faint">${esc(t('keys.waveHint'))}</span>
+      <span class="kp-thint faint" title="${esc(t('keys.waveHintTip'))}">${esc(t('keys.waveHint'))}</span>
       <span class="kp-wtools">
         <button class="kp-wbtn" id="kp-view" aria-haspopup="menu" title="${esc(t('keys.view.tip'))}">${icon('sliders')}${esc(t('keys.view.label'))}</button>
         <span class="kp-wbtn kp-zoom" title="${esc(t('keys.zoomTip'))}"><button id="kp-zout" aria-label="${esc(t('keys.zoomOut'))}">−</button><span class="tnum" id="kp-zv">12 s</span><button id="kp-zin" aria-label="${esc(t('keys.zoomIn'))}">+</button></span>
@@ -671,7 +671,7 @@ function kpDeck() {
   const o = KP.order || [], i = f ? o.indexOf(f.path) : -1;
   const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${i === 0 || !o.length ? ' disabled' : ''}>${icon('arrowLeft')}</button>`
     + `<span class="kp-pos tnum">${i >= 0 ? `${i + 1} / ${o.length}` : `– / ${o.length}`}</span>`
-    + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i < 0 ? '' : i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
+    + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
     + `<button class="btn btn-sm btn-icon" onclick="kpHelp(this)" title="${esc(t('keys.helpTitle'))}" aria-label="${esc(t('keys.helpTitle'))}" aria-haspopup="dialog">?</button></span>`;
   if (!f) {
     head.innerHTML = `<div class="kp-title"><b>${KEYS && KEYS.files && KEYS.files.length ? esc(t('keys.st.pick')) : ''}</b></div>${nav}`;

@@ -297,8 +297,8 @@ function openFind(i) {
     title: th('tags.findOnSc'),
     sub: th('extras.find.sub', { name: f.disp, dur: f.dur }),
     body: findBoxHtml(q0),
-    foot: `<a class="btn btn-ghost" href="${scSearch(q0)}" target="_blank" rel="noopener" title="${esc(t('extras.find.browserTip'))}">${icon('external')}${esc(t('extras.menu.searchSite'))}</a>
-           ${!(f.in || []).length && !f.no_sc ? `<button class="btn btn-ghost" data-nosc title="${esc(t('extras.noSc.markHint'))}">${icon('cloudOff')}${esc(t('extras.noSc.mark'))}</button>` : ''}
+    foot: `<a class="btn btn-sm btn-ghost" href="${scSearch(q0)}" target="_blank" rel="noopener" title="${esc(t('extras.find.browserTip'))}">${icon('external')}${esc(t('extras.menu.searchSite'))}</a>
+           ${!(f.in || []).length && !f.no_sc ? `<button class="btn btn-sm btn-ghost" data-nosc title="${esc(t('extras.noSc.markHint'))}">${icon('cloudOff')}${esc(t('extras.noSc.mark'))}</button>` : ''}
            <span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
     open(dlg, done) {
       const list = dlg.querySelector('#flist'), qin = dlg.querySelector('#fq'), go = dlg.querySelector('#fgo');
