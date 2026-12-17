@@ -116,8 +116,8 @@ I18N.add('pl', 'rblib', {
     tagGone: 'My Tag, którego już nie ma',
     noColor: 'brak koloru',
     stars: { one: '{n} gwiazdka', few: '{n} gwiazdki', many: '{n} gwiazdek', other: '{n} gwiazdki' },
-    lastDays: { one: '{n} dzień', few: '{n} dni', many: '{n} dni', other: '{n} dnia' },
-    lastMonths: { one: '{n} miesiąc', few: '{n} miesiące', many: '{n} miesięcy', other: '{n} miesiąca' },
+    lastDays: { one: '{n} dnia', few: '{n} dni', many: '{n} dni', other: '{n} dnia' },
+    lastMonths: { one: '{n} miesiąca', few: '{n} miesięcy', many: '{n} miesięcy', other: '{n} miesiąca' },
     unknownOp: 'operator {n}',
   },
   prop: {

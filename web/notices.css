@@ -16,7 +16,7 @@
 /* title and explanation are read whole: they wrap */
 .ntpanel .q-label { white-space: normal; overflow-wrap: anywhere; }
 .ntpanel .q-st span:first-child { white-space: normal; overflow-wrap: anywhere; color: var(--text-2); }
-.ntpanel .nt-new { height: 16px; margin-left: var(--sp-1); }
+.ntpanel .nt-new { height: 16px; }
 
 /* item lines: plain and button lines have one height and one left edge */
 .ntpanel .q-items { padding-left: var(--sp-1); }

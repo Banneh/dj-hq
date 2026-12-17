@@ -77,11 +77,13 @@ function rblDraw(whole) {
 const rblOn = () => !!(RBL && RBL.edit && RBL.edit.on && !RBL.edit.cloud && RBL.edit.schema && !RBL_RUN);
 /** and no edit is on its way (one at a time: the page waits for the answer) */
 const rblCan = () => rblOn() && !RBL_EDIT;
+/** an error's words as a heading of their own: a capital first, except where they start with the name rekordbox */
+const rblTitle = said => said.startsWith('rekordbox') ? said : said.charAt(0).toUpperCase() + said.slice(1);
 /** the one line that says why not ('' when it can, or when the page already says so: Cloud Library Sync has its note) */
 function rblHint() {
   if (!RBL || !RBL.edit || rblOn() || RBL.edit.cloud) return '';
   if (!RBL.edit.on) return t('rblib.edit.off');
-  if (!RBL.edit.schema) return errText({ code: 'rb_schema_changed' }, 'rblib');
+  if (!RBL.edit.schema) return rblTitle(errText({ code: 'rb_schema_changed' }, 'rblib'));
   return t('rblib.edit.running');
 }
 /** what of the library could not be read, in the page's words (the server names tables and columns) */
@@ -318,7 +320,7 @@ function rblRule(r) {
 }
 function rblSmart(n) {
   const s = n.smart;
-  if (!s) return noteHtml(esc(t('rblib.rules.unreadable')), '', 'amber', 'alert');
+  if (!s) return emptyHtml({ ico: 'alert', title: esc(t('rblib.rules.unreadable')) });
   return `<p class="rbl-lead">${esc(t(s.match === 'any' ? 'rblib.rules.any' : 'rblib.rules.all'))}</p>
     ${s.rules.length ? `<ul class="rbl-rules">${s.rules.map(rblRule).join('')}</ul>` : `<p class="faint">${esc(t('rblib.rules.none'))}</p>`}
     <p class="faint rbl-foot">${esc(t('rblib.rules.note'))}</p>`;
@@ -336,7 +338,7 @@ function rblRow(r) {
 function rblTracks(n) {
   const L = RBL_LIST && RBL_LIST.id === n.id ? RBL_LIST : null;
   if (!L || L.busy) return `<div class="empty" role="status"><span class="spin"></span><p>${esc(t('rblib.list.reading'))}</p></div>`;
-  if (L.error) return emptyHtml({ ico: 'alert', title: esc(errText(L.error)), acts: `<button class="btn btn-sm" onclick="rblPick(${rblArg(n.id)})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
+  if (L.error) return emptyHtml({ ico: 'alert', title: esc(rblTitle(errText(L.error))), acts: `<button class="btn btn-sm" onclick="rblPick(${rblArg(n.id)})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
   if (!L.rows.length) return emptyHtml({ title: esc(t(n.id === RBL_ALL && RBL_ORPH ? 'krb.emptyNone' : 'rblib.list.empty')) });
   const cols = ['no', 'art', 'title', 'artist', 'bpm', 'key', 'file'];
   const more = L.rows.length > RBL_CAP ? `<p class="faint rbl-foot">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
@@ -361,7 +363,7 @@ function rblDetail() {
   const all = RBL_SEL === RBL_ALL;
   const n = all ? { id: RBL_ALL, kind: 'collection', name: t('rblib.src.collection'), n: RBL.collection ? RBL.collection.n : null } : rblNode(RBL_SEL);
   if (!n) return `<div class="rbl-pane"><p class="faint">${esc(t('rblib.pick'))}</p></div>`;
-  const marks = (n.kind === 'smart' ? tag(t('rblib.tree.smart'), 'outline') : '') + (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (all ? rblChip() : '');
+  const marks = (n.kind === 'smart' ? tag(t('rblib.tree.smart'), 'outline') : '') + (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (all && rblChip() ? `<div class="chips">${rblChip()}</div>` : '');
   const count = all ? (RBL_LIST && RBL_LIST.rows ? `<span class="faint">${esc(tn('rblib.list.tracks', RBL_LIST.rows.length))}</span>` : '')
     : n.kind === 'playlist' || n.kind === 'other' ? (n.n == null ? '' : `<span class="faint">${esc(tn('rblib.list.tracks', n.n))}</span>`) : '';
   const body = n.kind === 'folder' ? rblFolder(n) : n.kind === 'smart' ? rblSmart(n) : rblTracks(n);
@@ -497,7 +499,7 @@ function rblPaneBody(pane) {
   }
   const raw = tgt ? RBL_LIST : RBL_SLIST, want = tgt ? RBL_SEL : RBL_SRC;
   if (!raw || raw.id !== want || raw.busy) return `<div class="empty" role="status"><span class="spin"></span><p>${esc(t('rblib.list.reading'))}</p></div>`;
-  if (raw.error) return emptyHtml({ ico: 'alert', title: esc(errText(raw.error)), acts: `<button class="btn btn-sm" onclick="${tgt ? `rblReadList(${rblArg(want)})` : 'rblReadSrc()'}">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
+  if (raw.error) return emptyHtml({ ico: 'alert', title: esc(rblTitle(errText(raw.error))), acts: `<button class="btn btn-sm" onclick="${tgt ? `rblReadList(${rblArg(want)})` : 'rblReadSrc()'}">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
   if (!raw.rows.length) return emptyHtml({ title: esc(t(!tgt && want === RBL_ALL && RBL_ORPH ? 'krb.emptyNone' : 'rblib.list.empty')) });
   const { all, rows } = rblShown(pane);
   if (!all.length) return emptyHtml({ title: esc(!tgt && !RBL_Q.src && RBL_CUE ? t('rblib.list.allCued') : !tgt && !RBL_Q.src && rblHideSet() ? t('rblib.list.allIn', { name: rblTargetNode().name }) : t('rblib.list.noMatch')) });
@@ -516,12 +518,13 @@ function rblPaneCount(pane) {
   const n = RBL_PICK[pane].size, k = rblShown(pane).all.length;
   return esc(tn('rblib.list.tracks', k)) + (n ? ` · ${esc(t('rblib.sel.n', { n: I18N.num(n) }))}` : '');
 }
-/** the buttons of the target pane */
+/** the buttons of the target pane; none until a playlist is there for them to act on */
 function rblTools() {
   const tg = rblTargetNode(), ok = !!rblTargetId(), off = !ok;
+  if (!tg) return '';
   const tip = id => kbText(id) ? ' (' + kbText(id) + ')' : '';
   const btn = (cls, fn, ico, label, dis, key, extra) => `<button class="btn btn-sm${cls}" type="button" onclick="${fn}"${dis ? ' disabled' : ''} title="${esc(label + tip(key) + (extra ? '; ' + extra : ''))}">${icon(ico)}<span class="rbl-bt">${esc(label)}</span></button>`;
-  return btn('', 'rblAddSel()', 'plus', t('rblib.act.add', { name: tg ? tg.name : '' }), off || !RBL_PICK.src.size, 'rbl.add')
+  return btn('', 'rblAddSel()', 'plus', t('rblib.act.add', { name: tg.name }), off || !RBL_PICK.src.size, 'rbl.add')
     + btn(' btn-ghost', 'rblRemoveSel()', 'x', t('rblib.act.remove'), off || !RBL_PICK.tgt.size, 'rbl.remove', t('rblib.act.removeKeys'))
     + btn(' btn-ghost', 'rblNudgeSel(-1)', 'arrowUp', t('rblib.act.up'), off || !RBL_PICK.tgt.size, 'rbl.up')
     + btn(' btn-ghost', 'rblNudgeSel(1)', 'arrowDown', t('rblib.act.down'), off || !RBL_PICK.tgt.size, 'rbl.down');
@@ -541,7 +544,7 @@ function rblPaneHtml(pane) {
   } else {
     const opts = [`<option value="${RBL_ALL}"${RBL_SRC === RBL_ALL ? ' selected' : ''}>${esc(t('rblib.src.collection'))}</option>`]
       .concat(rblFlat('root').map(x => `<option value="${esc(x.id)}"${x.id === RBL_SRC ? ' selected' : ''}>${esc(rblPath(x))}</option>`));
-    head = `<div class="rbl-ph"><label class="rbl-lab" for="rbl-src">${esc(t('rblib.src.from'))}</label><div class="select-wrap rbl-sel-w"><select id="rbl-src" onchange="rblSetSrc(this.value)">${opts.join('')}</select></div>${RBL_SRC === RBL_ALL ? rblChip() : ''}${rblHaveChip()}${rblCueChip()}</div>`;
+    head = `<div class="rbl-ph"><label class="rbl-lab" for="rbl-src">${esc(t('rblib.src.from'))}</label><div class="select-wrap rbl-sel-w"><select id="rbl-src" onchange="rblSetSrc(this.value)">${opts.join('')}</select></div><div class="chips">${RBL_SRC === RBL_ALL ? rblChip() : ''}${rblHaveChip()}${rblCueChip()}</div></div>`;
   }
   const searchable = !tgt || (n && (n.kind === 'playlist' || n.kind === 'other'));
   const q = searchable ? `<div class="rbl-pq"><input class="input" type="text" id="rbl-q-${pane}" value="${esc(RBL_Q[pane])}" placeholder="${esc(t('rblib.search'))}" aria-label="${esc(t('rblib.search'))}" oninput="rblSearch('${pane}', this.value)"><span class="faint rbl-pc" id="rbl-c-${pane}">${rblPaneCount(pane)}</span></div>` : '';
@@ -941,7 +944,7 @@ PAGES.rblib = {
     const again = `<button class="btn btn-sm" onclick="rblRead()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
     if (!RBL) return RBL_ERR.code === 'rb_db_missing'
       ? emptyHtml({ title: esc(t('rblib.state.missing')), text: esc(t('rblib.state.missingText')), acts: again })
-      : emptyHtml({ ico: 'alert', title: esc(errText(RBL_ERR)), acts: again });
+      : emptyHtml({ ico: 'alert', title: esc(rblTitle(errText(RBL_ERR))), acts: again });
     return rblHtml();
   },
   onShow: () => {

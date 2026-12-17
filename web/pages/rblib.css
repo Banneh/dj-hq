@@ -1,6 +1,6 @@
 /* page-specific styles for pages/rblib.js (tokens and components come from app.css) */
 
-.rbl { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; margin-top: var(--sp-3); }
+.rbl { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .rbl-split { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--sp-4); }
 .rbl-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rbl-treebox, .rbl-tags, .rbl-pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
@@ -92,7 +92,10 @@
 .rbl-rows .rbl-tbl table { min-width: 360px; }
 .rbl-rows .rbl-tbl .c-title { width: 40%; } .rbl-rows .rbl-tbl .c-artist { width: 28%; }
 /* narrow number columns in the two panes, so that the cover's column takes nothing from the title and the artist */
-.rbl-rows .rbl-tbl .c-no { width: 40px; } .rbl-rows .rbl-tbl .c-bpm, .rbl-rows .rbl-tbl .c-key { width: 56px; }
+.rbl-rows .rbl-tbl .c-no { width: 36px; } .rbl-rows .rbl-tbl .c-bpm { width: 48px; } .rbl-rows .rbl-tbl .c-key { width: 56px; }
+/* two lists side by side are narrow: less room around the cells leaves it to the names */
+.rbl-rows .rbl-tbl :is(th, td) { padding-inline: var(--sp-1); }
+.rbl-rows .rbl-tbl .rbl-art, .rbl-rows .rbl-tbl .rbl-have { padding-inline: 0; }
 .rbl-rows .rbl-tbl th { position: sticky; top: 0; z-index: 1; }
 .rbl-rows .empty, .rbl-padd { padding: var(--sp-3); }
 .rbl-rows tbody tr { cursor: default; user-select: none; }
@@ -103,7 +106,7 @@
 .rbl-rows tbody tr.rbl-play .rbl-no { color: var(--accent-text); }
 .rbl-pi { width: 14px; height: 14px; vertical-align: middle; }
 .rbl-rows tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.rbl-rows .rbl-tbl .c-have { width: 32px; }
+.rbl-rows .rbl-tbl .c-have { width: 24px; }
 .rbl-have { text-align: center; padding-left: 0; padding-right: 0; }
 .rbl-have-ic { display: inline-flex; color: var(--green); }
 .rbl-have-ic .ic { width: 14px; height: 14px; }

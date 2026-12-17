@@ -10,6 +10,7 @@
   background: transparent; color: var(--text); font-size: var(--fs-label); font-weight: 600; text-align: left; }
 .plm-name .ic { flex-shrink: 0; color: var(--text-3); }
 .plm-name span { min-width: 0; overflow-wrap: anywhere; }
+.plm-name:hover span, .plm-name:hover .ic { color: var(--accent-text); }
 /* the whole link, on a line of its own: it wraps and is never cut */
 .plm-link { font: var(--fs-meta)/1.4 var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
 .plm-same { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-control); color: var(--amber); overflow-wrap: anywhere; }

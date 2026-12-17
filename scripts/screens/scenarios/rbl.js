@@ -88,7 +88,7 @@ module.exports = {
         holds("document.querySelectorAll('.rbl-rules li').length === 9 && [...document.querySelectorAll('.rbl-prop')].some(e => e.textContent === 'lastPlayedWeek')", "the nine rules or the raw property name are not shown")) }),
     // rules DJ HQ can't read
     state("RBL-01d", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, enter: opens("s-gone"),
-      assert: both(onPage("rblib"), says(".rbl-pane .note", "rblib.rules.unreadable"), holds("!document.querySelector('.rbl-rules')", "rules are drawn for an unreadable list")) }),
+      assert: both(onPage("rblib"), says(".rbl-pane .empty", "rblib.rules.unreadable"), holds("!document.querySelector('.rbl-rules')", "rules are drawn for an unreadable list")) }),
     // a folder: what is inside it
     state("RBL-01e", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, enter: opens("f1"),
       assert: both(onPage("rblib"), says(".rbl-pane", "rblib.folder.inside"), holds("document.querySelectorAll('.rbl-kids li').length === 2", "the folder does not list its two children")) }),
