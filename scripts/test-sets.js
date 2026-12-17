@@ -1292,8 +1292,9 @@ function fakeDom() {
   const simple = (el, sel) => {
     const tagName = /^[a-z0-9]*/i.exec(sel)[0];
     if (tagName && el.tagName !== tagName.toUpperCase()) return false;
-    return [...sel.slice(tagName.length).matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="?([^"\]]*)"?)?\]/g)].every(([, id, cls, attr, value]) =>
-      id ? el.attrs.id === id : cls ? el.classList.contains(cls) : attr in el.attrs && (value === undefined || el.attrs[attr] === value));
+    return [...sel.slice(tagName.length).matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?)="?([^"\]]*)"?)?\]/g)].every(([, id, cls, attr, starts, value]) =>
+      id ? el.attrs.id === id : cls ? el.classList.contains(cls)
+        : attr in el.attrs && (value === undefined || (starts ? el.attrs[attr].startsWith(value) : el.attrs[attr] === value)));
   };
   class El {
     constructor(tagName, attrs = {}) { Object.assign(this, { tagName: tagName.toUpperCase(), attrs, nodes: [], parent: null, scrollTop: 0 }); }
@@ -1366,6 +1367,9 @@ function fakeDom() {
 
 /** lets every answered request be handled */
 const settle = () => new Promise((r) => setImmediate(r));
+
+/** the default keys of the SoundCloud actions and of Space, as web/shortcuts.js KB_DEF has them */
+const defaultKeys = () => Object.fromEntries([...read("web/shortcuts.js").matchAll(/id: '(dc\.\w+|player\.toggle)', k: '([^']+)'/g)].map((m) => [m[1], m[2]]));
 
 /** the page's scripts in a vm, shown, on the real sets of a world of its own (core.setsOp and its Undo). The energy
  *  is answered as the server does it (the known files at once, one more measured per call); with `hold` each
@@ -1449,9 +1453,19 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     },
   };
   dom.document.body.innerHTML = '<div id="ph-title"><span class="sub"></span></div><div id="ph-actions"></div><div id="content"></div>';
-  // what pages/discover.js takes from shortcuts.js: Space is SoundCloud's play / pause
-  if (discover) Object.assign(ctx, { APP: {}, kbCombo: (e) => e.code, kbKey: () => "", kbUndo: () => false, kbWaveArrow: () => false,
-    kbFindCombo: (c, pre) => pre === "dc." && c === "Space" ? "dc.toggle" : "" });
+  // what pages/discover.js takes from shortcuts.js, with the default keys of SoundCloud's actions and of Space; the
+  // player bar is on screen, so that Remove has its key too
+  if (discover) {
+    const keys = defaultKeys();
+    const kbCombo = (e) => (e.shiftKey ? "Shift+" : "") + e.code;
+    const kbFindCombo = (c, pre) => Object.keys(keys).find((id) => id.startsWith(pre) && keys[id] === c) || "";
+    Object.assign(ctx, { APP: {}, kbCombo, kbFindCombo, kbKey: (id) => keys[id] || "", kbUndo: () => false,
+      kbFind: (e, pre) => kbFindCombo(kbCombo(e), pre),
+      kbWaveArrow: (e) => { const el = dom.document.activeElement;
+        return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"]')); } });
+    dom.document.body.insertAdjacentHTML("beforeend", '<div id="player"></div>');
+    dom.document.querySelector("#player").getClientRects = () => [{}];
+  }
   vm.createContext(ctx);
   if (discover) vm.runInContext(read("web/pages/discover.js"), ctx, { filename: "discover.js" });
   for (const f of ["setmath", "setbank", "setdeck", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
@@ -2396,6 +2410,23 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
   p.ctx.document.body.focus();
   assert.ok(press(p));
   assert.deepStrictEqual([sc, p.deck().playing], [["Space"], true], "outside the panel SoundCloud's");
+  // the panel keeps only its own keys: SoundCloud's N, P, A, Shift+Right and Remove work from its buttons
+  const sent = (code, extra = {}) => {
+    sc.length = 0;
+    p.fire("keydown", { code, key: extra.key || code, shiftKey: !!extra.shift, preventDefault: () => {}, stopPropagation: () => {} });
+    return [...sc];
+  };
+  const theirs = [["KeyN", {}, "KeyN"], ["KeyP", {}, "KeyP"], ["KeyA", {}, "KeyA"], ["ArrowRight", { shift: true }, "KeyN"], ["KeyA", { shift: true }, "Shift+KeyA"]];
+  for (const key of ["dk:save", "dk:play", "dk:tab:trans"]) {
+    p.by(key).focus();
+    for (const [code, extra, got] of theirs) assert.deepStrictEqual(sent(code, extra), [got], `${key}: ${extra.shift ? "Shift+" : ""}${code} reaches SoundCloud`);
+  }
+  p.by("wave:a").focus();
+  assert.deepStrictEqual(sent("KeyN"), ["KeyN"], "a close-up has no N of its own");
+  for (const [code, extra] of [["ArrowLeft", {}], ["ArrowRight", { shift: true }], ["Equal", { key: "+", shift: true }], ["Minus", { key: "-" }]])
+    assert.deepStrictEqual(sent(code, extra), [], `the close-up keeps ${extra.shift ? "Shift+" : ""}${code}`);
+  p.by("note").focus();
+  for (const [code, extra] of [...theirs, ["Space", {}]]) assert.deepStrictEqual(sent(code, extra), [], `the note field: ${code} is typing`);
 });
 
 test("decks U9: after the crossfader or a volume slider Space still pauses and resumes; the checkbox keeps it", async () => {

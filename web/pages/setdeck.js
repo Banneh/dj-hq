@@ -427,6 +427,14 @@ function sbDeckKey(e) {
   e.preventDefault(); e.stopPropagation();
   if (!e.repeat) sbDeckToggle();
 }
+/** whether a key pressed in the panel is the panel's own, so that SoundCloud's keys leave it (pages/discover.js):
+ *  Space anywhere in it, and on a close-up Left, Right, + and - (sbDeckWaveKey). Every other key goes on as anywhere */
+function sbDeckOwnsKey(e) {
+  const el = document.activeElement;
+  if (!el || !el.closest || !el.closest('#sbl-deck')) return false;
+  if (kbFind(e, 'player.') === 'player.toggle') return true;
+  return !!el.closest('[data-sbk^="wave:"]') && !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', '+', '=', '-'].includes(e.key);
+}
 
 /* ---------- the controls ---------- */
 function sbDeckTab(tab) {
