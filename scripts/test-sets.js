@@ -820,6 +820,143 @@ audioTest("the library: the tag's and rekordbox's key, the BPM of the hand grid 
   await assert.rejects(setbuilder.library({ lib: "nope" }), (e) => e.code === "library_not_found");
 });
 
+// ---------------- the two decks' sound: web/pages/setdeck-worklet.js ----------------
+
+/** the engine in a context of its own, run in blocks of 128 frames; what both decks give is kept (left channel) */
+function engine(sr = 44100) {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", "setdeck-worklet.js"), "utf8") + "\nthis.SbDecks = SbDecks;", ctx);
+  const msgs = [], rec = [[], []];
+  const decks = new ctx.SbDecks(sr, (m) => msgs.push(m));
+  const now = () => rec[0].length * 128 / sr;
+  const run = (seconds) => {
+    for (let i = Math.ceil(seconds * sr / 128); i > 0; i--) {
+      const out = [0, 1].map(() => [new Float32Array(128), new Float32Array(128)]);
+      decks.process(out, now() + 128 / sr);
+      rec[0].push(out[0][0]);
+      rec[1].push(out[1][0]);
+    }
+  };
+  const channel = (k) => { const all = new Float32Array(rec[k].length * 128); rec[k].forEach((b, i) => all.set(b, i * 128)); return all; };
+  return { sr, decks, msgs, send: (m) => decks.message(m), run, now, channel };
+}
+/** a track with a 4 ms click of 3 kHz on every beat, and its grid */
+function clickTrack(sr, bpm, at, secs) {
+  const x = new Float32Array(secs * sr), beats = [], len = Math.round(.004 * sr);
+  for (let i = 0; ; i++) {
+    const ms = at + i * 60000 / bpm, from = Math.round(ms * sr / 1000);
+    if (from + len >= x.length) break;
+    beats.push(ms);
+    for (let j = 0; j < len; j++) x[from + j] = .8 * Math.sin(2 * Math.PI * 3000 * j / sr);
+  }
+  return { x, grid: { beats, first: 0, bpm } };
+}
+/** the times (s) at which a sound starts: above .25 after at least `gap` frames below .05 */
+function onsets(x, sr, gap) {
+  const out = [];
+  let last = -Infinity, armed = false;
+  for (let i = 0; i < x.length; i++) {
+    const v = Math.abs(x[i]);
+    if (v < .05) continue;
+    if (i - last >= gap) armed = true;
+    last = i;
+    if (armed && v > .25) { out.push(i / sr); armed = false; }
+  }
+  return out;
+}
+/** how far apart (ms) every start of a click on one deck is from the nearest on the other, between two times */
+function apart(a, b, from, to) {
+  const offs = [];
+  for (const [one, other] of [[a, b], [b, a]]) {
+    for (const t of one.filter((v) => v >= from && v < to - .02)) offs.push(Math.min(...other.map((u) => Math.abs(u - t))) * 1000);
+  }
+  return offs;
+}
+
+for (const setBpm of [131.4, 122.2]) {
+  test(`the engine: clicks of 124 and 130 BPM stay within 10 ms of each other at ${setBpm}: start, seek, pause, a moved B, a loop`, () => {
+    const sr = 44100, A = clickTrack(sr, 124, 500, 150), B = clickTrack(sr, 130, 300, 150);
+    const tA = M.sbDeckTempo(124, setBpm), tB = M.sbDeckTempo(130, setBpm), bar = 240 / setBpm;
+    const E = engine(sr);
+    E.send({ type: "track", path: "a", ch: [A.x, A.x] });
+    E.send({ type: "track", path: "b", ch: [B.x, B.x] });
+    const deck = (t, p, tempo, ms) => ({ path: p, src0: ms * sr / 1000, beats: Float64Array.from(t.grid.beats, (v) => v * sr / 1000), tbpf: tempo.to / 60 / sr });
+    let id = 0;
+    const plan = (msA, msB, loop = null) => E.send({ type: "plan", id: ++id, gate: null, loop, play: true,
+      decks: [deck(A, "a", tA, msA), deck(B, "b", tB, M.sbAlign(B.grid, tB, msB, A.grid, tA, msA))] });
+    const at = (k) => E.decks.srcAt(E.decks.decks[k], E.decks.clock) / sr * 1000;
+    const spans = [];
+    const play = (name, seconds) => { const from = E.now(); E.run(seconds); spans.push([name, from + .1, E.now(), seconds]); };
+
+    plan(A.grid.beats[8] - 100, 20000);
+    play("start", 32 * bar);
+    plan(A.grid.beats[47] + 137, 41234);
+    play("seek", 8 * bar);
+    E.send({ type: "pause" });
+    const paused = E.now();
+    E.run(1);
+    for (const k of [0, 1]) {
+      const still = E.channel(k).subarray(Math.ceil((paused + .01) * sr));
+      assert.ok(still.every((v) => v === 0), "deck " + k + " is silent in a pause");
+    }
+    E.send({ type: "play" });
+    play("resume", 8 * bar);
+    plan(at(0), 61234.5);
+    play("B moved", 8 * bar);
+    const span = M.sbLoopSpan(A.grid, tA, at(0), 4, setBpm);
+    const loop = { from: span.from * sr / 1000, len: span.len * sr / 1000 };
+    plan(span.from + 700, at(1), loop);
+    const before = E.msgs.length;
+    play("loop", 14 * bar);
+    const looped = E.msgs.slice(before).filter((m) => m.type === "pos");
+    const beats4 = 16 * 60000 / 124 / tA.mult;
+    assert.ok(looped.every((m) => m.src[0] >= span.from - 1 && m.src[0] <= span.from + beats4 + 1), "deck A stays in its 4 bars");
+    assert.ok(looped.filter((m, i) => i && m.src[0] < looped[i - 1].src[0]).length >= 3, "and goes round them");
+
+    const half = Math.floor(.5 * 60 / setBpm * sr), a = onsets(E.channel(0), sr, half), b = onsets(E.channel(1), sr, half);
+    const all = [];
+    for (const [name, from, to, seconds] of spans) {
+      const offs = apart(a, b, from, to);
+      assert.ok(offs.length >= 2 * Math.floor(seconds / (bar / 4)) - 6, `${name}: ${offs.length} clicks were compared`);
+      assert.ok(Math.max(...offs) <= 10, `${name}: ${Math.max(...offs).toFixed(2)} ms apart`);
+      all.push(...offs);
+    }
+    const drift = E.msgs.filter((m) => m.type === "pos").map((m) => Math.abs(m.drift));
+    assert.ok(drift.length > 100 && Math.max(...drift) <= 10, `the drift told: ${Math.max(...drift).toFixed(2)} ms`);
+    console.log(`     clicks apart: max ${Math.max(...all).toFixed(2)} ms, mean ${(all.reduce((s, v) => s + v, 0) / all.length).toFixed(2)} ms`);
+  });
+}
+
+/** noise that is the same on every run */
+function noise(n) {
+  let s = 1;
+  return Float32Array.from({ length: n }, () => (s = (s * 16807) % 2147483647) / 2147483647 - .5);
+}
+
+test("the engine: at its own speed a deck is the track sample for sample; B waits for the gate", () => {
+  const E = engine(), x = noise(44100 * 4), deck = (src0) => ({ path: "x", src0, beats: null, rate: 1 });
+  E.send({ type: "track", path: "x", ch: [x, x] });
+  E.send({ type: "plan", id: 1, decks: [deck(1000), deck(5000)], gate: { deck: 1, from: 1000 + 44100 }, loop: null, play: true });
+  E.run(2);
+  const a = E.channel(0), b = E.channel(1), half = E.decks.hop;
+  for (let i = half; i < a.length; i++) if (a[i] !== x[1000 + i]) assert.fail("deck A differs at frame " + i);
+  assert.ok(b.subarray(0, 44100).every((v) => v === 0), "B is silent until A reaches the gate");
+  for (let i = 44100 + 300; i < b.length; i++) if (b[i] !== x[5000 + i]) assert.fail("deck B differs at frame " + i);
+});
+
+test("the engine: the end is told once, three tracks are kept, the one used longest ago goes first", () => {
+  const E = engine(), x = noise(44100);
+  const take = (p) => E.send({ type: "track", path: p, ch: [x, x] });
+  take("a"); take("b"); take("c");
+  E.send({ type: "plan", id: 1, decks: [{ path: "a", src0: 0, beats: null, rate: 1 }, null], gate: null, loop: null, play: false });
+  take("d");
+  assert.deepStrictEqual([...E.msgs.filter((m) => m.type === "held").pop().paths], ["c", "a", "d"]);
+  E.send({ type: "play" });
+  E.run(2);
+  assert.strictEqual(E.msgs.filter((m) => m.type === "ended").length, 1);
+  assert.strictEqual(E.decks.playing, false);
+});
+
 // ---------------- the page's texts ----------------
 
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
