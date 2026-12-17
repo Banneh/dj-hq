@@ -126,10 +126,21 @@ function sbSnapBar(grid, ms) {
   const bars = sbBars(grid);
   return bars.length ? sbNearest(bars, ms).ms : ms;
 }
-/** the nearest start of a 16-bar phrase (the bars `phraseBar` + 16k); a track with none: the nearest bar */
+/** the starts of the 16-bar phrases (the bars `phraseBar` + 16k); a track with none: every bar */
+function sbPhrases(grid, phraseBar) {
+  const all = sbBars(grid);
+  const bars = all.filter(b => (((b.n - (phraseBar == null ? 1 : phraseBar)) % SB_PHRASE) + SB_PHRASE) % SB_PHRASE === 0);
+  return bars.length ? bars : all;
+}
+/** the nearest start of a 16-bar phrase (sbPhrases); without a grid the time itself */
 function sbSnapPhrase(grid, ms, phraseBar) {
-  const bars = sbBars(grid).filter(b => (((b.n - (phraseBar == null ? 1 : phraseBar)) % SB_PHRASE) + SB_PHRASE) % SB_PHRASE === 0);
-  return bars.length ? sbNearest(bars, ms).ms : sbSnapBar(grid, ms);
+  const bars = sbPhrases(grid, phraseBar);
+  return bars.length ? sbNearest(bars, ms).ms : ms;
+}
+/** the first of `bars` past `at` (whole ms) the way `dir` goes (1 later, -1 earlier), in whole ms; null without one */
+function sbNextBar(bars, at, dir) {
+  const past = bars.map(b => Math.round(b.ms)).filter(ms => (ms - at) * dir > 0);
+  return past.length ? (dir > 0 ? Math.min(...past) : Math.max(...past)) : null;
 }
 /** the place of a time in beats from the first one; outside, the first and last beat length go on */
 function sbBeatPos(beats, ms) {

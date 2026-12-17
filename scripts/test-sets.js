@@ -1549,11 +1549,46 @@ test("decks SB6: an arrow on a waveform moves its point a bar, with Shift 16, ke
   assert.strictEqual(d().out, 0);
   for (let i = 0; i < 9; i++) key("a", "ArrowRight", { shiftKey: true });
   for (let i = 0; i < 20; i++) key("a", "ArrowRight");
-  assert.ok(d().out <= 90000 && d().out > 88000, "the last bar of the track: " + d().out);
+  assert.strictEqual(d().out, 90000, "past the last bar: the end of the track");
   const at = d().inn;
   for (const over of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) assert.ok(!key("b", "ArrowRight", over));
   assert.ok(!key("b", "Tab") && !key("b", " "));
   assert.strictEqual(d().inn, at);
+});
+
+test("decks SB6: before the first bar and past the last one an arrow never moves the point against its direction", async () => {
+  // bars at 500, 2500 … 78500; the phrases at 500, 32500, 64500; the track goes on to 90000
+  const beats = Array.from({ length: 160 }, (_, i) => 500 + i * 500);
+  const short = { dur: 90, grid: { src: "hand", bpm: 120, beats, first: 0 }, cues: [], points: [], phrase_bar: 1 };
+  const w = deckWorld({ saved: { out_ms: 300, in_ms: 85000, note: "" }, mixes: { "a.wav": short, "b.wav": short } });
+  await w.ctx.sbDeckOpen("a.wav", "b.wav");
+  const d = () => w.ctx.SB.deck;
+  /** where one press moves deck `side`'s point from `from` */
+  const move = (side, from, k, shiftKey = false) => {
+    d()[side === "a" ? "out" : "inn"] = from;
+    waveKey(w.ctx, side, k, { shiftKey });
+    return d()[side === "a" ? "out" : "inn"];
+  };
+  for (const shift of [false, true]) {
+    assert.strictEqual(move("a", 300, "ArrowLeft", shift), 0, "before the first bar, back: the start");
+    assert.strictEqual(move("b", 85000, "ArrowRight", shift), 90000, "past the last bar, on: the end");
+  }
+  assert.strictEqual(move("a", 300, "ArrowRight"), 2500, "on from before the first bar");
+  assert.strictEqual(move("a", 0, "ArrowRight", true), 32500);
+  assert.strictEqual(move("b", 90000, "ArrowLeft"), 78500, "back from the end");
+  assert.strictEqual(move("b", 70000, "ArrowRight", true), 90000, "past the last phrase, on: not back to it");
+  assert.strictEqual(move("b", 70000, "ArrowLeft", true), 32500);
+  assert.strictEqual(move("b", 400, "ArrowRight"), 2500);
+  // at an end the key changes nothing: no draft of its own, and a playing preview is not started again
+  w.ctx.sbDeckDiscard();
+  assert.deepStrictEqual([d().out, d().inn], [300, 85000]);
+  d().out = 0; d().inn = 90000;
+  w.ctx.sbDeckKeep(d());
+  w.ctx.sbDeckStart();
+  w.advance(1000);
+  const [A] = w.audios, at = A.currentTime;
+  assert.ok(waveKey(w.ctx, "a", "ArrowLeft") && waveKey(w.ctx, "a", "ArrowLeft", { shiftKey: true }) && waveKey(w.ctx, "b", "ArrowRight"), "the key is still the waveform's");
+  assert.deepStrictEqual([d().out, d().inn, A.currentTime], [0, 90000, at]);
 });
 
 test("decks SB6: without a beat grid an arrow moves a second, with Shift ten, and stops at both ends", async () => {
@@ -1567,6 +1602,12 @@ test("decks SB6: without a beat grid an arrow moves a second, with Shift ten, an
   assert.strictEqual(d().out, 0);
   waveKey(w.ctx, "b", "ArrowRight", { shiftKey: true });
   assert.strictEqual(d().inn, 90000);
+  w.ctx.sbDeckStart();
+  w.advance(1000);
+  const [A] = w.audios, at = A.currentTime;
+  waveKey(w.ctx, "a", "ArrowLeft");
+  waveKey(w.ctx, "b", "ArrowRight");
+  assert.deepStrictEqual([d().out, d().inn, A.currentTime], [0, 90000, at], "at an end nothing starts again");
 });
 
 test("page SB3: the hints leave out the slot's tracks and both neighbours, and mark what the set already uses", async () => {

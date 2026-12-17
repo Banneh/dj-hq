@@ -271,17 +271,25 @@ function sbDeckPoint(side, ms) {
   sbDeckPaint();
 }
 /** on a waveform that has the keyboard, Left and Right move its point a bar (with Shift a 16-bar phrase);
- *  without a beat grid a second (with Shift ten) */
+ *  without a beat grid a second (with Shift ten). The point never goes against the arrow: past the grid's ends the
+ *  nearest bar can lie behind it, so the next one the arrow's way is taken, or else the track's end */
 function sbDeckWaveKey(e) {
   const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
   if (!dir || e.altKey || e.ctrlKey || e.metaKey) return;
   e.preventDefault(); e.stopPropagation();   // the arrows of the bottom player are not meant
   const d = SB.deck, side = e.currentTarget.dataset.side, dk = d && (side === 'a' ? d.a : d.b);
   if (!dk || !dk.mix || d.out == null || d.inn == null) return;
-  const point = side === 'a' ? d.out : d.inn, g = dk.mix.grid;
+  const point = side === 'a' ? d.out : d.inn, g = dk.mix.grid, at = Math.round(point), end = dk.mix.dur * 1000;
   const ms = sbHasGrid(g) ? sbBeatMs(g.beats, sbBeatPos(g.beats, point) + dir * 4 * (e.shiftKey ? SB_PHRASE : 1))
     : point + dir * (e.shiftKey ? 10000 : 1000);
-  sbDeckPoint(side, Math.round(sbDeckSnap(dk.mix, ms, -1, e.shiftKey)));   // no cue pulls it: only bar or phrase
+  let to = Math.round(sbDeckSnap(dk.mix, ms, -1, e.shiftKey));   // no cue pulls it: only bar or phrase
+  if ((to - at) * dir <= 0) {
+    const next = sbNextBar(e.shiftKey ? sbPhrases(g, dk.mix.phrase_bar) : sbBars(g), at, dir);
+    to = next != null ? next : dir > 0 ? end : 0;
+  }
+  to = Math.max(0, Math.min(end, to));
+  if ((Math.round(to) - at) * dir <= 0) return;   // at the end already: nothing is drawn or started again
+  sbDeckPoint(side, to);
 }
 /** the stretch of a track a canvas shows, ms */
 function sbDeckSpan(d, side, view) {
