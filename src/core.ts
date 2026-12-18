@@ -1603,7 +1603,8 @@ const NOW_FACTS = new WeakMap<ScNow, PlTrack>();
 let playingTrack: PlTrack | null = null;
 /** For the Discover bar: the playing track's id, its links and the collection's file of it (from the last scan:
  *  a status poll never starts one, builds no view and, with no scan yet, matches nothing). A track a playlist lists
- *  has the file that playlist's match gives it (rowFiles, the first playlist that lists it), else, unless set to
+ *  has the file that playlist's match gives it when that match is sure (rowFiles: a pin, a confirmed match or a score
+ *  of MATCH_DOUBT.score and up; the first playlist that lists it), else, unless set to
  *  missing by hand, the collection's (collectionHave, files other rows of those playlists have excluded); one no
  *  playlist lists is matched against the collection alone (collectionHave). */
 export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[]; have: { file: string; path: string; lossy: boolean } | null } {
@@ -1619,8 +1620,10 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
       const fmap = new Map(files.map((f) => [f.name, f]));
       const used = new Set<string>();
       for (const lib of lists) {
-        for (const [id, file] of rowFiles(lib, files, fmap, pins)) {
-          if (id === track.id) { if (!h) h = fileHave(fmap.get(file)!); } else used.add(file);
+        for (const [id, [file, score]] of rowFiles(lib, files, fmap, pins)) {
+          if (id !== track.id) used.add(file);
+          // only a sure playlist match is the bar's: a pin, one the user confirmed, or a clear name fit
+          else if (!h && (score < 0 || STATE.match_ok[String(id)] === file || score >= MATCH_DOUBT.score)) h = fileHave(fmap.get(file)!);
         }
       }
       // the playlists left it without a file: the collection may still have it (not when set to missing by hand)
@@ -1985,25 +1988,25 @@ function recordedTracks(p: string, pins: Map<string, number[]>): number[] {
 /** whether a recorded track names this row: it is the row, or the old upload the row stands in for (`heir`) */
 const namesRow = (recorded: number, id: number, heir: Map<number, number>): boolean => recorded === id || heir.get(recorded) === id;
 /** The files of a playlist's rows as Likes and the Discover bar read them (`fmap`: the collection's files by key,
- *  `pins`: pinsByFile): row id -> file key. A row has only the file its playlist's match gives it, so every pin as the
+ *  `pins`: pinsByFile): row id -> [file key, matchLib's score (negative for a pin)]. A row has only the file its playlist's match gives it, so every pin as the
  *  view settles it (settledPins), the row that stands in for an old upload (standIns), "Not this file" and the Free DL
  *  records have already decided. No file for a row set to missing by hand. An automatic match (not a pin) whose
  *  file's own records (recordedTracks) name another track than the row or the old upload it stands in for is not the
  *  row's: the file is free for the track its records name. Reads the state only. */
-function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>, pins: Map<string, number[]>): Map<number, string> {
+function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>, pins: Map<string, number[]>): Map<number, [string, number]> {
   const tracks = lib.playlist!.tracks;
   const settled = settledPins(lib, libTrackIds(lib), fmap, true, () => false);
   const { manual, rejected } = matchInput(tracks, settled);
   const { matched } = matchLib(lib, files, tracks, manual, rejected);
   const { heir } = standIns(tracks);
-  const out = new Map<number, string>();
+  const out = new Map<number, [string, number]>();
   for (const [id, [file, score]] of matched) {
     if (!fmap.has(file) || STATE.overrides[String(id)] === "missing") continue;
     if (score >= 0) {
       const rec = recordedTracks(file, pins);
       if (rec.length && !rec.some((x) => namesRow(x, id, heir))) continue;
     }
-    out.set(id, file);
+    out.set(id, [file, score]);
   }
   return out;
 }
@@ -2081,12 +2084,12 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   const fmap = new Map(files.map((f) => [f.name, f]));
   for (const lib of libs) {
     const mine = rowFiles(lib, files, fmap, pins);
-    for (const file of mine.values()) usedPaths.add(file);
+    for (const [file] of mine.values()) usedPaths.add(file);
     for (const r of lib.playlist!.tracks) {
       listed.add(r.id);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
-      const file = mine.get(r.id);
+      const file = mine.get(r.id)?.[0];
       if (file && !have.has(r.id)) have.set(r.id, { ...fileHave(fmap.get(file)!), lib: libName(lib) });
     }
   }

@@ -1112,6 +1112,42 @@ test("a liked track renamed on SoundCloud finds its file by the new title while 
   }
 });
 
+test("the bar does not claim an uncertain playlist match (U77)", async () => {
+  // playlist H lists 111; the file's name only half fits, so the view says "Check file"
+  const f = audio("Glass Lantern - Harbor Lights Extended Mix Remaster.wav");
+  TITLE[111] = "Harbor Light";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libH", "H", [{ id: 111, title: "Glass Lantern - Harbor Light" }])];
+  core.STATE.active = "libH";
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 111].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libH" });
+    const row = view.tracks.find((t) => t.id === 111);
+    assert.ok(row?.path === f && row.check_match === true && row.score < 0.85, "the view has the file as a doubt: " + JSON.stringify(row));
+    assert.strictEqual(await playingHave(111), null, "the bar does not claim the uncertain match");
+    // a pin is sure
+    await post("/api/assign", { id: 111, file: f });
+    assert.strictEqual(await playingHave(111), f, "the bar gives a pinned file");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[111];
+    delete core.STATE.assigned["111"];
+    delete core.STATE.by_hand["111"];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },

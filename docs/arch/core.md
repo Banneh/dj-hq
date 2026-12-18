@@ -55,7 +55,10 @@ track that is no row of any playlist, and a listed one its playlists left withou
 hand), is matched against the rest of the collection (`collectionHave`: a file's recorded track by its exact id,
 else name and length, the closest fits first, the liked track's own fresh title; a file the track said "Not this
 file" to, or the old upload it stands in for said no to (`heirRejects`), is never its file; a record naming another
-track keeps the file out of the guessing; the files other rows of the playlists have are excluded). `scLikesCheck`
+track keeps the file out of the guessing; the files other rows of the playlists have are excluded). `rowFiles` also
+gives the match's score: Likes show the file whatever it is (a "Check file" row too), the bar only for a pin, a
+confirmed match (`STATE.match_ok`) or a score of `MATCH_DOUBT.score` and up; otherwise it falls through to the
+collection fallback with that same minimum. `scLikesCheck`
 builds each playlist's view first; the bar reads the last scan and never starts one.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's

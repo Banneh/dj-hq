@@ -61,7 +61,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   With SoundCloud turned off `status` answers `{available: false, disabled: true}`, `hide` works and every other
   action is `sc_disabled`; `/api/fetch-link` refuses a SoundCloud address and a link that needs the extension.
   `status.now` carries the playing track's `id`, its Free DL and Buy `links` and `have`, the collection's file of
-  it (`core.scPlaying`; `have` is null until a sure fit, and no scan is started for it).
+  it (`core.scPlaying`; `have` is null until a sure fit: a pin, a confirmed or a clear playlist match, else a clear name fit in the collection; no scan is started for it).
   `sc.token()` answers the token provider's three states (`src/sctoken.ts`: `token`, `none`, `unavailable` with a code).
   `status` names the session (`core.scSession`): `session: "unavailable"` with `signed_in: null` and the code in
   `session_error` when the session could not be read (the cookie store failed, a renewal brought no token in time or
