@@ -50,20 +50,9 @@ function uiLang(): Lang {
 let menuLang: Lang | null = null, menuFreed = "";
 /** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say), so the
  *  key reaches the page: on Windows and Linux the accelerator is not registered; on macOS, where
- *  registerAccelerator does nothing, the item loses its role and key and keeps its click */
+ *  registerAccelerator does nothing, the item keeps its role with an empty accelerator, so the role
+ *  still acts on the focused view (Discover's page, not the window's own) */
 let freedRoles = new Set<string>();
-/** what each freeable role does on click (what Electron's role does), for the items that lose their role on macOS */
-const MENU_ACTIONS: Record<string, () => void> = {
-  hide: () => app.hide(),
-  hideOthers: () => Menu.sendActionToFirstResponder("hideOtherApplications:"),
-  minimize: () => win?.minimize(),
-  reload: () => win?.webContents.reload(),
-  toggleDevTools: () => win?.webContents.toggleDevTools(),
-  resetZoom: () => { if (win) win.webContents.zoomLevel = 0; },
-  zoomIn: () => { if (win) win.webContents.zoomLevel += 0.5; },
-  zoomOut: () => { if (win) win.webContents.zoomLevel -= 0.5; },
-  togglefullscreen: () => { if (win) win.setFullScreen(!win.isFullScreen()); },
-};
 function freeMenuKeys(combos: string[]) {
   freedRoles = new Set(menuRolesFreed(combos, process.platform));
   buildMenu();
@@ -97,7 +86,7 @@ function buildMenu() {
               : [{ role: "close", label: m("menu.close") }] as Electron.MenuItemConstructorOptions[]),
     ] },
   ];
-  freeMenuItems(tpl as MenuTplItem[], freedRoles, process.platform, MENU_ACTIONS);
+  freeMenuItems(tpl as MenuTplItem[], freedRoles, process.platform);
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 

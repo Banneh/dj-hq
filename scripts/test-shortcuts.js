@@ -341,23 +341,25 @@ test("U50: the app menu frees the role of a taken key with the primary modifier"
   assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyM", "Meta+KeyI"], "darwin"), ["minimize", "toggleDevTools"]);
 });
 
-test("U50 macOS: a freed role item loses its role and key and runs the role's action on click", () => {
-  let calls = 0;
-  const tpl = [{ label: "View", submenu: [{ role: "reload", label: "Reload" }, { role: "copy", label: "Copy" }] }];
-  ks.freeMenuItems(tpl, new Set(["reload"]), "darwin", { reload: () => calls++ });
-  const [rl, cp] = tpl[0].submenu;
-  assert.strictEqual(rl.role, undefined);
-  assert.ok(!("accelerator" in rl) && !("registerAccelerator" in rl), JSON.stringify(rl));
-  assert.strictEqual(rl.label, "Reload");
-  rl.click();
-  assert.strictEqual(calls, 1);
-  assert.deepStrictEqual(cp, { role: "copy", label: "Copy" });
+test("U63 macOS: a freed role item keeps its role and gets an empty accelerator", () => {
+  const roles = Object.values(ks.MENU_KEYS).flat();
+  const tpl = [{ label: "View", submenu: [...roles.map((role) => ({ role, label: role })), { role: "copy", label: "Copy" }] }];
+  ks.freeMenuItems(tpl, new Set(roles), "darwin");
+  const items = tpl[0].submenu;
+  for (const [i, role] of roles.entries()) {
+    const it = items[i];
+    assert.strictEqual(it.role, role, role);
+    assert.strictEqual(it.accelerator, "", role);
+    assert.ok(!("click" in it) && !("registerAccelerator" in it), `${role}: ${JSON.stringify(it)}`);
+    assert.strictEqual(it.label, role, role);
+  }
+  assert.deepStrictEqual(items[roles.length], { role: "copy", label: "Copy" });
 });
 
 test("U50 Windows and Linux: a freed role item keeps its role and stops registering its key", () => {
   for (const p of ["win32", "linux"]) {
     const tpl = [{ label: "View", submenu: [{ role: "reload", label: "Reload" }, { role: "copy", label: "Copy" }] }];
-    ks.freeMenuItems(tpl, new Set(["reload"]), p, { reload: () => {} });
+    ks.freeMenuItems(tpl, new Set(["reload"]), p);
     const [rl, cp] = tpl[0].submenu;
     assert.strictEqual(rl.role, "reload", p);
     assert.strictEqual(rl.registerAccelerator, false, p);
@@ -366,13 +368,10 @@ test("U50 Windows and Linux: a freed role item keeps its role and stops register
   }
 });
 
-test("U50: every menu role a key can free has an action in src/main.ts MENU_ACTIONS", () => {
-  const src = fs.readFileSync(path.join(ROOT, "src", "main.ts"), "utf8").split("\n");
-  const from = src.findIndex((l) => l.includes("const MENU_ACTIONS"));
-  assert.ok(from >= 0, "MENU_ACTIONS not found");
-  const to = src.findIndex((l, i) => i > from && l === "};");
-  const block = src.slice(from, to + 1).join("\n");
-  for (const role of Object.values(ks.MENU_KEYS).flat()) assert.ok(new RegExp(`\\b${role}:`).test(block), `${role} has no action`);
+test("U63: src/main.ts has no replacement menu actions", () => {
+  const src = fs.readFileSync(path.join(ROOT, "src", "main.ts"), "utf8");
+  assert.ok(!src.includes("MENU_ACTIONS"), "MENU_ACTIONS is back");
+  assert.ok(!src.includes(".click ="), "an item's click is set in src/main.ts");
 });
 
 testAsync("U50: POST /api/menu/keys hands the valid combos to the app menu", async () => {

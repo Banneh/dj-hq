@@ -205,7 +205,7 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
 - **Shortcuts:** defaults `KB_DEF` in `web/shortcuts.js`, user keys in prefs (format 2, `Mod`); Discover
   keys travel `kbTell` → `POST /api/sc/keys` (only with SoundCloud on) → the page's `SC_KEYS_JS` → `dcKey`; the Cmd / Ctrl keys
   the user's shortcuts take travel `kbTellMenu` → `POST /api/menu/keys` → `freeMenuKeys` (`menuRolesFreed` and `freeMenuItems` in `src/shortcuts.ts`: on Windows and Linux the
-  accelerator is not registered, on macOS the item loses its role and key and keeps its click),
+  accelerator is not registered, on macOS the item keeps its role with an empty accelerator, so it still acts on the focused view),
   also with SoundCloud off; a key from the SoundCloud view counts
   only right after its native keydown there (`before-input-event` in `src/main.ts` `scEnsure`); the page's listener
   also hooks its same-site child frames (the track page's frame), and the system's undo key (`SC_UNDO`, Mod+Z,

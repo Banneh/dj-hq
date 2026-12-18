@@ -41,23 +41,20 @@ export function menuRolesFreed(combos: string[], platform: string): string[] {
 
 /** a menu template item, as far as freeMenuItems reads it (no Electron import here) */
 export interface MenuTplItem {
-  role?: string; label?: string; registerAccelerator?: boolean; accelerator?: string;
-  click?: (...a: any[]) => void; submenu?: unknown;
+  role?: string; label?: string; registerAccelerator?: boolean; accelerator?: string; submenu?: unknown;
 }
 /** Free the freed roles' keys in a menu template, submenus included. Windows and Linux: the item keeps
  *  its role and its accelerator is not registered (registerAccelerator). A Mac ignores that option, so
- *  there the item loses its role and key and keeps its click (actions[role], what the role would do);
- *  a role without an action falls back to registerAccelerator. Other items are not touched. */
-export function freeMenuItems(items: MenuTplItem[], freed: Set<string>, platform: string, actions: Record<string, () => void>): void {
+ *  there the item keeps its role too and gets an empty accelerator: no key, and the role still acts on
+ *  the focused view (Discover's page, say), as Electron's own item does. Never a click of ours: it
+ *  would act on the window's page. Other items are not touched. */
+export function freeMenuItems(items: MenuTplItem[], freed: Set<string>, platform: string): void {
   for (const it of items) {
-    const role = it.role;
-    if (role && freed.has(role)) {
-      if (platform === "darwin" && actions[role]) {
-        delete it.role; delete it.accelerator;
-        it.click = () => actions[role]();
-      } else it.registerAccelerator = false;
+    if (it.role && freed.has(it.role)) {
+      if (platform === "darwin") it.accelerator = "";
+      else it.registerAccelerator = false;
     }
-    if (Array.isArray(it.submenu)) freeMenuItems(it.submenu as MenuTplItem[], freed, platform, actions);
+    if (Array.isArray(it.submenu)) freeMenuItems(it.submenu as MenuTplItem[], freed, platform);
   }
 }
 

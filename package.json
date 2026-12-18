@@ -26,6 +26,7 @@
     "test:match": "npm run build && node scripts/test-match.js",
     "test:cues": "npm run build && node scripts/test-cues.js",
     "test:sets": "npm run build && node scripts/test-sets.js",
+    "test:menu-native": "npm run build && electron scripts/test-menu-native.js",
     "test:set-sound": "npm run build && electron scripts/test-set-sound.js",
     "test:set-pv": "node --expose-gc scripts/test-set-pv.js",
     "test:find": "npm run build && node scripts/test-find.js",
