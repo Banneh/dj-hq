@@ -981,8 +981,14 @@ testAsync("soundsAlike stops both reads at once when one fails while the other w
   const child = () => {
     const c = new EventEmitter();
     c.stdout = new PassThrough(); c.killed = false;
-    c.kill = () => { c.killed = true; setImmediate(() => { c.stdout.end(); c.emit("close", null); }); return true; };
-    c.finish = (code) => { c.stdout.end(); setImmediate(() => c.emit("close", code)); };
+    // as a process's: it closes once its output has ended and been read (or dropped)
+    const closes = (code) => {
+      if (c.stdout.closed) return c.emit("close", code);
+      c.stdout.once("close", () => c.emit("close", code));
+      if (!c.stdout.destroyed) c.stdout.end();
+    };
+    c.kill = () => { c.killed = true; setImmediate(() => closes(null)); return true; };
+    c.finish = (code) => setImmediate(() => closes(code));
     return c;
   };
   const answer = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("no answer while the other read waits")), 5000))]);

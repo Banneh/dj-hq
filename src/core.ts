@@ -4218,7 +4218,8 @@ function soundRead(child: ChildProcess, size: number): SoundRead {
     if (await ended !== 0) throw new Error("not decoded to its end");
     if (left.length) yield left;
   }
-  const stop = async () => { try { child.kill(); } catch { /* gone */ } await ended; CHILDREN.delete(child); };
+  // (the process's `close` also waits for its output to be read: a part nobody reads any more is dropped)
+  const stop = async () => { try { child.kill(); } catch { /* gone */ } child.stdout?.destroy(); await ended; CHILDREN.delete(child); };
   return { parts: parts(), stop };
 }
 /** a file's sound at the sample rate `sr` (its own channels), read as `soundRead` does */
