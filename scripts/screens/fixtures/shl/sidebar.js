@@ -3,7 +3,7 @@
  * behind it is not what the state is about. */
 "use strict";
 const { RELEASES_APIS } = require("../../routes");
-const { clickJs } = require("../../scenario-lib");
+const { clickJs, WHOLE_COLLECTION, OWN_VIEW } = require("../../scenario-lib");
 const { CM, ST, sidebarShows, ask, home, calm, LONGEST_ROOT, closeAll, shows, both } = require("./lib");
 
 const sidebar = (id, o) => ({ id, kind: "part", profile: "typical", layers: CM, crop: ".sidebar", leave: home, ...o });
@@ -42,13 +42,19 @@ const WIN_ROOTS = JSON.stringify([{ path: WIN_FIRST, subfolders: false }, { path
 const UNC_FIRST = "\\\\nas-studio\\shares\\dj-library\\" + Array.from({ length: 9 }, (_, i) => `Resident Sets ${2018 + i} (Peak Hour and After Hours)`).join("\\") + "\\Warm Up";
 const UNC_ROOTS = JSON.stringify([{ path: UNC_FIRST, subfolders: false }, { path: "E:\\Archive", subfolders: false }]);
 
+// ---- the whole collection ----
+const wholeShown = async (win) => (await ask(win, `PAGE === 'collection' && document.getElementById('lib').value === '__all'
+  && document.querySelector('.lib-progress').hidden && document.getElementById('lib-sub').textContent === tn('app.lib.allSub', DATA.local_count)
+  && !document.querySelector('.nav-item[data-page="missing"]') && !document.querySelector('.nav-item[data-page="all"]')`)) || "the sidebar is not in the whole collection";
+async function wholeLeave(win) { await win.js(OWN_VIEW); await home(win); }
+
 // ---- SHL-06: the update card ----
 /** the next patch version: always newer than the running one, whatever it is */
 const NEXT_VERSION = `const v = APP.version.split('.'); v[2] = String(Number(v[2]) + 1); return v.join('.');`;
 /** a release feed answer; assets for every platform, the page picks the one of its own */
 const release = (v, assets) => () => ({ json: { tag_name: "v" + v, name: v, html_url: `https://github.com/Banneh/dj-hq/releases/tag/v${v}`, body: "", assets } });
-const ASSETS = (v) => ["mac-arm64.dmg", "mac-x64.dmg", "Setup.exe", "AppImage"].map((k) => ({
-  name: k === "Setup.exe" ? `DJ-HQ-Setup-${v}.exe` : k === "AppImage" ? `DJ-HQ-${v}.AppImage` : `DJ-HQ-${v}-${k}`,
+const ASSETS = (v) => ["mac-arm64.dmg", "mac-x64.dmg", "Setup.exe"].map((k) => ({
+  name: k === "Setup.exe" ? `DJ-HQ-Setup-${v}.exe` : `DJ-HQ-${v}-${k}`,
   browser_download_url: `https://github.com/Banneh/dj-hq/releases/download/v${v}/${k}` }));
 const updateLeave = async (win) => {
   await win.js(`if (UPD_POLL) { clearInterval(UPD_POLL); UPD_POLL = null; } UPDATE = null; APP.updater = false; renderUpdate(); return true;`);
@@ -79,6 +85,15 @@ const states = [
   sidebar("SHL-01a", { layers: ["core", "min", "control", "stress", "stress-min", "palettes", "focus", "plain-titlebar"], covers: ["renderSidebar"],
     async enter(win) { await win.js(`go('missing'); return true;`); },
     async assert(win) { return both(async (w) => (await ask(w, `PAGE === 'missing'`)) || "page missing is not shown", shows(".sidebar #nav"))(win); } }),
+
+  // the whole collection: the switcher's first entry, a folder for the artwork, no bar, no playlist pages
+  sidebar("SHL-03e", { covers: [], leave: wholeLeave,
+    async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} render(); return true;`); },
+    assert: wholeShown }),
+  // no playlist at all: the app shows its usual shell, on Collection
+  { id: "SHL-03f", kind: "page", profile: "typical", layers: CM, covers: [], leave: wholeLeave,
+    async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} DATA.libraries = []; render(); return true;`); },
+    assert: both(wholeShown, async (win) => (await ask(win, `!document.getElementById('app').hidden && document.getElementById('welcome').hidden`)) || "the welcome screen is shown") },
 
   // SHL-02: the status line under the navigation
   // the fetch in flight (its answer held): "Fetching playlist…", neutral; a second press sends no second request

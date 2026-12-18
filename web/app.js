@@ -639,7 +639,7 @@ function convertOneHint() {
   const p = ((DATA.devices || []).find(d => d.id === DATA.device) || {}).label;
   return p ? t('common.convertOne.hint', { player: p }) : t('common.convertOne.hintAny');
 }
-/** Show in folder for a row's file (Finder, Explorer or the Linux file manager; the desktop app only): a menu item, or none */
+/** Show in folder for a row's file (Finder or Explorer; the desktop app only): a menu item, or none */
 function revealItem(p) {
   if (!p || !DATA || !DATA.can_reveal) return null;
   return { label: t('common.showInFolder'), icon: 'folder', onclick: () => api('/api/reveal', { path: p }).catch(e => toast(t('common.error', { msg: errText(e) }), true)) };
@@ -1981,7 +1981,6 @@ function verNewer(a, b) {
 function assetPattern() {
   if (APP.platform === 'darwin') return new RegExp('-mac-' + (APP.arch === 'arm64' ? 'arm64' : 'x64') + '\\.dmg$');
   if (APP.platform === 'win32') return /Setup.*\.exe$/;
-  if (APP.platform === 'linux') return /\.AppImage$/;
   return null;
 }
 async function checkForUpdates({ manual = false } = {}) {

@@ -3,6 +3,7 @@
  * `broken` data gives the real thing, with every note at once. */
 "use strict";
 const { CM, ST, ask, home, HOME_OF, LONGEST_ROOT, closeAll, shows, both } = require("./lib");
+const { WHOLE_COLLECTION, OWN_VIEW } = require("../../scenario-lib");
 
 const notes = (id, o) => ({ id, kind: "part", profile: "typical", layers: CM, crop: ".safety-notes", covers: ["safetyNotesHtml"], leave: notesLeave, ...o });
 const GO_MISSING = `if (PAGE !== 'missing') go('missing');`;
@@ -49,7 +50,20 @@ const folder = ([id, why, key]) => notes(id, { layers: ST,
   },
   assert: async (win) => noteIs(SAFE(key, `{ dir: shortPath(DATA.folders_away[0].dir) }`), "amber")(win) });
 
+/** a note on top of a page's body holds the text of `key` */
+const noteSays = (key) => async (win) => (await win.js(`return [...document.querySelectorAll('#page-body > .note')].some(n => n.textContent.includes(t(${JSON.stringify(key)})))`)) || `no note says ${key}`;
+async function scopeLeave(win) { await win.js(OWN_VIEW); await home(win); }
+
 const states = [
+  // the whole collection without a collection folder: the note asks for one
+  { id: "SHL-12v", kind: "page", profile: "typical", layers: CM, covers: [], leave: scopeLeave,
+    async enter(win) { await win.js(`${WHOLE_COLLECTION} DATA.collection = { ...DATA.collection, roots: [] }; go('collection'); return true;`); },
+    assert: noteSays("app.empty.noRoots") },
+  // SoundCloud turned off: a playlist page says so and where to turn it on; Discover and Likes are gone
+  { id: "SHL-12w", kind: "page", profile: "typical", layers: CM, boot: "sc", covers: [], leave: scopeLeave,
+    async enter(win) { await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false } }; go('missing'); return true;`); },
+    assert: both(noteSays("app.scOff.note"), async (win) => (await win.js(`return !document.querySelector('.nav-item[data-page="discover"]') && !document.querySelector('.nav-item[data-page="likes"]')`)) || "Discover or Likes is in the sidebar") },
+
   ...PROBLEMS.map(problem),
   notes("SHL-12h", {
     async enter(win) { await win.js(`${GO_MISSING} DATA.link_missing = true; render(); return true;`); },
