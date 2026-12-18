@@ -310,6 +310,13 @@ module.exports = {
           for (const row of body.querySelectorAll('.ex-row')) { const r = row.getBoundingClientRect(); if (r.bottom <= y) continue; if (r.top > y + 1) break; y = r.bottom; }
           return y >= view.bottom - 1; })()`, "the rows drawn do not cover the view")), leave: reset },
 
+    // the whole collection (DATA.scope 'all'): Rescan stays, Find all is not offered (/api/find-all answers scope_playlist there)
+    { id: "COL-02i", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await collection(win); await win.js("DATA.scope = 'all'; renderTop(); return true;"); },
+      assert: both(onPage("collection"), rows,
+        pageIs("!document.querySelector('#btn-findall')", "Find all is offered in the whole collection"), shows("#ph-actions .btn")),
+      leave: async (win) => { await win.js("delete DATA.scope; return true;"); await reset(win); } },
+
     // ---- COL-03: a filter or a search without results
     { id: "COL-03a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
       async enter(win) { await collection(win); await win.js(`Q = 'zzqx no such file'; document.getElementById('q').value = Q; renderTop(); return true;`); },
