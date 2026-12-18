@@ -927,6 +927,76 @@ export async function status(): Promise<any> {
   };
 }
 
+/** the file rekordbox 5 keeps its library in (name from Pioneer support, unverified on a real install) */
+const RB5_LIBRARY = "datafile.edb";
+
+/** music folders to offer, taken from the paths of a rekordbox collection: tracks are grouped by their
+ *  top folder (home plus one level, /Volumes/<name> plus one level on macOS, the drive plus one level
+ *  on Windows, else the first level) and each group is offered as its deepest common folder. Folders
+ *  that are gone are dropped; the biggest come first, five at most. Pure: files are asked through `env`. */
+export function proposeFolders(paths: string[], env: { platform: string; home: string; exists: (p: string) => boolean }): Array<{ path: string; files: number }> {
+  const win = env.platform === "win32";
+  const P = win ? path.win32 : path.posix;
+  const fold = (x: string): string => (win ? x.toLowerCase() : x);
+  const split = (d: string): { root: string; segs: string[] } => {
+    const root = P.parse(d).root;
+    return { root, segs: d.slice(root.length).split(P.sep).filter(Boolean) };
+  };
+  const home = env.home && P.isAbsolute(env.home) ? split(win ? P.normalize(env.home) : env.home) : null;
+  const under = (a: string[], b: string[]): boolean => b.length <= a.length && b.every((x, i) => fold(x) === fold(a[i]));
+  /** how many leading segments make the top folder of a track's folder */
+  const topLen = (root: string, segs: string[]): number => {
+    if (home && fold(root) === fold(home.root) && under(segs, home.segs)) return home.segs.length + 1;
+    if (env.platform === "darwin" && root === "/" && segs[0] === "Volumes" && segs.length >= 2) return 3;
+    return 1;
+  };
+  const groups = new Map<string, { root: string; folders: string[][]; files: number }>();
+  for (const raw of paths) {
+    if (!raw || !P.isAbsolute(raw)) continue;
+    const { root, segs } = split(P.dirname(win ? P.normalize(raw) : raw));
+    const key = fold(root) + "\0" + fold(segs.slice(0, topLen(root, segs)).join("/"));
+    const g = groups.get(key) || { root, folders: [], files: 0 };
+    g.folders.push(segs);
+    g.files++;
+    groups.set(key, g);
+  }
+  const out: Array<{ path: string; files: number }> = [];
+  for (const g of groups.values()) {
+    // the deepest folder that holds every folder of the group (casing of the first track)
+    const first = g.folders[0];
+    let n = first.length;
+    for (const f of g.folders) {
+      let i = 0;
+      while (i < n && i < f.length && fold(f[i]) === fold(first[i])) i++;
+      n = i;
+    }
+    const dir = g.root + first.slice(0, n).join(P.sep);
+    if (env.exists(dir)) out.push({ path: dir, files: g.files });
+  }
+  out.sort((a, b) => b.files - a.files || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return out.slice(0, 5);
+}
+
+/** what the first-run wizard asks: is rekordbox 6 / 7 here (also with its database moved), is it only
+ *  rekordbox 5, and which music folders the collection uses. Reads only; macOS and Windows only. */
+async function detect(): Promise<any> {
+  if (process.platform !== "darwin" && process.platform !== "win32") return { supported: false };
+  const r = resolved();
+  const driver = !!loadDriver();
+  const dbFound = fs.existsSync(r.path);
+  const rows = driver && dbFound ? readCollection().rows : null;
+  return {
+    supported: true,
+    driver,
+    db_found: dbFound,
+    db_path: r.path,
+    db_moved: r.moved,
+    rb5: !dbFound && fs.existsSync(path.join(path.dirname(r.defaultPath), RB5_LIBRARY)),
+    running: dbFound ? await runningState() : false,   // null: couldn't tell
+    folders: rows ? proposeFolders(rows.map((x) => x.path), { platform: process.platform, home: os.homedir(), exists: fs.existsSync }) : [],
+  };
+}
+
 /** One file into the rekordbox collection now, on the user's click (Track analysis): rekordbox closed,
  *  master.db backed up once a session first. rekordbox analyses it itself on its next start. */
 async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }> {
@@ -966,10 +1036,12 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
 }
 
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
- *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore"} */
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore"}
+ *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
   if (what === "status") return status();
+  if (what === "detect") return detect();
   if (what === "set") {
     rbSettings().on = !!data.on;
     if (!data.on) delete rbSettings().on;
