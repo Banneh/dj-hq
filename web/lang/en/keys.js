@@ -173,6 +173,7 @@ I18N.add('en', 'err', {
   rb_check_failed: 'DJ HQ couldn\'t check whether rekordbox is open, so it changed nothing; try again',
   rb_not_in_collection: '{name} is not in rekordbox’s collection yet',
   rb_db_missing: 'there is no rekordbox database on this computer (is rekordbox 6 or 7 installed?)',
+  rb_db_away: 'rekordbox’s database is in a folder that is not there now ({path}); if it is on an external drive, connect the drive and try again',
   rb_restore_changed: 'rekordbox’s database or its backup changed since this page showed them, so nothing was restored; check the rekordbox card and try again',
   rb_restore_no_space: 'there is not enough free space on the drive of rekordbox’s database, so nothing was restored; free some space and try again',
   rb_sync_busy: 'rekordbox was writing its database during the copy; the next round tries again',

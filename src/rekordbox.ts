@@ -73,9 +73,12 @@ function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): str
   return path.posix.join(env.home, "Library", "Application Support", "Pioneer", "rekordboxAgent", "storage", "options.json");
 }
 
-/** where rekordbox 6 / 7 keeps master.db: its default place, or the file `db-path` in the agent's
- *  options file names when that file is called master.db (also a folder: its master.db). The file may be gone while its
- *  folder is still there: that place is still the database in use. `moved`: the database is not in the default place. Anything unreadable falls back to the default. */
+/** where rekordbox 6 / 7 keeps master.db. A set `db-path` is always the database in use, plugged in or not:
+ *  1. no options file, unreadable text, broken JSON, no `db-path` or a value that is not an absolute path: the default place;
+ *  2. otherwise the target is the value when it is called master.db, else the value's master.db (a folder);
+ *  3. a target that is the default place: `moved: false`;
+ *  4. any other target: `moved: true`, plus `away: true` when neither the file nor its folder is there (a drive that is
+ *     not connected). It never turns into the default place: that would send a Restore to the wrong database. */
 export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string; away?: true } {
   const win = env.platform === "win32";
   const P = win ? path.win32 : path.posix;
@@ -90,25 +93,10 @@ export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean;
     else if (opts && typeof opts === "object") value = opts["db-path"];
     if (typeof value !== "string" || !value || !P.isAbsolute(value)) return dflt;
     const v = P.normalize(value);
-    let candidate: string | null = null;
-    const k = env.kind(v);
-    if (k === "file") { if (P.basename(v).toLowerCase() === "master.db") candidate = v; }
-    else if (k === "dir") {
-      // a folder is the database's home also when its master.db is gone (a deleted one is brought back by Restore)
-      const m = P.join(v, "master.db");
-      const mk = env.kind(m);
-      if (mk === "file" || mk === null) candidate = m;
-    } else if (P.basename(v).toLowerCase() === "master.db" && env.kind(P.dirname(v)) === "dir") candidate = v;
-    if (!candidate) {
-      // neither the value nor its folder is there (a disconnected drive): that place stays the database in use, reported
-      // as `away`; it never turns into the default place, which would send a Restore to the wrong database
-      if (k === null && env.kind(P.dirname(v)) === null) {
-        const gone = P.basename(v).toLowerCase() === "master.db" ? v : P.join(v, "master.db");
-        if (!samePath(gone, defaultPath, env.platform)) return { path: gone, moved: true, defaultPath, away: true };
-      }
-      return dflt;
-    }
-    return { path: candidate, moved: !samePath(candidate, defaultPath, env.platform), defaultPath };
+    const target = P.basename(v).toLowerCase() === "master.db" ? v : P.join(v, "master.db");
+    if (samePath(target, defaultPath, env.platform)) return { path: target, moved: false, defaultPath };
+    const away = env.kind(target) !== "file" && env.kind(P.dirname(target)) !== "dir";
+    return away ? { path: target, moved: true, defaultPath, away: true } : { path: target, moved: true, defaultPath };
   } catch { return dflt; }
 }
 
@@ -357,9 +345,10 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
   const dst = dbPath;
   const folderThere = (): boolean => { try { return fs.statSync(path.dirname(dst)).isDirectory(); } catch { return false; } };
   const missing = () => core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: dst });
+  const away = () => core.appError("rb_db_away", "the folder of rekordbox's database is not there (a drive that is not connected?)", { path: dst });
   // the card's database and backup must still be what is in use now (also after the close check, which can take a while)
   const check = () => {
-    if (!folderThere()) throw missing();
+    if (!folderThere()) throw away();
     if (!samePath(masterDbPath(), dst) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst))
       throw core.appError("rb_restore_changed", "rekordbox's database or its backup changed since Settings showed them, so nothing was restored");
   };
@@ -385,7 +374,7 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
   } catch (e: any) {
     dropStaged();
     // the drive went while Restore was copying: it is not there, which is what the user is told
-    if (!folderThere()) throw missing();
+    if (!folderThere()) throw away();
     if (e && e.code === "ENOSPC") throw core.appError("rb_restore_no_space", "not enough free space on the database's drive, so nothing was restored");
     throw e;
   }
@@ -398,12 +387,13 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
     }
   } catch (e) {
     dropStaged();
-    if (!folderThere()) throw missing();
+    if (!folderThere()) throw away();
     throw e;
   }
   // the drive may have gone right after the renames: success is only reported for a database that is there
+  if (!folderThere()) throw away();
   let there = false;
-  try { there = folderThere() && fs.statSync(dst).isFile(); } catch { there = false; }
+  try { there = fs.statSync(dst).isFile(); } catch { there = false; }
   if (!there) throw missing();
   return { restored: backup };
 }

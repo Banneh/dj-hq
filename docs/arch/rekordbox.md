@@ -16,18 +16,18 @@ from the default place. `latestBackup(forPath)` is the newest backup of that dat
 the status's `backup` (what shows Restore) never offer another database's backup. `restoreBackup(shown)` restores exactly what the Settings card showed: op `restore` carries `backup` (the status's `backup`)
 and `db_path` (its `db_path`), and `stRbxRestore` reads both before the confirmation. No other form exists. A `db_path` that is not a non-empty
 absolute string is `bad_request`; a `backup` that is not a plain `*-master.db` name of a file in `<data>/rekordbox-backups` is `rb_no_backup`; a folder of `db_path`
-that is gone is `rb_db_missing`; `masterDbPath()` or the backup's recorded source (`sourceOf`, else the default place) that is not that `db_path` is
+that is gone is `rb_db_away` (connect the drive; nothing is written); `masterDbPath()` or the backup's recorded source (`sourceOf`, else the default place) that is not that `db_path` is
 `rb_restore_changed` (nothing written). The same check runs again after the close check (`assertClosed`), and from then on nothing is
 looked up again: `master.db`, its `-wal` / `-shm` and `masterPlaylists6.xml` are all written to the folder of that one `db_path`, so a drive that goes
-meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_missing`). The named backup is
+meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_away`). The named backup is
 restored even if a newer one appeared meanwhile. It writes only a file named
 `master.db` (else `rb_db_unreadable`): an existing one is replaced as it is, so a damaged one comes back too (the Settings button already
-asks first); a missing one is made again only when its folder exists (else `rb_db_missing`, no folder is made). Every file (master.db, then the
+asks first); a missing one is made again only when its folder exists (else `rb_db_away`, no folder is made). Every file (master.db, then the
 backup's `-wal` / `-shm` when it has them, then `masterPlaylists6.xml`) is first copied to `<name>.djhq-restore.tmp` in the database's own
-folder, so a full drive (`ENOSPC`, answer `rb_restore_no_space`) or a drive that goes meanwhile (`rb_db_missing`) replaces nothing and every temp
+folder, so a full drive (`ENOSPC`, answer `rb_restore_no_space`) or a drive that goes meanwhile (`rb_db_away`) replaces nothing and every temp
 file is removed. Only then each is renamed into place (master.db first; a `-wal` / `-shm` the backup lacks is deleted from the folder; the
-playlist file last). The answer is `{ restored }` only when the folder is still there and `master.db` is a file after the renames, else
-`rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+playlist file last). The answer is `{ restored }` only when the folder is still there and `master.db` is a file after the renames: the final check
+is `rb_db_away` when the folder is gone, else `rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
@@ -42,15 +42,14 @@ when `env.platform` is `win32`, so the suite tests Windows on any OS). The defau
 `db-path` in rekordbox's agent options file (`<home>/Library/Application Support/Pioneer/rekordboxAgent/storage/options.json`,
 on Windows `%APPDATA%\Pioneer\rekordboxAgent\storage\options.json`) is the full path of the database file, as
 pyrekordbox reads it; the JSON holds `"options": [["db-path", "<value>"], …]` or `"options": {"db-path": "<value>"}`.
-A value naming an existing file is the database only when its name is `master.db` (any letter case; a `.wav` or another file is ignored) (a moved one: `moved` is true only when that file differs from the
-default place; Windows compares without regard to letter case and takes `/` for `\`); a value naming an existing
-folder gets `master.db` appended and counts when that file exists or is gone (a directory called `master.db` inside does not count); a value
-naming a file called `master.db` that is gone counts when its folder is still there. So a moved database whose `master.db`
-was deleted is still the database in use (its backup shows and Restore makes the file again there). When neither the value nor its folder
-is there (the database's drive is not connected) the moved place stays the target and the answer carries `away: true`: the path is the value
-when it is named `master.db`, else the value plus `master.db`, and it is never turned into the default place (a value that is the default
-place resolves to the default). A missing value whose folder exists but is not named `master.db` still falls back (see below). A missing,
-broken, relative or non-string value, or any other path, falls back to the default with `moved: false`. `status` resolves once (`resolved()`),
+A set `db-path` is always the database in use, plugged in or not, in four rules. First, a missing options file, unreadable text,
+broken JSON, no `db-path`, or a value that is not a non-empty absolute string gives the default place with `moved: false`. Second, the target is
+the value when its name is `master.db` (any letter case), else the value with `master.db` appended (a folder; so a value naming a `.wav` gives
+`song.wav/master.db`, and Restore can never write the audio file); Windows takes `/` for `\`. Third, a target that is the default place
+(`samePath`) is the default with `moved: false`. Fourth, any other target is `moved: true`, and also `away: true` when neither the file
+nor its folder is there (the database's drive is not connected, also when the database sat at the root of the drive). A deleted `master.db` whose folder
+is still there is therefore still the database in use (its backup shows and Restore makes the file again there). No rule turns a set `db-path`
+into the default place unless it names it, because that would send a Restore to the wrong database. `status` resolves once (`resolved()`),
 so its `db_path` and `backup` always belong together; it adds `db_away` (`away`) and then `backup` is null, so a backup of the default
 place is never offered for a database whose drive is gone. The Settings card (`stRbxCard`) names that path (`settings.rbx.dbAway`) and has no
 Restore button; the confirmation of `stRbxRestore` names the file it will overwrite (`db_path` of the status it showed). `resolved()` adds the real
