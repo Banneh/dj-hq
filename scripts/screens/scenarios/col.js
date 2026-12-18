@@ -294,6 +294,22 @@ module.exports = {
           "the rows do not offer Choose, Confirm and Search again with Not on SoundCloud?"),
         pageIs("[...document.querySelectorAll('#page-body .tr.ex-row')].every(r => r.getBoundingClientRect().height <= 60.5)", "a row is taller than 60 px")), leave: reset },
 
+    // a long list (3,000 files made in the page from the ones read), scrolled to its middle: only the rows in view
+    // and their neighbours are drawn, gaps stand for the rest
+    { id: "COL-02h", kind: "page", profile: "typical", layers: ["core", "min", "stress"], covers: [],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const base = COLL.files;
+          COLL.files = Array.from({ length: 3000 }, (_, k) => (k < base.length ? base[k] : { ...base[k % base.length], name: base[k % base.length].name + '#' + k }));
+          COLL.total = COLL.files.length; render();
+          const b = document.getElementById('page-body'); b.scrollTop = (b.scrollHeight - b.clientHeight) / 2; return true;`);
+      },
+      assert: both(onPage("collection"), rows,
+        pageIs("document.querySelectorAll('#page-body .ex-row').length < 150 && document.querySelectorAll('#page-body .ex-gap').length === 2", "the whole list is drawn"),
+        pageIs(`(() => { const body = document.getElementById('page-body'), view = body.getBoundingClientRect(); let y = view.top;
+          for (const row of body.querySelectorAll('.ex-row')) { const r = row.getBoundingClientRect(); if (r.bottom <= y) continue; if (r.top > y + 1) break; y = r.bottom; }
+          return y >= view.bottom - 1; })()`, "the rows drawn do not cover the view")), leave: reset },
+
     // ---- COL-03: a filter or a search without results
     { id: "COL-03a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
       async enter(win) { await collection(win); await win.js(`Q = 'zzqx no such file'; document.getElementById('q').value = Q; renderTop(); return true;`); },
