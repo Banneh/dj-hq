@@ -5,6 +5,7 @@
 .su-sec { padding: var(--sp-4) 0; }
 .su-sec + .su-sec { border-top: 1px solid var(--line); }
 .su-main { min-width: 0; }
+.su-main > :first-child { margin-top: 0; }   /* a row with no name */
 .su-main h3 { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
 .su-main p { margin-top: var(--sp-1); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .su-controls { margin-top: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
