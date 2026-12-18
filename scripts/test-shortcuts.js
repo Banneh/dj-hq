@@ -44,6 +44,8 @@ function page(plat, keys, lang = "en") {
     icon: () => "",
   });
   ctx.setPref = (k, v) => { ctx.PREFS[k] = v; };
+  // app.js's switch, as it reads: the app has SoundCloud and the view does not turn it off (the shell's own cases: scripts/test-shell-scope.js)
+  ctx.scOn = vm.runInContext("(() => !!APP.sc && !(typeof DATA !== 'undefined' && DATA && DATA.settings && DATA.settings.sc_enabled === false))", ctx);
   for (const [f, src] of SOURCES) vm.runInContext(src, ctx, { filename: f });
   // values from the sandbox come from another realm: copied, so deepStrictEqual compares them as plain data
   const run = (code) => clone(vm.runInContext(code, ctx));
@@ -514,7 +516,7 @@ test("a focused transition waveform keeps its arrows while SoundCloud's bar is u
       assert.strictEqual(prevented, stopped, `${p} ${combo}`);
       return stopped;
     };
-    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s.split(",").map((x) => x.trim()).includes(sel) ? {} : null) });   // kbWaveArrow asks for the waveform and the jog strip in one selector
     const wave = el('[data-sbk^="wave:"]'), other = el("none");
     for (const [combo, name] of [["ArrowLeft", "ArrowLeft"], ["ArrowRight", "ArrowRight"], ["Shift+ArrowLeft", "ArrowLeft"], ["Shift+ArrowRight", "ArrowRight"]]) {
       assert.strictEqual(press(wave, combo, name), false, `${p} ${combo} on the waveform`);
@@ -547,7 +549,7 @@ test("a focused transition waveform keeps its arrows when previous / next track 
       for (const l of heard.filter((l) => l.capture)) l.fn(e);
       return { prevented, stopped, done: done.splice(0) };
     };
-    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s.split(",").map((x) => x.trim()).includes(sel) ? {} : null) });   // kbWaveArrow asks for the waveform and the jog strip in one selector
     for (const [combo, d] of [[prev, -1], [next, 1]]) {
       const what = `${p} ${combo}, ${file ? "a file" : "SoundCloud"} in the bar`;
       assert.deepStrictEqual(press(el('[data-sbk^="wave:"]'), combo), { prevented: false, stopped: false, done: [] }, what + ", on the waveform");
@@ -945,7 +947,9 @@ const heldPage = (p, where, file) => {
   pg.run(`SC.me = { id: 1 };
     var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },
       now: { url: 'u', in_playlist: inList, liked, track: {} } });
-    fetch = (u) => held(u).then((v) => ({ json: () => v })); api = held;
+    fetch = (u) => held(u).then((v) => ({ json: () => v }));
+    // a write answers the whole view: with its playlist still open (Add and Remove need one, DATA.active)
+    api = (u, b) => held(u, b).then((v) => v && typeof v === 'object' && 'sc_result' in v && !('active' in v) ? { active: 'a', libraries: [{ id: 'a', url: 'link' }], ...v } : v);
     errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcTicker = () => {}; 0`);
   const settle = () => new Promise((r) => setTimeout(r, 10));
   /** answer the oldest request to url that still waits */

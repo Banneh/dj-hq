@@ -424,11 +424,24 @@ function kbReset(ids) {
   kbSave(map);
 }
 const kbChanged = () => KB_DEF.filter(d => kbGet(d.id) !== d.k);
+/** SoundCloud is in use: the desktop app, and its switch in Settings not off (`scOn` of app.js; a page
+ *  without the shell asks the app alone) */
+const kbSc = () => typeof scOn === 'function' ? scOn() : typeof APP === 'object' && !!APP && !!APP.sc;
+/** the SoundCloud page has been told this computer's keys (and not told again until it was off in between) */
+let KB_TOLD = false;
 /** the SoundCloud page learns Discover's keys (at start and after a change), the app menu every key
- *  with Cmd / Ctrl / the Windows key: both as this computer's keydowns make them */
+ *  with Cmd / Ctrl / the Windows key: both as this computer's keydowns make them. With SoundCloud off
+ *  nothing leaves the page: the server would refuse it, and the switch promises no connection */
 function kbTell() {
-  if (typeof APP === 'object' && APP && APP.sc)
-    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+  if (!kbSc()) return;
+  KB_TOLD = true;
+  fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+}
+/** called by every render: the first one with SoundCloud on tells the keys (the start, once the view is
+ *  read; Settings turning SoundCloud on; a view that came from another computer); one with it off rearms that */
+function kbTellOnce() {
+  if (!kbSc()) KB_TOLD = false;
+  else if (!KB_TOLD) kbTell();
 }
 
 /* ---------- a key on the other systems ---------- */

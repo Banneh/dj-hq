@@ -448,12 +448,13 @@ function dcRect() {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 function dcShow() {
-  if (!DC.active || DC.covered || (typeof TOUR !== 'undefined' && TOUR) || PAGE !== 'discover') return;
+  if (!scOn() || !DC.active || DC.covered || (typeof TOUR !== 'undefined' && TOUR) || PAGE !== 'discover') return;
   const r = dcRect(); if (!r || r.width < 50 || r.height < 50) return;
   const p = DC.pending; DC.pending = null;   // a page another part of the app asked for (dcOpen)
   scPost('show', p ? { ...r, url: p.url, play: p.play } : r).catch(() => {});
 }
-function dcHide() { scPost('hide').catch(() => {}); }
+/** (with SoundCloud turned off, as another computer's setting can do under an open page, nothing is sent: no view is up) */
+function dcHide() { if (scOn()) scPost('hide').catch(() => {}); }
 function dcMount() {
   const body = $('#page-body'); if (body) body.classList.add('dc-host');
   DC.active = true; DC.html = '';

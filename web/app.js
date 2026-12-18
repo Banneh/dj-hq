@@ -1703,6 +1703,7 @@ function backHtml() {
 }
 function render() {
   if (!DATA) { if (BOOT_ERR) $('#welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return; }
+  if (typeof kbTellOnce === 'function') kbTellOnce();   // SoundCloud's page learns the keys once the switch is known to be on (shortcuts.js)
   // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
   const act = document.activeElement, keep = !act || act === document.body ? null
     : MENU && MENU.contains(act) ? { el: MENU._anchor, loc: MENU._loc } : { el: act, loc: layerLoc(act) };
@@ -1909,6 +1910,8 @@ async function rescanFolder() {
 function libraryMenu(anchor) {
   showMenu(anchor, [
     { label: APP.version ? 'DJ HQ ' + APP.version : 'DJ HQ', header: true },
+    // the icon rail hides the switcher (#lib): this is the only way there to the whole collection from a playlist
+    ...(scopeAll() ? [] : [{ label: t('app.lib.all'), icon: 'folder', onclick: () => selectLibrary('_all') }, '-']),
     ...(scopeAll() ? [] : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
     ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
@@ -2207,7 +2210,7 @@ async function boot() {
     }
   });
   try { APP = await (await fetch('/api/app')).json(); } catch {}
-  KB.map = null; kbLoadLayout(); kbTell();   // your keys (PREFS.keys); Discover's go to the SoundCloud page
+  KB.map = null; kbLoadLayout();   // your keys (PREFS.keys); Discover's go to the SoundCloud page with the first render, once the switch is known
   // the addon's own UI (its Settings cards, its page tools) before the first render
   if (typeof loadAddonUI === 'function') await loadAddonUI();
   await bootLoad();

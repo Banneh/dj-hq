@@ -191,7 +191,9 @@ const states = [
   // SHL-04 and SHL-05: the two menus at the foot of the sidebar
   { id: "SHL-04a", kind: "menu", profile: "typical", layers: [...CM, "focus"], covers: ["libraryMenu"],
     async enter(win) { await win.js(`${GO_MISSING} ${clickJs("#btn-libmenu")} return true;`); },
-    assert: both(shows(".menu .menu-label", "DJ HQ"), shows(".menu .menu-item.danger")), leave: home },
+    // the icon rail hides the switcher: the menu is where a playlist's page goes to the whole collection
+    assert: both(shows(".menu .menu-label", "DJ HQ"), shows(".menu .menu-item.danger"),
+      async (win) => (await win.js(`return [...document.querySelectorAll('.menu .menu-item')].some(b => b.textContent.trim() === t('app.lib.all'))`)) || "the menu has no Whole collection entry"), leave: home },
   { id: "SHL-05a", kind: "menu", profile: "typical", layers: [...CM, "palettes"], covers: ["themeMenu"],
     async enter(win) { await win.js(`${GO_MISSING} ${clickJs("#btn-theme")} return true;`); },
     async assert(win) { return both(shows(".menu .menu-label"), shows(".menu .menu-item.checked"), (w) => shows(".menu", w && "Cue")(w))(win); }, leave: home },
