@@ -1602,19 +1602,31 @@ const NOW_FACTS = new WeakMap<ScNow, PlTrack>();
 /** the track Discover's player showed last: its links can be fetched as a list's (knownLink) */
 let playingTrack: PlTrack | null = null;
 /** For the Discover bar: the playing track's id, its links and the collection's file of it (from the last scan:
- *  a status poll never starts one). */
+ *  a status poll never starts one, builds no view and, with no scan yet, matches nothing). A track a playlist lists
+ *  has the file that playlist's match gives it (rowFiles, the first playlist that lists it); one no playlist lists is
+ *  matched against the collection alone (collectionHave). */
 export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[]; have: { file: string; path: string; lossy: boolean } | null } {
   const track = t && NOW_FACTS.get(t);
   if (!track) return { id: null, links: [], have: null };
   playingTrack = track;
-  const files = lastScan() || [];
-  const pin = STATE.assigned[String(track.id)];
-  const pinned = pin ? files.find((f) => f.name === pin) : undefined;
-  const have = new Map<number, CollHave>();
-  if (pinned) have.set(track.id, fileHave(pinned));
-  // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
-  else collectionHave([track], files, new Set(), have, pinsByFile(), allHeirs(), MATCH_DOUBT.score);
-  const h = have.get(track.id);
+  const files = lastScan();
+  let h: CollHave | undefined;
+  if (files) {
+    const pins = pinsByFile();
+    const lists = STATE.libraries.filter((l) => l.playlist?.tracks.some((x) => x.id === track.id));
+    if (lists.length) {
+      const fmap = new Map(files.map((f) => [f.name, f]));
+      for (const lib of lists) {
+        const file = rowFiles(lib, files, fmap, pins).get(track.id);
+        if (file) { h = fileHave(fmap.get(file)!); break; }
+      }
+    } else {
+      // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
+      const have = new Map<number, CollHave>();
+      collectionHave([track], files, new Set(), have, pins, MATCH_DOUBT.score);
+      h = have.get(track.id);
+    }
+  }
   return { id: track.id, links: withFound(track.id, trackLinks(track, deadOf(track.id))),
            have: h ? { file: h.file, path: h.path, lossy: h.lossy } : null };
 }
@@ -1948,15 +1960,6 @@ function pinsByFile(): Map<string, number[]> {
   }
   return out;
 }
-/** old upload id -> the row that stands in for it (standIns), over every playlist; the first playlist's entry wins */
-function allHeirs(): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const lib of STATE.libraries) {
-    if (!lib.playlist) continue;
-    for (const [old, id] of standIns(lib.playlist.tracks).heir) if (!out.has(old)) out.set(old, id);
-  }
-  return out;
-}
 /** The tracks a collection file's own records name, in this order: the track it is pinned to (`pins`, from
  *  pinsByFile: a pin wins in every playlist and in the whole collection), else its found record, else the Free DL
  *  record of the download it came in as (kept while the file is in the collection; one from 3.x has no found
@@ -1972,14 +1975,40 @@ function recordedTracks(p: string, pins: Map<string, number[]>): number[] {
 }
 /** whether a recorded track names this row: it is the row, or the old upload the row stands in for (`heir`) */
 const namesRow = (recorded: number, id: number, heir: Map<number, number>): boolean => recorded === id || heir.get(recorded) === id;
-/** Which of `tracks` the collection's files are, added to `have` for those it lacks: the file's recorded track
- *  first, then name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can
- *  be large). A file's recorded identity wins (recordedTracks: its pin, its found record, its Free DL record; an old
- *  upload's id counts as the row that stands in for it, `heir`); a record naming no track of `tracks` leaves the file
- *  out of the guessing. `used`: files that playlists' rows have already. */
+/** The files of a playlist's rows as Likes and the Discover bar read them (`fmap`: the collection's files by key,
+ *  `pins`: pinsByFile): row id -> file key. A row has only the file its playlist's match gives it, so every pin as the
+ *  view settles it (settledPins), the row that stands in for an old upload (standIns), "Not this file" and the Free DL
+ *  records have already decided. No file for a row set to missing by hand. An automatic match (not a pin) whose
+ *  file's own records (recordedTracks) name another track than the row or the old upload it stands in for is not the
+ *  row's: the file is free for the track its records name. Reads the state only. */
+function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>, pins: Map<string, number[]>): Map<number, string> {
+  const tracks = lib.playlist!.tracks;
+  const settled = settledPins(lib, libTrackIds(lib), fmap, true, () => false);
+  const { manual, rejected } = matchInput(tracks, settled);
+  const { matched } = matchLib(lib, files, tracks, manual, rejected);
+  const { heir } = standIns(tracks);
+  const out = new Map<number, string>();
+  for (const [id, [file, score]] of matched) {
+    if (!fmap.has(file) || STATE.overrides[String(id)] === "missing") continue;
+    if (score >= 0) {
+      const rec = recordedTracks(file, pins);
+      if (rec.length && !rec.some((x) => namesRow(x, id, heir))) continue;
+    }
+    out.set(id, file);
+  }
+  return out;
+}
+/** Which of `tracks` (none of them a row of a playlist: rowFiles has those) the collection's files are, added to
+ *  `have` for those it lacks: the file's recorded track first, then name and length (`min`: how well they must fit),
+ *  with a cheap shared-word filter (the collection can be large). A file's recorded identity wins (recordedTracks: its
+ *  pin, its found record, its Free DL record; the exact id, no stand-in); a record naming no track of `tracks` leaves
+ *  the file out of the guessing. A file a track said "Not this file" to (`STATE.rejected`) is never given to it, by a
+ *  record or by name, and a recorded file whose track said no is out of the guessing too. `used`: files that
+ *  playlists' rows have already. */
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>,
-                        pins: Map<string, number[]>, heir: Map<number, number>, min = MATCH_MIN): void {
+                        pins: Map<string, number[]>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
+  const no = (id: number, f: LocalFile): boolean => !!STATE.rejected[String(id)]?.includes(f.name);
   const loose: LocalFile[] = [];
   for (const f of files) {
     if (used.has(f.path)) continue;
@@ -1987,7 +2016,7 @@ function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>
     // of the list means the file is no track of it: it is not guessed at by name either
     const rec = recordedTracks(f.path, pins);
     if (!rec.length) { loose.push(f); continue; }
-    const at = rec.flatMap((x) => [x, heir.get(x)]).find((id): id is number => id !== undefined && ids.has(id));
+    const at = rec.find((x) => ids.has(x) && !no(x, f));
     if (at !== undefined && !have.has(at)) have.set(at, fileHave(f));
   }
   const tnames = trackMatchNames(tracks);
@@ -1996,7 +2025,7 @@ function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>
   for (const f of loose) {
     const ft = norm(f.base).split(" ").filter(Boolean);
     for (const [i, t] of tracks.entries()) {
-      if (have.has(t.id) || !ft.some((w) => toks[i].has(w))) continue;
+      if (have.has(t.id) || no(t.id, f) || !ft.some((w) => toks[i].has(w))) continue;
       const [, score] = bestTrackNames([f.base], f.dur, [t], tnames);
       if (score >= min) fits.push({ score, id: t.id, f });
     }
@@ -2017,24 +2046,24 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   const have = new Map<number, CollHave>();
   const inPl = new Map<number, string[]>();
   const usedPaths = new Set<string>();
+  const listed = new Set<number>();
+  const libs = STATE.libraries.filter((l) => l.playlist);
+  for (const lib of libs) await buildView(lib);   // settles each playlist's pins first (found records, files that moved)
   const pins = pinsByFile();
-  for (const lib of STATE.libraries) {
-    if (!lib.playlist) continue;
-    const view = await buildView(lib);
-    const { heir } = standIns(lib.playlist.tracks);
-    for (const r of view.tracks) {
-      // a file the playlist matched by itself (no pin of the row) that its own records give to another track is
-      // that track's: it stays out of the rows, so collectionHave gives it to the track the records name. An old
-      // upload's record names the row that stands in for it too
-      const rec = r.have && r.file && !r.pinned ? recordedTracks(r.file, pins) : [];
-      const theirs = rec.length > 0 && !rec.some((x) => namesRow(x, r.id, heir));
-      if (r.have && r.file && !theirs) usedPaths.add(r.file);
+  const files = await scanCollection();
+  const fmap = new Map(files.map((f) => [f.name, f]));
+  for (const lib of libs) {
+    const mine = rowFiles(lib, files, fmap, pins);
+    for (const file of mine.values()) usedPaths.add(file);
+    for (const r of lib.playlist!.tracks) {
+      listed.add(r.id);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
-      if (r.have && r.file && !theirs && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
+      const file = mine.get(r.id);
+      if (file && !have.has(r.id)) have.set(r.id, { ...fileHave(fmap.get(file)!), lib: libName(lib) });
     }
   }
-  collectionHave(tracks, await scanCollection(), usedPaths, have, pins, allHeirs());   // the rest of the collection
+  collectionHave(tracks.filter((t) => !listed.has(t.id)), files, usedPaths, have, pins);   // the rest of the collection
   const active = activeLib();
   const rows = tracks.map((t, i) => {
     const { artist, title } = artistTitle(t);
@@ -4765,6 +4794,24 @@ function matchInput(tracks: PlTrack[], assigned: Record<string, string> = STATE.
   return { manual, rejected, pins };
 }
 
+/** The pins of a playlist as its own view settles them (`ids`: the ids it keeps): a pin to a file that is gone is
+ *  dropped unless `keep` (`gone`: the file is certainly not coming back), and a SoundCloud track found for a file
+ *  (Downloads, Find on SoundCloud) becomes its pin when the playlist of that track is next viewed, by the same rules
+ *  as there. Reads the state only. */
+function settledPins(l: Library, ids: Set<number>, fmap: Map<string, LocalFile>, keep: boolean, gone: (p: string) => boolean): Record<string, string> {
+  const settled = Object.fromEntries(Object.entries(STATE.assigned).filter(([tid, file]) =>
+    ids.has(Number(tid)) && (keep || !file || fmap.has(file) || !gone(file))));
+  for (const [k, found] of Object.entries(STATE.found)) {
+    const file = k.slice(2), tid = Number(found.id);
+    if (!k.startsWith("x:") || !fmap.has(file) || !ids.has(tid)) continue;
+    const has = settled[tid];
+    if (has && (keep || fmap.has(has))) continue;   // the track keeps its file, or waits for its folder
+    for (const [other, name] of Object.entries(settled)) if (name === file) delete settled[other];
+    settled[tid] = file;
+  }
+  return settled;
+}
+
 /** the keys of the files matched to a track of any library (the rest are in no playlist) */
 function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boolean): Set<string> {
   const out = new Set<string>();
@@ -4776,19 +4823,7 @@ function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boo
     // that are gone, whose tracks then look for another file (renamed on disk, say)
     if (l.files_pending) filesPending(l, files, fmap, ids);
     const keep = away || !!l.files_pending;
-    const settled = Object.fromEntries(Object.entries(STATE.assigned).filter(([tid, file]) =>
-      ids.has(Number(tid)) && (keep || !file || fmap.has(file) || !gone(file))));
-    // a SoundCloud track found for a file (Downloads, Find on SoundCloud) becomes its pin when the
-    // playlist of that track is next viewed: the same rules as there, so it counts as matched already
-    for (const [k, found] of Object.entries(STATE.found)) {
-      const file = k.slice(2), tid = Number(found.id);
-      if (!k.startsWith("x:") || !fmap.has(file) || !ids.has(tid)) continue;
-      const has = settled[tid];
-      if (has && (keep || fmap.has(has))) continue;   // the track keeps its file, or waits for its folder
-      for (const [other, name] of Object.entries(settled)) if (name === file) delete settled[other];
-      settled[tid] = file;
-    }
-    const { manual, rejected } = matchInput(l.playlist.tracks, settled);
+    const { manual, rejected } = matchInput(l.playlist.tracks, settledPins(l, ids, fmap, keep, gone));
     for (const [f] of matchLib(l, files, l.playlist.tracks, manual, rejected).matched.values()) out.add(f);
   }
   return out;

@@ -841,6 +841,16 @@ const playlistOf = (id, title, rows) => {
            playlist: { title, url, tracks: rows.map(track) }, seen_mark: 1000, acq_init: true };
 };
 
+/** the file the Discover bar gives the track it plays (null: none) */
+async function playingHave(id) {
+  VIEW.playing = { url: songUrl(id), title: `Glass Lantern - ${TITLE[id]}`, artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+  try {
+    const now = (await post("/api/sc/status", { wait: true })).now;
+    assert.strictEqual(now.id, id, "the bar plays " + id);
+    return now.have ? now.have.path : null;
+  } finally { VIEW.playing = null; }
+}
+
 test("a file pinned to a track belongs to that track in Likes on every refresh (U59)", async () => {
   // P has 107 (named like the file), Q has 104; the file is pointed at 104, which is only on Q
   const f = audio("Glass Lantern - Velvet Orbit.wav");
@@ -860,6 +870,9 @@ test("a file pinned to a track belongs to that track in Likes on every refresh (
       const likes = await post("/api/sc/likes", { force: true });
       assert.strictEqual(row(likes, 104)?.have?.path, f, `${what}, refresh ${n}: 104 has the file: ` + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
       assert.strictEqual(row(likes, 107).have, null, `${what}, refresh ${n}: 107 has none`);
+      // the bar says the same
+      assert.strictEqual(await playingHave(104), f, `${what}, refresh ${n}: the bar gives 104 the file`);
+      assert.strictEqual(await playingHave(107), null, `${what}, refresh ${n}: the bar gives 107 none`);
     }
   };
   try {
@@ -920,6 +933,7 @@ test("a liked reupload of a downloaded track shows the file as its playlist does
       const r = likes.tracks.find((t) => t.id === 108);
       assert.strictEqual(r?.have?.path, f, `refresh ${n}: 108 has the file: ` + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
     }
+    assert.strictEqual(await playingHave(108), f, "the bar gives 108 the file too");
   } finally {
     outside = soundcloud;
     core.STATE.libraries = keep.libraries;
@@ -927,6 +941,90 @@ test("a liked reupload of a downloaded track shows the file as its playlist does
     delete TITLE[107];
     delete TITLE[108];
     delete core.STATE.dl_origin[f];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("a file the reupload's row said no to stays out of Likes and the bar (U73)", async () => {
+  // the file is the old upload 107's pin; playlist R lists the reupload 108, which uses it until the user says no
+  const f = audio("Glass Lantern - Velvet Orbit.wav");
+  TITLE[107] = "Velvet Orbit";
+  TITLE[108] = "Velvet Orbit";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libR", "R", [{ id: 108, title: "Glass Lantern - Velvet Orbit",
+                                                     was: [{ id: 107, at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
+  core.STATE.active = "libR";
+  core.STATE.assigned["107"] = f;
+  core.STATE.by_hand["107"] = true;
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 108].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  const names = (likes) => JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path]));
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libR" });
+    assert.strictEqual(view.tracks.find((t) => t.id === 108)?.path, f, "the row has the old upload's file");
+    let likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(likes.tracks.find((t) => t.id === 108)?.have?.path, f, "Likes agree: " + names(likes));
+    const after = await post("/api/assign", { id: 108, reject: f });
+    const mine = after.tracks.find((t) => t.id === 108);
+    assert.ok(!mine.have && !mine.path, "the row has no file after Not this file: " + JSON.stringify(mine));
+    assert.strictEqual(core.STATE.assigned["107"], f, "the old upload keeps its pin");
+    for (const n of [1, 2]) {
+      likes = await post("/api/sc/likes", { force: true });
+      assert.strictEqual(likes.tracks.find((t) => t.id === 108).have, null, `refresh ${n}: 108 has no file: ` + names(likes));
+      for (const t of likes.tracks) assert.notStrictEqual(t.have?.path, f, `refresh ${n}: no row has the file`);
+    }
+    assert.strictEqual(await playingHave(108), null, "the bar gives 108 no file");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[107];
+    delete TITLE[108];
+    delete core.STATE.assigned["107"];
+    delete core.STATE.by_hand["107"];
+    delete core.STATE.rejected["108"];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("a file a row said no to is not given to it by its name (U73)", async () => {
+  // playlist P lists 107, the file is named like it and has no record
+  const f = audio("Glass Lantern - Velvet Orbit.wav");
+  TITLE[107] = "Velvet Orbit";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit" }])];
+  core.STATE.active = "libP";
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 107].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libP" });
+    assert.strictEqual(view.tracks.find((t) => t.id === 107)?.path, f, "the row has the file");
+    await post("/api/assign", { id: 107, reject: f });
+    const likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(likes.tracks.find((t) => t.id === 107).have, null, "107 has no file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    assert.strictEqual(await playingHave(107), null, "the bar gives 107 no file");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[107];
+    delete core.STATE.rejected["107"];
     fs.unlinkSync(f);
     core.saveState();
     core.collDirty();

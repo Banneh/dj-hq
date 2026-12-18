@@ -285,7 +285,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |
 | Turning SoundCloud off | `src/core.ts` `scOn`, `assertScOn`, `isScHost`; `src/server.ts` `scRoute`; `src/main.ts` `watchNet`, `scDrop` |
-| No playlist, the whole collection | `src/core.ts` `collectionScope`, `requireLib`, `workLib`, `namedFiles`, `collectionHave` |
+| No playlist, the whole collection | `src/core.ts` `collectionScope`, `requireLib`, `workLib`, `namedFiles`, `collectionHave`, `rowFiles` |
 | Keyboard shortcuts | `web/shortcuts.js` `KB_DEF`; `src/shortcuts.ts` |
 | Player | `web/player.js`; `GET /api/file` in `src/server.ts`, `src/aifplay.ts` |
 | Config import/export | `src/config.ts`, `src/doccheck.ts`, `web/pages/config.js` |
