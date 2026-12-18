@@ -1661,6 +1661,12 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
       if (rf.has(k)) bf = new Map([[k, rf.get(k)]]);
     }
   }
+  // the first merge after joining a folder: the SoundCloud switch comes from the folder, as an
+  // addition and not a question (this computer's own value is no choice about that folder)
+  if (!i.base && rf && docKind(i.doc) === "settings") {
+    const sc = keyOf(["settings", "sc_enabled"]);
+    if (rf.has(sc)) lf.delete(sc);
+  }
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), { ...i.env, urlWas: bf?.get(keyOf(["url"])) }, unflatten(merge.local));
   const base = new Map(merge.base);

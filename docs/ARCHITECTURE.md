@@ -221,7 +221,8 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   it, `scRoute` answers only `hide` (`status`: `{available: false, disabled: true}`), and in `src/main.ts` `scEnsure`
   and the session token refuse and `watchNet` cancels the pages' own requests to its hosts (`core.isScHost`).
   A change from anywhere (Settings, sync, an import) reaches the window through `core.setScSwitchHook`: the
-  Discover view is closed. Nothing is deleted, the sign-in stays. Tests: `npm run test:collection`,
+  Discover view is closed. A computer joining a sync folder takes the folder's value without a question
+  (`syncdocs.reconcileDoc`). Nothing is deleted, the sign-in stays. Tests: `npm run test:collection`,
   `scripts/check-sc-off.js` (the hidden app's request log, `DJHQ_NET_LOG`).
 - **Updates:** `checkForUpdates` (`web/app.js`) → `POST /api/update/check` (electron-updater) →
   `POST /api/update/install`; without an updater, `checkGithub` shows a download link. Feed order:

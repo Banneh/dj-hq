@@ -373,6 +373,7 @@ async function main() {
       await enable(w);
       await ok(A, "/api/settings", { sc_enabled: false });
       await waitFor("A wrote the switch", async () => (await folderDoc(w, "A", "shared/settings"))?.data.settings.sc_enabled === false);
+      await ok(B, "/api/settings", { sc_enabled: true });   // B chose the other way before it joins
       await join(w, dirB);
       await settle(w, "B has the playlists and the switch", async () =>
         (await raw(B)).settings.sc_enabled === false && (await libUids(B)).length === 2);
