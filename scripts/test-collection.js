@@ -194,7 +194,8 @@ test("the collection is chosen in the sidebar and stays chosen when a playlist i
 
 // ---------------- SoundCloud off and on ----------------
 
-const isSc = (h) => /(^|\.)(soundcloud\.com|sndcdn\.com)$/i.test(h);
+// (a final dot names the same host: "cf-media.sndcdn.com." is SoundCloud's too)
+const isSc = (h) => /(^|\.)(soundcloud\.com|sndcdn\.com)\.?$/i.test(h);
 const scHosts = () => HOSTS.filter(isSc);
 const SET1 = "https://soundcloud.com/velourstatic/sets/set-1";
 const CID = "abcdefghijklmnopqrstuvwxyz123456";
@@ -382,6 +383,13 @@ test("a direct download that redirects is checked at every hop against the Sound
     await refused("/api/fetch-link", { id: "106", url: file }, "sc_disabled");
     assert.deepStrictEqual(scHosts(), [], "the redirect to SoundCloud's host was not followed");
     assert.deepStrictEqual(saved(), []);
+    // the same host written with a final dot is SoundCloud's too
+    target = "https://cf-media.sndcdn.com./106";
+    HOSTS.length = 0;
+    await refused("/api/fetch-link", { id: "106", url: file }, "sc_disabled");
+    assert.deepStrictEqual(scHosts(), [], "the redirect to the host with a final dot was not followed");
+    assert.deepStrictEqual(saved(), []);
+    target = "https://cf-media.sndcdn.com/106";
     await post("/api/settings", { sc_enabled: true });
 
     // a link that redirects to itself ends after a few hops with no file

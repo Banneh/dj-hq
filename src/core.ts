@@ -1065,9 +1065,10 @@ async function namedFiles(named: unknown, only?: string): Promise<LocalFile[]> {
 export const scOn = (): boolean => STATE?.settings?.sc_enabled !== false;
 /** the guard of every SoundCloud request, right where it would go out */
 export function assertScOn(): void { if (!scOn()) throw appError("sc_disabled", "SoundCloud is turned off in Settings"); }
-/** one of SoundCloud's own hosts (the site, its API, its media) */
+/** one of SoundCloud's own hosts (the site, its API, its media). A final dot names the same host
+ *  ("cf-media.sndcdn.com."), and `new URL` keeps it: it is stripped before the test. */
 export const isScHost = (url: string): boolean => {
-  try { return /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/i.test(new URL(url).hostname); } catch { return false; }
+  try { return /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/.test(new URL(url).hostname.toLowerCase().replace(/\.$/, "")); } catch { return false; }
 };
 
 async function httpGet(url: string): Promise<string> {

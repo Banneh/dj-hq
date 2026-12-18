@@ -15,7 +15,7 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const RUN_MS = 20000;
-const SC_HOST = /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/i;
+const SC_HOST = /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)\.?$/i;   // (a final dot is the same host)
 const isLocal = (host) => host === "127.0.0.1" || host === "localhost";
 
 // ---------------- inside Electron ----------------
