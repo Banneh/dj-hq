@@ -256,7 +256,10 @@ function wzFoldersHtml() {
 function wzScHtml() {
   const held = wzHeldSc();   // the saved answer is shown as it is, not offered for change (the sync's state is unknown)
   const val = held ? DATA.settings.sc_enabled !== false : WZ.sc;
-  const choice = (v, yes) => `<button type="button" role="radio" id="wz-sc-${v}" data-wz-sc="${v}" aria-checked="${val === yes}" class="${val === yes ? 'on' : ''}"${held ? ' disabled' : ''}>${esc(t('welcome.sc.' + v))}</button>`;
+  const choice = (v, yes) => `<label class="tr-opt" for="wz-sc-${v}">
+      <input type="radio" name="wz-sc" id="wz-sc-${v}" value="${v}" data-wz-sc="${v}"${val === yes ? ' checked' : ''}${held ? ' disabled' : ''}>
+      <span class="tr-opt-main"><b>${esc(t('welcome.sc.' + v))}</b><span>${esc(t('welcome.sc.' + v + 'Sub'))}</span></span>
+    </label>`;
   const err = WZ.urlErr ? (WZ.urlErr.key ? t(WZ.urlErr.key) : errText(WZ.urlErr)) : '';
   const more = held ? `<p class="wz-note" id="wz-sc-held" role="status">${th('welcome.sc.held')}</p>`
     : WZ.sc === true ? `<div class="field wz-url">
@@ -269,7 +272,7 @@ function wzScHtml() {
   return {
     title: th('welcome.sc.title'), lead: th('welcome.sc.text'),
     body: `<div class="card su-card">${suSection('', '',
-      `<div class="seg" role="radiogroup" aria-label="${esc(t('welcome.sc.title'))}">${choice('yes', true)}${choice('no', false)}</div>
+      `<fieldset class="tr-choice wz-sc-choice"><legend class="tr-legend">${esc(t('welcome.sc.title'))}</legend>${choice('yes', true)}${choice('no', false)}</fieldset>
        ${more}`)}</div>`,
   };
 }
@@ -277,16 +280,21 @@ function wzScHtml() {
 const wzBasicsPage = () => ({ title: th('setup.title'), lead: th('setup.lead'), body: `<div class="card su-card">${wzBasicsHtml()}</div>` });
 
 const WZ_PAGES = { 1: wzRbHtml, 2: wzFoldersHtml, 3: wzScHtml, 4: wzBasicsPage };
+/** the stepper's label of each step (wzSteps numbers) */
+const WZ_STEP_KEYS = { 1: 'welcome.wz.stepRb', 2: 'welcome.wz.stepFolders', 3: 'welcome.wz.stepSc', 4: 'welcome.wz.stepBasics' };
 function wzStepHtml(steps) {
   const page = WZ_PAGES[WZ.step](), last = WZ.step === 4;
   const label = t(last ? 'welcome.wz.finish' : 'welcome.wz.next');
   const busy = WZ.step === 3 && WZ.sc && WZ.url.trim() ? t('welcome.connecting') : label;
+  const cur = steps.indexOf(WZ.step);
+  const stepper = `<ol class="wz-step" aria-label="${esc(t('welcome.wz.step', { n: cur + 1, total: steps.length }))}">${steps.map((s, i) =>
+    `<li class="${i < cur ? 'done' : i === cur ? 'on' : ''}"${i === cur ? ' aria-current="step"' : ''}><span class="led" aria-hidden="true"></span>${esc(t(WZ_STEP_KEYS[s]))}</li>`).join('')}</ol>`;
   // Next is the form's only submit button: Enter in a field presses it
   return `
     <div class="wl-topbar"></div>
     <div class="welcome-box su-box">
-      <form class="wz" id="wz-form" novalidate>
-        <p class="wz-step">${th('welcome.wz.step', { n: steps.indexOf(WZ.step) + 1, total: steps.length })}</p>
+      <form class="wz card wz-panel" id="wz-form" novalidate>
+        <div class="wz-head"><span class="brand-mark wz-mark">${logoSvg()}</span><span class="wz-brand">DJ HQ</span>${stepper}</div>
         <h2 id="wz-title" tabindex="-1">${page.title}</h2>
         ${page.lead ? `<p class="lead">${page.lead}</p>` : ''}
         ${page.body}
@@ -296,7 +304,7 @@ function wzStepHtml(steps) {
           <button type="submit" class="btn btn-primary btn-lg" id="wz-next" ${wzReady() ? '' : 'disabled'}>${WZ.busy ? spin(busy) : esc(label)}</button>
         </div>
       </form>
-      ${last ? wzPrivacyHtml() : ''}
+      ${wzPrivacyHtml()}
     </div>`;
 }
 
@@ -312,7 +320,7 @@ function wzKeepFocus() {
 function wzFirstControl(root) {
   const one = sel => root.querySelector(sel);
   if (WZ.step === 0) return one('#wz-start');
-  if (WZ.step === 3 && !wzHeldSc()) return one('[data-wz-sc][aria-checked="true"]') || one('#wz-sc-yes');
+  if (WZ.step === 3 && !wzHeldSc()) return one('[data-wz-sc]:checked') || one('#wz-sc-yes');
   const usable = [...root.querySelectorAll('#wz-form .su-card input, #wz-form .su-card select, #wz-form .su-card button')]
     .find(el => !el.disabled && el.getClientRects().length);
   return usable || one('#wz-title');
@@ -499,7 +507,7 @@ function wzWire(root) {
     b.disabled = false;
   });
   // SoundCloud
-  on('[data-wz-sc]', 'onclick', e => { if (wzHeldSc()) return; WZ.sc = e.currentTarget.dataset.wzSc === 'yes'; WZ.urlErr = null; render(); });
+  on('[data-wz-sc]', 'onchange', e => { if (wzHeldSc()) return; WZ.sc = e.target.value === 'yes'; WZ.urlErr = null; render(); });
   on('#wz-url', 'oninput', e => { WZ.url = e.target.value; if (WZ.urlErr) { WZ.urlErr = null; render(); } });
   if (WZ.step === 4) wzBasicsWire(form);
   if (WZ.busy) form.querySelectorAll('input, button, select').forEach(el => { el.disabled = true; });

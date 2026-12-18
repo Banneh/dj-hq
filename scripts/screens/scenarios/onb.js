@@ -212,7 +212,7 @@ module.exports = {
       async (win) => (await win.js(`return wzScMode() === 'held'`)) || "the SoundCloud step is not holding the saved answer",
       holds("#wz-sc-held", "welcome.sc.held"),
       async (win) => (await win.js(`const y = document.getElementById('wz-sc-yes'), n = document.getElementById('wz-sc-no');
-        return !!y && !!n && y.disabled && n.disabled && n.getAttribute('aria-checked') === 'true' && y.getAttribute('aria-checked') === 'false'`)) || "the saved No is not shown ticked on two disabled choices",
+        return !!y && !!n && y.disabled && n.disabled && n.checked && !y.checked`)) || "the saved No is not shown ticked on two disabled choices",
       async (win) => (await win.js(`const b = document.getElementById('wz-next'); return !!b && !b.disabled`)) || "Next is disabled while the saved answer is held",
       async (win) => (await win.js(`return !document.getElementById('wz-url')`)) || "the link field is shown while the saved answer is held",
     ], {

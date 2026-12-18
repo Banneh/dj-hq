@@ -340,8 +340,9 @@ test('U12-g: the first sync status fails with a saved No: the question is shown 
   P.run('WZ.sc = null;');
   assert.strictEqual(P.run('wzReady()'), true);
   const html = P.run('wzScHtml().body');
-  assert.ok(/id="wz-sc-no"[^>]*aria-checked="true"[^>]*disabled/.test(html), 'the saved No is shown, not offered for change');
-  assert.ok(/id="wz-sc-yes"[^>]*aria-checked="false"[^>]*disabled/.test(html));
+  const tag = id => (html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>')) || [''])[0];
+  assert.ok(/type="radio"/.test(tag('wz-sc-no')) && /\schecked(\s|>)/.test(tag('wz-sc-no')) && /\sdisabled(\s|>)/.test(tag('wz-sc-no')), 'the saved No is shown, not offered for change');
+  assert.ok(/type="radio"/.test(tag('wz-sc-yes')) && !/\schecked(\s|>)/.test(tag('wz-sc-yes')) && /\sdisabled(\s|>)/.test(tag('wz-sc-yes')));
 });
 test('U12-h: the status arrives later with sync off: the page is drawn again and the question works as before', async () => {
   const P = await statusFailed(answers(BUSY, STATUS(false)));

@@ -38,14 +38,6 @@
 /* Write tags: files whose own name would be replaced (pages/playlist.js tagReplaceAsk) */
 /* the list scrolls with the dialog body (one scroll area): no box of its own */
 /* the choice for the whole group: two native radios before the confirmation */
-.tr-choice { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.tr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.tr-opt { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); cursor: pointer; }
-.tr-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.tr-opt input { margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); }
-.tr-opt-main { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-control); }
-.tr-opt-main b { font-weight: 600; }
-.tr-opt-main span { font-size: var(--fs-meta); color: var(--text-2); line-height: 1.45; }
 .dlg-body .tr-all { margin: 0 0 10px; font-size: var(--fs-meta); color: var(--text-2); }
 /* the chosen effect next to Write tags, readable when the body scrolls */
 .tr-chosen { font-size: var(--fs-meta); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
