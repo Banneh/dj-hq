@@ -1,0 +1,207 @@
+/* Offline checks of the first-run wizard's logic (web/pages/welcome.js), the tour's start guard (web/tour.js)
+ * and the tour's sample data (web/demo.js), run against the page's own scripts in a node vm with a small fake
+ * DOM and a fake server (every request is recorded):
+ *
+ *   node scripts/test-wizard.js            (the files of web/)
+ *   node scripts/test-wizard.js --old DIR  (welcome.js from DIR/pages/, tour.js and demo.js from DIR: the
+ *                                           regression proof, the tests named U* must fail on the old files)
+ *
+ * - U4: a SoundCloud link whose first read failed leaves a playlist on the server; the retry changes its link
+ *   (set_url), No / Back / Finish remove it, and a restarted wizard finds it again (pref setupFailedLib);
+ *
+ * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
+ * "N passed, N failed"; exit 1 when a test failed. */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const WEB = path.join(__dirname, '..', 'web');
+const oldAt = process.argv.indexOf('--old');
+const OLD = oldAt > 0 ? path.resolve(process.argv[oldAt + 1]) : null;
+const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
+const readFrom = rel => fs.readFileSync(OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(rel) ? path.join(OLD, rel) : path.join(WEB, rel), 'utf8');
+
+const INDEX = read('index.html');
+const SRCS = [...INDEX.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+const LANG = SRCS.filter(s => s.startsWith('lang/'));
+const SCRIPTS = ['i18n.js', ...LANG, 'app.js', 'shortcuts.js', 'pages/welcome.js', 'pages/setup.js', 'demo.js', 'tour.js'];
+
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
+
+/** a fake element: enough for the scripts at load (nothing is found, nothing is drawn) */
+function fakeEl() {
+  const attrs = {};
+  return {
+    attrs, style: {}, dataset: {}, children: [], innerHTML: '', textContent: '', hidden: false,
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute(k, v) { attrs[k] = String(v); }, getAttribute: k => (k in attrs ? attrs[k] : null), removeAttribute(k) { delete attrs[k]; },
+    hasAttribute: k => k in attrs, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+    appendChild(c) { return c; }, remove() {}, contains: () => false, closest: () => null, focus() {},
+  };
+}
+
+const SC_URL = 'https://soundcloud.com/you/sets/trance-selection';
+const LIB1 = { id: 'lib1', name: 'lib1' };
+/** the server's view; `over` replaces fields */
+const view = (over = {}) => ({
+  libraries: [], active: null, ready: false, can_pick: false, settings: { refresh_min: 15 }, collection: { roots: [] },
+  tracks: [], have: 0, missing: 0, new_count: 0, device: 'xdj-700', ...over,
+});
+
+/** A page: the scripts of the wizard in one context, English, render and toast stubbed. Its fetch answers
+ *  /api/state, /api/settings, /api/library and /api/prefs from P.server; P.calls records every request. */
+function page() {
+  const store = new Map();
+  const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const document = {
+    documentElement: fakeEl(), body: fakeEl(), hidden: false, activeElement: null,
+    addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => fakeEl(), getElementById: () => null,
+  };
+  const P = { calls: [], toasts: [], state: view(), library: null };
+  const ctx = {
+    document, localStorage: storage, sessionStorage: storage, console, URL,
+    navigator: { language: 'en', languages: ['en'], platform: 'MacIntel', userAgent: 'node' },
+    location: { search: '', href: 'http://127.0.0.1:1/', hostname: '127.0.0.1', reload() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: f => setTimeout(f, 0),
+    addEventListener() {}, removeEventListener() {},
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const J = vm.runInContext('JSON', ctx);   // answers are made in the page's own realm
+  ctx.fetch = async (url, init = {}) => {
+    const method = String(init.method || 'GET').toUpperCase(), p = String(url).split('?')[0];
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    P.calls.push({ method, path: p, body });
+    let r;
+    if (method === 'GET' && p === '/api/state') r = { status: 200, json: P.state };
+    else if (method === 'POST' && p === '/api/settings') {
+      P.state = { ...P.state, settings: { ...P.state.settings, ...body, sc_choice: true } };
+      r = { status: 200, json: P.state };
+    } else if (method === 'POST' && p === '/api/library') r = P.library ? P.library(body) : { status: 200, json: P.state };
+    else if (method === 'POST' && p === '/api/prefs') r = { status: 200, json: {} };
+    else r = { status: 404, json: { error: 'not found' } };
+    const text = JSON.stringify(r.json);
+    return { status: r.status, ok: r.status < 300, json: async () => J.parse(text), text: async () => text, headers: { get: () => 'application/json' } };
+  };
+  for (const s of SCRIPTS) vm.runInContext(readFrom(s), ctx, { filename: (OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(s) ? OLD : 'web') + '/' + s });
+  ctx.__P = P;
+  vm.runInContext(`
+    I18N.init('en');
+    toast = (msg, isErr) => { __P.toasts.push([String(msg), !!isErr]); };
+    render = () => {};
+    APP = Object.assign(APP, { platform: 'darwin', sc: true });`, ctx);
+  P.run = code => vm.runInContext(code, ctx);
+  /** set the page's DATA to the server's view */
+  P.sync = () => { ctx.__v = J.parse(JSON.stringify(P.state)); P.run('DATA = __v'); };
+  P.set = (name, value) => { ctx.__v = J.parse(JSON.stringify(value)); P.run(`${name} = __v`); };
+  P.sent = (op, id) => P.calls.filter(c => c.path === '/api/library' && c.body && c.body.op === op && (id === undefined || c.body.id === id));
+  return P;
+}
+
+// ---------------- U4: a failed link's playlist ----------------
+
+/** the server keeps the playlist of an add whose first read failed, and names it */
+function failingAdd(P) {
+  P.library = body => {
+    if (body.op === 'add') {
+      P.state = view({ libraries: [LIB1], active: 'lib1', ready: false, settings: P.state.settings });
+      return { status: 500, json: { error: 'could not read', code: 'sc_not_found', library: 'lib1' } };
+    }
+    if (body.op === 'set_url') {
+      P.state = view({ libraries: [{ ...LIB1, name: 'Trance Selection' }], active: 'lib1', ready: true, settings: P.state.settings });
+      return { status: 200, json: P.state };
+    }
+    if (body.op === 'remove') {
+      P.state = view({ settings: P.state.settings });
+      return { status: 200, json: P.state };
+    }
+    return { status: 200, json: P.state };
+  };
+}
+/** a wizard at the SoundCloud step with `url` typed, whose first Next failed */
+async function afterFailedAdd(url = SC_URL) {
+  const P = page();
+  failingAdd(P);
+  P.set('PREFS', { setupPending: true });
+  P.sync();
+  P.run(`WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3; WZ.sc = true; WZ.url = ${JSON.stringify(url)}`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.sent('add').length, 1, 'the first Next sends one add');
+  assert.strictEqual(P.run('WZ.step'), 3, 'a failed read keeps the step');
+  return P;
+}
+
+test('U4-a: the corrected link changes the playlist that failed, no second add', async () => {
+  const P = await afterFailedAdd();
+  P.run(`WZ.url = ${JSON.stringify(SC_URL + '-2')}`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.sent('add').length, 1, 'a second add made a second playlist');
+  const su = P.sent('set_url');
+  assert.strictEqual(su.length, 1, 'no set_url');
+  assert.strictEqual(su[0].body.id, 'lib1');
+  assert.strictEqual(su[0].body.url, SC_URL + '-2');
+  assert.strictEqual(su[0].body.confirm, true);
+  assert.strictEqual(P.run('WZ.failedLib'), null, 'the failed playlist is forgotten after the retry worked');
+  assert.strictEqual(P.run('PREFS.setupFailedLib'), null);
+});
+
+test('U4-b: No after a failed link removes that playlist', async () => {
+  const P = await afterFailedAdd();
+  P.run('WZ.sc = false');
+  await P.run('wzNext()');
+  const rm = P.sent('remove', 'lib1');
+  assert.strictEqual(rm.length, 1, 'the failed playlist stayed');
+  assert.strictEqual(P.sent('add').length, 1);
+  assert.strictEqual(P.run('WZ.failedLib'), null);
+});
+
+test('U4-c: Back from the SoundCloud step after a failed link removes that playlist', async () => {
+  const P = await afterFailedAdd();
+  await P.run('wzBack()');
+  assert.strictEqual(P.sent('remove', 'lib1').length, 1, 'the failed playlist stayed');
+  assert.strictEqual(P.run('WZ.step'), 2, 'Back goes to the folders');
+});
+
+test('U4-d: the failed playlist is remembered across a restart and its link changed', async () => {
+  const P = await afterFailedAdd();
+  const prefs = P.calls.filter(c => c.path === '/api/prefs').map(c => c.body);
+  assert.ok(prefs.some(b => b.setupFailedLib === 'lib1'), 'setupFailedLib was not saved: ' + JSON.stringify(prefs));
+  // the wizard comes back after a quit: a fresh WZ, the pref, the server's view with the failed playlist
+  P.set('PREFS', { setupPending: true, setupFailedLib: 'lib1' });
+  P.sync();
+  P.run(`WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3; WZ.sc = true; WZ.url = ${JSON.stringify(SC_URL)}`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.sent('add').length, 1, 'a second add after the restart');
+  assert.strictEqual(P.sent('set_url', 'lib1').length, 1, 'no set_url after the restart');
+});
+
+test('U4-e: Finish after a skipped SoundCloud step removes the failed playlist', async () => {
+  const P = await afterFailedAdd();
+  P.run('WZ.step = 4');
+  await P.run('wzFinish()');
+  assert.strictEqual(P.sent('remove', 'lib1').length, 1, 'the failed playlist stayed');
+});
+
+test('U4-f: the server refusing to remove its only playlist is harmless', async () => {
+  const P = await afterFailedAdd();
+  const was = P.library;
+  P.library = body => (body.op === 'remove' ? { status: 400, json: { error: 'last library', code: 'last_library' } } : was(body));
+  P.run('WZ.sc = false');
+  assert.strictEqual(await P.run('wzNext().then(() => true)'), true);
+  assert.strictEqual(P.run('WZ.failedLib'), null);
+  assert.strictEqual(P.toasts.length, 0, 'the refusal was shown: ' + JSON.stringify(P.toasts));
+});
+
+(async () => {
+  let ok = 0, bad = 0;
+  for (const [name, fn] of tests) {
+    try { await fn(); ok++; console.log('  ok    ' + name); }
+    catch (e) { bad++; console.log('  FAIL  ' + name + '\n        ' + String(e.message).split('\n').join('\n        ')); }
+  }
+  console.log(`${ok} passed, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
+})();
