@@ -1,5 +1,5 @@
 /* Guided tour: a handful of coach marks over the app, shown on sample data.
-   The first time the main window shows a library an intro card offers the tour or
+   The first time the main window shows without the first-run wizard an intro card offers the tour or
    "Not now"; the sidebar's ⋯ menu and the welcome screen replay it any time.
    While the tour runs, DATA / INBOX are swapped for the sample objects in demo.js so
    every step shows a populated screen (even with no library connected yet); the real
@@ -14,24 +14,34 @@ let TOUR = null;
 /* Each step may switch pages first (page), then spotlights `target`; if that element
    isn't there `fallback` is used, and with neither the card sits in the middle.
    Its title and text are tour.s.<id>.title / .text, looked up when the card is drawn. */
-const TOUR_STEPS = () => [
-  { id: 'library', target: '.lib-card', place: 'right' },
-  // a row that has both buttons, so "shops come first" can be seen
-  { id: 'missing', page: 'missing', target: '#page-body .tr .get:has(.btn-amber):has(.btn-green)', fallback: '#page-body .tr .get', place: 'left' },
-  { id: 'status', page: 'missing', target: '#page-body .tr .pill', fallback: '.nav-item[data-page="missing"]', place: 'bottom' },
-  { id: 'have', page: 'have', target: '#page-body .tr .t-file', fallback: '.nav-item[data-page="have"]', place: 'bottom' },
-  ...(typeof APP !== 'undefined' && APP.sc ? [{ id: 'discover', target: '.nav-item[data-page="discover"]', place: 'right' }] : []),
-  { id: 'new', page: 'new', target: '#page-body .tr', fallback: '.nav-item[data-page="new"]', place: 'bottom' },
-  { id: 'inbox', page: 'inbox', target: '#page-body .tr .ib-act', fallback: '.nav-item[data-page="inbox"]', place: 'left' },
-  { id: 'extras', page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
-  { id: 'prepare', page: 'prepare', target: '#page-body .pp-steps', fallback: '.nav-item[data-page="prepare"]', place: 'bottom' },
-  { id: 'refresh', page: 'missing', target: '#btn-refresh', place: 'bottom' },
-  { id: 'guide', page: 'missing', target: '#btn-guide', fallback: '#btn-refresh', place: 'bottom' },
-  { id: 'end', target: '#btn-libmenu', place: 'top' },
-];
+const TOUR_STEPS = () => {
+  const hasSc = typeof APP !== 'undefined' && !!APP.sc;
+  // asked before the sample data is in place: the answer is the user's own
+  const sc = typeof scOn === 'function' ? scOn() : hasSc;
+  return [
+    { id: 'extras', page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
+    { id: 'prepare', page: 'prepare', target: '#page-body .pp-steps', fallback: '.nav-item[data-page="prepare"]', place: 'bottom' },
+    { id: 'inbox', page: 'inbox', target: '#page-body .tr .ib-act', fallback: '.nav-item[data-page="inbox"]', place: 'left' },
+    // the playlist steps, only with SoundCloud on
+    ...(sc ? [
+      { id: 'library', target: '.lib-card', place: 'right' },
+      // a row that has both buttons, so "shops come first" can be seen
+      { id: 'missing', page: 'missing', target: '#page-body .tr .get:has(.btn-amber):has(.btn-green)', fallback: '#page-body .tr .get', place: 'left' },
+      { id: 'status', page: 'missing', target: '#page-body .tr .pill', fallback: '.nav-item[data-page="missing"]', place: 'bottom' },
+      { id: 'have', page: 'have', target: '#page-body .tr .t-file', fallback: '.nav-item[data-page="have"]', place: 'bottom' },
+      ...(hasSc ? [{ id: 'discover', target: '.nav-item[data-page="discover"]', place: 'right' }] : []),
+      { id: 'new', page: 'new', target: '#page-body .tr', fallback: '.nav-item[data-page="new"]', place: 'bottom' },
+      { id: 'refresh', page: 'missing', target: '#btn-refresh', place: 'bottom' },
+    ] : []),
+    // without SoundCloud there is no refresh button to fall back to, and no Missing page to go to
+    sc ? { id: 'guide', page: 'missing', target: '#btn-guide', fallback: '#btn-refresh', place: 'bottom' }
+       : { id: 'guide', target: '#btn-guide', place: 'bottom' },
+    { id: 'end', target: '#btn-libmenu', place: 'top' },
+  ];
+};
 
 function maybeStartTour() {
-  if (TOUR || !DATA || !DATA.ready || !(DATA.libraries || []).length || (typeof SETUP !== 'undefined' && SETUP)) return;
+  if (TOUR || !DATA || wzActive()) return;
   if (!PREFS[TOUR_KEY]) startTour({ intro: true });
 }
 

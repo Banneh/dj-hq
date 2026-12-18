@@ -86,7 +86,7 @@ function demoView() {
     libraries: [{ ...DEMO_LIB, name: t('demo.library'), dest: DEMO_LIB.dir }], active: DEMO_LIB.id,
     device: 'xdj-700', devices: DEMO_DEVICES,
     backups: 0, backup_dir: DEMO_DATA_DIR + '/originals/demo', can_pick: false, can_reveal: false,
-    ready: true, playlist, playlist_url: 'https://soundcloud.com/sample/sets/sample-playlist',
+    ready: true, scope: 'playlist', playlist, playlist_url: 'https://soundcloud.com/sample/sets/sample-playlist',
     genre: playlist,
     tracks, loose, local_files,
     have,
