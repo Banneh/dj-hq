@@ -413,6 +413,8 @@ async function stRbxToggle(el) {
   } catch (e) { el.checked = !on; toast(t('common.saveFailed', { msg: errText(e) }), true); }
 }
 async function stRbxRestore() {
+  // the backup and the database the card shows now: Restore puts back exactly these, or nothing
+  const shown = { backup: ST_RBX && ST_RBX.backup, db_path: ST_RBX && ST_RBX.db_path };
   const ok = await uiConfirm({
     title: t('settings.rbx.restoreTitle'),
     body: `<p>${th('settings.rbx.restoreBody')}</p>`,
@@ -420,10 +422,10 @@ async function stRbxRestore() {
   });
   if (!ok) return;
   try {
-    ST_RBX = await api('/api/rekordbox', { op: 'restore' });
+    ST_RBX = await api('/api/rekordbox', { op: 'restore', ...shown });
     render();
     toast(t('settings.rbx.restored', { file: ST_RBX.restored || '' }));
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); stRbxLoad(); }
 }
 
 /* ---------- the Collection card (roots, default move target, rescan) ---------- */

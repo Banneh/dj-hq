@@ -295,7 +295,8 @@ function backupMaster(): string {
     made.push(sourceFileOf(dst));
     fs.writeFileSync(sourceFileOf(dst), src, "utf8");
     for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) put(src + sfx, dst + sfx);
-    if (fs.existsSync(plXmlPath())) put(plXmlPath(), xmlBackupOf(dst));
+    const xml = path.join(path.dirname(src), "masterPlaylists6.xml");
+    if (fs.existsSync(xml)) put(xml, xmlBackupOf(dst));
     put(src, dst + ".tmp");
     fs.renameSync(dst + ".tmp", dst);
   } catch (e) {
@@ -327,37 +328,57 @@ export function latestBackup(forPath: string = masterDbPath()): string | null {
   }
   return null;
 }
-/** Put the newest backup of the database in use back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running).
- *  The target must be a file named master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again
- *  when its folder is there. Nothing else is ever written. */
-export async function restoreBackup(): Promise<{ restored: string }> {
-  const want = masterDbPath();
-  const src = latestBackup(want);
-  if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
+/** Put the backup Settings showed back in place of the database path it showed, and the playlist file that was backed up with it
+ *  (rekordbox must not be running). `shown` is what the status answered: `backup` (its `backup`) and `dbPath` (its `db_path`); a backup
+ *  that is not one of that database, or a database that is no longer the one in use, writes nothing (`rb_restore_changed`; `rb_no_backup`
+ *  for a backup that is not there). master.db, its -wal / -shm and the playlist file all come from that one path: nothing is looked up
+ *  again after the close check, so a drive that goes meanwhile never sends a write to the default place. The target must be a file named
+ *  master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again when its folder is there. */
+export async function restoreBackup(shown: { backup: unknown; dbPath: unknown }): Promise<{ restored: string }> {
+  const dbPath = shown?.dbPath, backup = shown?.backup;
+  if (typeof dbPath !== "string" || !dbPath || !path.isAbsolute(dbPath)) throw core.appError("bad_request", "the database path Settings showed is needed");
+  const noBackup = () => core.appError("rb_no_backup", "there is no rekordbox backup to restore");
+  const dir = path.join(core.dataDir(), "rekordbox-backups");
+  if (typeof backup !== "string" || !backup || backup !== path.basename(backup) || !/-master\.db$/.test(backup)) throw noBackup();
+  const src = path.join(dir, backup);
+  let isFile = false;
+  try { isFile = fs.statSync(src).isFile(); } catch { isFile = false; }
+  if (!isFile) throw noBackup();
+  const dst = dbPath;
+  const folderThere = (): boolean => { try { return fs.statSync(path.dirname(dst)).isDirectory(); } catch { return false; } };
+  const missing = () => core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: dst });
+  // the card's database and backup must still be what is in use now (also after the close check, which can take a while)
+  const check = () => {
+    if (!folderThere()) throw missing();
+    if (!samePath(masterDbPath(), dst) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst))
+      throw core.appError("rb_restore_changed", "rekordbox's database or its backup changed since Settings showed them, so nothing was restored");
+  };
+  check();
   await assertClosed("close rekordbox first, then try again");
-  // the database may have moved while the close check waited: the backup must still be one of the database in use
-  const dst = masterDbPath();
-  if (!samePath(dst, want) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst)) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
+  check();
   const unreadable = () => core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)");
   if (path.basename(dst).toLowerCase() !== "master.db") throw unreadable();
-  let st: fs.Stats | null = null;
-  try { st = fs.statSync(dst); } catch { st = null; }
-  if (st) {
-    if (!st.isFile()) throw unreadable();
-    fs.copyFileSync(src, dst);
-  } else {
-    // no master.db: made again only where its folder is (a missing folder means rekordbox or its drive is not there)
-    let folder = false;
-    try { folder = fs.statSync(path.dirname(dst)).isDirectory(); } catch { folder = false; }
-    if (!folder) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: dst });
-    fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+  try {
+    let st: fs.Stats | null = null;
+    try { st = fs.statSync(dst); } catch { st = null; }
+    if (st) {
+      if (!st.isFile()) throw unreadable();
+      fs.copyFileSync(src, dst);
+    } else {
+      // no master.db: made again only where its folder is
+      fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+    }
+    for (const sfx of ["-wal", "-shm"]) {
+      try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
+      if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
+    }
+    if (fs.existsSync(xmlBackupOf(src))) fs.copyFileSync(xmlBackupOf(src), path.join(path.dirname(dst), "masterPlaylists6.xml"));
+  } catch (e) {
+    // the drive went while Restore was writing: it is not there, which is what the user is told
+    if (!folderThere()) throw missing();
+    throw e;
   }
-  for (const sfx of ["-wal", "-shm"]) {
-    try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
-    if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
-  }
-  if (fs.existsSync(xmlBackupOf(src))) fs.copyFileSync(xmlBackupOf(src), plXmlPath());
-  return { restored: path.basename(src) };
+  return { restored: backup };
 }
 
 /** what opens an SQLCipher database with rekordbox's key (openDb; the tests make their own) */
@@ -1090,7 +1111,7 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
 }
 
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
- *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore"}
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
  *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
@@ -1142,7 +1163,7 @@ export async function op(data: any): Promise<any> {
   }
   if (what === "sync") { syncNow(true); return status(); }
   if (what === "restore") {
-    const r = await restoreBackup();
+    const r = await restoreBackup({ backup: data?.backup, dbPath: data?.db_path });
     return { ...(await status()), ...r };
   }
   throw core.appError("bad_request", "unknown rekordbox op");

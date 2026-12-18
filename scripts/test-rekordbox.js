@@ -2949,6 +2949,12 @@ rbTest("every guard refuses before anything is written: master.db, the file and 
   assert.ok(lv && ver);
 });
 
+/** Restore as Settings sends it: the backup and the database path the status shows */
+async function restoreAsShown() {
+  const s = await rb.op({ op: "status" });
+  return rb.restoreBackup({ backup: s.backup, dbPath: s.db_path });
+}
+
 rbTest("the first write of a session takes a backup of master.db and masterPlaylists6.xml together, and Restore brings both back", async () => {
   const w = await rbWorld("pl-backup");
   playlistDb(w);
@@ -2965,7 +2971,7 @@ rbTest("the first write of a session takes a backup of master.db and masterPlayl
   assert.strictEqual(sha1(path.join(dir, files.find((f) => f.endsWith("masterPlaylists6.xml")))), xml0);
   assert.notStrictEqual(sha1(dbFile), db0);
   closed();
-  try { await rb.restoreBackup(); } finally { opened(); }
+  try { await restoreAsShown(); } finally { opened(); }
   assert.deepStrictEqual([sha1(dbFile), sha1(xmlFile)], [db0, xml0]);
   // no playlist file: nothing of it is backed up, and nothing is made
   playlistDb(w, null);
@@ -3007,7 +3013,7 @@ rbTest("U42: after the database moves, Restore only puts back a backup of the da
     // the database moved: A's backup is not for it
     assert.strictEqual((await rb.op({ op: "status" })).backup, null);
     closed();
-    try { await assert.rejects(rb.op({ op: "restore" }), code("rb_no_backup")); } finally { opened(); }
+    try { await assert.rejects(restoreAsShown(), code("rb_no_backup")); } finally { opened(); }
     assert.strictEqual(sha1(B.file), b0, "B is untouched");
     // the first write to B takes its own backup
     await doEdit({ op: "rename", id: "103", name: "In B" });
@@ -3016,7 +3022,7 @@ rbTest("U42: after the database moves, Restore only puts back a backup of the da
     assert.strictEqual(fs.readFileSync(path.join(dir, bakB[0] + ".src"), "utf8"), B.file);
     assert.notStrictEqual(sha1(B.file), b0);
     closed();
-    try { await rb.op({ op: "restore" }); } finally { opened(); }
+    try { await restoreAsShown(); } finally { opened(); }
     assert.strictEqual(sha1(B.file), b0, "B's own pre-write bytes are back");
     assert.strictEqual(sha1(dbFile), a1, "A is untouched");
   } finally {
@@ -3036,7 +3042,7 @@ rbTest("U42: a backup made before the source was recorded counts as one of the d
   for (const f of backups(w).filter((f) => f.endsWith(".src"))) fs.unlinkSync(path.join(dir, f));
   assert.ok((await rb.op({ op: "status" })).backup, "found without a sidecar");
   closed();
-  try { await rb.op({ op: "restore" }); } finally { opened(); }
+  try { await restoreAsShown(); } finally { opened(); }
   assert.strictEqual(sha1(dbFile), db0);
 });
 
@@ -3098,7 +3104,7 @@ rbTest("U42: a backup whose source record could not be written is never publishe
     process.env.DJHQ_RB_DB = dbFile;
     const a0 = sha1(dbFile);
     closed();
-    try { await assert.rejects(rb.op({ op: "restore" }), code("rb_no_backup")); } finally { opened(); }
+    try { await assert.rejects(restoreAsShown(), code("rb_no_backup")); } finally { opened(); }
     assert.strictEqual(sha1(dbFile), a0, "A is untouched");
   } finally {
     if (unpatch) unpatch();
@@ -3118,10 +3124,11 @@ rbTest("U42: Restore puts nothing back when the database changes place during th
     await doEdit({ op: "rename", id: "103", name: "In A" });
     assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
     const b0 = sha1(B.file);
+    const s = await rb.op({ op: "status" });
     closed();
-    const p = rb.restoreBackup();
+    const p = rb.restoreBackup({ backup: s.backup, dbPath: s.db_path });
     process.env.DJHQ_RB_DB = B.file;
-    await assert.rejects(p, code("rb_no_backup"));
+    await assert.rejects(p, code("rb_restore_changed"));
     assert.strictEqual(sha1(B.file), b0, "B is untouched");
   } finally {
     process.env.DJHQ_RB_DB = dbFile;
@@ -3167,7 +3174,7 @@ rbTest("U43: Restore never writes a database whose file is not master.db", async
     assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
     const bytes = fs.readFileSync(song);
     closed();
-    try { await assert.rejects(rb.restoreBackup(), code("rb_db_unreadable")); } finally { opened(); }
+    try { await assert.rejects(restoreAsShown(), code("rb_db_unreadable")); } finally { opened(); }
     assert.deepStrictEqual(fs.readFileSync(song), bytes, "the bytes are unchanged");
   } finally {
     opened();
@@ -3188,11 +3195,11 @@ rbTest("U55: Restore brings back a deleted or damaged master.db from its backup"
     await doEdit({ op: "rename", id: "103", name: "Changed" });
     fs.writeFileSync(dbFile, "this is not a database, only some text that is long enough to be read as one");
     closed();
-    try { await rb.restoreBackup(); } finally { opened(); }
+    try { await restoreAsShown(); } finally { opened(); }
     assert.strictEqual(sha1(dbFile), db0, "a damaged master.db is replaced");
     fs.unlinkSync(dbFile);
     closed();
-    try { await rb.restoreBackup(); } finally { opened(); }
+    try { await restoreAsShown(); } finally { opened(); }
     assert.strictEqual(sha1(dbFile), db0, "a deleted master.db comes back");
     // its folder gone too: rekordbox or its drive is not there, nothing is made
     process.env.DJHQ_RB_DB = B.file;
@@ -3200,7 +3207,7 @@ rbTest("U55: Restore brings back a deleted or damaged master.db from its backup"
     await doEdit({ op: "rename", id: "103", name: "In B" });
     fs.rmSync(B.dir, { recursive: true, force: true });
     closed();
-    try { await assert.rejects(rb.restoreBackup(), code("rb_db_missing")); } finally { opened(); }
+    try { await assert.rejects(restoreAsShown(), code("rb_db_missing")); } finally { opened(); }
     assert.ok(!fs.existsSync(B.dir), "no folder is made");
   } finally {
     opened();
@@ -3265,6 +3272,125 @@ test("U55: a deleted master.db on a moved drive comes back from its backup into 
     assert.strictEqual(fs.readFileSync(path.join(E, "masterPlaylists6.xml"), "utf8"), "E-bak-xml");
     assert.deepStrictEqual([sha1(h.dflt), sha1(h.xml)], dflt0, "the default place is untouched");
   });
+});
+
+/** the world of the two U42 drive tests: the default place D (now and an old backup of it) and a moved database E with its own backup */
+function twoPlaces(w, h) {
+  const E = tmpDir("u42-e");
+  const moved = path.join(E, "master.db");
+  h.put(h.dflt, "D-now"); h.put(h.xml, "D-now-xml");
+  h.put(moved, "E-now");
+  h.moveTo(moved);
+  handBackup(w, "2026-01-01T00-00-00-000Z", h.dflt, "D-old", "D-old-xml");
+  const bakE = handBackup(w, "2026-01-02T00-00-00-000Z", moved, "E-bak", "E-bak-xml");
+  return { E, moved, bakE, dflt0: () => [sha1(h.dflt), sha1(h.xml)] };
+}
+
+test("U42: Restore writes nothing when the moved database's drive goes before the confirmation", async () => {
+  const w = await world("u42-before");
+  await inFakeHome("u42-before", async (h) => {
+    const p = twoPlaces(w, h);
+    const dflt0 = p.dflt0();
+    const s = await rb.op({ op: "status" });
+    assert.strictEqual(s.db_path, p.moved);
+    assert.strictEqual(s.backup, p.bakE);
+    fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes while the card is on the screen
+    await assert.rejects(restoreShown(s), code("rb_db_missing"));
+    assert.deepStrictEqual(p.dflt0(), dflt0, "the default library and its playlist file keep their bytes");
+    assert.ok(!fs.existsSync(p.E), "the drive's folder is not made again");
+  });
+});
+
+test("U42: Restore writes nothing at the default place when the drive goes after the main copy", async () => {
+  const w = await world("u42-after");
+  await inFakeHome("u42-after", async (h) => {
+    const p = twoPlaces(w, h);
+    const dflt0 = p.dflt0();
+    const s = await rb.op({ op: "status" });
+    const copyFileSync = fs.copyFileSync;
+    fs.copyFileSync = (from, to, ...rest) => {
+      const r = copyFileSync(from, to, ...rest);
+      if (String(to) === p.moved) fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes right after the database was copied
+      return r;
+    };
+    try { await assert.rejects(restoreShown(s), code("rb_db_missing")); } finally { fs.copyFileSync = copyFileSync; }
+    assert.deepStrictEqual(p.dflt0(), dflt0, "the default library and its playlist file keep their bytes");
+  });
+});
+
+rbTest("U42: Restore refuses a backup or path that no longer matches", async () => {
+  const w = await rbWorld("u42-match");
+  playlistDb(w);
+  const B = secondDb();
+  try {
+    const good = handBackup(w, "2026-01-01T00-00-00-000Z", dbFile, "A-bak", null);
+    const other = handBackup(w, "2026-01-02T00-00-00-000Z", B.file, "B-bak", null);
+    const a0 = sha1(dbFile), b0 = sha1(B.file);
+    const restore = (body) => { closed(); return rb.op({ op: "restore", ...body }).finally(opened); };
+    const refuses = async (body, c, why) => { await assert.rejects(restore(body), code(c), why); assert.deepStrictEqual([sha1(dbFile), sha1(B.file)], [a0, b0], why + ": nothing changed"); };
+    await refuses({ backup: good, db_path: B.file }, "rb_restore_changed", "another database than the one in use");
+    await refuses({ backup: other, db_path: dbFile }, "rb_restore_changed", "a backup of another database");
+    await refuses({ backup: other, db_path: B.file }, "rb_restore_changed", "the database in use is not the path shown");
+    await refuses({ backup: "../x-master.db", db_path: dbFile }, "rb_no_backup", "a name that climbs out");
+    await refuses({ backup: "nothing-master.db", db_path: dbFile }, "rb_no_backup", "an unknown name");
+    await refuses({ backup: good + ".src", db_path: dbFile }, "rb_no_backup", "a name that is not a database backup");
+    await refuses({ backup: 7, db_path: dbFile }, "rb_no_backup", "a backup that is not a string");
+    await refuses({ backup: good }, "bad_request", "no path");
+    await refuses({ backup: good, db_path: "master.db" }, "bad_request", "a relative path");
+    await refuses({ backup: good, db_path: "" }, "bad_request", "an empty path");
+    await refuses({}, "bad_request", "no fields at all");
+    await assert.rejects(rb.restoreBackup(), code("bad_request"), "no argument-less form");
+    // the matching pair works
+    fs.writeFileSync(dbFile, "damaged");
+    await restore({ backup: good, db_path: dbFile });
+    assert.strictEqual(fs.readFileSync(dbFile, "utf8"), "A-bak");
+    assert.strictEqual(sha1(B.file), b0);
+  } finally {
+    opened();
+    fs.rmSync(B.dir, { recursive: true, force: true });
+    playlistDb(w);
+  }
+});
+
+test("U42: Settings sends the backup and path it showed", async () => {
+  const src = fs.readFileSync(path.join(WEB, "pages", "settings.js"), "utf8");
+  const from = src.indexOf("async function stRbxRestore");
+  const to = src.indexOf("/* ---------- the Collection card");
+  assert.ok(from > 0 && to > from);
+  const calls = [];
+  const plain = (x) => JSON.parse(JSON.stringify(x));   // objects made inside the vm are not of this realm
+  const ctx = vm.createContext({
+    ST_RBX: { backup: "b-master.db", db_path: "/x/master.db" },
+    uiConfirm: async () => true,
+    api: async (url, body) => { calls.push(["api", url, plain(body)]); return { restored: "b-master.db" }; },
+    render: () => {}, toast: (m, bad) => calls.push(["toast", m, !!bad]),
+    t: (k) => k, th: (k) => k, errText: (e) => e.code || "err",
+    stRbxLoad: async () => { calls.push(["load"]); },
+  });
+  vm.runInContext(src.slice(from, to), ctx);
+  await vm.runInContext("stRbxRestore()", ctx);
+  assert.deepStrictEqual(calls[0], ["api", "/api/rekordbox", { op: "restore", backup: "b-master.db", db_path: "/x/master.db" }]);
+  assert.ok(!calls.some((c) => c[0] === "load"), "a good Restore does not reload");
+  // what the card showed is read before the question: the card changing while it is open does not change what is sent
+  calls.length = 0;
+  vm.runInContext("ST_RBX = { backup: 'b-master.db', db_path: '/x/master.db' }; uiConfirm = async () => { ST_RBX = { backup: 'c-master.db', db_path: '/y/master.db' }; return true; };", ctx);
+  await vm.runInContext("stRbxRestore()", ctx);
+  assert.deepStrictEqual(calls[0][2], { op: "restore", backup: "b-master.db", db_path: "/x/master.db" });
+  // a refused Restore shows its error and loads the current state of the card
+  calls.length = 0;
+  vm.runInContext("uiConfirm = async () => true; api = async () => { throw { code: 'rb_restore_changed' }; };", ctx);
+  await vm.runInContext("stRbxRestore()", ctx);
+  assert.deepStrictEqual(calls.map((c) => c[0]), ["toast", "load"]);
+  assert.strictEqual(calls[0][2], true);
+});
+
+test("U42: the refusal of a changed Restore is worded in both languages", () => {
+  for (const lang of ["en", "pl"]) {
+    const err = {};
+    vm.runInNewContext(fs.readFileSync(path.join(WEB, "lang", lang, "keys.js"), "utf8"), { I18N: { add: (l, a, d) => { if (a === "err") Object.assign(err, d); } } });
+    assert.ok(typeof err.rb_restore_changed === "string" && err.rb_restore_changed.length > 20, lang);
+    assert.ok(typeof err.rb_db_missing === "string", lang + ": the area is the right one");
+  }
 });
 
 rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {

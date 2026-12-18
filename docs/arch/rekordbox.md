@@ -13,10 +13,16 @@ the playlist file next, `master.db` last as `<stamp>-master.db.tmp` renamed at t
 for that stamp, so a copy never shows without its record); a backup without a sidecar (an older version) counts as made
 from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
 `samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
-the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `restoreBackup` picks the backup, waits for the close check (`assertClosed`), then reads `masterDbPath()` again and
-throws `rb_no_backup` (nothing written) when the database moved meanwhile or the backup is not one of it. It writes only a file named
+the status's `backup` (what shows Restore) never offer another database's backup. `restoreBackup(shown)` restores exactly what the Settings card showed: op `restore` carries `backup` (the status's `backup`)
+and `db_path` (its `db_path`), and `stRbxRestore` reads both before the confirmation. No other form exists. A `db_path` that is not a non-empty
+absolute string is `bad_request`; a `backup` that is not a plain `*-master.db` name of a file in `<data>/rekordbox-backups` is `rb_no_backup`; a folder of `db_path`
+that is gone is `rb_db_missing`; `masterDbPath()` or the backup's recorded source (`sourceOf`, else the default place) that is not that `db_path` is
+`rb_restore_changed` (nothing written). The same check runs again after the close check (`assertClosed`), and from then on nothing is
+looked up again: `master.db`, its `-wal` / `-shm` and `masterPlaylists6.xml` are all written to the folder of that one `db_path`, so a drive that goes
+meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_missing`). The named backup is
+restored even if a newer one appeared meanwhile. It writes only a file named
 `master.db` (else `rb_db_unreadable`): an existing one is replaced as it is, so a damaged one comes back too (the Settings button already
-asks first); a missing one is made again, without overwriting, only when its folder exists (else `rb_db_missing`, no folder is made). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+asks first); a missing one is made again, without overwriting, only when its folder exists (else `rb_db_missing`, no folder is made). After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
