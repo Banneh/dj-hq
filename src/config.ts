@@ -857,6 +857,15 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if (t.edit) put(next.edits, tid, t.edit);
     if (t.na) put(next.na, tid, t.na);
   }
+  // a file without playlists says nothing about the tracks of the playlists here: their records stay,
+  // so sync does not read them as deleted (the file's own records win)
+  if (p.libs.length === 0) {
+    next.dl_dead = {};
+    for (const map of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "edits", "na", "dl_dead"]) {
+      for (const [k, v] of Object.entries<any>((S as any)[map] || {}))
+        if (TID.test(k) && !(k in next[map])) next[map][k] = structuredClone(v);
+    }
+  }
   keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });
   // the probe cache of this computer, for files under the chosen roots
   for (const [k, v] of Object.entries(S.dur_cache)) if (all.some((d) => sameOrInside(k, d))) next.dur_cache[k] = v;

@@ -45,7 +45,8 @@ the request names (`namedFiles`, else `scope_files`). `view.scope` says which of
 action removes the last playlist, and sync never takes "no playlists here" as a removal (`reconcileDoc`). Without
 a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records
 first, then the closest fits, each file and each track once).
-A configuration without playlists carries its per-file records in `orphans.files`.
+A configuration without playlists carries its per-file records in `orphans.files`. Importing one keeps this
+computer's per-track records (`config.ts` `applyV2`), so sync does not read them as deleted.
 
 **Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and
 `fetchPlaylist` refuses any other. A bare numeric track id is a SoundCloud id. Another source keys its tracks

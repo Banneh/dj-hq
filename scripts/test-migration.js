@@ -388,8 +388,18 @@ async function main() {
       const src = await start(ROOT, dataDir(stateEmpty(dirB)));
       const text = await exported(src);
       await stop(src);
+      const trackRecords = async (s) => {
+        const st = await raw(s), out = {};
+        for (const m of ["assigned", "by_hand", "overrides", "edits", "na"])
+          out[m] = Object.fromEntries(Object.entries(st[m] || {}).filter(([k]) => /^\d+$/.test(k)));
+        return out;
+      };
+      const recA = await trackRecords(A), recB = await trackRecords(B);
+      assert.ok(recA.assigned["1001"] && recA.by_hand["1001"] && recA.overrides["1002"] && recA.edits["1001"] && recA.na["2001"], "A has its per-track records");
       await importConfig(B, text, [dirB], { confirm_replace: true });
       await settle(w, "B has the playlists again", async () => (await libUids(B)).length === 2);
+      assert.deepStrictEqual(await trackRecords(B), recB, "B keeps its per-track records through an import without playlists");
+      assert.deepStrictEqual(await trackRecords(A), recA, "A's per-track records are not deleted by B's import");
       assert.deepStrictEqual(await libUids(A), [LIB_1, LIB_2]);
       assert.deepStrictEqual(Object.keys((await folderDoc(w, "A", "shared/collection")).data.playlists).sort(), [LIB_1, LIB_2]);
       await formatIs310(w);
