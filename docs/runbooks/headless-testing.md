@@ -48,9 +48,10 @@ each with its own frequency and length (no two files hold the same audio), 2% WA
 ten without tags, 50 files one folder deeper. It prints the time taken and the size (20,000 files are
 about 1 GB). Delete the folder afterwards.
 
-The generator ends by leaving `.djhq-synthetic-collection.json` in `<dir>/Music`. The measurement refuses
-any other folder (exit 2, before anything starts), because DJ HQ's scan removes old temp-named files and
-must not run over a real folder. `node scripts/test-measure-guard.js` (after `npm run build`) checks that.
+The generator ends by leaving `.djhq-synthetic-collection.json` in `<dir>/Music`, with the list of every
+file it made. The measurement refuses any other folder, and a generated one that holds any file not on that
+list (a copy merged into another folder, an old `*.tmp.*` file): exit 2, before anything starts, because
+DJ HQ's scan removes old temp-named files and must not run over a real folder. `node scripts/test-measure-guard.js` (after `npm run build`) checks that.
 
 The measurement makes its own temp data folder and temp `HOME` (so no real Downloads folder or rekordbox
 is read), gives it one playlist of up to 500 tracks named as some of the files, and removes it at the end.

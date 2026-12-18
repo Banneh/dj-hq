@@ -32,7 +32,7 @@ try {
   const g = node("gen-big-collection.js", "--out", gen, "--files", "3");
   let marker = null;
   try { marker = JSON.parse(fs.readFileSync(path.join(genMusic, MARKER), "utf8")); } catch {}
-  check("a. generator exits 0 and writes the marker", g.status === 0 && !!marker && marker.generator === "scripts/gen-big-collection.js" && marker.files === 3,
+  check("a. generator exits 0 and writes the marker", g.status === 0 && !!marker && marker.generator === "scripts/gen-big-collection.js" && marker.files === 3 && Array.isArray(marker.list) && marker.list.length === 3,
     `exit ${g.status}, marker ${JSON.stringify(marker)}, stderr ${g.stderr.trim()}`);
   if (g.status !== 0) process.exit(1);
 
@@ -53,9 +53,20 @@ try {
   check("c. a marker without the generator's name is refused", c.status === 2 && c.stderr.includes(MARKER) && fs.existsSync(lone),
     `exit ${c.status}, stderr ${c.stderr.trim()}, temp-named file ${fs.existsSync(lone) ? "kept" : "GONE"}`);
 
-  // d. a generated folder is measured
-  const d = node("measure-collection.js", "--music", genMusic);
-  check("d. a generated folder is measured", d.status === 0 && d.stdout.includes("add_root, the first scan"), `exit ${d.status}, stderr ${d.stderr.trim()}`);
+  // d. U13: a generated folder merged with a stale temp-named file keeps its marker; the file survives, nothing starts
+  const merged = path.join(tmp, "merged");
+  fs.cpSync(genMusic, merged, { recursive: true });
+  const stale = path.join(merged, TEMP_NAME);
+  fs.copyFileSync(mp3(merged), stale);
+  fs.utimesSync(stale, old, old);
+  const m = node("measure-collection.js", "--music", merged);
+  check("d. a generated folder holding a file the generator did not make is refused and keeps it",
+    m.status === 2 && m.stderr.includes(TEMP_NAME) && fs.existsSync(stale) && !m.stdout.includes("audio files"),
+    `exit ${m.status}, stdout ${m.stdout.trim()}, stderr ${m.stderr.trim()}, temp-named file ${fs.existsSync(stale) ? "kept" : "GONE"}`);
+
+  // e. a generated folder is measured
+  const e = node("measure-collection.js", "--music", genMusic);
+  check("e. a generated folder is measured", e.status === 0 && e.stdout.includes("add_root, the first scan"), `exit ${e.status}, stderr ${e.stderr.trim()}`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
