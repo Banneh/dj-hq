@@ -24,6 +24,9 @@ as the update channel of installs that only know it, until the transition ends. 
   `[update] checked github Banneh/…`. The page's own fallback (`web/app.js` `checkGithub`) asks
   `RELEASES_APIS` in the same order. Test: `npm run test:updater`.
 - Banneh/dj-hq holds the mac signing secrets ([release.md](release.md)).
+- **GitHub Actions are disabled in `Banneh/playlist-app`** (since 2026-12-18) and it holds no secrets:
+  the mirror only pushes tags and calls the API with `LEGACY_REPO_TOKEN`, nothing runs there. Its copies
+  of the workflow files arrive with every `main` push and stay inert.
 
 ## Ending the transition
 

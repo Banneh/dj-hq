@@ -22,8 +22,8 @@ remotes and keep them identical ([docs/runbooks/repo-move.md](docs/runbooks/repo
 | `npm run docs:check` | docs name only paths, symbols, scripts and links that exist; `docs/generated/` is current |
 | `npm run docs:gen` | regenerate `docs/generated/` (routes, modules, env vars, npm scripts) |
 
-CI: `.github/workflows/test.yml` (on merges to `main`, or `gh workflow run test.yml --ref <branch>`) runs the
-docs checks, the build and the offline suites on macOS and Windows.
+CI: `.github/workflows/test.yml`, only by hand (`gh workflow run test.yml --ref <branch>`; a push to `main`
+starts nothing), runs the docs checks, the build and the offline suites on macOS and Windows.
 
 ## Hard rules (this repo)
 
