@@ -623,6 +623,54 @@ test("no playlist: a Free DL goes through Downloads into the collection, known a
   assert.strictEqual(likes.tracks[1].have?.path, path.join(MUSIC, "xq 7741.aif"), "moved in: the next check has it");
 });
 
+test("no playlist: a Free DL whose name a collection file has shows in Downloads and moves in under a free name", async () => {
+  outside = soundcloud;
+  await post("/api/sc/likes", { force: true });   // 102 is liked: the record can name it
+  const already = (await post("/api/inbox")).already;
+  const master = audio("Master.wav");
+  core.collDirty();
+  await post("/api/rescan");
+  const dl = path.join(INBOX, "Master.wav");
+  fs.copyFileSync(audioFile(), dl);
+  const origins = core.STATE.dl_origin || (core.STATE.dl_origin = {});
+  const record = () => { origins[dl] = { track: 102, url: songUrl(102), at: 1 }; core.collDirty(); };
+  const names = (list) => list.map((u) => u.name);
+  const was = sha(master);
+  let moved = null;
+  try {
+    // a record: a new recording that shares the name is shown with its track, and nothing offers to move it
+    record();
+    let inbox = await post("/api/inbox");
+    const row = inbox.unmatched.find((u) => u.name === "Master.wav");
+    assert.ok(row, "Master.wav is listed: " + JSON.stringify(inbox.unmatched));
+    assert.strictEqual(row.dl_track, 102);
+    assert.strictEqual(inbox.already, already, "it is not counted as already there");
+    assert.ok(!inbox.items.some((i) => i.name === "Master.wav"), "no row to move in by itself");
+    // the record gone: the name says it is there already
+    delete origins[dl];
+    core.collDirty();
+    inbox = await post("/api/inbox");
+    assert.strictEqual(inbox.already, already + 1, "counted as already there");
+    assert.ok(!names(inbox.unmatched).includes("Master.wav") && !names(inbox.hidden).includes("Master.wav"), "and not listed");
+    // the record back: it moves in under a free name, the collection's own file is not touched
+    record();
+    const v = await post("/api/inbox-move", { file: "Master.wav" });
+    moved = v.move_report?.key;
+    assert.ok(moved && fs.existsSync(moved), JSON.stringify(v.move_report || v).slice(0, 300));
+    assert.match(path.basename(moved), /^Master \(2\)\.(wav|aif)$/);
+    assert.strictEqual(core.STATE.found["x:" + moved]?.id, 102, "known as the liked track");
+    assert.strictEqual(sha(master), was, "the collection's Master.wav is unchanged");
+    assert.ok(!fs.existsSync(dl), "the download left the folder");
+  } finally {
+    if (moved) { try { fs.unlinkSync(moved); } catch {} delete core.STATE.found["x:" + moved]; delete origins[moved]; }
+    delete origins[dl];
+    try { fs.unlinkSync(dl); } catch {}
+    fs.unlinkSync(master);
+    core.collDirty();
+    await post("/api/rescan");
+  }
+});
+
 test("a Free DL is remembered as the track it was started for, though the player moves on meanwhile", async () => {
   DOWNLOADS[105] = "held 105.wav";
   VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };

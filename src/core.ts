@@ -8645,13 +8645,14 @@ export async function inboxView(): Promise<any> {
   for (const f of scan.files) {
     // a track's own Free DL is that track's file even when another track's library file has its
     // name ("Master.wav", an uploader's misspelt title): a name alone says "already there" only
-    // when the file is no Free DL, or its track holds a file of that name itself
+    // when the file is no Free DL, or its track holds a file of that name itself (a Free DL whose track
+    // has no playlist row, in the whole collection, has nothing that confirms the name: it is listed)
     const rec = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path);
     const pinned = !!rec;
     const hit = pinned ? trackFor(f) : null;
     const pinRow = hit && hit[2] && hit[0] ? rows.get(hit[0].id) : null;
-    const ownDl = !!pinRow && !(pinRow.have && pinRow.file && stemKey(path.basename(pinRow.file)) === stemKey(f.name));
-    if (!ownDl) {
+    const confirmed = !!pinRow && !!pinRow.have && !!pinRow.file && stemKey(path.basename(pinRow.file)) === stemKey(f.name);
+    if (!rec || confirmed) {
       if (libNames.has(f.name)) { base.already++; continue; } // copied in already
       if (libStems.get(stemKey(f.name)) || (libStems.has(stemKey(f.name)) && LOSSY.test(f.fmt[0]))) { base.already++; continue; } // in another format
     }
@@ -8813,8 +8814,9 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   const taken = (p: string) => fs.existsSync(p) || (toAiff && aiffThere(p));
   let dst = path.join(dest.dir, name);
   if (taken(dst)) {
-    // another file has the name: a track's own Free DL goes in as "<name> (2)", anything else waits for the user
-    if (!fromDl) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
+    // another file has the name: a Free DL (a track's own, or one with a record and no playlist track) goes in
+    // as "<name> (2)", anything else waits for the user
+    if (!fromDl && !(origin && !tid)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
     const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
     for (let i = 2; taken(dst); i++) dst = path.join(dest.dir, `${stem} (${i})${ext}`);
   }

@@ -359,9 +359,11 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
-track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
-because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as
-"<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
+track: `inboxView` counts it as "already in the library" only when that track's own playlist row has a file of
+its name, never because another track's file has it (generic names such as "Master.wav"); a record whose track has
+no playlist row (the whole collection open) confirms nothing, so the download is listed in `unmatched` (or `hidden`)
+with its `dl_track`, and `inboxMoveIn` moves it in as "<name> (2)" when the name is taken, with or without a playlist
+track; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
