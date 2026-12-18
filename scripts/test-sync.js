@@ -2087,6 +2087,48 @@ test("one playlist once (this computer): adding a link that is here opens that p
   } finally { global.fetch = real; core.shutdown(); }
 });
 
+test("U4/U53 (P21): the wizard's add whose first read fails adds nothing, so sync has nothing to delete", async () => {
+  const ctx = { platform: "linux", roots: [], aliases: new S.Aliases("linux"), includePrivateLinks: true, info: () => null };
+  const published = () => {
+    const enc = S.encodeAll(core.STATE, {}, ctx);
+    return [[...enc.docs.keys()].filter((id) => D.docKind(id) === "playlist"), Object.keys(enc.docs.get(DOC.collection).playlists || {})];
+  };
+  const real = global.fetch;
+  let fetched = 0;
+  global.fetch = async () => { fetched++; throw new Error("offline"); };
+  try {
+    // 1) the only playlist: a failed first read leaves no playlist, in memory, on disk or in the sync documents
+    core.shutdown();
+    const data = tmpDir("wizard-add-data");
+    core.init(data, false);
+    const active = core.STATE.active;
+    const link = "https://soundcloud.com/dj/sets/wizard-new";
+    await assert.rejects(core.libraryOp({ op: "add", url: link, drop_failed: true }),
+      (e) => e.code === "sc_offline" && !(e.body && "library" in e.body) || assert.fail(JSON.stringify(e.body)));
+    assert.ok(fetched, "it did try to read");
+    assert.deepStrictEqual(core.STATE.libraries, []);
+    assert.strictEqual(core.STATE.active, active);
+    core.shutdown();
+    core.init(data, false);
+    assert.deepStrictEqual(core.STATE.libraries, [], "nothing was saved");
+    assert.deepStrictEqual(published(), [[], []], "no playlist document, none in the collection index");
+
+    // 2) with a read playlist present, a failing wizard add leaves exactly that one, still active
+    core.STATE.libraries = [ownLib("lib1", L1, ONE, pl("one", [1]))];
+    core.STATE.active = "lib1";
+    core.saveState();
+    const was = JSON.stringify(core.STATE.libraries);
+    await assert.rejects(core.libraryOp({ op: "add", url: "https://soundcloud.com/dj/sets/wizard-other", drop_failed: true }), { code: "sc_offline" });
+    assert.deepStrictEqual([JSON.stringify(core.STATE.libraries), core.STATE.active], [was, "lib1"]);
+
+    // 3) a never-read playlist that is here already (made by a plain add) was not created by this call: it stays
+    await assert.rejects(core.libraryOp({ op: "add", url: link }), { code: "sc_offline", body: { library: "lib2" } });
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib1", "lib2"]);
+    await assert.rejects(core.libraryOp({ op: "add", url: link, drop_failed: true }), { code: "sc_offline" });
+    assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib1", "lib2"], "kept");
+  } finally { global.fetch = real; core.shutdown(); }
+});
+
 test("machine document: paths per computer, a cloud folder's place, unmapped roots as null", () => {
   const A = A0();
   const cloud = [{ provider: "gdrive", label: "G", path: "/Users/a" }];

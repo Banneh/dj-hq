@@ -6061,6 +6061,7 @@ function userDir(raw: any): string {
  *  target; "" or null clears it) · {op: "files_ready", id?}
  *  (the ops act on the active library unless `id` says otherwise). add may bring a first
  *  folder along (the setup page): it becomes a collection root when it isn't one yet.
+ *  `drop_failed: true` (the first-run wizard): a new playlist is kept only after a good first read.
  *  A playlist is in DJ HQ once: add of a link that names one already here opens that library and
  *  answers view.library_known = true (one whose first read failed is read again instead), and
  *  set_url refuses another library's playlist (playlist_known).
@@ -6090,6 +6091,18 @@ export async function libraryOp(data: any): Promise<any> {
       saveState();
       const view = await buildView();
       view.library_known = true;
+      return view;
+    }
+    if (!lib && data.drop_failed === true) {
+      // the first-run wizard: the new playlist is read before it joins the state, so a failed read adds nothing
+      // (nothing to remove, nothing for sync to publish); the error carries no `library`
+      lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null };
+      const { unreadable } = await fetchPlaylist(lib);
+      libs.push(lib);
+      STATE.active = lib.id;
+      saveState();
+      const view = await buildView();
+      view.fetch_report = { unreadable };
       return view;
     }
     if (!lib) {
