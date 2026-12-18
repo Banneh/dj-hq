@@ -17,8 +17,7 @@ let TOUR = null;
 const TOUR_STEPS = () => {
   const hasSc = typeof APP !== 'undefined' && !!APP.sc;
   // asked before the sample data is in place: the answer is the user's own
-  // (without the shell's scOn: the same rule, SoundCloud is on unless the user turned it off)
-  const sc = typeof scOn === 'function' ? scOn() : hasSc && !(typeof DATA === 'object' && DATA && DATA.settings && DATA.settings.sc_enabled === false);
+  const sc = scOn();
   return [
     // a step whose words or sample rows speak of SoundCloud has a `key` for its text when SoundCloud is off (tour.s.<key>)
     { id: 'extras', ...(sc ? {} : { key: 'extrasOff' }), page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },

@@ -60,7 +60,7 @@ const view = (over = {}) => ({
 
 /** A page: the scripts of the wizard in one context, English, render and toast stubbed. Its fetch answers
  *  /api/state, /api/settings, /api/library and /api/prefs from P.server; P.calls records every request. */
-function page({ sync = false, noShell = false } = {}) {
+function page({ sync = false } = {}) {
   const store = new Map();
   const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
   const document = {
@@ -96,10 +96,7 @@ function page({ sync = false, noShell = false } = {}) {
     return { status: r.status, ok: r.status < 300, json: async () => J.parse(text), text: async () => text, headers: { get: () => 'application/json' } };
   };
   for (const s of sync ? [...SCRIPTS, 'sync.js'] : SCRIPTS) {
-    let src = readFrom(s);
-    // a page without the shell: the shell's scOn (app.js, when the page shell is part of this tree) is left out, so the
-    // tour and the sample data run their own rule; the same tests then hold with or without the shell's files
-    if (noShell && s === 'app.js') src = src.replace(/^const scOn = /m, 'var scOn; const shellScOn = ');
+    const src = readFrom(s);
     vm.runInContext(src, ctx, { filename: (OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(s) ? OLD : 'web') + '/' + s });
   }
   ctx.__P = P;
@@ -380,11 +377,8 @@ test('U12-k: the wizard stored its own answer while the status is unknown: it st
 
 // ---------------- U8: the sample data keeps the SoundCloud switch ----------------
 
-// the shell's scOn, or its rule where this tree has no shell
-const SC_ON = `if (typeof scOn === 'undefined') globalThis.scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);`;
 test('U8-a: the sample view keeps SoundCloud off when the user turned it off', () => {
   const P = page();
-  P.run(SC_ON);
   P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
   P.run('APP.sc = true; DATA = demoView();');
   assert.strictEqual(P.run('scOn()'), false);
@@ -392,22 +386,20 @@ test('U8-a: the sample view keeps SoundCloud off when the user turned it off', (
 });
 test('U8-b: the sample view has SoundCloud on when the user did not turn it off', () => {
   const P = page();
-  P.run(SC_ON);
   P.set('DATA', view({ settings: { refresh_min: 15 } }));
   P.run('APP.sc = true; DATA = demoView();');
   assert.strictEqual(P.run('scOn()'), true);
   assert.strictEqual(P.run('DATA.settings.sc_choice'), false);
 });
 
-test('U8-c: without the shell, the tour has no SoundCloud steps when the user turned SoundCloud off', () => {
-  const P = page({ noShell: true });
+test('U8-c: the tour has no SoundCloud steps when the user turned SoundCloud off', () => {
+  const P = page();
   P.run('APP.sc = true;');
   P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
-  assert.strictEqual(P.run(`typeof scOn`), 'undefined', 'this page has no shell');
   assert.deepStrictEqual(Array.from(P.run(`TOUR_STEPS().map(s => s.id)`)), ['extras', 'prepare', 'inbox', 'guide', 'end']);
 });
-test('U8-d: without the shell, the tour has the SoundCloud steps when SoundCloud is on', () => {
-  const P = page({ noShell: true });
+test('U8-d: the tour has the SoundCloud steps when SoundCloud is on', () => {
+  const P = page();
   P.run('APP.sc = true;');
   P.set('DATA', view({ settings: { sc_enabled: true, sc_choice: true } }));
   const ids = P.run(`TOUR_STEPS().map(s => s.id)`);
