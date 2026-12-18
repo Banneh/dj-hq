@@ -42,9 +42,10 @@ open while there are some (`STATE.active === ALL_ID`, `"_all"`): `collectionScop
 null. `requireLib()` then throws `scope_playlist` and code that only needs a place for records uses
 `workLib()` (`looseLib()` there). Runs over every file (tag, convert, AIFF, rename) work only on the files
 the request names (`namedFiles`, else `scope_files`). `view.scope` says which of the two the page got. No
-action removes the last playlist, and sync never takes "no playlists here" as a removal (`reconcileDoc`). Without
-a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records
-first, then the closest fits, each file and each track once).
+action removes the last playlist that has a snapshot (`last_library`; a last one that was never read can go, and
+the whole collection opens), and sync never takes "no playlists here" as a removal (`reconcileDoc`). Without
+a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records and
+`dl_origin` records of downloads first, then the closest fits, each file and each track once).
 A configuration without playlists carries its per-file records in `orphans.files`. Importing one keeps this
 computer's per-track records (`config.ts` `applyV2`), so sync does not read them as deleted.
 
@@ -337,6 +338,9 @@ because another track's file has it (generic names such as "Master.wav"), and `i
 "<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
+Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
+record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
+can show which track a download belongs to although nothing is matched to it.
 
 ## Flows in detail
 

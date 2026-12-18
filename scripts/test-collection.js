@@ -520,9 +520,20 @@ test("no playlist: a Free DL goes through Downloads into the collection, known a
   }
   const inbox = await post("/api/inbox");
   assert.deepStrictEqual([inbox.items.length, inbox.unmatched.map((u) => u.name).sort()], [0, [DOWNLOADS[105], DOWNLOADS[102]].sort()]);
+  // each download names the track it was started for, with no playlist to match it in; one with no record says null
+  const plain = path.join(INBOX, "no record 1.wav");
+  fs.copyFileSync(audioFile(), plain);
+  const dlTrack = (list) => Object.fromEntries(list.map((u) => [u.name, u.dl_track]));
+  assert.deepStrictEqual(dlTrack((await post("/api/inbox")).unmatched),
+                         { [DOWNLOADS[105]]: 105, [DOWNLOADS[102]]: 102, "no record 1.wav": null });
   await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: true });
-  assert.deepStrictEqual((await post("/api/inbox")).hidden.map((u) => u.name), [DOWNLOADS[105]]);
+  await post("/api/inbox/hide", { file: "no record 1.wav", hidden: true });
+  const hid = await post("/api/inbox");
+  assert.deepStrictEqual(dlTrack(hid.hidden), { [DOWNLOADS[105]]: 105, "no record 1.wav": null });
   await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: false });
+  await post("/api/inbox/hide", { file: "no record 1.wav", hidden: false });
+  fs.unlinkSync(plain);
+  core.collDirty();
   assert.strictEqual((await post("/api/inbox-find", { file: DOWNLOADS[105] })).candidates.length, 1);
   const all = await post("/api/inbox-move-all");
   assert.strictEqual(all.inbox_report.done, 0, "nothing is matched, so nothing moves by itself");

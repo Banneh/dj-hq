@@ -8532,7 +8532,8 @@ export async function inboxView(): Promise<any> {
     // a track's own Free DL is that track's file even when another track's library file has its
     // name ("Master.wav", an uploader's misspelt title): a name alone says "already there" only
     // when the file is no Free DL, or its track holds a file of that name itself
-    const pinned = !!dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path);
+    const rec = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path);
+    const pinned = !!rec;
     const hit = pinned ? trackFor(f) : null;
     const pinRow = hit && hit[2] && hit[0] ? rows.get(hit[0].id) : null;
     const ownDl = !!pinRow && !(pinRow.have && pinRow.file && stemKey(path.basename(pinRow.file)) === stemKey(f.name));
@@ -8546,7 +8547,9 @@ export async function inboxView(): Promise<any> {
     if (!t || !row || score < 0.6) {   // not in the playlist: can still be moved in, or looked up on SoundCloud first
       const [artist, title] = extraArtistTitle(f);
       const list = hidden.has(inboxKey(f)) ? base.hidden : base.unmatched;
-      list.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), lossy, artist, title, n: list.length + 1 });
+      // dl_track: the track the download was made for, as recorded when it was started (null: no record)
+      list.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), lossy, artist, title, n: list.length + 1,
+                  dl_track: typeof rec?.track === "number" ? rec.track : null });
       continue;
     }
     let action: "move" | "upgrade" | null = null;
