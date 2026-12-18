@@ -691,6 +691,52 @@ test("a 3.x download moved into the collection before the likes were read counts
   await post("/api/sc/likes", { force: true });
 });
 
+test("a file's found record beats its download record and its name in Likes and for the playing track", async () => {
+  // a collection file that came in as the Free DL of 107 (and is named like it), then pointed at 104 by hand
+  const name = "Glass Lantern - Velvet Orbit.wav";
+  const f = audio(name);
+  core.collDirty();
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 107, url: songUrl(107), at: 1 };
+  TITLE[104] = "Harbor Light";
+  TITLE[107] = "Velvet Orbit";
+  const liked = (...ids) => (outside = (url, init) => url.hostname === "api-v2.soundcloud.com" && url.pathname === "/users/7/likes"
+    ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(url, init));
+  const haveOf = (likes, id) => likes.tracks.find((t) => t.id === id)?.have?.path || null;
+  try {
+    await post("/api/rescan");
+    // before any found record the download record gives the file to 107
+    liked(101, 102, 107);
+    assert.strictEqual(haveOf(await post("/api/sc/likes", { force: true }), 107), f, "the download record says 107");
+    await post("/api/found", { file: f, track: { id: 104, url: songUrl(104), title: "Harbor Light", user: "Glass Lantern", dur: 30 } });
+    assert.strictEqual(core.STATE.found["x:" + f].id, 104);
+    // 104 is not liked: the file is nobody's in the list, not 107's by its record and not by its name either
+    let likes = await post("/api/sc/likes", { force: true });
+    assert.deepStrictEqual(likes.tracks.map((t) => t.id), [101, 102, 107]);
+    assert.strictEqual(haveOf(likes, 107), null, "the found record names another track: 107 has no file");
+    for (const t of likes.tracks) assert.notStrictEqual(t.have?.path, f, "no row has the file");
+    VIEW.playing = { url: songUrl(107), title: "Glass Lantern - Velvet Orbit", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+    const now = (await post("/api/sc/status", { wait: true })).now;
+    assert.deepStrictEqual([now.id, now.have], [107, null], "the playing 107 is not given the file either");
+    VIEW.playing = null;
+    // once 104 is liked, its row has the file
+    liked(101, 102, 107, 104);
+    likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(haveOf(likes, 104), f, "104 has its file");
+    assert.strictEqual(haveOf(likes, 107), null);
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    delete TITLE[104];
+    delete TITLE[107];
+    delete core.STATE.found["x:" + f];
+    delete core.STATE.dl_origin[f];
+    fs.unlinkSync(f);
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },

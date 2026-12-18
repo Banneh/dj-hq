@@ -1933,21 +1933,23 @@ const fileHave = (f: LocalFile, score: number | null = null): CollHave =>
   ({ lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score });
 /** Which of `tracks` the collection's files are, added to `have` for those it lacks: a found record first, then
  *  name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can be large).
- *  `used`: files that playlists' rows have already. */
+ *  A file's recorded identity wins: its found record, else its Free DL record, else its name and length; a record
+ *  naming a track outside `tracks` leaves the file out of the guessing. `used`: files that playlists' rows have already. */
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
   const loose: LocalFile[] = [];
   const origin = STATE.dl_origin || {};
   for (const f of files) {
     if (used.has(f.path)) continue;
+    // a file's recorded identity decides, in this order: its found record, else the Free DL record of the download
+    // it came in as (kept while the file is in the collection; one from 3.x has no found record), else its name
+    // and length. A record naming a track that is not in the list means the file is no track of it: it is not
+    // guessed at by name either
     const fnd = STATE.found["x:" + f.path];
-    // a file that came in as the download of a track (its record is kept while the file is in the
-    // collection) is that track's file too, as a found record says: one from 3.x has no found record
     const k = dlOriginKey(origin, f.path);
-    const dl = k === undefined ? undefined : origin[k].track;
-    const id = fnd && ids.has(fnd.id) ? fnd.id : dl !== undefined && ids.has(dl) ? dl : null;
-    if (id !== null) { if (!have.has(id)) have.set(id, fileHave(f)); }
-    else loose.push(f);
+    const rec = fnd ? fnd.id : k === undefined ? undefined : origin[k].track;
+    if (rec === undefined) { loose.push(f); continue; }
+    if (ids.has(rec) && !have.has(rec)) have.set(rec, fileHave(f));
   }
   const tnames = trackMatchNames(tracks);
   const toks = tracks.map((t) => nameToks(tnames.get(t.id)!));

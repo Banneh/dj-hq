@@ -45,8 +45,9 @@ the request names (`namedFiles`, else `scope_files`). `view.scope` says which of
 action removes the last playlist (`last_library`); only the first-run wizard's `{op: "remove", setup: true}` takes
 out the only one, and only a never-read one (`playlist` null), after which the whole collection opens. Sync never
 takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Without
-a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records and
-`dl_origin` records of downloads first, then the closest fits, each file and each track once).
+a playlist, Likes and the playing track are matched against the collection (`collectionHave`: a file's recorded identity decides: its found record,
+else the `dl_origin` record of the download it came in as, else name and length (the closest fits first, each file and each track once);
+a record naming a track outside the list leaves the file out of the guessing).
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
 playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its
