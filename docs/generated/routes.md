@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (101)
+## POST (102)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/dl-dead` | route | `core.setDlDead`, `linksearch.refresh`, `linksearch.start` |
 | `/api/edit` | route | `core.setEdit` |
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
-| `/api/fetch-link` | direct | `core.knownLink`, `directdl.download`, `core.scTokenUse` |
+| `/api/fetch-link` | direct | `core.knownLink`, `core.isScHost`, `core.assertScOn` |
 | `/api/find` | route | `core.findTrack` |
 | `/api/find-all` | route | `core.findAll` |
 | `/api/found` | route | `core.setFound` |
@@ -103,6 +103,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/restore` | idle | `core.restoreAll` |
 | `/api/reveal` | inline | `core.rekordboxXmlPath`, `core.cuesXmlPath`, `core.rootOf` |
 | `/api/sc/<action>` | scRoute |  |
+| `/api/scan/progress` | direct | `core.scanProgress` |
 | `/api/seen` | route | `core.markSeen` |
 | `/api/sets` | direct | `core.setsOp` |
 | `/api/sets/energy` | direct | `setbuilder.energy` |

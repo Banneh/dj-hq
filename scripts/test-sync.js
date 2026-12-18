@@ -3974,11 +3974,12 @@ test("data of a DJ HQ that had Do everything loads, unused", async () => {
   assert.ok(!("do_all" in doc.machine), JSON.stringify(doc.machine));
 
   // a configuration file of an older DJ HQ: the folder is taken, the rest ignored
-  const plan = config.plan(JSON.stringify({ ...doc, machine: { inbox_dir: inbox, do_all: old } }));
+  const plan = config.plan(JSON.stringify({ ...doc, machine: { inbox_dir: inbox, do_all: { ...old, on: false } } }));
   assert.deepStrictEqual(plan.machine, { inbox_dir: inbox, same_platform: true });
   await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true, machine: true });
   assert.strictEqual(core.STATE.inbox_dir, path.resolve(inbox));
-  assert.ok(!("do_all" in core.STATE.settings), JSON.stringify(core.STATE.settings));
+  // (an import changes only what the file carries: this computer's stored value stays as it was, the file's is not taken)
+  assert.deepStrictEqual(core.STATE.settings.do_all, old);
   assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
 });
 

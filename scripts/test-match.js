@@ -211,12 +211,12 @@ testAsync("a Free DL named like another track's file is that track's download, a
   wav(path.join(DL, dName), 11, 600);
   wav(path.join(DL, "Old Tune.wav"), 8, 650);
   // the downloads report their paths in other forms: through "./", in NFC
-  core.noteDownload(12, B.buy_url, { file: path.join(DL, ".", "Let The Music Pay.wav") });
-  core.noteDownload(13, C.buy_url, { file: cDl });
-  core.noteDownload(14, D.buy_url, { file: path.join(DL, dName.normalize("NFC")) });
+  core.noteDownload(core.knownLink("12", B.buy_url), { file: path.join(DL, ".", "Let The Music Pay.wav") });
+  core.noteDownload(core.knownLink("13", C.buy_url), { file: cDl });
+  core.noteDownload(core.knownLink("14", D.buy_url), { file: path.join(DL, dName.normalize("NFC")) });
   assert.ok(st.dl_origin[bDl] && st.dl_origin[bDl].track === 12, JSON.stringify(st.dl_origin));
   // a link the track doesn't have is not remembered
-  core.noteDownload(14, "https://www.mediafire.com/file/zzz", { file: path.join(DL, "Old Tune.wav") });
+  core.noteDownload(core.knownLink("14", "https://www.mediafire.com/file/zzz"), { file: path.join(DL, "Old Tune.wav") });
   assert.ok(!st.dl_origin[path.join(DL, "Old Tune.wav")]);
 
   let v = await core.inboxView();
@@ -254,7 +254,7 @@ testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AI
   st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
   core.collDirty(); core.saveState();
   const gDl = wav(path.join(DL, "Pay Day.wav"), 13, 750);
-  core.noteDownload(22, G.buy_url, { file: gDl });
+  core.noteDownload(core.knownLink("22", G.buy_url), { file: gDl });
   let v = await core.inboxView();
   assert.ok(v.items.some((it) => it.id === 22 && it.from_dl), JSON.stringify(v.items) + " already " + v.already);
   st.settings.auto_move = true;

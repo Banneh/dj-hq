@@ -1788,6 +1788,9 @@ export function init(o: InitOptions): void {
   loadOwnLinks();
   JOINED = loadJoined();
   core.setSaveHook(markDirty);
+  // a configuration import mapped a root to another folder: the local paths of the shared keys go with it
+  // (else the key of a file under the new folder would be minted again, and the folder's record lost)
+  core.setRootsMovedHook((moves) => { if (ALIASES.moveUnder(moves)) saveAliases(); markDirty(); });
   core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);
   addonStore.onDirty(markDirty);

@@ -27,6 +27,12 @@ What every change to sync must keep (the tests check them; break one and data is
 - **Windows:** compare paths with the injected platform's rules (`pathKey`, `within`, `cmpPath`), never
   `p.startsWith(dir)`; a file another program holds (`EBUSY` / `EPERM`) is retried or reported, never
   dropped.
+- **A computer without a playlist never deletes one.** A new install, or the wizard's removal of a never-read
+  only playlist (`{op: "remove", setup: true}`), reads the folder's playlists as not synced here yet
+  (`reconcileDoc`), so they come back; `applyDoc` never removes a computer's last playlist. The wizard's removal
+  also writes the playlist's uid into the local-only `AppState.setup_removed` (never exported or synced), so
+  `reconcileDoc` reads that uid as not synced here until the playlist is back or the folder's index no longer names
+  it, even when another playlist was added before the next sync; the other computers keep their copy.
 - **Tests** run in temp folders only: pretend cloud drives (`scripts/lib/fake-cloud.js`), synthetic WAVs.
 
 ## The sync folder
@@ -379,6 +385,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `ensureUids(state)` | gives every root and library a valid, unique uid; true when it changed anything (runs in `init` and `replaceState`) |
 | `collectionOp({op: "add_root", dir, subfolders?, uid?})` | a given uid is kept unless invalid or taken |
 | `cleanCues(list)` | exported for the codec |
+| `setRootsMovedHook(fn)`, `rootsMoved(moves)` | a configuration import that maps a root to another folder (`remapPaths` moved the state's paths) tells `sync.init`'s hook (a move may carry `files`, old path to new path as the import matched them), which runs `Aliases.moveUnder`, saves `aliases.json` and marks sync dirty |
 | `setSaveHook(fn)` | told after a save of the state that wrote a row (a save that changed nothing, as every scan ends with, is no change), every save of the preferences and `replaceState`; never throws into the save |
 | `setSyncView(fn)` | the view's `sync` field (`{state, gen, conflicts}`) |
 
@@ -438,7 +445,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | --- | --- |
 | `interface LocalRoot {uid, path, subfolders?}`, `localRoots(state)` | |
 | `parsePathKey(k)`, `fileKeyOk`, `pathKeyOk`, `pathKey(abs, roots, platform?)`, `keyPath(key, roots, platform?)` | path keys `@<uid>/<rel>` |
-| `class Aliases(platform)`: `get, keyOf, set, delete, entries, size, toJSON, static from` | per-computer key ⇄ path memory |
+| `class Aliases(platform)`: `get, keyOf, set, delete, moveUnder, entries, size, toJSON, static from` | per-computer key ⇄ path memory; `moveUnder(moves)` moves the remembered paths of a root that was mapped to another folder (a configuration import), keeping each key; with a move's `files` a file moves only to where the import matched it, else it stays |
 | `interface Hint`, `type ResolveHow`, `type Resolved`, `interface ResolveEnv`, `resolveKeys(keys, env)`, `resolveDir(key, roots, isDir, platform?)` | the resolver |
 | `comboToShared(c, platform?)`, `comboFromShared(s, platform?)` | shortcuts with `Mod` (null where a keyboard can't press it) |
 | `KEYS_V` (`"$v"`), `KEYS_FORMAT` (2), `keysFormat(keys)`, `neutralCombo(c, platform)`, `normalizeKeys(settingsDoc, writerPlatform)` → `{data, keys_ok}` | the shortcut set's format; a set without `"$v"` read with its writer's platform |

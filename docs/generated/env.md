@@ -6,7 +6,7 @@ Most are test and development knobs: read the code that reads one before relying
 ignores the test knobs (they are read only when not packaged). Setting the data folder and the port for
 headless runs: `docs/runbooks/headless-testing.md`.
 
-## Read by the app (30)
+## Read by the app (31)
 
 | Variable | Read in |
 | --- | --- |
@@ -17,6 +17,7 @@ headless runs: `docs/runbooks/headless-testing.md`.
 | `DJHQ_CLOUD_ROOTS` | `src/cloudroots.ts`, `src/sync.ts` |
 | `DJHQ_DATA_DIR` | `src/main.ts`, `src/server.ts` |
 | `DJHQ_MACHINE_HW` | `src/store.ts` |
+| `DJHQ_NET_LOG` | `src/main.ts` |
 | `DJHQ_PORT` | `src/main.ts`, `src/server.ts` |
 | `DJHQ_RB_DB` | `src/rekordbox.ts` |
 | `DJHQ_SYNC_BACKUP_EVERY_MS` | `src/sync.ts` |

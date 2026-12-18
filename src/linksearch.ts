@@ -41,6 +41,8 @@ function logged(w: Wanted, found: string, err: string): void {
 
 const paused: Record<Src, number> = { sc: 0, bc: 0 };
 const out = (s: Src) => Date.now() < paused[s];
+/** not asked: it refused lately, or SoundCloud is turned off */
+const skip = (s: Src) => out(s) || (s === "sc" && !core.scOn());
 const pauses = () => { RUN.paused_until = out("sc") && out("bc") ? Math.min(paused.sc, paused.bc) : 0; };
 function refuse(s: Src, why: string): void {
   paused[s] = Date.now() + PAUSE_MS;
@@ -133,7 +135,7 @@ export async function start(opts: { force?: boolean } = {}): Promise<typeof RUN>
   if (!core.getSettings().bandcamp) return RUN;
   const force = !!opts.force;
   if (force) { paused.sc = paused.bc = 0; pauses(); }
-  if (out("sc") && out("bc")) return RUN;
+  if (skip("sc") && skip("bc")) return RUN;
   const wanted = await core.bandcampWanted();
   // from here on nothing waits: two calls at once can't both begin, and a run can't end in between
   const begin = !RUN.running;
@@ -142,7 +144,7 @@ export async function start(opts: { force?: boolean } = {}): Promise<typeof RUN>
     todo = []; current = null;
   }
   const known = new Set([...todo.map((j) => j.w.id), ...(current ? [current.w.id] : [])]);
-  const more = wanted.filter((w) => !known.has(w.id) && ((!out("sc") && scDue(w, force)) || (!out("bc") && bcDue(w, force))))
+  const more = wanted.filter((w) => !known.has(w.id) && ((!skip("sc") && scDue(w, force)) || (!out("bc") && bcDue(w, force))))
     .map((w): Job => ({ w, force }));
   todo = [...todo, ...more].sort((x, y) => x.w.prio - y.w.prio);   // stable: newest first within each
   RUN.total += more.length;
@@ -159,7 +161,7 @@ async function run(): Promise<void> {
   for (;;) {
     while (manual) await sleep(300);
     if (!core.getSettings().bandcamp) break;   // switched off meanwhile
-    if (out("sc") && out("bc")) break;
+    if (skip("sc") && skip("bc")) break;
     const job = todo.shift();
     if (!job) break;
     current = job;
@@ -170,7 +172,7 @@ async function run(): Promise<void> {
     const sc = scDue(w, force), bc = bcDue(w, force);
     const errors: string[] = [];
     let found = "", answered = false;
-    if (!out("sc")) try {
+    if (!skip("sc")) try {
       await scfind.hints([w, ...todo.map((j) => j.w)]);
       if (sc) {
         const r = await scfind.find(w);
@@ -213,7 +215,7 @@ export async function findOne(id: unknown): Promise<{ found: boolean; title?: st
   try {
     const errors: string[] = [];
     let sc: scfind.ScResult | null = null, bc: { hit: bandcamp.Hit | null } | null = null;
-    if (w.prio < 2) try {
+    if (w.prio < 2 && core.scOn()) try {
       await scfind.hints([w]);
       sc = await scfind.find(w);
       keepSc(w, sc);

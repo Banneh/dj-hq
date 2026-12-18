@@ -76,6 +76,9 @@ const syncErrBody = (e: any) => {
            error: code, code, ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}), message: String(e?.message || e) };
 };
 
+/** `files` of a run's request (the whole collection's: what it works on) as strings */
+const fileList = (data: any): string[] => Array.isArray(data?.files) ? data.files.map(String) : [];
+
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
 export interface UpdState {
@@ -234,6 +237,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   }
   async function scRoute(action: string, data: any): Promise<any> {
     const sc = opts.sc;
+    // turned off: the poll is answered without a look at the view; only hiding it still works
+    if (!core.scOn() && action !== "hide") {
+      if (action === "status") return { available: false, disabled: true };
+      core.assertScOn();
+    }
     if (!sc) return { available: false };
     switch (action) {
       case "show":   await sc.show(rect(data), data.url ? String(data.url) : undefined, !!data.play); return { ok: true };
@@ -285,7 +293,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         if (now && now.url) {
           const inList = t ? (core.activeLib()?.playlist?.tracks || []).some((x) => x.id === t.id) : false;
           const likes = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
-          now = { ...now, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null };   // null: not known
+          // liked null: not known; id, links, have: the track's own Free DL and Buy links and the collection's file of it
+          now = { ...now, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null, ...core.scPlaying(t) };
         }
         // one look at the page, cheap enough for the poll; last, since the calls above may be what made the view
         const captcha = await sc.captcha();
@@ -505,7 +514,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               if (data.all && !data.preview) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
-                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose }));
+                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: fileList(data) }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
@@ -518,7 +527,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
             try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll(data && data.only ? { only: String(data.only) } : {}));
+            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data) }));
           }
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
@@ -535,7 +544,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               core.tagIdle();
               if (!data.preview) core.claimTagRun("aiff");
             } catch (e) { return json(errBody(e), 500); }
-            return route(() => core.aiffAll({ preview: !!data.preview }));
+            return route(() => core.aiffAll({ preview: !!data.preview, files: fileList(data), only: data.only ? String(data.only) : undefined }));
           }
           case "/api/aiff/rekordbox": {   // {pick: true} (a file dialog) or {path} (headless): a remapped copy next to the export
             const go = (p: string) => route(async () => remapExport(p, core.STATE.libraries));
@@ -634,15 +643,17 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             const url = String(data.url || "");
             const known = core.knownLink(String(data.id || ""), url);
             if (!known) return { unsupported: true };
+            // SoundCloud turned off: nothing from its hosts, nor a link that needs a signed-in session
+            if (core.isScHost(url) || known.link.via) core.assertScOn();
             // a direct file (Drive, Dropbox, an audio file, SoundCloud's own download button)
             if (known.link.direct) {
-              const r = await directdl.download(known.id, url, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);
-              core.noteDownload(known.id, url, r);
+              const r = await directdl.download(known, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);
+              core.noteDownload(known, r);
               return r;
             }
             if (!known.link.via) return { unsupported: true };
             const r = await addons.download(known.link.via, url, { id: known.id, name: known.name });
-            core.noteDownload(known.id, url, r);
+            core.noteDownload(known, r);
             return r;
           });
           // the Stop of Download all: every download and file transfer in flight ends now
@@ -658,6 +669,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/beatport/reject": return route(() => beatport.reject(data.id));
           // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
           case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
+          // how far the scan running now is: {busy, found, probed}; never queued (it is asked while one runs)
+          case "/api/scan/progress":  return direct(async () => core.scanProgress());
           case "/api/inbox":          return route(() => core.inboxView());
           case "/api/inbox-move":     return route(() => core.inboxMove(data));
           case "/api/inbox-find":     return route(() => core.inboxFind(data));

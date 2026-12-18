@@ -627,7 +627,7 @@ gtest("U1: a download from the old row's Free DL goes to the re-upload, whatever
     const { f } = await reupload("again-master", { file: "unrelated.wav", old: { purchase_url: gate, purchase_title: "Free Download" } });
     const inbox = core.STATE.inbox_dir = folder("master-downloads");
     const file = wav(inbox, "master.wav");
-    core.noteDownload(2, gate, { file });
+    core.noteDownload(core.knownLink("2", gate), { file });
     assert.strictEqual(core.STATE.dl_origin[file].track, 2);
     const r = await core.inboxView({ auto: false });
     assert.deepStrictEqual([r.items.map((i) => [i.id, i.from_dl]), r.unmatched], [[[9, true]], []]);
@@ -720,7 +720,7 @@ gtest("U1: Forget on the old row keeps what the re-upload took over: the pin, No
     const gate = "https://hypeddit.com/velour/song2";
     await reupload("link-dl", { file: "unrelated.wav", old: { purchase_url: gate, purchase_title: "Free Download" } });
     const inbox = core.STATE.inbox_dir = folder("link-downloads");
-    core.noteDownload(2, gate, { file: wav(inbox, "master.wav") });
+    core.noteDownload(core.knownLink("2", gate), { file: wav(inbox, "master.wav") });
     await core.goneForget({ id: 2 });
     const r = await core.inboxView({ auto: false });
     assert.deepStrictEqual(r.items.map((i) => [i.id, i.from_dl]), [[9, true]], "Free DL");

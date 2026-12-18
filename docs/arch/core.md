@@ -30,12 +30,66 @@ the backup of (`renameParked`); see file names for the originals it sets aside. 
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
-was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+was emptied, and stays so; `AppState.setup_removed` the same: the uids the wizard took out as the last playlist, this computer's own,
+carried by `replaceState`, ended by `reconcileDoc` once the playlist is back), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `sc_look`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
 model (`libPath` still resolves old relative keys via `legacyLibPath`).
+
+**Playlists and the whole collection.** A state may have no playlist at all, and the whole collection can be
+open while there are some (`STATE.active === ALL_ID`, `"_all"`): `collectionScope()`, where `activeLib()` is
+null. `requireLib()` then throws `scope_playlist` and code that only needs a place for records uses
+`workLib()` (`looseLib()` there). Runs over every file (tag, convert, AIFF, rename) work only on the files
+the request names (`namedFiles`, else `scope_files`). `view.scope` says which of the two the page got. No
+action removes the last playlist (`last_library`); only the first-run wizard's `{op: "remove", setup: true}` takes
+out the only one, and only a never-read one (`playlist` null), after which the whole collection opens. Sync never
+takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Likes and the playing track
+(the Discover bar) read a track that is a row of a playlist from that playlist's own match (`rowFiles`: the pins as
+its view settles them (`settledPins`), the row that stands in for an old upload, "Not this file", Free DL records),
+less a row set to missing by hand (`setMissingByHand`: Missing in `STATE.overrides`, or No file, a pin to "" in
+`STATE.assigned`; the fallbacks below skip such a track too, listed or not) and less an automatic match whose
+file's own records (`recordedTracks`: its pin in any entry of `STATE.assigned` (`pinsByFile`), else its found record,
+else its `dl_origin` record) name another track than the row or an old upload the row stands in for; that file is free
+for the track its records name. A track that is no row of any playlist, and a listed one its playlists left without a
+file (not one set to missing by hand), is matched against the rest of the collection (`collectionHave`: a file's
+recorded track by its exact id, else name and length, the closest fits first, the liked track's own fresh title; a
+file the track said "Not this file" to, or the old upload it stands in for said no to (`heirRejects`), is never its
+file; a record naming another track keeps the file out of the guessing; the files other rows of the playlists have are
+excluded). `rowFiles` also says whether a row's match is one to check (`matchDoubted`, the test the view's
+`check_match` uses: `matchFiles` doubts it, the user has neither confirmed that file (`STATE.match_ok`) nor set the
+track to have it; a pin never): Likes and the bar give the playlist's file only for a pin, a confirmed match or one
+without a doubt, so they never call owned what the playlist asks about. A doubted file (and the other file of a near
+tie) stays the playlist row's: the collection fallback does not hand it to the track either. `scLikesCheck`
+builds each playlist's view first; the bar reads the last scan and never starts one.
+A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
+`applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
+playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its
+per-file records (over this computer's of the same key), the portable settings it names and its device; cues, grids,
+`no_sc`, `sc_look`, `dl_origin`, the other settings and, for a file without playlists, the playlists, the open one and every
+per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
+uid (else the same folder) maps to another folder moves every remembered path under it to the same relative path in
+the new folder (`remapPaths`: the keys of `found`, `edits`, `no_sc`, `sc_look`, `cues`, `grids`, `phrase_bar`,
+`phrase_len` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
+`target`). A file path follows the file the import matched, not its old relative path, because the new folder may be
+laid out differently and another recording may sit at the old relative path: `applyV2` lists the remembered files
+(`rememberedFiles`, from the same lists `remapPaths` moves), resolves each by the import's own match of the file's keys
+(`matches[i].map`) or by one more name match against the folder's unclaimed files (`movedFiles`) and hands the result
+to `remapPaths` as `RootMove.files`; a file with no match stays where it was (a folder path keeps the join).
+`rootsMoved(moves)` then tells the roots-moved hook, which sync uses to move its aliases the same way
+(`Aliases.moveUnder`, through the same `files`; the undo passes them inverted), so the shared key of a file stays the one
+the folder has and no new key is made for a pin that did not resolve. `replaceState(next, true)` keeps the
+`next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
+(`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
+
+**Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and
+`fetchPlaylist` refuses any other. A bare numeric track id is a SoundCloud id. Another source keys its tracks
+`"<source>:<id>"`, and existing keys never change. Worked example, a Tidal track 12345 next to the
+SoundCloud track 12345: the SoundCloud one stays `"12345"` in `assigned`, `overrides`, `na` …; the Tidal
+one is `"tidal:12345"`, its arrival time `acquired["lib2:tidal:12345"]` (the playlist's id ends at the first
+colon) and its history key `"t:tidal:12345"`. A second source has to widen what accepts digits only today
+(`TID` in `src/doccheck.ts`, and what SoundCloud is asked about).
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
   → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
 - `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),
@@ -77,7 +131,12 @@ when given, must name the track removed, and its check, run again through `meant
 with `track_changed` once SoundCloud's player has another track, or a repaired link's badge names another one or
 has no artist), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`; `likedIdsCached`
-and `likesSay` give status its `liked`, null when the list can't tell).
+and `likesSay` give status its `liked`, null when the list can't tell). A read of the likes list for the same
+account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the new order, for lookups only, so
+`knownLink` keeps working after a quiet refresh; `LikesSnap.fresh` says the data was fetched for this read of the list
+(`false` after each read). `likedTracks` returns the data only when it is fresh, else fetches every liked id
+(40 per `tracks?ids=` request) once per read of the list, so a title or a Free DL link SoundCloud changed shows on the
+Likes page after each read, forced or quiet. `setLiked` leaves `fresh` as it is. A read for another account starts with none.
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts; it also holds the files
 from the background reads, `holdFiles`, see duplicates).
@@ -324,9 +383,16 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
-track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
-because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as
-"<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`.
+track: `inboxView` counts it as "already in the library" only when that track's own playlist row has a file of
+its name, never because another track's file has it (generic names such as "Master.wav"); a record whose track has
+no playlist row (the whole collection open) confirms nothing, so the download is listed in `unmatched` (or `hidden`)
+with its `dl_track`, and `inboxMoveIn` moves it in as "<name> (2)" when the name is taken, with or without a playlist
+track; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
+collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
+moves with the file (`dl_origin` under its new path) so the found record can still be made later.
+Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
+record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
+can show which track a download belongs to although nothing is matched to it.
 
 ## Flows in detail
 
@@ -379,7 +445,7 @@ available" signature, and `bandcampWanted` ignores it. Test: `npm run test:beatp
 adds a row to `QUEUE`, `qRender()` redraws badge + panel, `qNotify` desktop notification) →
 `POST /api/fetch-link {id, url}` → `core.knownLink` (only a link of a known track may be fetched) →
 `directdl.download` (direct) or the extension host's `addons.download(via, …)` → `core.noteDownload` (`dl_origin`,
-keyed `inboxDir()` + the file's name) → `inboxSoon()` → `loadInbox`. Until that look at the downloads folder has
+keyed `inboxDir()` + the file's name; it records the link `knownLink` checked at the start of the request, not a new lookup) → `inboxSoon()` → `loadInbox`. Until that look at the downloads folder has
 seen the file, the row shows a disabled Downloaded button instead of its links (`FREEDL_GOT` in `web/app.js`,
 `gotBtn` in `web/pages/playlist.js`, ended by `freeDlSeen`); then Move in (`waitingBtn`) or, after an auto-move,
 Have takes over. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also
