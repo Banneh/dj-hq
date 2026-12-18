@@ -137,8 +137,7 @@ The Mac app needs macOS 13 or newer (since 3.8.3).
 
 There's nothing else to install; ffmpeg comes bundled.
 
-DJ HQ is made for Mac and Windows. The last version for Linux is 3.10.2
-(AppImage, no further updates).
+DJ HQ is made for Mac and Windows.
 
 ### Opening the app for the first time
 

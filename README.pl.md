@@ -134,8 +134,7 @@ Aplikacja na Maca wymaga macOS 13 lub nowszego (od wersji 3.8.3).
 
 Nic więcej nie trzeba instalować; ffmpeg jest w zestawie.
 
-DJ HQ jest na Maca i Windows. Ostatnia wersja na Linuksa to 3.10.2 (AppImage,
-bez dalszych aktualizacji).
+DJ HQ jest na Maca i Windows.
 
 ### Pierwsze uruchomienie
 
