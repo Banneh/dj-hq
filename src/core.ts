@@ -3167,7 +3167,8 @@ const trackFacts = (t: PlTrack): Found => ({ id: t.id, url: t.url, title: t.titl
 /** One of a track's links, by its address: the only thing a download request may name. The track
  *  is one of a library's, of the likes list, or the one playing in Discover. `name`: a file name for a
  *  server that gives none. */
-export function knownLink(id: string, url: string): { id: number; url: string; name: string; link: BuyLink; track: Found } | null {
+export type KnownLink = { id: number; url: string; name: string; link: BuyLink; track: Found };
+export function knownLink(id: string, url: string): KnownLink | null {
   const all = [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || []), ...(playingTrack ? [playingTrack] : [])];
   // without an id (a link from Work through) the track is the one that carries the link
   const linksFor = (x: PlTrack) => withFound(x.id, trackLinks(x, deadOf(x.id)));
@@ -8338,16 +8339,14 @@ async function scanInboxZips(dir: string): Promise<{ files: InboxFile[]; errors:
   return { files, errors, error_items };
 }
 
-/** A Free DL saved `r.file`: remember which track's link it was, when the id and the link
- *  belong together (the same check a direct download gets) and the file is in the downloads folder. */
-export function noteDownload(trackId: unknown, url: string, r: any): void {
+/** A Free DL saved `r.file`: remember which track's link it was, as the request checked it at its start
+ *  (`known`, from knownLink: the player may have moved on since) when the file is in the downloads folder. */
+export function noteDownload(known: KnownLink | null, r: any): void {
   const file = r && typeof r.file === "string" ? r.file : "";
-  if (!file || trackId == null || trackId === "") return;
-  const k = knownLink(String(trackId), url);
-  if (!k || !sameDir(path.dirname(file), inboxDir())) return;
+  if (!file || !known || !sameDir(path.dirname(file), inboxDir())) return;
   // keyed the way the folder scan names the file (inboxDir + name), whatever form of the folder's
   // path the download reported (a link, a trailing separator, another spelling of the same folder)
-  (STATE.dl_origin || (STATE.dl_origin = {}))[path.join(inboxDir(), path.basename(file))] = { track: Number(trackId), url, at: Date.now(), of: k.track };
+  (STATE.dl_origin || (STATE.dl_origin = {}))[path.join(inboxDir(), path.basename(file))] = { track: known.id, url: known.link.url, at: Date.now(), of: known.track };
   saveState();
 }
 /** what a Free DL record says: the track, the link used, when, and the track as it was then (`of`) */

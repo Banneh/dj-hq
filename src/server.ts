@@ -647,13 +647,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (core.isScHost(url) || known.link.via) core.assertScOn();
             // a direct file (Drive, Dropbox, an audio file, SoundCloud's own download button)
             if (known.link.direct) {
-              const r = await directdl.download(known.id, url, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);
-              core.noteDownload(known.id, url, r);
+              const r = await directdl.download(known, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);
+              core.noteDownload(known, r);
               return r;
             }
             if (!known.link.via) return { unsupported: true };
             const r = await addons.download(known.link.via, url, { id: known.id, name: known.name });
-            core.noteDownload(known.id, url, r);
+            core.noteDownload(known, r);
             return r;
           });
           // the Stop of Download all: every download and file transfer in flight ends now

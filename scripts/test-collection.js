@@ -453,6 +453,29 @@ test("no playlist: a Free DL goes through Downloads into the collection, known a
   assert.strictEqual(likes.tracks[1].have?.path, path.join(MUSIC, "xq 7741.aif"), "moved in: the next check has it");
 });
 
+test("a Free DL is remembered as the track it was started for, though the player moves on meanwhile", async () => {
+  DOWNLOADS[105] = "held 105.wav";
+  VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, 105);
+  const h = hold("cf-media.sndcdn.com");
+  const dl = post("/api/fetch-link", { id: "105", url: songUrl(105) });
+  await h.until();
+  VIEW.playing = { url: songUrl(101), title: "Glass Lantern - Amber Tide", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, 101, "the player moved on");
+  h.release();
+  const r = await dl;
+  VIEW.playing = null;
+  try {
+    assert.ok(r.file, JSON.stringify(r));
+    const o = core.STATE.dl_origin[path.join(core.inboxDir(), "held 105.wav")];
+    assert.ok(o, "the download has its record: " + JSON.stringify(core.STATE.dl_origin));
+    assert.deepStrictEqual([o.track, o.url, o.of && o.of.id], [105, songUrl(105), 105]);
+  } finally {
+    if (r.file) fs.unlinkSync(r.file);
+    delete core.STATE.dl_origin[path.join(core.inboxDir(), "held 105.wav")];
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

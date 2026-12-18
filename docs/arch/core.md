@@ -387,7 +387,7 @@ available" signature, and `bandcampWanted` ignores it. Test: `npm run test:beatp
 adds a row to `QUEUE`, `qRender()` redraws badge + panel, `qNotify` desktop notification) →
 `POST /api/fetch-link {id, url}` → `core.knownLink` (only a link of a known track may be fetched) →
 `directdl.download` (direct) or the extension host's `addons.download(via, …)` → `core.noteDownload` (`dl_origin`,
-keyed `inboxDir()` + the file's name) → `inboxSoon()` → `loadInbox`. Until that look at the downloads folder has
+keyed `inboxDir()` + the file's name; it records the link `knownLink` checked at the start of the request, not a new lookup) → `inboxSoon()` → `loadInbox`. Until that look at the downloads folder has
 seen the file, the row shows a disabled Downloaded button instead of its links (`FREEDL_GOT` in `web/app.js`,
 `gotBtn` in `web/pages/playlist.js`, ended by `freeDlSeen`); then Move in (`waitingBtn`) or, after an auto-move,
 Have takes over. Failed → toast with "mark dead" (`markDlDead` → `/api/dl-dead`, which also

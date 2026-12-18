@@ -96,13 +96,13 @@ export async function save(url: string, name: string): Promise<string | null> {
   }
 }
 
-/** Download one of a track's own links (nothing else the request names). `token`: the SoundCloud
- *  session, asked for only when the link is SoundCloud's download button. */
-export async function download(id: unknown, url: string, token: () => Promise<string | null>): Promise<{ file: string | null }> {
-  const l = core.knownLink(String(id), url);
-  if (!l || !l.link.direct) throw core.appError("bad_request", "not a direct download link of that track");
-  if (l.link.direct !== "soundcloud") return { file: await save(fileUrl(url), l.name) };
+/** Download one of a track's own links (`known`: what core.knownLink found for the request, nothing
+ *  else the request names). `token`: the SoundCloud session, asked for only when the link is
+ *  SoundCloud's download button. */
+export async function download(known: core.KnownLink, token: () => Promise<string | null>): Promise<{ file: string | null }> {
+  if (!known.link.direct) throw core.appError("bad_request", "not a direct download link of that track");
+  if (known.link.direct !== "soundcloud") return { file: await save(fileUrl(known.link.url), known.name) };
   const tk = await token();
   if (!tk) throw core.appError("sc_sign_in_first", "sign in to SoundCloud on the Discover page first");
-  return { file: await save(await core.scDownloadUrl(tk, l.id, l.url), l.name) };
+  return { file: await save(await core.scDownloadUrl(tk, known.id, known.url), known.name) };
 }
