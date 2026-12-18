@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (102)
+## POST (103)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
