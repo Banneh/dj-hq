@@ -8,6 +8,7 @@
  *
  * - U4: a SoundCloud link whose first read failed leaves a playlist on the server; the retry changes its link
  *   (set_url), No / Back / Finish remove it, and a restarted wizard finds it again (pref setupFailedLib);
+ * - U6: the automatic tour waits for a playlist whose read failed or never finished;
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
  * "N passed, N failed"; exit 1 when a test failed. */
@@ -194,6 +195,28 @@ test('U4-f: the server refusing to remove its only playlist is harmless', async 
   assert.strictEqual(await P.run('wzNext().then(() => true)'), true);
   assert.strictEqual(P.run('WZ.failedLib'), null);
   assert.strictEqual(P.toasts.length, 0, 'the refusal was shown: ' + JSON.stringify(P.toasts));
+});
+
+// ---------------- U6: the tour waits for a playlist that has not been read ----------------
+
+async function tourStarts(data) {
+  const P = page();
+  P.set('PREFS', { setupDone: true });
+  P.set('DATA', data);
+  P.run('window.__started = 0; startTour = () => { window.__started++; }; maybeStartTour();');
+  return P.run('window.__started');
+}
+test('U6-a: no automatic tour while the active playlist is not read', async () => {
+  assert.strictEqual(await tourStarts(view({ libraries: [LIB1], active: 'lib1', ready: false })), 0);
+});
+test('U6-b: no playlist at all: the tour starts', async () => {
+  assert.strictEqual(await tourStarts(view({ libraries: [], active: null, ready: false })), 1);
+});
+test('U6-c: the whole collection (scope all): the tour starts', async () => {
+  assert.strictEqual(await tourStarts(view({ libraries: [LIB1], active: 'lib1', ready: false, scope: 'all' })), 1);
+});
+test('U6-d: a read playlist: the tour starts', async () => {
+  assert.strictEqual(await tourStarts(view({ libraries: [LIB1], active: 'lib1', ready: true })), 1);
 });
 
 (async () => {

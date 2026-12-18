@@ -42,6 +42,8 @@ const TOUR_STEPS = () => {
 
 function maybeStartTour() {
   if (TOUR || !DATA || wzActive()) return;
+  // a playlist whose read failed or has not finished shows its own status first; the whole collection needs no playlist
+  if (DATA.active && DATA.scope !== 'all' && !DATA.ready) return;
   if (!PREFS[TOUR_KEY]) startTour({ intro: true });
 }
 
