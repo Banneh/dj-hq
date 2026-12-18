@@ -595,11 +595,13 @@ function undoChip(lu) {
   const what = t('common.history.kind.' + lu.kind, lu.vars || {});
   return `<button class="row-undo" data-k="${esc(lu.key)}" data-at="${lu.at}" onclick="event.stopPropagation();undoRefs([{ key: this.dataset.k, at: Number(this.dataset.at) }])" title="${esc(t('common.undoWhat', { what }))}">${icon('undo')}<span>${esc(I18N.has('common.undoShort.' + lu.kind) ? t('common.undoShort.' + lu.kind) : t('common.undo'))}</span></button>`;
 }
+/** how a one-file run names its file: by its key in a playlist, by its path in the whole collection */
+const oneFile = key => scopeAll() ? { files: [((DATA.loose || []).find(r => r.name === key) || {}).path || key] } : { only: key };
 /** Write tags in one file, from its row: a file whose own name would be replaced goes to Prepare,
  *  where that is decided; a file with nothing to write says so */
 async function tagOne(key) {
   try {
-    const p = await api('/api/tag', { preview: true, only: key });
+    const one = oneFile(key), p = await api('/api/tag', { preview: true, ...one });
     // only in the cloud: writing would download it (the row's label said so)
     if (!p.writes && p.cloud_only) return void toast(tn('common.cloud.none', p.cloud_only), true);
     if (!p.writes) {
@@ -610,7 +612,7 @@ async function tagOne(key) {
       return void toast(t('common.tagOne.nothing'));
     }
     if ((p.replaces || []).length) { toast(t('common.tagOne.ask')); return void go('prepare'); }
-    const v = await api('/api/tag', { only: key });
+    const v = await api('/api/tag', one);
     const rep = v.tag_report || {};
     DATA = v;
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
@@ -623,7 +625,7 @@ async function tagOne(key) {
  *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
 async function convertOne(key) {
   try {
-    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', { only: key }));
+    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', oneFile(key)));
     const rep = DATA.convert_report || {};
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render();
@@ -665,7 +667,7 @@ async function openRename(keys, opts = {}) {
       text: plan.skipped.length ? tnh('common.rename.skippedText', plan.skipped.length) : th('common.rename.noneText') });
     return plan.items.map(x => `<div class="opt" style="cursor:default${x.conflict ? ';opacity:.6' : ''}">${icon(x.conflict ? 'alert' : 'pencil', 'lead')}
       <span class="opt-main"><span class="fi" title="${esc(x.from)}" style="text-decoration:line-through">${esc(x.from_name)}</span>
-      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.loose ? `<span class="fi">${esc(t('prepare.list.noPl'))}</span>` : ''}${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
+      <span class="fn" title="${esc(x.to)}">${esc(x.to_name)}</span>${x.loose && !scopeAll() ? `<span class="fi">${esc(t('prepare.list.noPl'))}</span>` : ''}${x.conflict ? `<span class="fi">${esc(t('common.rename.conflict.' + x.conflict))}</span>` : ''}</span></div>`).join('');
   };
   const rbHtml = () => `<p class="hint" style="margin:10px 0 0">${icon(plan.rb_on ? 'checkCircle' : 'alert')} ${esc(t(plan.rb_on ? 'common.rename.rbOn' : 'common.rename.rbOff'))}</p>`;
   const patterns = () => (plan.patterns || ['at', 'ta', 'kat']).map(p => `<option value="${p}"${p === pattern ? ' selected' : ''}>${esc(t('common.rename.pattern.' + p))}</option>`).join('');

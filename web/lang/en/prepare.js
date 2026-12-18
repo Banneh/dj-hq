@@ -39,6 +39,14 @@ I18N.add('en', 'prepare', {
     button: 'Rename files',
     pattern: 'Change the file name pattern',
   },
+  scope: {
+    pick: 'Pick files or a folder. In the whole collection, changes apply only to what you pick.',
+    folder: 'Folder',
+    folderNone: 'Choose a folder…',
+    selected: { one: '{n} file picked', other: '{n} files picked' },
+    clear: 'Clear',
+    none: 'Pick files or a folder first',
+  },
   attention: 'Files needing attention',
   cloudOnly: {
     one: '<b>{n} file of this playlist is only in the cloud.</b> Writing tags, cover art and converting leave it out until it is on this computer.',

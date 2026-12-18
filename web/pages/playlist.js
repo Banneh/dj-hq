@@ -536,8 +536,9 @@ async function tagFromList(btn) {
    app damaged tags), after one confirmation that also stands in for the names-you-chose
    question; `progress({done, total})` follows the run, which can take minutes.
    `loose`: the files in no playlist are written too (Prepare; `all` sends it too). */
-async function writeTagsAsking(all, progress, loose) {
-  const base = all ? { all: true, loose: true } : loose ? { loose: true } : {};
+async function writeTagsAsking(all, progress, loose, files) {
+  // `files`: the whole collection takes only the paths named
+  const base = files ? { files } : all ? { all: true, loose: true } : loose ? { loose: true } : {};
   let stop = null;
   try {
     const pv = await api('/api/tag', { ...base, preview: true });

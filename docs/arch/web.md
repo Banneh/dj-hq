@@ -61,6 +61,11 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `INTEGRATIONS` (one entry, SoundCloud) is what `NAV` and Settings ask. The switch is the first card of
   Integrations (`stToggleSc`: off stops the player, drops the Likes read and the status timer); playlist
   pages then start with a note (`snapshotPage`, `openIntegrations`) and get no `addonPageTool`.
+- **Bulk runs in the whole collection** (pages/prepare.js): only picked files. `PP_PICK` holds their paths
+  (a box per row, shift+click for a range, or a folder below a collection folder: `ppFolders`,
+  `ppPickFolder`); Write tags and Convert send them as `files`, Rename as `keys`, and with nothing picked
+  they are disabled. One-file runs name their file the same way (`oneFile` in app.js). Write tags in every
+  file, cover art and the rekordbox step are left out there.
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`

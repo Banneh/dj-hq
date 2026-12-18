@@ -37,6 +37,14 @@ I18N.add('pl', 'prepare', {
     button: 'Zmień nazwy plików',
     pattern: 'Zmień wzór nazw plików',
   },
+  scope: {
+    pick: 'Zaznacz pliki albo folder. W całej kolekcji zmiany obejmują tylko to, co zaznaczysz.',
+    folder: 'Folder',
+    folderNone: 'Wybierz folder…',
+    selected: { one: 'Zaznaczony {n} plik', few: 'Zaznaczone {n} pliki', many: 'Zaznaczonych {n} plików', other: 'Zaznaczone {n} pliku' },
+    clear: 'Wyczyść',
+    none: 'Najpierw zaznacz pliki albo folder',
+  },
   attention: 'Pliki wymagające uwagi',
   cloudOnly: {
     one: '<b>{n} plik tej playlisty jest tylko w chmurze.</b> DJ HQ pomija go przy tagach, okładkach i konwersji, dopóki nie będzie na tym komputerze.',

@@ -859,7 +859,7 @@ Wrappers and openers with parameters and two or more callers:
 | --- | --- | --- | --- |
 | `undoRefs` | no | `undoAction`, `openHistory`, `kcUndoSave`, `kpWrite`, `kphSave`, `rblEdit`, `sbExported` | the refs only choose what is undone; its confirmation and toasts are its own |
 | `openHistory` | no | `exMenu`, `rowMenu` | the id or file only chooses whose history the dialog shows |
-| `openRename` | no | `exMenu`, `rowMenu`, `ppMore`, `ppRename` | the keys only choose which files the dialog lists (one row's, or the playlist's) |
+| `openRename` | no | `exMenu`, `rowMenu`, `ppRename` | the keys only choose which files the dialog lists (one row's, or the playlist's) |
 | `newsDialog` | yes | `openNews`, `maybeShowNews` | its list, title and sub come from its two callers, openNews and maybeShowNews |
 | `openCheckMatch` | no | `cfPick`, `ppMore` | the id only chooses where the queue starts |
 | `ibPickDest` | yes | `ibMoveTo`, `stPickMoveTarget`, `stPickPlTarget` | its heading and row label are text keys its callers pass (Downloads, Settings) |
