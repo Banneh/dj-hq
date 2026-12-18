@@ -17,6 +17,8 @@ I18N.add('en', 'app', {
   // the library card at the top of the sidebar
   lib: {
     select: 'Playlist',
+    all: 'Whole collection',
+    allSub: { one: '{n} file in your collection', other: '{n} files in your collection' },
     switch: 'Switch playlist',
     haveOf: '{have} of {n} in your folder',
     notFetched: 'Playlist not fetched yet',
@@ -38,6 +40,12 @@ I18N.add('en', 'app', {
     add: 'Add playlist',
     addHint: 'Link another SoundCloud playlist to the collection',
     options: 'More',
+  },
+
+  // no collection folder yet (the whole collection)
+  empty: {
+    noRoots: 'Add a folder with your music to start.',
+    addRoot: 'Add a music folder',
   },
 
   // the library menu (⋯ in the sidebar)

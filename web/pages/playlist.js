@@ -8,7 +8,7 @@ const hasLink = (r, kind) => (r.links || []).some(l => l.kind === kind);
 const matchesQ = (r, q) => !q || (r.artist + ' ' + r.title + ' ' + (r.user || '') + ' ' + (r.file || '')).toLowerCase().includes(q);
 
 /** a link DJ HQ downloads as it is; SoundCloud's button needs the session of the Discover page (desktop app) */
-const isDirect = l => !!l.direct && (l.direct !== 'soundcloud' || !!APP.sc);
+const isDirect = l => !!l.direct && (l.direct !== 'soundcloud' || scOn());
 
 /* ---------- the track row ---------- */
 /** this track's file that waits in the downloads folder (the Downloads page moves it in), or null */
@@ -297,10 +297,10 @@ function artHtml(r) {
 /** the ⋯ menu items that open a SoundCloud track (shared with the Not in playlist rows) */
 function scMenuItems(url, meta, related) {
   return [
-    ...(APP.sc ? [{ label: t('common.play'), icon: 'play', hint: t('tags.menu.playHint'), onclick: () => dcOpen(url, true, meta) },
+    ...(scOn() ? [{ label: t('common.play'), icon: 'play', hint: t('tags.menu.playHint'), onclick: () => dcOpen(url, true, meta) },
                   { label: t('common.openOnDiscover'), icon: 'cloud', hint: t('tags.menu.discoverHint'), onclick: () => dcOpen(url) },
                   ...(related ? [{ label: t('tags.menu.related'), icon: 'listMusic', hint: t('tags.menu.relatedHint'), onclick: () => dcOpen(scRelated(url)) }] : [])] : []),
-    { label: t(APP.sc ? 'common.openInBrowser' : 'common.openOnSoundCloud'), icon: 'external', onclick: () => window.open(url, '_blank', 'noopener') },
+    { label: t(scOn() ? 'common.openInBrowser' : 'common.openOnSoundCloud'), icon: 'external', onclick: () => window.open(url, '_blank', 'noopener') },
     { label: t('common.copyScLink'), icon: 'copy', onclick: () => copyText(url, t('common.linkCopied')) },
   ];
 }

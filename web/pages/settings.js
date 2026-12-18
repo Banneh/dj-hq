@@ -139,7 +139,7 @@ PAGES.settings = {
        </div>${I18N.pref === 'auto' ? `<span class="faint">${esc(t('settings.lang.autoNow', { lang: t('settings.lang.name.' + I18N.lang) }))}</span>` : ''}`);
     /* ---- end of the language block ---- */
 
-    const account = !APP.sc ? '' : stCard('cloud', 'blue', esc(t('settings.account.title')),
+    const account = !scOn() ? '' : stCard('cloud', 'blue', esc(t('settings.account.title')),
       SC.signed_in && SC.me
         ? th(SC.can && SC.can.likes ? 'settings.account.textLikes' : 'settings.account.textPlaylist')
         : th('settings.account.textSignedOut'),
@@ -169,7 +169,7 @@ PAGES.settings = {
          <button class="btn btn-sm" ${S.bandcamp ? '' : 'disabled'} onclick="stBandcampNow()" title="${esc(t('settings.bandcamp.nowHint'))}">${icon('search')}${esc(t('settings.bandcamp.now'))}</button></div>
        <p class="faint">${th('beatport.setting')}</p>`);
 
-    const links = !APP.sc ? '' : stCard('play', '', esc(t('settings.links.title')),
+    const links = !scOn() ? '' : stCard('play', '', esc(t('settings.links.title')),
       th('settings.links.text'),
       `<div class="seg" role="radiogroup" aria-label="${esc(t('settings.links.label'))}">
          <button class="${S.sc_open !== 'browser' ? 'on' : ''}" onclick="stScOpen('discover')">${icon('cloud')}${esc(t('settings.links.discover'))}</button>

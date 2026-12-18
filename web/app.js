@@ -37,6 +37,19 @@ let BOOT_ERR = null;      // /api/state failed at launch (the load-error screen)
 const refreshMs = () => ((DATA && DATA.settings && DATA.settings.refresh_min) || 15) * 60 * 1000;   // Settings → refresh interval
 const PAGES = {};
 
+/* ---------- what there is to show ---------- */
+/** the whole collection is chosen (the switcher's first entry), not one playlist */
+const scopeAll = () => !!DATA && (DATA.scope ? DATA.scope === 'all' : !DATA.active);
+/** SoundCloud features are there: the desktop app, and the switch in Settings not turned off */
+const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);
+/** the user turned SoundCloud off: playlists keep their last snapshot */
+const scOff = () => !!(DATA && DATA.settings && DATA.settings.sc_enabled === false);
+const PLAYLIST_PAGES = ['new', 'missing', 'proposals', 'all', 'have'];
+const SC_PAGES = ['discover', 'likes'];
+/** false for a page that has nothing to show here: a playlist page without a playlist, Discover or Likes with
+ *  SoundCloud turned off */
+const pageOffered = id => !(scopeAll() && PLAYLIST_PAGES.includes(id)) && !(scOff() && SC_PAGES.includes(id));
+
 /* ---------- tiny helpers ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -889,6 +902,7 @@ function plStatus() {
   if (!DATA || !DATA.active || !(DATA.libraries || []).length) return { kind: 'none', tone: '', text: '' };
   const f = freshOf(DATA.active);
   if (DATA.link_missing) return { kind: 'link', tone: 'amber', text: t('app.fresh.linkMissing') };
+  if (scOff()) return { kind: 'saved', tone: '', text: t(DATA.ready ? 'app.fresh.saved' : 'app.fresh.never') };   // no fetch to offer
   if (f.busy) return { kind: 'busy', tone: '', text: t('app.fresh.fetching') };
   if (f.err) return DATA.ready
     ? { kind: 'stale', tone: 'red', text: t('app.fresh.stale'), short: t('app.fresh.shortFailed'), err: f.err, at: f.ok }
@@ -1021,7 +1035,20 @@ if (NARROW_MQ && NARROW_MQ.addEventListener) NARROW_MQ.addEventListener('change'
 });
 
 async function refreshPlaylist({ manual = false } = {}) {
-  if (!DATA || !DATA.active || !(DATA.libraries || []).length) return;
+  if (!DATA) return;
+  // nothing to fetch (the whole collection, SoundCloud turned off, a playlist imported without its link):
+  // a manual refresh still rescans the folders
+  if (scopeAll() || scOff() || DATA.link_missing) {
+    paintStatus();
+    if (manual) {
+      try {
+        DATA = await api('/api/rescan', {}); render(); toast(t(DATA.link_missing ? 'app.safety.rescanned' : 'app.lib.rescanned'));
+        if (PAGE === 'collection' && typeof loadCollection === 'function') loadCollection({ quiet: true });
+      } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+    }
+    return;
+  }
+  if (!DATA.active || !(DATA.libraries || []).length) return;
   const id = DATA.active, f = freshOf(id);
   if (f.busy) { if (manual) f.manual = true; return f.busy; }   // one request per library: a second ask joins it
   if (!manual) {
@@ -1030,11 +1057,6 @@ async function refreshPlaylist({ manual = false } = {}) {
       if (!RETRY) RETRY = setTimeout(() => { RETRY = null; refreshPlaylist(); }, 60 * 1000);
       return;
     }
-  }
-  if (DATA.link_missing) {   // imported without its link: nothing to fetch; a manual refresh still rescans the folders
-    paintStatus();
-    if (manual) { try { DATA = await api('/api/rescan', {}); render(); toast(t('app.safety.rescanned')); } catch (e) { toast(t('common.error', { msg: errText(e) }), true); } }
-    return;
   }
   f.manual = manual; f.tried = Date.now();
   f.busy = refreshRun(id, f);
@@ -1549,17 +1571,17 @@ function applyLang(redraw) {
 /** the files Prepare lists (pages/prepare.js), for its count in the sidebar */
 const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
-  { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '' },
-  { sec: 'app.nav.secDig', n: 1, when: () => !!APP.sc },
-  { id: 'discover', label: 'app.nav.discover', icon: 'cloud', count: () => '', when: () => !!APP.sc },
-  { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: () => !!APP.sc },
+  { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '', when: () => !scopeAll() },
+  { sec: 'app.nav.secDig', n: 1, when: scOn },
+  { id: 'discover', label: 'app.nav.discover', icon: 'cloud', count: () => '', when: scOn },
+  { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: scOn },
   { sec: 'app.nav.secGet', n: 2 },
-  { id: 'missing', label: 'app.nav.missing', icon: 'download', count: () => DATA.missing, kind: () => DATA.missing ? 'accent' : '' },
-  { id: 'proposals', label: 'app.nav.proposals', icon: 'search', count: () => proposalRows().length, hideZero: true },
+  { id: 'missing', label: 'app.nav.missing', icon: 'download', count: () => DATA.missing, kind: () => DATA.missing ? 'accent' : '', when: () => !scopeAll() },
+  { id: 'proposals', label: 'app.nav.proposals', icon: 'search', count: () => proposalRows().length, hideZero: true, when: () => !scopeAll() },
   { id: 'inbox', label: 'app.nav.inbox', icon: 'inbox', count: () => INBOX ? INBOX.items.length : '', kind: () => INBOX && INBOX.items.length ? 'accent' : '', hideZero: true },
   { sec: 'app.nav.secCrate', n: 3 },
-  { id: 'all', label: 'app.nav.all', icon: 'listMusic', count: () => DATA.tracks.length },
-  { id: 'have', label: 'app.nav.have', icon: 'checkCircle', count: () => DATA.have },
+  { id: 'all', label: 'app.nav.all', icon: 'listMusic', count: () => DATA.tracks.length, when: () => !scopeAll() },
+  { id: 'have', label: 'app.nav.have', icon: 'checkCircle', count: () => DATA.have, when: () => !scopeAll() },
   { id: 'collection', label: 'app.nav.collection', icon: 'folder', count: () => DATA.local_count || 0 },
   { id: 'keys', label: 'app.nav.keys', icon: 'key', count: () => '' },
   { id: 'rblib', label: 'app.nav.rblib', icon: 'library', count: () => '' },
@@ -1569,6 +1591,7 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
 ];
 function go(page) {
   if (!PAGES[page]) return;
+  if (DATA && !pageOffered(page)) page = 'collection';
   const body = $('#page-body');
   // Coming straight back to the page you left (Missing → Discover → Missing) lands where you
   // were; opening any page another way starts at the top.
@@ -1635,11 +1658,12 @@ const AWAY_ASKED = {
   add(id) { this.mem.push(id); try { sessionStorage.setItem(this.key, JSON.stringify([...new Set([...this.all(), id])])); } catch { /* memory only */ } },
 };
 function askFolderGone() {
-  if (!DATA || !DATA.active || AWAY_ASKED.has(DATA.active) || document.querySelector('.overlay')) return;
-  if ((typeof SETUP !== 'undefined' && SETUP) || (typeof TOUR !== 'undefined' && TOUR)) return;
+  if (!DATA || (!DATA.active && !scopeAll()) || document.querySelector('.overlay')) return;
+  const id = DATA.active || '_all';
+  if (AWAY_ASKED.has(id)) return;
+  if ((typeof wzActive === 'function' && wzActive()) || (typeof TOUR !== 'undefined' && TOUR)) return;
   const a = (DATA.folders_away || []).find(folderGone);
   if (!a) return;
-  const id = DATA.active;
   AWAY_ASKED.add(id);
   const lib = (DATA.libraries || []).find(l => l.id === id) || {};
   dialog({
@@ -1648,13 +1672,21 @@ function askFolderGone() {
     foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('app.safety.folderGoneLater'))}</button>
            <button class="btn" data-a="find">${icon('folder')}${esc(t('app.safety.folderGoneFind'))}</button>`,
     open(dlg, done) { dlg.querySelector('[data-a=find]').onclick = () => done('find'); dlg.querySelector('[data-close]').focus(); },
-  }).then(v => { if (v === 'find' && DATA.active === id) go('settings'); });
+  }).then(v => { if (v === 'find' && (DATA.active || '_all') === id) go('settings'); });
+}
+
+/** the notes on top of a page's body */
+function pageNotesHtml() {
+  let out = '';
+  if (scopeAll() && PAGE !== 'settings' && !((DATA.collection && DATA.collection.roots) || []).length)
+    out += noteHtml(esc(t('app.empty.noRoots')), `<button class="btn btn-sm" onclick="go('settings')">${icon('folder')}${esc(t('app.empty.addRoot'))}</button>`, '', 'folder');
+  return out + safetyNotesHtml();
 }
 
 /* ---------- render ---------- */
 /** Settings opened from another page: the button back to it, before the title */
 function backHtml() {
-  const from = PAGE === 'settings' && PAGES[SET_FROM];
+  const from = PAGE === 'settings' && pageOffered(SET_FROM) && PAGES[SET_FROM];
   return from ? `<button class="btn btn-ghost btn-sm" id="ph-back" onclick="go('${SET_FROM}')">${icon('arrowLeft')}${esc(t('app.head.backTo', { page: from.title() }))}</button>` : '';
 }
 function render() {
@@ -1663,18 +1695,22 @@ function render() {
   const act = document.activeElement, keep = !act || act === document.body ? null
     : MENU && MENU.contains(act) ? { el: MENU._anchor, loc: MENU._loc } : { el: act, loc: layerLoc(act) };
   closeMenu();
-  const noLibs = !(DATA.libraries || []).length;
-  const setup = !noLibs && typeof SETUP !== 'undefined' && SETUP && !!PAGES.setup;   // "Before we start", right after the first library
-  document.body.classList.toggle('onboarding', noLibs || setup);
+  const wizard = typeof wzActive === 'function' && wzActive();   // the first-run wizard
+  document.body.classList.toggle('onboarding', wizard);
   if (typeof scBarRender === 'function') scBarRender();   // the player bar: SoundCloud's track shows on every page but Discover and onboarding
-  $('#app').hidden = noLibs || setup; $('#welcome').hidden = !(noLibs || setup);
-  if (noLibs || setup) PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();   // the Discover view must not stay over the screen
-  if (noLibs) { $('#welcome').innerHTML = safetyNotesHtml() + PAGES.welcome.body(); PAGES.welcome.after && PAGES.welcome.after(); return; }
-  if (setup) { $('#welcome').innerHTML = safetyNotesHtml() + PAGES.setup.body(); PAGES.setup.after && PAGES.setup.after(); return; }
+  $('#app').hidden = wizard; $('#welcome').hidden = !wizard;
+  if (wizard) {
+    PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();   // the Discover view must not stay over the screen
+    $('#welcome').innerHTML = safetyNotesHtml() + PAGES.welcome.body(); PAGES.welcome.after && PAGES.welcome.after();
+    return;
+  }
+  // the page on screen has nothing to show any more (the whole collection chosen, SoundCloud turned off)
+  const moved = !pageOffered(PAGE);
+  if (moved) { PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide(); PAGE = 'collection'; EDIT_ID = null; }
 
   renderSidebar();
   if (typeof ntSync === 'function') ntSync();   // the bell's badge: the header shows from here on, with a playlist read or not
-  const page = PAGES[PAGE] || PAGES.missing;
+  const page = PAGES[PAGE] || PAGES.collection;
   const q = Q.trim().toLowerCase();
   const search = $('#q');
   search.hidden = page.search === false || !DATA.ready;
@@ -1682,7 +1718,7 @@ function render() {
   search.placeholder = typeof page.search === 'string' ? page.search : t('app.head.search');
   const guideBtn = $('#btn-guide');
   if (guideBtn) guideBtn.hidden = !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE];
-  if (!DATA.ready && !page.noData) {   // library exists, playlist never fetched (or fetch failed on first run)
+  if (!DATA.ready && !scopeAll() && !page.noData) {   // library exists, playlist never fetched (or fetch failed on first run)
     const ferr = freshOf(DATA.active).err;
     $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
@@ -1697,8 +1733,8 @@ function render() {
   if (typeof addonPageTool === 'function') addonPageTool(PAGE);
   // Redrawing the page (a background refresh, the Downloads scan, an inline edit …) keeps the
   // list where it was; go() and the search decide for themselves where the page should start.
-  const body = $('#page-body'), top = body.scrollTop;
-  body.innerHTML = safetyNotesHtml() + page.body(q);
+  const body = $('#page-body'), top = moved ? 0 : body.scrollTop;
+  body.innerHTML = pageNotesHtml() + page.body(q);
   document.body.classList.toggle('link-badges', !!body.querySelector('.link-badge'));   // room for the labels
   if (typeof scCaptchaRender === 'function') scCaptchaRender();   // SoundCloud's bot check, on top of every page but Discover
   body.scrollTop = top;
@@ -1706,33 +1742,43 @@ function render() {
   if (keep && (!document.activeElement || document.activeElement === document.body) && !topOverlay()) {
     const b = relocate(keep.el, keep.loc); if (b && b !== document.body) b.focus({ preventScroll: true });
   }
+  if (moved) setTimeout(() => { if (PAGE === 'collection' && page.onShow) page.onShow(); }, 0);   // it reads its list when shown
   setTimeout(askFolderGone, 0);   // a main folder that is gone: asked once per library and session
   if (typeof stAiffResume === 'function') setTimeout(stAiffResume, 0);   // a WAV to AIFF run that goes on after a reload, on any page
 }
 /** redraw the page and start at the top (a new search, another chip) */
 function renderTop() { render(); const b = $('#page-body'); if (b) b.scrollTop = 0; }
 
+/** the switcher's value for what is on screen */
+const libValue = () => scopeAll() ? '__all' : (DATA && DATA.active) || '';
 function renderSidebar() {
-  const libs = DATA.libraries || [];
+  const libs = DATA.libraries || [], all = scopeAll();
   const sel = $('#lib');
-  // the switcher also carries this playlist's settings and "Add a playlist"
-  sel.innerHTML = libs.map(l => `<option value="${esc(l.id)}" ${l.id === DATA.active ? 'selected' : ''}>${esc(l.name)}</option>`).join('')
-    + `<option disabled>──────────</option>`
-    + (libs.length ? `<option value="__settings">${esc(t('app.lib.plSettingsOption'))}</option>` : '')
+  // the switcher: the whole collection, then each playlist; also this playlist's settings and "Add a playlist"
+  const acts = (libs.length && !all ? `<option value="__settings">${esc(t('app.lib.plSettingsOption'))}</option>` : '')
     + (libs.length ? `<option value="__manage">${esc(t('playlists.manage'))}</option>` : '')
-    + `<option value="__add">${esc(t('app.lib.addOption'))}</option>`;
-  sel.value = DATA.active || '';
-  const cur = libs.find(l => l.id === DATA.active);
+    + (scOn() ? `<option value="__add">${esc(t('app.lib.addOption'))}</option>` : '');
+  sel.innerHTML = `<option value="__all">${esc(t('app.lib.all'))}</option>`
+    + libs.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')
+    + (acts ? `<option disabled>──────────</option>` + acts : '');
+  sel.value = libValue();
+  const cur = all ? null : libs.find(l => l.id === DATA.active);
   sel.title = cur ? cur.name : t('app.lib.switch');   // the full name, when the line cuts it
-  const arts = DATA.ready ? [...new Set(DATA.tracks.map(tr => tr.art).filter(Boolean))].slice(0, 4) : [];
+  const arts = DATA.ready && !all ? [...new Set(DATA.tracks.map(tr => tr.art).filter(Boolean))].slice(0, 4) : [];
   $('#mosaic').className = 'mosaic' + (arts.length < 4 ? ' one' : '');
   $('#mosaic').innerHTML = arts.length >= 4 ? arts.map(a => `<img src="${esc(a)}" alt="">`).join('')
-    : arts.length ? `<img src="${esc(arts[0])}" alt="">` : `<span class="ph">${icon('music')}</span>`;
+    : arts.length ? `<img src="${esc(arts[0])}" alt="">` : `<span class="ph">${icon(all ? 'folder' : 'music')}</span>`;
   const n = DATA.ready ? DATA.tracks.length : 0, have = DATA.ready ? DATA.have : 0;
   const pct = Math.round(100 * have / (n || 1));
-  $('#lib-sub').textContent = DATA.ready ? t('app.lib.haveOf', { have: I18N.num(have), n: I18N.num(n) }) : t('app.lib.notFetched');
+  $('#lib-sub').textContent = all ? tn('app.lib.allSub', DATA.local_count || 0)
+    : DATA.ready ? t('app.lib.haveOf', { have: I18N.num(have), n: I18N.num(n) }) : t('app.lib.notFetched');
+  $('.lib-progress').hidden = all;   // nothing to be a share of
   $('#lib-bar').style.width = pct + '%';
   $('#lib-pct').textContent = DATA.ready ? pct + '%' : '';
+  $('#btn-addlib').hidden = !scOn();
+  // without a playlist to fetch the header's refresh button rescans the folders
+  const refresh = $('#btn-refresh'), hint = all || scOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
+  refresh.setAttribute('data-i18n-title', hint); refresh.title = t(hint);
   const roots = (DATA.collection && DATA.collection.roots) || [];
   $('#lib-dir').textContent = !roots.length ? t('app.lib.noRoots')
     : roots.length > 1 ? t('app.lib.dirMore', { dir: shortPath(roots[0].path), n: I18N.num(roots.length - 1) }) : shortPath(roots[0].path);
@@ -1779,15 +1825,11 @@ async function addLibrary(dir, url) {
     const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
     if (!known) freshDone(DATA.active, DATA);
     PAGE = 'missing';
-    // the very first library: "Before we start" asks for the basics, then offers the tour
-    // (the pref survives a quit in between; an install that already had a library never sets it)
-    const first = !known && (DATA.libraries || []).length === 1 && !PREFS.setupPending && !PREFS.setupDone && typeof SETUP !== 'undefined' && PAGES.setup;
-    if (first) { SETUP = true; setPref('setupPending', true); }
     render();
     const unread = unreadableNote(DATA.fetch_report);
-    if (!first && typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
+    if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
     if (typeof loadInbox === 'function') loadInbox();
-    if (!first || unread) toast(known ? t('app.lib.known') : t(first ? 'app.lib.connected' : 'app.lib.added') + unread);
+    toast(known ? t('app.lib.known') : t('app.lib.added') + unread);
     return true;
   } catch (e) {
     toast(t('app.lib.addFailed', { msg: errText(e) }), true);
@@ -1855,10 +1897,10 @@ async function rescanFolder() {
 function libraryMenu(anchor) {
   showMenu(anchor, [
     { label: APP.version ? 'DJ HQ ' + APP.version : 'DJ HQ', header: true },
-    { label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) },
-    ...(APP.sc ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
+    ...(scopeAll() ? [] : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
+    ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
-    { label: t('app.libMenu.exportXml'), icon: 'upload', onclick: () => typeof exportXml === 'function' ? exportXml() : go('prepare') },
+    ...(scopeAll() ? [] : [{ label: t('app.libMenu.exportXml'), icon: 'upload', onclick: () => typeof exportXml === 'function' ? exportXml() : go('prepare') }]),
     '-',
     { label: t('common.showMeAround'), icon: 'help', hint: t('common.showMeAroundHint'), onclick: () => typeof startTour === 'function' && startTour() },
     { label: t('news.menu'), icon: 'history', onclick: () => typeof openNews === 'function' && openNews() },
@@ -1866,8 +1908,8 @@ function libraryMenu(anchor) {
     { label: t('app.libMenu.settings'), icon: 'settings', onclick: () => go('settings') },
     '-',
     { label: t('playlists.manage'), icon: 'listMusic', onclick: () => go('playlists') },
-    { label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() },
-    { label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: () => removeLibrary() },
+    ...(scOn() ? [{ label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() }] : []),
+    ...(scopeAll() ? [] : [{ label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: () => removeLibrary() }]),
   ]);
 }
 
@@ -2124,18 +2166,19 @@ async function boot() {
   $('#btn-refresh').onclick = manualRefresh;
   $('#lib').onchange = async e => {
     if (e.target.value === '__add') {   // the last entry of the dropdown: a new playlist
-      e.target.value = DATA && DATA.active || '';
+      e.target.value = libValue();
       return void (typeof uiAddLibrary === 'function' && uiAddLibrary());
     }
     if (e.target.value === '__settings') {   // this playlist's own settings, in one dialog
-      e.target.value = DATA && DATA.active || '';
+      e.target.value = libValue();
       return void (typeof plSettingsDialog === 'function' && plSettingsDialog());
     }
     if (e.target.value === '__manage') {   // the Playlists screen
-      e.target.value = DATA && DATA.active || '';
+      e.target.value = libValue();
       return void go('playlists');
     }
-    await selectLibrary(e.target.value);
+    const id = e.target.value === '__all' ? '_all' : e.target.value;
+    if (!await selectLibrary(id)) e.target.value = libValue();
   };
   $('#btn-playlists').onclick = () => go('playlists');
   $('#btn-libmenu').onclick = e => { e.stopPropagation(); libraryMenu(e.currentTarget); };
@@ -2162,20 +2205,19 @@ async function boot() {
 const refreshDue = () => !!DATA && !!DATA.active && Date.now() - freshOf(DATA.active).ok >= refreshMs();
 /** the rest of the start, once the data is there */
 async function bootStart() {
-  if (PREFS.setupPending && (DATA.libraries || []).length && typeof SETUP !== 'undefined') SETUP = true;   // quit in the middle of "Before we start"
   render();
   bootStatus(false);
   if (typeof accessOffShow === 'function') accessOffShow();   // after a reload because the access key was turned off (addons.js)
   if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
-  if (typeof loadInbox === 'function' && (DATA.libraries || []).length) loadInbox();
-  if (APP.sc && typeof dcPoll === 'function') dcPoll();
+  if (typeof loadInbox === 'function' && ((DATA.libraries || []).length || scopeAll())) loadInbox();
+  if (scOn() && typeof dcPoll === 'function') dcPoll();
   if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
   if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
   setTimeout(() => checkForUpdates(), 4000);   // always once at start-up
   setTimeout(() => { if (typeof stBackupNag === 'function') stBackupNag(); }, 12000);   // pages/settings.js
   // then as often as Settings → About says (a computer that slept catches up on waking)
   setInterval(() => { const h = updEvery(); if (h && UPD_LAST && Date.now() - UPD_LAST >= h * 3600000) checkForUpdates(); }, 5 * 60 * 1000);
-  await refreshPlaylist({ manual: !DATA.ready });   // first run with no snapshot: report errors loudly
+  await refreshPlaylist({ manual: !DATA.ready && !scopeAll() });   // first run with no snapshot: report errors loudly
   setInterval(() => { if (refreshDue()) refreshPlaylist(); }, 60 * 1000);
   // auto-move: while it is on, look at the downloads folder every minute (the server moves exact matches)
   setInterval(() => {

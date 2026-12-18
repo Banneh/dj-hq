@@ -35,7 +35,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/keys.js` + `cues.js` + `cuesuggest.js` + `phrases.js` + `deckloop.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)); `pages/cuetpl.js` is the cue template editor Settings draws at the end of its Cues card |
 | `pages/keysrb.js` | The rekordbox playlists in Track analysis' list filter ([track-analysis.md](track-analysis.md#rekordbox-playlists-in-the-lists-filter)): `krbGroupHtml` is the menu's last group (`kStateMenuHtml` in `pages/keys.js`), `kSetState` the filter's setter (a state or `pl:<id>`), `krbEntries`/`krbRow`/`krbState` the list's content, `krbFix`/`krbAfter`/`krbShow` the hooks `pages/keys.js` calls (each guarded by `typeof`); reads through `POST /api/rblib` (`tree`, `list`, `collection`); the filter's first entry `*none` ("In no playlist", `KRB_NONE`, `krbNone`) lists the tracks in no playlist; state in `KRB`, the chosen playlist in localStorage `djhq.keys.rbpl`; strings `lang/*/keysrb.js` (area `krb`) |
 | `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`, the playlist's link as it is shown (`plLinkText`, `plLinkHtml`: a share link's secret reads `s-…`), `stChangeLink(id)` / `stSetLink`; each setting's own save line (`stTracked`, `ST_SAVES` by setting, typed drafts in `ST_DRAFT` kept through redraws, a save settles only the draft it was for, `stDraftSaved`, and its Saved line names the saved value while a newer one waits, `stSavePaint`); hosts extension cards via `addonCards(group)`; the Cues card ends with the cue template editor (`ctplHtml`, `pages/cuetpl.js`) |
-| `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
+| `pages/welcome.js` / `setup.js` | `PAGES.welcome` (drawn while the first-run wizard's `wzActive()` says so; `uiAddLibrary`), `PAGES.setup` ("Before we start") |
 | `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |
 | `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`, over the playlist's tracks and `DATA.loose`; `opts.files` = only tracks with a file; a start that is not listed says so in a toast), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
 
@@ -51,6 +51,13 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
   demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
+- **Scope and SoundCloud** (app.js): the sidebar's switcher offers "Whole collection" (`__all`, sent as
+  `/api/library {op: 'select', id: '_all'}`) before the playlists; `scopeAll()` reads `DATA.scope`. Playlist
+  pages exist only in a playlist, Discover and Likes only while SoundCloud is not turned off: `pageOffered`
+  keeps `go` and `render` to the pages that exist, the rest falls back to Collection. With zero playlists the
+  app opens its normal shell; without a collection folder `pageNotesHtml` asks for one on top of the page.
+  `scOn()` (the desktop app, `settings.sc_enabled` not false) gates every SoundCloud feature; `scOff()` (the
+  user turned it off) also stops the playlist refresh, so a manual refresh only rescans the folders.
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`

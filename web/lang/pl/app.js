@@ -17,6 +17,8 @@ I18N.add('pl', 'app', {
   // the library card at the top of the sidebar
   lib: {
     select: 'Playlista',
+    all: 'Cała kolekcja',
+    allSub: { one: '{n} plik w kolekcji', few: '{n} pliki w kolekcji', many: '{n} plików w kolekcji', other: '{n} pliku w kolekcji' },
     switch: 'Przełącz playlistę',
     haveOf: '{have} z {n} w twoim folderze',
     notFetched: 'Playlista nie jest jeszcze wczytana',
@@ -38,6 +40,12 @@ I18N.add('pl', 'app', {
     add: 'Dodaj playlistę',
     addHint: 'Połącz kolejną playlistę SoundCloud z kolekcją',
     options: 'Więcej',
+  },
+
+  // no collection folder yet (the whole collection)
+  empty: {
+    noRoots: 'Dodaj folder z muzyką, żeby zacząć.',
+    addRoot: 'Dodaj folder z muzyką',
   },
 
   // the library menu (⋯ in the sidebar)

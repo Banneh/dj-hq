@@ -31,7 +31,7 @@ const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, ht
 /** how long a removal's Undo is offered, in ms: its button and the system's undo key alike */
 const DC_UNDO_MS = 7000;
 const scPost = (action, body) => fetch('/api/sc/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
-const scCan = () => !!(APP.sc && SC.signed_in && SC.can && SC.can.ok);
+const scCan = () => !!(scOn() && SC.signed_in && SC.can && SC.can.ok);
 /** who a status (SC by default) says is signed in: the account's id as text, '' when nobody is */
 const scWho = (s = SC) => s && s.signed_in === true && s.me ? String(s.me.id != null ? s.me.id : s.me.permalink || s.me.username || '') : '';
 /** a status the page can go by: the SoundCloud side is there (available) and says plainly whether it is
@@ -50,14 +50,14 @@ const dcTitled = (r, key, keyTrack, vars) => r && r.title ? t(key, { ...vars, ti
 
 PAGES.discover = {
   title: () => 'Discover',   // the page's name, the same in every language
-  sub: () => !APP.sc ? th('discover.sub.noApp')
+  sub: () => !scOn() ? th('discover.sub.noApp')
     : SC.signed_in && SC.me ? th('discover.sub.signedIn', { user: SC.me.username })
     : th('discover.sub.signedOut'),
   search: false,
-  body: () => !APP.sc
+  body: () => !scOn()
     ? emptyHtml({ ico: 'cloud', title: th('discover.noApp.title'), text: th('discover.noApp.text') })
     : `<div class="dc-bar card" id="dc-bar">${dcBarHtml()}</div><div class="dc-frame" id="dc-frame"><span class="spin"></span></div>`,
-  after: () => { if (APP.sc) dcMount(); },
+  after: () => { if (scOn()) dcMount(); },
   onHide: () => dcUnmount(),
   onCover: on => { DC.covered = on; on ? dcHide() : dcShow(); },
   toast: (msg, isErr) => dcToast(msg, isErr),
@@ -226,7 +226,7 @@ function scBarModel() {
   }
   if (n && n.playing) DC.dismissed = false;
   const file = typeof PLAYER !== 'undefined' && !!PLAYER.path;
-  const show = !!APP.sc && !file && !(PAGE === 'discover' && DC.active) && !document.body.classList.contains('onboarding') && !!(DC.loading || (n && !DC.dismissed));
+  const show = scOn() && !file && !(PAGE === 'discover' && DC.active) && !document.body.classList.contains('onboarding') && !!(DC.loading || (n && !DC.dismissed));
   DC.barOn = show;
   if (!show) return null;
   const tr = n && n.track, ld = DC.loading;
@@ -259,7 +259,7 @@ const scBarUrl = () => DC.loading ? DC.loading.url : SC.now && !DC.dismissed ? S
 /** the bottom bar is really on screen: Track analysis hides it (keys.css), and a key that changes the playlist must not act there unseen */
 const scBarSeen = () => { const el = document.querySelector('#player'); return !!el && el.getClientRects().length > 0; };
 function scMarkRows() {
-  const cur = APP.sc && !(typeof PLAYER !== 'undefined' && PLAYER.path) ? scBarUrl() : '';
+  const cur = scOn() && !(typeof PLAYER !== 'undefined' && PLAYER.path) ? scBarUrl() : '';
   document.querySelectorAll('.art[data-url]').forEach(a => {
     const row = a.closest('.tr'); if (!row) return;
     row.classList.toggle('sc-now', !!cur && dcSameUrl(a.dataset.url, cur));
@@ -267,7 +267,7 @@ function scMarkRows() {
 }
 /** next (1) or previous (-1) track of the list on screen; false when the list has no say */
 function scListStep(dir) {
-  if (!APP.sc || (PAGE === 'discover' && DC.active) || (typeof PLAYER !== 'undefined' && PLAYER.path)) return false;
+  if (!scOn() || (PAGE === 'discover' && DC.active) || (typeof PLAYER !== 'undefined' && PLAYER.path)) return false;
   const arts = scRowArts(); if (!arts.length) return false;
   const at = url => url ? arts.findIndex(a => dcSameUrl(a.dataset.url, url)) : -1;
   let i = at(scBarUrl());
@@ -286,7 +286,7 @@ function dcStep(dir) { if (!scListStep(dir)) dcPlayer(dir > 0 ? 'next' : 'prev')
 /** a file from disk starts playing: SoundCloud pauses (a track still starting is called off) and
  *  leaves the bar to the file, until it is played again */
 function scYield() {
-  if (!APP.sc) return;
+  if (!scOn()) return;
   const had = !!(SC.now || DC.loading);
   DC.loading = null; DC.dismissed = true;
   DC.barOn = false;   // the bar is the file's now: Discover's keys (Remove, Add, Like) must not act on the SoundCloud track behind it
@@ -466,7 +466,7 @@ function dcUnmount() {
 /** one timer for the whole app: polls SoundCloud's status every 1.5 s on Discover and while a
  *  track starts, every 3 s while the bottom bar is up, and not at all when nothing is playing */
 function dcTicker() {
-  if (DC.ticker || !APP.sc) return;
+  if (DC.ticker || !scOn()) return;
   DC.ticker = setInterval(() => {
     DC.ticks++;
     if (DC.active || DC.loading) return dcPoll();
@@ -485,7 +485,7 @@ const scCaptchaMsg = () => t('err.sc_captcha');
 function scCaptchaRender() {
   const body = $('#page-body'); if (!body) return;
   let el = document.getElementById('sc-captcha');
-  const want = !!(APP.sc && SC.captcha) && PAGE !== 'discover' && !!(DATA && DATA.ready) && !(typeof TOUR !== 'undefined' && TOUR);
+  const want = !!(scOn() && SC.captcha) && PAGE !== 'discover' && !!(DATA && DATA.ready) && !(typeof TOUR !== 'undefined' && TOUR);
   if (!want) { if (el) el.remove(); return; }
   if (el && body.firstElementChild === el && el.lang === I18N.lang) return;
   if (el) el.remove();
@@ -499,7 +499,7 @@ window.addEventListener('resize', () => dcShow());
 
 /* ---------- status + actions ---------- */
 async function dcPoll() {
-  if (!APP.sc) return;
+  if (!scOn()) return;
   dcTicker();
   const epoch = DC.epoch || 0, out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
   try {
@@ -731,18 +731,18 @@ async function scAddUrl(url) {
 /** open a SoundCloud URL on Discover; with play, the track on it starts playing right where you
  *  are (the bottom bar shows it; meta = {title, artist, art} from the list, for the bar while it loads) */
 function dcOpen(url, play, meta) {
-  if (!APP.sc) return window.open(url, '_blank', 'noopener');
+  if (!scOn()) return window.open(url, '_blank', 'noopener');
   if (PAGE === 'discover' && DC.active) return void scPost('nav', { url, play: !!play }).catch(() => {});
   if (play) return scPlayBg(url, meta);
   DC.pending = { url, play: false };   // the view is (re)attached by dcShow, which passes the page along
   go('discover');
 }
 /** Settings → "Open SoundCloud links": on Discover (the default in the desktop app) or in the browser */
-const scInApp = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_open === 'browser');
+const scInApp = () => scOn() && !(DATA && DATA.settings && DATA.settings.sc_open === 'browser');
 /** the small button next to a title that does the opposite of the cover: open in the browser
  *  when covers play on Discover, play on Discover when covers go to the browser (desktop app only) */
 function titleLink(url) {
-  if (!APP.sc) return '';
+  if (!scOn()) return '';
   return scInApp()
     ? `<button class="tl" onclick="window.open('${esc(url)}','_blank','noopener')" title="${esc(t('common.openInBrowser'))}" aria-label="${esc(t('common.openInBrowser'))}">${icon('external')}</button>`
     : `<button class="tl" onclick="dcOpen('${esc(url)}', true)" title="${esc(t('discover.playInApp'))}" aria-label="${esc(t('discover.playInApp'))}">${icon('play')}</button>`;

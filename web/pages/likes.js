@@ -52,7 +52,7 @@ function lkChanged(url, add) {
  *  (user): when that is not the account the page knows, the session changed under the read, and the
  *  status decides what comes next (dcPoll reads the list of the account it finds) */
 async function loadLikes({ force = false, quiet = false } = {}) {
-  if (!APP.sc) return;
+  if (!scOn()) return;
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return;
   const who = scWho(), lib = DATA.active;
   if (!who || lkBusy()) return;   // signed out: nothing to read; this account's read is on its way already
@@ -132,7 +132,7 @@ function lkRemove(url, ev) {
 PAGES.likes = {
   title: () => t('app.nav.likes'),
   sub: () => {
-    if (!APP.sc) return th('likes.sub.web');
+    if (!scOn()) return th('likes.sub.web');
     if (!SC.signed_in) return th('likes.sub.signedOut');
     const L = lkList();
     if (!L || !L.tracks) return th(lkBusy() ? 'likes.sub.reading' : 'likes.sub.idle');
@@ -141,7 +141,7 @@ PAGES.likes = {
     if (L.likes_lib) parts.push(th('likes.sub.likesLib'));
     return factsHtml(parts);
   },
-  actions: () => APP.sc && SC.signed_in
+  actions: () => scOn() && SC.signed_in
     ? `<button class="btn" onclick="loadLikes({force:true})" ${lkBusy() ? 'disabled' : ''} title="${esc(t('likes.refreshTip'))}">${lkBusy() ? spin(t('likes.readingShort')) : icon('refresh') + esc(t('common.refresh'))}</button>` : '',
   get search() { return t('likes.search'); },
   tools: () => {
@@ -155,7 +155,7 @@ PAGES.likes = {
   // read again when there is no list, or it was read while another playlist was active
   onShow: () => { const l = lkList(); if (!l || l.lib !== DATA.active) loadLikes(); },
   body: q => {
-    if (!APP.sc) return emptyHtml(emptyOf('heart', 'likes.empty.appTitle', 'likes.empty.appText'));
+    if (!scOn()) return emptyHtml(emptyOf('heart', 'likes.empty.appTitle', 'likes.empty.appText'));
     if (!SC.signed_in) return emptyHtml({ ...emptyOf('cloud', 'likes.empty.signInTitle', 'likes.empty.signInText'),
       acts: `<button class="btn btn-primary" onclick="dcOpen('https://soundcloud.com/signin')">${icon('cloud')}${esc(t('likes.signIn'))}</button>` });
     const L = lkList();   // the list of the account signed in now, never one of another account

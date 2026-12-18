@@ -327,7 +327,7 @@ function ibFind(i) {
     sub: th(canAdd ? 'inbox.find.subAdd' : 'inbox.find.sub', { name: it.name, dur: it.dur }),
     body: findBoxHtml(q0),
     foot: `${canAdd ? `<label class="ib-addopt"><input type="checkbox" id="ib-add" checked> ${esc(t('inbox.find.alsoAdd'))}</label>`
-                    : `<span class="faint ib-addopt">${esc(t(APP.sc ? 'inbox.find.laterSignIn' : 'inbox.find.later'))}</span>`}
+                    : `<span class="faint ib-addopt">${esc(t(scOn() ? 'inbox.find.laterSignIn' : 'inbox.find.later'))}</span>`}
            <span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
     open(dlg, done) {
       const list = dlg.querySelector('#flist'), qin = dlg.querySelector('#fq'), go = dlg.querySelector('#fgo');
