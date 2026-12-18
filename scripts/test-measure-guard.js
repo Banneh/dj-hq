@@ -81,6 +81,24 @@ try {
     check("f. U51: a folder name with a space at the end is refused; the sibling keeps its files",
       f.status === 2 && fs.existsSync(sibling) && !f.stdout.includes("audio files") && f.stderr.includes("DJ HQ would scan"),
       `exit ${f.status}, stdout ${f.stdout.trim()}, stderr ${f.stderr.trim()}, temp-named file ${fs.existsSync(sibling) ? "kept" : "GONE"}`);
+
+    // g-i. U51: path.resolve drops a trailing "/" and "/.", so "<x>/Music /" and "<x>/Music /." looked like the
+    // folder "<x>/Music " to the guard, while the server trims the space and scans "<x>/Music". Any folder name
+    // in the path that starts or ends with a space is refused, whatever comes after it.
+    const refused = (r) => r.status === 2 && !r.stdout.includes("audio files") && r.stderr.includes("DJ HQ would scan");
+    const info = (r) => `exit ${r.status}, stdout ${r.stdout.trim()}, stderr ${r.stderr.trim()}, temp-named file ${fs.existsSync(sibling) ? "kept" : "GONE"}`;
+    for (const [name, suffix] of [["g. U51: a folder name with a space at the end, given with a trailing slash, is refused; the sibling keeps its files", "/"],
+      ["h. U51: the same folder given as \"<dir>/.\" is refused; the sibling keeps its files", "/."]]) {
+      if (!fs.existsSync(sibling)) { check(name, false, "the sibling's temp-named file was already gone before this check"); continue; }
+      const r = node("measure-collection.js", "--music", spSpace + suffix);
+      check(name, refused(r) && fs.existsSync(sibling), info(r));
+    }
+    const padMusic = path.join(tmp, "pad ", "Music");
+    fs.mkdirSync(path.dirname(padMusic), { recursive: true });
+    fs.cpSync(genMusic, padMusic, { recursive: true });
+    const i = node("measure-collection.js", "--music", padMusic);
+    check("i. U51: a folder inside a folder whose name ends with a space is refused", refused(i),
+      `exit ${i.status}, stdout ${i.stdout.trim()}, stderr ${i.stderr.trim()}`);
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

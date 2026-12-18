@@ -5,8 +5,9 @@
  *
  * <dir>/Music comes from scripts/gen-big-collection.js, which leaves .djhq-synthetic-collection.json in it, with
  * the list of every file it made. Any other folder, and a generated one that holds any file not on that list
- * (a copy merged into another folder, an old temp-named file), and a path the server would read as another
- * folder (a name with a space at either end), is refused (exit 2) before anything starts:
+ * (a copy merged into another folder, an old temp-named file), and a path with any folder name that starts or
+ * ends with a space (the server trims the path it gets, so it could scan a neighbouring folder), is refused
+ * (exit 2) before anything starts:
  * DJ HQ's scan removes old temp-named files, so it must never run over a real folder. A headless server on a free port, with a temp
  * data folder, adds it as a collection folder (the first scan); a second server process on the same data
  * answers /api/state and /api/collection/view twice each. With --electron a hidden, muted window then
@@ -302,9 +303,10 @@ async function main() {
   const music = arg("music");
   const usage = () => { console.error("usage: node scripts/measure-collection.js --music <dir>/Music [--electron]"); process.exit(2); };
   if (!music) usage();
-  const given = path.resolve(music), dir = appDir(music);
-  if (given !== dir) {
-    console.error(`${JSON.stringify(given)} is not the folder DJ HQ would scan (${JSON.stringify(dir)}): DJ HQ trims spaces at both ends of a folder name and expands a leading ~; pass the folder's exact path`);
+  // the one string used from here on, and the one add_root gets: the guard checks exactly what the server will be sent
+  const dir = path.resolve(music);
+  if (appDir(dir) !== dir || dir.split(/[\\/]/).some((seg) => seg !== seg.trim())) {
+    console.error(`${JSON.stringify(dir)} is not the folder DJ HQ would scan (${JSON.stringify(appDir(dir))}): DJ HQ trims spaces at both ends of the folder path, so pass a path with no folder name that starts or ends with a space`);
     process.exit(2);
   }
   if (!fs.existsSync(dir)) usage();
