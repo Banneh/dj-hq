@@ -232,6 +232,28 @@ test('U7-c: no saved choice: the question is still open', () => {
   assert.strictEqual(P.run('WZ.sc'), null);
 });
 
+const SYNC_ON = `const syncOn = () => true;`;
+test('U12-a: a resumed wizard with sync on does not ask the SoundCloud question again', () => {
+  const P = page();
+  P.run(SYNC_ON);
+  P.set('PREFS', { setupPending: true });
+  P.set('DATA', view({ settings: { sc_choice: true, sc_enabled: false } }));
+  P.run('WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 2;');
+  assert.strictEqual(P.run('WZ.sc'), null);
+  assert.strictEqual(P.run('wzSteps().includes(3)'), false);
+});
+test('U12-b: walking the wizard from step 2 with the synced answer sends no settings', async () => {
+  const P = page();
+  P.run(SYNC_ON);
+  P.set('PREFS', { setupPending: true });
+  P.sync();
+  P.set('DATA', view({ settings: { sc_choice: true, sc_enabled: false } }));
+  P.run('WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 2; WZ_SAVE[2] = async () => true; WZ_SAVE[4] = async () => true;');
+  await P.run('wzNext()');
+  assert.strictEqual(P.run('WZ.step'), 4, 'step 3 is skipped');
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0);
+});
+
 // ---------------- U8: the sample data keeps the SoundCloud switch ----------------
 
 const SC_ON = `const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);`;

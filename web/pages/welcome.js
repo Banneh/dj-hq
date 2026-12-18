@@ -112,9 +112,10 @@ function wzActive() {
 /** rekordbox exists for these systems only */
 const wzRbPlatform = () => APP.platform === 'darwin' || APP.platform === 'win32';
 const wzRbFound = d => !!d && !d.error && d.driver !== false && !!(d.db_found || d.db_moved);
+/** a joined sync brought the SoundCloud answer: the settings hold it, and it is not asked again, also after a resume */
+const wzSyncedSc = () => typeof syncOn === 'function' && syncOn() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
 /** the SoundCloud question: not without the SoundCloud view, and not when a joined sync brought the answer */
-const wzScStep = () => !!APP.sc
-  && !(typeof syncOn === 'function' && syncOn() && DATA.settings && DATA.settings.sc_choice && WZ.sc === null);
+const wzScStep = () => !!APP.sc && !(wzSyncedSc() && WZ.sc === null);
 /** the numbered steps this install goes through */
 function wzSteps() {
   const steps = [];
@@ -129,9 +130,10 @@ function wzResume() {
   if (WZ.resumed) return;
   WZ.resumed = true;
   if (!PREFS.setupPending) return;
-  // the SoundCloud answer was saved when Next was pressed on its step. The others come back by themselves:
-  // rekordbox's write switch (wzDetect), the folders (the collection's roots), the basics (DATA.settings)
-  if (WZ.sc === null && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
+  // the SoundCloud answer was saved when Next was pressed on its step (a synced one is not asked: wzSyncedSc).
+  // The others come back by themselves: rekordbox's write switch (wzDetect), the folders (the collection's
+  // roots), the basics (DATA.settings)
+  if (WZ.sc === null && !wzSyncedSc() && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
 }
 const wzReady = () => !(WZ.step === 1 && !WZ.det) && !(WZ.step === 3 && WZ.sc === null);
 
