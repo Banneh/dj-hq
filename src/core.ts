@@ -1825,7 +1825,9 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
 
 // ---------------- likes (the Discover bar's heart, the Your Likes page) ----------------
 
-interface LikesSnap { userId: number; at: number; ids: number[]; complete: boolean; tracks: PlTrack[] | null; }
+/** `tracks`: the data of the liked tracks that is known, in the order of `ids` (null: none). `partial`: some
+ *  of the ids have no data in it yet (a read that kept what an earlier one knew); likedTracks fetches those. */
+interface LikesSnap { userId: number; at: number; ids: number[]; complete: boolean; tracks: PlTrack[] | null; partial?: boolean; }
 let likesSnap: LikesSnap | null = null;
 let likesLoading: Promise<LikesSnap> | null = null;
 /** likes and unlikes made while that read is under way: it may have seen the list from before them */
@@ -1851,7 +1853,12 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
       }
       let { ids } = read;
       for (const w of likesLate) if (w.userId === me.id) ids = likedWith(ids, w.tid, w.on);
-      likesSnap = { userId: me.id, at: Date.now(), ids, complete: read.complete, tracks: null };
+      // the same account: what is known of the tracks still liked stays (a quiet refresh changes no track), so
+      // knownLink keeps working and only the new ids are fetched; another account starts without any
+      const had = new Map((likesSnap && likesSnap.userId === me.id ? likesSnap.tracks || [] : []).map((t) => [t.id, t]));
+      const kept = ids.filter((id) => had.has(id)).map((id) => had.get(id)!);
+      likesSnap = { userId: me.id, at: Date.now(), ids, complete: read.complete, tracks: kept.length ? kept : null,
+                    ...(kept.length && kept.length < ids.length ? { partial: true } : {}) };
       return likesSnap;
     } finally { likesLoading = null; }
   })();
@@ -1872,13 +1879,17 @@ export function likedIdsCached(me: ScUser): LikesSnap | null {
 /** The liked tracks as snapshot rows (fetched once per likes snapshot). */
 async function likedTracks(me: ScUser, force = false): Promise<PlTrack[]> {
   const snap = await likedIds(me, force);
-  if (snap.tracks) return snap.tracks;
+  if (snap.tracks && !snap.partial) return snap.tracks;
+  // only the ids without data are asked for: those a refresh kept are not
+  const have = new Map((snap.tracks || []).map((t) => [t.id, t]));
+  const need = snap.ids.filter((id) => !have.has(id));
   const got: Record<number, any> = {};
-  for (let i = 0; i < snap.ids.length; i += 40) {
-    const arr = await scFetch("GET", `tracks?ids=${snap.ids.slice(i, i + 40).join(",")}`);
+  for (let i = 0; i < need.length; i += 40) {
+    const arr = await scFetch("GET", `tracks?ids=${need.slice(i, i + 40).join(",")}`);
     for (const t of arr || []) got[t.id] = t;
   }
-  snap.tracks = snap.ids.map((id) => got[id]).filter(Boolean).map((t) => trackFromApi(t, 0));
+  snap.tracks = snap.ids.map((id) => have.get(id) || (got[id] ? trackFromApi(got[id], 0) : null)).filter((t): t is PlTrack => !!t);
+  delete snap.partial;
   return snap.tracks;
 }
 

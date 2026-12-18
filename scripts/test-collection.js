@@ -504,6 +504,33 @@ test("the playing track comes with its links and the collection's file", async (
   VIEW.playing = null;
 });
 
+test("a quiet likes refresh keeps the tracks it knows, so a Free DL link still passes", async () => {
+  const me = { id: 7, username: "Me", permalink: "me" };
+  await post("/api/sc/likes", { force: true });   // 101 and 102, with their track data
+  assert.ok(core.knownLink("102", songUrl(102)), "known after the Likes were read");
+  const before = core.likedIdsCached(me).at;
+  let reads = 0;
+  const prev = outside;
+  outside = (url, init) => { if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/users/7/likes") reads++; return prev(url, init); };
+  const realNow = Date.now;
+  DOWNLOADS["102"] = "quiet refresh 102.wav";
+  let r;
+  try {
+    Date.now = () => realNow() + 10 * 60 * 1000;   // the list is older than its 5 minutes
+    VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+    await post("/api/sc/status", { wait: true });
+    for (let i = 0; i < 300 && !(reads && core.likedIdsCached(me).at !== before); i++) await sleep(10);
+    assert.ok(reads >= 1 && core.likedIdsCached(me).at !== before, "the likes list was read again");
+  } finally { Date.now = realNow; outside = prev; VIEW.playing = null; }
+  assert.ok(core.knownLink("102", songUrl(102)), "the track data of 102 is still known");
+  r = await post("/api/fetch-link", { id: "102", url: songUrl(102) });
+  try { assert.ok(r.file, JSON.stringify(r)); }
+  finally {
+    if (r.file) { fs.unlinkSync(r.file); delete core.STATE.dl_origin[r.file]; }
+    core.collDirty();
+  }
+});
+
 test("the scan says how far it is", async () => {
   const p = await post("/api/scan/progress");
   assert.strictEqual(p.busy, false);

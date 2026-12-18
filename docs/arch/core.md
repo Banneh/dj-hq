@@ -97,7 +97,10 @@ when given, must name the track removed, and its check, run again through `meant
 with `track_changed` once SoundCloud's player has another track, or a repaired link's badge names another one or
 has no artist), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`; `likedIdsCached`
-and `likesSay` give status its `liked`, null when the list can't tell).
+and `likesSay` give status its `liked`, null when the list can't tell). A read of the likes list for the same
+account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the new order, instead of dropping it,
+so `knownLink` keeps working after a refresh that changed nothing; `LikesSnap.partial` marks a list that lacks the
+data of some ids, and `likedTracks` fetches only those. A read for another account starts with none.
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
 
