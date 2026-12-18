@@ -29,7 +29,10 @@ What every change to sync must keep (the tests check them; break one and data is
   dropped.
 - **A computer without a playlist never deletes one.** A new install, or the wizard's removal of a never-read
   only playlist (`{op: "remove", setup: true}`), reads the folder's playlists as not synced here yet
-  (`reconcileDoc`), so they come back; `applyDoc` never removes a computer's last playlist.
+  (`reconcileDoc`), so they come back; `applyDoc` never removes a computer's last playlist. The wizard's removal
+  also writes the playlist's uid into the local-only `AppState.setup_removed` (never exported or synced), so
+  `reconcileDoc` reads that uid as not synced here until the playlist is back or the folder's index no longer names
+  it, even when another playlist was added before the next sync; the other computers keep their copy.
 - **Tests** run in temp folders only: pretend cloud drives (`scripts/lib/fake-cloud.js`), synthetic WAVs.
 
 ## The sync folder

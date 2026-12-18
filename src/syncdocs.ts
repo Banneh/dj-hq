@@ -1681,6 +1681,10 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   // come back
   if (bf && !i.st.libraries.length && docKind(i.doc) === "collection")
     bf = new Map([...bf].filter(([k]) => pathOf(k)[0] !== "playlists"));
+  // the same for each playlist the wizard took out (AppState.setup_removed) while another has been added since
+  const aside = new Set((i.st.setup_removed || []).filter((u) => !i.st.libraries.some((l) => l.uid === u)));
+  if (bf && aside.size && docKind(i.doc) === "collection")
+    bf = new Map([...bf].filter(([k]) => { const p = pathOf(k); return !(p[0] === "playlists" && aside.has(p[1])); }));
   // joined playlists (joinSame): in the index, the base of a uid that gave way and of one taken over
   // is what the folder has, so the first reads as deleted here (and leaves the index) and the second
   // asks nothing about its place; the playlist document of one taken over, never synced here, starts
@@ -1706,6 +1710,11 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   }
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), { ...i.env, urlWas: bf?.get(keyOf(["url"])) }, unflatten(merge.local));
+  // the intent ends with the playlist: it is back here, or the folder's index no longer names it
+  if (i.st.setup_removed && docKind(i.doc) === "collection") {
+    const left = i.st.setup_removed.filter((u) => !i.st.libraries.some((l) => l.uid === u) && (!rf || rf.has(keyOf(["playlists", u]))));
+    i.st.setup_removed = left.length ? left : undefined;   // (there, and empty: replaceState)
+  }
   const base = new Map(merge.base);
   // a deletion this computer can't take yet (a move that hasn't reached it): the base keeps the
   // record, so the next sync finds the same deletion again and nothing of it goes back out

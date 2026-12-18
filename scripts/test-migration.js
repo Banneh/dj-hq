@@ -489,7 +489,39 @@ async function main() {
       assert.deepStrictEqual(await libUids(A), [LIB_1], "the folder's playlist comes back on A");
       assert.deepStrictEqual(await libUids(B), [LIB_1], "B never lost it");
       assert.deepStrictEqual(Object.keys((await folderDoc(w, "A", "shared/collection")).data.playlists), [LIB_1], "the folder's index still names it");
+      assert.ok(!("setup_removed" in (await raw(A))), "A's removal intent is gone once the playlist is back");
     } finally { await w.end(); }
+  });
+
+  await step("a playlist the wizard removed stays in the index when another playlist is added before the next sync", async () => {
+    // in process: the wizard's removal of a never-read playlist, then another playlist, then the sync of the index
+    const core = require(path.join(ROOT, "dist/core.js"));
+    const S = require(path.join(ROOT, "dist/syncdocs.js"));
+    const never = { id: "lib1", uid: LIB_1, dir: "", url: "https://soundcloud.com/example/sets/one", playlist: null };
+    const base = { collection: { roots: [{ id: "r1", uid: U_ROOT, path: path.join(T, "music-idx"), subfolders: true }] } };
+    const ctx = { platform: process.platform, includePrivateLinks: false, info: () => null, aliases: new S.Aliases(process.platform) };
+    const encode = (st) => S.encodeAll(st, {}, { ...ctx, roots: S.localRoots(st) }).docs.get(D.DOC.collection);
+    const stFolder = core.withDefaults({ ...base, libraries: [never], active: "lib1" });
+    const index = encode(stFolder);
+    const folderDocs = S.encodeAll(stFolder, {}, { ...ctx, roots: S.localRoots(stFolder) }).docs;
+    // the folder has the playlist's own document, so its entry in the index is one this computer could use
+    const playlistData = (uid) => (folderDocs.has(D.playlistDoc(uid)) ? JSON.parse(JSON.stringify(folderDocs.get(D.playlistDoc(uid)))) : null);
+    assert.deepStrictEqual(Object.keys(index.playlists), [LIB_1], "the folder's index names the never-read playlist");
+    const st = core.withDefaults({ ...base, libraries: [library("lib2", "c3c3c3c3c3c3c3c3", "two", [2001])], active: "lib2", setup_removed: [LIB_1] });
+    const env = { ...ctx, roots: S.localRoots(st), resolved: new Map(), isDir: () => false, playlistData };
+    const r = S.reconcileDoc({ doc: D.DOC.collection, st, prefs: {}, base: JSON.parse(JSON.stringify(index)), local: encode(st),
+                               remote: JSON.parse(JSON.stringify(index)), env });
+    assert.deepStrictEqual(Object.keys(r.publish.playlists).sort(), [LIB_1, "c3c3c3c3c3c3c3c3"], "the index keeps the removed playlist and gets the new one");
+    assert.ok(st.libraries.some((l) => l.uid === LIB_1), "the folder's playlist comes back here");
+    assert.strictEqual(st.setup_removed, undefined, "and the removal intent ends with it");
+    // the folder no longer names it (another computer removed it): nothing is left to keep apart
+    const again = core.withDefaults({ ...base, libraries: [library("lib2", "c3c3c3c3c3c3c3c3", "two", [2001])], active: "lib2", setup_removed: [LIB_1] });
+    const gone = JSON.parse(JSON.stringify(index));
+    delete gone.playlists[LIB_1];
+    S.reconcileDoc({ doc: D.DOC.collection, st: again, prefs: {}, base: JSON.parse(JSON.stringify(index)), local: encode(again), remote: gone,
+                     env: { ...env, roots: S.localRoots(again) } });
+    assert.strictEqual(again.setup_removed, undefined, "the intent ends when the folder's index no longer names the playlist");
+    assert.ok(!again.libraries.some((l) => l.uid === LIB_1), "and the playlist is not brought back");
   });
 
   if (WITH_3X) await with3x(dir);

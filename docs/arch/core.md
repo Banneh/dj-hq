@@ -30,7 +30,8 @@ the backup of (`renameParked`); see file names for the originals it sets aside. 
 playlist added again, or brought back by sync, gets its ids through `newLibIds(st, key)`, others never do,
 and no new id is one with a folder under `originals/` already (whoever's);
 a whole new state without them keeps the old one's, `replaceState`; one whose `removed_libs` is there but undefined
-was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, `by_hand`,
+was emptied, and stays so; `AppState.setup_removed` the same: the uids the wizard took out as the last playlist, this computer's own,
+carried by `replaceState`, ended by `reconcileDoc` once the playlist is back), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `sc_look`, `dl_origin`, `dl_dead`,
 `inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;

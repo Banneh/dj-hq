@@ -322,6 +322,11 @@ export interface AppState {
    *  one gets them (rememberRemoved, newLibIds); none while a copy of the playlist is here, which has
    *  them as its own. A rename reaches them (renameOne). Assigned whole, never changed in place */
   removed_libs?: Record<string, RemovedLib>;
+  /** the uids of never-read playlists the first-run wizard took out as the last one: this computer's own
+   *  choice, never exported or synced. Sync keeps such a playlist in the folder's index (reconcileDoc) even
+   *  when another playlist is added before the next sync; it ends once the playlist is back or the folder no
+   *  longer names it. Assigned whole, never changed in place */
+  setup_removed?: string[];
   /** what is known of the backups under a library id. `dir`, `dirs`, `subfolders`, once the id
    *  changed hands (a playlist removed, joined into another): as in the Library that had it, which
    *  its old relative backup keys are read with (foldersOf). `files`: the files its backups are of
@@ -672,6 +677,7 @@ export function replaceState(next: AppState, ownSets = false): () => void {
   if (prev.retired_ids) next.retired_ids = [...new Set([...(next.retired_ids || []), ...prev.retired_ids])];
   // (a sync that emptied it leaves it there, undefined: only a state that never had it takes the old one's)
   if (!("removed_libs" in next) && prev.removed_libs) next.removed_libs = prev.removed_libs;
+  if (!("setup_removed" in next) && prev.setup_removed) next.setup_removed = prev.setup_removed;
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
@@ -6475,6 +6481,8 @@ export async function libraryOp(data: any): Promise<any> {
     // a never-read one (no snapshot: nothing of it would be lost)
     if (libs.length <= 1 && !(data.setup === true && gone && gone.playlist == null)) throw appError("last_library", "the last playlist can't be removed");
     if (gone) rememberRemoved(STATE, gone);
+    // the wizard's own removal stays this computer's: sync keeps the playlist in the folder's index
+    if (libs.length <= 1 && gone?.uid) STATE.setup_removed = [...new Set([...(STATE.setup_removed || []), gone.uid])];
     STATE.libraries = libs.filter((l) => l.id !== data.id);
     // the whole collection stays open; with no playlist left it is the one scope there is
     if (STATE.active === data.id) STATE.active = STATE.libraries[0]?.id ?? ALL_ID;

@@ -225,13 +225,17 @@ test("the last playlist goes only through the wizard's setup removal", async () 
     core.saveState();
     const v = await post("/api/library", { op: "remove", id: "libN", setup: true });
     assert.deepStrictEqual([v.scope, v.libraries.length, v.ready, core.STATE.libraries.length, core.STATE.active], ["all", 0, true, 0, "_all"]);
+    assert.deepStrictEqual(core.STATE.setup_removed, ["c1c1c1c1c1c10001"], "the wizard's removal is remembered as this computer's own");
+    core.STATE.setup_removed = undefined;
     // with another playlist left, `setup` changes nothing: the snapshot rule is not asked
     core.STATE.libraries = [mk("libN", null), mk("libS", { title: "Read", url: "x", tracks: [] }, "c1c1c1c1c1c10002")];
     core.STATE.active = "libN";
     core.saveState();
     await post("/api/library", { op: "remove", id: "libN", setup: true });
     assert.deepStrictEqual([core.STATE.libraries.map((l) => l.id), core.STATE.active], [["libS"], "libS"]);
+    assert.strictEqual(core.STATE.setup_removed, undefined, "an ordinary removal is no local intent: sync takes it to the folder");
   } finally {
+    core.STATE.setup_removed = undefined;
     core.STATE.libraries = keep.libraries;
     core.STATE.active = keep.active;
     core.saveState();
