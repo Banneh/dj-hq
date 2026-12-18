@@ -640,6 +640,7 @@ const sc: ScView = {
     if (await scCaptcha()) throw core.scCaptchaError();
     // the wait above can take many seconds and the player may move on: the caller's last check
     if (before) await before();
+    core.assertScOn();   // after every wait above: the switch may have been turned off meanwhile
     const code = `(async () => {
       try {
         const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)},

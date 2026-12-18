@@ -1440,6 +1440,7 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
   for (let attempt = 0; ; attempt++) {
     assertScOn();
     const cid = await ensureClientId();
+    assertScOn();   // the client id can take a while: the switch may have been turned off meanwhile
     const sep = pathAndQuery.includes("?") ? "&" : "?";
     const url = `https://api-v2.soundcloud.com/${pathAndQuery}${sep}client_id=${cid}`;
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -1448,10 +1449,12 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
     if (payload !== undefined) headers["Content-Type"] = "application/json";
     let status: number, txt: string;
     if (token && scTransport) {
+      // the transport checks the switch again after its own waits (src/main.ts)
       ({ status, body: txt } = await scTransport(method, url, headers, payload, before));
       if (status === 0) throw appError("sc_page_failed", "SoundCloud page could not send the request: " + txt, { error: txt });
     } else {
       if (before) await before();
+      assertScOn();
       let r: Response;
       try { r = await fetch(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload, signal }); }
       catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }
@@ -3071,6 +3074,7 @@ async function scGraph(body: string): Promise<any> {
   let status = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
     const url = `${SC_GRAPH}?client_id=${await ensureClientId()}`;
+    assertScOn();
     const r = await fetch(url, { method: "POST", headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body, signal: AbortSignal.timeout(15000) });
     status = r.status;
     if (r.ok) return JSON.parse(await r.text());
@@ -3078,7 +3082,9 @@ async function scGraph(body: string): Promise<any> {
     if (attempt === 0) STATE.client_id = null;
   }
   if (scTransport && (status === 401 || status === 403)) {
-    const r = await scTransport("POST", `${SC_GRAPH}?client_id=${await ensureClientId()}`, headers, body);
+    const gurl = `${SC_GRAPH}?client_id=${await ensureClientId()}`;
+    assertScOn();
+    const r = await scTransport("POST", gurl, headers, body);
     if (r.status >= 200 && r.status < 300) return JSON.parse(r.body);
     status = r.status;
   }
@@ -3452,6 +3458,7 @@ async function fetchArt(url: string): Promise<Picture> {
   assertScOn();   // SoundCloud's artwork
   let status = 0;
   for (const u of artSizes(url)) {
+    assertScOn();   // each size is a request of its own; no await lies between this and the fetch
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(Object.assign(new Error("timed out"), { name: "TimeoutError" })), ART_TIMEOUT);
     let b: Buffer;
     try {

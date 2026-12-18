@@ -217,7 +217,8 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `setUndoKey`); otherwise that key stays the SoundCloud page's. Test: `npm run test:shortcuts`.
 - **SoundCloud switch:** `settings.sc_enabled` (nothing stored: on; shared by sync, carried by configuration
   files), read by `core.scOn`. Off, nothing goes to SoundCloud: `core.assertScOn` (`sc_disabled`) guards every
-  request of the server (`httpGet`, `expandScUrl`, `scFetch`, `scGraph`, `fetchArt`), the link search skips
+  request of the server (`httpGet`, `expandScUrl`, `scFetch`, `scGraph`, `fetchArt`), right before it leaves (after the
+  client id is read, before each retry, after the transport's waits in `src/main.ts`), the link search skips
   it, `scRoute` answers only `hide` (`status`: `{available: false, disabled: true}`), and in `src/main.ts` `scEnsure`
   and the session token refuse and `watchNet` cancels the pages' own requests to its hosts (`core.isScHost`).
   A change from anywhere (Settings, sync, an import) reaches the window through `core.setScSwitchHook`: the

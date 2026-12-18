@@ -27,7 +27,7 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return realFetch(input, init);
   HOSTS.push(url.hostname);
-  const body = outside(url, init);
+  const body = await outside(url, init);
   if (body instanceof Response) return body;
   const status = body === null ? 404 : 200;
   const text = body === null ? "" : typeof body === "string" ? body : JSON.stringify(body);
@@ -300,6 +300,57 @@ test("SoundCloud on again: playlists and likes are read, with the session as it 
   assert.strictEqual(likes.total, 2, JSON.stringify(likes).slice(0, 300));
   assert.ok(scHosts().length);
   assert.strictEqual((await post("/api/sc/status", { wait: true })).signed_in, true);
+});
+
+/** the stand-in answers `host` only once `release()` is called; `until()` waits for the request to arrive */
+function hold(host) {
+  let release, arrived = false;
+  const gate = new Promise((r) => { release = r; });
+  const prev = outside;
+  outside = async (url, init) => {
+    if (url.hostname !== host) return prev(url, init);
+    arrived = true;
+    await gate;
+    return prev(url, init);
+  };
+  return {
+    release: () => { outside = prev; release(); },
+    until: async () => { for (let i = 0; i < 300 && !HOSTS.includes(host); i++) await sleep(10); assert.ok(HOSTS.includes(host), host + " was asked"); },
+  };
+}
+
+test("SoundCloud turned off while a request waits for the client id: nothing goes out after it", async () => {
+  // a search
+  core.STATE.client_id = null;
+  let h = hold("a-v2.sndcdn.com");
+  HOSTS.length = 0;
+  const search = core.scSearchTracks("Amber Tide").then(() => null, (e) => e);
+  await h.until();
+  await post("/api/settings", { sc_enabled: false });
+  const mark = HOSTS.length;
+  h.release();
+  const err = await search;
+  assert.strictEqual(err && err.code, "sc_disabled", String(err && err.stack || err));
+  assert.deepStrictEqual(HOSTS.slice(mark).filter(isSc), [], "no SoundCloud host after the switch");
+  await post("/api/settings", { sc_enabled: true });
+
+  // a lookup through the GraphQL endpoint
+  const lib = core.activeLib();
+  lib.playlist.tracks.push({ id: 104, title: "Glass Lantern - Cobalt Orchard", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(104), art: "", buy_url: null, sc_dl: false });
+  core.STATE.client_id = null;
+  h = hold("a-v2.sndcdn.com");
+  HOSTS.length = 0;
+  const look = post("/api/buy-lookup", { ids: [104] });
+  await h.until();
+  await post("/api/settings", { sc_enabled: false });
+  const mark2 = HOSTS.length;
+  h.release();
+  const ans = await look;
+  assert.strictEqual(ans.looked, 0, JSON.stringify(ans));
+  assert.deepStrictEqual(HOSTS.slice(mark2).filter(isSc), [], "no SoundCloud host after the switch");
+  lib.playlist.tracks.pop();
+  await post("/api/settings", { sc_enabled: true });
+  outside = soundcloud;
 });
 
 // ---------------- Discover, Likes and Downloads without a playlist ----------------
