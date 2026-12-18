@@ -844,6 +844,25 @@ audioTest("energy: one file measured per call, kept in set-energy.json, an unrea
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), [a, b]);
 });
 
+// a run that changes a file holds it from every background read, the loudness too (fileLease): the measuring waits
+// for the run to let go, then measures the file as it is then
+audioTest("energy: a file a run holds is measured once the run has let go, as it is then", async () => {
+  const w = await world();
+  const a = tone(w.file("a.wav"));
+  const lease = await core.fileLease([a], "test");
+  let done = false;
+  const asked = setbuilder.energy({ paths: [a] }).then((r) => { done = true; return r; });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.strictEqual(done, false, "still waiting while held");
+  assert.strictEqual(core.matchInternals.READING.size, 0, "no read of the held file");
+  tone(a, undefined, 3000);   // the run's change
+  lease.release();
+  const r = await asked;
+  assert.deepStrictEqual([r.left, !!r.energy[a]], [0, true]);
+  const kept = JSON.parse(fs.readFileSync(path.join(w.data, "set-energy.json"), "utf8"))[a], st = fs.statSync(a);
+  assert.deepStrictEqual([kept.size, kept.mtime], [st.size, Math.floor(st.mtimeMs)], "kept for the file as it is now");
+});
+
 audioTest("energy: a damaged set-energy.json counts as empty", async () => {
   const w = await world();
   const a = tone(w.file("a.wav"));

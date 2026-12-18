@@ -79,11 +79,15 @@ export async function energy(data: any): Promise<{ energy: Record<string, Loudne
   const next = todo.shift();
   if (next) {
     const p = path.resolve(next.p);
-    const pcm = await core.runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-t", "1200", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000);
-    if (pcm.length < 2) { unreadable.set(p, next.size + ":" + next.mtime); out[next.p] = null; }
+    // waits while a run holds the file, and measures it as it is then (the read's own size and time)
+    let read: Awaited<ReturnType<typeof core.readWhenFree>>;
+    try { read = await core.readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-t", "1200", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000); }
+    catch { out[next.p] = null; return { energy: out, left: todo.length }; }   // the file is gone
+    const { raw: pcm, size, mtime } = read;
+    if (pcm.length < 2) { unreadable.set(p, size + ":" + mtime); out[next.p] = null; }
     else {
       const l = loudness(pcm, 8000);
-      keepEnergy(p, { size: next.size, mtime: next.mtime, ...l });
+      keepEnergy(p, { size, mtime, ...l });
       out[next.p] = l;
     }
   }

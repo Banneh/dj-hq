@@ -165,11 +165,17 @@ FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.
 (3 workers in background; each ffmpeg read goes through `readUnheld`), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
 union-find) → `{groups, pending}`. A fingerprint is not enough to call two files one recording for a rename:
 `soundsLike` (is a backup surely of the recording a file is) compares all of both (`soundParts`: decoded at the file's
-sample rate, the whole band, every quarter of a second; they may differ by a rounding step or two), and answers false
-when a file can't be decoded whole. Both reads have ended when it answers, also when it stops early: a backup it tells apart is
+sample rate by one ffmpeg each, `soundRead` = `{parts, stop}`; `soundsAlike` compares the two, the whole band, every quarter of a second;
+they may differ by a rounding step or two), and answers false when a file can't be decoded whole. Both reads have ended when it
+answers, also when it stops early or one fails while the other waits for its next part: `stop` kills the process itself (a
+generator's `return()` would wait behind that pending read), then waits for its `close`. A backup it tells apart is
 set aside (moved) right after. A run that changes files holds them (`fileLease` → `holdFiles`, counted in `HELD`):
-the reads of them in `READING` are stopped and have ended before the run goes on, and none starts until it lets go (the
-stopped fingerprint is not kept; the next view queues it again). ffmpeg opens a file without letting others delete it,
+the reads of them in `READING` (a set per file; `readUnheld`) are stopped and have ended before the run goes on, and none starts until it
+lets go (the stopped fingerprint is not kept; the next view queues it again). The reads someone waits for, the waveform
+(`peaks`, `rawOf`, so the close zoom too), the grid (`detectGrid`) and the Set builder's loudness (`setbuilder.energy`), go through
+`readWhenFree`: it waits while a run holds the file, and a read a run stopped starts again once it has let go, answering the file's
+size and mtime from before that read (the caches are keyed by them). A move of a download under a numbered name
+(`inboxMoveIn`) holds that final name too, from before the file is placed through its conversion. ffmpeg opens a file without letting others delete it,
 so on Windows a rename, replace or delete of a file being read fails with EBUSY.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,

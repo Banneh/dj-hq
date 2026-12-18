@@ -4096,22 +4096,32 @@ export function runRaw(args: string[], timeoutMs: number, onChild?: (child: Chil
 const readKey = (p: string) => path.resolve(p).normalize("NFC");
 /** path -> how many runs hold it now */
 const HELD = new Map<string, number>();
-/** path -> the background read of it running now (the duplicate fingerprints): stop it, and `done` once it has ended */
-const READING = new Map<string, { stop: () => void; done: Promise<unknown> }>();
+/** path -> the background reads of it running now (the duplicate fingerprints, the waveform, the grid, the
+ *  Set builder's loudness): stop them, and `done` once each has ended */
+const READING = new Map<string, Set<{ stop: () => void; done: Promise<unknown> }>>();
+/** path -> who waits for the last run to let go of it (readWhenFree) */
+const FREED = new Map<string, (() => void)[]>();
 const isHeld = (p: string) => HELD.has(readKey(p));
 /** Hold these files from the background reads: the ones reading them now are stopped and have ended
  *  when this answers. Answers the release (once is enough; again does nothing). */
 async function holdFiles(paths: string[]): Promise<() => void> {
   const keys = [...new Set(paths.map(readKey))];
   for (const k of keys) HELD.set(k, (HELD.get(k) || 0) + 1);
-  const busy = keys.flatMap((k) => READING.get(k) || []);
+  const busy = keys.flatMap((k) => [...(READING.get(k) || [])]);
   for (const r of busy) r.stop();
   await Promise.all(busy.map((r) => r.done));
   let held = true;
   return () => {
     if (!held) return;
     held = false;
-    for (const k of keys) { const n = (HELD.get(k) || 1) - 1; if (n > 0) HELD.set(k, n); else HELD.delete(k); }
+    for (const k of keys) {
+      const n = (HELD.get(k) || 1) - 1;
+      if (n > 0) { HELD.set(k, n); continue; }
+      HELD.delete(k);
+      const waiting = FREED.get(k) || [];
+      FREED.delete(k);
+      for (const go of waiting) go();
+    }
   };
 }
 /** ffmpeg's raw output of a background read of `p`, which a run holding `p` stops; null when held (now or meanwhile) */
@@ -4121,9 +4131,21 @@ async function readUnheld(p: string, args: string[], timeoutMs: number): Promise
   let child: ChildProcess | null = null;
   const done = runRaw(args, timeoutMs, (c) => { child = c; });
   const mine = { stop: () => { try { child?.kill(); } catch { /* gone */ } }, done };
-  READING.set(k, mine);
+  const set = READING.get(k) || READING.set(k, new Set()).get(k)!;
+  set.add(mine);
   try { const raw = await done; return isHeld(p) ? null : raw; }
-  finally { if (READING.get(k) === mine) READING.delete(k); }
+  finally { set.delete(mine); if (!set.size && READING.get(k) === set) READING.delete(k); }
+}
+/** ffmpeg's raw output of a read of `p` that someone is waiting for (the waveform, the grid, the loudness):
+ *  while a run holds `p` it waits, and a read a run stopped starts again once it has let go, of the file as it
+ *  is then. Answers it with the file's size and mtime from just before the read. */
+export async function readWhenFree(p: string, args: string[], timeoutMs: number): Promise<{ raw: Buffer; size: number; mtime: number }> {
+  for (;;) {
+    if (isHeld(p)) { await new Promise<void>((go) => { const k = readKey(p); FREED.set(k, [...(FREED.get(k) || []), go]); }); continue; }
+    const st = fs.statSync(p);
+    const raw = await readUnheld(p, args, timeoutMs);
+    if (raw) return { raw, size: st.size, mtime: Math.floor(st.mtimeMs) };
+  }
 }
 async function fingerprintFile(p: string, dur: number): Promise<void> {
   const st = fs.statSync(p);
@@ -4180,38 +4202,38 @@ function fpCorr(a: Uint8Array, b: Uint8Array, lag: number): number {
 // DJ HQ's (bits, sample rate, format) comes out the same within one step; another mix, an intro, a gap
 // or a quiet addition anywhere doesn't.
 const SOUND_SAME = 2;
-/** a file's sound in parts of `size` bytes (16 bit, at the sample rate `sr`, its own channels), the last
- *  one shorter; throws when it can't be decoded to its end */
-async function* soundParts(p: string, sr: number, size: number): AsyncGenerator<Buffer> {
-  const child = spawn(FFMPEG, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ar", String(sr), "-f", "s16le", "-"],
-    { stdio: ["ignore", "pipe", "ignore"], timeout: 600000, windowsHide: true });
+/** a file's sound read by one ffmpeg: `parts` (16 bit, in parts of `size` bytes, the last one shorter) throws
+ *  when the file can't be decoded to its end; `stop` kills the process, whatever `parts` is waiting for, and
+ *  answers once it has ended (ffmpeg's open file can't be renamed on Windows) */
+interface SoundRead { parts: AsyncGenerator<Buffer>; stop: () => Promise<void> }
+function soundRead(child: ChildProcess, size: number): SoundRead {
   CHILDREN.add(child);
   const ended = new Promise<number | null>((resolve) => { child.once("error", () => resolve(null)); child.once("close", resolve); });
-  try {
+  async function* parts() {
     let left: Buffer = Buffer.alloc(0);
-    for await (const chunk of child.stdout) {
+    for await (const chunk of child.stdout!) {
       left = Buffer.concat([left, chunk]);
       for (; left.length >= size; left = left.subarray(size)) yield left.subarray(0, size);
     }
     if (await ended !== 0) throw new Error("not decoded to its end");
     if (left.length) yield left;
-  } finally {
-    // stopped early (the sounds differ): it has ended when this does, so the file can be moved at once
-    // (ffmpeg's open file can't be renamed on Windows)
-    child.kill(); await ended; CHILDREN.delete(child);
   }
+  const stop = async () => { try { child.kill(); } catch { /* gone */ } await ended; CHILDREN.delete(child); };
+  return { parts: parts(), stop };
 }
-/** is `b` (a backup) surely the recording `p` is, by the whole sound of both? false as well when that
- *  can't be told (unreadable, cut off) */
-async function soundsLike(b: string, p: string): Promise<boolean> {
-  const parts: AsyncGenerator<Buffer>[] = [];
+/** a file's sound at the sample rate `sr` (its own channels), read as `soundRead` does */
+function soundParts(p: string, sr: number, size: number): SoundRead {
+  return soundRead(spawn(FFMPEG, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ar", String(sr), "-f", "s16le", "-"],
+    { stdio: ["ignore", "pipe", "ignore"], timeout: 600000, windowsHide: true }), size);
+}
+/** do two reads (of `secs[i]` seconds, `second` bytes a second) carry the same sound, by all of it? Both
+ *  processes have ended when this answers, also when one failed while the other was waiting for its next
+ *  part (a pending `next()` would hold a `return()` of its generator back): they are killed directly. */
+async function soundsAlike(reads: [SoundRead, SoundRead], secs: [number, number], second: number): Promise<boolean> {
+  const len = [0, 0];
   try {
-    const x = await probeAudio(b), y = await probeAudio(p);
-    if (!x?.dur || !y?.dur || !y.sr || !y.ch || x.ch !== y.ch) return false;
-    const second = y.sr * y.ch * 2, size = Math.ceil(y.sr / 4) * y.ch * 2, len = [0, 0];
-    parts.push(soundParts(b, y.sr, size), soundParts(p, y.sr, size));
     for (;;) {
-      const [c, d] = (await Promise.all(parts.map((g) => g.next()))).map((r, i) => { const v: Buffer = r.value || Buffer.alloc(0); len[i] += v.length; return v; });
+      const [c, d] = (await Promise.all(reads.map((g) => g.parts.next()))).map((r, i) => { const v: Buffer = r.value || Buffer.alloc(0); len[i] += v.length; return v; });
       const n = Math.max(c.length, d.length) >> 1, at = (s: Buffer, i: number) => 2 * i + 1 < s.length ? s.readInt16LE(2 * i) : 0;
       if (!n) break;
       let diff = 0;
@@ -4219,9 +4241,19 @@ async function soundsLike(b: string, p: string): Promise<boolean> {
       if (diff > SOUND_SAME * SOUND_SAME * n) return false;
     }
     // all of it, and one length (within 20 ms)
-    return Math.abs(len[0] - len[1]) <= second / 50 && len[0] / second >= x.dur - 0.1 && len[1] / second >= y.dur - 0.1;
+    return Math.abs(len[0] - len[1]) <= second / 50 && len[0] / second >= secs[0] - 0.1 && len[1] / second >= secs[1] - 0.1;
   } catch { return false; }
-  finally { await Promise.all(parts.map((g) => g.return(undefined).catch(() => {}))); }   // both reads have ended
+  finally { await Promise.all(reads.map((g) => g.stop())); }   // both reads have ended
+}
+/** is `b` (a backup) surely the recording `p` is, by the whole sound of both? false as well when that
+ *  can't be told (unreadable, cut off) */
+async function soundsLike(b: string, p: string): Promise<boolean> {
+  try {
+    const x = await probeAudio(b), y = await probeAudio(p);
+    if (!x?.dur || !y?.dur || !y.sr || !y.ch || x.ch !== y.ch) return false;
+    const size = Math.ceil(y.sr / 4) * y.ch * 2;
+    return await soundsAlike([soundParts(b, y.sr, size), soundParts(p, y.sr, size)], [x.dur, y.dur], y.sr * y.ch * 2);
+  } catch { return false; }
 }
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
 function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
@@ -7997,11 +8029,13 @@ export function guessGrid(raw: Buffer, len: number, SR: number): GridGuess | nul
  *  setting "round the tempo", read when the answer is made); `guess`: the same guess as found, with the whole-BPM
  *  alternative in `round` (the Set builder plays the found beats and only shows the rounded tempo) */
 export async function peaks(p: string, round?: boolean): Promise<{ n: number; dur: number; bands: string; auto: { bpm: number; ms: number } | null; guess: GridGuess | null }> {
-  const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs);
+  const st = fs.statSync(p);
+  let stamp = st.size + ":" + Math.floor(st.mtimeMs);
   const hit = PEAKS.get(p);
   if (hit && hit.stamp === stamp) { PEAKS.delete(p); PEAKS.set(p, hit); return { ...hit.v, auto: pickGuess(hit.v.auto, round), guess: hit.v.auto }; }
   const SR = 8000;
-  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
+  const { raw, size, mtime } = await readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", String(SR), "-f", "s16le", "-"], 180000);
+  stamp = size + ":" + mtime;   // of the file as read (a run may have changed it while the read waited)
   const len = Math.floor(raw.length / 2);
   if (!len) throw appError("peaks_failed", "the file's audio could not be read");
   const n = Math.min(2400, Math.max(1, Math.floor(len / 80)));
@@ -8037,11 +8071,11 @@ function keepRaw(p: string, stamp: string, raw: Buffer) {
   while (RAW.size > 3) RAW.delete(RAW.keys().next().value!);
 }
 export async function rawOf(p: string): Promise<Buffer> {
-  const st = fs.statSync(p), stamp = st.size + ":" + Math.floor(st.mtimeMs), hit = RAW.get(p);
-  if (hit && hit.stamp === stamp) return hit.raw;
-  const raw = await runRaw(["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000);
+  const st = fs.statSync(p), hit = RAW.get(p);
+  if (hit && hit.stamp === st.size + ":" + Math.floor(st.mtimeMs)) return hit.raw;
+  const { raw, size, mtime } = await readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000);
   if (raw.length < 2) throw appError("peaks_failed", "the file's audio could not be read");
-  keepRaw(p, stamp, raw);
+  keepRaw(p, size + ":" + mtime, raw);
   return raw;
 }
 const FINE = new Map<string, { stamp: string; v: any }>();
@@ -8096,7 +8130,7 @@ export async function detectGrid(p: string, from: number): Promise<{ bpm: number
     // a long file (a mix): only the 40 s from the play head are kept (-ss after -i: exact, even in a VBR mp3)
     const dur = Number(known![2]) * 1000;
     const at = Math.max(0, Math.min(Number(from) || 0, dur - 40000)) / 1000;
-    const clip = await runRaw(["-v", "error", "-nostdin", "-i", p, "-ss", at.toFixed(3), "-t", "40", "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000);
+    const { raw: clip } = await readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-ss", at.toFixed(3), "-t", "40", "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 60000);
     const n = Math.floor(clip.length / 2);
     if (n < 4 * SR) return null;
     const g0 = pickGuess(guessGrid(clip, n, SR));
@@ -8534,6 +8568,9 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     if (!fromDl) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
     const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
     for (let i = 2; taken(dst); i++) dst = path.join(dest.dir, `${stem} (${i})${ext}`);
+    // the lease of inboxMoveOne holds the name asked for: hold the numbered one too, before the file is placed
+    // and through its conversion (a background read of it would keep Windows from moving the WAV aside)
+    const l = await fileLease([dst], "move"); leases.push(l); l.check();
   }
   // stage the new file first (a failed extraction must not touch the library)
   let staged: string | null = null;
@@ -8722,4 +8759,4 @@ export async function setEdit(data: any): Promise<any> {
 
 /** the auto-matcher's pieces for scripts/test-match.js (and Find all's cap for scripts/test-find.js): pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { FIND_ALL, matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags, READING, readUnheld };
+export const matchInternals = { FIND_ALL, matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags, READING, readUnheld, isHeld, soundsAlike, soundRead };

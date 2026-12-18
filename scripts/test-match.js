@@ -265,6 +265,43 @@ testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AI
   assert.ok(fs.existsSync(fAif) && !fs.existsSync(gDl));
 });
 
+// a download put in under a numbered name ("<name> (2)") is held from the background reads like the name asked for: before
+// it is placed and through its conversion, when the WAV is moved aside (Windows refuses to move a file being read)
+testAsync("a download moved in under a numbered name is held while it is placed and converted", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const COLL = path.join(tmp, "coll"), DL = path.join(tmp, "dl");
+  const st = core.STATE, tracks = st.libraries.find((l) => l.id === "lib1").playlist.tracks;
+  const H = { ...track(91, "Mist Walk", "Crew Three", 6), buy_url: "https://www.mediafire.com/file/h", buy_title: "Free Download", desc_links: [] };
+  const J = { ...track(92, "Mist Walk (Other)", "Crew Four", 7), buy_url: "https://www.mediafire.com/file/j", buy_title: "Free Download", desc_links: [] };
+  tracks.push(H, J);
+  const there = wav(path.join(COLL, "Mist Walk.wav"), 6, 410);
+  st.assigned["91"] = there;
+  st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
+  core.collDirty(); core.saveState();
+  const dl = wav(path.join(DL, "Mist Walk.wav"), 7, 820), numbered = path.join(COLL, "Mist Walk (2).wav");
+  core.noteDownload(92, J.buy_url, { file: dl });
+  const seen = [], rename = fs.renameSync;
+  fs.renameSync = function (from, to) {
+    if (from === numbered || to === numbered) seen.push([path.basename(String(from)) + " -> " + path.basename(String(to)), core.matchInternals.isHeld(numbered)]);
+    return rename.apply(this, arguments);
+  };
+  try {
+    let r;
+    try { r = await core.inboxMoveOne({ file: "Mist Walk.wav", id: 92 }); } finally { fs.renameSync = rename; }
+    assert.deepStrictEqual(r.aiff, { ok: true }, JSON.stringify(r.aiff));
+    assert.ok(seen.length >= 2, JSON.stringify(seen));   // placed there, and set aside once converted
+    assert.ok(seen.every(([, held]) => held), JSON.stringify(seen));
+    assert.strictEqual(core.matchInternals.isHeld(numbered), false);   // let go again
+    assert.ok(fs.existsSync(there));
+  } finally {
+    // the later checks start from the collection as it was
+    tracks.splice(tracks.indexOf(H), 1); tracks.splice(tracks.indexOf(J), 1);
+    delete st.assigned["91"]; delete st.assigned["92"]; st.settings.aiff_auto = false;
+    for (const f of fs.readdirSync(COLL)) if (f.startsWith("Mist Walk")) fs.rmSync(path.join(COLL, f), { force: true });
+    core.collDirty();
+  }
+});
+
 // ---------- files in no playlist (view.loose): names, Write tags, Rename files ----------
 // A folder of their own next to the library of the checks above (lib1, which stays the active one).
 
@@ -893,6 +930,88 @@ testAsync("a run's files are held from the duplicate fingerprints: their reads s
   // once let go, the next view fingerprints them
   for (let i = 0; i < 5 && await pending(); i++) await until(() => !core.DUP_JOB.running, "the fingerprints after the release");
   assert.strictEqual(await pending(), 0);
+});
+
+// the waveform, the grid and the close zoom read a file for someone who waits for them: while a run holds the file they
+// wait for it (a read it stopped starts again once it has let go, and keeps what the file is then)
+testAsync("the waveform, the grid and the close zoom wait for a run that holds the file, and stop for one that comes", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const a = fold("Vera Lind - Waiting.wav", 70, 710);
+  const { READING: reading } = core.matchInternals, keyOf = (p) => path.resolve(p).normalize("NFC");
+  const settled = (p) => { let done = false; p.then(() => { done = true; }, () => { done = true; }); return new Promise((r) => setTimeout(() => r(done), 400)); };
+  // held first: none of them starts a read
+  let lease = await core.fileLease([a], "test");
+  try {
+    const asked = [core.peaks(a), core.rawOf(a), core.detectGrid(a, 0)];
+    assert.deepStrictEqual(await Promise.all(asked.map(settled)), [false, false, false]);
+    assert.strictEqual(reading.has(keyOf(a)), false);
+    lease.release(); lease = null;
+    const [wave, raw, grid] = await Promise.all(asked);
+    assert.ok(wave.n > 0 && raw.length > 0 && (grid === null || grid.bpm > 0));
+  } finally { lease?.release(); }
+  // a read in flight (at the file's own pace) is stopped by a run that comes: it has ended when the lease is given, and
+  // its answer is that of the file after the run's change
+  const slow = core.readWhenFree(a, ["-v", "error", "-nostdin", "-re", "-t", "30", "-i", a, "-f", "s16le", "-"], 120000);
+  assert.strictEqual(reading.get(keyOf(a)).size, 1);
+  lease = await core.fileLease([a], "test");
+  assert.strictEqual(reading.has(keyOf(a)), false);
+  assert.strictEqual(await settled(slow), false);
+  const before = fs.statSync(a);
+  fs.appendFileSync(a, Buffer.alloc(2));   // what the run did to it
+  lease.release();
+  const got = await slow;
+  const after = fs.statSync(a);
+  assert.deepStrictEqual([got.size, got.mtime], [after.size, Math.floor(after.mtimeMs)]);
+  assert.notStrictEqual(got.size, before.size);
+  assert.ok(got.raw.length > 0);
+  // two reads of one file at once are both stopped (neither hides the other)
+  const two = [1, 2].map(() => core.readWhenFree(a, ["-v", "error", "-nostdin", "-re", "-t", "30", "-i", a, "-f", "s16le", "-"], 120000));
+  assert.strictEqual(reading.get(keyOf(a)).size, 2);
+  lease = await core.fileLease([a], "test");
+  assert.strictEqual(reading.has(keyOf(a)), false);
+  lease.release();
+  assert.ok((await Promise.all(two)).every((r) => r.raw.length > 0));
+});
+
+// Rename compares the sounds of a file and its backup, each read by an ffmpeg: it answers once both have ended, also when
+// one fails while the other waits for its next part (a stand-in for a read of slow storage; never real-time luck)
+testAsync("soundsAlike stops both reads at once when one fails while the other waits, and answers", async () => {
+  const { EventEmitter } = require("events"), { PassThrough } = require("stream");
+  const size = 2000, second = 4000, chunk = Buffer.alloc(size);
+  const child = () => {
+    const c = new EventEmitter();
+    c.stdout = new PassThrough(); c.killed = false;
+    c.kill = () => { c.killed = true; setImmediate(() => { c.stdout.end(); c.emit("close", null); }); return true; };
+    c.finish = (code) => { c.stdout.end(); setImmediate(() => c.emit("close", code)); };
+    return c;
+  };
+  const answer = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("no answer while the other read waits")), 5000))]);
+  const { soundsAlike, soundRead } = core.matchInternals;
+  // one read has its first part and then nothing; the other's decoder fails
+  let waits = child(), fails = child();
+  waits.stdout.write(chunk); fails.stdout.write(chunk);
+  setTimeout(() => fails.finish(1), 50);
+  assert.strictEqual(await answer(soundsAlike([soundRead(waits, size), soundRead(fails, size)], [1, 1], second)), false);
+  assert.strictEqual(waits.killed, true);   // killed, not waited for
+  // the same with the failing read first
+  waits = child(); fails = child();
+  waits.stdout.write(chunk); fails.stdout.write(chunk);
+  setTimeout(() => fails.finish(1), 50);
+  assert.strictEqual(await answer(soundsAlike([soundRead(fails, size), soundRead(waits, size)], [1, 1], second)), false);
+  assert.strictEqual(waits.killed, true);
+  // sounds that differ: both reads are stopped
+  const one = child(), other = child();
+  one.stdout.write(Buffer.alloc(size, 0)); other.stdout.write(Buffer.alloc(size, 100));
+  assert.strictEqual(await answer(soundsAlike([soundRead(one, size), soundRead(other, size)], [1, 1], second)), false);
+  assert.deepStrictEqual([one.killed, other.killed], [true, true]);
+  // the same sound, read to its end by both: alike
+  const x = child(), y = child();
+  for (const c of [x, y]) { c.stdout.write(chunk); c.stdout.write(chunk); c.finish(0); }
+  assert.strictEqual(await answer(soundsAlike([soundRead(x, size), soundRead(y, size)], [1, 1], second)), true);
+  // one shorter than the file is long: not alike
+  const s1 = child(), s2 = child();
+  for (const c of [s1, s2]) { c.stdout.write(chunk); c.finish(0); }
+  assert.strictEqual(await answer(soundsAlike([soundRead(s1, size), soundRead(s2, size)], [1, 1], second)), false);
 });
 
 // every moved file looks its row up in the playlist it goes into; matching all the others for that made Move all
