@@ -921,6 +921,7 @@ const stAiffShow = p => {
   ST_AIFF = p;
   const b = $('#st-aiff-convert'); if (b) { b.disabled = true; b.innerHTML = spin(stAiffText()); }
   const c = $('#st-aiff'); if (c) { c.disabled = true; c.title = t('settings.aiff.busy'); }
+  const a = $('#pp-aiff'); if (a) { a.disabled = true; a.innerHTML = spin(stAiffText()); }   // Prepare's button of the same run
 };
 /* ---------- file conversion rules ---------- */
 /** the options of each format's rule: [value, label key] */
@@ -989,19 +990,22 @@ function stAiffToast(r) {
     open(dlg) { dlg.querySelector('[data-close]').focus(); },
   });
 }
-async function stAiffConvert() {
+/** The WAV to AIFF run. `files` (absolute paths): only these, as in the whole collection where nothing is
+ *  converted that was not picked (Prepare sends them); without it, every file the rule covers */
+async function stAiffConvert(files) {
   if (ST_AIFF || ST_AIFF_ASKING) return;   // a second click while the preview or its dialog is open
   ST_AIFF_ASKING = true;
   const b0 = $('#st-aiff-convert'); if (b0) b0.disabled = true;
+  const b1 = $('#pp-aiff'); if (b1) b1.disabled = true;
   let ok = false;
-  try { ok = await stAiffAsk(); }
+  try { ok = await stAiffAsk(files); }
   finally { ST_AIFF_ASKING = false; if (!ok) render(); }
   if (!ok) return;
   stAiffShow({ done: 0, total: 0 });
   stAiffFollow(true);
   const stop = followRun(p => stAiffShow(p));   // pages/playlist.js: GET /api/tag/progress
   try {
-    DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', {}), { run: true });
+    DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', files ? { files } : {}), { run: true });
     stAiffFollow(false);
     stAiffToast(DATA.aiff_report);
   } catch (e) { stAiffFollow(false); toast(t('settings.aiff.failed', { msg: errText(e) }), true); }
@@ -1013,9 +1017,9 @@ function stAiffFollow(on) {
 }
 const stAiffFollowing = () => { try { return sessionStorage.getItem('djhq.aiffFollow') === '1'; } catch { return false; } };
 /** the preview and the confirmation: true when the user said Convert */
-async function stAiffAsk() {
+async function stAiffAsk(files) {
   let pv;
-  try { pv = await api('/api/aiff', { preview: true }); }
+  try { pv = await api('/api/aiff', files ? { preview: true, files } : { preview: true }); }
   catch (e) { toast(t('settings.aiff.failed', { msg: errText(e) }), true); return false; }
   const keptList = (pv.kept || []).length ? stFileList(pv.kept) : '';
   if (!pv.convert) {

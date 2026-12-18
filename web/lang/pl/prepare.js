@@ -44,6 +44,7 @@ I18N.add('pl', 'prepare', {
     selected: { one: 'Zaznaczony {n} plik', few: 'Zaznaczone {n} pliki', many: 'Zaznaczonych {n} plików', other: 'Zaznaczone {n} pliku' },
     clear: 'Wyczyść',
     none: 'Najpierw zaznacz pliki albo folder',
+    noneAiff: 'Najpierw zaznacz pliki objęte regułą AIFF',
   },
   attention: 'Pliki wymagające uwagi',
   cloudOnly: {
@@ -149,6 +150,8 @@ I18N.add('pl', 'prepare', {
     convert: 'Konwertuj pliki',
     tagsTip: 'Zapisz wykonawcę i tytuł w plikach, w których ich brakuje lub są inne',
     convertTip: 'Przygotuj pliki, których twój odtwarzacz nie odtworzy',
+    aiff: 'Zamień na AIFF',
+    aiffTip: 'Zamień zaznaczone pliki WAV na AIFF, tak jak mówi twoja reguła.',
     details: 'Szczegóły zadania',
   },
   step: {
@@ -164,13 +167,15 @@ I18N.add('pl', 'prepare', {
     formatTodoLoose: 'Do konwersji poza playlistami, w folderach plików tej playlisty: {m}',
     done: 'Nic do zrobienia',
     formatDone: 'Nic do konwersji na tej playliście',
+    aiff: 'WAV na AIFF',
+    aiffTodo: 'Objęte regułą AIFF: {n}',
     formatKept: 'Zostawione przez reguły konwersji: {n}',
     doneSome: 'Nic do zrobienia w sprawdzonych plikach',
     unknown: 'Nie sprawdzono',
     noFiles: 'Brak plików z tej playlisty',
     rb: 'Zapisz playlistę do pliku, który wczytasz w rekordbox',
   },
-  list: { track: 'Utwór i plik', stale: 'Z poprzedniego sprawdzenia', noPl: 'Na żadnej playliście', convert: 'Konwertuj', convertTip: 'Skonwertuj tylko ten plik dla {player}. Oryginał zostaje zachowany.', convertTipAny: 'Skonwertuj tylko ten plik dla odtwarzacza. Oryginał zostaje zachowany.', scope: 'Playlista {playlist} i pliki bez playlisty' },
+  list: { aiff: 'WAV na AIFF', aiffTip: 'Twoje reguły konwersji zamieniają ten WAV na AIFF', track: 'Utwór i plik', stale: 'Z poprzedniego sprawdzenia', noPl: 'Na żadnej playliście', convert: 'Konwertuj', convertTip: 'Skonwertuj tylko ten plik dla {player}. Oryginał zostaje zachowany.', convertTipAny: 'Skonwertuj tylko ten plik dla odtwarzacza. Oryginał zostaje zachowany.', scope: 'Playlista {playlist} i pliki bez playlisty' },
   aux: {
     rbSettings: 'Ustawienia rekordboxa',
     export: 'Eksportuj XML',

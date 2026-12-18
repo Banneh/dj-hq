@@ -46,6 +46,7 @@ I18N.add('en', 'prepare', {
     selected: { one: '{n} file picked', other: '{n} files picked' },
     clear: 'Clear',
     none: 'Pick files or a folder first',
+    noneAiff: 'Pick files your AIFF rule covers first',
   },
   attention: 'Files needing attention',
   cloudOnly: {
@@ -142,6 +143,8 @@ I18N.add('en', 'prepare', {
     convert: 'Convert files',
     tagsTip: 'Write the artist and title into files where they are missing or different',
     convertTip: 'Make the files your player can’t play ready for it',
+    aiff: 'Convert to AIFF',
+    aiffTip: 'Convert the picked WAV files to AIFF, as your rule says.',
     details: 'Task details',
   },
   step: {
@@ -158,12 +161,14 @@ I18N.add('en', 'prepare', {
     done: 'Nothing to do',
     formatDone: 'Nothing to convert in this playlist',
     formatKept: 'Left as they are by your conversion rules: {n}',
+    aiff: 'WAV to AIFF',
+    aiffTodo: 'Covered by your AIFF rule: {n}',
     doneSome: 'Nothing to do in the files checked',
     unknown: 'Not checked',
     noFiles: 'No files from this playlist',
     rb: 'Save the playlist to a file that rekordbox imports',
   },
-  list: { track: 'Track and file', stale: 'From the previous check', noPl: 'In no playlist', convert: 'Convert', convertTip: 'Convert only this file for {player}. The original is kept.', convertTipAny: 'Convert only this file for the player. The original is kept.', scope: 'Playlist {playlist} and files in no playlist' },
+  list: { aiff: 'WAV to AIFF', aiffTip: 'Your conversion rules turn this WAV into AIFF', track: 'Track and file', stale: 'From the previous check', noPl: 'In no playlist', convert: 'Convert', convertTip: 'Convert only this file for {player}. The original is kept.', convertTipAny: 'Convert only this file for the player. The original is kept.', scope: 'Playlist {playlist} and files in no playlist' },
   aux: {
     rbSettings: 'rekordbox settings',
     export: 'Export XML',

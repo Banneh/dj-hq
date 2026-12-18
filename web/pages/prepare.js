@@ -34,6 +34,12 @@ let PP_PICK_LAST = '';
 const ppPicked = () => (DATA.loose || []).filter(r => PP_PICK.has(r.path));
 /** `path` lies in the folder `dir`, at any depth */
 const ppUnder = (path, dir) => path.startsWith(dir) && /[\\/]/.test(path.charAt(dir.length));
+/** the WAV to AIFF rule (Settings, Files) covers this file of the whole collection: a WAV that is on this computer and
+ *  that the rule turns into AIFF. Only there: a playlist's files are converted by Settings' own button */
+const ppAiffRule = r => scopeAll() && !!r && !r.cloud_only && !r.unprobed && /\.wav$/i.test(r.path || r.name || '')
+  && !!DATA.convert_rules && DATA.convert_rules.wav === 'aiff';
+/** a WAV to AIFF run goes (it is Settings' run: ST_AIFF, pages/settings.js) */
+const ppAiffBusy = () => typeof ST_AIFF !== 'undefined' && !!(ST_AIFF || ST_AIFF_ASKING);
 /** the folders below the collection folders that hold files, as {dir, label}; a collection folder itself is never one */
 function ppFolders() {
   const roots = ((DATA.collection && DATA.collection.roots) || []).map(r => r.path.replace(/[\\/]+$/, ''));
@@ -86,12 +92,12 @@ function ppPickBarHtml() {
  *  The sidebar's Prepare count is this list's length. */
 function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
-  const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : -1;
+  const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : r.aiff ? 4 : -1;
   const row = (r, more) => ({ disp: r.file_disp || more.name, path: r.path, title: r.title, artist: r.artist, tagged: r.tagged, rename: r.rename || '',
     check_name: !!r.check_name, name_why: r.name_why || '', lossy: r.lossy, cloud_only: !!r.cloud_only, unprobed: !!r.unprobed, ...more });
   return [
     ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url, gone: r.gone })),
-    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: r.incompat, can_convert: !!r.can_convert, dur: r.dur || '' })),
+    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: r.incompat, can_convert: !!r.can_convert, aiff: ppAiffRule(r), dur: r.dur || '' })),
   ].filter(r => step(r) >= 0).sort((a, b) => step(a) - step(b));
 }
 function ppIssueTags(r) {
@@ -113,7 +119,7 @@ function ppRow(r) {
       <div class="t-sub has-file">${who.map(w => `${w}<span class="t-dot">·</span>`).join('')}<span class="t-file">${
         playBtn(filePath(r, r.name), head, r.artist || '') || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(disp, { title: r.path || r.name })}</span></div>
     </div>
-    <div class="pp-issues" role="cell">${ppIssueTags(r)}${r.loose && r.can_convert && !r.cloud_only ? `<button class="btn btn-sm btn-ghost" data-file="${esc(r.name)}" onclick="convertOne(this.dataset.file)" title="${esc(ppOn('prepare.list.convertTip', 'prepare.list.convertTipAny'))}">${icon('sliders')}${esc(t('prepare.list.convert'))}</button>` : ''}</div>
+    <div class="pp-issues" role="cell">${ppIssueTags(r)}${r.aiff ? tag(t('prepare.list.aiff'), 'outline', 'swap', t('prepare.list.aiffTip')) : ''}${r.loose && r.can_convert && !r.cloud_only ? `<button class="btn btn-sm btn-ghost" data-file="${esc(r.name)}" onclick="convertOne(this.dataset.file)" title="${esc(ppOn('prepare.list.convertTip', 'prepare.list.convertTipAny'))}">${icon('sliders')}${esc(t('prepare.list.convert'))}</button>` : ''}</div>
     <span class="dur tnum" role="cell">${esc(r.dur)}</span>
   </div>`;
 }
@@ -204,8 +210,8 @@ const ppNoFiles = () => !(DATA.local_count || 0);
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
  *  none after a look at them that failed, until one works (ppUnchecked); rekordbox is never checked */
 function ppStepsHtml(rows, f) {
-  const busy = !!(PP_ALL || PP_CONV), failed = ppUnchecked();
-  const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
+  const aiffRun = ppAiffBusy(), busy = !!(PP_ALL || PP_CONV || aiffRun), failed = ppUnchecked();
+  const busyTip = busy ? esc(errText({ code: PP_CONV ? 'convert_running' : PP_ALL ? ppRunCode() : 'aiff_running' })) : '';
   const num = k => I18N.num(k);
   /** a step's state: count > 0 what is left; 0 done, or done as far as the files could be read */
   const say = (count, todo, unread, done = 'prepare.step.done', vars = { n: num(count) }) => failed ? { text: t('prepare.step.unknown') }
@@ -223,6 +229,8 @@ function ppStepsHtml(rows, f) {
     : all ? say(convert, 'prepare.step.formatTodo', f.unread)
     : say(convert, cLoose ? (cMine ? 'prepare.step.formatTodoPlus' : 'prepare.step.formatTodoLoose') : 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone',
         { n: num(cMine), m: num(cLoose) });
+  // the whole collection, a rule that makes WAV into AIFF: the files it covers are picked here and sent to the same run as Settings'
+  const aiffN = all && DATA.convert_rules && DATA.convert_rules.wav === 'aiff' ? (DATA.loose || []).filter(ppAiffRule).length : -1;
   const steps = [
     { id: 'names', name: t('prepare.step.names'), ...say(names, 'prepare.step.namesTodo', f.unread),
       btn: names && { id: 'pp-names', icon: 'listMusic', label: t('names.title'), run: "ppNames()" } },
@@ -233,6 +241,9 @@ function ppStepsHtml(rows, f) {
     { id: 'format', name: t('prepare.step.format'), ...format,
       btn: (convert || PP_CONV) && { id: 'pp-convert', icon: 'sliders', label: t('prepare.ops.convert'), run: 'ppConvert()', tip: t('prepare.ops.convertTip'),
         html: PP_CONV ? spin(t('prepare.converting')) : '' } },
+    ...(aiffN < 0 ? [] : [{ id: 'aiff', name: t('prepare.step.aiff'), ...say(aiffN, 'prepare.step.aiffTodo', f.unread),
+      btn: (aiffN || aiffRun) && { id: 'pp-aiff', icon: 'swap', label: t('prepare.ops.aiff'), run: 'ppAiff()', tip: t('prepare.ops.aiffTip'),
+        html: aiffRun ? spin(typeof stAiffText === 'function' ? stAiffText() : t('settings.aiff.converting')) : '' } }]),
   ];
   // the whole collection with nothing picked: no run to start (Check names goes file by file)
   const needsPick = s => all && !PP_PICK.size && s.id !== 'names';
@@ -535,6 +546,15 @@ async function ppConvert() {
   // the last file converted: on to the next step, the report stays over the list. Else the report is read first
   const rep = $('#pp-conv-out');
   if (!err && !DATA.incompatible && !DATA.incompatible_loose) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
+}
+/** step: WAV to AIFF for the picked files the rule covers (whole collection): Settings' preview, confirmation and run,
+ *  sent with `files`; with none of them picked nothing is sent */
+async function ppAiff() {
+  if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING || ppAiffBusy()) return;
+  const files = ppPicked().filter(ppAiffRule).map(r => r.path);
+  if (!files.length) return void toast(t('prepare.scope.noneAiff'));
+  await stAiffConvert(files);   // pages/settings.js: the run is followed there (the Tasks ring, a reload) and its report shown
+  ppFocusStep('aiff');
 }
 /* ---------- rekordbox XML export (also called from the sidebar menu) ---------- */
 async function exportXml() {

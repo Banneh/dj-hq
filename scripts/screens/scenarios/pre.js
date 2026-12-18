@@ -209,6 +209,13 @@ const sentPicked = (field, pickExpr, calls) => async (win) => {
   const bad = sent.find(b => JSON.stringify(b[field]) !== JSON.stringify(want) || b.all || b.loose || b.only);
   return !bad || `sent ${JSON.stringify(bad)}, not ${field} ${JSON.stringify(want)}`;
 };
+/** the rule "WAV becomes AIFF" on, and three compatible WAV files in a folder (the first one picked below) */
+const AIFF_RULE = `DATA.convert_rules = { ...(DATA.convert_rules || {}), wav: 'aiff' };
+  { const root = DATA.collection.roots[0].path.replace(/\\/+$/, '');
+    const extra = [0, 1, 2].map(i => ({ ...DATA.loose[0], id: null, name: 'Covered ' + i + '.wav', file: 'Covered ' + i + '.wav', disp: 'House/Covered ' + i + '.wav', file_disp: 'House/Covered ' + i + '.wav',
+      path: root + '/House/Covered ' + i + '.wav', title: 'Covered ' + i, tagged: true, rename: '', check_name: false, incompat: null, can_convert: false, lossy: false }));
+    DATA.loose = [...DATA.loose, ...extra]; DATA.local_count = (DATA.local_count || 0) + extra.length; }`;
+const wholeAiff = async (win) => { await win.js(`go('prepare'); ${WHOLE} ${AIFF_RULE} PP_PICK.clear(); render(); return true;`); };
 const wholeStates = [
   { id: "PRE-08a", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], enter: whole,
     assert: both(stepButtons(true), inPage(`!document.getElementById('pp-export') && !document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
@@ -251,6 +258,23 @@ const wholeStates = [
       await win.waitFor(".overlay .dialog");
     },
     assert: sentPicked("keys", "ppPicked().map(r => r.name)", 1), leave: leaveWhole },
+  // WAV to AIFF: the files the rule covers are listed with a tag and a step of their own; the run sends the picked ones to /api/aiff
+  { id: "PRE-08h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await wholeAiff(win); },
+    assert: both(inPage(`document.getElementById('pp-aiff') && document.getElementById('pp-aiff').disabled && document.getElementById('pp-aiff').title === t('prepare.scope.none')`,
+      "the WAV to AIFF step is missing, or it can start with nothing picked"),
+      inPage(`document.querySelectorAll('.pp-tr .pp-issues .tag').length > 0 && [...document.querySelectorAll('.pp-tr')].filter(r => r.textContent.includes('Covered')).length === 3`, "the covered files are not listed")),
+    leave: leaveWhole },
+  { id: "PRE-08i", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await wholeAiff(win);
+      await win.js(`const box = [...document.querySelectorAll('.pp-ck')].find(c => c.dataset.path.includes('Covered 0')); box.click(); return true;`);
+      await capture(win, "POST /api/aiff", { convert: 1, wav: 1, originals: 'keep', bytes: 1000, backup_dir: BACKUP_DIR }, { aiff_report: { done: 1, errors: [] } });
+      await win.js(`document.getElementById('pp-aiff').click(); return true;`);
+      await confirmDialog(win);
+      await win.waitFor("#toast.show");
+    },
+    assert: sentPicked("files", "ppPicked().map(r => r.path)", 2), leave: leaveWhole },
   // More actions with nothing picked: no run over every file, no cover art; the name pattern waits for a pick
   { id: "PRE-08g", kind: "menu", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) { await whole(win); await win.js(clickJs("#pp-more") + " return true;"); await win.waitFor(".menu"); },
