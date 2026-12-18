@@ -20,6 +20,8 @@ const says = (sel, key, vars) => async (win) => {
 const inWindow = (...sels) => async (win) => (await win.js(`return ${JSON.stringify(sels)}.map((s) => { const e = document.querySelector(s); if (!e) return s + ' is not there';
     const r = e.getBoundingClientRect(); return r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1 ? ''
       : s + ' at ' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ' is outside ' + innerWidth + 'x' + innerHeight; }).filter(Boolean).join('; ');`)) || true;
+/** assert: the deck toolbar fits its panel (nothing sticks out past it) */
+const barFits = holds("(() => { const b = document.querySelector('.sbl-bar'); return !!b && b.scrollWidth <= b.clientWidth + 1; })()", "the deck toolbar is wider than its panel");
 const count = (sel, n) => holds(`document.querySelectorAll(${JSON.stringify(sel)}).length === ${n}`, `not ${n} of ${sel}`);
 
 /** the page with its set read and the energy of its tracks in; then `code` */
@@ -107,7 +109,7 @@ module.exports = {
     // the set: a chosen slot with its hints, alternatives, a saved transition, a track without analysis, a missing file.
     // From 1180 px up the Bank, the set and the hints are three columns; below it the left column holds Hints, Bank and Add tracks as tabs
     state("SBL-01b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"),
+      assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"),
         holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         holds("document.querySelectorAll('#sbl-hints .sbl-row .co-art').length > 0", "no cover among the hints"),
@@ -159,7 +161,7 @@ module.exports = {
 
     // ---- the transition preview ----
     state("SBL-03a", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: deck(P(0), P(1)),
-      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stSaved"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stSaved"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
     // no cues: the suggested places, on a grid DJ HQ guessed
     state("SBL-03b", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { points: true, src: "auto" }, [P(2)]: { points: true, src: "auto" } } }), enter: deck(P(1), P(2)),
       assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.deck.guessTag"), holds("document.querySelector('#sbl-deck .sbl-dkline .tag-warn').title === t('setbuilder.mix.guess')", "the full sentence is not the tag's tooltip")) }),
