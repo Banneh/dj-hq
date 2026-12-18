@@ -85,7 +85,7 @@ function plmCard(l) {
 PAGES.playlists = {
   title: () => t('playlists.title'),
   sub: () => tnh('playlists.sub', (DATA.libraries || []).length),
-  actions: () => `<button class="btn" onclick="uiAddLibrary()">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
+  actions: () => scOff() ? '' : `<button class="btn" onclick="uiAddLibrary()">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
   search: false,
   noData: true,
   body: () => {

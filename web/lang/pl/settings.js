@@ -153,6 +153,12 @@ I18N.add('pl', 'settings', {
   },
 
   // the SoundCloud account card
+  sc: {
+    title: 'SoundCloud',
+    text: 'Discover, polubienia, playlisty z SoundCloud i ich linki. Gdy jest wyłączony, DJ HQ w ogóle nie łączy się z SoundCloud.',
+    on: 'Korzystaj z SoundCloud',
+    synced: 'To ustawienie jest takie samo na każdym komputerze synchronizowanym z tym.',
+  },
   account: {
     title: 'Konto SoundCloud',
     textLikes: 'Na stronie Discover konto jest zalogowane, więc utwory można dodawać do twoich polubień jednym kliknięciem.',
@@ -366,6 +372,7 @@ I18N.add('pl', 'settings', {
     },
   },
   aiff: {
+    pickOnPrepare: 'W całej kolekcji zaznacz pliki na stronie Przygotuj.',
     title: 'AIFF zamiast WAV',
     text: 'rekordbox pokazuje okładki plików AIFF, a plików WAV nie. AIFF to ten sam nieskompresowany dźwięk w tym samym rozmiarze. W brzmieniu nic się nie zmienia.',
     auto: 'Konwertuj nowe pliki WAV do AIFF',

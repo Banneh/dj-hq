@@ -257,7 +257,7 @@ function ppStateHtml(f) {
 /** Settings, at the file conversion rules (the card that holds their controls) */
 function ppOpenRules() {
   go('settings');
-  setTimeout(() => { const c = document.getElementById('st-aiff-convert'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
+  setTimeout(() => { const c = document.getElementById('st-aiff-convert') || document.getElementById('st-originals'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
 }
 /** Settings, at rekordbox: the state of the link is read there */
 function ppRbSettings() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }

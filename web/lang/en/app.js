@@ -171,6 +171,11 @@ I18N.add('en', 'app', {
   },
 
   // updates from GitHub
+  scOff: {
+    note: 'SoundCloud is turned off. Playlists show their last saved state and are not refreshed. You can turn it on in Settings, Integrations.',
+    open: 'Open Settings',
+  },
+
   update: {
     ghStatus: 'GitHub answered {status}',
     noRelease: 'no release found',

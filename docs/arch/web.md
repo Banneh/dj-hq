@@ -58,6 +58,9 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   app opens its normal shell; without a collection folder `pageNotesHtml` asks for one on top of the page.
   `scOn()` (the desktop app, `settings.sc_enabled` not false) gates every SoundCloud feature; `scOff()` (the
   user turned it off) also stops the playlist refresh, so a manual refresh only rescans the folders.
+  `INTEGRATIONS` (one entry, SoundCloud) is what `NAV` and Settings ask. The switch is the first card of
+  Integrations (`stToggleSc`: off stops the player, drops the Likes read and the status timer); playlist
+  pages then start with a note (`snapshotPage`, `openIntegrations`) and get no `addonPageTool`.
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`

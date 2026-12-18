@@ -44,6 +44,9 @@ const scopeAll = () => !!DATA && (DATA.scope ? DATA.scope === 'all' : !DATA.acti
 const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);
 /** the user turned SoundCloud off: playlists keep their last snapshot */
 const scOff = () => !!(DATA && DATA.settings && DATA.settings.sc_enabled === false);
+/** the services DJ HQ works with: `available` says this build has one, `on` that it is in use */
+const INTEGRATIONS = [{ id: 'soundcloud', available: () => !!APP.sc, on: scOn }];
+const integration = id => INTEGRATIONS.find(x => x.id === id);
 const PLAYLIST_PAGES = ['new', 'missing', 'proposals', 'all', 'have'];
 const SC_PAGES = ['discover', 'likes'];
 /** false for a page that has nothing to show here: a playlist page without a playlist, Discover or Likes with
@@ -1572,9 +1575,9 @@ function applyLang(redraw) {
 const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
   { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '', when: () => !scopeAll() },
-  { sec: 'app.nav.secDig', n: 1, when: scOn },
-  { id: 'discover', label: 'app.nav.discover', icon: 'cloud', count: () => '', when: scOn },
-  { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: scOn },
+  { sec: 'app.nav.secDig', n: 1, when: () => integration('soundcloud').on() },
+  { id: 'discover', label: 'app.nav.discover', icon: 'cloud', count: () => '', when: () => integration('soundcloud').on() },
+  { id: 'likes', label: 'app.nav.likes', icon: 'heart', count: () => typeof LIKES !== 'undefined' && LIKES && LIKES.tracks ? LIKES.missing : '', hideZero: true, when: () => integration('soundcloud').on() },
   { sec: 'app.nav.secGet', n: 2 },
   { id: 'missing', label: 'app.nav.missing', icon: 'download', count: () => DATA.missing, kind: () => DATA.missing ? 'accent' : '', when: () => !scopeAll() },
   { id: 'proposals', label: 'app.nav.proposals', icon: 'search', count: () => proposalRows().length, hideZero: true, when: () => !scopeAll() },
@@ -1675,9 +1678,15 @@ function askFolderGone() {
   }).then(v => { if (v === 'find' && (DATA.active || '_all') === id) go('settings'); });
 }
 
+/** a playlist page while the user has SoundCloud turned off: it shows the last saved state, nothing more */
+const snapshotPage = id => scOff() && PLAYLIST_PAGES.includes(id);
+/** Settings, at Integrations */
+function openIntegrations() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
 /** the notes on top of a page's body */
 function pageNotesHtml() {
   let out = '';
+  if (snapshotPage(PAGE))
+    out += noteHtml(esc(t('app.scOff.note')), `<button class="btn btn-sm" onclick="openIntegrations()">${icon('settings')}${esc(t('app.scOff.open'))}</button>`, 'amber', 'cloudOff');
   if (scopeAll() && PAGE !== 'settings' && !((DATA.collection && DATA.collection.roots) || []).length)
     out += noteHtml(esc(t('app.empty.noRoots')), `<button class="btn btn-sm" onclick="go('settings')">${icon('folder')}${esc(t('app.empty.addRoot'))}</button>`, '', 'folder');
   return out + safetyNotesHtml();
@@ -1722,7 +1731,7 @@ function render() {
     const ferr = freshOf(DATA.active).err;
     $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
-    $('#page-body').innerHTML = safetyNotesHtml() + PAGES.welcome.noData();
+    $('#page-body').innerHTML = pageNotesHtml() + PAGES.welcome.noData();
     page.onHide && page.onHide();
     return;
   }
@@ -1730,7 +1739,7 @@ function render() {
   $('#ph-actions').innerHTML = page.actions ? page.actions() : '';
   const tools = page.tools ? page.tools() : '';
   $('#ph-tools').innerHTML = tools; $('#ph-tools').hidden = !tools;
-  if (typeof addonPageTool === 'function') addonPageTool(PAGE);
+  if (typeof addonPageTool === 'function' && !snapshotPage(PAGE)) addonPageTool(PAGE);
   // Redrawing the page (a background refresh, the Downloads scan, an inline edit …) keeps the
   // list where it was; go() and the search decide for themselves where the page should start.
   const body = $('#page-body'), top = moved ? 0 : body.scrollTop;
@@ -1775,7 +1784,7 @@ function renderSidebar() {
   $('.lib-progress').hidden = all;   // nothing to be a share of
   $('#lib-bar').style.width = pct + '%';
   $('#lib-pct').textContent = DATA.ready ? pct + '%' : '';
-  $('#btn-addlib').hidden = !scOn();
+  $('#btn-addlib').hidden = scOff();   // no new playlist with SoundCloud turned off
   // without a playlist to fetch the header's refresh button rescans the folders
   const refresh = $('#btn-refresh'), hint = all || scOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
   refresh.setAttribute('data-i18n-title', hint); refresh.title = t(hint);
@@ -1908,7 +1917,7 @@ function libraryMenu(anchor) {
     { label: t('app.libMenu.settings'), icon: 'settings', onclick: () => go('settings') },
     '-',
     { label: t('playlists.manage'), icon: 'listMusic', onclick: () => go('playlists') },
-    ...(scOn() ? [{ label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() }] : []),
+    ...(scOff() ? [] : [{ label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() }]),
     ...(scopeAll() ? [] : [{ label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: () => removeLibrary() }]),
   ]);
 }

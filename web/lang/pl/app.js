@@ -175,6 +175,11 @@ I18N.add('pl', 'app', {
   },
 
   // updates from GitHub
+  scOff: {
+    note: 'SoundCloud jest wyłączony. Playlisty pokazują ostatni zapisany stan i nie są odświeżane. Możesz go włączyć w Ustawieniach, w grupie Integracje.',
+    open: 'Otwórz Ustawienia',
+  },
+
   update: {
     ghStatus: 'GitHub odpowiedział kodem {status}',
     noRelease: 'nie znaleziono żadnego wydania',
