@@ -243,6 +243,26 @@ test('U7-c: no saved choice: the question is still open', () => {
   assert.strictEqual(P.run('WZ.sc'), null);
 });
 
+// ---------------- U8: the sample data keeps the SoundCloud switch ----------------
+
+const SC_ON = `const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);`;
+test('U8-a: the sample view keeps SoundCloud off when the user turned it off', () => {
+  const P = page();
+  P.run(SC_ON);
+  P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
+  P.run('APP.sc = true; DATA = demoView();');
+  assert.strictEqual(P.run('scOn()'), false);
+  assert.strictEqual(P.run('DATA.settings.sc_choice'), true);
+});
+test('U8-b: the sample view has SoundCloud on when the user did not turn it off', () => {
+  const P = page();
+  P.run(SC_ON);
+  P.set('DATA', view({ settings: { refresh_min: 15 } }));
+  P.run('APP.sc = true; DATA = demoView();');
+  assert.strictEqual(P.run('scOn()'), true);
+  assert.strictEqual(P.run('DATA.settings.sc_choice'), false);
+});
+
 (async () => {
   let ok = 0, bad = 0;
   for (const [name, fn] of tests) {

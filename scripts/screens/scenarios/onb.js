@@ -314,6 +314,14 @@ module.exports = {
     // the Guide step without SoundCloud: the fourth of five
     { id: "ONB-09m", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["startTour", "tourNext"],
       enter: tourAt(3), assert: both(tourStep(STEPS_NO_SC[3], 3), stepsAre(STEPS_NO_SC.length)), leave: endTour },
+    // the tour over a user who turned SoundCloud off: the sample data carries that switch
+    { id: "ONB-09n", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; return true;`);
+        await tourAt(0)(win);
+      },
+      assert: both(tourStep("extras", 0), async (win) => (await win.js(`return DATA.settings.sc_enabled === false && DATA.settings.sc_choice === true`)) || "the sample data lost the SoundCloud switch"),
+      async leave(win) { await endTour(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- the "Add playlist" dialog (ONB-10)
     { id: "ONB-10a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], covers: ["uiAddLibrary"],

@@ -32,6 +32,8 @@ const buyLink = (artist, slug, fmt = 'WAV', title = 'demo.link.buyWav') =>
 
 /** A full fake /api/state view with eight tracks in every state the app knows. */
 function demoView() {
+  // the user's own SoundCloud switch: the tour's steps depend on it (scOn)
+  const real = (typeof DATA === 'object' && DATA && DATA.settings) || {};
   const now = Date.now(), day = 24 * 60 * 60 * 1000;
   const base = (n, id, artist, title, dur, initials, hue, extra) => ({
     n, id, artist, title, user: artist, dur, sc_title: `${artist} - ${title}`,
@@ -106,7 +108,8 @@ function demoView() {
     loose_renames: loose.filter(f => f.rename).length,
     local_count: local_files.length,
     settings: { inbox_dir: DEMO_HOME + '/Downloads', inbox_default: DEMO_HOME + '/Downloads', inbox_custom: false,
-                auto_move: false, refresh_min: 15, data_dir: DEMO_DATA_DIR },
+                auto_move: false, refresh_min: 15, data_dir: DEMO_DATA_DIR,
+                sc_enabled: real.sc_enabled !== false, sc_choice: !!real.sc_choice },
     backup_bytes: 0,
   };
 }
