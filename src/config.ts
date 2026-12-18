@@ -429,8 +429,9 @@ export function plan(text: string): any {
       theme: isStr(doc.prefs?.theme) ? doc.prefs.theme : null,
       machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
       notes,
-      replaces: S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
-        pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })),
+      // a file without playlists replaces none of this computer's: it only adds what it carries
+      replaces: libs.length ? S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
+        pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })) : [],
     };
   }
   return {
@@ -754,7 +755,8 @@ export async function apply(data: any): Promise<any> {
  *  it). The new state is built in the collection shape directly, so no migration runs. */
 async function applyV2(p: Plan, data: any): Promise<any> {
   const S = core.STATE;
-  if (S.libraries.length && data.confirm_replace !== true)
+  // only a file with playlists replaces this computer's playlists (and asks first)
+  if (p.libs.length > 0 && S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
   const chosen: unknown[] = Array.isArray(data.roots) ? data.roots : [];
   const dirs: (string | null)[] = p.roots.map((r, i) => {
@@ -789,11 +791,27 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     const m = /^@(\d+)\/(.+)$/.exec(key);
     return !!m && !!dirs[Number(m[1])] && matches[Number(m[1])]!.map.has(m[2]);
   };
-  const next: any = {
-    collection: { roots: [] }, libraries: [], active: null, dur_cache: {}, zip_cache: { ...(S.zip_cache || {}) },
-    overrides: {}, edits: {}, assigned: {}, by_hand: {}, rejected: {}, match_ok: {}, found: {}, na: {}, acquired: {}, settings: {},
-    bandcamp: { ...(S.bandcamp || {}) }, sc_card: { ...(S.sc_card || {}) }, client_id: S.client_id ?? null, device: S.device,
-  };
+  // The new state starts from this computer's and replaces only what the file carries. A root of this
+  // computer that the file's root of the same identity (else of the same folder) maps to another folder moves
+  // every remembered path under it to the same place under the new folder (state records and the sync
+  // aliases alike: core.remapPaths, core.rootsMoved).
+  const moves: core.RootMove[] = [];
+  for (const r of S.collection?.roots || []) {
+    let at = p.roots.findIndex((x) => !!r.uid && x.uid === r.uid);
+    if (at < 0) at = p.roots.findIndex((x) => core.sameDir(x.path, r.path));
+    const to = at >= 0 ? dirs[at] : null;
+    if (to && !core.sameDir(to, r.path)) moves.push({ from: r.path, to });
+  }
+  const next: any = structuredClone(S);
+  core.remapPaths(next, moves);
+  next.collection = { roots: [] };
+  next.dur_cache = {};
+  if (p.libs.length > 0) {
+    // the playlists of the file replace this computer's, with everything kept by track
+    next.libraries = []; next.active = null;
+    for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "na", "acquired", "dl_dead"]) next[m] = {};
+    for (const k of Object.keys(next.edits || {})) if (TID.test(k)) delete next.edits[k];
+  }
   let rid = 1;
   p.roots.forEach((r, i) => {
     if (!dirs[i]) return;
@@ -814,7 +832,15 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   };
   const report: any = { v2: true, libraries: [], roots: matches.map((m, i) => m ? { i, ...matchOut(m) } : { i, skipped: true }),
                         backups: [], machine_used: false, notes: [...p.notes] };
-  const put = <T>(map: Record<string, T>, k: string, v: T) => { if (!(k in map)) map[k] = v; };
+  // what the file carries replaces this computer's record of the same key; of the file's own, the first wins
+  const filed = new Map<object, Set<string>>();
+  const put = <T>(map: Record<string, T>, k: string, v: T) => {
+    let set = filed.get(map);
+    if (!set) filed.set(map, set = new Set());
+    if (set.has(k)) return;
+    set.add(k);
+    map[k] = v;
+  };
   const pinTaken = new Set<string>();
   const keepFiles = (files: Record<string, FileRec>, rep: { edits: number; found: number; dropped: number }) => {
     for (const [k, f] of Object.entries(files)) {
@@ -857,36 +883,10 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if (t.edit) put(next.edits, tid, t.edit);
     if (t.na) put(next.na, tid, t.na);
   }
-  // a file without playlists says nothing about the tracks of the playlists here: their records stay,
-  // so sync does not read them as deleted (the file's own records win)
-  if (p.libs.length === 0) {
-    next.dl_dead = {};
-    // a retained path names a file under one of this computer's roots; the roots may be new folders now,
-    // so it moves onto the root the file's own root was mapped to (same uid, else the same folder), the
-    // way a playlist's pin goes through abs(). A path under no mapped root stays as it is.
-    const mapped = (file: unknown): unknown => {
-      if (!isStr(file) || !file) return file;
-      let own: { path: string; uid?: string } | null = null;
-      for (const r of S.collection?.roots || []) if (sameOrInside(file, r.path) && (!own || r.path.length > own.path.length)) own = r;
-      if (!own) return file;
-      const i = p.roots.findIndex((x) => (!!own!.uid && x.uid === own!.uid));
-      const at = i >= 0 ? i : p.roots.findIndex((x) => core.sameDir(x.path, own!.path));
-      const rel = path.relative(own.path, file).split(path.sep).join("/");
-      if (at < 0 || !dirs[at] || !rel) return file;
-      return abs("@" + at + "/" + rel) ?? file;
-    };
-    for (const map of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "edits", "na", "dl_dead"]) {
-      for (const [k, v] of Object.entries<any>((S as any)[map] || {})) {
-        if (!TID.test(k) || k in next[map]) continue;
-        next[map][k] = map === "assigned" || map === "match_ok" ? mapped(v)
-          : map === "rejected" && Array.isArray(v) ? v.map(mapped) : structuredClone(v);
-      }
-    }
-  }
   keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });
   // the probe cache of this computer, for files under the chosen roots
   for (const [k, v] of Object.entries(S.dur_cache)) if (all.some((d) => sameOrInside(k, d))) next.dur_cache[k] = v;
-  next.active = next.libraries.length ? next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id : null;
+  if (p.libs.length > 0) next.active = next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id;
   // settings: the portable ones from the file; this computer's paths stay unless asked for
   const fs_ = p.doc.settings || {};
   const st: any = {};
@@ -904,7 +904,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     const isDir = (d: any) => { try { return isStr(d) && path.isAbsolute(d) && fs.statSync(d).isDirectory(); } catch { return false; } };
     if (isDir(m.inbox_dir)) { next.inbox_dir = path.resolve(m.inbox_dir); report.machine_used = true; }
   }
-  next.settings = st;
+  next.settings = { ...S.settings, ...st };
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
   const state: AppState = core.withDefaults(next);
 
@@ -920,12 +920,16 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   let undo: () => void;
   try {
     if (setTheme) core.setPrefs({ theme });
-    undo = core.replaceState(state);
+    // the sets come along with their files moved (the old ones, when no root moved: the same)
+    undo = core.replaceState(state, true);
+    // right away, no await in between: the shared keys' local paths follow the roots before sync looks again
+    core.rootsMoved(moves);
   } catch (e) { themeBack(); throw e; }
   PLANS.delete(p.id);
   let view: any;
   try { view = await core.buildView(); }
   catch (e: any) {
+    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from })));
     undo();
     themeBack();
     throw fail("config_view_failed", `the imported data couldn't be shown, so the data from before is back in place (${e?.message || e})`, { error: String(e?.message || e) });

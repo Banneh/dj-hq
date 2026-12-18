@@ -148,6 +148,26 @@ export class Aliases {
     this.byPath.delete(cmpPath(p, this.platform));
   }
   entries(): [string, string][] { return [...this.byKey.entries()]; }
+  /** Roots moved to other folders of this computer (a configuration import): each remembered path inside a
+   *  `from` (the longest wins) is the same relative path inside its `to`, under the same key. Returns whether
+   *  anything changed. */
+  moveUnder(moves: { from: string; to: string }[]): boolean {
+    const P = pathFor(this.platform);
+    const list = [...moves].sort((a, b) => P.resolve(b.from).length - P.resolve(a.from).length);
+    const next: [string, string][] = [];
+    for (const [key, p] of this.byKey) {
+      for (const m of list) {
+        const rel = relUnder(p, m.from, this.platform);
+        if (rel === null) continue;
+        const to = rel ? P.join(m.to, ...rel.split("/")) : m.to;
+        if (cmpPath(to, this.platform) !== cmpPath(p, this.platform)) next.push([key, to]);
+        break;
+      }
+    }
+    for (const [key] of next) this.delete(key);
+    for (const [key, p] of next) this.set(key, p);
+    return next.length > 0;
+  }
   toJSON(): Record<string, string> { return Object.fromEntries([...this.byKey.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)); }
   /** from toJSON (entries that aren't a file key and an absolute path are dropped) */
   static from(v: unknown, platform: string = process.platform): Aliases {

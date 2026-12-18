@@ -47,8 +47,19 @@ out the only one, and only a never-read one (`playlist` null), after which the w
 takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Without
 a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records and
 `dl_origin` records of downloads first, then the closest fits, each file and each track once).
-A configuration without playlists carries its per-file records in `orphans.files`. Importing one keeps this
-computer's per-track records (`config.ts` `applyV2`), so sync does not read them as deleted.
+A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
+`applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
+playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its
+per-file records (over this computer's of the same key), the portable settings it names and its device; cues, grids,
+`no_sc`, `sc_look`, `dl_origin`, the other settings and, for a file without playlists, the playlists, the open one and every
+per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
+uid (else the same folder) maps to another folder moves every remembered path under it to the same relative path in
+the new folder (`remapPaths`: the keys of `found`, `edits`, `no_sc`, `sc_look`, `cues`, `grids`, `phrase_bar`,
+`phrase_len` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
+`target`); `rootsMoved(moves)` then tells the roots-moved hook, which sync uses to move its aliases the same way
+(`Aliases.moveUnder`), so the shared key of a file stays the one the folder has. `replaceState(next, true)` keeps the
+`next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
+(`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
 
 **Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and
 `fetchPlaylist` refuses any other. A bare numeric track id is a SoundCloud id. Another source keys its tracks

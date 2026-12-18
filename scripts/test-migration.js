@@ -33,13 +33,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------------- music and data ----------------
 
 const NAMES = ["Glass Lantern - Amber Tide", "Glass Lantern - Cobalt Orchard", "Glass Lantern - Paper Comet"];
-/** a folder of synthetic sine files under these names */
-function music(who, names = NAMES) {
+/** a folder of synthetic sine files under these names (`sub`: they sit in this folder inside it) */
+function music(who, names = NAMES, sub = "") {
   const d = path.join(T, "music-" + who);
-  fs.mkdirSync(d, { recursive: true });
+  fs.mkdirSync(path.join(d, sub), { recursive: true });
   names.forEach((n, i) => {
     const r = cp.spawnSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", `sine=f=${220 + i * 55}:d=2`,
-                                    "-y", path.join(d, n + ".mp3")]);
+                                    "-y", path.join(d, sub, n + ".mp3")]);
     assert.strictEqual(r.status, 0, String(r.stderr));
   });
   return d;
@@ -52,8 +52,8 @@ const library = (id, uid, slug, ids) => {
 };
 const U_ROOT = "aaaaaaaaaaaa0001", LIB_1 = "a1a1a1a1a1a1a1a1", LIB_2 = "b2b2b2b2b2b2b2b2";
 /** the records DJ HQ keeps by track id and by file */
-function records(dir) {
-  const f = (i) => path.join(dir, NAMES[i] + ".mp3");
+function records(dir, sub = "") {
+  const f = (i) => path.join(dir, sub, NAMES[i] + ".mp3");
   return {
     overrides: { 1002: "have" },
     edits: { 1001: { artist: "Glass Lantern", title: "Amber Tide (edit)" }, ["x:" + f(2)]: { artist: "Glass Lantern", title: "Paper Comet (edit)" } },
@@ -65,16 +65,16 @@ function records(dir) {
   };
 }
 /** the state of a 3.10 user with two playlists, the second one open */
-const state310 = (dir) => ({
+const state310 = (dir, sub = "") => ({
   collection: { roots: [{ id: "r1", uid: U_ROOT, path: dir, subfolders: true }] },
   libraries: [library("lib1", LIB_1, "one", [1001, 1002, 1003]), library("lib2", LIB_2, "two", [2001, 2002])],
-  active: "lib2", settings: { key_format: "camelot" }, ...records(dir),
+  active: "lib2", settings: { key_format: "camelot" }, ...records(dir, sub),
 });
-const stateEmpty = (dir) => ({
+const stateEmpty = (dir, sub = "") => ({
   collection: { roots: [{ id: "r1", uid: U_ROOT, path: dir, subfolders: true }] },
   libraries: [], active: null, settings: {},
-  edits: { ["x:" + path.join(dir, NAMES[2] + ".mp3")]: { artist: "Glass Lantern", title: "Paper Comet (edit)" } },
-  no_sc: records(dir).no_sc, found: records(dir).found,
+  edits: { ["x:" + path.join(dir, sub, NAMES[2] + ".mp3")]: { artist: "Glass Lantern", title: "Paper Comet (edit)" } },
+  no_sc: records(dir, sub).no_sc, found: records(dir, sub).found,
 });
 let dataN = 0;
 /** a data folder, with this state.json to start from (none: a fresh install) */
@@ -365,9 +365,12 @@ async function main() {
     assert.deepStrictEqual([bad.code, bad.vars && bad.vars.what], ["config_invalid", "libraries"], JSON.stringify(bad));
   });
 
-  await step("two computers: the SoundCloud switch is shared, a computer without a playlist removes none", async () => {
-    const dirA = music("A"), dirB = music("B");
-    const w = await world("now", { app: ROOT, data: dataDir(state310(dirA)) }, { app: ROOT, data: dataDir(stateEmpty(dirB)) });
+  await step("two computers: the SoundCloud switch is shared, a computer without a playlist removes none; an import moves records and keys with its folder", async () => {
+    // B keeps its files in a folder inside its root, A at the top: B knows A's keys through aliases
+    const dirA = music("A"), dirB = music("B", NAMES, "archive");
+    const cue = (dir, sub, ms) => ({ [path.join(dir, sub, NAMES[2] + ".mp3")]: [{ kind: "memory", ms, out: null, comment: "" }] });
+    const w = await world("now", { app: ROOT, data: dataDir({ ...state310(dirA), cues: cue(dirA, "", 500) }) },
+                                 { app: ROOT, data: dataDir({ ...stateEmpty(dirB, "archive"), cues: cue(dirB, "archive", 1500) }) });
     try {
       const { A, B } = w.servers;
       await enable(w);
@@ -384,9 +387,9 @@ async function main() {
       await ok(B, "/api/settings", { sc_enabled: true });
       await settle(w, "the switch back on reaches A", async () => (await raw(A)).settings.sc_enabled === true);
 
-      // a configuration without a playlist, imported on a computer that syncs: no playlist is taken
-      // out of the folder, and the folder's come back
-      const src = await start(ROOT, dataDir(stateEmpty(dirB)));
+      // a configuration without a playlist, imported on a computer that syncs: this computer's playlists
+      // stay (no confirmation is asked), and so do its per-track records
+      const src = await start(ROOT, dataDir(stateEmpty(dirB, "archive")));
       const text = await exported(src);
       await stop(src);
       const trackRecords = async (s) => {
@@ -397,25 +400,57 @@ async function main() {
       };
       const recA = await trackRecords(A), recB = await trackRecords(B);
       assert.ok(recA.assigned["1001"] && recA.by_hand["1001"] && recA.overrides["1002"] && recA.edits["1001"] && recA.na["2001"], "A has its per-track records");
-      await importConfig(B, text, [dirB], { confirm_replace: true });
-      await settle(w, "B has the playlists again", async () => (await libUids(B)).length === 2);
+      const activeB = (await raw(B)).active;
+      await importConfig(B, text, [dirB]);
+      assert.deepStrictEqual(await libUids(B), [LIB_1, LIB_2], "B keeps its playlists at once");
+      assert.strictEqual((await raw(B)).active, activeB, "and the open one");
       assert.deepStrictEqual(await trackRecords(B), recB, "B keeps its per-track records through an import without playlists");
       assert.deepStrictEqual(await trackRecords(A), recA, "A's per-track records are not deleted by B's import");
       assert.deepStrictEqual(await libUids(A), [LIB_1, LIB_2]);
       assert.deepStrictEqual(Object.keys((await folderDoc(w, "A", "shared/collection")).data.playlists).sort(), [LIB_1, LIB_2]);
 
-      // the same file again, into a new folder (copies of B's files): B's records follow the files, so
-      // the pins and by_hand marks are not read as deleted and A keeps them
-      const dirB2 = music("B2");
-      await importConfig(B, text, [dirB2], { confirm_replace: true });
+      // what B has of its own besides the playlists: a switch and a key format (shared), a cue and a mark (its own)
+      await ok(B, "/api/settings", { sc_enabled: false, key_format: "openkey" });
+      await settle(w, "B's settings reach A", async () => (await raw(A)).settings.key_format === "openkey");
+      const KEY = "@" + U_ROOT + "/" + NAMES[0] + ".mp3";
+      const aliasOf = (s) => JSON.parse(fs.readFileSync(path.join(s.data, "sync-base", "aliases.json"), "utf8"))[KEY];
+      assert.strictEqual(aliasOf(B), path.join(dirB, "archive", NAMES[0] + ".mp3"), "B knows A's key for its file in archive/ by an alias");
+      const pin0 = (await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin;
+      const beforeA = { settings: (await raw(A)).settings, cues: (await raw(A)).cues, rec: await trackRecords(A) };
+      const rawB = await raw(B);
+      const there = (dir, name) => path.join(dir, "archive", name + ".mp3");
+
+      // (a) the same file again, into a new folder with the same layout (copies of B's files): B's records
+      // follow the files, and the key of each file stays the one the folder has: the pin is not read as
+      // deleted and A keeps it
+      const dirB2 = music("B2", NAMES, "archive");
+      await importConfig(B, text, [dirB2]);
       const moved = await raw(B);
-      assert.strictEqual(moved.assigned["1001"], path.join(dirB2, NAMES[0] + ".mp3"), "B's pin follows its file into the new folder");
+      assert.strictEqual(moved.assigned["1001"], there(dirB2, NAMES[0]), "B's pin follows its file into the new folder");
       assert.strictEqual(moved.by_hand["1001"], true);
-      await settle(w, "B has the playlists again after the move", async () => (await libUids(B)).length === 2);
-      assert.deepStrictEqual(await trackRecords(A), recA, "A's records survive B's import into a new folder");
-      const pin = (await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin;
-      assert.strictEqual(pin.by_hand, true, "the folder still has the pin of 1001, by hand");
-      assert.ok(pin.file && pin.file !== "", "the pin names a file");
+      assert.deepStrictEqual(moved.cues, { [there(dirB2, NAMES[2])]: rawB.cues[there(dirB, NAMES[2])] }, "the cue is under the new folder");
+      assert.deepStrictEqual(Object.keys(moved.no_sc), [there(dirB2, NAMES[1])].map((k) => "x:" + k), "so is the mark");
+      assert.deepStrictEqual([moved.settings.key_format, moved.settings.sc_enabled], ["openkey", false], "the settings the file does not carry stay");
+      assert.deepStrictEqual(await libUids(B), [LIB_1, LIB_2]);
+      assert.strictEqual(aliasOf(B), there(dirB2, NAMES[0]), "the alias of the key follows the file");
+      await settle(w, "B's import into the new folder is in the folder");
+      assert.deepStrictEqual((await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin, pin0, "the folder still has the pin of 1001, by hand, under the same key");
+      const afterA = { settings: (await raw(A)).settings, cues: (await raw(A)).cues, rec: await trackRecords(A) };
+      assert.deepStrictEqual(afterA, beforeA, "A's records, cue and settings are not changed by B's import");
+      assert.deepStrictEqual(await libUids(A), [LIB_1, LIB_2]);
+
+      // (b) the same with a file that has playlists: they replace B's (confirmed), and the pin stays under its key
+      const src2 = await start(ROOT, dataDir(state310(dirB2, "archive")));
+      const text2 = await exported(src2);
+      await stop(src2);
+      const dirB3 = music("B3", NAMES, "archive");
+      await importConfig(B, text2, [dirB3], { confirm_replace: true });
+      const again = await raw(B);
+      assert.strictEqual(again.assigned["1001"], there(dirB3, NAMES[0]));
+      assert.strictEqual(aliasOf(B), there(dirB3, NAMES[0]));
+      await settle(w, "B's import with playlists is in the folder", async () => (await libUids(B)).length === 2);
+      assert.deepStrictEqual((await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin, pin0, "the folder still has the pin of 1001 after an import with playlists");
+      assert.deepStrictEqual(await trackRecords(A), recA, "A's records survive B's import with playlists");
       await formatIs310(w);
     } finally { await w.end(); }
   });

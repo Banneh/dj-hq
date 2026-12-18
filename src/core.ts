@@ -663,8 +663,9 @@ let STATE_GEN = 0;
 /** Put a whole new state in place (configuration import): written first (one transaction),
  *  then swapped in one synchronous step, so no request ever sees half of it. Refused while
  *  nothing may be saved: an import must not write over data that couldn't be read. Returns
- *  the way back: the previous state written and in place again. */
-export function replaceState(next: AppState): () => void {
+ *  the way back: the previous state written and in place again. `ownSets`: `next.sets` is the one to keep
+ *  (a copy of the old ones with their files moved to other folders), not the old state's. */
+export function replaceState(next: AppState, ownSets = false): () => void {
   if (SAVE_BLOCKED) throw appError("store_blocked", "DJ HQ can't save right now, so nothing was imported");
   const prev = STATE;
   ensureUids(next);   // whatever built it (an import, sync), every root and library has its uid
@@ -675,7 +676,7 @@ export function replaceState(next: AppState): () => void {
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
-  if (prev.sets) next.sets = prev.sets;   // neither an import nor a sync brings sets
+  if (prev.sets && !ownSets) next.sets = prev.sets;   // neither an import nor a sync brings sets (an import that moved folders brings them remapped: ownSets)
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -3895,6 +3896,11 @@ export function stemKey(key: string): string {
 }
 /** one search's result of a file (AppState.sc_look) */
 export interface ScLook { at: number; q: string; c: Omit<Candidate, "in_playlist">[]; }
+/** the maps of AppState keyed "x:" + the file's path (moveRecords, remapPaths) */
+const X_KEYED = ["found", "edits", "no_sc", "sc_look"] as const;
+/** the maps keyed by the file's path itself: track analysis (cues, a beat grid set by hand, the phrase start bar
+ *  and length) and the Free DL records (dl_origin) */
+const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "dl_origin"] as const;
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
@@ -3912,19 +3918,79 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
       if (f === oldKey && trackIds.has(Number(tid))) { STATE.match_ok[tid] = newKey; changed = true; }
   }
   if (oldPath !== newPath) {
-    for (const map of [STATE.found, STATE.edits, STATE.no_sc, STATE.sc_look] as (Record<string, unknown> | undefined)[]) {
+    for (const name of X_KEYED) {
+      const map = (STATE as any)[name] as Record<string, unknown> | undefined;
       const ok = "x:" + oldPath, nk = "x:" + newPath;
       if (map && ok in map) { if (!(nk in map)) map[nk] = map[ok]; delete map[ok]; changed = true; }
     }
-    // Track analysis: the cues, a beat grid set by hand and the phrase start bar (the same audio, so the same times)
-    for (const map of [(STATE as any).cues, (STATE as any).grids, (STATE as any).phrase_bar, (STATE as any).phrase_len] as (Record<string, unknown> | undefined)[])
+    // Track analysis: the cues, a beat grid set by hand and the phrase start bar (the same audio, so the same times),
+    // and the Free DL record of the file
+    for (const name of PATH_KEYED) {
+      const map = (STATE as any)[name] as Record<string, unknown> | undefined;
       if (map && oldPath in map) { if (!(newPath in map)) map[newPath] = map[oldPath]; delete map[oldPath]; changed = true; }
-    const o = STATE.dl_origin;
-    if (o && oldPath in o) { if (!(newPath in o)) o[newPath] = o[oldPath]; delete o[oldPath]; changed = true; }
+    }
     if (oldPath in STATE.dur_cache) { delete STATE.dur_cache[oldPath]; changed = true; }
     if (STATE.sets && remapSets(STATE.sets, new Map([[oldPath, newPath]]))) changed = true;
   }
   return changed;
+}
+/** A folder of the collection that moved: every remembered path under `from` is under `to` now. */
+export interface RootMove { from: string; to: string; }
+/** Move every path a state remembers under a root that moved (a configuration import maps a root to another
+ *  folder of this computer): a path inside a `from` (the longest wins) becomes the same relative path under its
+ *  `to`. The keys of the "x:" and path keyed maps (X_KEYED, PATH_KEYED), the pins in `assigned` and `match_ok`,
+ *  the arrays of `rejected`, the sets, and each playlist's `dir` and `target`. Of a record the new path
+ *  has already, the old one gives way. The state is changed in place: pass a copy to keep the old one. */
+export function remapPaths(st: AppState, moves: RootMove[]): void {
+  const list = moves.filter((m) => m.from && m.to && path.resolve(m.from) !== path.resolve(m.to))
+    .sort((a, b) => path.resolve(b.from).length - path.resolve(a.from).length);
+  if (!list.length) return;
+  const at = (p: string): string => {
+    if (typeof p !== "string" || !p || !path.isAbsolute(p)) return p;
+    for (const m of list) {
+      const rel = path.relative(path.resolve(m.from), path.resolve(p));
+      if (!rel) return m.to;
+      if (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)) return path.join(m.to, rel);
+    }
+    return p;
+  };
+  const rekey = (map: Record<string, unknown> | undefined, prefix: string) => {
+    if (!map) return;
+    const out: [string, unknown][] = [];
+    for (const [k, v] of Object.entries(map)) {
+      if (!k.startsWith(prefix)) continue;
+      const to = prefix + at(k.slice(prefix.length));
+      if (to !== k) { delete map[k]; out.push([to, v]); }
+    }
+    for (const [k, v] of out) if (!(k in map)) map[k] = v;
+  };
+  for (const name of X_KEYED) rekey((st as any)[name], "x:");
+  for (const name of PATH_KEYED) rekey((st as any)[name], "");
+  for (const [k, v] of Object.entries(st.assigned || {})) if (v) st.assigned[k] = at(v);
+  for (const [k, v] of Object.entries(st.match_ok || {})) if (v) st.match_ok[k] = at(v);
+  for (const [k, v] of Object.entries(st.rejected || {})) if (Array.isArray(v)) st.rejected[k] = v.map(at);
+  if (st.sets) {
+    const to = new Map<string, string>();
+    const note = (p: unknown) => { if (typeof p === "string" && at(p) !== p) to.set(p, at(p)); };
+    for (const set of Object.values(st.sets)) {
+      set.bank.forEach(note);
+      for (const sl of set.slots) { note(sl.main); sl.alts.forEach(note); }
+      for (const t of set.trans) { note(t.a); note(t.b); }
+    }
+    if (to.size) remapSets(st.sets, to);
+  }
+  for (const lib of st.libraries || []) {
+    if (lib.dir) lib.dir = at(lib.dir);
+    if (lib.target) lib.target = at(lib.target);
+  }
+}
+/** Told when roots moved to other folders (src/sync.ts moves the shared keys' local paths with them). Never throws. */
+let ROOTS_MOVED_HOOK: ((moves: RootMove[]) => void) | null = null;
+export function setRootsMovedHook(fn: ((moves: RootMove[]) => void) | null): void { ROOTS_MOVED_HOOK = fn; }
+/** The paths of these roots changed (remapPaths ran on the state that is in place now): tell the hook. */
+export function rootsMoved(moves: RootMove[]): void {
+  if (!moves.length || !ROOTS_MOVED_HOOK) return;
+  try { ROOTS_MOVED_HOOK(moves); } catch (e) { console.error("[roots moved]", e); }
 }
 /** the ids whose records these rows keep: their own and those of the old uploads they stand in for (PlTrack.was) */
 const keptIds = (tracks: PlTrack[]): number[] => tracks.flatMap((t) => [t.id, ...(t.was || []).map((w) => w.id)]);
