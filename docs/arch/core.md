@@ -47,7 +47,9 @@ out the only one, and only a never-read one (`playlist` null), after which the w
 takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Without
 a playlist, Likes and the playing track are matched against the collection (`collectionHave`: a file's recorded identity decides: its found record,
 else the `dl_origin` record of the download it came in as, else name and length (the closest fits first, each file and each track once);
-a record naming a track outside the list leaves the file out of the guessing).
+a record naming a track outside the list leaves the file out of the guessing). With playlists, `scLikesCheck` takes a file a playlist
+matched by itself (no pin) out of the playlist rows when `recordedTrack` (found record, else `dl_origin` record) names another
+track, so Likes show it at that track; a pinned row keeps its file.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
 playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its

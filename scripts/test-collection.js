@@ -737,6 +737,49 @@ test("a file's found record beats its download record and its name in Likes and 
   }
 });
 
+test("a file's found record beats a playlist's automatic match of the file in Likes", async () => {
+  // the file is named like 107, which a playlist has, and the user pointed it at 104 by hand
+  const name = "Glass Lantern - Velvet Orbit.wav";
+  const f = audio(name);
+  TITLE[104] = "Harbor Light";
+  TITLE[107] = "Velvet Orbit";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  const url = "https://soundcloud.com/velourstatic/sets/play-p";
+  const t107 = { id: 107, title: "Glass Lantern - Velvet Orbit", user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30000, url: songUrl(107), art: "", added: 0 };
+  core.STATE.libraries = [{ id: "libP", uid: "d1d1d1d1d1d10001", dir: "", url, playlist: { title: "P", url, tracks: [t107] }, seen_mark: 1000, acq_init: true }];
+  core.STATE.active = "libP";
+  core.saveState();
+  core.collDirty();
+  const liked = (...ids) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init));
+  const row = (likes, id) => likes.tracks.find((t) => t.id === id);
+  try {
+    await post("/api/rescan");
+    liked(101, 102, 107, 104);
+    let likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(row(likes, 107)?.have?.path, f, "the playlist gives the file to 107: " + JSON.stringify(row(likes, 107)));
+    assert.deepStrictEqual(row(likes, 107).in_playlist, ["P"]);
+    await post("/api/found", { file: f, track: { id: 104, url: songUrl(104), title: "Harbor Light", user: "Glass Lantern", dur: 30 } });
+    assert.strictEqual(core.STATE.found["x:" + f].id, 104);
+    likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(row(likes, 104)?.have?.path, f, "104 has the file its found record names: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    assert.strictEqual(row(likes, 107).have, null, "107 has none");
+    assert.deepStrictEqual(row(likes, 107).in_playlist, ["P"], "107 is still on its playlist");
+  } finally {
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[104];
+    delete TITLE[107];
+    delete core.STATE.found["x:" + f];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },

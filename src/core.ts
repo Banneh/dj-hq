@@ -1935,19 +1935,23 @@ const fileHave = (f: LocalFile, score: number | null = null): CollHave =>
  *  name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can be large).
  *  A file's recorded identity wins: its found record, else its Free DL record, else its name and length; a record
  *  naming a track outside `tracks` leaves the file out of the guessing. `used`: files that playlists' rows have already. */
+/** The track a collection file's own records name: its found record, else the Free DL record of the download it
+ *  came in as (kept while the file is in the collection; one from 3.x has no found record); none: undefined. */
+function recordedTrack(p: string): number | undefined {
+  const fnd = STATE.found["x:" + p];
+  if (fnd) return fnd.id;
+  const origin = STATE.dl_origin || {};
+  const k = dlOriginKey(origin, p);
+  return k === undefined ? undefined : origin[k].track;
+}
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
   const loose: LocalFile[] = [];
-  const origin = STATE.dl_origin || {};
   for (const f of files) {
     if (used.has(f.path)) continue;
-    // a file's recorded identity decides, in this order: its found record, else the Free DL record of the download
-    // it came in as (kept while the file is in the collection; one from 3.x has no found record), else its name
-    // and length. A record naming a track that is not in the list means the file is no track of it: it is not
-    // guessed at by name either
-    const fnd = STATE.found["x:" + f.path];
-    const k = dlOriginKey(origin, f.path);
-    const rec = fnd ? fnd.id : k === undefined ? undefined : origin[k].track;
+    // a file's recorded identity decides (recordedTrack), else its name and length. A record naming a track that
+    // is not in the list means the file is no track of it: it is not guessed at by name either
+    const rec = recordedTrack(f.path);
     if (rec === undefined) { loose.push(f); continue; }
     if (ids.has(rec) && !have.has(rec)) have.set(rec, fileHave(f));
   }
@@ -1982,10 +1986,14 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
     if (!lib.playlist) continue;
     const view = await buildView(lib);
     for (const r of view.tracks) {
-      if (r.have && r.file) usedPaths.add(r.file);
+      // a file the playlist matched by itself (no pin) that its own records give to another track is that
+      // track's: it stays out of the rows, so collectionHave gives it to the track the records name
+      const other = r.have && r.file && !r.pinned ? recordedTrack(r.file) : undefined;
+      const theirs = other !== undefined && other !== r.id;
+      if (r.have && r.file && !theirs) usedPaths.add(r.file);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
-      if (r.have && r.file && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
+      if (r.have && r.file && !theirs && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
     }
   }
   collectionHave(tracks, await scanCollection(), usedPaths, have);   // the rest of the collection
