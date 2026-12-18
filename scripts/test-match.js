@@ -279,7 +279,7 @@ testAsync("a download moved in under a numbered name is held while it is placed 
   st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
   core.collDirty(); core.saveState();
   const dl = wav(path.join(DL, "Mist Walk.wav"), 7, 820), numbered = path.join(COLL, "Mist Walk (2).wav");
-  core.noteDownload(92, J.buy_url, { file: dl });
+  core.noteDownload(core.knownLink("92", J.buy_url), { file: dl });
   const seen = [], rename = fs.renameSync;
   fs.renameSync = function (from, to) {
     if (from === numbered || to === numbered) seen.push([path.basename(String(from)) + " -> " + path.basename(String(to)), core.matchInternals.isHeld(numbered)]);

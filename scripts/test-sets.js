@@ -2432,7 +2432,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     const keys = defaultKeys();
     const kbCombo = (e) => (e.shiftKey ? "Shift+" : "") + e.code;
     const kbFindCombo = (c, pre) => Object.keys(keys).find((id) => id.startsWith(pre) && keys[id] === c) || "";
-    Object.assign(ctx, { APP: {}, kbCombo, kbFindCombo, kbKey: (id) => keys[id] || "", kbUndo: () => false,
+    // scOn as web/app.js defines it (app.js is always loaded before the pages); APP has no sc here, so SoundCloud is off
+    Object.assign(ctx, { APP: {}, scOn: () => !!ctx.APP.sc && !(ctx.DATA && ctx.DATA.settings && ctx.DATA.settings.sc_enabled === false), kbCombo, kbFindCombo, kbKey: (id) => keys[id] || "", kbUndo: () => false,
       kbFind: (e, pre) => kbFindCombo(kbCombo(e), pre),
       kbWaveArrow: (e) => { const el = dom.document.activeElement;
         return /^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !!(el && el.closest && el.closest('[data-sbk^="wave:"], [data-sbk^="dk:jog:"]')); } });
