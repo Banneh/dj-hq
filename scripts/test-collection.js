@@ -896,6 +896,45 @@ test("a file pinned to a track belongs to that track in Likes on every refresh (
   }
 });
 
+test("a liked reupload of a downloaded track shows the file as its playlist does (U71)", async () => {
+  // the file came in as the Free DL of 107; playlist R lists the reupload 108 in its place
+  const f = audio("Glass Lantern - Velvet Orbit.wav");
+  TITLE[107] = "Velvet Orbit";
+  TITLE[108] = "Velvet Orbit";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libR", "R", [{ id: 108, title: "Glass Lantern - Velvet Orbit",
+                                                     was: [{ id: 107, at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
+  core.STATE.active = "libR";
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 107, url: songUrl(107), at: 1 };
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 108].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libR" });
+    const mine = view.tracks.find((t) => t.id === 108);
+    assert.ok(mine?.have && mine.path === f, "the playlist gives the file to 108: " + JSON.stringify(mine));
+    for (const n of [1, 2]) {
+      const likes = await post("/api/sc/likes", { force: true });
+      const r = likes.tracks.find((t) => t.id === 108);
+      assert.strictEqual(r?.have?.path, f, `refresh ${n}: 108 has the file: ` + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    }
+  } finally {
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[107];
+    delete TITLE[108];
+    delete core.STATE.dl_origin[f];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },

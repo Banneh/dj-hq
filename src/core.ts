@@ -1613,7 +1613,7 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
   const have = new Map<number, CollHave>();
   if (pinned) have.set(track.id, fileHave(pinned));
   // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
-  else collectionHave([track], files, new Set(), have, pinsByFile(), MATCH_DOUBT.score);
+  else collectionHave([track], files, new Set(), have, pinsByFile(), allHeirs(), MATCH_DOUBT.score);
   const h = have.get(track.id);
   return { id: track.id, links: withFound(track.id, trackLinks(track, deadOf(track.id))),
            have: h ? { file: h.file, path: h.path, lossy: h.lossy } : null };
@@ -1948,6 +1948,15 @@ function pinsByFile(): Map<string, number[]> {
   }
   return out;
 }
+/** old upload id -> the row that stands in for it (standIns), over every playlist; the first playlist's entry wins */
+function allHeirs(): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const lib of STATE.libraries) {
+    if (!lib.playlist) continue;
+    for (const [old, id] of standIns(lib.playlist.tracks).heir) if (!out.has(old)) out.set(old, id);
+  }
+  return out;
+}
 /** The tracks a collection file's own records name, in this order: the track it is pinned to (`pins`, from
  *  pinsByFile: a pin wins in every playlist and in the whole collection), else its found record, else the Free DL
  *  record of the download it came in as (kept while the file is in the collection; one from 3.x has no found
@@ -1961,12 +1970,15 @@ function recordedTracks(p: string, pins: Map<string, number[]>): number[] {
   const k = dlOriginKey(origin, p);
   return k === undefined ? [] : [origin[k].track];
 }
+/** whether a recorded track names this row: it is the row, or the old upload the row stands in for (`heir`) */
+const namesRow = (recorded: number, id: number, heir: Map<number, number>): boolean => recorded === id || heir.get(recorded) === id;
 /** Which of `tracks` the collection's files are, added to `have` for those it lacks: the file's recorded track
  *  first, then name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can
- *  be large). A file's recorded identity wins (recordedTracks: its pin, its found record, its Free DL record); a
- *  record naming no track of `tracks` leaves the file out of the guessing. `used`: files that playlists' rows have already. */
+ *  be large). A file's recorded identity wins (recordedTracks: its pin, its found record, its Free DL record; an old
+ *  upload's id counts as the row that stands in for it, `heir`); a record naming no track of `tracks` leaves the file
+ *  out of the guessing. `used`: files that playlists' rows have already. */
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>,
-                        pins: Map<string, number[]>, min = MATCH_MIN): void {
+                        pins: Map<string, number[]>, heir: Map<number, number>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
   const loose: LocalFile[] = [];
   for (const f of files) {
@@ -1975,7 +1987,7 @@ function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>
     // of the list means the file is no track of it: it is not guessed at by name either
     const rec = recordedTracks(f.path, pins);
     if (!rec.length) { loose.push(f); continue; }
-    const at = rec.find((id) => ids.has(id));
+    const at = rec.flatMap((x) => [x, heir.get(x)]).find((id): id is number => id !== undefined && ids.has(id));
     if (at !== undefined && !have.has(at)) have.set(at, fileHave(f));
   }
   const tnames = trackMatchNames(tracks);
@@ -2009,18 +2021,20 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   for (const lib of STATE.libraries) {
     if (!lib.playlist) continue;
     const view = await buildView(lib);
+    const { heir } = standIns(lib.playlist.tracks);
     for (const r of view.tracks) {
       // a file the playlist matched by itself (no pin of the row) that its own records give to another track is
-      // that track's: it stays out of the rows, so collectionHave gives it to the track the records name
+      // that track's: it stays out of the rows, so collectionHave gives it to the track the records name. An old
+      // upload's record names the row that stands in for it too
       const rec = r.have && r.file && !r.pinned ? recordedTracks(r.file, pins) : [];
-      const theirs = rec.length > 0 && !rec.includes(r.id);
+      const theirs = rec.length > 0 && !rec.some((x) => namesRow(x, r.id, heir));
       if (r.have && r.file && !theirs) usedPaths.add(r.file);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
       if (r.have && r.file && !theirs && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
     }
   }
-  collectionHave(tracks, await scanCollection(), usedPaths, have, pins);   // the rest of the collection
+  collectionHave(tracks, await scanCollection(), usedPaths, have, pins, allHeirs());   // the rest of the collection
   const active = activeLib();
   const rows = tracks.map((t, i) => {
     const { artist, title } = artistTitle(t);

@@ -49,7 +49,8 @@ takes "no playlists here" as a removal, so that removal does not spread (`reconc
 a playlist, Likes and the playing track are matched against the collection (`collectionHave`: a file's recorded identity decides
 (`recordedTracks`): the track it is pinned to by any entry of `STATE.assigned` (`pinsByFile`, built once per call; a pin wins in
 every playlist and in the whole collection, and `buildView` turns a found record into one), else its found record, else the `dl_origin`
-record of the download it came in as; else name and length (the closest fits first, each file and each track once);
+record of the download it came in as (an old upload's id counts as the row that stands in for it: `standIns` heir, per
+playlist in `scLikesCheck`, over all playlists in `allHeirs`); else name and length (the closest fits first, each file and each track once);
 a record naming a track outside the list leaves the file out of the guessing). With playlists, `scLikesCheck` takes a file a playlist
 matched by itself (no pin of the row) out of the playlist rows when its recorded tracks do not name the row, so Likes show it at
 the track the records name; a pinned row keeps its file.
