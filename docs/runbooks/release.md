@@ -23,10 +23,10 @@ the main checkout stays on `main`. Nothing here needs the main checkout: install
    `git push origin HEAD:main && git push legacy HEAD:main`. Then fast-forward the main checkout's
    `main` (`git merge --ff-only origin/main` there, only if it is on `main` and clean).
 7. **Tag:** `git tag vX && git push origin vX` (a lightweight tag). The release is cut in `Banneh/dj-hq` only:
-   `.github/workflows/release.yml` creates the release, builds mac arm64 + Intel dmg, Windows exe and
-   Linux AppImage, merges the two `latest-mac.yml` (`scripts/merge-mac-yml.js`), publishes, and its
-   `mirror-legacy` job copies the release to `Banneh/playlist-app` for old installs
-   ([repo-move.md](repo-move.md)).
+   `.github/workflows/release.yml` creates the release, builds the installers for macOS (arm64 + Intel
+   dmg) and Windows (exe), merges the two `latest-mac.yml` (`scripts/merge-mac-yml.js`), publishes, and
+   its `mirror-legacy` job copies the release to `Banneh/playlist-app` for old installs
+   ([repo-move.md](repo-move.md)). A release with no AppImage and no `latest-linux.yml` is correct.
 8. **Watch and verify:** `gh run watch -R Banneh/dj-hq`, then `gh release view vX -R Banneh/dj-hq` and
    `gh release view vX -R Banneh/playlist-app`: both must list every file, `latest*.yml` included.
    The GitHub release notes stay empty: What's new in the app is the changelog.
