@@ -17,6 +17,8 @@ I18N.add('en', 'app', {
   // the library card at the top of the sidebar
   lib: {
     select: 'Playlist',
+    scope: 'Show',
+    scopePl: 'Playlist',
     all: 'Whole collection',
     allSub: { one: '{n} file in your collection', other: '{n} files in your collection' },
     switch: 'Switch playlist',

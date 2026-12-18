@@ -52,7 +52,9 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
   demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
 - **Scope and SoundCloud** (app.js): the sidebar's switcher offers "Whole collection" (`__all`, sent as
-  `/api/library {op: 'select', id: '_all'}`) before the playlists; `scopeAll()` reads `DATA.scope`. Playlist
+  `/api/library {op: 'select', id: '_all'}`) before the playlists; `scopeAll()` reads `DATA.scope`. The playlist card starts with a switch
+  (`#lib-scope`, `libScope`) between the whole collection and the last open playlist (`PREFS.lastPlaylist`), shown when a
+  playlist exists and hidden in the icon rail; the select row is hidden in the whole collection. Playlist
   pages exist only in a playlist, Discover and Likes only while SoundCloud is not turned off: `pageOffered`
   keeps `go` and `render` to the pages that exist, the rest falls back to Collection. With zero playlists the
   app opens its normal shell; without a collection folder `pageNotesHtml` asks for one on top of the page.
