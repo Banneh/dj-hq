@@ -1,4 +1,4 @@
-/* "Before we start" (pages/setup.js): lives in the welcome container, so it shares its layout.
+/* The rows of the wizard's cards (pages/setup.js, welcome.js): in the welcome container, so they share its layout.
    Each section is a Settings row: name, what it does right under it, controls, on one left edge */
 .welcome-box.su-box { width: min(600px, 100%); }
 .su-card { padding: var(--sp-1) var(--sp-5); }
@@ -10,4 +10,3 @@
 .su-controls { margin-top: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .su-controls .st-switch { margin-top: 0; }
 .su-inboxrow { width: 100%; }
-.su-go { margin-top: var(--sp-4); }

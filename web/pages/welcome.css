@@ -11,7 +11,24 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 .welcome .card.wl-form { box-shadow: var(--shadow-2); }
 .wl-form .field + .field { margin-top: 16px; }
 .wl-form .fieldrow .btn { flex-shrink: 0; }
-.wl-submit { margin-top: 20px; }
+
+/* the wizard's steps: a counter, the card, Back on the left and Next on the right */
+.wz-step { margin-bottom: var(--sp-2); text-align: center; font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wz .lead { overflow-wrap: anywhere; }
+.wz-nav { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); }
+.wz-note { margin-top: var(--sp-3); text-align: center; font-size: var(--fs-meta); color: var(--text-3); }
+.wz .su-controls .note { width: 100%; }
+.wz .field, .wz-typedrow { width: 100%; }
+.wz-typedrow .btn { flex-shrink: 0; }
+
+/* a music folder: the tick, the path, and under it its tags and the subfolders switch */
+.wz-folder { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.wz-folder + .wz-folder { margin-top: var(--sp-4); }
+.wz-folder > input { flex-shrink: 0; margin: 2px 0 0; }
+.wz-folder-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.wz-folder-path { font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; cursor: pointer; }
+.wz-folder-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
+.wz-folder-meta .st-switch { width: auto; margin-top: 0; align-items: center; gap: var(--sp-2); }
 
 .wl-err { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--red); }
 .wl-err .ic { width: 13px; height: 13px; }
