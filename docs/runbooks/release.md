@@ -15,7 +15,9 @@ the main checkout stays on `main`. Nothing here needs the main checkout: install
    installer). The full `npm audit` may list only the known build-time items below; anything else is
    fixed first, by updating within the ranges (`npm update`, or a lockfile regenerated with
    `npm install --package-lock-only`) or by moving a direct dependency to its latest stable version. No
-   `overrides`. `npm run docs:check` also checks that every `package-lock.json` entry names the version
+   `overrides`, except the one the owner set: `electron-updater` gets `semver` 7.8.6 (advisory
+   GHSA-rfgr-cjwv-66j6) while `electron-updater` keeps its version; keep it, and remove it only on the
+   owner's word. `npm run docs:check` also checks that every `package-lock.json` entry names the version
    it really resolves to (`scripts/check-lockfile.js`).
 5. **Check:** `npm run build && npm run test:match` and `npm run docs:check`.
 6. **Commit** "Version X: …" on the branch. Then ALWAYS push it as `main` to both remotes BEFORE tagging
