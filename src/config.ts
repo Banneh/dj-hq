@@ -835,11 +835,12 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     let at = p.roots.findIndex((x) => !!r.uid && x.uid === r.uid);
     if (at < 0) at = p.roots.findIndex((x) => core.sameDir(x.path, r.path));
     const to = at >= 0 ? dirs[at] : null;
-    if (to && !core.sameDir(to, r.path)) { moves.push({ from: r.path, to }); moveAt.push(at); }
+    if (to && !core.sameDir(to, r.path)) { moves.push({ from: r.path, to, ...(r.uid ? { uid: r.uid } : {}) }); moveAt.push(at); }
   }
   // a remembered file follows the file this import matched (by name, at any depth), not its old relative path:
   // the new folder may be laid out differently, and another recording may sit at the old relative path
-  const remembered = core.rememberedFiles(S);
+  // (the paths of the sync aliases too: a shared key's file is matched like any other remembered file)
+  const remembered = [...new Set([...core.rememberedFiles(S), ...core.aliasPaths()])];
   moves.forEach((m, mi) => { m.files = movedFiles(m, matches[moveAt[mi]]!, remembered, moves); });
   const next: any = structuredClone(S);
   core.remapPaths(next, moves);
@@ -968,8 +969,10 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   let view: any;
   try { view = await core.buildView(); }
   catch (e: any) {
-    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from, files: m.files && new Map([...m.files].map(([a, b]) => [b, a])) })));
+    // the roots go back first, then the aliases (no await between): the hook sees the roots the inverse leads to
     undo();
+    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from, ...(m.uid ? { uid: m.uid } : {}),
+                                        files: m.files && new Map([...m.files].map(([a, b]) => [b, a])) })));
     themeBack();
     throw fail("config_view_failed", `the imported data couldn't be shown, so the data from before is back in place (${e?.message || e})`, { error: String(e?.message || e) });
   }
