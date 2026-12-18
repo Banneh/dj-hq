@@ -30,6 +30,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows 
 | `npm run test:sync-int` | `npm run build && node scripts/test-sync-int.js` | yes | two headless servers syncing through a pretend cloud drive (`scripts/lib/fake-cloud.js`) via `/api/sync/*` |
 | `npm run test:sync-music` | `npm run build && node scripts/test-sync-music.js` | yes | music folders in a cloud drive: leases in virtual time, availability, moves, conflict copies |
 | `npm run test:sync-ui` | `npm run build && node scripts/test-sync-ui.js` | yes | `web/sync.js` in a node vm with a fake DOM against `scripts/lib/sync-mock.js`; en/pl key parity |
+| `npm run test:shell-scope` | `node scripts/test-shell-scope.js` | yes | the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm |
 | `npm run test:updater` | `npm run build && node scripts/test-updater.js` | yes | update feed order (Banneh/dj-hq, then Banneh/playlist-app; `DJHQ_UPDATE_FEED` alone), stand-in electron-updater |
 | `npm run test:screens` | `npm run build && node scripts/test-screens.js` | yes | the screens tool in plain Node: data profiles built twice and compared, the sandbox, egress and database guards against observers, the route table |
 | `npm run test:screens-ui` | `npm run build && node scripts/test-screens-ui.js` | yes | the screens tool in hidden Electron on fixture states: Chromium-side guards, refresh and idle-boot rows, document lifecycle, frame identity, focus indicators of real controls in six palette blocks |

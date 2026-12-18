@@ -39,6 +39,7 @@ const NOTES = {
   "test:notices": "the notification list (`src/notices.ts`) and its routes; tracks that vanished from SoundCloud with a stand-in fetch (kept, reported, forgotten, undone); the panel's row, links and badge and a gone track's cover in a node vm",
   "test:lookups": "the link searches without the network (a stand-in `fetch`): what `src/lookups.ts` keeps, how Bandcamp and SoundCloud results become a link or a suggestion, the run, and the Missing page's count of tracks without a link (`web/pages/playlist.js` in a node vm)",
   "test:beatport": "Beatport links from MusicBrainz (`src/beatport.ts`) against a stand-in `fetch` (no network): matching, the Buy link on a row, the run's pause, interval and rejected pages",
+  "test:shell-scope": "the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm",
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",

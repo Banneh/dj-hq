@@ -41,6 +41,7 @@
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
+    "test:shell-scope": "node scripts/test-shell-scope.js",
     "test:updater": "npm run build && node scripts/test-updater.js",
     "test:screens": "npm run build && node scripts/test-screens.js",
     "test:screens-ui": "npm run build && node scripts/test-screens-ui.js",

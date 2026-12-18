@@ -13,7 +13,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `beatport.js` | Beatport links: `beatportRun` (after a refresh, `POST /api/beatport/start`), `bpFollow` (Tasks row, `GET /api/beatport/progress`), `bpShow` (a rescan once nothing is mid-action), `beatportReject`. ⋯ > Search on Beatport only opens the browser (`rowMenu`) |
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
 | `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, playlists, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, rblib, setbuilder, settings, config, discover, guide, tour, news, demo, shortcuts, sync, notices, proposals, beatport |
-| `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbWaveArrow` (the arrows a focused Set builder transition waveform or jog strip keeps), `kbUndo` (the system's undo key, by the layout's Z), `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
+| `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbWaveArrow` (the arrows a focused Set builder transition waveform or jog strip keeps), `kbUndo` (the system's undo key, by the layout's Z), `kbTell` (→ `POST /api/sc/keys`; only while `kbSc()`: SoundCloud on and the view read; `render` calls `kbTellOnce`, which sends once and again after it was off in between), Settings editor `openShortcuts`, `kbSettingsCard` |
 | `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`, the key's computers: `accessDevicesLoad`, `accessDeactivate`; the key turned off: `accessTurnedOff`, and `accessOffShow` at the start after its reload) |
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
@@ -65,7 +65,12 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   (a box per row, shift+click for a range, or a folder below a collection folder: `ppFolders`,
   `ppPickFolder`); Write tags and Convert send them as `files`, Rename as `keys`, and with nothing picked
   they are disabled. One-file runs name their file the same way (`oneFile` in app.js). Write tags in every
-  file, cover art and the rekordbox step are left out there.
+  file, cover art and the rekordbox step are left out there. A WAV the AIFF rule covers (`ppAiffRule`:
+  `DATA.convert_rules.wav` is `aiff`) is listed there with a tag and has a step of its own, WAV to AIFF, where a playlist has the rekordbox one
+  (`ppAiff`): the picked ones go through Settings' preview, confirmation and run (`stAiffConvert(files)`,
+  `/api/aiff` with `files`); Settings' own button, with no `files`, is for a playlist.
+- **The icon rail** (under 1040 px) hides the switcher, so the library menu (`libraryMenu`) has a
+  Whole collection entry while a playlist is open.
 - **Without a playlist** Discover's bar has no Add (and no add or remove key): the heart, then `dcGetHtml`
   (Free DL and Buy from the status' `now.links`, and "In your collection" for `now.have`). Likes has no Add
   or Remove, and no "Not in the playlist" chip (`lkFilter`). Both draw `linkBtn(r, kind, {withId: true})`, whose `data-id` lets the one Free DL click
