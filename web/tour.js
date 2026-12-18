@@ -17,7 +17,8 @@ let TOUR = null;
 const TOUR_STEPS = () => {
   const hasSc = typeof APP !== 'undefined' && !!APP.sc;
   // asked before the sample data is in place: the answer is the user's own
-  const sc = typeof scOn === 'function' ? scOn() : hasSc;
+  // (without the shell's scOn: the same rule, SoundCloud is on unless the user turned it off)
+  const sc = typeof scOn === 'function' ? scOn() : hasSc && !(typeof DATA === 'object' && DATA && DATA.settings && DATA.settings.sc_enabled === false);
   return [
     { id: 'extras', page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
     { id: 'prepare', page: 'prepare', target: '#page-body .pp-steps', fallback: '.nav-item[data-page="prepare"]', place: 'bottom' },

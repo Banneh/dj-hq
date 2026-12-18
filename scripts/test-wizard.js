@@ -274,6 +274,21 @@ test('U8-b: the sample view has SoundCloud on when the user did not turn it off'
   assert.strictEqual(P.run('DATA.settings.sc_choice'), false);
 });
 
+test('U8-c: without the shell, the tour has no SoundCloud steps when the user turned SoundCloud off', () => {
+  const P = page();
+  P.run('APP.sc = true;');
+  P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
+  assert.strictEqual(P.run(`typeof scOn`), 'undefined', 'this page has no shell');
+  assert.deepStrictEqual(Array.from(P.run(`TOUR_STEPS().map(s => s.id)`)), ['extras', 'prepare', 'inbox', 'guide', 'end']);
+});
+test('U8-d: without the shell, the tour has the SoundCloud steps when SoundCloud is on', () => {
+  const P = page();
+  P.run('APP.sc = true;');
+  P.set('DATA', view({ settings: { sc_enabled: true, sc_choice: true } }));
+  const ids = P.run(`TOUR_STEPS().map(s => s.id)`);
+  assert.ok(ids.includes('library') && ids.includes('discover'), JSON.stringify(ids));
+});
+
 (async () => {
   let ok = 0, bad = 0;
   for (const [name, fn] of tests) {

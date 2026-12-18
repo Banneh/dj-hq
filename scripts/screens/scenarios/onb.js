@@ -320,7 +320,9 @@ module.exports = {
         await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; return true;`);
         await tourAt(0)(win);
       },
-      assert: both(tourStep("extras", 0), async (win) => (await win.js(`return DATA.settings.sc_enabled === false && DATA.settings.sc_choice === true`)) || "the sample data lost the SoundCloud switch"),
+      assert: both(tourStep("extras", 0), stepsAre(STEPS_NO_SC.length),
+        async (win) => (await win.js(`return DATA.settings.sc_enabled === false && DATA.settings.sc_choice === true`)) || "the sample data lost the SoundCloud switch",
+        async (win) => (await win.js(`return !TOUR.steps.some((s) => ['library', 'missing', 'status', 'have', 'discover', 'new', 'refresh'].includes(s.id))`)) || "the tour has a SoundCloud step"),
       async leave(win) { await endTour(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- the "Add playlist" dialog (ONB-10)
