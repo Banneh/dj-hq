@@ -155,6 +155,12 @@ test("WAV to AIFF: only the named files", async () => {
   const v = await post("/api/aiff", { files: [F.two] });
   assert.strictEqual(v.aiff_report.done, 1, JSON.stringify(v.aiff_report));
   assert.deepStrictEqual(touched(before), ["Velour Static - Two.aif", "Velour Static - Two.wav"]);
+  // `only` is one file, as it is for tags and conversions
+  const before2 = shas();
+  assert.strictEqual((await post("/api/aiff", { preview: true, only: F.one })).wav, 1);
+  const w = await post("/api/aiff", { only: F.one });
+  assert.strictEqual(w.aiff_report && w.aiff_report.done, 1, JSON.stringify(w.aiff_report || w).slice(0, 300));
+  assert.deepStrictEqual(touched(before2), ["Velour Static - One.aif", "Velour Static - One.wav"]);
 });
 
 test("rename: the plan and the run take the keys given, nothing without them", async () => {

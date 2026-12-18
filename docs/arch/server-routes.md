@@ -33,7 +33,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
 - **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
-  on the request's `files`, `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
+  on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
   `scope_playlist`. The inbox routes work: nothing is matched and a download moves to the collection's move target.
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.

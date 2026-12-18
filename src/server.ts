@@ -544,7 +544,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               core.tagIdle();
               if (!data.preview) core.claimTagRun("aiff");
             } catch (e) { return json(errBody(e), 500); }
-            return route(() => core.aiffAll({ preview: !!data.preview, files: fileList(data) }));
+            return route(() => core.aiffAll({ preview: !!data.preview, files: fileList(data), only: data.only ? String(data.only) : undefined }));
           }
           case "/api/aiff/rekordbox": {   // {pick: true} (a file dialog) or {path} (headless): a remapped copy next to the export
             const go = (p: string) => route(async () => remapExport(p, core.STATE.libraries));

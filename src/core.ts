@@ -5928,17 +5928,17 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
  *  with wavToAiff, skips one that changed on disk since the scan, and reports in view.aiff_report
  *  (also TAG_RUN.report): {aiff: true, done, total, kept: the WAVs left as they are and why, errors,
  *  error_items, changed, backup_dir}. */
-export async function aiffAll(opts: { preview?: boolean; files?: string[] } = {}): Promise<any> {
-  if (opts.preview) return aiffRun(true, opts.files);
+export async function aiffAll(opts: { preview?: boolean; files?: string[]; only?: string } = {}): Promise<any> {
+  if (opts.preview) return aiffRun(true, opts.files, opts.only);
   try {
-    const view = await aiffRun(false, opts.files);
+    const view = await aiffRun(false, opts.files, opts.only);
     TAG_RUN.report = view.aiff_report;
     return view;
   } finally { TAG_RUN.running = false; }
 }
-async function aiffRun(preview: boolean, files?: string[]): Promise<any> {
+async function aiffRun(preview: boolean, files?: string[], only?: string): Promise<any> {
   const lib = workLib();
-  const matched = isLooseLib(lib) ? await namedFiles(files) : await matchedFilesOf(lib);
+  const matched = isLooseLib(lib) ? await namedFiles(files, only) : await matchedFilesOf(lib);
   // a file only in the cloud waits until it is on this computer (converting it would download it)
   const cloud = matched.filter((f) => isOnline(f) && alwaysTarget(f.name, f.fmt[0] || "")).length;
   const wavs = matched.filter((f) => !isOnline(f) && alwaysTarget(f.name, f.fmt[0] || ""));
