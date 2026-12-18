@@ -6284,8 +6284,9 @@ function userDir(raw: any): string {
  *  SoundCloud are left out of that; they stay when the new link shows any of the other ones). When the new link
  *  misses tracks the library had, set_url changes nothing and answers {confirm: report}
  *  (not a view) unless `confirm: true` was sent.
- *  remove refuses the last playlist (`last_library`) when it has a snapshot; a last one that was
- *  never read (`playlist` null) goes, and the whole collection (`ALL_ID`) opens. */
+ *  remove refuses the last playlist (`last_library`); only the first-run wizard's `setup: true` takes out the
+ *  only one, and only when it was never read (`playlist` null): `libraries` is then `[]` and the whole
+ *  collection (`ALL_ID`) opens. Sync never spreads that removal (`reconcileDoc` in `src/syncdocs.ts`). */
 export async function libraryOp(data: any): Promise<any> {
   const op = data.op;
   const libs = STATE.libraries;
@@ -6369,8 +6370,9 @@ export async function libraryOp(data: any): Promise<any> {
     if (data.id === ALL_ID || libs.some((l) => l.id === data.id)) STATE.active = data.id;
   } else if (op === "remove") {
     const gone = libs.find((l) => l.id === data.id);
-    // the last playlist stays, unless it was never read (no snapshot: nothing of it would be lost)
-    if (libs.length <= 1 && (!gone || gone.playlist)) throw appError("last_library", "the last playlist can't be removed");
+    // the last playlist stays; only the first-run wizard (`setup: true`) takes out the only one, and only
+    // a never-read one (no snapshot: nothing of it would be lost)
+    if (libs.length <= 1 && !(data.setup === true && gone && gone.playlist == null)) throw appError("last_library", "the last playlist can't be removed");
     if (gone) rememberRemoved(STATE, gone);
     STATE.libraries = libs.filter((l) => l.id !== data.id);
     // the whole collection stays open; with no playlist left it is the one scope there is

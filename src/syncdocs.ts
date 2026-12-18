@@ -1654,9 +1654,9 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   let carry = i.carry && i.env.moved
     ? new Map([...i.carry].filter(([k]) => { const fk = recordFileKey(i.doc, pathOf(k)); return !fk || !i.env.moved!(fk); }))
     : i.carry;
-  // a computer without a single playlist never takes one out of the index (a playlist can't be
-  // removed down to none: an imported configuration without playlists is what leaves it so): the
-  // index reads as never synced here, and the folder's playlists come back
+  // a computer without a single playlist (a new install, or the wizard's removal of a never-read one)
+  // never takes one out of the index: the index reads as never synced here, and the folder's playlists
+  // come back
   if (bf && !i.st.libraries.length && docKind(i.doc) === "collection")
     bf = new Map([...bf].filter(([k]) => pathOf(k)[0] !== "playlists"));
   // joined playlists (joinSame): in the index, the base of a uid that gave way and of one taken over

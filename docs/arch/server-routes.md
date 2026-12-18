@@ -31,9 +31,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
   (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
-- **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
-- **`/api/library`** `remove` refuses the last playlist (`last_library`) when it has a snapshot; a last one that was
-  never read (`lib.playlist == null`) can go: `libraries` is then `[]` and the active scope is the whole collection (`STATE.active = ALL_ID`).
+- **`/api/library`** `set_dir` is refused during a run (it would follow the old folder). `remove` refuses the last
+  playlist (`last_library`), except the wizard's `setup: true` on a never-read one (`playlist` null): `libraries`
+  is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
 - **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
   on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
   `scope_playlist`. The inbox routes work: nothing is matched and a download moves to the collection's move target.

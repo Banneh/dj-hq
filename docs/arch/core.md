@@ -42,8 +42,9 @@ open while there are some (`STATE.active === ALL_ID`, `"_all"`): `collectionScop
 null. `requireLib()` then throws `scope_playlist` and code that only needs a place for records uses
 `workLib()` (`looseLib()` there). Runs over every file (tag, convert, AIFF, rename) work only on the files
 the request names (`namedFiles`, else `scope_files`). `view.scope` says which of the two the page got. No
-action removes the last playlist that has a snapshot (`last_library`; a last one that was never read can go, and
-the whole collection opens), and sync never takes "no playlists here" as a removal (`reconcileDoc`). Without
+action removes the last playlist (`last_library`); only the first-run wizard's `{op: "remove", setup: true}` takes
+out the only one, and only a never-read one (`playlist` null), after which the whole collection opens. Sync never
+takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Without
 a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records and
 `dl_origin` records of downloads first, then the closest fits, each file and each track once).
 A configuration without playlists carries its per-file records in `orphans.files`. Importing one keeps this

@@ -27,6 +27,9 @@ What every change to sync must keep (the tests check them; break one and data is
 - **Windows:** compare paths with the injected platform's rules (`pathKey`, `within`, `cmpPath`), never
   `p.startsWith(dir)`; a file another program holds (`EBUSY` / `EPERM`) is retried or reported, never
   dropped.
+- **A computer without a playlist never deletes one.** A new install, or the wizard's removal of a never-read
+  only playlist (`{op: "remove", setup: true}`), reads the folder's playlists as not synced here yet
+  (`reconcileDoc`), so they come back; `applyDoc` never removes a computer's last playlist.
 - **Tests** run in temp folders only: pretend cloud drives (`scripts/lib/fake-cloud.js`), synthetic WAVs.
 
 ## The sync folder

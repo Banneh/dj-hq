@@ -203,27 +203,33 @@ test("the collection is chosen in the sidebar and stays chosen when a playlist i
   assert.deepStrictEqual([v.scope, v.libraries.length, core.STATE.active], ["all", 1, "_all"]);
 });
 
-test("the last playlist can be removed only when it was never read", async () => {
+test("the last playlist goes only through the wizard's setup removal", async () => {
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
   try {
-    const mk = (id, playlist) => ({ id, uid: "c1c1c1c1c1c10001", dir: "", url: "https://soundcloud.com/velourstatic/sets/never", playlist });
-    // a last playlist with a snapshot stays
-    core.STATE.libraries = [mk("libS", { title: "Read", url: "https://soundcloud.com/velourstatic/sets/never", tracks: [] })];
-    core.STATE.active = "libS";
-    core.saveState();
-    await refused("/api/library", { op: "remove", id: "libS" }, "last_library");
-    assert.deepStrictEqual([core.STATE.libraries.length, core.STATE.active], [1, "libS"]);
-    // one never read goes, and the whole collection opens
+    const mk = (id, playlist, uid = "c1c1c1c1c1c10001") => ({ id, uid, dir: "", url: "https://soundcloud.com/velourstatic/sets/never", playlist });
+    // without `setup` the last playlist stays, read or not
     core.STATE.libraries = [mk("libN", null)];
     core.STATE.active = "libN";
     core.saveState();
-    const v = await post("/api/library", { op: "remove", id: "libN" });
-    assert.deepStrictEqual([v.scope, v.libraries.length, v.ready, core.STATE.libraries.length, core.STATE.active], ["all", 0, true, 0, "_all"]);
-    // with another playlist left, the rule is the old one
-    core.STATE.libraries = [mk("libN", null), { ...mk("libS", { title: "Read", url: "x", tracks: [] }), uid: "c1c1c1c1c1c10002" }];
+    await refused("/api/library", { op: "remove", id: "libN" }, "last_library");
+    assert.deepStrictEqual([core.STATE.libraries.length, core.STATE.active], [1, "libN"]);
+    // a last one with a snapshot stays even for the wizard
+    core.STATE.libraries = [mk("libS", { title: "Read", url: "https://soundcloud.com/velourstatic/sets/never", tracks: [] })];
+    core.STATE.active = "libS";
+    core.saveState();
+    await refused("/api/library", { op: "remove", id: "libS", setup: true }, "last_library");
+    assert.deepStrictEqual([core.STATE.libraries.length, core.STATE.active], [1, "libS"]);
+    // the wizard takes out a never-read last one, and the whole collection opens
+    core.STATE.libraries = [mk("libN", null)];
     core.STATE.active = "libN";
     core.saveState();
-    await post("/api/library", { op: "remove", id: "libN" });
+    const v = await post("/api/library", { op: "remove", id: "libN", setup: true });
+    assert.deepStrictEqual([v.scope, v.libraries.length, v.ready, core.STATE.libraries.length, core.STATE.active], ["all", 0, true, 0, "_all"]);
+    // with another playlist left, `setup` changes nothing: the snapshot rule is not asked
+    core.STATE.libraries = [mk("libN", null), mk("libS", { title: "Read", url: "x", tracks: [] }, "c1c1c1c1c1c10002")];
+    core.STATE.active = "libN";
+    core.saveState();
+    await post("/api/library", { op: "remove", id: "libN", setup: true });
     assert.deepStrictEqual([core.STATE.libraries.map((l) => l.id), core.STATE.active], [["libS"], "libS"]);
   } finally {
     core.STATE.libraries = keep.libraries;

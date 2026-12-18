@@ -420,6 +420,27 @@ async function main() {
     } finally { await w.end(); }
   });
 
+  await step("a playlist the wizard removes stays on the other computer", async () => {
+    const dirA = music("wizA"), dirB = music("wizB");
+    const never = { id: "lib1", uid: LIB_1, dir: "", url: "https://soundcloud.com/example/sets/one", playlist: null };
+    const w = await world("wizard", { app: ROOT, data: dataDir({ ...stateEmpty(dirA), libraries: [never], active: "lib1" }) },
+                                    { app: ROOT, data: dataDir(stateEmpty(dirB)) });
+    try {
+      const { A, B } = w.servers;
+      await enable(w);
+      await join(w, dirB);
+      await settle(w, "B has the playlist", async () => (await libUids(B)).length === 1);
+      assert.deepStrictEqual(await libUids(B), [LIB_1]);
+      // the first-run wizard on A takes out its only, never-read playlist
+      const v = await ok(A, "/api/library", { op: "remove", id: "lib1", setup: true });
+      assert.deepStrictEqual([v.scope, v.libraries.length], ["all", 0], "A has none right after the removal");
+      await settle(w, "A has the playlist again", async () => (await libUids(A)).length === 1);
+      assert.deepStrictEqual(await libUids(A), [LIB_1], "the folder's playlist comes back on A");
+      assert.deepStrictEqual(await libUids(B), [LIB_1], "B never lost it");
+      assert.deepStrictEqual(Object.keys((await folderDoc(w, "A", "shared/collection")).data.playlists), [LIB_1], "the folder's index still names it");
+    } finally { await w.end(); }
+  });
+
   if (WITH_3X) await with3x(dir);
 
   console.log(`\n${passed} passed, ${failed} failed`);
