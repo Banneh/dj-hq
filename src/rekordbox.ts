@@ -43,17 +43,98 @@ const BACKUP_KEEP = 5;
 let LAST: { at: number; added: number; skipped: number; renamed?: number; error?: string } | null = null;
 let SWEEP_TIMER: NodeJS.Timeout | null = null;
 let SWEEPING: Promise<unknown> | null = null;
-let BACKED_UP_SESSION = false;
-/** the first playlist edit of a session takes its own copy of master.db and masterPlaylists6.xml together */
-let BACKED_UP_PL = false;
+/** the master.db path the session's backup was taken of (null: none yet); a database that moves takes a new one */
+let BACKED_UP_SESSION: string | null = null;
+/** the first playlist edit of a session takes its own copy of master.db and masterPlaylists6.xml together;
+ *  like BACKED_UP_SESSION it holds the path it backed up */
+let BACKED_UP_PL: string | null = null;
+const sessionBackedUp = (): boolean => BACKED_UP_SESSION !== null && samePath(BACKED_UP_SESSION, masterDbPath());
+const playlistBackedUp = (): boolean => BACKED_UP_PL !== null && samePath(BACKED_UP_PL, masterDbPath());
 
-/** the master.db of this computer's rekordbox 6 / 7 (DJHQ_RB_DB overrides it in tests;
- *  never in the packaged app) */
-export function masterDbPath(): string {
+/** whether two absolute paths name the same place: on Windows normalized and case-insensitive, elsewhere normalized and exact */
+export function samePath(a: string, b: string, platform: string = process.platform): boolean {
+  if (platform === "win32") return path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
+  return path.posix.normalize(a) === path.posix.normalize(b);
+}
+
+/** what `resolveMasterDb` reads: all file access goes through it, so the rules are testable on any OS */
+export interface MasterEnv {
+  platform: string; home: string; appData: string;
+  /** the text of a file, or null when it isn't there or can't be read */
+  readFile: (p: string) => string | null;
+  /** what a path is, or null when it isn't there */
+  kind: (p: string) => "file" | "dir" | null;
+}
+
+/** the options file of rekordbox's background agent; it holds `db-path`, the full path of master.db
+ *  (location and format as pyrekordbox reads them, unverified on a real install) */
+function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): string {
+  if (env.platform === "win32") return path.win32.join(env.appData, "Pioneer", "rekordboxAgent", "storage", "options.json");
+  return path.posix.join(env.home, "Library", "Application Support", "Pioneer", "rekordboxAgent", "storage", "options.json");
+}
+
+/** where rekordbox 6 / 7 keeps master.db. A set `db-path` is always the database in use, plugged in or not:
+ *  1. no options file, unreadable text, broken JSON, no `db-path` or a value that is not an absolute path: the default place;
+ *  2. otherwise the target is the value when it is called master.db, else the value's master.db (a folder);
+ *  3. a target that is the default place: `moved: false`;
+ *  4. any other target: `moved: true`, plus `away: true` when neither the file nor its folder is there (a drive that is
+ *     not connected). It never turns into the default place: that would send a Restore to the wrong database. */
+export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string; away?: true } {
+  const win = env.platform === "win32";
+  const P = win ? path.win32 : path.posix;
+  const defaultPath = win ? P.join(env.appData, "Pioneer", "rekordbox", "master.db") : P.join(env.home, "Library", "Pioneer", "rekordbox", "master.db");
+  const dflt = { path: defaultPath, moved: false, defaultPath };
+  try {
+    const text = env.readFile(optionsFile(env));
+    if (text === null) return dflt;
+    const opts = JSON.parse(text)?.options;
+    let value: unknown;
+    if (Array.isArray(opts)) value = opts.find((x) => Array.isArray(x) && x[0] === "db-path")?.[1];
+    else if (opts && typeof opts === "object") value = opts["db-path"];
+    if (typeof value !== "string" || !value || !P.isAbsolute(value)) return dflt;
+    const v = P.normalize(value);
+    const target = P.basename(v).toLowerCase() === "master.db" ? v : P.join(v, "master.db");
+    if (samePath(target, defaultPath, env.platform)) return { path: target, moved: false, defaultPath };
+    const away = env.kind(target) !== "file" && env.kind(P.dirname(target)) !== "dir";
+    return away ? { path: target, moved: true, defaultPath, away: true } : { path: target, moved: true, defaultPath };
+  } catch { return dflt; }
+}
+
+/** the options file's text, read again only when its mtime or size change (`masterStamp` asks often) */
+const OPTIONS_CACHE = new Map<string, { sig: string; text: string }>();
+function cachedRead(p: string): string | null {
+  let sig: string;
+  try { const s = fs.statSync(p); sig = s.mtimeMs + "|" + s.size; } catch { OPTIONS_CACHE.delete(p); return null; }
+  const hit = OPTIONS_CACHE.get(p);
+  if (hit && hit.sig === sig) return hit.text;
+  try {
+    const text = fs.readFileSync(p, "utf8");
+    OPTIONS_CACHE.set(p, { sig, text });
+    return text;
+  } catch { OPTIONS_CACHE.delete(p); return null; }
+}
+
+const realKind = (p: string): "file" | "dir" | null => {
+  try { const s = fs.statSync(p); return s.isFile() ? "file" : s.isDirectory() ? "dir" : null; } catch { return null; }
+};
+
+/** the master.db in use and whether it is away from the default place. DJHQ_RB_DB (tests; never in the
+ *  packaged app) wins and then nothing real is read: no options file, no home folder */
+function resolved(): { path: string; moved: boolean; defaultPath: string; away?: true } {
   const test = !__dirname.includes("app.asar") && process.env.DJHQ_RB_DB;
-  if (test) return test;
-  if (process.platform === "win32") return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Pioneer", "rekordbox", "master.db");
-  return path.join(os.homedir(), "Library", "Pioneer", "rekordbox", "master.db");
+  if (test) return { path: test, moved: false, defaultPath: test };
+  const home = os.homedir();
+  return resolveMasterDb({
+    platform: process.platform, home,
+    appData: process.env.APPDATA || path.join(home, "AppData", "Roaming"),
+    readFile: cachedRead, kind: realKind,
+  });
+}
+
+/** the master.db of this computer's rekordbox 6 / 7: the default place, or where the agent's options
+ *  file says it was moved (DJHQ_RB_DB overrides it in tests; never in the packaged app) */
+export function masterDbPath(): string {
+  return resolved().path;
 }
 
 /** the sqlcipher driver, loaded lazily: a missing or ABI-mismatched native module turns the
@@ -202,36 +283,119 @@ function backupMaster(): string {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dst = path.join(dir, `${stamp}-master.db`);
-  fs.copyFileSync(src, dst);
-  for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
-  if (fs.existsSync(plXmlPath())) fs.copyFileSync(plXmlPath(), xmlBackupOf(dst));
+  // master.db goes in last, under a temp name renamed at the end: a copy is only ever listed with the record of the
+  // database it came from, and a failure takes back everything already made for this stamp
+  const made: string[] = [];
+  const put = (from: string, to: string) => { made.push(to); fs.copyFileSync(from, to); };
+  try {
+    made.push(sourceFileOf(dst));
+    fs.writeFileSync(sourceFileOf(dst), src, "utf8");
+    for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) put(src + sfx, dst + sfx);
+    const xml = path.join(path.dirname(src), "masterPlaylists6.xml");
+    if (fs.existsSync(xml)) put(xml, xmlBackupOf(dst));
+    put(src, dst + ".tmp");
+    fs.renameSync(dst + ".tmp", dst);
+  } catch (e) {
+    for (const f of made) { try { fs.unlinkSync(f); } catch { /* not made */ } }
+    throw e;
+  }
   const all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort();
   for (const f of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) {
-    for (const sfx of ["", "-wal", "-shm"]) { try { fs.unlinkSync(path.join(dir, f + sfx)); } catch { /* gone */ } }
+    for (const sfx of ["", "-wal", "-shm", ".src"]) { try { fs.unlinkSync(path.join(dir, f + sfx)); } catch { /* gone */ } }
     try { fs.unlinkSync(xmlBackupOf(path.join(dir, f))); } catch { /* none */ }
   }
   return dst;
 }
-/** the newest backup in <data>/rekordbox-backups, if any */
-export function latestBackup(): string | null {
+/** the sidecar next to a copy of master.db (a backup, the sync copy): the path of the database it was copied from */
+const sourceFileOf = (copy: string): string => copy + ".src";
+/** the database a copy was made from, or null when there is no readable sidecar (a backup made before the path was
+ *  recorded came from the default place, because every copy then was: the caller says so; the sync copy never counts) */
+function sourceOf(copy: string): string | null {
+  try { return fs.readFileSync(sourceFileOf(copy), "utf8"); } catch { return null; }
+}
+/** the newest backup in <data>/rekordbox-backups made from `forPath` (the database in use), if any */
+export function latestBackup(forPath: string = masterDbPath()): string | null {
   const dir = path.join(core.dataDir(), "rekordbox-backups");
   let all: string[] = [];
   try { all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort(); } catch { return null; }
-  return all.length ? path.join(dir, all[all.length - 1]) : null;
-}
-/** Put the newest backup back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running). */
-export async function restoreBackup(): Promise<{ restored: string }> {
-  const src = latestBackup();
-  if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
-  await assertClosed("close rekordbox first, then try again");
-  const dst = masterDbPath();
-  fs.copyFileSync(src, dst);
-  for (const sfx of ["-wal", "-shm"]) {
-    try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
-    if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
+  for (let i = all.length - 1; i >= 0; i--) {
+    const f = path.join(dir, all[i]);
+    if (samePath(sourceOf(f) ?? resolved().defaultPath, forPath)) return f;
   }
-  if (fs.existsSync(xmlBackupOf(src))) fs.copyFileSync(xmlBackupOf(src), plXmlPath());
-  return { restored: path.basename(src) };
+  return null;
+}
+/** Put the backup Settings showed back in place of the database path it showed, and the playlist file that was backed up with it
+ *  (rekordbox must not be running). `shown` is what the status answered: `backup` (its `backup`) and `dbPath` (its `db_path`); a backup
+ *  that is not one of that database, or a database that is no longer the one in use, writes nothing (`rb_restore_changed`; `rb_no_backup`
+ *  for a backup that is not there). master.db, its -wal / -shm and the playlist file all come from that one path: nothing is looked up
+ *  again after the close check, so a drive that goes meanwhile never sends a write to the default place. The target must be a file named
+ *  master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again when its folder is there.
+ *  Every file is first copied to `<name>.djhq-restore.tmp` in that folder, and only when all are there renamed into place (a full
+ *  drive, `rb_restore_no_space`, replaces nothing); the answer is success only when master.db is still there after the renames. */
+export async function restoreBackup(shown: { backup: unknown; dbPath: unknown }): Promise<{ restored: string }> {
+  const dbPath = shown?.dbPath, backup = shown?.backup;
+  if (typeof dbPath !== "string" || !dbPath || !path.isAbsolute(dbPath)) throw core.appError("bad_request", "the database path Settings showed is needed");
+  const noBackup = () => core.appError("rb_no_backup", "there is no rekordbox backup to restore");
+  const dir = path.join(core.dataDir(), "rekordbox-backups");
+  if (typeof backup !== "string" || !backup || backup !== path.basename(backup) || !/-master\.db$/.test(backup)) throw noBackup();
+  const src = path.join(dir, backup);
+  let isFile = false;
+  try { isFile = fs.statSync(src).isFile(); } catch { isFile = false; }
+  if (!isFile) throw noBackup();
+  const dst = dbPath;
+  const folderThere = (): boolean => { try { return fs.statSync(path.dirname(dst)).isDirectory(); } catch { return false; } };
+  const missing = () => core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: dst });
+  const away = () => core.appError("rb_db_away", "the folder of rekordbox's database is not there (a drive that is not connected?)", { path: dst });
+  // the card's database and backup must still be what is in use now (also after the close check, which can take a while)
+  const check = () => {
+    if (!folderThere()) throw away();
+    if (!samePath(masterDbPath(), dst) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst))
+      throw core.appError("rb_restore_changed", "rekordbox's database or its backup changed since Settings showed them, so nothing was restored");
+  };
+  check();
+  await assertClosed("close rekordbox first, then try again");
+  check();
+  const unreadable = () => core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)");
+  if (path.basename(dst).toLowerCase() !== "master.db") throw unreadable();
+  let st: fs.Stats | null = null;
+  try { st = fs.statSync(dst); } catch { st = null; }
+  if (st && !st.isFile()) throw unreadable();
+  // every file goes to a temp name on the database's own drive first; nothing at the destination changes until all of
+  // them are there (a full drive replaces nothing), then each is renamed into place
+  const TMP = ".djhq-restore.tmp";
+  const folder = path.dirname(dst);
+  const pairs: Array<{ from: string; to: string; sfx: string }> = [{ from: src, to: dst, sfx: "" }];
+  for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) pairs.push({ from: src + sfx, to: dst + sfx, sfx });
+  if (fs.existsSync(xmlBackupOf(src))) pairs.push({ from: xmlBackupOf(src), to: path.join(folder, "masterPlaylists6.xml"), sfx: "xml" });
+  const staged: string[] = [];
+  const dropStaged = () => { for (const f of staged.splice(0)) { try { fs.unlinkSync(f); } catch { /* not there */ } } };
+  try {
+    for (const x of pairs) { staged.push(x.to + TMP); fs.copyFileSync(x.from, x.to + TMP); }
+  } catch (e: any) {
+    dropStaged();
+    // the drive went while Restore was copying: it is not there, which is what the user is told
+    if (!folderThere()) throw away();
+    if (e && e.code === "ENOSPC") throw core.appError("rb_restore_no_space", "not enough free space on the database's drive, so nothing was restored");
+    throw e;
+  }
+  try {
+    for (const x of pairs) {
+      fs.renameSync(x.to + TMP, x.to);
+      staged.shift();
+      // a backup without a WAL / SHM leaves none of the replaced database's behind
+      if (x.sfx === "") for (const sfx of ["-wal", "-shm"]) if (!pairs.some((y) => y.sfx === sfx)) { try { fs.unlinkSync(dst + sfx); } catch { /* none */ } }
+    }
+  } catch (e) {
+    dropStaged();
+    if (!folderThere()) throw away();
+    throw e;
+  }
+  // the drive may have gone right after the renames: success is only reported for a database that is there
+  if (!folderThere()) throw away();
+  let there = false;
+  try { there = fs.statSync(dst).isFile(); } catch { there = false; }
+  if (!there) throw missing();
+  return { restored: backup };
 }
 
 /** what opens an SQLCipher database with rekordbox's key (openDb; the tests make their own) */
@@ -749,7 +913,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     return nothing;
   }
   try {
-    if (!BACKED_UP_SESSION && mightWrite(adds)) { backupMaster(); BACKED_UP_SESSION = true; }
+    if (!sessionBackedUp() && mightWrite(adds)) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
     // renames first: a file renamed and then moved again is looked up under the path rekordbox has
     const rr: RenameResult = renames.length ? renamePaths(renames) : { renamed: [], skipped: [], away: [], errors: [], moved: [] };
     for (const x of rr.moved) core.rbOwnRow(x.to, rowNames(x));
@@ -833,13 +997,18 @@ const waitingCount = (r: any): number => new Set([...(r.pending || []), ...(r.re
 export async function status(): Promise<any> {
   recheck();
   const driver = !!loadDriver();
-  const dbp = masterDbPath();
+  // one resolution for the whole answer: db_path and backup always belong together; while the database's drive is
+  // away there is no backup to offer (a backup of the default place must never be offered for a moved database)
+  const r = resolved();
+  const dbp = r.path;
+  const bak = r.away ? null : latestBackup(dbp);
   const found = driver && fs.existsSync(dbp);
   return {
     on: isOn(),
     driver,
     db_found: fs.existsSync(dbp),
     db_path: dbp,
+    db_away: !!r.away,
     running: found ? await runningState() : false,   // null: couldn't tell
     pending: pendingList().length + renameList().length + changedList().length,
     renames: renameList().length,
@@ -847,9 +1016,79 @@ export async function status(): Promise<any> {
     adds: pendingList().length,
     held: !!rbSettings().held,
     analysis: rbSettings().analysis || "ask",
-    backup: latestBackup() ? path.basename(latestBackup()!) : null,
+    backup: bak ? path.basename(bak) : null,
     last: LAST,
     sync: { min: syncMin(), at: SYNC.at, n: SYNC.n, error: SYNC.error, copy: syncMin() > 0 && fs.existsSync(syncPath()) },
+  };
+}
+
+/** the file rekordbox 5 keeps its library in (name from Pioneer support, unverified on a real install) */
+const RB5_LIBRARY = "datafile.edb";
+
+/** music folders to offer, taken from the paths of a rekordbox collection: tracks are grouped by their
+ *  top folder (home plus one level, /Volumes/<name> plus one level on macOS, the drive plus one level
+ *  on Windows, else the first level) and each group is offered as its deepest common folder. Folders
+ *  that are gone are dropped; the biggest come first, five at most. Pure: files are asked through `env`. */
+export function proposeFolders(paths: string[], env: { platform: string; home: string; exists: (p: string) => boolean }): Array<{ path: string; files: number }> {
+  const win = env.platform === "win32";
+  const P = win ? path.win32 : path.posix;
+  const fold = (x: string): string => (win ? x.toLowerCase() : x);
+  const split = (d: string): { root: string; segs: string[] } => {
+    const root = P.parse(d).root;
+    return { root, segs: d.slice(root.length).split(P.sep).filter(Boolean) };
+  };
+  const home = env.home && P.isAbsolute(env.home) ? split(win ? P.normalize(env.home) : env.home) : null;
+  const under = (a: string[], b: string[]): boolean => b.length <= a.length && b.every((x, i) => fold(x) === fold(a[i]));
+  /** how many leading segments make the top folder of a track's folder */
+  const topLen = (root: string, segs: string[]): number => {
+    if (home && fold(root) === fold(home.root) && under(segs, home.segs)) return home.segs.length + 1;
+    if (env.platform === "darwin" && root === "/" && segs[0] === "Volumes" && segs.length >= 2) return 3;
+    return 1;
+  };
+  const groups = new Map<string, { root: string; folders: string[][]; files: number }>();
+  for (const raw of paths) {
+    if (!raw || !P.isAbsolute(raw)) continue;
+    const { root, segs } = split(P.dirname(win ? P.normalize(raw) : raw));
+    const key = fold(root) + "\0" + fold(segs.slice(0, topLen(root, segs)).join("/"));
+    const g = groups.get(key) || { root, folders: [], files: 0 };
+    g.folders.push(segs);
+    g.files++;
+    groups.set(key, g);
+  }
+  const out: Array<{ path: string; files: number }> = [];
+  for (const g of groups.values()) {
+    // the deepest folder that holds every folder of the group (casing of the first track)
+    const first = g.folders[0];
+    let n = first.length;
+    for (const f of g.folders) {
+      let i = 0;
+      while (i < n && i < f.length && fold(f[i]) === fold(first[i])) i++;
+      n = i;
+    }
+    const dir = g.root + first.slice(0, n).join(P.sep);
+    if (env.exists(dir)) out.push({ path: dir, files: g.files });
+  }
+  out.sort((a, b) => b.files - a.files || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return out.slice(0, 5);
+}
+
+/** what the first-run wizard asks: is rekordbox 6 / 7 here (also with its database moved), is it only
+ *  rekordbox 5, and which music folders the collection uses. Reads only; macOS and Windows only. */
+async function detect(): Promise<any> {
+  if (process.platform !== "darwin" && process.platform !== "win32") return { supported: false };
+  const r = resolved();
+  const driver = !!loadDriver();
+  const dbFound = fs.existsSync(r.path);
+  const rows = driver && dbFound ? readCollection().rows : null;
+  return {
+    supported: true,
+    driver,
+    db_found: dbFound,
+    db_path: r.path,
+    db_moved: r.moved,
+    rb5: !dbFound && fs.existsSync(path.join(path.dirname(r.defaultPath), RB5_LIBRARY)),
+    running: dbFound ? await runningState() : false,   // null: couldn't tell
+    folders: rows ? proposeFolders(rows.map((x) => x.path), { platform: process.platform, home: os.homedir(), exists: fs.existsSync }) : [],
   };
 }
 
@@ -860,7 +1099,7 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   if (!p0 || !fs.existsSync(p) || !fs.statSync(p).isFile()) throw core.appError("rb_add_gone", "{name} is not there any more", { name: path.basename(p) });
   if (!FILE_TYPE[path.extname(p).toLowerCase()]) throw core.appError("rb_add_format", "rekordbox can't take {name}: it doesn't play this format", { name: path.basename(p) });
   await assertClosed("close rekordbox first, then try again");
-  if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+  if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const failed = (error: string) => core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error });
   // rekordbox may have it under an earlier path that waits to be updated: that row comes, not a second one
   const waits = renameList().filter((x) => x.to === p);
@@ -892,10 +1131,12 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
 }
 
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
- *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore"} */
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
+ *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
   if (what === "status") return status();
+  if (what === "detect") return detect();
   if (what === "set") {
     rbSettings().on = !!data.on;
     if (!data.on) delete rbSettings().on;
@@ -942,7 +1183,7 @@ export async function op(data: any): Promise<any> {
   }
   if (what === "sync") { syncNow(true); return status(); }
   if (what === "restore") {
-    const r = await restoreBackup();
+    const r = await restoreBackup({ backup: data?.backup, dbPath: data?.db_path });
     return { ...(await status()), ...r };
   }
   throw core.appError("bad_request", "unknown rekordbox op");
@@ -982,7 +1223,9 @@ const syncMin = (): number => { const m = Number(rbSettings().sync_min); return 
 const syncPath = () => path.join(core.dataDir(), "rekordbox-sync", "master.db");
 /** where reads go: the copy while sync is on and one exists, else master.db itself */
 function readPath(): string {
-  if (syncMin() && fs.existsSync(syncPath())) return syncPath();
+  if (!syncMin() || !fs.existsSync(syncPath())) return masterDbPath();
+  const from = sourceOf(syncPath());
+  if (from !== null && samePath(from, masterDbPath())) return syncPath();
   return masterDbPath();
 }
 function syncSchedule(): void {
@@ -1009,7 +1252,8 @@ export function syncNow(force: boolean): void {
     const wal = src + "-wal";
     const busy = () => core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again");
     const before = masterStamp();
-    if (!force && before === SYNC.stamp && fs.existsSync(dst)) return;
+    const from = sourceOf(dst);
+    if (!force && before === SYNC.stamp && fs.existsSync(dst) && from !== null && samePath(from, src)) return;
     // a rollback journal with data is a write half done: wait for the next round
     try { if (fs.statSync(src + "-journal").size > 0) throw busy(); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; }
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -1022,7 +1266,10 @@ export function syncNow(force: boolean): void {
     const db = openDb(false, tmp);
     try { db.pragma("wal_checkpoint(TRUNCATE)"); db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
     drop(tmp); drop(dst);
+    // the old record goes first: a failed write of the new one then leaves a copy nobody reads, not one labelled as the old database's
+    try { fs.unlinkSync(sourceFileOf(dst)); } catch (e: any) { if (e?.code !== "ENOENT") throw e; }
     fs.renameSync(tmp, dst);
+    fs.writeFileSync(sourceFileOf(dst), src, "utf8");
     SYNC.stamp = before; SYNC.at = Date.now(); SYNC.n++; SYNC.error = null;
     ANALYSIS = null;
     recheck();
@@ -1531,7 +1778,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
   try { checkSchema(probe); checkCueSchema(probe); found = contentOf(probe, p); } finally { try { probe.close(); } catch { /* ignore */ } }
   if (!found) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
   let backup: string | null = null;
-  if (!BACKED_UP_SESSION) { backup = backupMaster(); BACKED_UP_SESSION = true; }
+  if (!sessionBackedUp()) { backup = backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
     const c = contentOf(db, p), cid = String(c.ID);
@@ -1631,7 +1878,7 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
   // the record must be about this track's rows
   if (!found || String(found.ID) !== String(u.content) || !Array.isArray(u.inserted) || !Array.isArray(u.deleted) || !Array.isArray(u.recolored)
     || u.deleted.some((r: any) => !r || String(r.ContentID) !== String(u.content))) throw changed();
-  if (!BACKED_UP_SESSION) { backupMaster(); BACKED_UP_SESSION = true; }
+  if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
     const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(String(id)) as any;
@@ -2147,7 +2394,7 @@ async function editNow(e: any): Promise<PlResult> {
     if (!plan.muts.length) return { unchanged: true, ...(plan.skipped ? { skipped: plan.skipped } : {}) };
   } finally { try { probe.close(); } catch { /* ignore */ } }
   const xmlBefore = xmlLoad();
-  if (!BACKED_UP_PL) { backupMaster(); BACKED_UP_PL = true; BACKED_UP_SESSION = true; }
+  if (!playlistBackedUp()) { backupMaster(); BACKED_UP_PL = BACKED_UP_SESSION = masterDbPath(); }
   const stamp = String(Date.now());
   let undo: PlUndo;
   const db = openDb(false);
@@ -2222,7 +2469,7 @@ export async function undoPlaylists(u: PlUndo): Promise<void> {
     xmlNext = xmlTakeBack(xmlBefore, u.xml);
     if (xmlNext == null) throw changed();
   }
-  if (!BACKED_UP_PL) { backupMaster(); BACKED_UP_PL = true; BACKED_UP_SESSION = true; }
+  if (!playlistBackedUp()) { backupMaster(); BACKED_UP_PL = BACKED_UP_SESSION = masterDbPath(); }
   const bad = () => plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
   // the playlist file first (checked by reading it back); the rows after it, and a failure there puts the file back
   const putFile = xmlNext != null && xmlBefore != null && xmlNext !== xmlBefore;
