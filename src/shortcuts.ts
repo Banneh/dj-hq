@@ -23,6 +23,22 @@ const MODS = ["Mod", "Ctrl", "Alt", "Shift", "Meta"];
 /** the physical modifier Mod is on a platform (process.platform): Cmd (Meta) on a Mac, Ctrl elsewhere */
 export const primaryMod = (platform: string): string => (platform === "darwin" ? "Meta" : "Ctrl");
 
+/** the app menu's role items that have a key of their own, by key code: a shortcut of the user's with the
+ *  primary modifier on that key takes it (web/shortcuts.js sends those keys as `taken`) */
+export const MENU_KEYS: Record<string, string[]> = {
+  KeyH: ["hide", "hideOthers"], KeyM: ["minimize"], KeyR: ["reload"], KeyI: ["toggleDevTools"],
+  Digit0: ["resetZoom"], Equal: ["zoomIn"], Minus: ["zoomOut"], KeyF: ["togglefullscreen"],
+};
+/** the menu roles whose key these combos take on this system, sorted */
+export function menuRolesFreed(combos: string[], platform: string): string[] {
+  const prim = primaryMod(platform), roles = new Set<string>();
+  for (const c of combos) {
+    const p = c.split("+"), code = p.pop() || "";
+    if (p.includes(prim)) for (const r of MENU_KEYS[code] || []) roles.add(r);
+  }
+  return [...roles].sort();
+}
+
 /** A key as format 2 writes it on this platform: its primary modifier becomes Mod, the modifiers in
  *  order. null when it isn't one (an empty part, a modifier this format doesn't know). */
 export function neutralCombo(c: string, platform: string): string | null {

@@ -113,7 +113,7 @@ test('U32: the first kbTellOnce with SoundCloud on sends once, with the keys', (
   P.run('kbTellOnce()'); P.run('kbTellOnce()');
   assert.strictEqual(P.sent('/api/sc/keys').length, 1, 'once');
   const b = P.sent('/api/sc/keys')[0].body;
-  assert.ok(Array.isArray(b.keys) && Array.isArray(b.taken));
+  assert.ok(Array.isArray(b.keys), 'Discover keys');
 });
 
 test('U32: switched off and on again, the keys are told again (Settings, or a view from another computer)', () => {
@@ -124,6 +124,28 @@ test('U32: switched off and on again, the keys are told again (Settings, or a vi
   assert.strictEqual(P.sent('/api/sc/keys').length, 1, 'off: nothing');
   P.setSc(true); P.run('kbTellOnce()');
   assert.strictEqual(P.sent('/api/sc/keys').length, 2, 'on again: told again');
+});
+
+test('U50: with SoundCloud off the app menu still learns the taken keys', () => {
+  const P = page(VIEW_ALL());
+  P.setSc(false);
+  P.run('kbTellOnce()'); P.run('kbTellOnce()');
+  assert.strictEqual(P.sent('/api/menu/keys').length, 1, 'the menu is told once per page load');
+  assert.ok(P.sent('/api/menu/keys')[0].body.taken.includes('Meta+KeyR'), 'Cmd+R (memory cue 4) is taken');
+  assert.deepStrictEqual(P.sent('/api/sc/keys'), [], 'nothing leaves for SoundCloud');
+  P.run('kbSave({})');   // a key changed in Settings
+  assert.strictEqual(P.sent('/api/menu/keys').length, 2);
+  assert.deepStrictEqual(P.sent('/api/sc/keys'), []);
+});
+
+test("U50: with SoundCloud on, Discover's keys carry no taken list", () => {
+  const P = page(VIEW_ALL());
+  P.run('kbTellOnce()');
+  assert.strictEqual(P.sent('/api/sc/keys').length, 1);
+  const b = P.sent('/api/sc/keys')[0].body;
+  assert.ok(Array.isArray(b.keys) && !('taken' in b), 'only keys');
+  assert.strictEqual(P.sent('/api/menu/keys').length, 1);
+  assert.ok(Array.isArray(P.sent('/api/menu/keys')[0].body.taken));
 });
 
 test('U32: boot does not tell the keys before the view is read; render does it once the switch is known', () => {

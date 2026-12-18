@@ -47,6 +47,13 @@ export interface ServerOpts {
   updater?: Updater;
   /** called after the page saved its prefs (Electron: the menu follows Settings → Language) */
   prefsChanged?: () => void;
+  /** the app menu lets go of these keys, every shortcut with Cmd / Ctrl (Electron only) */
+  menuKeys?: (taken: string[]) => void;
+}
+
+/** the key combos of a request ('Alt+KeyL': letters, digits and +), the first n */
+function keyCombos(v: unknown, n: number): string[] {
+  return Array.isArray(v) ? v.filter((k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9+]{1,40}$/.test(k)).slice(0, n) : [];
 }
 
 /** config: a configuration file to import, rb_export: a collection exported from rekordbox */
@@ -101,9 +108,8 @@ export interface ScView {
   hide(): void;
   setBounds(rect: ScRect): void;
   /** the key combos Discover handles ('Alt+KeyL', as this computer presses them: kbLive in web/shortcuts.js, never
-   *  'Mod'): forwarded from the SoundCloud page;
-   *  `taken`: every shortcut with Cmd / Ctrl, so the app menu lets go of those keys */
-  setKeys(keys: string[], taken: string[]): void;
+   *  'Mod'): forwarded from the SoundCloud page */
+  setKeys(keys: string[]): void;
   /** the system's undo key is forwarded from the SoundCloud page too, until this time (Date.now()'s; 0: not at all) */
   setUndoKey(until: number): void;
   navigate(url: string, play?: boolean): void;
@@ -240,8 +246,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       case "hide":   sc.hide(); return { ok: true };
       case "bounds": sc.setBounds(rect(data)); return { ok: true };
       case "keys": {
-        const combos = (v: unknown, n: number) => Array.isArray(v) ? v.filter((k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9+]{1,40}$/.test(k)).slice(0, n) : [];
-        sc.setKeys(combos(data.keys, 20), combos(data.taken, 200)); return { ok: true };
+        sc.setKeys(keyCombos(data.keys, 20)); return { ok: true };
       }
       case "undokey": sc.setUndoKey(Number(data.until) || 0); return { ok: true };   // {until}
       case "nav": {
@@ -478,6 +483,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           catch (e: any) { return json(errBody(e), 500); }
           try { opts.prefsChanged?.(); } catch {}
           return json(saved);
+        }
+        if (req.url === "/api/menu/keys") {   // not queued, and not a SoundCloud route: no SoundCloud switch applies
+          if (!opts.menuKeys) return json({ unsupported: true });
+          try { opts.menuKeys(keyCombos(data && data.taken, 200)); } catch (e: any) { return json(errBody(e), 500); }
+          return json({ ok: true });
         }
         if ((req.url || "").startsWith("/api/sc/")) return void scRoute(req.url!.slice(8), data).then(json, (e) => json(errBody(e), 500));
         if ((req.url || "").startsWith("/api/sync/")) switch (req.url) {

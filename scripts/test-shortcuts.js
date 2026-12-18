@@ -324,10 +324,36 @@ test("the SoundCloud page and the app menu learn this computer's keydowns", () =
     const pg = page(p, Object.assign({}, MINE, { "cue.tap": "Ctrl+KeyC" }));
     pg.run("kbTell()");
     const b = pg.sent.find((s) => s.url === "/api/sc/keys").body, phys = (c) => pg.call("kbPhys", c);
+    const taken = pg.sent.find((s) => s.url === "/api/menu/keys").body.taken;   // the app menu's, not SoundCloud's
     assert.ok(b.keys.includes(phys("Mod+KeyJ")) && !b.keys.some((c) => c.includes("Mod")), JSON.stringify(b.keys));
-    for (const c of ["Mod+KeyL", "Mod+Alt+Digit1", "Mod+Shift+KeyF"]) assert.ok(b.taken.includes(phys(c)), `${p}: ${c} in ${JSON.stringify(b.taken)}`);
-    assert.strictEqual(b.taken.includes("Ctrl+KeyC"), p === "darwin", p);   // a Mac's Control+C; copy elsewhere, never taken there
-    assert.ok(b.taken.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c) && !c.includes("Mod")), JSON.stringify(b.taken));
+    for (const c of ["Mod+KeyL", "Mod+Alt+Digit1", "Mod+Shift+KeyF"]) assert.ok(taken.includes(phys(c)), `${p}: ${c} in ${JSON.stringify(taken)}`);
+    assert.strictEqual(taken.includes("Ctrl+KeyC"), p === "darwin", p);   // a Mac's Control+C; copy elsewhere, never taken there
+    assert.ok(taken.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c) && !c.includes("Mod")), JSON.stringify(taken));
+  }
+});
+
+test("U50: the app menu frees the role of a taken key with the primary modifier", () => {
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyR"], "darwin"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "win32"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "linux"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyR"], "win32"), []);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "darwin"), []);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyM", "Meta+KeyI"], "darwin"), ["minimize", "toggleDevTools"]);
+});
+
+testAsync("U50: POST /api/menu/keys hands the valid combos to the app menu", async () => {
+  const { startServer } = require("../dist/server");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-menukeys-"));
+  const got = [];
+  const server = await startServer({ dataDir, port: 0, menuKeys: (t) => got.push(t) });
+  try {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/menu/keys`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taken: ["Meta+KeyR", "bad key!", 7] }) });
+    assert.deepStrictEqual(await r.json(), { ok: true });
+    assert.deepStrictEqual(got, [["Meta+KeyR"]]);
+  } finally {
+    await new Promise((res) => server.close(res));
+    try { core.shutdown(); } catch {}
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 

@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (101)
+## POST (102)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -85,6 +85,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/keys` | direct | `rekordbox.analysis`, `core.keysList` |
 | `/api/keys/set` | idle | `core.setFileKey` |
 | `/api/library` | route | `core.libraryOp`, `watch.sync` |
+| `/api/menu/keys` | inline (not queued) |  |
 | `/api/move-targets` | direct | `core.moveTargets` |
 | `/api/no-sc` | route | `core.setNoSc` |
 | `/api/notices` | direct | `notices.op` |

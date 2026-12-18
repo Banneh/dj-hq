@@ -156,7 +156,7 @@ const kbCanon = (c, plat = KB_PLAT) => kbNeutral(kbPhys(c, plat), plat);
 /* what stays the app's and the system's, with Mod (Cmd on a Mac, Ctrl elsewhere): quit, close, undo /
    redo, cut / copy / paste / select all, Cmd+Tab, Cmd+Space, Cmd+`. The menu's other keys (Cmd+M
    minimise, Cmd+H hide, Cmd+R reload, zoom, full screen, developer tools) may be taken: main.ts
-   then stops registering that menu item's key (kbTell sends `taken`) */
+   then stops registering that menu item's key (kbTellMenu sends `taken`) */
 const KB_SYSTEM = ['KeyQ', 'KeyW', 'KeyZ', 'KeyY', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'Tab', 'Space', 'Backquote'];
 /** a key the menu or the system keeps on a system (any key with its primary modifier and one of KB_SYSTEM's) */
 function kbSystem(c, plat = KB_PLAT) {
@@ -429,19 +429,37 @@ const kbChanged = () => KB_DEF.filter(d => kbGet(d.id) !== d.k);
 const kbSc = () => typeof scOn === 'function' ? scOn() : typeof APP === 'object' && !!APP && !!APP.sc;
 /** the SoundCloud page has been told this computer's keys (and not told again until it was off in between) */
 let KB_TOLD = false;
-/** the SoundCloud page learns Discover's keys (at start and after a change), the app menu every key
- *  with Cmd / Ctrl / the Windows key: both as this computer's keydowns make them. With SoundCloud off
- *  nothing leaves the page: the server would refuse it, and the switch promises no connection */
-function kbTell() {
-  if (!kbSc()) return;
-  KB_TOLD = true;
-  fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+/** the app menu has been told the taken keys on this page load */
+let KB_MENU_TOLD = false;
+/** every key with Cmd / Ctrl / the Windows key, as this computer's keydowns make them: the app menu lets go of those */
+function kbMenuTaken() {
+  return kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c));
 }
-/** called by every render: the first one with SoundCloud on tells the keys (the start, once the view is
- *  read; Settings turning SoundCloud on; a view that came from another computer); one with it off rearms that */
+/** the app menu learns the taken keys (at start and after a change), whatever the SoundCloud switch says:
+ *  it is a local route, not SoundCloud's (POST /api/menu/keys) */
+function kbTellMenu() {
+  KB_MENU_TOLD = true;
+  fetch('/api/menu/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taken: kbMenuTaken() }) }).catch(() => {});
+}
+/** the SoundCloud page learns Discover's keys (only while SoundCloud is on: the caller checks) */
+function kbTellSc() {
+  KB_TOLD = true;
+  fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos() }) }).catch(() => {});
+}
+/** the app menu learns the taken keys, the SoundCloud page Discover's keys (at start and after a change), as this
+ *  computer's keydowns make them. With SoundCloud off nothing leaves for SoundCloud: the server would refuse it,
+ *  and the switch promises no connection */
+function kbTell() {
+  kbTellMenu();
+  if (kbSc()) kbTellSc();
+}
+/** called by every render: the first one tells the app menu the taken keys (once per page load); the first one with
+ *  SoundCloud on tells its page Discover's keys (the start, once the view is read; Settings turning SoundCloud on; a
+ *  view that came from another computer); one with it off rearms that */
 function kbTellOnce() {
+  if (!KB_MENU_TOLD) kbTellMenu();
   if (!kbSc()) KB_TOLD = false;
-  else if (!KB_TOLD) kbTell();
+  else if (!KB_TOLD) kbTellSc();
 }
 
 /* ---------- a key on the other systems ---------- */
