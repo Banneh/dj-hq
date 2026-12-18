@@ -1616,9 +1616,19 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
   let h: CollHave | undefined;
   if (files) {
     const pins = pinsByFile();
+    const fmap = new Map(files.map((f) => [f.name, f]));
     const lists = STATE.libraries.filter((l) => l.playlist?.tracks.some((x) => x.id === track.id));
+    // The rule of Your Likes (scLikesCheck): a file another playlist's row has is that row's, whatever this track is
+    // called, so the bar and Likes agree on what is owned. (The playlists that list this track are handled below.)
+    const others = (): Set<string> => {
+      const out = new Set<string>();
+      for (const lib of STATE.libraries) {
+        if (!lib.playlist || lists.includes(lib)) continue;
+        for (const { file, tie } of rowFiles(lib, files, fmap, pins).values()) { out.add(file); if (tie) out.add(tie); }
+      }
+      return out;
+    };
     if (lists.length) {
-      const fmap = new Map(files.map((f) => [f.name, f]));
       const used = new Set<string>();
       for (const lib of lists) {
         for (const [id, row] of rowFiles(lib, files, fmap, pins)) {
@@ -1633,13 +1643,14 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
       // the playlists left it without a file: the collection may still have it (not when set to missing by hand)
       if (!h && !setMissingByHand(track.id)) {
         const have = new Map<number, CollHave>();
+        for (const f of others()) used.add(f);
         collectionHave([track], files, used, have, pins, MATCH_DOUBT.score, heirRejects(lists));
         h = have.get(track.id);
       }
     } else if (!setMissingByHand(track.id)) {
       // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
       const have = new Map<number, CollHave>();
-      collectionHave([track], files, new Set(), have, pins, MATCH_DOUBT.score);
+      collectionHave([track], files, others(), have, pins, MATCH_DOUBT.score);
       h = have.get(track.id);
     }
   }
@@ -3365,7 +3376,9 @@ export function knownLink(id: string, url: string): KnownLink | null {
   const all = [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || []), ...(playingTrack ? [playingTrack] : [])];
   // without an id (a link from Work through) the track is the one that carries the link
   const linksFor = (x: PlTrack) => withFound(x.id, trackLinks(x, deadOf(x.id)));
-  const t = id ? all.find((x) => String(x.id) === id) : all.find((x) => linksFor(x).some((l) => l.url === url));
+  // a track may be listed more than once with another link (a saved playlist keeps the link it had, Discover shows the
+  // current one): the first copy that carries this link is the track
+  const t = all.find((x) => (!id || String(x.id) === id) && linksFor(x).some((l) => l.url === url));
   const link = t && linksFor(t).find((l) => l.url === url);
   if (!t || !link) return null;
   const nm = artistTitle(t);
@@ -4986,6 +4999,8 @@ function looseRow(f: LocalFile, dev: string, genre = "", plans = false): any {
            incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), lossy: LOSSY.test(f.fmt[0]), key: f.key ?? null,
            // Convert would do something to it (not when a "keep" rule leaves it alone, nor while it is only in the cloud)
            can_convert: !f.unprobed && !isOnline(f) && convertWould(f, dev),
+           // the format an "always" conversion rule turns it into (Apply rules, Prepare in the whole collection)
+           ...(!f.unprobed && !isOnline(f) && alwaysTarget(f.name, f.fmt[0] || "") ? { rule: alwaysTarget(f.name, f.fmt[0] || "") } : {}),
            ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
            in: [] };
 }
@@ -5402,6 +5417,8 @@ export async function collectionView(): Promise<any> {
              art: first?.art || null, pic: !!f.pic,
              incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
              can_convert: !f.unprobed && !isOnline(f) && convertWould(f, dev),
+           // the format an "always" conversion rule turns it into (Apply rules, Prepare in the whole collection)
+           ...(!f.unprobed && !isOnline(f) && alwaysTarget(f.name, f.fmt[0] || "") ? { rule: alwaysTarget(f.name, f.fmt[0] || "") } : {}),
              ...(isOnline(f) ? { cloud_only: true, ...(f.unprobed ? { unprobed: true } : {}) } : {}),
              ...named,
              key: f.key ?? null,
@@ -7935,7 +7952,7 @@ const FIND_ALL = { cap: 300 };
  *  hit becomes the file's found track; everything else is kept as the file's record (putLook) for its row and for
  *  Find. `left`: files that still have no record after the run. */
 export async function findAll(): Promise<any> {
-  const lib = requireLib();
+  const lib = workLib();   // the open playlist, else the whole collection (no playlist's tracks to prefer)
   assertScOn();
   const cv = await collectionView();
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));

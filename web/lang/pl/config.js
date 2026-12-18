@@ -150,6 +150,8 @@ I18N.add('pl', 'config', {
   imWillSub: 'Opcja „Uwzględnij podfoldery” zostanie włączona.',
   imCollectionFolders: 'Foldery kolekcji',
   imWillColl: 'Kolekcja obejmie {dirs}',
+  imRootsStay: 'Kolekcja zachowa foldery, które obserwuje teraz: {dirs}',
+  imNoRoots: 'Ten plik nie zawiera folderów z muzyką. Foldery kolekcji na tym komputerze zostają bez zmian.',
   imPlaylists: { one: '{n} playlista', few: '{n} playlisty', many: '{n} playlist', other: '{n} playlisty' },
   imNoFilesAll: 'Zaimportuj na razie bez plików',
   imNoFiles: 'Zaimportuj na razie playlistę {name} bez plików',

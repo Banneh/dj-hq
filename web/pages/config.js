@@ -259,6 +259,7 @@ function cfFoldersHtml(R) {
   if (s.v2) {
     // one group: the collection's roots
     const group = { i: 0, name: t('config.imCollectionFolders') };
+    if (!s.roots.length) return `<p class="cf-p">${cfT('imNoRoots')}</p>`;   // a file of playlists only
     return `<p class="cf-p">${cfT('imFolderSub')}</p><div class="cf-lib"><h4>${icon('folder')}${esc(group.name)}</h4>${
       s.roots.map(f => cfFolderRow(R, group, { ...f, main: f.i === 0 })).join('')}</div>`;
   }
@@ -380,6 +381,8 @@ function cfConfirmHtml(R) {
   if (s.v2) {
     const c = cfRootCounts(R);
     const dirs = s.roots.filter(f => !R.skip[0][f.i]).map(f => shortPath(R.dirs[0][f.i]));
+    // the folders of this computer that stay in the list: those the file's chosen folders don't replace
+    const stay = (s.current_roots || []).filter(c => c.at < 0 || R.skip[0][c.at] || !R.dirs[0][c.at]).map(c => shortPath(c.path));
     const lines = [
       c.zero ? '' : cfT('imWillPins', { n: c.found }),
       c.zero || !c.dropped ? '' : cfT('imWillDrop', { n: c.dropped }),
@@ -392,7 +395,8 @@ function cfConfirmHtml(R) {
     const machine2 = s.machine.same_platform && s.machine.inbox_dir
       ? `<label class="da-check cf-check"><input type="checkbox" ${R.machine ? 'checked' : ''} onchange="cfSetMachine(this.checked)"><span>${cfT('imMachineOpt')}<span class="faint cf-hint">${cfT('imMachineHint')}</span></span></label>` : '';
     return `<p class="cf-p">${cfT('imConfirmSub')}</p>
-      <div class="cf-lib"><h4>${icon('folder')}${cfHtml('imWillColl', { dirs: esc(dirs.join(' · ')) })}</h4>${lines.length ? `<ul class="da-ul">${lines.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${nf}</div>
+      ${dirs.length ? `<div class="cf-lib"><h4>${icon('folder')}${cfHtml('imWillColl', { dirs: esc(dirs.join(' · ')) })}</h4>${lines.length ? `<ul class="da-ul">${lines.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${nf}</div>` : ''}
+      ${stay.length ? `<p class="cf-p">${cfHtml('imRootsStay', { dirs: esc(stay.join(' · ')) })}</p>` : ''}
       <div class="cf-lib"><h4>${icon('listMusic')}${cfT('imPlaylists', { n: s.libraries.length })}</h4><ul class="da-ul">${libs}</ul></div>
       ${replace2}${machine2}<p class="da-small">${cfT('imFirstScan')}</p>`;
   }

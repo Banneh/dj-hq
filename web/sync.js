@@ -1183,7 +1183,7 @@ async function syncAfterWizard(W) {
 /** something the page must not pull away from under the user: a dialog, an edit, a field being typed in */
 function syncBlocked() {
   if (busy()) return true;
-  if (typeof SETUP !== 'undefined' && SETUP) return true;
+  if (typeof wzActive === 'function' && wzActive()) return true;   // the first-run wizard is on screen (pages/welcome.js)
   const a = document.activeElement;
   return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.value && !!a.closest && !!a.closest('#page-body, #welcome');
 }
@@ -1191,7 +1191,7 @@ function syncBlocked() {
 function syncViewSig(v, prefs) {
   if (!v) return '';
   const s = v.settings || {}, p = prefs || {};
-  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_open', 'aiff_auto', 'convert_rules', 'originals', 'bandcamp', 'bandcamp_days',
+  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_enabled', 'sc_open', 'aiff_auto', 'convert_rules', 'originals', 'bandcamp', 'bandcamp_days',
     'key_format', 'key_names', 'wave_style', 'cue_view', 'cue_colors', 'grid_round'];
   return JSON.stringify([(v.libraries || []).map(l => [l.id, l.name, l.url, l.target]), v.device, shared.map(k => s[k]),
     ['theme', 'palette', 'lang', 'updateEvery', 'keys'].map(k => p[k]), v.tracks ? v.tracks.length : 0, v.have, v.missing, v.new_count]);
@@ -1216,8 +1216,14 @@ async function syncReload() {
  *  keys), the page, Downloads, the collection; with a word that it happened */
 async function syncApplyView(v, { notice = true } = {}) {
   const before = { lang: PREFS.lang || 'auto', keys: JSON.stringify(PREFS.keys || {}) };
+  const scWas = typeof scOn === 'function' && scOn();
   DATA = v;
   if (typeof cfAfterImport === 'function') await cfAfterImport(); else render();
+  // SoundCloud came on through the sync: the account status was never read (or is old), and so is what Your Likes knows
+  if (!scWas && typeof scOn === 'function' && scOn()) {
+    if (typeof lkForget === 'function') lkForget();
+    if (typeof dcPoll === 'function') dcPoll().then(() => { if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes({ quiet: true }); });
+  }
   if ((PREFS.lang || 'auto') !== before.lang) { I18N.set(PREFS.lang); applyLang(true); }
   if (PREFS.palette && PALETTES.includes(PREFS.palette) && PREFS.palette !== PALETTE) {
     PALETTE = PREFS.palette; try { localStorage.setItem(PAL_KEY, PALETTE); } catch {}

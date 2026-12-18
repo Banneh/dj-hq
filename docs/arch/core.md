@@ -57,7 +57,7 @@ file (not one set to missing by hand), is matched against the rest of the collec
 recorded track by its exact id, else name and length, the closest fits first, the liked track's own fresh title; a
 file the track said "Not this file" to, or the old upload it stands in for said no to (`heirRejects`), is never its
 file; a record naming another track keeps the file out of the guessing; the files other rows of the playlists have are
-excluded). `rowFiles` also says whether a row's match is one to check (`matchDoubted`, the test the view's
+excluded; the bar and Likes use one rule: a file any other playlist's row has is that row's, `scPlaying`'s `others`). `rowFiles` also says whether a row's match is one to check (`matchDoubted`, the test the view's
 `check_match` uses: `matchFiles` doubts it, the user has neither confirmed that file (`STATE.match_ok`) nor set the
 track to have it; a pin never): Likes and the bar give the playlist's file only for a pin, a confirmed match or one
 without a doubt, so they never call owned what the playlist asks about. A doubted file (and the other file of a near
@@ -65,7 +65,9 @@ tie) stays the playlist row's: the collection fallback does not hand it to the t
 builds each playlist's view first; the bar reads the last scan and never starts one.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
-playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its
+playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots (a
+file may have none, when the wizard skipped the music folders; the folders of this computer that no root of the file
+maps to stay in the list, `keptRoots`, and one that overlaps a chosen folder is refused, `folder_twice`), its
 per-file records (over this computer's of the same key), the portable settings it names and its device; cues, grids,
 `no_sc`, `sc_look`, `dl_origin`, the other settings and, for a file without playlists, the playlists, the open one and every
 per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
@@ -352,7 +354,7 @@ number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (act
 `confident`, `findTrack` (/api/find; without `broad` and with the file's own query it answers what Find all saw, `saved: true`), `setFound` (/api/found; a track already in the playlist becomes a
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
 `deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
-`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, cap `FIND_ALL.cap` = 300 a run,
+`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`), cap `FIND_ALL.cap` = 300 a run,
 skips found/no_sc; files with no valid record first, then the oldest `at`; candidates are judged best score
 first; every searched file's result is kept in `sc_look`, `putLook`).
 

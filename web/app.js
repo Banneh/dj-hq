@@ -784,7 +784,8 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a[data-freedl]');
   if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  freeDownload(a.dataset.freedl, a, a.dataset.id ? { id: a.dataset.id } : {});
+  // false: nothing here can fetch it (no desktop app, or a link the app no longer knows): the link opens in the browser
+  freeDownload(a.dataset.freedl, a, a.dataset.id ? { id: a.dataset.id } : {}).then(r => { if (r === false) window.open(a.dataset.freedl, '_blank', 'noopener'); });
 });
 
 /* ---------- the release card: SoundCloud's "Free Download" banner of Missing tracks without a working free link ----------
@@ -1861,7 +1862,10 @@ async function selectLibrary(id) {
     // the status line follows at once (render): the other playlist's own freshness, never this one's
     DATA = await api('/api/library', { op: 'select', id }); EDIT_ID = null; render(); bandcampRun();
     if (typeof loadInbox === 'function') loadInbox();
-    if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes({ quiet: true });   // its Add and Remove are the other playlist's
+    // what the account may do depends on the active playlist (SC.can): the status is read again, and Your Likes only after it,
+    // so its Add and Remove are the other playlist's (or none, in the whole collection)
+    const polled = scOn() && typeof dcPoll === 'function' ? dcPoll() : null;
+    if (PAGE === 'likes' && typeof loadLikes === 'function') { if (polled) await polled; loadLikes({ quiet: true }); }
     return true;
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); return false; }
 }

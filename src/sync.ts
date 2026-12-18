@@ -2160,7 +2160,9 @@ async function previewConflicts(dir: string, profile: string, proposed: Map<stri
   for (const d of docs) {
     const r = remote.get(d), l = enc.docs.get(d);
     if (!r || !l) continue;
-    n += S.mergeDoc(d, null, S.flatDoc(d, l), S.flatDoc(d, r), { applicable: (p, v) => S.applicable(d, st, p, v, env) }).conflicts.length;
+    const lf = S.flatDoc(d, l), rf = S.flatDoc(d, r);
+    S.folderScSwitch(d, lf, rf);   // the first merge takes the folder's SoundCloud switch without asking
+    n += S.mergeDoc(d, null, lf, rf, { applicable: (p, v) => S.applicable(d, st, p, v, env) }).conflicts.length;
   }
   return n;
 }
