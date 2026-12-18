@@ -33,6 +33,45 @@ useful ones: `DJHQ_TEST_*` (store failure injection), `DJHQ_SYNC_*` (sync timing
 `DJHQ_SYNC_MACHINE_NAME`), `DJHQ_CLOUD_ROOTS` (stand-in cloud drives), `DJHQ_MACHINE_HW` (stand-in
 hardware id), `DJHQ_SCREENS_*` (screenshot scripts). A packaged app ignores the test knobs.
 
+## Large synthetic collection
+
+To see how the app does with 20,000 files or more, build a collection and measure it:
+
+```sh
+npm run build
+node scripts/gen-big-collection.js --out <dir> --files 20000 [--seed 1]   # <dir> missing or empty
+node scripts/measure-collection.js --music <dir>/Music [--electron]
+```
+
+The generator writes `<dir>/Music/Artist <n>/Album <m>/Artist <n> - <title>.mp3`: sine tones of 3 to 8 s,
+each with its own frequency and length (no two files hold the same audio), 2% WAV, 1% FLAC, one file in
+ten without tags, 50 files one folder deeper. It prints the time taken and the size (20,000 files are
+about 1 GB). Delete the folder afterwards.
+
+The generator ends by leaving `.djhq-synthetic-collection.json` in `<dir>/Music`, with the list of every
+file it made. The measurement refuses any other folder, and a generated one that holds any file not on that
+list (a copy merged into another folder, an old `*.tmp.*` file) and a path with any folder name that starts or
+ends with a space, also when given with a trailing `/` or `/.` (DJ HQ trims the path it gets, so it could scan a
+neighbouring folder): exit 2, before anything starts, because
+DJ HQ's scan removes old temp-named files and must not run over a real folder. `node scripts/test-measure-guard.js` (after `npm run build`) checks that.
+
+The measurement makes its own temp data folder and temp `HOME` (so no real Downloads folder or rekordbox
+is read), gives it one playlist of up to 500 tracks named as some of the files, and removes it at the end.
+Nothing can be reached but the run's own server (`scripts/screens/egress.js`). What the numbers mean:
+
+- **add_root, the first scan:** adding the folder, which reads every file once (length, format, tags).
+- **/api/state, cold / warm:** the first and second answer of a new server process on that data, as at
+  the next start of the app; the size is the answer's.
+- **/api/collection/view, first / again:** what the Collection page reads. Memory is the server
+  process's resident memory.
+- With `--electron`, a hidden muted window (1280×800): **first visit** (read and draw), **draw** (from
+  `go('collection')` to the end of the page's `after()`, layout included, with the list already read),
+  the rows and elements then in the page, **redraw** after a search and after clearing it, **blank gaps**
+  (scroll positions where the rows in the page don't cover the list in view; must be `none`), files still
+  being compared for duplicates, and the window process's memory.
+
+Timings depend on the machine and on what else it does: compare two versions on the same one.
+
 ## Hidden Electron runs
 
 For screenshot scripts and UI checks an agent runs Electron without a window in the way:

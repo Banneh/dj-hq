@@ -50,7 +50,7 @@ fills the text, `message` is English for logs.
 | Code | HTTP | When |
 | --- | --- | --- |
 | `sync_folder_none` | 400 | no folder, or not an absolute path |
-| `sync_folder_root`, `sync_folder_data_dir`, `sync_folder_in_collection`, `sync_folder_gvfs` | 400 | a folder that can't hold the sync folder (also `check.error`) |
+| `sync_folder_root`, `sync_folder_data_dir`, `sync_folder_in_collection` | 400 | a folder that can't hold the sync folder (also `check.error`) |
 | `sync_folder_not_found`, `sync_folder_offline`, `sync_folder_not_ready`, `sync_folder_error` | 400 | not there / not reachable / still downloading (or its manifest isn't here yet: never set up over it) / unreadable |
 | `sync_has_profile` | 409 | `enable` on a folder with a profile: use join |
 | `sync_no_profile` | 409 | `join/*` on a folder without one |

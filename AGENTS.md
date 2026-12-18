@@ -1,9 +1,10 @@
 # DJ HQ: rules for AI agents
 
-Electron + Node/TypeScript desktop app for DJs (macOS, Windows, Linux). It reconciles SoundCloud playlists
-with a local music collection: matches files to tracks, finds downloads, tags files for rekordbox
-(bit-perfect, verified), converts formats for Pioneer players, exports rekordbox XML and writes moved-in
-files into rekordbox's master.db. Every change of a track or file has an Undo.
+Electron + Node/TypeScript desktop app for DJs (macOS, Windows). It organises a local music collection and
+the rekordbox library: tags files for rekordbox (bit-perfect, verified), converts formats for Pioneer
+players, exports rekordbox XML and writes moved-in files into rekordbox's master.db. SoundCloud is an
+optional integration: it reconciles playlists with the collection, matching files to tracks and finding
+downloads. Every change of a track or file has an Undo.
 Workspace rules (language, git, betas, release order, website) are in `../AGENTS.md`, not repeated here.
 
 **Repo:** `Banneh/dj-hq`, public (remote `origin`; the folder is still `playlist-app/`). The old
@@ -22,7 +23,7 @@ remotes and keep them identical ([docs/runbooks/repo-move.md](docs/runbooks/repo
 | `npm run docs:gen` | regenerate `docs/generated/` (routes, modules, env vars, npm scripts) |
 
 CI: `.github/workflows/test.yml` (on merges to `main`, or `gh workflow run test.yml --ref <branch>`) runs the
-docs checks, the build and the offline suites on macOS, Windows and Linux.
+docs checks, the build and the offline suites on macOS and Windows.
 
 ## Hard rules (this repo)
 

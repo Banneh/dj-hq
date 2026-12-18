@@ -4,7 +4,7 @@
  * handlers, and so is the list of Restore originals (/api/backups); the page keeps the view it was given and leaves restore it. */
 "use strict";
 const path = require("path");
-const { closeAll, clickJs, onPage, shows, both, until, settled, page } = require("../scenario-lib");
+const { closeAll, clickJs, onPage, shows, both, until, settled, page, WHOLE_COLLECTION, OWN_VIEW } = require("../scenario-lib");
 const { CLOCK } = require("../profiles");
 
 /** where the app writes the rekordbox XML (the data folder of the profile), set once per run */
@@ -166,6 +166,122 @@ const convHas = (key) => async (win) => (await win.js(`return ${TOP}.textContent
 const FIRST_ROW_SHOWN = async (win) => (await win.js(`const r = document.querySelector('.pp-table .tr.pp-tr'), b = document.getElementById('page-body');
   if (!r) return 'no file in the list'; const a = r.getBoundingClientRect(), v = b.getBoundingClientRect();
   return a.bottom <= v.bottom + 0.5 || 'the first file is below the first screen (' + Math.round(a.bottom) + ' > ' + Math.round(v.bottom) + ')'`));
+
+// ---------- the whole collection: a run takes the picked files ----------
+/** the page in the whole collection: four files without tags (one of them to convert), three of them in folders
+ *  below the first collection folder */
+const WHOLE = `${SAVE} ${WHOLE_COLLECTION} {
+    const root = DATA.collection.roots[0].path.replace(/\\/+$/, '');
+    DATA.loose.slice(0, 4).forEach((r, i) => {
+      r.tagged = false;
+      if (i < 3) r.path = root + (i < 2 ? '/House/' : '/House/Warm up/') + r.name.split('/').pop();
+      if (i === 1) { r.incompat = '24-bit'; r.can_convert = true; }
+    });
+    DATA.loose_untagged = DATA.loose.filter(r => r.tagged === false).length; DATA.incompatible_loose = DATA.loose.filter(r => r.can_convert).length;
+  }`;
+const whole = async (win) => { await win.js(`go('prepare'); ${WHOLE} PP_PICK.clear(); render(); return true;`); };
+/** tick the first row's box, then shift+click the third one: the range */
+const pickRange = `const box = i => document.querySelectorAll('.pp-ck')[i]; box(0).click();
+  box(2).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, view: window })); return true;`;
+async function leaveWhole(win) {
+  await closeDialogs(win);
+  await win.tick(8000);
+  await win.js(OWN_VIEW);
+  await win.js(RESTORE);
+  await win.idle();
+}
+const inPage = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
+/** every step's button but Check names: there, and `off` (with the reason) or usable */
+const stepButtons = (off) => inPage(`(() => { const all = ['pp-tag', 'pp-convert'].map(id => document.getElementById(id));
+  return all.every(b => b && b.disabled === ${off} && (!${off} || b.title === t('prepare.scope.none'))); })()`, off ? "a run can start with nothing picked" : "a run can't start on the picked files");
+/** the bodies of the calls a run made, per window */
+const SENT = new WeakMap();
+/** `route` records what is sent and answers the page's view (a preview: what `preview` gives) */
+async function capture(win, route, preview, patch) {
+  const data = await win.js(`return JSON.parse(JSON.stringify(DATA))`), sent = [];
+  SENT.set(win, sent);
+  win.route(route, (req) => { sent.push(req.body || {}); return { json: req.body && req.body.preview ? preview : { ...data, ...patch } }; });
+}
+/** assert: every call named exactly the picked paths, and nothing that would widen it */
+const sentPicked = (field, pickExpr, calls) => async (win) => {
+  const want = await win.js(`return ${pickExpr}`), sent = SENT.get(win) || [];
+  if (sent.length !== calls) return `${sent.length} calls, not ${calls}`;
+  const bad = sent.find(b => JSON.stringify(b[field]) !== JSON.stringify(want) || b.all || b.loose || b.only);
+  return !bad || `sent ${JSON.stringify(bad)}, not ${field} ${JSON.stringify(want)}`;
+};
+/** the rule "WAV becomes AIFF" on, and three compatible WAV files in a folder (the first one picked below) */
+const AIFF_RULE = `DATA.convert_rules = { ...(DATA.convert_rules || {}), wav: 'aiff' };
+  { const root = DATA.collection.roots[0].path.replace(/\\/+$/, '');
+    const extra = [0, 1, 2].map(i => ({ ...DATA.loose[0], id: null, name: 'Covered ' + i + '.wav', file: 'Covered ' + i + '.wav', disp: 'House/Covered ' + i + '.wav', file_disp: 'House/Covered ' + i + '.wav',
+      path: root + '/House/Covered ' + i + '.wav', title: 'Covered ' + i, tagged: true, rename: '', check_name: false, incompat: null, can_convert: false, lossy: false }));
+    DATA.loose = [...DATA.loose, ...extra]; DATA.local_count = (DATA.local_count || 0) + extra.length; }`;
+const wholeAiff = async (win) => { await win.js(`go('prepare'); ${WHOLE} ${AIFF_RULE} PP_PICK.clear(); render(); return true;`); };
+const wholeStates = [
+  { id: "PRE-08a", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], enter: whole,
+    assert: both(stepButtons(true), inPage(`!document.getElementById('pp-export') && !document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
+      "the page speaks of a playlist")), leave: leaveWhole },
+  { id: "PRE-08b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await whole(win); await win.js(pickRange); },
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.pp-pick-n').textContent === tn('prepare.scope.selected', 3)`, "the range is not picked")),
+    leave: leaveWhole },
+  // a folder of the list: its files and its subfolders' files; a collection folder itself is not offered
+  { id: "PRE-08c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await whole(win);
+      await win.js(`const s = document.getElementById('pp-folder'); s.value = [...s.options].find(o => /[\\\\/]House$/.test(o.value)).value;
+        s.dispatchEvent(new Event('change', { bubbles: true })); return true;`);
+    },
+    assert: inPage(`PP_PICK.size === 3 && [...document.getElementById('pp-folder').options].every(o => !DATA.collection.roots.some(r => r.path === o.value))`,
+      "the folder's files are not the ones picked"), leave: leaveWhole },
+  { id: "PRE-08d", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await whole(win); await win.js(pickRange);
+      await capture(win, "POST /api/tag", { writes: 3, replaces: [] }, { tag_report: { done: 3, errors: [] } });
+      await win.js(`document.getElementById('pp-tag').click(); return true;`);
+      await win.waitFor("#toast.show");
+    },
+    assert: sentPicked("files", "ppPicked().map(r => r.path)", 2), leave: leaveWhole },
+  { id: "PRE-08e", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await whole(win); await win.js(pickRange);
+      await capture(win, "POST /api/convert", {}, { convert_report: { done: 1, errors: [], aiff: 0, wav: 0, skipped: 0 } });
+      await win.js(`document.getElementById('pp-convert').click(); return true;`);
+      await confirmDialog(win);
+      await win.waitFor("#toast.show");
+    },
+    assert: sentPicked("files", "ppPicked().map(r => r.path)", 1), leave: leaveWhole },
+  { id: "PRE-08f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await whole(win); await win.js(pickRange);
+      await capture(win, "POST /api/rename", { items: [], skipped: [], rb_on: false }, {});
+      await win.js(`ppRename(); return true;`);
+      await win.waitFor(".overlay .dialog");
+    },
+    assert: sentPicked("keys", "ppPicked().map(r => r.name)", 1), leave: leaveWhole },
+  // WAV to AIFF: the files the rule covers are listed with a tag and a step of their own; the run sends the picked ones to /api/aiff
+  { id: "PRE-08h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await wholeAiff(win); },
+    assert: both(inPage(`document.getElementById('pp-aiff') && document.getElementById('pp-aiff').disabled && document.getElementById('pp-aiff').title === t('prepare.scope.none')`,
+      "the WAV to AIFF step is missing, or it can start with nothing picked"),
+      inPage(`document.querySelectorAll('.pp-tr .pp-issues .tag').length > 0 && [...document.querySelectorAll('.pp-tr')].filter(r => r.textContent.includes('Covered')).length === 3`, "the covered files are not listed")),
+    leave: leaveWhole },
+  { id: "PRE-08i", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await wholeAiff(win);
+      await win.js(`const box = [...document.querySelectorAll('.pp-ck')].find(c => c.dataset.path.includes('Covered 0')); box.click(); return true;`);
+      await capture(win, "POST /api/aiff", { convert: 1, wav: 1, originals: 'keep', bytes: 1000, backup_dir: BACKUP_DIR }, { aiff_report: { done: 1, errors: [] } });
+      await win.js(`document.getElementById('pp-aiff').click(); return true;`);
+      await confirmDialog(win);
+      await win.waitFor("#toast.show");
+    },
+    assert: sentPicked("files", "ppPicked().map(r => r.path)", 2), leave: leaveWhole },
+  // More actions with nothing picked: no run over every file, no cover art; the name pattern waits for a pick
+  { id: "PRE-08g", kind: "menu", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await whole(win); await win.js(clickJs("#pp-more") + " return true;"); await win.waitFor(".menu"); },
+    assert: inPage(`(() => { const items = [...document.querySelectorAll('.menu button')], says = k => items.find(b => b.textContent.includes(t(k)));
+      return !says('prepare.tags.all') && !says('prepare.tags.art') && !!says('prepare.rename.pattern') && says('prepare.rename.pattern').disabled; })()`,
+      "the menu offers a run that takes no picked files"), leave: leaveWhole },
+];
 
 module.exports = {
   contract: 1,
@@ -502,6 +618,7 @@ module.exports = {
       },
       assert: both(onPage("prepare"), shows(".pp-table .pp-tr .pp-issues"), async (win) => (await win.js(`return document.querySelectorAll('.pp-table .tr .pp-issues .tag, .pp-table .tr .pp-issues [class*=tag]').length >= 3`)) || "the list shows too few labels"),
       leave: leaveView },
+    ...wholeStates,
   ],
   missing: [],
 };

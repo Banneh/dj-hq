@@ -326,6 +326,7 @@ function testRoutes() {
   ok(r.unclassified.length === 0, "unclassified routes: " + r.unclassified.join(", "));
   ok(r.stale.length === 0, "routes in the table that the server no longer has: " + r.stale.join(", "));
   ok(r.noReason.length === 0, "routes without a reason: " + r.noReason.join(", "));
+  ok(routes.classify("POST", "/api/menu/keys")?.cls === "pass", "U56: POST /api/menu/keys is classified pass (the page sends it on every start)");
   for (const must of routes.MUST_FAKE) ok(r.classes[must] === "fake", `${must} is fake (it is ${r.classes[must]})`);
   console.log(`  ${r.total} routes: ${r.counts.pass} pass, ${r.counts.fake} fake; routine fixtures ${routes.ROUTINE.length}, external fixtures ${routes.EXTERNAL.length}`);
 }

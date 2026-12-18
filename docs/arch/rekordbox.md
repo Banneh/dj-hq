@@ -3,11 +3,31 @@
 Verified at 2b572b2, 2026-12-06.
 
 master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
-null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (`DJHQ_RB_DB` override when
-unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
-running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5; a sweep
-takes it only when `mightWrite`;
-`restoreBackup`). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (the default place, or the moved database
+below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
+running (`isRunning`), after `backupMaster()` once per session and per database path (`<data>/rekordbox-backups/`, keep 5; a sweep
+takes it only when `mightWrite`; `BACKED_UP_SESSION` / `BACKED_UP_PL` hold the path they backed up, so a moved
+database takes a new backup before its first write). Each backup has a sidecar `<stamp>-master.db.src` with the
+path of the database it was copied from (UTF-8, no newline), written BEFORE the copy is published (`-wal` / `-shm` /
+the playlist file next, `master.db` last as `<stamp>-master.db.tmp` renamed at the end; a failure removes every file made
+for that stamp, so a copy never shows without its record); a backup without a sidecar (an older version) counts as made
+from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
+`samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
+the status's `backup` (what shows Restore) never offer another database's backup. `restoreBackup(shown)` restores exactly what the Settings card showed: op `restore` carries `backup` (the status's `backup`)
+and `db_path` (its `db_path`), and `stRbxRestore` reads both before the confirmation. No other form exists. A `db_path` that is not a non-empty
+absolute string is `bad_request`; a `backup` that is not a plain `*-master.db` name of a file in `<data>/rekordbox-backups` is `rb_no_backup`; a folder of `db_path`
+that is gone is `rb_db_away` (connect the drive; nothing is written); `masterDbPath()` or the backup's recorded source (`sourceOf`, else the default place) that is not that `db_path` is
+`rb_restore_changed` (nothing written). The same check runs again after the close check (`assertClosed`), and from then on nothing is
+looked up again: `master.db`, its `-wal` / `-shm` and `masterPlaylists6.xml` are all written to the folder of that one `db_path`, so a drive that goes
+meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_away`). The named backup is
+restored even if a newer one appeared meanwhile. It writes only a file named
+`master.db` (else `rb_db_unreadable`): an existing one is replaced as it is, so a damaged one comes back too (the Settings button already
+asks first); a missing one is made again only when its folder exists (else `rb_db_away`, no folder is made). Every file (master.db, then the
+backup's `-wal` / `-shm` when it has them, then `masterPlaylists6.xml`) is first copied to `<name>.djhq-restore.tmp` in the database's own
+folder, so a full drive (`ENOSPC`, answer `rb_restore_no_space`) or a drive that goes meanwhile (`rb_db_away`) replaces nothing and every temp
+file is removed. Only then each is renamed into place (master.db first; a `-wal` / `-shm` the backup lacks is deleted from the folder; the
+playlist file last). The answer is `{ restored }` only when the folder is still there and `master.db` is a file after the renames: the final check
+is `rb_db_away` when the folder is gone, else `rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
@@ -15,6 +35,39 @@ row that says it already is left). All three find a row through `rowPath` (`path
 Windows forward slashes). `renamePaths` and `refreshRows` write nothing for a file that is not there: it is
 dropped, or kept in the queue (`away`) while its folder is missing too. `applyKey` (the four key pragmas) is exported for `openDb` and the tests;
 `DJHQ_TEST_RB_RUNNING` (yes|no|unknown, unpackaged only) stands in for the process check.
+
+Finding the database (`resolveMasterDb`, pure: files are read through the `env` it gets, and it uses `path.win32`
+when `env.platform` is `win32`, so the suite tests Windows on any OS). The default place is
+`~/Library/Pioneer/rekordbox/master.db` (macOS and any other platform) or `%APPDATA%\Pioneer\rekordbox\master.db`.
+`db-path` in rekordbox's agent options file (`<home>/Library/Application Support/Pioneer/rekordboxAgent/storage/options.json`,
+on Windows `%APPDATA%\Pioneer\rekordboxAgent\storage\options.json`) is the full path of the database file, as
+pyrekordbox reads it; the JSON holds `"options": [["db-path", "<value>"], …]` or `"options": {"db-path": "<value>"}`.
+A set `db-path` is always the database in use, plugged in or not, in four rules. First, a missing options file, unreadable text,
+broken JSON, no `db-path`, or a value that is not a non-empty absolute string gives the default place with `moved: false`. Second, the target is
+the value when its name is `master.db` (any letter case), else the value with `master.db` appended (a folder; so a value naming a `.wav` gives
+`song.wav/master.db`, and Restore can never write the audio file); Windows takes `/` for `\`. Third, a target that is the default place
+(`samePath`) is the default with `moved: false`. Fourth, any other target is `moved: true`, and also `away: true` when neither the file
+nor its folder is there (the database's drive is not connected, also when the database sat at the root of the drive). A deleted `master.db` whose folder
+is still there is therefore still the database in use (its backup shows and Restore makes the file again there). No rule turns a set `db-path`
+into the default place unless it names it, because that would send a Restore to the wrong database. `status` resolves once (`resolved()`),
+so its `db_path` and `backup` always belong together; it adds `db_away` (`away`) and then `backup` is null, so a backup of the default
+place is never offered for a database whose drive is gone. The Settings card (`stRbxCard`) names that path (`settings.rbx.dbAway`) and has no
+Restore button; the confirmation of `stRbxRestore` names the file it will overwrite (`db_path` of the status it showed). `resolved()` adds the real
+`env` and reads the options text through a cache keyed by the file's mtime and size (`masterStamp` asks often);
+with `DJHQ_RB_DB` set (unpackaged only) nothing real is read: no options file, no home folder, `moved` false. The
+location and format of the options file and the name `datafile.edb` below are taken from pyrekordbox and Pioneer
+support and are **unverified on a real install**.
+
+`detect` (op `detect`, the first-run wizard; reads only) answers `{supported: false}` on any platform but macOS and
+Windows, before anything is read; else `{supported: true, driver, db_found, db_path, db_moved, rb5, running, folders}`.
+`rb5` = no master.db found and a `datafile.edb` (rekordbox 5's library) in the folder of the default master.db
+(with `DJHQ_RB_DB`: next to that file). `running` = `runningState()` once the database is found, else false.
+`folders` = `proposeFolders` over the paths of `readCollection()` when the driver loads and the database is found,
+else `[]`. `proposeFolders(paths, env)` is pure too: each track's folder belongs to a top folder (home plus one
+level; on macOS `/Volumes/<name>` plus one level; on Windows the drive plus one level; else the first level),
+a group is offered as the deepest folder holding all its folders (`files` = its tracks), gone folders
+(`env.exists`) are dropped, biggest first then by path, five at most. Windows paths are compared without regard
+to letter case and the casing of the group's first track is shown.
 
 Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
@@ -67,7 +120,7 @@ for a file rekordbox certainly doesn't know (`leftOut`: a download moved in, a r
 told waits in doubt (`dropNeedless` takes it out again), and choosing it drops the new tracks
 that wait (`dropNew`).
 `core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
-/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds
+/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync|detect (`plan` adds
 `{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
 new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted over the whole list; `flush
 {stamp?, adds?, remember?}`, where a `stamp` with new tracks needs `adds` unless "add" is stored
@@ -78,7 +131,9 @@ djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, th
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through
-`readPath()`; `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
+`readPath()`, which uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
+in use (else master.db itself; a copy without a sidecar is never read, and `syncNow` copies again when the sidecar is missing or the source path
+changed; `syncNow` removes the old sidecar before it puts the new copy in place and writes the new one after); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
 

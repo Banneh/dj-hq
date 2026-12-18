@@ -31,7 +31,7 @@ const DC = { active: false, covered: false, ticker: null, ticks: 0, ro: null, ht
 /** how long a removal's Undo is offered, in ms: its button and the system's undo key alike */
 const DC_UNDO_MS = 7000;
 const scPost = (action, body) => fetch('/api/sc/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
-const scCan = () => !!(APP.sc && SC.signed_in && SC.can && SC.can.ok);
+const scCan = () => !!(scOn() && SC.signed_in && SC.can && SC.can.ok);
 /** who a status (SC by default) says is signed in: the account's id as text, '' when nobody is */
 const scWho = (s = SC) => s && s.signed_in === true && s.me ? String(s.me.id != null ? s.me.id : s.me.permalink || s.me.username || '') : '';
 /** a status the page can go by: the SoundCloud side is there (available) and says plainly whether it is
@@ -50,29 +50,36 @@ const dcTitled = (r, key, keyTrack, vars) => r && r.title ? t(key, { ...vars, ti
 
 PAGES.discover = {
   title: () => 'Discover',   // the page's name, the same in every language
-  sub: () => !APP.sc ? th('discover.sub.noApp')
-    : SC.signed_in && SC.me ? th('discover.sub.signedIn', { user: SC.me.username })
-    : th('discover.sub.signedOut'),
+  sub: () => !scOn() ? th('discover.sub.noApp')
+    : SC.signed_in && SC.me ? th(DATA.active ? 'discover.sub.signedIn' : 'discover.sub.allSignedIn', { user: SC.me.username })
+    : th(DATA.active ? 'discover.sub.signedOut' : 'discover.sub.allSignedOut'),
   search: false,
-  body: () => !APP.sc
+  body: () => !scOn()
     ? emptyHtml({ ico: 'cloud', title: th('discover.noApp.title'), text: th('discover.noApp.text') })
     : `<div class="dc-bar card" id="dc-bar">${dcBarHtml()}</div><div class="dc-frame" id="dc-frame"><span class="spin"></span></div>`,
-  after: () => { if (APP.sc) dcMount(); },
+  after: () => { if (scOn()) dcMount(); },
   onHide: () => dcUnmount(),
   onCover: on => { DC.covered = on; on ? dcHide() : dcShow(); },
   toast: (msg, isErr) => dcToast(msg, isErr),
 };
 
 /* ---------- the bar ---------- */
-const dcLikes = () => SC.can ? SC.can.likes : /\/likes\/?$/.test(DATA.playlist_url || '');
+const dcLikes = () => !!DATA.active && (SC.can ? SC.can.likes : /\/likes\/?$/.test(DATA.playlist_url || ''));
 /** the quiet state of a track that is in: "In playlist ✓", the words first and the check after them */
 const dcInTag = likes => `<span class="tag tag-ok"><span class="tx">${esc(t(likes ? 'discover.bar.inLikes' : 'discover.bar.inPlaylist'))}</span>${icon('check')}</span>`;
-const dcSignin = () => `<button class="btn btn-sm btn-primary" onclick="dcOpen('https://soundcloud.com/signin')" title="${esc(t('discover.bar.signInHint'))}">${icon('cloud')}${esc(t('discover.bar.signIn'))}</button>`;
+const dcSignin = () => `<button class="btn btn-sm btn-primary" onclick="dcOpen('https://soundcloud.com/signin')"${DATA.active ? ` title="${esc(t('discover.bar.signInHint'))}"` : ''}>${icon('cloud')}${esc(t(DATA.active ? 'discover.bar.signIn' : 'likes.signIn'))}</button>`;
 /** the playing track is in, as far as the page can tell. On a Likes library DJ HQ's list may be behind the account:
  *  when the status says for certain it is not liked (liked false), Add is offered again, and the server looks once more */
 const dcIn = (n, likes) => !!n.in_playlist && !(likes && n.liked === false);
 /** the account can add to the playlist: the bar's buttons then hold Add, or the state of a track that is in */
 const dcCanSet = () => SC.signed_in && !(SC.can && !SC.can.ok);
+/** without a playlist, what the Discover bar offers for the playing track n instead of Add: its Free DL and Buy, and
+ *  whether the collection has it already */
+function dcGetHtml(n) {
+  const tr = n.track;
+  const row = { id: n.id, links: n.links || [], have: !!n.have, artist: tr ? tr.user : n.artist, title: tr ? tr.title : n.title };
+  return linkBtn(row, 'free', { withId: true }) + linkBtn(row, 'buy', { withId: true }) + (row.have ? tag(t('discover.bar.have'), 'ok', 'check') : '');
+}
 /** the heart and Add for the playing track n. A track that is in says so where Add stood, at the
  *  width Add had (an unseen copy of the button holds it), so nothing moves under a second click there;
  *  Remove is in the ⋯ menu at the end of that place. compact (the bottom bar) leaves out Related tracks,
@@ -83,11 +90,13 @@ function dcActsHtml(n, compact) {
   // window). Its face is a ? key cap, so it does not look like the page's Guide button (?) beside it
   const keys = compact ? '' : `<button class="btn btn-ghost btn-sm btn-icon" id="dc-keys" onclick="dcKeysPop(this, event)" aria-haspopup="dialog" aria-label="${esc(t('discover.bar.keysTitle'))}" title="${esc(t('discover.bar.keysTitle'))}"><kbd aria-hidden="true">?</kbd></button>`;
   if (!n) return (!SC.signed_in && !compact ? dcSignin() : '') + keys;
-  const related = compact ? '' : `<button class="btn btn-sm" onclick="scPost('nav',{url:scRelated('${esc(n.url)}')})" title="${esc(t('discover.bar.relatedHint'))}">${icon('listMusic')}${esc(t('discover.bar.related'))}</button>`;
+  const related = compact ? '' : `<button class="btn btn-sm dc-related" onclick="scPost('nav',{url:scRelated('${esc(n.url)}')})" title="${esc(t('discover.bar.relatedHint'))}" aria-label="${esc(t('discover.bar.related'))}">${icon('listMusic')}<span>${esc(t('discover.bar.related'))}</span></button>`;
   // the heart: like / unlike the playing track (not for a Likes library, where Add is the like)
   const heart = SC.signed_in && tr && !likes
     ? `<button class="btn btn-sm btn-icon dc-heart${n.liked ? ' on' : ''}" ${DC.busy ? 'disabled' : ''} onclick="this.blur();dcLike('${esc(n.url)}',${n.liked ? 'false' : 'true'})" title="${esc(t(n.liked ? 'discover.bar.likedHint' : 'discover.bar.likeHint'))}" aria-label="${esc(t(n.liked ? 'discover.bar.unlike' : 'discover.bar.like'))}" aria-keyshortcuts="${esc(kbText('dc.like'))}">${icon('heart')}</button>`
     : '';
+  // the whole collection: nothing to add to
+  if (!DATA.active) return `${related}${heart}${compact ? '' : dcGetHtml(n)}${compact || SC.signed_in ? '' : dcSignin()}${keys}`;
   if (!SC.signed_in) return `${related}${compact ? '' : dcSignin()}${keys}`;
   if (!dcCanSet()) return `${related}${heart}${keys}`;
   // Add's face; on the Discover page it ends in its key, from 1100 px up (discover.css)
@@ -104,7 +113,7 @@ function dcBarHtml() {
   const nav = `<div class="dc-nav">
     <button class="btn btn-ghost btn-sm btn-icon" onclick="scPost('nav',{action:'back'})" title="${esc(t('common.back'))}">${icon('arrowLeft')}</button>
     <button class="btn btn-ghost btn-sm" onclick="scPost('nav',{action:'home'})" title="${esc(t('discover.bar.homeHint'))}">${icon('cloud')}${esc(t('discover.bar.home'))}</button>
-    <button class="btn btn-ghost btn-sm" onclick="scPost('nav',{action:'playlist'})" title="${esc(t(likes ? 'common.openLikesSc' : 'discover.bar.openPlaylistHint'))}">${icon('listMusic')}${esc(t(likes ? 'discover.bar.navLikes' : 'discover.bar.navPlaylist'))}</button>
+    ${DATA.active ? `<button class="btn btn-ghost btn-sm" onclick="scPost('nav',{action:'playlist'})" title="${esc(t(likes ? 'common.openLikesSc' : 'discover.bar.openPlaylistHint'))}">${icon('listMusic')}${esc(t(likes ? 'discover.bar.navLikes' : 'discover.bar.navPlaylist'))}</button>` : ''}
   </div>`;
   const n = SC.now, tr = n && n.track;
   let now;
@@ -122,8 +131,8 @@ function dcBarHtml() {
   }
   const acts = dcActsHtml(n, false);
   const note = SC.captcha ? `<div class="dc-note">${icon('alert')}<span>${th('discover.bar.captcha')}</span></div>`
-    : SC.signed_in && SC.can && !SC.can.ok ? `<div class="dc-note">${icon('alert')}<span>${esc(scCanWhy())}</span></div>` : '';
-  return `<div class="dc-row">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}${dcMsgHtml()}`;
+    : DATA.active && SC.signed_in && SC.can && !SC.can.ok ? `<div class="dc-note">${icon('alert')}<span>${esc(scCanWhy())}</span></div>` : '';
+  return `<div class="dc-row${DATA.active ? '' : ' dc-loose'}">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}${dcMsgHtml()}`;
 }
 /** the bar's message line (dcToast), with its action's button when it has one (a removal's Undo) */
 const dcMsgHtml = () => !DC.msg ? '' : `<div class="dc-msgline${DC.msg.err ? ' err' : ''}">${icon(DC.msg.err ? 'alert' : 'checkCircle')}<span>${esc(DC.msg.text)}</span>${
@@ -169,7 +178,8 @@ function dcKeysPop(anchor, ev) {
   const k = 'discover.bar.keysList.', title = t('discover.bar.keysTitle');
   const rows = [[['dc.toggle'], t(k + 'toggle')], [['dc.back', 'dc.fwd'], t(k + 'seek')], [['dc.next', 'dc.prev'], t(k + 'step')],
     // a Likes link: Add is the like, so both keys add
-    ...(dcLikes() ? [[['dc.add', 'dc.like'], t('discover.bar.addLikes')], [['dc.remove'], t('discover.bar.removeHintLikes')]]
+    ...(!DATA.active ? [[['dc.like'], t(k + 'like')]]
+      : dcLikes() ? [[['dc.add', 'dc.like'], t('discover.bar.addLikes')], [['dc.remove'], t('discover.bar.removeHintLikes')]]
       : [[['dc.add'], t('discover.bar.addPlaylist')], [['dc.remove'], t('discover.bar.removeHintPlaylist')], [['dc.like'], t(k + 'like')]])];
   dcPopSetup(showPopover(anchor, `<div class="pop-title">${esc(title)}</div><dl class="dc-keys dc-keylist">${
     rows.filter(([ks]) => ks.some(kbGet)).map(([ks, what]) => `<dt>${ks.map(kbKbd).join('')}</dt><dd>${esc(what)}</dd>`).join('')}</dl>
@@ -226,7 +236,7 @@ function scBarModel() {
   }
   if (n && n.playing) DC.dismissed = false;
   const file = typeof PLAYER !== 'undefined' && !!PLAYER.path;
-  const show = !!APP.sc && !file && !(PAGE === 'discover' && DC.active) && !document.body.classList.contains('onboarding') && !!(DC.loading || (n && !DC.dismissed));
+  const show = scOn() && !file && !(PAGE === 'discover' && DC.active) && !document.body.classList.contains('onboarding') && !!(DC.loading || (n && !DC.dismissed));
   DC.barOn = show;
   if (!show) return null;
   const tr = n && n.track, ld = DC.loading;
@@ -259,7 +269,7 @@ const scBarUrl = () => DC.loading ? DC.loading.url : SC.now && !DC.dismissed ? S
 /** the bottom bar is really on screen: Track analysis hides it (keys.css), and a key that changes the playlist must not act there unseen */
 const scBarSeen = () => { const el = document.querySelector('#player'); return !!el && el.getClientRects().length > 0; };
 function scMarkRows() {
-  const cur = APP.sc && !(typeof PLAYER !== 'undefined' && PLAYER.path) ? scBarUrl() : '';
+  const cur = scOn() && !(typeof PLAYER !== 'undefined' && PLAYER.path) ? scBarUrl() : '';
   document.querySelectorAll('.art[data-url]').forEach(a => {
     const row = a.closest('.tr'); if (!row) return;
     row.classList.toggle('sc-now', !!cur && dcSameUrl(a.dataset.url, cur));
@@ -267,7 +277,7 @@ function scMarkRows() {
 }
 /** next (1) or previous (-1) track of the list on screen; false when the list has no say */
 function scListStep(dir) {
-  if (!APP.sc || (PAGE === 'discover' && DC.active) || (typeof PLAYER !== 'undefined' && PLAYER.path)) return false;
+  if (!scOn() || (PAGE === 'discover' && DC.active) || (typeof PLAYER !== 'undefined' && PLAYER.path)) return false;
   const arts = scRowArts(); if (!arts.length) return false;
   const at = url => url ? arts.findIndex(a => dcSameUrl(a.dataset.url, url)) : -1;
   let i = at(scBarUrl());
@@ -286,7 +296,7 @@ function dcStep(dir) { if (!scListStep(dir)) dcPlayer(dir > 0 ? 'next' : 'prev')
 /** a file from disk starts playing: SoundCloud pauses (a track still starting is called off) and
  *  leaves the bar to the file, until it is played again */
 function scYield() {
-  if (!APP.sc) return;
+  if (!scOn()) return;
   const had = !!(SC.now || DC.loading);
   DC.loading = null; DC.dismissed = true;
   DC.barOn = false;   // the bar is the file's now: Discover's keys (Remove, Add, Like) must not act on the SoundCloud track behind it
@@ -333,7 +343,7 @@ function scPlayBg(url, meta) {
    page, where a listener the Electron side injects reports the same keys to dcKey() (SC_KEYS_JS in
    src/main.ts lists them too). Space and the arrows here yield to a file from disk when that is what the bar is playing. */
 const kbd = k => `<kbd>${k}</kbd>`;
-const dcKeysHtml = () => th('discover.bar.keys');
+const dcKeysHtml = () => th(DATA.active ? 'discover.bar.keys' : 'discover.bar.keysNoAdd');
 /** the action of a key combo (shortcuts.js: dc.toggle … dc.like), '' when none */
 const dcKeyAction = combo => kbFindCombo(combo, 'dc.').slice(3);
 // a menu or dialog over the page takes the keys away; the Keys popover does not, so a key can be tried from its list
@@ -344,11 +354,12 @@ function dcKey(combo, repeat = false) {
   if (combo === kbPhys('Mod+KeyZ')) return dcUndoKey(repeat);   // this computer's undo key, forwarded from the SoundCloud page
   if (!dcOnPage() && !DC.barOn) return false;
   const act = dcKeyAction(combo); if (!act) return false;
+  if ((act === 'add' || act === 'remove') && !DATA.active) return false;   // no playlist to add to or remove from
   if (act === 'remove' && !dcOnPage() && !scBarSeen()) return false;   // the bar is hidden (Track analysis): the key is not ours there
   // a held key is one press, and the key is still ours: releasing Shift while A is held must not run Add
   if (repeat && /^(add|remove|like)$/.test(act)) return true;
   const n = SC.now, tr = n && n.track;
-  const likes = !!(SC.can && SC.can.likes);
+  const likes = !!(DATA.active && SC.can && SC.can.likes);
   const say = act === 'remove' ? toast : dcToast;   // Remove is said on any page (toast hands it to the Discover bar there)
   const needTrack = () => {
     // a clicked cover is still starting: the bar shows that track (and no buttons), so the key must not act on the one still
@@ -437,12 +448,13 @@ function dcRect() {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 function dcShow() {
-  if (!DC.active || DC.covered || (typeof TOUR !== 'undefined' && TOUR) || PAGE !== 'discover') return;
+  if (!scOn() || !DC.active || DC.covered || (typeof TOUR !== 'undefined' && TOUR) || PAGE !== 'discover') return;
   const r = dcRect(); if (!r || r.width < 50 || r.height < 50) return;
   const p = DC.pending; DC.pending = null;   // a page another part of the app asked for (dcOpen)
   scPost('show', p ? { ...r, url: p.url, play: p.play } : r).catch(() => {});
 }
-function dcHide() { scPost('hide').catch(() => {}); }
+/** (with SoundCloud turned off, as another computer's setting can do under an open page, nothing is sent: no view is up) */
+function dcHide() { if (scOn()) scPost('hide').catch(() => {}); }
 function dcMount() {
   const body = $('#page-body'); if (body) body.classList.add('dc-host');
   DC.active = true; DC.html = '';
@@ -466,7 +478,7 @@ function dcUnmount() {
 /** one timer for the whole app: polls SoundCloud's status every 1.5 s on Discover and while a
  *  track starts, every 3 s while the bottom bar is up, and not at all when nothing is playing */
 function dcTicker() {
-  if (DC.ticker || !APP.sc) return;
+  if (DC.ticker || !scOn()) return;
   DC.ticker = setInterval(() => {
     DC.ticks++;
     if (DC.active || DC.loading) return dcPoll();
@@ -485,7 +497,7 @@ const scCaptchaMsg = () => t('err.sc_captcha');
 function scCaptchaRender() {
   const body = $('#page-body'); if (!body) return;
   let el = document.getElementById('sc-captcha');
-  const want = !!(APP.sc && SC.captcha) && PAGE !== 'discover' && !!(DATA && DATA.ready) && !(typeof TOUR !== 'undefined' && TOUR);
+  const want = !!(scOn() && SC.captcha) && PAGE !== 'discover' && !!(DATA && DATA.ready) && !(typeof TOUR !== 'undefined' && TOUR);
   if (!want) { if (el) el.remove(); return; }
   if (el && body.firstElementChild === el && el.lang === I18N.lang) return;
   if (el) el.remove();
@@ -499,7 +511,7 @@ window.addEventListener('resize', () => dcShow());
 
 /* ---------- status + actions ---------- */
 async function dcPoll() {
-  if (!APP.sc) return;
+  if (!scOn()) return;
   dcTicker();
   const epoch = DC.epoch || 0, out = DC.outGen || 0, seq = DC.pollSeq = (DC.pollSeq || 0) + 1;
   try {
@@ -547,7 +559,7 @@ const dcTarget = () => ({ lib: DATA.active, link: ((DATA.libraries || []).find(l
  *  A removal offers Undo in its toast and on the system's undo key (dcUndoRemove), and so does an Undo that failed;
  *  any other write drops that offer */
 async function dcSet(url, add, meant, o = {}) {
-  if (DC.busy) return;
+  if (DC.busy || !DATA.active) return;
   const undo = o.undo || null;
   const say = add && !undo ? dcToast : toast;   // a removal and its undo are said on any page (toast hands it to the Discover bar there)
   const likesLib = () => !!(SC.can && SC.can.likes);
@@ -731,18 +743,18 @@ async function scAddUrl(url) {
 /** open a SoundCloud URL on Discover; with play, the track on it starts playing right where you
  *  are (the bottom bar shows it; meta = {title, artist, art} from the list, for the bar while it loads) */
 function dcOpen(url, play, meta) {
-  if (!APP.sc) return window.open(url, '_blank', 'noopener');
+  if (!scOn()) return window.open(url, '_blank', 'noopener');
   if (PAGE === 'discover' && DC.active) return void scPost('nav', { url, play: !!play }).catch(() => {});
   if (play) return scPlayBg(url, meta);
   DC.pending = { url, play: false };   // the view is (re)attached by dcShow, which passes the page along
   go('discover');
 }
 /** Settings → "Open SoundCloud links": on Discover (the default in the desktop app) or in the browser */
-const scInApp = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_open === 'browser');
+const scInApp = () => scOn() && !(DATA && DATA.settings && DATA.settings.sc_open === 'browser');
 /** the small button next to a title that does the opposite of the cover: open in the browser
  *  when covers play on Discover, play on Discover when covers go to the browser (desktop app only) */
 function titleLink(url) {
-  if (!APP.sc) return '';
+  if (!scOn()) return '';
   return scInApp()
     ? `<button class="tl" onclick="window.open('${esc(url)}','_blank','noopener')" title="${esc(t('common.openInBrowser'))}" aria-label="${esc(t('common.openInBrowser'))}">${icon('external')}</button>`
     : `<button class="tl" onclick="dcOpen('${esc(url)}', true)" title="${esc(t('discover.playInApp'))}" aria-label="${esc(t('discover.playInApp'))}">${icon('play')}</button>`;

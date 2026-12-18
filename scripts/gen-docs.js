@@ -31,14 +31,18 @@ const NOTES = {
   "test:match": "the auto-matcher (`matchFiles`) and Check file doubts on made-up records, fresh temp state",
   "test:cues": "suggested cues (`src/cuesuggest.ts`): made-up tracks of kicks, breaks and quiet ends, and one synthetic WAV through `core.suggestCues`",
   "test:sets": "Set builder: the sets (every operation, Undo, renames, `src/sets.ts`, `core.setsOp`) in a temp folder",
+  "test:menu-native": "the app menu on macOS in a hidden Electron: a role whose key a shortcut takes keeps its role with an empty accelerator, and its reload and zoom act on the focused child view, not the window's page",
   "test:set-sound": "the two decks of the Set builder in Chromium's audio engine (hidden, muted Electron, `web/pages/setdeck-worklet.js`): click tracks stay within 0.2 ms with key lock off and 10 ms with it on, a deck's nudge sent while they play bends it with no click and ends exactly its ms later, the master never passes the limiter's ceiling and one deck passes at the headroom's level",
   "test:set-pv": "the Set builder decks' key-locked time stretch (`SbPvReader` in `web/pages/setdeck-pv.js`) on synthetic music: two decks' kicks within 1 ms of each other, tones, hats and pad against the music made at the set tempo, rate 1 bit for bit, no clicks, no allocation, the cost of four readers",
   "test:find": "Find all on the Collection page (`findAll`, `findTrack`, the row's `look` in `src/core.ts`) with a stand-in `fetch` and synthetic WAVs: a sure hit under a weak playlist candidate, pick / playlist / none, the order of a capped run, edited and renamed files, the saved answer",
   "test:links": "a track's Free DL / Buy links from a fixture track: release card, GraphQL buy module, dead-marked links; the SoundCloud account state (the token provider `src/sctoken.ts` over a stand-in cookie store and clock, `core.scSession`, `/api/sc/status` read by `web/pages/discover.js`)",
   "test:rekordbox": "originals kept by every conversion and their restore, and rekordbox following the files, on made-up audio and a made-up `master.db`",
   "test:notices": "the notification list (`src/notices.ts`) and its routes; tracks that vanished from SoundCloud with a stand-in fetch (kept, reported, forgotten, undone); the panel's row, links and badge and a gone track's cover in a node vm",
+  "test:collection": "a server without a playlist and in the whole collection, the SoundCloud switch (no request leaves it off), Likes against the collection, the playing track, Downloads into the collection; synthetic audio and a stand-in fetch",
+  "test:migration": "data and configuration files of 3.10 open unchanged, collections without a playlist, two headless servers sharing the SoundCloud switch; with `--with-3x` beside the released 3.10.2. Hidden app with the switch off, by hand: `scripts/check-sc-off.js`",
   "test:lookups": "the link searches without the network (a stand-in `fetch`): what `src/lookups.ts` keeps, how Bandcamp and SoundCloud results become a link or a suggestion, the run, and the Missing page's count of tracks without a link (`web/pages/playlist.js` in a node vm)",
   "test:beatport": "Beatport links from MusicBrainz (`src/beatport.ts`) against a stand-in `fetch` (no network): matching, the Buy link on a row, the run's pause, interval and rejected pages",
+  "test:shell-scope": "the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm",
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",
@@ -276,7 +280,7 @@ function scripts(problems) {
   const inCi = (n) => new RegExp(`npm run ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`, "m").test(ci);
   let md = header("npm scripts", "`package.json` and `.github/workflows/test.yml`");
   md += "Tests are offline Node scripts under `scripts/`, run after a build; never point them at real music or a real\n" +
-    "rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows and Linux.\n\n";
+    "rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS and Windows.\n\n";
   md += "| Script | Command | CI | What |\n| --- | --- | --- | --- |\n";
   for (const n of names) md += `| \`npm run ${n}\` | \`${cell(pkg.scripts[n])}\` | ${inCi(n) ? "yes" : ""} | ${cell(NOTES[n] || "")} |\n`;
   const direct = (ci.match(/run: node scripts\/[\w.-]+\.js[^\n]*/g) || []).map((s) => s.replace(/^run: /, ""));

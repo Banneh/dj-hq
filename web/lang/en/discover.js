@@ -6,10 +6,12 @@ I18N.add('en', 'discover', {
     noApp: 'Listen on SoundCloud and add tracks to the playlist with one click.',
     signedIn: 'Signed in as <b>{user}</b>\u00a0· play anything below and add it from the bar.',   // the dot stays with the name: a line never starts with it
     signedOut: 'SoundCloud, inside DJ HQ. Sign in below to add what you hear to the playlist.',
+    allSignedIn: 'Signed in as <b>{user}</b>\u00a0· play anything below.',
+    allSignedOut: 'SoundCloud, inside DJ HQ.',
   },
   noApp: {
     title: 'Discover needs the desktop app',
-    text: 'The embedded SoundCloud player is part of the DJ HQ app for Mac, Windows and Linux. In a browser tab, open soundcloud.com next to DJ HQ instead.',
+    text: 'The embedded SoundCloud player is part of the DJ HQ app for Mac and Windows. In a browser tab, open soundcloud.com next to DJ HQ instead.',
   },
 
   // the bar above the page
@@ -37,6 +39,7 @@ I18N.add('en', 'discover', {
     nothing: 'Nothing playing yet',
     pressPlay: 'Press play on any track below, or {space} · {keys}',
     keys: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> next / previous · <kbd>{k_dc_add}</kbd> add · <kbd>{k_dc_like}</kbd> like',
+    keysNoAdd: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> next / previous · <kbd>{k_dc_like}</kbd> like',
     space: 'Space',
     keysTitle: 'Keys',
     keysList: {
@@ -47,6 +50,7 @@ I18N.add('en', 'discover', {
     },
     inLikes: 'In your Likes',
     inPlaylist: 'In playlist',
+    have: 'In your collection',
     captcha: 'SoundCloud wants to check you are human. Solve the check on the page below. Once it is gone, playing from lists, Add and the heart work again.',
   },
 

@@ -1747,10 +1747,10 @@ function startTimers(): void {
   if (!CFG?.enabled) return;
   POLL_TIMER = setInterval(() => { void poll(); }, POLL_MS);
   POLL_TIMER.unref?.();
-  // a hint only: watching a cloud folder is unreliable (network mounts, Linux)
+  // a hint only: watching a cloud folder is unreliable (network mounts)
   try {
     let t: NodeJS.Timeout | null = null;
-    WATCHER = fs.watch(CFG.dir, { recursive: PLATFORM !== "linux" }, () => {
+    WATCHER = fs.watch(CFG.dir, { recursive: true }, () => {
       if (APPLYING) return;
       if (t) clearTimeout(t);
       t = setTimeout(() => { t = null; if (!RUNNING) void poll(); }, WATCH_MS);
@@ -1788,6 +1788,9 @@ export function init(o: InitOptions): void {
   loadOwnLinks();
   JOINED = loadJoined();
   core.setSaveHook(markDirty);
+  // a configuration import mapped a root to another folder: the local paths of the shared keys go with it
+  // (else the key of a file under the new folder would be minted again, and the folder's record lost)
+  core.setRootsMovedHook((moves) => { if (ALIASES.moveUnder(moves)) saveAliases(); markDirty(); });
   core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);
   addonStore.onDirty(markDirty);
@@ -2157,7 +2160,9 @@ async function previewConflicts(dir: string, profile: string, proposed: Map<stri
   for (const d of docs) {
     const r = remote.get(d), l = enc.docs.get(d);
     if (!r || !l) continue;
-    n += S.mergeDoc(d, null, S.flatDoc(d, l), S.flatDoc(d, r), { applicable: (p, v) => S.applicable(d, st, p, v, env) }).conflicts.length;
+    const lf = S.flatDoc(d, l), rf = S.flatDoc(d, r);
+    S.folderScSwitch(d, lf, rf);   // the first merge takes the folder's SoundCloud switch without asking
+    n += S.mergeDoc(d, null, lf, rf, { applicable: (p, v) => S.applicable(d, st, p, v, env) }).conflicts.length;
   }
   return n;
 }

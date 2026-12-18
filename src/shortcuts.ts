@@ -4,9 +4,9 @@
  * order of MODS, then the physical key (KeyboardEvent.code); a delete modifier (mod.hotDel,
  * mod.memDel) is modifiers only.
  *
- * Mod is the primary modifier: Cmd on a Mac, Ctrl on Windows and Linux, so one set of keys works on
- * every computer (the set is shared between computers). Ctrl and Meta are the physical keys that are
- * not the primary one there: Control on a Mac, the Windows / Super key elsewhere.
+ * Mod is the primary modifier: Cmd on a Mac, Ctrl on Windows, so one set of keys works on every
+ * computer (the set is shared between computers). Ctrl and Meta are the physical keys that are not
+ * the primary one there: Control on a Mac, the Windows key on Windows.
  *
  * Format 1 (DJ HQ 3.7 and older, a set without "$v") named the physical modifiers of the computer
  * that saved it: 'Meta+KeyM' was Cmd+M on a Mac, 'Ctrl+KeyM' Ctrl+M on Windows. migrateKeys turns
@@ -22,6 +22,41 @@ const MODS = ["Mod", "Ctrl", "Alt", "Shift", "Meta"];
 
 /** the physical modifier Mod is on a platform (process.platform): Cmd (Meta) on a Mac, Ctrl elsewhere */
 export const primaryMod = (platform: string): string => (platform === "darwin" ? "Meta" : "Ctrl");
+
+/** the app menu's role items that have a key of their own, by key code: a shortcut of the user's with the
+ *  primary modifier on that key takes it (web/shortcuts.js sends those keys as `taken`) */
+export const MENU_KEYS: Record<string, string[]> = {
+  KeyH: ["hide", "hideOthers"], KeyM: ["minimize"], KeyR: ["reload"], KeyI: ["toggleDevTools"],
+  Digit0: ["resetZoom"], Equal: ["zoomIn"], Minus: ["zoomOut"], KeyF: ["togglefullscreen"],
+};
+/** the menu roles whose key these combos take on this system, sorted */
+export function menuRolesFreed(combos: string[], platform: string): string[] {
+  const prim = primaryMod(platform), roles = new Set<string>();
+  for (const c of combos) {
+    const p = c.split("+"), code = p.pop() || "";
+    if (p.includes(prim)) for (const r of MENU_KEYS[code] || []) roles.add(r);
+  }
+  return [...roles].sort();
+}
+
+/** a menu template item, as far as freeMenuItems reads it (no Electron import here) */
+export interface MenuTplItem {
+  role?: string; label?: string; registerAccelerator?: boolean; accelerator?: string; submenu?: unknown;
+}
+/** Free the freed roles' keys in a menu template, submenus included. Windows and Linux: the item keeps
+ *  its role and its accelerator is not registered (registerAccelerator). A Mac ignores that option, so
+ *  there the item keeps its role too and gets an empty accelerator: no key, and the role still acts on
+ *  the focused view (Discover's page, say), as Electron's own item does. Never a click of ours: it
+ *  would act on the window's page. Other items are not touched. */
+export function freeMenuItems(items: MenuTplItem[], freed: Set<string>, platform: string): void {
+  for (const it of items) {
+    if (it.role && freed.has(it.role)) {
+      if (platform === "darwin") it.accelerator = "";
+      else it.registerAccelerator = false;
+    }
+    if (Array.isArray(it.submenu)) freeMenuItems(it.submenu as MenuTplItem[], freed, platform);
+  }
+}
 
 /** A key as format 2 writes it on this platform: its primary modifier becomes Mod, the modifiers in
  *  order. null when it isn't one (an empty part, a modifier this format doesn't know). */

@@ -96,7 +96,7 @@ I18N.add('en', 'guide', {
 
   inbox: {
     title: 'Downloads',
-    lead: 'DJ HQ keeps an eye on your Downloads folder. Audio files there are compared with the playlist the same way your collection is, and the ones that match a track show up here.',
+    lead: 'DJ HQ keeps an eye on your Downloads folder. Audio files there are compared with the playlist the same way your collection is, and the ones that match a track show up here. With no playlist, every new download is listed, ready to move into your collection.',
     s1: {
       h: 'Moving files in',
       i1: { name: 'A row', text: 'Which track the file belongs to, whether the length matches the playlist entry, and whether it’s an MP3.' },
@@ -139,7 +139,7 @@ I18N.add('en', 'guide', {
 
   prepare: {
     title: 'Prepare for player',
-    lead: 'Follow the steps from top to bottom. Each shows how many files it has left, and the highlighted button is the next one. Write tags, Rename files and Convert files also cover files in no playlist that lie with the playlist’s files. The line under the title names your player, and <b>Change</b> picks another.',
+    lead: 'Follow the steps from top to bottom. Each shows how many files it has left, and the highlighted button is the next one. Write tags, Rename files and Convert files also cover files in no playlist that lie with the playlist’s files. The line under the title names your player, and <b>Change</b> picks another. In the whole collection, the steps work only on the files or the folder you pick.',
     s1: {
       h: 'The steps',
       i1: { name: 'Target player', text: 'What each player reads, from Pioneer’s manuals. Every one plays MP3, AAC, WAV and AIFF. The XDJ-700, XDJ-1000 and CDJ-2000NXS take only 16-bit WAV and AIFF at up to 48 kHz and read no FLAC or ALAC; the others take 24 bits. The XDJ-XZ and XDJ-RX3 add FLAC, the XDJ-1000MK2 FLAC and ALAC, all at up to 48 kHz. The CDJ-2000NXS2, CDJ-3000 and OPUS-QUAD play all of them at up to 96 kHz, and the CDJ-3000X also takes 32-bit files. Not sure? Keep the strictest: what it accepts plays everywhere.' },

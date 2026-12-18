@@ -26,17 +26,80 @@ let PP_CONV_OUT = null;
 /** an id for one attempt at Convert files: the server keeps it with the run it starts (GET /api/tag/progress `run`) */
 const ppConvRunId = () => `conv-${Date.now().toString(36)}-${++PP_CONV_SEQ}-${Math.random().toString(36).slice(2, 8)}`;
 
+/* ---------- the whole collection: what a run takes ---------- */
+/** there a run takes only the files picked here (their paths); shift+click picks from the box clicked before */
+const PP_PICK = new Set();
+let PP_PICK_LAST = '';
+/** the picked files the view still has, as its rows */
+const ppPicked = () => (DATA.loose || []).filter(r => PP_PICK.has(r.path));
+/** `path` lies in the folder `dir`, at any depth */
+const ppUnder = (path, dir) => path.startsWith(dir) && /[\\/]/.test(path.charAt(dir.length));
+/** a conversion rule (Settings, Files: WAV to AIFF, AIFF to WAV, FLAC or ALAC to either) covers this file of the whole
+ *  collection: the server's `rule` is the format it turns the file into. Only on this computer, and only there: a
+ *  playlist's files are converted by Settings' own button */
+const ppAiffRule = r => scopeAll() && !!r && !r.cloud_only && !r.unprobed && !!r.rule;
+/** some "always" rule is set (a rule of the view that names a format; "auto" and "keep" are not) */
+const ppRulesSet = () => { const c = DATA.convert_rules || {}; return c.wav === 'aiff' || c.aiff === 'wav' || ['flac', 'alac'].some(k => c[k] === 'aiff' || c[k] === 'wav'); };
+/** a WAV to AIFF run goes (it is Settings' run: ST_AIFF, pages/settings.js) */
+const ppAiffBusy = () => typeof ST_AIFF !== 'undefined' && !!(ST_AIFF || ST_AIFF_ASKING);
+/** the folders below the collection folders that hold files, as {dir, label}; a collection folder itself is never one */
+function ppFolders() {
+  const roots = ((DATA.collection && DATA.collection.roots) || []).map(r => r.path.replace(/[\\/]+$/, ''));
+  const out = new Map();
+  for (const f of DATA.loose || []) for (const root of roots) {
+    if (!ppUnder(f.path, root)) continue;
+    const sep = f.path.charAt(root.length), parts = f.path.slice(root.length + 1).split(sep).slice(0, -1);
+    parts.forEach((_, i) => {
+      const names = parts.slice(0, i + 1), dir = root + sep + names.join(sep);
+      // more than one collection folder: the folder's name says which one it is below
+      if (!roots.includes(dir)) out.set(dir, (roots.length > 1 ? [root.slice(pathCut(root)), ...names] : names).join('/'));
+    });
+  }
+  return [...out].map(([dir, label]) => ({ dir, label })).sort((a, b) => a.label.localeCompare(b.label));
+}
+/** a folder chosen in the list: its files and its subfolders' files are picked */
+function ppPickFolder(sel) {
+  const dir = sel.value;
+  if (!dir) return;
+  for (const f of DATA.loose || []) if (ppUnder(f.path, dir)) PP_PICK.add(f.path);
+  render();
+  const s = $('#pp-folder'); if (s) s.focus({ preventScroll: true });
+}
+function ppPickClick(box, ev) {
+  const path = box.dataset.path, on = box.checked;
+  const shown = [...document.querySelectorAll('.pp-ck')].map(c => c.dataset.path);
+  const from = ev.shiftKey ? shown.indexOf(PP_PICK_LAST) : -1, to = shown.indexOf(path);
+  for (const p of from < 0 ? [path] : shown.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+    if (on) PP_PICK.add(p); else PP_PICK.delete(p);
+  }
+  PP_PICK_LAST = path;
+  render();
+  const c = document.querySelector(`.pp-ck[data-path="${CSS.escape(path)}"]`); if (c) c.focus({ preventScroll: true });
+}
+function ppPickClear() { PP_PICK.clear(); PP_PICK_LAST = ''; render(); }
+/** above the steps: what the runs take, the folder list, the count and Clear */
+function ppPickBarHtml() {
+  const has = new Set((DATA.loose || []).map(r => r.path));
+  for (const p of [...PP_PICK]) if (!has.has(p)) PP_PICK.delete(p);   // renamed, converted or gone since
+  const n = PP_PICK.size, folders = ppFolders();
+  return `<div class="pp-pick"><span class="pp-pick-hint">${esc(t('prepare.scope.pick'))}</span>
+    ${folders.length ? `<label class="pp-pick-folder"><span>${esc(t('prepare.scope.folder'))}</span><span class="select-wrap"><select id="pp-folder" onchange="ppPickFolder(this)"><option value="">${esc(t('prepare.scope.folderNone'))}</option>${
+      folders.map(f => `<option value="${esc(f.dir)}">${esc(f.label)}</option>`).join('')}</select></span></label>` : ''}
+    <span class="pp-pick-n tnum" role="status">${n ? esc(tn('prepare.scope.selected', n)) : ''}</span>
+    ${n ? `<button class="btn btn-sm btn-ghost" id="pp-pick-clear" onclick="ppPickClear()">${esc(t('prepare.scope.clear'))}</button>` : ''}</div>`;
+}
+
 /** the files that still need something, one row each, sorted by the first step open on them: this playlist's
  *  files and the files in no playlist (Convert files converts those too, and a loose row has its own Convert).
  *  The sidebar's Prepare count is this list's length. */
 function ppAttention() {
   const durs = new Map((DATA.local_files || []).map(f => [f.name, f.dur]));
-  const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : -1;
+  const step = r => r.check_name ? 0 : r.tagged === false ? 1 : r.rename ? 2 : r.incompat ? 3 : r.aiff ? 4 : -1;
   const row = (r, more) => ({ disp: r.file_disp || more.name, path: r.path, title: r.title, artist: r.artist, tagged: r.tagged, rename: r.rename || '',
     check_name: !!r.check_name, name_why: r.name_why || '', lossy: r.lossy, cloud_only: !!r.cloud_only, unprobed: !!r.unprobed, ...more });
   return [
     ...(DATA.tracks || []).filter(r => r.file).map(r => row(r, { name: r.file, id: r.id, incompat: r.incompat, dur: durs.get(r.file) || '', art: r.art, url: r.url, gone: r.gone })),
-    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: r.incompat, can_convert: !!r.can_convert, dur: r.dur || '' })),
+    ...(DATA.loose || []).map(r => row(r, { name: r.file, id: null, loose: true, incompat: r.incompat, can_convert: !!r.can_convert, aiff: ppAiffRule(r), dur: r.dur || '' })),
   ].filter(r => step(r) >= 0).sort((a, b) => step(a) - step(b));
 }
 function ppIssueTags(r) {
@@ -45,19 +108,20 @@ function ppIssueTags(r) {
 }
 /** a file's row: line 1 the track, line 2 the artist · ▶ the file's name; the reason; the length */
 function ppRow(r) {
-  const disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // no title: the file's name
+  const all = scopeAll(), disp = r.disp || r.name, head = r.title || disp.slice(Math.max(disp.lastIndexOf('/'), disp.lastIndexOf('\\')) + 1);   // no title: the file's name
   // line 2 as in the other lists: artist · ▶ file name, the folder giving way first (fileNameHtml in app.js);
   // a file in no playlist says so after its artist
   const who = [r.artist ? `<span class="t-artist" title="${esc(r.artist)}">${esc(r.artist)}</span>` : '',
-    r.loose ? `<span class="t-artist"><span class="via">${esc(t('prepare.list.noPl'))}</span></span>` : ''].filter(Boolean);
+    r.loose && !all ? `<span class="t-artist"><span class="via">${esc(t('prepare.list.noPl'))}</span></span>` : ''].filter(Boolean);
   return `<div class="tr pp-tr" role="row">
+    ${all ? `<input type="checkbox" class="pp-ck" data-path="${esc(r.path)}" ${PP_PICK.has(r.path) ? 'checked' : ''} onclick="ppPickClick(this, event)" aria-label="${esc(disp)}">` : ''}
     ${r.art ? artHtml({ art: r.art, url: r.url, gone: r.gone }) : `<span class="pp-fico">${icon('music')}</span>`}
     <div class="t-meta" role="cell">
       <div class="t-title"><span title="${esc(head)}">${esc(head)}</span></div>
       <div class="t-sub has-file">${who.map(w => `${w}<span class="t-dot">·</span>`).join('')}<span class="t-file">${
         playBtn(filePath(r, r.name), head, r.artist || '') || `<span class="ic">${icon('music')}</span>`}${fileNameHtml(disp, { title: r.path || r.name })}</span></div>
     </div>
-    <div class="pp-issues" role="cell">${ppIssueTags(r)}${r.loose && r.can_convert && !r.cloud_only ? `<button class="btn btn-sm btn-ghost" data-file="${esc(r.name)}" onclick="convertOne(this.dataset.file)" title="${esc(ppOn('prepare.list.convertTip', 'prepare.list.convertTipAny'))}">${icon('sliders')}${esc(t('prepare.list.convert'))}</button>` : ''}</div>
+    <div class="pp-issues" role="cell">${ppIssueTags(r)}${r.aiff ? tag(t('prepare.list.aiff'), 'outline', 'swap', t('prepare.list.aiffTip')) : ''}${r.loose && r.can_convert && !r.cloud_only ? `<button class="btn btn-sm btn-ghost" data-file="${esc(r.name)}" onclick="convertOne(this.dataset.file)" title="${esc(ppOn('prepare.list.convertTip', 'prepare.list.convertTipAny'))}">${icon('sliders')}${esc(t('prepare.list.convert'))}</button>` : ''}</div>
     <span class="dur tnum" role="cell">${esc(r.dur)}</span>
   </div>`;
 }
@@ -101,10 +165,11 @@ function ppRepSay(r) {
   // a new extension only when the report confirms it: then the rekordbox export needs updating
   const ext = [r.aiff ? esc(t('prepare.rep.aiff', { n: I18N.num(r.aiff) })) : '', r.wav ? esc(t('prepare.rep.wav', { n: I18N.num(r.wav) })) : ''].filter(Boolean).join(' ');
   // the originals of files in no playlist are kept apart from the playlist's
-  const lone = r.loose ? ` ${esc(t('prepare.rep.loose', { n: I18N.num(r.loose) }))}` : '';
+  const all = scopeAll();   // there no file is "in no playlist"
+  const lone = r.loose && !all ? ` ${esc(t('prepare.rep.loose', { n: I18N.num(r.loose) }))}` : '';
   if (lone) parts.push(lone.trim());
   const bdir = r.backup_dir && r.done > (r.loose || 0) ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backup'))}</span> <bdi title="${esc(r.backup_dir)}">${esc(shortPath(r.backup_dir))}</bdi></div>` : '';
-  const ldir = r.loose && r.loose_backup_dir ? `<div class="pp-rep-path"><span>${esc(t('prepare.rep.backupLoose'))}</span> <bdi title="${esc(r.loose_backup_dir)}">${esc(shortPath(r.loose_backup_dir))}</bdi></div>` : '';
+  const ldir = r.loose && r.loose_backup_dir ? `<div class="pp-rep-path"><span>${esc(t(all ? 'prepare.rep.backup' : 'prepare.rep.backupLoose'))}</span> <bdi title="${esc(r.loose_backup_dir)}">${esc(shortPath(r.loose_backup_dir))}</bdi></div>` : '';
   return { parts, kind, ico, items, ext, bdir: bdir + ldir };
 }
 /** the conversion's report, under the steps. After a failed request only this attempt's own report counts;
@@ -147,8 +212,8 @@ const ppNoFiles = () => !(DATA.local_count || 0);
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
  *  none after a look at them that failed, until one works (ppUnchecked); rekordbox is never checked */
 function ppStepsHtml(rows, f) {
-  const busy = !!(PP_ALL || PP_CONV), failed = ppUnchecked();
-  const busyTip = busy ? esc(PP_CONV ? errText({ code: 'convert_running' }) : errText({ code: ppRunCode() })) : '';
+  const aiffRun = ppAiffBusy(), busy = !!(PP_ALL || PP_CONV || aiffRun), failed = ppUnchecked();
+  const busyTip = busy ? esc(errText({ code: PP_CONV ? 'convert_running' : PP_ALL ? ppRunCode() : 'aiff_running' })) : '';
   const num = k => I18N.num(k);
   /** a step's state: count > 0 what is left; 0 done, or done as far as the files could be read */
   const say = (count, todo, unread, done = 'prepare.step.done', vars = { n: num(count) }) => failed ? { text: t('prepare.step.unknown') }
@@ -158,12 +223,16 @@ function ppStepsHtml(rows, f) {
   const tags = (DATA.untagged || 0) + (DATA.loose_untagged || 0);
   const renames = (DATA.renames || 0) + (DATA.loose_renames || 0);
   // the playlist's files, and the files in no playlist that Convert takes too (named apart)
-  const cMine = DATA.incompatible || 0, cLoose = DATA.incompatible_loose || 0, convert = cMine + cLoose;
+  const all = scopeAll();
+  const cMine = DATA.incompatible || 0, cLoose = all ? (DATA.loose || []).filter(r => r.can_convert).length : DATA.incompatible_loose || 0, convert = cMine + cLoose;
   const kept = rows.filter(r => r.incompat && !r.cloud_only).length;   // listed, and your rules leave them as they are
-  const format = !failed && !f.mine.length && !cLoose ? { text: t('prepare.step.noFiles') }
+  const format = !failed && !all && !f.mine.length && !cLoose ? { text: t('prepare.step.noFiles') }
     : !failed && !convert && kept ? { text: t('prepare.step.formatKept', { n: num(kept) }) }
+    : all ? say(convert, 'prepare.step.formatTodo', f.unread)
     : say(convert, cLoose ? (cMine ? 'prepare.step.formatTodoPlus' : 'prepare.step.formatTodoLoose') : 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone',
         { n: num(cMine), m: num(cLoose) });
+  // the whole collection, a rule that converts a format: the files it covers are picked here and sent to the same run as Settings'
+  const aiffN = all && ppRulesSet() ? (DATA.loose || []).filter(ppAiffRule).length : -1;
   const steps = [
     { id: 'names', name: t('prepare.step.names'), ...say(names, 'prepare.step.namesTodo', f.unread),
       btn: names && { id: 'pp-names', icon: 'listMusic', label: t('names.title'), run: "ppNames()" } },
@@ -174,18 +243,24 @@ function ppStepsHtml(rows, f) {
     { id: 'format', name: t('prepare.step.format'), ...format,
       btn: (convert || PP_CONV) && { id: 'pp-convert', icon: 'sliders', label: t('prepare.ops.convert'), run: 'ppConvert()', tip: t('prepare.ops.convertTip'),
         html: PP_CONV ? spin(t('prepare.converting')) : '' } },
+    ...(aiffN < 0 ? [] : [{ id: 'aiff', name: t('prepare.step.aiff'), ...say(aiffN, 'prepare.step.aiffTodo', f.unread),
+      btn: (aiffN || aiffRun) && { id: 'pp-aiff', icon: 'swap', label: t('prepare.ops.aiff'), run: 'ppAiff()', tip: t('prepare.ops.aiffTip'),
+        html: aiffRun ? spin(typeof stAiffText === 'function' ? stAiffText() : t('settings.aiff.converting')) : '' } }]),
   ];
-  const first = busy ? null : steps.find(s => s.btn);
+  // the whole collection with nothing picked: no run to start (Check names goes file by file)
+  const needsPick = s => all && !PP_PICK.size && s.id !== 'names';
+  const first = busy ? null : steps.find(s => s.btn && !needsPick(s));
   const li = (s, i, button) => `<li class="pp-step" data-step="${s.id}">
     <span class="pp-step-n${s.ok ? ' ok' : ''}" aria-hidden="true">${s.ok ? icon('check') : num(i + 1)}</span>
     <span class="pp-step-h">${esc(s.name)}</span>
     <span class="pp-step-v" id="pp-step-${s.id}">${esc(s.text)}</span>
     <span class="pp-step-acts">${button}</span></li>`;
   const button = s => !s.btn ? '' : `<button class="btn btn-sm${s === first ? ' btn-primary' : ''}" id="${s.btn.id}" onclick="${s.btn.run}" aria-describedby="pp-step-${s.id}" ${
-    busy ? `disabled title="${busyTip}"` : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
+    busy ? `disabled title="${busyTip}"` : needsPick(s) ? `disabled title="${esc(t('prepare.scope.none'))}"` : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
   const rb = { id: 'rekordbox', name: 'rekordbox', text: t('prepare.step.rb') };
+  // the rekordbox export is of a playlist
   return `<ol class="pp-steps" aria-label="${esc(t('prepare.step.label'))}">${steps.map((s, i) => li(s, i, button(s))).join('')}${
-    li(rb, steps.length, DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()" aria-describedby="pp-step-rekordbox">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : '')}</ol>`;
+    all ? '' : li(rb, steps.length, DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()" aria-describedby="pp-step-rekordbox">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : '')}</ol>`;
 }
 /** after a step's action: the focus stays on its button while it has something left; once it is done, the
  *  next enabled step button takes it, else More actions. A focus that went elsewhere stays there */
@@ -214,6 +289,8 @@ PAGES.prepare = {
   body: () => {
     const rows = ppAttention(), f = ppFiles();
     ppAllResume();   // once: a run started before a reload
+    const all = scopeAll();
+    const pick = all && !ppNoFiles() ? ppPickBarHtml() : '';   // first: it drops picks of files that are gone
     const steps = ppNoFiles() ? '' : ppStepsHtml(rows, f);
     // this playlist's files a cloud drive keeps only online: every run here leaves them out (how to keep them: sync.js)
     const co = Number(DATA.cloud_only) || 0;
@@ -226,12 +303,12 @@ PAGES.prepare = {
         `<button class="btn btn-sm" onclick="ppRescan()">${icon('refresh')}${esc(t('prepare.st.rescan'))}</button>`, 'red', 'alert') : '';
     const lib = (DATA.libraries || []).find(l => l.id === DATA.active);
     const list = rows.length ? `
-      <div class="section pp-head"><span>${esc(t('prepare.attention'))}</span> ${badge(I18N.num(rows.length))}<span class="pp-scope">${esc(t('prepare.list.scope', { playlist: lib ? lib.name : '' }))}</span>${stale}</div>
-      <div class="table pp-table" role="table" aria-label="${esc(t('prepare.attention'))}">
-        <div class="thead pp-tr" role="row"><span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
+      <div class="section pp-head"><span>${esc(t('prepare.attention'))}</span> ${badge(I18N.num(rows.length))}${all ? '' : `<span class="pp-scope">${esc(t('prepare.list.scope', { playlist: lib ? lib.name : '' }))}</span>`}${stale}</div>
+      <div class="table pp-table${all ? ' pp-picks' : ''}" role="table" aria-label="${esc(t('prepare.attention'))}">
+        <div class="thead pp-tr" role="row">${all ? '<span></span>' : ''}<span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
         ${rows.map(ppRow).join('')}
       </div>` : ppStateHtml(f);
-    return steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list;
+    return pick + steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list;
   },
 };
 /** the list is empty: what was checked, and no more. The green check only when every file was read and nothing
@@ -247,9 +324,9 @@ function ppStateHtml(f) {
   const player = ppDevice().label, n = I18N.num(mine);
   const lines = [
     t('prepare.st.okNames', { n: I18N.num(all) }),
-    player ? t('prepare.st.okFormat', { player, n }) : t('prepare.st.okFormatAny', { n }),
+    scopeAll() ? '' : player ? t('prepare.st.okFormat', { player, n }) : t('prepare.st.okFormatAny', { n }),
     f.unread ? t('prepare.st.notRead', { n: I18N.num(f.unread) }) : '',
-    (DATA.libraries || []).length > 1 ? t('prepare.st.others') : '',
+    !scopeAll() && (DATA.libraries || []).length > 1 ? t('prepare.st.others') : '',
   ].filter(Boolean);
   const green = !f.unread && !PP_ALL && !PP_CONV && !PP_CHECK.state;
   return box({ ...(green ? { kind: 'green' } : {}), title: esc(t('prepare.st.ready')), text: lines.map(esc).join('<br>') });
@@ -257,7 +334,7 @@ function ppStateHtml(f) {
 /** Settings, at the file conversion rules (the card that holds their controls) */
 function ppOpenRules() {
   go('settings');
-  setTimeout(() => { const c = document.getElementById('st-aiff-convert'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
+  setTimeout(() => { const c = document.getElementById('st-aiff-convert') || document.getElementById('st-originals'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
 }
 /** Settings, at rekordbox: the state of the link is read there */
 function ppRbSettings() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
@@ -274,14 +351,16 @@ function ppMore(anchor) {
   const files = DATA.local_count || 0, na = (DATA.art && DATA.art.add) || 0, b = DATA.backups || 0;
   const kept = b || DATA.backup_bytes;
   const free = !PP_ALL && !PP_ALL_ASKING && !PP_CONV;
+  const all = scopeAll();   // there: no run over every file, no cover art; the pattern goes to the picked files
   const cm = (DATA.tracks || []).filter(r => r.check_match).length;   // Check file, one at a time (pages/checkfile.js)
   const items = [
     { label: t('prepare.tags.every'), icon: 'listMusic', hint: t('prepare.tags.checkAllTip'), onclick: () => openCheckNames('all') },
     ...(cm ? [{ label: t('playlist.check.menu') + ` (${I18N.num(cm)})`, icon: 'link', hint: t('playlist.check.menuTip'), onclick: () => openCheckMatch() }] : []),
-    ...(files && free ? [{ label: t('prepare.tags.all'), icon: 'refresh', hint: t('prepare.tags.allTip'), onclick: ppTagAll }] : []),
-    ...(na && free ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
+    ...(files && free && !all ? [{ label: t('prepare.tags.all'), icon: 'refresh', hint: t('prepare.tags.allTip'), onclick: ppTagAll }] : []),
+    ...(na && free && !all ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
     '-',
-    ...((DATA.have || (DATA.loose || []).length) && free ? [{ label: t('prepare.rename.pattern'), icon: 'pencil', onclick: () => openRename(null, { loose: true }) }] : []),
+    ...((DATA.have || (DATA.loose || []).length) && free ? [{ label: t('prepare.rename.pattern'), icon: 'pencil', onclick: () => ppRename(),
+      ...(all && !PP_PICK.size ? { disabled: true, hint: t('prepare.scope.none') } : {}) }] : []),
     // the backups can be restored whether anything is left to convert or not
     ...(kept && free ? [{ label: t('prepare.compat.restore') + (b ? ` (${I18N.num(b)})` : ''), icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: () => openBackups() }] : []),
     { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
@@ -326,14 +405,18 @@ async function ppNames() {
 }
 /** step 2: tags into this playlist's files and those in no playlist that miss them */
 async function ppTag() {
+  const files = scopeAll() ? ppPicked().map(r => r.path) : null;
+  if (files && !files.length) return;
   ppBusy('#pp-tag', t('tags.writingTags'));
-  await writeTagsAsking(false, null, true);   // pages/playlist.js: asks before a file's own name is replaced
+  await writeTagsAsking(false, null, true, files);   // pages/playlist.js: asks before a file's own name is replaced
   render();
   ppFocusStep('tags');
 }
 /** step 3: the preview of the new names, the files in no playlist included */
 async function ppRename() {
-  await openRename(null, { loose: true });   // app.js: settles once the files are renamed or the dialog is closed
+  const keys = scopeAll() ? ppPicked().map(r => r.name) : null;
+  if (keys && !keys.length) return;
+  await openRename(keys, keys ? {} : { loose: true });   // app.js: settles once the files are renamed or the dialog is closed
   ppFocusStep('files');
 }
 /** The every-file run (Write tags in every file, or Add cover art: `kind` 'tags' / 'art'): null, or
@@ -385,7 +468,7 @@ function ppAllResume() {
 /** the confirmation: the files, the originals (always kept for a player), rekordbox */
 function ppConvertAsk(n, loose = 0) {
   const dev = ppDevice().label;
-  const bdir = DATA.backup_dir || '';
+  const bdir = (scopeAll() && DATA.loose_backup_dir) || DATA.backup_dir || '';
   const orig = `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
   const rb = t(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'prepare.conv.rb');
   const ldir = DATA.loose_backup_dir || '';
@@ -429,8 +512,11 @@ async function ppConvAfter(run) {
 }
 async function ppConvert() {
   if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING) return;   // a second click starts no second run
-  const cl = DATA.incompatible_loose || 0, c = (DATA.incompatible || 0) + cl;
-  if (!c) return;
+  // the whole collection: the picked paths are sent; the count is of those the run will change
+  const picked = scopeAll() ? ppPicked() : null, files = picked && picked.map(r => r.path);
+  const cl = picked ? 0 : DATA.incompatible_loose || 0;
+  const c = picked ? picked.filter(r => r.can_convert).length : (DATA.incompatible || 0) + cl;
+  if (!c) return void (picked && toast(t('prepare.step.done')));
   PP_CONV_ASKING = true;
   let ok = false;
   try { ok = await ppConvertAsk(c, cl); } finally { PP_CONV_ASKING = false; }
@@ -441,7 +527,7 @@ async function ppConvert() {
   // the count of this attempt's run only (also the Tasks ring)
   const stop = followRun(p => { if (PP_CONV && p.total && p.run === run) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); } });
   try {
-    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', { run }), { run: true });
+    DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', files ? { run, files } : { run }), { run: true });
     PP_CONV_OUT = { run, report: DATA.convert_report || { done: 0 } };
   } catch (e) {
     // a refused or unanswered request does not mean nothing changed: read the folder again. A report counts as this
@@ -462,6 +548,15 @@ async function ppConvert() {
   // the last file converted: on to the next step, the report stays over the list. Else the report is read first
   const rep = $('#pp-conv-out');
   if (!err && !DATA.incompatible && !DATA.incompatible_loose) ppFocusStep('format'); else if (rep) rep.focus({ preventScroll: false });
+}
+/** step: WAV to AIFF for the picked files the rule covers (whole collection): Settings' preview, confirmation and run,
+ *  sent with `files`; with none of them picked nothing is sent */
+async function ppAiff() {
+  if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING || ppAiffBusy()) return;
+  const files = ppPicked().filter(ppAiffRule).map(r => r.path);
+  if (!files.length) return void toast(t('prepare.scope.noneAiff'));
+  await stAiffConvert(files);   // pages/settings.js: the run is followed there (the Tasks ring, a reload) and its report shown
+  ppFocusStep('aiff');
 }
 /* ---------- rekordbox XML export (also called from the sidebar menu) ---------- */
 async function exportXml() {

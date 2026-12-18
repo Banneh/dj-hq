@@ -101,6 +101,8 @@ I18N.add('en', 'config', {
   imWillSub: 'Include subfolders is switched on.',
   imCollectionFolders: 'Collection folders',
   imWillColl: 'The collection watches {dirs}',
+  imRootsStay: 'The collection keeps the folders it watches now: {dirs}',
+  imNoRoots: 'This file carries no music folders. The folders of this computer’s collection stay as they are.',
   imPlaylists: { one: '{n} playlist', other: '{n} playlists' },
   imNoFilesAll: 'Import without the files for now',
   imNoFiles: 'Import {name} without its files for now',

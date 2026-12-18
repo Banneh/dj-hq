@@ -2,7 +2,7 @@
   "name": "dj-hq",
   "productName": "DJ HQ",
   "version": "3.10.2",
-  "description": "Local playlist reconciliation, rekordbox tagging and player-compat conversion for DJs",
+  "description": "Organise your music collection and rekordbox library: tags, keys, cues and player-ready files, with optional integrations",
   "main": "dist/main.js",
   "license": "MIT",
   "author": "Jan Bany",
@@ -26,12 +26,15 @@
     "test:match": "npm run build && node scripts/test-match.js",
     "test:cues": "npm run build && node scripts/test-cues.js",
     "test:sets": "npm run build && node scripts/test-sets.js",
+    "test:menu-native": "npm run build && electron scripts/test-menu-native.js",
     "test:set-sound": "npm run build && electron scripts/test-set-sound.js",
     "test:set-pv": "node --expose-gc scripts/test-set-pv.js",
     "test:find": "npm run build && node scripts/test-find.js",
     "test:links": "npm run build && node scripts/test-links.js",
     "test:rekordbox": "npm run build && node scripts/test-rekordbox.js",
     "test:notices": "npm run build && node scripts/test-notices.js",
+    "test:collection": "npm run build && node scripts/test-collection.js",
+    "test:migration": "npm run build && node scripts/test-migration.js",
     "test:lookups": "npm run build && node scripts/test-lookups.js",
     "test:beatport": "npm run build && node scripts/test-beatport.js",
     "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",
@@ -41,6 +44,7 @@
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",
     "test:sync-ui": "npm run build && node scripts/test-sync-ui.js",
+    "test:shell-scope": "node scripts/test-shell-scope.js",
     "test:updater": "npm run build && node scripts/test-updater.js",
     "test:screens": "npm run build && node scripts/test-screens.js",
     "test:screens-ui": "npm run build && node scripts/test-screens-ui.js",
@@ -101,12 +105,6 @@
     "nsis": {
       "differentialPackage": false,
       "artifactName": "DJ-HQ-Setup-${version}.${ext}"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "artifactName": "DJ-HQ-${version}.${ext}"
     },
     "beforePack": "scripts/beforePack.js",
     "afterPack": "scripts/afterPack.js"

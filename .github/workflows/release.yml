@@ -17,7 +17,7 @@ permissions:
 # in the old Banneh/playlist-app (it still has the file, and the mirror below pushes tags there with a
 # token whose pushes do start workflows): no second build, no double publishing.
 jobs:
-  # One job makes the GitHub release before the four builds start, so they only upload to it.
+  # One job makes the GitHub release before the three builds start, so they only upload to it.
   # Without it the builds race to create it and the loser fails with 422 already_exists.
   release:
     if: github.repository == 'Banneh/dj-hq' && !inputs.mirror_only
@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         # macos-latest is Apple Silicon; macos-15-intel builds the Intel Mac installer
-        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-latest]
+        os: [macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -101,7 +101,7 @@ jobs:
             echo "::warning::No App Store Connect API key: signed but not notarized"
           fi
 
-      - name: Windows / Linux unsigned
+      - name: Windows unsigned
         if: runner.os != 'macOS'
         shell: bash
         run: echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
@@ -132,7 +132,6 @@ jobs:
             release/*.dmg
             release/*.zip
             release/*.exe
-            release/*.AppImage
             release/latest*.yml
           if-no-files-found: error
           retention-days: 2
@@ -226,7 +225,7 @@ jobs:
           GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" -R "$SRC_REPO" -D "$A" --clobber
           ls -la "$A"
           # what DJ HQ ≤ 3.8.0 reads to update itself: without these the copy is no use
-          for f in latest.yml latest-mac.yml latest-linux.yml; do
+          for f in latest.yml latest-mac.yml; do
             [ -f "$A/$f" ] || { echo "::error::$f is missing on $SRC_REPO's $TAG release"; exit 1; }
           done
           if GH_TOKEN="$LEGACY_TOKEN" gh release view "$TAG" -R "$LEGACY_REPO" > /dev/null 2>&1; then

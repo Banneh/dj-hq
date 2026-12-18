@@ -56,7 +56,7 @@ function wtBack() { if (WT && WT.i > 0) wtGoto(WT.i - 1); }
 function wtOpenLink() {
   const tr = wtCurrent(); if (!tr || !tr.links.length) return;
   const l = tr.links[0];
-  if (ownFetch(l)) freeDownload(l.url, null, { id: isDirect(l) ? tr.id : '', track: tr.id, name: [tr.artist, tr.title].filter(Boolean).join(' - ') });
+  if (ownFetch(l)) freeDownload(l.url, null, { id: isDirect(l) ? tr.id : '', track: tr.id, name: [tr.artist, tr.title].filter(Boolean).join(' - ') }).then(r => { if (r === false) window.open(l.url, '_blank', 'noopener'); });
   else window.open(l.url, '_blank', 'noopener');
   WT.opened = true;
   wtStatus();

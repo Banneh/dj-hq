@@ -36,7 +36,7 @@ I18N.add('pl', 'likes', {
   },
   empty: {
     appTitle: 'Twoje polubienia wymagają aplikacji na komputer',
-    appText: 'Porównywanie polubień z SoundCloud z twoją kolekcją korzysta z logowania na stronie Discover, które jest częścią aplikacji DJ HQ na komputery Mac, Windows i Linux.',
+    appText: 'Porównywanie polubień z SoundCloud z twoją kolekcją korzysta z logowania na stronie Discover, które jest częścią aplikacji DJ HQ na komputery Mac i Windows.',
     signInTitle: 'Zaloguj się do SoundCloud, aby zobaczyć polubienia.',
     signInText: 'DJ HQ wczytuje polubienia konta zalogowanego na stronie Discover i porównuje każde z nich z plikami w twojej kolekcji.',
     readingText: 'Wczytywanie polubionych utworów i porównywanie ich z twoją kolekcją. Długa lista zajmuje kilka sekund.',

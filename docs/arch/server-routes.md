@@ -31,7 +31,14 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
   (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
-- **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
+- **`/api/library`** `set_dir` is refused during a run (it would follow the old folder). `remove` refuses the last
+  playlist (`last_library`), except the wizard's `setup: true` on a never-read one (`playlist` null): `libraries`
+  is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
+- **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
+  on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
+  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
+- **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
+  that scans holds the queue.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
@@ -51,6 +58,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
 - **`/api/sc/<action>`** goes to `scRoute` (the Discover view); add, remove, like and likes queue themselves.
+  With SoundCloud turned off `status` answers `{available: false, disabled: true}`, `hide` works and every other
+  action is `sc_disabled`; `/api/fetch-link` refuses a SoundCloud address and a link that needs the extension.
+  `status.now` carries the playing track's `id`, its Free DL and Buy `links` and `have`, the collection's file of
+  it (`core.scPlaying`; `have` is null until a sure fit: a pin, a confirmed or an undoubted playlist match (one the playlist does not ask "Check file" about), else a clear name fit in the collection, never for a track set to no file or missing by hand; no scan is started for it).
   `sc.token()` answers the token provider's three states (`src/sctoken.ts`: `token`, `none`, `unavailable` with a code).
   `status` names the session (`core.scSession`): `session: "unavailable"` with `signed_in: null` and the code in
   `session_error` when the session could not be read (the cookie store failed, a renewal brought no token in time or
@@ -80,6 +91,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,
   undo}`, not a view.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
+- **`/api/menu/keys`** `{taken}` is not queued and not a SoundCloud route (no SoundCloud switch applies): the app menu stops
+  registering the accelerators of these keys (`ServerOpts.menuKeys`, `src/main.ts` `freeMenuKeys`, `src/shortcuts.ts`
+  `menuRolesFreed`, `freeMenuItems`: on Windows and Linux the accelerator is not registered, on macOS the item keeps
+  its role with an empty accelerator, so it still acts on the focused view); headless answers `{unsupported: true}`. A SoundCloud gate on `/api/sc/*` must leave it out.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory

@@ -148,6 +148,28 @@ export class Aliases {
     this.byPath.delete(cmpPath(p, this.platform));
   }
   entries(): [string, string][] { return [...this.byKey.entries()]; }
+  /** Roots moved to other folders of this computer (a configuration import): each remembered path inside a
+   *  `from` (the longest wins) is the same relative path inside its `to`, under the same key. A move that names
+   *  its `files` (old path to new path, as the import matched them) moves a file only through it: a path that is
+   *  not in it stays, so its key stays and no other is made for it. Returns whether anything changed. */
+  moveUnder(moves: { from: string; to: string; files?: Map<string, string> }[]): boolean {
+    const P = pathFor(this.platform);
+    const list = [...moves].sort((a, b) => P.resolve(b.from).length - P.resolve(a.from).length);
+    const files = list.map((m) => m.files ? new Map([...m.files].map(([a, b]) => [cmpPath(a, this.platform), b])) : null);
+    const next: [string, string][] = [];
+    for (const [key, p] of this.byKey) {
+      for (const [i, m] of list.entries()) {
+        const rel = relUnder(p, m.from, this.platform);
+        if (rel === null) continue;
+        const to = files[i] ? (files[i]!.get(cmpPath(p, this.platform)) ?? p) : rel ? P.join(m.to, ...rel.split("/")) : m.to;
+        if (cmpPath(to, this.platform) !== cmpPath(p, this.platform)) next.push([key, to]);
+        break;
+      }
+    }
+    for (const [key] of next) this.delete(key);
+    for (const [key, p] of next) this.set(key, p);
+    return next.length > 0;
+  }
   toJSON(): Record<string, string> { return Object.fromEntries([...this.byKey.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)); }
   /** from toJSON (entries that aren't a file key and an absolute path are dropped) */
   static from(v: unknown, platform: string = process.platform): Aliases {
@@ -347,7 +369,7 @@ export function normalizeKeys(data: Record<string, unknown>, writerPlatform: str
 
 // ---------------- what is shared ----------------
 
-export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "aiff_auto", "convert_rules", "originals",
+export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "sc_enabled", "aiff_auto", "convert_rules", "originals",
   "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round", "bar_marks", "bar_phrase",
   "cue_templates", "cue_template", "cue_template_libs"] as const;
 export const SHARED_PREFS = ["theme", "palette", "lang", "updateEvery"] as const;
@@ -356,7 +378,7 @@ const isBool = (v: unknown) => typeof v === "boolean";
 const RULE_LOSSLESS = oneOf("auto", "aiff", "wav", "keep", "skip");
 /** a value of a shared setting this DJ HQ can use (else it passes through, see carry) */
 const SETTING_OK: Record<string, (v: any) => boolean> = {
-  auto_move: isBool, like_on_add: isBool, aiff_auto: isBool, bandcamp: isBool, grid_round: isBool,
+  auto_move: isBool, like_on_add: isBool, aiff_auto: isBool, sc_enabled: isBool, bandcamp: isBool, grid_round: isBool,
   refresh_min: (v) => core.REFRESH_CHOICES.includes(v),
   bandcamp_days: (v) => core.BANDCAMP_DAYS.includes(v),
   sc_open: oneOf("discover", "browser"),
@@ -386,7 +408,7 @@ const PREF_OK: Record<string, (v: any) => boolean> = {
 const KEY_ID_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/;
 const TRACK_FIELDS = ["pin", "rejected", "match_ok", "override", "edit", "na", "dl_dead", "bandcamp", "sc_card"];
 const FILE_FIELDS = ["hint", "found", "no_sc", "edit", "cues", "grid"];
-const PLAYLIST_FIELDS = ["url", "snapshot", "seen_mark", "target"];
+const PLAYLIST_FIELDS = ["url", "source", "snapshot", "seen_mark", "target"];
 
 // ---------------- records: where a document is cut ----------------
 
@@ -410,6 +432,14 @@ export function flatDoc(doc: string, data: unknown): Flat {
   return flatten(data ?? {}, leafRule(kind));
 }
 export { unflatten };
+/** The first merge after joining a folder: the SoundCloud switch comes from the folder, as an addition and not a
+ *  question (this computer's own value is no choice about that folder). Takes this computer's value out of `lf` when
+ *  the folder has one. The join preview counts its conflicts with the same rule (sync.ts previewConflicts). */
+export function folderScSwitch(doc: string, lf: Flat, rf: Flat | null): void {
+  if (!rf || docKind(doc) !== "settings") return;
+  const sc = keyOf(["settings", "sc_enabled"]);
+  if (rf.has(sc)) lf.delete(sc);
+}
 
 // ---------------- private links ----------------
 
@@ -599,6 +629,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const asThere = !ctx.includePrivateLinks && keepBase && sameAddress(l.url, baseUrl);
     // only SoundCloud's links travel (another computer fetches them)
     const d: Record<string, unknown> = { url: asThere || (short && keepBase) ? baseUrl : short ? "" : scLinkOut(scrub(l.url || "")) };
+    if (l.source) d.source = l.source;
     if (l.playlist) {
       const pl: any = cut(l.playlist);
       if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
@@ -618,17 +649,32 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   const t: Record<string, Record<string, unknown>> = {};
   const rec = (id: string) => t[id] || (t[id] = {});
   const ids = (m: unknown) => isObj(m) ? Object.keys(m as object).filter((k) => TID.test(k)) : [];
+  // a record whose file sits under no root of this computer (an import moved the collection and the
+  // path could not be mapped) has no key; leaving it out would publish a deletion of the other
+  // computers' value, so the folder's own value of that field is written back instead
+  const baseT: any = isObj((bases.get(DOC.tracks) as any)?.t) ? (bases.get(DOC.tracks) as any).t : {};
+  const baseOf = (id: string, field: string) => isObj(baseT[id]) && baseT[id][field] !== undefined ? clone(baseT[id][field]) : undefined;
   for (const id of ids(st.assigned)) {
     const f = st.assigned[id];
     if (f === "") rec(id).pin = { file: "" };
-    else { const k = fileKey(f); if (k) rec(id).pin = { file: k, ...(st.by_hand?.[id] ? { by_hand: true } : {}) }; }
+    else {
+      const k = fileKey(f);
+      if (k) rec(id).pin = { file: k, ...(st.by_hand?.[id] ? { by_hand: true } : {}) };
+      else if (isStr(f) && f && baseOf(id, "pin") !== undefined) rec(id).pin = baseOf(id, "pin");
+    }
   }
   for (const id of ids(st.rejected)) {
     const r: Record<string, true> = {};
-    for (const f of Array.isArray(st.rejected[id]) ? st.rejected[id] : []) { const k = fileKey(f); if (k) r[k] = true; }
+    const list = Array.isArray(st.rejected[id]) ? st.rejected[id] : [];
+    for (const f of list) { const k = fileKey(f); if (k) r[k] = true; }
     if (Object.keys(r).length) rec(id).rejected = r;
+    else if (list.length && baseOf(id, "rejected") !== undefined) rec(id).rejected = baseOf(id, "rejected");
   }
-  for (const id of ids(st.match_ok)) { const k = fileKey(st.match_ok[id]); if (k) rec(id).match_ok = k; }
+  for (const id of ids(st.match_ok)) {
+    const k = fileKey(st.match_ok[id]);
+    if (k) rec(id).match_ok = k;
+    else if (isStr(st.match_ok[id]) && st.match_ok[id] && baseOf(id, "match_ok") !== undefined) rec(id).match_ok = baseOf(id, "match_ok");
+  }
   for (const id of ids(st.overrides)) rec(id).override = st.overrides[id];
   for (const id of ids(st.edits)) rec(id).edit = clone(st.edits[id]);
   for (const id of ids(st.na)) rec(id).na = clone(st.na[id]);
@@ -1134,7 +1180,8 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           if (c.has) { const v: any = c.value; lib.playlist = keepSecrets(clone(v.playlist), lib.playlist); lib.snap_at = v.at || 0; }
           else { lib.playlist = null; delete lib.snap_at; }
           ok(c);
-        } else if (p[0] === "seen_mark") { if (c.has) lib.seen_mark = c.value as number; else delete lib.seen_mark; ok(c); }
+        } else if (p[0] === "source") { if (c.has) lib.source = c.value as Library["source"]; else delete lib.source; ok(c); }
+        else if (p[0] === "seen_mark") { if (c.has) lib.seen_mark = c.value as number; else delete lib.seen_mark; ok(c); }
         else if (p[0] === "target") {
           if (c.has) lib.target = resolveDir(c.value as string, env.roots, env.isDir || (() => false), env.platform)!;
           else delete lib.target;
@@ -1212,6 +1259,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
  *  hasn't got). */
 function libraryFrom(id: string, uid: string, d: Record<string, any>, env: ApplyEnv): Library {
   const lib: Library = { id, uid, dir: "", url: isStr(d.url) ? d.url : "", playlist: null };
+  if (isStr(d.source)) lib.source = d.source as Library["source"];
   if (isObj(d.snapshot)) { lib.playlist = clone(d.snapshot.playlist) ?? null; if (isNum(d.snapshot.at)) lib.snap_at = d.snapshot.at; }
   if (isNum(d.seen_mark)) lib.seen_mark = d.seen_mark;
   if (isStr(d.target)) { const t = resolveDir(d.target, env.roots, env.isDir || (() => false), env.platform); if (t) lib.target = t; }
@@ -1427,6 +1475,7 @@ export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: stri
       st.acquired = acquired;
     } else ids = core.newLibIds(st, r.key);
     const back: Library = { dir: "", ...ids, uid: r.gone, url: kept.url, playlist: clone(kept.playlist) };
+    if (kept.source !== undefined) back.source = kept.source;
     if (kept.snap_at !== undefined) back.snap_at = kept.snap_at;
     if (kept.seen_mark !== undefined) back.seen_mark = kept.seen_mark;
     if (kept.target !== undefined) back.target = kept.target;
@@ -1498,6 +1547,7 @@ export function validateDoc(doc: string, data: unknown): void {
       if (d.move_target !== undefined && !pathKeyOk(d.move_target)) throw bad("move_target");
     } else if (kind === "playlist") {
       if (d.url !== undefined && (!isStr(d.url) || !scLinkOk(d.url) || /[\s'"`<>\\]/.test(d.url))) throw bad("url");
+      if (d.source !== undefined && !isStr(d.source)) throw bad("source");
       if (d.snapshot !== undefined) {
         if (!isObj(d.snapshot) || !isNum(d.snapshot.at)) throw bad("snapshot");
         checkPlaylist(d.snapshot.playlist, "snapshot.playlist");
@@ -1634,6 +1684,15 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   let carry = i.carry && i.env.moved
     ? new Map([...i.carry].filter(([k]) => { const fk = recordFileKey(i.doc, pathOf(k)); return !fk || !i.env.moved!(fk); }))
     : i.carry;
+  // a computer without a single playlist (a new install, or the wizard's removal of a never-read one)
+  // never takes one out of the index: the index reads as never synced here, and the folder's playlists
+  // come back
+  if (bf && !i.st.libraries.length && docKind(i.doc) === "collection")
+    bf = new Map([...bf].filter(([k]) => pathOf(k)[0] !== "playlists"));
+  // the same for each playlist the wizard took out (AppState.setup_removed) while another has been added since
+  const aside = new Set((i.st.setup_removed || []).filter((u) => !i.st.libraries.some((l) => l.uid === u)));
+  if (bf && aside.size && docKind(i.doc) === "collection")
+    bf = new Map([...bf].filter(([k]) => { const p = pathOf(k); return !(p[0] === "playlists" && aside.has(p[1])); }));
   // joined playlists (joinSame): in the index, the base of a uid that gave way and of one taken over
   // is what the folder has, so the first reads as deleted here (and leaves the index) and the second
   // asks nothing about its place; the playlist document of one taken over, never synced here, starts
@@ -1651,8 +1710,16 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
       if (rf.has(k)) bf = new Map([[k, rf.get(k)]]);
     }
   }
+  // the first merge after joining a folder: the SoundCloud switch comes from the folder, as an
+  // addition and not a question (this computer's own value is no choice about that folder)
+  if (!i.base && rf) folderScSwitch(i.doc, lf, rf);
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), { ...i.env, urlWas: bf?.get(keyOf(["url"])) }, unflatten(merge.local));
+  // the intent ends with the playlist: it is back here, or the folder's index no longer names it
+  if (i.st.setup_removed && docKind(i.doc) === "collection") {
+    const left = i.st.setup_removed.filter((u) => !i.st.libraries.some((l) => l.uid === u) && (!rf || rf.has(keyOf(["playlists", u]))));
+    i.st.setup_removed = left.length ? left : undefined;   // (there, and empty: replaceState)
+  }
   const base = new Map(merge.base);
   // a deletion this computer can't take yet (a move that hasn't reached it): the base keeps the
   // record, so the next sync finds the same deletion again and nothing of it goes back out

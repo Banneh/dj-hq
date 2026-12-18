@@ -1,7 +1,7 @@
 name: Tests
 
 # Only on merges to main (no pull requests in this repo), plus by hand for a branch:
-# `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the three OSes
+# `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the two OSes
 # DJ HQ ships for. Tag pushes (releases) are release.yml's (a `branches` filter leaves tags out).
 # By hand with `-f screens=windows` the job `screens` runs instead of the tests: it captures the
 # screens tool's frames on Windows (layer core in seven shards by group, scripts/screens/plan.js
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -85,6 +85,12 @@ jobs:
       # the notification list, and tracks that vanished from SoundCloud (stand-in fetch, offline)
       - run: npm run test:notices
 
+      # the server without a playlist, the SoundCloud switch, Likes and Downloads against the collection (stand-in fetch, offline)
+      - run: npm run test:collection
+
+      # 3.10 data and configurations, collections without a playlist, two headless servers on a pretend cloud drive
+      - run: npm run test:migration
+
       # the link searches on made-up answers, and the tracks without a link counted one way (offline)
       - run: npm run test:lookups
 
@@ -93,6 +99,9 @@ jobs:
 
       # the rekordbox page's drag and drop and playlist editing, on synthetic events (web/pages/rbldrag.js, web/pages/rblib.js)
       - run: npm run test:rbl-drag
+
+      # the page shell's scope and SoundCloud switch, and Prepare's WAV to AIFF in the whole collection
+      - run: npm run test:shell-scope
 
       # where the app looks for its own updates: Banneh/dj-hq, then Banneh/playlist-app (stand-in updater)
       - run: npm run test:updater

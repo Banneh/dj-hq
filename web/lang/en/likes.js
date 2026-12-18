@@ -36,7 +36,7 @@ I18N.add('en', 'likes', {
   },
   empty: {
     appTitle: 'Your Likes needs the desktop app',
-    appText: 'Checking your SoundCloud Likes against your collection uses the Discover sign-in, which is part of the DJ HQ app for Mac, Windows and Linux.',
+    appText: 'Checking your SoundCloud Likes against your collection uses the Discover sign-in, which is part of the DJ HQ app for Mac and Windows.',
     signInTitle: 'Sign in to SoundCloud to see your likes.',
     signInText: 'DJ HQ reads the Likes of the account signed in on the Discover page and checks every one against the files in your collection.',
     readingText: 'Fetching the liked tracks and checking them against your collection. A long list takes a few seconds.',

@@ -2,20 +2,17 @@
 
 [English](README.md) · **Polski**
 
-**Folder z muzyką zgodny z playlistą na SoundCloud, a utwory gotowe dla rekordbox i na klub.**
+**DJ HQ porządkuje twoją kolekcję muzyki i bibliotekę rekordboxa. Możesz podłączyć integracje z innymi aplikacjami.**
 
 **[Strona pobierania](https://banneh.github.io/dj-hq-site/)** wybiera instalator pasujący do twojego komputera i prowadzi przez pierwsze uruchomienie.
 
 ![DJ HQ z listą Brakujące: każdy utwór, którego jeszcze potrzebujesz, z linkiem do pobrania albo do sklepu](docs/screens/missing-light.png)
 
-DJ HQ to darmowa aplikacja na komputer dla DJ-ów, którzy zbierają muzykę przez
-playlisty na SoundCloud. Porównuje playlistę z folderem, w którym trzymasz
-utwory, pokazuje, czego jeszcze brakuje i gdzie to zdobyć, poprawia tagi
-i konwertuje pliki, które już masz, tak żeby rekordbox i odtwarzacze Pioneer
-mogły je odczytać, i eksportuje playlistę rekordbox. Sam SoundCloud otwiera się
-w aplikacji na stronie **Discover**, gdzie możesz słuchać i jednym kliknięciem
-dodawać utwory do playlisty. Wszystko działa na twoim komputerze i nic nie
-jest nigdzie wysyłane.
+DJ HQ to darmowa aplikacja na komputer dla DJ-ów. Pracuje na folderach,
+w których trzymasz muzykę, i na twojej bibliotece rekordboxa: pokazuje tonację
+i BPM utworów, poprawia tagi, konwertuje pliki, których twój odtwarzacz Pioneer
+nie odtworzy, przenosi nowe pobrania do kolekcji i eksportuje playlisty
+rekordbox. Wszystko działa na twoim komputerze i nic nie jest nigdzie wysyłane.
 
 Aplikacja działa po polsku i po angielsku: domyślnie w języku twojego systemu,
 a zmienisz to w **Ustawienia > Język**.
@@ -23,6 +20,7 @@ a zmienisz to w **Ustawienia > Język**.
 ## Spis treści
 
 - [Co robi DJ HQ](#co-robi-dj-hq)
+  - [Integracje](#integracje)
 - [Instalacja](#instalacja)
   - [Pobieranie](#pobieranie)
   - [Pierwsze uruchomienie](#pierwsze-uruchomienie)
@@ -51,12 +49,46 @@ a zmienisz to w **Ustawienia > Język**.
 
 ## Co robi DJ HQ
 
-*Kolekcja* to folder (albo foldery), w którym trzymasz muzykę. *Playlista* to
-podłączona playlista z SoundCloud: publiczna, prywatna przez link udostępniania
-albo twoja strona polubień. Każda playlista jest dopasowywana do całej
-kolekcji, więc utwór, który jest na trzech playlistach, to nadal jeden plik.
-Aplikacja wczytuje playlistę, skanuje foldery i ustala, który plik należy do
-którego utworu, porównując nazwy i długości. Wszystko inne opiera się na tym:
+*Kolekcja* to folder (albo foldery), w którym trzymasz muzykę, a DJ HQ pracuje
+na całej. Przełącznik na górze paska bocznego ma obok każdej podłączonej
+playlisty pozycję **Cała kolekcja**. Strony **Kolekcja**, **Pobrane**,
+**Analiza utworu**, **rekordbox**, **Kreator setów** i **Przygotuj na
+odtwarzacz** działają tam bez żadnej playlisty.
+
+- **Kolekcja** wypisuje twoje pliki i znajduje kopie jednego nagrania.
+- **Pobrane** obserwuje twój folder Pobrane i jednym kliknięciem przenosi nowe
+  pliki do kolekcji, bez zmiany nazw. DJ HQ zagląda do archiwów zip
+  z Bandcamp.
+- **Analiza utworu** pokazuje tonację i BPM utworów, pozwala sprawdzić je ze
+  słuchu i ustawić beat grid oraz punkty cue.
+- **rekordbox**: DJ HQ czyta tonacje, BPM, cue i playlisty z twojej biblioteki
+  rekordboxa. Zapisuje w niej tylko za twoją zgodą, po kopii bazy i tylko wtedy,
+  gdy rekordbox jest zamknięty.
+- **Przygotuj na odtwarzacz** zapisuje tagi wykonawcy i tytułu tak, jak czyta
+  je rekordbox, konwertuje pliki, których twój odtwarzacz Pioneer nie odtworzy
+  (w tym samym miejscu, więc punkty cue przetrwają), i eksportuje playlistę
+  rekordbox. W całej kolekcji zmienia tylko pliki albo folder, który wybierzesz.
+- Każdy plik można **odsłuchać** w aplikacji.
+- **Synchronizacja między komputerami** sprawia, że twoje ustawienia, playlisty
+  i to, co DJ HQ wie o twoich plikach, są takie same na każdym komputerze,
+  którego używasz, dzięki folderowi na twoim dysku w chmurze.
+
+### Integracje
+
+SoundCloud to jedna z integracji, na razie jedyna. Wybierasz ją przy pierwszym
+uruchomieniu i możesz to zmienić w **Ustawienia > Integracje**. Gdy jest
+wyłączona, DJ HQ w ogóle nie łączy się z SoundCloud, a twoje playlisty zostają
+w stanie z ostatniego wczytania. Przełącznik jest taki sam na wszystkich
+synchronizowanych komputerach.
+
+**Bez playlisty** strony **Discover** (soundcloud.com w aplikacji) i **Twoje
+polubienia** są porównywane z twoją kolekcją, a utwór grający w Discover ma
+przyciski **Za darmo** i **Kup**.
+
+**Z playlistą** (publiczną, prywatną przez link udostępniania albo twoją stroną
+polubień) DJ HQ porównuje też ją z twoją kolekcją, po nazwach i długościach.
+Każda playlista jest dopasowywana do całej kolekcji, więc utwór, który jest na
+trzech playlistach, to nadal jeden plik.
 
 - **Brakujące** wypisuje każdy utwór z playlisty, którego jeszcze nie ma
   w twoim folderze, z przyciskiem **Za darmo** albo **Kup**, który otwiera
@@ -69,25 +101,10 @@ którego utworu, porównując nazwy i długości. Wszystko inne opiera się na t
   **⋯** wiersza.
 - **Nowe** zbiera utwory dodane do playlisty i pliki, które trafiły do twojego
   folderu od ostatniego razu.
-- **Pobrane** obserwuje twój folder Pobrane i jednym kliknięciem przenosi nowe
-  pliki do kolekcji, bez zmiany nazw. DJ HQ zagląda do archiwów zip
-  z Bandcamp, a dokładne dopasowania mogą trafiać do kolekcji same.
-- **Spoza playlisty** znajduje utwór na SoundCloud dla plików, których jeszcze
-  nie ma na playliście, żeby można było je tam dodać.
-- **Przygotuj na odtwarzacz** zapisuje tagi wykonawcy i tytułu tak, jak czyta
-  je rekordbox, konwertuje pliki, których twój odtwarzacz Pioneer nie odtworzy
-  (w tym samym miejscu, więc punkty cue przetrwają), i eksportuje playlistę
-  rekordbox.
-- **Discover** to soundcloud.com w aplikacji: zaloguj się tam raz, słuchaj
-  tego, co proponuje SoundCloud, i jednym kliknięciem dodawaj do playlisty albo
-  polubień to, co ci się podoba. Kliknięcie okładki w dowolnym miejscu DJ HQ odtwarza tam utwór.
-- **Twoje polubienia** porównuje każdy utwór polubiony na SoundCloud z twoimi
-  folderami i pokazuje, co jeszcze trzeba zdobyć.
-- Każdy plik można **odsłuchać** w aplikacji, a twoją stronę **polubień**
-  na SoundCloud można podłączyć tak jak playlistę.
-- **Synchronizacja między komputerami** sprawia, że twoje ustawienia, playlisty
-  i to, co DJ HQ wie o twoich plikach, są takie same na każdym komputerze,
-  którego używasz, dzięki folderowi na twoim dysku w chmurze.
+- **Spoza playlisty** znajduje utwór dla plików, których jeszcze nie ma na
+  playliście, żeby można było je tam dodać.
+- W **Discover** jednym kliknięciem dodajesz albo lubisz to, czego słuchasz.
+  Kliknięcie okładki w dowolnym miejscu DJ HQ odtwarza tam utwór.
 
 Playlista jest sprawdzana ponownie co 15 minut, gdy okno jest otwarte, i za
 każdym razem, gdy klikniesz **Odśwież**. DJ HQ zapisuje coś na SoundCloud tylko
@@ -107,7 +124,6 @@ wersję ze [strony Releases](https://github.com/Banneh/dj-hq/releases/latest):
 | Mac z Apple Silicon (M1 lub nowszy) | `DJ-HQ-<version>-mac-arm64.dmg` |
 | Mac z procesorem Intel | `DJ-HQ-<version>-mac-x64.dmg` |
 | Windows | `DJ-HQ-Setup-<version>.exe` |
-| Linux | `DJ-HQ-<version>.AppImage` |
 
 > [!TIP]
 > Nie wiesz, jakiego masz Maca? Otwórz menu Apple i wybierz **Ten Mac**. Jeśli widać
@@ -117,6 +133,9 @@ wersję ze [strony Releases](https://github.com/Banneh/dj-hq/releases/latest):
 Aplikacja na Maca wymaga macOS 13 lub nowszego (od wersji 3.8.3).
 
 Nic więcej nie trzeba instalować; ffmpeg jest w zestawie.
+
+DJ HQ jest na Maca i Windows. Ostatnia wersja na Linuksa to 3.10.2 (AppImage,
+bez dalszych aktualizacji).
 
 ### Pierwsze uruchomienie
 
@@ -147,9 +166,9 @@ Playlisty i ustawienia zostają tam, gdzie były. W wąskim oknie ta informacja 
 przyciskiem **Aktualizacja** w wierszu pod tytułem strony, z tymi samymi akcjami.
 **⋯ > Sprawdź aktualizacje…** sprawdza od razu.
 
-Jeśli aktualizacja nie może zainstalować się sama (wersje sprzed 3.7.5 albo aplikacja
-na Linuksa uruchomiona inaczej niż z pliku AppImage), informacja ma zamiast tego
-przycisk **Pobierz**: zainstaluj nową wersję w miejsce starej.
+Jeśli aktualizacja nie może zainstalować się sama (wersje sprzed 3.7.5),
+informacja ma zamiast tego przycisk **Pobierz**: zainstaluj nową wersję
+w miejsce starej.
 
 Pierwsze uruchomienie po aktualizacji pokazuje, co się zmieniło, wersja po wersji,
 od tej, która była wcześniej. **⋯ > Co nowego…** (także w Ustawieniach) pokazuje całą
@@ -159,18 +178,30 @@ listę w dowolnej chwili.
 
 ![Ekran powitalny prosi o folder z muzyką i link do playlisty](docs/screens/welcome.png)
 
-1. Kliknij **Przeglądaj…** i wybierz folder, w którym trzymasz utwory (albo
-   wpisz ścieżkę).
-2. Wklej link do swojej playlisty na SoundCloud. Adres publicznej playlisty
-   działa bez zmian. Dla prywatnej playlisty otwórz na SoundCloud jej
-   udostępnianie (**Share**) i wklej ten link (kończy się na `/s-` i kodzie);
-   każdy, kto ma ten link, widzi playlistę, więc zachowaj go dla siebie. Jeśli
-   zamiast tego zbierasz muzykę przez polubienia, wklej adres swojej strony
-   polubień (`https://soundcloud.com/you/likes`); działa tak samo.
-3. Kliknij **Podłącz playlistę**.
+Przy pierwszym uruchomieniu kliknij **Skonfiguruj DJ HQ**. Potem jest kilka
+kroków:
 
-DJ HQ wczytuje playlistę, skanuje folder i dopasowuje pliki do utworów. Przy
-kilkuset utworach trwa to kilka sekund. Jeśli SoundCloud nie udostępni niektórych
+1. **rekordbox.** DJ HQ szuka twojej biblioteki rekordboxa i ją czyta. Czytanie
+   nigdy jej nie zmienia. Zapis jest wyłączony, dopóki nie włączysz **Pozwól
+   DJ HQ zapisywać w bazie rekordboxa**; DJ HQ najpierw robi kopię bazy
+   i zapisuje tylko wtedy, gdy rekordbox jest zamknięty.
+2. **Foldery z muzyką.** DJ HQ proponuje foldery z twojej biblioteki
+   rekordboxa. Wybierz je albo kliknij **Dodaj folder**. DJ HQ tylko je czyta,
+   dopóki nie poprosisz go o zmianę pliku.
+3. **SoundCloud.** Powiedz, czy z niego korzystasz. Po wybraniu **Tak,
+   korzystam z SoundCloud** możesz wkleić link do playlisty albo zrobić to
+   później: adres publicznej playlisty, link prywatnej playlisty z **Share**
+   (kończy się na `/s-` i kodzie, a każdy, kto go ma, widzi playlistę, więc
+   zachowaj go dla siebie) albo adres swojej strony polubień
+   (`https://soundcloud.com/you/likes`). Po wybraniu **Nie, nie teraz** DJ HQ nie
+   łączy się z SoundCloud.
+4. **Zanim zaczniemy.** Do którego folderu trafiają pobrane pliki i czy
+   dokładne dopasowania mogą same trafiać do kolekcji, na jakim odtwarzaczu
+   grasz oraz WAV czy AIFF. Kliknij **Zacznij korzystać z DJ HQ**. Wszystko
+   można potem zmienić w Ustawieniach.
+
+Z playlistą DJ HQ wczytuje ją, skanuje foldery i dopasowuje pliki do utworów.
+Przy kilkuset utworach trwa to kilka sekund. Jeśli SoundCloud nie udostępni niektórych
 utworów (usuniętych, zablokowanych w twoim kraju albo prywatnych
 i nieudostępnionych przez link), stan playlisty powie, ilu nie udało się odczytać.
 
@@ -184,16 +215,10 @@ bo te utwory znikną z playlisty razem z dopasowaniami.
 
 ![Zanim zaczniemy: folder pobranych plików, docelowy odtwarzacz, podfoldery i wygląd, pytanie zadawane raz](docs/screens/setup.png)
 
-Za pierwszym razem ekran **Zanim zaczniemy** pyta o podstawy: do którego
-folderu trafiają pobrane pliki i czy dokładne dopasowania mogą same trafiać do
-kolekcji, na jakim odtwarzaczu grasz, czy foldery wewnątrz folderu z muzyką
-też się liczą, jasny czy ciemny wygląd i jaki język. Każde z tych pytań ma
-wartość domyślną, więc możesz od razu kliknąć **Zaczynamy**; wszystko można
-potem zmienić w Ustawieniach.
-
 Podczas uruchamiania okno pokazuje **Wczytywanie biblioteki…**, dopóki dane nie
-będą gotowe. Trafiasz na listę **Brakujące**, a pasek boczny pokazuje, jaka część
-playlisty jest już w twoim folderze.
+będą gotowe. Z playlistą trafiasz na listę **Brakujące**, a pasek boczny
+pokazuje, jaka część playlisty jest już w twoim folderze. Bez niej pracujesz na
+całej kolekcji.
 
 Za pierwszym razem DJ HQ proponuje minutowe oprowadzanie, które pokazuje, do
 czego służy każda lista. Działa na kilku przykładowych utworach, więc możesz
@@ -374,8 +399,8 @@ tekstowym):
 | `L` | polub go / cofnij polubienie |
 
 Przez siedem sekund po usunięciu utworu, klawiszem albo z menu **⋯** na
-pasku, przywraca go **Cofnij**, a także `Cmd+Z` (`Ctrl+Z` na Windows
-i Linuksie). Na playliście wraca na to samo miejsce.
+pasku, przywraca go **Cofnij**, a także `Cmd+Z` (`Ctrl+Z` na Windows).
+Na playliście wraca na to samo miejsce.
 
 Odtwarzacz z Discover obsługuje też resztę aplikacji. Kliknij okładkę utworu
 na dowolnej liście, a zacznie grać na SoundCloud, podczas gdy ty zostajesz na
@@ -831,7 +856,8 @@ kopie zapasowe (ile miejsca zajmują oryginały przekonwertowanych plików
 i zastąpione pliki MP3, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz
 pewność, że nie będą potrzebne). **Ta playlista**: link aktywnej playlisty,
 jej własny folder na nowe utwory i **Usuń tę playlistę…**. **Integracje**,
-między innymi: konto SoundCloud zalogowane na Discover (wylogowanie
+między innymi: **Korzystaj z SoundCloud** (zob. [Integracje](#integracje)),
+konto SoundCloud zalogowane na Discover (wylogowanie
 i przełącznik, który dodaje do polubień każdy dodany utwór), gdzie otwierają
 się utwory (Discover albo przeglądarka) oraz przenoszenie i kopia konfiguracji
 (**Eksportuj konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak
@@ -848,7 +874,7 @@ możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, Discove
 oraz pianino i cue w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy,
 sam albo z dowolnymi z: Shift, Alt / Option, Ctrl, Cmd (np. Cmd+→ dla beat jump);
 odrzucone są tylko klawisze, bez których aplikacja i system się nie obejdą (Cmd+Q,
-Cmd+W, Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; na Windows i Linuksie
+Cmd+W, Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; na Windows
 z Ctrl). Klawisz z menu, który zajmiesz (Cmd+M minimalizuj, Cmd+H ukryj, Cmd+R
 przeładuj, powiększenie, pełny ekran), robi wtedy Twój skrót. Esc anuluje. Na górze jest pianino z literą na każdym
 klawiszu: kliknij klawisz pianina i naciśnij literę, która ma go grać. Klawisz,
@@ -866,9 +892,9 @@ a **Przywróć wszystkie domyślne** przywraca klawisze, z którymi przyszedł D
 Wszystkie podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz,
 a **?** w Analizie utworu wypisuje je w grupach. Klawisze są te same na każdym
 komputerze: klawisz z Cmd na Macu to ten sam klawisz z Ctrl na Windows
-i Linuksie (Ctrl na Macu zostaje Ctrl, a klawisz Windows / Super też się nie
-zmienia). Klawisz, który inny system zajmuje dla siebie (Alt+F4 na Windows
-i Linuksie, Ctrl+Alt+← na Linuksie, Shift+Cmd+3 na Macu), działa tutaj, a znak
+(Ctrl na Macu zostaje Ctrl, a klawisz Windows też się nie zmienia). Klawisz,
+który inny system zajmuje dla siebie (Alt+F4 na Windows, Shift+Cmd+3 na Macu),
+działa tutaj, a znak
 ostrzeżenia w edytorze mówi, gdzie może nie działać.
 
 **Język.** DJ HQ działa po angielsku i po polsku. Przy ustawieniu

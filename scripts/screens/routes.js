@@ -93,6 +93,7 @@ const TABLE = {
   "POST /api/keys": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/keys/set": P("writes a key tag into a sandbox file"),
   "POST /api/library": P(SANDBOX),
+  "POST /api/menu/keys": P("the app menu's taken keys; the sandbox server has no app menu and answers {unsupported: true}"),
   "POST /api/move-targets": P(SANDBOX),
   "POST /api/no-sc": P(SANDBOX),
   "POST /api/notices": P(SANDBOX),

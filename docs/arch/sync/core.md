@@ -27,6 +27,12 @@ What every change to sync must keep (the tests check them; break one and data is
 - **Windows:** compare paths with the injected platform's rules (`pathKey`, `within`, `cmpPath`), never
   `p.startsWith(dir)`; a file another program holds (`EBUSY` / `EPERM`) is retried or reported, never
   dropped.
+- **A computer without a playlist never deletes one.** A new install, or the wizard's removal of a never-read
+  only playlist (`{op: "remove", setup: true}`), reads the folder's playlists as not synced here yet
+  (`reconcileDoc`), so they come back; `applyDoc` never removes a computer's last playlist. The wizard's removal
+  also writes the playlist's uid into the local-only `AppState.setup_removed` (never exported or synced), so
+  `reconcileDoc` reads that uid as not synced here until the playlist is back or the folder's index no longer names
+  it, even when another playlist was added before the next sync; the other computers keep their copy.
 - **Tests** run in temp folders only: pretend cloud drives (`scripts/lib/fake-cloud.js`), synthetic WAVs.
 
 ## The sync folder
@@ -99,7 +105,7 @@ with the documents' (they don't count as files not here).
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
 `settings.rekordbox`, `cue_autosave`, `cue_suggest`, `phrase_bar`, `phrase_len`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
 `dur_cache`, `zip_cache`, `client_id`, `acquired`, `active`, `last_target`, `files_pending`, `acq_init`,
-legacy library fields, prefs `newsSeen, setupDone, setupPending`, an extension's own files (its shared
+legacy library fields, prefs `newsSeen, setupDone, setupPending, setupWz`, an extension's own files (its shared
 store is synced as `shared/addon-<id>`, `src/syncaddon.ts`).
 
 ## How one sync works (for the orchestrator)
@@ -365,7 +371,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | Export | |
 | --- | --- |
 | `interface HostInfo {hostname, platform, hw?}`, `thisHost()` | the computer running now; `hw` = `hardwareKey()` |
-| `hardwareKey()` | a hash (32 hex) of the OS's id for the computer: macOS IOPlatformUUID, Windows MachineGuid (`reg.exe`), Linux `/etc/machine-id`; "" when unreadable (not compared); read once; kept only in `meta` (`machine_hw`), never in the sync folder; `DJHQ_MACHINE_HW` stands in (not packaged). Known on both sides, it alone says whether the data folder is on another computer: one copied to a computer with the same name (Migration Assistant) is noticed, a computer whose network name changes is not asked about; an id an earlier build made gets it noted on the first run that reads it |
+| `hardwareKey()` | a hash (32 hex) of the OS's id for the computer: macOS IOPlatformUUID, Windows MachineGuid (`reg.exe`); "" when unreadable or on another system (not compared); read once; kept only in `meta` (`machine_hw`), never in the sync folder; `DJHQ_MACHINE_HW` stands in (not packaged). Known on both sides, it alone says whether the data folder is on another computer: one copied to a computer with the same name (Migration Assistant) is noticed, a computer whose network name changes is not asked about; an id an earlier build made gets it noted on the first run that reads it |
 | `interface MachineInfo {id, hostname, platform, since, changed}` | `changed`: null, `{hardware: true}` (the hardware id is known on both sides and differs: it alone decides) or `{hostname?: {was, now}, platform?: {was, now}}` (compared only while a hardware id is unknown) |
 | `machineInfo(host?)` | the id (made once, with hostname/OS, in `meta`); with the same hardware id the stored hostname and OS follow the computer's, quietly (`since` stays); throws `store_blocked` if it must be made while nothing may be saved |
 | `machineId(host?)` | the id only |
@@ -379,6 +385,7 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `ensureUids(state)` | gives every root and library a valid, unique uid; true when it changed anything (runs in `init` and `replaceState`) |
 | `collectionOp({op: "add_root", dir, subfolders?, uid?})` | a given uid is kept unless invalid or taken |
 | `cleanCues(list)` | exported for the codec |
+| `setRootsMovedHook(fn)`, `rootsMoved(moves)` | a configuration import that maps a root to another folder (`remapPaths` moved the state's paths) tells `sync.init`'s hook (a move may carry `files`, old path to new path as the import matched them), which runs `Aliases.moveUnder`, saves `aliases.json` and marks sync dirty |
 | `setSaveHook(fn)` | told after a save of the state that wrote a row (a save that changed nothing, as every scan ends with, is no change), every save of the preferences and `replaceState`; never throws into the save |
 | `setSyncView(fn)` | the view's `sync` field (`{state, gen, conflicts}`) |
 
@@ -426,19 +433,19 @@ recheckMs, lingerMs, pollMs, ioTimeoutMs), `DJHQ_MACHINE_HW`.
 | `type Provider` | `gdrive, gdrive-shared, dropbox, onedrive, icloud, box, nextcloud, insync, other` |
 | `interface CloudRoot {provider, label, path, account?}`, `interface CloudRef {provider, rel}` | |
 | `interface DetectOptions {platform?, home?, env?, fs?, packaged?, timeoutMs?}` | |
-| `interface Rule`, `RULES` | the per-OS table (macOS `~/Library/CloudStorage/*`, iCloud Mobile Documents, Dropbox `info.json`, `/Volumes/GoogleDrive*`; Windows OneDrive variables, Dropbox `info.json`, `~/Dropbox`, `iCloudDrive`, Google Drive's drive letter (streaming, G: by default; D:–Z: probed one at a time, a letter that doesn't answer skipped for 30 min, at most two per scan), its mirror folder `~/My Drive` and `~/Google Drive` (streamed into a folder: its My Drive / Shared drives; else Backup and Sync's, My Drive itself); Linux Dropbox `info.json`, `~/Dropbox`, `~/Insync/<account>/*`, `~/OneDrive`, `~/Nextcloud`, `~/Google Drive`; GNOME's gvfs mounts are not offered) |
+| `interface Rule`, `RULES` | the per-OS table (macOS `~/Library/CloudStorage/*`, iCloud Mobile Documents, Dropbox `info.json`, `/Volumes/GoogleDrive*`; Windows OneDrive variables, Dropbox `info.json`, `~/Dropbox`, `iCloudDrive`, Google Drive's drive letter (streaming, G: by default; D:–Z: probed one at a time, a letter that doesn't answer skipped for 30 min, at most two per scan), its mirror folder `~/My Drive` and `~/Google Drive` (streamed into a folder: its My Drive / Shared drives; else Backup and Sync's, My Drive itself)) |
 | `candidates(o?)` | the cloud folders, each once; `DJHQ_CLOUD_ROOTS` (JSON list) replaces detection only with `packaged: false` |
 | `within(inner, outer, platform?)`, `cloudOf(p, roots, platform?)`, `cloudRef(p, roots, platform?)` | places in cloud folders (NFC; case ignored on Windows/macOS) |
 | `dataDirInCloud(dataDir, roots, platform?)` | the cloud folder holding the data folder (a warning), else null |
 | `proposeRootPath(ref, roots, {fs?, platform?})` | this computer's existing folders at `ref` (first = proposal) |
-| `type SyncFolderCheck`, `checkSyncFolder(dir, {dataDir, roots, cloud?, platform?})` | refuses `sync_folder_none / _root / _data_dir / _in_collection / _gvfs`; warnings `not_cloud`, `data_dir_in_cloud` |
+| `type SyncFolderCheck`, `checkSyncFolder(dir, {dataDir, roots, cloud?, platform?})` | refuses `sync_folder_none / _root / _data_dir / _in_collection`; warnings `not_cloud`, `data_dir_in_cloud` |
 
 ### src/syncdocs.ts (the codec)
 | Export | |
 | --- | --- |
 | `interface LocalRoot {uid, path, subfolders?}`, `localRoots(state)` | |
 | `parsePathKey(k)`, `fileKeyOk`, `pathKeyOk`, `pathKey(abs, roots, platform?)`, `keyPath(key, roots, platform?)` | path keys `@<uid>/<rel>` |
-| `class Aliases(platform)`: `get, keyOf, set, delete, entries, size, toJSON, static from` | per-computer key ⇄ path memory |
+| `class Aliases(platform)`: `get, keyOf, set, delete, moveUnder, entries, size, toJSON, static from` | per-computer key ⇄ path memory; `moveUnder(moves)` moves the remembered paths of a root that was mapped to another folder (a configuration import), keeping each key; with a move's `files` a file moves only to where the import matched it, else it stays |
 | `interface Hint`, `type ResolveHow`, `type Resolved`, `interface ResolveEnv`, `resolveKeys(keys, env)`, `resolveDir(key, roots, isDir, platform?)` | the resolver |
 | `comboToShared(c, platform?)`, `comboFromShared(s, platform?)` | shortcuts with `Mod` (null where a keyboard can't press it) |
 | `KEYS_V` (`"$v"`), `KEYS_FORMAT` (2), `keysFormat(keys)`, `neutralCombo(c, platform)`, `normalizeKeys(settingsDoc, writerPlatform)` → `{data, keys_ok}` | the shortcut set's format; a set without `"$v"` read with its writer's platform |
@@ -517,7 +524,7 @@ machine_name, op, since}`; `errStatus` takes an error's own `status`, else 423 f
 - Windows was checked through injected platforms and file systems (paths, case, `EBUSY` / `EPERM` /
   `EACCES` renames and deletes, names Windows can't hold: `keyPath` gives null for them) and runs in
   CI after a merge; the integration test hard-stops servers there (no signals), so the quit flush is
-  tested on macOS and Linux only. No run on a real Windows cloud client yet (OneDrive Files
+  tested on macOS only. No run on a real Windows cloud client yet (OneDrive Files
   On-Demand, Google Drive's G: drive).
 
 ## Tests

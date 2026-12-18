@@ -44,7 +44,7 @@ const ROOT = "const r = DATA.collection.roots[DATA.collection.roots.length - 1];
 
 const CONFIRM = { confirm: { had: 14, same: 6, of: 9, unreadable: 1 } };
 const REPORT = (r) => async () => ({ json: await L.view({ fetch_report: r }) });
-const STATUS = { on: true, db_found: true, backup: "master.db.djhq-backup" };
+const STATUS = { on: true, db_found: true, db_path: "/Volumes/Music/rekordbox/master.db", backup: "master.db.djhq-backup" };
 const rbxRestore = (req) => {
   const op = req.body && req.body.op;
   if (op === "status") return { json: L.rbx(STATUS) };

@@ -270,6 +270,23 @@ test("left counts the files that still have no record after the run", async () =
   } finally { cap.cap = 300; }
 });
 
+test("Find all works in the whole collection: no playlist is open, and the file's sure hit is kept", async () => {
+  const dir = path.join(tmp, "whole");
+  const name = "Ima Whole - Everything Here.wav";
+  wav(path.join(dir, name), 30, 610);
+  await core.collectionOp({ op: "add_root", dir, subfolders: true });
+  core.collDirty();
+  SC.answers["Ima Whole Everything Here"] = [apiTrack(777, "Ima Whole", "Everything Here", 30)];
+  const was = st.active;
+  st.active = core.ALL_ID;   // the whole collection chosen in the sidebar
+  try {
+    assert.strictEqual(core.activeLib(), null);
+    const r = (await core.findAll()).find_report;
+    assert.ok(r.found >= 1, JSON.stringify(r));
+    assert.strictEqual(st.found["x:" + path.join(dir, name)].id, 777);
+  } finally { st.active = was; }
+});
+
 test("the saved records are local: state sync and the configuration file carry none", () => {
   const sync = fs.readFileSync(path.join(__dirname, "..", "src", "syncdocs.ts"), "utf8");
   assert.ok(!/sc_look/.test(sync));

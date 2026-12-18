@@ -1098,7 +1098,7 @@ function kpOct(o, quiet) {
   const el = KP.keys[12 * (KP.oct + 1)], kbs = kq('#kp-kbs');
   if (el && kbs) kbs.scrollTo({ left: el.offsetLeft - 40, behavior: quiet ? 'auto' : 'smooth' });
 }
-/** the computer's letters show on the keys only while the piano is played from the keyboard */
+/** the computer's letters on the keys are drawn stronger while the piano is played from the keyboard */
 function kpTyping() {
   const kb = KP.el && kq('#kp-kb');
   if (!kb) return;

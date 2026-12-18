@@ -55,5 +55,26 @@ I18N.add('en', 'tour', {
       title: 'That’s the tour',
       text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu opens the playlist on SoundCloud, exports the rekordbox XML, and shows this tour again whenever you like.',
     },
+    // the variants for a user who turned SoundCloud off: the same steps, without its words and sample actions
+    extrasOff: {
+      title: 'Collection: all your files',
+      text: 'Every file in your collection, with its length, its tags and what needs fixing before you play it.',
+    },
+    inboxOff: {
+      title: 'Downloads',
+      text: 'DJ HQ watches your Downloads folder. A download that matches a track shows up here, and one click moves it into your collection. Nothing is renamed. A lossless file for a track you only have as MP3 offers an upgrade.',
+    },
+    endOff: {
+      title: 'That’s the tour',
+      text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu exports the rekordbox XML and shows this tour again whenever you like.',
+    },
+    endAll: {
+      title: 'That’s the tour',
+      text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu opens Discover, rescans your music folders, and shows this tour again whenever you like.',
+    },
+    endAllOff: {
+      title: 'That’s the tour',
+      text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu rescans your music folders and shows this tour again whenever you like.',
+    },
   },
 });

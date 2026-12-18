@@ -211,12 +211,12 @@ testAsync("a Free DL named like another track's file is that track's download, a
   wav(path.join(DL, dName), 11, 600);
   wav(path.join(DL, "Old Tune.wav"), 8, 650);
   // the downloads report their paths in other forms: through "./", in NFC
-  core.noteDownload(12, B.buy_url, { file: path.join(DL, ".", "Let The Music Pay.wav") });
-  core.noteDownload(13, C.buy_url, { file: cDl });
-  core.noteDownload(14, D.buy_url, { file: path.join(DL, dName.normalize("NFC")) });
+  core.noteDownload(core.knownLink("12", B.buy_url), { file: path.join(DL, ".", "Let The Music Pay.wav") });
+  core.noteDownload(core.knownLink("13", C.buy_url), { file: cDl });
+  core.noteDownload(core.knownLink("14", D.buy_url), { file: path.join(DL, dName.normalize("NFC")) });
   assert.ok(st.dl_origin[bDl] && st.dl_origin[bDl].track === 12, JSON.stringify(st.dl_origin));
   // a link the track doesn't have is not remembered
-  core.noteDownload(14, "https://www.mediafire.com/file/zzz", { file: path.join(DL, "Old Tune.wav") });
+  core.noteDownload(core.knownLink("14", "https://www.mediafire.com/file/zzz"), { file: path.join(DL, "Old Tune.wav") });
   assert.ok(!st.dl_origin[path.join(DL, "Old Tune.wav")]);
 
   let v = await core.inboxView();
@@ -254,7 +254,7 @@ testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AI
   st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
   core.collDirty(); core.saveState();
   const gDl = wav(path.join(DL, "Pay Day.wav"), 13, 750);
-  core.noteDownload(22, G.buy_url, { file: gDl });
+  core.noteDownload(core.knownLink("22", G.buy_url), { file: gDl });
   let v = await core.inboxView();
   assert.ok(v.items.some((it) => it.id === 22 && it.from_dl), JSON.stringify(v.items) + " already " + v.already);
   st.settings.auto_move = true;
@@ -279,7 +279,7 @@ testAsync("a download moved in under a numbered name is held while it is placed 
   st.settings = { ...st.settings, auto_move: false, aiff_auto: true };
   core.collDirty(); core.saveState();
   const dl = wav(path.join(DL, "Mist Walk.wav"), 7, 820), numbered = path.join(COLL, "Mist Walk (2).wav");
-  core.noteDownload(92, J.buy_url, { file: dl });
+  core.noteDownload(core.knownLink("92", J.buy_url), { file: dl });
   const seen = [], rename = fs.renameSync;
   fs.renameSync = function (from, to) {
     if (from === numbered || to === numbered) seen.push([path.basename(String(from)) + " -> " + path.basename(String(to)), core.matchInternals.isHeld(numbered)]);
@@ -483,7 +483,7 @@ testAsync("Write tags keeps the number of 10-FEET; Keep and a hand edit settle i
   assert.deepStrictEqual([row.artist, row.name_why, row.check_name, row.tagged], ["10-FEET", "file-name", false, true]);
 });
 
-// does this volume keep "a.wav" and "A.wav" apart (Linux; macOS and Windows as installed don't)
+// does this volume keep "a.wav" and "A.wav" apart (a case-sensitive one does; macOS and Windows as installed don't)
 const caseCounts = () => {
   const p = path.join(tmp, "Case.probe");
   fs.writeFileSync(p, "");

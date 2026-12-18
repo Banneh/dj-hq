@@ -132,6 +132,7 @@ function coPlaylists(f, i) {
     return `<button class="co-pl" onclick="coPlPop(this, ${i})" title="${esc(tip)}"${used.length > 1 ? ' aria-haspopup="dialog"' : ''}><i class="dot"></i><span class="nm">${esc(used[0].name)}</span>${
       used.length > 1 ? `<span class="n">+${used.length - 1}</span>` : ''}</button>`;
   }
+  if (scOff()) return f.no_sc ? tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip')) : '';   // SoundCloud is off: no search, no add
   if (fd) {
     const add = typeof scCan === 'function' && scCan()
       ? `<button class="btn btn-sm btn-accent" onclick="scAddUrl('${esc(fd.url)}')" title="${esc(t('extras.addTip'))}">${icon('plus')}${esc(t('extras.addToPlaylist'))}</button>`
@@ -226,17 +227,18 @@ function exMenu(anchor, i) {
   const items = [
     { label: t('tags.menu.edit'), icon: 'pencil', onclick: () => exEdit(i) },
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
-    { label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) },
+    ...(scOff() ? [] : [{ label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) }]),
     ...coTagItems(f),
     ...(f.can_convert ? [{ label: t('common.convertOne.menu'), icon: 'sliders', hint: convertOneHint(), onclick: () => convertOne(f.name) }] : []),
     ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
   ];
-  if (f.found) items.push('-',
+  if (scOff()) { /* SoundCloud is off: nothing to find or open there */ }
+  else if (f.found) items.push('-',
     ...scMenuItems(f.found.url, { title: f.found.title, artist: f.found.user }, false),
     { label: t('extras.menu.forget'), icon: 'xCircle', onclick: () => clearFound(i) });
   else items.push('-', { label: t('extras.menu.searchSite'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', onclick: () => scOpen(scSearch(f.artist + ' ' + f.title)) });
   // in no playlist: mark it as not on SoundCloud (Find all skips it), or take the mark off
-  if (!(f.in || []).length) items.push(f.no_sc
+  if (!(f.in || []).length && !scOff()) items.push(f.no_sc
     ? { label: t('extras.noSc.unmark'), icon: 'cloud', onclick: () => markNoSc(i, false) }
     : { label: t('extras.noSc.mark'), icon: 'cloudOff', hint: t('extras.noSc.markHint'), onclick: () => markNoSc(i, true) });
   // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off. One item per
@@ -458,6 +460,96 @@ function coShowDecide() {
   if (PAGE !== 'collection') go('collection'); else renderTop();
 }
 
+/* ---------- a long list draws only the rows in view ----------
+   From COLL_WINDOW_FROM rows the list holds the rows in view, COLL_OVER more above and below, and gaps
+   as tall as the rows left out, drawn again on scroll. Drawn wherever they are: the row of the open edit
+   form, of the focused control and of the open menu or popover, each with its neighbours, so Tab goes on
+   to the next file. A row that stays keeps its element (the focus, the cover). Rows are as tall as each
+   other, the edit form aside: both heights are measured on screen. */
+const COLL_WINDOW_FROM = 1000, COLL_OVER = 30;
+let COLL_WIN = null;   // the windowed list: { xs, edit (index of the edit row, -1), rows: Map index -> element, focus }
+let COLL_ROW_H = 60, COLL_EDIT_H = 60;
+/** where row k begins inside the list (k = the number of rows: the list's height) */
+const coTop = (w, k) => k * COLL_ROW_H + (w.edit >= 0 && k > w.edit ? COLL_EDIT_H - COLL_ROW_H : 0);
+/** the row at y pixels from the list's top */
+function coAt(w, y) {
+  let k = Math.floor(y / COLL_ROW_H);
+  if (w.edit >= 0 && y >= coTop(w, w.edit)) k = y < coTop(w, w.edit + 1) ? w.edit : Math.floor((y - COLL_EDIT_H + COLL_ROW_H) / COLL_ROW_H);
+  return Math.max(0, Math.min(w.xs.length - 1, k));
+}
+const coRowOf = (w, el) => { if (el) for (const [k, row] of w.rows) if (row.contains(el)) return k; return -1; };
+/** what a control of a row is, the file's index aside */
+const coControl = el => el.id + ' ' + (el.getAttribute('onclick') || '').replace(/\d+/g, '');
+/** the focused control of a windowed row, to focus it again in the list drawn anew */
+function coFocused() {
+  const a = COLL_WIN && document.activeElement, k = a ? coRowOf(COLL_WIN, a) : -1;
+  return k < 0 ? null : { name: COLL_WIN.xs[k].f.name, n: [...COLL_WIN.rows.get(k).querySelectorAll(FOCUSABLE)].indexOf(a), is: coControl(a) };
+}
+const coGap = h => `<div class="ex-gap" style="height:${h}px"></div>`;
+/** the list's place in the page: as tall as all its rows; coPaint fills it once it is on the page */
+function coWindowHtml(xs, focus) {
+  const edit = xs.findIndex(x => 'x' + x.f.name === EDIT_ID && !CO_DELETING.has(x.f.name));
+  COLL_WIN = { xs, edit, rows: new Map(), focus };
+  return `<div class="ex-win" id="ex-win">${coGap(coTop(COLL_WIN, xs.length))}</div>`;
+}
+function coPaint() {
+  const w = COLL_WIN;
+  if (!w || PAGE !== 'collection') return;
+  const box = $('#ex-win'), body = $('#page-body');
+  if (!box) return;
+  if (!body.coListens) {   // from the first long list on
+    body.coListens = true;
+    body.addEventListener('scroll', coSchedule, { passive: true });
+    window.addEventListener('resize', coSchedule);
+  }
+  const n = w.xs.length, seen = body.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  const want = new Set();
+  for (let k = Math.max(0, coAt(w, seen) - COLL_OVER), end = Math.min(n - 1, coAt(w, seen + body.clientHeight) + COLL_OVER); k <= end; k++) want.add(k);
+  const back = w.focus ? w.xs.findIndex(x => x.f.name === w.focus.name) : -1;
+  for (const k of [w.edit, back, coRowOf(w, document.activeElement), coRowOf(w, MENU && MENU._anchor)])
+    if (k >= 0) for (const j of [k - 1, k, k + 1]) if (j >= 0 && j < n) want.add(j);
+  for (const [k, row] of w.rows) if (!want.has(k)) { row.remove(); w.rows.delete(k); }
+  box.querySelectorAll(':scope > .ex-gap').forEach(g => g.remove());
+  const order = [...want].sort((a, b) => a - b);
+  let prev = null;
+  for (const k of order) {
+    let row = w.rows.get(k);
+    if (!row) {
+      const t = document.createElement('template');
+      t.innerHTML = exRow(w.xs[k].f, w.xs[k].i).trim();
+      row = t.content.firstElementChild;
+      box.insertBefore(row, prev ? prev.nextSibling : box.firstChild);
+      w.rows.set(k, row);
+    }
+    prev = row;
+  }
+  let end = 0;
+  for (const k of order) {
+    const gap = coTop(w, k) - end;
+    if (gap > 0) w.rows.get(k).insertAdjacentHTML('beforebegin', coGap(gap));
+    end = coTop(w, k + 1);
+  }
+  if (coTop(w, n) > end) box.insertAdjacentHTML('beforeend', coGap(coTop(w, n) - end));
+  // the heights as they are on screen; when one differs from what the gaps were made with, once more
+  const plain = order.find(k => k !== w.edit);
+  const rowH = plain === undefined ? 0 : w.rows.get(plain).getBoundingClientRect().height;
+  const editH = w.edit >= 0 ? w.rows.get(w.edit).getBoundingClientRect().height : 0;
+  if ((rowH && Math.abs(rowH - COLL_ROW_H) > .1) || (editH && Math.abs(editH - COLL_EDIT_H) > .1)) {
+    COLL_ROW_H = rowH || COLL_ROW_H; COLL_EDIT_H = editH || COLL_EDIT_H;
+    return coPaint();
+  }
+  if (back >= 0 && !topOverlay()) {
+    const row = w.rows.get(back), same = row.querySelectorAll(FOCUSABLE)[w.focus.n];
+    const el = same && coControl(same) === w.focus.is ? same : row.querySelector('.more');   // the control is gone (a saved edit form): the row's ⋯
+    if (el) el.focus({ preventScroll: true });
+  }
+  w.focus = null;
+}
+let COLL_FRAME = 0;
+function coSchedule() {
+  if (COLL_WIN && !COLL_FRAME) COLL_FRAME = requestAnimationFrame(() => { COLL_FRAME = 0; coPaint(); });
+}
+
 /* ---------- page ---------- */
 const coHead = () => `<div class="thead ex-head"><span></span><span>${esc(t('coll.head.track'))}</span><span class="co-key">${esc(t('coll.head.key'))}</span><span class="r">${
   esc(t('common.length'))}</span><span class="co-todo">${esc(t('coll.head.todo'))}</span><span>${esc(t('coll.head.playlists'))}</span><span></span></div>`;
@@ -535,7 +627,7 @@ PAGES.collection = {
       + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (open.length ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
+      + (open.length && !scOff() ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';
@@ -553,6 +645,8 @@ PAGES.collection = {
   get search() { return t('coll.search'); },
   body: q => {
     exKeepDraft();
+    const focus = coFocused();   // before the old rows go
+    COLL_WIN = null;
     if (!COLL) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
     if (COLL.error) return `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
       acts: `<button class="btn" onclick="loadCollection()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
@@ -561,10 +655,11 @@ PAGES.collection = {
     const xs = COLL.files.map((f, i) => ({ f, i })).filter(({ f }) => coMatches(f, q) && coFilter(f));
     // Duplicates: the copies of one recording next to each other, the one that stays first
     if (CSTATE === 'dups') xs.sort((a, b) => a.f.dup.group - b.f.dup.group || (b.f.dup.keep - a.f.dup.keep));
-    const rows = xs.map(({ f, i }) => exRow(f, i)).join('');
+    const rows = xs.length >= COLL_WINDOW_FROM ? coWindowHtml(xs, focus) : xs.map(({ f, i }) => exRow(f, i)).join('');
     const empty = COLL.files.length
       ? emptyHtml(emptyOf('search', 'tags.empty.noFiles', q ? 'common.tryOtherSearch' : 'tags.empty.filter'))
       : emptyHtml(emptyOf('folder', 'coll.emptyTitle', 'coll.emptyText'));
     return `<div class="table">${coHead()}${rows || empty}</div>`;
   },
+  after: () => coPaint(),
 };

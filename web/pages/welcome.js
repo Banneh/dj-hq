@@ -1,20 +1,21 @@
-/* Onboarding: the welcome screen shown while no library exists, the "Add a library"
-   dialog, the "no playlist data yet" state and the load-error state.
-   Contract (app.js): PAGES.welcome = { body, after, noData, loadError } + global uiAddLibrary(). */
+/* Onboarding: the first-run wizard (welcome, rekordbox, music folders, SoundCloud, the basics), the
+   "Add a library" dialog, the "no playlist data yet" state and the load-error state.
+   Contract (app.js): PAGES.welcome = { body, after, noData, loadError } + globals uiAddLibrary() and
+   wzActive() (true while the wizard must show). The sections of the last step are built in setup.js.
+   A step's choice is saved when Next is pressed; prefs.setupPending and prefs.setupWz are set from Start to Finish, so a
+   quit in between brings the wizard back (a 3.x setupPending alone does not, once a playlist exists). */
 
-// typed values survive a failed attempt (addLibrary re-renders the screen) and a language change
-let WL_DRAFT = { dir: '', url: '' };
-
-/* ---------- shared form pieces (welcome screen + dialog) ---------- */
+/* ---------- shared form pieces (the dialog and the wizard) ---------- */
 const wlLooksLikeSoundCloud = u => /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(u || '').trim());
+const wlErrHtml = msg => `${icon('alert')}<span>${esc(msg)}</span>`;
 
-function wlFieldsHtml(p, draft = {}) {
+function wlFieldsHtml(p) {
   const canPick = !!(DATA && DATA.can_pick);
   return `
     <div class="field">
       <label for="${p}-dir">${esc(t('welcome.field.dir'))}</label>
       <div class="fieldrow">
-        <input id="${p}-dir" class="input" value="${esc(draft.dir || '')}" placeholder="${esc(t('welcome.field.dirExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
+        <input id="${p}-dir" class="input" placeholder="${esc(t('welcome.field.dirExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
         ${canPick ? `<button type="button" class="btn" id="${p}-browse">${icon('folder')}${esc(t('common.browse'))}</button>` : ''}
       </div>
       <div class="hint">${th('welcome.field.dirHint')}</div>
@@ -22,7 +23,7 @@ function wlFieldsHtml(p, draft = {}) {
     </div>
     <div class="field">
       <label for="${p}-url">${esc(t('welcome.field.url'))}</label>
-      <input id="${p}-url" class="input" value="${esc(draft.url || '')}" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
+      <input id="${p}-url" class="input" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
       <div class="hint">${th('welcome.field.urlHint')}</div>
       <div class="wl-err" id="${p}-url-err" hidden></div>
     </div>`;
@@ -42,7 +43,7 @@ function wlWire(root, p) {
 }
 function wlError(root, p, which, msg) {
   const el = root.querySelector(`#${p}-${which}-err`), input = root.querySelector(`#${p}-${which}`);
-  el.innerHTML = `${icon('alert')}<span>${esc(msg)}</span>`; el.hidden = false;
+  el.innerHTML = wlErrHtml(msg); el.hidden = false;
   const hint = input.closest('.field').querySelector('.hint'); if (hint) hint.hidden = true;
   input.classList.add('wl-invalid'); input.focus();
 }
@@ -65,12 +66,6 @@ function wlValidate(root, p) {
 const wlThemeIcon = () => icon(THEME === 'light' ? 'sun' : THEME === 'dark' ? 'moon' : 'monitor');
 function wlThemeMenu(anchor) {
   const pick = v => { setTheme(v); const b = $('#wl-theme'); if (b) b.innerHTML = wlThemeIcon(); };
-  // the language redraws the screen: keep what was typed
-  const lang = v => {
-    const d = $('#wl-dir'), u = $('#wl-url');
-    if (d && u) WL_DRAFT = { dir: d.value, url: u.value };
-    setLang(v);
-  };
   showMenu(anchor, [
     { label: t('common.theme.title'), header: true },
     { label: t('app.theme.followSystem'), icon: 'monitor', checked: THEME === 'system', onclick: () => pick('system') },
@@ -78,9 +73,9 @@ function wlThemeMenu(anchor) {
     { label: t('common.theme.dark'), icon: 'moon', checked: THEME === 'dark', onclick: () => pick('dark') },
     '-',
     { label: t('common.lang.title'), header: true },
-    { label: t('common.lang.auto'), icon: 'languages', checked: I18N.pref === 'auto', onclick: () => lang('auto') },
-    { label: t('common.lang.en'), checked: I18N.pref === 'en', onclick: () => lang('en') },
-    { label: t('common.lang.pl'), checked: I18N.pref === 'pl', onclick: () => lang('pl') },
+    { label: t('common.lang.auto'), icon: 'languages', checked: I18N.pref === 'auto', onclick: () => setLang('auto') },
+    { label: t('common.lang.en'), checked: I18N.pref === 'en', onclick: () => setLang('en') },
+    { label: t('common.lang.pl'), checked: I18N.pref === 'pl', onclick: () => setLang('pl') },
   ], { align: 'right' });
 }
 
@@ -92,34 +87,454 @@ function wlWatchTheme() {
   WL_THEME_OBS.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
-/* ---------- the page ---------- */
-PAGES.welcome = {
-  body: () => `
+/* ---------- the wizard's state ---------- */
+const wzFresh = () => ({
+  step: 0,                     // 0 welcome, 1 rekordbox, 2 music folders, 3 SoundCloud, 4 the basics
+  det: null, asking: false,    // the answer of /api/rekordbox detect ({error} when the request failed)
+  write: false, wrote: false,  // the write switch as it is on screen, and as the app has it
+  // the folders step, by wzPathKey: ticks, subfolder switches, folders the user added, the ones added to the
+  // collection by this wizard, errors of the last Next, the typed path, the reading progress
+  picks: {}, subs: {}, added: [], done: {}, errs: {}, typed: '', scan: null,
+  sc: null, url: '', urlErr: null,
+  scOwn: false,                // this wizard stored the SoundCloud answer (wzSaveSc): not one a joined sync brought
+  scAsked: null,               // how the SoundCloud step applied when the page was drawn last (wzScMode, wzSyncTaken)
+  resumed: false,              // what an earlier run of the wizard saved is in (wzResume)
+  inboxOpen: false, inboxTyped: '',   // the typed downloads folder (setup.js)
+  busy: false,
+  focus: '', caret: null, want: '',   // the keyboard's place across redraws; `want`: where the next redraw puts it
+});
+let WZ = wzFresh();
+let WZ_ROWS = [];   // the folder rows as drawn last: the handlers find their row by its index
+
+/** the wizard must show: a new install, or one with no playlist that has not finished it. With a playlist it shows only
+ *  for a run of this wizard that was started (`setupWz`: its SoundCloud step added the playlist, Finish is still to
+ *  come); never for a 3.x setup left pending (that one set `setupPending` alone) or any other install that has a playlist */
+function wzActive() {
+  if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return false;   // the tour shows the app on its sample data
+  if (PREFS.setupDone) return false;
+  if (!((DATA && DATA.libraries) || []).length) return true;
+  return !!PREFS.setupPending && !!PREFS.setupWz;
+}
+/** rekordbox exists for these systems only */
+const wzRbPlatform = () => APP.platform === 'darwin' || APP.platform === 'win32';
+const wzRbFound = d => !!d && !d.error && d.driver !== false && !!(d.db_found || d.db_moved);
+/** a joined sync brought the SoundCloud answer: the settings hold it, and it is not asked again, whatever `WZ.sc`
+ *  holds (the first draw comes before the sync status, so a resume may have filled it) */
+const wzSyncedSc = () => !WZ.scOwn && typeof syncOn === 'function' && syncOn() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
+/** the sync's state is not known yet (sync.js syncKnown): the first status has not arrived, or its poll failed. A
+ *  missing status is not "sync off": a joined sync may already hold the answer. */
+const wzSyncUnknown = () => typeof syncKnown === 'function' && !syncKnown();
+/** a saved SoundCloud answer that is not shown for change while the sync's state is unknown, so the step cannot
+ *  overwrite what a joined sync shares; not the answer this wizard stored itself */
+const wzHeldSc = () => !WZ.scOwn && wzSyncUnknown() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
+/** how the SoundCloud step applies: 'skip' (not without the SoundCloud view, not when a joined sync brought the
+ *  answer), 'held' (a saved answer shown, not asked: wzHeldSc), 'ask' */
+const wzScMode = () => !APP.sc || wzSyncedSc() ? 'skip' : wzHeldSc() ? 'held' : 'ask';
+const wzScStep = () => wzScMode() !== 'skip';
+/** a sync status arrived (sync.js syncTake), after the page was drawn without it: draw again when that changes
+ *  the SoundCloud step (in or out of the steps, or from held to asked) */
+function wzSyncTaken() {
+  if (typeof wzActive === 'function' && wzActive() && WZ.step && WZ.scAsked !== wzScMode()) render();
+}
+/** the numbered steps this install goes through */
+function wzSteps() {
+  const steps = [];
+  if (wzRbPlatform() && !(WZ.det && WZ.det.supported === false)) steps.push(1);
+  steps.push(2);
+  if (wzScStep()) steps.push(3);
+  steps.push(4);
+  return steps;
+}
+/** the wizard starts again after a quit in the middle: what the earlier run left comes back */
+function wzResume() {
+  if (WZ.resumed) return;
+  WZ.resumed = true;
+  if (!PREFS.setupPending) return;
+  // the SoundCloud answer was saved when Next was pressed on its step (a synced one is not asked: wzSyncedSc).
+  // The others come back by themselves: rekordbox's write switch (wzDetect), the folders (the collection's
+  // roots), the basics (DATA.settings)
+  if (WZ.sc === null && !wzSyncedSc() && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
+}
+const wzReady = () => !(WZ.step === 1 && !WZ.det) && !(WZ.step === 3 && WZ.sc === null && !wzHeldSc());
+
+/* ---------- the folders ---------- */
+const wzPathKey = p => String(p || '').replace(/\\/g, '/').replace(/(.)\/+$/, '$1');
+/** the folders of the collection, then rekordbox's and the user's own that are not among them */
+function wzFolderRows() {
+  const roots = (DATA.collection && DATA.collection.roots) || [];
+  const rows = roots.map(r => {
+    const key = wzPathKey(r.path);
+    return { key, path: r.path, root: r, checked: true, sub: WZ.subs[key] ?? !!r.subfolders };
+  });
+  const seen = new Set(rows.map(r => r.key));
+  const covered = key => roots.some(r => r.subfolders && key.startsWith(wzPathKey(r.path) + '/'));
+  const proposals = (WZ.det && WZ.det.folders) || [];
+  for (const f of [...proposals.map(p => ({ ...p, rb: true })), ...WZ.added.map(path => ({ path }))]) {
+    const key = wzPathKey(f.path);
+    if (seen.has(key) || WZ.done[key] || (f.rb && covered(key))) continue;
+    seen.add(key);
+    rows.push({ key, path: f.path, rb: !!f.rb, files: f.files, checked: WZ.picks[key] ?? true, sub: WZ.subs[key] ?? true });
+  }
+  return rows;
+}
+function wzAddFolder(path) {
+  const key = wzPathKey(path);
+  if (!WZ.added.some(p => wzPathKey(p) === key)) WZ.added.push(path);
+  WZ.picks[key] = true; delete WZ.done[key]; delete WZ.errs[key];
+}
+
+/* ---------- the screens ---------- */
+const wzPrivacyHtml = () => `<p class="wl-privacy">${icon('lock')}${th('welcome.privacy')}</p>`;
+const wzWelcomeHtml = () => `
     <div class="wl-topbar"></div>
     <button class="btn btn-ghost btn-sm btn-icon wl-theme" id="wl-theme" title="${esc(t('common.theme.title') + ' · ' + t('common.lang.title'))}" onclick="wlThemeMenu(this)">${wlThemeIcon()}</button>
     <div class="welcome-box">
       <span class="brand-mark welcome-mark">${logoSvg()}</span>
-      <h2>${th('welcome.title')}</h2>
-      <p class="lead">${th('welcome.lead')}</p>
-      <form class="card wl-form" id="wl-form" novalidate>
-        ${wlFieldsHtml('wl', WL_DRAFT)}
-        <button type="submit" class="btn btn-primary btn-lg btn-block wl-submit" id="wl-submit">${icon('link')}${esc(t('welcome.connect'))}</button>
+      <h2>${th('welcome.wz.title')}</h2>
+      <p class="lead">${th('welcome.wz.lead')}</p>
+      <div class="card wl-form">
+        <button type="button" class="btn btn-primary btn-lg btn-block" id="wz-start" onclick="wzStart()">${icon('arrowRight')}${esc(t('welcome.wz.start'))}</button>
         <div class="wl-or"><span>${esc(t('welcome.or'))}</span></div>
         <button type="button" class="btn btn-block wl-tour" onclick="startTour()">${icon('help')}${esc(t('welcome.tour'))}</button>
         ${typeof cfWelcomeLink === 'function' ? cfWelcomeLink() : ''}
         ${typeof syncWelcomeLink === 'function' ? syncWelcomeLink() : ''}
-      </form>
-      <p class="wl-more">${th('welcome.addMore')}</p>
-      <p class="wl-privacy">${icon('lock')}${th('welcome.privacy')}</p>
+      </div>
+      ${wzPrivacyHtml()}
+    </div>`;
 
-    </div>`,
+function wzRbHtml() {
+  const d = WZ.det, page = { title: th('welcome.rb.title'), lead: '', body: '' };
+  if (!d) page.lead = spin(t('settings.rbx.checking'));
+  else if (d.error) page.body = noteHtml(errHtml(d.error, 'rekordbox'), '', 'amber');
+  else if (d.driver === false) page.lead = th('welcome.rb.noDriver');
+  else if (!wzRbFound(d)) page.lead = th(d.rb5 ? 'welcome.rb.rb5' : 'welcome.rb.none');
+  else {
+    page.lead = th(d.db_moved ? 'welcome.rb.moved' : 'welcome.rb.found', { path: shortPath(d.db_path) });
+    const running = d.running === true ? th('welcome.rb.running') : d.running === null ? th('welcome.rb.runningUnknown') : '';
+    page.body = `<div class="card su-card">${suSection('', th('welcome.rb.read'), '')}${suSection('', '',
+      `<label class="st-switch">
+         <input type="checkbox" id="wz-write" ${WZ.write ? 'checked' : ''}>
+         <span class="st-track" aria-hidden="true"></span>
+         <span class="st-lbl"><b>${esc(t('welcome.rb.write'))}</b>
+           <span>${th('welcome.rb.writeHint')}</span></span>
+       </label>
+       ${noteHtml(th('welcome.rb.writeWarn'), '', 'amber')}
+       ${running ? noteHtml(running, '', 'plain') : ''}`)}</div>`;
+  }
+  return page;
+}
+
+const wzScanText = () => WZ.scan ? t('welcome.fold.scanning', { probed: I18N.num(WZ.scan.probed), found: I18N.num(WZ.scan.found) }) : '';
+function wzFoldersHtml() {
+  WZ_ROWS = wzFolderRows();
+  const rows = WZ_ROWS.map((r, i) => `<div class="wz-folder">
+      <input type="checkbox" id="wz-pick-${i}" data-wz-pick="${i}" ${r.checked ? 'checked' : ''} ${r.root ? 'disabled' : ''}>
+      <div class="wz-folder-main">
+        <label class="wz-folder-path" for="wz-pick-${i}" title="${esc(r.path)}">${esc(shortPath(r.path))}</label>
+        <div class="wz-folder-meta">
+          ${r.root ? tag(t('welcome.fold.added'), 'ok') : ''}
+          ${r.rb ? `${tag(t('welcome.fold.fromRb'), 'outline')}<span>${esc(tn('welcome.fold.files', r.files))}</span>` : ''}
+          <span class="spacer"></span>
+          <label class="st-switch st-switch-sm">
+            <input type="checkbox" id="wz-sub-${i}" data-wz-sub="${i}" ${r.sub ? 'checked' : ''}>
+            <span class="st-track" aria-hidden="true"></span>
+            <span class="st-lbl"><span>${esc(t('common.subfolders'))}</span></span>
+          </label>
+        </div>
+        ${WZ.errs[r.key] ? `<div class="wl-err">${wlErrHtml(errText(WZ.errs[r.key]))}</div>` : ''}
+      </div>
+    </div>`).join('');
+  const addBtn = `<button type="button" class="btn" id="wz-addfolder">${icon('plus')}${esc(t('welcome.fold.add'))}</button>`;
+  const add = DATA.can_pick ? addBtn : `<div class="fieldrow wz-typedrow">
+      <input class="input" id="wz-typed" value="${esc(WZ.typed)}" placeholder="${esc(t('welcome.field.dirExample'))}" aria-label="${esc(t('welcome.field.dir'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
+      ${addBtn}
+    </div>`;
+  return {
+    title: th('welcome.fold.title'), lead: th('welcome.fold.text'),
+    body: `<div class="card su-card">${rows ? `<section class="su-sec">${rows}</section>` : ''}<section class="su-sec">${add}</section></div>
+      <p class="wz-note" id="wz-scan" role="status" ${WZ.scan ? '' : 'hidden'}>${esc(wzScanText())}</p>
+      <p class="wz-note">${esc(t('welcome.fold.later'))}</p>`,
+  };
+}
+
+function wzScHtml() {
+  const held = wzHeldSc();   // the saved answer is shown as it is, not offered for change (the sync's state is unknown)
+  const val = held ? DATA.settings.sc_enabled !== false : WZ.sc;
+  const choice = (v, yes) => `<label class="tr-opt" for="wz-sc-${v}">
+      <input type="radio" name="wz-sc" id="wz-sc-${v}" value="${v}" data-wz-sc="${v}"${val === yes ? ' checked' : ''}${held ? ' disabled' : ''}>
+      <span class="tr-opt-main"><b>${esc(t('welcome.sc.' + v))}</b><span>${esc(t('welcome.sc.' + v + 'Sub'))}</span></span>
+    </label>`;
+  const err = WZ.urlErr ? (WZ.urlErr.key ? t(WZ.urlErr.key) : errText(WZ.urlErr)) : '';
+  const more = held ? `<p class="wz-note" id="wz-sc-held" role="status">${th('welcome.sc.held')}</p>`
+    : WZ.sc === true ? `<div class="field wz-url">
+        <label for="wz-url">${esc(t('welcome.field.url'))}</label>
+        <input id="wz-url" class="input${err ? ' wl-invalid' : ''}" value="${esc(WZ.url)}" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
+        ${err ? `<div class="wl-err" id="wz-url-err">${wlErrHtml(err)}</div>` : `<div class="hint">${th('welcome.sc.urlOptional')}</div>`}
+      </div>
+      <p>${th('welcome.sc.signIn')}</p>`
+    : WZ.sc === false ? `<p>${th('welcome.sc.noHint')}</p>` : '';
+  return {
+    title: th('welcome.sc.title'), lead: th('welcome.sc.text'),
+    body: `<div class="card su-card">${suSection('', '',
+      `<fieldset class="tr-choice wz-sc-choice"><legend class="tr-legend">${esc(t('welcome.sc.title'))}</legend>${choice('yes', true)}${choice('no', false)}</fieldset>
+       ${more}`)}</div>`,
+  };
+}
+
+const wzBasicsPage = () => ({ title: th('setup.title'), lead: th('setup.lead'), body: `<div class="card su-card">${wzBasicsHtml()}</div>` });
+
+const WZ_PAGES = { 1: wzRbHtml, 2: wzFoldersHtml, 3: wzScHtml, 4: wzBasicsPage };
+/** the stepper's label of each step (wzSteps numbers) */
+const WZ_STEP_KEYS = { 1: 'welcome.wz.stepRb', 2: 'welcome.wz.stepFolders', 3: 'welcome.wz.stepSc', 4: 'welcome.wz.stepBasics' };
+function wzStepHtml(steps) {
+  const page = WZ_PAGES[WZ.step](), last = WZ.step === 4;
+  const label = t(last ? 'welcome.wz.finish' : 'welcome.wz.next');
+  const busy = WZ.step === 3 && WZ.sc && WZ.url.trim() ? t('welcome.connecting') : label;
+  const cur = steps.indexOf(WZ.step);
+  const stepper = `<ol class="wz-step" aria-label="${esc(t('welcome.wz.step', { n: cur + 1, total: steps.length }))}">${steps.map((s, i) =>
+    `<li class="${i < cur ? 'done' : i === cur ? 'on' : ''}"${i === cur ? ' aria-current="step"' : ''}><span class="led" aria-hidden="true"></span>${esc(t(WZ_STEP_KEYS[s]))}</li>`).join('')}</ol>`;
+  // Next is the form's only submit button: Enter in a field presses it
+  return `
+    <div class="wl-topbar"></div>
+    <div class="welcome-box su-box">
+      <form class="wz card wz-panel" id="wz-form" novalidate>
+        <div class="wz-head"><span class="brand-mark wz-mark">${logoSvg()}</span><span class="wz-brand">DJ HQ</span>${stepper}</div>
+        <h2 id="wz-title" tabindex="-1">${page.title}</h2>
+        ${page.lead ? `<p class="lead">${page.lead}</p>` : ''}
+        ${page.body}
+        <div class="wz-nav">
+          ${WZ.step >= 2 ? `<button type="button" class="btn btn-lg" id="wz-back">${icon('arrowLeft')}${esc(t('welcome.wz.back'))}</button>` : ''}
+          <span class="spacer"></span>
+          <button type="submit" class="btn btn-primary btn-lg" id="wz-next" ${wzReady() ? '' : 'disabled'}>${WZ.busy ? spin(busy) : esc(label)}</button>
+        </div>
+      </form>
+      ${wzPrivacyHtml()}
+    </div>`;
+}
+
+/* ---------- the keyboard's place across redraws ---------- */
+function wzKeepFocus() {
+  const a = document.activeElement, box = $('#welcome');
+  if (!a || !a.id || !box || !box.contains(a)) return;
+  WZ.focus = a.id;
+  WZ.caret = a.tagName === 'INPUT' && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+}
+/** where a new step puts the keyboard: its first control, never the footer's Next or Finish (which may be below
+ *  the fold of a small window); the heading when the step has no control */
+function wzFirstControl(root) {
+  const one = sel => root.querySelector(sel);
+  if (WZ.step === 0) return one('#wz-start');
+  if (WZ.step === 3 && !wzHeldSc()) return one('[data-wz-sc]:checked') || one('#wz-sc-yes');
+  const usable = [...root.querySelectorAll('#wz-form .su-card input, #wz-form .su-card select, #wz-form .su-card button')]
+    .find(el => !el.disabled && el.getClientRects().length);
+  return usable || one('#wz-title');
+}
+/** the element lies inside the wizard's scrolling box and the window */
+function wzInView(el) {
+  const box = $('#welcome');
+  if (!el || !box) return false;
+  const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  // a pixel of slack: a scrolled box lands on whole pixels, the button's edge does not
+  return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+}
+function wzFocus(root) {
+  if (document.querySelector('.overlay, .menu, .tour:not(.out)')) return;
+  const find = id => { const el = id && root.querySelector('#' + id); return el && !el.disabled ? el : null; };
+  const kept = find(WZ.focus);
+  const el = find(WZ.want) || kept || wzFirstControl(root);
+  WZ.want = '';
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  // a redraw keeps the page where it is; a place the keyboard goes to for the first time is brought into view
+  if (el !== kept) el.scrollIntoView({ block: 'nearest' });
+  if (WZ.caret && el.id === WZ.focus) el.setSelectionRange(...WZ.caret);
+}
+
+/* ---------- moving through the steps ---------- */
+/** a new step: it starts at its top, with the focus on its first control */
+function wzShow(step) {
+  if (document.activeElement) document.activeElement.blur();
+  WZ.step = step; WZ.focus = ''; WZ.caret = null;
+  if (step === 1 && WZ.det && WZ.det.error) WZ.det = null;   // the request failed: ask again
+  const box = $('#welcome'); if (box) box.scrollTop = 0;   // before the redraw: the focus it sets is then in view
+  render();
+}
+function wzStart() {
+  setPref('setupPending', true); setPref('setupWz', true);
+  wzShow(wzSteps()[0]);
+}
+function wzBack() {
+  if (WZ.busy) return;
+  wzGo(-1);
+}
+function wzGo(dir) {
+  const steps = wzSteps();
+  wzShow(steps[steps.indexOf(WZ.step) + dir] || 0);
+}
+async function wzNext() {
+  const w = WZ;
+  if (w.busy || !w.step || !wzReady()) return;
+  w.busy = true; render();
+  let ok = false;
+  try { ok = await WZ_SAVE[w.step](w); }
+  catch (e) { toast(t('common.saveFailed', { msg: errText(e) }), true); }
+  w.busy = false;
+  if (!ok) return render();
+  if (w.step === 4) return wzFinish();
+  wzGo(1);
+}
+async function wzFinish() {
+  setPref('setupDone', true); setPref('setupPending', false); setPref('setupWz', false);
+  WZ = wzFresh();
+  render();
+  if (typeof loadInbox === 'function') loadInbox({ quiet: true });
+  if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
+}
+
+async function wzDetect() {
+  const w = WZ;
+  if (w.det || w.asking) return;
+  w.asking = true;
+  let det = null;
+  try {
+    det = await api('/api/rekordbox', { op: 'detect' });
+    // writing may be on already (turned on before a quit in the middle of the wizard): the switch says so
+    if (wzRbFound(det) && (await api('/api/rekordbox', { op: 'status' })).on) w.write = w.wrote = true;
+  } catch (e) { det = det || { error: e }; }
+  w.det = det; w.asking = false;
+  if (WZ === w && w.step === 1) render();
+}
+
+/* ---------- what Next saves ---------- */
+async function wzSaveRb(w) {
+  if (!wzRbFound(w.det) || w.write === w.wrote) return true;
+  const s = await api('/api/rekordbox', { op: 'set', on: w.write });
+  w.wrote = w.write;
+  if (typeof rbStatus === 'function') rbStatus(s);
+  return true;
+}
+/** while folders are read: the progress line, asked every 500 ms. Returns what stops it */
+function wzWatchScan(w) {
+  let on = true, asking = false;
+  const paint = () => { const el = $('#wz-scan'); if (el) { el.hidden = !w.scan; el.textContent = wzScanText(); } };
+  const timer = setInterval(async () => {
+    if (asking) return;
+    asking = true;
+    try { const p = await api('/api/scan/progress', {}); if (on) { w.scan = p && p.busy ? p : null; paint(); } }
+    catch { /* no progress line */ }
+    asking = false;
+  }, 500);
+  return () => { on = false; clearInterval(timer); w.scan = null; };
+}
+async function wzSaveFolders(w) {
+  if (w.typed.trim()) { wzAddFolder(w.typed.trim()); w.typed = ''; }
+  w.errs = {};
+  const rows = wzFolderRows();
+  for (const r of rows) {
+    if (r.root && r.sub !== !!r.root.subfolders) DATA = await api('/api/collection', { op: 'subfolders', id: r.root.id, on: r.sub });
+  }
+  // the deepest first: a folder inside another ticked one is added before its parent covers it
+  const add = rows.filter(r => !r.root && r.checked).sort((a, b) => b.key.length - a.key.length);
+  if (!add.length) return true;
+  const stop = wzWatchScan(w);
+  try {
+    for (const r of add) {
+      try {
+        DATA = await api('/api/collection', { op: 'add_root', dir: r.path, subfolders: r.sub });
+        w.done[r.key] = true;
+      } catch (e) {
+        if (r.rb && e.code === 'folder_inside') w.done[r.key] = true;   // a proposal covered by a folder added already
+        else w.errs[r.key] = e;
+      }
+    }
+  } finally { stop(); }
+  return !Object.keys(w.errs).length;
+}
+/** The link goes in as a new playlist the server keeps only after a good first read (`drop_failed`): a link
+ *  whose read fails leaves nothing behind, so a corrected link of either kind is a new add, and No, Back and
+ *  Finish have nothing to clean up. */
+async function wzSaveSc(w) {
+  // the status came while the question was open (the synced answer stands), or has not come and an answer is saved
+  // (a joined sync may hold it): nothing is posted
+  if (wzSyncedSc() || wzHeldSc()) return true;
+  const url = w.sc ? w.url.trim() : '';
+  w.urlErr = null;
+  if (url && !wlLooksLikeSoundCloud(url)) { w.urlErr = { key: 'welcome.field.errNotSc' }; w.want = 'wz-url'; return false; }
+  DATA = await api('/api/settings', { sc_enabled: w.sc });
+  w.scOwn = true;
+  if (!url) return true;
+  try {
+    DATA = await api('/api/library', { op: 'add', url, drop_failed: true });
+    if (!DATA.library_known) freshDone(DATA.active, DATA);
+    const unread = unreadableNote(DATA.fetch_report);
+    if (unread) toast(t('app.lib.connected') + unread);
+    return true;
+  } catch (e) {
+    w.urlErr = e; w.want = 'wz-url';
+    try { DATA = await api('/api/state'); } catch {}
+    return false;
+  }
+}
+const WZ_SAVE = { 1: wzSaveRb, 2: wzSaveFolders, 3: wzSaveSc, 4: w => wzSaveBasics(w) };
+
+function wzWire(root) {
+  const form = root.querySelector('#wz-form'); if (!form) return;
+  const on = (sel, ev, fn) => form.querySelectorAll(sel).forEach(el => { el[ev] = fn; });
+  form.onsubmit = e => {
+    e.preventDefault();
+    // Enter in a field of the last step finishes only from Finish or with Finish in view: not blind, from below the fold
+    const fin = form.querySelector('#wz-next');
+    if (WZ.step === 4 && fin && document.activeElement !== fin && !wzInView(fin)) return fin.scrollIntoView({ block: 'nearest' });
+    wzNext();
+  };
+  on('#wz-back', 'onclick', () => wzBack());
+  on('#wz-write', 'onchange', e => { WZ.write = e.target.checked; });
+  // the folders
+  on('[data-wz-pick]', 'onchange', e => {
+    const key = WZ_ROWS[e.target.dataset.wzPick].key;
+    WZ.picks[key] = e.target.checked;
+    if (WZ.errs[key]) { delete WZ.errs[key]; render(); }
+  });
+  on('[data-wz-sub]', 'onchange', e => { WZ.subs[WZ_ROWS[e.target.dataset.wzSub].key] = e.target.checked; });
+  const addTyped = () => {
+    const p = WZ.typed.trim();
+    if (!p) return form.querySelector('#wz-typed').focus();
+    wzAddFolder(p); WZ.typed = ''; render();
+  };
+  on('#wz-typed', 'oninput', e => { WZ.typed = e.target.value; });
+  on('#wz-typed', 'onkeydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } });
+  on('#wz-addfolder', 'onclick', async e => {
+    if (!DATA.can_pick) return addTyped();
+    const b = e.currentTarget; b.disabled = true;
+    try { const r = await api('/api/pick-folder', {}); if (r.path) { wzAddFolder(r.path); render(); } }
+    catch (err) { toast(t('common.pickerFailed', { msg: errText(err) }), true); }
+    b.disabled = false;
+  });
+  // SoundCloud
+  on('[data-wz-sc]', 'onchange', e => { if (wzHeldSc()) return; WZ.sc = e.target.value === 'yes'; WZ.urlErr = null; render(); });
+  on('#wz-url', 'oninput', e => { WZ.url = e.target.value; if (WZ.urlErr) { WZ.urlErr = null; render(); } });
+  if (WZ.step === 4) wzBasicsWire(form);
+  if (WZ.busy) form.querySelectorAll('input, button, select').forEach(el => { el.disabled = true; });
+}
+
+/* ---------- the page ---------- */
+PAGES.welcome = {
+  body: () => {
+    wzResume();
+    wzKeepFocus();
+    if (!WZ.step) return wzWelcomeHtml();
+    const steps = wzSteps();
+    WZ.scAsked = wzScMode();
+    if (!steps.includes(WZ.step)) WZ.step = steps.find(n => n > WZ.step) || 4;   // a step that turned out not to apply
+    return wzStepHtml(steps);
+  },
 
   after: () => {
-    const form = $('#wl-form'); if (!form) return;
-    const { dir, url } = wlWire(form, 'wl');
-    form.onsubmit = e => { e.preventDefault(); wlConnect(form); };
-    (dir.value.trim() && !url.value.trim() ? url : dir).focus();
+    const root = $('#welcome'); if (!root) return;
+    wzWire(root);
+    wzFocus(root);
     wlWatchTheme();
+    if (WZ.step === 1) wzDetect();
   },
 
   /** a library exists but its playlist was never fetched (or the first fetch failed) */
@@ -170,18 +585,6 @@ PAGES.welcome = {
     </div>`;
   },
 };
-
-async function wlConnect(form) {
-  const v = wlValidate(form, 'wl'); if (!v) return;
-  WL_DRAFT = { ...v };
-  const b = form.querySelector('#wl-submit'), old = b.innerHTML;
-  form.querySelectorAll('input, button').forEach(el => el.disabled = true);
-  b.innerHTML = spin(t('welcome.connecting'));
-  const ok = await addLibrary(v.dir, v.url);
-  if (ok) { WL_DRAFT = { dir: '', url: '' }; return; }
-  // failed: addLibrary re-rendered the screen with the draft; if this form is somehow still here, restore it
-  if (document.body.contains(form)) { form.querySelectorAll('input, button').forEach(el => el.disabled = false); b.innerHTML = old; }
-}
 
 /* ---------- "Add a library" dialog (sidebar + library menu) ---------- */
 function uiAddLibrary() {

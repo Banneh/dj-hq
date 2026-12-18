@@ -4,10 +4,10 @@
 
    A key is a combo string: 'Mod+Ctrl+Alt+Shift+Meta+KeyL' (the modifiers it has, in that order, then
    the physical key, KeyboardEvent.code), so Alt+L is the same key on every keyboard layout. Mod is
-   the primary modifier, Cmd on a Mac and Ctrl on Windows and Linux, which makes your keys one set
-   for every computer (they are shared between computers): ⌘K on a Mac is Ctrl+K on Windows. Ctrl
-   and Meta are the physical keys that are not the primary one there: Control on a Mac, the Windows /
-   Super key elsewhere (a Mac's Control+K is 'Ctrl+KeyK', which Windows reads as its Ctrl+K).
+   the primary modifier, Cmd on a Mac and Ctrl on Windows, which makes your keys one set for every
+   computer (they are shared between computers): ⌘K on a Mac is Ctrl+K on Windows. Ctrl and Meta are
+   the physical keys that are not the primary one there: Control on a Mac, the Windows key on Windows
+   (a Mac's Control+K is 'Ctrl+KeyK', which Windows reads as its Ctrl+K).
    A keydown is read as its physical keys (kbCombo: 'Ctrl+Alt+Shift+Meta+KeyL', also what main.ts
    and the SoundCloud page get); kbPrim is the one place that knows which key Mod is, kbPhys turns a
    stored key into the combo it makes on a system and kbNeutral turns a pressed one into a stored
@@ -17,7 +17,7 @@
 
    Any modifier may be in a key, except with the combos the app's menu and text editing need
    (KB_SYSTEM: Mod+Q, Mod+C …). What a key shows is the letter the layout puts on it. A key that a
-   system keeps for itself (KB_OS: Alt+F4 on Windows, the Super key's on Linux …), or that is
+   system keeps for itself (KB_OS: Alt+F4 on Windows, Control+← on a Mac …), or that is
    another action's key on some system, is marked in the editor and still taken (kbWarnings).
 
    Hot cues A–H and the memory cue have a delete modifier each (type 'mod', e.g. 'Shift' or
@@ -110,12 +110,12 @@ const KB_FIXED = [{ k: 'Shift+ArrowLeft', ctx: 'dc', what: 'sc' }, { k: 'Shift+A
 
 /* ---------- Mod: one set of keys for every system ---------- */
 /** the systems one set of keys works on (process.platform's names) */
-const KB_OSES = ['darwin', 'win32', 'linux'];
-/** the system a browser runs on, from its navigator: 'darwin', 'win32' or 'linux' (any other
- *  system's keyboard is read as Linux reads it: Ctrl first) */
+const KB_OSES = ['darwin', 'win32'];
+/** the system a browser runs on, from its navigator: 'darwin' or 'win32' (any other system's
+ *  keyboard is read as Windows reads it: Ctrl first) */
 function kbPlatformOf(nav) {
   const p = String((nav && ((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent)) || '');
-  return /mac/i.test(p) ? 'darwin' : /win/i.test(p) ? 'win32' : 'linux';
+  return /mac/i.test(p) ? 'darwin' : 'win32';
 }
 /** this computer's system */
 const KB_PLAT = kbPlatformOf(typeof navigator === 'object' ? navigator : null);
@@ -156,7 +156,7 @@ const kbCanon = (c, plat = KB_PLAT) => kbNeutral(kbPhys(c, plat), plat);
 /* what stays the app's and the system's, with Mod (Cmd on a Mac, Ctrl elsewhere): quit, close, undo /
    redo, cut / copy / paste / select all, Cmd+Tab, Cmd+Space, Cmd+`. The menu's other keys (Cmd+M
    minimise, Cmd+H hide, Cmd+R reload, zoom, full screen, developer tools) may be taken: main.ts
-   then stops registering that menu item's key (kbTell sends `taken`) */
+   then stops registering that menu item's key (kbTellMenu sends `taken`) */
 const KB_SYSTEM = ['KeyQ', 'KeyW', 'KeyZ', 'KeyY', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'Tab', 'Space', 'Backquote'];
 /** a key the menu or the system keeps on a system (any key with its primary modifier and one of KB_SYSTEM's) */
 function kbSystem(c, plat = KB_PLAT) {
@@ -164,10 +164,9 @@ function kbSystem(c, plat = KB_PLAT) {
   return mods.includes(kbPrim(plat)) && KB_SYSTEM.includes(code);
 }
 /* keys a system (or its desktops) keeps for itself, so there they may never reach DJ HQ, written as
-   that system's keydown makes them; `any`: every key with that modifier (the Windows / Super key's).
+   that system's keydown makes them; `any`: every key with that modifier (the Windows key's).
    The keys are shared between computers, so the editor marks a key that is one of these on any
    system, with what it does there (kbWarnings), and still takes it. */
-const KB_ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 const KB_OS = [
   { os: 'darwin', k: ['Ctrl+ArrowLeft', 'Ctrl+ArrowRight'], what: 'spaces' },
   { os: 'darwin', k: ['Ctrl+ArrowUp', 'Ctrl+ArrowDown'], what: 'missionControl' },
@@ -183,19 +182,6 @@ const KB_OS = [
   { os: 'win32', k: ['Alt+Space'], what: 'winMenu' },
   { os: 'win32', k: ['Ctrl+Alt+Delete'], what: 'secure' },
   { os: 'win32', k: ['PrintScreen', 'Alt+PrintScreen'], what: 'screenshot' },
-  { os: 'linux', any: 'Meta', what: 'superKey' },
-  { os: 'linux', k: ['Alt+Tab', 'Alt+Shift+Tab', 'Alt+Backquote'], what: 'switchApp' },
-  { os: 'linux', k: ['Alt+F4'], what: 'close' },
-  { os: 'linux', k: ['Alt+Space'], what: 'winMenu' },
-  { os: 'linux', k: ['Alt+F1', 'Alt+F2'], what: 'run' },
-  { os: 'linux', k: ['Alt+F7', 'Alt+F8', 'Alt+F10'], what: 'window' },
-  { os: 'linux', k: KB_ARROWS.map(a => 'Ctrl+Alt+' + a), what: 'workspace' },
-  { os: 'linux', k: KB_ARROWS.map(a => 'Ctrl+Alt+Shift+' + a), what: 'moveWorkspace' },
-  { os: 'linux', k: ['Ctrl+Alt+Delete'], what: 'logout' },
-  { os: 'linux', k: ['Ctrl+Alt+KeyL'], what: 'lock' },
-  { os: 'linux', k: ['Ctrl+Alt+KeyT'], what: 'terminal' },
-  { os: 'linux', k: [...Array(12).keys()].map(i => 'Ctrl+Alt+F' + (i + 1)), what: 'console' },
-  { os: 'linux', k: ['PrintScreen', 'Shift+PrintScreen', 'Alt+PrintScreen'], what: 'screenshot' },
 ];
 let KB_OS_IX = null;
 /** what a system does with one of its own keydowns' combos (KB_OS), '' when nothing */
@@ -322,10 +308,10 @@ function kbKeyName(code) {
   return KB_NAMES[code] || code;
 }
 /** a modifier as a system's keyboard names it: Mod is ⌘ on a Mac and Ctrl elsewhere, Alt is Option
- *  on a Mac, Meta the Windows / Super key */
+ *  on a Mac, Meta the Windows key */
 function kbModName(m, plat = KB_PLAT) {
   const p = m === 'Mod' ? kbPrim(plat) : m;
-  if (p === 'Meta') return plat === 'darwin' ? '⌘' : plat === 'win32' ? 'Win' : 'Super';
+  if (p === 'Meta') return plat === 'darwin' ? '⌘' : 'Win';
   return p === 'Alt' && plat === 'darwin' ? 'Option' : p;
 }
 /** a key's names on a system, its modifiers in that system's order: ['Ctrl', 'Shift', 'L'] */
@@ -424,11 +410,42 @@ function kbReset(ids) {
   kbSave(map);
 }
 const kbChanged = () => KB_DEF.filter(d => kbGet(d.id) !== d.k);
-/** the SoundCloud page learns Discover's keys (at start and after a change), the app menu every key
- *  with Cmd / Ctrl / the Windows key: both as this computer's keydowns make them */
+/** SoundCloud is in use: the desktop app, and its switch in Settings not off (`scOn` of app.js; a page
+ *  without the shell asks the app alone) */
+const kbSc = () => typeof scOn === 'function' ? scOn() : typeof APP === 'object' && !!APP && !!APP.sc;
+/** the SoundCloud page has been told this computer's keys (and not told again until it was off in between) */
+let KB_TOLD = false;
+/** the app menu has been told the taken keys on this page load */
+let KB_MENU_TOLD = false;
+/** every key with Cmd / Ctrl / the Windows key, as this computer's keydowns make them: the app menu lets go of those */
+function kbMenuTaken() {
+  return kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c));
+}
+/** the app menu learns the taken keys (at start and after a change), whatever the SoundCloud switch says:
+ *  it is a local route, not SoundCloud's (POST /api/menu/keys) */
+function kbTellMenu() {
+  KB_MENU_TOLD = true;
+  fetch('/api/menu/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taken: kbMenuTaken() }) }).catch(() => {});
+}
+/** the SoundCloud page learns Discover's keys (only while SoundCloud is on: the caller checks) */
+function kbTellSc() {
+  KB_TOLD = true;
+  fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos() }) }).catch(() => {});
+}
+/** the app menu learns the taken keys, the SoundCloud page Discover's keys (at start and after a change), as this
+ *  computer's keydowns make them. With SoundCloud off nothing leaves for SoundCloud: the server would refuse it,
+ *  and the switch promises no connection */
 function kbTell() {
-  if (typeof APP === 'object' && APP && APP.sc)
-    fetch('/api/sc/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: kbDiscoverCombos(), taken: kbCombos(KB.map || (kbGet(''), KB.map)).map(x => kbLive(x.c)).filter(c => /(^|\+)(Ctrl|Meta)\+/.test(c)) }) }).catch(() => {});
+  kbTellMenu();
+  if (kbSc()) kbTellSc();
+}
+/** called by every render: the first one tells the app menu the taken keys (once per page load); the first one with
+ *  SoundCloud on tells its page Discover's keys (the start, once the view is read; Settings turning SoundCloud on; a
+ *  view that came from another computer); one with it off rearms that */
+function kbTellOnce() {
+  if (!KB_MENU_TOLD) kbTellMenu();
+  if (!kbSc()) KB_TOLD = false;
+  else if (!KB_TOLD) kbTellSc();
 }
 
 /* ---------- a key on the other systems ---------- */
@@ -576,7 +593,7 @@ function kbPianoHtml() {
   return `<div class="kb-piano">${whites.map((i, n) => key(i, 'w', `left:${n * w}%;width:${w}%`)).join('')}${
     black.map(i => key(i, 'b', `left:${(whites.indexOf(i - 1) + 1) * w - w * 0.32}%;width:${w * 0.64}%`)).join('')}</div>`;
 }
-/** a delete modifier: four chips (Ctrl, Option / Alt, Shift, ⌘ / Win / Super), and what it makes with the first key */
+/** a delete modifier: four chips (Ctrl, Option / Alt, Shift, ⌘ / Win), and what it makes with the first key */
 function kbModRow(d, reset, ix) {
   const have = new Set(kbParse(kbCanon(kbGet(d.id))).mods), first = d.id === 'mod.hotDel' ? 'hotDel.0' : 'memDel';
   const ex = kbDerived().find(x => x.id === first);

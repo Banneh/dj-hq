@@ -11,7 +11,56 @@ html.mac-inset .wl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 
 .welcome .card.wl-form { box-shadow: var(--shadow-2); }
 .wl-form .field + .field { margin-top: 16px; }
 .wl-form .fieldrow .btn { flex-shrink: 0; }
-.wl-submit { margin-top: 20px; }
+
+/* the wizard's steps: one panel (a dialog-like card) with the mark, the stepper, the step, and Back / Next under a rule.
+   Its rows are divided by lines, not put in a second card. It starts at the same height on every step, so the header
+   does not move between steps */
+.welcome-box.su-box { margin: max(var(--sp-6), 6vh) auto var(--sp-6); }
+.welcome .card.wz-panel { padding: var(--sp-5) var(--sp-6); border-radius: var(--r-xl); box-shadow: var(--shadow-2); }
+.wz-head { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-4); margin-bottom: var(--sp-5); border-bottom: 1px solid var(--line); }
+.wz-mark { width: 28px; height: 28px; }
+.wz-brand { font-family: var(--wordmark); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 700; letter-spacing: -.02em; }
+.wz-step { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1) var(--sp-4); margin: 0 0 0 auto; padding: 0; list-style: none;
+  font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+.wz-step li { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }
+.wz-step .led { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); flex: none; }
+.wz-step li.done { color: var(--text-2); }
+.wz-step li.on { color: var(--text); font-weight: 600; }
+.wz-step li.done .led, .wz-step li.on .led { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+/* the step's title: the system font (Space Grotesk is for the words "DJ HQ" and the welcome title only) */
+.welcome .wz h2 { font-family: inherit; font-size: var(--fs-page); line-height: var(--lh-page); font-weight: 700; letter-spacing: -.01em; text-align: left; }
+.welcome .wz .lead { text-align: left; max-width: none; margin: var(--sp-2) 0 var(--sp-5); overflow-wrap: anywhere; }
+.wz-panel .su-card { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.wz-panel .su-card > .su-sec:first-child { padding-top: 0; }
+.wz-panel .su-card > .su-sec:last-child { padding-bottom: 0; }
+.wz-nav { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
+.wz-note { margin-top: var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+/* the SoundCloud answer: two option cards side by side (ChoiceCard) */
+.wz-sc-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); width: 100%; margin: 0; }
+.wz-sc-choice .tr-opt { min-height: 72px; padding: var(--sp-4); gap: var(--sp-3); }
+.wz-sc-choice .tr-opt-main b { font-size: var(--fs-label); line-height: var(--lh-label); }
+.wz-sc-choice .tr-opt-main span { font-size: var(--fs-control); line-height: var(--lh-control); }
+.wz-sc-choice .tr-opt:not(:has(input:checked)):not(:has(input:disabled)):hover { background: var(--surface-2); }
+.wz-sc-choice .tr-opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wz-sc-choice .tr-opt input:focus-visible { outline: none; }
+.wz-sc-choice .tr-opt:has(input:disabled) { cursor: default; }
+@media (max-width: 680px) {
+  .wz-sc-choice { grid-template-columns: minmax(0, 1fr); }
+  .wz-head { flex-wrap: wrap; }
+  .wz-step { width: 100%; justify-content: flex-start; margin-left: 0; }
+}
+.wz .su-controls .note { width: 100%; }
+.wz .field, .wz-typedrow { width: 100%; }
+.wz-typedrow .btn { flex-shrink: 0; }
+
+/* a music folder: the tick, the path, and under it its tags and the subfolders switch */
+.wz-folder { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.wz-folder + .wz-folder { margin-top: var(--sp-4); }
+.wz-folder > input { flex-shrink: 0; margin: 2px 0 0; accent-color: var(--accent); }
+.wz-folder-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.wz-folder-path { font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; cursor: pointer; }
+.wz-folder-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
+.wz-folder-meta .st-switch { width: auto; margin-top: 0; align-items: center; gap: var(--sp-2); }
 
 .wl-err { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--red); }
 .wl-err .ic { width: 13px; height: 13px; }

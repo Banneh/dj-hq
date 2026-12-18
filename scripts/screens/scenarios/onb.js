@@ -1,23 +1,76 @@
-/* Start and first run (group onb): the welcome screen and its field errors, the appearance menu, the
- * load error, the playlist that was not fetched yet, "Before we start", the tour, the "Add playlist"
- * dialog and the first frame before the data arrives.
+/* Start and first run (group onb): the first-run wizard (welcome, rekordbox, music folders,
+ * SoundCloud, the basics), the appearance menu, the load error, the playlist that was not fetched yet,
+ * the tour, the "Add playlist" dialog and the first frame before the data arrives.
  *
  * Every profile's prefs hold `tourDone: true`, so the tour never starts by itself: the states start it
  * and always end it in `leave`. The tour swaps in sample data (web/demo.js) and puts the real data back
  * in `endTour`. The page keeps its real data in `window.__data` while a state shows a changed view. */
 "use strict";
-const { closeAll, clickJs, shows, both } = require("../scenario-lib");
+const { closeAll, clickJs, shows, both, stripMarks } = require("../scenario-lib");
 
 /** the view with no library, as a first run has it (the welcome screen shows by itself) */
 const NO_LIBRARIES = `window.__data = DATA; DATA = { ...DATA, libraries: [], active: null, ready: false };`;
-/** the view as it was, the app's own initial draft and the screen drawn again */
-const RESTORE = `if (window.__data) DATA = window.__data; window.__data = null; WL_DRAFT = { dir: '', url: '' }; render(); return true;`;
+/** the view and the app's facts as they were, a fresh wizard and the screen drawn again */
+const RESTORE = `if (window.__data) DATA = window.__data; window.__data = null; if (window.__app) APP = window.__app; window.__app = null;
+  WZ = wzFresh(); document.getElementById('welcome').scrollTop = 0; render(); return true;`;
 
-/** the welcome screen, with the two fields filled in */
-const welcome = (dir, url) => async (win) => {
-  await win.js(`${NO_LIBRARIES} WL_DRAFT = { dir: ${JSON.stringify(dir)}, url: ${JSON.stringify(url)} }; render(); return true;`);
+/** the wizard's welcome step */
+const welcome = () => async (win) => {
+  await win.js(`${NO_LIBRARIES} render(); return true;`);
 };
 const restoreWelcome = async (win) => { await closeAll(win); await win.js(RESTORE); };
+
+/** the wizard at `step` as the desktop app on macOS shows it. `state` goes into WZ (a stand-in detect answer
+ *  among it), `view` into the view (`roots`: the collection's folders, `settings`, `can_pick`) */
+const wizard = (step, state = {}, view = {}) => async (win) => {
+  const { roots, settings, can_pick = true } = view;
+  await win.js(`${NO_LIBRARIES} window.__app = APP; APP = { ...APP, platform: 'darwin', sc: true };
+    DATA = { ...DATA, can_pick: ${can_pick} };
+    const roots = ${JSON.stringify(roots || null)};
+    if (roots) DATA.collection = { ...DATA.collection, roots };
+    const settings = ${JSON.stringify(settings || null)};
+    if (settings) DATA.settings = { ...DATA.settings, ...settings };
+    WZ = { ...wzFresh(), step: ${step}, ...${JSON.stringify(state)} }; render(); return true;`);
+};
+/** the step `n` of the wizard is on screen */
+const wizardAt = (n) => async (win) => (await win.js(`const e = document.querySelector('#wz-form .wz-step');
+  return WZ.step === ${n} && !!e && e.getClientRects().length > 0 && !document.getElementById('welcome').hidden`)) || `the wizard is not at step ${n}`;
+/** the element `sel` holds the text of `key` (with the variables of the page expression `vars`) */
+const holds = (sel, key, vars = "{}") => async (win) => {
+  const r = await win.js(`const e = document.querySelector(${JSON.stringify(sel)}); return { text: e ? e.textContent : null, want: t(${JSON.stringify(key)}, ${vars}) }`);
+  if (r.text == null) return `${sel} is not on the page`;
+  return stripMarks(r.text).includes(stripMarks(r.want)) || `${sel} says "${r.text}", not ${key}`;
+};
+/** a wizard state: it assigns a step and what the step shows, and puts the real view back */
+const step = (id, n, enter, checks = [], extra = {}) => ({
+  id, kind: "page", profile: "typical", layers: ["core", "min"], covers: ["page:welcome"],
+  enter, assert: both(wizardAt(n), ...checks), leave: restoreWelcome, ...extra,
+});
+
+/** what /api/rekordbox {op: "detect"} answers */
+const DB_PATH = "/Users/dj/Library/Pioneer/rekordbox/master.db";
+const MOVED_PATH = "/Volumes/DJ SSD/PIONEER/Master/master.db";
+const detect = (patch = {}) => ({ supported: true, driver: true, db_found: true, db_path: DB_PATH, db_moved: false, rb5: false, running: false, folders: [], ...patch });
+const NO_DB = { db_found: false, db_path: null };
+const rekordbox = (id, det, key, vars, checks = [], extra = {}) =>
+  step(id, 1, wizard(1, { det }), [holds("#wz-form .lead", key, vars), ...checks], extra);
+
+const PROPOSALS = [{ path: "/Users/dj/Music/House", files: 812 }, { path: "/Users/dj/Music/Vinyl Rips", files: 1 }];
+const LONG_PROPOSAL = { path: "/Volumes/media-share/DJ Music/Club Selections/Warm Up And Peak Time Tools/Extended Edits And Remasters 2024", files: 12480 };
+const ROOTS = [{ id: "r1", uid: null, path: "/Users/dj/Music/Trance", subfolders: true }, { id: "r2", uid: null, path: "/Users/dj/Music/Warm Up", subfolders: false }];
+/** the folders step with rekordbox's proposals; on `stress` a long one among them */
+const proposals = () => async (win) => {
+  const folders = win.profile === "stress" ? [...PROPOSALS, LONG_PROPOSAL] : PROPOSALS;
+  await wizard(2, { det: detect({ folders }) }, { roots: [] })(win);
+};
+const rows = (n) => async (win) => {
+  const r = await win.js(`return document.querySelectorAll('#wz-form .wz-folder').length`);
+  return r >= n || `${r} folder rows, not ${n}`;
+};
+
+/** the SoundCloud step */
+const SC_URL = "https://soundcloud.com/you/sets/trance-selection";
+const soundcloud = (id, state, checks, extra = {}) => step(id, 3, wizard(3, { det: detect(), ...state }, { settings: { sc_choice: false } }), checks, extra);
 
 /** put `dir` and `url` into the fields of the form with the id prefix `p` and run the page's own check */
 const validate = (root, p, dir, url) => `const form = document.querySelector('${root}');
@@ -49,25 +102,16 @@ const loadErrorShown = async (win) => {
   return r.focus === "wl-retry" || `the focus is on "${r.focus}", not on Try again`;
 };
 
-/** a state of a profile with a long list of folders, as the `stress` layer shows it */
+/** long Windows paths, as the `stress` layer shows them */
 const WIN_INBOX = "\\\\nas01\\media-share\\DJ Music\\Incoming Downloads\\Unsorted From Friends And Labels 2026";
-const WIN_ROOT = "C:\\Users\\dj\\Music\\DJ Collection\\Club Selections\\Warm Up And Peak Time Tools\\Extended Edits And Remasters 2024\\Vinyl Rips";
 
-/** the setup screen ("Before we start"); on `stress` the folders are long Windows paths put into the view */
-const setup = (bottom) => async (win) => {
-  await win.js(`window.__data = DATA; SETUP = true;
-    if (${JSON.stringify(win.profile === "stress")}) {
-      const roots = ((DATA.collection && DATA.collection.roots) || []).map((r, i) => i === 0 ? { ...r, path: ${JSON.stringify(WIN_ROOT)} } : r);
-      DATA = { ...DATA, settings: { ...(DATA.settings || {}), inbox_dir: ${JSON.stringify(WIN_INBOX)}, inbox_custom: true }, collection: { ...(DATA.collection || {}), roots } };
-    }
-    render(); return true;`);
+/** the basics step; on `stress` a long downloads folder is put into the view */
+const basics = (bottom) => async (win) => {
+  await wizard(4, { det: detect() }, win.profile === "stress" ? { settings: { inbox_dir: WIN_INBOX, inbox_custom: true } } : {})(win);
   if (bottom) {
     await win.js(`const w = document.getElementById('welcome'); w.scrollTop = w.scrollHeight; return true;`);
     await win.tick(300);
   }
-};
-const leaveSetup = async (win) => {
-  await win.js(`document.getElementById('welcome').scrollTop = 0; SETUP = false; if (window.__data) DATA = window.__data; window.__data = null; render(); return true;`);
 };
 
 /** the tour, started the way the welcome screen and the sidebar menu start it, at step `i` (0 based) */
@@ -91,13 +135,16 @@ const endTour = async (win) => {
   await closeAll(win);
 };
 
-const STEPS = ["library", "missing", "status", "have", "new", "inbox", "extras", "prepare", "refresh", "guide", "end"];
-const tourState = (id, i, extra = {}) => ({
-  id, kind: "popover", profile: "typical", layers: ["core", "min"], covers: i === 0 ? ["startTour", "tourNext"] : [],
-  enter: tourAt(i), assert: tourStep(STEPS[i], i), leave: endTour, ...extra,
+const STEPS = ["extras", "prepare", "inbox", "library", "missing", "status", "have", "discover", "new", "refresh", "guide", "end"];
+/** without SoundCloud: no playlist step */
+const STEPS_NO_SC = ["extras", "prepare", "inbox", "guide", "end"];
+const stepsAre = (n) => async (win) => (await win.js(`return TOUR.steps.length === ${n}`)) || `the tour has not ${n} steps`;
+const tourState = (id, i) => ({
+  id, kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: i === 0 ? ["startTour", "tourNext"] : [],
+  enter: tourAt(i), assert: both(tourStep(STEPS[i], i), stepsAre(STEPS.length)), leave: endTour,
 });
 
-/** the boot of Discover's app: the tour has a twelfth step only while the app has the SoundCloud view */
+/** the boot of Discover's app: the tour has its playlist steps only with SoundCloud */
 const SC_BOOT = {
   routes: {
     "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), sc: true } }) },
@@ -116,31 +163,66 @@ module.exports = {
     loadError: failedState("The saved data could not be read: unexpected end of JSON input"),
     loadErrorPerm: failedState("EACCES: permission denied, open 'data/state.json'"),
   },
-  // the tour and the theme menu save a preference: the answer is made here, the sandbox is not written
-  routes: { "POST /api/prefs": () => ({ json: {} }) },
+  // the tour and the theme menu save a preference: the answer is made here, the sandbox is not written; the first draw
+  // with SoundCloud on tells its page Discover's keys (web/shortcuts.js kbTellOnce): never sent to SoundCloud
+  routes: { "POST /api/prefs": () => ({ json: {} }), "POST /api/sc/keys": () => ({ json: { ok: true } }) },
   async setupDocument(win) { await win.tick(61000); },
   states: [
-    // ---- the welcome screen (ONB-01 to ONB-04)
-    { id: "ONB-01a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar"], covers: ["page:welcome"],
-      async enter(win) { await welcome("", "")(win); },
-      assert: both(shows("#welcome .welcome-box"), async (win) => (await win.js(`return document.getElementById('wl-dir').value === '' && document.getElementById('wl-url').value === ''`)) || "the fields are not empty"),
+    // ---- the wizard's welcome step (ONB-01) and its appearance menu (ONB-04)
+    { id: "ONB-01a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar", "palettes", "focus"], covers: ["page:welcome"],
+      async enter(win) { await welcome()(win); },
+      assert: both(shows("#welcome .welcome-box"), shows("#wz-start"), async (win) => (await win.js(`return document.activeElement && document.activeElement.id === 'wz-start'`)) || "the focus is not on the start button"),
       leave: restoreWelcome },
-    { id: "ONB-02a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar", "palettes", "focus"], covers: ["page:welcome"],
-      async enter(win) { await welcome("~/Music/Trance", "https://soundcloud.com/you/sets/trance-selection")(win); },
-      assert: both(shows("#welcome .welcome-box"), async (win) => (await win.js(`return document.getElementById('wl-dir').value !== '' && document.getElementById('wl-url').value !== ''`)) || "the fields are not filled in"),
-      leave: restoreWelcome },
-    { id: "ONB-03a", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: ["page:welcome"],
-      async enter(win) { await welcome("", "https://soundcloud.com/you/sets/trance-selection")(win); await win.js(validate("#wl-form", "wl", "", "https://soundcloud.com/you/sets/trance-selection")); },
-      assert: fieldError("wl-dir", "welcome.field.errDir"), leave: restoreWelcome },
-    { id: "ONB-03b", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: ["page:welcome"],
-      async enter(win) { await welcome("~/Music/Trance", "https://example.com/trance-selection")(win); await win.js(validate("#wl-form", "wl", "~/Music/Trance", "https://example.com/trance-selection")); },
-      assert: fieldError("wl-url", "welcome.field.errNotSc"), leave: restoreWelcome },
-    { id: "ONB-03c", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: ["page:welcome"],
-      async enter(win) { await welcome("~/Music/Trance", "")(win); await win.js(validate("#wl-form", "wl", "~/Music/Trance", "")); },
-      assert: fieldError("wl-url", "welcome.field.errUrl"), leave: restoreWelcome },
     { id: "ONB-04a", kind: "menu", profile: "typical", layers: ["core", "min", "focus"], covers: ["wlThemeMenu"],
-      async enter(win) { await welcome("", "")(win); await win.js(clickJs("#wl-theme") + " return true;"); },
+      async enter(win) { await welcome()(win); await win.js(clickJs("#wl-theme") + " return true;"); },
       assert: both(shows("#welcome .welcome-box"), shows(".menu")), leave: restoreWelcome },
+
+    // ---- the rekordbox step (ONB-02): found, found and open, moved, rekordbox 5, none, no driver
+    rekordbox("ONB-02a", detect(), "welcome.rb.found", "{ path: shortPath(WZ.det.db_path) }", [shows("#wz-write + .st-track"), shows("#wz-form .note-amber")], { layers: ["core", "min", "large", "plain-titlebar", "focus"] }),
+    rekordbox("ONB-02b", detect({ running: true }), "welcome.rb.found", "{ path: shortPath(WZ.det.db_path) }", [holds("#wz-form .note-plain", "welcome.rb.running")]),
+    rekordbox("ONB-02c", detect({ db_moved: true, db_path: MOVED_PATH, running: null }), "welcome.rb.moved", "{ path: shortPath(WZ.det.db_path) }", [holds("#wz-form .note-plain", "welcome.rb.runningUnknown")]),
+    rekordbox("ONB-02d", detect({ ...NO_DB, rb5: true }), "welcome.rb.rb5"),
+    rekordbox("ONB-02e", detect(NO_DB), "welcome.rb.none"),
+    rekordbox("ONB-02f", detect({ ...NO_DB, driver: false }), "welcome.rb.noDriver"),
+
+    // ---- the music folders step (ONB-03): rekordbox's proposals, folders already added, a folder being read,
+    // the text field of a page with no folder picker
+    step("ONB-03a", 2, proposals(), [rows(2)], { layers: ["core", "min", "large", "focus", "stress", "stress-min"] }),
+    step("ONB-03b", 2, wizard(2, { det: detect({ folders: PROPOSALS }) }, { roots: ROOTS }), [rows(4), holds("#wz-form .wz-folder", "welcome.fold.added")]),
+    step("ONB-03c", 2, wizard(2, { det: detect({ folders: PROPOSALS }), busy: true, scan: { busy: true, found: 1240, probed: 312 } }, { roots: [] }),
+      [holds("#wz-scan", "welcome.fold.scanning", "{ probed: I18N.num(312), found: I18N.num(1240) }")]),
+    step("ONB-03d", 2, wizard(2, { det: detect(NO_DB) }, { roots: [], can_pick: false }), [shows("#wz-typed")]),
+
+    // ---- the SoundCloud step (ONB-12): the question, yes with the link, no, a link that is not SoundCloud's, and (e)
+    // the saved answer shown read-only while the sync state is unknown (a failed status poll leaves it unknown)
+    soundcloud("ONB-12a", {}, [async (win) => (await win.js(`return document.getElementById('wz-next').disabled && !document.getElementById('wz-url')`)) || "Next is enabled before an answer"],
+      { layers: ["core", "min", "large", "focus"] }),
+    soundcloud("ONB-12b", { sc: true }, [shows("#wz-url"), holds("#wz-form .su-controls", "welcome.sc.signIn")]),
+    soundcloud("ONB-12c", { sc: false }, [holds("#wz-form .su-controls", "welcome.sc.noHint")]),
+    step("ONB-12d", 3, async (win) => {
+      await wizard(3, { det: detect(), sc: true, url: "https://example.com/trance-selection" }, { settings: { sc_choice: false } })(win);
+      await win.js(`await wzNext(); return true;`);
+    }, [holds("#wz-url-err", "welcome.field.errNotSc")]),
+    // the saved "No" is held: shown ticked and greyed with its note, no link field, Next enabled. The status poll
+    // answers an error during the capture, so it cannot make the sync state known
+    step("ONB-12e", 3, async (win) => {
+      await wizard(3, { det: detect() }, { settings: { sc_choice: true, sc_enabled: false } })(win);
+      await win.js(`window.__syncKnown = SYNC.known; SYNC.known = false; render(); return true;`);
+    }, [
+      async (win) => (await win.js(`return wzScMode() === 'held'`)) || "the SoundCloud step is not holding the saved answer",
+      holds("#wz-sc-held", "welcome.sc.held"),
+      async (win) => (await win.js(`const y = document.getElementById('wz-sc-yes'), n = document.getElementById('wz-sc-no');
+        return !!y && !!n && y.disabled && n.disabled && n.checked && !y.checked`)) || "the saved No is not shown ticked on two disabled choices",
+      async (win) => (await win.js(`const b = document.getElementById('wz-next'); return !!b && !b.disabled`)) || "Next is disabled while the saved answer is held",
+      async (win) => (await win.js(`return !document.getElementById('wz-url')`)) || "the link field is shown while the saved answer is held",
+    ], {
+      layers: ["core", "min", "focus"],
+      routes: { "GET /api/sync/status": () => ({ status: 500, json: { error: "busy" } }) },
+      async leave(win) {
+        await win.js(`SYNC.known = window.__syncKnown; delete window.__syncKnown; return true;`);
+        await restoreWelcome(win);
+      },
+    }),
 
     // ---- the app could not load its data (ONB-05): the title, the reason, Try again with the focus
     { id: "ONB-05a", kind: "page", profile: "typical", layers: ["core", "min", "large"], boot: "loadError", covers: ["page:welcome"],
@@ -206,18 +288,40 @@ module.exports = {
       assert: both(noDataShown, shows("#ph-title .sub", "Could not reach soundcloud.com"), freshIs("app.fresh.failed")),
       async leave(win) { await win.js(`freshOf(DATA.active).err = ''; DATA = window.__data; window.__data = null; render(); return true;`); } },
 
-    // ---- "Before we start" (ONB-07)
-    { id: "ONB-07a", kind: "page", profile: "typical", layers: ["core", "min", "large", "plain-titlebar", "palettes", "stress", "stress-min"], covers: ["page:setup"],
-      enter: setup(false),
-      assert: both(async (win) => (await win.js(`return SETUP === true && !document.getElementById('welcome').hidden && !!document.querySelector('#welcome .su-card')`)) || "the setup screen is not shown",
-        async (win) => (await win.js(`const w = document.getElementById('welcome'); return w.scrollTop === 0`)) || "the setup screen is not at its top"),
-      leave: leaveSetup },
-    { id: "ONB-07b", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:setup"],
-      enter: setup(true),
-      assert: both(async (win) => (await win.js(`return SETUP === true && !document.getElementById('welcome').hidden`)) || "the setup screen is not shown",
-        async (win) => (await win.js(`const b = document.getElementById('su-go'); const r = b && b.getBoundingClientRect(); const w = document.getElementById('welcome');
-          return !!r && r.bottom <= innerHeight && (w.scrollHeight <= w.clientHeight || w.scrollTop > 0)`)) || "the bottom of the setup screen is not in view"),
-      leave: leaveSetup },
+    // ---- the basics, the wizard's last step (ONB-07): its top and its bottom
+    step("ONB-07a", 4, basics(false), [async (win) => (await win.js(`const w = document.getElementById('welcome'); return !!w.querySelector('.su-card #su-device') && w.scrollTop === 0`)) || "the basics are not shown from their top"],
+      { layers: ["core", "min", "large", "plain-titlebar", "palettes", "stress", "stress-min"] }),
+    step("ONB-07b", 4, basics(true), [async (win) => (await win.js(`const b = document.getElementById('wz-next'); const r = b && b.getBoundingClientRect(); const w = document.getElementById('welcome');
+      return !!r && r.bottom <= innerHeight && (w.scrollHeight <= w.clientHeight || w.scrollTop > 0)`)) || "the bottom of the basics is not in view"],
+      { layers: ["core", "min", "stress", "stress-min"] }),
+    // the focus of a new step is on a control in view, never on Finish below the fold
+    step("ONB-07c", 4, async (win) => {
+      await wizard(2, { det: detect() }, {})(win);
+      await win.js(`wzShow(4); return true;`);
+      await win.tick(300);
+    }, [async (win) => (await win.js(`const a = document.activeElement, w = document.getElementById('welcome');
+      if (!a || !w.contains(a)) return 'the focus is not inside the wizard';
+      if (a.id === 'wz-next') return 'the focus is on Finish';
+      const r = a.getBoundingClientRect(), b = w.getBoundingClientRect();
+      return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1 && r.top >= -1 || 'the focused control is out of view'`)) === true || "the focus is not on a control in view"]),
+    // Enter in a field of the last step does not finish while Finish is out of view; it scrolls Finish into view
+    step("ONB-07d", 4, async (win) => {
+      await wizard(4, { det: detect() })(win);
+      await win.js(`window.__wzFinish = wzFinish; window.__fin = 0; wzFinish = () => { window.__fin++; };
+        const w = document.getElementById('welcome'); w.scrollTop = 0;
+        const r = document.getElementById('wz-next').getBoundingClientRect(), b = w.getBoundingClientRect();
+        window.__off = !(r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1);
+        document.getElementById('su-device').focus({ preventScroll: true });
+        document.getElementById('wz-form').requestSubmit(); return true;`);
+      await win.tick(300);
+    }, [async (win) => {
+      const r = await win.js(`const r = document.getElementById('wz-next').getBoundingClientRect(), b = document.getElementById('welcome').getBoundingClientRect();
+        return { off: window.__off, fin: window.__fin, step: WZ.step, inView: r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1 }`);
+      if (!r.off) return "Finish is in view, the state tests nothing";
+      if (r.fin !== 0) return `Enter finished the wizard (${r.fin} times)`;
+      if (r.step !== 4) return `the wizard is at step ${r.step}, not 4`;
+      return r.inView || "Finish was not scrolled into view";
+    }], { layers: ["min"], async leave(win) { await win.js(`if (window.__wzFinish) wzFinish = window.__wzFinish; window.__wzFinish = null; return true;`); await restoreWelcome(win); } }),
 
     // ---- the tour (ONB-08, ONB-09)
     { id: "ONB-08a", kind: "popover", profile: "typical", layers: ["core", "min", "palettes"], covers: ["startTour"],
@@ -225,13 +329,34 @@ module.exports = {
       assert: both(shows(".tour-card.intro"), async (win) => (await win.js(`return TOUR && TOUR.i === -1 && !TOUR.demo && (DATA.libraries || []).length > 0`)) || "the intro card is not shown over a library"),
       leave: endTour },
     { id: "ONB-08b", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["startTour"],
-      async enter(win) { await win.js(`${NO_LIBRARIES} WL_DRAFT = { dir: '', url: '' }; render(); startTour({ intro: true }); return true;`); await win.tick(600); },
+      async enter(win) { await win.js(`${NO_LIBRARIES} render(); startTour({ intro: true }); return true;`); await win.tick(600); },
       assert: both(shows(".tour-card.intro"), async (win) => (await win.js(`return TOUR && TOUR.i === -1 && (DATA.libraries || []).length === 0 && !document.getElementById('welcome').hidden`)) || "the intro card is not shown over the welcome screen"),
       async leave(win) { await endTour(win); await win.js(RESTORE); } },
-    ...STEPS.map((_, i) => tourState("ONB-09" + "abcdefghijk"[i], i)),
-    { id: "ONB-09l", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: ["startTour", "tourNext"],
-      enter: tourAt(4), assert: both(tourStep("discover", 4), async (win) => (await win.js(`return TOUR.steps.length === 12`)) || "the tour has not twelve steps"),
-      leave: endTour },
+    ...STEPS.map((_, i) => tourState("ONB-09" + "abcdefghijkl"[i], i)),
+    // the Guide step without SoundCloud: the fourth of five
+    { id: "ONB-09m", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["startTour", "tourNext"],
+      enter: tourAt(3), assert: both(tourStep(STEPS_NO_SC[3], 3), stepsAre(STEPS_NO_SC.length)), leave: endTour },
+    // the tour over a user who turned SoundCloud off: the sample data carries that switch
+    { id: "ONB-09n", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; return true;`);
+        await tourAt(0)(win);
+      },
+      assert: both(tourStep("extras", 0), stepsAre(STEPS_NO_SC.length),
+        async (win) => (await win.js(`return DATA.settings.sc_enabled === false && DATA.settings.sc_choice === true`)) || "the sample data lost the SoundCloud switch",
+        async (win) => (await win.js(`return !TOUR.steps.some((s) => ['library', 'missing', 'status', 'have', 'discover', 'new', 'refresh'].includes(s.id))`)) || "the tour has a SoundCloud step",
+        // the Collection step: its card and the sample rows under it leave SoundCloud out
+        async (win) => {
+          const r = await win.js(`const body = document.querySelector('#page-body');
+            return { card: (document.querySelector('.tour-card') || {}).textContent || '', rows: body ? body.querySelectorAll('.tr').length : 0,
+              acts: body ? [...body.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((x) => x.includes(t('tags.findOnSc')) || x.includes(t('extras.addToPlaylist'))) : [],
+              words: body ? body.textContent.includes('SoundCloud') : false }`);
+          if (/soundcloud/i.test(r.card)) return `the card speaks of SoundCloud: ${r.card}`;
+          if (!r.rows) return "the sample Collection has no rows";
+          if (r.acts.length) return `the sample rows offer ${r.acts.join(", ")}`;
+          return !r.words || "the sample Collection page names SoundCloud";
+        }),
+      async leave(win) { await endTour(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- the "Add playlist" dialog (ONB-10)
     { id: "ONB-10a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], covers: ["uiAddLibrary"],

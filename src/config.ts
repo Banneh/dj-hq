@@ -180,17 +180,19 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     if (lib && (holders.get(tid) || []).includes(lib)) track(lib, tid).acquired = Number(v) || 0;
   }
   // files: "x:" + an absolute path becomes "@<root>/<rel>"; they go on the first library
-  // (v2 keeps per-file records with the collection, carried by one library record)
-  const fileHome = libs[0] ? recs.get(libs[0])!.files : null;
+  // (v2 keeps per-file records with the collection, carried by one library record; without a
+  // playlist they are in orphans.files)
+  const loose: Record<string, FileRec> = {};
+  const fileHome = libs[0] ? recs.get(libs[0])!.files : loose;
   for (const [k, v] of Object.entries(S.edits)) {
     if (!k.startsWith("x:")) continue;
     const rel = relOf(k.slice(2));
-    if (!rel || !fileHome) { dropped.edits++; continue; }
+    if (!rel) { dropped.edits++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).edit = v;
   }
   for (const [k, v] of Object.entries(S.found)) {
     const rel = relOf(k.slice(2));
-    if (!rel || !fileHome) { dropped.found++; continue; }
+    if (!rel) { dropped.found++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).found = out ? scrubSecrets({ ...v, url: withoutSecret(v.url) }) : v;
   }
   const s = S.settings || {};
@@ -202,6 +204,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   if (s.bandcamp === false) settings.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1)) settings.bandcamp_days = s.bandcamp_days;
   if (s.sc_open) settings.sc_open = s.sc_open;
+  if (typeof s.sc_enabled === "boolean") settings.sc_enabled = s.sc_enabled;
   const machine: any = {};
   if (S.inbox_dir) machine.inbox_dir = S.inbox_dir;
   const moveTarget = S.collection?.move_target ? relOf(S.collection.move_target) : null;
@@ -217,7 +220,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     active: Math.max(0, libs.findIndex((l) => l.id === core.activeLib()?.id)),
     collection: { roots: rootRecs, ...(moveTarget ? { move_target: moveTarget } : {}) },
     libraries: libs.map((l) => recs.get(l)),
-    orphans: { tracks: orphans },
+    orphans: { tracks: orphans, ...(Object.keys(loose).length ? { files: loose } : {}) },
     dropped,
     machine,
   };
@@ -238,7 +241,7 @@ function v2KeyOk(k: unknown, rootsLen: number): boolean {
 }
 
 /** Everything the file says, checked; unknown keys are ignored. `roots` is empty for a v1 file. */
-export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: RootRec[]; notes: string[] } {
+export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: RootRec[]; loose: Record<string, FileRec>; notes: string[] } {
   if (Buffer.byteLength(text) > MAX_BYTES) throw fail("config_too_big", "this file is far too big to be a DJ HQ configuration");
   let doc: any;
   try { doc = JSON.parse(text.replace(/^\uFEFF/, "")); }
@@ -248,13 +251,14 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
   if (!Number.isInteger(v) || v < 1) throw invalid("format_version");
   if (v > FORMAT_VERSION) throw fail("config_newer", "this configuration was saved by a newer DJ HQ; update DJ HQ on this computer first",
                                     { version: v, app_version: isStr(doc.app_version) ? doc.app_version : "" });
-  if (!Array.isArray(doc.libraries) || !doc.libraries.length || doc.libraries.length > 50) throw invalid("libraries");
+  if (!Array.isArray(doc.libraries) || doc.libraries.length > 50) throw invalid("libraries");
   const notes: string[] = [];
   // v2: the collection's roots carry the files
   let roots: RootRec[] = [];
   if (v >= 2) {
     const c = doc.collection;
-    if (!isObj(c) || !Array.isArray(c.roots) || !c.roots.length || c.roots.length > 50) throw invalid("collection");
+    // no roots is fine when the file carries playlists (music folders skipped in the wizard); the check below wants one of the two
+    if (!isObj(c) || !Array.isArray(c.roots) || c.roots.length > 50) throw invalid("collection");
     roots = c.roots.map((r: any, j: number): RootRec => {
       const w = `collection.roots[${j}]`;
       if (!isObj(r) || !isStr(r.path)) throw invalid(w);
@@ -269,7 +273,22 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
     });
     if (c.move_target !== undefined && !v2KeyOk(c.move_target, roots.length)) throw invalid("collection.move_target");
   }
+  // a collection without a playlist is fine: its folders are what the file carries (a v1 file has none)
+  if (!doc.libraries.length && !roots.length) throw invalid("libraries");
   const keyOk = (k: unknown) => v >= 2 ? v2KeyOk(k, roots.length) : relKeyOk(k);
+  /** the per-file records ({edit?, found?}) of a playlist, or of a file without playlists */
+  const checkFiles = (map: unknown, w: string): Record<string, FileRec> => {
+    const out: Record<string, FileRec> = {};
+    if (map === undefined) return out;
+    if (!isObj(map)) throw invalid(w);
+    for (const [k, f] of Object.entries<any>(map as Record<string, unknown>)) {
+      if (!keyOk(k)) throw outside(w);
+      if (!isObj(f)) throw invalid(w);
+      out[k] = { ...(f.edit !== undefined ? { edit: checkEdit(f.edit, `${w} edit`) } : {}),
+                 ...(f.found !== undefined ? { found: checkFound(f.found, `${w} found`) } : {}) };
+    }
+    return out;
+  };
   const libs: LibRec[] = doc.libraries.map((l: any, i: number): LibRec => {
     const w = `libraries[${i}]`;
     if (!isObj(l)) throw invalid(w);
@@ -293,16 +312,7 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
         tracks[tid] = r;
       }
     }
-    const files: Record<string, FileRec> = {};
-    if (l.files !== undefined) {
-      if (!isObj(l.files)) throw invalid(w + ".files");
-      for (const [k, f] of Object.entries<any>(l.files)) {
-        if (!keyOk(k)) throw outside(w + ".files");
-        if (!isObj(f)) throw invalid(`${w}.files`);
-        files[k] = { ...(f.edit !== undefined ? { edit: checkEdit(f.edit, `${w}.files edit`) } : {}),
-                     ...(f.found !== undefined ? { found: checkFound(f.found, `${w}.files found`) } : {}) };
-      }
-    }
+    const files = checkFiles(l.files, w + ".files");
     let file_names: string[] | null = null;
     if (v < 2 && l.file_names !== undefined && l.file_names !== null) {
       if (!Array.isArray(l.file_names) || l.file_names.length > 500000) throw invalid(w + ".file_names");
@@ -323,16 +333,20 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
   if (doc.machine !== undefined && !isObj(doc.machine)) throw invalid("machine");
   if (doc.orphans !== undefined && (!isObj(doc.orphans) || (doc.orphans.tracks !== undefined && !isObj(doc.orphans.tracks)))) throw invalid("orphans");
   for (const [tid, t] of Object.entries<any>(doc.orphans?.tracks || {})) { if (!TID.test(tid)) throw invalid("orphans"); checkTrack(t, "orphans." + tid); }
+  // the per-file records of a collection without playlists (nothing else could carry them)
+  const loose = checkFiles(doc.orphans?.files, "orphans.files");
   const s = doc.settings || {};
   if (s.refresh_min !== undefined && !core.REFRESH_CHOICES.includes(s.refresh_min)) notes.push("refresh_min_ignored");
   if (s.sc_open !== undefined && s.sc_open !== "discover" && s.sc_open !== "browser") notes.push("sc_open_ignored");
   if (doc.device !== undefined && !core.DEVICES[doc.device]) notes.push("device_ignored");
-  return { doc, libs, roots, notes };
+  return { doc, libs, roots, loose, notes };
 }
 
 // ---------------- import: plans ----------------
 
-interface Plan { id: string; at: number; doc: any; libs: LibRec[]; roots: RootRec[]; notes: string[]; }
+/** a v2 file: the collection's roots carry the files (there may be none: a file of playlists only) */
+const isV2 = (p: Pick<Plan, "doc">) => Number(p.doc.format_version) >= 2;
+interface Plan { id: string; at: number; doc: any; libs: LibRec[]; roots: RootRec[]; loose: Record<string, FileRec>; notes: string[]; }
 const PLANS = new Map<string, Plan>();
 const PLAN_TTL = 2 * 60 * 60 * 1000;
 function keepPlan(p: Plan): void {
@@ -368,7 +382,7 @@ const libTitle = (l: LibRec) => l.playlist?.title || (l.folders[0] ? hintBase(l.
 
 /** the pins, known files and per-file records that live under one root of a v2 file, as
  *  keys relative to that root */
-function rootWants(p: { libs: LibRec[]; roots: RootRec[] }, ri: number): { pins: string[]; known: string[]; files: string[] } {
+function rootWants(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number): { pins: string[]; known: string[]; files: string[] } {
   const pre = "@" + ri;
   const strip = (k: string) => k.startsWith(pre + "/") ? k.slice(pre.length + 1) : "";
   const pins: string[] = [], files: string[] = [];
@@ -376,21 +390,31 @@ function rootWants(p: { libs: LibRec[]; roots: RootRec[] }, ri: number): { pins:
     for (const t of Object.values(l.tracks)) { const r = t.file && strip(t.file); if (r) pins.push(r); }
     for (const k of Object.keys(l.files)) { const r = strip(k); if (r) files.push(r); }
   }
+  for (const k of Object.keys(p.loose)) { const r = strip(k); if (r) files.push(r); }
   return { pins, known: p.roots[ri].file_names || [], files };
+}
+
+/** the file's root (an index of `roots`) that stands for a root of this computer: the same identity, else the same
+ *  folder; -1 when the file has none */
+function rootAt(roots: RootRec[], r: { path: string; uid?: string }): number {
+  const at = roots.findIndex((x) => !!r.uid && x.uid === r.uid);
+  return at >= 0 ? at : roots.findIndex((x) => core.sameDir(x.path, r.path));
 }
 
 /** POST /api/config/import/plan: the file read and checked, nothing written. */
 export function plan(text: string): any {
-  const { doc, libs, roots, notes } = readConfig(text);
-  const p: Plan = { id: crypto.randomBytes(18).toString("hex"), at: Date.now(), doc, libs, roots, notes };
+  const { doc, libs, roots, loose, notes } = readConfig(text);
+  const p: Plan = { id: crypto.randomBytes(18).toString("hex"), at: Date.now(), doc, libs, roots, loose, notes };
   keepPlan(p);
   const S = core.STATE;
   const same = doc.source?.platform === process.platform;
-  if (roots.length) {   // a v2 file: the folders step asks for the collection's roots
+  if (isV2(p)) {   // a v2 file: the folders step asks for the collection's roots
     return {
       plan: p.id, v2: true,
       file: { app_version: isStr(doc.app_version) ? doc.app_version : "", exported_at: isStr(doc.exported_at) ? doc.exported_at : "",
               platform: isStr(doc.source?.platform) ? doc.source.platform : "", links_left_out: !!doc.links_left_out },
+      // the folders this computer's collection watches now: the import keeps those the file's folders don't replace
+      current_roots: (S.collection?.roots || []).map((r) => ({ path: r.path, at: rootAt(roots, r) })),
       roots: roots.map((r, i) => {
         let suggest = "";
         if (same && path.isAbsolute(r.path)) { try { if (fs.statSync(r.path).isDirectory()) suggest = path.resolve(r.path); } catch {} }
@@ -417,8 +441,9 @@ export function plan(text: string): any {
       theme: isStr(doc.prefs?.theme) ? doc.prefs.theme : null,
       machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
       notes,
-      replaces: S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
-        pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })),
+      // a file without playlists replaces none of this computer's: it only adds what it carries
+      replaces: libs.length ? S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
+        pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })) : [],
     };
   }
   return {
@@ -498,7 +523,7 @@ function matchFolder(l: LibRec, fi: number, dir: string): FolderMatch {
 const matchOut = (r: FolderMatch) => { const { map, ...rest } = r; return rest; };
 
 /** Match one v2 root's keys to the files in `dir` (names only, any depth). */
-function matchRoot(p: { libs: LibRec[]; roots: RootRec[] }, ri: number, dir: string): FolderMatch {
+function matchRoot(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number, dir: string): FolderMatch {
   const w = rootWants(p, ri);
   const disk = core.listAudioKeys(dir, true);
   const m = core.matchKeys([...w.pins, ...w.known, ...w.files], disk);
@@ -520,7 +545,7 @@ function matchRoot(p: { libs: LibRec[]; roots: RootRec[] }, ri: number, dir: str
  *  (a v2 file): how many of that folder's files are found in `dir`, without changing anything. */
 export function probe(data: any): any {
   const p = getPlan(data.plan);
-  if (p.roots.length) {
+  if (isV2(p)) {
     const ri = Number(data.root) || 0;
     if (!p.roots[ri]) throw fail("bad_request", "no such folder in the file");
     const c = checkDir(data.dir);
@@ -570,7 +595,7 @@ const sameOrInside = (a: string, b: string) => { const r = path.relative(b, a); 
  *  exists here)}. Returns the new view with import_report. */
 export async function apply(data: any): Promise<any> {
   const p = getPlan(data.plan);
-  if (p.roots.length) return applyV2(p, data);
+  if (isV2(p)) return applyV2(p, data);
   const S = core.STATE;
   if (S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
@@ -688,6 +713,7 @@ export async function apply(data: any): Promise<any> {
   if (typeof fs_.auto_move === "boolean") st.auto_move = fs_.auto_move;
   if (core.REFRESH_CHOICES.includes(fs_.refresh_min)) st.refresh_min = fs_.refresh_min;
   if (typeof fs_.like_on_add === "boolean") st.like_on_add = fs_.like_on_add;
+  if (typeof fs_.sc_enabled === "boolean") st.sc_enabled = fs_.sc_enabled;
   if (typeof fs_.aiff_auto === "boolean") st.aiff_auto = fs_.aiff_auto;
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;
@@ -736,12 +762,47 @@ export async function apply(data: any): Promise<any> {
   return view;
 }
 
+/** Where the files this computer remembers under the root `move.from` are in the folder `move.to`: the file the
+ *  import matched for their key when there is one (`match.map`, the keys of the file), else by one more match of
+ *  the rest against the folder's files that no key took (names only, at any depth). A file with no match stays out
+ *  of the map. Old and new are absolute paths. */
+function movedFiles(move: core.RootMove, match: FolderMatch, remembered: string[], all: core.RootMove[]): Map<string, string> {
+  const from = path.resolve(move.from);
+  const inside = (p: string): string | null => {
+    const rel = path.relative(from, path.resolve(p));
+    if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return null;
+    // a nested root of this computer that moves too owns its files
+    if (all.some((o) => o !== move && path.resolve(o.from).length > from.length && sameOrInside(p, o.from))) return null;
+    return rel.split(path.sep).join("/");
+  };
+  const out = new Map<string, string>();
+  const rest: [string, string][] = [];
+  for (const p of remembered) {
+    const rel = inside(p);
+    if (rel === null) continue;
+    const hit = match.map.get(rel);
+    if (hit) out.set(p, path.join(move.to, ...hit.to.split("/")));
+    else rest.push([p, rel]);
+  }
+  if (rest.length) {
+    const taken = new Set([...match.map.values()].map((v) => v.to));
+    const disk = core.listAudioKeys(move.to, true).filter((k) => !taken.has(k));
+    const m = core.matchKeys(rest.map(([, rel]) => rel), disk);
+    for (const [p, rel] of rest) {
+      const hit = m.map.get(rel);
+      if (hit) out.set(p, path.join(move.to, ...hit.to.split("/")));
+    }
+  }
+  return out;
+}
+
 /** apply for a v2 file: the user mapped the collection's roots to folders on this computer
  *  (data.roots, one path or null per exported root; a skipped root drops what lived under
  *  it). The new state is built in the collection shape directly, so no migration runs. */
 async function applyV2(p: Plan, data: any): Promise<any> {
   const S = core.STATE;
-  if (S.libraries.length && data.confirm_replace !== true)
+  // only a file with playlists replaces this computer's playlists (and asks first)
+  if (p.libs.length > 0 && S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
   const chosen: unknown[] = Array.isArray(data.roots) ? data.roots : [];
   const dirs: (string | null)[] = p.roots.map((r, i) => {
@@ -751,11 +812,19 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if ("problem" in c) throw fail(c.problem, "choose a folder that exists on this computer for " + hintBase(r.path), { lib: hintBase(r.path), folder: i });
     return c.dir;
   });
-  if (!dirs.some(Boolean)) throw fail("folder_none", "choose at least one collection folder");
+  if (p.roots.length && !dirs.some(Boolean)) throw fail("folder_none", "choose at least one collection folder");
   const all = dirs.filter((d): d is string => !!d);
   all.forEach((a, i) => all.forEach((b, j) => {
     if (i !== j && sameOrInside(a, b)) throw fail("folder_twice", `${a} is ${a === b ? "chosen twice" : "inside " + b}; each collection folder must be on its own`, { dir: a, other: b });
   }));
+  // The folders this computer's collection watches now stay in the list, unless the file's folder of the same identity
+  // (or the same place) is mapped to a folder here: that one replaces it. The app's own rule for roots (core.addRoot)
+  // decides what may sit together: a chosen folder inside a kept folder that scans its subfolders is refused (the
+  // files would be listed twice); one around a kept folder, or beside a kept folder without subfolders, is fine.
+  const keptRoots = (S.collection?.roots || []).filter((r) => { const at = rootAt(p.roots, r); return !(at >= 0 && dirs[at]); });
+  for (const r of keptRoots) for (const d of all)
+    if (!core.sameDir(r.path, d) && r.subfolders && sameOrInside(d, r.path))
+      throw fail("folder_twice", `${d} is inside ${r.path}, which the collection already watches with its subfolders; each collection folder must be on its own`, { dir: d, other: r.path });
   const matches = p.roots.map((r, i) => dirs[i] ? matchRoot(p, i, dirs[i]!) : null);
   const wantPins = p.libs.reduce((n, l) => n + Object.values(l.tracks).filter((t) => t.file).length, 0);
   const foundAny = matches.reduce((n, m) => n + (m ? m.pins.found + m.known.found + m.entries.found : 0), 0);
@@ -776,18 +845,62 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     const m = /^@(\d+)\/(.+)$/.exec(key);
     return !!m && !!dirs[Number(m[1])] && matches[Number(m[1])]!.map.has(m[2]);
   };
-  const next: any = {
-    collection: { roots: [] }, libraries: [], active: null, dur_cache: {}, zip_cache: { ...(S.zip_cache || {}) },
-    overrides: {}, edits: {}, assigned: {}, by_hand: {}, rejected: {}, match_ok: {}, found: {}, na: {}, acquired: {}, settings: {},
-    bandcamp: { ...(S.bandcamp || {}) }, sc_card: { ...(S.sc_card || {}) }, client_id: S.client_id ?? null, device: S.device,
-  };
-  let rid = 1;
+  // The new state starts from this computer's and replaces only what the file carries. A root of this
+  // computer that the file's root of the same identity (else of the same folder) maps to another folder moves
+  // every remembered path under it to the same place under the new folder (state records and the sync
+  // aliases alike: core.remapPaths, core.rootsMoved).
+  const moves: core.RootMove[] = [];
+  const moveAt: number[] = [];   // the file's root each move goes to (an index of p.roots)
+  for (const r of S.collection?.roots || []) {
+    const at = rootAt(p.roots, r);
+    const to = at >= 0 ? dirs[at] : null;
+    if (to && !core.sameDir(to, r.path)) { moves.push({ from: r.path, to }); moveAt.push(at); }
+  }
+  // a remembered file follows the file this import matched (by name, at any depth), not its old relative path:
+  // the new folder may be laid out differently, and another recording may sit at the old relative path
+  const remembered = core.rememberedFiles(S);
+  moves.forEach((m, mi) => { m.files = movedFiles(m, matches[moveAt[mi]]!, remembered, moves); });
+  const next: any = structuredClone(S);
+  core.remapPaths(next, moves);
+  const prevColl = next.collection;
+  next.collection = { roots: [] };
+  next.dur_cache = {};
+  if (p.libs.length > 0) {
+    // the playlists of the file replace this computer's, with everything kept by track
+    next.libraries = []; next.active = null;
+    for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "na", "acquired", "dl_dead"]) next[m] = {};
+    for (const k of Object.keys(next.edits || {})) if (TID.test(k)) delete next.edits[k];
+  }
+  // The roots keep the local ids they have: a backup of an original is keyed "@<root id>/<path>" and, without a
+  // conversion record, Restore originals resolves that key by the id alone, so an id may never come to mean another
+  // folder. A kept folder keeps its id and its place in the list; a chosen folder takes the id of the folder of this
+  // computer it replaces (its place, else its identity); only a folder that is new here gets a fresh id.
+  const sameAsChosen = (r: { path: string }) => all.some((d) => core.sameDir(r.path, d));
+  const stays = keptRoots.filter((r) => !sameAsChosen(r));
+  const idTaken = new Set<string>();
+  const chosenRoots = new Map<number, any>();
   p.roots.forEach((r, i) => {
     if (!dirs[i]) return;
-    const sub = r.subfolders || matches[i]!.needs_subfolders;
+    const old = keptRoots.find((k) => core.sameDir(k.path, dirs[i]!));
+    const cur = (S.collection?.roots || []).find((x) => rootAt(p.roots, x) === i);
+    const from = [old, cur].find((x) => x && !idTaken.has(x.id));
+    if (from) idTaken.add(from.id);
+    const sub = r.subfolders || matches[i]!.needs_subfolders || !!old?.subfolders;
     // the root keeps its identity from the file; replaceState gives one to a root without (ensureUids)
-    next.collection.roots.push({ id: "r" + rid++, ...(r.uid ? { uid: r.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
+    chosenRoots.set(i, { id: from?.id || "", ...(r.uid ? { uid: r.uid } : old?.uid ? { uid: old.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
   });
+  let rid = Math.max(0, ...(S.collection?.roots || []).map((r) => parseInt(/^r(\d+)$/.exec(r.id)?.[1] || "0", 10)));
+  for (const root of chosenRoots.values()) if (!root.id) root.id = "r" + ++rid;
+  const byId = new Map<string, any>([...chosenRoots.values()].map((r) => [r.id, r]));
+  for (const r of S.collection?.roots || []) {
+    if (stays.includes(r)) next.collection.roots.push(structuredClone(r));
+    else if (byId.has(r.id)) { next.collection.roots.push(byId.get(r.id)); byId.delete(r.id); }
+  }
+  next.collection.roots.push(...byId.values());
+  // this computer's own move targets stay while they lie in a folder of the new list; the file's move target wins
+  const inList = (d: string | undefined) => !!d && next.collection.roots.some((r: any) => sameOrInside(d, r.path));
+  if (inList(prevColl?.move_target)) next.collection.move_target = prevColl.move_target;
+  if (inList(prevColl?.last_target)) next.collection.last_target = prevColl.last_target;
   if (p.doc.collection?.move_target) {
     const t = abs(p.doc.collection.move_target);
     if (t) next.collection.move_target = t;
@@ -800,9 +913,25 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     }
   };
   const report: any = { v2: true, libraries: [], roots: matches.map((m, i) => m ? { i, ...matchOut(m) } : { i, skipped: true }),
-                        backups: [], machine_used: false, notes: [...p.notes] };
-  const put = <T>(map: Record<string, T>, k: string, v: T) => { if (!(k in map)) map[k] = v; };
+                        roots_kept: stays.map((r) => r.path), backups: [], machine_used: false, notes: [...p.notes] };
+  // what the file carries replaces this computer's record of the same key; of the file's own, the first wins
+  const filed = new Map<object, Set<string>>();
+  const put = <T>(map: Record<string, T>, k: string, v: T) => {
+    let set = filed.get(map);
+    if (!set) filed.set(map, set = new Set());
+    if (set.has(k)) return;
+    set.add(k);
+    map[k] = v;
+  };
   const pinTaken = new Set<string>();
+  const keepFiles = (files: Record<string, FileRec>, rep: { edits: number; found: number; dropped: number }) => {
+    for (const [k, f] of Object.entries(files)) {
+      const a = abs(k);
+      if (!a) { rep.dropped++; continue; }
+      if (f.edit) { put(next.edits, "x:" + a, f.edit); rep.edits++; }
+      if (f.found) { if (matched(k) || dormant) { put(next.found, "x:" + a, f.found); rep.found++; } else rep.dropped++; }
+    }
+  };
   p.libs.forEach((l, li) => {
     const lib: Library = { id: newId(), uid: l.uid, dir: "", url: l.url, playlist: l.playlist,
                            seen_mark: l.seen_mark, acq_init: l.acq_init };
@@ -827,12 +956,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
       if (t.na) put(next.na, tid, t.na);
       if (t.acquired !== undefined) next.acquired[`${lib.id}:${tid}`] = t.acquired;
     }
-    for (const [k, f] of Object.entries(l.files)) {
-      const a = abs(k);
-      if (!a) { rep.dropped++; continue; }
-      if (f.edit) { put(next.edits, "x:" + a, f.edit); rep.edits++; }
-      if (f.found) { if (matched(k) || dormant) { put(next.found, "x:" + a, f.found); rep.found++; } else rep.dropped++; }
-    }
+    keepFiles(l.files, rep);
     next.libraries.push(lib);
     report.libraries.push(rep);
   });
@@ -841,15 +965,17 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if (t.edit) put(next.edits, tid, t.edit);
     if (t.na) put(next.na, tid, t.na);
   }
+  keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });
   // the probe cache of this computer, for files under the chosen roots
-  for (const [k, v] of Object.entries(S.dur_cache)) if (all.some((d) => sameOrInside(k, d))) next.dur_cache[k] = v;
-  next.active = next.libraries.length ? next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id : null;
+  for (const [k, v] of Object.entries(S.dur_cache)) if (next.collection.roots.some((r: any) => sameOrInside(k, r.path))) next.dur_cache[k] = v;
+  if (p.libs.length > 0) next.active = next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id;
   // settings: the portable ones from the file; this computer's paths stay unless asked for
   const fs_ = p.doc.settings || {};
   const st: any = {};
   if (typeof fs_.auto_move === "boolean") st.auto_move = fs_.auto_move;
   if (core.REFRESH_CHOICES.includes(fs_.refresh_min)) st.refresh_min = fs_.refresh_min;
   if (typeof fs_.like_on_add === "boolean") st.like_on_add = fs_.like_on_add;
+  if (typeof fs_.sc_enabled === "boolean") st.sc_enabled = fs_.sc_enabled;
   if (typeof fs_.aiff_auto === "boolean") st.aiff_auto = fs_.aiff_auto;
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;
@@ -860,7 +986,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     const isDir = (d: any) => { try { return isStr(d) && path.isAbsolute(d) && fs.statSync(d).isDirectory(); } catch { return false; } };
     if (isDir(m.inbox_dir)) { next.inbox_dir = path.resolve(m.inbox_dir); report.machine_used = true; }
   }
-  next.settings = st;
+  next.settings = { ...S.settings, ...st };
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
   const state: AppState = core.withDefaults(next);
 
@@ -876,12 +1002,16 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   let undo: () => void;
   try {
     if (setTheme) core.setPrefs({ theme });
-    undo = core.replaceState(state);
+    // the sets come along with their files moved (the old ones, when no root moved: the same)
+    undo = core.replaceState(state, true);
+    // right away, no await in between: the shared keys' local paths follow the roots before sync looks again
+    core.rootsMoved(moves);
   } catch (e) { themeBack(); throw e; }
   PLANS.delete(p.id);
   let view: any;
   try { view = await core.buildView(); }
   catch (e: any) {
+    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from, files: m.files && new Map([...m.files].map(([a, b]) => [b, a])) })));
     undo();
     themeBack();
     throw fail("config_view_failed", `the imported data couldn't be shown, so the data from before is back in place (${e?.message || e})`, { error: String(e?.message || e) });
