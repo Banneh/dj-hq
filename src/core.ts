@@ -1603,10 +1603,11 @@ const NOW_FACTS = new WeakMap<ScNow, PlTrack>();
 let playingTrack: PlTrack | null = null;
 /** For the Discover bar: the playing track's id, its links and the collection's file of it (from the last scan:
  *  a status poll never starts one, builds no view and, with no scan yet, matches nothing). A track a playlist lists
- *  has the file that playlist's match gives it when that match is sure (rowFiles: a pin, a confirmed match or a score
- *  of MATCH_DOUBT.score and up; the first playlist that lists it), else, unless set to
- *  missing by hand, the collection's (collectionHave, files other rows of those playlists have excluded); one no
- *  playlist lists is matched against the collection alone (collectionHave). */
+ *  has the file that playlist's match gives it when that match is sure (rowFiles: a pin, one the user confirmed, or
+ *  one the matcher has no doubt about: the playlist does not say "Check file"; the first playlist that lists it),
+ *  else, unless set to missing by hand (setMissingByHand), the collection's (collectionHave, files other rows of
+ *  those playlists have and the doubted file of this one excluded); one no playlist lists is matched against the
+ *  collection alone (collectionHave), likewise not when set to missing by hand. */
 export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[]; have: { file: string; path: string; lossy: boolean } | null } {
   const track = t && NOW_FACTS.get(t);
   if (!track) return { id: null, links: [], have: null };
@@ -1620,19 +1621,22 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
       const fmap = new Map(files.map((f) => [f.name, f]));
       const used = new Set<string>();
       for (const lib of lists) {
-        for (const [id, [file, score]] of rowFiles(lib, files, fmap, pins)) {
-          if (id !== track.id) used.add(file);
-          // only a sure playlist match is the bar's: a pin, one the user confirmed, or a clear name fit
-          else if (!h && (score < 0 || STATE.match_ok[String(id)] === file || score >= MATCH_DOUBT.score)) h = fileHave(fmap.get(file)!);
+        for (const [id, row] of rowFiles(lib, files, fmap, pins)) {
+          if (id !== track.id) used.add(row.file);
+          // only a sure playlist match is the bar's: a pin, one the user confirmed, or one without a doubt (a length
+          // or a name that is off, a near tie). A doubted file is the playlist's row's: the collection does not hand
+          // it to the track again
+          else if (row.check) { used.add(row.file); if (row.tie) used.add(row.tie); }
+          else if (!h) h = fileHave(fmap.get(row.file)!);
         }
       }
       // the playlists left it without a file: the collection may still have it (not when set to missing by hand)
-      if (!h && STATE.overrides[String(track.id)] !== "missing") {
+      if (!h && !setMissingByHand(track.id)) {
         const have = new Map<number, CollHave>();
         collectionHave([track], files, used, have, pins, MATCH_DOUBT.score, heirRejects(lists));
         h = have.get(track.id);
       }
-    } else {
+    } else if (!setMissingByHand(track.id)) {
       // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
       const have = new Map<number, CollHave>();
       collectionHave([track], files, new Set(), have, pins, MATCH_DOUBT.score);
@@ -1985,28 +1989,45 @@ function recordedTracks(p: string, pins: Map<string, number[]>): number[] {
   const k = dlOriginKey(origin, p);
   return k === undefined ? [] : [origin[k].track];
 }
+/** a playlist row's file as Likes and the Discover bar read it (rowFiles) */
+interface RowFile { file: string; score: number; check: boolean;
+  /** a doubted match's other half of a near tie (a file): the row's own match may be either, so neither goes to a track the playlist leaves without */
+  tie?: string; }
+/** The user set a track to "no file": Missing (`overrides`) or No file (`assigned` holds ""): the playlist shows none,
+ *  and neither Likes nor the Discover bar find one in the collection for it. The one test rowFiles, scPlaying and
+ *  scLikesCheck share. */
+const setMissingByHand = (id: number | string): boolean => STATE.overrides[String(id)] === "missing" || STATE.assigned[String(id)] === "";
+/** A playlist row's automatic match the user is asked to look at ("Check file"): matchFiles doubts it (a near tie, a
+ *  length or a name that is off) and the user has neither confirmed that file (`match_ok`) nor set the track to have it.
+ *  A pin is never one. The view's `check_match` and rowFiles use this one test, so the playlist, Likes and the bar
+ *  cannot disagree. */
+const matchDoubted = (id: number, file: string, score: number, doubt: Map<number, MatchDoubt>): boolean =>
+  score >= 0 && doubt.has(id) && STATE.match_ok[String(id)] !== file && STATE.overrides[String(id)] !== "have";
 /** whether a recorded track names this row: it is the row, or the old upload the row stands in for (`heir`) */
 const namesRow = (recorded: number, id: number, heir: Map<number, number>): boolean => recorded === id || heir.get(recorded) === id;
 /** The files of a playlist's rows as Likes and the Discover bar read them (`fmap`: the collection's files by key,
- *  `pins`: pinsByFile): row id -> [file key, matchLib's score (negative for a pin)]. A row has only the file its playlist's match gives it, so every pin as the
+ *  `pins`: pinsByFile): row id -> its file key, matchLib's score (negative for a pin) and whether it is one to check. A row has only the file its playlist's match gives it, so every pin as the
  *  view settles it (settledPins), the row that stands in for an old upload (standIns), "Not this file" and the Free DL
  *  records have already decided. No file for a row set to missing by hand. An automatic match (not a pin) whose
  *  file's own records (recordedTracks) name another track than the row or the old upload it stands in for is not the
- *  row's: the file is free for the track its records name. Reads the state only. */
-function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>, pins: Map<string, number[]>): Map<number, [string, number]> {
+ *  row's: the file is free for the track its records name. `check`: the row's match is one to look at, as the view
+ *  says ("Check file", matchDoubted): a length or a name that is off, a near tie, not yet confirmed; such a file is
+ *  the row's in the playlist but neither Likes nor the bar call it owned. Reads the state only. */
+function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>, pins: Map<string, number[]>): Map<number, RowFile> {
   const tracks = lib.playlist!.tracks;
   const settled = settledPins(lib, libTrackIds(lib), fmap, true, () => false);
   const { manual, rejected } = matchInput(tracks, settled);
-  const { matched } = matchLib(lib, files, tracks, manual, rejected);
+  const { matched, doubt } = matchLib(lib, files, tracks, manual, rejected);
   const { heir } = standIns(tracks);
-  const out = new Map<number, [string, number]>();
+  const out = new Map<number, RowFile>();
   for (const [id, [file, score]] of matched) {
-    if (!fmap.has(file) || STATE.overrides[String(id)] === "missing") continue;
+    if (!fmap.has(file) || setMissingByHand(id)) continue;
     if (score >= 0) {
       const rec = recordedTracks(file, pins);
       if (rec.length && !rec.some((x) => namesRow(x, id, heir))) continue;
     }
-    out.set(id, [file, score]);
+    const check = matchDoubted(id, file, score, doubt), d = doubt.get(id);
+    out.set(id, { file, score, check, ...(check && d?.why === "file" && d.other ? { tie: d.other } : {}) });
   }
   return out;
 }
@@ -2076,7 +2097,6 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   const have = new Map<number, CollHave>();
   const inPl = new Map<number, string[]>();
   const usedPaths = new Set<string>();
-  const listed = new Set<number>();
   const libs = STATE.libraries.filter((l) => l.playlist);
   for (const lib of libs) await buildView(lib);   // settles each playlist's pins first (found records, files that moved)
   const pins = pinsByFile();
@@ -2084,18 +2104,18 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   const fmap = new Map(files.map((f) => [f.name, f]));
   for (const lib of libs) {
     const mine = rowFiles(lib, files, fmap, pins);
-    for (const [file] of mine.values()) usedPaths.add(file);
+    for (const { file, tie } of mine.values()) { usedPaths.add(file); if (tie) usedPaths.add(tie); }
     for (const r of lib.playlist!.tracks) {
-      listed.add(r.id);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
-      const file = mine.get(r.id)?.[0];
-      if (file && !have.has(r.id)) have.set(r.id, { ...fileHave(fmap.get(file)!), lib: libName(lib) });
+      // a doubted match is the playlist row's file, but not one Likes call owned (the bar says the same)
+      const row = mine.get(r.id);
+      if (row && !row.check && !have.has(r.id)) have.set(r.id, { ...fileHave(fmap.get(row.file)!), lib: libName(lib) });
     }
   }
-  // the rest of the collection: tracks no playlist lists, and listed ones their playlists left without a file (not
-  // the ones set to missing by hand)
-  collectionHave(tracks.filter((t) => !have.has(t.id) && !(listed.has(t.id) && STATE.overrides[String(t.id)] === "missing")),
+  // the rest of the collection: tracks no playlist lists, and listed ones their playlists left without a file or
+  // doubted (not the ones set to missing by hand)
+  collectionHave(tracks.filter((t) => !have.has(t.id) && !setMissingByHand(t.id)),
                  files, usedPaths, have, pins, MATCH_MIN, heirRejects(libs));
   const active = activeLib();
   const rows = tracks.map((t, i) => {
@@ -5103,7 +5123,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              score: m && m[1] >= 0 ? Math.min(1, m[1]) : null,
              pinned: manual.has(t.id), manual_match: manual.has(t.id) && !!STATE.by_hand[pins.get(t.id) ?? t.id],
              // an uncertain auto-match the user has not confirmed yet ("Check file")
-             check_match: !!m && m[1] >= 0 && doubt.has(t.id) && STATE.match_ok[String(t.id)] !== m[0] && o !== "have",
+             check_match: !!m && matchDoubted(t.id, m[0], m[1], doubt),
              ...(m && m[1] >= 0 && doubt.has(t.id) ? { match_why: doubt.get(t.id) } : {}),
              match_ok: !!m && m[1] >= 0 && STATE.match_ok[String(t.id)] === m[0],
              last_undo: lastUndo(["t:" + t.id, ...(m ? ["f:" + m[0]] : [])]),

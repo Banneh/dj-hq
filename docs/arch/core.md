@@ -48,17 +48,20 @@ out the only one, and only a never-read one (`playlist` null), after which the w
 takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Likes and the playing track
 (the Discover bar) read a track that is a row of a playlist from that playlist's own match (`rowFiles`: the pins as
 its view settles them (`settledPins`), the row that stands in for an old upload, "Not this file", Free DL records),
-less a row set to missing by hand and less an automatic match whose file's own records (`recordedTracks`: its pin
-in any entry of `STATE.assigned` (`pinsByFile`), else its found record, else its `dl_origin` record) name another
-track than the row or an old upload the row stands in for; that file is free for the track its records name. A
-track that is no row of any playlist, and a listed one its playlists left without a file (not one set to missing by
-hand), is matched against the rest of the collection (`collectionHave`: a file's recorded track by its exact id,
-else name and length, the closest fits first, the liked track's own fresh title; a file the track said "Not this
-file" to, or the old upload it stands in for said no to (`heirRejects`), is never its file; a record naming another
-track keeps the file out of the guessing; the files other rows of the playlists have are excluded). `rowFiles` also
-gives the match's score: Likes show the file whatever it is (a "Check file" row too), the bar only for a pin, a
-confirmed match (`STATE.match_ok`) or a score of `MATCH_DOUBT.score` and up; otherwise it falls through to the
-collection fallback with that same minimum. `scLikesCheck`
+less a row set to missing by hand (`setMissingByHand`: Missing in `STATE.overrides`, or No file, a pin to "" in
+`STATE.assigned`; the fallbacks below skip such a track too, listed or not) and less an automatic match whose
+file's own records (`recordedTracks`: its pin in any entry of `STATE.assigned` (`pinsByFile`), else its found record,
+else its `dl_origin` record) name another track than the row or an old upload the row stands in for; that file is free
+for the track its records name. A track that is no row of any playlist, and a listed one its playlists left without a
+file (not one set to missing by hand), is matched against the rest of the collection (`collectionHave`: a file's
+recorded track by its exact id, else name and length, the closest fits first, the liked track's own fresh title; a
+file the track said "Not this file" to, or the old upload it stands in for said no to (`heirRejects`), is never its
+file; a record naming another track keeps the file out of the guessing; the files other rows of the playlists have are
+excluded). `rowFiles` also says whether a row's match is one to check (`matchDoubted`, the test the view's
+`check_match` uses: `matchFiles` doubts it, the user has neither confirmed that file (`STATE.match_ok`) nor set the
+track to have it; a pin never): Likes and the bar give the playlist's file only for a pin, a confirmed match or one
+without a doubt, so they never call owned what the playlist asks about. A doubted file (and the other file of a near
+tie) stays the playlist row's: the collection fallback does not hand it to the track either. `scLikesCheck`
 builds each playlist's view first; the bar reads the last scan and never starts one.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's

@@ -60,9 +60,9 @@ fs.mkdirSync(INBOX, { recursive: true });
 fs.mkdirSync(MUSIC, { recursive: true });
 let tone = 300;
 /** a synthetic track: its own tone, so no two files have the same audio */
-function audio(name, args = []) {
+function audio(name, args = [], secs = 30) {
   const p = path.join(MUSIC, name);
-  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${tone += 10}:d=30`, ...args, p]);
+  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${tone += 10}:d=${secs}`, ...args, p]);
   return p;
 }
 const F = {
@@ -797,7 +797,7 @@ test("a file's found record beats a playlist's automatic match of the file in Li
   TITLE[107] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
   const url = "https://soundcloud.com/velourstatic/sets/play-p";
-  const t107 = { id: 107, title: "Glass Lantern - Velvet Orbit", user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30000, url: songUrl(107), art: "", added: 0 };
+  const t107 = { id: 107, title: "Glass Lantern - Velvet Orbit", user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30, url: songUrl(107), art: "", added: 0 };
   core.STATE.libraries = [{ id: "libP", uid: "d1d1d1d1d1d10001", dir: "", url, playlist: { title: "P", url, tracks: [t107] }, seen_mark: 1000, acq_init: true }];
   core.STATE.active = "libP";
   core.saveState();
@@ -836,7 +836,7 @@ test("a file's found record beats a playlist's automatic match of the file in Li
 let playlistN = 0;
 const playlistOf = (id, title, rows) => {
   const url = "https://soundcloud.com/velourstatic/sets/play-" + id;
-  const track = (t) => ({ id: t.id, title: t.title, user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30000, url: songUrl(t.id), art: "", added: 0, ...(t.was ? { was: t.was } : {}) });
+  const track = (t) => ({ id: t.id, title: t.title, user: "Glass Lantern", pub_artist: "Glass Lantern", dur: t.dur || 30000, url: songUrl(t.id), art: "", added: 0, ...(t.was ? { was: t.was } : {}) });
   return { id, uid: "d1d1d1d1d1d1" + String(++playlistN).padStart(4, "0"), dir: "", url,
            playlist: { title, url, tracks: rows.map(track) }, seen_mark: 1000, acq_init: true };
 };
@@ -857,7 +857,7 @@ test("a file pinned to a track belongs to that track in Likes on every refresh (
   TITLE[104] = "Harbor Light";
   TITLE[107] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit" }]),
+  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit", dur: 30 }]),
                           playlistOf("libQ", "Q", [{ id: 104, title: "Glass Lantern - Harbor Light" }])];
   core.STATE.active = "libP";
   core.saveState();
@@ -1140,6 +1140,120 @@ test("the bar does not claim an uncertain playlist match (U77)", async () => {
     delete TITLE[111];
     delete core.STATE.assigned["111"];
     delete core.STATE.by_hand["111"];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+/** the same as playingHave for Likes: the file the track has in the likes list (null: none) */
+async function likesHave(id) {
+  const likes = await post("/api/sc/likes", { force: true });
+  return likes.tracks.find((t) => t.id === id)?.have?.path || null;
+}
+/** the liked list `ids` stand in (the stand-in SoundCloud's likes) */
+const likedIds = (...ids) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+  ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init));
+
+test("the bar and Likes do not call a doubted playlist match owned: a length that is off, a near tie (U77)", async () => {
+  // playlist L lists 112 (30 s) and 113: the file named like 112 is 100 s long, and 113's two files fit it as well
+  const long = audio("Glass Lantern - Cut Longer.wav", [], 100);
+  const twinA = audio("Glass Lantern - Twin Cut Alpha Reprise.wav");
+  const twinB = audio("Glass Lantern - Twin Cut Alpha Interlude.wav");
+  TITLE[112] = "Cut Longer";
+  TITLE[113] = "Twin Cut Alpha";
+  TITLE[114] = "Sure Thing";
+  const sure = audio("Glass Lantern - Sure Thing.wav");
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libL", "L", [{ id: 112, title: "Glass Lantern - Cut Longer", dur: 30 }, { id: 113, title: "Glass Lantern - Twin Cut Alpha", dur: 30 },
+                                                   { id: 114, title: "Glass Lantern - Sure Thing", dur: 30 }])];
+  core.STATE.active = "libL";
+  core.saveState();
+  core.collDirty();
+  likedIds(101, 102, 112, 113, 114);
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libL" });
+    const r112 = view.tracks.find((t) => t.id === 112), r113 = view.tracks.find((t) => t.id === 113), r114 = view.tracks.find((t) => t.id === 114);
+    assert.ok(r112?.path === long && r112.check_match === true && r112.match_why?.why === "longer", "the view asks about the longer file: " + JSON.stringify(r112));
+    assert.ok(r113?.path && r113.check_match === true, "the view asks about the near tie: " + JSON.stringify(r113));
+    assert.ok(r114?.path === sure && r114.check_match === false, "the view is sure of the other: " + JSON.stringify(r114));
+    // the length: neither the bar nor Likes have the file, until it is confirmed or pinned
+    assert.strictEqual(await playingHave(112), null, "the bar: a longer file is not owned");
+    assert.strictEqual(await likesHave(112), null, "Likes: a longer file is not owned");
+    // a near tie: no file until confirmed or pinned
+    assert.strictEqual(await playingHave(113), null, "the bar: a near tie is not owned");
+    assert.strictEqual(await likesHave(113), null, "Likes: a near tie is not owned");
+    // a sure match is as before
+    assert.strictEqual(await playingHave(114), sure, "the bar: a sure match is owned");
+    assert.strictEqual(await likesHave(114), sure, "Likes: a sure match is owned");
+    // confirmed: the playlist's row stops asking, and both give the file
+    await post("/api/assign", { id: 112, confirm: long });
+    const ok = (await post("/api/library", { op: "select", id: "libL" })).tracks.find((t) => t.id === 112);
+    assert.ok(ok.check_match === false && ok.match_ok === true, "the view takes the confirmation: " + JSON.stringify(ok));
+    assert.strictEqual(await playingHave(112), long, "the bar: confirmed gives the file");
+    assert.strictEqual(await likesHave(112), long, "Likes: confirmed gives the file");
+    // pinned: sure at once
+    await post("/api/assign", { id: 113, file: r113.path });
+    assert.strictEqual(await playingHave(113), r113.path, "the bar: a pin gives the file");
+    assert.strictEqual(await likesHave(113), r113.path, "Likes: a pin gives the file");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    for (const id of ["112", "113", "114"]) for (const m of ["assigned", "by_hand", "match_ok"]) delete core.STATE[m][id];
+    for (const id of [112, 113, 114]) delete TITLE[id];
+    for (const f of [long, twinA, twinB, sure]) fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("a track set to no file on its playlist has none on the bar and in Likes, until the choice is cleared (U82)", async () => {
+  // playlist N lists 115; the file is named like it, so the playlist matches it and the collection would too
+  const f = audio("Glass Lantern - Quiet Harbor.wav");
+  TITLE[115] = "Quiet Harbor";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libN", "N", [{ id: 115, title: "Glass Lantern - Quiet Harbor", dur: 30 }])];
+  core.STATE.active = "libN";
+  core.saveState();
+  core.collDirty();
+  likedIds(101, 102, 115);
+  try {
+    await post("/api/rescan");
+    let view = await post("/api/library", { op: "select", id: "libN" });
+    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, f, "the playlist has the file");
+    assert.strictEqual(await playingHave(115), f, "the bar has it");
+    assert.strictEqual(await likesHave(115), f, "Likes have it");
+    // "No file" on the playlist
+    view = await post("/api/assign", { id: 115, file: "" });
+    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, null, "the playlist shows no file");
+    assert.strictEqual(core.STATE.assigned["115"], "", "the choice is stored as an empty pin");
+    assert.strictEqual(await playingHave(115), null, "the bar has none");
+    assert.strictEqual(await likesHave(115), null, "Likes have none");
+    // back to automatic
+    view = await post("/api/assign", { id: 115, file: null });
+    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, f, "the playlist has the file again");
+    assert.strictEqual(await playingHave(115), f, "the bar has it again");
+    assert.strictEqual(await likesHave(115), f, "Likes have it again");
+    // a track no playlist lists: the same choice is honoured (a stale one left by a removed row)
+    core.STATE.libraries = [];
+    core.STATE.assigned["115"] = "";
+    core.saveState();
+    assert.strictEqual(await playingHave(115), null, "unlisted: the bar has none");
+    assert.strictEqual(await likesHave(115), null, "unlisted: Likes have none");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[115];
+    for (const m of ["assigned", "by_hand"]) delete core.STATE[m]["115"];
     fs.unlinkSync(f);
     core.saveState();
     core.collDirty();
