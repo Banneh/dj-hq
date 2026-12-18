@@ -94,6 +94,7 @@ I18N.add('pl', 'inbox', {
   failedTitle: 'Nie udało się przeskanować folderu Pobrane',
   noFolderTitle: 'Brak folderu Pobrane',
   noFolderText: 'DJ HQ szuka nowych pobranych plików w <b>{dir}</b>, ale ten folder nie istnieje.',
+  allTitle: 'Nowe pobrania',
   others: 'Spoza playlisty',
   othersHint: '· przenieś je bez zmian albo najpierw znajdź utwór na SoundCloud i przy okazji dodaj go do playlisty',
   moreTip: 'Więcej działań dla tego pliku',

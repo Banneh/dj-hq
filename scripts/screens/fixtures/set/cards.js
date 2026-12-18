@@ -3,6 +3,7 @@
  * other cards (SET-09). A state sets the view in the page for the card it shows and gives it back. */
 "use strict";
 const L = require("./lib");
+const { WHOLE_COLLECTION } = require("../../scenario-lib");
 const { CLOCK } = require("../../profiles");
 
 const clock = () => CLOCK[L.run().profile] || CLOCK.typical;
@@ -100,7 +101,44 @@ const SAVED = new WeakMap(), SEEN = new WeakMap();
 
 const SIGNED_OUT = `SC = { available: true, signed_in: false, me: null, can: null, now: null, url: '', captcha: false }; render(); return true;`;
 
+// ---- SET-15: the SoundCloud switch, and Settings in the whole collection ----
+const SC_CARD = { has: "#st-sc" };
+const SC_OFF = `DATA.settings = { ...DATA.settings, sc_enabled: false }; render(); return true;`;
+/** a switch state: click it, the save answered with the view it asks for; then a minute of page time */
+async function flipSc(win, on) {
+  const data = await win.js(`return JSON.parse(JSON.stringify(DATA))`);
+  win.route("POST /api/settings", () => ({ json: { ...data, settings: { ...data.settings, sc_enabled: on } } }));
+  await win.js(`document.getElementById('st-sc').click(); return true;`);
+  await win.idle();
+  await win.tick(61000);
+}
+const NAV_SC = "['discover', 'likes'].filter(p => document.querySelector('.nav-item[data-page=\"' + p + '\"]')).length";
+
 const states = [
+  card("SET-15a", SC_CARD, { boot: "sc", has: "#st-sc:checked", text: "t('settings.sc.synced')", prep: `DATA.sync = { state: 'ok', gen: 0, conflicts: 0 }; render(); return true;` }),
+  card("SET-15b", SC_CARD, { boot: "sc", has: "#st-sc:not(:checked)", text: "t('settings.sc.text')", prep: SC_OFF }),
+  // turned off: Discover and Likes leave the sidebar, the account card goes, and nothing asks SoundCloud any more
+  { id: "SET-15c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], boot: "sc",
+    async enter(win) { await L.cardEnter(SC_CARD, {})(win); await flipSc(win, false); await win.js(L.showCard(SC_CARD)); await win.idle(); await win.tick(1300); },
+    async assert(win) {
+      const seen = win.requests(), at = seen.map((r) => r.path).lastIndexOf("/api/settings");
+      const late = seen.slice(at + 1).filter((r) => r.path.startsWith("/api/sc/"));
+      if (at < 0 || late.length) return `SoundCloud was asked after the switch: ${late.map((r) => r.path).join(", ")}`;
+      return (await win.js(`return ${NAV_SC} === 0 && !document.querySelector("button[onclick='scSignOut()']") && !document.getElementById('st-sc').checked`)) || "SoundCloud is still on screen";
+    },
+    leave: L.cardEnd },
+  // and on again: they are back
+  { id: "SET-15d", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], boot: "sc",
+    async enter(win) { await L.cardEnter(SC_CARD, { prep: SC_OFF })(win); await flipSc(win, true); await win.js(L.showCard(SC_CARD)); await win.idle(); await win.tick(1300); },
+    assert: async (win) => (await win.js(`return ${NAV_SC} === 2 && document.getElementById('st-sc').checked`)) || "Discover and Likes are not back",
+    leave: L.cardEnd },
+  // the whole collection: no Playlist group, and the conversion points to Prepare instead of running here
+  card("SET-15e", { has: "#st-originals" }, { has: "#st-originals", text: "t('settings.aiff.pickOnPrepare')", prep: `${WHOLE_COLLECTION} render(); return true;`,
+    leave: async (win) => { await win.js(`window.__data = null; return true;`); await L.cardEnd(win); } }),
+  { id: "SET-15f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await L.begin(win, { prep: `${WHOLE_COLLECTION} render(); return true;` }); },
+    assert: async (win) => (await win.js(`return !document.getElementById('st-sec-playlist') && !document.getElementById('st-aiff-convert') && !document.querySelector('[data-sec="playlist"]')`)) || "the playlist's settings are shown",
+    async leave(win) { await win.js(`window.__data = null; return true;`); await L.finish(win); } },
   rbxCard("SET-04a", { on: false, db_found: true }, { has: "input[type=checkbox]:not(:checked)", text: "t('settings.rbx.dbFound')" }),
   rbxCard("SET-04b", () => ({ on: true, db_found: true, backup: "master.db.djhq-backup", sync: { min: 5, at: at(), n: 12, error: null, copy: false } }),
     { has: "input[type=checkbox]:checked", text: "t('settings.rbx.restore')" }),

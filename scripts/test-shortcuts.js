@@ -44,6 +44,8 @@ function page(plat, keys, lang = "en") {
     icon: () => "",
   });
   ctx.setPref = (k, v) => { ctx.PREFS[k] = v; };
+  // app.js's switch, as it reads: the app has SoundCloud and the view does not turn it off (the shell's own cases: scripts/test-shell-scope.js)
+  ctx.scOn = vm.runInContext("(() => !!APP.sc && !(typeof DATA !== 'undefined' && DATA && DATA.settings && DATA.settings.sc_enabled === false))", ctx);
   for (const [f, src] of SOURCES) vm.runInContext(src, ctx, { filename: f });
   // values from the sandbox come from another realm: copied, so deepStrictEqual compares them as plain data
   const run = (code) => clone(vm.runInContext(code, ctx));
@@ -322,10 +324,69 @@ test("the SoundCloud page and the app menu learn this computer's keydowns", () =
     const pg = page(p, Object.assign({}, MINE, { "cue.tap": "Ctrl+KeyC" }));
     pg.run("kbTell()");
     const b = pg.sent.find((s) => s.url === "/api/sc/keys").body, phys = (c) => pg.call("kbPhys", c);
+    const taken = pg.sent.find((s) => s.url === "/api/menu/keys").body.taken;   // the app menu's, not SoundCloud's
     assert.ok(b.keys.includes(phys("Mod+KeyJ")) && !b.keys.some((c) => c.includes("Mod")), JSON.stringify(b.keys));
-    for (const c of ["Mod+KeyL", "Mod+Alt+Digit1", "Mod+Shift+KeyF"]) assert.ok(b.taken.includes(phys(c)), `${p}: ${c} in ${JSON.stringify(b.taken)}`);
-    assert.strictEqual(b.taken.includes("Ctrl+KeyC"), p === "darwin", p);   // a Mac's Control+C; copy elsewhere, never taken there
-    assert.ok(b.taken.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c) && !c.includes("Mod")), JSON.stringify(b.taken));
+    for (const c of ["Mod+KeyL", "Mod+Alt+Digit1", "Mod+Shift+KeyF"]) assert.ok(taken.includes(phys(c)), `${p}: ${c} in ${JSON.stringify(taken)}`);
+    assert.strictEqual(taken.includes("Ctrl+KeyC"), p === "darwin", p);   // a Mac's Control+C; copy elsewhere, never taken there
+    assert.ok(taken.every((c) => /^[A-Za-z0-9+]{1,40}$/.test(c) && !c.includes("Mod")), JSON.stringify(taken));
+  }
+});
+
+test("U50: the app menu frees the role of a taken key with the primary modifier", () => {
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyR"], "darwin"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "win32"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "linux"), ["reload"]);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyR"], "win32"), []);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Ctrl+KeyR"], "darwin"), []);
+  assert.deepStrictEqual(ks.menuRolesFreed(["Meta+KeyM", "Meta+KeyI"], "darwin"), ["minimize", "toggleDevTools"]);
+});
+
+test("U63 macOS: a freed role item keeps its role and gets an empty accelerator", () => {
+  const roles = Object.values(ks.MENU_KEYS).flat();
+  const tpl = [{ label: "View", submenu: [...roles.map((role) => ({ role, label: role })), { role: "copy", label: "Copy" }] }];
+  ks.freeMenuItems(tpl, new Set(roles), "darwin");
+  const items = tpl[0].submenu;
+  for (const [i, role] of roles.entries()) {
+    const it = items[i];
+    assert.strictEqual(it.role, role, role);
+    assert.strictEqual(it.accelerator, "", role);
+    assert.ok(!("click" in it) && !("registerAccelerator" in it), `${role}: ${JSON.stringify(it)}`);
+    assert.strictEqual(it.label, role, role);
+  }
+  assert.deepStrictEqual(items[roles.length], { role: "copy", label: "Copy" });
+});
+
+test("U50 Windows and Linux: a freed role item keeps its role and stops registering its key", () => {
+  for (const p of ["win32", "linux"]) {
+    const tpl = [{ label: "View", submenu: [{ role: "reload", label: "Reload" }, { role: "copy", label: "Copy" }] }];
+    ks.freeMenuItems(tpl, new Set(["reload"]), p);
+    const [rl, cp] = tpl[0].submenu;
+    assert.strictEqual(rl.role, "reload", p);
+    assert.strictEqual(rl.registerAccelerator, false, p);
+    assert.strictEqual(rl.click, undefined, p);
+    assert.deepStrictEqual(cp, { role: "copy", label: "Copy" }, p);
+  }
+});
+
+test("U63: src/main.ts has no replacement menu actions", () => {
+  const src = fs.readFileSync(path.join(ROOT, "src", "main.ts"), "utf8");
+  assert.ok(!src.includes("MENU_ACTIONS"), "MENU_ACTIONS is back");
+  assert.ok(!src.includes(".click ="), "an item's click is set in src/main.ts");
+});
+
+testAsync("U50: POST /api/menu/keys hands the valid combos to the app menu", async () => {
+  const { startServer } = require("../dist/server");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-menukeys-"));
+  const got = [];
+  const server = await startServer({ dataDir, port: 0, menuKeys: (t) => got.push(t) });
+  try {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/menu/keys`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taken: ["Meta+KeyR", "bad key!", 7] }) });
+    assert.deepStrictEqual(await r.json(), { ok: true });
+    assert.deepStrictEqual(got, [["Meta+KeyR"]]);
+  } finally {
+    await new Promise((res) => server.close(res));
+    try { core.shutdown(); } catch {}
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
@@ -948,7 +1009,9 @@ const heldPage = (p, where, file) => {
   pg.run(`SC.me = { id: 1 };
     var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },
       now: { url: 'u', in_playlist: inList, liked, track: {} } });
-    fetch = (u) => held(u).then((v) => ({ json: () => v })); api = held;
+    fetch = (u) => held(u).then((v) => ({ json: () => v }));
+    // a write answers the whole view: with its playlist still open (Add and Remove need one, DATA.active)
+    api = (u, b) => held(u, b).then((v) => v && typeof v === 'object' && 'sc_result' in v && !('active' in v) ? { active: 'a', libraries: [{ id: 'a', url: 'link' }], ...v } : v);
     errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcTicker = () => {}; 0`);
   const settle = () => new Promise((r) => setTimeout(r, 10));
   /** answer the oldest request to url that still waits */

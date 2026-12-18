@@ -17,7 +17,7 @@ const os = require("os");
 const { EventEmitter } = require("events");
 const ledger = require("./ledger");
 
-const state = { installed: false, endpoint: null, binaries: new Map(), probes: new Map([["pgrep", "rekordbox running check (macOS, Linux)"], ["tasklist", "rekordbox running check (Windows)"]]) };
+const state = { installed: false, endpoint: null, binaries: new Map(), probes: new Map([["pgrep", "rekordbox running check (macOS)"], ["tasklist", "rekordbox running check (Windows)"]]) };
 
 /** the one endpoint a connection may go to, or null (nothing) */
 function allow(endpoint) { state.endpoint = endpoint ? { host: "127.0.0.1", port: Number(endpoint.port) } : null; }

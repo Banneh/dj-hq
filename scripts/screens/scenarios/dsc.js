@@ -3,7 +3,7 @@
  * route, never the network). The boot `sc` answers GET /api/app as the desktop app would (a SoundCloud
  * view is there); the default boot has no view, as the app run in a browser. */
 "use strict";
-const { closeAll, clickJs, shows, both, settled } = require("../scenario-lib");
+const { closeAll, clickJs, shows, both, settled, WHOLE_COLLECTION, OWN_VIEW } = require("../scenario-lib");
 const D = require("../fixtures/dsc/data");
 
 /** the state of a Likes list on the profile in use: the cases of a stress profile are picked from here */
@@ -102,6 +102,41 @@ const LIKES_502 = { status: 502, json: { error: "sc_status", code: "sc_status", 
 
 /** the stress layers for a state that shows tracks */
 const TRACKS = ["core", "min", "large", "stress", "stress-min"];
+
+// ---------- without a playlist ----------
+/** a track no playlist has, as the status gives it: its id, its links and the file the collection has */
+const OUTSIDE_ID = 424242;
+const FREE_LINK = { kind: "free", url: "https://drive.google.com/uc?id=outside", host: "drive.google.com", title: "Free download", direct: "drive" };
+const outside = () => {
+  const s = playing(D.OUTSIDE, false);
+  return { ...s, now: { ...s.now, id: OUTSIDE_ID, links: [FREE_LINK, { kind: "buy", url: "https://example.bandcamp.com/track/outside", host: "example.bandcamp.com", title: "Buy" }],
+    have: { file: "outside.aif", path: "/music/outside.aif", lossy: false } } };
+};
+const wholeDiscover = async (win) => { await win.js(`${WHOLE_COLLECTION} return true;`); await discover(outside())(win); };
+/** Your Likes with no playlist at all; the first missing track has a direct Free DL */
+const wholeLikes = async (win) => {
+  let row = null;
+  await openLikes(win, { answer: async (w) => {
+    const a = await likesOf("mixed")(w);
+    for (const x of a.tracks) Object.assign(x, { in_playlist: [], in_active: false });   // no playlist has any of them
+    row = a.tracks.find((x) => !x.have);
+    row.links = [{ ...FREE_LINK, url: "https://drive.google.com/uc?id=liked" }];
+    return a;
+  } });
+  await win.idle();
+  await win.js(`${WHOLE_COLLECTION} DATA.libraries = []; render(); return true;`);
+  return row;
+};
+async function leaveWhole(win) { await win.js(OWN_VIEW); await leave(win); }
+/** press the first Free DL the app fetches itself in `sel` and keep what it asks the server for */
+const FETCHED = new WeakMap();
+async function pressFreeDl(win, sel, said = "#toast.show") {
+  const sent = [];
+  FETCHED.set(win, sent);
+  win.route("POST /api/fetch-link", (req) => { sent.push(req.body || {}); return { json: { file: "/music/Downloads/outside.wav" } }; });
+  await win.js(`document.querySelector(${JSON.stringify(sel + " a[data-freedl]")}).click(); return true;`);
+  await win.waitFor(said);
+}
 
 module.exports = {
   contract: 1,
@@ -404,6 +439,22 @@ module.exports = {
       enter: likesList({ chip: 4 }),
       assert: both(rowsShown("> 6"), hasKey('#page-body .lk-add button[onclick^="lkRemove"]', "common.remove"),
         hasKey('#page-body .lk-add button[onclick^="lkAdd"]', "likes.add")), leave },
+    // ---- without a playlist: no Add; Free DL, Buy and "In your collection" for the playing track
+    { id: "DSC-09a", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [], enter: wholeDiscover,
+      assert: both(pageIs(`PAGE === 'discover' && !document.querySelector('#dc-bar [onclick*="dcSet("]') && !document.querySelector('#dc-bar [onclick*="\\'playlist\\'"]') && !!document.querySelector('#dc-bar .dc-heart') && !!document.querySelector('#dc-bar a[data-freedl][data-id="424242"]')`,
+        "the bar is not the one without a playlist"), hasKey("#dc-bar .tag", "discover.bar.have")), leave: leaveWhole },
+    { id: "DSC-09b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) { await wholeDiscover(win); await pressFreeDl(win, "#dc-bar", "#dc-bar .dc-msgline"); },
+      assert: async (win) => { const s = FETCHED.get(win); return (s.length === 1 && s[0].id === String(OUTSIDE_ID)) || `Free DL sent ${JSON.stringify(s)}`; },
+      leave: leaveWhole },
+    { id: "LIK-02a", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      async enter(win) { await wholeLikes(win); },
+      assert: both(rowsShown("> 0"), pageIs(`!document.querySelector('.lk-add button') && document.querySelectorAll('.chips .chip').length === 3 && !!document.querySelector('.lk-tr a[data-freedl][data-id]')`,
+        "a row offers Add or Remove, a chip speaks of a playlist, or its Free DL names no track")), leave: leaveWhole },
+    { id: "LIK-02b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) { const row = await wholeLikes(win); await pressFreeDl(win, ".lk-tr"); FETCHED.get(win).want = String(row.id); },
+      assert: async (win) => { const s = FETCHED.get(win); return (s.length === 1 && s[0].id === s.want) || `Free DL sent ${JSON.stringify(s)}, want the track ${s.want}`; },
+      leave: leaveWhole },
   ],
   missing: [],
 };

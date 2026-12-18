@@ -17,6 +17,7 @@ import { SC_PARTITION } from "./partitions";
 import { scTokens } from "./sctoken";
 import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
+import { menuRolesFreed, freeMenuItems, MenuTplItem } from "./shortcuts";
 import { createUpdater } from "./updater";
 
 // Packaged app keeps its data (djhq.db) in the OS user-data dir; running from source uses
@@ -47,20 +48,13 @@ function uiLang(): Lang {
 /** The application menu in the app's language (Electron's default one is English only):
  *  role items with our own labels, rebuilt when Settings → Language changes. */
 let menuLang: Lang | null = null, menuFreed = "";
-/** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say):
- *  their accelerator is not registered, so the key reaches the page */
+/** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say), so the
+ *  key reaches the page: on Windows and Linux the accelerator is not registered; on macOS, where
+ *  registerAccelerator does nothing, the item keeps its role with an empty accelerator, so the role
+ *  still acts on the focused view (Discover's page, not the window's own) */
 let freedRoles = new Set<string>();
-const MENU_KEYS: Record<string, string[]> = {
-  KeyH: ["hide", "hideOthers"], KeyM: ["minimize"], KeyR: ["reload"], KeyI: ["toggleDevTools"],
-  Digit0: ["resetZoom"], Equal: ["zoomIn"], Minus: ["zoomOut"], KeyF: ["togglefullscreen"],
-};
 function freeMenuKeys(combos: string[]) {
-  const prim = process.platform === "darwin" ? "Meta" : "Ctrl", roles = new Set<string>();
-  for (const c of combos) {
-    const p = c.split("+"), code = p.pop() || "";
-    if (p.includes(prim)) for (const r of MENU_KEYS[code] || []) roles.add(r);
-  }
-  freedRoles = roles;
+  freedRoles = new Set(menuRolesFreed(combos, process.platform));
   buildMenu();
 }
 function buildMenu() {
@@ -92,13 +86,7 @@ function buildMenu() {
               : [{ role: "close", label: m("menu.close") }] as Electron.MenuItemConstructorOptions[]),
     ] },
   ];
-  const free = (items: Electron.MenuItemConstructorOptions[]) => {
-    for (const it of items) {
-      if (it.role && freedRoles.has(it.role)) it.registerAccelerator = false;
-      if (Array.isArray(it.submenu)) free(it.submenu as Electron.MenuItemConstructorOptions[]);
-    }
-  };
-  free(tpl);
+  freeMenuItems(tpl as MenuTplItem[], freedRoles, process.platform);
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 
@@ -584,7 +572,7 @@ const sc: ScView = {
     if (win && scView && scShown) { win.contentView.removeChildView(scView); scShown = false; }
   },
   setBounds(rect: ScRect) { if (scView && scShown) { scView.setBounds(rect); scFit(scView, rect.width); } },
-  setKeys(keys: string[], taken: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); freeMenuKeys(taken); },
+  setKeys(keys: string[]) { scKeys = keys; if (scView) scEval(scKeysSetJs()); },
   setUndoKey(until: number) { scUndoUntil = until; if (scView) scEval(scKeysSetJs()); },
   navigate(url: string, play?: boolean) { scGo(scEnsure(), url, play); },
   back() { const h = scView?.webContents.navigationHistory; if (h && h.canGoBack()) h.goBack(); },
@@ -820,6 +808,7 @@ app.whenReady().then(async () => {
       packaged: app.isPackaged,
       sc,
       prefsChanged: buildMenu,
+      menuKeys: freeMenuKeys,
       updater: createUpdater() || undefined,
     });
   } catch (e: any) {

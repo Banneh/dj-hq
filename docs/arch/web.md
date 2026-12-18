@@ -13,7 +13,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `beatport.js` | Beatport links: `beatportRun` (after a refresh, `POST /api/beatport/start`), `bpFollow` (Tasks row, `GET /api/beatport/progress`), `bpShow` (a rescan once nothing is mid-action), `beatportReject`. ⋯ > Search on Beatport only opens the browser (`rowMenu`) |
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
 | `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, playlists, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, rblib, setbuilder, settings, config, discover, guide, tour, news, demo, shortcuts, sync, notices, proposals, beatport |
-| `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbWaveArrow` (the arrows a focused Set builder transition waveform or jog strip keeps), `kbUndo` (the system's undo key, by the layout's Z), `kbTell` (→ `POST /api/sc/keys`), Settings editor `openShortcuts`, `kbSettingsCard` |
+| `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbWaveArrow` (the arrows a focused Set builder transition waveform or jog strip keeps), `kbUndo` (the system's undo key, by the layout's Z), `kbTellMenu` (→ `POST /api/menu/keys` with the taken Cmd / Ctrl keys, always, whatever the SoundCloud switch says), `kbTell` (`kbTellMenu`, then → `POST /api/sc/keys` with Discover's keys only while `kbSc()`: SoundCloud on and the view read; `render` calls `kbTellOnce`, which tells the menu once per page load and the SoundCloud page once, and again after SoundCloud was off in between), Settings editor `openShortcuts`, `kbSettingsCard` |
 | `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`, the key's computers: `accessDevicesLoad`, `accessDeactivate`; the key turned off: `accessTurnedOff`, and `accessOffShow` at the start after its reload) |
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
@@ -35,7 +35,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `pages/keys.js` + `cues.js` + `cuesuggest.js` + `phrases.js` + `deckloop.js` | `PAGES.keys` Track analysis ([track-analysis.md](track-analysis.md)); `pages/cuetpl.js` is the cue template editor Settings draws at the end of its Cues card |
 | `pages/keysrb.js` | The rekordbox playlists in Track analysis' list filter ([track-analysis.md](track-analysis.md#rekordbox-playlists-in-the-lists-filter)): `krbGroupHtml` is the menu's last group (`kStateMenuHtml` in `pages/keys.js`), `kSetState` the filter's setter (a state or `pl:<id>`), `krbEntries`/`krbRow`/`krbState` the list's content, `krbFix`/`krbAfter`/`krbShow` the hooks `pages/keys.js` calls (each guarded by `typeof`); reads through `POST /api/rblib` (`tree`, `list`, `collection`); the filter's first entry `*none` ("In no playlist", `KRB_NONE`, `krbNone`) lists the tracks in no playlist; state in `KRB`, the chosen playlist in localStorage `djhq.keys.rbpl`; strings `lang/*/keysrb.js` (area `krb`) |
 | `pages/settings.js` | `PAGES.settings`: every card (`stCollectionCard`, rekordbox `stRbx*`, AIFF `stAiff*`, …), `plSettingsDialog`, the playlist's link as it is shown (`plLinkText`, `plLinkHtml`: a share link's secret reads `s-…`), `stChangeLink(id)` / `stSetLink`; each setting's own save line (`stTracked`, `ST_SAVES` by setting, typed drafts in `ST_DRAFT` kept through redraws, a save settles only the draft it was for, `stDraftSaved`, and its Saved line names the saved value while a newer one waits, `stSavePaint`); hosts extension cards via `addonCards(group)`; the Cues card ends with the cue template editor (`ctplHtml`, `pages/cuetpl.js`) |
-| `pages/welcome.js` / `setup.js` | `PAGES.welcome` (no library yet, `uiAddLibrary`), `PAGES.setup` ("Before we start") |
+| `pages/welcome.js` / `setup.js` | `PAGES.welcome` (drawn while the first-run wizard's `wzActive()` says so; `uiAddLibrary`), `PAGES.setup` ("Before we start") |
 | `pages/config.js` | export/import dialogs (`cfExport`, `cfImport`, `cfProbe`, `cfApply`) |
 | `pages/names.js` / `checkfile.js` / `workthrough.js` | dialogs: Check names (`openCheckNames`, over the playlist's tracks and `DATA.loose`; `opts.files` = only tracks with a file; a start that is not listed says so in a toast), Check file (`openCheckMatch`), Work through (`openWorkThrough`) |
 
@@ -51,6 +51,30 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
   demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
+- **Scope and SoundCloud** (app.js): the sidebar's switcher offers "Whole collection" (`__all`, sent as
+  `/api/library {op: 'select', id: '_all'}`) before the playlists; `scopeAll()` reads `DATA.scope`. Playlist
+  pages exist only in a playlist, Discover and Likes only while SoundCloud is not turned off: `pageOffered`
+  keeps `go` and `render` to the pages that exist, the rest falls back to Collection. With zero playlists the
+  app opens its normal shell; without a collection folder `pageNotesHtml` asks for one on top of the page.
+  `scOn()` (the desktop app, `settings.sc_enabled` not false) gates every SoundCloud feature; `scOff()` (the
+  user turned it off) also stops the playlist refresh, so a manual refresh only rescans the folders.
+  `INTEGRATIONS` (one entry, SoundCloud) is what `NAV` and Settings ask. The switch is the first card of
+  Integrations (`stToggleSc`: off stops the player, drops the Likes read and the status timer); playlist
+  pages then start with a note (`snapshotPage`, `openIntegrations`) and get no `addonPageTool`.
+- **Bulk runs in the whole collection** (pages/prepare.js): only picked files. `PP_PICK` holds their paths
+  (a box per row, shift+click for a range, or a folder below a collection folder: `ppFolders`,
+  `ppPickFolder`); Write tags and Convert send them as `files`, Rename as `keys`, and with nothing picked
+  they are disabled. One-file runs name their file the same way (`oneFile` in app.js). Write tags in every
+  file, cover art and the rekordbox step are left out there. A WAV the AIFF rule covers (`ppAiffRule`:
+  `DATA.convert_rules.wav` is `aiff`) is listed there with a tag and has a step of its own, WAV to AIFF, where a playlist has the rekordbox one
+  (`ppAiff`): the picked ones go through Settings' preview, confirmation and run (`stAiffConvert(files)`,
+  `/api/aiff` with `files`); Settings' own button, with no `files`, is for a playlist.
+- **The icon rail** (under 1040 px) hides the switcher, so the library menu (`libraryMenu`) has a
+  Whole collection entry while a playlist is open.
+- **Without a playlist** Discover's bar has no Add (and no add or remove key): the heart, then `dcGetHtml`
+  (Free DL and Buy from the status' `now.links`, and "In your collection" for `now.have`). Likes has no Add
+  or Remove, and no "Not in the playlist" chip (`lkFilter`). Both draw `linkBtn(r, kind, {withId: true})`, whose `data-id` lets the one Free DL click
+  listener name a track that is in no playlist. Downloads lists every file as new and offers no search.
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`

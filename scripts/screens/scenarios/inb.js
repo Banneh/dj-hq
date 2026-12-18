@@ -6,7 +6,7 @@
  * changed in `transform`; every answer that would move, hide or add something is a state route that
  * returns the page's own view, and /api/inbox-find and /api/sc/* (never served) are answered here. */
 "use strict";
-const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
+const { closeAll, onPage, both, until, settled, WHOLE_COLLECTION, OWN_VIEW } = require("../scenario-lib");
 const L = require("../fixtures/inb/lib");
 const { ANY, hasKey, holds, toastIs, openInbox, candidatesFor, REF, leaveToast } = L;
 
@@ -76,6 +76,9 @@ const moveAllToast = (key, o = {}) => async (win) => {
   const n = await win.js(`return INBOX.items.length`);
   return toastIs(key, { n: o.n === undefined ? n : o.n, done: ANY, err: ANY, msg: ANY }, { err: !!o.err })(win);
 };
+
+/** the whole collection: the server matches nothing there, so every download is in `unmatched` */
+const NO_MATCHES = (v) => ({ ...v, items: [], unmatched: [...(v.items || []).map((x) => ({ name: x.name, dur: x.dur, artist: x.artist, title: x.title, zip: x.zip })), ...(v.unmatched || [])] });
 
 module.exports = {
   contract: 1,
@@ -316,6 +319,15 @@ module.exports = {
           await win._inbHold.releaseAll({ json: { ...data, move_report: { key: "moved.wav", undo: REF } } });
           return leaveToast(win);
         } })),
+    // ---- the whole collection: the new downloads under their own heading, no search for a track
+    { id: "INB-11a", kind: "page", profile: "typical", layers: [...PAGE], boot: "sc", covers: [],
+      async enter(win) { await win.js(`${WHOLE_COLLECTION} return true;`); await openInbox(win, NO_MATCHES); },
+      async assert(win) {
+        return (await win.js(`const h = document.querySelector('#page-body .section');
+          return !!h && h.textContent.includes(t('inbox.allTitle')) && document.querySelectorAll('#page-body .ib-other').length > 0
+            && !document.querySelector('#page-body .ib-acts .btn-accent') && !document.getElementById('ib-moveall')`)) || "the list still matches against a playlist";
+      },
+      async leave(win) { await closeAll(win); await win.js(`INBOX = null; ${OWN_VIEW}`); await win.js(`go('missing'); return true;`); await win.idle(); } },
   ],
   missing: [],
 };

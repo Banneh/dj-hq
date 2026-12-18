@@ -152,6 +152,12 @@ I18N.add('en', 'settings', {
   },
 
   // the SoundCloud account card
+  sc: {
+    title: 'SoundCloud',
+    text: 'Discover, your likes, playlists from SoundCloud and their links. When it is off, DJ HQ does not connect to SoundCloud at all.',
+    on: 'Use SoundCloud',
+    synced: 'This setting is the same on every computer that syncs with this one.',
+  },
   account: {
     title: 'SoundCloud account',
     textLikes: 'The Discover page is signed in, so tracks can be added to your Likes with one click.',
@@ -356,6 +362,7 @@ I18N.add('en', 'settings', {
     },
   },
   aiff: {
+    pickOnPrepare: 'In the whole collection, pick the files on Prepare.',
     title: 'AIFF instead of WAV',
     text: 'rekordbox shows cover art for AIFF files and not for WAV files. AIFF holds the same uncompressed audio at the same size. Nothing about the sound changes.',
     auto: 'Convert new WAV files to AIFF',

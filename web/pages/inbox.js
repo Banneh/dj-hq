@@ -251,8 +251,8 @@ function ibOtherRow(it) {
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
-        <button class="btn btn-sm btn-accent" onclick="ibFind(${i})" title="${esc(t('inbox.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>
-        <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)" title="${esc(t('inbox.moveOtherTip', { dir: ibDestShort() }))}">${icon('folderIn')}${esc(t('inbox.move'))}</button>
+        ${scopeAll() || scOff() ? '' : `<button class="btn btn-sm btn-accent" onclick="ibFind(${i})" title="${esc(t('inbox.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>`}
+        <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)"${scopeAll() ? '' : ` title="${esc(t('inbox.moveOtherTip', { dir: ibDestShort() }))}"`}>${icon('folderIn')}${esc(t('inbox.move'))}</button>
         <button class="btn btn-sm btn-ghost btn-icon" onclick="ibOtherMenu(${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('inbox.moreTip'))}" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>
       </div>
     </div>`;
@@ -262,7 +262,7 @@ function ibOtherMenu(i, anchor) {
   showMenu(anchor, [
     { label: t('inbox.moveToMenu'), icon: 'folder', hint: t('inbox.moveToTip'), onclick: () => ibMoveTo(i, true, anchor) },
     '-',
-    { label: t('inbox.hide'), icon: 'minusCircle', hint: t('inbox.hideTip'), onclick: () => ibSetHidden(ibUnmatched()[i], true) },
+    { label: t('inbox.hide'), icon: 'minusCircle', hint: scopeAll() ? '' : t('inbox.hideTip'), onclick: () => ibSetHidden(ibUnmatched()[i], true) },
   ], { align: 'right' });
 }
 /** a hidden download: the same row without its actions, and Show again */
@@ -279,7 +279,7 @@ function ibHiddenRow(it) {
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
-        <button class="btn btn-sm btn-ghost" onclick="ibSetHidden(ibHidden()[${i}], false, this)" title="${esc(t('inbox.unhideTip'))}">${icon('eye')}${esc(t('inbox.unhide'))}</button>
+        <button class="btn btn-sm btn-ghost" onclick="ibSetHidden(ibHidden()[${i}], false, this)"${scopeAll() ? '' : ` title="${esc(t('inbox.unhideTip'))}"`}>${icon('eye')}${esc(t('inbox.unhide'))}</button>
       </div>
     </div>`;
 }
@@ -327,7 +327,7 @@ function ibFind(i) {
     sub: th(canAdd ? 'inbox.find.subAdd' : 'inbox.find.sub', { name: it.name, dur: it.dur }),
     body: findBoxHtml(q0),
     foot: `${canAdd ? `<label class="ib-addopt"><input type="checkbox" id="ib-add" checked> ${esc(t('inbox.find.alsoAdd'))}</label>`
-                    : `<span class="faint ib-addopt">${esc(t(APP.sc ? 'inbox.find.laterSignIn' : 'inbox.find.later'))}</span>`}
+                    : `<span class="faint ib-addopt">${esc(t(scOn() ? 'inbox.find.laterSignIn' : 'inbox.find.later'))}</span>`}
            <span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>`,
     open(dlg, done) {
       const list = dlg.querySelector('#flist'), qin = dlg.querySelector('#fq'), go = dlg.querySelector('#fgo');
@@ -418,11 +418,12 @@ PAGES.inbox = {
     const dir = I18N.raw(`<b title="${esc(INBOX.dir || '')}">${esc(ibDir())}</b>`);
     if (INBOX.error) return th('inbox.sub.failed', { dir });
     if (INBOX.exists === false) return th('inbox.sub.noFolder', { dir });
-    const n = INBOX.items.length;
-    const parts = [n ? tnh('inbox.sub.matches', n, { dir }) : th('inbox.sub.noMatches', { dir })];   // facts that wrap whole
+    const n = INBOX.items.length, all = scopeAll();
+    // without a playlist there is nothing to match against: the list's own heading counts the new files
+    const parts = all ? [] : [n ? tnh('inbox.sub.matches', n, { dir }) : th('inbox.sub.noMatches', { dir })];   // facts that wrap whole
     if (INBOX.already) parts.push(th('inbox.sub.already', { n: I18N.num(INBOX.already) }));
     const o = ibUnmatched().length;
-    if (o) parts.push(tnh('inbox.sub.others', o));
+    if (o && !all) parts.push(tnh('inbox.sub.others', o));
     const zipErrs = INBOX.zip_error_items && INBOX.zip_error_items.length ? INBOX.zip_error_items : (INBOX.zip_errors || []);
     if (zipErrs.length) parts.push(`<span title="${esc(zipErrs.map(it => errLine(it)).join('\n'))}">${tnh('inbox.sub.zipErrors', zipErrs.length)}</span>`);
     return factsHtml(parts);
@@ -446,14 +447,15 @@ function ibBody(q) {
   if (INBOX.exists === false) return frame(emptyHtml({ ico: 'folder', title: th('inbox.noFolderTitle'), text: th('inbox.noFolderText', { dir: ibDir() }) }));
   const items = INBOX.items.filter(it => ibMatches(it, q));
   const others = ibUnmatched().filter(it => ibMatches(it, q));
-  // audio that matches nothing in the playlist, under its own heading
+  // audio that matches nothing in the playlist, under its own heading; in the whole collection, every new download
+  const all = scopeAll();
   const otherSec = others.length ? `
-    <div class="section">${esc(t('inbox.others'))} ${badge(others.length)}<span class="hint">${esc(t('inbox.othersHint'))}</span></div>
+    <div class="section">${esc(t(all ? 'inbox.allTitle' : 'inbox.others'))} ${badge(others.length)}${all || scOff() ? '' : `<span class="hint">${esc(t('inbox.othersHint'))}</span>`}</div>
     <div class="table">${others.map(ibOtherRow).join('')}</div>` : '';
   const hidSec = ibHiddenSec(ibHidden().filter(it => ibMatches(it, q)));
   if (!INBOX.items.length && !ibUnmatched().length) return frame(emptyHtml({ ico: 'inbox', kind: 'accent', title: th('inbox.emptyTitle'),
-    text: th('inbox.emptyText') + (INBOX.already ? `<br><span class="faint">${tnh('inbox.emptyAlready', INBOX.already, { dir: ibDir() })}</span>` : '') })) + hidSec;
+    text: (all ? '' : th('inbox.emptyText')) + (INBOX.already ? `<br><span class="faint">${tnh('inbox.emptyAlready', INBOX.already, { dir: ibDir() })}</span>` : '') })) + hidSec;
   if (!items.length && !others.length) return frame(emptyHtml(emptyOf('search', 'inbox.noMatchTitle', 'common.tryOtherSearch'))) + hidSec;
-  if (!items.length) return (q ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec + hidSec;
+  if (!items.length) return (q || all ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec + hidSec;
   return frame(ibSorted(items).map(ibRow).join('')) + otherSec + hidSec;
 }

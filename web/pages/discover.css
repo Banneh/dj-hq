@@ -76,6 +76,9 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
   .dc-bar:has(#dc-keys) .dc-nav { padding-right: 6px; }
   .dc-bar:has(#dc-keys) .dc-acts { gap: var(--sp-2); }
   .dc-bar:has(#dc-keys) .dc-acts .btn:not(.btn-icon) { padding: 0 8px; }
+  /* without a playlist the bar also holds Free DL, Buy and the have tag: Related tracks is its icon, so the
+     title stays readable */
+  .dc-loose .dc-related span { display: none; }
 }
 
 /* Sign out while it isn't settled (discover.js scSignOutHtml), next to the account in Settings: a line of

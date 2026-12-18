@@ -90,4 +90,21 @@ async function tabAroundSummary(win, sel) {
   await step("Shift+Tab did not come back to the open summary", `${A} === ${S}`);
 }
 
-module.exports = { closeAll, clickJs, onPage, shows, both, until, settled, page, tabAroundSummary, MARKS, stripMarks, NO_MARKS_JS };
+/** page code: the view as it is in the "Whole collection" scope, made from the page's own view (every file of the
+ *  collection as a row of `loose`, no playlist rows). `window.__data` keeps the real view; OWN_VIEW gives it back */
+const WHOLE_COLLECTION = `window.__data = window.__data || DATA; {
+    // the server's inbox has no item of a playlist there
+    if (typeof INBOX !== 'undefined' && INBOX && INBOX.items) { window.__inbox = window.__inbox || INBOX; INBOX = { ...INBOX, items: [] }; }
+    const info = new Map([...(DATA.tracks || []).filter(r => r.file), ...(DATA.loose || [])].map(r => [r.file, r]));
+    const loose = (DATA.local_files || []).map(f => { const r = info.get(f.name) || {};
+      return { id: null, name: f.name, file: f.name, path: f.path, base: f.name, disp: f.disp, file_disp: f.disp, dur: f.dur, artist: r.artist || '', title: r.title || '',
+        tagged: r.tagged === undefined ? true : r.tagged, check_name: !!r.check_name, rename: r.rename || '', incompat: r.incompat || null, can_convert: !!r.incompat, lossy: !!r.lossy, in: [] }; });
+    const n = k => loose.filter(k).length;
+    DATA = { ...DATA, scope: 'all', active: null, ready: true, playlist: null, playlist_url: null, tracks: [], have: 0, missing: 0, new_count: 0,
+      untagged: 0, renames: 0, incompatible: 0, cloud_only: 0, art: { add: 0 }, local_count: loose.length, loose,
+      loose_untagged: n(r => r.tagged === false), loose_renames: n(r => r.rename), loose_names: n(r => r.check_name), incompatible_loose: n(r => r.can_convert) };
+  }`;
+/** page code: the page's own view again, drawn */
+const OWN_VIEW = `if (window.__data) DATA = window.__data; if (window.__inbox) INBOX = window.__inbox; window.__data = window.__inbox = null; PP_PICK.clear(); render(); return true;`;
+
+module.exports = { WHOLE_COLLECTION, OWN_VIEW, closeAll, clickJs, onPage, shows, both, until, settled, page, tabAroundSummary, MARKS, stripMarks, NO_MARKS_JS };

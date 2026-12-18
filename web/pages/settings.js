@@ -70,8 +70,9 @@ PAGES.settings = {
            ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div>
          <span class="faint" id="st-orig-status" role="status"></span></div>
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.conv.origHint'))}</span></div>
-       <div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
-       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>
+       ${scopeAll() && !ST_AIFF ? `<div class="st-path-row st-wide"><span class="faint">${esc(t('settings.aiff.pickOnPrepare'))}</span></div>`
+         : `<div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
+       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>`}
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
 
     const keys = stCard('key', '', esc(t('settings.keys.title')),
@@ -139,7 +140,16 @@ PAGES.settings = {
        </div>${I18N.pref === 'auto' ? `<span class="faint">${esc(t('settings.lang.autoNow', { lang: t('settings.lang.name.' + I18N.lang) }))}</span>` : ''}`);
     /* ---- end of the language block ---- */
 
-    const account = !APP.sc ? '' : stCard('cloud', 'blue', esc(t('settings.account.title')),
+    // the switch for everything that talks to SoundCloud (the desktop app only)
+    const sc = integration('soundcloud');
+    const soundcloud = !sc.available() ? '' : stCard('cloud', 'blue', esc(t('settings.sc.title')), th('settings.sc.text'),
+      `<label class="st-switch">
+         <input type="checkbox" id="st-sc" ${sc.on() ? 'checked' : ''} onchange="stToggleSc(this)">
+         <span class="st-track" aria-hidden="true"></span>
+         <span class="st-lbl"><b>${esc(t('settings.sc.on'))}</b>${DATA.sync ? `<span>${esc(t('settings.sc.synced'))}</span>` : ''}</span>
+       </label>`);
+
+    const account = !sc.on() ? '' : stCard('cloud', 'blue', esc(t('settings.account.title')),
       SC.signed_in && SC.me
         ? th(SC.can && SC.can.likes ? 'settings.account.textLikes' : 'settings.account.textPlaylist')
         : th('settings.account.textSignedOut'),
@@ -169,7 +179,7 @@ PAGES.settings = {
          <button class="btn btn-sm" ${S.bandcamp ? '' : 'disabled'} onclick="stBandcampNow()" title="${esc(t('settings.bandcamp.nowHint'))}">${icon('search')}${esc(t('settings.bandcamp.now'))}</button></div>
        <p class="faint">${th('beatport.setting')}</p>`);
 
-    const links = !APP.sc ? '' : stCard('play', '', esc(t('settings.links.title')),
+    const links = !sc.on() ? '' : stCard('play', '', esc(t('settings.links.title')),
       th('settings.links.text'),
       `<div class="seg" role="radiogroup" aria-label="${esc(t('settings.links.label'))}">
          <button class="${S.sc_open !== 'browser' ? 'on' : ''}" onclick="stScOpen('discover')">${icon('cloud')}${esc(t('settings.links.discover'))}</button>
@@ -205,10 +215,10 @@ PAGES.settings = {
     const toc = stTocHtml('');
     return `<div class="st-layout">${toc}<div class="st-list">
       ${group('collection', collection, downloads, addonCollection)}
-      ${group('playlist', playlist, refresh)}
+      ${scopeAll() ? '' : group('playlist', playlist, refresh)}
       ${group('files', aiff, backups)}
       ${group('analysis', keys, cueCard)}
-      ${group('integrations', addonIntegrations, rekordbox, account, links, bandcamp)}
+      ${group('integrations', soundcloud, addonIntegrations, rekordbox, account, links, bandcamp)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
   onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); if (typeof accessDevicesLoad === 'function') accessDevicesLoad(); },
@@ -217,7 +227,7 @@ PAGES.settings = {
 
 /* ---------- the sections' index ---------- */
 const ST_SECTIONS = ['collection', 'playlist', 'files', 'analysis', 'integrations', 'app'];
-const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('settings.toc'))}">${ST_SECTIONS.map(k =>
+const stTocHtml = cls => `<nav class="st-toc${cls}" aria-label="${esc(t('settings.toc'))}">${ST_SECTIONS.filter(k => k !== 'playlist' || !scopeAll()).map(k =>
   `<button class="${ST_SEC === k ? 'on' : ''}" data-sec="${k}" onclick="stJump('${k}')">${esc(t('settings.group.' + k))}</button>`).join('')}</nav>`;
 let ST_SEC = 'collection', ST_TOC_ON = false;
 /** the index's subsections: each card of a group, by its heading, under the group's name (left column).
@@ -457,7 +467,7 @@ function stCollectionCard() {
        <button class="btn btn-sm" onclick="stPickMoveTarget()" title="${esc(t('settings.coll.targetHint'))}">${icon('folder')}${esc(t('common.change'))}</button>
        ${target ? `<button class="btn btn-sm btn-ghost" onclick="stClearMoveTarget()">${icon('undo')}${esc(t('settings.coll.targetClear'))}</button>` : ''}
      </div>
-     <a href="#" class="st-link st-wide" onclick="event.preventDefault();stJump('playlist')">${esc(t('settings.coll.toPlaylist'))}</a>
+     ${scopeAll() ? '' : `<a href="#" class="st-link st-wide" onclick="event.preventDefault();stJump('playlist')">${esc(t('settings.coll.toPlaylist'))}</a>`}
      <button class="btn btn-sm" onclick="rescanFolder()">${icon('refresh')}${esc(t('app.libMenu.rescan'))}</button>`);
 }
 
@@ -481,7 +491,7 @@ function stPlaylistControls(lib, isLikes) {
   return `${plLinkHtml(lib.url)}
      ${DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
      <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t('settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
-     <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
+     ${scOff() ? '' : `<button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>`}
      <button class="btn btn-sm" data-a="manage" onclick="go('playlists')">${icon('listMusic')}${esc(t('playlists.manage'))}</button>
      <div class="st-path-row st-wide st-dest" title="${esc(d.dir)}"><span class="st-dest-tx">${d.dir
          ? th('settings.pl.dest', { dir: shortPath(d.dir) }) + ` <span class="faint">${esc(t('settings.pl.src.' + d.src))}</span>` : esc(t('settings.pl.destNone'))}</span>
@@ -805,6 +815,20 @@ async function stBrowseInbox() {
 async function stResetInbox() {
   if (await stSave({ inbox_dir: '' }, t('settings.toast.inboxReset'), 'st-inbox') && typeof loadInbox === 'function') loadInbox({ quiet: true });
 }
+/** SoundCloud on or off. Off: its player stops and its view goes before the setting is saved, then what was
+ *  read of it is forgotten and the status timer stops. On: the status is read again */
+async function stToggleSc(el) {
+  const on = !!el.checked;
+  if (!on) {
+    if (typeof scYield === 'function') scYield();
+    if (PAGES.discover) PAGES.discover.onHide();
+  }
+  const ok = await stSave({ sc_enabled: on });
+  if (!ok) { el.checked = !on; return void render(); }
+  if (on) { if (typeof dcPoll === 'function') dcPoll(); return; }
+  if (typeof DC !== 'undefined') { clearInterval(DC.ticker); DC.ticker = null; }
+  if (typeof lkForget === 'function') lkForget();
+}
 function stScOpen(v) {
   stSave({ sc_open: v }, t(v === 'browser' ? 'settings.toast.openBrowser' : 'settings.toast.openDiscover'));
 }
@@ -897,6 +921,7 @@ const stAiffShow = p => {
   ST_AIFF = p;
   const b = $('#st-aiff-convert'); if (b) { b.disabled = true; b.innerHTML = spin(stAiffText()); }
   const c = $('#st-aiff'); if (c) { c.disabled = true; c.title = t('settings.aiff.busy'); }
+  const a = $('#pp-aiff'); if (a) { a.disabled = true; a.innerHTML = spin(stAiffText()); }   // Prepare's button of the same run
 };
 /* ---------- file conversion rules ---------- */
 /** the options of each format's rule: [value, label key] */
@@ -965,19 +990,22 @@ function stAiffToast(r) {
     open(dlg) { dlg.querySelector('[data-close]').focus(); },
   });
 }
-async function stAiffConvert() {
+/** The WAV to AIFF run. `files` (absolute paths): only these, as in the whole collection where nothing is
+ *  converted that was not picked (Prepare sends them); without it, every file the rule covers */
+async function stAiffConvert(files) {
   if (ST_AIFF || ST_AIFF_ASKING) return;   // a second click while the preview or its dialog is open
   ST_AIFF_ASKING = true;
   const b0 = $('#st-aiff-convert'); if (b0) b0.disabled = true;
+  const b1 = $('#pp-aiff'); if (b1) b1.disabled = true;
   let ok = false;
-  try { ok = await stAiffAsk(); }
+  try { ok = await stAiffAsk(files); }
   finally { ST_AIFF_ASKING = false; if (!ok) render(); }
   if (!ok) return;
   stAiffShow({ done: 0, total: 0 });
   stAiffFollow(true);
   const stop = followRun(p => stAiffShow(p));   // pages/playlist.js: GET /api/tag/progress
   try {
-    DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', {}), { run: true });
+    DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', files ? { files } : {}), { run: true });
     stAiffFollow(false);
     stAiffToast(DATA.aiff_report);
   } catch (e) { stAiffFollow(false); toast(t('settings.aiff.failed', { msg: errText(e) }), true); }
@@ -989,9 +1017,9 @@ function stAiffFollow(on) {
 }
 const stAiffFollowing = () => { try { return sessionStorage.getItem('djhq.aiffFollow') === '1'; } catch { return false; } };
 /** the preview and the confirmation: true when the user said Convert */
-async function stAiffAsk() {
+async function stAiffAsk(files) {
   let pv;
-  try { pv = await api('/api/aiff', { preview: true }); }
+  try { pv = await api('/api/aiff', files ? { preview: true, files } : { preview: true }); }
   catch (e) { toast(t('settings.aiff.failed', { msg: errText(e) }), true); return false; }
   const keptList = (pv.kept || []).length ? stFileList(pv.kept) : '';
   if (!pv.convert) {
