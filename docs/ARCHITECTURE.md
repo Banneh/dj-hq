@@ -45,7 +45,7 @@ flowchart LR
 | HTTP server | `src/server.ts` `startServer` | inits `core`, `syncmusic`, `watch`, `rekordbox`, `sync`; serves `web/` and the JSON API. Only its own `Host`; a POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
 | Headless | `node dist/server.js` (`npm run headless`) | the same server without Electron, port `DJHQ_PORT` or 8765: pickers, reveal, save, Discover and updater answer `{unsupported: true}`; no extension is loaded. Every integration test uses it. |
 | Renderer | `web/index.html` → `web/app.js` `boot` | plain JS globals, inline `onclick`. `boot`: prefs → i18n → `/api/app` → shortcuts → extension UI → `/api/state` → `render()` → pollers (sync, inbox, Discover, updates, playlist refresh). |
-| Updater | `src/updater.ts` `createUpdater`, `src/updatefeed.ts` | electron-updater, packaged only (Linux only in an AppImage); feed order in `checkFeeds`. `GET /api/update`, `POST /api/update/check`, `POST /api/update/install`. |
+| Updater | `src/updater.ts` `createUpdater`, `src/updatefeed.ts` | electron-updater, packaged only; feed order in `checkFeeds`. `GET /api/update`, `POST /api/update/check`, `POST /api/update/install`. |
 
 **Request wrappers** (POST handler in `startServer`): `route` = queued; `idle` = refused during an every-file
 run (`core.tagIdle`), then queued; `direct` = not queued;
@@ -128,6 +128,10 @@ disk. Its files: [arch/storage.md](arch/storage.md).
 
 - **`djhq.db`** (`src/store.ts`): SQLite with an exclusive lock (`db_in_use` for a second process). Tables
   `meta`, `kv`, `prefs`, `libraries`, `tracks`, plus one per map in `MAPS`; other `STATE` keys whole in `kv`.
+- **What is open:** `STATE.active` is a playlist's id or `"_all"`, the whole collection; with no playlist at all
+  (a state like any other) the whole collection is open too (`core.collectionScope`, `view.scope`: `all` or
+  `playlist`). Runs over every file then take the files to work on from the request, Likes and Downloads match
+  against the collection ([arch/core.md](arch/core.md)).
 - **In memory:** `core.STATE` (`AppState`): `libraries[]` (one SoundCloud playlist each, with a snapshot),
   `collection.roots[]`, per-track maps keyed by track id (`assigned`, `by_hand`, `rejected`, `overrides`,
   `na`, `dl_dead`, `sc_card` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, `sc_look`: what Find all saw, this computer only),
@@ -189,10 +193,13 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   (`beatport.start`; on the row only, `core.setBeatportLinks`). Test: `npm run test:beatport`. The release card is read off the Discover page or looked up over GraphQL
   (`core.scBuyLookup`). Test: `npm run test:links`.
 - **Downloads and the Tasks queue:** `freeDownload` (`web/app.js`) → `qTask` row → `POST /api/fetch-link` →
-  `core.knownLink` → `directdl.download` or the extension's `download` hook → `core.noteDownload` → inbox
+  `core.knownLink` (a listed track's link, or one of the track playing in Discover, `core.scPlaying`) →
+  `directdl.download` or the extension's `download` hook → `core.noteDownload` (keeps the track) → inbox
   reload. Stop: `/api/free-download/stop` → `dlstop.stopAll`.
 - **Inbox → library:** `core.inboxView` (scan, zips, matcher, optional auto-move) → `core.inboxMoveOne`
-  (move, records follow, history, then the rekordbox hook → `rekordbox.queueAdd`).
+  (move, records follow, history, then the rekordbox hook → `rekordbox.queueAdd`). In the whole collection
+  nothing is matched to a playlist: every download goes to the collection's move target, and a Free DL keeps
+  its track (`STATE.found`).
 - **Tagging / converting:** `core.tagAll`, `core.convertAll`, `core.aiffAll`: temp file → verify → rename,
   originals kept; runs claim `TAG_RUN` so `idle` routes are refused meanwhile.
 - **History / Undo:** `logSnap` → change → `answerWith(ref)`; the page's Undo → `POST /api/undo` →
@@ -208,6 +215,14 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   also hooks its same-site child frames (the track page's frame), and the system's undo key (`SC_UNDO`, Mod+Z,
   the key the layout calls Z: `kbUndo` in `web/shortcuts.js`) is forwarded too, for `dcUndoKey`, but only while a removal can be undone (`dcUndoTell` → `POST /api/sc/undokey` →
   `setUndoKey`); otherwise that key stays the SoundCloud page's. Test: `npm run test:shortcuts`.
+- **SoundCloud switch:** `settings.sc_enabled` (nothing stored: on; shared by sync, carried by configuration
+  files), read by `core.scOn`. Off, nothing goes to SoundCloud: `core.assertScOn` (`sc_disabled`) guards every
+  request of the server (`httpGet`, `expandScUrl`, `scFetch`, `scGraph`, `fetchArt`), the link search skips
+  it, `scRoute` answers only `hide` (`status`: `{available: false, disabled: true}`), and in `src/main.ts` `scEnsure`
+  and the session token refuse and `watchNet` cancels the pages' own requests to its hosts (`core.isScHost`).
+  A change from anywhere (Settings, sync, an import) reaches the window through `core.setScSwitchHook`: the
+  Discover view is closed. Nothing is deleted, the sign-in stays. Tests: `npm run test:collection`,
+  `scripts/check-sc-off.js` (the hidden app's request log, `DJHQ_NET_LOG`).
 - **Updates:** `checkForUpdates` (`web/app.js`) → `POST /api/update/check` (electron-updater) →
   `POST /api/update/install`; without an updater, `checkGithub` shows a download link. Feed order:
   [runbooks/repo-move.md](runbooks/repo-move.md). Release and beta: [runbooks/](runbooks/release.md).
@@ -266,6 +281,8 @@ The app can load one signed extension module; the app's side names nothing about
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |
 | Undo / history | `src/core.ts` `logSnap`, `answerWith`, `historyUndo`, `undoOne`; kinds in `web/lang/{en,pl}/common.js` |
 | Settings | `src/core.ts` `getSettings`, `setSettings`; `web/pages/settings.js` |
+| Turning SoundCloud off | `src/core.ts` `scOn`, `assertScOn`, `isScHost`; `src/server.ts` `scRoute`; `src/main.ts` `watchNet`, `scDrop` |
+| No playlist, the whole collection | `src/core.ts` `collectionScope`, `requireLib`, `workLib`, `namedFiles`, `collectionHave` |
 | Keyboard shortcuts | `web/shortcuts.js` `KB_DEF`; `src/shortcuts.ts` |
 | Player | `web/player.js`; `GET /api/file` in `src/server.ts`, `src/aifplay.ts` |
 | Config import/export | `src/config.ts`, `src/doccheck.ts`, `web/pages/config.js` |

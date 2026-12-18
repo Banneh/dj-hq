@@ -620,10 +620,6 @@ export function setSaveHook(fn: (() => void) | null): void { SAVE_HOOK = fn; }
 let ROOT_GUARD: ((dir: string) => void) | null = null;
 export function setRootGuard(fn: ((dir: string) => void) | null): void { ROOT_GUARD = fn; }
 function saved(): void { if (SAVE_HOOK) try { SAVE_HOOK(); } catch { /* never the save's problem */ } }
-/** Write the changes since the last save to the database (only the rows that changed). The save
- *  hook hears of it only when a row changed: every scan ends with a save, and where nothing
- *  watches the collection (Linux) every view scans, so a hook told of saves that changed nothing
- *  kept sync "syncing" (a change pending) after each view, for nothing to push. */
 /** told when SoundCloud is switched off or on (Settings, sync, an import): the app closes Discover then */
 let SC_HOOK: ((on: boolean) => void) | null = null;
 let scSeen = true;
@@ -634,6 +630,10 @@ function noteScSwitch(): void {
   try { SC_HOOK?.(scSeen); } catch (e) { console.error("[sc switch]", e); }
 }
 
+/** Write the changes since the last save to the database (only the rows that changed). The save
+ *  hook hears of it only when a row changed: every scan ends with a save, and where nothing
+ *  watches the collection every view scans, so a hook told of saves that changed nothing
+ *  kept sync "syncing" (a change pending) after each view, for nothing to push. */
 export function saveState(): void {
   noteScSwitch();
   if (SAVE_BLOCKED) return;
@@ -2080,18 +2080,14 @@ interface FolderAway { dir: string; why: "missing" | "unreadable" | "empty" | "w
   main?: true;
   /** it is on a drive that is not mounted (an unplugged disk): away, not moved or deleted */
   drive?: true; }
-/** The folder is on a volume that isn't mounted right now: macOS /Volumes/<name>, a Windows
- *  drive letter, Linux /media/<user>/<name>, /run/media/<user>/<name> or /mnt/<name>. */
+/** The folder is on a volume that isn't mounted right now: macOS /Volumes/<name> or a Windows
+ *  drive letter. */
 export function driveMissing(d: string): boolean {
   const there = (p: string) => { try { return fs.existsSync(p); } catch { return true; } };
   const abs = path.resolve(d);
   if (process.platform === "win32") { const root = path.parse(abs).root; return !!root && !there(root); }
   const seg = abs.split("/").filter(Boolean);
-  if (process.platform === "darwin") return seg[0] === "Volumes" && seg.length >= 2 && !there("/" + seg.slice(0, 2).join("/"));
-  if (seg[0] === "media" && seg.length >= 3) return !there("/" + seg.slice(0, 3).join("/"));
-  if (seg[0] === "run" && seg[1] === "media" && seg.length >= 4) return !there("/" + seg.slice(0, 4).join("/"));
-  if (seg[0] === "mnt" && seg.length >= 2) return !there("/" + seg.slice(0, 2).join("/"));
-  return false;
+  return process.platform === "darwin" && seg[0] === "Volumes" && seg.length >= 2 && !there("/" + seg.slice(0, 2).join("/"));
 }
 export function folderTrouble(d: string): "missing" | "unreadable" | null {
   try { if (!fs.statSync(d).isDirectory()) return "missing"; }

@@ -42,7 +42,9 @@ open while there are some (`STATE.active === ALL_ID`, `"_all"`): `collectionScop
 null. `requireLib()` then throws `scope_playlist` and code that only needs a place for records uses
 `workLib()` (`looseLib()` there). Runs over every file (tag, convert, AIFF, rename) work only on the files
 the request names (`namedFiles`, else `scope_files`). `view.scope` says which of the two the page got. No
-action removes the last playlist, and sync never takes "no playlists here" as a removal (`reconcileDoc`).
+action removes the last playlist, and sync never takes "no playlists here" as a removal (`reconcileDoc`). Without
+a playlist, Likes and the playing track are matched against the collection (`collectionHave`: found records
+first, then the closest fits, each file and each track once).
 A configuration without playlists carries its per-file records in `orphans.files`.
 
 **Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and

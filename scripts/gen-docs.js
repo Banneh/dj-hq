@@ -278,7 +278,7 @@ function scripts(problems) {
   const inCi = (n) => new RegExp(`npm run ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`, "m").test(ci);
   let md = header("npm scripts", "`package.json` and `.github/workflows/test.yml`");
   md += "Tests are offline Node scripts under `scripts/`, run after a build; never point them at real music or a real\n" +
-    "rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS, Windows and Linux.\n\n";
+    "rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS and Windows.\n\n";
   md += "| Script | Command | CI | What |\n| --- | --- | --- | --- |\n";
   for (const n of names) md += `| \`npm run ${n}\` | \`${cell(pkg.scripts[n])}\` | ${inCi(n) ? "yes" : ""} | ${cell(NOTES[n] || "")} |\n`;
   const direct = (ci.match(/run: node scripts\/[\w.-]+\.js[^\n]*/g) || []).map((s) => s.replace(/^run: /, ""));

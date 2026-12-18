@@ -23,11 +23,13 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
 
 **In memory:** `core.STATE` (`AppState` in `src/core.ts`; every field documented inline in the interface):
-`libraries[]` (one SoundCloud playlist each, with `playlist` snapshot), `collection.roots[]`, per-track
+`libraries[]` (one SoundCloud playlist each, with `playlist` snapshot; may be empty), `active` (a playlist's id,
+or `"_all"`: the whole collection), `settings.sc_enabled` (false: SoundCloud turned off; absent: on; shared and
+in configuration files), `collection.roots[]`, per-track
 maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
 `sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, and `sc_look`, what Find all
 saw: local to this computer, never synced, kept whole in `kv`),
-`dl_origin`, `history`, `settings`, `cues`, `grids`, `phrase_bar` (a file's phrase start bar, local to this computer), `phrase_len` (a file's phrase length),
+`dl_origin` (which track a download was fetched for; `of` keeps the track itself), `history`, `settings`, `cues`, `grids`, `phrase_bar` (a file's phrase start bar, local to this computer), `phrase_len` (a file's phrase length),
 `sets` (the Set builder page's sets by id: Bank, slots and saved transitions, tracks by absolute path, `src/sets.ts`;
 this computer only, kept whole in `kv`, never synced or exported; an import or a sync keeps them, `core.replaceState`;
 renames, conversions and the sync's moves reach them, `remapSets`),

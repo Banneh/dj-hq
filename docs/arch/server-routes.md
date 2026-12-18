@@ -32,6 +32,11 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
   whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder).
+- **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
+  on the request's `files`, `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
+  `scope_playlist`. The inbox routes work: nothing is matched and a download moves to the collection's move target.
+- **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
+  that scans holds the queue.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
@@ -51,6 +56,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
 - **`/api/sc/<action>`** goes to `scRoute` (the Discover view); add, remove, like and likes queue themselves.
+  With SoundCloud turned off `status` answers `{available: false, disabled: true}`, `hide` works and every other
+  action is `sc_disabled`; `/api/fetch-link` refuses a SoundCloud address and a link that needs the extension.
+  `status.now` carries the playing track's `id`, its Free DL and Buy `links` and `have`, the collection's file of
+  it (`core.scPlaying`; `have` is null until a sure fit, and no scan is started for it).
   `sc.token()` answers the token provider's three states (`src/sctoken.ts`: `token`, `none`, `unavailable` with a code).
   `status` names the session (`core.scSession`): `session: "unavailable"` with `signed_in: null` and the code in
   `session_error` when the session could not be read (the cookie store failed, a renewal brought no token in time or

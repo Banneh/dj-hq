@@ -843,7 +843,7 @@ app.whenReady().then(async () => {
     minHeight: 600,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0c0c0e" : "#f2f2ef",   // Cue, so no flash of other colors
     title: "DJ HQ",
-    icon: path.join(__dirname, "..", "web", "icon.png"),   // Windows and Linux; macOS uses build/icon.png
+    icon: path.join(__dirname, "..", "web", "icon.png"),   // Windows; macOS uses build/icon.png
     // macOS: the window chrome blends into the sidebar (traffic lights over it)
     ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
   });

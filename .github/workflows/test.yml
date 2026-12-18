@@ -1,7 +1,7 @@
 name: Tests
 
 # Only on merges to main (no pull requests in this repo), plus by hand for a branch:
-# `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the three OSes
+# `gh workflow run test.yml --ref <branch>`. Builds and runs the offline tests on the two OSes
 # DJ HQ ships for. Tag pushes (releases) are release.yml's (a `branches` filter leaves tags out).
 # By hand with `-f screens=windows` the job `screens` runs instead of the tests: it captures the
 # screens tool's frames on Windows (layer core in seven shards by group, scripts/screens/plan.js
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
