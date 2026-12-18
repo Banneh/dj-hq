@@ -47,7 +47,8 @@ const VIEW_ALL = () => ({
   settings: { sc_enabled: true, aiff_auto: true }, tracks: [], have: 0, device: 'xdj-700', devices: [{ id: 'xdj-700', label: 'XDJ-700' }],
   collection: { roots: [{ id: 'r1', path: `${HOME}/Music`, subfolders: true }] }, local_count: 4, local_files: [],
   convert_rules: { wav: 'aiff', aiff: 'keep', flac: 'auto', alac: 'auto', other: 'aiff' },
-  loose: [loose('one.wav'), loose('two.wav'), loose('three.mp3'), loose('cloud.wav', { cloud_only: true })],
+  // `rule`: what the server says an "always" conversion rule turns the file into (none for the mp3, none for a cloud-only file)
+  loose: [loose('one.wav', { rule: 'aiff' }), loose('two.wav', { rule: 'aiff' }), loose('three.mp3'), loose('cloud.wav', { cloud_only: true })],
 });
 const VIEW_PL = () => ({ ...VIEW_ALL(), scope: 'playlist', active: 'lib1', loose: [loose('one.wav')], tracks: [] });
 
@@ -204,12 +205,12 @@ test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; o
   assert.deepStrictEqual(names, ['one.wav', 'two.wav'], 'the cloud-only WAV and the mp3 are not covered');
   assert.ok(rows.every(r => r.aiff));
   const html = P.run('ppRow(ppAttention()[0])');
-  assert.ok(/class="pp-ck"/.test(html) && /WAV to AIFF/.test(html), 'a check box and the tag');
+  assert.ok(/class="pp-ck"/.test(html) && /Conversion rule/.test(html), 'a check box and the tag');
 });
 
 test('U34: with the rule off, or in a playlist, nothing is listed for AIFF', () => {
   const off = page(VIEW_ALL());
-  off.run(`DATA.convert_rules.wav = 'keep'`);
+  off.run(`DATA.convert_rules.wav = 'keep'; DATA.loose.forEach(r => { delete r.rule; })`);   // (the server names no rule for a file no rule covers)
   assert.deepStrictEqual(plain(off.run('ppAttention()')), []);
   assert.ok(!/pp-aiff/.test(off.run('ppStepsHtml(ppAttention(), ppFiles())')));
   const pl = page(VIEW_PL());
@@ -223,7 +224,7 @@ test('U34: the step has its button, disabled until files are picked', () => {
   const btn = /<button[^>]*id="pp-aiff"[^>]*>/.exec(html);
   assert.ok(btn, 'a Convert to AIFF button');
   assert.ok(/disabled/.test(btn[0]), 'nothing picked: disabled');
-  assert.ok(/Covered by your AIFF rule: 2/.test(html), 'the count of files covered');
+  assert.ok(/Covered by your conversion rules: 2/.test(html), 'the count of files covered');
   P.run(`PP_PICK.add(${JSON.stringify(HOME + '/Music/one.wav')})`);
   html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
   assert.ok(!/disabled/.test(/<button[^>]*id="pp-aiff"[^>]*>/.exec(html)[0]), 'a file picked: enabled');
@@ -238,6 +239,34 @@ test('U34: the run sends exactly the picked files the rule covers, to /api/aiff 
   await tick();
   const sent = plain(P.sent('/api/aiff').map(c => c.body));
   assert.deepStrictEqual(sent, [{ preview: true, files: [one] }, { files: [one] }], 'the mp3 is picked but not covered; the unpicked WAV is not sent');
+});
+
+test('U34: AIFF to WAV (no WAV rule) is offered too: the step lists the AIFF files, the run sends the picked one', async () => {
+  const view = VIEW_ALL();
+  view.settings.aiff_auto = false;
+  view.convert_rules = { wav: 'keep', aiff: 'wav', flac: 'auto', alac: 'auto', other: 'aiff' };
+  view.loose = [loose('one.aif', { rule: 'wav' }), loose('plain.wav'), loose('cloud.aif', { cloud_only: true })];
+  const P = page(view);
+  assert.deepStrictEqual(plain(P.run('ppAttention()')).map(r => r.name), ['one.aif']);
+  const html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
+  assert.ok(/id="pp-aiff"/.test(html) && /Covered by your conversion rules: 1/.test(html), 'the rules step is there without a WAV rule');
+  const one = HOME + '/Music/one.aif';
+  P.answers['/api/aiff'] = b => b && b.preview ? { convert: 1, wav: 1, originals: 'keep', bytes: 10, backup_dir: HOME + '/b' } : { ...JSON.parse(JSON.stringify(view)), aiff_report: { done: 1 } };
+  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {}; PP_PICK.add(${JSON.stringify(one)}); PP_PICK.add(${JSON.stringify(HOME + '/Music/plain.wav')});`);
+  await P.run('ppAiff()');
+  await tick();
+  assert.deepStrictEqual(plain(P.sent('/api/aiff').map(c => c.body)), [{ preview: true, files: [one] }, { files: [one] }]);
+});
+
+test('U34: a FLAC or ALAC rule ("always AIFF") shows the step as well', () => {
+  const view = VIEW_ALL();
+  view.settings.aiff_auto = false;
+  view.convert_rules = { wav: 'keep', aiff: 'keep', flac: 'aiff', alac: 'auto', other: 'aiff' };
+  view.loose = [loose('a.flac', { rule: 'aiff' })];
+  const P = page(view);
+  assert.ok(/id="pp-aiff"/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  P.run(`DATA.convert_rules.flac = 'auto'; DATA.loose.forEach(r => { delete r.rule; })`);
+  assert.ok(!/pp-aiff/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')), '"auto" and "keep" are no rule to apply');
 });
 
 test('U34: with no covered file picked no request is made', async () => {
@@ -263,6 +292,95 @@ test('U34: every new string exists in both languages', () => {
     P.run(`I18N.init('${lang}')`);
     for (const k of keys) assert.ok(P.run(`t(${JSON.stringify(k)}, { n: 1 })`) !== k, `${lang}: ${k}`);
   }
+});
+
+// ---------------- Find all and the SoundCloud switch on the Collection page ----------------
+
+const COLL_FILE = (over = {}) => ({ name: 'a.wav', path: HOME + '/Music/a.wav', disp: 'a.wav', base: 'a.wav', title: 'A', artist: 'X', dur: '3:00', unmatched: true, found: null, no_sc: false,
+  look: null, in: [], tagged: true, ...over });
+const collPage = (on) => {
+  const P = page(VIEW_ALL());
+  P.setSc(on);
+  P.run(`COLL = { files: [${JSON.stringify(COLL_FILE())}], roots: [{ id: 'r1', path: '${HOME}/Music' }], total: 1, unmatched: 1, error: null }; COLL_BUSY = false;`);
+  return P;
+};
+test('Find all: offered in the whole collection with SoundCloud on, the server takes it without a playlist', () => {
+  const P = collPage(true);
+  assert.ok(/id="btn-findall"/.test(P.run('PAGES.collection.actions()')), 'the button');
+  assert.ok(/Find on SoundCloud/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'and the row search');
+  const core = fs.readFileSync(path.join(ROOT, 'src', 'core.ts'), 'utf8');
+  assert.ok(/export async function findAll\(\)[^{]*\{\s*const lib = workLib\(\);/.test(core), 'findAll works on the open playlist or the whole collection (test:find runs it)');
+});
+test('Find all: with SoundCloud off the page offers no SoundCloud search', () => {
+  const P = collPage(false);
+  assert.ok(!/btn-findall/.test(P.run('PAGES.collection.actions()')), 'no Find all');
+  assert.ok(!/Find on SoundCloud|openFind/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'no row search');
+  P.run('exMenu(null, 0)');
+  const labels = P.menus[0].filter(i => i && i.label).map(i => i.label);
+  assert.ok(!labels.some(l => /Find|SoundCloud|Search/i.test(l)), 'no menu item that searches SoundCloud: ' + labels.join(' | '));
+  assert.ok(labels.includes('Edit') || labels.length > 0, 'the rest of the menu stays');
+});
+
+// ---------------- Your Likes: the account status follows the scope ----------------
+
+test('Likes: choosing another playlist (or the whole collection) reads the account status before Your Likes', async () => {
+  const P = page(VIEW_PL());
+  const order = [];
+  P.answers['/api/library'] = () => { order.push('select'); return JSON.parse(JSON.stringify(VIEW_ALL())); };
+  P.answers['/api/sc/status'] = () => { order.push('status'); return { available: true, signed_in: true, me: { id: 7 }, can: { ok: false } }; };
+  P.answers['/api/sc/likes'] = () => { order.push('likes'); return { user: { id: 7 }, tracks: [], total: 0, have: 0, missing: 0 }; };
+  P.run(`PAGE = 'likes'; SC = { available: true, signed_in: true, me: { id: 7 }, can: { ok: true } }; render = () => {};`);
+  await P.run(`selectLibrary('_all')`);
+  await tick(); await tick(); await tick();
+  assert.deepStrictEqual(order.slice(0, 3), ['select', 'status', 'likes'], order.join());
+  assert.strictEqual(P.run('SC.can.ok'), false, 'Add is not offered with no playlist open');
+});
+
+test('Likes: SoundCloud turned on by a sync is read at once (account status), and the old list goes', async () => {
+  const P = page(VIEW_ALL());
+  P.setSc(false);
+  P.answers['/api/sc/status'] = () => ({ available: true, signed_in: true, me: { id: 7 }, can: { ok: false } });
+  P.answers['/api/sc/likes'] = () => ({ user: { id: 7 }, tracks: [], total: 0, have: 0, missing: 0 });
+  P.run(`PAGE = 'likes'; render = () => {}; cfAfterImport = async () => {}; LIKES = { who: '7', tracks: [], total: 0 };`);
+  const v = JSON.parse(JSON.stringify(VIEW_ALL())); v.settings.sc_enabled = true;
+  await P.run(`syncApplyView(${JSON.stringify(v)}, { notice: false })`);
+  await tick(); await tick(); await tick();
+  assert.strictEqual(P.sent('/api/sc/status').length, 1, 'the status is read');
+  assert.strictEqual(P.sent('/api/sc/likes').length, 1, 'and the list');
+});
+
+// ---------------- the wizard and sync ----------------
+
+test('wizard: a 3.x setup left pending shows no wizard over a playlist; its own run does, and no playlist does', () => {
+  const P = page(VIEW_ALL());
+  P.run(`PREFS = { setupPending: true }`);
+  assert.strictEqual(P.run('wzActive()'), false, '3.x set setupPending alone');
+  P.run(`PREFS = { setupPending: true, setupWz: true }`);
+  assert.strictEqual(P.run('wzActive()'), true, 'this wizard was started: its SoundCloud step added the playlist');
+  P.run(`PREFS = { setupPending: true, setupWz: true, setupDone: true }`);
+  assert.strictEqual(P.run('wzActive()'), false);
+  P.run(`PREFS = {}; DATA = Object.assign({}, DATA, { libraries: [] })`);
+  assert.strictEqual(P.run('wzActive()'), true, 'no playlist: the wizard');
+});
+
+test('sync: no redraw under the wizard; the view signature knows the SoundCloud switch', () => {
+  const P = page(VIEW_ALL());
+  P.run(`PREFS = {}; DATA = Object.assign({}, DATA, { libraries: [] })`);
+  assert.strictEqual(P.run('syncBlocked()'), true, 'the wizard is on screen');
+  P.run(`DATA = Object.assign({}, DATA, { libraries: [{ id: 'lib1', name: 'x', url: 'u' }] })`);
+  assert.strictEqual(P.run('syncBlocked()'), false);
+  const a = P.run(`syncViewSig({ settings: { sc_enabled: true }, libraries: [] }, {})`), b = P.run(`syncViewSig({ settings: { sc_enabled: false }, libraries: [] }, {})`);
+  assert.notStrictEqual(a, b);
+});
+
+test('Free DL: a link the app no longer knows opens in the browser', async () => {
+  const P = page(VIEW_ALL());
+  P.answers['/api/fetch-link'] = () => ({ unsupported: true });
+  P.run(`__opened = []; window.open = u => { __opened.push(u); }; qTask = (l, fn) => fn({});`);
+  const r = await P.run(`freeDownload('https://drive.example.net/f', null, { id: '5' })`);
+  assert.strictEqual(r, false, 'nothing here can fetch it');
+  const src = read('app.js');
+  assert.ok(/freeDownload\(a\.dataset\.freedl[^\n]*r === false\) window\.open\(a\.dataset\.freedl/.test(src), 'the click handler opens the link then');
 });
 
 (async () => {

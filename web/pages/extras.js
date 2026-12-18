@@ -132,6 +132,7 @@ function coPlaylists(f, i) {
     return `<button class="co-pl" onclick="coPlPop(this, ${i})" title="${esc(tip)}"${used.length > 1 ? ' aria-haspopup="dialog"' : ''}><i class="dot"></i><span class="nm">${esc(used[0].name)}</span>${
       used.length > 1 ? `<span class="n">+${used.length - 1}</span>` : ''}</button>`;
   }
+  if (scOff()) return f.no_sc ? tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip')) : '';   // SoundCloud is off: no search, no add
   if (fd) {
     const add = typeof scCan === 'function' && scCan()
       ? `<button class="btn btn-sm btn-accent" onclick="scAddUrl('${esc(fd.url)}')" title="${esc(t('extras.addTip'))}">${icon('plus')}${esc(t('extras.addToPlaylist'))}</button>`
@@ -226,17 +227,18 @@ function exMenu(anchor, i) {
   const items = [
     { label: t('tags.menu.edit'), icon: 'pencil', onclick: () => exEdit(i) },
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
-    { label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) },
+    ...(scOff() ? [] : [{ label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) }]),
     ...coTagItems(f),
     ...(f.can_convert ? [{ label: t('common.convertOne.menu'), icon: 'sliders', hint: convertOneHint(), onclick: () => convertOne(f.name) }] : []),
     ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
   ];
-  if (f.found) items.push('-',
+  if (scOff()) { /* SoundCloud is off: nothing to find or open there */ }
+  else if (f.found) items.push('-',
     ...scMenuItems(f.found.url, { title: f.found.title, artist: f.found.user }, false),
     { label: t('extras.menu.forget'), icon: 'xCircle', onclick: () => clearFound(i) });
   else items.push('-', { label: t('extras.menu.searchSite'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', onclick: () => scOpen(scSearch(f.artist + ' ' + f.title)) });
   // in no playlist: mark it as not on SoundCloud (Find all skips it), or take the mark off
-  if (!(f.in || []).length) items.push(f.no_sc
+  if (!(f.in || []).length && !scOff()) items.push(f.no_sc
     ? { label: t('extras.noSc.unmark'), icon: 'cloud', onclick: () => markNoSc(i, false) }
     : { label: t('extras.noSc.mark'), icon: 'cloudOff', hint: t('extras.noSc.markHint'), onclick: () => markNoSc(i, true) });
   // matched to a playlist track wrongly (and the right one isn't on SoundCloud): just take it off. One item per
@@ -625,7 +627,7 @@ PAGES.collection = {
       + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (open.length ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
+      + (open.length && !scOff() ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';

@@ -257,7 +257,8 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
   let roots: RootRec[] = [];
   if (v >= 2) {
     const c = doc.collection;
-    if (!isObj(c) || !Array.isArray(c.roots) || !c.roots.length || c.roots.length > 50) throw invalid("collection");
+    // no roots is fine when the file carries playlists (music folders skipped in the wizard); the check below wants one of the two
+    if (!isObj(c) || !Array.isArray(c.roots) || c.roots.length > 50) throw invalid("collection");
     roots = c.roots.map((r: any, j: number): RootRec => {
       const w = `collection.roots[${j}]`;
       if (!isObj(r) || !isStr(r.path)) throw invalid(w);
@@ -343,6 +344,8 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
 
 // ---------------- import: plans ----------------
 
+/** a v2 file: the collection's roots carry the files (there may be none: a file of playlists only) */
+const isV2 = (p: Pick<Plan, "doc">) => Number(p.doc.format_version) >= 2;
 interface Plan { id: string; at: number; doc: any; libs: LibRec[]; roots: RootRec[]; loose: Record<string, FileRec>; notes: string[]; }
 const PLANS = new Map<string, Plan>();
 const PLAN_TTL = 2 * 60 * 60 * 1000;
@@ -391,6 +394,13 @@ function rootWants(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number): { pin
   return { pins, known: p.roots[ri].file_names || [], files };
 }
 
+/** the file's root (an index of `roots`) that stands for a root of this computer: the same identity, else the same
+ *  folder; -1 when the file has none */
+function rootAt(roots: RootRec[], r: { path: string; uid?: string }): number {
+  const at = roots.findIndex((x) => !!r.uid && x.uid === r.uid);
+  return at >= 0 ? at : roots.findIndex((x) => core.sameDir(x.path, r.path));
+}
+
 /** POST /api/config/import/plan: the file read and checked, nothing written. */
 export function plan(text: string): any {
   const { doc, libs, roots, loose, notes } = readConfig(text);
@@ -398,11 +408,13 @@ export function plan(text: string): any {
   keepPlan(p);
   const S = core.STATE;
   const same = doc.source?.platform === process.platform;
-  if (roots.length) {   // a v2 file: the folders step asks for the collection's roots
+  if (isV2(p)) {   // a v2 file: the folders step asks for the collection's roots
     return {
       plan: p.id, v2: true,
       file: { app_version: isStr(doc.app_version) ? doc.app_version : "", exported_at: isStr(doc.exported_at) ? doc.exported_at : "",
               platform: isStr(doc.source?.platform) ? doc.source.platform : "", links_left_out: !!doc.links_left_out },
+      // the folders this computer's collection watches now: the import keeps those the file's folders don't replace
+      current_roots: (S.collection?.roots || []).map((r) => ({ path: r.path, at: rootAt(roots, r) })),
       roots: roots.map((r, i) => {
         let suggest = "";
         if (same && path.isAbsolute(r.path)) { try { if (fs.statSync(r.path).isDirectory()) suggest = path.resolve(r.path); } catch {} }
@@ -533,7 +545,7 @@ function matchRoot(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number, dir: s
  *  (a v2 file): how many of that folder's files are found in `dir`, without changing anything. */
 export function probe(data: any): any {
   const p = getPlan(data.plan);
-  if (p.roots.length) {
+  if (isV2(p)) {
     const ri = Number(data.root) || 0;
     if (!p.roots[ri]) throw fail("bad_request", "no such folder in the file");
     const c = checkDir(data.dir);
@@ -583,7 +595,7 @@ const sameOrInside = (a: string, b: string) => { const r = path.relative(b, a); 
  *  exists here)}. Returns the new view with import_report. */
 export async function apply(data: any): Promise<any> {
   const p = getPlan(data.plan);
-  if (p.roots.length) return applyV2(p, data);
+  if (isV2(p)) return applyV2(p, data);
   const S = core.STATE;
   if (S.libraries.length && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
@@ -800,11 +812,17 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if ("problem" in c) throw fail(c.problem, "choose a folder that exists on this computer for " + hintBase(r.path), { lib: hintBase(r.path), folder: i });
     return c.dir;
   });
-  if (!dirs.some(Boolean)) throw fail("folder_none", "choose at least one collection folder");
+  if (p.roots.length && !dirs.some(Boolean)) throw fail("folder_none", "choose at least one collection folder");
   const all = dirs.filter((d): d is string => !!d);
   all.forEach((a, i) => all.forEach((b, j) => {
     if (i !== j && sameOrInside(a, b)) throw fail("folder_twice", `${a} is ${a === b ? "chosen twice" : "inside " + b}; each collection folder must be on its own`, { dir: a, other: b });
   }));
+  // The folders this computer's collection watches now stay in the list, unless the file's folder of the same identity
+  // (or the same place) is mapped to a folder here: that one replaces it. A kept folder may not overlap a chosen one.
+  const keptRoots = (S.collection?.roots || []).filter((r) => { const at = rootAt(p.roots, r); return !(at >= 0 && dirs[at]); });
+  for (const r of keptRoots) for (const d of all)
+    if (!core.sameDir(r.path, d) && (sameOrInside(r.path, d) || sameOrInside(d, r.path)))
+      throw fail("folder_twice", `${d} is ${sameOrInside(d, r.path) ? "inside" : "around"} ${r.path}, which the collection already watches; each collection folder must be on its own`, { dir: d, other: r.path });
   const matches = p.roots.map((r, i) => dirs[i] ? matchRoot(p, i, dirs[i]!) : null);
   const wantPins = p.libs.reduce((n, l) => n + Object.values(l.tracks).filter((t) => t.file).length, 0);
   const foundAny = matches.reduce((n, m) => n + (m ? m.pins.found + m.known.found + m.entries.found : 0), 0);
@@ -832,8 +850,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   const moves: core.RootMove[] = [];
   const moveAt: number[] = [];   // the file's root each move goes to (an index of p.roots)
   for (const r of S.collection?.roots || []) {
-    let at = p.roots.findIndex((x) => !!r.uid && x.uid === r.uid);
-    if (at < 0) at = p.roots.findIndex((x) => core.sameDir(x.path, r.path));
+    const at = rootAt(p.roots, r);
     const to = at >= 0 ? dirs[at] : null;
     if (to && !core.sameDir(to, r.path)) { moves.push({ from: r.path, to }); moveAt.push(at); }
   }
@@ -843,6 +860,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   moves.forEach((m, mi) => { m.files = movedFiles(m, matches[moveAt[mi]]!, remembered, moves); });
   const next: any = structuredClone(S);
   core.remapPaths(next, moves);
+  const prevColl = next.collection;
   next.collection = { roots: [] };
   next.dur_cache = {};
   if (p.libs.length > 0) {
@@ -852,12 +870,21 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     for (const k of Object.keys(next.edits || {})) if (TID.test(k)) delete next.edits[k];
   }
   let rid = 1;
+  // the folders kept come first, as they are, but one at the very place a chosen folder is: that is the same root, once
+  const sameAsChosen = (r: { path: string }) => all.some((d) => core.sameDir(r.path, d));
+  const stays = keptRoots.filter((r) => !sameAsChosen(r));
+  for (const r of stays) next.collection.roots.push({ ...structuredClone(r), id: "r" + rid++ });
   p.roots.forEach((r, i) => {
     if (!dirs[i]) return;
-    const sub = r.subfolders || matches[i]!.needs_subfolders;
+    const old = keptRoots.find((k) => core.sameDir(k.path, dirs[i]!));
+    const sub = r.subfolders || matches[i]!.needs_subfolders || !!old?.subfolders;
     // the root keeps its identity from the file; replaceState gives one to a root without (ensureUids)
-    next.collection.roots.push({ id: "r" + rid++, ...(r.uid ? { uid: r.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
+    next.collection.roots.push({ id: "r" + rid++, ...(r.uid ? { uid: r.uid } : old?.uid ? { uid: old.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
   });
+  // this computer's own move targets stay while they lie in a folder of the new list; the file's move target wins
+  const inList = (d: string | undefined) => !!d && next.collection.roots.some((r: any) => sameOrInside(d, r.path));
+  if (inList(prevColl?.move_target)) next.collection.move_target = prevColl.move_target;
+  if (inList(prevColl?.last_target)) next.collection.last_target = prevColl.last_target;
   if (p.doc.collection?.move_target) {
     const t = abs(p.doc.collection.move_target);
     if (t) next.collection.move_target = t;
@@ -870,7 +897,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     }
   };
   const report: any = { v2: true, libraries: [], roots: matches.map((m, i) => m ? { i, ...matchOut(m) } : { i, skipped: true }),
-                        backups: [], machine_used: false, notes: [...p.notes] };
+                        roots_kept: stays.map((r) => r.path), backups: [], machine_used: false, notes: [...p.notes] };
   // what the file carries replaces this computer's record of the same key; of the file's own, the first wins
   const filed = new Map<object, Set<string>>();
   const put = <T>(map: Record<string, T>, k: string, v: T) => {
@@ -924,7 +951,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   }
   keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });
   // the probe cache of this computer, for files under the chosen roots
-  for (const [k, v] of Object.entries(S.dur_cache)) if (all.some((d) => sameOrInside(k, d))) next.dur_cache[k] = v;
+  for (const [k, v] of Object.entries(S.dur_cache)) if (next.collection.roots.some((r: any) => sameOrInside(k, r.path))) next.dur_cache[k] = v;
   if (p.libs.length > 0) next.active = next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id;
   // settings: the portable ones from the file; this computer's paths stay unless asked for
   const fs_ = p.doc.settings || {};

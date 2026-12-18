@@ -432,6 +432,14 @@ export function flatDoc(doc: string, data: unknown): Flat {
   return flatten(data ?? {}, leafRule(kind));
 }
 export { unflatten };
+/** The first merge after joining a folder: the SoundCloud switch comes from the folder, as an addition and not a
+ *  question (this computer's own value is no choice about that folder). Takes this computer's value out of `lf` when
+ *  the folder has one. The join preview counts its conflicts with the same rule (sync.ts previewConflicts). */
+export function folderScSwitch(doc: string, lf: Flat, rf: Flat | null): void {
+  if (!rf || docKind(doc) !== "settings") return;
+  const sc = keyOf(["settings", "sc_enabled"]);
+  if (rf.has(sc)) lf.delete(sc);
+}
 
 // ---------------- private links ----------------
 
@@ -1704,10 +1712,7 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   }
   // the first merge after joining a folder: the SoundCloud switch comes from the folder, as an
   // addition and not a question (this computer's own value is no choice about that folder)
-  if (!i.base && rf && docKind(i.doc) === "settings") {
-    const sc = keyOf(["settings", "sc_enabled"]);
-    if (rf.has(sc)) lf.delete(sc);
-  }
+  if (!i.base && rf) folderScSwitch(i.doc, lf, rf);
   const merge = mergeDoc(i.doc, bf, lf, rf, { applicable: (p, v) => applicable(i.doc, i.st, p, v, i.env), carry, resolutions: i.resolutions });
   const apply = applyDoc(i.doc, i.st, i.prefs, changesOf(merge), { ...i.env, urlWas: bf?.get(keyOf(["url"])) }, unflatten(merge.local));
   // the intent ends with the playlist: it is back here, or the folder's index no longer names it

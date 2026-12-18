@@ -2,8 +2,8 @@
    "Add a library" dialog, the "no playlist data yet" state and the load-error state.
    Contract (app.js): PAGES.welcome = { body, after, noData, loadError } + globals uiAddLibrary() and
    wzActive() (true while the wizard must show). The sections of the last step are built in setup.js.
-   A step's choice is saved when Next is pressed; prefs.setupPending is set from Start to Finish, so a
-   quit in between brings the wizard back. */
+   A step's choice is saved when Next is pressed; prefs.setupPending and prefs.setupWz are set from Start to Finish, so a
+   quit in between brings the wizard back (a 3.x setupPending alone does not, once a playlist exists). */
 
 /* ---------- shared form pieces (the dialog and the wizard) ---------- */
 const wlLooksLikeSoundCloud = u => /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(u || '').trim());
@@ -106,10 +106,14 @@ const wzFresh = () => ({
 let WZ = wzFresh();
 let WZ_ROWS = [];   // the folder rows as drawn last: the handlers find their row by its index
 
-/** the wizard must show: a new install, or one with no playlist that has not finished it */
+/** the wizard must show: a new install, or one with no playlist that has not finished it. With a playlist it shows only
+ *  for a run of this wizard that was started (`setupWz`: its SoundCloud step added the playlist, Finish is still to
+ *  come); never for a 3.x setup left pending (that one set `setupPending` alone) or any other install that has a playlist */
 function wzActive() {
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return false;   // the tour shows the app on its sample data
-  return !PREFS.setupDone && (!!PREFS.setupPending || !((DATA && DATA.libraries) || []).length);
+  if (PREFS.setupDone) return false;
+  if (!((DATA && DATA.libraries) || []).length) return true;
+  return !!PREFS.setupPending && !!PREFS.setupWz;
 }
 /** rekordbox exists for these systems only */
 const wzRbPlatform = () => APP.platform === 'darwin' || APP.platform === 'win32';
@@ -348,7 +352,7 @@ function wzShow(step) {
   render();
 }
 function wzStart() {
-  setPref('setupPending', true);
+  setPref('setupPending', true); setPref('setupWz', true);
   wzShow(wzSteps()[0]);
 }
 function wzBack() {
@@ -372,7 +376,7 @@ async function wzNext() {
   wzGo(1);
 }
 async function wzFinish() {
-  setPref('setupDone', true); setPref('setupPending', false);
+  setPref('setupDone', true); setPref('setupPending', false); setPref('setupWz', false);
   WZ = wzFresh();
   render();
   if (typeof loadInbox === 'function') loadInbox({ quiet: true });

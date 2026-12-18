@@ -34,10 +34,12 @@ let PP_PICK_LAST = '';
 const ppPicked = () => (DATA.loose || []).filter(r => PP_PICK.has(r.path));
 /** `path` lies in the folder `dir`, at any depth */
 const ppUnder = (path, dir) => path.startsWith(dir) && /[\\/]/.test(path.charAt(dir.length));
-/** the WAV to AIFF rule (Settings, Files) covers this file of the whole collection: a WAV that is on this computer and
- *  that the rule turns into AIFF. Only there: a playlist's files are converted by Settings' own button */
-const ppAiffRule = r => scopeAll() && !!r && !r.cloud_only && !r.unprobed && /\.wav$/i.test(r.path || r.name || '')
-  && !!DATA.convert_rules && DATA.convert_rules.wav === 'aiff';
+/** a conversion rule (Settings, Files: WAV to AIFF, AIFF to WAV, FLAC or ALAC to either) covers this file of the whole
+ *  collection: the server's `rule` is the format it turns the file into. Only on this computer, and only there: a
+ *  playlist's files are converted by Settings' own button */
+const ppAiffRule = r => scopeAll() && !!r && !r.cloud_only && !r.unprobed && !!r.rule;
+/** some "always" rule is set (a rule of the view that names a format; "auto" and "keep" are not) */
+const ppRulesSet = () => { const c = DATA.convert_rules || {}; return c.wav === 'aiff' || c.aiff === 'wav' || ['flac', 'alac'].some(k => c[k] === 'aiff' || c[k] === 'wav'); };
 /** a WAV to AIFF run goes (it is Settings' run: ST_AIFF, pages/settings.js) */
 const ppAiffBusy = () => typeof ST_AIFF !== 'undefined' && !!(ST_AIFF || ST_AIFF_ASKING);
 /** the folders below the collection folders that hold files, as {dir, label}; a collection folder itself is never one */
@@ -229,8 +231,8 @@ function ppStepsHtml(rows, f) {
     : all ? say(convert, 'prepare.step.formatTodo', f.unread)
     : say(convert, cLoose ? (cMine ? 'prepare.step.formatTodoPlus' : 'prepare.step.formatTodoLoose') : 'prepare.step.formatTodo', f.mineUnread, 'prepare.step.formatDone',
         { n: num(cMine), m: num(cLoose) });
-  // the whole collection, a rule that makes WAV into AIFF: the files it covers are picked here and sent to the same run as Settings'
-  const aiffN = all && DATA.convert_rules && DATA.convert_rules.wav === 'aiff' ? (DATA.loose || []).filter(ppAiffRule).length : -1;
+  // the whole collection, a rule that converts a format: the files it covers are picked here and sent to the same run as Settings'
+  const aiffN = all && ppRulesSet() ? (DATA.loose || []).filter(ppAiffRule).length : -1;
   const steps = [
     { id: 'names', name: t('prepare.step.names'), ...say(names, 'prepare.step.namesTodo', f.unread),
       btn: names && { id: 'pp-names', icon: 'listMusic', label: t('names.title'), run: "ppNames()" } },

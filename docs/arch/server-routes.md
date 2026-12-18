@@ -36,7 +36,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
 - **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
   on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
-  `scope_playlist`. The inbox routes work: nothing is matched and a download moves to the collection's move target.
+  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
 - **`/api/rename`**: the preview is `route`, the run `idle`.

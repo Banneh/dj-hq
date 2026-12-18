@@ -124,7 +124,7 @@ test("no playlist: the view is the whole collection, every file in it", async ()
 });
 
 test("what needs a playlist says so", async () => {
-  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/find-all", "/api/gone/forget", "/api/export-xml"])
+  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/gone/forget", "/api/export-xml"])
     await refused(route, {}, "scope_playlist");
   await refused("/api/art", { preview: true }, "scope_playlist");
 });
@@ -1260,6 +1260,76 @@ test("a track set to no file on its playlist has none on the bar and in Likes, u
     await post("/api/rescan");
     await post("/api/sc/likes", { force: true });
   }
+});
+
+test("the bar and Likes agree on a recording a playlist's row already owns: another upload of it has no file (Discover and Likes)", async () => {
+  // playlist S lists upload 116, and the file is named like it; upload 117 of the same recording is liked and played
+  const f = audio("Glass Lantern - Night Tide.wav");
+  TITLE[116] = "Night Tide";
+  TITLE[117] = "Night Tide";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libS", "S", [{ id: 116, title: "Glass Lantern - Night Tide", dur: 30 }])];
+  core.STATE.active = core.ALL_ID;   // the whole collection: no playlist is open
+  core.saveState();
+  core.collDirty();
+  likedIds(101, 102, 116, 117);
+  try {
+    await post("/api/rescan");
+    assert.strictEqual(await likesHave(116), f, "the listed upload has the file");
+    assert.strictEqual(await playingHave(116), f, "and so on the bar");
+    const likes = await likesHave(117), bar = await playingHave(117);
+    assert.strictEqual(bar, likes, `one rule: the bar says ${bar}, Likes say ${likes}`);
+    assert.strictEqual(likes, null, "the file is the playlist row's");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[116];
+    delete TITLE[117];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("a Free DL link Discover shows is known although a saved playlist has an older link for the same track", async () => {
+  const OLD = "https://drive.google.com/file/d/OLDLINK/view", NEW = "https://drive.google.com/file/d/NEWLINK/view";
+  TITLE[118] = "Free Again";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  const lib = playlistOf("libK", "K", [{ id: 118, title: "Glass Lantern - Free Again" }]);
+  Object.assign(lib.playlist.tracks[0], { buy_url: OLD, buy_title: "Free Download" });
+  core.STATE.libraries = [lib];
+  core.saveState();
+  EDITED[118] = { downloadable: false, purchase_url: NEW, purchase_title: "Free Download" };
+  likedIds(101, 102, 118);
+  try {
+    await post("/api/sc/likes", { force: true });
+    assert.ok(core.trackLinks(lib.playlist.tracks[0]).some((l) => l.url === OLD), "the saved link is a link");
+    assert.ok(core.knownLink("118", OLD), "the saved link is known");
+    const k = core.knownLink("118", NEW);
+    assert.ok(k && k.id === 118 && k.link.url === NEW, "the link Discover shows is known too: " + JSON.stringify(k && k.link));
+  } finally {
+    outside = soundcloud;
+    delete EDITED[118];
+    delete TITLE[118];
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("Find all runs in the whole collection", async () => {
+  const keep = core.STATE.active;
+  core.STATE.active = core.ALL_ID;
+  try {
+    const v = await post("/api/find-all", {});
+    assert.ok(v.find_report && Array.isArray(v.find_report.errors), JSON.stringify(v.find_report));
+    assert.ok(!v.find_report.errors.length, JSON.stringify(v.find_report.errors));
+  } finally { core.STATE.active = keep; }
 });
 
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {

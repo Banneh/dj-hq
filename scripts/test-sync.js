@@ -4018,6 +4018,89 @@ test("data of a DJ HQ that had Do everything loads, unused", async () => {
   assert.strictEqual(fs.readFileSync(job, "utf8"), jobText);
 });
 
+// ---------------- configuration files: playlists without folders, folders without playlists ----------------
+
+const PL_TRACK = { id: 42, title: "T", user: "u", pub_artist: null, dur: 100, url: "https://soundcloud.com/dj-x/t", art: "" };
+const PL_LIB = (id) => ({ id, dir: "", url: "https://soundcloud.com/dj-x/sets/" + id, playlist: { title: id, url: "https://soundcloud.com/dj-x/sets/" + id, tracks: [{ ...PL_TRACK }] } });
+
+test("a configuration with playlists and no music folders exports and imports (the wizard skipped the folders)", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  core.init(tmpDir("zero-roots-src"), false);
+  core.STATE.libraries = [PL_LIB("lib1")];
+  core.STATE.active = "lib1";
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const text = JSON.stringify(config.buildExport({}));
+  assert.deepStrictEqual(JSON.parse(text).collection.roots, []);
+  const read = config.readConfig(text);
+  assert.strictEqual(read.libs.length, 1);
+  assert.strictEqual(read.roots.length, 0);
+  // another computer, with a music folder of its own: the playlist comes, the folder stays
+  core.shutdown();
+  const music = tmpDir("zero-roots-music");
+  core.init(tmpDir("zero-roots-dst"), false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  const plan = config.plan(text);
+  assert.strictEqual(plan.v2, true);
+  assert.deepStrictEqual(plan.roots, []);
+  assert.deepStrictEqual(plan.current_roots.map((r) => r.path), [path.resolve(music)]);
+  await config.apply({ plan: plan.plan, roots: [], confirm_replace: true });
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib1"]);
+  assert.deepStrictEqual(core.STATE.collection.roots.map((r) => r.path), [path.resolve(music)], "the folder of this computer is kept");
+  // a file with neither playlists nor folders is no configuration
+  const empty = JSON.parse(text); empty.libraries = [];
+  assert.throws(() => config.readConfig(JSON.stringify(empty)), (e) => e.code === "config_invalid");
+});
+
+test("a configuration of folders only keeps the folders of this computer: it adds, and says what stays", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  const theirs = tmpDir("coll-only-theirs"), same = tmpDir("coll-only-same");
+  core.init(tmpDir("coll-only-src"), false);
+  await core.collectionOp({ op: "add_root", dir: theirs });
+  await core.collectionOp({ op: "add_root", dir: same });
+  const text = JSON.stringify(config.buildExport({}));
+  assert.strictEqual(JSON.parse(text).libraries.length, 0);
+  core.shutdown();
+  // this computer: a playlist, one folder of its own, and the folder the file also names
+  const mine = tmpDir("coll-only-mine"), theirsHere = tmpDir("coll-only-theirs-here");
+  core.init(tmpDir("coll-only-dst"), false);
+  await core.collectionOp({ op: "add_root", dir: mine });
+  await core.collectionOp({ op: "add_root", dir: same });
+  core.STATE.libraries = [PL_LIB("lib1")];
+  core.STATE.active = "lib1";
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const plan = config.plan(text);
+  assert.deepStrictEqual(plan.current_roots.map((r) => [r.path, r.at >= 0]), [[path.resolve(mine), false], [path.resolve(same), true]],
+    "the plan says which of this computer's folders the file's folders replace");
+  const view = await config.apply({ plan: plan.plan, roots: [theirsHere, same] });
+  const roots = core.STATE.collection.roots.map((r) => r.path).sort();
+  assert.deepStrictEqual(roots, [path.resolve(mine), path.resolve(same), path.resolve(theirsHere)].sort(), "no folder is lost, none is twice");
+  assert.deepStrictEqual(view.import_report.roots_kept, [path.resolve(mine)]);
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib1"], "the playlists are not touched");
+  // a chosen folder that overlaps a folder that stays is refused with its name, nothing changes
+  core.shutdown();
+  const inner = path.join(mine, "inner"); fs.mkdirSync(inner);
+  core.init(tmpDir("coll-only-dst2"), false);
+  await core.collectionOp({ op: "add_root", dir: mine });
+  const plan2 = config.plan(text);
+  await assert.rejects(() => config.apply({ plan: plan2.plan, roots: [inner, same] }), (e) => e.code === "folder_twice");
+  assert.deepStrictEqual(core.STATE.collection.roots.map((r) => r.path), [path.resolve(mine)]);
+});
+
+test("the join preview does not count the SoundCloud switch: the first merge takes the folder's value", () => {
+  const lf = S.flatDoc(DOC.settings, { settings: { sc_enabled: true, auto_move: true } }), rf = S.flatDoc(DOC.settings, { settings: { sc_enabled: false, auto_move: true } });
+  const n = (l, r) => S.mergeDoc(DOC.settings, null, l, r, { applicable: () => true }).conflicts.length;
+  assert.ok(n(lf, rf) >= 1, "the plain merge would ask");
+  S.folderScSwitch(DOC.settings, lf, rf);
+  assert.strictEqual(n(lf, rf), 0);
+  const size = lf.size;
+  S.folderScSwitch(DOC.collection, lf, rf);   // other documents are not touched
+  assert.strictEqual(lf.size, size);
+});
+
 test("Fix cues takes the XML Mixed In Key names, also when rekordbox's settings name it too", async () => {
   const cp = require("child_process"), { cueFixRoute } = require("../dist/cuefix");
   const home = tmpDir("mik-home"), music = tmpDir("mik-xml");
