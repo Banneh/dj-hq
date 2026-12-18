@@ -8742,8 +8742,12 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   delete STATE.found["x:" + at];
   // with the whole collection open, a Free DL is remembered as the track it was downloaded for (of a zip:
   // when it holds that one file)
-  const dlFor = collectionScope() && origin && (!zip || listEntries(src).filter(zipEntryAudio).length === 1)
-    ? origin.of || STATE.libraries.flatMap((l) => l.playlist?.tracks || []).filter((t) => t.id === origin.track).map(trackFacts)[0] : undefined;
+  // a record from 3.x has no `of`: the track is looked up in the playlists, the Likes and the playing track,
+  // and when it is nowhere the record stays with the file (below) so the found record can still be made
+  const single = collectionScope() && !!origin && (!zip || listEntries(src).filter(zipEntryAudio).length === 1);
+  const dlFor = single && origin
+    ? origin.of || [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || []), ...(playingTrack ? [playingTrack] : [])]
+        .filter((t) => t.id === origin.track).map(trackFacts)[0] : undefined;
   if (tid) {
     STATE.assigned[tid] = key;   // pinned to the track, but not "by hand": the download is the file for it
     delete STATE.by_hand[tid];
@@ -8756,6 +8760,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     STATE.found["x:" + at] = { id: Number(found.id), url: String(found.url), title: String(found.title || ""),
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
   } else if (dlFor) STATE.found["x:" + at] = { ...dlFor };
+  else if (single && origin) (STATE.dl_origin || (STATE.dl_origin = {}))[at] = origin;
   // a row rekordbox gets at `at` from now on is this file's, not the one's it replaced: Undo takes it along
   if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src, kept?.[0] === at) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
   saveState();

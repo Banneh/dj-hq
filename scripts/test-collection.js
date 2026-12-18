@@ -476,6 +476,29 @@ test("a Free DL is remembered as the track it was started for, though the player
   }
 });
 
+test("a download record from 3.x (no snapshot of the track) is resolved when it moves in, else it moves with the file", async () => {
+  outside = soundcloud;
+  await post("/api/sc/likes", { force: true });
+  const old = (name, track) => {
+    const f = path.join(INBOX, name);
+    fs.copyFileSync(audioFile(), f);
+    (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track, url: songUrl(track), at: 1 };
+    core.collDirty();
+    return f;
+  };
+  old("liked 102 old.wav", 102);
+  old("nowhere 999 old.wav", 999);
+  let v = await post("/api/inbox-move", { file: "liked 102 old.wav" });
+  let at = v.move_report && v.move_report.key;
+  assert.ok(at && fs.existsSync(at), JSON.stringify(v.move_report || v).slice(0, 300));
+  assert.strictEqual(core.STATE.found["x:" + at] && core.STATE.found["x:" + at].id, 102, "the liked track is found from the Likes");
+  v = await post("/api/inbox-move", { file: "nowhere 999 old.wav" });
+  at = v.move_report && v.move_report.key;
+  assert.ok(at && fs.existsSync(at), JSON.stringify(v.move_report || v).slice(0, 300));
+  assert.ok(!core.STATE.found["x:" + at], "nothing to make a found record from");
+  assert.deepStrictEqual(core.STATE.dl_origin[at], { track: 999, url: songUrl(999), at: 1 }, "the origin moved with the file");
+});
+
 // ---------------- run ----------------
 
 (async () => {

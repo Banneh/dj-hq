@@ -334,7 +334,9 @@ playlist whose row Collection shows, so that name saved as it is changes nothing
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
 track: `inboxView` counts it as "already in the library" only when that track's own file has its name, never
 because another track's file has it (generic names such as "Master.wav"), and `inboxMoveIn` moves it in as
-"<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`.
+"<name> (2)" when the name is taken; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
+collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
+moves with the file (`dl_origin` under its new path) so the found record can still be made later.
 
 ## Flows in detail
 
