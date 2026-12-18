@@ -61,14 +61,13 @@ app.whenReady().then(async () => {
     await refreshPlaylist({ manual: false });`);
   console.log("writing " + path.relative(ROOT, OUT) + "/");
 
-  // welcome: the first-run screen, with the fields filled in
-  await js(`window.__data = DATA; DATA = { ...DATA, libraries: [], active: null, ready: false }; WL_DRAFT = { dir: '~/Music/Trance', url: 'https://soundcloud.com/you/sets/trance-selection' }; render();`);
+  // welcome: the first screen of the first-run wizard
+  await js(`window.__data = DATA; DATA = { ...DATA, libraries: [], active: null, ready: false }; render();`);
   await shot("welcome");
-  await js(`DATA = window.__data; render();`);
-  // "Before we start", the screen that follows the first library
-  await js(`SETUP = true; render();`);
+  // setup: the wizard's last step, the basics
+  await js(`WZ.step = 4; render();`);
   await shot("setup");
-  await js(`SETUP = false; render();`);
+  await js(`WZ = wzFresh(); DATA = window.__data; render();`);
 
   // the tour, on its own sample data, at the Missing step
   await js(`go('missing'); startTour(); tourNext();`);

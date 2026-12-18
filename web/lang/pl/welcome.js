@@ -1,9 +1,5 @@
 /* DJ HQ strings: welcome, Polish. Owner: job A. */
 I18N.add('pl', 'welcome', {
-  title: 'Witaj w DJ HQ',
-  lead: 'Utrzymuj foldery z muzyką w zgodzie ze swoimi playlistami na SoundCloud i przygotuj je do rekordbox i do grania w klubie.',
-  addMore: 'Kolejne foldery i playlisty dodasz w każdej chwili.',
-  connect: 'Podłącz playlistę',
   connecting: 'Podłączanie i wczytywanie playlisty…',
   or: 'albo',
   tour: 'Zacznij od minutowego oprowadzania',
@@ -17,7 +13,58 @@ I18N.add('pl', 'welcome', {
   },
   privacy: 'Wszystko zostaje na tym komputerze. Nic nie jest wysyłane.',
 
-  // the folder + link fields (welcome screen and the Add a library dialog)
+  // the first-run wizard: the welcome step and the buttons of every step
+  wz: {
+    title: 'Witaj w DJ HQ',
+    lead: 'DJ HQ porządkuje twoją kolekcję muzyki i bibliotekę rekordboxa. Możesz podłączyć integracje z innymi aplikacjami.',
+    start: 'Skonfiguruj DJ HQ',
+    step: 'Krok {n} z {total}',
+    back: 'Wstecz',
+    next: 'Dalej',
+    finish: 'Zacznij korzystać z DJ HQ',
+  },
+
+  // the wizard's rekordbox step
+  rb: {
+    title: 'rekordbox',
+    found: 'DJ HQ znalazł twoją bibliotekę rekordboxa: {path}',
+    moved: 'Twoja biblioteka rekordboxa jest na innym dysku: {path}. DJ HQ będzie z niej korzystać tam.',
+    read: 'DJ HQ czyta z rekordboxa tonacje, BPM, cue i playlisty. Czytanie nigdy nie zmienia twojej biblioteki.',
+    write: 'Pozwól DJ HQ zapisywać w bazie rekordboxa',
+    writeHint: 'Pliki przeniesione do kolekcji trafiają do rekordboxa. DJ HQ najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty. Możesz to zmienić później w Ustawieniach.',
+    writeWarn: 'Zapis zmienia twoją bibliotekę rekordboxa. Włącz go tylko, jeśli chcesz, żeby DJ HQ to robił.',
+    rb5: 'DJ HQ znalazł rekordboxa 5. Współpracuje z rekordboxem 6 i 7, więc tej biblioteki nie przeczyta.',
+    none: 'DJ HQ nie znalazł rekordboxa na tym komputerze. Możesz korzystać z DJ HQ bez niego i podłączyć go później w Ustawieniach.',
+    noDriver: 'Ta wersja DJ HQ nie może otworzyć bazy rekordboxa na tym komputerze.',
+    running: 'rekordbox jest otwarty. DJ HQ zapisze dopiero po jego zamknięciu.',
+    runningUnknown: 'DJ HQ nie wie, czy rekordbox jest otwarty. Zamknij go, zanim DJ HQ zacznie zapisywać.',
+  },
+
+  // the wizard's music folders step
+  fold: {
+    title: 'Foldery z muzyką',
+    text: 'Wybierz foldery, w których trzymasz muzykę. DJ HQ tylko je czyta, dopóki nie poprosisz go o zmianę pliku.',
+    fromRb: 'Z rekordboxa',
+    files: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' },
+    added: 'Już w DJ HQ',
+    add: 'Dodaj folder',
+    scanning: 'Czytanie plików z muzyką: {probed} z {found}',
+    later: 'Foldery możesz dodać później w Ustawieniach.',
+  },
+
+  // the wizard's streaming step
+  sc: {
+    title: 'Serwisy streamingowe',
+    text: 'Korzystasz z SoundCloud? DJ HQ może porównać twoje playlisty i polubienia z SoundCloud z kolekcją i pokazać, skąd wziąć to, czego brakuje.',
+    yes: 'Tak, korzystam z SoundCloud',
+    no: 'Nie, nie teraz',
+    noHint: 'DJ HQ nie będzie łączyć się z SoundCloud. Możesz to włączyć później w Ustawieniach, w grupie Integracje.',
+    urlOptional: 'Opcjonalnie. Playlisty możesz dodać później.',
+    signIn: 'Zaloguj się na stronie Discover, żeby zobaczyć polubienia.',
+    held: 'Twoja odpowiedź jest już zapisana. DJ HQ sprawdza, czy synchronizacja przekazuje ją z innego komputera.',
+  },
+
+  // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Folder z muzyką',
     dirHint: 'Folder, w którym są twoje utwory.',

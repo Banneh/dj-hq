@@ -101,7 +101,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/setdeck.js` | yes |  |
 | `web/pages/setmath.js` | yes |  |
 | `web/pages/settings.js` | yes | `settings` |
-| `web/pages/setup.js` | yes | `setup` |
+| `web/pages/setup.js` | yes |  |
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 

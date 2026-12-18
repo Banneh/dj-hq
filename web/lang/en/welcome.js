@@ -1,9 +1,5 @@
 /* DJ HQ strings: welcome, English (the source). Owner: job A. */
 I18N.add('en', 'welcome', {
-  title: 'Welcome to DJ HQ',
-  lead: 'Keep your music folders in sync with your SoundCloud playlists, and get them ready for rekordbox and the club.',
-  addMore: 'You can add more folders and playlists any time.',
-  connect: 'Connect playlist',
   connecting: 'Connecting and fetching the playlist…',
   or: 'or',
   tour: 'Take a one-minute tour first',
@@ -17,7 +13,58 @@ I18N.add('en', 'welcome', {
   },
   privacy: 'Everything stays on this computer. Nothing is uploaded.',
 
-  // the folder + link fields (welcome screen and the Add a library dialog)
+  // the first-run wizard: the welcome step and the buttons of every step
+  wz: {
+    title: 'Welcome to DJ HQ',
+    lead: 'DJ HQ organises your music collection and your rekordbox library. You can connect integrations with other apps.',
+    start: 'Set up DJ HQ',
+    step: 'Step {n} of {total}',
+    back: 'Back',
+    next: 'Next',
+    finish: 'Start using DJ HQ',
+  },
+
+  // the wizard's rekordbox step
+  rb: {
+    title: 'rekordbox',
+    found: 'DJ HQ found your rekordbox library: {path}',
+    moved: 'Your rekordbox library is on another drive: {path}. DJ HQ will use it there.',
+    read: 'DJ HQ reads keys, BPM, cues and playlists from rekordbox. Reading never changes your library.',
+    write: 'Let DJ HQ write to the rekordbox database',
+    writeHint: 'Files you move into your collection are added to rekordbox. DJ HQ backs up the database first and writes only while rekordbox is closed. You can change this later in Settings.',
+    writeWarn: 'Writing changes your rekordbox library. Turn it on only if you want DJ HQ to do that.',
+    rb5: 'DJ HQ found rekordbox 5. It works with rekordbox 6 and 7, so it will not read this library.',
+    none: 'DJ HQ did not find rekordbox on this computer. You can use DJ HQ without it and connect it later in Settings.',
+    noDriver: 'This version of DJ HQ cannot open the rekordbox database on this computer.',
+    running: 'rekordbox is open. DJ HQ writes only after you close it.',
+    runningUnknown: 'DJ HQ cannot tell whether rekordbox is open. Close it before DJ HQ writes.',
+  },
+
+  // the wizard's music folders step
+  fold: {
+    title: 'Your music folders',
+    text: 'Pick the folders where you keep your music. DJ HQ only reads them until you ask it to change a file.',
+    fromRb: 'From rekordbox',
+    files: { one: '{n} track', other: '{n} tracks' },
+    added: 'Already in DJ HQ',
+    add: 'Add a folder',
+    scanning: 'Reading your music: {probed} of {found} files',
+    later: 'You can add folders later in Settings.',
+  },
+
+  // the wizard's streaming step
+  sc: {
+    title: 'Streaming services',
+    text: 'Do you use SoundCloud? DJ HQ can compare your SoundCloud playlists and likes with your collection and show where to get what is missing.',
+    yes: 'Yes, use SoundCloud',
+    no: 'No, not now',
+    noHint: 'DJ HQ will not connect to SoundCloud. You can turn it on later in Settings, Integrations.',
+    urlOptional: 'Optional. You can add playlists later.',
+    signIn: 'Sign in on the Discover page to see your likes.',
+    held: 'Your answer is already saved. DJ HQ is checking whether sync shares it from another computer.',
+  },
+
+  // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Music folder',
     dirHint: 'The folder your tracks live in.',

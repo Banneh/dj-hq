@@ -35,6 +35,7 @@
 /* ---------- state ---------- */
 const SYNC = {
   st: null,          // the last GET /api/sync/status (null until known)
+  known: false,      // a status, or the 404 of a server without sync, has arrived since the page loaded: a failed poll leaves it false (syncKnown)
   none: false,       // this server has no sync (the status route answers 404): no card, no notes
   booted: false, timer: 0,
   sig: '',           // what the notes, the card and the Collection parts were last drawn from
@@ -57,6 +58,8 @@ const SYNC = {
 /* ---------- small helpers ---------- */
 const syncTour = () => typeof TOUR !== 'undefined' && !!TOUR;
 const syncOn = () => !!(SYNC.st && SYNC.st.enabled);
+/** whether the sync's state is known: not before the first status arrived (a failed poll tells nothing, so "no status" is not "sync off") */
+const syncKnown = () => SYNC.known;
 /** a time from the server (ms, seconds or an ISO string) in ms; 0 when there is none */
 function syncMs(v) {
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return 0;
@@ -128,7 +131,7 @@ async function syncPoll() {
   try {
     const r = await fetch('/api/sync/status');
     if (r.status === 404) {   // a DJ HQ without sync: nothing of it shows
-      SYNC.none = true; SYNC.st = null;
+      SYNC.none = true; SYNC.st = null; SYNC.known = true;
       if (DATA) render();
       return;
     }
@@ -148,7 +151,7 @@ const syncIsStatus = st => !!st && typeof st === 'object' && !Array.isArray(st) 
 function syncTake(st) {
   if (!syncIsStatus(st)) return;
   const prev = SYNC.st, now = Date.now();
-  SYNC.st = st; SYNC.none = false;
+  SYNC.st = st; SYNC.none = false; SYNC.known = true;
   // data put in place from another computer: the server bumps a mark with every replaceState;
   // without one, last_sync moving makes the page compare its view with the server's
   const mark = syncMarkOf(st);
@@ -158,6 +161,7 @@ function syncTake(st) {
   } else if (prev && prev.enabled && st.enabled && st.last_sync && st.last_sync !== prev.last_sync && now > SYNC.quiet) SYNC.viewCheck = true;
   if (SYNC.later.conflicts !== undefined && SYNC.later.conflicts !== st.conflicts) delete SYNC.later.conflicts;
   syncPaint();
+  if (typeof wzSyncTaken === 'function') wzSyncTaken();   // the first-run wizard skips a question the sync answered (pages/welcome.js)
   if (SYNC.due || SYNC.viewCheck) syncReload();
 }
 /** the page's own state import (a configuration file, a join): a new mark right after it is no news */
