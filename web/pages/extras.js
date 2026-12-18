@@ -427,10 +427,7 @@ async function exUnpin(i, u, anchor) {
     } });
   }
 }
-// the whole collection (the shell's scope switch), where /api/find-all answers scope_playlist; never a global named scopeAll here (app.js declares it)
-const coScopeAll = () => typeof scopeAll === 'function' ? scopeAll() : !!(DATA && DATA.scope === 'all');
 async function findAll() {
-  if (coScopeAll()) return;
   const b = $('#btn-findall');
   // the spinner takes the icon's place and the label and count stay, so the button keeps its width (as Rescan does);
   // "Searching SoundCloud…" is read out
@@ -628,7 +625,7 @@ PAGES.collection = {
       + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (open.length && !coScopeAll() ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
+      + (open.length ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';
