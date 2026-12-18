@@ -325,7 +325,9 @@ export function latestBackup(forPath: string = masterDbPath()): string | null {
   }
   return null;
 }
-/** Put the newest backup of the database in use back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running). */
+/** Put the newest backup of the database in use back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running).
+ *  The target must be a file named master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again
+ *  when its folder is there. Nothing else is ever written. */
 export async function restoreBackup(): Promise<{ restored: string }> {
   const want = masterDbPath();
   const src = latestBackup(want);
@@ -334,9 +336,20 @@ export async function restoreBackup(): Promise<{ restored: string }> {
   // the database may have moved while the close check waited: the backup must still be one of the database in use
   const dst = masterDbPath();
   if (!samePath(dst, want) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst)) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
-  // only a rekordbox database is overwritten: the target must be there and open with its key (nothing is written otherwise)
-  openDb(true, dst).close();
-  fs.copyFileSync(src, dst);
+  const unreadable = () => core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)");
+  if (path.basename(dst).toLowerCase() !== "master.db") throw unreadable();
+  let st: fs.Stats | null = null;
+  try { st = fs.statSync(dst); } catch { st = null; }
+  if (st) {
+    if (!st.isFile()) throw unreadable();
+    fs.copyFileSync(src, dst);
+  } else {
+    // no master.db: made again only where its folder is (a missing folder means rekordbox or its drive is not there)
+    let folder = false;
+    try { folder = fs.statSync(path.dirname(dst)).isDirectory(); } catch { folder = false; }
+    if (!folder) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: dst });
+    fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+  }
   for (const sfx of ["-wal", "-shm"]) {
     try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
     if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);

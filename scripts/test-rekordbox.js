@@ -3153,24 +3153,61 @@ rbTest("U42: the sync copy is not read when its source record could not be writt
   }
 });
 
-rbTest("U43: Restore refuses a target that is not a rekordbox database", async () => {
+rbTest("U43: Restore never writes a database whose file is not master.db", async () => {
   const w = await rbWorld("u43-target");
   playlistDb(w);
   restart(w);
   await rb.op({ op: "set", on: true });
-  await doEdit({ op: "rename", id: "103", name: "Changed" });
-  assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
+  const B = secondDb();
   try {
-    fs.writeFileSync(dbFile, "this is not a database, only some text that is long enough to be read as one");
-    const junk = fs.readFileSync(dbFile);
+    const song = path.join(B.dir, "song.wav");
+    fs.copyFileSync(B.file, song);
+    process.env.DJHQ_RB_DB = song;
+    await doEdit({ op: "rename", id: "103", name: "Changed" });
+    assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
+    const bytes = fs.readFileSync(song);
     closed();
     try { await assert.rejects(rb.restoreBackup(), code("rb_db_unreadable")); } finally { opened(); }
-    assert.deepStrictEqual(fs.readFileSync(dbFile), junk, "the bytes are unchanged");
+    assert.deepStrictEqual(fs.readFileSync(song), bytes, "the bytes are unchanged");
+  } finally {
+    opened();
+    process.env.DJHQ_RB_DB = dbFile;
+    fs.rmSync(B.dir, { recursive: true, force: true });
+    playlistDb(w);
+  }
+});
+
+rbTest("U55: Restore brings back a deleted or damaged master.db from its backup", async () => {
+  const w = await rbWorld("u55-restore");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  const B = secondDb();
+  try {
+    const db0 = sha1(dbFile);
+    await doEdit({ op: "rename", id: "103", name: "Changed" });
+    fs.writeFileSync(dbFile, "this is not a database, only some text that is long enough to be read as one");
+    closed();
+    try { await rb.restoreBackup(); } finally { opened(); }
+    assert.strictEqual(sha1(dbFile), db0, "a damaged master.db is replaced");
     fs.unlinkSync(dbFile);
     closed();
+    try { await rb.restoreBackup(); } finally { opened(); }
+    assert.strictEqual(sha1(dbFile), db0, "a deleted master.db comes back");
+    // its folder gone too: rekordbox or its drive is not there, nothing is made
+    process.env.DJHQ_RB_DB = B.file;
+    opened();
+    await doEdit({ op: "rename", id: "103", name: "In B" });
+    fs.rmSync(B.dir, { recursive: true, force: true });
+    closed();
     try { await assert.rejects(rb.restoreBackup(), code("rb_db_missing")); } finally { opened(); }
-    assert.ok(!fs.existsSync(dbFile), "no file is made");
-  } finally { playlistDb(w); }
+    assert.ok(!fs.existsSync(B.dir), "no folder is made");
+  } finally {
+    opened();
+    process.env.DJHQ_RB_DB = dbFile;
+    fs.rmSync(B.dir, { recursive: true, force: true });
+    playlistDb(w);
+  }
 });
 
 rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {

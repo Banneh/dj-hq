@@ -14,7 +14,9 @@ for that stamp, so a copy never shows without its record); a backup without a si
 from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
 `samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
 the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `restoreBackup` picks the backup, waits for the close check (`assertClosed`), then reads `masterDbPath()` again and
-throws `rb_no_backup` (nothing written) when the database moved meanwhile or the backup is not one of it. It also opens its target first (`openDb`: it must exist and have `djmdContent`; else `rb_db_missing` / `rb_db_unreadable`, nothing written). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+throws `rb_no_backup` (nothing written) when the database moved meanwhile or the backup is not one of it. It writes only a file named
+`master.db` (else `rb_db_unreadable`): an existing one is replaced as it is, so a damaged one comes back too (the Settings button already
+asks first); a missing one is made again, without overwriting, only when its folder exists (else `rb_db_missing`, no folder is made). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
