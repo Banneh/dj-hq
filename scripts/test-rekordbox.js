@@ -3210,6 +3210,63 @@ rbTest("U55: Restore brings back a deleted or damaged master.db from its backup"
   }
 });
 
+/** `fn` runs with HOME, USERPROFILE and APPDATA in a folder under the suite's temp folder and no DJHQ_RB_DB, so rekordbox's
+ *  places are looked up as on a real computer but never leave it; all four are put back. It throws before `fn` runs when the
+ *  database would not be under TMP: otherwise the real rekordbox database could be the target. */
+async function inFakeHome(name, fn) {
+  const keys = ["HOME", "USERPROFILE", "APPDATA", "DJHQ_RB_DB"];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    const home = tmpDir(name + "-home");
+    process.env.HOME = home; process.env.USERPROFILE = home; process.env.APPDATA = path.join(home, "AppData", "Roaming");
+    delete process.env.DJHQ_RB_DB;
+    const dflt = rb.masterDbPath();
+    if (!dflt.startsWith(TMP)) throw new Error("the database would be outside the temp folder: " + dflt);
+    const options = process.platform === "win32"
+      ? path.join(process.env.APPDATA, "Pioneer", "rekordboxAgent", "storage", "options.json")
+      : path.join(home, "Library", "Application Support", "Pioneer", "rekordboxAgent", "storage", "options.json");
+    const put = (p, bytes) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, bytes); };
+    const moveTo = (file) => put(options, JSON.stringify({ options: [["db-path", file]] }));
+    return await fn({ dflt, xml: path.join(path.dirname(dflt), "masterPlaylists6.xml"), put, moveTo });
+  } finally {
+    for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    opened();
+  }
+}
+/** a backup of the data folder `w` made by hand: `name` (a stamp), the database's bytes, where it came from, its playlist file */
+function handBackup(w, stamp, source, db, xml) {
+  const dir = path.join(w.data, "rekordbox-backups");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${stamp}-master.db`);
+  fs.writeFileSync(file, db);
+  if (source !== null) fs.writeFileSync(file + ".src", source, "utf8");
+  if (xml !== null) fs.writeFileSync(path.join(dir, `${stamp}-masterPlaylists6.xml`), xml);
+  return path.basename(file);
+}
+/** a Restore with the backup and the path a status showed */
+const restoreShown = async (s) => { closed(); try { return await rb.op({ op: "restore", backup: s.backup, db_path: s.db_path }); } finally { opened(); } };
+
+test("U55: a deleted master.db on a moved drive comes back from its backup into that folder", async () => {
+  const w = await world("u55-drive");
+  await inFakeHome("u55-drive", async (h) => {
+    const E = tmpDir("u55-e");
+    const moved = path.join(E, "master.db");
+    h.put(h.dflt, "D-now"); h.put(h.xml, "D-now-xml");
+    h.moveTo(moved);
+    const bak = handBackup(w, "2026-01-02T00-00-00-000Z", moved, "E-bak", "E-bak-xml");
+    const dflt0 = [sha1(h.dflt), sha1(h.xml)];
+    const s = await rb.op({ op: "status" });
+    assert.strictEqual(s.db_path, moved, "the moved database is the one in use");
+    assert.strictEqual(s.db_found, false);
+    assert.strictEqual(s.backup, bak, "its backup shows");
+    const r = await restoreShown(s);
+    assert.strictEqual(r.restored, bak);
+    assert.strictEqual(fs.readFileSync(moved, "utf8"), "E-bak", "master.db is made again there");
+    assert.strictEqual(fs.readFileSync(path.join(E, "masterPlaylists6.xml"), "utf8"), "E-bak-xml");
+    assert.deepStrictEqual([sha1(h.dflt), sha1(h.xml)], dflt0, "the default place is untouched");
+  });
+});
+
 rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {
   const w = await rbWorld("pl-verify");
   playlistDb(w);
@@ -3467,7 +3524,6 @@ test("without a usable options file rekordbox's database is in its default place
     const none = rb.resolveMasterDb(envOf(sys, null));
     assert.deepStrictEqual(none, dflt, name + " no options file");
     const cases = {
-      "a folder without master.db": [optionsOf("array", sys.dir), { [sys.dir]: "dir" }],
       "a path that is not there": [optionsOf("array", sys.file), {}],
       "a relative path": [optionsOf("array", "rb/master.db"), { "rb/master.db": "file" }],
       "a number": [optionsOf("object", 7), {}],
@@ -3497,6 +3553,21 @@ test("db-path moves rekordbox's database: the file or its folder, in either form
   const win = SYSTEMS.win;
   const slashed = rb.resolveMasterDb(envOf(win, optionsOf("array", "D:/rb/master.db"), { [win.file]: "file" }));
   assert.deepStrictEqual(slashed, { path: win.file, moved: true, defaultPath: win.dflt });
+});
+
+test("U55: a moved database whose master.db is gone is still the one in use while its folder is there", () => {
+  for (const [name, sys] of Object.entries(SYSTEMS)) {
+    const dflt = { path: sys.dflt, moved: false, defaultPath: sys.dflt };
+    const moved = { path: sys.file, moved: true, defaultPath: sys.dflt };
+    for (const form of ["array", "object"]) {
+      assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.dir), { [sys.dir]: "dir" })), moved, `${name} ${form}: a folder without master.db`);
+      assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.file), { [sys.dir]: "dir" })), moved, `${name} ${form}: a master.db that is gone, its folder there`);
+    }
+    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.file), {})), dflt, name + ": neither the file nor its folder is there");
+    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.dir), { [sys.dir]: "dir", [sys.file]: "dir" })), dflt, name + ": a folder called master.db is not a database");
+    const other = sys.dir + sys.sep + "synthetic.wav";
+    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", other), { [sys.dir]: "dir" })), dflt, name + ": a missing file that is not called master.db");
+  }
 });
 
 test("a db-path that names the default place is not a moved database", () => {

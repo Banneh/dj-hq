@@ -33,8 +33,11 @@ on Windows `%APPDATA%\Pioneer\rekordboxAgent\storage\options.json`) is the full 
 pyrekordbox reads it; the JSON holds `"options": [["db-path", "<value>"], …]` or `"options": {"db-path": "<value>"}`.
 A value naming an existing file is the database only when its name is `master.db` (any letter case; a `.wav` or another file is ignored) (a moved one: `moved` is true only when that file differs from the
 default place; Windows compares without regard to letter case and takes `/` for `\`); a value naming an existing
-folder gets `master.db` appended and counts only when that file exists. A missing, broken, relative or non-string
-value, or a path that is not there, falls back to the default with `moved: false`. `resolved()` adds the real
+folder gets `master.db` appended and counts when that file exists or is gone (a directory called `master.db` inside does not count); a value
+naming a file called `master.db` that is gone counts when its folder is still there. So a moved database whose `master.db`
+was deleted is still the database in use (its backup shows and Restore makes the file again there); a folder that is gone too falls
+back. A missing, broken, relative or non-string value, or any other path, falls back to the default with `moved: false`. `status` resolves once, so
+its `db_path` and `backup` always belong together. `resolved()` adds the real
 `env` and reads the options text through a cache keyed by the file's mtime and size (`masterStamp` asks often);
 with `DJHQ_RB_DB` set (unpackaged only) nothing real is read: no options file, no home folder, `moved` false. The
 location and format of the options file and the name `datafile.edb` below are taken from pyrekordbox and Pioneer

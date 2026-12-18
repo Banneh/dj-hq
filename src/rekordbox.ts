@@ -74,8 +74,8 @@ function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): str
 }
 
 /** where rekordbox 6 / 7 keeps master.db: its default place, or the file `db-path` in the agent's
- *  options file names when that file exists and is called master.db (also a folder that holds a master.db). `moved`: the
- *  database is not in the default place. Anything unreadable falls back to the default. */
+ *  options file names when that file is called master.db (also a folder: its master.db). The file may be gone while its
+ *  folder is still there: that place is still the database in use. `moved`: the database is not in the default place. Anything unreadable falls back to the default. */
 export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string } {
   const win = env.platform === "win32";
   const P = win ? path.win32 : path.posix;
@@ -94,9 +94,11 @@ export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean;
     const k = env.kind(v);
     if (k === "file") { if (P.basename(v).toLowerCase() === "master.db") candidate = v; }
     else if (k === "dir") {
+      // a folder is the database's home also when its master.db is gone (a deleted one is brought back by Restore)
       const m = P.join(v, "master.db");
-      if (env.kind(m) === "file") candidate = m;
-    }
+      const mk = env.kind(m);
+      if (mk === "file" || mk === null) candidate = m;
+    } else if (P.basename(v).toLowerCase() === "master.db" && env.kind(P.dirname(v)) === "dir") candidate = v;
     if (!candidate) return dflt;
     return { path: candidate, moved: !samePath(candidate, defaultPath, env.platform), defaultPath };
   } catch { return dflt; }
@@ -957,7 +959,9 @@ const waitingCount = (r: any): number => new Set([...(r.pending || []), ...(r.re
 export async function status(): Promise<any> {
   recheck();
   const driver = !!loadDriver();
+  // one resolution for the whole answer: db_path and backup always belong together
   const dbp = masterDbPath();
+  const bak = latestBackup(dbp);
   const found = driver && fs.existsSync(dbp);
   return {
     on: isOn(),
@@ -971,7 +975,7 @@ export async function status(): Promise<any> {
     adds: pendingList().length,
     held: !!rbSettings().held,
     analysis: rbSettings().analysis || "ask",
-    backup: latestBackup() ? path.basename(latestBackup()!) : null,
+    backup: bak ? path.basename(bak) : null,
     last: LAST,
     sync: { min: syncMin(), at: SYNC.at, n: SYNC.n, error: SYNC.error, copy: syncMin() > 0 && fs.existsSync(syncPath()) },
   };
