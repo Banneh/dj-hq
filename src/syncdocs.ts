@@ -149,17 +149,19 @@ export class Aliases {
   }
   entries(): [string, string][] { return [...this.byKey.entries()]; }
   /** Roots moved to other folders of this computer (a configuration import): each remembered path inside a
-   *  `from` (the longest wins) is the same relative path inside its `to`, under the same key. Returns whether
-   *  anything changed. */
-  moveUnder(moves: { from: string; to: string }[]): boolean {
+   *  `from` (the longest wins) is the same relative path inside its `to`, under the same key. A move that names
+   *  its `files` (old path to new path, as the import matched them) moves a file only through it: a path that is
+   *  not in it stays, so its key stays and no other is made for it. Returns whether anything changed. */
+  moveUnder(moves: { from: string; to: string; files?: Map<string, string> }[]): boolean {
     const P = pathFor(this.platform);
     const list = [...moves].sort((a, b) => P.resolve(b.from).length - P.resolve(a.from).length);
+    const files = list.map((m) => m.files ? new Map([...m.files].map(([a, b]) => [cmpPath(a, this.platform), b])) : null);
     const next: [string, string][] = [];
     for (const [key, p] of this.byKey) {
-      for (const m of list) {
+      for (const [i, m] of list.entries()) {
         const rel = relUnder(p, m.from, this.platform);
         if (rel === null) continue;
-        const to = rel ? P.join(m.to, ...rel.split("/")) : m.to;
+        const to = files[i] ? (files[i]!.get(cmpPath(p, this.platform)) ?? p) : rel ? P.join(m.to, ...rel.split("/")) : m.to;
         if (cmpPath(to, this.platform) !== cmpPath(p, this.platform)) next.push([key, to]);
         break;
       }

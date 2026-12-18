@@ -3935,49 +3935,75 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
   }
   return changed;
 }
-/** A folder of the collection that moved: every remembered path under `from` is under `to` now. */
-export interface RootMove { from: string; to: string; }
+/** A folder of the collection that moved: every remembered path under `from` is under `to` now. `files` (old
+ *  absolute file path to new absolute file path) says where the files of it went when the layout under `to`
+ *  differs (a configuration import matches them by name): given, a file path moves only through it and one that
+ *  is not in it stays where it was; folder paths (a playlist's `dir`, `target`) always follow the join. */
+export interface RootMove { from: string; to: string; files?: Map<string, string>; }
+/** the file paths in the sets of a state (the bank, the slots and their alternatives, the transitions) */
+function setFilePaths(sets: Record<string, SetRec>): (string | null)[] {
+  const out: (string | null)[] = [];
+  for (const set of Object.values(sets)) {
+    out.push(...set.bank);
+    for (const sl of set.slots) { out.push(sl.main, ...sl.alts); }
+    for (const t of set.trans) out.push(t.a, t.b);
+  }
+  return out;
+}
+/** Every absolute file path `remapPaths` moves, as stored: the keys of the "x:" and path keyed maps, the pins in
+ *  `assigned` and `match_ok`, the arrays of `rejected`, the paths in the sets. A folder is not one of them. */
+export function rememberedFiles(st: AppState): string[] {
+  const out = new Set<string>();
+  const add = (p: unknown) => { if (typeof p === "string" && p && path.isAbsolute(p)) out.add(p); };
+  for (const name of X_KEYED) for (const k of Object.keys((st as any)[name] || {})) if (k.startsWith("x:")) add(k.slice(2));
+  for (const name of PATH_KEYED) for (const k of Object.keys((st as any)[name] || {})) add(k);
+  for (const v of Object.values(st.assigned || {})) add(v);
+  for (const v of Object.values(st.match_ok || {})) add(v);
+  for (const v of Object.values(st.rejected || {})) if (Array.isArray(v)) v.forEach(add);
+  if (st.sets) setFilePaths(st.sets).forEach(add);
+  return [...out];
+}
 /** Move every path a state remembers under a root that moved (a configuration import maps a root to another
- *  folder of this computer): a path inside a `from` (the longest wins) becomes the same relative path under its
- *  `to`. The keys of the "x:" and path keyed maps (X_KEYED, PATH_KEYED), the pins in `assigned` and `match_ok`,
- *  the arrays of `rejected`, the sets, and each playlist's `dir` and `target`. Of a record the new path
- *  has already, the old one gives way. The state is changed in place: pass a copy to keep the old one. */
+ *  folder of this computer): a folder path inside a `from` (the longest wins) becomes the same relative path
+ *  under its `to`, a file path too unless the move names its `files` (RootMove). The keys of the "x:" and path
+ *  keyed maps (X_KEYED, PATH_KEYED), the pins in `assigned` and `match_ok`, the arrays of `rejected`, the sets,
+ *  and each playlist's `dir` and `target`. Of a record the new path has already, the old one gives way. The state
+ *  is changed in place: pass a copy to keep the old one. */
 export function remapPaths(st: AppState, moves: RootMove[]): void {
   const list = moves.filter((m) => m.from && m.to && path.resolve(m.from) !== path.resolve(m.to))
     .sort((a, b) => path.resolve(b.from).length - path.resolve(a.from).length);
   if (!list.length) return;
-  const at = (p: string): string => {
+  const files = list.map((m) => m.files ? new Map([...m.files].map(([a, b]) => [path.resolve(a), b])) : null);
+  const move = (p: string, file: boolean): string => {
     if (typeof p !== "string" || !p || !path.isAbsolute(p)) return p;
-    for (const m of list) {
+    for (const [i, m] of list.entries()) {
       const rel = path.relative(path.resolve(m.from), path.resolve(p));
       if (!rel) return m.to;
-      if (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)) return path.join(m.to, rel);
+      if (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel))
+        return file && files[i] ? (files[i]!.get(path.resolve(p)) ?? p) : path.join(m.to, rel);
     }
     return p;
   };
+  const at = (p: string) => move(p, false);
+  const atFile = (p: string) => move(p, true);
   const rekey = (map: Record<string, unknown> | undefined, prefix: string) => {
     if (!map) return;
     const out: [string, unknown][] = [];
     for (const [k, v] of Object.entries(map)) {
       if (!k.startsWith(prefix)) continue;
-      const to = prefix + at(k.slice(prefix.length));
+      const to = prefix + atFile(k.slice(prefix.length));
       if (to !== k) { delete map[k]; out.push([to, v]); }
     }
     for (const [k, v] of out) if (!(k in map)) map[k] = v;
   };
   for (const name of X_KEYED) rekey((st as any)[name], "x:");
   for (const name of PATH_KEYED) rekey((st as any)[name], "");
-  for (const [k, v] of Object.entries(st.assigned || {})) if (v) st.assigned[k] = at(v);
-  for (const [k, v] of Object.entries(st.match_ok || {})) if (v) st.match_ok[k] = at(v);
-  for (const [k, v] of Object.entries(st.rejected || {})) if (Array.isArray(v)) st.rejected[k] = v.map(at);
+  for (const [k, v] of Object.entries(st.assigned || {})) if (v) st.assigned[k] = atFile(v);
+  for (const [k, v] of Object.entries(st.match_ok || {})) if (v) st.match_ok[k] = atFile(v);
+  for (const [k, v] of Object.entries(st.rejected || {})) if (Array.isArray(v)) st.rejected[k] = v.map(atFile);
   if (st.sets) {
     const to = new Map<string, string>();
-    const note = (p: unknown) => { if (typeof p === "string" && at(p) !== p) to.set(p, at(p)); };
-    for (const set of Object.values(st.sets)) {
-      set.bank.forEach(note);
-      for (const sl of set.slots) { note(sl.main); sl.alts.forEach(note); }
-      for (const t of set.trans) { note(t.a); note(t.b); }
-    }
+    for (const p of setFilePaths(st.sets)) if (typeof p === "string" && atFile(p) !== p) to.set(p, atFile(p));
     if (to.size) remapSets(st.sets, to);
   }
   for (const lib of st.libraries || []) {

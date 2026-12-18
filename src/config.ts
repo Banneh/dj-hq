@@ -750,6 +750,40 @@ export async function apply(data: any): Promise<any> {
   return view;
 }
 
+/** Where the files this computer remembers under the root `move.from` are in the folder `move.to`: the file the
+ *  import matched for their key when there is one (`match.map`, the keys of the file), else by one more match of
+ *  the rest against the folder's files that no key took (names only, at any depth). A file with no match stays out
+ *  of the map. Old and new are absolute paths. */
+function movedFiles(move: core.RootMove, match: FolderMatch, remembered: string[], all: core.RootMove[]): Map<string, string> {
+  const from = path.resolve(move.from);
+  const inside = (p: string): string | null => {
+    const rel = path.relative(from, path.resolve(p));
+    if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return null;
+    // a nested root of this computer that moves too owns its files
+    if (all.some((o) => o !== move && path.resolve(o.from).length > from.length && sameOrInside(p, o.from))) return null;
+    return rel.split(path.sep).join("/");
+  };
+  const out = new Map<string, string>();
+  const rest: [string, string][] = [];
+  for (const p of remembered) {
+    const rel = inside(p);
+    if (rel === null) continue;
+    const hit = match.map.get(rel);
+    if (hit) out.set(p, path.join(move.to, ...hit.to.split("/")));
+    else rest.push([p, rel]);
+  }
+  if (rest.length) {
+    const taken = new Set([...match.map.values()].map((v) => v.to));
+    const disk = core.listAudioKeys(move.to, true).filter((k) => !taken.has(k));
+    const m = core.matchKeys(rest.map(([, rel]) => rel), disk);
+    for (const [p, rel] of rest) {
+      const hit = m.map.get(rel);
+      if (hit) out.set(p, path.join(move.to, ...hit.to.split("/")));
+    }
+  }
+  return out;
+}
+
 /** apply for a v2 file: the user mapped the collection's roots to folders on this computer
  *  (data.roots, one path or null per exported root; a skipped root drops what lived under
  *  it). The new state is built in the collection shape directly, so no migration runs. */
@@ -796,12 +830,17 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   // every remembered path under it to the same place under the new folder (state records and the sync
   // aliases alike: core.remapPaths, core.rootsMoved).
   const moves: core.RootMove[] = [];
+  const moveAt: number[] = [];   // the file's root each move goes to (an index of p.roots)
   for (const r of S.collection?.roots || []) {
     let at = p.roots.findIndex((x) => !!r.uid && x.uid === r.uid);
     if (at < 0) at = p.roots.findIndex((x) => core.sameDir(x.path, r.path));
     const to = at >= 0 ? dirs[at] : null;
-    if (to && !core.sameDir(to, r.path)) moves.push({ from: r.path, to });
+    if (to && !core.sameDir(to, r.path)) { moves.push({ from: r.path, to }); moveAt.push(at); }
   }
+  // a remembered file follows the file this import matched (by name, at any depth), not its old relative path:
+  // the new folder may be laid out differently, and another recording may sit at the old relative path
+  const remembered = core.rememberedFiles(S);
+  moves.forEach((m, mi) => { m.files = movedFiles(m, matches[moveAt[mi]]!, remembered, moves); });
   const next: any = structuredClone(S);
   core.remapPaths(next, moves);
   next.collection = { roots: [] };
@@ -929,7 +968,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   let view: any;
   try { view = await core.buildView(); }
   catch (e: any) {
-    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from })));
+    core.rootsMoved(moves.map((m) => ({ from: m.to, to: m.from, files: m.files && new Map([...m.files].map(([a, b]) => [b, a])) })));
     undo();
     themeBack();
     throw fail("config_view_failed", `the imported data couldn't be shown, so the data from before is back in place (${e?.message || e})`, { error: String(e?.message || e) });

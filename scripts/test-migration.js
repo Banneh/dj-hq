@@ -451,6 +451,22 @@ async function main() {
       await settle(w, "B's import with playlists is in the folder", async () => (await libUids(B)).length === 2);
       assert.deepStrictEqual((await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin, pin0, "the folder still has the pin of 1001 after an import with playlists");
       assert.deepStrictEqual(await trackRecords(A), recA, "A's records survive B's import with playlists");
+
+      // (c) into a folder laid out differently: the files sit in "new-layout/" instead of "archive/", and on A a
+      // different recording sits at the path B's file now has. B's pin and the alias follow the file the import
+      // matched, so the key stays the folder's and A keeps its own recording
+      const decoy = path.join(dirA, "new-layout", NAMES[0] + ".mp3");
+      fs.mkdirSync(path.dirname(decoy), { recursive: true });
+      const made = cp.spawnSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=900:d=2", "-y", decoy]);
+      assert.strictEqual(made.status, 0, String(made.stderr));
+      const dirB4 = music("B4", NAMES, "new-layout");
+      const fresh = path.join(dirB4, "new-layout", NAMES[0] + ".mp3");
+      await importConfig(B, text, [dirB4]);
+      assert.strictEqual((await raw(B)).assigned["1001"], fresh, "B's pin follows the file the import matched, not its old relative path");
+      assert.strictEqual(aliasOf(B), fresh, "so does the alias of the key");
+      await settle(w, "B's import into the differently laid out folder is in the folder");
+      assert.deepStrictEqual((await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin, pin0, "the folder keeps the pin of 1001 under its key");
+      assert.strictEqual((await raw(A)).assigned["1001"], path.join(dirA, NAMES[0] + ".mp3"), "A keeps its own recording for 1001");
       await formatIs310(w);
     } finally { await w.end(); }
   });
