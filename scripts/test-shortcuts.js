@@ -514,11 +514,13 @@ test("a focused transition waveform keeps its arrows while SoundCloud's bar is u
       assert.strictEqual(prevented, stopped, `${p} ${combo}`);
       return stopped;
     };
-    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
-    const wave = el('[data-sbk^="wave:"]'), other = el("none");
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s.includes(sel) ? {} : null) });
+    const wave = el('[data-sbk^="wave:"]'), jog = el('[data-sbk^="dk:jog:"]'), other = el("none");
     for (const [combo, name] of [["ArrowLeft", "ArrowLeft"], ["ArrowRight", "ArrowRight"], ["Shift+ArrowLeft", "ArrowLeft"], ["Shift+ArrowRight", "ArrowRight"]]) {
       assert.strictEqual(press(wave, combo, name), false, `${p} ${combo} on the waveform`);
       assert.deepStrictEqual(done.splice(0), [], `${p} ${combo}: SoundCloud gets nothing`);
+      assert.strictEqual(press(jog, combo, name), false, `${p} ${combo} on a deck's jog strip`);
+      assert.deepStrictEqual(done.splice(0), [], `${p} ${combo}: SoundCloud gets nothing from the jog strip`);
       assert.strictEqual(press(other, combo, name), true, `${p} ${combo} elsewhere`);
       assert.strictEqual(done.splice(0).length, 1, `${p} ${combo}: SoundCloud acts`);
     }
@@ -547,10 +549,11 @@ test("a focused transition waveform keeps its arrows when previous / next track 
       for (const l of heard.filter((l) => l.capture)) l.fn(e);
       return { prevented, stopped, done: done.splice(0) };
     };
-    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s === sel ? {} : null) });
+    const el = (sel) => ({ tagName: "CANVAS", closest: (s) => (s.includes(sel) ? {} : null) });
     for (const [combo, d] of [[prev, -1], [next, 1]]) {
       const what = `${p} ${combo}, ${file ? "a file" : "SoundCloud"} in the bar`;
       assert.deepStrictEqual(press(el('[data-sbk^="wave:"]'), combo), { prevented: false, stopped: false, done: [] }, what + ", on the waveform");
+      assert.deepStrictEqual(press(el('[data-sbk^="dk:jog:"]'), combo), { prevented: false, stopped: false, done: [] }, what + ", on a deck's jog strip");
       const other = press(el("none"), combo), step = file ? (d < 0 ? "/m/a.wav" : "/m/c.wav") : "step" + d;
       assert.ok(other.stopped && other.done.includes(step), what + ", elsewhere: " + JSON.stringify(other));
     }
