@@ -9,6 +9,7 @@
  * - U4: a SoundCloud link whose first read failed leaves a playlist on the server; the retry changes its link
  *   (set_url), No / Back / Finish remove it, and a restarted wizard finds it again (pref setupFailedLib);
  * - U6: the automatic tour waits for a playlist whose read failed or never finished;
+ * - U7: a restarted wizard shows the saved SoundCloud answer;
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
  * "N passed, N failed"; exit 1 when a test failed. */
@@ -217,6 +218,29 @@ test('U6-c: the whole collection (scope all): the tour starts', async () => {
 });
 test('U6-d: a read playlist: the tour starts', async () => {
   assert.strictEqual(await tourStarts(view({ libraries: [LIB1], active: 'lib1', ready: true })), 1);
+});
+
+// ---------------- U7: the saved SoundCloud answer ----------------
+
+function resumed(prefs, settings) {
+  const P = page();
+  P.set('PREFS', prefs);
+  P.set('DATA', view({ settings }));
+  P.run('WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3;');
+  return P;
+}
+test('U7-a: a restarted wizard shows the saved SoundCloud answer', () => {
+  const P = resumed({ setupPending: true }, { sc_choice: true, sc_enabled: false });
+  assert.strictEqual(P.run('WZ.sc'), false);
+  assert.strictEqual(P.run('wzReady()'), true, 'Next stays disabled although the answer is saved');
+});
+test('U7-b: without a started wizard nothing is taken over', () => {
+  const P = resumed({}, { sc_choice: true, sc_enabled: false });
+  assert.strictEqual(P.run('WZ.sc'), null);
+});
+test('U7-c: no saved choice: the question is still open', () => {
+  const P = resumed({ setupPending: true }, { sc_choice: false, sc_enabled: true });
+  assert.strictEqual(P.run('WZ.sc'), null);
 });
 
 (async () => {

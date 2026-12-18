@@ -131,6 +131,9 @@ function wzResume() {
   WZ.resumed = true;
   if (!PREFS.setupPending) return;
   if (PREFS.setupFailedLib) WZ.failedLib = PREFS.setupFailedLib;
+  // the SoundCloud answer was saved when Next was pressed on its step. The others come back by themselves:
+  // rekordbox's write switch (wzDetect), the folders (the collection's roots), the basics (DATA.settings)
+  if (WZ.sc === null && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
 }
 const wzReady = () => !(WZ.step === 1 && !WZ.det) && !(WZ.step === 3 && WZ.sc === null);
 
