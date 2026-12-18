@@ -67,6 +67,21 @@ try {
   // e. a generated folder is measured
   const e = node("measure-collection.js", "--music", genMusic);
   check("e. a generated folder is measured", e.status === 0 && e.stdout.includes("add_root, the first scan"), `exit ${e.status}, stderr ${e.stderr.trim()}`);
+  // f. U51: DJ HQ's server trims spaces at both ends of a folder name, so "<x>/Music " would be scanned as "<x>/Music"
+  // (a sibling that holds an old temp-named file). The path is refused before anything starts and the sibling keeps its files.
+  if (process.platform === "win32") console.log("skip f. Windows drops spaces at the end of a name");
+  else {
+    const sp = path.join(tmp, "space"), spPlain = path.join(sp, "Music"), spSpace = path.join(sp, "Music ");
+    fs.cpSync(genMusic, spPlain, { recursive: true });
+    fs.cpSync(genMusic, spSpace, { recursive: true });
+    const sibling = path.join(spPlain, TEMP_NAME);
+    fs.copyFileSync(mp3(spPlain), sibling);
+    fs.utimesSync(sibling, old, old);
+    const f = node("measure-collection.js", "--music", spPlain + " ");
+    check("f. U51: a folder name with a space at the end is refused; the sibling keeps its files",
+      f.status === 2 && fs.existsSync(sibling) && !f.stdout.includes("audio files") && f.stderr.includes("DJ HQ would scan"),
+      `exit ${f.status}, stdout ${f.stdout.trim()}, stderr ${f.stderr.trim()}, temp-named file ${fs.existsSync(sibling) ? "kept" : "GONE"}`);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }

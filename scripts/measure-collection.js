@@ -5,7 +5,8 @@
  *
  * <dir>/Music comes from scripts/gen-big-collection.js, which leaves .djhq-synthetic-collection.json in it, with
  * the list of every file it made. Any other folder, and a generated one that holds any file not on that list
- * (a copy merged into another folder, an old temp-named file), is refused (exit 2) before anything starts:
+ * (a copy merged into another folder, an old temp-named file), and a path the server would read as another
+ * folder (a name with a space at either end), is refused (exit 2) before anything starts:
  * DJ HQ's scan removes old temp-named files, so it must never run over a real folder. A headless server on a free port, with a temp
  * data folder, adds it as a collection folder (the first scan); a second server process on the same data
  * answers /api/state and /api/collection/view twice each. With --electron a hidden, muted window then
@@ -294,17 +295,27 @@ function notGenerated(dir) {
   return stray.length ? `${stray.length} file(s) the generator did not make, such as ${stray[0]}` : "";
 }
 
+/** the folder the app's server would use for this input: src/core.ts userDir trims, expands a leading ~ and resolves */
+function appDir(raw) { return path.resolve(String(raw).trim().replace(/^~(?=$|\/)/, os.homedir())); }
+
 async function main() {
   const music = arg("music");
-  if (!music || !fs.existsSync(music)) { console.error("usage: node scripts/measure-collection.js --music <dir>/Music [--electron]"); process.exit(2); }
-  const why = notGenerated(path.resolve(music));
+  const usage = () => { console.error("usage: node scripts/measure-collection.js --music <dir>/Music [--electron]"); process.exit(2); };
+  if (!music) usage();
+  const given = path.resolve(music), dir = appDir(music);
+  if (given !== dir) {
+    console.error(`${JSON.stringify(given)} is not the folder DJ HQ would scan (${JSON.stringify(dir)}): DJ HQ trims spaces at both ends of a folder name and expands a leading ~; pass the folder's exact path`);
+    process.exit(2);
+  }
+  if (!fs.existsSync(dir)) usage();
+  const why = notGenerated(dir);
   if (why) {
-    console.error(`${path.resolve(music)} is not a folder scripts/gen-big-collection.js made alone (${why}; marker ${MARKER}): measure only a generated collection`);
+    console.error(`${dir} is not a folder scripts/gen-big-collection.js made alone (${why}; marker ${MARKER}): measure only a generated collection`);
     process.exit(2);
   }
   if (!fs.existsSync(path.join(ROOT, "dist", "server.js"))) { console.error("dist/ is missing: run npm run build first"); process.exit(2); }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-measure-"));
-  try { await run(tmp, path.resolve(music), process.argv.includes("--electron")); }
+  try { await run(tmp, dir, process.argv.includes("--electron")); }
   finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); }
 }
 

@@ -50,7 +50,8 @@ about 1 GB). Delete the folder afterwards.
 
 The generator ends by leaving `.djhq-synthetic-collection.json` in `<dir>/Music`, with the list of every
 file it made. The measurement refuses any other folder, and a generated one that holds any file not on that
-list (a copy merged into another folder, an old `*.tmp.*` file): exit 2, before anything starts, because
+list (a copy merged into another folder, an old `*.tmp.*` file) and a path DJ HQ would read as another folder
+(DJ HQ trims spaces at both ends of a folder name): exit 2, before anything starts, because
 DJ HQ's scan removes old temp-named files and must not run over a real folder. `node scripts/test-measure-guard.js` (after `npm run build`) checks that.
 
 The measurement makes its own temp data folder and temp `HOME` (so no real Downloads folder or rekordbox
