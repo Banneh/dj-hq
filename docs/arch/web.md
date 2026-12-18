@@ -66,6 +66,10 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `ppPickFolder`); Write tags and Convert send them as `files`, Rename as `keys`, and with nothing picked
   they are disabled. One-file runs name their file the same way (`oneFile` in app.js). Write tags in every
   file, cover art and the rekordbox step are left out there.
+- **Without a playlist** Discover's bar has no Add (and no add or remove key): the heart, then `dcGetHtml`
+  (Free DL and Buy from the status' `now.links`, and "In your collection" for `now.have`). Likes has no Add
+  or Remove, and no "Not in the playlist" chip (`lkFilter`). Both draw `linkBtn(r, kind, {withId: true})`, whose `data-id` lets the one Free DL click
+  listener name a track that is in no playlist. Downloads lists every file as new and offers no search.
 - **Notifications** (notices.js; the list is `src/notices.ts`): `ntToggle` opens `.menu.ntpanel`, of the
   Tasks panel's family (`.q-*` classes), reads `GET /api/notices` with plain `fetch` (no busy count), then
   marks it read; what was unread says "new" while the panel is open. The badge comes from `DATA.notices`

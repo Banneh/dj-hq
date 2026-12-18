@@ -19,9 +19,12 @@ const lkList = () => LIKES && LIKES.who && LIKES.who === scWho() ? LIKES : null;
 const lkBusy = () => !!(LK_BUSY && LK_BUSY.who === scWho());
 const lkMatches = (r, q) => !q || (r.artist + ' ' + r.title + ' ' + (r.user || '') + ' ' + (r.have ? r.have.file : '')).toLowerCase().includes(q);
 const lkRows = () => { const l = lkList(); return (l && l.tracks) || []; };
+/** the chip in effect: without an active playlist there is no "Not in the playlist" */
+const lkFilter = () => LKFILTER === 'notin' && !DATA.active ? 'missing' : LKFILTER;
 function lkFiltered(q) {
+  const f = lkFilter();
   return lkRows().filter(r => lkMatches(r, q)).filter(r =>
-    LKFILTER === 'all' ? true : LKFILTER === 'missing' ? !r.have : LKFILTER === 'have' ? !!r.have : !r.in_active);
+    f === 'all' ? true : f === 'missing' ? !r.have : f === 'have' ? !!r.have : !r.in_active);
 }
 /** the list is old (signed out or in as someone else, or a track was removed): it goes, and a read still
  *  on its way writes nothing when it answers (loadLikes keeps its own record of the read) */
@@ -97,7 +100,7 @@ function lkRow(r, L) {
   const inPl = r.in_playlist.length ? tag(r.in_active ? t('likes.inPlaylist') : t('likes.inOther', { name: r.in_playlist[0] }), 'accent', 'listMusic',
     t('likes.inPlaylistTip', { list: r.in_playlist.join(', ') })) : '';
   // Add, or Remove where it stood once the track is in
-  const act = !scCan() || L.lib !== DATA.active ? ''
+  const act = !scCan() || !DATA.active || L.lib !== DATA.active ? ''
     : r.in_active || L.likes_lib
       ? `<button class="btn btn-sm btn-ghost" onclick="lkRemove('${esc(r.url)}', event)" title="${esc(t(dcLikes() ? 'discover.bar.removeHintLikes' : 'discover.bar.removeHintPlaylist'))}">${icon('xCircle')}${esc(t('common.remove'))}</button>`
       : `<button class="btn btn-sm btn-ghost" onclick="lkAdd('${esc(r.url)}')" title="${esc(t('likes.addTip'))}">${icon('plus')}${esc(t('likes.add'))}</button>`;
@@ -112,7 +115,7 @@ function lkRow(r, L) {
       </div>
       <span class="dur">${esc(r.dur)}</span>
       <div class="cell">${r.have ? `<span class="pill pill-have">${esc(t('common.have'))}</span>` : `<span class="pill pill-miss">${esc(t('common.missing'))}</span>`}</div>
-      <div class="get">${!r.have ? waitingBtn(r) || linkBtn(r, 'buy') + linkBtn(r, 'free') : ''}</div>
+      <div class="get">${!r.have ? waitingBtn(r) || linkBtn(r, 'buy', { withId: true }) + linkBtn(r, 'free', { withId: true }) : ''}</div>
       <div class="lk-add">${act}</div>
     </div>`;
 }
@@ -149,8 +152,8 @@ PAGES.likes = {
     if (!L || !L.tracks || !L.tracks.length) return '';
     const q = Q.trim().toLowerCase();
     const rows = lkRows().filter(r => lkMatches(r, q));
-    return chipsHtml('LKFILTER', LKFILTER, [['missing', 'likes.chip.missing', rows.filter(r => !r.have).length, 'download'], ['have', 'likes.chip.have', rows.filter(r => !!r.have).length, 'checkCircle'],
-      ['notin', 'likes.chip.notIn', rows.filter(r => !r.in_active).length, 'listMusic'], ['all', 'tags.chip.all', rows.length]]);
+    return chipsHtml('LKFILTER', lkFilter(), [['missing', 'likes.chip.missing', rows.filter(r => !r.have).length, 'download'], ['have', 'likes.chip.have', rows.filter(r => !!r.have).length, 'checkCircle'],
+      ...(DATA.active ? [['notin', 'likes.chip.notIn', rows.filter(r => !r.in_active).length, 'listMusic']] : []), ['all', 'tags.chip.all', rows.length]]);
   },
   // read again when there is no list, or it was read while another playlist was active
   onShow: () => { const l = lkList(); if (!l || l.lib !== DATA.active) loadLikes(); },
@@ -165,7 +168,7 @@ PAGES.likes = {
       acts: `<button class="btn" onclick="loadLikes({force:true})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
     if (!L.tracks.length) return emptyHtml(emptyOf('heart', 'likes.empty.noneTitle', 'likes.empty.noneText'));
     const rows = lkFiltered(q);
-    const empty = q || LKFILTER !== 'missing'
+    const empty = q || lkFilter() !== 'missing'
       ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : 'tags.empty.filter')
       : emptyOf('checkCircle', 'likes.empty.allTitle', 'likes.empty.allText', 'green');
     const stale = L.refresh_err ? noteHtml(esc(t('likes.refreshFailed')),

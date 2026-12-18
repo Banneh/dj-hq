@@ -4,10 +4,12 @@ I18N.add('pl', 'discover', {
     noApp: 'Słuchaj na SoundCloud i dodawaj utwory do playlisty jednym kliknięciem.',
     signedIn: 'Zalogowano jako <b>{user}</b>\u00a0· odtwórz cokolwiek poniżej i dodaj to z paska.',
     signedOut: 'SoundCloud w DJ HQ. Zaloguj się poniżej, aby dodawać do playlisty to, czego słuchasz.',
+    allSignedIn: 'Zalogowano jako <b>{user}</b>\u00a0· odtwórz cokolwiek poniżej.',
+    allSignedOut: 'SoundCloud w DJ HQ.',
   },
   noApp: {
     title: 'Discover działa tylko w aplikacji na komputer',
-    text: 'Wbudowany odtwarzacz SoundCloud jest częścią aplikacji DJ HQ na komputery Mac, Windows i Linux. W przeglądarce otwórz soundcloud.com w karcie obok DJ HQ.',
+    text: 'Wbudowany odtwarzacz SoundCloud jest częścią aplikacji DJ HQ na komputery Mac i Windows. W przeglądarce otwórz soundcloud.com w karcie obok DJ HQ.',
   },
 
   // the bar above the page
@@ -35,6 +37,7 @@ I18N.add('pl', 'discover', {
     nothing: 'Jeszcze nic nie gra',
     pressPlay: 'Włącz dowolny utwór poniżej albo naciśnij {space} · {keys}',
     keys: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> następny / poprzedni · <kbd>{k_dc_add}</kbd> dodaj · <kbd>{k_dc_like}</kbd> polub',
+    keysNoAdd: '<kbd>{k_dc_back}</kbd><kbd>{k_dc_fwd}</kbd> 10 s · <kbd>{k_dc_next}</kbd><kbd>{k_dc_prev}</kbd> następny / poprzedni · <kbd>{k_dc_like}</kbd> polub',
     space: 'Spacja',
     keysTitle: 'Klawisze',
     keysList: {
@@ -45,6 +48,7 @@ I18N.add('pl', 'discover', {
     },
     inLikes: 'W polubieniach',
     inPlaylist: 'Na playliście',
+    have: 'Masz w kolekcji',
     captcha: 'SoundCloud chce sprawdzić, czy jesteś człowiekiem. Przejdź weryfikację na stronie poniżej. Gdy zniknie, odtwarzanie z list, „Dodaj” i serce znów zadziałają.',
   },
 

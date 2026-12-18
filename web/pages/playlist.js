@@ -28,7 +28,7 @@ function gotBtn(r) {
   const g = typeof FREEDL_GOT !== 'undefined' && FREEDL_GOT.get(String(r.id));
   return g ? `<button class="btn btn-sm btn-get first wait" disabled title="${esc(t('tags.link.gotTip', { name: g.name }))}">${icon('inbox')}${esc(t('tags.link.got'))}</button>` : '';
 }
-function linkBtn(r, kind) {
+function linkBtn(r, kind, opts = {}) {
   const l = (r.links || []).find(x => x.kind === kind);
   if (!l) return '';
   // soundcloud's own download button and the format word 'lossless' come from the server in english
@@ -38,7 +38,7 @@ function linkBtn(r, kind) {
   // a direct file or a link an addon claims is fetched in the background (see freeDownload in app.js); the href stays
   // so a middle click or a right click → "open in browser" still works
   const own = kind === 'free' && ownFetch(l);
-  const dl = own ? ` data-freedl="${esc(l.url)}"${isDirect(l) ? ` data-direct="${r.id}"` : ''} data-name="${esc([r.artist, r.title].filter(Boolean).join(' - '))}"` : '';
+  const dl = own ? ` data-freedl="${esc(l.url)}"${isDirect(l) ? ` data-direct="${r.id}"` : ''} data-name="${esc([r.artist, r.title].filter(Boolean).join(' - '))}"${opts.withId ? ` data-id="${r.id}"` : ''}` : '';
   // a Free DL the app fetches itself stays blue (information); other Free DLs are the accent-soft
   // "get it" pad; Buy is a neutral button with the bag
   const cls = kind === 'free' ? (own ? 'btn-green btn-own' : 'btn-green btn-get') : '';

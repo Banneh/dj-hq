@@ -727,6 +727,7 @@ function trackOfLink(url) {
 }
 async function freeDownload(url, btn, opts = {}) {
   const id = opts.id || (btn && btn.dataset.direct) || '';
+  const direct = btn && btn.dataset.id ? btn.dataset.direct : id;   // a button with data-id names its track also when the link is no direct file
   if (!id && !ownFetch(linkOf(url))) return false;
   if (btn && btn.classList.contains('busy')) return true;
   if (btn) { btn.classList.add('busy'); btn.dataset.was = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; }
@@ -758,7 +759,7 @@ async function freeDownload(url, btn, opts = {}) {
       const tid = opts.track || id || trackOfLink(url);
       const row = ((DATA && DATA.tracks) || []).find(x => String(x.id) === String(tid));
       const l = row && (row.links || []).find(x => x.url === url);
-      toast(t(id ? 'app.freedl.noFileDirect' : 'app.freedl.noFile'), false, 9000,
+      toast(t(direct ? 'app.freedl.noFileDirect' : 'app.freedl.noFile'), false, 9000,
         !tid ? null : l && l.pick ? { label: t('playlist.menu.linkNo'), icon: 'x', onclick: () => prpSay(row.id, l.pick, 'no') }
           : { label: t('common.dlDead.mark'), icon: 'xCircle', onclick: () => markDlDead(tid, url) });
       window.open(url, '_blank', 'noopener');
@@ -783,7 +784,7 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a[data-freedl]');
   if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  freeDownload(a.dataset.freedl, a);
+  freeDownload(a.dataset.freedl, a, a.dataset.id ? { id: a.dataset.id } : {});
 });
 
 /* ---------- the release card: SoundCloud's "Free Download" banner of Missing tracks without a working free link ----------

@@ -87,6 +87,7 @@ I18N.add('en', 'inbox', {
   failedTitle: 'Couldn’t scan the downloads folder',
   noFolderTitle: 'No downloads folder',
   noFolderText: 'DJ HQ looks for new downloads in <b>{dir}</b>, but that folder doesn’t exist.',
+  allTitle: 'New downloads',
   others: 'Not in the playlist',
   othersHint: '· move them in as they are, or find the track on SoundCloud first and add it to the playlist on the way',
   moreTip: 'More actions for this file',
