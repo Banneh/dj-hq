@@ -68,5 +68,13 @@ I18N.add('en', 'tour', {
       title: 'That’s the tour',
       text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu exports the rekordbox XML and shows this tour again whenever you like.',
     },
+    endAll: {
+      title: 'That’s the tour',
+      text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu opens Discover, rescans your music folders, and shows this tour again whenever you like.',
+    },
+    endAllOff: {
+      title: 'That’s the tour',
+      text: 'Light or dark mode and Settings live next to this button; Settings also switches the language (English or Polski). The ⋯ menu rescans your music folders and shows this tour again whenever you like.',
+    },
   },
 });

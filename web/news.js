@@ -85,7 +85,7 @@ function maybeShowNews(tries = 20) {
   const seen = PREFS[NEWS_KEY];
   if (!APP.version || typeof seen !== 'string' || !verNewer(APP.version, seen)) return;
   if (!DATA || !(DATA.libraries || []).length) return;
-  if (TOUR || (typeof SETUP !== 'undefined' && SETUP) || PAGE === 'discover' || document.querySelector('.overlay, .tour')) {
+  if (TOUR || (typeof wzActive === 'function' && wzActive()) || PAGE === 'discover' || document.querySelector('.overlay, .tour')) {
     if (tries > 0) setTimeout(() => maybeShowNews(tries - 1), 3000);
     return;
   }

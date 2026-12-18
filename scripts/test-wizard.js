@@ -14,6 +14,8 @@
  * - U12: a SoundCloud answer a joined sync brought is not asked again, also when the wizard was drawn before the
  *   sync status arrived (the real syncTake of web/sync.js); while no status has arrived (the first poll failed:
  *   the real syncPoll) a saved answer is shown, not asked, and nothing is posted over it;
+ * - U66: the tour's closing text names only items the ⋯ menu (libraryMenu) shows in the user's scope;
+ * - U79: ? opens the Guide with no saved playlist too (the Guide button's own eligibility), not during the wizard;
  * - U8: with SoundCloud off the tour's sample data and its step texts leave SoundCloud out;
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
@@ -27,7 +29,8 @@ const WEB = path.join(__dirname, '..', 'web');
 const oldAt = process.argv.indexOf('--old');
 const OLD = oldAt > 0 ? path.resolve(process.argv[oldAt + 1]) : null;
 const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
-const readFrom = rel => fs.readFileSync(OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(rel) ? path.join(OLD, rel) : path.join(WEB, rel), 'utf8');
+const OLD_FILES = ['pages/welcome.js', 'tour.js', 'demo.js', 'guide.js'];
+const readFrom = rel => fs.readFileSync(OLD && OLD_FILES.includes(rel) ? path.join(OLD, rel) : path.join(WEB, rel), 'utf8');
 
 const INDEX = read('index.html');
 const SRCS = [...INDEX.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
@@ -60,12 +63,13 @@ const view = (over = {}) => ({
 
 /** A page: the scripts of the wizard in one context, English, render and toast stubbed. Its fetch answers
  *  /api/state, /api/settings, /api/library and /api/prefs from P.server; P.calls records every request. */
-function page({ sync = false } = {}) {
+function page({ sync = false, guide = false } = {}) {
   const store = new Map();
   const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const docListeners = [];   // what the scripts registered on the document: [type, fn]
   const document = {
     documentElement: fakeEl(), body: fakeEl(), hidden: false, activeElement: null,
-    addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => fakeEl(), getElementById: () => null,
+    addEventListener(type, fn) { docListeners.push([type, fn]); }, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => fakeEl(), getElementById: () => null,
   };
   const P = { calls: [], toasts: [], state: view(), library: null };
   const ctx = {
@@ -95,10 +99,13 @@ function page({ sync = false } = {}) {
     const text = JSON.stringify(r.json);
     return { status: r.status, ok: r.status < 300, json: async () => J.parse(text), text: async () => text, headers: { get: () => 'application/json' } };
   };
-  for (const s of sync ? [...SCRIPTS, 'sync.js'] : SCRIPTS) {
-    const src = readFrom(s);
-    vm.runInContext(src, ctx, { filename: (OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(s) ? OLD : 'web') + '/' + s });
+  const guideKeys = [];   // the keydown listeners guide.js registered at load
+  for (const s of [...SCRIPTS, ...(sync ? ['sync.js'] : []), ...(guide ? ['guide.js'] : [])]) {
+    const src = readFrom(s), before = docListeners.length;
+    vm.runInContext(src, ctx, { filename: (OLD && OLD_FILES.includes(s) ? OLD : 'web') + '/' + s });
+    if (s === 'guide.js') guideKeys.push(...docListeners.slice(before).filter(l => l[0] === 'keydown').map(l => l[1]));
   }
+  P.guideKeys = guideKeys;
   ctx.__P = P;
   vm.runInContext(`
     I18N.init('en');
@@ -426,7 +433,7 @@ test('U8-f: with SoundCloud on the sample files and downloads keep their SoundCl
 for (const lang of ['en', 'pl']) test(`U8-g: the tour's text of a SoundCloud-off step does not speak of SoundCloud (${lang})`, () => {
   const P = page();
   P.run(`I18N.init('${lang}'); APP.sc = true;`);
-  P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
+  P.set('DATA', view({ libraries: [LIB1], active: 'lib1', scope: 'playlist', ready: true, settings: { sc_enabled: false, sc_choice: true } }));
   const steps = P.run('TOUR_STEPS().map(s => [s.id, s.key || s.id])');
   assert.deepStrictEqual(Array.from(steps, s => Array.from(s)), [['extras', 'extrasOff'], ['prepare', 'prepare'], ['inbox', 'inboxOff'], ['guide', 'guide'], ['end', 'endOff']]);
   for (const [, key] of steps) {
@@ -438,8 +445,77 @@ for (const lang of ['en', 'pl']) test(`U8-g: the tour's text of a SoundCloud-off
 test('U8-h: with SoundCloud on the steps keep their own texts', () => {
   const P = page();
   P.run('APP.sc = true;');
-  P.set('DATA', view({ settings: { sc_enabled: true, sc_choice: true } }));
+  P.set('DATA', view({ libraries: [LIB1], active: 'lib1', scope: 'playlist', ready: true, settings: { sc_enabled: true, sc_choice: true } }));
   assert.ok(!P.run('TOUR_STEPS().some(s => s.key)'));
+});
+
+// ---------------- U66: the tour's closing text names only what the ⋯ menu shows ----------------
+
+/** the menu items (labels) libraryMenu offers for `v` */
+function menuLabels(P, v) {
+  P.set('DATA', v);
+  P.run(`__menu = []; showMenu = (a, items) => { __menu = items; }; libraryMenu(null);`);
+  return Array.from(P.run(`__menu.filter(i => i && i.label).map(i => i.label)`));
+}
+/** the menu items an end text names: its phrase → the label key of the item */
+const NAMED = {
+  en: [[/SoundCloud/, 'common.openPlaylistSc'], [/XML/, 'app.libMenu.exportXml'], [/Discover/, 'app.libMenu.discover'], [/rescan/i, 'app.libMenu.rescan'], [/this tour/, 'common.showMeAround']],
+  pl: [[/SoundCloud/, 'common.openPlaylistSc'], [/XML/, 'app.libMenu.exportXml'], [/Discover/, 'app.libMenu.discover'], [/przeskan/i, 'app.libMenu.rescan'], [/oprowadzanie/, 'common.showMeAround']],
+};
+for (const lang of ['en', 'pl']) for (const scope of ['playlist', 'all']) for (const sc of [true, false]) {
+  test(`U66: the closing step names only menu items that exist (${lang}, scope ${scope}, SoundCloud ${sc ? 'on' : 'off'})`, () => {
+    const P = page();
+    P.run(`I18N.init('${lang}'); APP.sc = true;`);
+    const v = scope === 'all'
+      ? view({ scope: 'all', libraries: [], active: null, settings: { sc_enabled: sc, sc_choice: true } })
+      : view({ scope: 'playlist', libraries: [LIB1], active: 'lib1', ready: true, playlist_url: SC_URL, settings: { sc_enabled: sc, sc_choice: true } });
+    P.set('DATA', v);
+    const key = P.run(`(() => { const s = TOUR_STEPS().find(s => s.id === 'end'); return s.key || s.id; })()`);
+    const text = P.run(`t('tour.s.${key}.text')`);
+    assert.ok(!/tour\.s\./.test(text), `tour.s.${key} has no text in ${lang}`);
+    const labels = menuLabels(P, v);
+    const named = NAMED[lang].filter(([re]) => re.test(text));
+    assert.ok(named.some(([, k]) => k === 'common.showMeAround'), `the text names the tour item: ${text}`);
+    for (const [, k] of named) assert.ok(labels.includes(P.run(`t('${k}')`)), `${key} (${lang}) names ${k}, which the menu lacks in scope ${scope}: ${text}`);
+    if (scope === 'all') assert.ok(!/playlist|playlistę|XML/.test(text), text);
+  });
+}
+
+// ---------------- U79: ? opens the Guide with or without a saved playlist, and not during the wizard ----------------
+
+/** a page with guide.js, `opens` counting what ? opens; `press()` sends the key and says how many times the Guide opened */
+function guidePage(v, prefs = {}) {
+  const P = page({ guide: true });
+  P.set('PREFS', prefs);
+  P.set('DATA', v);
+  P.run(`__opens = 0; openGuide = () => { __opens++; }; document.activeElement = { tagName: 'BODY' }; PAGE = 'collection'; GUIDES.collection = GUIDES.collection || {};`);
+  P.press = () => {
+    P.run('__opens = 0');
+    for (const fn of P.guideKeys) fn({ key: '?', code: 'Slash', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, target: {} });
+    return P.run('__opens');
+  };
+  return P;
+}
+test('U79-a: after the wizard with no saved playlist, ? opens the Guide once', () => {
+  const P = guidePage(view({ scope: 'all', ready: true, libraries: [], active: null }), { setupDone: true });
+  assert.strictEqual(P.run('wzActive()'), false);
+  assert.strictEqual(P.press(), 1);
+});
+test('U79-b: with a saved playlist, ? opens the Guide once', () => {
+  const P = guidePage(view({ scope: 'playlist', ready: true, libraries: [LIB1], active: 'lib1' }), { setupDone: true });
+  assert.strictEqual(P.press(), 1);
+});
+test('U79-c: while the wizard is up, ? does nothing', () => {
+  const P = guidePage(view({ scope: 'all', ready: true, libraries: [], active: null }), { setupPending: true });
+  assert.strictEqual(P.run('wzActive()'), true);
+  assert.strictEqual(P.press(), 0);
+});
+test('U79-d: the shortcut is held where the button is hidden (no data, no guide for the page)', () => {
+  const P = guidePage(view({ scope: 'all', ready: false, libraries: [], active: null }), { setupDone: true });
+  assert.strictEqual(P.press(), 0);
+  const Q = guidePage(view({ scope: 'all', ready: true, libraries: [], active: null }), { setupDone: true });
+  Q.run(`PAGE = 'nowhere'`);
+  assert.strictEqual(Q.press(), 0);
 });
 
 (async () => {

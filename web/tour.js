@@ -14,6 +14,8 @@ let TOUR = null;
 /* Each step may switch pages first (page), then spotlights `target`; if that element
    isn't there `fallback` is used, and with neither the card sits in the middle.
    Its title and text are tour.s.<key or id>.title / .text, looked up when the card is drawn. */
+/** the key of the closing step's text (tour.s.<key>): by the real scope and SoundCloud setting; '' is the step's own `end` */
+const tourEndKey = sc => scopeAll() ? (sc ? 'endAll' : 'endAllOff') : sc ? '' : 'endOff';
 const TOUR_STEPS = () => {
   const hasSc = typeof APP !== 'undefined' && !!APP.sc;
   // asked before the sample data is in place: the answer is the user's own
@@ -37,7 +39,9 @@ const TOUR_STEPS = () => {
     // without SoundCloud there is no refresh button to fall back to, and no Missing page to go to
     sc ? { id: 'guide', page: 'missing', target: '#btn-guide', fallback: '#btn-refresh', place: 'bottom' }
        : { id: 'guide', target: '#btn-guide', place: 'bottom' },
-    { id: 'end', ...(sc ? {} : { key: 'endOff' }), target: '#btn-libmenu', place: 'top' },
+    // the closing text names only what the ⋯ menu shows in the user's scope (libraryMenu): the whole collection has
+    // no playlist to open and no XML export. TOUR_STEPS runs before the sample data is in place, so the scope is real.
+    { id: 'end', ...(tourEndKey(sc) ? { key: tourEndKey(sc) } : {}), target: '#btn-libmenu', place: 'top' },
   ];
 };
 

@@ -93,7 +93,8 @@ function closeGuide(instant) {
 /* ? (app.guide) anywhere outside a text field opens the guide for the page you are on */
 document.addEventListener('keydown', e => {
   if (!kbIs(e, 'app.guide') || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) || document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
-  if (!DATA || !DATA.ready || !(DATA.libraries || []).length || (typeof SETUP !== 'undefined' && SETUP)) return;
+  // the Guide button's own eligibility (app.js render: DATA.ready, and a guide for the page); held while the wizard is up
+  if (!DATA || !DATA.ready || typeof GUIDES === 'undefined' || !GUIDES[PAGE] || (typeof wzActive === 'function' && wzActive())) return;
   e.preventDefault();
   GUIDE ? closeGuide() : openGuide();
 });

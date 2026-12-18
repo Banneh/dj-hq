@@ -68,5 +68,13 @@ I18N.add('pl', 'tour', {
       title: 'To już wszystko',
       text: 'Tryb jasny lub ciemny i Ustawienia są obok tego przycisku; w Ustawieniach zmienisz też język (English albo Polski). Menu ⋯ eksportuje plik XML rekordbox i w każdej chwili pokazuje to oprowadzanie jeszcze raz.',
     },
+    endAll: {
+      title: 'To już wszystko',
+      text: 'Tryb jasny lub ciemny i Ustawienia są obok tego przycisku; w Ustawieniach zmienisz też język (English albo Polski). Menu ⋯ otwiera Discover, przeskanowuje foldery z muzyką i w każdej chwili pokazuje to oprowadzanie jeszcze raz.',
+    },
+    endAllOff: {
+      title: 'To już wszystko',
+      text: 'Tryb jasny lub ciemny i Ustawienia są obok tego przycisku; w Ustawieniach zmienisz też język (English albo Polski). Menu ⋯ przeskanowuje foldery z muzyką i w każdej chwili pokazuje to oprowadzanie jeszcze raz.',
+    },
   },
 });
