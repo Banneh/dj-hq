@@ -4090,6 +4090,85 @@ test("a configuration of folders only keeps the folders of this computer: it add
   assert.deepStrictEqual(core.STATE.collection.roots.map((r) => r.path), [path.resolve(mine)]);
 });
 
+test("a configuration that keeps this computer's folders keeps their ids: Restore originals of an older original never writes into another folder", async () => {
+  const config = require("../dist/config"), ffmpeg = require("ffmpeg-static");
+  const wav = (file, f, bits = 16) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${f}:d=1`, "-c:a", `pcm_s${bits}le`, "-ar", "44100", file]);
+    return fs.readFileSync(file);
+  };
+  core.shutdown();
+  const a = tmpDir("ids-a"), b = tmpDir("ids-b");
+  core.init(tmpDir("ids-src"), false);
+  await core.collectionOp({ op: "add_root", dir: a });
+  const text = JSON.stringify(config.buildExport({}));   // names the folder A only
+  core.shutdown();
+  // this computer watches A and B; an older original was kept for a file of A (its key names the root's id)
+  const data = tmpDir("ids-dst");
+  core.init(data, false);
+  await core.collectionOp({ op: "add_root", dir: a });
+  await core.collectionOp({ op: "add_root", dir: b });
+  const [ra, rb] = core.STATE.collection.roots.map((r) => r.id);
+  core.STATE.libraries = [PL_LIB("lib1")];
+  core.STATE.active = "lib1";
+  core.ensureUids(core.STATE);
+  const original = wav(path.join(data, "originals", "lib1", "@" + ra, "x.wav"), 440, 24);
+  const inA = path.join(a, "x.wav"), inB = path.join(b, "x.wav");
+  const convertedA = wav(inA, 330); const otherInB = wav(inB, 550);
+  core.STATE.backups_of = { lib1: { files: { [inA]: stampOf(inA) } } };
+  core.saveState();
+  const plan = config.plan(text);
+  await config.apply({ plan: plan.plan, roots: [a], confirm_replace: true });
+  const roots = core.STATE.collection.roots;
+  assert.deepStrictEqual(roots.map((r) => [r.id, r.path]), [[ra, path.resolve(a)], [rb, path.resolve(b)]], "every folder keeps its id and place");
+  assert.deepStrictEqual(core.STATE.libraries.map((l) => l.id), ["lib1"]);
+  await core.restoreAll();
+  assert.ok(fs.readFileSync(inB).equals(otherInB), "the recording in the other folder is as it was");
+  assert.ok(fs.readFileSync(inA).equals(original), "the original went back to the folder it was kept for");
+  assert.ok(fs.readFileSync(path.join(data, "originals", "lib1", "replaced", "x.wav")).equals(convertedA), "what it replaced is the file of its own folder");
+  // a folder that is new here gets an id none of the folders has
+  core.shutdown();
+  const c = tmpDir("ids-c");
+  core.init(tmpDir("ids-dst2"), false);
+  await core.collectionOp({ op: "add_root", dir: b });
+  const [r1] = core.STATE.collection.roots.map((r) => r.id);
+  const plan2 = config.plan(text);
+  await config.apply({ plan: plan2.plan, roots: [c], confirm_replace: true });
+  assert.deepStrictEqual(core.STATE.collection.roots.map((r) => [r.id, r.path]), [[r1, path.resolve(b)], ["r2", path.resolve(c)]]);
+});
+
+test("a configuration's folder inside a folder this computer watches without subfolders imports, as the app's own rule says", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  const music = tmpDir("nest-music"), house = path.join(music, "House"), deep = path.join(music, "Deep");
+  fs.mkdirSync(house); fs.mkdirSync(deep);
+  core.init(tmpDir("nest-src"), false);
+  await core.collectionOp({ op: "add_root", dir: house });
+  const text = JSON.stringify(config.buildExport({}));
+  core.shutdown();
+  core.init(tmpDir("nest-dst"), false);
+  await core.collectionOp({ op: "add_root", dir: music, subfolders: false });
+  const [mine] = core.STATE.collection.roots;
+  let plan = config.plan(text);
+  await config.apply({ plan: plan.plan, roots: [house], confirm_replace: true });
+  assert.deepStrictEqual(core.STATE.collection.roots.map((r) => [r.id, r.path, !!r.subfolders]), [[mine.id, path.resolve(music), false], ["r2", path.resolve(house), true]],
+    "both are roots: the one kept without subfolders and the chosen one");
+  // the same folder around a folder that stays imports too (the app lists a file once)
+  core.shutdown();
+  core.init(tmpDir("nest-dst2"), false);
+  await core.collectionOp({ op: "add_root", dir: deep });
+  plan = config.plan(JSON.stringify(Object.assign(JSON.parse(text), {})));
+  await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true });
+  assert.strictEqual(core.STATE.collection.roots.length, 2);
+  // inside a folder that scans its subfolders it is still refused: the files would be listed twice
+  core.shutdown();
+  core.init(tmpDir("nest-dst3"), false);
+  await core.collectionOp({ op: "add_root", dir: music });
+  plan = config.plan(text);
+  await assert.rejects(() => config.apply({ plan: plan.plan, roots: [house], confirm_replace: true }), (e) => e.code === "folder_twice");
+  assert.deepStrictEqual(core.STATE.collection.roots.map((r) => r.path), [path.resolve(music)]);
+});
+
 test("the join preview does not count the SoundCloud switch: the first merge takes the folder's value", () => {
   const lf = S.flatDoc(DOC.settings, { settings: { sc_enabled: true, auto_move: true } }), rf = S.flatDoc(DOC.settings, { settings: { sc_enabled: false, auto_move: true } });
   const n = (l, r) => S.mergeDoc(DOC.settings, null, l, r, { applicable: () => true }).conflicts.length;

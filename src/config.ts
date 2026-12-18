@@ -818,11 +818,13 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if (i !== j && sameOrInside(a, b)) throw fail("folder_twice", `${a} is ${a === b ? "chosen twice" : "inside " + b}; each collection folder must be on its own`, { dir: a, other: b });
   }));
   // The folders this computer's collection watches now stay in the list, unless the file's folder of the same identity
-  // (or the same place) is mapped to a folder here: that one replaces it. A kept folder may not overlap a chosen one.
+  // (or the same place) is mapped to a folder here: that one replaces it. The app's own rule for roots (core.addRoot)
+  // decides what may sit together: a chosen folder inside a kept folder that scans its subfolders is refused (the
+  // files would be listed twice); one around a kept folder, or beside a kept folder without subfolders, is fine.
   const keptRoots = (S.collection?.roots || []).filter((r) => { const at = rootAt(p.roots, r); return !(at >= 0 && dirs[at]); });
   for (const r of keptRoots) for (const d of all)
-    if (!core.sameDir(r.path, d) && (sameOrInside(r.path, d) || sameOrInside(d, r.path)))
-      throw fail("folder_twice", `${d} is ${sameOrInside(d, r.path) ? "inside" : "around"} ${r.path}, which the collection already watches; each collection folder must be on its own`, { dir: d, other: r.path });
+    if (!core.sameDir(r.path, d) && r.subfolders && sameOrInside(d, r.path))
+      throw fail("folder_twice", `${d} is inside ${r.path}, which the collection already watches with its subfolders; each collection folder must be on its own`, { dir: d, other: r.path });
   const matches = p.roots.map((r, i) => dirs[i] ? matchRoot(p, i, dirs[i]!) : null);
   const wantPins = p.libs.reduce((n, l) => n + Object.values(l.tracks).filter((t) => t.file).length, 0);
   const foundAny = matches.reduce((n, m) => n + (m ? m.pins.found + m.known.found + m.entries.found : 0), 0);
@@ -869,18 +871,32 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "na", "acquired", "dl_dead"]) next[m] = {};
     for (const k of Object.keys(next.edits || {})) if (TID.test(k)) delete next.edits[k];
   }
-  let rid = 1;
-  // the folders kept come first, as they are, but one at the very place a chosen folder is: that is the same root, once
+  // The roots keep the local ids they have: a backup of an original is keyed "@<root id>/<path>" and, without a
+  // conversion record, Restore originals resolves that key by the id alone, so an id may never come to mean another
+  // folder. A kept folder keeps its id and its place in the list; a chosen folder takes the id of the folder of this
+  // computer it replaces (its place, else its identity); only a folder that is new here gets a fresh id.
   const sameAsChosen = (r: { path: string }) => all.some((d) => core.sameDir(r.path, d));
   const stays = keptRoots.filter((r) => !sameAsChosen(r));
-  for (const r of stays) next.collection.roots.push({ ...structuredClone(r), id: "r" + rid++ });
+  const idTaken = new Set<string>();
+  const chosenRoots = new Map<number, any>();
   p.roots.forEach((r, i) => {
     if (!dirs[i]) return;
     const old = keptRoots.find((k) => core.sameDir(k.path, dirs[i]!));
+    const cur = (S.collection?.roots || []).find((x) => rootAt(p.roots, x) === i);
+    const from = [old, cur].find((x) => x && !idTaken.has(x.id));
+    if (from) idTaken.add(from.id);
     const sub = r.subfolders || matches[i]!.needs_subfolders || !!old?.subfolders;
     // the root keeps its identity from the file; replaceState gives one to a root without (ensureUids)
-    next.collection.roots.push({ id: "r" + rid++, ...(r.uid ? { uid: r.uid } : old?.uid ? { uid: old.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
+    chosenRoots.set(i, { id: from?.id || "", ...(r.uid ? { uid: r.uid } : old?.uid ? { uid: old.uid } : {}), path: dirs[i], ...(sub ? { subfolders: true } : {}) });
   });
+  let rid = Math.max(0, ...(S.collection?.roots || []).map((r) => parseInt(/^r(\d+)$/.exec(r.id)?.[1] || "0", 10)));
+  for (const root of chosenRoots.values()) if (!root.id) root.id = "r" + ++rid;
+  const byId = new Map<string, any>([...chosenRoots.values()].map((r) => [r.id, r]));
+  for (const r of S.collection?.roots || []) {
+    if (stays.includes(r)) next.collection.roots.push(structuredClone(r));
+    else if (byId.has(r.id)) { next.collection.roots.push(byId.get(r.id)); byId.delete(r.id); }
+  }
+  next.collection.roots.push(...byId.values());
   // this computer's own move targets stay while they lie in a folder of the new list; the file's move target wins
   const inList = (d: string | undefined) => !!d && next.collection.roots.some((r: any) => sameOrInside(d, r.path));
   if (inList(prevColl?.move_target)) next.collection.move_target = prevColl.move_target;

@@ -67,7 +67,7 @@ A configuration without playlists carries its per-file records in `orphans.files
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
 playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots (a
 file may have none, when the wizard skipped the music folders; the folders of this computer that no root of the file
-maps to stay in the list, `keptRoots`, and one that overlaps a chosen folder is refused, `folder_twice`), its
+maps to stay in the list, `keptRoots`, with their ids and places: a backup of an original is keyed by the root's id, so a chosen folder takes the id of the folder of this computer it replaces and only a folder new here gets a fresh one; a chosen folder inside a kept folder that scans its subfolders is refused, `folder_twice`, as `addRoot` does, while one beside a kept folder without subfolders, or around a kept folder, is added), its
 per-file records (over this computer's of the same key), the portable settings it names and its device; cues, grids,
 `no_sc`, `sc_look`, `dl_origin`, the other settings and, for a file without playlists, the playlists, the open one and every
 per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
