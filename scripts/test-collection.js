@@ -353,6 +353,46 @@ test("SoundCloud turned off while a request waits for the client id: nothing goe
   outside = soundcloud;
 });
 
+test("a direct download that redirects is checked at every hop against the SoundCloud switch", async () => {
+  const lib = core.activeLib();
+  const file = "https://files.example.net/free/106.wav";
+  const row = { id: 106, title: "Glass Lantern - Paper Comet", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(106), art: "",
+                buy_url: file, buy_title: "Free Download", sc_dl: false };
+  lib.playlist.tracks.push(row);
+  const prev = outside;
+  let target = "https://cf-media.sndcdn.com/106";
+  outside = (url, init) => url.hostname === "files.example.net"
+    ? new Response(null, { status: 302, headers: { location: target } }) : prev(url, init);
+  DOWNLOADS["106"] = "redirected 106.wav";
+  const saved = () => fs.readdirSync(INBOX).filter((n) => n.startsWith("redirected 106"));
+  try {
+    const on = await post("/api/fetch-link", { id: "106", url: file });
+    assert.ok(on.file && path.basename(on.file) === "redirected 106.wav", JSON.stringify(on));
+    assert.deepStrictEqual(saved(), ["redirected 106.wav"]);
+    fs.unlinkSync(on.file);
+
+    await post("/api/settings", { sc_enabled: false });
+    HOSTS.length = 0;
+    await refused("/api/fetch-link", { id: "106", url: file }, "sc_disabled");
+    assert.deepStrictEqual(scHosts(), [], "the redirect to SoundCloud's host was not followed");
+    assert.deepStrictEqual(saved(), []);
+    await post("/api/settings", { sc_enabled: true });
+
+    // a link that redirects to itself ends after a few hops with no file
+    row.buy_url = "https://files.example.net/loop/106.wav";
+    target = row.buy_url;
+    HOSTS.length = 0;
+    const loop = await post("/api/fetch-link", { id: "106", url: row.buy_url });
+    assert.deepStrictEqual(loop, { file: null });
+    assert.ok(HOSTS.length >= 5 && HOSTS.length <= 7, "a handful of hops: " + HOSTS.length);
+  } finally {
+    outside = prev;
+    for (const n of saved()) fs.unlinkSync(path.join(INBOX, n));
+    lib.playlist.tracks.pop();
+    await post("/api/settings", { sc_enabled: true });
+  }
+});
+
 // ---------------- Discover, Likes and Downloads without a playlist ----------------
 
 const songUrl = (id) => `https://soundcloud.com/velourstatic/song-${id}`;

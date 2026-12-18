@@ -223,7 +223,8 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   and the session token refuse and `watchNet` cancels the pages' own requests to its hosts (`core.isScHost`).
   A change from anywhere (Settings, sync, an import) reaches the window through `core.setScSwitchHook`: the
   Discover view is closed. A computer joining a sync folder takes the folder's value without a question
-  (`syncdocs.reconcileDoc`). Nothing is deleted, the sign-in stays. Tests: `npm run test:collection`,
+  (`syncdocs.reconcileDoc`). `directdl.save` follows at most 5 redirects itself and checks each hop
+  (`core.isScHost`). Nothing is deleted, the sign-in stays. Tests: `npm run test:collection`,
   `scripts/check-sc-off.js` (the hidden app's request log, `DJHQ_NET_LOG`).
 - **Updates:** `checkForUpdates` (`web/app.js`) → `POST /api/update/check` (electron-updater) →
   `POST /api/update/install`; without an updater, `checkGithub` shows a download link. Feed order:

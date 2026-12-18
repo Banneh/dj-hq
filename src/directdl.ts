@@ -9,6 +9,7 @@ import * as core from "./core";
 import * as dlstop from "./dlstop";
 
 const FILE_TIMEOUT_MS = 15 * 60 * 1000;
+const MAX_REDIRECTS = 5;
 const AUDIO_OR_ZIP = /\.(wav|mp3|aiff?|flac|m4a|ogg|zip)$/i;
 const EXT_OF: [RegExp, string][] = [
   [/wav/i, ".wav"], [/aiff/i, ".aiff"], [/flac/i, ".flac"], [/mpeg|mp3/i, ".mp3"], [/mp4|m4a|aac/i, ".m4a"], [/ogg/i, ".ogg"], [/zip/i, ".zip"],
@@ -56,12 +57,24 @@ export function safeName(s: string): string {
  *  `name` (without extension) is used when the server names no file. */
 export async function save(url: string, name: string): Promise<string | null> {
   const abort = dlstop.fetchSignal(FILE_TIMEOUT_MS);   // its time limit, and the Stop of Download all
-  const res = await fetch(url, { headers: { "User-Agent": core.UA }, redirect: "follow", signal: abort });
+  // the redirects are followed here, one hop at a time: each hop is checked against the SoundCloud
+  // switch before its request leaves, so a link can't lead to SoundCloud's hosts while it is off
+  let hop = url, res: Response;
+  for (let redirects = 0; ; redirects++) {
+    if (core.isScHost(hop)) core.assertScOn();
+    res = await fetch(hop, { headers: { "User-Agent": core.UA }, redirect: "manual", signal: abort });
+    if (res.status < 300 || res.status > 399) break;
+    await res.body?.cancel().catch(() => {});
+    const to = res.headers.get("location");
+    if (!to || redirects >= MAX_REDIRECTS) return null;
+    try { hop = new URL(to, hop).toString(); } catch { return null; }
+    if (!/^https?:$/.test(new URL(hop).protocol)) return null;
+  }
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !res.body || /text\/html|json/i.test(type)) { await res.body?.cancel().catch(() => {}); return null; }
   let file = safeName(dispositionName(res.headers.get("content-disposition") || ""));
   if (!file) {
-    const fromUrl = safeName(decode(new URL(res.url || url).pathname.split("/").pop() || ""));
+    const fromUrl = safeName(decode(new URL(res.url || hop).pathname.split("/").pop() || ""));
     const ext = AUDIO_OR_ZIP.exec(fromUrl)?.[0] || EXT_OF.find(([re]) => re.test(type))?.[1] || "";
     file = safeName(name || fromUrl.replace(AUDIO_OR_ZIP, "")) + ext;
   }
