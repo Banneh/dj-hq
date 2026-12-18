@@ -6,8 +6,8 @@
  *   node scripts/test-wizard.js --old DIR  (welcome.js from DIR/pages/, tour.js and demo.js from DIR: the
  *                                           regression proof, the tests named U* must fail on the old files)
  *
- * - U4: a SoundCloud link whose first read failed leaves a playlist on the server; the retry changes its link
- *   (set_url), No / Back / Finish remove it, and a restarted wizard finds it again (pref setupFailedLib);
+ * - U4, U53: a SoundCloud link whose first read failed leaves nothing on the server (the wizard's add sends
+ *   drop_failed); a corrected link of either kind is a new add, and No / Back / Finish have nothing to remove;
  * - U6: the automatic tour waits for a playlist whose read failed or never finished;
  * - U7: a restarted wizard shows the saved SoundCloud answer;
  *
@@ -104,98 +104,87 @@ function page() {
   return P;
 }
 
-// ---------------- U4: a failed link's playlist ----------------
+// ---------------- U4, U53: a failed link leaves nothing ----------------
 
-/** the server keeps the playlist of an add whose first read failed, and names it */
-function failingAdd(P) {
+const LIKES_URL = 'https://soundcloud.com/you/likes';
+/** the server's answer to the wizard's add: a link in `bad` fails and adds nothing (drop_failed), any other is read */
+function failingAdd(P, bad) {
   P.library = body => {
-    if (body.op === 'add') {
+    if (body.op !== 'add') return { status: 200, json: P.state };
+    if (body.drop_failed !== true) {   // (the server would keep a playlist whose first read failed)
       P.state = view({ libraries: [LIB1], active: 'lib1', ready: false, settings: P.state.settings });
       return { status: 500, json: { error: 'could not read', code: 'sc_not_found', library: 'lib1' } };
     }
-    if (body.op === 'set_url') {
-      P.state = view({ libraries: [{ ...LIB1, name: 'Trance Selection' }], active: 'lib1', ready: true, settings: P.state.settings });
-      return { status: 200, json: P.state };
-    }
-    if (body.op === 'remove') {
-      P.state = view({ settings: P.state.settings });
-      return { status: 200, json: P.state };
-    }
+    if (bad.includes(body.url)) return { status: 500, json: { error: 'could not read', code: 'sc_not_found' } };
+    P.state = view({ libraries: [{ ...LIB1, name: 'Trance Selection' }], active: 'lib1', ready: true, settings: P.state.settings });
     return { status: 200, json: P.state };
   };
 }
 /** a wizard at the SoundCloud step with `url` typed, whose first Next failed */
-async function afterFailedAdd(url = SC_URL) {
+async function afterFailedAdd(url = SC_URL, bad = [url]) {
   const P = page();
-  failingAdd(P);
+  failingAdd(P, bad);
   P.set('PREFS', { setupPending: true });
   P.sync();
   P.run(`WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3; WZ.sc = true; WZ.url = ${JSON.stringify(url)}`);
   await P.run('wzNext()');
   assert.strictEqual(P.sent('add').length, 1, 'the first Next sends one add');
+  assert.strictEqual(P.sent('add')[0].body.drop_failed, true, 'the wizard asks the server to drop a failed first read');
   assert.strictEqual(P.run('WZ.step'), 3, 'a failed read keeps the step');
+  assert.strictEqual(P.run('DATA.libraries.length'), 0, 'nothing was left behind');
   return P;
 }
+const libraryCalls = P => P.calls.filter(c => c.path === '/api/library');
 
-test('U4-a: the corrected link changes the playlist that failed, no second add', async () => {
+test('U4-a: a failed link, then a corrected one: two adds with drop_failed, no set_url or remove', async () => {
   const P = await afterFailedAdd();
   P.run(`WZ.url = ${JSON.stringify(SC_URL + '-2')}`);
   await P.run('wzNext()');
-  assert.strictEqual(P.sent('add').length, 1, 'a second add made a second playlist');
-  const su = P.sent('set_url');
-  assert.strictEqual(su.length, 1, 'no set_url');
-  assert.strictEqual(su[0].body.id, 'lib1');
-  assert.strictEqual(su[0].body.url, SC_URL + '-2');
-  assert.strictEqual(su[0].body.confirm, true);
-  assert.strictEqual(P.run('WZ.failedLib'), null, 'the failed playlist is forgotten after the retry worked');
-  assert.strictEqual(P.run('PREFS.setupFailedLib'), null);
+  const adds = P.sent('add');
+  assert.deepStrictEqual(adds.map(c => [c.body.url, c.body.drop_failed]), [[SC_URL, true], [SC_URL + '-2', true]]);
+  assert.strictEqual(P.sent('set_url').length + P.sent('remove').length, 0);
+  assert.strictEqual(P.run('WZ.step'), 4);
+  assert.strictEqual(P.run('DATA.libraries.length'), 1);
 });
 
-test('U4-b: No after a failed link removes that playlist', async () => {
+test('U4-b: a failed link, No, Finish: no library call after the failed add, and the tour starts', async () => {
   const P = await afterFailedAdd();
   P.run('WZ.sc = false');
   await P.run('wzNext()');
-  const rm = P.sent('remove', 'lib1');
-  assert.strictEqual(rm.length, 1, 'the failed playlist stayed');
-  assert.strictEqual(P.sent('add').length, 1);
-  assert.strictEqual(P.run('WZ.failedLib'), null);
+  P.run('WZ.step = 4');
+  P.run('window.__started = 0; startTour = () => { window.__started++; }; render = () => {};');
+  await P.run('wzFinish()');
+  assert.strictEqual(libraryCalls(P).length, 1, 'only the failed add: ' + JSON.stringify(libraryCalls(P).map(c => c.body)));
+  assert.strictEqual(P.run('DATA.libraries.length'), 0);
+  P.run('maybeStartTour()');
+  assert.strictEqual(P.run('window.__started'), 1, 'the tour starts');
 });
 
-test('U4-c: Back from the SoundCloud step after a failed link removes that playlist', async () => {
+test('U4-c: a failed link, then Back: no library call after the failed add', async () => {
   const P = await afterFailedAdd();
   await P.run('wzBack()');
-  assert.strictEqual(P.sent('remove', 'lib1').length, 1, 'the failed playlist stayed');
+  assert.strictEqual(libraryCalls(P).length, 1);
   assert.strictEqual(P.run('WZ.step'), 2, 'Back goes to the folders');
 });
 
-test('U4-d: the failed playlist is remembered across a restart and its link changed', async () => {
-  const P = await afterFailedAdd();
-  const prefs = P.calls.filter(c => c.path === '/api/prefs').map(c => c.body);
-  assert.ok(prefs.some(b => b.setupFailedLib === 'lib1'), 'setupFailedLib was not saved: ' + JSON.stringify(prefs));
-  // the wizard comes back after a quit: a fresh WZ, the pref, the server's view with the failed playlist
-  P.set('PREFS', { setupPending: true, setupFailedLib: 'lib1' });
-  P.sync();
-  P.run(`WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3; WZ.sc = true; WZ.url = ${JSON.stringify(SC_URL)}`);
+test('U53-a: a failed playlist link, then a Likes link: a new add with that link, the wizard goes on', async () => {
+  const P = await afterFailedAdd(SC_URL, [SC_URL]);
+  P.run(`WZ.url = ${JSON.stringify(LIKES_URL)}`);
   await P.run('wzNext()');
-  assert.strictEqual(P.sent('add').length, 1, 'a second add after the restart');
-  assert.strictEqual(P.sent('set_url', 'lib1').length, 1, 'no set_url after the restart');
+  const adds = P.sent('add');
+  assert.strictEqual(adds.length, 2);
+  assert.deepStrictEqual([adds[1].body.url, adds[1].body.drop_failed], [LIKES_URL, true]);
+  assert.strictEqual(P.run('WZ.step'), 4);
 });
 
-test('U4-e: Finish after a skipped SoundCloud step removes the failed playlist', async () => {
-  const P = await afterFailedAdd();
-  P.run('WZ.step = 4');
-  await P.run('wzFinish()');
-  assert.strictEqual(P.sent('remove', 'lib1').length, 1, 'the failed playlist stayed');
-});
-
-test('U4-f: the server refusing to remove its only playlist is harmless', async () => {
-  const P = await afterFailedAdd();
-  const was = P.library;
-  P.library = body => (body.op === 'remove' ? { status: 400, json: { error: 'last library', code: 'last_library' } } : was(body));
-  P.run('WZ.sc = false');
-  assert.strictEqual(await P.run('wzNext().then(() => true)'), true);
-  assert.strictEqual(P.run('WZ.failedLib'), null);
-  assert.strictEqual(P.toasts.length, 0, 'the refusal was shown: ' + JSON.stringify(P.toasts));
+test('U53-b: a failed Likes link, then a playlist link: a new add with that link, the wizard goes on', async () => {
+  const P = await afterFailedAdd(LIKES_URL, [LIKES_URL]);
+  P.run(`WZ.url = ${JSON.stringify(SC_URL)}`);
+  await P.run('wzNext()');
+  const adds = P.sent('add');
+  assert.strictEqual(adds.length, 2);
+  assert.deepStrictEqual([adds[1].body.url, adds[1].body.drop_failed], [SC_URL, true]);
+  assert.strictEqual(P.run('WZ.step'), 4);
 });
 
 // ---------------- U6: the tour waits for a playlist that has not been read ----------------

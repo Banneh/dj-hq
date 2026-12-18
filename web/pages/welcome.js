@@ -96,7 +96,6 @@ const wzFresh = () => ({
   // collection by this wizard, errors of the last Next, the typed path, the reading progress
   picks: {}, subs: {}, added: [], done: {}, errs: {}, typed: '', scan: null,
   sc: null, url: '', urlErr: null,
-  failedLib: null,             // the playlist an add made although its first read failed: a retry changes it, No removes it
   resumed: false,              // what an earlier run of the wizard saved is in (wzResume)
   inboxOpen: false, inboxTyped: '',   // the typed downloads folder (setup.js)
   busy: false,
@@ -130,7 +129,6 @@ function wzResume() {
   if (WZ.resumed) return;
   WZ.resumed = true;
   if (!PREFS.setupPending) return;
-  if (PREFS.setupFailedLib) WZ.failedLib = PREFS.setupFailedLib;
   // the SoundCloud answer was saved when Next was pressed on its step. The others come back by themselves:
   // rekordbox's write switch (wzDetect), the folders (the collection's roots), the basics (DATA.settings)
   if (WZ.sc === null && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
@@ -332,10 +330,8 @@ function wzStart() {
   setPref('setupPending', true);
   wzShow(wzSteps()[0]);
 }
-/** Back: leaving the SoundCloud step takes the failed link's playlist with it */
-async function wzBack() {
+function wzBack() {
   if (WZ.busy) return;
-  if (WZ.step === 3) await wzDropFailed(WZ);
   wzGo(-1);
 }
 function wzGo(dir) {
@@ -355,7 +351,6 @@ async function wzNext() {
   wzGo(1);
 }
 async function wzFinish() {
-  await wzDropFailed(WZ);   // the SoundCloud step may have been skipped after a failed link
   setPref('setupDone', true); setPref('setupPending', false);
   WZ = wzFresh();
   render();
@@ -422,46 +417,24 @@ async function wzSaveFolders(w) {
   } finally { stop(); }
   return !Object.keys(w.errs).length;
 }
-/** the playlist a failed add left, when it is still the one the app holds without data (else null) */
-function wzReusable(w) {
-  const id = w.failedLib;
-  return id && (DATA.libraries || []).some(l => l.id === id) && DATA.active === id && !DATA.ready ? id : null;
-}
-const wzForgetFailed = w => { w.failedLib = null; if (PREFS.setupFailedLib) setPref('setupFailedLib', null); };
-/** the user gave up the link whose read failed (No, an empty field, Back, Finish): the playlist it made goes */
-async function wzDropFailed(w) {
-  const id = wzReusable(w);
-  if (id) {
-    // the server refuses to remove its last playlist until it allows a never-read one: harmless, it stays
-    try { DATA = await api('/api/library', { op: 'remove', id }); } catch {}
-  }
-  wzForgetFailed(w);
-}
+/** The link goes in as a new playlist the server keeps only after a good first read (`drop_failed`): a link
+ *  whose read fails leaves nothing behind, so a corrected link of either kind is a new add, and No, Back and
+ *  Finish have nothing to clean up. */
 async function wzSaveSc(w) {
   const url = w.sc ? w.url.trim() : '';
   w.urlErr = null;
   if (url && !wlLooksLikeSoundCloud(url)) { w.urlErr = { key: 'welcome.field.errNotSc' }; w.want = 'wz-url'; return false; }
   DATA = await api('/api/settings', { sc_enabled: w.sc });
-  if (!url) { await wzDropFailed(w); return true; }
-  // a retry after a failed read changes that playlist's link: a second add would leave two
-  const id = wzReusable(w);
-  if (!id) wzForgetFailed(w);
+  if (!url) return true;
   try {
-    DATA = id ? await api('/api/library', { op: 'set_url', id, url, confirm: true }) : await api('/api/library', { op: 'add', url });
+    DATA = await api('/api/library', { op: 'add', url, drop_failed: true });
     if (!DATA.library_known) freshDone(DATA.active, DATA);
     const unread = unreadableNote(DATA.fetch_report);
     if (unread) toast(t('app.lib.connected') + unread);
-    wzForgetFailed(w);
     return true;
   } catch (e) {
     w.urlErr = e; w.want = 'wz-url';
-    // the server keeps the playlist of a failed add and names it: a retry or No finds it again
-    if (e.vars && e.vars.library) { w.failedLib = e.vars.library; setPref('setupFailedLib', e.vars.library); }
-    try {
-      DATA = await api('/api/state');
-      // the server keeps a playlist whose read failed and names it: its status says why
-      if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
-    } catch {}
+    try { DATA = await api('/api/state'); } catch {}
     return false;
   }
 }
